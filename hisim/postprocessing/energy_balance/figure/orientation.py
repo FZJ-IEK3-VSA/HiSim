@@ -22,10 +22,11 @@ class RoleSides:
 
     Attributes:
         link_in: A link into the node (other than its tree connection and the chain).
-        terminal_in: A boundary input, a released storage change or a residual gain.
+        terminal_in: A boundary input or a residual gain.
         link_out: A link out of the node (other than to the chain's next node).
         boundary_out: An output to a boundary node (the taps, grid export, the ambient sink).
-        loss_out: A loss, a stored storage change or a residual loss.
+        loss_out: A loss or a residual loss.
+        storage: A storage change in either direction: the side stays when the sign flips between runs.
     """
 
     link_in: str
@@ -33,6 +34,7 @@ class RoleSides:
     link_out: str
     boundary_out: str
     loss_out: str
+    storage: str
 
 
 class Orientation:
@@ -49,21 +51,21 @@ class Orientation:
     BUILDING_LOSS_SIDES: ClassVar[Tuple[str, ...]] = ("head", "N", "S")
     #: The table's rows; the electricity meter, the building and the battery losses have rules of their own.
     TABLE: ClassVar[Mapping[Role, RoleSides]] = {
-        Role.FUEL_METER: RoleSides("tail", "tail", "head", "head", "S"),
-        Role.PV: RoleSides("tail", "tail", "head", "head", "S"),
-        Role.GENERATOR: RoleSides("tail", "S", "N", "head", "S"),
-        Role.BUFFER: RoleSides("S", "S", "head", "head", "N"),
-        Role.DISTRIBUTION: RoleSides("S", "S", "head", "head", "N"),
-        Role.HOT_WATER_TANK: RoleSides("tail", "N", "head", "head", "N"),
-        Role.SOLAR_COLLECTOR: RoleSides("S", "tail", "head", "head", "N"),
-        Role.HOUSEHOLD: RoleSides("tail", "S", "head", "head", "S"),
-        Role.ELECTRIC_STORAGE: RoleSides("tail", "W", "W", "W", "head"),
-        Role.VEHICLE_STORAGE: RoleSides("tail", "W", "head", "head", "E"),
-        Role.VEHICLE: RoleSides("tail", "N", "head", "head", "S"),
-        Role.COOLER: RoleSides("N", "N", "head", "head", "S"),
-        Role.CONVERTER: RoleSides("tail", "N", "head", "head", "S"),
-        Role.ELECTRICITY_METER: RoleSides("S", "N", "S", "head", "S"),
-        Role.BUILDING: RoleSides("S", "S", "head", "head", "S"),
+        Role.FUEL_METER: RoleSides("tail", "tail", "head", "head", "S", "S"),
+        Role.PV: RoleSides("tail", "tail", "head", "head", "S", "S"),
+        Role.GENERATOR: RoleSides("tail", "S", "N", "head", "S", "S"),
+        Role.BUFFER: RoleSides("S", "S", "head", "head", "N", "S"),
+        Role.DISTRIBUTION: RoleSides("S", "S", "head", "head", "N", "S"),
+        Role.HOT_WATER_TANK: RoleSides("tail", "N", "head", "head", "N", "N"),
+        Role.SOLAR_COLLECTOR: RoleSides("S", "tail", "head", "head", "N", "N"),
+        Role.HOUSEHOLD: RoleSides("tail", "S", "head", "head", "S", "S"),
+        Role.ELECTRIC_STORAGE: RoleSides("tail", "W", "W", "W", "head", "W"),
+        Role.VEHICLE_STORAGE: RoleSides("tail", "W", "head", "head", "E", "W"),
+        Role.VEHICLE: RoleSides("tail", "N", "head", "head", "S", "S"),
+        Role.COOLER: RoleSides("N", "N", "head", "head", "S", "S"),
+        Role.CONVERTER: RoleSides("tail", "N", "head", "head", "S", "S"),
+        Role.ELECTRICITY_METER: RoleSides("S", "N", "S", "head", "S", "S"),
+        Role.BUILDING: RoleSides("S", "S", "head", "head", "S", "S"),
     }
 
     @staticmethod
@@ -132,6 +134,8 @@ class Orientation:
         if special is not None:
             return special
         row = Orientation.TABLE[role]
+        if flow.kind is FlowKind.STORAGE:
+            return row.storage
         if flow.is_input:
             return row.link_in if flow.kind is FlowKind.LINK else row.terminal_in
         if flow.kind is FlowKind.LINK:

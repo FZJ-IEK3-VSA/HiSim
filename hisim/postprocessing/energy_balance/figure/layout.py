@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import ClassVar, Dict, List, Mapping, Sequence, Tuple
+from typing import ClassVar, Dict, List, Sequence, Tuple
 
 from hisim.postprocessing.energy_balance.figure.geometry import Box, Direction, Side
 

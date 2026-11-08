@@ -1,7 +1,7 @@
 # Style of the matplotlib Sankey figure: presentation only, never read by the layout engine.
 # `kinds`: a title and a colour per component class (meters by component name: the balance report gives meters no
 # class); a class without an entry takes its role's colour from `role_colors` and its instance name as title.
-# `port_names`: the display name of a flow, by full port label, then by port name, optionally {in:, out:} by the
+# `port_names`: the display name of a flow, by "<class of the port's component>.<port>", then by port name, optionally {in:, out:} by the
 # flow's direction; without an entry a flow is named after the boundary node at its other end, else its port.
 schema: hisim.sankey_style/1
 kinds:
@@ -31,7 +31,7 @@ kinds:
 
 port_names:
   PVSystem.ElectricityOutput: "PV electricity (AC)"
-  UTSPConnector.ElectricalPowerConsumption: "Household electricity"
+  UtspLpgConnector.ElectricalPowerConsumption: "Household electricity"
   SimpleAirConditioner.ElectricalPowerConsumption: "Air-conditioner electricity"
   ElectricityFromGridInWatt: "Grid import"
   ElectricityToGridInWatt: "Grid export"
@@ -96,3 +96,8 @@ role_colors:
   distribution: "#d4a73a"
   generator: "#e07a5f"
   converter: "#b0b0b0"
+
+# The title of a meter whose component name has no entry in `kinds` (a composed file prefixes its names).
+role_titles:
+  electricity_meter: "Electricity\nmeter"
+  fuel_meter: "Fuel meter"

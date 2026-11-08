@@ -6,7 +6,7 @@ layout engine reads roles, never this table's keys.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar, Mapping, Optional, Tuple
 
@@ -31,11 +31,13 @@ class SankeyStyle:
         kinds: The style of each component class (meters by component name).
         port_names: The display name of each port label or port name: a plain name, or (in, out) by direction.
         role_colors: The fill colour of each role, for a class without an entry.
+        role_titles: The title of a node of a role whose class and name have no entry (meters of a composed file).
     """
 
     kinds: Mapping[str, NodeStyle]
     port_names: Mapping[str, Tuple[str, str]]
     role_colors: Mapping[str, str]
+    role_titles: Mapping[str, str] = field(default_factory=dict)
 
     #: The style file beside this module.
     STYLE_FILE: ClassVar[str] = "sankey_style.yaml"
@@ -63,29 +65,37 @@ class SankeyStyle:
         names = {}
         for key, entry in (document.get("port_names") or {}).items():
             names[str(key)] = (str(entry["in"]), str(entry["out"])) if isinstance(entry, dict) else (str(entry), str(entry))
-        return SankeyStyle(kinds, names, {str(k): str(v) for k, v in (document.get("role_colors") or {}).items()})
+        colors = {str(k): str(v) for k, v in (document.get("role_colors") or {}).items()}
+        titles = {str(k): str(v) for k, v in (document.get("role_titles") or {}).items()}
+        return SankeyStyle(kinds, names, colors, titles)
 
     def node_style(self, name: str, class_name: str, role: Role) -> NodeStyle:
-        """Return a node's title and colour: by class, then by node name (meters), else its role's colour and its name.
+        """Return a node's title and colour: by class, then by node name (meters), else by its role.
 
-        An undeclared node is looked up by its class without the "undeclared: " prefix of its name.
+        Without an entry the colour is the role's and the title the role's title where the style has one (a meter of
+        a composed file, whose name is prefixed), else the node's name.
         """
         entry = self.kinds.get(class_name) or self.kinds.get(name)
         if entry is not None:
             return entry
-        return NodeStyle(name, self.role_colors.get(role.value, SankeyStyle.FALLBACK_COLOR))
+        return NodeStyle(self.role_titles.get(role.value, name), self.role_colors.get(role.value, SankeyStyle.FALLBACK_COLOR))
 
-    def flow_name(self, flow: Flow) -> str:
+    def flow_name(self, flow: Flow, owner_class: str = "") -> str:
         """Return a flow's display name.
 
-        Looked up by its full port label, then by its port name (the label's last dotted part), choosing the
+        Looked up by "<class>.<port>" (the class of the component that owns the port, so a composed file's prefixed
+        instance names find it too), then by the port name alone (the label's last dotted part), choosing the
         direction's entry; else a boundary flow is named after its boundary node ("Grid import"), a residual
         "unaccounted loss" or "unaccounted gain", anything else after its port.
+
+        Args:
+            flow: The flow.
+            owner_class: The class of the component named by the flow label's first part, "" if unknown.
         """
         if flow.kind is FlowKind.RESIDUAL:
             return "unaccounted gain" if flow.is_input else "unaccounted loss"
         port = flow.label.rsplit(".", 1)[-1]
-        entry = self.port_names.get(flow.label) or self.port_names.get(port)
+        entry = self.port_names.get(f"{owner_class}.{port}") or self.port_names.get(port)
         if entry is not None:
             return entry[0] if flow.is_input else entry[1]
         if flow.kind is FlowKind.BOUNDARY and flow.other_end:

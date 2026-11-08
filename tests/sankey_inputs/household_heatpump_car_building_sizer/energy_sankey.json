@@ -1,0 +1,568 @@
+{
+ "overall": {
+  "nodes": [
+   {
+    "name": "sun",
+    "kind": "boundary"
+   },
+   {
+    "name": "Building",
+    "kind": "component"
+   },
+   {
+    "name": "Building \u00b7 VentilationLossInWatt",
+    "kind": "loss"
+   },
+   {
+    "name": "outdoors",
+    "kind": "boundary"
+   },
+   {
+    "name": "Building \u00b7 TransmissionLossWindowsAndDoorsInWatt",
+    "kind": "loss"
+   },
+   {
+    "name": "Building \u00b7 TransmissionLossOpaqueInWatt",
+    "kind": "loss"
+   },
+   {
+    "name": "Building \u00b7 GainsLostThroughWindowsInWatt",
+    "kind": "loss"
+   },
+   {
+    "name": "Building \u00b7 stored",
+    "kind": "storage"
+   },
+   {
+    "name": "HeatDistributionSystem",
+    "kind": "component"
+   },
+   {
+    "name": "UTSPConnector",
+    "kind": "component"
+   },
+   {
+    "name": "ElectricityMeter",
+    "kind": "meter"
+   },
+   {
+    "name": "residents' body heat",
+    "kind": "boundary"
+   },
+   {
+    "name": "UTSPConnector \u00b7 ApplianceElectricityNotReleasedIndoorsInWatt",
+    "kind": "loss"
+   },
+   {
+    "name": "PVSystem",
+    "kind": "component"
+   },
+   {
+    "name": "PVSystem \u00b7 ModuleAndInverterLossInWatt",
+    "kind": "loss"
+   },
+   {
+    "name": "MoreAdvancedHeatPumpHPLib",
+    "kind": "component"
+   },
+   {
+    "name": "ambient heat source",
+    "kind": "boundary"
+   },
+   {
+    "name": "DHWStorage",
+    "kind": "component"
+   },
+   {
+    "name": "DHWStorage \u00b7 stored",
+    "kind": "storage"
+   },
+   {
+    "name": "DHWStorage \u00b7 StandbyHeatLoss",
+    "kind": "loss"
+   },
+   {
+    "name": "hot water drawn at the taps",
+    "kind": "boundary"
+   },
+   {
+    "name": "SimpleHotWaterStorage \u00b7 stored",
+    "kind": "storage"
+   },
+   {
+    "name": "SimpleHotWaterStorage",
+    "kind": "component"
+   },
+   {
+    "name": "SimpleHotWaterStorage \u00b7 StandbyHeatLoss",
+    "kind": "loss"
+   },
+   {
+    "name": "Car_2_22kW_Charging_Power_avg_Speed_30_kmh_0",
+    "kind": "component"
+   },
+   {
+    "name": "driving",
+    "kind": "boundary"
+   },
+   {
+    "name": "CarBattery_1",
+    "kind": "component"
+   },
+   {
+    "name": "CarBattery_1 \u00b7 stored",
+    "kind": "storage"
+   },
+   {
+    "name": "CarBattery_1 \u00b7 InverterLossInWatt",
+    "kind": "loss"
+   },
+   {
+    "name": "CarBattery_1 \u00b7 CellLossInWatt",
+    "kind": "loss"
+   },
+   {
+    "name": "Battery",
+    "kind": "component"
+   },
+   {
+    "name": "Battery \u00b7 stored",
+    "kind": "storage"
+   },
+   {
+    "name": "Battery \u00b7 InverterLossInWatt",
+    "kind": "loss"
+   },
+   {
+    "name": "Battery \u00b7 CellLossInWatt",
+    "kind": "loss"
+   },
+   {
+    "name": "grid import",
+    "kind": "boundary"
+   },
+   {
+    "name": "grid export",
+    "kind": "boundary"
+   }
+  ],
+  "links": [
+   {
+    "source": 0,
+    "target": 1,
+    "value_kwh": 3821.571148555552,
+    "carrier": "solar",
+    "kind": "boundary",
+    "label": "Building.SolarGainThroughWindows"
+   },
+   {
+    "source": 1,
+    "target": 2,
+    "value_kwh": 5725.341590309548,
+    "carrier": "room_heat",
+    "kind": "loss",
+    "label": "Building.VentilationLossInWatt"
+   },
+   {
+    "source": 2,
+    "target": 3,
+    "value_kwh": 5725.341590309548,
+    "carrier": "room_heat",
+    "kind": "loss",
+    "label": "Building.VentilationLossInWatt"
+   },
+   {
+    "source": 1,
+    "target": 4,
+    "value_kwh": 3350.594659057418,
+    "carrier": "room_heat",
+    "kind": "loss",
+    "label": "Building.TransmissionLossWindowsAndDoorsInWatt"
+   },
+   {
+    "source": 4,
+    "target": 3,
+    "value_kwh": 3350.594659057418,
+    "carrier": "room_heat",
+    "kind": "loss",
+    "label": "Building.TransmissionLossWindowsAndDoorsInWatt"
+   },
+   {
+    "source": 1,
+    "target": 5,
+    "value_kwh": 10932.951033454821,
+    "carrier": "room_heat",
+    "kind": "loss",
+    "label": "Building.TransmissionLossOpaqueInWatt"
+   },
+   {
+    "source": 5,
+    "target": 3,
+    "value_kwh": 10932.951033454821,
+    "carrier": "room_heat",
+    "kind": "loss",
+    "label": "Building.TransmissionLossOpaqueInWatt"
+   },
+   {
+    "source": 1,
+    "target": 6,
+    "value_kwh": 46.72933548721001,
+    "carrier": "room_heat",
+    "kind": "loss",
+    "label": "Building.GainsLostThroughWindowsInWatt"
+   },
+   {
+    "source": 6,
+    "target": 3,
+    "value_kwh": 46.72933548721001,
+    "carrier": "room_heat",
+    "kind": "loss",
+    "label": "Building.GainsLostThroughWindowsInWatt"
+   },
+   {
+    "source": 7,
+    "target": 1,
+    "value_kwh": 19.2518127727839,
+    "carrier": "room_heat",
+    "kind": "storage",
+    "label": "Building.ThermalMassStoredEnergyIncreaseInWattHour"
+   },
+   {
+    "source": 8,
+    "target": 1,
+    "value_kwh": 11638.534788128216,
+    "carrier": "space_heating_heat",
+    "kind": "transfer",
+    "label": "Building.HeatReceivedInWatt"
+   },
+   {
+    "source": 9,
+    "target": 1,
+    "value_kwh": 1689.5933333333332,
+    "carrier": "room_heat",
+    "kind": "transfer",
+    "label": "Building.HeatingByResidents"
+   },
+   {
+    "source": 9,
+    "target": 1,
+    "value_kwh": 2886.6655355192843,
+    "carrier": "room_heat",
+    "kind": "transfer",
+    "label": "Building.HeatingByDevices"
+   },
+   {
+    "source": 10,
+    "target": 9,
+    "value_kwh": 4658.473018468061,
+    "carrier": "electricity",
+    "kind": "metered",
+    "label": "UTSPConnector.ElectricalPowerConsumption"
+   },
+   {
+    "source": 11,
+    "target": 9,
+    "value_kwh": 1689.5933333333332,
+    "carrier": "room_heat",
+    "kind": "boundary",
+    "label": "UTSPConnector.BodyHeatToBuildingInWatt"
+   },
+   {
+    "source": 9,
+    "target": 12,
+    "value_kwh": 1771.8074829487766,
+    "carrier": "electricity",
+    "kind": "loss",
+    "label": "UTSPConnector.ApplianceElectricityNotReleasedIndoorsInWatt"
+   },
+   {
+    "source": 12,
+    "target": 3,
+    "value_kwh": 1771.8074829487766,
+    "carrier": "electricity",
+    "kind": "loss",
+    "label": "UTSPConnector.ApplianceElectricityNotReleasedIndoorsInWatt"
+   },
+   {
+    "source": 13,
+    "target": 10,
+    "value_kwh": 26315.141452439322,
+    "carrier": "electricity",
+    "kind": "metered",
+    "label": "PVSystem.ElectricityOutput"
+   },
+   {
+    "source": 0,
+    "target": 13,
+    "value_kwh": 126924.62410185781,
+    "carrier": "solar",
+    "kind": "boundary",
+    "label": "PVSystem.SolarPowerOnModulesInWatt"
+   },
+   {
+    "source": 13,
+    "target": 14,
+    "value_kwh": 100609.4826494185,
+    "carrier": "solar",
+    "kind": "loss",
+    "label": "PVSystem.ModuleAndInverterLossInWatt"
+   },
+   {
+    "source": 14,
+    "target": 3,
+    "value_kwh": 100609.4826494185,
+    "carrier": "solar",
+    "kind": "loss",
+    "label": "PVSystem.ModuleAndInverterLossInWatt"
+   },
+   {
+    "source": 10,
+    "target": 15,
+    "value_kwh": 2719.192679500523,
+    "carrier": "electricity",
+    "kind": "metered",
+    "label": "MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH"
+   },
+   {
+    "source": 16,
+    "target": 15,
+    "value_kwh": 11848.9633243938,
+    "carrier": "ambient_heat",
+    "kind": "boundary",
+    "label": "MoreAdvancedHeatPumpHPLib.ThermalPowerInputFromEnvironment"
+   },
+   {
+    "source": 10,
+    "target": 15,
+    "value_kwh": 1045.4205918452283,
+    "carrier": "electricity",
+    "kind": "metered",
+    "label": "MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW"
+   },
+   {
+    "source": 17,
+    "target": 15,
+    "value_kwh": 2.3262040514139147e-07,
+    "carrier": "cooling",
+    "kind": "transfer",
+    "label": "MoreAdvancedHeatPumpHPLib.loop MoreAdvancedHeatPumpHPLib.MassFlowOutputDHW"
+   },
+   {
+    "source": 18,
+    "target": 17,
+    "value_kwh": 1.8475904378728747,
+    "carrier": "domestic_hot_water_heat",
+    "kind": "storage",
+    "label": "DHWStorage.ThermalEnergyIncreaseInStorage"
+   },
+   {
+    "source": 17,
+    "target": 19,
+    "value_kwh": 272.41728210089065,
+    "carrier": "domestic_hot_water_heat",
+    "kind": "loss",
+    "label": "DHWStorage.StandbyHeatLoss"
+   },
+   {
+    "source": 19,
+    "target": 3,
+    "value_kwh": 272.41728210089065,
+    "carrier": "domestic_hot_water_heat",
+    "kind": "loss",
+    "label": "DHWStorage.StandbyHeatLoss"
+   },
+   {
+    "source": 17,
+    "target": 20,
+    "value_kwh": 3035.8805057504237,
+    "carrier": "domestic_hot_water_heat",
+    "kind": "boundary",
+    "label": "DHWStorage.ThermalPowerConsumptionDHW"
+   },
+   {
+    "source": 15,
+    "target": 17,
+    "value_kwh": 3306.4501976460656,
+    "carrier": "domestic_hot_water_heat",
+    "kind": "transfer",
+    "label": "DHWStorage.loop MoreAdvancedHeatPumpHPLib.MassFlowOutputDHW"
+   },
+   {
+    "source": 21,
+    "target": 22,
+    "value_kwh": 1.715006969605418,
+    "carrier": "space_heating_heat",
+    "kind": "storage",
+    "label": "SimpleHotWaterStorage.ThermalEnergyIncreaseInStorage"
+   },
+   {
+    "source": 22,
+    "target": 23,
+    "value_kwh": 670.3066021557178,
+    "carrier": "space_heating_heat",
+    "kind": "loss",
+    "label": "SimpleHotWaterStorage.StandbyHeatLoss"
+   },
+   {
+    "source": 23,
+    "target": 3,
+    "value_kwh": 670.3066021557178,
+    "carrier": "space_heating_heat",
+    "kind": "loss",
+    "label": "SimpleHotWaterStorage.StandbyHeatLoss"
+   },
+   {
+    "source": 15,
+    "target": 22,
+    "value_kwh": 12307.126383314326,
+    "carrier": "space_heating_heat",
+    "kind": "transfer",
+    "label": "SimpleHotWaterStorage.loop MoreAdvancedHeatPumpHPLib.MassFlowOutputSH"
+   },
+   {
+    "source": 22,
+    "target": 8,
+    "value_kwh": 11638.534788128214,
+    "carrier": "space_heating_heat",
+    "kind": "transfer",
+    "label": "HeatDistributionSystem.loop HeatDistributionSystem.WaterMassFlowHDS"
+   },
+   {
+    "source": 24,
+    "target": 25,
+    "value_kwh": 1090.6200000000003,
+    "carrier": "driving",
+    "kind": "boundary",
+    "label": "Car_2_22kW_Charging_Power_avg_Speed_30_kmh_0.ElectricityOutput"
+   },
+   {
+    "source": 26,
+    "target": 24,
+    "value_kwh": 1090.6200000000003,
+    "carrier": "vehicle_electricity",
+    "kind": "transfer",
+    "label": "Car_2_22kW_Charging_Power_avg_Speed_30_kmh_0.ElectricityFromCarBatteryInWatt"
+   },
+   {
+    "source": 10,
+    "target": 26,
+    "value_kwh": 1198.977451431096,
+    "carrier": "electricity",
+    "kind": "metered",
+    "label": "CarBattery_1.AcBatteryChargingPower"
+   },
+   {
+    "source": 27,
+    "target": 26,
+    "value_kwh": 1.2847315155086694,
+    "carrier": "electricity",
+    "kind": "storage",
+    "label": "CarBattery_1.StoredEnergyIncreaseInWattHour"
+   },
+   {
+    "source": 26,
+    "target": 28,
+    "value_kwh": 81.34304780313823,
+    "carrier": "electricity",
+    "kind": "loss",
+    "label": "CarBattery_1.InverterLossInWatt"
+   },
+   {
+    "source": 28,
+    "target": 3,
+    "value_kwh": 81.34304780313823,
+    "carrier": "electricity",
+    "kind": "loss",
+    "label": "CarBattery_1.InverterLossInWatt"
+   },
+   {
+    "source": 26,
+    "target": 29,
+    "value_kwh": 28.29913514346622,
+    "carrier": "electricity",
+    "kind": "loss",
+    "label": "CarBattery_1.CellLossInWatt"
+   },
+   {
+    "source": 29,
+    "target": 3,
+    "value_kwh": 28.29913514346622,
+    "carrier": "electricity",
+    "kind": "loss",
+    "label": "CarBattery_1.CellLossInWatt"
+   },
+   {
+    "source": 10,
+    "target": 30,
+    "value_kwh": 3350.318677761693,
+    "carrier": "electricity",
+    "kind": "metered",
+    "label": "Battery.ChargingPower"
+   },
+   {
+    "source": 30,
+    "target": 10,
+    "value_kwh": 2452.2190902039692,
+    "carrier": "electricity",
+    "kind": "metered",
+    "label": "Battery.DischargingPower"
+   },
+   {
+    "source": 31,
+    "target": 30,
+    "value_kwh": 11.183025430353808,
+    "carrier": "electricity",
+    "kind": "storage",
+    "label": "Battery.StoredEnergyIncreaseInWattHour"
+   },
+   {
+    "source": 30,
+    "target": 32,
+    "value_kwh": 757.0792442480231,
+    "carrier": "electricity",
+    "kind": "loss",
+    "label": "Battery.InverterLossInWatt"
+   },
+   {
+    "source": 32,
+    "target": 3,
+    "value_kwh": 757.0792442480231,
+    "carrier": "electricity",
+    "kind": "loss",
+    "label": "Battery.InverterLossInWatt"
+   },
+   {
+    "source": 30,
+    "target": 33,
+    "value_kwh": 152.203368740055,
+    "carrier": "electricity",
+    "kind": "loss",
+    "label": "Battery.CellLossInWatt"
+   },
+   {
+    "source": 33,
+    "target": 3,
+    "value_kwh": 152.203368740055,
+    "carrier": "electricity",
+    "kind": "loss",
+    "label": "Battery.CellLossInWatt"
+   },
+   {
+    "source": 34,
+    "target": 10,
+    "value_kwh": 2087.065096425117,
+    "carrier": "electricity",
+    "kind": "meter_boundary",
+    "label": "ElectricityMeter.ElectricityFromGridInWatt"
+   },
+   {
+    "source": 10,
+    "target": 35,
+    "value_kwh": 17882.043220061805,
+    "carrier": "electricity",
+    "kind": "meter_boundary",
+    "label": "ElectricityMeter.ElectricityToGridInWatt"
+   }
+  ]
+ }
+}

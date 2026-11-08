@@ -1,0 +1,5 @@
+components:
+  PVSystem:
+    config:
+      power_in_watt: 22272.28
+name: household_gas_building_sizer

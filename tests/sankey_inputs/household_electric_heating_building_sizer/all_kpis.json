@@ -1,0 +1,30 @@
+{
+ "BUI1": {
+  "Building": {
+   "Conditioned floor area (Building)": {
+    "value": 121.2,
+    "unit": "m2"
+   }
+  },
+  "Electricity Meter": {
+   "Total energy from grid (ElectricityMeter)": {
+    "value": 9134.69006231663,
+    "unit": "kWh"
+   },
+   "Total energy to grid (ElectricityMeter)": {
+    "value": 15544.568041446873,
+    "unit": "kWh"
+   }
+  },
+  "General": {
+   "Self-consumption rate of electricity": {
+    "value": 37.08314767426949,
+    "unit": "%"
+   },
+   "Self-sufficiency rate of electricity": {
+    "value": 49.01589110418379,
+    "unit": "%"
+   }
+  }
+ }
+}

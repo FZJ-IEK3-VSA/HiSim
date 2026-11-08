@@ -64,8 +64,10 @@ class TextMeasure:
 
 @dataclass(frozen=True)
 class Candidate:
-    """One possible position of a label: its box, the horizontal alignment of its lines, and its lines when they differ
-    from the label's own (a name wrapped to two lines); empty means the label's lines.
+    """One possible position of a label: its box, the alignment of its lines, and its own lines if any.
+
+    ``lines`` holds the text when it differs from the label's own (the name wrapped to two lines); empty means the
+    label's lines.
     """
 
     box: Box
@@ -153,8 +155,10 @@ class Candidates:
 
     @staticmethod
     def link(points: Sequence[Point], width: float, size: Tuple[float, float], gap: float, inside_allowed: bool) -> List[Candidate]:
-        """Return the candidates of a link's label: inside the band on its longest horizontal segment when it fits,
-        then above, below, left and right of each segment's middle, from the longest segment to the shortest.
+        """Return the candidates of a link's label, the preferred first.
+
+        First inside the band on its longest horizontal segment when it fits, then above, below, left and right of
+        each segment's middle and beside its quarter points, from the longest segment to the shortest.
         """
         result: List[Candidate] = []
         segments = sorted(zip(points, points[1:]), key=lambda s: -(abs(s[0][0] - s[1][0]) + abs(s[0][1] - s[1][1])))
@@ -272,7 +276,7 @@ class OverlapCheck:
         """Return every label/label and label/band overlap, each pair once, in label order."""
         result = []
         for index, label in enumerate(placed):
-            for other in placed[index + 1:]:
+            for other in placed[index + 1 :]:
                 if label.box.intersects(other.box):
                     result.append(Overlap("label/label", label.key, other.key))
             for key, box in bands:
@@ -289,7 +293,7 @@ class OverlapCheck:
         """
         result = []
         for index, (key_a, box_a) in enumerate(bands):
-            for key_b, box_b in bands[index + 1:]:
+            for key_b, box_b in bands[index + 1 :]:
                 if key_a == key_b:
                     continue
                 shared = set(owners.get(key_a, ())) & set(owners.get(key_b, ()))

@@ -84,41 +84,76 @@ class Metrics:
         gives ["SPF 3.87 · ambient 81 %"].
         """
         role = graph.roles[node.name]
-        heat_out, electricity, ambient, solar, other = Metrics.sums(node)
         if role is Role.PV:
-            peak_in_watt = inputs.peak_power_in_watt.get(node.name)
-            produced = -sum(f.value_kwh for f in node.flows_where(is_input=False, kind=FlowKind.LINK))
-            if not peak_in_watt:
-                return []
-            specific = Metrics.per_year(produced, inputs.run_hours) / (peak_in_watt / 1000)
-            return [f"{peak_in_watt / 1000:.1f} kWp", f"{specific:,.0f} kWh/kWp·a"]
-        if role is Role.GENERATOR:
-            if ambient > 0 and electricity > 0:
-                spf = Metrics.ratio(heat_out, electricity)
-                share = Metrics.ratio(ambient, heat_out)
-                return [f"SPF {spf:.2f} · ambient {share * 100:.0f} %"] if spf is not None and share is not None else []
-            efficiency = Metrics.ratio(heat_out, electricity + other)
-            if efficiency is None or (other == 0 and efficiency * 100 >= Metrics.TRIVIAL_EFFICIENCY_PERCENT):
-                return []
-            return [f"efficiency {efficiency * 100:.1f} %"]
-        if role is Role.SOLAR_COLLECTOR:
-            efficiency = Metrics.ratio(heat_out, solar)
-            return [f"collector efficiency {efficiency * 100:.0f} %"] if efficiency is not None else []
-        if role is Role.ELECTRIC_STORAGE:
-            charge = sum(f.value_kwh for f in node.flows_where(is_input=True, kind=FlowKind.LINK))
-            discharge = -sum(f.value_kwh for f in node.flows_where(is_input=False, kind=FlowKind.LINK))
-            round_trip = Metrics.ratio(discharge, charge)
-            return [f"round trip {round_trip * 100:.0f} %"] if round_trip is not None else []
-        if role is Role.COOLER:
-            removed = sum(f.value_kwh for f in node.flows_where(is_input=True, kind=FlowKind.LINK, carrier=lt.EnergyBalanceCarrier.COOLING.value))
-            eer = Metrics.ratio(removed, electricity)
-            return [f"EER {eer:.1f}"] if eer is not None else []
+            return Metrics.pv_lines(node, inputs)
         if role is Role.BUILDING:
-            area = inputs.kpi(Metrics.FLOOR_AREA_KPI)
-            heat = sum(f.value_kwh for f in node.flows_where(is_input=True, kind=FlowKind.LINK, carrier=lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT.value))
-            if area and heat > 0:
-                return [f"heat to the rooms {Metrics.per_year(heat, inputs.run_hours) / area:.0f} kWh/(m²·a)"]
-        return []
+            return Metrics.building_lines(node, inputs)
+        line = {
+            Role.GENERATOR: Metrics.generator_line,
+            Role.SOLAR_COLLECTOR: Metrics.collector_line,
+            Role.ELECTRIC_STORAGE: Metrics.storage_line,
+            Role.COOLER: Metrics.cooler_line,
+        }.get(role, lambda _: None)(node)
+        return [line] if line else []
+
+    @staticmethod
+    def pv_lines(node: DrawnNode, inputs: SankeyInputs) -> List[str]:
+        """Return a PV's peak power and its specific yield per year, or nothing without a realized peak power."""
+        peak_in_watt = inputs.peak_power_in_watt.get(node.name)
+        if not peak_in_watt:
+            return []
+        produced = -sum(f.value_kwh for f in node.flows_where(is_input=False, kind=FlowKind.LINK))
+        specific = Metrics.per_year(produced, inputs.run_hours) / (peak_in_watt / 1000)
+        return [f"{peak_in_watt / 1000:.1f} kWp", f"{specific:,.0f} kWh/kWp·a"]
+
+    @staticmethod
+    def building_lines(node: DrawnNode, inputs: SankeyInputs) -> List[str]:
+        """Return a building's space heating per conditioned floor area and year, or nothing without the floor area."""
+        area = inputs.kpi(Metrics.FLOOR_AREA_KPI)
+        heat = sum(f.value_kwh for f in node.flows_where(is_input=True, kind=FlowKind.LINK, carrier=lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT.value))
+        if not area or heat <= 0:
+            return []
+        return [f"heat to the rooms {Metrics.per_year(heat, inputs.run_hours) / area:.0f} kWh/(m²·a)"]
+
+    @staticmethod
+    def generator_line(node: DrawnNode) -> Optional[str]:
+        """Return a heat pump's SPF and ambient share, or another generator's efficiency (none when trivially 100 %)."""
+        heat_out, electricity, ambient, _, other = Metrics.sums(node)
+        if ambient > 0 and electricity > 0:
+            spf, share = Metrics.ratio(heat_out, electricity), Metrics.ratio(ambient, heat_out)
+            return f"SPF {spf:.2f} · ambient {share * 100:.0f} %" if spf is not None and share is not None else None
+        efficiency = Metrics.ratio(heat_out, electricity + other)
+        if efficiency is None or (other == 0 and efficiency * 100 >= Metrics.TRIVIAL_EFFICIENCY_PERCENT):
+            return None
+        return f"efficiency {efficiency * 100:.1f} %"
+
+    @staticmethod
+    def collector_line(node: DrawnNode) -> Optional[str]:
+        """Return a solar collector's efficiency: heat out over sunlight in."""
+        heat_out, _, _, solar, _ = Metrics.sums(node)
+        efficiency = Metrics.ratio(heat_out, solar)
+        return f"collector efficiency {efficiency * 100:.0f} %" if efficiency is not None else None
+
+    @staticmethod
+    def storage_line(node: DrawnNode) -> Optional[str]:
+        """Return a battery's AC round trip: discharge over charge plus the storage it drew down (less what it stored).
+
+        Over a week a battery may give back more than it took; without the storage change the round trip could read
+        194 %. Example: 16 kWh discharged from 8.3 kWh charged and 11 kWh drawn from storage is 83 %.
+        """
+        charge = sum(f.value_kwh for f in node.flows_where(is_input=True, kind=FlowKind.LINK))
+        discharge = -sum(f.value_kwh for f in node.flows_where(is_input=False, kind=FlowKind.LINK))
+        stored = sum(f.value_kwh for f in node.flows if f.kind is FlowKind.STORAGE)
+        round_trip = Metrics.ratio(discharge, charge + stored)
+        return f"round trip {round_trip * 100:.0f} %" if round_trip is not None else None
+
+    @staticmethod
+    def cooler_line(node: DrawnNode) -> Optional[str]:
+        """Return a cooler's energy efficiency ratio: heat removed from the building over electricity in."""
+        _, electricity, _, _, _ = Metrics.sums(node)
+        removed = sum(f.value_kwh for f in node.flows_where(is_input=True, kind=FlowKind.LINK, carrier=lt.EnergyBalanceCarrier.COOLING.value))
+        eer = Metrics.ratio(removed, electricity)
+        return f"EER {eer:.1f}" if eer is not None else None
 
     @staticmethod
     def results_line(graph: DrawnGraph, inputs: SankeyInputs) -> str:

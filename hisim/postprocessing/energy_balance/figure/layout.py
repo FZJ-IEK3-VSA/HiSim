@@ -13,11 +13,9 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import ClassVar, Dict, List, Mapping, Sequence, Tuple
 
-from hisim import loadtypes as lt
 from hisim.postprocessing.energy_balance.figure.geometry import Box, Direction, Side
-from hisim.postprocessing.energy_balance.figure.graph import DrawnGraph, DrawnNode, Flow, FlowKind, Role, TreeEdge
 
 
 @dataclass(frozen=True)
@@ -89,162 +87,6 @@ class Scale:
     def min_band_kwh(kwh_per_unit: float, constants: LayoutConstants) -> float:
         """Return the energy the minimum drawn band width stands for, in kWh (2 px at 30 px/u and 100 kWh/u: 6.7 kWh)."""
         return constants.min_band_px / constants.px_per_unit * kwh_per_unit
-
-
-class Orientation:
-    """The orientation table: the side of every flow of a node, from its role, the flow's kind, carrier and peer."""
-
-    #: The axis each role is drawn along when it is a root or when nothing else decides it.
-    NOMINAL_AXIS: ClassVar[Mapping[Role, Direction]] = {
-        Role.ELECTRIC_STORAGE: Direction.S,
-        Role.VEHICLE_STORAGE: Direction.S,
-    }
-    #: The compass side a role's tree connection enters by, where it is not the tail (relative to the nominal axis).
-    TREE_SIDE: ClassVar[Mapping[Role, str]] = {Role.HOT_WATER_TANK: "S", Role.HOUSEHOLD: "N"}
-    #: The compass side the losses of a building take, by rank of their value (largest first), repeating.
-    BUILDING_LOSS_SIDES: ClassVar[Tuple[str, ...]] = ("head", "N", "S")
-
-    @staticmethod
-    def nominal_axis(role: Role) -> Direction:
-        """Return the axis a role is drawn along unless its tree connection decides otherwise (east for most)."""
-        return Orientation.NOMINAL_AXIS.get(role, Direction.E)
-
-    @staticmethod
-    def sides(graph: DrawnGraph, node: DrawnNode, tree_flow: Optional[str]) -> Dict[str, Side]:
-        """Return the side of every flow of a node, by flow id.
-
-        The node's own tree connection takes the side its role names for it (the tail for most, the south side of a
-        hot-water tank); a link to the chain's next node takes the head, one from the previous the tail; every other
-        flow follows the role's row of the table. Compass sides are turned into sides relative to the role's
-        nominal axis, so a node rotated by its tree connection keeps its arrangement.
-
-        Args:
-            graph: The drawn graph (roles and chain).
-            node: The node.
-            tree_flow: The id of the node's flow by which it hangs from its anchor, None for a root.
-        """
-        role = graph.roles[node.name]
-        axis = Orientation.nominal_axis(role)
-        loss_rank = {f.flow_id: rank for rank, f in enumerate(sorted(node.flows_where(is_input=False, kind=FlowKind.LOSS), key=lambda f: (-f.magnitude_kwh, f.flow_id)))}
-        result: Dict[str, Side] = {}
-        for flow in node.flows:
-            if flow.flow_id == tree_flow:
-                where = Orientation.TREE_SIDE.get(role, "tail") if flow.is_input else "head"
-            else:
-                where = Orientation.chain_side(graph, node, flow) or Orientation.rule(graph, role, flow, loss_rank.get(flow.flow_id, 0))
-            result[flow.flow_id] = Orientation.to_side(where, axis)
-        return result
-
-    @staticmethod
-    def to_side(where: str, axis: Direction) -> Side:
-        """Turn "tail", "head" or a compass letter into a side of a trunk with the given axis."""
-        if where in ("tail", "head"):
-            return Side(where)
-        return Side.facing(Direction(where), axis)
-
-    @staticmethod
-    def chain_side(graph: DrawnGraph, node: DrawnNode, flow: Flow) -> Optional[str]:
-        """Return "head" for the link to the chain's next node, "tail" for the link from the previous one, else None."""
-        if flow.kind is not FlowKind.LINK or node.name not in graph.chain:
-            return None
-        index = graph.chain.index(node.name)
-        if not flow.is_input and index + 1 < len(graph.chain) and flow.other_end == graph.chain[index + 1]:
-            return "head"
-        if flow.is_input and index > 0 and flow.other_end == graph.chain[index - 1]:
-            return "tail"
-        return None
-
-    @staticmethod
-    def rule(graph: DrawnGraph, role: Role, flow: Flow, loss_rank: int) -> str:
-        """Return the side of one flow by its role's row: "tail", "head" or a compass letter (relative to the nominal axis).
-
-        Example: a building's largest loss goes to its head, its second to the north, its third to the south; a
-        meter's grid export goes north when the meter is the chain's root, else to its head.
-        """
-        carrier = lt.EnergyBalanceCarrier
-        link, terminal_in = flow.kind is FlowKind.LINK, flow.is_input and flow.kind is not FlowKind.LINK
-        other_role = graph.roles.get(flow.other_end)
-        if flow.kind is FlowKind.CUT:
-            return "tail"
-        if role is Role.ELECTRICITY_METER:
-            if flow.is_input:
-                if link:
-                    return "tail" if other_role is Role.PV else "S"
-                has_pv = any(f.kind is FlowKind.LINK and graph.roles.get(f.other_end) is Role.PV for f in graph.node(flow.node).flows)
-                return "N" if has_pv else "tail"
-            if not link:
-                return "N" if graph.chain and graph.chain[0] == flow.node else "head"
-            return "head" if other_role in (Role.GENERATOR, Role.CONVERTER) and flow.other_end in graph.chain else "S"
-        if role is Role.FUEL_METER:
-            return "tail" if flow.is_input else ("head" if link else "S")
-        if role is Role.PV:
-            return "head" if link else "S"
-        if role is Role.GENERATOR:
-            if flow.is_input:
-                return "tail" if link else "S"
-            if link:
-                return "head" if flow.carrier == carrier.SPACE_HEATING_HEAT.value else "N"
-            return "head" if flow.kind is FlowKind.BOUNDARY else "S"
-        if role in (Role.BUFFER, Role.DISTRIBUTION):
-            if link:
-                return "S" if flow.is_input else "head"
-            return "N" if flow.kind is FlowKind.LOSS else "S"
-        if role is Role.BUILDING:
-            return Orientation.building_rule(flow, loss_rank)
-        if role is Role.HOT_WATER_TANK:
-            if link and flow.is_input:
-                return "tail"
-            return "head" if flow.kind is FlowKind.BOUNDARY and not flow.is_input else "N"
-        if role is Role.SOLAR_COLLECTOR:
-            if flow.is_input:
-                return "S" if link else "tail"
-            return "head" if link else "N"
-        if role is Role.HOUSEHOLD:
-            if flow.is_input:
-                return "tail" if link else "S"
-            return "head" if link else "S"
-        if role is Role.ELECTRIC_STORAGE:
-            if flow.kind is FlowKind.LOSS:
-                return "E" if loss_rank == 0 else "head"
-            return "tail" if link and flow.is_input else "W"
-        if role is Role.VEHICLE_STORAGE:
-            if flow.is_input:
-                return "tail" if link else "W"
-            return "head" if link else ("E" if flow.kind is FlowKind.LOSS else "W")
-        if role is Role.COOLER:
-            if flow.is_input:
-                return "N" if not link or flow.carrier == carrier.ELECTRICITY.value else "tail"
-            return "head" if flow.kind is FlowKind.BOUNDARY or link else "S"
-        if flow.is_input:
-            return "tail" if link else ("N" if terminal_in and flow.kind is FlowKind.BOUNDARY else "S")
-        return "head" if link or flow.kind is FlowKind.BOUNDARY else "S"
-
-    @staticmethod
-    def building_rule(flow: Flow, loss_rank: int) -> str:
-        """Return the side of a building's flow: sun north, gains and storage south, losses head/north/south by rank."""
-        if flow.kind is FlowKind.LOSS:
-            return Orientation.BUILDING_LOSS_SIDES[loss_rank % len(Orientation.BUILDING_LOSS_SIDES)]
-        if flow.is_input:
-            if flow.carrier == lt.EnergyBalanceCarrier.SOLAR.value:
-                return "N"
-            return "tail" if flow.kind is FlowKind.LINK and flow.carrier == lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT.value else "S"
-        return "head" if flow.kind is FlowKind.LINK else "S"
-
-    @staticmethod
-    def order_key(flow: Flow, tree_flows: Sequence[str]) -> Tuple[int, float, str]:
-        """Return the sort key of a flow along its side: tree connection, links, terminal flows, residual last.
-
-        Within each group the larger value comes first, then the id, so the order never depends on set iteration.
-        """
-        if flow.flow_id in tree_flows:
-            group = 0
-        elif flow.kind is FlowKind.LINK:
-            group = 1
-        elif flow.kind is FlowKind.RESIDUAL:
-            group = 3
-        else:
-            group = 2
-        return group, -flow.magnitude_kwh, flow.flow_id
 
 
 @dataclass
@@ -354,15 +196,6 @@ class Branch:
         return Box.around(self.start[0] - half, self.start[1], tx + half, ty)
 
 
-@dataclass(frozen=True)
-class NodeSizes:
-    """The size inputs of one trunk: its width, the length its title block needs and its flows' attachments."""
-
-    width: float
-    title_length: float
-    attachments: Mapping[str, Attachment]
-
-
 class Sizes:
     """Computes trunk widths, lengths and the offsets of the flows along each side."""
 
@@ -418,12 +251,3 @@ class Sizes:
     def side_length(widths: Sequence[float], extras: Sequence[float], gap: float) -> float:
         """Return the trunk length a lateral side needs: a gap before, between and after its bands, plus extras."""
         return gap * (len(widths) + 1) + sum(widths) + sum(extras)
-
-
-@dataclass
-class PlacedTree:
-    """The frames of one tree, placed, and the straight bands of its tree connections."""
-
-    root: str
-    frames: Dict[str, Frame]
-    connections: Dict[int, Tuple[Tuple[float, float], Tuple[float, float]]]

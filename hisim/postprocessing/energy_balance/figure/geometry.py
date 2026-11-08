@@ -129,22 +129,12 @@ class Box:
     def intersects(self, other: "Box") -> bool:
         """Return whether the two boxes share an area; boxes that only touch along an edge do not."""
         touch = Box.TOUCH_IN_UNITS
-        return (
-            self.x0 < other.x1 - touch
-            and other.x0 < self.x1 - touch
-            and self.y0 < other.y1 - touch
-            and other.y0 < self.y1 - touch
-        )
+        return self.x0 < other.x1 - touch and other.x0 < self.x1 - touch and self.y0 < other.y1 - touch and other.y0 < self.y1 - touch
 
     def contains(self, other: "Box") -> bool:
         """Return whether the other box lies completely inside this one (edges included)."""
         touch = Box.TOUCH_IN_UNITS
-        return (
-            self.x0 <= other.x0 + touch
-            and self.y0 <= other.y0 + touch
-            and other.x1 <= self.x1 + touch
-            and other.y1 <= self.y1 + touch
-        )
+        return self.x0 <= other.x0 + touch and self.y0 <= other.y0 + touch and other.x1 <= self.x1 + touch and other.y1 <= self.y1 + touch
 
     def inflated(self, margin: float) -> "Box":
         """Return the box grown by ``margin`` u on every side (shrunk for a negative margin)."""

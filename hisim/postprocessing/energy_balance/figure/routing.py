@@ -128,14 +128,23 @@ class Router:
 
     @staticmethod
     def is_clear(points: Sequence[Point], request: RouteRequest, obstacles: Sequence[Obstacle], clearance: float) -> bool:
-        """Return whether a route's band crosses no obstacle and keeps ``clearance`` from those of other nodes."""
+        """Return whether a route's band crosses no obstacle and keeps ``clearance`` from all it may not touch."""
         for box in Router.segment_boxes(points, request.width):
             for obstacle in obstacles:
-                own = bool(set(obstacle.nodes) & set(request.nodes))
-                margin = 0.0 if own else clearance
+                margin = 0.0 if Router.may_touch(obstacle, request) else clearance
                 if box.inflated(margin).intersects(obstacle.box):
                     return False
         return True
+
+    @staticmethod
+    def may_touch(obstacle: Obstacle, request: RouteRequest) -> bool:
+        """Return whether a route may run right beside an obstacle: a trunk or a band of one of the route's two nodes.
+
+        A route starts and ends on its nodes' trunks, and two bands of the same nodes are stacked on one side with
+        one seam; a branch (a terminal flow) keeps the clearance even on the route's own node, so its label has room.
+        """
+        own = bool(set(obstacle.nodes) & set(request.nodes))
+        return own and not obstacle.key.startswith("branch:")
 
     @staticmethod
     def corner_radii(points: Sequence[Point], radius: float, min_radius: float) -> Optional[Tuple[float, ...]]:
@@ -198,11 +207,11 @@ class Router:
             radii = Router.corner_radii(points, radius, constants.min_radius)
             if radii is not None and Router.is_clear(points, request, obstacles, constants.clearance):
                 return Route(request.link_id, tuple(points), request.width, shape, radii)
-        points = GridSearch.search(request, obstacles, bounds, lead, constants)
-        if points is not None and Router.is_orthogonal(points):
-            radii = Router.corner_radii(points, radius, constants.min_radius)
-            if radii is not None and Router.is_clear(points, request, obstacles, constants.clearance * 0.5):
-                return Route(request.link_id, tuple(points), request.width, "routed", radii)
+        found = GridSearch.search(request, obstacles, bounds, lead, constants)
+        if found is not None and Router.is_orthogonal(found):
+            radii = Router.corner_radii(found, radius, constants.min_radius)
+            if radii is not None and Router.is_clear(found, request, obstacles, constants.clearance * 0.5):
+                return Route(request.link_id, tuple(found), request.width, "routed", radii)
         return Route(request.link_id, (request.start.point, request.end.point), request.width, "failed", ())
 
 
@@ -241,14 +250,15 @@ class GridSearch:
         return GridSearch.attach_ends(request, corners)
 
     @staticmethod
-    def blocked_cells(request: RouteRequest, obstacles: Sequence[Obstacle], origin: Point, size: Tuple[int, int], constants: LayoutConstants) -> Dict[Tuple[int, int], bool]:
+    def blocked_cells(
+        request: RouteRequest, obstacles: Sequence[Obstacle], origin: Point, size: Tuple[int, int], constants: LayoutConstants
+    ) -> Dict[Tuple[int, int], bool]:
         """Return the grid cells a band of the request's width may not centre on, as a mapping cell -> True."""
         blocked: Dict[Tuple[int, int], bool] = {}
         step = constants.grid
         half = request.width / 2
         for obstacle in obstacles:
-            own = bool(set(obstacle.nodes) & set(request.nodes))
-            box = obstacle.box.inflated(half + (0.0 if own else constants.clearance))
+            box = obstacle.box.inflated(half + (0.0 if Router.may_touch(obstacle, request) else constants.clearance))
             i0 = max(0, int((box.x0 - origin[0]) / step) - 1)
             i1 = min(size[0] - 1, int((box.x1 - origin[0]) / step) + 1)
             j0 = max(0, int((box.y0 - origin[1]) / step) - 1)
@@ -263,7 +273,9 @@ class GridSearch:
         return blocked
 
     @staticmethod
-    def astar(blocked: Dict[Tuple[int, int], bool], start: Tuple[int, int], goal: Tuple[int, int], first_heading: int, last_heading: int, bend_steps: float) -> Optional[List[Tuple[int, int]]]:
+    def astar(
+        blocked: Dict[Tuple[int, int], bool], start: Tuple[int, int], goal: Tuple[int, int], first_heading: int, last_heading: int, bend_steps: float
+    ) -> Optional[List[Tuple[int, int]]]:
         """Return the cheapest cell path from start to goal, or None.
 
         A state is a cell and a heading (an index into the counter-clockwise compass order); a move goes one cell
@@ -318,7 +330,7 @@ class GridSearch:
         points = [request.start.point, *corners]
         if len(points) >= 3:
             (xa, ya), (xb, yb) = points[-2], points[-1]
-            last_horizontal = abs(ya - yb) < 1e-9 and abs(xa - xb) > 1e-9
+            last_horizontal = abs(xa - xb) > 1e-9 >= abs(ya - yb)
             if last_horizontal == d1.is_horizontal:
                 if last_horizontal:
                     points[-2], points[-1] = (xa, end[1]), (xb, end[1])

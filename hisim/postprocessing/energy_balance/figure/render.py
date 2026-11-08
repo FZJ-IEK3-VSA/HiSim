@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import textwrap
 from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Sequence, Tuple
 
@@ -37,6 +38,9 @@ class SankeyFigure:
     #: Inches above the canvas for the title and below it for the caption.
     TITLE_IN: ClassVar[float] = 0.55
     CAPTION_IN: ClassVar[float] = 0.7
+    #: The height of one caption line, in inches, and the mean width of a caption character, in px.
+    CAPTION_LINE_IN: ClassVar[float] = 0.19
+    CAPTION_PX_PER_CHARACTER: ClassVar[float] = 7.6
     #: Points sampled along a rounded corner.
     CORNER_SAMPLES: ClassVar[int] = 16
     #: The file names written into the output directory.
@@ -48,10 +52,12 @@ class SankeyFigure:
         canvas = layout.canvas
         width_in = canvas.width * constants.px_per_unit / constants.dpi
         axes_in = canvas.height * constants.px_per_unit / constants.dpi
-        height_in = SankeyFigure.TITLE_IN + axes_in + SankeyFigure.CAPTION_IN
+        caption = SankeyFigure.wrap_caption(layout.caption, width_in * constants.dpi)
+        caption_in = SankeyFigure.CAPTION_IN + max(0, len(caption) - 2) * SankeyFigure.CAPTION_LINE_IN
+        height_in = SankeyFigure.TITLE_IN + axes_in + caption_in
         figure = Figure(figsize=(width_in, height_in), dpi=constants.dpi)
         FigureCanvasAgg(figure)
-        axes = figure.add_axes((0.0, SankeyFigure.CAPTION_IN / height_in, 1.0, axes_in / height_in))
+        axes = figure.add_axes((0.0, caption_in / height_in, 1.0, axes_in / height_in))
         axes.set_xlim(canvas.x0, canvas.x1)
         axes.set_ylim(canvas.y0, canvas.y1)
         axes.axis("off")
@@ -72,11 +78,32 @@ class SankeyFigure:
             x = {"left": label.box.x0, "right": label.box.x1}.get(label.align, label.box.centre[0])
             for k, line in enumerate(label.block.lines):
                 y = label.box.y1 - (k + 0.5) * line_height
-                axes.text(x, y, line, ha=label.align, va="center", fontsize=label.block.font_pt, color=label.block.color,
-                          fontweight="bold" if k < label.block.bold_lines else "normal", zorder=6)
+                axes.text(
+                    x,
+                    y,
+                    line,
+                    ha=label.align,
+                    va="center",
+                    fontsize=label.block.font_pt,
+                    color=label.block.color,
+                    fontweight="bold" if k < label.block.bold_lines else "normal",
+                    zorder=6,
+                )
         figure.text(0.5, 1 - 0.28 / height_in, layout.title, ha="center", va="center", fontsize=14)
-        figure.text(0.005, 0.08 / height_in, "\n".join(layout.caption), fontsize=9, color="#555555", ha="left", va="bottom", linespacing=1.5)
+        figure.text(0.005, 0.08 / height_in, "\n".join(caption), fontsize=9, color="#555555", ha="left", va="bottom", linespacing=1.5)
         return figure
+
+    @staticmethod
+    def wrap_caption(lines: Sequence[str], width_px: float) -> List[str]:
+        """Return the caption lines wrapped to the figure's width (9 pt DejaVu Sans averages about 7.5 px a character).
+
+        Example: a 300-character line on a 1,500 px wide figure becomes two lines of at most 197 characters.
+        """
+        characters = max(40, int(width_px / SankeyFigure.CAPTION_PX_PER_CHARACTER))
+        wrapped: List[str] = []
+        for line in lines:
+            wrapped.extend(textwrap.wrap(line, characters) or [""])
+        return wrapped
 
     @staticmethod
     def link_width(layout: Layout, link_id: int) -> float:
@@ -238,14 +265,16 @@ class LayoutFile:
                 for name, frame in geometry.frames.items()
             ],
             "flows": [
-                {"id": key, "side": a.side.value, "offset": r(a.offset), "width": r(a.width), "inflated": a.inflated}
-                for key, a in sorted(geometry.attachments.items())
+                {"id": key, "side": a.side.value, "offset": r(a.offset), "width": r(a.width), "inflated": a.inflated} for key, a in sorted(geometry.attachments.items())
             ],
             "connectors": [
                 {"link": layout.graph.links[k].label, "shape": route.shape, "points": [[r(x), r(y)] for x, y in route.points]}
                 for k, route in sorted(layout.routes.items())
             ],
-            "labels": [{"key": label.key, "box": [r(label.box.x0), r(label.box.y0), r(label.box.x1), r(label.box.y1)], "lines": list(label.block.lines)} for label in layout.labels],
+            "labels": [
+                {"key": label.key, "box": [r(label.box.x0), r(label.box.y0), r(label.box.x1), r(label.box.y1)], "lines": list(label.block.lines)}
+                for label in layout.labels
+            ],
             "overlaps": [{"kind": o.kind, "first": o.first, "second": o.second} for o in layout.overlaps],
             "faults": [{"kind": f.kind, "message": f.message} for f in layout.faults],
         }

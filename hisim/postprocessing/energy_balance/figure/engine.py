@@ -10,7 +10,7 @@ every process.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim.postprocessing.energy_balance.figure.geometry import Box
 from hisim.postprocessing.energy_balance.figure.graph import DrawnGraph, Flow, FlowKind, GraphBuilder
@@ -69,12 +69,19 @@ class Layout:
     rounds: int = 0
     inflated: List[str] = field(default_factory=list)
 
+    @property
+    def nothing_to_draw(self) -> bool:
+        """Whether the view has no drawn node (a run that declares no energy port); such a run gets no figure."""
+        return not self.graph.nodes
+
 
 class LayoutEngine:
     """Computes the layout of one run's ``overall`` view."""
 
     #: Names are wrapped to lines of this many characters in the second set of label candidates.
     WRAP_CHARACTERS: int = 18
+    #: Slide steps a further tree moves away when a route to or from it failed.
+    ROUTE_SLIDE_STEPS: int = 2
 
     @staticmethod
     def run(inputs: SankeyInputs, constants: Optional[LayoutConstants] = None, style: Optional[SankeyStyle] = None) -> Layout:
@@ -94,7 +101,9 @@ class LayoutEngine:
         measure = TextMeasure(constants)
         styles = {n.name: style.node_style(n.name, n.class_name, graph.roles[n.name]) for n in graph.nodes}
         titles = LayoutEngine.title_blocks(graph, inputs, styles, constants)
-        link_blocks = {link.link_id: LayoutEngine.link_block(graph, link.link_id, style, kwh_per_unit, min_band_kwh, constants) for link in graph.links}
+        link_blocks = {
+            link.link_id: LayoutEngine.link_block(graph, link.link_id, style, inputs.class_of, (kwh_per_unit, min_band_kwh, constants)) for link in graph.links
+        }
         pass_inputs = PassInputs(
             kwh_per_unit=kwh_per_unit,
             min_band_kwh=min_band_kwh,
@@ -105,8 +114,6 @@ class LayoutEngine:
         )
         adjustments = Adjustments()
         faults: List[Fault] = []
-        if not graph.nodes:
-            faults.append(Fault("empty", "the overall view has no component, meter or undeclared node to draw"))
         layout: Optional[Layout] = None
         for growth_round in range(constants.max_growth_rounds + 1):
             geometry, placement_faults = LayoutEngine.place(graph, pass_inputs, adjustments)
@@ -115,7 +122,11 @@ class LayoutEngine:
             specs = LayoutEngine.label_specs(graph, inputs, geometry, routes, titles, link_blocks, style, measure, pass_inputs)
             labels = LabelPlacer.place(specs, bands)
             overlaps = OverlapCheck.labels(labels, bands) + OverlapCheck.bands(bands, owners)
-            route_faults = [Fault("route", f"no clear route for link {graph.links[k].label!r} from {graph.links[k].source} to {graph.links[k].target}") for k, r in routes.items() if r.shape == "failed"]
+            route_faults = [
+                Fault("route", f"no clear route for link {graph.links[k].label!r} from {graph.links[k].source} to {graph.links[k].target}")
+                for k, r in routes.items()
+                if r.shape == "failed"
+            ]
             layout = Layout(
                 title=f"{inputs.title}: energy flows over the run",
                 graph=graph,
@@ -132,9 +143,10 @@ class LayoutEngine:
                 rounds=growth_round,
                 inflated=sorted(a.flow_id.split("@", 1)[0] for a in geometry.attachments.values() if a.inflated),
             )
-            if not overlaps or growth_round == constants.max_growth_rounds:
+            if (not overlaps and not route_faults) or growth_round == constants.max_growth_rounds:
                 break
             LayoutEngine.grow(labels, overlaps, adjustments, constants)
+            LayoutEngine.slide_for_routes(graph, geometry, routes, adjustments)
         assert layout is not None  # the loop runs at least once
         if layout.overlaps:
             layout.faults.append(Fault("overlap", f"{len(layout.overlaps)} overlaps left after {constants.max_growth_rounds} growth rounds"))
@@ -227,11 +239,17 @@ class LayoutEngine:
         return Metrics.format_kwh(flow.value_kwh) + (" †" if flow.magnitude_kwh < min_band_kwh else "")
 
     @staticmethod
-    def link_block(graph: DrawnGraph, link_id: int, style: SankeyStyle, kwh_per_unit: float, min_band_kwh: float, constants: LayoutConstants) -> TextBlock:
+    def owner_class(flow: Flow, class_of: Mapping[str, str]) -> str:
+        """Return the class of the component that owns a flow's port (named by the label's first part), "" if unknown."""
+        return class_of.get(flow.label.split(".", 1)[0], "")
+
+    @staticmethod
+    def link_block(graph: DrawnGraph, link_id: int, style: SankeyStyle, class_of: Mapping[str, str], pass_constants: Tuple[float, float, LayoutConstants]) -> TextBlock:
         """Return a link's label: its display name (from the source's end) and its value, white and bold."""
+        kwh_per_unit, min_band_kwh, constants = pass_constants
         link = graph.links[link_id]
         flow = next(f for f in graph.node(link.source).flows if f.link_id == link_id)
-        lines = tuple(style.flow_name(flow).split("\n"))
+        lines = tuple(style.flow_name(flow, LayoutEngine.owner_class(flow, class_of)).split("\n"))
         return TextBlock((*lines, LayoutEngine.value_text(flow, kwh_per_unit, min_band_kwh)), constants.font_pt, len(lines) + 1, "white")
 
     @staticmethod
@@ -253,7 +271,11 @@ class LayoutEngine:
         for node in graph.nodes:
             frame = geometry.frames[node.name]
             block = titles[node.name]
-            specs.append(LabelSpec(f"title:{node.name}", block, tuple(Candidates.title(frame, measure.size(block), gap)), (f"trunk:{node.name}",), 1e9, False, f"length:{node.name}"))
+            specs.append(
+                LabelSpec(
+                    f"title:{node.name}", block, tuple(Candidates.title(frame, measure.size(block), gap)), (f"trunk:{node.name}",), 1e9, False, f"length:{node.name}"
+                )
+            )
             for flow in node.flows:
                 if flow.kind in (FlowKind.LINK, FlowKind.CUT):
                     continue
@@ -276,7 +298,11 @@ class LayoutEngine:
                 grows = f"length:{link.source}"
             width = geometry.link_width(link.link_id)
             candidates = Candidates.link(points, width, measure.size(block), gap, inside_allowed=True)
-            inside = bool(candidates) and Box.around(points[0][0], points[0][1], points[-1][0], points[-1][1]).inflated(width).contains(candidates[0].box) and LayoutEngine.inside_fits(width, measure.size(block), gap)
+            inside = (
+                bool(candidates)
+                and Box.around(points[0][0], points[0][1], points[-1][0], points[-1][1]).inflated(width).contains(candidates[0].box)
+                and LayoutEngine.inside_fits(width, measure.size(block), gap)
+            )
             exempt = keys + (f"trunk:{link.source}", f"trunk:{link.target}") if inside else ()
             specs.append(LabelSpec(f"link:{link.link_id}", block, tuple(candidates), exempt, width, inside, grows))
         return specs
@@ -287,10 +313,12 @@ class LayoutEngine:
         return width >= size[1] + gap
 
     @staticmethod
-    def terminal_spec(graph: DrawnGraph, inputs: SankeyInputs, geometry: Geometry, flow: Flow, style: SankeyStyle, measure: TextMeasure, pass_inputs: PassInputs) -> LabelSpec:
+    def terminal_spec(
+        graph: DrawnGraph, inputs: SankeyInputs, geometry: Geometry, flow: Flow, style: SankeyStyle, measure: TextMeasure, pass_inputs: PassInputs
+    ) -> LabelSpec:
         """Return the label of a terminal flow: name and value, red with a reason for a residual of a faulty node."""
         constants = pass_inputs.constants
-        name = style.flow_name(flow)
+        name = style.flow_name(flow, LayoutEngine.owner_class(flow, inputs.class_of))
         value = LayoutEngine.value_text(flow, pass_inputs.kwh_per_unit, pass_inputs.min_band_kwh)
         color = "#1a1a1a"
         lines: Tuple[str, ...] = (*name.split("\n"), value)
@@ -300,7 +328,7 @@ class LayoutEngine:
                 color = "#c62828"
                 lines = (*name.split("\n"), reason, value)
         block = TextBlock(lines, constants.font_pt, 0, color)
-        wrapped = TextBlock((*Candidates.wrapped(name, LayoutEngine.WRAP_CHARACTERS).split("\n"), *lines[len(name.split("\n")):]), constants.font_pt, 0, color)
+        wrapped = TextBlock((*Candidates.wrapped(name, LayoutEngine.WRAP_CHARACTERS).split("\n"), *lines[len(name.split("\n")) :]), constants.font_pt, 0, color)
         branch = geometry.branches[flow.flow_id]
         candidates = Candidates.terminal(branch, [(measure.size(block), block.lines), (measure.size(wrapped), wrapped.lines)], constants.label_gap)
         del graph
@@ -333,6 +361,24 @@ class LayoutEngine:
                 Adjustments.add(adjustments.connection, key, constants.grow)
             else:
                 Adjustments.add(adjustments.length, key, constants.grow)
+
+    @staticmethod
+    def slide_for_routes(graph: DrawnGraph, geometry: Geometry, routes: Dict[int, Route], adjustments: Adjustments) -> None:
+        """Slide the further tree at either end of every failed route two steps further away from the chain.
+
+        A route between two trees most often fails for want of a corridor between them; moving the further tree
+        away opens one. A failed route inside the chain's tree moves nothing.
+        """
+        first_root = geometry.order[0] if geometry.order else ""
+        for link_id, route in sorted(routes.items()):
+            if route.shape != "failed":
+                continue
+            link = graph.links[link_id]
+            for node in (link.source, link.target):
+                root = geometry.tree_of[node]
+                if root != first_root:
+                    adjustments.tree_slide[root] = adjustments.tree_slide.get(root, 0) + LayoutEngine.ROUTE_SLIDE_STEPS
+                    break
 
     @staticmethod
     def canvas(bands: Sequence[Tuple[str, Box]], labels: Sequence[PlacedLabel], constants: LayoutConstants) -> Box:

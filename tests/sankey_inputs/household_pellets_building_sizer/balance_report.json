@@ -1,0 +1,49 @@
+{
+ "schema": "hisim.energy_balance/5",
+ "seconds_per_timestep": 900,
+ "timesteps": 35040,
+ "verdict": "closes",
+ "undeclared": [],
+ "components": [
+  {
+   "component": "Building",
+   "class": "Building",
+   "verdict": "closes"
+  },
+  {
+   "component": "UTSPConnector",
+   "class": "UtspLpgConnector",
+   "verdict": "closes"
+  },
+  {
+   "component": "PVSystem",
+   "class": "PVSystem",
+   "verdict": "closes"
+  },
+  {
+   "component": "ConventionalPelletBoiler",
+   "class": "GenericBoiler",
+   "verdict": "closes"
+  },
+  {
+   "component": "DHWStorage",
+   "class": "SimpleDHWStorage",
+   "verdict": "closes"
+  },
+  {
+   "component": "SimpleHotWaterStorage",
+   "class": "SimpleHotWaterStorage",
+   "verdict": "closes"
+  },
+  {
+   "component": "HeatDistributionSystem",
+   "class": "HeatDistribution",
+   "verdict": "closes"
+  },
+  {
+   "component": "Battery",
+   "class": "Battery",
+   "verdict": "closes"
+  }
+ ]
+}

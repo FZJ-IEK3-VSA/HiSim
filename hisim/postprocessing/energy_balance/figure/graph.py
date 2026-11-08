@@ -112,11 +112,7 @@ class DrawnNode:
 
     def flows_where(self, *, is_input: bool, kind: Optional[FlowKind] = None, carrier: Optional[str] = None) -> List[Flow]:
         """Return the node's flows of one direction, optionally only of one kind and one carrier, in order."""
-        return [
-            flow
-            for flow in self.flows
-            if flow.is_input == is_input and (kind is None or flow.kind is kind) and (carrier is None or flow.carrier == carrier)
-        ]
+        return [flow for flow in self.flows if flow.is_input == is_input and (kind is None or flow.kind is kind) and (carrier is None or flow.carrier == carrier)]
 
     @property
     def throughput_kwh(self) -> float:
@@ -219,7 +215,7 @@ class GraphBuilder:
                 residuals[name] = residual
             nodes.append(DrawnNode(name, kind_of[name], inputs.class_of.get(name, ""), tuple(flows)))
         graph = DrawnGraph(tuple(nodes), tuple(links), residual_kwh_of=residuals)
-        roles = {node.name: Roles.of(node, graph) for node in graph.nodes}
+        roles = {node.name: Roles.of(node) for node in graph.nodes}
         graph = replace(graph, roles=roles)
         chain = Chains.main_chain(graph)
         graph = replace(graph, chain=chain)
@@ -278,7 +274,8 @@ class GraphBuilder:
         becomes one cut input of 26,315 kWh.
         """
         solar = lt.EnergyBalanceCarrier.SOLAR.value
-        produces_electricity = any(not f.is_input and f.carrier == lt.EnergyBalanceCarrier.ELECTRICITY.value for f in flows)
+        # A collector's pump loss is electricity too; only electricity delivered to a drawn node makes a PV.
+        produces_electricity = any(not f.is_input and f.kind is FlowKind.LINK and f.carrier == lt.EnergyBalanceCarrier.ELECTRICITY.value for f in flows)
         solar_terminals = [f for f in flows if f.carrier == solar and f.kind is not FlowKind.LINK]
         if not produces_electricity or not any(f.is_input for f in solar_terminals):
             return list(flows)
@@ -309,51 +306,39 @@ class Roles:
     """Decides the role of a drawn node from its kind and the carriers of its flows."""
 
     @staticmethod
-    def of(node: DrawnNode, graph: DrawnGraph) -> Role:
+    def of(node: DrawnNode) -> Role:
         """Return the role of a node: the first row of the role table whose criterion matches.
 
         Example: a meter with electricity is the ``ELECTRICITY_METER``; a component with a storage flow of hot-water
         heat is the ``HOT_WATER_TANK``; anything no row matches is a ``CONVERTER``.
         """
-        del graph  # the criteria read the node's own flows only; the graph is passed for future criteria
         carrier = lt.EnergyBalanceCarrier
-        heat = GraphBuilder.HEAT_CARRIERS
-        ins = [f for f in node.flows if f.is_input]
+        heat = set(GraphBuilder.HEAT_CARRIERS)
         outs = [f for f in node.flows if not f.is_input]
-        consumes = {f.carrier for f in ins}
+        consumes = {f.carrier for f in node.flows if f.is_input}
         link_out = {f.carrier for f in outs if f.kind is FlowKind.LINK}
-        link_in = {f.carrier for f in ins if f.kind is FlowKind.LINK}
+        link_in = {f.carrier for f in node.flows if f.is_input and f.kind is FlowKind.LINK}
         stored = {f.carrier for f in node.flows if f.kind is FlowKind.STORAGE}
-        if node.kind == NodeKind.METER.value:
-            electric = any(f.carrier == carrier.ELECTRICITY.value for f in node.flows)
-            return Role.ELECTRICITY_METER if electric else Role.FUEL_METER
-        if carrier.SOLAR.value in consumes and carrier.ELECTRICITY.value in link_out:
-            return Role.PV
-        if carrier.SOLAR.value in consumes and link_out & set(heat):
-            return Role.SOLAR_COLLECTOR
-        if carrier.VEHICLE_ELECTRICITY.value in {f.carrier for f in outs}:
-            return Role.VEHICLE_STORAGE
-        if carrier.VEHICLE_ELECTRICITY.value in consumes:
-            return Role.VEHICLE
-        if stored and Roles.exchanges_electricity_with_one_node(node):
-            return Role.ELECTRIC_STORAGE
-        if carrier.ELECTRICITY.value in consumes and carrier.ROOM_HEAT.value in link_out:
-            return Role.HOUSEHOLD
-        if carrier.COOLING.value in link_in and any(f.carrier == carrier.AMBIENT_HEAT.value and f.kind is FlowKind.BOUNDARY for f in outs):
-            return Role.COOLER
-        dhw = carrier.DOMESTIC_HOT_WATER_HEAT.value
-        if dhw in stored or any(f.carrier == dhw and f.kind is FlowKind.BOUNDARY for f in outs):
-            return Role.HOT_WATER_TANK
-        space = carrier.SPACE_HEATING_HEAT.value
-        if space in stored and space in link_in and space in link_out:
-            return Role.BUFFER
-        if link_in & {space, carrier.ROOM_HEAT.value} and not (link_out & set(heat)):
-            return Role.BUILDING
-        if not stored and any(c in heat and c in link_out for c in link_in):
-            return Role.DISTRIBUTION
-        if link_out & set(heat) and any(c not in heat for c in consumes):
-            return Role.GENERATOR
-        return Role.CONVERTER
+        boundary_out = {f.carrier for f in outs if f.kind is FlowKind.BOUNDARY}
+        is_meter = node.kind == NodeKind.METER.value
+        space, dhw = carrier.SPACE_HEATING_HEAT.value, carrier.DOMESTIC_HOT_WATER_HEAT.value
+        criteria = (
+            (Role.ELECTRICITY_METER, is_meter and any(f.carrier == carrier.ELECTRICITY.value for f in node.flows)),
+            (Role.FUEL_METER, is_meter),
+            (Role.PV, carrier.SOLAR.value in consumes and carrier.ELECTRICITY.value in link_out),
+            (Role.SOLAR_COLLECTOR, carrier.SOLAR.value in consumes and bool(link_out & heat)),
+            (Role.VEHICLE_STORAGE, carrier.VEHICLE_ELECTRICITY.value in {f.carrier for f in outs}),
+            (Role.VEHICLE, carrier.VEHICLE_ELECTRICITY.value in consumes),
+            (Role.ELECTRIC_STORAGE, bool(stored) and Roles.exchanges_electricity_with_one_node(node)),
+            (Role.HOUSEHOLD, carrier.ELECTRICITY.value in consumes and carrier.ROOM_HEAT.value in link_out),
+            (Role.COOLER, carrier.COOLING.value in link_in and carrier.AMBIENT_HEAT.value in boundary_out),
+            (Role.HOT_WATER_TANK, dhw in stored or dhw in boundary_out),
+            (Role.BUFFER, space in stored and space in link_in and space in link_out),
+            (Role.BUILDING, bool(link_in & {space, carrier.ROOM_HEAT.value}) and not link_out & heat),
+            (Role.DISTRIBUTION, not stored and any(c in heat and c in link_out for c in link_in)),
+            (Role.GENERATOR, bool(link_out & heat) and any(c not in heat for c in consumes)),
+        )
+        return next((role for role, matches in criteria if matches), Role.CONVERTER)
 
     @staticmethod
     def exchanges_electricity_with_one_node(node: DrawnNode) -> bool:
@@ -429,8 +414,8 @@ class Trees:
         """Return the trees of the graph in placement order.
 
         The chain is the first tree's spine. Every other node hangs from the source of its largest input link once
-        that source hangs somewhere (ties: carrier rank, then name); a PV hangs upstream in front of the node its
-        largest output feeds. Nodes left over start a further tree: a meter first (largest throughput), else the
+        that source hangs somewhere (ties: carrier rank, then name); a PV, and any other node without an input link
+        but a collector, hangs upstream in front of the node its largest output feeds. Nodes left over start a further tree: a meter first (largest throughput), else the
         node with the largest throughput.
         """
         trees: List[Tree] = []
@@ -452,8 +437,12 @@ class Trees:
         if graph.chain and root == graph.chain[0]:
             for anchor, placed in zip(graph.chain, graph.chain[1:]):
                 link = min(
-                    (graph.links[f.link_id] for f in graph.node(placed).flows_where(is_input=True, kind=FlowKind.LINK) if f.other_end == anchor and f.link_id is not None),
-                    key=lambda l: (Chains.carrier_rank(l.carrier), -l.value_kwh),
+                    (
+                        graph.links[f.link_id]
+                        for f in graph.node(placed).flows_where(is_input=True, kind=FlowKind.LINK)
+                        if f.other_end == anchor and f.link_id is not None
+                    ),
+                    key=lambda candidate: (Chains.carrier_rank(candidate.carrier), -candidate.value_kwh),
                 )
                 edges.append(TreeEdge(anchor, placed, link.link_id))
                 attached.append(placed)
@@ -474,7 +463,8 @@ class Trees:
     def hanging_edge(graph: DrawnGraph, node: DrawnNode, attached: Sequence[str]) -> Optional[TreeEdge]:
         """Return the edge by which a node hangs from an attached node now, or None when it cannot hang yet."""
         role = graph.roles[node.name]
-        if role is Role.PV:
+        is_source = not node.flows_where(is_input=True, kind=FlowKind.LINK)
+        if role is Role.PV or (is_source and role is not Role.SOLAR_COLLECTOR):
             outputs = node.flows_where(is_input=False, kind=FlowKind.LINK)
             if outputs:
                 best = max(outputs, key=lambda f: (f.magnitude_kwh, f.other_end))

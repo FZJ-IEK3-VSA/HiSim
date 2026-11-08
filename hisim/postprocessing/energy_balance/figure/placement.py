@@ -14,13 +14,13 @@ from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim.postprocessing.energy_balance.figure.geometry import Box, Direction, Side
 from hisim.postprocessing.energy_balance.figure.graph import DrawnGraph, DrawnNode, FlowKind, Role, Tree, TreeEdge
+from hisim.postprocessing.energy_balance.figure.orientation import Orientation
 from hisim.postprocessing.energy_balance.figure.layout import (
     Adjustments,
     Attachment,
     Branch,
     Frame,
     LayoutConstants,
-    Orientation,
     Sizes,
 )
 
@@ -187,7 +187,7 @@ class Placement:
         tree_flows = list(tree_flow.values())
         widths = {f.flow_id: Sizes.drawn_width(f.value_kwh, pass_inputs.kwh_per_unit, pass_inputs.min_band_kwh) for f in node.flows}
         by_side: Dict[Side, List[str]] = {side: [] for side in Side}
-        for flow in sorted(node.flows, key=lambda f: Orientation.order_key(f, tree_flows)):
+        for flow in sorted(node.flows, key=lambda f: Orientation.order_key(f, graph, tree_flows)):
             by_side[sides[flow.flow_id]].append(flow.flow_id)
         input_of = {f.flow_id: f.is_input for f in node.flows}
         sum_in = sum(widths[f][0] for f in widths if input_of[f])
@@ -215,7 +215,6 @@ class Placement:
                 offsets = Sizes.lateral_offsets([widths[f][0] for f in ids], [adjustments.gap_before.get(f, 0.0) for f in ids], constants.gap, is_input, length)
                 for flow_id, offset in zip(ids, offsets):
                     attachments[flow_id] = Attachment(Placement.attachment_key(node, flow_id), side, offset, *widths[flow_id])
-        del graph  # the graph is part of the signature for symmetry with the other steps
         return (length, width), {Placement.attachment_key(node, f): a for f, a in attachments.items()}
 
     @staticmethod
@@ -347,7 +346,7 @@ class Collisions:
         footprints = {node: geometry.boxes_of(node, constants) for node in geometry.order}
         result: List[Collision] = []
         for i, first in enumerate(geometry.order):
-            for second in geometry.order[i + 1:]:
+            for second in geometry.order[i + 1 :]:
                 for key_a, box_a in footprints[first]:
                     for key_b, box_b in footprints[second]:
                         if Collisions.exempt(key_a, key_b, first, second, geometry):
@@ -365,7 +364,7 @@ class Collisions:
             if key.startswith("link:") and other.startswith("trunk:"):
                 link_id = int(key.split(":", 1)[1])
                 edge = next((e for e in geometry.edge_of.values() if e.link_id == link_id), None)
-                if edge is not None and other[len("trunk:"):] in (edge.anchor, edge.placed):
+                if edge is not None and other[len("trunk:") :] in (edge.anchor, edge.placed):
                     return True
         del first, second  # the nodes are implied by the keys
         return False

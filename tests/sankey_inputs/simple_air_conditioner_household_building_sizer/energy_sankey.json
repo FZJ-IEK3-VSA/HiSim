@@ -1,0 +1,228 @@
+{
+ "overall": {
+  "nodes": [
+   {
+    "name": "sun",
+    "kind": "boundary"
+   },
+   {
+    "name": "Building",
+    "kind": "component"
+   },
+   {
+    "name": "Building \u00b7 VentilationLossInWatt",
+    "kind": "loss"
+   },
+   {
+    "name": "outdoors",
+    "kind": "boundary"
+   },
+   {
+    "name": "Building \u00b7 TransmissionLossWindowsAndDoorsInWatt",
+    "kind": "loss"
+   },
+   {
+    "name": "Building \u00b7 TransmissionLossOpaqueInWatt",
+    "kind": "loss"
+   },
+   {
+    "name": "Building \u00b7 GainsLostThroughWindowsInWatt",
+    "kind": "loss"
+   },
+   {
+    "name": "Building \u00b7 stored",
+    "kind": "storage"
+   },
+   {
+    "name": "UTSPConnector",
+    "kind": "component"
+   },
+   {
+    "name": "ElectricityMeter",
+    "kind": "meter"
+   },
+   {
+    "name": "residents' body heat",
+    "kind": "boundary"
+   },
+   {
+    "name": "UTSPConnector \u00b7 ApplianceElectricityNotReleasedIndoorsInWatt",
+    "kind": "loss"
+   },
+   {
+    "name": "SimpleAirConditioner",
+    "kind": "component"
+   },
+   {
+    "name": "ambient heat sink",
+    "kind": "boundary"
+   },
+   {
+    "name": "grid import",
+    "kind": "boundary"
+   }
+  ],
+  "links": [
+   {
+    "source": 0,
+    "target": 1,
+    "value_kwh": 3821.571148555552,
+    "carrier": "solar",
+    "kind": "boundary",
+    "label": "Building.SolarGainThroughWindows"
+   },
+   {
+    "source": 1,
+    "target": 2,
+    "value_kwh": 2195.3369874810196,
+    "carrier": "room_heat",
+    "kind": "loss",
+    "label": "Building.VentilationLossInWatt"
+   },
+   {
+    "source": 2,
+    "target": 3,
+    "value_kwh": 2195.3369874810196,
+    "carrier": "room_heat",
+    "kind": "loss",
+    "label": "Building.VentilationLossInWatt"
+   },
+   {
+    "source": 1,
+    "target": 4,
+    "value_kwh": 1353.8840355033435,
+    "carrier": "room_heat",
+    "kind": "loss",
+    "label": "Building.TransmissionLossWindowsAndDoorsInWatt"
+   },
+   {
+    "source": 4,
+    "target": 3,
+    "value_kwh": 1353.8840355033435,
+    "carrier": "room_heat",
+    "kind": "loss",
+    "label": "Building.TransmissionLossWindowsAndDoorsInWatt"
+   },
+   {
+    "source": 1,
+    "target": 5,
+    "value_kwh": 4510.661039567829,
+    "carrier": "room_heat",
+    "kind": "loss",
+    "label": "Building.TransmissionLossOpaqueInWatt"
+   },
+   {
+    "source": 5,
+    "target": 3,
+    "value_kwh": 4510.661039567829,
+    "carrier": "room_heat",
+    "kind": "loss",
+    "label": "Building.TransmissionLossOpaqueInWatt"
+   },
+   {
+    "source": 1,
+    "target": 6,
+    "value_kwh": 46.72933548721001,
+    "carrier": "room_heat",
+    "kind": "loss",
+    "label": "Building.GainsLostThroughWindowsInWatt"
+   },
+   {
+    "source": 6,
+    "target": 3,
+    "value_kwh": 46.72933548721001,
+    "carrier": "room_heat",
+    "kind": "loss",
+    "label": "Building.GainsLostThroughWindowsInWatt"
+   },
+   {
+    "source": 7,
+    "target": 1,
+    "value_kwh": 83.281380631351,
+    "carrier": "room_heat",
+    "kind": "storage",
+    "label": "Building.ThermalMassStoredEnergyIncreaseInWattHour"
+   },
+   {
+    "source": 8,
+    "target": 1,
+    "value_kwh": 1689.5933333333332,
+    "carrier": "room_heat",
+    "kind": "transfer",
+    "label": "Building.HeatingByResidents"
+   },
+   {
+    "source": 8,
+    "target": 1,
+    "value_kwh": 2886.6655355192843,
+    "carrier": "room_heat",
+    "kind": "transfer",
+    "label": "Building.HeatingByDevices"
+   },
+   {
+    "source": 9,
+    "target": 8,
+    "value_kwh": 4658.473018468061,
+    "carrier": "electricity",
+    "kind": "metered",
+    "label": "UTSPConnector.ElectricalPowerConsumption"
+   },
+   {
+    "source": 10,
+    "target": 8,
+    "value_kwh": 1689.5933333333332,
+    "carrier": "room_heat",
+    "kind": "boundary",
+    "label": "UTSPConnector.BodyHeatToBuildingInWatt"
+   },
+   {
+    "source": 8,
+    "target": 11,
+    "value_kwh": 1771.8074829487766,
+    "carrier": "electricity",
+    "kind": "loss",
+    "label": "UTSPConnector.ApplianceElectricityNotReleasedIndoorsInWatt"
+   },
+   {
+    "source": 11,
+    "target": 3,
+    "value_kwh": 1771.8074829487766,
+    "carrier": "electricity",
+    "kind": "loss",
+    "label": "UTSPConnector.ApplianceElectricityNotReleasedIndoorsInWatt"
+   },
+   {
+    "source": 1,
+    "target": 12,
+    "value_kwh": 374.5,
+    "carrier": "cooling",
+    "kind": "transfer",
+    "label": "SimpleAirConditioner.HeatDrawnForCoolingInWatt"
+   },
+   {
+    "source": 12,
+    "target": 13,
+    "value_kwh": 384.32568489902684,
+    "carrier": "ambient_heat",
+    "kind": "boundary",
+    "label": "SimpleAirConditioner.HeatToAmbientInWatt"
+   },
+   {
+    "source": 9,
+    "target": 12,
+    "value_kwh": 9.825684899026866,
+    "carrier": "electricity",
+    "kind": "metered",
+    "label": "SimpleAirConditioner.ElectricalPowerConsumption"
+   },
+   {
+    "source": 14,
+    "target": 9,
+    "value_kwh": 4668.298703367088,
+    "carrier": "electricity",
+    "kind": "meter_boundary",
+    "label": "ElectricityMeter.ElectricityFromGridInWatt"
+   }
+  ]
+ }
+}

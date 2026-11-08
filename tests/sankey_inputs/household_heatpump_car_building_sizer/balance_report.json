@@ -1,0 +1,59 @@
+{
+ "schema": "hisim.energy_balance/5",
+ "seconds_per_timestep": 900,
+ "timesteps": 35040,
+ "verdict": "closes",
+ "undeclared": [],
+ "components": [
+  {
+   "component": "Building",
+   "class": "Building",
+   "verdict": "closes"
+  },
+  {
+   "component": "UTSPConnector",
+   "class": "UtspLpgConnector",
+   "verdict": "closes"
+  },
+  {
+   "component": "PVSystem",
+   "class": "PVSystem",
+   "verdict": "closes"
+  },
+  {
+   "component": "MoreAdvancedHeatPumpHPLib",
+   "class": "MoreAdvancedHeatPumpHPLib",
+   "verdict": "closes"
+  },
+  {
+   "component": "DHWStorage",
+   "class": "SimpleDHWStorage",
+   "verdict": "closes"
+  },
+  {
+   "component": "SimpleHotWaterStorage",
+   "class": "SimpleHotWaterStorage",
+   "verdict": "closes"
+  },
+  {
+   "component": "HeatDistributionSystem",
+   "class": "HeatDistribution",
+   "verdict": "closes"
+  },
+  {
+   "component": "Car_2_22kW_Charging_Power_avg_Speed_30_kmh_0",
+   "class": "Car",
+   "verdict": "closes"
+  },
+  {
+   "component": "CarBattery_1",
+   "class": "CarBattery",
+   "verdict": "closes"
+  },
+  {
+   "component": "Battery",
+   "class": "Battery",
+   "verdict": "closes"
+  }
+ ]
+}

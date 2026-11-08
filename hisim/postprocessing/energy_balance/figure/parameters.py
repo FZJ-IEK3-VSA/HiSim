@@ -212,7 +212,11 @@ class DiagramParams:
 
 @dataclass
 class ConnectorParams:
-    """One cross-link drawn as a connector: the link, its two flow ids, its pinned turns and label, if any."""
+    """One cross-link drawn as a connector: the link, its two flow ids, its pinned turns and label, if any.
+
+    ``parallel`` marks a second link between the same two nodes: its connector keeps the target's notch and enters it
+    with an arrowhead, so it reads as an arrow of its own.
+    """
 
     link_id: int
     label: str
@@ -220,6 +224,7 @@ class ConnectorParams:
     target_flow: str
     turns: Optional[List[object]] = None
     label_pin: Optional[LabelPin] = None
+    parallel: bool = False
 
 
 @dataclass
@@ -414,9 +419,14 @@ class ParameterBuilder:
             diagram = ParameterBuilder.diagram(graph, node, (edge.anchor or None, connect, prior_flow), diagrams, axes, (sizes, adjustments, constants, min_band, styles))
             axes[node.name] = diagram.axis
             diagrams.append(diagram)
+        seconds = Orientation.parallel_seconds(graph)
         connectors = [
             ConnectorParams(
-                link.link_id, link.label, ParameterBuilder.flow_of(graph, link.source, link.link_id), ParameterBuilder.flow_of(graph, link.target, link.link_id)
+                link.link_id,
+                link.label,
+                ParameterBuilder.flow_of(graph, link.source, link.link_id),
+                ParameterBuilder.flow_of(graph, link.target, link.link_id),
+                parallel=link.link_id in seconds,
             )
             for link in sorted(graph.links, key=lambda link: (-link.value_kwh, link.link_id))
             if link.link_id not in tree_links
@@ -550,16 +560,23 @@ class ParameterBuilder:
         """Return every flow id of a node, each side's flows in the wanted order (nearest the trunk or topmost first).
 
         The connecting flow first, then links by the slot rank of their other end and by value, then terminal flows
-        by value, the residual last. Cross-link inputs on a lateral side go the other way round, smallest nearest the
+        by value, the residual last. A second parallel link (``Orientation.parallel_seconds``) goes farthest from the trunk at both
+        ends.
+        Cross-link inputs on a lateral side go the other way round, smallest nearest the
         trunk: the source stacks them largest first from its frame's top, and the connectors nest without crossing only
         when the largest enters farthest from the trunk (the household's two heat flows into the building).
         """
         by_id = {f.flow_id: f for f in node.flows}
+        seconds = Orientation.parallel_seconds(graph)
 
         def key(params: FlowParams) -> Tuple[int, int, float, str]:
             flow = by_id[params.flow_id]
             if params.flow_id == connect:
                 return 0, 0, 0.0, params.flow_id
+            if flow.kind is FlowKind.LINK and flow.link_id in seconds:
+                # A second parallel link sits farthest from the trunk at both ends: it leaves its source beyond the
+                # source's other bands on that side and enters its target from the side its connector comes from.
+                return 4, 0, 0.0, params.flow_id
             if flow.kind is FlowKind.LINK:
                 rank = ParameterBuilder.SLOT_RANK.get(graph.roles.get(flow.other_end, Role.CONVERTER), len(ParameterBuilder.SLOT_RANK))
                 ascending = flow.is_input and params.orientation != 0

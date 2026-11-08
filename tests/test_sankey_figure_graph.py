@@ -537,3 +537,38 @@ def test_link_dataclass_and_flow_properties() -> None:
     assert node.flows[1].magnitude_kwh == 3.0
     assert node.throughput_kwh == 5.0
     assert Link(0, "A", "N", 5.0, "electricity", "N.i").source == "A"
+
+
+class ParallelViews:
+    """A gas boiler fed twice by its meter: fuel for space heating (the tree connection) and fuel for hot water."""
+
+    @staticmethod
+    def inputs() -> SankeyInputs:
+        """Return the inputs of a meter -> boiler -> building chain with a second fuel link and a hot-water tank."""
+        kinds = {"gas": "boundary", "G": "meter", "B": "component", "T": "component", "Bld": "component", "out": "boundary", "taps": "boundary", "B · L": "loss"}
+        edges: List[Edge] = [
+            ("gas", "G", 14.0, "natural_gas", "meter_boundary", "G.in"),
+            ("G", "B", 11.0, "natural_gas", "metered", "B.EnergyDemandSh"),
+            ("G", "B", 3.0, "natural_gas", "metered", "B.EnergyDemandDhw"),
+            ("B", "B · L", 1.0, "natural_gas", "loss", "B.Loss"),
+            ("B", "Bld", 10.5, "space_heating_heat", "transfer", "Bld.in"),
+            ("B", "T", 2.5, "domestic_hot_water_heat", "transfer", "T.in"),
+            ("T", "taps", 2.5, "domestic_hot_water_heat", "boundary", "T.taps"),
+            ("Bld", "out", 10.5, "room_heat", "boundary", "Bld.out"),
+        ]
+        return Views.inputs(kinds, edges)
+
+
+@pytest.mark.base
+def test_parallel_seconds_and_their_sides() -> None:
+    """The hot-water fuel beside the tree connection to the same boiler is a second.
+
+    It is drawn from the meter's frame bottom into the boiler's frame bottom; the house has no second.
+    """
+    graph = GraphBuilder.build(ParallelViews.inputs())
+    dhw = next(link.link_id for link in graph.links if link.label == "B.EnergyDemandDhw")
+    assert Orientation.parallel_seconds(graph) == {dhw}
+    assert Orientation.sides(graph, graph.node("G"), None)["G|B.EnergyDemandDhw"] is Side.RIGHT
+    assert Orientation.sides(graph, graph.node("B"), "B|B.EnergyDemandSh")["B|B.EnergyDemandDhw"] is Side.RIGHT
+    house = GraphBuilder.build(Views.heat_pump_house())
+    assert not Orientation.parallel_seconds(house)

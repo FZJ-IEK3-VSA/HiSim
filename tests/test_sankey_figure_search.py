@@ -38,7 +38,7 @@ from hisim.postprocessing.energy_balance.figure.drawing import SankeyBuild
 from hisim.postprocessing.energy_balance.figure.search import Connecting, Drawing, Layout, PlacementSearch, Repair, TreePlacement
 from hisim.postprocessing.energy_balance.figure.style import SankeyStyle
 from hisim.postprocessing.energy_balance.figure.texts import FigureTexts, TextContext
-from tests.test_sankey_figure_graph import Views
+from tests.test_sankey_figure_graph import ParallelViews, Views
 
 CONSTANTS = LayoutConstants()
 
@@ -425,3 +425,26 @@ def test_pin_file_drawn(tmp_path: Path, layout: Layout) -> None:
         PinFile.parameters({**document, "schema": "x"}, layout.graph, style, CONSTANTS)
     with pytest.raises(PinError):
         PinFile.connector({"link": "nope"}, layout.graph)
+
+
+@pytest.mark.base
+def test_parallel_link_is_an_arrow_of_its_own() -> None:
+    """A second fuel link to the boiler is drawn as its own connector below the tree connection.
+
+    It is flagged parallel, routed with a gap (not straight beside the first) and enters the boiler's notch with an
+    arrowhead; the layout has no fault.
+    """
+    layout = PlacementSearch.run(ParallelViews.inputs())
+    assert layout.drawing is not None and not layout.faults and not layout.overlaps
+    connector = next(c for c in layout.parameters.connectors if c.label == "B.EnergyDemandDhw")
+    assert connector.parallel and layout.drawing.routes[connector.link_id].shape not in ("straight", "failed")
+    meter = layout.parameters.diagram("G")
+    assert meter.flow("G|B.EnergyDemandDhw").orientation == -1 and meter.flow("G|B.EnergyDemandSh").orientation == 0
+    assert json.loads(LayoutFile.dumps(layout))["connectors"][0]["parallel"]
+
+
+@pytest.mark.base
+def test_arrowhead() -> None:
+    """An eastward band 1 u wide ending at (5, 0) gets an arrowhead to (5 + 0.5 pitch, 0), as deep as the target's notch."""
+    head = SankeyFigure.arrowhead((5.0, 0.0), 1.0, 0.0, 1.0, CONSTANTS)
+    assert head[0] == pytest.approx((5.0, 0.5)) and head[1] == pytest.approx((5.0 + 0.5 * CONSTANTS.pitch, 0.0)) and head[2] == pytest.approx((5.0, -0.5))

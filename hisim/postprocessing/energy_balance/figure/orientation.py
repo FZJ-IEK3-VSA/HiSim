@@ -9,7 +9,7 @@ its arrangement, since the letters are turned into sides relative to the nominal
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import ClassVar, Dict, Mapping, Optional, Tuple
+from typing import ClassVar, Dict, List, Mapping, Optional, Set, Tuple
 
 from hisim import loadtypes as lt
 from hisim.postprocessing.energy_balance.figure.geometry import Direction, Side
@@ -91,7 +91,13 @@ class Orientation:
         axis = Orientation.nominal_axis(role)
         loss_rank = {f.flow_id: rank for rank, f in enumerate(sorted(node.flows_where(is_input=False, kind=FlowKind.LOSS), key=lambda f: (-f.magnitude_kwh, f.flow_id)))}
         result: Dict[str, Side] = {}
+        seconds = Orientation.parallel_seconds(graph)
         for flow in node.flows:
+            if flow.link_id in seconds:
+                # A second link to the same node runs as an arrow of its own below the first: out of the source's
+                # frame bottom, into the target's frame bottom.
+                result[flow.flow_id] = Side.RIGHT
+                continue
             if flow.flow_id == tree_flow:
                 # On the chain every node enters at its tail, so the chain stays one row.
                 entry = "tail" if node.name in graph.chain else Orientation.TREE_SIDE.get(role, "tail")
@@ -100,6 +106,25 @@ class Orientation:
                 where = Orientation.chain_side(graph, node, flow) or Orientation.rule(graph, role, flow, loss_rank.get(flow.flow_id, 0))
             result[flow.flow_id] = Orientation.to_side(where, axis)
         return result
+
+    @staticmethod
+    def parallel_seconds(graph: DrawnGraph) -> Set[int]:
+        """Return the links that run beside a tree connection between the same source and target.
+
+        Example: a gas meter feeds its boiler fuel for space heating (the tree connection) and fuel for hot water; the
+        hot-water link is a second. A second is drawn as an arrow of its own, below the first with a visible gap,
+        instead of a stub stacked under the tree connection (which reads as a misaligned edge).
+        """
+        tree_links = {edge.link_id for tree in graph.trees for edge in tree.edges}
+        pairs: Dict[Tuple[str, str], List[int]] = {}
+        for link in graph.links:
+            pairs.setdefault((link.source, link.target), []).append(link.link_id)
+        seconds: Set[int] = set()
+        for link_ids in pairs.values():
+            # Two cross-links between the same nodes are already two routed arrows (the household's heat flows).
+            if len(link_ids) > 1 and any(k in tree_links for k in link_ids):
+                seconds.update(k for k in link_ids if k not in tree_links)
+        return seconds
 
     @staticmethod
     def to_side(where: str, axis: Direction) -> Side:

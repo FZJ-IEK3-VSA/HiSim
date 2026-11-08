@@ -66,6 +66,12 @@ class SankeyFigure:
             axes.add_patch(Polygon(outline, closed=True, facecolor=layout.parameters.diagram(source).color, edgecolor="none", zorder=2))
             for side in (left, right):
                 axes.plot(side[:, 0], side[:, 1], color=SankeyFigure.OUTLINE, linewidth=0.6, zorder=2.1, solid_capstyle="butt")
+            connector = next(c for c in layout.parameters.connectors if c.link_id == link_id)
+            if connector.parallel:
+                head = SankeyFigure.arrowhead(
+                    route.points[-1], route.points[-1][0] - route.points[-2][0], route.points[-1][1] - route.points[-2][1], route.width, constants
+                )
+                axes.add_patch(Polygon(head, closed=True, facecolor=layout.parameters.diagram(source).color, edgecolor=SankeyFigure.OUTLINE, linewidth=0.6, zorder=2.1))
         SankeyFigure.mark_residuals(layout, axes, constants)
         units_per_pt = constants.dpi / 72.0 / constants.px_per_unit
         for label in drawing.labels:
@@ -87,6 +93,20 @@ class SankeyFigure:
         figure.text(0.5, 1 - 0.28 / height_in, layout.title, ha="center", va="center", fontsize=14)
         figure.text(0.005, 0.08 / height_in, "\n".join(caption), fontsize=9, color="#555555", ha="left", va="bottom", linespacing=1.5)
         return figure
+
+    @staticmethod
+    def arrowhead(base: Sequence[float], dx: float, dy: float, width: float, constants: LayoutConstants) -> List[Any]:
+        """Return the triangle that ends a band of ``width`` at ``base`` with a tip pointing along (dx, dy).
+
+        The head is as long as the target's notch is deep (half the width times the pitch), so its tip lands on the
+        notch's inner point. Example: an eastward band 1 u wide ending at (5, 0) gets the tip (5.35, 0).
+        """
+        length = float(np.hypot(dx, dy)) or 1.0
+        d = np.array([dx, dy]) / length
+        n = np.array([-d[1], d[0]])
+        b = np.array(base, dtype=float)
+        tip = b + d * width / 2 * constants.pitch
+        return [tuple(b + n * width / 2), tuple(tip), tuple(b - n * width / 2)]
 
     @staticmethod
     def mark_residuals(layout: Layout, axes: Any, constants: LayoutConstants) -> None:
@@ -206,7 +226,7 @@ class LayoutFile:
                 for d in parameters.diagrams
             ],
             "connectors": [
-                {"link": c.label, "shape": routes[c.link_id].shape, "points": [[r(x), r(y)] for x, y in routes[c.link_id].points]}
+                {"link": c.label, "shape": routes[c.link_id].shape, "parallel": c.parallel, "points": [[r(x), r(y)] for x, y in routes[c.link_id].points]}
                 for c in parameters.connectors
                 if c.link_id in routes
             ],

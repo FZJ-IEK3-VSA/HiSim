@@ -37,13 +37,18 @@ class Fault:
 
 @dataclass
 class Drawing:
-    """One round's drawing: the figure and axes, the drawn sub-diagrams, routes, connector outlines and labels."""
+    """One round's drawing: the figure and axes, the drawn sub-diagrams, routes, connector outlines and labels.
+
+    ``blind`` lists the connectors that found a route only by ignoring the label spots; the repair treats them like
+    failed routes (it slides a further tree to open a corridor).
+    """
 
     figure: Any
     axes: Any
     drawn: Dict[str, DrawnDiagram]
     routes: Dict[int, Route] = field(default_factory=dict)
     connector_outlines: Dict[int, np.ndarray] = field(default_factory=dict)
+    blind: List[int] = field(default_factory=list)
     labels: List[PlacedLabel] = field(default_factory=list)
     shapes: List[Shape] = field(default_factory=list)
 
@@ -189,7 +194,7 @@ class Connecting:
         side by side with one seam.
         """
         for connector in parameters.connectors:
-            if routes.get(connector.link_id) is None or routes[connector.link_id].shape == "failed":
+            if connector.parallel or routes.get(connector.link_id) is None or routes[connector.link_id].shape == "failed":
                 continue
             source, target = connector.source_flow.split("|", 1)[0], connector.target_flow.split("|", 1)[0]
             child = parameters.diagram(target)
@@ -211,7 +216,9 @@ class Connecting:
         width = abs(parameters.diagram(source).flow(connector.source_flow).drawn_kwh) / parameters.kwh_per_unit
         d_source, d_target = drawn[source].direction(connector.source_flow), drawn[target].direction(connector.target_flow)
         start = drawn[source].tip(connector.source_flow) - np.array(d_source.vector) * ((constants.shoulder + width / 2) * constants.pitch + constants.connector_overlap)
-        end = drawn[target].tip(connector.target_flow) - np.array(d_target.vector) * (width / 2 * constants.pitch - constants.connector_overlap)
+        # A parallel connector stops at the notch's outer edge and enters the notch with an arrowhead of its own.
+        overlap = 0.0 if connector.parallel else constants.connector_overlap
+        end = drawn[target].tip(connector.target_flow) - np.array(d_target.vector) * (width / 2 * constants.pitch - overlap)
         return Port((float(start[0]), float(start[1])), d_source), Port((float(end[0]), float(end[1])), d_target), width
 
     @staticmethod
@@ -223,6 +230,7 @@ class Connecting:
         """
         obstacles = [Obstacle(f"diagram:{name}", polygon, (name,)) for name, picture in drawing.drawn.items() for polygon in SankeyBuild.polygons(picture.patch)]
         stubs = {f"flow:{c.source_flow}" for c in parameters.connectors} | {f"flow:{c.target_flow}" for c in parameters.connectors}
+        stubs |= {f"reserve:{c.source_flow}" for c in parameters.connectors} | {f"reserve:{c.target_flow}" for c in parameters.connectors}
         for label in previous_labels:
             if label.key not in stubs:  # a failed connector's stub label must not block the next round's route
                 obstacles.append(Obstacle.of_box(label.key, label.box))
@@ -244,6 +252,11 @@ class Connecting:
                     route = Route(connector.link_id, (start.point, end.point), width, "failed", ())
             else:
                 route = Router.route(request, usable, bounds, constants)
+                if route.shape == "failed":
+                    # Labels can move and routes cannot: without a way around the label spots, the route ignores them,
+                    # the labels make room in this round's placement, and the repair opens a corridor.
+                    route = Router.route(request, [o for o in usable if o.key.startswith(("diagram:", "connector:"))], bounds, constants)
+                    drawing.blind.append(connector.link_id)
             drawing.routes[connector.link_id] = route
             if route.shape == "failed":
                 continue
@@ -252,7 +265,8 @@ class Connecting:
             drawing.connector_outlines[connector.link_id] = outline
             obstacles.append(Obstacle(f"connector:{connector.link_id}", outline, (source, target)))
             SankeyBuild.flatten_output_head(drawing.drawn[source].patch, drawing.drawn[source].tip(connector.source_flow), start.direction, width, constants)
-            SankeyBuild.flatten_input_notch(drawing.drawn[target].patch, drawing.drawn[target].tip(connector.target_flow), end.direction, width, constants.pitch)
+            if not connector.parallel:
+                SankeyBuild.flatten_input_notch(drawing.drawn[target].patch, drawing.drawn[target].tip(connector.target_flow), end.direction, width, constants.pitch)
 
 
 class Repair:
@@ -339,7 +353,7 @@ class Repair:
                 break
         trees = TreePlacement.members(parameters)
         for link_id, route in sorted(drawing.routes.items()):
-            if route.shape != "failed":
+            if route.shape != "failed" and link_id not in drawing.blind:
                 continue
             connector = next(c for c in parameters.connectors if c.link_id == link_id)
             for flow_id in (connector.source_flow, connector.target_flow):
@@ -432,7 +446,7 @@ class PlacementSearch:
         TreePlacement.place(graph, parameters, drawn, adjustments, constants)
         drawing = Drawing(figure, axes, drawn)
         Connecting.flatten_cuts(graph, parameters, drawn, constants)
-        Connecting.route_all(parameters, drawing, previous, constants)
+        Connecting.route_all(parameters, drawing, [*previous, *PlacementSearch.reserved_labels(context, parameters, drawn)], constants)
         Connecting.flatten_parallel(parameters, drawn, drawing.routes, constants)
         patches = [Shape.of(f"diagram:{name}", polygon, (name,)) for name, picture in drawn.items() for polygon in SankeyBuild.polygons(picture.patch)]
         connectors = [Shape.of(f"connector:{k}", outline, ()) for k, outline in sorted(drawing.connector_outlines.items())]
@@ -444,6 +458,23 @@ class PlacementSearch:
         findings.sort(key=lambda o: (o.kind, o.first, o.second))
         faults = [Fault("route", f"no clear route for link {graph.links[k].label!r}") for k, r in sorted(drawing.routes.items()) if r.shape == "failed"]
         return Layout("", graph, parameters, drawing, findings, faults, PlacementSearch.canvas(drawing, parameters, constants))
+
+    @staticmethod
+    def reserved_labels(context: TextContext, parameters: Parameters, drawn: Mapping[str, DrawnDiagram]) -> List[PlacedLabel]:
+        """Return the preferred spot of every terminal flow's label (beyond its tip), for the router to keep clear.
+
+        The router places connectors before the labels; without these spots a connector may hug a branch so closely
+        that none of its label's candidates is free (a pump line routed round the gas supply's arrow tip).
+        """
+        result = []
+        for diagram in parameters.diagrams:
+            kinds = {f.flow_id: f.kind for f in context.graph.node(diagram.component).flows}
+            for params in diagram.flows:
+                if kinds.get(params.flow_id) in (FlowKind.LINK, FlowKind.CUT):
+                    continue
+                spec = FigureTexts.terminal_spec(context, drawn[diagram.component], params, parameters.kwh_per_unit)
+                result.append(PlacedLabel(f"reserve:{params.flow_id}", spec.block, spec.candidates[0].box, "center", False, "", ()))
+        return result
 
     @staticmethod
     def trimmed_connectors(drawing: Drawing, constants: LayoutConstants) -> List[Shape]:

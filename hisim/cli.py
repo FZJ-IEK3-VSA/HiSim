@@ -98,10 +98,7 @@ class ClassLookup:
             return found
         config_class = ComponentClassScan.config_class_of(found)
         if config_class is None:
-            raise ValueError(
-                f"'{path}' is neither a configuration dataclass nor a component that annotates "
-                "its constructor's 'config' parameter with one."
-            )
+            raise ValueError(f"'{path}' is neither a configuration dataclass nor a component that annotates " "its constructor's 'config' parameter with one.")
         return config_class
 
 
@@ -145,8 +142,7 @@ class EnergySystemCommands:
         del error_stream  # every command shares one signature; this one reports nothing separately
         written = export_schema(arguments.out)
         print(
-            f"Wrote the schema of the energy-system format to {written}, and the schema of the assembly file "
-            f"beside it, {export_assembly_schema(written.parent)}.",
+            f"Wrote the schema of the energy-system format to {written}, and the schema of the assembly file " f"beside it, {export_assembly_schema(written.parent)}.",
             file=out,
         )
         return ExitCodes.OK
@@ -180,8 +176,7 @@ class EnergySystemCommands:
         )
         origin = "wrote" if result.parameters.written else "referenced"
         print(
-            f"Recorded {result.setup} as {result.path} "
-            f"({len(result.model.components)} components); {origin} {result.parameters.path}.",
+            f"Recorded {result.setup} as {result.path} " f"({len(result.model.components)} components); {origin} {result.parameters.path}.",
             file=out,
         )
         return ExitCodes.OK
@@ -223,7 +218,7 @@ class SankeyCommand:
 
     @classmethod
     def sankey(cls, arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
-        """Draws the overall Sankey of a result directory into ``--out`` (default: its ``energy_sankeys``).
+        """Draws the overall Sankey of a result directory into ``--out`` (default: its ``energy_sankeys``), from ``--pins`` if given.
 
         Returns 0 when the layout has no fault, 4 when it has faults (the files are still written and
         ``overall.layout_error.json`` lists the faults), 2 when the directory lacks an input.
@@ -235,7 +230,7 @@ class SankeyCommand:
             print(str(error), file=error_stream)
             return ExitCodes.USAGE
         target = Path(arguments.out) if arguments.out else directory / cls.DEFAULT_SUBDIRECTORY
-        layout, written = draw_overall(inputs, target)
+        layout, written = draw_overall(inputs, target, Path(arguments.pins) if arguments.pins else None)
         if layout.nothing_to_draw:
             print(f"{directory}: the overall view has no component to draw; no figure written.", file=out)
             return ExitCodes.OK
@@ -292,9 +287,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="ETHOS.HiSim — inspect and run declarative energy systems.",
     )
     nouns = parser.add_subparsers(dest="noun")
-    energy_system = nouns.add_parser(
-        "energy-system", help="inspect and run *.energy_system.yaml files"
-    )
+    energy_system = nouns.add_parser("energy-system", help="inspect and run *.energy_system.yaml files")
     verbs = energy_system.add_subparsers(dest="verb")
 
     describe = verbs.add_parser("describe", help="print what one class or one assembly offers")
@@ -311,8 +304,7 @@ def build_parser() -> argparse.ArgumentParser:
     schema.add_argument(
         "--out",
         default=None,
-        help=f"where to write the energy-system schema (default: {default_schema_path()}); the assembly "
-        f"schema, {AssemblySchemaBuilder.FILENAME}, goes beside it",
+        help=f"where to write the energy-system schema (default: {default_schema_path()}); the assembly " f"schema, {AssemblySchemaBuilder.FILENAME}, goes beside it",
     )
 
     record = verbs.add_parser("record", help="write a Python setup out as an energy-system file")
@@ -338,9 +330,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="a module-configuration file to hand the setup (one probe of a grouping pass)",
     )
-    record.add_argument(
-        "--probe", default="", help="the probe column this recording fills, written into its name and header"
-    )
+    record.add_argument("--probe", default="", help="the probe column this recording fills, written into its name and header")
     record.add_argument("--probes", default="", help="the probe list the column comes from")
 
     grouping = verbs.add_parser("grouping", help="prefill, and apply, the grouping table of one setup")
@@ -355,17 +345,13 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help=f"the parameters each probe is recorded with (default: {GroupingPaths.DEFAULT_PARAMETERS})",
     )
-    probe.add_argument(
-        "--grouping", default=None, help="a decision to carry into the workbook (default: the committed one)"
-    )
+    probe.add_argument("--grouping", default=None, help="a decision to carry into the workbook (default: the committed one)")
     importer = actions.add_parser("import", help="normalise a filled-in workbook into the committed file")
     importer.add_argument("workbook", metavar="WORKBOOK", help="the filled-in *.grouping.xlsx")
     importer.add_argument("--out", default=None, help="where the *.grouping.yaml goes")
 
     overview = actions.add_parser("overview", help="render the committed page describing every decision")
-    overview.add_argument(
-        "--out", default=None, help=f"where the page goes (default: the repository's {OverviewPage.DEFAULT_OUTPUT})"
-    )
+    overview.add_argument("--out", default=None, help=f"where the page goes (default: the repository's {OverviewPage.DEFAULT_OUTPUT})")
 
     run = verbs.add_parser("run", help="run a file over a simulation period")
     run.add_argument("energy_system", metavar="ENERGY_SYSTEM", help="the *.energy_system.yaml file")
@@ -375,20 +361,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="the *.simulation.yaml or *.simulation.json file",
     )
     run.add_argument("--result-dir", dest="result_dir", default=None, help="where the results go")
-    run.add_argument("--rerun", action="store_true",
-                     help="the file is a generated run record and is expected to reproduce it")
+    run.add_argument("--rerun", action="store_true", help="the file is a generated run record and is expected to reproduce it")
 
     sankey = verbs.add_parser("sankey", help="redraw the matplotlib Sankey figure of a finished run")
     sankey.add_argument("result_directory", metavar="RESULT_DIR", help="the run's result directory")
     sankey.add_argument("--out", default=None, help="where the figure goes (default: RESULT_DIR/energy_sankeys)")
+    sankey.add_argument("--pins", default=None, help="a complete pin file (a hand layout) to draw instead of the computed layout")
 
     SetupRuleCommands.add_parser(nouns)
 
     kpis = nouns.add_parser("kpis", help="read a run's all_kpis.json by address")
     kpi_verbs = kpis.add_subparsers(dest="verb")
-    kpi_list = kpi_verbs.add_parser(
-        "list", help="print '<dotted address> = <value> <unit>' for every matching KPI"
-    )
+    kpi_list = kpi_verbs.add_parser("list", help="print '<dotted address> = <value> <unit>' for every matching KPI")
     kpi_list.add_argument("path", metavar="PATH", help="a result directory, or its all_kpis.json")
     kpi_list.add_argument("--building", default=None, help="only this building object")
     kpi_list.add_argument("--tag", default=None, help="only this KPI tag, as written in the JSON")

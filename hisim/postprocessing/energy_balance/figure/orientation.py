@@ -9,7 +9,7 @@ its arrangement, since the letters are turned into sides relative to the nominal
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import ClassVar, Dict, Mapping, Optional, Sequence, Tuple
+from typing import ClassVar, Dict, Mapping, Optional, Tuple
 
 from hisim import loadtypes as lt
 from hisim.postprocessing.energy_balance.figure.geometry import Direction, Side
@@ -46,7 +46,7 @@ class Orientation:
         Role.VEHICLE_STORAGE: Direction.S,
     }
     #: The compass side a role's tree connection enters by, where it is not the tail (relative to the nominal axis).
-    TREE_SIDE: ClassVar[Mapping[Role, str]] = {Role.HOT_WATER_TANK: "S", Role.HOUSEHOLD: "N"}
+    TREE_SIDE: ClassVar[Mapping[Role, str]] = {Role.HOT_WATER_TANK: "S", Role.HOUSEHOLD: "N", Role.VEHICLE: "N"}
     #: The compass side the losses of a building take, by rank of their value (largest first), repeating.
     BUILDING_LOSS_SIDES: ClassVar[Tuple[str, ...]] = ("head", "N", "S")
     #: The table's rows; the electricity meter, the building and the battery losses have rules of their own.
@@ -189,27 +189,3 @@ class Orientation:
         if not flow.is_input and is_link and other_role in (Role.GENERATOR, Role.CONVERTER) and flow.other_end in graph.chain:
             return "head"
         return None
-
-    #: The order of children hanging from one side, by their role, nearest the side's start first (outputs start
-    #: at the head): the household right of the car battery, the car battery right of the house battery.
-    SLOT_RANK: ClassVar[Mapping[Role, int]] = {Role.HOUSEHOLD: 0, Role.COOLER: 1, Role.VEHICLE_STORAGE: 2, Role.ELECTRIC_STORAGE: 3}
-
-    @staticmethod
-    def order_key(flow: Flow, graph: DrawnGraph, tree_flows: Sequence[str]) -> Tuple[int, int, float, str]:
-        """Return the sort key of a flow along its side: tree connection, links, terminal flows, residual last.
-
-        Links are ordered by the slot rank of the node at their other end (``SLOT_RANK``, others after), then each
-        group by value, larger first, then by id, so the order never depends on set iteration.
-        """
-        rank = 0
-        if flow.flow_id in tree_flows:
-            group = 0
-        elif flow.kind is FlowKind.LINK:
-            group = 1
-        elif flow.kind is FlowKind.RESIDUAL:
-            group = 3
-        else:
-            group = 2
-        if group == 1:
-            rank = Orientation.SLOT_RANK.get(graph.roles[flow.other_end], len(Orientation.SLOT_RANK))
-        return group, rank, -flow.magnitude_kwh, flow.flow_id

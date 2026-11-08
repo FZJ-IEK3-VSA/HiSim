@@ -1,0 +1,362 @@
+schema: hisim.sankey_pins/1
+source: converted from the prototype's hand layout layouts/household_gas_solar_thermal_building_sizer.yaml (2026-11-08)
+canvas:
+  kwh_per_unit: 4000
+  xlim:
+  - -11
+  - 78
+  ylim:
+  - -29.5
+  - 14
+diagrams:
+- component: PVSystem
+  trunklength: 3.5
+  title_offset:
+  - -0.2
+  - 0.0
+  cut: true
+  flows:
+  - link: PVSystem.ElectricityOutput
+    orientation: 0
+    pathlength: 3.0
+    label:
+    - -2.0
+    - -2.0
+    inside: true
+    color: '#1a1a1a'
+    on_bands:
+    - PVSystem
+    - ElectricityMeter
+- component: GasMeter
+  trunklength: 4.0
+  title: Gas meter
+  flows:
+  - link: GasMeter.GasFromGrid
+    orientation: 0
+    pathlength: 0.8
+  - link: CondensingGasBoiler.EnergyDemandSh
+    orientation: 0
+    pathlength: 6.0
+    label:
+    - -3.2
+    - 0.0
+    inside: true
+    on_bands:
+    - GasMeter
+    - CondensingGasBoiler
+  - link: CondensingGasBoiler.EnergyDemandDhw
+    orientation: 0
+    pathlength: 0.48
+- component: CondensingGasBoiler
+  prior: GasMeter
+  connect: CondensingGasBoiler.EnergyDemandSh
+  trunklength: 4.8
+  title_offset:
+  - 1.1
+  - 0.0
+  title: Gas boiler
+  flows:
+  - link: CondensingGasBoiler.EnergyDemandSh
+    orientation: 0
+    pathlength: 0.48
+  - link: CondensingGasBoiler.EnergyDemandDhw
+    orientation: 0
+    pathlength: 0.48
+  - link: CondensingGasBoiler.CombustionHeatLoss
+    orientation: -1
+    pathlength: 1.6
+  - link: SimpleHotWaterStorage.loop CondensingGasBoiler.WaterOutputMassFlowSh
+    orientation: 0
+    pathlength: 7.2
+    label:
+    - -4.0
+    - 0.0
+    inside: true
+    on_bands:
+    - CondensingGasBoiler
+    - SimpleHotWaterStorage
+  - link: DHWStorage.loop CondensingGasBoiler.WaterOutputMassFlowDhw
+    orientation: 1
+    pathlength: 4.8
+    label:
+    - 0.8
+    - -2.4
+    ha: left
+- component: SimpleHotWaterStorage
+  prior: CondensingGasBoiler
+  connect: SimpleHotWaterStorage.loop CondensingGasBoiler.WaterOutputMassFlowSh
+  trunklength: 3.52
+  flows:
+  - link: SimpleHotWaterStorage.loop CondensingGasBoiler.WaterOutputMassFlowSh
+    orientation: 0
+    pathlength: 0.48
+  - link: SimpleHotWaterStorage.ThermalEnergyIncreaseInStorage
+    orientation: -1
+    pathlength: 1.28
+  - link: SimpleHotWaterStorage.StandbyHeatLoss
+    orientation: 1
+    pathlength: 1.6
+  - link: HeatDistributionSystem.loop HeatDistributionSystem.WaterMassFlowHDS
+    orientation: 0
+    pathlength: 6.08
+    label:
+    - -3.36
+    - 0.0
+    inside: true
+    on_bands:
+    - SimpleHotWaterStorage
+    - HeatDistributionSystem
+- component: HeatDistributionSystem
+  prior: SimpleHotWaterStorage
+  connect: HeatDistributionSystem.loop HeatDistributionSystem.WaterMassFlowHDS
+  trunklength: 7.36
+  title_offset:
+  - 1.2
+  - 0.0
+  flows:
+  - link: HeatDistributionSystem.loop HeatDistributionSystem.WaterMassFlowHDS
+    orientation: 0
+    pathlength: 0.48
+  - link: Building.HeatReceivedInWatt
+    orientation: 0
+    pathlength: 6.88
+    label:
+    - -3.84
+    - 0.0
+    inside: true
+    on_bands:
+    - HeatDistributionSystem
+    - Building
+- component: Building
+  prior: HeatDistributionSystem
+  connect: Building.HeatReceivedInWatt
+  trunklength: 6.4
+  title_offset:
+  - 1.28
+  - 0.0
+  flows:
+  - link: Building.HeatReceivedInWatt
+    orientation: 0
+    pathlength: 0.48
+  - link: Building.SolarGainThroughWindows
+    orientation: 1
+    pathlength: 4.48
+    label:
+    - -0.85
+    - -0.72
+    ha: right
+  - link: Building.HeatingByDevices
+    orientation: -1
+    pathlength: 0.48
+  - link: Building.HeatingByResidents
+    orientation: -1
+    pathlength: 0.48
+  - link: Building.ThermalMassStoredEnergyIncreaseInWattHour
+    orientation: -1
+    pathlength: 1.28
+    label:
+    - 0.32
+    - 0.48
+    ha: left
+  - link: Building.VentilationLossInWatt
+    orientation: 1
+    pathlength: 2.4
+  - link: Building.TransmissionLossOpaqueInWatt
+    orientation: 0
+    pathlength: 2.4
+  - link: Building.TransmissionLossWindowsAndDoorsInWatt
+    orientation: -1
+    pathlength: 3.52
+  - link: Building.GainsLostThroughWindowsInWatt
+    orientation: 0
+    pathlength: 0.48
+    label:
+    - 0.0
+    - -0.72
+- component: DHWStorage
+  prior: CondensingGasBoiler
+  connect: DHWStorage.loop CondensingGasBoiler.WaterOutputMassFlowDhw
+  trunklength: 4.8
+  title_offset:
+  - 1.28
+  - -0.72
+  flows:
+  - link: DHWStorage.loop CondensingGasBoiler.WaterOutputMassFlowDhw
+    orientation: -1
+    pathlength: 0.8
+  - link: DHWStorage.loop SolarThermalSystem.WaterMassFlowOutput
+    orientation: 0
+    pathlength: 0.48
+  - link: DHWStorage.ThermalEnergyIncreaseInStorage
+    orientation: 1
+    pathlength: 0.8
+    label:
+    - -0.2
+    - -0.5
+    ha: right
+  - link: DHWStorage.StandbyHeatLoss
+    orientation: 1
+    pathlength: 1.6
+  - link: DHWStorage.ThermalPowerConsumptionDHW
+    orientation: 0
+    pathlength: 2.4
+- component: ElectricityMeter
+  prior: PVSystem
+  connect: PVSystem.ElectricityOutput
+  at:
+  - 3.0
+  - -10.0
+  trunklength: 5.0
+  title_offset:
+  - 0.8
+  - 0.0
+  flows:
+  - link: PVSystem.ElectricityOutput
+    orientation: 0
+    pathlength: 0.8
+  - link: ElectricityMeter.ElectricityFromGridInWatt
+    orientation: 1
+    pathlength: 1.2
+  - link: Battery.DischargingPower
+    orientation: -1
+    pathlength: 0.48
+  - link: ElectricityMeter.ElectricityToGridInWatt
+    orientation: 0
+    pathlength: 1.6
+  - link: SolarThermalSystem.ElectricityConsumptionOutput
+    orientation: 1
+    pathlength: 0.48
+  - link: UTSPConnector.ElectricalPowerConsumption
+    orientation: -1
+    pathlength: 3.0
+    label:
+    - 0.9
+    - 1.4
+    ha: left
+  - link: Battery.ChargingPower
+    orientation: -1
+    pathlength: 7.0
+    label:
+    - -0.8
+    - 3.0
+    ha: right
+- component: UTSPConnector
+  prior: ElectricityMeter
+  connect: UTSPConnector.ElectricalPowerConsumption
+  trunklength: 6.72
+  title_offset:
+  - 0.0
+  - 0.8
+  flows:
+  - link: UTSPConnector.ElectricalPowerConsumption
+    orientation: 1
+    pathlength: 0.8
+  - link: UTSPConnector.BodyHeatToBuildingInWatt
+    orientation: -1
+    pathlength: 1.28
+    label:
+    - 0.32
+    - 0.56
+    ha: left
+  - link: Building.HeatingByDevices
+    orientation: 0
+    pathlength: 0.48
+  - link: Building.HeatingByResidents
+    orientation: 0
+    pathlength: 0.48
+  - link: UTSPConnector.ApplianceElectricityNotReleasedIndoorsInWatt
+    orientation: -1
+    pathlength: 2.56
+- component: Battery
+  prior: ElectricityMeter
+  connect: Battery.ChargingPower
+  trunklength: 4.0
+  title_offset:
+  - -1.92
+  - -1.12
+  flows:
+  - link: Battery.ChargingPower
+    orientation: 0
+    pathlength: 0.48
+  - link: Battery.StoredEnergyIncreaseInWattHour
+    orientation: -1
+    pathlength: 0.6
+    name: 'Stored energy
+
+      released'
+  - link: Battery.DischargingPower
+    orientation: -1
+    pathlength: 0.48
+  - link: Battery.InverterLossInWatt
+    orientation: 1
+    pathlength: 1.28
+  - link: Battery.CellLossInWatt
+    orientation: 0
+    pathlength: 1.28
+- component: SolarThermalSystem
+  at:
+  - 3.5
+  - 10.3
+  trunklength: 3.0
+  title_offset:
+  - -0.15
+  - 0.0
+  flows:
+  - link: SolarThermalSystem.SolarPowerOnCollector
+    orientation: 0
+    pathlength: 1.2
+  - link: SolarThermalSystem.ElectricityConsumptionOutput
+    orientation: -1
+    pathlength: 0.48
+  - link: SolarThermalSystem.CollectorHeatLoss
+    orientation: 1
+    pathlength: 1.0
+  - link: SolarThermalSystem.SolarPumpHeatLoss
+    orientation: 1
+    pathlength: 0.6
+    label:
+    - 0.2
+    - -0.3
+    ha: left
+  - link: DHWStorage.loop SolarThermalSystem.WaterMassFlowOutput
+    orientation: 0
+    pathlength: 0.48
+connectors:
+- link: SolarThermalSystem.ElectricityConsumptionOutput
+  turns:
+  - '+2.5'
+  - -9.8
+  - 4.6
+  label:
+    segment: 2
+    side: right
+    at: 0.85
+- link: DHWStorage.loop SolarThermalSystem.WaterMassFlowOutput
+  turns:
+  - '+1.6'
+  label:
+    segment: 2
+    side: below
+- link: CondensingGasBoiler.EnergyDemandDhw
+  turns: []
+  label:
+    segment: 0
+    side: below
+    shift:
+    - -2.56
+    - 0.0
+- link: Battery.DischargingPower
+  turns: []
+  label:
+    segment: 0
+    side: below
+- link: Building.HeatingByDevices
+  turns: []
+  label:
+    segment: 0
+    side: above
+- link: Building.HeatingByResidents
+  turns: []
+  label:
+    segment: 0
+    side: below

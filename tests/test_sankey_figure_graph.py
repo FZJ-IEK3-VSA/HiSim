@@ -434,17 +434,6 @@ def test_meter_rule(house: DrawnGraph) -> None:
 
 
 @pytest.mark.base
-def test_order_key_puts_the_household_nearest(house: DrawnGraph) -> None:
-    """On the meter's south side the household comes before the battery whatever their values; terminals come after."""
-    meter = house.node("Meter")
-    household = next(f for f in meter.flows if f.other_end == "Household")
-    battery = next(f for f in meter.flows if f.label == "Battery.ChargingPower")
-    export = next(f for f in meter.flows if f.kind is FlowKind.BOUNDARY and not f.is_input)
-    keys = sorted([battery, export, household], key=lambda f: Orientation.order_key(f, house, []))
-    assert keys == [household, battery, export]
-
-
-@pytest.mark.base
 def test_format_kwh() -> None:
     """Energies are MWh from 10 MWh, whole kWh from 10 kWh, one decimal below; the sign is dropped."""
     assert [Metrics.format_kwh(v) for v in (26315.1, 1805.1, -1.84)] == ["26.3 MWh", "1,805 kWh", "1.8 kWh"]

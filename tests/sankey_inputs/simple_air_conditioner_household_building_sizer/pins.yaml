@@ -1,0 +1,144 @@
+schema: hisim.sankey_pins/1
+source: converted from the prototype's hand layout layouts/simple_air_conditioner_household_building_sizer.yaml (2026-11-08)
+canvas:
+  kwh_per_unit: 4000
+  xlim:
+  - -7
+  - 44
+  ylim:
+  - -10.5
+  - 2.5
+diagrams:
+- component: ElectricityMeter
+  trunklength: 3.0
+  flows:
+  - link: ElectricityMeter.ElectricityFromGridInWatt
+    orientation: 0
+    pathlength: 0.8
+  - link: SimpleAirConditioner.ElectricalPowerConsumption
+    orientation: 0
+    pathlength: 0.48
+  - link: UTSPConnector.ElectricalPowerConsumption
+    orientation: -1
+    pathlength: 2.5
+    label:
+    - 0.9
+    - 1.0
+    ha: left
+- component: UTSPConnector
+  prior: ElectricityMeter
+  connect: UTSPConnector.ElectricalPowerConsumption
+  trunklength: 4.5
+  title_offset:
+  - 0.0
+  - 0.0
+  flows:
+  - link: UTSPConnector.ElectricalPowerConsumption
+    orientation: 1
+    pathlength: 0.8
+  - link: UTSPConnector.BodyHeatToBuildingInWatt
+    orientation: -1
+    pathlength: 1.28
+    label:
+    - 0.32
+    - 0.56
+    ha: left
+  - link: Building.HeatingByDevices
+    orientation: 0
+    pathlength: 4.0
+    label:
+    - -2.2
+    - 0.0
+    inside: true
+    on_bands:
+    - UTSPConnector
+    - Building
+  - link: Building.HeatingByResidents
+    orientation: 0
+    pathlength: 0.48
+  - link: UTSPConnector.ApplianceElectricityNotReleasedIndoorsInWatt
+    orientation: -1
+    pathlength: 2.0
+- component: Building
+  prior: UTSPConnector
+  connect: Building.HeatingByDevices
+  trunklength: 6.0
+  title_offset:
+  - 0.6
+  - 0.0
+  flows:
+  - link: Building.HeatingByDevices
+    orientation: 0
+    pathlength: 0.48
+  - link: Building.HeatingByResidents
+    orientation: 0
+    pathlength: 0.48
+  - link: Building.SolarGainThroughWindows
+    orientation: 1
+    pathlength: 2.5
+    label:
+    - -0.85
+    - -0.72
+    ha: right
+  - link: Building.ThermalMassStoredEnergyIncreaseInWattHour
+    orientation: -1
+    pathlength: 1.28
+    label:
+    - -0.32
+    - 0.48
+    ha: right
+  - link: Building.VentilationLossInWatt
+    orientation: 1
+    pathlength: 1.6
+  - link: Building.TransmissionLossOpaqueInWatt
+    orientation: 0
+    pathlength: 1.5
+  - link: SimpleAirConditioner.HeatDrawnForCoolingInWatt
+    orientation: 0
+    pathlength: 6.0
+    label:
+    - -3.0
+    - -0.25
+    ha: center
+    va: top
+  - link: Building.TransmissionLossWindowsAndDoorsInWatt
+    orientation: -1
+    pathlength: 2.2
+  - link: Building.GainsLostThroughWindowsInWatt
+    orientation: -1
+    pathlength: 0.8
+    label:
+    - -0.2
+    - 0.3
+    ha: right
+- component: SimpleAirConditioner
+  prior: Building
+  connect: SimpleAirConditioner.HeatDrawnForCoolingInWatt
+  trunklength: 3.0
+  title_offset:
+  - 0.0
+  - 0.7
+  flows:
+  - link: SimpleAirConditioner.HeatDrawnForCoolingInWatt
+    orientation: 0
+    pathlength: 0.48
+  - link: SimpleAirConditioner.ElectricalPowerConsumption
+    orientation: 1
+    pathlength: 0.48
+  - link: SimpleAirConditioner.HeatToAmbientInWatt
+    orientation: 0
+    pathlength: 1.5
+connectors:
+- link: SimpleAirConditioner.ElectricalPowerConsumption
+  turns: []
+  label:
+    segment: 0
+    side: above
+- link: Building.HeatingByResidents
+  turns: []
+  label:
+    segment: 0
+    side: below
+    shift:
+    - -2.0
+    - 0.0

@@ -12,6 +12,9 @@ from typing import ClassVar, Mapping, Tuple
 
 from types import MappingProxyType
 
+import numpy as np
+from matplotlib.path import Path
+
 
 @enum.unique
 class Direction(str, enum.Enum):
@@ -153,3 +156,20 @@ class Box:
         width = min(self.x1, other.x1) - max(self.x0, other.x0)
         height = min(self.y1, other.y1) - max(self.y0, other.y0)
         return max(0.0, width) * max(0.0, height)
+
+
+class Polygons:
+    """Closed polygons as matplotlib paths."""
+
+    @staticmethod
+    def closed_path(polygon: np.ndarray) -> Path:
+        """Return a closed path through every vertex of a polygon.
+
+        matplotlib's ``Path(vertices, closed=True)`` treats the last vertex as the closing code and drops its position,
+        so a box given by its four corners would become a triangle; the first vertex is appended unless the polygon
+        already ends where it starts. Example: the four corners of the unit square give a path of five vertices.
+        """
+        points = np.asarray(polygon, dtype=float)
+        if len(points) == 0 or not np.allclose(points[0], points[-1]):
+            points = np.vstack([points, points[:1]])
+        return Path(points, closed=True)

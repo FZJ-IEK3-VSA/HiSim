@@ -308,6 +308,15 @@ call. The heat pump's harness runs 140 cases; under the `python` case it covers 
 branches of the code a step runs (`i_save_state` to `publish_operation` and the hplib cache), the rest being refusals
 of invalid configurations.
 
+**The pilot, D6** (2026-11-25, `tools/rust_agents/tasks/heat_pump/`, four sessions in parallel, seeded with the
+hydronics twin): 4 of 4 twins of `MoreAdvancedHeatPumpHPLib` pass the gate (82 harness cases, the replay of two visible
+and three held-out traces, the four heat-pump golden setups for a full year at 900 s and 60 s in mixed mode), each on its
+first attempt. Every twin is bit-identical to Python on all 49,079 recorded calls; numpy's `exp` does not occur on the
+traced (parallel-storage) path. Per session 40–66 min, 60–87 turns, 71k–91k output tokens, no malformed tool call, no
+write outside `rust/`. A step costs 91–96 µs in Python, 6.7–9.1 µs through the PyO3 boundary and 3.0–5.1 µs in Rust
+alone, 10–14 and 20–30 times faster. The first gate refused all four for two faults of the gate itself (git unusable in
+a worktree container; an import pattern matching `"hplib_parameters"`), fixed before the re-gate.
+
 ## 8. Open questions
 
 - **Q1. What "the same results" means across languages.** At rel 1e-9 over a year with 6.3 iterations per step,

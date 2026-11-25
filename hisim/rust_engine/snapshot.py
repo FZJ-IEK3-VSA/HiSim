@@ -9,7 +9,10 @@ snapshot holds ``state.time_on_heating: 600``, ``previous_state.time_on_heating:
 
 What it leaves out: the wiring (inputs, outputs, the simulation parameters, the configuration, which no step changes),
 caches of pure computations, tables (pandas, numpy) and other components. A snapshot is JSON-ready: an enum is its
-value, a float stays a float, so it round-trips bit for bit.
+value, a float stays a float, so it round-trips bit for bit. A list, tuple or numpy array of numbers and a dict of
+scalars are kept as JSON lists and objects and restored to their type. Containers of objects and containers longer
+than :attr:`StateSnapshot.MAXIMUM_CONTAINER_LENGTH` are left out: the static scan (:mod:`hisim.rust_engine.audit`)
+reports a step that mutates one.
 """
 
 import dataclasses
@@ -17,6 +20,18 @@ import enum
 from typing import Any, ClassVar, Dict, FrozenSet, Iterable, Optional
 
 Scalar = Any  # bool, int, float, str or None
+
+
+def _is_named_tuple(value: Any) -> bool:
+    """Whether ``value`` is an instance of a ``NamedTuple`` (immutable, walked by field like a frozen dataclass)."""
+    return isinstance(value, tuple) and hasattr(type(value), "_fields")
+
+
+def _is_immutable_record(value: Any) -> bool:
+    """Whether ``value`` is a frozen dataclass or a ``NamedTuple``: replaced in its parent, never changed in place."""
+    if _is_named_tuple(value):
+        return True
+    return dataclasses.is_dataclass(value) and not isinstance(value, type) and bool(getattr(getattr(value, "__dataclass_params__", None), "frozen", False))
 
 
 class StateSnapshot:
@@ -75,16 +90,22 @@ class StateSnapshot:
         """
         for key in snapshot if keys is None else keys:
             *parents, name = key.split(".")
-            target = component
+            chain = [component]
             for parent in parents:
-                target = getattr(target, parent)
+                chain.append(getattr(chain[-1], parent))
+            target = chain[-1]
             if not hasattr(target, name):
                 raise KeyError(f"The snapshot path {key!r} leads to no attribute of {type(component).__name__}.")
-            current = getattr(target, name)
-            value = snapshot[key]
-            if isinstance(current, enum.Enum):
-                value = type(current)(value)
-            setattr(target, name, value)
+            value = cls._typed_like(getattr(target, name), snapshot[key])
+            # A frozen dataclass is a value, possibly shared: it is replaced in its parent, never changed in place.
+            for depth in range(len(chain) - 1, -1, -1):
+                holder = chain[depth]
+                if depth > 0 and _is_immutable_record(holder):
+                    value = holder._replace(**{name: value}) if _is_named_tuple(holder) else dataclasses.replace(holder, **{name: value})
+                    name = parents[depth - 1]
+                    continue
+                setattr(holder, name, value)
+                break
 
     @classmethod
     def _walk(cls, obj: Any, prefix: str, depth: int, found: Dict[str, Scalar], seen: set) -> None:
@@ -93,7 +114,7 @@ class StateSnapshot:
             if name.startswith("_") or name in cls.SKIPPED_NAMES or name.endswith(cls.SKIPPED_SUFFIXES):
                 continue
             path = f"{prefix}{name}"
-            scalar = cls._scalar(value)
+            scalar = cls._value(value)
             if scalar is not cls._NOT_SCALAR:
                 found[path] = scalar
             elif depth < cls.MAXIMUM_DEPTH and cls._is_plain_object(value) and id(value) not in seen:
@@ -101,6 +122,60 @@ class StateSnapshot:
                 cls._walk(value, path + ".", depth + 1, found, seen)
 
     _NOT_SCALAR: ClassVar[object] = object()
+
+    #: Kept for traces written while containers of objects were fingerprinted: such a value is never restored.
+    OPAQUE_KEY: ClassVar[str] = "__opaque__"
+
+    #: Containers longer than this are left out: they are tables a component prepares (a year of weather is 35,040
+    #: quarter-hours), not state a step carries, and converting them at every call would cost more than the step. A
+    #: step that writes into one shows in the static scan (:func:`hisim.rust_engine.audit.static_scan`).
+    MAXIMUM_CONTAINER_LENGTH: ClassVar[int] = 4096
+
+    @classmethod
+    def _value(cls, value: Any) -> Any:  # pylint: disable=too-many-return-statements
+        """The JSON-ready form of a scalar, of a list, tuple or array of numbers or of a dict of scalars;
+        ``_NOT_SCALAR`` for anything else, a ``NamedTuple`` included, which the walk descends into by field."""
+        if _is_named_tuple(value):
+            return cls._NOT_SCALAR
+        scalar = cls._scalar(value)
+        if scalar is not cls._NOT_SCALAR:
+            return scalar
+        import numpy  # pylint: disable=import-outside-toplevel
+
+        if isinstance(value, numpy.ndarray):
+            if value.size > cls.MAXIMUM_CONTAINER_LENGTH or value.dtype.kind not in "biuf":
+                return cls._NOT_SCALAR
+            return value.tolist()
+        if isinstance(value, (list, tuple, dict, set)):
+            if len(value) > cls.MAXIMUM_CONTAINER_LENGTH:
+                return cls._NOT_SCALAR
+            items = list(value.values()) if isinstance(value, dict) else list(value)
+            converted = [cls._scalar(item) for item in items]
+            if not isinstance(value, set) and all(item is not cls._NOT_SCALAR for item in converted):
+                if isinstance(value, dict):
+                    return {str(key): item for key, item in zip(value.keys(), converted)} if all(isinstance(k, str) for k in value) else cls._NOT_SCALAR
+                return converted
+            # A container of objects is prepared data far more often than state, and digesting it at every call costs
+            # more than the step; a step that mutates one shows in the static scan (audit.static_scan).
+            return cls._NOT_SCALAR
+        return cls._NOT_SCALAR
+
+    @staticmethod
+    def _typed_like(current: Any, value: Any) -> Any:  # pylint: disable=too-many-return-statements
+        """A snapshot value turned back into the type of the attribute it replaces."""
+        import numpy  # pylint: disable=import-outside-toplevel
+
+        if isinstance(current, enum.Enum):
+            return type(current)(value)
+        if isinstance(current, numpy.ndarray):
+            return numpy.asarray(value, dtype=current.dtype).reshape(current.shape)
+        if isinstance(current, tuple) and isinstance(value, list):
+            return tuple(value)
+        if isinstance(current, list) and isinstance(value, list):
+            return list(value)
+        if isinstance(current, dict) and isinstance(value, dict):
+            return {**current, **value}
+        return value
 
     @classmethod
     def _scalar(cls, value: Any) -> Any:
@@ -121,6 +196,8 @@ class StateSnapshot:
     @staticmethod
     def _attributes(obj: Any) -> Iterable:
         """The attributes of a dataclass or a plain object, in definition order."""
+        if _is_named_tuple(obj):
+            return list(obj._asdict().items())
         if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
             return [(field.name, getattr(obj, field.name)) for field in dataclasses.fields(obj)]
         return list(vars(obj).items()) if hasattr(obj, "__dict__") else []
@@ -132,6 +209,8 @@ class StateSnapshot:
 
         if isinstance(value, (Component, ComponentInput, ComponentOutput, type)) or callable(value):
             return False
+        if _is_named_tuple(value):
+            return True
         module = type(value).__module__.split(".")[0]
         if module in ("pandas", "numpy", "builtins", "typing", "logging"):
             return False

@@ -8,13 +8,15 @@
 """
 
 import argparse
+import dataclasses
+import json
 import importlib
 import sys
 from pathlib import Path
 from typing import Any, Dict
 
 from hisim import log
-from hisim.rust_engine import trace, twins
+from hisim.rust_engine import audit, trace, twins
 
 
 def python_component_from(header: Dict[str, Any]) -> Any:
@@ -46,7 +48,25 @@ def main() -> int:
     for command in (replay, diff):
         command.add_argument("--rel-tol", type=float, default=0.0, help="relative tolerance; 0 asks for bit-identical")
         command.add_argument("--abs-tol", type=float, default=0.0)
+    passes = commands.add_parser("passes", help="the passes per step of a traced run, and what kept long steps iterating")
+    passes.add_argument("traces", type=Path, help="the run's traces directory")
+    passes.add_argument("--long", type=int, default=10, help="a step with at least this many passes is long (default 10)")
+    scan = commands.add_parser("scan", help="the static scan of the step code of every class traced in a run")
+    scan.add_argument("traces", type=Path, help="the run's traces directory")
     arguments = parser.parse_args()
+
+    if arguments.command == "passes":
+        report = audit.pass_analysis(arguments.traces, arguments.long)
+        log.information(json.dumps(dataclasses.asdict(report), indent=1))
+        return 0
+    if arguments.command == "scan":
+        classes = sorted({next(trace.read(path))["class"] for path in arguments.traces.glob("*.jsonl.gz")})
+        scans = []
+        for class_path in classes:
+            module_name, _, class_name = class_path.rpartition(".")
+            scans.append(dataclasses.asdict(audit.static_scan(getattr(importlib.import_module(module_name), class_name))))
+        log.information(json.dumps(scans, indent=1))
+        return 0
 
     if arguments.command == "diff-traces":
         divergence = trace.first_divergence(arguments.first, arguments.second, arguments.rel_tol, arguments.abs_tol)

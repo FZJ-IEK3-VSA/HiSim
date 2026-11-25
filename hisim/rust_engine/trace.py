@@ -29,10 +29,11 @@ import itertools
 import json
 import math
 import os
+import random
 import struct
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Set, Tuple
 
 from hisim.rust_engine.snapshot import StateSnapshot
 
@@ -68,8 +69,8 @@ class TraceSelection:
             raise ValueError(f"{STEPS_VARIABLE} must be 'first:last', got {steps!r}.") from error
 
     def wants(self, component: Any) -> bool:
-        """Whether the component is traced, by its class name or its component name."""
-        return type(component).__name__ in self.names or getattr(component, "component_name", None) in self.names
+        """Whether the component is traced, by its class name or its component name; ``*`` traces every component."""
+        return "*" in self.names or type(component).__name__ in self.names or getattr(component, "component_name", None) in self.names
 
     def covers(self, timestep: int) -> bool:
         """Whether the timestep lies in the traced range."""
@@ -110,6 +111,9 @@ class TraceRecorder:
         self.file = gzip.open(self.path, "wt", encoding="utf-8")  # pylint: disable=consider-using-with
         self.timestep = -1
         self.pass_index = 0
+        #: The state when tracing starts; every call records only the paths that differ from it (:func:`read` puts the
+        #: whole state back together), so a year-long table the component holds is written once.
+        self.baseline = state_of(self.component)
         self._write(
             {
                 "event": "header",
@@ -117,6 +121,7 @@ class TraceRecorder:
                 "class": f"{type(self.component).__module__}.{type(self.component).__qualname__}",
                 "input_names": [component_input.field_name for component_input in self.component.inputs],
                 "output_names": [output.field_name for output in self.component.outputs],
+                "baseline": self.baseline,
                 **header_extra,
             }
         )
@@ -164,17 +169,22 @@ class TraceRecorder:
                 "pass": self.pass_index,
                 "force_convergence": force_convergence,
                 "inputs": inputs,
-                "state_before": state_before,
-                "state_after": state_of(self.component),
+                "state_before": self._delta(state_before),
+                "state_after": self._delta(state_of(self.component)),
                 "outputs": {output.field_name: single_time_step_values.values[output.global_index] for output in self.component.outputs},
                 "set": recording.set_names,
             }
         )
         self.pass_index += 1
 
+    def _delta(self, state: Dict[str, Any]) -> Dict[str, Any]:
+        """The paths of a state that differ from the baseline."""
+        return {key: value for key, value in state.items() if key not in self.baseline or not same_value(value, self.baseline[key])}
+
     def close(self) -> None:
         """Close the trace file."""
-        self.file.close()
+        if not self.file.closed:
+            self.file.close()
 
 
 _RECORDERS: List[TraceRecorder] = []
@@ -211,10 +221,30 @@ def close_all() -> None:
 
 
 def read(path: Path) -> Iterator[Dict[str, Any]]:
-    """The records of a trace file, in order."""
+    """The records of a trace file, in order, every call's state whole again.
+
+    A call records only the state paths that differ from the header's ``baseline``; here they are laid over it. A
+    trace without a baseline (written before it existed) records whole states and is read as it is.
+    """
+    baseline: Dict[str, Any] = {}
     with gzip.open(path, "rt", encoding="utf-8") as file:
         for line in file:
-            yield json.loads(line)
+            record = json.loads(line)
+            if record["event"] == "header":
+                baseline = record.get("baseline", {})
+            elif record["event"] == "call" and baseline:
+                record["state_before"] = {**baseline, **record["state_before"]}
+                record["state_after"] = {**baseline, **record["state_after"]}
+            yield record
+
+
+def same_value(a: Any, b: Any) -> bool:
+    """Whether two snapshot values are the same: floats bit for bit (NaN equal to NaN), lists element by element."""
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(same_value(x, y) for x, y in zip(a, b))
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(same_value(a[key], b[key]) for key in a)
+    return same_float(a, b)
 
 
 def same_float(a: Any, b: Any, rel_tol: float = 0.0, abs_tol: float = 0.0) -> bool:
@@ -230,12 +260,21 @@ def same_float(a: Any, b: Any, rel_tol: float = 0.0, abs_tol: float = 0.0) -> bo
 
 
 def mutable_keys(path: Path) -> List[str]:
-    """The state paths whose value changes anywhere in a trace: the state a twin must reproduce."""
+    """The state paths whose value changes anywhere in a trace: the state a twin must reproduce.
+
+    A path counts when a call changes it, and also when it differs between calls, as a value ``i_save_state`` sets
+    between steps does (the step-start state of an explicit-state controller).
+    """
+    first: Dict[str, Any] = {}
     changed: Set[str] = set()
     for record in read(path):
         if record["event"] == "call":
-            before, after = record["state_before"], record["state_after"]
-            changed.update(key for key in after if key in before and not same_float(before[key], after[key]))
+            for state in (record["state_before"], record["state_after"]):
+                for key, value in state.items():
+                    if key not in first:
+                        first[key] = value
+                    elif key not in changed and not same_value(first[key], value):
+                        changed.add(key)
     return sorted(changed)
 
 
@@ -322,12 +361,24 @@ class PythonReplayTarget(ReplayTarget):
         return {key: snapshot.get(key) for key in keys}
 
 
+def agree(a: Any, b: Any, rel_tol: float = 0.0, abs_tol: float = 0.0) -> bool:
+    """:func:`same_float` that also compares lists and dicts element by element."""
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(agree(x, y, rel_tol, abs_tol) for x, y in zip(a, b))
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(agree(a[key], b[key], rel_tol, abs_tol) for key in a)
+    return same_float(a, b, rel_tol, abs_tol)
+
+
 def replay(path: Path, target: ReplayTarget, rel_tol: float = 0.0, abs_tol: float = 0.0, show: int = 10,
-           keys: Optional[Sequence[str]] = None) -> ReplayResult:
+           keys: Optional[Sequence[str]] = None, shuffle_seed: Optional[int] = None) -> ReplayResult:
     """Replay every call of a trace on a target and compare it with the recording.
 
     Each call starts from the recorded state before it (the paths of :func:`mutable_keys` unless ``keys`` names
-    others), so a mismatch stays local to its call instead of carrying into the rest of the trace.
+    others), so a mismatch stays local to its call instead of carrying into the rest of the trace. With
+    ``shuffle_seed`` the calls run in a random order: a step that is a function of its recorded state and inputs
+    agrees in any order, while one that depends on something the snapshot does not hold (a history-dependent cache,
+    an attribute it cannot see) disagrees, and the first mismatches name the calls.
 
     Args:
         path: The trace file.
@@ -336,15 +387,18 @@ def replay(path: Path, target: ReplayTarget, rel_tol: float = 0.0, abs_tol: floa
         abs_tol: Absolute tolerance.
         show: How many mismatches to keep.
         keys: The state paths to set and compare.
+        shuffle_seed: Replay in a random order drawn with this seed; in the recorded order when None.
 
     Returns:
         The calls replayed and the mismatches found.
     """
     keys = mutable_keys(path) if keys is None else list(keys)
     result = ReplayResult()
-    for record in read(path):
-        if record["event"] != "call":
-            continue
+    records: Iterable[Dict[str, Any]] = (record for record in read(path) if record["event"] == "call")
+    if shuffle_seed is not None:
+        records = list(records)
+        random.Random(shuffle_seed).shuffle(records)  # type: ignore[arg-type]
+    for record in records:
         result.calls += 1
         target.set_state(record["state_before"], [key for key in keys if key in record["state_before"]])
         outputs: Dict[str, Any]
@@ -355,13 +409,13 @@ def replay(path: Path, target: ReplayTarget, rel_tol: float = 0.0, abs_tol: floa
         mismatches = [
             ReplayMismatch(record["timestep"], record["pass"], f"output {name}", record["outputs"].get(name), outputs.get(name))
             for name in sorted(set(record["set"]) | set(outputs))
-            if not same_float(record["outputs"].get(name) if name in record["set"] else None, outputs.get(name), rel_tol, abs_tol)
+            if not agree(record["outputs"].get(name) if name in record["set"] else None, outputs.get(name), rel_tol, abs_tol)
         ]
         state = target.get_state(keys)
         mismatches += [
             ReplayMismatch(record["timestep"], record["pass"], f"state {key}", record["state_after"].get(key), state.get(key))
             for key in keys
-            if key in record["state_after"] and not same_float(record["state_after"][key], state.get(key), rel_tol, abs_tol)
+            if key in record["state_after"] and not agree(record["state_after"][key], state.get(key), rel_tol, abs_tol)
         ]
         if mismatches:
             result.mismatching_calls += 1

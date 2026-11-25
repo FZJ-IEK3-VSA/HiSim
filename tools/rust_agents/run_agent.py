@@ -65,6 +65,9 @@ def docker_command(arguments: argparse.Namespace, run_dir: Path, name: str, comm
         "-e", f"HISIM_AGENT_MODEL_ID={arguments.model_id}",
         "-e", f"HISIM_AGENT_THINKING={arguments.thinking}",
         "-v", f"{worktree}:/workspace:ro",
+        # The worktree's .git file points at the repository's .git; mounted read-only at its own path, git works
+        # inside the container (the test suite's stray-file guard runs git status) and nothing can write to it.
+        "-v", f"{REPOSITORY / '.git'}:{REPOSITORY / '.git'}:ro",
         "-v", rust_mount,
         "-v", f"{Path(arguments.task).resolve()}:/task:ro",
         "-v", f"{run_dir / 'logs'}:/logs",

@@ -5,19 +5,24 @@ changes nothing, and the tools the pilot relies on: a snapshot that restores bit
 component that recorded it agrees, and a diff that names the first call where two traces part.
 """
 
+import dataclasses
+import enum
 import gzip
 import json
 import math
 import sys
 import types
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, NamedTuple
+
+import numpy as np
 
 import pytest
 
 from hisim.energy_system.executor import SimulationParametersReader
 from hisim.energy_system.parameters_format import ParameterFileWriter, ParameterNormalisation
-from hisim.rust_engine import standin, trace, twins
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
+from hisim.rust_engine import audit, standin, trace, twins
 from hisim.rust_engine.snapshot import StateSnapshot
 from hisim.simulationparameters import SimulationParameters
 from tests.rust_twins import harness
@@ -153,3 +158,78 @@ def test_the_trace_selection_reads_names_and_steps(monkeypatch: pytest.MonkeyPat
     monkeypatch.setenv(trace.STEPS_VARIABLE, "soon")
     with pytest.raises(ValueError, match="first:last"):
         trace.TraceSelection.from_environment()
+
+
+def test_a_snapshot_restores_named_tuples_frozen_dataclasses_and_arrays_to_their_types() -> None:
+    """Immutable records are replaced in their parent with their types and enums intact; arrays keep dtype and shape."""
+    class Mode(enum.Enum):
+        """A controller mode."""
+
+        OFF = "off"
+        ON = "on"
+
+    class Timer(NamedTuple):
+        """A nested immutable record."""
+
+        seconds: float
+
+    class State(NamedTuple):
+        """A controller's immutable state."""
+
+        mode: Mode
+        timer: Timer
+
+    @dataclasses.dataclass(frozen=True)
+    class Valve:
+        """A frozen value."""
+
+        opening: float
+
+    holder = types.SimpleNamespace(state=State(Mode.ON, Timer(60.0)), valve=Valve(0.5), layers=np.array([[40.0, 45.0]]))
+    shared_valve = holder.valve
+    snapshot = StateSnapshot.take(holder)
+    assert snapshot["state.mode"] == "on" and snapshot["state.timer.seconds"] == 60.0 and snapshot["layers"] == [[40.0, 45.0]]
+    holder.state, holder.valve, holder.layers = State(Mode.OFF, Timer(0.0)), Valve(1.0), np.zeros((1, 2))
+    StateSnapshot.restore(holder, snapshot)
+    assert holder.state == State(Mode.ON, Timer(60.0)) and isinstance(holder.state.mode, Mode)
+    assert holder.valve == Valve(0.5) and shared_valve == Valve(0.5)
+    assert holder.layers.shape == (1, 2) and holder.layers.dtype == np.float64 and holder.layers[0, 1] == 45.0
+
+
+def test_state_set_between_calls_counts_as_mutable(tmp_path: Path) -> None:
+    """A path that only ``i_save_state`` changes, between calls, is part of the state a replay sets."""
+    path = write_trace(tmp_path / "a.jsonl.gz", [{"state_before": {"s": 0.0, "step_start": 1.0}, "state_after": {"s": 0.0, "step_start": 1.0}},
+                                                 {"state_before": {"s": 0.0, "step_start": 2.0}, "state_after": {"s": 0.0, "step_start": 2.0}}])
+    assert trace.mutable_keys(path) == ["step_start"]
+
+
+def test_the_static_scan_follows_the_step_and_finds_what_the_protocol_asks_about() -> None:
+    """The heat pump's step: its state writes, the hplib lift, the cache, np.exp and the grid rounding."""
+    scan = audit.static_scan(MoreAdvancedHeatPumpHPLib)
+    assert "state.time_on_heating" in scan.self_writes and "heatpump.delta_t" in scan.self_writes
+    assert "calculation_cache[...]" in scan.self_writes and scan.numpy_calls == ["np.exp"] and scan.round_calls >= 1
+    assert not scan.repository_uses and scan.lines > 500
+
+
+def test_a_shuffled_replay_finds_state_the_snapshot_does_not_hold(tmp_path: Path) -> None:
+    """A step that keeps a counter in a container the snapshot leaves out agrees in order and disagrees shuffled."""
+
+    class Hidden(trace.ReplayTarget):
+        """Outputs how often it was called: memory no snapshot holds."""
+
+        def __init__(self) -> None:
+            self.memory = [object()]
+
+        def set_state(self, state: Dict[str, Any], keys: List[str]) -> None:  # type: ignore[override]
+            return None
+
+        def call(self, timestep: int, inputs: Dict[str, float], force_convergence: bool) -> Dict[str, Any]:
+            self.memory.append(object())
+            return {"y": float(len(self.memory) - 1)}
+
+        def get_state(self, keys: List[str]) -> Dict[str, Any]:  # type: ignore[override]
+            return {}
+
+    path = write_trace(tmp_path / "h.jsonl.gz", [{"outputs": {"y": float(n)}} for n in range(1, 9)])
+    assert trace.replay(path, Hidden(), keys=[]).passed
+    assert not trace.replay(path, Hidden(), keys=[], shuffle_seed=3).passed

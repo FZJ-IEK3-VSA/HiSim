@@ -6,7 +6,8 @@ implementations, the values of the ``implementation`` fixture:
 - ``python``: the component itself;
 - ``standin``: the component in mixed mode on the Python stand-in of its twin (:mod:`hisim.rust_engine.standin`),
   which tests the twin contract and the shim without any Rust and so runs everywhere;
-- ``rust``: the component in mixed mode on its Rust twin; skipped when the twin's module is not installed.
+- ``rust``: the component in mixed mode on its Rust twin; skipped when the twin's module is not installed, unless
+  ``HISIM_TWIN_REQUIRED`` is set.
 
 Every case compares the implementation with a fresh Python reference stepped through the same sequence
 (:func:`assert_same_as_python`), bit for bit by default, at D7's tolerance where a test says so; a case may also
@@ -15,6 +16,7 @@ assert physics, which then runs against Python too.
 
 import importlib
 import math
+import os
 import struct
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Sequence
@@ -26,7 +28,13 @@ from hisim import loadtypes as lt
 from hisim.config import ComponentID
 from hisim.rust_engine import standin, twins
 
-IMPLEMENTATIONS = ("python", "standin", "rust")
+#: The implementations every case runs as; ``HISIM_TWIN_IMPLEMENTATIONS`` (comma separated) limits them, as a gate
+#: does to run only the twin's cases.
+IMPLEMENTATIONS = tuple(name for name in os.environ.get("HISIM_TWIN_IMPLEMENTATIONS", "python,standin,rust").split(",") if name)
+
+#: Set (to anything), a ``rust`` case fails instead of skipping when the twin is not installed: a gate sets it, so a
+#: twin that does not build or import cannot pass by being skipped.
+TWIN_REQUIRED_VARIABLE = "HISIM_TWIN_REQUIRED"
 
 #: D7 of the spec: the goldens' own tolerance.
 REL_TOL = 1e-9
@@ -65,6 +73,8 @@ class Stepper:
                 try:
                     module = importlib.import_module(spec.module)
                 except ModuleNotFoundError:
+                    if os.environ.get(TWIN_REQUIRED_VARIABLE):
+                        raise
                     pytest.skip(f"the Rust twin {spec.module} is not built")
             twins.attach(component, spec, module)
 
@@ -144,11 +154,14 @@ def assert_same_as_python(make: Callable[[], Any], implementation: str, steps: S
                           rel_tol: float = 0.0, abs_tol: float = 0.0, unconnected: Sequence[str] = ()) -> SequenceResult:
     """Run a sequence on the implementation and on a fresh Python reference, and assert they agree.
 
-    Bit-identical by default; pass :data:`REL_TOL` and :data:`ABS_TOL` for D7's tolerance.
+    Bit-identical for the stand-in, which is Python; within D7's tolerance (:data:`REL_TOL`, :data:`ABS_TOL`) for a
+    Rust twin, since numpy's ``exp`` and the C library's differ in the last bit; explicit tolerances override both.
 
     Returns:
         The implementation's result, for further assertions.
     """
+    if implementation == "rust" and rel_tol == 0.0 and abs_tol == 0.0:
+        rel_tol, abs_tol = REL_TOL, ABS_TOL
     expected = run_sequence(make, "python", steps, unconnected)
     got = expected if implementation == "python" else run_sequence(make, implementation, steps, unconnected)
     assert got.raised == expected.raised, f"python raised {expected.raised}, {implementation} raised {got.raised}"

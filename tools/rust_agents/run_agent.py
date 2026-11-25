@@ -36,6 +36,7 @@ import json
 import re
 import secrets
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -48,7 +49,8 @@ WRITABLE = "rust"
 LEAKED_MARKUP = re.compile(r"<\s*[|｜]?\s*tool[▁_ ]?call|<\s*function\s*=|</?\s*(arg_key|arg_value|parameter)\b|\"arguments\"\s*:\s*\{", re.I)
 
 
-def docker_command(arguments: argparse.Namespace, run_dir: Path, name: str, command: List[str], writable_rust: bool) -> List[str]:
+def docker_command(arguments: argparse.Namespace, run_dir: Path, name: str, command: List[str], writable_rust: bool,
+                   cpus: Optional[float] = None, memory: Optional[str] = None) -> List[str]:
     """Return the ``docker run`` command for one container of a run."""
     worktree = run_dir / "worktree"
     rust_mount = f"{worktree / WRITABLE}:/workspace/{WRITABLE}" + ("" if writable_rust else ":ro")
@@ -58,7 +60,7 @@ def docker_command(arguments: argparse.Namespace, run_dir: Path, name: str, comm
     return [
         "docker", "run", "--rm", "--name", name, *hide_holdout,
         "--add-host=host.docker.internal:host-gateway",
-        "--cpus", str(arguments.cpus), "--memory", arguments.memory,
+        "--cpus", str(cpus or arguments.cpus), "--memory", memory or arguments.memory,
         "-e", f"HISIM_AGENT_MODEL_URL={arguments.model_url}",
         "-e", f"HISIM_AGENT_MODEL_ID={arguments.model_id}",
         "-e", f"HISIM_AGENT_THINKING={arguments.thinking}",
@@ -73,14 +75,19 @@ def docker_command(arguments: argparse.Namespace, run_dir: Path, name: str, comm
     ] + command
 
 
-def prepare_worktree(run_dir: Path, commit: str) -> None:
-    """Create the run's detached worktree at the commit, with an empty ``rust/`` the agent may write."""
+def prepare_worktree(run_dir: Path, commit: str, seed_rust: Optional[str] = None) -> None:
+    """Create the run's detached worktree at the commit, with a ``rust/`` the agent may write: empty, or a copy of
+    ``seed_rust``'s crates (earlier twins the task builds on)."""
     worktree = run_dir / "worktree"
     if worktree.exists():
         sys.exit(f"run_agent.py: {run_dir} exists already; choose another --name or remove it with 'git worktree remove'")
     (run_dir / "logs").mkdir(parents=True)
     subprocess.run(["git", "-C", str(REPOSITORY), "worktree", "add", "--detach", str(worktree), commit], check=True)
     (worktree / WRITABLE).mkdir(exist_ok=True)
+    if seed_rust:
+        for crate in sorted(Path(seed_rust).expanduser().iterdir()):
+            if crate.is_dir():
+                shutil.copytree(crate, worktree / WRITABLE / crate.name, ignore=shutil.ignore_patterns("target"))
 
 
 def run_session(arguments: argparse.Namespace, run_dir: Path, name: str) -> float:
@@ -161,10 +168,11 @@ def run_gate(arguments: argparse.Namespace, run_dir: Path, name: str) -> bool:
     """Run the task's gate in a fresh container that sees the agent's rust/ read-only; return whether it passed."""
     # A seed drawn here, never written into the task, so the agent cannot have tuned the twin to it.
     seed = secrets.randbelow(2**31)
-    command = docker_command(arguments, run_dir, f"{name}-gate", ["bash", "/task/gate.sh"], writable_rust=False)
+    command = docker_command(arguments, run_dir, f"{name}-gate", ["bash", "/task/gate.sh"], writable_rust=False,
+                             cpus=arguments.gate_cpus, memory=arguments.gate_memory)
     command[command.index(arguments.image):command.index(arguments.image)] = ["-e", f"GATE_SEED={seed}"]
     with open(run_dir / "logs" / "gate.log", "w", encoding="utf-8") as log:
-        result = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, check=False, timeout=3600)
+        result = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, check=False, timeout=arguments.gate_timeout)
     passed = result.returncode == 0
     (run_dir / "logs" / "gate.json").write_text(json.dumps({"passed": passed, "exit_code": result.returncode, "seed": seed}) + "\n",
                                                 encoding="utf-8")
@@ -176,7 +184,7 @@ def one_run(arguments: argparse.Namespace, name: str) -> Dict[str, Any]:
     run_dir = Path(arguments.runs).expanduser().resolve() / name
     wall_s = None
     if not arguments.gate_only:
-        prepare_worktree(run_dir, arguments.commit)
+        prepare_worktree(run_dir, arguments.commit, arguments.seed_rust)
         wall_s = run_session(arguments, run_dir, name)
     summary = summarize(run_dir, wall_s)
     if not arguments.no_gate:
@@ -212,6 +220,10 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument("--memory", default="16g", help="memory per container (default: %(default)s)")
     parser.add_argument("--repeat", type=int, default=1, help="run the task this many times")
     parser.add_argument("--parallel", type=int, default=1, help="runs at once when repeating (default: %(default)s)")
+    parser.add_argument("--seed-rust", help="a directory of crates copied into the worktree's rust/ before the session")
+    parser.add_argument("--gate-cpus", type=float, default=8.0, help="CPUs of the gate's container (default: %(default)s)")
+    parser.add_argument("--gate-memory", default="48g", help="memory of the gate's container (default: %(default)s)")
+    parser.add_argument("--gate-timeout", type=int, default=7200, help="seconds before the gate is killed (default: %(default)s)")
     parser.add_argument("--no-gate", action="store_true", help="skip the gate")
     parser.add_argument("--gate-only", action="store_true", help="re-run the summary and gate of an existing run")
     return parser.parse_args()

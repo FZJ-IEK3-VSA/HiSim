@@ -5,15 +5,17 @@ and asserts that the implementation gives Python's outputs bit for bit (:func:`h
 ``python`` case makes that trivial and exists for the physical assertions, which hold for every implementation.
 
 The cases cover the machine's configurations (:data:`CONFIGURATIONS`: air and brine sources, the hot-water storage in
-parallel or in series, cycling with minimum times or not, 60 s and 900 s steps) and, for each, operating points
+parallel or in series, cycling with minimum times or not, 60 s and 900 s steps, a stated SCOP the machine is calibrated
+to) and, for each, operating points
 (every mode the controllers command, source and return temperatures, part-load ratios), multi-step sequences with
-repeated and forced passes, and generated sequences. ``tests/rust_twins/traces/*.jsonl.gz``, when present, are
-replayed as well.
+repeated and forced passes, and generated sequences. Recorded traces (``tests/rust_twins/traces/*.jsonl.gz``, or the
+directories ``HISIM_TWIN_TRACES`` names) are replayed as well.
 """
 
+import os
 import random
 from pathlib import Path
-from typing import Callable, Dict, List
+from typing import Callable, Dict, List, Optional, Tuple
 
 import pytest
 
@@ -38,6 +40,7 @@ def heat_pump_factory(
     with_domestic_hot_water: bool = True,
     brine: bool = False,
     passive_cooling: bool = False,
+    stated_scops: Optional[Tuple[float, float]] = None,
 ) -> Callable[[], HeatPump]:
     """A factory of 10 kW generic heat pumps of one configuration, a fresh one per call."""
 
@@ -54,6 +57,8 @@ def heat_pump_factory(
         config.massflow_nominal_secondary_side_in_kg_per_s = 0.333
         config.with_domestic_hot_water_preparation = with_domestic_hot_water
         config.position_hot_water_storage_in_system = position
+        if stated_scops is not None:
+            config.standardized_scop_en14825_w35, config.standardized_scop_en14825_w55 = stated_scops
         if brine:
             config.group_id = 2
             config.fluid_primary_side = "brine"
@@ -72,6 +77,7 @@ CONFIGURATIONS: Dict[str, Callable[[], HeatPump]] = {
     "air_series_cycling_900s": heat_pump_factory(position=PositionHotWaterStorageInSystemSetup.SERIES, cycling_mode=True),
     "air_no_hot_water_cycling_60s": heat_pump_factory(seconds_per_timestep=60, with_domestic_hot_water=False, cycling_mode=True),
     "brine_passive_cooling_900s": heat_pump_factory(brine=True, passive_cooling=True),
+    "air_scop_calibrated_900s": heat_pump_factory(stated_scops=(4.1, 3.0)),
 }
 
 
@@ -173,7 +179,14 @@ def test_generated_sequences_agree_with_python(implementation: str) -> None:
     check()  # pylint: disable=no-value-for-parameter
 
 
-TRACES = sorted((Path(__file__).parent / "traces").glob("*.jsonl.gz"))
+def recorded_traces() -> List[Path]:
+    """The traces to replay: those in ``HISIM_TWIN_TRACES`` (directories, separated by the path separator), else
+    ``tests/rust_twins/traces/``."""
+    directories = [Path(d) for d in os.environ.get("HISIM_TWIN_TRACES", "").split(os.pathsep) if d]
+    return sorted(path for directory in directories or [Path(__file__).parent / "traces"] for path in directory.glob("*.jsonl.gz"))
+
+
+TRACES = recorded_traces()
 
 
 @pytest.mark.parametrize("path", TRACES, ids=[path.name for path in TRACES])
@@ -185,5 +198,6 @@ def test_recorded_traces_replay(implementation: str, path: Path) -> None:
     else:
         module = standin if implementation == "standin" else pytest.importorskip(twins.TWINS["heat_pump"].module)
         target = twins.TwinReplayTarget(module, header)
-    result = trace.replay(path, target)
+    tolerances = (harness.REL_TOL, harness.ABS_TOL) if implementation == "rust" else (0.0, 0.0)
+    result = trace.replay(path, target, *tolerances)
     assert result.passed, f"{result.mismatching_calls} of {result.calls} calls disagree: {result.mismatches[:3]}"

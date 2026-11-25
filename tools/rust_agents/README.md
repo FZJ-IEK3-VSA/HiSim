@@ -57,7 +57,9 @@ sees `rust/` read-only and the held-out cases; its log is `logs/gate.log`. `--ga
 summary and gate of an existing run. Remove a finished run with
 `git worktree remove ~/hisim-agent-runs/<name>/worktree` and then its directory.
 
-Containers get 4 CPUs and 16 GB each by default (`--cpus`, `--memory`). The Cargo registry and the
+`--seed-rust DIR` starts the worktree's `rust/` with the crates in `DIR` (earlier twins a task builds on). Containers
+get 4 CPUs and 16 GB each by default (`--cpus`, `--memory`), the gate 8 CPUs, 48 GB and two hours (`--gate-cpus`,
+`--gate-memory`, `--gate-timeout`), since it runs full-year simulations. The Cargo registry and the
 HiSim cache are shared named volumes (`hisim-agent-cargo-registry`, `hisim-agent-hisim-cache`), so
 crates and weather data are downloaded once.
 
@@ -69,3 +71,14 @@ optionally `holdout/` (cases only the gate sees). `tasks/hydronics/` is the firs
 `hisim/hydronics.py` as the PyO3 module `hisim_rust_hydronics`. Its check is itself checked: a Python
 stand-in that forwards to `hisim.hydronics` passes bit-identically, and one with a left-to-right sum
 instead of `math.fsum` fails on the held-out cancellation cases.
+
+`tasks/heat_pump/` is the pilot of the spec (D6): a Rust twin of `MoreAdvancedHeatPumpHPLib` as the PyO3 module
+`hisim_rust_heat_pump`, implementing the twin contract of `hisim/rust_engine/twins.py`. Its traces are generated, not
+committed: run `tasks/heat_pump/make_traces.sh` once. Its gate builds the crate, runs the heat pump's harness
+(`tests/rust_twins/`) with the visible and the held-out traces, and runs the four heat-pump golden setups for a full
+year at 900 s and 60 s in mixed mode on the twin. Start it from the hydronics twin:
+
+```bash
+python tools/rust_agents/run_agent.py tools/rust_agents/tasks/heat_pump --name hp-1 \
+    --seed-rust ~/hisim-agent-runs/hydronics-1/rust --timeout 14400
+```

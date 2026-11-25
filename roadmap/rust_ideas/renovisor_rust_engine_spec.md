@@ -3,7 +3,8 @@
 Status: building: steps 1 and 2 of the pilot (the agent tooling, the Python half of the twins and the heat pump's harness) are built; the Rust engine and every production twin are not. Owner decisions D1–D11 taken. Owner: Noah Pflugradt.
 Epic: hisim-renovisor-rust-engine-4fhq. Builds on: `roadmap/rust_ideas/rust_simulator_spec.md` (options O2–O7,
 O10 and the discarded ideas D1–D6 there), `roadmap/rust_ideas/hisim_rust_recommended_cleanup_steps.md`,
-`roadmap/rust_ideas/feasibility_rust_hisim.md`.
+`roadmap/rust_ideas/feasibility_rust_hisim.md`. How each component gets from Python to its twin, and what each conversion finds, is
+`roadmap/rust_ideas/conversion_protocol_spec.md`.
 
 ## 1. Problem
 

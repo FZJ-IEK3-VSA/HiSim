@@ -1,0 +1,63 @@
+"""A Python stand-in for a Rust twin: the twin contract (:mod:`hisim.rust_engine.twins`) served by the Python component.
+
+It rebuilds the component from the hand-over alone and runs its own Python step. It tests the Python half without
+any Rust: a run in mixed mode with the stand-in must give the same trace and the same results as a run without
+mixed mode, and the component harnesses run their ``rust`` cases against it when no twin is built. For a run, a
+module named like the twin that re-exports :class:`Twin` (``hisim_rust_heat_pump.py`` holding
+``from hisim.rust_engine.standin import Twin``) on the Python path stands in for the Rust module.
+"""
+
+import importlib
+import json
+from typing import Any, Dict, List, Optional
+
+from hisim.rust_engine.snapshot import StateSnapshot
+from hisim.rust_engine.trace import PythonReplayTarget
+
+
+def component_from_handover(handover: Dict[str, Any]) -> Any:
+    """Build the component a hand-over describes, from its configuration and step length."""
+    from hisim.simulationparameters import SimulationParameters  # pylint: disable=import-outside-toplevel
+
+    module_name, _, class_name = handover["class"].rpartition(".")
+    component_class = getattr(importlib.import_module(module_name), class_name)
+    config_module, _, config_name = handover["config_class"].rpartition(".")
+    config = getattr(importlib.import_module(config_module), config_name).from_dict(handover["config"])
+    parameters = SimulationParameters.one_day_only(2021, handover["seconds_per_timestep"])
+    return component_class(my_simulation_parameters=parameters, config=config)
+
+
+class Twin:
+    """The twin contract over a Python component built from the hand-over."""
+
+    def __init__(self, handover_json: str) -> None:
+        self.handover = json.loads(handover_json)
+        self.component = component_from_handover(self.handover)
+        StateSnapshot.restore(self.component, self.handover["attributes"],
+                              [key for key in self.handover["attributes"] if key.startswith(("state.", "previous_state."))])
+        self.target = PythonReplayTarget(self.component)
+        for component_input, connected in zip(self.component.inputs, self.handover["connected_inputs"]):
+            if not connected:
+                component_input.source_output = None
+
+    def simulate(self, timestep: int, inputs: List[float], force_convergence: bool) -> List[Optional[float]]:
+        """One step: the inputs in the hand-over's order in, the outputs in its order out, None where not set."""
+        outputs = self.target.call(timestep, dict(zip(self.handover["input_names"], inputs)), force_convergence)
+        return [outputs.get(name) for name in self.handover["output_names"]]
+
+    def save_state(self) -> None:
+        """The component's ``i_save_state``."""
+        self.component.i_save_state()
+
+    def restore_state(self) -> None:
+        """The component's ``i_restore_state``."""
+        self.component.i_restore_state()
+
+    def get_state(self) -> Dict[str, Any]:
+        """The component's snapshot."""
+        return StateSnapshot.take(self.component)
+
+    def set_state(self, state: Dict[str, Any]) -> None:
+        """Set the paths the component has; ignore the rest."""
+        snapshot = StateSnapshot.take(self.component)
+        StateSnapshot.restore(self.component, state, [key for key in state if key in snapshot])

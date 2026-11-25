@@ -86,6 +86,7 @@ class SimulationParameters:
         cache_directories: Optional[Sequence[str]] = None,
         weather_year: Optional[int] = None,
         part_load_above_seconds: Optional[float] = None,
+        rust_twins: Optional[Sequence[str]] = None,
     ):
         """Initialize the SimulationParameters.
 
@@ -155,11 +156,18 @@ class SimulationParameters:
                 :attr:`PART_LOAD_ABOVE_SECONDS_DEFAULT`, 600 s; a number at least 0 otherwise, anything else raises
                 :class:`PartLoadThresholdError`.
 
+            rust_twins: Which components run their step on a Rust twin (``hisim/rust_engine/``): empty (the
+                default) runs every component in Python; ``["*"]`` runs every component whose twin is registered and
+                installed on its twin and the rest in Python; names (``["heat_pump"]``) run exactly those, and a run
+                whose named twin is not installed fails. The environment variable ``HISIM_TWINS`` overrides it.
+                The results must not depend on it, so it is part of the run's record but not of any cache key.
+
         Raises:
             SimulationWindowError: If the window breaks the window contract.
             WeatherYearError: If ``weather_year`` is not a year in range.
             PartLoadThresholdError: If ``part_load_above_seconds`` is not a step length.
             CacheDirectoriesError: If an entry of ``cache_directories`` is not an absolute path.
+            TypeError: If ``rust_twins`` is a string or holds anything but strings.
         """
         self.start_date: datetime.datetime = start_date
         self.end_date: datetime.datetime = end_date
@@ -202,6 +210,24 @@ class SimulationParameters:
         # reason as the four above: at its default, every key, record and file this object produces stays
         # byte-identical.
         self.part_load_above_seconds: float = self.validated_part_load_above_seconds(part_load_above_seconds)
+        # The components that run on Rust twins (hisim/rust_engine/). A plain attribute for the same round-trip reason
+        # as the five above: empty, every key, record and file this object produces stays byte-identical.
+        self.rust_twins: List[str] = self.validated_rust_twins(rust_twins)
+
+    @staticmethod
+    def validated_rust_twins(rust_twins: Optional[Sequence[str]]) -> List[str]:
+        """Return the twin names as a list, refusing a bare string, which would read as one name per letter.
+
+        Whether a name is a registered twin is checked when the run attaches them (``hisim.rust_engine.twins``).
+
+        Raises:
+            TypeError: If ``rust_twins`` is a string or holds anything but strings.
+        """
+        if rust_twins is None:
+            return []
+        if isinstance(rust_twins, str) or not all(isinstance(name, str) for name in rust_twins):
+            raise TypeError(f"rust_twins is a list of twin names such as ['heat_pump'] or ['*'], not {rust_twins!r}.")
+        return list(rust_twins)
 
     #: The length of the days a window is made of. A window is a whole number of these.
     SECONDS_PER_DAY: ClassVar[int] = SimulationDay.SECONDS_PER_DAY

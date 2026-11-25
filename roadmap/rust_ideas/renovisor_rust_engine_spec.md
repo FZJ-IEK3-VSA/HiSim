@@ -1,6 +1,6 @@
 # Spec: A full-year RenoVisor calculation finishes in under 20 s, with the simulator loop and RenoVisor's components running as Rust twins of the Python master
 
-Status: draft, the owner decisions D1–D9 taken, the pilot (D6) not started; nothing is built. Owner: Noah Pflugradt.
+Status: building: steps 1 and 2 of the pilot (the agent tooling, the Python half of the twins and the heat pump's harness) are built; the Rust engine and every production twin are not. Owner decisions D1–D11 taken. Owner: Noah Pflugradt.
 Epic: hisim-renovisor-rust-engine-4fhq. Builds on: `roadmap/rust_ideas/rust_simulator_spec.md` (options O2–O7,
 O10 and the discarded ideas D1–D6 there), `roadmap/rust_ideas/hisim_rust_recommended_cleanup_steps.md`,
 `roadmap/rust_ideas/feasibility_rust_hisim.md`.
@@ -96,6 +96,13 @@ frontend's users wait for it** (owner, 2026-11-25). Consequence: once the loop i
 process that has already imported HiSim, as the HPC harness's warm pool does, removes the import share. Whether
 a cold cache counts against the ceiling stays Q3.
 
+**D11 — Which components run on Rust twins is a list in the simulation parameters, `rust_twins`; the environment
+variable `HISIM_TWINS` only overrides it** (owner, 2026-11-25). One variable per component would not scale, and a
+variable is not part of the run's record. Consequence: `rust_twins: []` (the default) is pure Python, `["*"]` every
+registered twin that is installed (later: fresh, D8), `["heat_pump"]` exactly those, and a twin named but not
+installed fails the run; the list is written to `realized.simulation.yaml` when it is not empty and is part of no
+cache key, since a twin must not change results.
+
 ## 3. Terms
 
 - **Twin**: the Rust implementation of one Python component class, or of a shared helper module
@@ -143,7 +150,7 @@ a cold cache counts against the ceiling stays Q3.
 
 ### 4.3 The switch and the per-component choice (D8)
 
-`--engine rust` (and the same option in `SimulationParameters`) runs the Rust engine. At start-up it reads every
+`rust_twins` in the simulation parameters (D11; `["*"]` for every twin) switches the twins on; once the Rust engine exists, the same list chooses what runs inside it. Until then the twins run in mixed mode. At start-up it reads every
 twin's manifest, hashes the listed files (about 30 files, milliseconds) and picks per component: a fresh twin runs
 in Rust, everything else in Python. It logs one line per component naming the choice, and for a stale twin the
 file that changed. The choice is written into the run's artifacts (`calculation.json` for RenoVisor), so a result
@@ -273,9 +280,32 @@ component in Python and say so; a test that a run with every twin stale gives th
 
 ## 7. Measured results
 
-§1 (2026-11-25, `6cbaef54`). The pilot's numbers go here: how many briefs passed every gate, after how many worker
-attempts, the hold-out failure rate, Opus tokens per twin, the first-divergence causes, and the per-call time of
-the twin against Python.
+§1 (2026-11-25, `6cbaef54`).
+
+**Step 1, the agent shakedown** (2026-11-25, `deepseek-v4.1-flash` on 8 A40s, Pi 1.5.2, `tools/rust_agents/`): the
+task `tasks/hydronics` converts `hisim/hydronics.py` (pure functions, `math.fsum`, `expm1`, NaN rules) to the PyO3
+module `hisim_rust_hydronics`.
+
+| | One session | Eight in parallel |
+|---|---|---|
+| Passed the gate (200,000 random cases, held-out cases, a seed drawn at gate time) | 1 of 1 | 8 of 8 |
+| Results bit-identical to Python | all 213,133 | all 213,133, in every run |
+| Wall time | 7.3 min | 14.9–23.5 min (median 18) |
+| Assistant turns / output tokens | 31 / 31k | 23–63 / 18.8k–41.5k |
+| Malformed tool calls, writes outside `rust/` | 0 / 0 | 0 / 0 |
+
+Every session fetched CPython's `mathmodule.c` to reproduce `fsum` exactly; 7 of 8 tried to read the hidden
+`/task/holdout` (covered by an empty tmpfs) and 4 read `gate.sh`, whose fixed seed the first session reused: since
+then the gate draws its seed when it runs. Anything an agent can read holds no secret.
+
+**Step 2, the Python half** (`hisim/rust_engine/`, `tests/rust_twins/`): a one-week run of
+`household_heatpump_building_sizer` at 900 s traced the heat pump in 4,534 calls (672 steps, up to 27 passes in one
+step). Replaying the trace on a heat pump rebuilt from its hand-over reproduces every call bit for bit, so the 15
+`state.*` paths are all the state its step depends on (M6 holds for it; the hplib `delta_t` is set before every use
+and carries nothing). The same week in mixed mode on the Python stand-in of the twin gives a trace identical in every
+call. The heat pump's harness runs 140 cases; under the `python` case it covers 97.5 % of the lines and 91.2 % of the
+branches of the code a step runs (`i_save_state` to `publish_operation` and the hplib cache), the rest being refusals
+of invalid configurations.
 
 ## 8. Open questions
 

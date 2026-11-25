@@ -61,6 +61,8 @@ def main() -> None:
     home = Path.home()
     os.environ.setdefault("CARGO_HOME", str(home / ".cargo"))
     os.environ.setdefault("HISIM_CACHE_DIRECTORIES", str(home / "hisim-cache"))
+    # A RenoVisor run reads HISIM_CACHE_DIRECTORIES, a plain HiSim run HISIM_CACHE_DIR; both point at the same place.
+    os.environ.setdefault("HISIM_CACHE_DIR", os.environ["HISIM_CACHE_DIRECTORIES"].split(os.pathsep)[0])
     Path(os.environ["CARGO_HOME"]).mkdir(parents=True, exist_ok=True)
     for directory in os.environ["HISIM_CACHE_DIRECTORIES"].split(os.pathsep):
         Path(directory).mkdir(parents=True, exist_ok=True)

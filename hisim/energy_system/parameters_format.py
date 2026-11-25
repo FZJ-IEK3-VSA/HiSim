@@ -63,6 +63,11 @@ class ParameterNormalisation:
     #: parameter set at the default normalises, names and renders exactly as it did before the key existed.
     PART_LOAD_KEY: ClassVar[str] = "part_load_above_seconds"
 
+    #: Key holding the components that run on Rust twins (``SimulationParameters.rust_twins``). Present in a normalised
+    #: mapping, and written to a file, only when the parameters name any, so that every parameter set without them
+    #: normalises, names and renders exactly as it did before the key existed.
+    RUST_TWINS_KEY: ClassVar[str] = "rust_twins"
+
     #: Fields deliberately left out of the comparison, each because it describes the machine or
     #: the invocation rather than the simulation. ``cache_dir_path`` is the one that matters:
     #: eleven setups point it at a cluster directory behind an existence probe, so keeping it
@@ -99,6 +104,8 @@ class ParameterNormalisation:
             # A whole number of seconds is written as an integer, so a file that says 900 records 900, not 900.0.
             threshold_seconds = parameters.part_load_above_seconds
             reduced[cls.PART_LOAD_KEY] = int(threshold_seconds) if threshold_seconds.is_integer() else threshold_seconds
+        if getattr(parameters, "rust_twins", None):
+            reduced[cls.RUST_TWINS_KEY] = list(parameters.rust_twins)
         return reduced
 
     @classmethod
@@ -401,6 +408,9 @@ class ParameterFileWriter:
         part_load_above_seconds = normalised.get(ParameterNormalisation.PART_LOAD_KEY)
         if part_load_above_seconds is not None:
             lines.append(f"{ParameterNormalisation.PART_LOAD_KEY}: {cls.scalar(part_load_above_seconds)}")
+        rust_twins = normalised.get(ParameterNormalisation.RUST_TWINS_KEY)
+        if rust_twins:
+            lines.append(f"{ParameterNormalisation.RUST_TWINS_KEY}: [{', '.join(cls.scalar(name) for name in rust_twins)}]")
         lines.append(f"{ParameterNormalisation.OPTIONS_KEY}:{'' if options else ' []'}")
         lines += [f"  - {name}" for name in options]
         return header + "\n".join(lines) + "\n"

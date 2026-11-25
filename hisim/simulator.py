@@ -733,6 +733,11 @@ class Simulator:
         # input left unconnected, a wiring that is no fluid loop or breaks a rule of the energy ports fail now, not
         # after the run
         registry.run(RuleStage.BUILD, self.built_system(), self.setup_kind)
+        # The Rust twins switched on by HISIM_TWINS and the trace recorders HISIM_TRACE_COMPONENTS asks for; neither
+        # variable set, nothing changes (hisim/rust_engine/)
+        from hisim import rust_engine  # pylint: disable=import-outside-toplevel
+
+        rust_engine.prepare_run(self)
         log.information(
             f"finished connecting all components. A total of {len(self.wrapped_components)} "
             f"components were defined. They have a total of {len(self.all_outputs)} outputs."
@@ -790,6 +795,7 @@ class Simulator:
                 last_step = step
                 total_iteration_tries_since_last_msg = 0
         self.log_pass_count_summary(steps_above_minimum_pass_limit, largest_pass_count)
+        rust_engine.finish_run()
         # The loop is done; what follows, up to the finished flag, is postprocessing.
         self._notify_progress(ProgressEvent.LOOP_END, self._simulation_parameters.timesteps, 0.0)
         postprocessing_datatransfer = self.prepare_post_processing(all_result_lines, start_counter)

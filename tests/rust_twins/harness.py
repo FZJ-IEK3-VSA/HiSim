@@ -1,0 +1,159 @@
+"""Drive one component through defined inputs, as Python, as the Python stand-in of its twin, or as its Rust twin.
+
+A harness test builds the component, wraps it in a :class:`Stepper` for one implementation and steps it. The
+implementations, the values of the ``implementation`` fixture:
+
+- ``python``: the component itself;
+- ``standin``: the component in mixed mode on the Python stand-in of its twin (:mod:`hisim.rust_engine.standin`),
+  which tests the twin contract and the shim without any Rust and so runs everywhere;
+- ``rust``: the component in mixed mode on its Rust twin; skipped when the twin's module is not installed.
+
+Every case compares the implementation with a fresh Python reference stepped through the same sequence
+(:func:`assert_same_as_python`), bit for bit by default, at D7's tolerance where a test says so; a case may also
+assert physics, which then runs against Python too.
+"""
+
+import importlib
+import math
+import struct
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, List, Optional, Sequence
+
+import pytest
+
+from hisim import component as cp
+from hisim import loadtypes as lt
+from hisim.config import ComponentID
+from hisim.rust_engine import standin, twins
+
+IMPLEMENTATIONS = ("python", "standin", "rust")
+
+#: D7 of the spec: the goldens' own tolerance.
+REL_TOL = 1e-9
+ABS_TOL = 1e-12
+
+
+class Stepper:
+    """One component with every input fed from a fake output, stepped like the simulator steps it."""
+
+    def __init__(self, component: Any, implementation: str, unconnected: Sequence[str] = ()) -> None:
+        self.component = component
+        self.implementation = implementation
+        self.fakes: Dict[str, cp.ComponentOutput] = {}
+        index = 0
+        for component_input in component.inputs:
+            fake = cp.ComponentOutput("Fake", component_input.field_name, lt.LoadTypes.ANY, lt.Units.ANY, component_id=ComponentID("Fake"))
+            fake.global_index = index
+            component_input.source_output = fake
+            self.fakes[component_input.field_name] = fake
+            index += 1
+        for output in component.outputs:
+            output.global_index = index
+            index += 1
+        self.size = index
+        for component_input in component.inputs:
+            if component_input.field_name in unconnected:
+                component_input.source_output = None
+        component.i_prepare_simulation()
+        if implementation != "python":
+            spec = twins.spec_for(component)
+            if spec is None:
+                raise ValueError(f"No twin is registered for {type(component).__name__}.")
+            if implementation == "standin":
+                module: Any = standin
+            else:
+                try:
+                    module = importlib.import_module(spec.module)
+                except ModuleNotFoundError:
+                    pytest.skip(f"the Rust twin {spec.module} is not built")
+            twins.attach(component, spec, module)
+
+    def step(self, timestep: int, inputs: Dict[str, float], force_convergence: bool = False, passes: int = 1) -> Dict[str, float]:
+        """Run one timestep as the simulator does: save, then ``passes`` times restore and simulate.
+
+        Args:
+            timestep: The timestep index.
+            inputs: Input values by field name; 0.0 for the rest.
+            force_convergence: Passed to every pass.
+            passes: How many passes the step takes; each starts from the saved state.
+
+        Returns:
+            The outputs of the last pass by field name, NaN for one the step did not set.
+        """
+        self.component.i_save_state()
+        outputs: Dict[str, float] = {}
+        for _ in range(passes):
+            self.component.i_restore_state()
+            values = cp.SingleTimeStepValues(self.size)
+            values.values = [math.nan] * self.size
+            for name, fake in self.fakes.items():
+                values.values[fake.global_index] = float(inputs.get(name, 0.0))
+            self.component.i_simulate(timestep, values, force_convergence)
+            outputs = {output.field_name: values.values[output.global_index] for output in self.component.outputs}
+        return outputs
+
+
+@dataclass
+class Step:
+    """One step of a sequence: its inputs, whether it is forced, how many passes it takes."""
+
+    inputs: Dict[str, float]
+    force_convergence: bool = False
+    passes: int = 1
+
+
+@dataclass
+class SequenceResult:
+    """The outputs of every step of a sequence, or the exception class name a step raised."""
+
+    outputs: List[Dict[str, float]] = field(default_factory=list)
+    raised: Optional[str] = None
+
+
+def run_sequence(make: Callable[[], Any], implementation: str, steps: Sequence[Step], unconnected: Sequence[str] = ()) -> SequenceResult:
+    """Build a component, step it through a sequence and collect the outputs.
+
+    A refusal ends the sequence; its exception class name is the result (for a twin, the prefix of its message).
+    ``unconnected`` names inputs left without a source, as an optional input a setup does not wire.
+    """
+    stepper = Stepper(make(), implementation, unconnected)
+    result = SequenceResult()
+    for timestep, step in enumerate(steps):
+        try:
+            result.outputs.append(stepper.step(timestep, step.inputs, step.force_convergence, step.passes))
+        except ValueError as error:
+            message = str(error)
+            prefix = message.split(":", 1)[0]
+            result.raised = prefix if implementation != "python" and prefix.isidentifier() else type(error).__name__
+            break
+        except Exception as error:  # pylint: disable=broad-except
+            result.raised = type(error).__name__
+            break
+    return result
+
+
+def _same(a: float, b: float, rel_tol: float, abs_tol: float) -> bool:
+    if math.isnan(a) or math.isnan(b):
+        return math.isnan(a) and math.isnan(b)
+    return struct.pack("<d", a) == struct.pack("<d", b) or (
+        (rel_tol > 0 or abs_tol > 0) and math.isclose(a, b, rel_tol=rel_tol, abs_tol=abs_tol)
+    )
+
+
+def assert_same_as_python(make: Callable[[], Any], implementation: str, steps: Sequence[Step],
+                          rel_tol: float = 0.0, abs_tol: float = 0.0, unconnected: Sequence[str] = ()) -> SequenceResult:
+    """Run a sequence on the implementation and on a fresh Python reference, and assert they agree.
+
+    Bit-identical by default; pass :data:`REL_TOL` and :data:`ABS_TOL` for D7's tolerance.
+
+    Returns:
+        The implementation's result, for further assertions.
+    """
+    expected = run_sequence(make, "python", steps, unconnected)
+    got = expected if implementation == "python" else run_sequence(make, implementation, steps, unconnected)
+    assert got.raised == expected.raised, f"python raised {expected.raised}, {implementation} raised {got.raised}"
+    for number, (want, have) in enumerate(zip(expected.outputs, got.outputs)):
+        differing = {name: (want[name], have.get(name)) for name in want
+                     if not _same(float(want[name]), float(have.get(name, math.nan)), rel_tol, abs_tol)}
+        assert not differing, f"step {number} ({steps[number]}): python against {implementation}: {differing}"
+    return got

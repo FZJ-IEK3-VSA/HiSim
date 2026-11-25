@@ -1,0 +1,233 @@
+"""The Rust twins HiSim knows, and the mixed mode that runs one inside the Python simulator.
+
+A twin is a Python extension module, built from ``rust/`` with maturin, that computes one component's step. In
+**mixed mode** the Python simulator runs as always, and a component whose twin is switched on hands its step to the
+twin: ``HISIM_TWINS=heat_pump`` (comma separated names of :data:`TWINS`) makes every
+``MoreAdvancedHeatPumpHPLib`` of a run delegate ``i_simulate``, ``i_save_state`` and ``i_restore_state`` to
+``hisim_rust_heat_pump.Twin``. Everything else stays the Python component's: its ports and wiring, its preparation,
+its configuration and its KPI and cost hooks, which read the results and the configuration only. Mixed mode is for
+the pilot and the component harnesses (``roadmap/rust_ideas/renovisor_rust_engine_spec.md``, §4.3); it is no faster
+than Python, since every call crosses into Rust and back.
+
+**The contract a twin module implements**, the same for every twin:
+
+``Twin(handover_json: str)``
+    builds the twin from the hand-over (:meth:`TwinSpec.handover`): the configuration, the simulation's step length,
+    the input and output names in their order, which inputs are connected (a component may treat an unconnected
+    input differently from one that reads 0.0), the component's attributes after preparation, its state paths, and
+    what is particular to the class (the heat pump's hplib parameters). It is built once the system is wired.
+``simulate(timestep: int, inputs: list[float], force_convergence: bool) -> list[float | None]``
+    one ``i_simulate``: the inputs in the order of ``input_names`` (0.0 for an unconnected one), the outputs in the
+    order of ``output_names``, ``None`` for an output the step does not set. A refusal is a ``ValueError`` whose
+    message starts with the Python exception's class name and a colon.
+``save_state()`` and ``restore_state()``
+    ``i_save_state`` and ``i_restore_state``.
+``get_state() -> dict`` and ``set_state(state: dict)``
+    the state under the snapshot's dotted paths (:class:`~hisim.rust_engine.snapshot.StateSnapshot`), at least the
+    ``state_paths`` of the hand-over; ``set_state`` ignores paths it does not model. The replay of a trace uses them.
+"""
+
+import importlib
+import json
+import os
+from dataclasses import dataclass
+from typing import Any, Callable, Dict, List, Optional, Sequence
+
+from hisim import log
+from hisim.rust_engine.snapshot import StateSnapshot
+from hisim.rust_engine.trace import ReplayTarget
+
+TWINS_VARIABLE = "HISIM_TWINS"
+
+
+def heat_pump_extra(component: Any) -> Dict[str, Any]:
+    """What the heat pump's twin needs beyond the common hand-over: hplib's fitted parameters and the SCOP calibration.
+
+    ``parameters`` is hplib's one-row table for the configured model (``hplib.get_parameters``), here as a mapping of
+    column to value; ``scop_calibration_factors`` maps each application to its factor.
+    """
+    parameters = component.parameters.iloc[0].to_dict()
+    return {
+        "hplib_parameters": {key: (value.item() if hasattr(value, "item") else value) for key, value in parameters.items()},
+        "scop_calibration_factors": {application.value: factor for application, factor in component.scop_calibration.factors.items()},
+    }
+
+
+@dataclass(frozen=True)
+class TwinSpec:
+    """One registered twin: the Python class it mirrors, the module that implements it, and its hand-over."""
+
+    #: The name ``HISIM_TWINS`` switches it on by.
+    name: str
+    #: The mirrored class, ``module.ClassName``.
+    class_path: str
+    #: The Python extension module built from ``rust/`` that holds ``Twin``.
+    module: str
+    #: The state paths the twin must model, beyond the ones a trace shows changing.
+    state_paths: Sequence[str]
+    #: What the class's hand-over adds to the common one.
+    extra: Callable[[Any], Dict[str, Any]]
+
+    def mirrors(self, component: Any) -> bool:
+        """Whether the component is of the mirrored class itself, not a subclass."""
+        return f"{type(component).__module__}.{type(component).__qualname__}" == self.class_path
+
+    def handover(self, component: Any) -> Dict[str, Any]:
+        """The hand-over a twin of this component is built from (module docstring), JSON-ready."""
+        return {
+            "twin": self.name,
+            "class": self.class_path,
+            "component_name": component.component_name,
+            "config_class": f"{type(component.config).__module__}.{type(component.config).__qualname__}",
+            "config": json.loads(component.config.to_json()),
+            "seconds_per_timestep": component.my_simulation_parameters.seconds_per_timestep,
+            "input_names": [component_input.field_name for component_input in component.inputs],
+            "connected_inputs": [component_input.source_output is not None for component_input in component.inputs],
+            "output_names": [output.field_name for output in component.outputs],
+            "attributes": StateSnapshot.take(component),
+            "state_paths": list(self.state_paths),
+            **self.extra(component),
+        }
+
+
+#: Every twin HiSim knows, by the name ``HISIM_TWINS`` uses.
+TWINS: Dict[str, TwinSpec] = {
+    spec.name: spec
+    for spec in [
+        TwinSpec(
+            name="heat_pump",
+            class_path="hisim.components.more_advanced_heat_pump.heat_pump.MoreAdvancedHeatPumpHPLib",
+            module="hisim_rust_heat_pump",
+            state_paths=("heatpump.hplib_heat_pump.delta_t",),
+            extra=heat_pump_extra,
+        ),
+    ]
+}
+
+
+def spec_for(component: Any) -> Optional[TwinSpec]:
+    """The registered twin of the component's class, or None."""
+    return next((spec for spec in TWINS.values() if spec.mirrors(component)), None)
+
+
+#: The name that asks for every registered twin whose module is installed.
+ALL_TWINS = "*"
+
+
+def requested_names(parameters: Any) -> List[str]:
+    """The twin names a run asks for: ``HISIM_TWINS`` when it is set, else ``SimulationParameters.rust_twins``."""
+    variable = os.environ.get(TWINS_VARIABLE)
+    if variable is not None:
+        return [name.strip() for name in variable.split(",") if name.strip()]
+    return list(getattr(parameters, "rust_twins", None) or [])
+
+
+def switched_on(parameters: Any) -> List[TwinSpec]:
+    """The twins a run asks for (:func:`requested_names`); ``*`` stands for every registered twin.
+
+    Raises:
+        ValueError: If a name is neither ``*`` nor a registered twin.
+    """
+    names = requested_names(parameters)
+    unknown = [name for name in names if name != ALL_TWINS and name not in TWINS]
+    if unknown:
+        raise ValueError(f"rust_twins (or {TWINS_VARIABLE}) names {unknown}, which are not registered twins; "
+                         f"registered: {sorted(TWINS)}, or '{ALL_TWINS}' for all of them.")
+    if ALL_TWINS in names:
+        return list(TWINS.values())
+    return [TWINS[name] for name in names]
+
+
+class MixedModeShim:
+    """A component's step, save and restore, handed to its Rust twin (module docstring)."""
+
+    def __init__(self, component: Any, spec: TwinSpec, module: Any) -> None:
+        self.component = component
+        self.spec = spec
+        self.twin = module.Twin(json.dumps(spec.handover(component)))
+        self.inputs = list(component.inputs)
+        self.outputs = list(component.outputs)
+
+    def i_simulate(self, timestep: int, stsv: Any, force_convergence: bool) -> None:
+        """Gather the inputs, run the twin's step, scatter the outputs it set."""
+        values = self.twin.simulate(timestep, [float(stsv.get_input_value(i)) for i in self.inputs], force_convergence)
+        if len(values) != len(self.outputs):
+            raise ValueError(f"The twin {self.spec.module} returned {len(values)} outputs for {len(self.outputs)}.")
+        for output, value in zip(self.outputs, values):
+            if value is not None:
+                stsv.set_output_value(output, value)
+
+    def i_save_state(self) -> None:
+        """The twin's ``save_state``."""
+        self.twin.save_state()
+
+    def i_restore_state(self) -> None:
+        """The twin's ``restore_state``."""
+        self.twin.restore_state()
+
+
+def attach(component: Any, spec: TwinSpec, module: Any) -> MixedModeShim:
+    """Make the component run its step on its twin, keeping everything else Python's; return the shim.
+
+    The component's own ``i_simulate``, ``i_save_state`` and ``i_restore_state`` are shadowed on the instance, so its
+    class, its ports and its hooks stay what they are.
+    """
+    shim = MixedModeShim(component, spec, module)
+    component.rust_twin = shim
+    component.i_simulate = shim.i_simulate
+    component.i_save_state = shim.i_save_state
+    component.i_restore_state = shim.i_restore_state
+    return shim
+
+
+def attach_switched_on(components: Sequence[Any], parameters: Any) -> List[str]:
+    """Attach the twins a run asks for to every component they mirror; return one line per component attached.
+
+    A twin asked for by name must be installed: a run that names a twin does not silently run Python instead. Under
+    ``*`` a twin that is not installed leaves its components in Python, with a log line.
+
+    Raises:
+        ValueError: If a name is not a registered twin.
+        ModuleNotFoundError: If a twin asked for by name is not installed.
+    """
+    every = ALL_TWINS in requested_names(parameters)
+    if os.environ.get(TWINS_VARIABLE) is not None:
+        log.information(f"{TWINS_VARIABLE} overrides the simulation parameters' rust_twins.")
+    attached = []
+    for spec in switched_on(parameters):
+        mirrored = [component for component in components if spec.mirrors(component)]
+        if not mirrored:
+            continue
+        try:
+            module = importlib.import_module(spec.module)
+        except ModuleNotFoundError:
+            if not every:
+                raise
+            log.information(f"The Rust twin {spec.module} is not installed; {len(mirrored)} component(s) run in Python.")
+            continue
+        for component in mirrored:
+            attach(component, spec, module)
+            attached.append(f"{component.component_name} -> {spec.module}")
+            log.information(f"{component.component_name} runs its step on the Rust twin {spec.module}.")
+    return attached
+
+
+class TwinReplayTarget(ReplayTarget):
+    """A twin as a target of :func:`hisim.rust_engine.trace.replay`, built from the hand-over in a trace's header."""
+
+    def __init__(self, module: Any, header: Dict[str, Any]) -> None:
+        if "handover" not in header:
+            raise ValueError("The trace's header carries no hand-over; it was recorded for a class without a registered twin.")
+        self.handover = header["handover"]
+        self.twin = module.Twin(json.dumps(self.handover))
+
+    def set_state(self, state: Dict[str, Any], keys: Sequence[str]) -> None:
+        self.twin.set_state({key: state[key] for key in keys})
+
+    def call(self, timestep: int, inputs: Dict[str, float], force_convergence: bool) -> Dict[str, Optional[float]]:
+        values = self.twin.simulate(timestep, [float(inputs.get(name, 0.0)) for name in self.handover["input_names"]], force_convergence)
+        return {name: value for name, value in zip(self.handover["output_names"], values) if value is not None}
+
+    def get_state(self, keys: Sequence[str]) -> Dict[str, Any]:
+        state = self.twin.get_state()
+        return {key: state.get(key) for key in keys}

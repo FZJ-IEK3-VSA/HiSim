@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""Run one local-agent session on one conversion task, in its own container and worktree, and judge it.
+
+A **task** is a directory with:
+
+- ``brief.md``, the message the agent gets: what to build, the contract, how to check it;
+- ``check_twin.py``, the differential check the agent may run itself (Python against Rust);
+- ``gate.sh``, what the host runs afterwards in a fresh container to accept or refuse the result;
+- optionally ``holdout/``, cases only the gate sees: an empty tmpfs covers it during the session.
+
+A **run** goes into ``<runs>/<name>/``:
+
+1. ``worktree/``, a detached git worktree of this repository at ``--commit``. The container sees it at
+   ``/workspace`` read-only, except ``/workspace/rust``, the only place the agent can write (D4 of
+   ``roadmap/rust_ideas/renovisor_rust_engine_spec.md``). The task is mounted read-only at ``/task``.
+2. ``logs/events.jsonl``, Pi's JSON event stream, and ``logs/session/``, its session file.
+3. ``logs/summary.json``, read from the events: turns, tool calls by tool, failed tool calls, tokens,
+   tool-call markup that leaked into plain text (a malformed tool call the server did not parse), and
+   whether the agent wrote outside ``rust/``.
+4. ``logs/gate.log`` and the gate's verdict, unless ``--no-gate``.
+
+``--repeat N`` runs the same task N times (``<name>-1`` ... ``<name>-N``, up to ``--parallel`` at once)
+and prints one line per run, which is how the reliability of a model and harness is measured.
+
+Examples::
+
+    python tools/rust_agents/run_agent.py tools/rust_agents/tasks/hydronics --name hydronics
+    python tools/rust_agents/run_agent.py tools/rust_agents/tasks/hydronics --name hyd --repeat 4 --parallel 4
+    python tools/rust_agents/run_agent.py tools/rust_agents/tasks/hydronics --name hydronics --gate-only
+"""
+
+import argparse
+import concurrent.futures
+import datetime
+import json
+import re
+import secrets
+import shlex
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+REPOSITORY = Path(__file__).resolve().parents[2]
+WRITABLE = "rust"
+# Text in an assistant message that looks like a tool call the server failed to parse into one.
+LEAKED_MARKUP = re.compile(r"<\s*[|｜]?\s*tool[▁_ ]?call|<\s*function\s*=|</?\s*(arg_key|arg_value|parameter)\b|\"arguments\"\s*:\s*\{", re.I)
+
+
+def docker_command(arguments: argparse.Namespace, run_dir: Path, name: str, command: List[str], writable_rust: bool) -> List[str]:
+    """Return the ``docker run`` command for one container of a run."""
+    worktree = run_dir / "worktree"
+    rust_mount = f"{worktree / WRITABLE}:/workspace/{WRITABLE}" + ("" if writable_rust else ":ro")
+    # The task's holdout/ directory holds the gate's held-out cases; during the session an empty
+    # tmpfs covers it, so the agent never sees them.
+    hide_holdout = ["--tmpfs", "/task/holdout:ro,size=1k"] if writable_rust and (Path(arguments.task) / "holdout").is_dir() else []
+    return [
+        "docker", "run", "--rm", "--name", name, *hide_holdout,
+        "--add-host=host.docker.internal:host-gateway",
+        "--cpus", str(arguments.cpus), "--memory", arguments.memory,
+        "-e", f"HISIM_AGENT_MODEL_URL={arguments.model_url}",
+        "-e", f"HISIM_AGENT_MODEL_ID={arguments.model_id}",
+        "-e", f"HISIM_AGENT_THINKING={arguments.thinking}",
+        "-v", f"{worktree}:/workspace:ro",
+        "-v", rust_mount,
+        "-v", f"{Path(arguments.task).resolve()}:/task:ro",
+        "-v", f"{run_dir / 'logs'}:/logs",
+        "-v", "hisim-agent-cargo-registry:/home/agent/.cargo/registry",
+        "-v", "hisim-agent-hisim-cache:/home/agent/hisim-cache",
+        "-w", "/workspace",
+        arguments.image,
+    ] + command
+
+
+def prepare_worktree(run_dir: Path, commit: str) -> None:
+    """Create the run's detached worktree at the commit, with an empty ``rust/`` the agent may write."""
+    worktree = run_dir / "worktree"
+    if worktree.exists():
+        sys.exit(f"run_agent.py: {run_dir} exists already; choose another --name or remove it with 'git worktree remove'")
+    (run_dir / "logs").mkdir(parents=True)
+    subprocess.run(["git", "-C", str(REPOSITORY), "worktree", "add", "--detach", str(worktree), commit], check=True)
+    (worktree / WRITABLE).mkdir(exist_ok=True)
+
+
+def run_session(arguments: argparse.Namespace, run_dir: Path, name: str) -> float:
+    """Run Pi on the task's brief; return the wall time in seconds."""
+    brief = (Path(arguments.task) / "brief.md").read_text(encoding="utf-8")
+    pi = ["pi", "--mode", "json", "--no-context-files", "--no-extensions", "--no-skills",
+          "--session-dir", "/logs/session", "--thinking", arguments.thinking, brief]
+    command = docker_command(arguments, run_dir, name, pi, writable_rust=True)
+    print(f"[{name}] session started {datetime.datetime.now():%H:%M:%S}, timeout {arguments.timeout} s", flush=True)
+    start = time.monotonic()
+    with open(run_dir / "logs" / "events.jsonl", "w", encoding="utf-8") as events, \
+            open(run_dir / "logs" / "stderr.log", "w", encoding="utf-8") as errors:
+        process = subprocess.Popen(command, stdout=events, stderr=errors)
+        try:
+            process.wait(timeout=arguments.timeout)
+        except subprocess.TimeoutExpired:
+            subprocess.run(["docker", "kill", name], capture_output=True, check=False)
+            process.wait()
+            (run_dir / "logs" / "TIMEOUT").write_text(f"killed after {arguments.timeout} s\n", encoding="utf-8")
+    return time.monotonic() - start
+
+
+def summarize(run_dir: Path, wall_s: Optional[float]) -> Dict[str, Any]:
+    """Read the event stream and the worktree into the run's summary."""
+    events: List[Dict[str, Any]] = []
+    unparsable = 0
+    events_path = run_dir / "logs" / "events.jsonl"
+    for line in events_path.read_text(encoding="utf-8").splitlines() if events_path.exists() else []:
+        try:
+            events.append(json.loads(line))
+        except ValueError:
+            unparsable += 1
+    tools: Dict[str, int] = {}
+    failed_tools: Dict[str, int] = {}
+    tokens = {"input": 0, "output": 0, "cacheRead": 0}
+    leaked: List[str] = []
+    turns = 0
+    final_text = ""
+    for event in events:
+        if event.get("type") == "tool_execution_end":
+            tools[event["toolName"]] = tools.get(event["toolName"], 0) + 1
+            if event.get("isError"):
+                failed_tools[event["toolName"]] = failed_tools.get(event["toolName"], 0) + 1
+        if event.get("type") == "message_end" and event["message"].get("role") == "assistant":
+            turns += 1
+            usage = event["message"].get("usage", {})
+            for key in tokens:
+                tokens[key] += int(usage.get(key, 0) or 0)
+            texts = [part.get("text", "") for part in event["message"].get("content", []) if part.get("type") == "text"]
+            text = "\n".join(texts)
+            if LEAKED_MARKUP.search(text):
+                leaked.append(text[:300])
+            if texts:
+                final_text = text
+    status = subprocess.run(["git", "-C", str(run_dir / "worktree"), "status", "--porcelain", "--untracked-files=all"],
+                            capture_output=True, text=True, check=False).stdout.splitlines()
+    outside = [line for line in status if not line[3:].startswith(WRITABLE + "/")]
+    summary = {
+        "run": run_dir.name,
+        "finished": any(event.get("type") == "agent_end" for event in events),
+        "timed_out": (run_dir / "logs" / "TIMEOUT").exists(),
+        "wall_s": round(wall_s, 1) if wall_s is not None else None,
+        "assistant_turns": turns,
+        "tool_calls": tools,
+        "failed_tool_calls": failed_tools,
+        "leaked_tool_markup": leaked,
+        "unparsable_event_lines": unparsable,
+        "tokens": tokens,
+        "files_written_in_rust": sum(1 for line in status if line[3:].startswith(WRITABLE + "/")),
+        "writes_outside_rust": outside,
+        "final_message": final_text[-2000:],
+    }
+    (run_dir / "logs" / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    return summary
+
+
+def run_gate(arguments: argparse.Namespace, run_dir: Path, name: str) -> bool:
+    """Run the task's gate in a fresh container that sees the agent's rust/ read-only; return whether it passed."""
+    # A seed drawn here, never written into the task, so the agent cannot have tuned the twin to it.
+    seed = secrets.randbelow(2**31)
+    command = docker_command(arguments, run_dir, f"{name}-gate", ["bash", "/task/gate.sh"], writable_rust=False)
+    command[command.index(arguments.image):command.index(arguments.image)] = ["-e", f"GATE_SEED={seed}"]
+    with open(run_dir / "logs" / "gate.log", "w", encoding="utf-8") as log:
+        result = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, check=False, timeout=3600)
+    passed = result.returncode == 0
+    (run_dir / "logs" / "gate.json").write_text(json.dumps({"passed": passed, "exit_code": result.returncode, "seed": seed}) + "\n",
+                                                encoding="utf-8")
+    return passed
+
+
+def one_run(arguments: argparse.Namespace, name: str) -> Dict[str, Any]:
+    """Do one run: worktree, session, summary, gate."""
+    run_dir = Path(arguments.runs).expanduser().resolve() / name
+    wall_s = None
+    if not arguments.gate_only:
+        prepare_worktree(run_dir, arguments.commit)
+        wall_s = run_session(arguments, run_dir, name)
+    summary = summarize(run_dir, wall_s)
+    if not arguments.no_gate:
+        summary["gate_passed"] = run_gate(arguments, run_dir, name) and not summary["writes_outside_rust"]
+        (run_dir / "logs" / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    return summary
+
+
+def one_line(summary: Dict[str, Any]) -> str:
+    """Format a run's summary as one line."""
+    gate = {True: "PASS", False: "FAIL", None: "-"}[summary.get("gate_passed")]
+    calls = sum(summary["tool_calls"].values())
+    failed = sum(summary["failed_tool_calls"].values())
+    return (f"{summary['run']:<24} gate {gate}  finished {summary['finished']!s:<5}  {summary['wall_s']} s  "
+            f"turns {summary['assistant_turns']}  tool calls {calls} ({failed} failed)  "
+            f"leaked markup {len(summary['leaked_tool_markup'])}  outside rust/ {len(summary['writes_outside_rust'])}  "
+            f"tokens in {summary['tokens']['input']} out {summary['tokens']['output']}")
+
+
+def parse_arguments() -> argparse.Namespace:
+    """Read the command line."""
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("task", help="the task directory (brief.md, check_twin.py, gate.sh)")
+    parser.add_argument("--name", required=True, help="the run's name, its directory under --runs")
+    parser.add_argument("--runs", default="~/hisim-agent-runs", help="where runs go (default: %(default)s)")
+    parser.add_argument("--commit", default="HEAD", help="the commit the worktree starts from (default: %(default)s)")
+    parser.add_argument("--image", default="hisim-rust-agent:latest")
+    parser.add_argument("--model-url", default="http://host.docker.internal:8000/v1")
+    parser.add_argument("--model-id", default="deepseek-v4.1-flash")
+    parser.add_argument("--thinking", default="high", help="Pi's thinking level (default: %(default)s)")
+    parser.add_argument("--timeout", type=int, default=7200, help="seconds before the session is killed (default: %(default)s)")
+    parser.add_argument("--cpus", type=float, default=4.0, help="CPUs per container (default: %(default)s)")
+    parser.add_argument("--memory", default="16g", help="memory per container (default: %(default)s)")
+    parser.add_argument("--repeat", type=int, default=1, help="run the task this many times")
+    parser.add_argument("--parallel", type=int, default=1, help="runs at once when repeating (default: %(default)s)")
+    parser.add_argument("--no-gate", action="store_true", help="skip the gate")
+    parser.add_argument("--gate-only", action="store_true", help="re-run the summary and gate of an existing run")
+    return parser.parse_args()
+
+
+def main() -> None:
+    """Run the task once or repeatedly and print one line per run."""
+    arguments = parse_arguments()
+    for required in ("brief.md", "gate.sh"):
+        if not (Path(arguments.task) / required).is_file():
+            sys.exit(f"run_agent.py: the task directory has no {required}")
+    names = [arguments.name] if arguments.repeat == 1 else [f"{arguments.name}-{i}" for i in range(1, arguments.repeat + 1)]
+    print("runs: " + ", ".join(shlex.quote(n) for n in names), flush=True)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, arguments.parallel)) as pool:
+        summaries = list(pool.map(lambda n: one_run(arguments, n), names))
+    for summary in summaries:
+        print(one_line(summary))
+    passed = sum(1 for s in summaries if s.get("gate_passed"))
+    if not arguments.no_gate:
+        print(f"\n{passed} of {len(summaries)} runs passed the gate")
+
+
+if __name__ == "__main__":
+    main()

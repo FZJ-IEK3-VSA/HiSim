@@ -1,0 +1,71 @@
+# tools/rust_agents: local coding agents that convert HiSim components to Rust
+
+The tooling of `roadmap/rust_ideas/renovisor_rust_engine_spec.md`: a container image a local model
+works in through the Pi agent harness, a runner that gives one agent one conversion task in its own
+worktree and container, and the tasks themselves. Python stays the master; an agent writes only
+under `rust/` (D4 of the spec), and a task is accepted only when its gate passes.
+
+## Build the image (once per machine, and after a pin changes)
+
+Needs Docker, git and Python 3.9+ on the host; nothing else.
+
+```bash
+python tools/rust_agents/build_image.py --smoke --model
+```
+
+That builds `hisim-test:local` from the repository's `Dockerfile.test` (HiSim's whole Python
+environment and the preinstalled LoadProfileGenerator, as in CI), then `hisim-rust-agent:latest` from
+`tools/rust_agents/Dockerfile` on top of it (Rust with clippy, rustfmt, rust-analyzer and
+cargo-nextest, maturin, hypothesis, Node, Pi), and runs `hisim-agent-check` in it: every Python
+module and tool, `--smoke` a PyO3 module built with maturin and imported, `--model` the model
+endpoint. `--skip-base` reuses the base image; `--help` lists the version overrides. The pins live in
+the two Dockerfiles, each at least two weeks old when chosen.
+
+The agent user in the image has your uid and gid, so the files an agent writes into a worktree are
+yours.
+
+## The model
+
+The entrypoint writes Pi's `models.json` from the environment, so the image works with any
+OpenAI-compatible endpoint (vLLM, SGLang, llama.cpp):
+
+| Variable | Default |
+|---|---|
+| `HISIM_AGENT_MODEL_URL` | `http://host.docker.internal:8000/v1` (the host's port 8000) |
+| `HISIM_AGENT_MODEL_ID` | `deepseek-v4.1-flash` |
+| `HISIM_AGENT_API_KEY` | `local` |
+| `HISIM_AGENT_CONTEXT_WINDOW` | `524288` |
+| `HISIM_AGENT_MAX_TOKENS` | `32768` |
+| `HISIM_AGENT_THINKING` | `high` |
+
+`run_agent.py` passes the first two and the thinking level from its options.
+
+## Run a task
+
+```bash
+python tools/rust_agents/run_agent.py tools/rust_agents/tasks/hydronics --name hydronics-1
+python tools/rust_agents/run_agent.py tools/rust_agents/tasks/hydronics --name hyd --repeat 8 --parallel 8
+```
+
+Each run goes to `~/hisim-agent-runs/<name>/` (`--runs`): a detached git worktree of the repository at
+`--commit`, mounted read-only at `/workspace` except `rust/`; the task at `/task`, read-only, with its
+`holdout/` hidden under an empty tmpfs; Pi's JSON event stream in `logs/events.jsonl` and its session
+in `logs/session/`. After the session, `logs/summary.json` holds the turns, the tool calls by tool and
+how many failed, the tokens, any tool-call markup that leaked into plain text (a tool call the server
+did not parse), and any file written outside `rust/`. Then the gate runs in a fresh container that
+sees `rust/` read-only and the held-out cases; its log is `logs/gate.log`. `--gate-only` re-runs the
+summary and gate of an existing run. Remove a finished run with
+`git worktree remove ~/hisim-agent-runs/<name>/worktree` and then its directory.
+
+Containers get 4 CPUs and 16 GB each by default (`--cpus`, `--memory`). The Cargo registry and the
+HiSim cache are shared named volumes (`hisim-agent-cargo-registry`, `hisim-agent-hisim-cache`), so
+crates and weather data are downloaded once.
+
+## A task
+
+A directory with `brief.md` (the agent's message: the contract and how to check it), `check_twin.py`
+(the differential check the agent runs, Python against Rust), `gate.sh` (the host's verdict) and
+optionally `holdout/` (cases only the gate sees). `tasks/hydronics/` is the first: a Rust twin of
+`hisim/hydronics.py` as the PyO3 module `hisim_rust_hydronics`. Its check is itself checked: a Python
+stand-in that forwards to `hisim.hydronics` passes bit-identically, and one with a left-to-right sum
+instead of `math.fsum` fails on the held-out cancellation cases.

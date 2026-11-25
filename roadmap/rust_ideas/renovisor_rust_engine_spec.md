@@ -1,0 +1,320 @@
+# Spec: A full-year RenoVisor calculation finishes in under 20 s, with the simulator loop and RenoVisor's components running as Rust twins of the Python master
+
+Status: draft, the owner decisions D1–D9 taken, the pilot (D6) not started; nothing is built. Owner: Noah Pflugradt.
+Epic: hisim-renovisor-rust-engine-4fhq. Builds on: `roadmap/rust_ideas/rust_simulator_spec.md` (options O2–O7,
+O10 and the discarded ideas D1–D6 there), `roadmap/rust_ideas/hisim_rust_recommended_cleanup_steps.md`,
+`roadmap/rust_ideas/feasibility_rust_hisim.md`.
+
+## 1. Problem
+
+The frontend needs a full-year RenoVisor calculation in under about 20 s within the next months, preferably less.
+Today it takes 43 s.
+
+Measured 2026-11-25 at `6cbaef54`, `python -m hisim.renovisor run` on the vendored worked example
+`hisim/renovisor/contract/calculation-request.mockup-1.yaml` (heat pump, two tanks, PV, 13 components), 900 s,
+full year, warm cache, one process in the `hisim-agent` image on the 32-core host:
+
+| Phase | Time |
+|---|---|
+| Interpreter start and imports | 1.7 s |
+| Reading and translating the request | 0.1 s |
+| Preparing the components (`i_prepare_simulation`, weather, LPG, building) | 2.3 s |
+| **Timestep loop** (35,040 steps) | **36.8 s** |
+| Postprocessing, KPIs, energy balance, lifecycle costs (1.3 s) | 2.5 s |
+| Writing `result.json` and the manifest | 0.4 s |
+| **Total** | **43.0 s** |
+
+The loop runs **6.3 iterations per timestep** on average (221,967 calls of each `i_simulate` over 35,040 steps),
+2.9 million component calls at about 13 µs each. Under cProfile the loop's time splits into:
+
+| Component (cProfile, cumulative, share of the loop) | Share |
+|---|---|
+| `MoreAdvancedHeatPumpHPLib.i_simulate` | 39 % |
+| `SimpleHotWaterStorage` + `SimpleDHWStorage` | 19 % |
+| `Building.i_simulate` | 9 % |
+| the two heat-pump controllers (`explicit_state_controller`) | 9 % |
+| meters, heat distribution, heating curve, PV, LPG, weather | ~10 % |
+| engine (`process_one_timestep`, restore, convergence, `set_output_value` 36 M calls) | the rest |
+
+One pure-Python hotspot inside the loop: `MoreAdvancedHeatPumpHPLib.publish_operation` does a pandas row lookup
+on every call (222,000 `DataFrame.__getitem__`), about 9 % of the loop.
+
+**The budget this sets.** Everything outside the loop is 6.2 s. Under 20 s therefore needs the loop under about
+13 s, a factor of three. Python fixes alone (the pandas lookup, fewer iterations per step) plausibly reach 17–23 s:
+too close to the line to plan on. A loop in Rust with every component native plausibly takes the loop to 1–2 s and
+the run to about 8 s; then the 6.2 s outside it becomes the next target.
+
+## 2. Decisions
+
+**D1 — A full-year RenoVisor calculation finishes in under about 20 s, preferably less, within the next months**
+(owner, 2026-11-25). It is a frontend need. Consequence: the loop must get at least three times faster (§1), which
+a loop in Rust with every RenoVisor component native achieves and Python fixes alone likely do not.
+
+**D2 — Python stays the master; the main simulator loop and every component RenoVisor uses get a Rust twin,
+switched on by a command; everything else stays Python only** (owner, 2026-11-25). The Python implementation is
+the definition of every result; a twin is an accelerator and never the source of truth. Consequence: a run whose
+graph holds a component without a fresh twin runs in Python.
+
+*Amendment (owner, 2026-11-25):* not the whole run: only that component runs in Python, inside the Rust engine
+(D8, §4.3).
+
+**D3 — A twin is accepted when Python and Rust give the same results for the full-year runs across the golden
+reference suite** (owner, 2026-11-25). Consequence: the acceptance set is every golden setup whose graph the twins
+cover completely (§4.6); "the same" is the golden comparison's tolerance unless Q1 decides otherwise.
+
+**D4 — No commit from a local Rust agent changes the Python side** (owner, 2026-11-25). Consequence: the host
+accepts an agent's diff only under `rust/`; the Python half of the bridge (§4.2), the trace recorder (§4.5) and
+any Python fix that makes a port easier go through the normal pull requests, written by a person or by Opus.
+
+**D5 — An LLM keeps the twins current when the Python side changes** (owner, 2026-11-25). Consequence: a change to
+a mirrored Python module marks its twin stale (§4.4) and queues a re-conversion for the local agents.
+
+**D6 — A throwaway conversion of the heat pump by the local DeepSeek agents tests the process first** (owner,
+2026-11-25). The heat pump is the largest and most-changed twin, so it tests the agents on the hardest case; it is
+thrown away because the hydronic epic (`hisim-hydronics-fxix`) is still rewriting it. Consequence: the pilot runs
+the Rust heat pump inside the Python loop (§4.3, mixed mode) so D3's acceptance applies to it alone.
+
+**D7 — "The same results" is the goldens' own tolerance, rel 1e-9 and abs 1e-12, for the pilot** (owner,
+2026-11-25). Answers Q1 for now. Consequence: a flipped hysteresis or convergence decision is a twin bug, fixed by
+matching the Python arithmetic; the tolerance is revisited after the pilot with its first-divergence causes in hand.
+
+**D8 — Every twin documents the exact Python files it was converted from, and the engine checks them at start-up:
+a twin whose files are unchanged runs in Rust, every other component runs in Python** (owner, 2026-11-25). Answers
+Q2: a stale twin blocks nothing; it costs speed until the agents re-convert it, never correctness. Consequence:
+the engine runs Rust and Python components side by side in one loop (§4.3), and the file list must be complete,
+checked mechanically (§4.4).
+
+**D9 — Before a component is converted, a test harness of defined cases pins its behaviour, and the same pytest
+tests run once against the Python component and once against its twin** (owner, 2026-11-25). A difference
+between the two that the goldens or traces find and the harness did not is a missing test: the case is added to
+the harness before the twin is fixed. Consequence: the harness, not the goldens, is what guides a converting
+agent; the goldens stay the acceptance (D3). See §4.5.
+
+**D10 — 20 s is the ceiling, not the goal: a calculation should finish as fast as achievable, because the
+frontend's users wait for it** (owner, 2026-11-25). Consequence: once the loop is in Rust, the 6.2 s outside it
+(imports 1.7 s, preparation 2.3 s, postprocessing 2.5 s) is the larger part and gets its own work; a warm worker
+process that has already imported HiSim, as the HPC harness's warm pool does, removes the import share. Whether
+a cold cache counts against the ceiling stays Q3.
+
+## 3. Terms
+
+- **Twin**: the Rust implementation of one Python component class, or of a shared helper module
+  (`hisim/hydronics.py`, `hisim/part_load.py`, `hisim/explicit_state_controller.py`, ...), or of the engine.
+- **Provenance manifest**: the file beside each twin listing every source it was converted from (§4.4).
+- **Fresh**: a twin whose every manifest entry's SHA-256 equals the hash of that file now.
+- **Rust engine**: the timestep loop in Rust. It calls fresh twins natively and every other component back in
+  Python (§4.3).
+- **Native run**: a run of the Rust engine in which every component is a fresh twin; no Python call per timestep.
+- **Mixed mode**: the Python loop runs, and a component with a twin is a thin Python shim that calls its twin
+  once per `i_simulate`. Slower than Python for small components; for the test harness (§4.5) and the pilot.
+- **Covered setup**: a golden setup whose every component class has a fresh twin.
+- **Component harness**: the pytest suite of defined cases for one component, parametrized over the Python
+  implementation and its twin (§4.5).
+- **Trace**: per component call, the timestep, `force_convergence`, the inputs, the state before, the outputs and
+  the state after, plus the save/restore sequence; recorded from Python.
+
+## 4. Design
+
+### 4.1 Layout
+
+- `rust/` — a Cargo workspace, the only place local agents write (D4): `hisim-engine` (the value store, the
+  convergence test and its thresholds, save/restore, the evaluation order as computed by Python's
+  `hisim/evaluation_order.py` and handed over, not recomputed), `hisim-components` (one module per twin),
+  `hisim-py` (the PyO3 cdylib, built with maturin).
+- `hisim/rust_engine/` — the Python half: the switch, the shims, the hand-over of prepared data, the loading of
+  results. Python-owned, normal pull requests.
+- The wheel is built into the RenoVisor image only. `pip install hisim` does not need a Rust toolchain; without
+  the wheel `--engine rust` falls back to Python with a log line.
+
+### 4.2 What crosses the boundary, and when
+
+- **Preparation stays Python.** `i_prepare_simulation` runs as today (weather, LPG, pvlib, hplib parameters, the
+  TABULA building data). Each twin's brief defines the hand-over struct: what preparation produced that the loop
+  reads (arrays, fitted parameters, the resolved config). It crosses once.
+- **The loop crosses never** in native mode. Rust runs every timestep and returns the results matrix
+  (`all_result_lines`) as one array.
+- **Postprocessing stays Python.** The KPI and cost hooks read the results table and the config, not state left
+  behind by the loop — checked for the heat pump (`MoreAdvancedHeatPumpHPLib.get_component_kpi_entries` reads
+  `postprocessing_results` and `self.config` only); every brief must check it for its own class.
+- **Ports are generated, not translated.** The Rust input/output structs are generated from the Python port
+  declarations (option O6 of the simulator spec), so a renamed or added port breaks the Rust build.
+- **hplib at runtime.** The heat pump calls `hplib.simulate` on a cache miss inside the loop (108 times in the
+  measured run). Native mode needs those fit equations in Rust; mixed mode may call back into Python.
+
+### 4.3 The switch and the per-component choice (D8)
+
+`--engine rust` (and the same option in `SimulationParameters`) runs the Rust engine. At start-up it reads every
+twin's manifest, hashes the listed files (about 30 files, milliseconds) and picks per component: a fresh twin runs
+in Rust, everything else in Python. It logs one line per component naming the choice, and for a stale twin the
+file that changed. The choice is written into the run's artifacts (`calculation.json` for RenoVisor), so a result
+states which implementation produced it. Without the wheel, or with `--engine python`, everything runs as today.
+`--engine mixed` is the Python loop with twins behind shims, for the harness and debugging. RenoVisor's `run` sets
+`--engine rust` in its image.
+
+A Python component inside the Rust engine is called back once per iteration: the engine gathers its inputs into a
+preallocated Python list, calls `i_simulate` against a small value-store object over that list, and scatters its
+outputs back (option O3 of the simulator spec; a per-value call into Rust is slower than Python, D3 there). Each
+fallback costs its Python time plus about one crossing per call. With the heat pump stale, the measured run
+would spend roughly 15 s of its loop in the heat pump and land near 22 s: slower, not wrong.
+
+### 4.4 The provenance manifest and keeping the twins current (D5, D8)
+
+Each twin carries `rust/hisim-components/src/<twin>/provenance.toml`:
+
+```toml
+twin = "hisim.components.more_advanced_heat_pump.heat_pump.MoreAdvancedHeatPumpHPLib"
+converted_at = "2026-12-03"
+converted_by = "deepseek-v4.1 via pi, brief 2026-12-02, reviewed by claude-opus-5-5"
+python_commit = "6cbaef54"
+
+[[file]]
+path = "hisim/components/more_advanced_heat_pump/heat_pump.py"
+sha256 = "..."
+size = 141803
+committed = "2026-11-24"   # date of the last commit touching it at python_commit
+
+[[package]]
+name = "hplib"
+version = "1.9"
+```
+
+- **The SHA-256 decides; size and date are for people.** A checkout resets file dates and a same-size edit
+  exists, so neither may decide freshness. The date is the last commit's date, not the file's mtime.
+- **Packages count.** A twin that reimplements a library's equations (hplib's fits) lists the package and its
+  version; a different installed version makes the twin stale like a changed file.
+- **The file list is checked for completeness, not trusted.** A test computes the import closure of the twin's
+  module inside `hisim/` and fails if a module in it is neither in the manifest nor on a reviewed exemption list
+  (`component.py`, `loadtypes.py`, logging: code the twin does not mirror). Without that test a change to
+  `hisim/part_load.py` would leave a heat-pump twin "fresh" and wrong.
+- **The manifest is written by a tool, not by an agent**: `python -m hisim.rust_engine manifest <twin>` records
+  the hashes of the files at the commit the brief named, so an agent cannot declare a twin fresh against code it
+  never saw.
+
+A CI job `rust-parity` runs the covered goldens with `--engine rust` on every push to `main` and lists the stale
+twins with the Python diff since each manifest's commit; each stale twin queues a re-conversion brief for the
+local agents. Nothing is blocked (D8).
+
+### 4.5 The component harness and the agent pipeline (D9)
+
+**The component harness comes first.** For each component, before its conversion:
+
+- `tests/rust_twins/test_<component>.py`, one pytest module whose fixture `implementation` is parametrized over
+  `python` and `rust`. The test builds the component from a preset config, runs `i_prepare_simulation`, then
+  drives `i_simulate` with defined input values through a value store and checks the outputs. The `rust` case is
+  the mixed-mode shim, so one test body drives both; the `rust` case is skipped, not failed, when no twin exists.
+- **Three kinds of case.** *Defined operating points*: tables of inputs a modeller picks — the part-load range, the
+  limits, zero flow, a sign change, each mode of a controller. *Sequences*: a few timesteps with
+  `i_save_state`/`i_restore_state` and repeated iterations, with `force_convergence` both ways, because most
+  ported bugs hide in state. *Generated inputs*: hypothesis draws inputs within each port's declared range and
+  asserts Python and Rust agree (rel 1e-9, D7) — the cheapest way to find the cases nobody thought of.
+- **Two kinds of assertion.** Differential (Python and Rust give the same outputs and the same next state), and
+  physical where the case has a known answer (the energy balance of the ports, a limit held). The physical
+  assertions run against Python too, so the harness also finds Python bugs; those go to their own beads, never into
+  the twin.
+- **Enough tests is measured, not felt.** The harness must reach a stated branch coverage of the component's
+  loop code (`i_simulate` and what it calls; the pilot takes 90 %) under the `python` case before conversion
+  starts.
+- **A miss becomes a case.** When the goldens or the held-out traces find a difference the harness passed, the
+  first diverging trace record (§4.5, trace recorder) is turned into a harness case, which must fail on the twin;
+  only then is the twin fixed. The harness grows from every miss, and its misses per twin are a pilot measurement.
+- **Who writes it.** The harness is Python, so not the converting agent (D4). Opus writes it, or a local agent in a
+  separate test-writing role whose pull request a person reviews; the converting agent sees it read-only. Keeping
+  the two roles apart is what stops a twin and its tests from agreeing on the same mistake.
+
+**The pipeline:**
+
+- **Briefs and review**: Opus writes one brief per twin (the Python sources, the hand-over struct, the generated
+  port structs, the shared kernels it may use, the harness, the traces it may see) and reviews each diff that
+  already passed the mechanical gates — looking for answers keyed to trace or harness values, `unsafe`, panics,
+  reordered floating-point arithmetic.
+- **Workers**: Pi Agent with DeepSeek in one Docker container per task, the repository read-only except `rust/`;
+  the worker's loop is `cargo build` plus `pytest tests/rust_twins/test_<component>.py`.
+- **Host gates, in order, outside the container on a fresh checkout of the diff**: the diff touches only `rust/`
+  and no manifest, trace, tolerance or golden file (D4); `cargo build`, `clippy -D warnings`; the component
+  harness, both cases; replay of **held-out traces** from capability probes the worker never saw; the covered
+  goldens in mixed mode (one twin) or with the Rust engine (all twins); then Opus review; then the tool writes the
+  manifest (§4.4). Only a diff that passes every gate is merged.
+- **Order**: the engine and the shared kernels first, one at a time; the components after them, in parallel up to
+  the eight sessions. The components of the hydronic chain wait for `hisim-hydronics-fxix` (§8, risks).
+- **The trace recorder** (Python, at the one choke point `ComponentWrapper.calculate_component`, off by default)
+  is the agents' debugging tool: the goldens say *that* a run differs, the first diverging trace record says
+  *where*. It also answers M5 and M6 of the simulator spec. What exists today is narrower: the post-processing
+  option `PROVIDE_DETAILED_ITERATION_LOGGING` appends to `Detailed_Iteration_Log.txt`, from the third pass of a
+  step on, the outputs that changed by more than 1e-4, as text with two decimals
+  (`SingleTimeStepValues.get_differences_for_error_msg`). It names the outputs that keep a step iterating (M4 of
+  the simulator spec), but it records no inputs, no state, no single component call and no exact value, so the
+  recorder is new work beside it, not an extension of it.
+
+### 4.6 The acceptance set (D3)
+
+Measured 2026-11-25: the components of RenoVisor's `*_building_sizer*` energy systems are 30 classes. Of the 23
+golden setups, 15 use only those classes, with 5 periods each — 75 golden files, 30 of them full-year (60 s and
+900 s): `automatic_default_connections`, `basic_household_only_heating`, the eleven `household_*_building_sizer`
+setups, `household_gas_solar_thermal` and `simple_air_conditioner_household_building_sizer`. The other 8 run in
+Python under `--engine rust` and do not count. The golden comparison is `math.isclose` at rel 1e-9, abs 1e-12
+(`hisim/postprocessing/kpi_computation/tolerances.py`) over about 1,000 KPI values per file.
+
+The pilot's set is the four with the heat pump: `household_heatpump_building_sizer`,
+`household_heatpump_car_building_sizer`, `household_heatpump_solar_thermal_building_sizer`,
+`automatic_default_connections`.
+
+## 5. What changes and what does not
+
+- Results: none. Python stays the definition (D2); a twin that differs is not accepted (D3).
+- Public interfaces: one new option, `--engine {python,rust,mixed}`, default `python`; the run's artifacts name
+  the implementation of every component (§4.3).
+- Goldens and twins: unchanged. A Python change that re-blesses a golden makes the covered twins re-pass (§4.4).
+
+## 6. Verification
+
+The component harnesses and the host gates of §4.5; the `rust-parity` CI job (§4.4); the manifest completeness
+test (§4.4); a test that a changed file, a changed package version or a missing manifest makes the engine run that
+component in Python and say so; a test that a run with every twin stale gives the Python results.
+
+## 7. Measured results
+
+§1 (2026-11-25, `6cbaef54`). The pilot's numbers go here: how many briefs passed every gate, after how many worker
+attempts, the hold-out failure rate, Opus tokens per twin, the first-divergence causes, and the per-call time of
+the twin against Python.
+
+## 8. Open questions
+
+- **Q1. What "the same results" means across languages.** At rel 1e-9 over a year with 6.3 iterations per step,
+  one ulp of difference (numpy's `exp` and `interp` are not glibc's, and Rust may reorder a sum) can flip a
+  hysteresis or a convergence decision and move a KPI by far more than 1e-9. Options: (a) keep 1e-9 and treat
+  every flip as a twin bug to be fixed by matching the arithmetic; (b) a declared looser tolerance per KPI family.
+  Recommendation: (a) for the pilot, and decide after it with its first-divergence causes in hand. *Decided for
+  the pilot: D7.*
+- **Q2. What a stale twin blocks.** (a) nothing: the run falls back to Python and is slow until the agents catch
+  up; (b) the RenoVisor image build; (c) merges to `main`. *Decided: (a), per component, D8.* What remains open
+  under it is whether the RenoVisor image should at least warn when it ships with stale twins, since the frontend's
+  20 s then does not hold.
+- **Q3. Whether D1's 20 s includes a cold cache** (weather, LPG and solar gains computed for a new location or
+  household). The measurement in §1 is warm. D10 sets 20 s as the ceiling; since a user waits on a new address as
+  much as on a known one, the recommendation is to measure a cold run next and count it, unless the backend
+  pre-warms the caches. Bead hisim-renovisor-rust-engine-4fhq.8 (`owner-decision`).
+
+Risks, not questions: the hydronic epic is rewriting exactly the components that hold about 60 % of the loop
+(`hisim-hydronics-fxix`, "Live RenoVisor results are wrong until this lands"), 75 commits on them since
+2026-09-01, so the production twins of the hydronic chain start after it lands or are re-converted repeatedly;
+the local agents' tool-call reliability under Pi has not been measured (the GLM deployment showed silent
+tool-call corruption until 2026-09-25); and the iteration count may change with the hydronic work in either
+direction, which moves §1's budget.
+
+## 9. Beads
+
+Epic hisim-renovisor-rust-engine-4fhq.
+
+| Bead | Content | PR |
+|---|---|---|
+| hisim-renovisor-rust-engine-4fhq.1 (P2) | the pandas row lookup in `publish_operation`, Python only | – |
+| hisim-renovisor-rust-engine-4fhq.2 (P2) | the trace recorder (§4.5) | – |
+| hisim-renovisor-rust-engine-4fhq.3 (P2) | the Rust engine with Python fallback components and `--engine` (§4.1–4.3) | – |
+| hisim-renovisor-rust-engine-4fhq.4 (P2) | the agent containers and the host gates (§4.5) | – |
+| hisim-renovisor-rust-engine-4fhq.5 (P2) | the throwaway heat-pump pilot (D6), blocked by .2, .3, .4, .9, .10 | – |
+| hisim-renovisor-rust-engine-4fhq.6 | Q1, closed by D7 | – |
+| hisim-renovisor-rust-engine-4fhq.7 | Q2, closed by D8 | – |
+| hisim-renovisor-rust-engine-4fhq.8 (P2) | Q3, cold cache in the ceiling (`owner-decision`) | – |
+| hisim-renovisor-rust-engine-4fhq.9 (P2) | the provenance manifests and the start-up choice (D8, §4.4) | – |
+| hisim-renovisor-rust-engine-4fhq.10 (P2) | the heat pump's component harness (D9, §4.5), blocked by .3 | – |
+| hisim-renovisor-rust-engine-4fhq.11 (P2) | the 6.2 s outside the loop (D10) | – |

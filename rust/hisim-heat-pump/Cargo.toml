@@ -1,0 +1,22 @@
+[package]
+name = "hisim-heat-pump"
+version = "0.1.0"
+edition = "2021"
+description = "HiSim's hplib heat pump component as plain Rust behind a PyO3 twin module"
+license = "BSD-3-Clause"
+
+[lib]
+name = "hisim_rust_heat_pump"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+pyo3 = { version = "0.23" }
+serde_json = "1.0"
+hisim-hydronics = { path = "../hisim-hydronics" }
+
+[features]
+default = []
+extension-module = ["pyo3/extension-module"]
+
+[lints]
+workspace = true

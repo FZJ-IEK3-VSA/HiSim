@@ -1,0 +1,14 @@
+[build-system]
+requires = ["maturin>=1.5,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "hisim_rust_hydronics"
+version = "0.1.0"
+description = "The hydronic water arithmetic of HiSim (circuits, supply limits, the fully mixed node) in Rust"
+requires-python = ">=3.9"
+license = { text = "BSD-3-Clause" }
+
+[tool.maturin]
+module-name = "hisim_rust_hydronics"
+features = ["extension-module"]

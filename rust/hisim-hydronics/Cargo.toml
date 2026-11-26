@@ -1,0 +1,20 @@
+[package]
+name = "hisim-hydronics"
+version = "0.1.0"
+edition = "2021"
+description = "The hydronic water arithmetic of HiSim, as plain Rust functions behind a PyO3 module"
+license = "BSD-3-Clause"
+
+[lib]
+name = "hisim_rust_hydronics"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+pyo3 = { version = "0.23" }
+
+[features]
+default = []
+extension-module = ["pyo3/extension-module"]
+
+[lints]
+workspace = true

@@ -351,10 +351,17 @@ Epic hisim-renovisor-rust-engine-4fhq.
 | hisim-renovisor-rust-engine-4fhq.2 (P2) | the trace recorder (§4.5) | – |
 | hisim-renovisor-rust-engine-4fhq.3 (P2) | the Rust engine with Python fallback components and `--engine` (§4.1–4.3) | – |
 | hisim-renovisor-rust-engine-4fhq.4 (P2) | the agent containers and the host gates (§4.5) | – |
-| hisim-renovisor-rust-engine-4fhq.5 (P2) | the throwaway heat-pump pilot (D6), blocked by .2, .3, .4, .9, .10 | – |
+| hisim-renovisor-rust-engine-4fhq.5 (P2) | the throwaway heat-pump pilot (D6); closed: go, 4 of 4 passed, hp-2 kept as the reference twin in `rust/hisim-heat-pump` | – |
 | hisim-renovisor-rust-engine-4fhq.6 | Q1, closed by D7 | – |
 | hisim-renovisor-rust-engine-4fhq.7 | Q2, closed by D8 | – |
 | hisim-renovisor-rust-engine-4fhq.8 (P2) | Q3, cold cache in the ceiling (`owner-decision`) | – |
 | hisim-renovisor-rust-engine-4fhq.9 (P2) | the provenance manifests and the start-up choice (D8, §4.4) | – |
 | hisim-renovisor-rust-engine-4fhq.10 (P2) | the heat pump's component harness (D9, §4.5), blocked by .3 | – |
 | hisim-renovisor-rust-engine-4fhq.11 (P2) | the 6.2 s outside the loop (D10) | – |
+| hisim-renovisor-rust-engine-4fhq.21 (P2) | the shared crate `hisim-twin`: native twin trait, typed hand-over, ports by index, state snapshot, Python numerics, refusal, PyO3 macro; component crates without pyo3 | – |
+| hisim-renovisor-rust-engine-4fhq.22 (P2) | Rust coding guidelines and the lints that check them | – |
+| hisim-renovisor-rust-engine-4fhq.23 (P2) | the scaffold command that writes a twin crate from a hand-over, blocked by .21, .24 | – |
+| hisim-renovisor-rust-engine-4fhq.24 (P2) | strict-JSON hand-over with the state's int and float kinds | – |
+| hisim-renovisor-rust-engine-4fhq.25 (P2) | the Rust loop, bit-identical on every golden with all components called back into Python, blocked by .21; blocks .3 | – |
+| hisim-renovisor-rust-engine-4fhq.26 (P2) | the heat-pump household on native twins and its first timing, blocked by .23, .25 | – |
+| hisim-renovisor-rust-engine-4fhq.27 (P3) | the wheel in the RenoVisor image and the CI parity job, blocked by .9, .26 | – |

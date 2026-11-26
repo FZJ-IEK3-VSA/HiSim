@@ -1,0 +1,14 @@
+[build-system]
+requires = ["maturin>=1.5,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "hisim_rust_heat_pump"
+version = "0.1.0"
+description = "HiSim's more advanced hplib heat pump as a Rust twin of its Python step"
+requires-python = ">=3.9"
+license = { text = "BSD-3-Clause" }
+
+[tool.maturin]
+module-name = "hisim_rust_heat_pump"
+features = ["extension-module"]

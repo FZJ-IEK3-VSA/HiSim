@@ -1,0 +1,8 @@
+# The Rust twins of HiSim components: each crate is the plain Rust of one component's step behind a thin PyO3
+# module that hisim.rust_engine.twins runs in place of the Python step. Python stays the master.
+[workspace]
+resolver = "2"
+members = ["hisim-hydronics", "hisim-heat-pump"]
+
+[workspace.lints.rust]
+unsafe_code = "forbid"

@@ -1,0 +1,5 @@
+# The limits of system_docs/rust_coding_style.md, which follow system_docs/coding_style.md §2 rule 1.
+too-many-lines-threshold = 100
+too-many-arguments-threshold = 6
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true

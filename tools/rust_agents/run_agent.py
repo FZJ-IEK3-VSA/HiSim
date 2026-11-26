@@ -6,13 +6,17 @@ A **task** is a directory with:
 - ``brief.md``, the message the agent gets: what to build, the contract, how to check it;
 - ``check_twin.py``, the differential check the agent may run itself (Python against Rust);
 - ``gate.sh``, what the host runs afterwards in a fresh container to accept or refuse the result;
-- optionally ``holdout/``, cases only the gate sees: an empty tmpfs covers it during the session.
+- optionally ``holdout/``, cases only the gate sees: an empty tmpfs covers it during the session;
+- optionally ``hide.txt``, paths of the repository (one per line, ``#`` comments) the run's checkout leaves out, such
+  as the committed twin a task asks the agent to write anew.
 
 A **run** goes into ``<runs>/<name>/``:
 
-1. ``worktree/``, a detached git worktree of this repository at ``--commit``. The container sees it at
-   ``/workspace`` read-only, except ``/workspace/rust``, the only place the agent can write (D4 of
-   ``roadmap/rust_ideas/renovisor_rust_engine_spec.md``). The task is mounted read-only at ``/task``.
+1. ``worktree/``, a checkout of this repository at ``--commit`` without the task's hidden paths: a shallow clone of
+   one snapshot commit, so ``git status`` works (the test suite's stray-file guard runs it) and no history is there
+   to read a hidden file from. The container sees it at ``/workspace`` read-only, except ``/workspace/rust``, the
+   only place the agent can write (D4 of ``roadmap/rust_ideas/renovisor_rust_engine_spec.md``). The task is mounted
+   read-only at ``/task``.
 2. ``logs/events.jsonl``, Pi's JSON event stream, and ``logs/session/``, its session file.
 3. ``logs/summary.json``, read from the events: turns, tool calls by tool, failed tool calls, tokens,
    tool-call markup that leaked into plain text (a malformed tool call the server did not parse), and
@@ -33,6 +37,7 @@ import argparse
 import concurrent.futures
 import datetime
 import json
+import os
 import re
 import secrets
 import shlex
@@ -64,10 +69,8 @@ def docker_command(arguments: argparse.Namespace, run_dir: Path, name: str, comm
         "-e", f"HISIM_AGENT_MODEL_URL={arguments.model_url}",
         "-e", f"HISIM_AGENT_MODEL_ID={arguments.model_id}",
         "-e", f"HISIM_AGENT_THINKING={arguments.thinking}",
+        # The checkout carries its own one-commit .git, read-only with the rest of it.
         "-v", f"{worktree}:/workspace:ro",
-        # The worktree's .git file points at the repository's .git; mounted read-only at its own path, git works
-        # inside the container (the test suite's stray-file guard runs git status) and nothing can write to it.
-        "-v", f"{REPOSITORY / '.git'}:{REPOSITORY / '.git'}:ro",
         "-v", rust_mount,
         "-v", f"{Path(arguments.task).resolve()}:/task:ro",
         "-v", f"{run_dir / 'logs'}:/logs",
@@ -78,14 +81,57 @@ def docker_command(arguments: argparse.Namespace, run_dir: Path, name: str, comm
     ] + command
 
 
-def prepare_worktree(run_dir: Path, commit: str, seed_rust: Optional[str] = None) -> None:
-    """Create the run's detached worktree at the commit, with a ``rust/`` the agent may write: empty, or a copy of
-    ``seed_rust``'s crates (earlier twins the task builds on)."""
+def hidden_paths(task: Path) -> List[str]:
+    """Return the repository paths the task's ``hide.txt`` lists; none without the file."""
+    listing = task / "hide.txt"
+    if not listing.is_file():
+        return []
+    lines = (line.split("#", 1)[0].strip() for line in listing.read_text(encoding="utf-8").splitlines())
+    return [line for line in lines if line]
+
+
+def git(*arguments: str, environment: Optional[Dict[str, str]] = None) -> str:
+    """Run git in this repository and return its output, stripped."""
+    return subprocess.run(["git", "-C", str(REPOSITORY), *arguments], check=True, capture_output=True, text=True,
+                          env=environment).stdout.strip()
+
+
+def snapshot_commit(commit: str, hidden: List[str], name: str) -> str:
+    """Return the ref of a commit with ``commit``'s tree minus the hidden paths, made with a throwaway index.
+
+    Raises:
+        subprocess.CalledProcessError: If a hidden path is not in the commit's tree.
+    """
+    index = REPOSITORY / ".git" / f"agent-snapshot-{name}.index"
+    environment = {**os.environ, "GIT_INDEX_FILE": str(index)}
+    try:
+        git("read-tree", commit, environment=environment)
+        if hidden:
+            git("rm", "--cached", "-r", "--quiet", "--", *hidden, environment=environment)
+        tree = git("write-tree", environment=environment)
+    finally:
+        index.unlink(missing_ok=True)
+    snapshot = git("commit-tree", tree, "-m", f"The checkout of agent run {name}: {commit} without {hidden or 'nothing'}")
+    ref = f"refs/agent-snapshots/{name}"
+    git("update-ref", ref, snapshot)
+    return ref
+
+
+def prepare_worktree(run_dir: Path, commit: str, task: Path, seed_rust: Optional[str] = None) -> None:
+    """Create the run's checkout of the commit without the task's hidden paths, with a ``rust/`` the agent may write,
+    and copy ``seed_rust``'s crates into it (earlier twins the task builds on)."""
     worktree = run_dir / "worktree"
     if worktree.exists():
-        sys.exit(f"run_agent.py: {run_dir} exists already; choose another --name or remove it with 'git worktree remove'")
+        sys.exit(f"run_agent.py: {run_dir} exists already; choose another --name or remove the directory")
     (run_dir / "logs").mkdir(parents=True)
-    subprocess.run(["git", "-C", str(REPOSITORY), "worktree", "add", "--detach", str(worktree), commit], check=True)
+    ref = snapshot_commit(git("rev-parse", commit), hidden_paths(task), run_dir.name)
+    try:
+        subprocess.run(["git", "init", "--quiet", str(worktree)], check=True)
+        subprocess.run(["git", "-C", str(worktree), "fetch", "--quiet", "--depth", "1", f"file://{REPOSITORY}", ref],
+                       check=True)
+        subprocess.run(["git", "-C", str(worktree), "checkout", "--quiet", "FETCH_HEAD"], check=True)
+    finally:
+        git("update-ref", "-d", ref)
     (worktree / WRITABLE).mkdir(exist_ok=True)
     if seed_rust:
         for crate in sorted(Path(seed_rust).expanduser().iterdir()):
@@ -187,7 +233,7 @@ def one_run(arguments: argparse.Namespace, name: str) -> Dict[str, Any]:
     run_dir = Path(arguments.runs).expanduser().resolve() / name
     wall_s = None
     if not arguments.gate_only:
-        prepare_worktree(run_dir, arguments.commit, arguments.seed_rust)
+        prepare_worktree(run_dir, arguments.commit, Path(arguments.task), arguments.seed_rust)
         wall_s = run_session(arguments, run_dir, name)
     summary = summarize(run_dir, wall_s)
     if not arguments.no_gate:

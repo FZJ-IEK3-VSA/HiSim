@@ -43,6 +43,25 @@ pub struct StepConditions {
     pub hot_water_supply_set_temperature_in_celsius: Option<f64>,
 }
 
+/// The operating point of a cooling step: `HeatPumpOperation.cooling`'s keyword-only arguments.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CoolingPoint {
+    /// The heat the circuit moves, negative while cooling, in W.
+    pub thermal_power_in_watt: f64,
+    /// The compressor's electricity for cooling, in W.
+    pub electrical_power_cooling_in_watt: f64,
+    /// The brine pump's electricity, in W.
+    pub electrical_power_brine_pump_in_watt: f64,
+    /// The COP hplib reports at the point.
+    pub cop: f64,
+    /// The EER at the point.
+    pub eer: f64,
+    /// The circuit's outlet temperature, in degC.
+    pub outlet_temperature_in_celsius: f64,
+    /// The circuit's flow, in kg/s.
+    pub mass_flow_in_kg_per_second: f64,
+}
+
 /// The heat pump's powers, outlets and flows in one step, whatever mode it runs in.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HeatPumpOperation {
@@ -172,17 +191,16 @@ impl HeatPumpOperation {
     }
 
     /// A step that cools the building through the space-heating circuit; the hot water idles.
-    #[allow(clippy::too_many_arguments)]
-    pub fn cooling(
-        conditions: &StepConditions,
-        thermal_power_in_watt: f64,
-        electrical_power_cooling_in_watt: f64,
-        electrical_power_brine_pump_in_watt: f64,
-        cop: f64,
-        eer: f64,
-        outlet_temperature_in_celsius: f64,
-        mass_flow_in_kg_per_second: f64,
-    ) -> Self {
+    pub fn cooling(conditions: &StepConditions, point: &CoolingPoint) -> Self {
+        let CoolingPoint {
+            thermal_power_in_watt,
+            electrical_power_cooling_in_watt,
+            electrical_power_brine_pump_in_watt,
+            cop,
+            eer,
+            outlet_temperature_in_celsius,
+            mass_flow_in_kg_per_second,
+        } = *point;
         Self {
             thermal_power_space_heating_in_watt: thermal_power_in_watt,
             thermal_power_hot_water_in_watt: 0.0,

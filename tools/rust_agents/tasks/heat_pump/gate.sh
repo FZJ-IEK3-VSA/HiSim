@@ -16,8 +16,8 @@ ls /task/holdout/traces/*.jsonl.gz >/dev/null 2>&1 || fail "the held-out traces 
 
 if grep -rnE '\bunsafe\b' /workspace/rust --include=*.rs; then fail "a crate uses unsafe"; fi
 # The shared crates and the workspace manifest are written by people and Opus, never by a conversion.
-git -C /workspace diff --quiet HEAD -- rust/hisim-twin rust/hisim-twin-py rust/Cargo.toml \
-    || fail "the conversion changed a shared crate or the workspace manifest"
+git -C /workspace diff --quiet HEAD -- rust/hisim-twin rust/hisim-twin-py rust/Cargo.toml rust/clippy.toml rust/rustfmt.toml \
+    || fail "the conversion changed a shared crate or a workspace file"
 echo "GATE ok: no unsafe, shared crates unchanged"
 
 # The crates are copied so the build can write.

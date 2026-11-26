@@ -15,3 +15,10 @@ members = [
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"
+
+[workspace.lints.clippy]
+# system_docs/rust_coding_style.md: a function at most 100 code lines and 6 arguments (thresholds in clippy.toml),
+# no unwrap or expect outside tests (a failure is a Refusal that names what was wrong).
+too_many_lines = "warn"
+unwrap_used = "warn"
+expect_used = "warn"

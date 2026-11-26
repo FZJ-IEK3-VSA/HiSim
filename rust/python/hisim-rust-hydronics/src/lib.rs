@@ -82,6 +82,7 @@ fn check_constants(ua_w_per_k: f64, dt_s: f64, heat_capacity_j_per_k: f64) -> Py
 /// The end temperature, step mean, inflow heats and loss of a fully mixed node over one step.
 #[pyfunction]
 #[pyo3(signature = (*, t0_c, inflows, ua_w_per_k, t_amb_c, dt_s, heat_capacity_j_per_k))]
+#[allow(clippy::too_many_arguments)] // Python's six keyword-only arguments and the interpreter token: the Python API.
 fn mixed_node_step(
     py: Python<'_>,
     t0_c: f64,

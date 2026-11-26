@@ -29,6 +29,7 @@ authority. It changes by pull request, with the owner's agreement.
 | File | What it rules |
 |---|---|
 | `coding_style.md` | Design, code rules, patterns, names, docstrings, commit messages and PR descriptions. |
+| `rust_coding_style.md` | The Rust twins under `rust/`: crate layout, mirroring the Python, the shared crate, same bits, lints. |
 | `component_design_principles.md` | The component kinds, black boxes, who decides what, what crosses a port. |
 | `modelling_guide.md` | Energy at every port, signs, the 60 s reference, clamp or fail, parameter sources. |
 | `results_and_interfaces.md` | How a result-changing change is made; which names are public interfaces. |

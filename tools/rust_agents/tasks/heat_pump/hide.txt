@@ -1,0 +1,3 @@
+# The paths the run's checkout leaves out: the committed heat-pump twin, which this task asks the agent to write anew.
+# Its Cargo.toml and the Python module crate rust/python/hisim-rust-heat-pump stay, so the workspace still lists it.
+rust/hisim-heat-pump/src

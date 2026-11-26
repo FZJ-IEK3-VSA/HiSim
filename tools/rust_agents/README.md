@@ -55,7 +55,8 @@ how many failed, the tokens, any tool-call markup that leaked into plain text (a
 did not parse), and any file written outside `rust/`. Then the gate runs in a fresh container that
 sees `rust/` read-only and the held-out cases; its log is `logs/gate.log`. `--gate-only` re-runs the
 summary and gate of an existing run. Remove a finished run with
-`git worktree remove ~/hisim-agent-runs/<name>/worktree` and then its directory.
+deleting its directory: the run's checkout is a one-commit shallow clone of a snapshot, not a git worktree. A task's
+`hide.txt` lists repository paths the snapshot leaves out, so no file and no history of them is in the container.
 
 `--seed-rust DIR` starts the worktree's `rust/` with the crates in `DIR` (earlier twins a task builds on). Containers
 get 4 CPUs and 16 GB each by default (`--cpus`, `--memory`), the gate 8 CPUs, 48 GB and two hours (`--gate-cpus`,
@@ -82,14 +83,13 @@ split in two. Its check is itself checked: a Python stand-in that forwards to `h
 bit-identically, and one with a left-to-right sum instead of `math.fsum` fails on the held-out cancellation cases.
 `check_twin.py` still checks the committed module.
 
-`tasks/heat_pump/` is the pilot of the spec (D6): a Rust twin of `MoreAdvancedHeatPumpHPLib` as the PyO3 module
-`hisim_rust_heat_pump`, implementing the twin contract of `hisim/rust_engine/twins.py`. Its brief records the pilot
-and predates the shared crates; its gate follows the workspace. Its traces are generated, not committed: run
-`tasks/heat_pump/make_traces.sh` once. Its gate builds the workspace, runs the heat pump's harness
-(`tests/rust_twins/`) with the visible and the held-out traces, and runs the four heat-pump golden setups for a full
-year at 900 s and 60 s in mixed mode on the twin. The pilot started from the hydronics twin:
+`tasks/heat_pump/` converts `MoreAdvancedHeatPumpHPLib` to the PyO3 module `hisim_rust_heat_pump`. Its first run
+was the pilot of the spec (D6), whose brief is kept as `brief_pilot.md`; the current `brief.md` asks for the twin on
+the shared crate and `system_docs/rust_coding_style.md`, with the committed twin's source hidden (`hide.txt`). Its
+traces are generated, not committed: run `tasks/heat_pump/make_traces.sh` once. Its gate builds the workspace, runs
+the heat pump's harness (`tests/rust_twins/`) with the visible and the held-out traces, and runs the four heat-pump
+golden setups for a full year at 900 s and 60 s in mixed mode on the twin:
 
 ```bash
-python tools/rust_agents/run_agent.py tools/rust_agents/tasks/heat_pump --name hp-1 \
-    --seed-rust ~/hisim-agent-runs/hydronics-1/rust --timeout 14400
+python tools/rust_agents/run_agent.py tools/rust_agents/tasks/heat_pump --name hpt --repeat 4 --parallel 4 --timeout 14400
 ```

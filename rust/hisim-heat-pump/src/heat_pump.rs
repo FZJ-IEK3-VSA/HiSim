@@ -16,11 +16,11 @@ use hisim_hydronics::engine as hydronics;
 use hisim_twin::numbers::{py_float_repr, py_floor, py_max, py_min, py_round};
 use hisim_twin::{Fields, Handover, InputPort, Memento, Outputs, Refusal, StateRecord, StateValue, Step, Twin};
 
-use crate::backup_rod::{backup_heating_rod_heating, RodAssistedHeating};
+use crate::backup_rod::{backup_heating_rod_heating, CircuitRequest, CompressorOffer, RodAssistedHeating};
 use crate::carnot_cop::{carnot_cop, HeatPump, SourceType};
 use crate::hplib::{DeltaT, HplibParams};
 use crate::hplib_operation::{
-    HeatPumpEnergyTotals, HeatPumpOperation, HeatPumpSwitchCounters, HplibResult, ModeTrack, RunTimers,
+    CoolingPoint, HeatPumpEnergyTotals, HeatPumpOperation, HeatPumpSwitchCounters, HplibResult, ModeTrack, RunTimers,
     SpaceHeatingPowerRange, StepConditions,
 };
 use crate::ports::{HeatPumpDhwInputs, HeatPumpDhwOutputs, HeatPumpInputs, HeatPumpOutputs, HeatPumpPrimaryOutputs};
@@ -391,10 +391,12 @@ impl HeatPumpTwin {
         let full_load = self.rod_assisted_heating(
             conditions,
             &results,
-            1.0,
-            results.mass_flow_in_kg_per_second,
-            start_temperature_in_celsius,
-            results.outlet_temperature_in_celsius,
+            &CircuitRequest {
+                part_load_ratio: 1.0,
+                mass_flow_in_kg_per_second: results.mass_flow_in_kg_per_second,
+                return_temperature_in_celsius: start_temperature_in_celsius,
+                required_outlet_temperature_in_celsius: results.outlet_temperature_in_celsius,
+            },
         )?;
         let power_range = SpaceHeatingPowerRange {
             full_load_electrical_power_in_watt: full_load.compressor_electrical_power_in_watt,
@@ -413,30 +415,23 @@ impl HeatPumpTwin {
         &self,
         conditions: &StepConditions,
         results: &HplibResult,
-        part_load_ratio: f64,
-        mass_flow_in_kg_per_second: f64,
-        return_temperature_in_celsius: f64,
-        required_outlet_temperature_in_celsius: f64,
+        circuit: &CircuitRequest,
     ) -> Result<RodAssistedHeating, Refusal> {
         let maximal_outlet_in_celsius = self.heatpump.maximal_outlet_temperature_in_celsius(
             conditions.source_temperature_in_celsius,
             conditions.ambient_temperature_in_celsius,
         );
         let mut compressor_cop = results.cop;
-        if required_outlet_temperature_in_celsius > maximal_outlet_in_celsius {
+        if circuit.required_outlet_temperature_in_celsius > maximal_outlet_in_celsius {
             compressor_cop =
                 self.compressor_cop_at_outlet(conditions.source_temperature_in_celsius, maximal_outlet_in_celsius);
         }
-        backup_heating_rod_heating(
-            part_load_ratio,
-            mass_flow_in_kg_per_second,
-            return_temperature_in_celsius,
-            required_outlet_temperature_in_celsius,
-            results.thermal_power_in_watt,
-            maximal_outlet_in_celsius,
-            compressor_cop,
-            self.rod_rated_electrical_power_in_watt,
-        )
+        let compressor = CompressorOffer {
+            thermal_capacity_in_watt: results.thermal_power_in_watt,
+            maximal_outlet_temperature_in_celsius: maximal_outlet_in_celsius,
+            cop: compressor_cop,
+        };
+        backup_heating_rod_heating(circuit, &compressor, self.rod_rated_electrical_power_in_watt)
     }
 
     /// The compressor's calibrated COP of heating at a source and an outlet temperature.
@@ -534,10 +529,12 @@ impl HeatPumpTwin {
         let heating = self.rod_assisted_heating(
             conditions,
             &results,
-            part_load_ratio,
-            results.mass_flow_in_kg_per_second,
-            return_in_celsius,
-            results.outlet_temperature_in_celsius,
+            &CircuitRequest {
+                part_load_ratio,
+                mass_flow_in_kg_per_second: results.mass_flow_in_kg_per_second,
+                return_temperature_in_celsius: return_in_celsius,
+                required_outlet_temperature_in_celsius: results.outlet_temperature_in_celsius,
+            },
         )?;
         Ok(HeatPumpOperation::space_heating(
             conditions,
@@ -583,8 +580,16 @@ impl HeatPumpTwin {
             self.minimum_thermal_output_power_in_watt,
             timers.time_on_heating_in_seconds as f64,
         );
-        let heating =
-            self.rod_assisted_heating(conditions, &results, part_load_ratio, pumped.0, return_in_celsius, pumped.1)?;
+        let heating = self.rod_assisted_heating(
+            conditions,
+            &results,
+            &CircuitRequest {
+                part_load_ratio,
+                mass_flow_in_kg_per_second: pumped.0,
+                return_temperature_in_celsius: return_in_celsius,
+                required_outlet_temperature_in_celsius: pumped.1,
+            },
+        )?;
         self.heatpump.delta_t = DeltaT::float(heating.outlet_temperature_in_celsius - return_in_celsius);
         Ok(HeatPumpOperation::space_heating(
             conditions,
@@ -616,10 +621,12 @@ impl HeatPumpTwin {
         let heating = self.rod_assisted_heating(
             conditions,
             &results,
-            1.0,
-            results.mass_flow_in_kg_per_second,
-            return_in_celsius,
-            outlet_in_celsius,
+            &CircuitRequest {
+                part_load_ratio: 1.0,
+                mass_flow_in_kg_per_second: results.mass_flow_in_kg_per_second,
+                return_temperature_in_celsius: return_in_celsius,
+                required_outlet_temperature_in_celsius: outlet_in_celsius,
+            },
         )?;
         Ok(HeatPumpOperation::hot_water(
             conditions,
@@ -665,8 +672,16 @@ impl HeatPumpTwin {
             self.maximal_dhw_supply_temperature_in_celsius,
             set_supply_in_celsius,
         )?;
-        let heating =
-            self.rod_assisted_heating(conditions, &results, 1.0, pumped.0, return_in_celsius, outlet_in_celsius)?;
+        let heating = self.rod_assisted_heating(
+            conditions,
+            &results,
+            &CircuitRequest {
+                part_load_ratio: 1.0,
+                mass_flow_in_kg_per_second: pumped.0,
+                return_temperature_in_celsius: return_in_celsius,
+                required_outlet_temperature_in_celsius: outlet_in_celsius,
+            },
+        )?;
         Ok(HeatPumpOperation::hot_water(
             conditions,
             &heating,
@@ -698,13 +713,15 @@ impl HeatPumpTwin {
         self.heatpump.delta_t = DeltaT::float(outlet_in_celsius - return_in_celsius);
         Ok(HeatPumpOperation::cooling(
             conditions,
-            thermal_power_in_watt,
-            0.0,
-            self.electrical_input_power_brine_pump_in_watt,
-            0.0,
-            1.0,
-            outlet_in_celsius,
-            mass_flow_in_kg_per_second,
+            &CoolingPoint {
+                thermal_power_in_watt,
+                electrical_power_cooling_in_watt: 0.0,
+                electrical_power_brine_pump_in_watt: self.electrical_input_power_brine_pump_in_watt,
+                cop: 0.0,
+                eer: 1.0,
+                outlet_temperature_in_celsius: outlet_in_celsius,
+                mass_flow_in_kg_per_second,
+            },
         ))
     }
 
@@ -728,13 +745,15 @@ impl HeatPumpTwin {
             active_cooling_electrical_power_in_watt(thermal_power_in_watt, results.eer)?;
         Ok(HeatPumpOperation::cooling(
             conditions,
-            thermal_power_in_watt,
-            electrical_power_cooling_in_watt,
-            self.electrical_input_power_brine_pump_in_watt,
-            results.cop,
-            results.eer,
-            results.outlet_temperature_in_celsius,
-            results.mass_flow_in_kg_per_second,
+            &CoolingPoint {
+                thermal_power_in_watt,
+                electrical_power_cooling_in_watt,
+                electrical_power_brine_pump_in_watt: self.electrical_input_power_brine_pump_in_watt,
+                cop: results.cop,
+                eer: results.eer,
+                outlet_temperature_in_celsius: results.outlet_temperature_in_celsius,
+                mass_flow_in_kg_per_second: results.mass_flow_in_kg_per_second,
+            },
         ))
     }
 

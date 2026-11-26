@@ -43,18 +43,49 @@ impl RodAssistedHeating {
     }
 }
 
+/// What a heating circuit asks of the compressor and the rod in one step: `BackupHeatingRod.heating`'s keyword-only
+/// arguments that describe the circuit.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CircuitRequest {
+    /// The share of the step the circuit asks for, 0 to 1.
+    pub part_load_ratio: f64,
+    /// The circuit's flow while it runs, in kg/s.
+    pub mass_flow_in_kg_per_second: f64,
+    /// The circuit's return temperature, in degC.
+    pub return_temperature_in_celsius: f64,
+    /// The outlet temperature the circuit requires, in degC.
+    pub required_outlet_temperature_in_celsius: f64,
+}
+
+/// What the compressor offers the circuit in one step: `BackupHeatingRod.heating`'s keyword-only arguments that
+/// describe the compressor.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CompressorOffer {
+    /// The compressor's thermal capacity at the step's temperatures, in W.
+    pub thermal_capacity_in_watt: f64,
+    /// The highest outlet temperature the compressor reaches, in degC.
+    pub maximal_outlet_temperature_in_celsius: f64,
+    /// The compressor's COP at the outlet it delivers.
+    pub cop: f64,
+}
+
 /// One heating circuit's step shared between the compressor and the rod: the compressor's most and the rod's rest.
-#[allow(clippy::too_many_arguments)]
 pub fn backup_heating_rod_heating(
-    part_load_ratio: f64,
-    mass_flow_in_kg_per_second: f64,
-    return_temperature_in_celsius: f64,
-    required_outlet_temperature_in_celsius: f64,
-    compressor_thermal_capacity_in_watt: f64,
-    compressor_maximal_outlet_temperature_in_celsius: f64,
-    compressor_cop: f64,
+    circuit: &CircuitRequest,
+    compressor: &CompressorOffer,
     rated_electrical_power_in_watt: f64,
 ) -> Result<RodAssistedHeating, Refusal> {
+    let CircuitRequest {
+        part_load_ratio,
+        mass_flow_in_kg_per_second,
+        return_temperature_in_celsius,
+        required_outlet_temperature_in_celsius,
+    } = *circuit;
+    let CompressorOffer {
+        thermal_capacity_in_watt: compressor_thermal_capacity_in_watt,
+        maximal_outlet_temperature_in_celsius: compressor_maximal_outlet_temperature_in_celsius,
+        cop: compressor_cop,
+    } = *compressor;
     let heat_per_kelvin_in_watt_per_kelvin = mass_flow_in_kg_per_second * hydronics::WATER_SPECIFIC_HEAT_J_PER_KG_K;
     let full_load_heat_in_watt = heat_per_kelvin_in_watt_per_kelvin
         * py_max(required_outlet_temperature_in_celsius - return_temperature_in_celsius, 0.0);

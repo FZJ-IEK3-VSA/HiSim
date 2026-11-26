@@ -276,6 +276,73 @@ The pilot's set is the four with the heat pump: `household_heatpump_building_siz
 `household_heatpump_car_building_sizer`, `household_heatpump_solar_thermal_building_sizer`,
 `automatic_default_connections`.
 
+### 4.7 The Rust loop (bead 4fhq.25)
+
+The loop is the part that reaches the 20 s: twins only save time once nothing crosses into Python per call. It is
+built and accepted apart from any twin, with every component still Python.
+
+**What it must reproduce**, read from `Simulator.run_all_timesteps` and `process_one_timestep` (2026-11-26):
+
+1. The values start at 0.0 for step 0. Every later step starts from a copy of the vector the step before converged
+   to (the warm start), and so does the "previous values" vector the convergence test compares with.
+2. `i_save_state` once per step, for every component **in the order added**, before the first pass.
+3. A pass calls, for every component **in evaluation order** (`Simulator.evaluation_plan`, computed by Python and
+   handed over), `i_restore_state` and then `i_simulate(timestep, stsv, force_convergence)`.
+4. After a pass the step has converged when no value moved by more than 1e-4 (`abs(previous - current) > 0.0001`
+   for none; a NaN fails that comparison, so a NaN counts as converged).
+5. Then, converged or not: if the pass counter (0 for the first pass) exceeds 10, `force_convergence` is true from
+   the next pass on, so the 13th pass is the first forced one; if it exceeds the step-length limit
+   (`maximum_passes_for_step_length`), the run fails with the message naming every value still moving; the current
+   vector becomes the previous one; the counter grows by one.
+6. After convergence `i_doublecheck(timestep, stsv)` for every component in the order added.
+7. The converged vector is the step's result row.
+8. Around the loop: the `LOOP_START`, `PERIODIC` (at most every 5 s of wall time, with `step + 1` steps done) and
+   `LOOP_END` progress events and their log line, the end-of-run pass-count summary, and Ctrl-C, which the Rust loop
+   checks once per step (`Python::check_signals`).
+9. Fall back to the Python loop for a run that asks for what only it offers: `PROVIDE_DETAILED_ITERATION_LOGGING`,
+   the trace recorder, the audit and the loop census.
+
+**What crosses into Rust once**, a loop plan Python builds after the setup rules: the number of values; per
+component in the order added its kind, its output slots and, per input, the slot of its source or none; the
+evaluation order; the step length, the number of steps and the pass limit; for every component with a fresh twin
+its hand-over. **What comes back**: the results matrix, the pass counts and the final states.
+
+**A Python component inside the Rust loop** is called back once per pass with the values of its input sources and
+of its own output slots (`HeatDistributionController` reads its own output past its ports), against a value store
+over a preallocated list, and its output slots are copied back. That is exact only if every value a component
+publishes is a float: the Rust vector holds `f64`.
+
+**What the components exchange today**, measured by the loop census (`HISIM_LOOP_CENSUS=1`,
+`hisim/rust_engine/census.py`) over the 23 full-year 900 s golden setups, 42 component classes, on 2026-11-26:
+
+- 31 classes publish values that are not Python floats: 45.7 million ints and 0.8 million `numpy.float64` against
+  402 million floats. 31 outputs only ever hold ints (counters, controller modes, `CarLocation`, the gas meter's
+  totals while no gas flows); pandas makes such a column `int64`.
+- 11 classes read unconnected inputs, which `get_input_value` returns as the int `0`.
+- No component writes another component's outputs; only `HeatDistributionController` reads the values past its
+  ports, its own output (bead hisim-component-physics-4g9.72). Gathering a component's input sources and its own
+  output slots is therefore enough.
+
+**The float-only loop.** With `set_output_value` storing `float(value)` and an unconnected input reading `0.0`, all
+115 golden pairs pass (the one Sankey layout fault of `air_conditioned_house / july_week_60s` happens without the
+change too). With it the Python loop and an `f64` vector agree by construction; without it the Rust loop's result
+columns that hold only ints become floats where Python's are `int64`. The choice is the owner's (bead
+hisim-renovisor-rust-engine-4fhq.28).
+
+**The reference loop exists** (`hisim/rust_engine/reference_loop.py`, `HISIM_ENGINE=reference`): `LoopPlan` and
+`ReferenceLoop` as above. `tests/test_reference_loop.py` runs the heat-pump household and
+`automatic_default_connections` over a winter day at 60 s and 900 s through both loops; the result frames are
+identical, with and without the float-only change.
+
+**Acceptance, in order:**
+
+1. A Python *reference loop* that runs from the loop plan with the gather/scatter callbacks, still in Python, gives
+   every golden bit for bit. It proves the plan and the callback protocol before any Rust exists, and it is the
+   specification the Rust loop is tested against.
+2. The Rust loop with every component called back gives the same result rows and pass counts as the reference loop
+   on recorded weeks of the golden setups, then every golden.
+3. The heat pump twin runs natively inside it, and the full-year goldens still match.
+
 ## 5. What changes and what does not
 
 - Results: none. Python stays the definition (D2); a twin that differs is not accepted (D3).
@@ -375,3 +442,4 @@ Epic hisim-renovisor-rust-engine-4fhq.
 | hisim-renovisor-rust-engine-4fhq.25 (P2) | the Rust loop, bit-identical on every golden with all components called back into Python, blocked by .21; blocks .3 | – |
 | hisim-renovisor-rust-engine-4fhq.26 (P2) | the heat-pump household on native twins and its first timing, blocked by .23, .25 | – |
 | hisim-renovisor-rust-engine-4fhq.27 (P3) | the wheel in the RenoVisor image and the CI parity job, blocked by .9, .26 | – |
+| hisim-renovisor-rust-engine-4fhq.28 (P2) | Q: are the step values floats (`owner-decision`, §4.7), blocks .25 | – |

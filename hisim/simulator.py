@@ -119,6 +119,11 @@ class Simulator:
     #: the step length, because a store is turned over more often in a longer step and contracts more slowly.
     MAXIMUM_PASSES_PER_60_S_OF_STEP_LENGTH: ClassVar[int] = 100
 
+    #: The pass counter of a time step (0 for the first pass) above which every later pass runs with
+    #: ``force_convergence``: controllers then hold their decisions so the physics can settle. The 13th pass is the
+    #: first forced one.
+    FORCED_CONVERGENCE_AFTER_PASSES: ClassVar[int] = 10
+
     @utils.measure_execution_time
     def __init__(
         self,
@@ -441,7 +446,7 @@ class Simulator:
                 myerr = stsv.get_differences_for_error_msg(previous_values, self.all_outputs)
                 with open(self.iteration_logging_path, "a", encoding="utf-8") as filestream:
                     filestream.write(myerr + "\n")
-            if iterative_tries > 10:
+            if iterative_tries > self.FORCED_CONVERGENCE_AFTER_PASSES:
                 force_convergence = True
             if iterative_tries > self.maximum_passes_per_timestep:
                 list_of_changed_values = stsv.get_differences_for_error_msg(previous_values, self.all_outputs)

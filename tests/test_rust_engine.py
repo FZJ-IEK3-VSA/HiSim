@@ -22,7 +22,7 @@ import pytest
 from hisim.energy_system.executor import SimulationParametersReader
 from hisim.energy_system.parameters_format import ParameterFileWriter, ParameterNormalisation
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
-from hisim.rust_engine import audit, standin, trace, twins
+from hisim.rust_engine import audit, census, standin, trace, twins
 from hisim.rust_engine.snapshot import StateSnapshot
 from hisim.simulationparameters import SimulationParameters
 from tests.rust_twins import harness
@@ -268,3 +268,49 @@ def test_state_types_follow_the_annotation_over_the_value() -> None:
         "state.counter": "int", "state.energy_in_joule": "float", "state.limit_in_watt": "float", "device.lift_in_kelvin": "float"}
     with pytest.raises(ValueError, match="device.missing"):
         twins.state_types(Component(), {"device.missing": None}, ["device.missing"])
+
+
+def test_the_loop_census_counts_types_unconnected_reads_direct_access_and_foreign_writes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A census that missed an int output, an unconnected read or a write past the ports would let the Rust loop's
+    float vector change results unnoticed."""
+    from hisim import component as cp  # pylint: disable=import-outside-toplevel
+
+    def port(name: str, index: int) -> types.SimpleNamespace:
+        """An output with a name and a slot."""
+        return types.SimpleNamespace(field_name=name, global_index=index, get_pretty_name=lambda: f"other - {name}")
+
+    own, foreign = port("Power", 0), port("Elsewhere", 1)
+    unconnected = types.SimpleNamespace(field_name="Ratio", source_output=None)
+
+    class Stepper:
+        """A component that does each thing the census looks for once per call."""
+
+        component_name = "Stepper"
+        outputs = [own]
+
+        def i_simulate(self, _timestep: int, stsv: Any, _force_convergence: bool) -> None:
+            """Publish an int, a float and a numpy float, read an unconnected input and the values past the ports."""
+            stsv.get_input_value(unconnected)
+            stsv.set_output_value(own, 3)
+            stsv.set_output_value(own, 2.5)
+            stsv.set_output_value(own, np.float64(1.5))
+            stsv.set_output_value(foreign, stsv.values[0])
+
+    stepper = Stepper()
+    wrapper = types.SimpleNamespace(my_component=stepper, calculate_component=stepper.i_simulate)
+    monkeypatch.setenv(census.CENSUS_VARIABLE, "1")
+    assert census.install([wrapper]) == 1
+    values = cp.SingleTimeStepValues(2)
+    wrapper.calculate_component(0, values, False)
+    wrapper.calculate_component(1, values, False)
+    path = census.write(str(tmp_path))
+    assert path is not None
+    record = json.loads(path.read_text(encoding="utf-8"))["Stepper"]
+    assert record["calls"] == 2
+    assert record["published_types"]["Power"] == {"int": 2, "float": 2, "numpy.float64": 2}
+    assert record["unconnected_reads"] == {"Ratio": 2}
+    assert record["direct_values_access"] == 2
+    assert record["foreign_writes"] == {"other - Elsewhere": 2}
+    assert census.write(str(tmp_path)) is None

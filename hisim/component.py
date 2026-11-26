@@ -348,6 +348,9 @@ class FluidLoopPortSet:
 class SingleTimeStepValues:
     """Contains the values for a single time step."""
 
+    #: How far a value may move in a pass for the time step to count as converged (``is_close_enough_to_previous``).
+    CONVERGENCE_THRESHOLD: ClassVar[float] = 0.0001
+
     def __init__(self, number_of_values: int):
         """Initializes a new single time step values class."""
         self.values = [0.0] * number_of_values
@@ -376,7 +379,7 @@ class SingleTimeStepValues:
         """Checks if the values are sufficiently similar to another array."""
         count = len(self.values)
         for i in range(count):
-            if abs(previous_values.values[i] - self.values[i]) > 0.0001:
+            if abs(previous_values.values[i] - self.values[i]) > self.CONVERGENCE_THRESHOLD:
                 return False
         return True
 
@@ -385,7 +388,7 @@ class SingleTimeStepValues:
         count = len(self.values)
         error_msg = ""
         for i in range(count):
-            if abs(previous_values.values[i] - self.values[i]) > 0.0001:
+            if abs(previous_values.values[i] - self.values[i]) > self.CONVERGENCE_THRESHOLD:
                 error_msg += (
                     outputs[i].get_pretty_name()
                     + " previously: "

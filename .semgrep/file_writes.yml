@@ -65,6 +65,7 @@ rules:
         - /hisim/rust_engine/trace.py
         # The audit of a traced run: audit.json beside the traces, below the run's result directory.
         - /hisim/rust_engine/audit.py
+        - /hisim/rust_engine/census.py
         # Cache managers: entries go to SimulationParameters.cache_locations() through
         # hisim.caching.atomic_cache_write; the LoadProfileGenerator's binaries are installed and
         # its calculations computed below the cache directory (PylpgWorkspace.binary_root and

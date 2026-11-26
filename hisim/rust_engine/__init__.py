@@ -13,7 +13,9 @@ active unless a run asks for it:
 ``python -m hisim.rust_engine replay TRACE`` replays a trace on the Python component or a twin;
 ``python -m hisim.rust_engine diff-traces A B`` names the first call where two traces part; ``HISIM_TRACE_AUDIT=1``
 with ``HISIM_TRACE_COMPONENTS=*`` audits every component of a run, and ``passes`` and ``scan`` read such a run's
-traces (:mod:`hisim.rust_engine.audit`).
+traces (:mod:`hisim.rust_engine.audit`). ``HISIM_LOOP_CENSUS=1`` records what every component exchanges through the
+step values, for the Rust loop (:mod:`hisim.rust_engine.census`). ``HISIM_ENGINE=reference`` runs every time step
+through the Python reference of the Rust loop (:mod:`hisim.rust_engine.reference_loop`).
 
 The simulator calls :func:`prepare_run` once the system is connected and :func:`finish_run` after the last step.
 """
@@ -22,7 +24,7 @@ import os
 from typing import Any, Dict, List
 
 from hisim import log
-from hisim.rust_engine import trace, twins
+from hisim.rust_engine import census, reference_loop, trace, twins
 
 #: Set (to anything) with ``HISIM_TRACE_COMPONENTS``, the end of the run replays every traced component on its live
 #: instance, in order and shuffled (:func:`hisim.rust_engine.audit.audit_live`).
@@ -51,6 +53,13 @@ def prepare_run(simulator: Any) -> List[str]:
         return extra
 
     _RUN["number_of_values"] = len(simulator.all_outputs)
+    _RUN["result_directory"] = simulator._simulation_parameters.result_directory  # pylint: disable=protected-access
+    plan = reference_loop.install(simulator)
+    if plan is not None:
+        log.information(f"Every time step runs through the reference loop ({reference_loop.ENGINE_VARIABLE}=reference): "
+                        f"{len(plan.components)} components, {plan.number_of_values} values")
+    if census.install(simulator.wrapped_components):
+        log.information(f"Loop census of {len(simulator.wrapped_components)} components ({census.CENSUS_VARIABLE})")
     paths = trace.install(simulator.wrapped_components, simulator._simulation_parameters.result_directory, header_extra)  # pylint: disable=protected-access
     for path in paths:
         log.information(f"Tracing to {path}")
@@ -61,8 +70,11 @@ _RUN: Dict[str, Any] = {}
 
 
 def finish_run() -> None:
-    """Audit the traced components when ``HISIM_TRACE_AUDIT`` is set (:mod:`hisim.rust_engine.audit`), then close the
-    trace files of the run."""
+    """Write the loop census when one was taken, audit the traced components when ``HISIM_TRACE_AUDIT`` is set
+    (:mod:`hisim.rust_engine.audit`), then close the trace files of the run."""
+    census_path = census.write(_RUN["result_directory"]) if "result_directory" in _RUN else None
+    if census_path is not None:
+        log.information(f"Loop census written to {census_path}")
     if os.environ.get(AUDIT_VARIABLE) and trace._RECORDERS:  # pylint: disable=protected-access
         from hisim.rust_engine import audit  # pylint: disable=import-outside-toplevel
 

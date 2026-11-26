@@ -1,6 +1,6 @@
 # Spec: A full-year RenoVisor calculation finishes in under 20 s, with the simulator loop and RenoVisor's components running as Rust twins of the Python master
 
-Status: building: steps 1 and 2 of the pilot (the agent tooling, the Python half of the twins and the heat pump's harness) are built; the Rust engine and every production twin are not. Owner decisions D1–D11 taken. Owner: Noah Pflugradt.
+Status: building: steps 1 and 2 of the pilot (the agent tooling, the Python half of the twins and the heat pump's harness) are built; the Rust engine and every production twin are not. Owner decisions D1–D12 taken. Owner: Noah Pflugradt.
 Epic: hisim-renovisor-rust-engine-4fhq. Builds on: `roadmap/rust_ideas/rust_simulator_spec.md` (options O2–O7,
 O10 and the discarded ideas D1–D6 there), `roadmap/rust_ideas/hisim_rust_recommended_cleanup_steps.md`,
 `roadmap/rust_ideas/feasibility_rust_hisim.md`. How each component gets from Python to its twin, and what each conversion finds, is
@@ -103,6 +103,13 @@ variable is not part of the run's record. Consequence: `rust_twins: []` (the def
 registered twin that is installed (later: fresh, D8), `["heat_pump"]` exactly those, and a twin named but not
 installed fails the run; the list is written to `realized.simulation.yaml` when it is not empty and is part of no
 cache key, since a twin must not change results.
+
+**D12 — The step values are floats** (owner, 2026-11-26). `SingleTimeStepValues.set_output_value` stores
+`float(value)` and an unconnected input reads `0.0`, so the Python loop and the Rust loop's vector of 64-bit floats
+hand every component the same values and give result tables of the same types. Measured: all 115 golden pairs pass;
+the 31 outputs that only ever held ints (counters, controller modes) become float columns, so exports print `3.0`
+where they printed `3`; a run costs about 1 % more Python time (`float()` on 38 million published values of a
+full-year heat-pump run).
 
 ## 3. Terms
 
@@ -326,8 +333,7 @@ publishes is a float: the Rust vector holds `f64`.
 **The float-only loop.** With `set_output_value` storing `float(value)` and an unconnected input reading `0.0`, all
 115 golden pairs pass (the one Sankey layout fault of `air_conditioned_house / july_week_60s` happens without the
 change too). With it the Python loop and an `f64` vector agree by construction; without it the Rust loop's result
-columns that hold only ints become floats where Python's are `int64`. The choice is the owner's (bead
-hisim-renovisor-rust-engine-4fhq.28).
+columns that hold only ints become floats where Python's are `int64`. The owner chose the float-only loop (D12).
 
 **The reference loop exists** (`hisim/rust_engine/reference_loop.py`, `HISIM_ENGINE=reference`): `LoopPlan` and
 `ReferenceLoop` as above. `tests/test_reference_loop.py` runs the heat-pump household and
@@ -442,4 +448,4 @@ Epic hisim-renovisor-rust-engine-4fhq.
 | hisim-renovisor-rust-engine-4fhq.25 (P2) | the Rust loop, bit-identical on every golden with all components called back into Python, blocked by .21; blocks .3 | – |
 | hisim-renovisor-rust-engine-4fhq.26 (P2) | the heat-pump household on native twins and its first timing, blocked by .23, .25 | – |
 | hisim-renovisor-rust-engine-4fhq.27 (P3) | the wheel in the RenoVisor image and the CI parity job, blocked by .9, .26 | – |
-| hisim-renovisor-rust-engine-4fhq.28 (P2) | Q: are the step values floats (`owner-decision`, §4.7), blocks .25 | – |
+| hisim-renovisor-rust-engine-4fhq.28 | Q: are the step values floats; closed by D12 | – |

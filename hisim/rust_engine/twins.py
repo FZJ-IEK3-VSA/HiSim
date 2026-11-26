@@ -92,14 +92,14 @@ def state_types(component: Any, attributes: Dict[str, Any], paths: Sequence[str]
     return kinds
 
 
-def _finite_or_null(value: Any) -> Any:
+def _non_finite_as_null(value: Any) -> Any:
     """Return ``value`` with every NaN and infinity, in any list or dict below it, replaced by None."""
     if isinstance(value, float) and not math.isfinite(value):
         return None
     if isinstance(value, dict):
-        return {key: _finite_or_null(item) for key, item in value.items()}
+        return {key: _non_finite_as_null(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
-        return [_finite_or_null(item) for item in value]
+        return [_non_finite_as_null(item) for item in value]
     return value
 
 
@@ -110,7 +110,7 @@ def handover_json(handover: Dict[str, Any]) -> str:
     hplib's parameter row holds NaN for the columns a model lacks. A twin reads ``null`` as NaN where it expects a
     number.
     """
-    return json.dumps(_finite_or_null(handover), allow_nan=False)
+    return json.dumps(_non_finite_as_null(handover), allow_nan=False)
 
 
 def heat_pump_extra(component: Any) -> Dict[str, Any]:

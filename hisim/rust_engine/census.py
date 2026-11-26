@@ -4,10 +4,9 @@ The Rust loop keeps the step values as one vector of 64-bit floats and calls the
 back into Python with their inputs. That reproduces the Python loop bit for bit only if every component exchanges
 plain floats through its own ports. The census records, for every component of a run, where that does not hold:
 
-- the Python type of every value a component publishes (``set_output_value``): an ``int``, a ``bool`` or a numpy
-  scalar becomes a float in a Rust vector, which a reader of that output, or the dtype of its result column, may
-  notice;
-- an input read while unconnected: ``get_input_value`` then returns the int ``0``, not ``0.0``;
+- the Python type of every value a component publishes (``set_output_value``), before the step values turn it into a
+  float: an ``int``, a ``bool`` or a numpy scalar shows where a component computes in another type than it publishes;
+- an input read while unconnected (it reads 0.0);
 - direct access to ``stsv.values``, past the component's ports;
 - a write to an output that belongs to another component.
 

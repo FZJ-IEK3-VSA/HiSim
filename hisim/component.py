@@ -346,7 +346,16 @@ class FluidLoopPortSet:
 
 
 class SingleTimeStepValues:
-    """Contains the values for a single time step."""
+    """The values of one time step: one Python float per output of the run, read and written through the ports.
+
+    Every value is a float. ``set_output_value`` stores ``float(value)``, so an int, a bool or a numpy scalar a
+    component publishes arrives as the same number in float form, and an unconnected input reads 0.0. For example,
+    a controller that publishes its mode as the int 1 is read back as 1.0, and its result column is a float column.
+
+    Why: the Rust loop holds the step values as one vector of 64-bit floats; with floats only, the Python loop and
+    the Rust loop hand every component the same values and give result tables of the same types. Converting costs
+    about 1 % of a run's time.
+    """
 
     #: How far a value may move in a pass for the time step to count as converged (``is_close_enough_to_previous``).
     CONVERGENCE_THRESHOLD: ClassVar[float] = 0.0001
@@ -366,14 +375,14 @@ class SingleTimeStepValues:
         return newstsv
 
     def get_input_value(self, component_input: ComponentInput) -> float:
-        """Gets a value for an input from the single time step values."""
+        """Return the value an input reads in this pass: its source output's value, or 0.0 when it is unconnected."""
         if component_input.source_output is None:
-            return 0
+            return 0.0
         return self.values[component_input.source_output.global_index]
 
     def set_output_value(self, output: ComponentOutput, value: float) -> None:
-        """Sets a single output value in the single time step values array."""
-        self.values[output.global_index] = value
+        """Set an output's value in this pass, as a float (``float(value)``; the class docstring says why)."""
+        self.values[output.global_index] = float(value)
 
     def is_close_enough_to_previous(self, previous_values: "SingleTimeStepValues") -> bool:
         """Checks if the values are sufficiently similar to another array."""

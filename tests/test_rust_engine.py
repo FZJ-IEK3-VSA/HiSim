@@ -13,7 +13,7 @@ import math
 import sys
 import types
 from pathlib import Path
-from typing import Any, Dict, List, NamedTuple
+from typing import Any, Dict, List, NamedTuple, Optional
 
 import numpy as np
 
@@ -233,3 +233,38 @@ def test_a_shuffled_replay_finds_state_the_snapshot_does_not_hold(tmp_path: Path
     path = write_trace(tmp_path / "h.jsonl.gz", [{"outputs": {"y": float(n)}} for n in range(1, 9)])
     assert trace.replay(path, Hidden(), keys=[]).passed
     assert not trace.replay(path, Hidden(), keys=[], shuffle_seed=3).passed
+
+
+def test_handover_json_is_strict_and_writes_null_for_non_finite_floats() -> None:
+    """A NaN or infinity in a hand-over would reach a twin as a bare token that strict JSON parsers refuse."""
+    text = twins.handover_json({"a": math.nan, "b": [1.0, math.inf, {"c": -math.inf}], "d": 2})
+    assert json.loads(text) == {"a": None, "b": [1.0, None, {"c": None}], "d": 2}
+    assert "NaN" not in text and "Infinity" not in text
+
+
+def test_state_types_follow_the_annotation_over_the_value() -> None:
+    """A float field initialised with the int 0 would be handed over as an int, and the twin's snapshot would drift."""
+    @dataclasses.dataclass
+    class State:
+        """A state with an int and a float field, both holding ints."""
+
+        counter: int
+        energy_in_joule: float
+        limit_in_watt: Optional[float]
+
+    class Plain:
+        """An object without annotations."""
+
+        lift_in_kelvin = 5.0
+
+    class Component:
+        """A component holding the state and the plain object."""
+
+        state = State(counter=0, energy_in_joule=0, limit_in_watt=0)
+        device = Plain()
+
+    attributes = {"state.counter": 0, "state.energy_in_joule": 0, "state.limit_in_watt": 0, "device.lift_in_kelvin": 5.0}
+    assert twins.state_types(Component(), attributes, list(attributes)) == {
+        "state.counter": "int", "state.energy_in_joule": "float", "state.limit_in_watt": "float", "device.lift_in_kelvin": "float"}
+    with pytest.raises(ValueError, match="device.missing"):
+        twins.state_types(Component(), {"device.missing": None}, ["device.missing"])

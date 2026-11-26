@@ -29,5 +29,5 @@ record car_jul_900 household_heatpump_car_building_sizer 2021-07-05T00:00:00 202
 record solar_mar_900 household_heatpump_solar_thermal_building_sizer 2021-03-15T00:00:00 2021-03-22T00:00:00 900 holdout/traces &
 record adc_oct_60 automatic_default_connections 2021-10-18T00:00:00 2021-10-20T00:00:00 60 holdout/traces &
 wait
-gunzip -c "$TASK/traces/jan_week_900.jsonl.gz" | head -1 | python3 -c "import json,sys; json.dump(json.load(sys.stdin)['handover'], open('$TASK/handover_example.json','w'), indent=1)"
+gunzip -c "$TASK/traces/jan_week_900.jsonl.gz" | head -1 | python3 -c "import json,sys; from hisim.rust_engine.twins import handover_json; open('$TASK/handover_example.json','w').write(json.dumps(json.loads(handover_json(json.load(sys.stdin)['handover'])), indent=1, allow_nan=False))"
 echo "wrote handover_example.json"

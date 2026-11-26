@@ -9,10 +9,12 @@ module named like the twin that re-exports :class:`Twin` (``hisim_rust_heat_pump
 
 import importlib
 import json
+import math
 from typing import Any, Dict, List, Optional
 
 from hisim.rust_engine.snapshot import StateSnapshot
 from hisim.rust_engine.trace import PythonReplayTarget
+from hisim.rust_engine.twins import TwinSpec
 
 
 def component_from_handover(handover: Dict[str, Any]) -> Any:
@@ -33,8 +35,10 @@ class Twin:
     def __init__(self, handover_json: str) -> None:
         self.handover = json.loads(handover_json)
         self.component = component_from_handover(self.handover)
-        StateSnapshot.restore(self.component, self.handover["attributes"],
-                              [key for key in self.handover["attributes"] if key.startswith(("state.", "previous_state."))])
+        kinds = self.handover["state_types"]
+        # Strict JSON carries a NaN as null: a float state value that is null was NaN.
+        attributes = {key: math.nan if value is None and kinds.get(key) == "float" else value for key, value in self.handover["attributes"].items()}
+        StateSnapshot.restore(self.component, attributes, TwinSpec.state_keys(attributes))
         self.target = PythonReplayTarget(self.component)
         for component_input, connected in zip(self.component.inputs, self.handover["connected_inputs"]):
             if not connected:

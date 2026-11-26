@@ -14,8 +14,10 @@ than Python, since every call crosses into Rust and back.
 ``Twin(handover_json: str)``
     builds the twin from the hand-over (:meth:`TwinSpec.handover`): the configuration, the simulation's step length,
     the input and output names in their order, which inputs are connected (a component may treat an unconnected
-    input differently from one that reads 0.0), the component's attributes after preparation, its state paths, and
-    what is particular to the class (the heat pump's hplib parameters). It is built once the system is wired.
+    input differently from one that reads 0.0), the component's attributes after preparation, its state paths with
+    the kind of each (``state_types``), and what is particular to the class (the heat pump's hplib parameters). It is
+    built once the system is wired. The text is strict JSON (:func:`handover_json`): a NaN or an infinity is
+    ``null``.
 ``simulate(timestep: int, inputs: list[float], force_convergence: bool) -> list[float | None]``
     one ``i_simulate``: the inputs in the order of ``input_names`` (0.0 for an unconnected one), the outputs in the
     order of ``output_names``, ``None`` for an output the step does not set. A refusal is a ``ValueError`` whose
@@ -27,9 +29,13 @@ than Python, since every call crosses into Rust and back.
     ``state_paths`` of the hand-over; ``set_state`` ignores paths it does not model. The replay of a trace uses them.
 """
 
+import dataclasses
 import importlib
 import json
+import math
 import os
+import types
+import typing
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
@@ -38,6 +44,73 @@ from hisim.rust_engine.snapshot import StateSnapshot
 from hisim.rust_engine.trace import ReplayTarget
 
 TWINS_VARIABLE = "HISIM_TWINS"
+
+#: The Python type of a state value, by the name ``state_types`` gives it.
+STATE_KINDS: Dict[type, str] = {bool: "bool", int: "int", float: "float", str: "str"}
+
+
+def _declared_type(parent: Any, name: str) -> Optional[type]:
+    """Return the type a dataclass annotates its field ``name`` with, Optional unwrapped, or None if it declares none.
+
+    Only a plain ``bool``, ``int``, ``float`` or ``str`` (or one of them in ``Optional``) counts as declared.
+    """
+    if not dataclasses.is_dataclass(parent):
+        return None
+    hint = typing.get_type_hints(type(parent)).get(name)
+    arguments = [argument for argument in typing.get_args(hint) if argument is not types.NoneType] if typing.get_origin(hint) is typing.Union else [hint]
+    return arguments[0] if len(arguments) == 1 and arguments[0] in STATE_KINDS else None
+
+
+def state_types(component: Any, attributes: Dict[str, Any], paths: Sequence[str]) -> Dict[str, str]:
+    """Return the kind (``bool``, ``int``, ``float`` or ``str``) of each state path, as Python declares it.
+
+    The kind comes from the annotation of the dataclass field the path ends in, so a field declared ``float`` is a
+    float even while its value is the int ``0`` it was initialised with (the heat pump's state starts with ints in
+    every field); a path into a plain object, such as hplib's ``delta_t``, takes the kind of its value. A twin keeps
+    these kinds in ``get_state``, so its snapshot compares with Python's.
+
+    Args:
+        component: The component the paths start at.
+        attributes: Its snapshot (:meth:`StateSnapshot.take`).
+        paths: The state paths.
+
+    Raises:
+        ValueError: If a path's kind is neither declared nor readable from a bool, int, float or str value.
+    """
+    kinds = {}
+    for path in paths:
+        *parents, name = path.split(".")
+        parent = component
+        for step in parents:
+            parent = getattr(parent, step)
+        declared = _declared_type(parent, name)
+        kind = STATE_KINDS.get(declared) if declared is not None else STATE_KINDS.get(type(attributes.get(path)))
+        if kind is None:
+            raise ValueError(f"The state path {path} of {type(component).__qualname__} holds {attributes.get(path)!r}, whose kind is "
+                             f"neither annotated nor one of {sorted(STATE_KINDS.values())}.")
+        kinds[path] = kind
+    return kinds
+
+
+def _finite_or_null(value: Any) -> Any:
+    """Return ``value`` with every NaN and infinity, in any list or dict below it, replaced by None."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {key: _finite_or_null(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_finite_or_null(item) for item in value]
+    return value
+
+
+def handover_json(handover: Dict[str, Any]) -> str:
+    """Return a hand-over as strict JSON, a NaN or an infinity written as ``null``.
+
+    ``json.dumps`` writes a NaN as the bare token ``NaN``, which strict parsers such as Rust's ``serde_json`` refuse;
+    hplib's parameter row holds NaN for the columns a model lacks. A twin reads ``null`` as NaN where it expects a
+    number.
+    """
+    return json.dumps(_finite_or_null(handover), allow_nan=False)
 
 
 def heat_pump_extra(component: Any) -> Dict[str, Any]:
@@ -74,6 +147,7 @@ class TwinSpec:
 
     def handover(self, component: Any) -> Dict[str, Any]:
         """The hand-over a twin of this component is built from (module docstring), JSON-ready."""
+        attributes = StateSnapshot.take(component)
         return {
             "twin": self.name,
             "class": self.class_path,
@@ -84,10 +158,16 @@ class TwinSpec:
             "input_names": [component_input.field_name for component_input in component.inputs],
             "connected_inputs": [component_input.source_output is not None for component_input in component.inputs],
             "output_names": [output.field_name for output in component.outputs],
-            "attributes": StateSnapshot.take(component),
+            "attributes": attributes,
             "state_paths": list(self.state_paths),
+            "state_types": state_types(component, attributes, [*self.state_keys(attributes), *self.state_paths]),
             **self.extra(component),
         }
+
+    @staticmethod
+    def state_keys(attributes: Dict[str, Any]) -> List[str]:
+        """Return the paths of a snapshot that belong to the component's state dataclasses, ``state.*`` and ``previous_state.*``."""
+        return [key for key in attributes if key.startswith(("state.", "previous_state."))]
 
 
 #: Every twin HiSim knows, by the name ``HISIM_TWINS`` uses.
@@ -144,7 +224,7 @@ class MixedModeShim:
     def __init__(self, component: Any, spec: TwinSpec, module: Any) -> None:
         self.component = component
         self.spec = spec
-        self.twin = module.Twin(json.dumps(spec.handover(component)))
+        self.twin = module.Twin(handover_json(spec.handover(component)))
         self.inputs = list(component.inputs)
         self.outputs = list(component.outputs)
 
@@ -219,7 +299,7 @@ class TwinReplayTarget(ReplayTarget):
         if "handover" not in header:
             raise ValueError("The trace's header carries no hand-over; it was recorded for a class without a registered twin.")
         self.handover = header["handover"]
-        self.twin = module.Twin(json.dumps(self.handover))
+        self.twin = module.Twin(handover_json(self.handover))
 
     def set_state(self, state: Dict[str, Any], keys: Sequence[str]) -> None:
         self.twin.set_state({key: state[key] for key in keys})

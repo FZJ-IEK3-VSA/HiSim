@@ -3,10 +3,10 @@
 //! operations.
 
 use hisim_twin::numbers::{py_max, py_min};
-use hisim_twin::Refusal;
+use hisim_twin::{PythonNumber, Refusal};
 
 use crate::hplib::{
-    DeltaT, HplibParams, HPLIB_ELECTRICAL_FLOOR_OUTDOOR_TEMPERATURE_IN_CELSIUS, HPLIB_ELECTRICAL_FLOOR_SHARE,
+    HplibParams, HPLIB_ELECTRICAL_FLOOR_OUTDOOR_TEMPERATURE_IN_CELSIUS, HPLIB_ELECTRICAL_FLOOR_SHARE,
     HPLIB_HEATING_ROD_ALONE_MAXIMAL_COP, MINIMAL_LIFT_IN_KELVIN, ZERO_CELSIUS_IN_KELVIN,
 };
 use crate::hplib_operation::HplibResult;
@@ -81,7 +81,7 @@ pub struct HeatPump {
     /// The kind of heat source, from hplib's group.
     pub source_type: SourceType,
     /// The lift of the water across the machine hplib computes the outlet and the flow with, in K.
-    pub delta_t: DeltaT,
+    pub delta_t: PythonNumber,
 }
 
 impl HeatPump {

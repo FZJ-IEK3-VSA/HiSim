@@ -1,8 +1,7 @@
 //! The hplib library's heat pump (`hplib.HeatPump`): its fitted parameter row, its lift `delta_t` and its
 //! `simulate`, which `CarnotCopHeatPump` ([`crate::carnot_cop::HeatPump`]) wraps.
 
-use hisim_twin::state::StateField;
-use hisim_twin::{Refusal, StateValue};
+use hisim_twin::Refusal;
 
 use crate::carnot_cop::HeatPump;
 use crate::hplib_operation::HplibResult;
@@ -67,61 +66,6 @@ pub struct HplibParams {
     pub p_el_col_ref: f64,
     /// The water's specific heat on hplib's secondary side, `cp`.
     pub cp: f64,
-}
-
-/// The lift of the water across the machine, kept with Python's int/float identity (the state snapshot shows `5`).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct DeltaT {
-    /// The lift, in K.
-    pub value: f64,
-    /// Whether Python still holds it as an `int`, as it does until the step first sets a computed lift.
-    pub is_int: bool,
-}
-
-impl DeltaT {
-    /// A lift Python holds as an `int`.
-    pub fn int(value: i64) -> Self {
-        Self { value: value as f64, is_int: true }
-    }
-
-    /// A lift Python holds as a `float`.
-    pub fn float(value: f64) -> Self {
-        Self { value, is_int: false }
-    }
-
-    /// The lift as Python holds it in the snapshot.
-    pub fn state_value(self) -> StateValue {
-        if self.is_int {
-            StateValue::Int(self.value as i64)
-        } else {
-            StateValue::Float(self.value)
-        }
-    }
-
-    /// The lift a snapshot value sets, keeping its kind.
-    ///
-    /// # Errors
-    /// A `ValueError` refusal, naming the path, for a value that is no number.
-    pub fn of_state_value(value: &StateValue, path: &str) -> Result<Self, Refusal> {
-        match value {
-            StateValue::Int(number) => Ok(Self::int(*number)),
-            StateValue::Float(number) => Ok(Self::float(*number)),
-            StateValue::Bool(_) => {
-                Err(Refusal::value_error(format!("The state value {path} should be a number, got {value:?}.")))
-            }
-        }
-    }
-
-    /// The lift the hand-over's attributes hold, keeping its kind.
-    ///
-    /// # Errors
-    /// A `ValueError` refusal, naming the path, for a value that is no number.
-    pub fn of_json(value: &serde_json::Value, path: &str) -> Result<Self, Refusal> {
-        match value.as_i64() {
-            Some(number) => Ok(Self::int(number)),
-            None => f64::from_json(value, path).map(Self::float),
-        }
-    }
 }
 
 impl HeatPump {
@@ -239,6 +183,7 @@ impl HeatPump {
 mod tests {
     use super::*;
     use crate::carnot_cop::{carnot_cop, SourceType};
+    use hisim_twin::PythonNumber;
 
     fn generic_air() -> HeatPump {
         // The hplib Generic air/water row of the hand-over example.
@@ -267,7 +212,7 @@ mod tests {
                 cp: 4200.0,
             },
             source_type: SourceType::Air,
-            delta_t: DeltaT::int(5),
+            delta_t: PythonNumber::int(5),
         }
     }
 

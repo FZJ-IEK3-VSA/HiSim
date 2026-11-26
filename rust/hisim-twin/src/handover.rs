@@ -231,7 +231,7 @@ mod tests {
     fn the_example_handover_parses_with_its_extras() {
         let handover = Handover::parse(include_str!("../tests/handover_example.json")).expect("parses");
         assert_eq!(handover.input_names.len(), handover.connected_inputs.len());
-        assert!(handover.extra.contains("hplib_parameters"));
+        assert!(handover.extra.contains("scop_calibration_factors"));
         assert!(!handover.extra.contains("config"));
         assert_eq!(handover.state_types.get("state.time_on_heating"), Some(&Kind::Int));
         assert_eq!(handover.state_types.get("state.on_off_previous"), Some(&Kind::Float));

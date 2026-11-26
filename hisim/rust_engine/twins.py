@@ -114,14 +114,13 @@ def handover_json(handover: Dict[str, Any]) -> str:
 
 
 def heat_pump_extra(component: Any) -> Dict[str, Any]:
-    """What the heat pump's twin needs beyond the common hand-over: hplib's fitted parameters and the SCOP calibration.
+    """What the heat pump's twin needs beyond the common hand-over: the SCOP calibration.
 
-    ``parameters`` is hplib's one-row table for the configured model (``hplib.get_parameters``), here as a mapping of
-    column to value; ``scop_calibration_factors`` maps each application to its factor.
+    ``scop_calibration_factors`` maps each application to its factor; empty for a machine without a stated SCOP.
+    hplib's fitted coefficients are not repeated here: the attributes hold them as hplib's ``HeatPump`` does after
+    ``__init__`` (``heatpump.hplib_heat_pump.p1_cop``, ...), the values the Python step computes with.
     """
-    parameters = component.parameters.iloc[0].to_dict()
     return {
-        "hplib_parameters": {key: (value.item() if hasattr(value, "item") else value) for key, value in parameters.items()},
         "scop_calibration_factors": {application.value: factor for application, factor in component.scop_calibration.factors.items()},
     }
 

@@ -36,7 +36,8 @@ counts. The component reads its inputs and writes its outputs through `stsv`.
      `ScopCalibration.apply` in `seasonal_cop.py`; `hisim/part_load.py`, `hisim/subcomponents/pumps.py`,
      `hisim/hydronics.py`.
 5. hplib, the heat-pump model library: `/usr/local/lib/python3.11/site-packages/hplib/hplib.py`, class `HeatPump`
-   (`__init__` from the parameter row, `simulate`). Its parameters are in the hand-over (`hplib_parameters`).
+   (`__init__` from the parameter row, `simulate`). Its coefficients are in the hand-over's attributes, as the
+   `HeatPump` object holds them after `__init__` (`heatpump.hplib_heat_pump.*`).
 6. `/workspace/tests/rust_twins/test_more_advanced_heat_pump.py` and `harness.py`: the tests your twin must pass.
 
 ## What to build

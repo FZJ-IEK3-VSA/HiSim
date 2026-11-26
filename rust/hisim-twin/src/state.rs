@@ -127,6 +127,63 @@ impl StateField for f64 {
     }
 }
 
+/// A number outside the state dataclass whose Python kind can change during the run: an `int` until a step stores a
+/// `float` in it, such as hplib's lift `heatpump.hplib_heat_pump.delta_t`, which starts as the int 5.
+///
+/// The snapshot shows the value with the kind Python holds at that moment, so the twin keeps the kind with the value.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PythonNumber {
+    /// The value, as a float.
+    pub value: f64,
+    /// Whether Python holds it as an `int`.
+    pub is_int: bool,
+}
+
+impl PythonNumber {
+    /// A value Python holds as an `int`.
+    pub fn int(value: i64) -> Self {
+        Self { value: value as f64, is_int: true }
+    }
+
+    /// A value Python holds as a `float`.
+    pub fn float(value: f64) -> Self {
+        Self { value, is_int: false }
+    }
+
+    /// The value as the snapshot shows it.
+    pub fn to_state_value(self) -> StateValue {
+        if self.is_int {
+            StateValue::Int(self.value as i64)
+        } else {
+            StateValue::Float(self.value)
+        }
+    }
+
+    /// The value a snapshot sets, keeping its kind.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal, naming the path, for a boolean.
+    pub fn from_state_value(value: &StateValue, path: &str) -> Result<Self, Refusal> {
+        match value {
+            StateValue::Int(number) => Ok(Self::int(*number)),
+            StateValue::Float(number) => Ok(Self::float(*number)),
+            StateValue::Bool(_) => Err(misfit(path, Kind::Float, value)),
+        }
+    }
+
+    /// The value the hand-over's attributes hold under a path, keeping its kind (`null` is a NaN float).
+    ///
+    /// # Errors
+    /// A `ValueError` refusal, naming the path, if the path is missing or holds no number.
+    pub fn from_attributes(handover: &Handover, path: &str) -> Result<Self, Refusal> {
+        let value = handover.attributes.value(path)?;
+        match value.as_i64() {
+            Some(number) => Ok(Self::int(number)),
+            None => f64::from_json(value, path).map(Self::float),
+        }
+    }
+}
+
 /// A state dataclass's mirror: read from the hand-over, listed and set by field name.
 ///
 /// Implemented by [`state_record!`](crate::state_record), not by hand.
@@ -303,6 +360,19 @@ mod tests {
         assert!(memento.set("state.time_on_heating", &StateValue::Float(0.5)).is_err());
         assert!(!memento.set("heatpump.delta_t", &StateValue::Float(5.0)).expect("ignored"));
         assert!(!memento.set("state.no_such_field", &StateValue::Int(1)).expect("ignored"));
+    }
+
+    /// hplib's lift starts as Python's int 5 and becomes a float once a step stores one; losing the kind would show
+    /// as a different snapshot, and a bool is no number.
+    #[test]
+    fn a_python_number_keeps_its_kind() {
+        let lift = PythonNumber::from_attributes(&example(), "heatpump.hplib_heat_pump.delta_t").expect("a number");
+        assert_eq!(lift, PythonNumber::int(5));
+        assert_eq!(lift.to_state_value(), StateValue::Int(5));
+        let set = PythonNumber::from_state_value(&StateValue::Float(4.5), "lift").expect("a number");
+        assert_eq!(set.to_state_value(), StateValue::Float(4.5));
+        assert!(PythonNumber::from_state_value(&StateValue::Bool(true), "lift").is_err());
+        assert!(PythonNumber::from_attributes(&example(), "no.such.path").is_err());
     }
 
     /// A field whose kind differs from the hand-over's declaration must fail at construction.

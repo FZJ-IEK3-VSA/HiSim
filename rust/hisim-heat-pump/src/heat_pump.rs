@@ -14,11 +14,13 @@ use std::collections::HashMap;
 
 use hisim_hydronics::engine as hydronics;
 use hisim_twin::numbers::{py_float_repr, py_floor, py_max, py_min, py_round};
-use hisim_twin::{Fields, Handover, InputPort, Memento, Outputs, Refusal, StateRecord, StateValue, Step, Twin};
+use hisim_twin::{
+    Fields, Handover, InputPort, Memento, Outputs, PythonNumber, Refusal, StateRecord, StateValue, Step, Twin,
+};
 
 use crate::backup_rod::{backup_heating_rod_heating, CircuitRequest, CompressorOffer, RodAssistedHeating};
 use crate::carnot_cop::{carnot_cop, HeatPump, SourceType};
-use crate::hplib::{DeltaT, HplibParams};
+use crate::hplib::HplibParams;
 use crate::hplib_operation::{
     CoolingPoint, HeatPumpEnergyTotals, HeatPumpOperation, HeatPumpSwitchCounters, HplibResult, ModeTrack, RunTimers,
     SpaceHeatingPowerRange, StepConditions,
@@ -157,6 +159,9 @@ pub struct HeatPumpTwin {
     primary_outputs: Option<HeatPumpPrimaryOutputs>,
 }
 
+/// The path of hplib's heat pump object in the snapshot: `MoreAdvancedHeatPumpHPLib.heatpump.hplib_heat_pump`.
+const HPLIB_HEAT_PUMP_PREFIX: &str = "heatpump.hplib_heat_pump.";
+
 /// The path of hplib's lift in the snapshot, the one state value outside the state dataclass.
 const DELTA_T_PATH: &str = "heatpump.hplib_heat_pump.delta_t";
 
@@ -274,13 +279,13 @@ impl Twin for HeatPumpTwin {
     fn get_state(&self) -> Vec<(String, StateValue)> {
         let mut entries = Vec::with_capacity(2 * HeatPumpState::FIELDS.len() + 1);
         self.state.push_entries(&mut entries);
-        entries.push((DELTA_T_PATH.to_string(), self.heatpump.delta_t.state_value()));
+        entries.push((DELTA_T_PATH.to_string(), self.heatpump.delta_t.to_state_value()));
         entries
     }
 
     fn set_state(&mut self, path: &str, value: &StateValue) -> Result<(), Refusal> {
         if path == DELTA_T_PATH {
-            self.heatpump.delta_t = DeltaT::of_state_value(value, path)?;
+            self.heatpump.delta_t = PythonNumber::from_state_value(value, path)?;
             return Ok(());
         }
         self.state.set(path, value)?;
@@ -291,34 +296,35 @@ impl Twin for HeatPumpTwin {
 /// The machine the hand-over describes: hplib's parameter row, the source type and the lift hplib starts with.
 fn heat_pump_from_handover(handover: &Handover) -> Result<HeatPump, Refusal> {
     let attributes = &handover.attributes;
-    let parameters = handover.extra.fields("hplib_parameters")?;
+    // hplib's coefficients as its HeatPump holds them after __init__; a column hplib leaves empty is a NaN (null).
+    let hplib = |field: &str| attributes.f64_or_nan(&format!("{HPLIB_HEAT_PUMP_PREFIX}{field}"));
     let params = HplibParams {
-        group_id: parameters.f64("Group")?,
-        p1_p_el_h: parameters.f64_or_nan("p1_P_el_h [1/°C]")?,
-        p2_p_el_h: parameters.f64_or_nan("p2_P_el_h [1/°C]")?,
-        p3_p_el_h: parameters.f64_or_nan("p3_P_el_h [-]")?,
-        p4_p_el_h: parameters.f64_or_nan("p4_P_el_h [1/°C]")?,
-        p1_cop: parameters.f64_or_nan("p1_COP [-]")?,
-        p2_cop: parameters.f64_or_nan("p2_COP [-]")?,
-        p3_cop: parameters.f64_or_nan("p3_COP [-]")?,
-        p4_cop: parameters.f64_or_nan("p4_COP [-]")?,
-        p_el_ref: parameters.f64_or_nan("P_el_h_ref [W]")?,
-        p_th_ref: parameters.f64_or_nan("P_th_h_ref [W]")?,
-        p1_eer: parameters.f64_or_nan("p1_EER [-]")?,
-        p2_eer: parameters.f64_or_nan("p2_EER [-]")?,
-        p3_eer: parameters.f64_or_nan("p3_EER [-]")?,
-        p4_eer: parameters.f64_or_nan("p4_EER [-]")?,
-        p1_p_el_c: parameters.f64_or_nan("p1_P_el_c [1/°C]")?,
-        p2_p_el_c: parameters.f64_or_nan("p2_P_el_c [1/°C]")?,
-        p3_p_el_c: parameters.f64_or_nan("p3_P_el_c [-]")?,
-        p4_p_el_c: parameters.f64_or_nan("p4_P_el_c [1/°C]")?,
-        p_el_col_ref: parameters.f64_or_nan("P_el_c_ref [W]")?,
-        cp: attributes.f64("heatpump.hplib_heat_pump.cp")?,
+        group_id: attributes.f64(&format!("{HPLIB_HEAT_PUMP_PREFIX}group_id"))?,
+        p1_p_el_h: hplib("p1_p_el_h")?,
+        p2_p_el_h: hplib("p2_p_el_h")?,
+        p3_p_el_h: hplib("p3_p_el_h")?,
+        p4_p_el_h: hplib("p4_p_el_h")?,
+        p1_cop: hplib("p1_cop")?,
+        p2_cop: hplib("p2_cop")?,
+        p3_cop: hplib("p3_cop")?,
+        p4_cop: hplib("p4_cop")?,
+        p_el_ref: hplib("p_el_ref")?,
+        p_th_ref: hplib("p_th_ref")?,
+        p1_eer: hplib("p1_eer")?,
+        p2_eer: hplib("p2_eer")?,
+        p3_eer: hplib("p3_eer")?,
+        p4_eer: hplib("p4_eer")?,
+        p1_p_el_c: hplib("p1_p_el_c")?,
+        p2_p_el_c: hplib("p2_p_el_c")?,
+        p3_p_el_c: hplib("p3_p_el_c")?,
+        p4_p_el_c: hplib("p4_p_el_c")?,
+        p_el_col_ref: hplib("p_el_col_ref")?,
+        cp: attributes.f64(&format!("{HPLIB_HEAT_PUMP_PREFIX}cp"))?,
     };
     Ok(HeatPump {
         params,
         source_type: SourceType::of_name(attributes.str("heatpump.source_type")?)?,
-        delta_t: DeltaT::of_json(attributes.value(DELTA_T_PATH)?, DELTA_T_PATH)?,
+        delta_t: PythonNumber::from_attributes(handover, DELTA_T_PATH)?,
     })
 }
 
@@ -379,7 +385,7 @@ impl HeatPumpTwin {
             }
         }
         let lift_of_the_step_in_kelvin = self.heatpump.delta_t;
-        self.heatpump.delta_t = DeltaT::float(NOMINAL_LIFT_IN_KELVIN);
+        self.heatpump.delta_t = PythonNumber::float(NOMINAL_LIFT_IN_KELVIN);
         let results = self.hplib_result(
             conditions,
             start_temperature_in_celsius,
@@ -504,7 +510,7 @@ impl HeatPumpTwin {
 
     /// A hot-water step.
     fn hot_water(&mut self, conditions: &StepConditions, timers: &RunTimers) -> Result<HeatPumpOperation, Refusal> {
-        self.heatpump.delta_t = DeltaT::float(NOMINAL_LIFT_IN_KELVIN);
+        self.heatpump.delta_t = PythonNumber::float(NOMINAL_LIFT_IN_KELVIN);
         if self.parallel_storage {
             return self.hot_water_at_hplib_flow(conditions);
         }
@@ -517,7 +523,7 @@ impl HeatPumpTwin {
         conditions: &StepConditions,
         part_load_ratio: f64,
     ) -> Result<HeatPumpOperation, Refusal> {
-        self.heatpump.delta_t = DeltaT::float(NOMINAL_LIFT_IN_KELVIN);
+        self.heatpump.delta_t = PythonNumber::float(NOMINAL_LIFT_IN_KELVIN);
         let return_in_celsius = conditions.space_heating_return_temperature_in_celsius;
         let results = self.hplib_result(
             conditions,
@@ -565,7 +571,7 @@ impl HeatPumpTwin {
         if lift_in_kelvin == 0.0 {
             lift_in_kelvin = VANISHING_LIFT_IN_KELVIN;
         }
-        self.heatpump.delta_t = DeltaT::float(lift_in_kelvin);
+        self.heatpump.delta_t = PythonNumber::float(lift_in_kelvin);
         let results = self.hplib_result(
             conditions,
             return_in_celsius,
@@ -590,7 +596,7 @@ impl HeatPumpTwin {
                 required_outlet_temperature_in_celsius: pumped.1,
             },
         )?;
-        self.heatpump.delta_t = DeltaT::float(heating.outlet_temperature_in_celsius - return_in_celsius);
+        self.heatpump.delta_t = PythonNumber::float(heating.outlet_temperature_in_celsius - return_in_celsius);
         Ok(HeatPumpOperation::space_heating(
             conditions,
             &heating,
@@ -706,11 +712,11 @@ impl HeatPumpTwin {
         if lift_in_kelvin == 0.0 {
             lift_in_kelvin = VANISHING_LIFT_IN_KELVIN;
         }
-        self.heatpump.delta_t = DeltaT::float(lift_in_kelvin);
+        self.heatpump.delta_t = PythonNumber::float(lift_in_kelvin);
         let outlet_in_celsius = return_in_celsius - self.heatpump.delta_t.value;
         let thermal_power_in_watt =
             hydronics::circuit_power_w(mass_flow_in_kg_per_second, outlet_in_celsius, return_in_celsius)?;
-        self.heatpump.delta_t = DeltaT::float(outlet_in_celsius - return_in_celsius);
+        self.heatpump.delta_t = PythonNumber::float(outlet_in_celsius - return_in_celsius);
         Ok(HeatPumpOperation::cooling(
             conditions,
             &CoolingPoint {
@@ -727,7 +733,7 @@ impl HeatPumpTwin {
 
     /// An active cooling step: hplib's flow and outlet in cooling mode, the electricity at its EER.
     fn active_cooling(&mut self, conditions: &StepConditions) -> Result<HeatPumpOperation, Refusal> {
-        self.heatpump.delta_t = DeltaT::float(NOMINAL_LIFT_IN_KELVIN);
+        self.heatpump.delta_t = PythonNumber::float(NOMINAL_LIFT_IN_KELVIN);
         let return_in_celsius = conditions.space_heating_return_temperature_in_celsius;
         let results = self.hplib_result(
             conditions,
@@ -1240,13 +1246,13 @@ mod tests {
     fn save_and_restore_leave_the_lift_alone() {
         let mut twin = example_twin();
         twin.state.current.time_on_heating = 900;
-        twin.heatpump.delta_t = DeltaT::float(4.5);
+        twin.heatpump.delta_t = PythonNumber::float(4.5);
         twin.save_state();
         twin.state.current.time_on_heating = 1800;
-        twin.heatpump.delta_t = DeltaT::float(3.0);
+        twin.heatpump.delta_t = PythonNumber::float(3.0);
         twin.restore_state();
         assert_eq!(twin.state.current.time_on_heating, 900);
-        assert_eq!(twin.heatpump.delta_t, DeltaT::float(3.0));
+        assert_eq!(twin.heatpump.delta_t, PythonNumber::float(3.0));
     }
 
     /// The snapshot must keep Python's kinds: the lift starts as the int 5 and becomes a float once a step sets it.
@@ -1263,7 +1269,7 @@ mod tests {
         twin.set_state(DELTA_T_PATH, &StateValue::Float(4.0)).expect("a number");
         twin.set_state("state.unknown_field", &StateValue::Int(1)).expect("ignored");
         assert_eq!(twin.state.current.time_on_heating, 600);
-        assert_eq!(twin.heatpump.delta_t, DeltaT::float(4.0));
+        assert_eq!(twin.heatpump.delta_t, PythonNumber::float(4.0));
     }
 
     #[test]

@@ -18,7 +18,13 @@ if grep -rnE '\bunsafe\b' /workspace/rust --include=*.rs; then fail "a crate use
 # The shared crates and the workspace manifest are written by people and Opus, never by a conversion.
 git -C /workspace diff --quiet HEAD -- rust/hisim-twin rust/hisim-twin-py rust/Cargo.toml rust/clippy.toml rust/rustfmt.toml \
     || fail "the conversion changed a shared crate or a workspace file"
-echo "GATE ok: no unsafe, shared crates unchanged"
+# The size limits are not silenced (system_docs/rust_coding_style.md §5): too_many_lines nowhere, too_many_arguments
+# only in the PyO3 crates, whose Python signature fixes the arguments.
+if grep -rn --include=*.rs 'allow(clippy::too_many_lines' /workspace/rust; then fail "a function silences the 100-line limit"; fi
+if grep -rn --include=*.rs 'allow(clippy::too_many_arguments' /workspace/rust --exclude-dir=python; then
+    fail "a twin silences the 6-argument limit instead of passing a struct"
+fi
+echo "GATE ok: no unsafe, shared crates unchanged, size limits not silenced"
 
 # The crates are copied so the build can write.
 rm -rf /tmp/gate && mkdir -p "$BUILD" && cp -r /workspace/rust/. "$BUILD"/ || fail "cannot copy the crates"

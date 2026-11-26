@@ -52,13 +52,16 @@ the state's fields.
 | Inputs and outputs | `input_ports!` / `output_ports!` in the twin's `ports.rs`; `port.value(inputs)`, `port.is_connected()`, `outputs.set(port, value)` | looking a name up in every call |
 | A port the configuration declares only sometimes | a separate port struct, held as `Option<...>` and bound exactly when the Python `__init__` declares those ports | reading a missing port as 0.0 |
 | The state dataclass | `state_record!` with the Python fields in their order and kinds, kept in a `Memento` (`state` and `previous_state`) | listing fields by hand in `get_state` and `set_state` |
-| A state value outside the dataclass (hplib's lift) | a `StateValue` path handled in the twin's `get_state` / `set_state`, keeping Python's int or float | dropping it from the snapshot |
+| A state value outside the dataclass whose Python kind can change (hplib's lift, the int 5 until a step stores a float) | `PythonNumber`: `from_attributes`, `from_state_value`, `to_state_value`, its path handled in the twin's `get_state` / `set_state` | parsing its JSON by hand, dropping it from the snapshot |
+| A value the hand-over holds twice (an extra and the attributes) | the attributes: they hold what the Python step computes with after `__init__` | reading both, or the extra |
 | Python's `round`, `min`, `max`, `math.floor`, `math.fsum`, `np.interp`, float `repr` | `hisim_twin::numbers` | `f64::round`, `f64::max`, a left-to-right sum |
 | Raising where Python raises | `Refusal::new("<Python exception class>", message)`, `Refusal::value_error(message)` | a `String` error, `panic!` |
 
 Why a missing value fails and is not defaulted: a renamed Python configuration field would otherwise give the twin a
 plausible default, and the difference would show up as a golden miss months later instead of a refusal at
-construction. Likewise `state_record!` checks every field's kind against the hand-over's `state_types`, so a field
+construction. The same holds inside the twin: `.unwrap_or(1.0)`, `.unwrap_or_default()` and a fallback branch are
+defaults too. A twin defaults only where the Python code defaults (`dict.get(key, 1.0)`), and the doc comment names
+that Python line; where Python would raise, the twin returns a `Refusal`. Likewise `state_record!` checks every field's kind against the hand-over's `state_types`, so a field
 whose annotation changes from `int` to `float` fails at once.
 
 ## 4. Getting the same bits
@@ -92,8 +95,13 @@ whose annotation changes from `int` to `float` fails at once.
   the run down without naming the value.
 - **Doc comments on every item**, written as `coding_style.md` §6 asks: what it is, its units, why where not obvious.
   No spec citations.
-- **Every `#[allow(...)]` names its reason on the same line**: `#[allow(clippy::too_many_arguments)] // Python's six
-  keyword-only arguments and the interpreter token: the Python API.`
+- **The size limits are not silenced.** `#[allow(clippy::too_many_lines)]` is never allowed: a function that mirrors a
+  long Python function is split into parts that each make sense on their own (the outputs of one circuit, the state
+  update), as `coding_style.md` §2 rule 1 asks. `#[allow(clippy::too_many_arguments)]` is allowed only in the PyO3
+  crates under `rust/python/`, where the Python signature fixes the arguments; a twin passes a struct instead (above).
+  The gate refuses both elsewhere.
+- **Every other `#[allow(...)]` names its own reason on the same line**, specific to that item:
+  `#[allow(<lint>)] // <why this lint is wrong for this item>`. A reason copied from elsewhere is no reason.
 
 ## 6. Formatting and checks
 

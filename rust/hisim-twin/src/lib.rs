@@ -25,7 +25,7 @@ pub mod state;
 pub use handover::{Fields, Handover};
 pub use ports::{InputPort, OutputPort, Outputs};
 pub use refusal::Refusal;
-pub use state::{Kind, Memento, StateRecord, StateValue};
+pub use state::{Kind, Memento, PythonNumber, StateRecord, StateValue};
 
 /// One call of a component's step: the timestep and whether the simulator forces convergence in this pass.
 ///

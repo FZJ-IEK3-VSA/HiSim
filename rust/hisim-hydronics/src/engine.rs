@@ -63,18 +63,11 @@ fn python_not_at_least(a: f64, b: f64) -> bool {
 // ---------------------------------------------------------------- the circuits
 
 /// The heat flow a circuit's water carries, `m c (T_sup - T_ret)`, in W.
-pub fn circuit_power_w(
-    mass_flow_kg_per_s: f64,
-    t_supply_c: f64,
-    t_return_c: f64,
-) -> Result<f64, Refusal> {
+pub fn circuit_power_w(mass_flow_kg_per_s: f64, t_supply_c: f64, t_return_c: f64) -> Result<f64, Refusal> {
     if mass_flow_kg_per_s < 0.0 {
         return Err(Refusal::new(
             "NegativeMassFlowError",
-            format!(
-                "mass_flow_kg_per_s must be >= 0 kg/s, got {}.",
-                py_float_repr(mass_flow_kg_per_s)
-            ),
+            format!("mass_flow_kg_per_s must be >= 0 kg/s, got {}.", py_float_repr(mass_flow_kg_per_s)),
         ));
     }
     Ok(mass_flow_kg_per_s * WATER_SPECIFIC_HEAT_J_PER_KG_K * (t_supply_c - t_return_c))
@@ -108,10 +101,7 @@ pub fn fluid_stream_at_part_load(
     if part_load_ratio.is_nan() || part_load_ratio < 0.0 || part_load_ratio > 1.0 {
         return Err(Refusal::new(
             "ValueError",
-            format!(
-                "A part-load ratio is a fraction from 0 to 1, not {}.",
-                py_float_repr(part_load_ratio)
-            ),
+            format!("A part-load ratio is a fraction from 0 to 1, not {}.", py_float_repr(part_load_ratio)),
         ));
     }
     if part_load_ratio == 1.0 {
@@ -124,11 +114,7 @@ pub fn fluid_stream_at_part_load(
 }
 
 /// The supply temperature of a generator that holds its lift, throttled at a supply limit, in degC.
-pub fn throttled_supply_temperature_c(
-    unthrottled_supply_c: f64,
-    return_c: f64,
-    supply_limit_c: f64,
-) -> f64 {
+pub fn throttled_supply_temperature_c(unthrottled_supply_c: f64, return_c: f64, supply_limit_c: f64) -> f64 {
     if python_not_greater(unthrottled_supply_c, supply_limit_c) {
         return unthrottled_supply_c;
     }
@@ -155,11 +141,7 @@ pub fn capped_hot_water_supply_temperature_c(
         ));
     }
     let limit = py_min(maximal_supply_c, set_supply_c);
-    Ok(throttled_supply_temperature_c(
-        unthrottled_supply_c,
-        return_c,
-        limit,
-    ))
+    Ok(throttled_supply_temperature_c(unthrottled_supply_c, return_c, limit))
 }
 
 // ---------------------------------------------------------------- the mixed node
@@ -169,10 +151,7 @@ pub fn relaxation_mean_factor(a: f64) -> Result<f64, Refusal> {
     if a < 0.0 {
         return Err(Refusal::new(
             "HydronicsError",
-            format!(
-                "The relaxation exponent a = k dt must be >= 0, got {}.",
-                py_float_repr(a)
-            ),
+            format!("The relaxation exponent a = k dt must be >= 0, got {}.", py_float_repr(a)),
         ));
     }
     if a < SMALL_A_THRESHOLD {
@@ -182,18 +161,11 @@ pub fn relaxation_mean_factor(a: f64) -> Result<f64, Refusal> {
 }
 
 /// Refuse a node's loss coefficient, step length or heat capacity that the step cannot integrate with.
-pub fn check_constants(
-    ua_w_per_k: f64,
-    dt_s: f64,
-    heat_capacity_j_per_k: f64,
-) -> Result<(), Refusal> {
+pub fn check_constants(ua_w_per_k: f64, dt_s: f64, heat_capacity_j_per_k: f64) -> Result<(), Refusal> {
     if python_not_at_least(ua_w_per_k, 0.0) {
         return Err(Refusal::new(
             "NegativeHeatLossCoefficientError",
-            format!(
-                "ua_w_per_k must be >= 0 W/K, got {}.",
-                py_float_repr(ua_w_per_k)
-            ),
+            format!("ua_w_per_k must be >= 0 W/K, got {}.", py_float_repr(ua_w_per_k)),
         ));
     }
     if python_not_greater(dt_s, 0.0) {
@@ -205,10 +177,7 @@ pub fn check_constants(
     if python_not_greater(heat_capacity_j_per_k, 0.0) {
         return Err(Refusal::new(
             "NonPositiveHeatCapacityError",
-            format!(
-                "heat_capacity_j_per_k must be > 0 J/K, got {}.",
-                py_float_repr(heat_capacity_j_per_k)
-            ),
+            format!("heat_capacity_j_per_k must be > 0 J/K, got {}.", py_float_repr(heat_capacity_j_per_k)),
         ));
     }
     Ok(())
@@ -278,18 +247,11 @@ pub fn mixed_node_step(
     let heat_in_j_per_inflow: Vec<f64> = conductances
         .iter()
         .zip(inflows.iter())
-        .map(|(conductance, (_mass_flow_kg_per_s, temperature_c))| {
-            conductance * (temperature_c - t_mean_c) * dt_s
-        })
+        .map(|(conductance, (_mass_flow_kg_per_s, temperature_c))| conductance * (temperature_c - t_mean_c) * dt_s)
         .collect();
     let loss_j = ua_w_per_k * (t_mean_c - t_amb_c) * dt_s;
 
-    Ok(NodeStep {
-        t_end_c,
-        t_mean_c,
-        heat_in_j_per_inflow,
-        loss_j,
-    })
+    Ok(NodeStep { t_end_c, t_mean_c, heat_in_j_per_inflow, loss_j })
 }
 
 #[cfg(test)]
@@ -308,10 +270,7 @@ mod tests {
     fn carrying_stream_books_the_heat_its_flow_carries() {
         let stream = fluid_stream_carrying(0.025, 60.0, 40.0).expect("the flow is positive");
         assert_eq!(stream, (0.025, 60.0, 2090.0));
-        assert_eq!(
-            stream.2,
-            circuit_power_w(0.025, 60.0, 40.0).expect("positive")
-        );
+        assert_eq!(stream.2, circuit_power_w(0.025, 60.0, 40.0).expect("positive"));
     }
 
     /// An idle circuit moves no water and supplies its return.
@@ -324,19 +283,12 @@ mod tests {
     #[test]
     fn part_load_averages_the_flow() {
         let full_load = fluid_stream_carrying(0.0144, 75.0, 50.0).expect("positive");
-        let part =
-            fluid_stream_at_part_load(full_load, 0.25, 50.0).expect("the ratio is in [0, 1]");
+        let part = fluid_stream_at_part_load(full_load, 0.25, 50.0).expect("the ratio is in [0, 1]");
         assert!((part.0 - 0.0036).abs() < 1e-15, "{}", part.0);
         assert_eq!(part.1, 75.0);
         assert!((part.2 - 376.2).abs() < 1e-9, "{}", part.2);
-        assert_eq!(
-            fluid_stream_at_part_load(full_load, 1.0, 50.0).expect("ok"),
-            full_load
-        );
-        assert_eq!(
-            fluid_stream_at_part_load(full_load, 0.0, 50.0).expect("ok"),
-            fluid_stream_idle(50.0)
-        );
+        assert_eq!(fluid_stream_at_part_load(full_load, 1.0, 50.0).expect("ok"), full_load);
+        assert_eq!(fluid_stream_at_part_load(full_load, 0.0, 50.0).expect("ok"), fluid_stream_idle(50.0));
         assert!(fluid_stream_at_part_load(full_load, 1.5, 50.0).is_err());
         assert!(fluid_stream_at_part_load(full_load, -0.1, 50.0).is_err());
     }
@@ -354,22 +306,10 @@ mod tests {
     /// The docstring's hot-water example: a 70 degC set temperature, an 80 degC maximum and a 65 degC return.
     #[test]
     fn the_hot_water_supply_is_capped_at_the_lower_of_maximum_and_set_temperature() {
-        assert_eq!(
-            capped_hot_water_supply_temperature_c(75.0, 65.0, 80.0, 70.0).expect("ok"),
-            70.0
-        );
-        assert_eq!(
-            capped_hot_water_supply_temperature_c(65.0, 55.0, 80.0, 70.0).expect("ok"),
-            65.0
-        );
-        assert_eq!(
-            capped_hot_water_supply_temperature_c(85.0, 75.0, 80.0, 80.0).expect("ok"),
-            80.0
-        );
-        assert_eq!(
-            capped_hot_water_supply_temperature_c(78.0, 72.0, 80.0, 70.0).expect("ok"),
-            72.0
-        );
+        assert_eq!(capped_hot_water_supply_temperature_c(75.0, 65.0, 80.0, 70.0).expect("ok"), 70.0);
+        assert_eq!(capped_hot_water_supply_temperature_c(65.0, 55.0, 80.0, 70.0).expect("ok"), 65.0);
+        assert_eq!(capped_hot_water_supply_temperature_c(85.0, 75.0, 80.0, 80.0).expect("ok"), 80.0);
+        assert_eq!(capped_hot_water_supply_temperature_c(78.0, 72.0, 80.0, 70.0).expect("ok"), 72.0);
         let error = capped_hot_water_supply_temperature_c(75.0, 65.0, 75.0, 75.5)
             .expect_err("the set temperature is above the maximum");
         assert_eq!(error.class_name, "SetTemperatureAboveMaximumError");
@@ -397,23 +337,14 @@ mod tests {
             let a = SMALL_A_THRESHOLD;
             -(-a).exp_m1() / a
         });
-        assert!(relaxation_mean_factor(f64::NAN)
-            .expect("a NaN passes")
-            .is_nan());
+        assert!(relaxation_mean_factor(f64::NAN).expect("a NaN passes").is_nan());
     }
 
     /// The docstring's node example: 248 kg of water at 50 degC charged with 0.2 kg/s at 70 degC for 900 s.
     #[test]
     fn the_node_step_matches_the_documented_example() {
-        let step = mixed_node_step(
-            50.0,
-            &[(0.2, 70.0)],
-            0.0,
-            20.0,
-            900.0,
-            248.0 * WATER_SPECIFIC_HEAT_J_PER_KG_K,
-        )
-        .expect("ok");
+        let step = mixed_node_step(50.0, &[(0.2, 70.0)], 0.0, 20.0, 900.0, 248.0 * WATER_SPECIFIC_HEAT_J_PER_KG_K)
+            .expect("ok");
         assert!((step.t_end_c - 60.3).abs() < 0.05, "{}", step.t_end_c);
         assert!((step.t_mean_c - 55.8).abs() < 0.05, "{}", step.t_mean_c);
         assert_eq!(step.loss_j, 0.0);
@@ -422,8 +353,7 @@ mod tests {
     /// A node with no flow and no loss keeps its start temperature exactly, and books no heat.
     #[test]
     fn zero_flow_and_zero_loss_leave_the_node_unchanged() {
-        let step =
-            mixed_node_step(50.0, &[(0.0, 70.0), (0.0, 10.0)], 0.0, 20.0, 900.0, 1e6).expect("ok");
+        let step = mixed_node_step(50.0, &[(0.0, 70.0), (0.0, 10.0)], 0.0, 20.0, 900.0, 1e6).expect("ok");
         assert_eq!(step.t_end_c, 50.0);
         assert_eq!(step.t_mean_c, 50.0);
         assert_eq!(step.loss_j, 0.0);
@@ -434,21 +364,10 @@ mod tests {
     #[test]
     fn the_step_closes_its_heat_balance() {
         let heat_capacity_j_per_k = 300.0 * WATER_SPECIFIC_HEAT_J_PER_KG_K;
-        let step = mixed_node_step(
-            40.0,
-            &[(0.2, 60.0)],
-            2.0,
-            20.0,
-            900.0,
-            heat_capacity_j_per_k,
-        )
-        .expect("ok");
+        let step = mixed_node_step(40.0, &[(0.2, 60.0)], 2.0, 20.0, 900.0, heat_capacity_j_per_k).expect("ok");
         let stored_j = heat_capacity_j_per_k * (step.t_end_c - 40.0);
         let booked_j = step.heat_in_j_per_inflow[0] - step.loss_j;
-        assert!(
-            (stored_j - booked_j).abs() <= 1e-9 * stored_j.abs(),
-            "{stored_j} vs {booked_j}"
-        );
+        assert!((stored_j - booked_j).abs() <= 1e-9 * stored_j.abs(), "{stored_j} vs {booked_j}");
     }
 
     /// A negative inflow is refused, and the refusal names the Python exception class.
@@ -457,9 +376,7 @@ mod tests {
         let error = mixed_node_step(40.0, &[(0.2, 60.0), (-1e-9, 50.0)], 2.0, 20.0, 900.0, 1e6)
             .expect_err("the second inflow is negative");
         assert_eq!(error.class_name, "NegativeMassFlowError");
-        assert!(error
-            .python_message()
-            .starts_with("NegativeMassFlowError: "));
+        assert!(error.python_message().starts_with("NegativeMassFlowError: "));
     }
 
     /// A negative exponent is refused as Python's base HydronicsError, not one of its subclasses.
@@ -474,27 +391,16 @@ mod tests {
     fn check_constants_refuses_each_bad_constant() {
         assert!(check_constants(0.83, 900.0, 1.04e6).is_ok());
         assert_eq!(
-            check_constants(-0.1, 900.0, 1e6)
-                .expect_err("negative")
-                .class_name,
+            check_constants(-0.1, 900.0, 1e6).expect_err("negative").class_name,
             "NegativeHeatLossCoefficientError"
         );
         assert_eq!(
-            check_constants(f64::NAN, 900.0, 1e6)
-                .expect_err("NaN")
-                .class_name,
+            check_constants(f64::NAN, 900.0, 1e6).expect_err("NaN").class_name,
             "NegativeHeatLossCoefficientError"
         );
+        assert_eq!(check_constants(0.5, 0.0, 1e6).expect_err("zero step").class_name, "NonPositiveTimestepError");
         assert_eq!(
-            check_constants(0.5, 0.0, 1e6)
-                .expect_err("zero step")
-                .class_name,
-            "NonPositiveTimestepError"
-        );
-        assert_eq!(
-            check_constants(0.5, 900.0, f64::NAN)
-                .expect_err("NaN capacity")
-                .class_name,
+            check_constants(0.5, 900.0, f64::NAN).expect_err("NaN capacity").class_name,
             "NonPositiveHeatCapacityError"
         );
     }

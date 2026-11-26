@@ -18,10 +18,7 @@ pub struct Refusal {
 impl Refusal {
     /// A refusal of the named Python exception class.
     pub fn new(class_name: &str, message: impl Into<String>) -> Self {
-        Self {
-            class_name: class_name.to_string(),
-            message: message.into(),
-        }
+        Self { class_name: class_name.to_string(), message: message.into() }
     }
 
     /// A refusal Python raises as a plain `ValueError`.
@@ -51,10 +48,7 @@ mod tests {
     #[test]
     fn the_python_message_starts_with_the_class_name() {
         let refusal = Refusal::new("NegativeMassFlowError", "mass_flow_kg_per_s must be >= 0 kg/s, got -1.0.");
-        assert_eq!(
-            refusal.python_message(),
-            "NegativeMassFlowError: mass_flow_kg_per_s must be >= 0 kg/s, got -1.0."
-        );
+        assert_eq!(refusal.python_message(), "NegativeMassFlowError: mass_flow_kg_per_s must be >= 0 kg/s, got -1.0.");
         assert_eq!(Refusal::value_error("x").class_name, "ValueError");
     }
 }

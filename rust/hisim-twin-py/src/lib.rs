@@ -84,16 +84,24 @@ macro_rules! python_twin {
             /// Build the twin from a hand-over's JSON text.
             #[new]
             fn new(handover_json: &str) -> PyResult<Self> {
-                let handover = hisim_twin_glue::Handover::parse(handover_json).map_err(hisim_twin_py_glue::to_py_error)?;
-                let twin = <$twin as hisim_twin_glue::Twin>::from_handover(&handover).map_err(hisim_twin_py_glue::to_py_error)?;
+                let handover =
+                    hisim_twin_glue::Handover::parse(handover_json).map_err(hisim_twin_py_glue::to_py_error)?;
+                let twin = <$twin as hisim_twin_glue::Twin>::from_handover(&handover)
+                    .map_err(hisim_twin_py_glue::to_py_error)?;
                 Ok(Self { twin, outputs: hisim_twin_glue::Outputs::new(handover.output_names.len()) })
             }
 
             /// One `i_simulate`: the inputs in the hand-over's order in, the outputs in its order out, `None` where unset.
-            fn simulate(&mut self, timestep: i64, inputs: Vec<f64>, force_convergence: bool) -> PyResult<Vec<Option<f64>>> {
+            fn simulate(
+                &mut self,
+                timestep: i64,
+                inputs: Vec<f64>,
+                force_convergence: bool,
+            ) -> PyResult<Vec<Option<f64>>> {
                 self.outputs.clear();
                 let step = hisim_twin_glue::Step { timestep, force_convergence };
-                <$twin as hisim_twin_glue::Twin>::simulate(&mut self.twin, step, &inputs, &mut self.outputs).map_err(hisim_twin_py_glue::to_py_error)?;
+                <$twin as hisim_twin_glue::Twin>::simulate(&mut self.twin, step, &inputs, &mut self.outputs)
+                    .map_err(hisim_twin_py_glue::to_py_error)?;
                 Ok(self.outputs.values().to_vec())
             }
 
@@ -117,7 +125,8 @@ macro_rules! python_twin {
                 for (key, value) in state.iter() {
                     let path: String = key.extract()?;
                     if let Some(value) = hisim_twin_py_glue::state_value(&value)? {
-                        <$twin as hisim_twin_glue::Twin>::set_state(&mut self.twin, &path, &value).map_err(hisim_twin_py_glue::to_py_error)?;
+                        <$twin as hisim_twin_glue::Twin>::set_state(&mut self.twin, &path, &value)
+                            .map_err(hisim_twin_py_glue::to_py_error)?;
                     }
                 }
                 Ok(())

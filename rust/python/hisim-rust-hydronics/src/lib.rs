@@ -34,33 +34,21 @@ fn fluid_stream_idle(t_return_c: f64) -> FluidStream {
 /// The stream of a circuit that moves a flow at a supply temperature, with the heat its water carries.
 #[pyfunction]
 #[pyo3(signature = (*, mass_flow_kg_per_s, t_supply_c, t_return_c))]
-fn fluid_stream_carrying(
-    mass_flow_kg_per_s: f64,
-    t_supply_c: f64,
-    t_return_c: f64,
-) -> PyResult<FluidStream> {
+fn fluid_stream_carrying(mass_flow_kg_per_s: f64, t_supply_c: f64, t_return_c: f64) -> PyResult<FluidStream> {
     engine::fluid_stream_carrying(mass_flow_kg_per_s, t_supply_c, t_return_c).map_err(to_py_error)
 }
 
 /// A full-load stream when its generator runs only a fraction of the step.
 #[pyfunction]
 #[pyo3(signature = (*, stream, part_load_ratio, t_return_c))]
-fn fluid_stream_at_part_load(
-    stream: FluidStream,
-    part_load_ratio: f64,
-    t_return_c: f64,
-) -> PyResult<FluidStream> {
+fn fluid_stream_at_part_load(stream: FluidStream, part_load_ratio: f64, t_return_c: f64) -> PyResult<FluidStream> {
     engine::fluid_stream_at_part_load(stream, part_load_ratio, t_return_c).map_err(to_py_error)
 }
 
 /// The supply temperature of a generator that holds its lift, throttled at a supply limit, in degC.
 #[pyfunction]
 #[pyo3(signature = (*, unthrottled_supply_c, return_c, supply_limit_c))]
-fn throttled_supply_temperature_c(
-    unthrottled_supply_c: f64,
-    return_c: f64,
-    supply_limit_c: f64,
-) -> f64 {
+fn throttled_supply_temperature_c(unthrottled_supply_c: f64, return_c: f64, supply_limit_c: f64) -> f64 {
     engine::throttled_supply_temperature_c(unthrottled_supply_c, return_c, supply_limit_c)
 }
 
@@ -73,13 +61,8 @@ fn capped_hot_water_supply_temperature_c(
     maximal_supply_c: f64,
     set_supply_c: f64,
 ) -> PyResult<f64> {
-    engine::capped_hot_water_supply_temperature_c(
-        unthrottled_supply_c,
-        return_c,
-        maximal_supply_c,
-        set_supply_c,
-    )
-    .map_err(to_py_error)
+    engine::capped_hot_water_supply_temperature_c(unthrottled_supply_c, return_c, maximal_supply_c, set_supply_c)
+        .map_err(to_py_error)
 }
 
 /// `phi(a) = (1 - e^(-a)) / a`, the share of a node's start deviation left in its step mean.
@@ -108,23 +91,10 @@ fn mixed_node_step(
     dt_s: f64,
     heat_capacity_j_per_k: f64,
 ) -> PyResult<(f64, f64, Py<PyTuple>, f64)> {
-    let step = engine::mixed_node_step(
-        t0_c,
-        &inflows,
-        ua_w_per_k,
-        t_amb_c,
-        dt_s,
-        heat_capacity_j_per_k,
-    )
-    .map_err(to_py_error)?;
-    let heat_in_j_per_inflow =
-        PyTuple::new(py, step.heat_in_j_per_inflow.iter().copied())?.unbind();
-    Ok((
-        step.t_end_c,
-        step.t_mean_c,
-        heat_in_j_per_inflow,
-        step.loss_j,
-    ))
+    let step = engine::mixed_node_step(t0_c, &inflows, ua_w_per_k, t_amb_c, dt_s, heat_capacity_j_per_k)
+        .map_err(to_py_error)?;
+    let heat_in_j_per_inflow = PyTuple::new(py, step.heat_in_j_per_inflow.iter().copied())?.unbind();
+    Ok((step.t_end_c, step.t_mean_c, heat_in_j_per_inflow, step.loss_j))
 }
 
 /// The module `hisim_rust_hydronics`: the hydronic arithmetic of HiSim, computed in Rust.
@@ -132,24 +102,12 @@ fn mixed_node_step(
 fn hisim_rust_hydronics(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("JOULES_PER_WATT_HOUR", engine::JOULES_PER_WATT_HOUR)?;
     module.add("JOULES_PER_KILOWATT_HOUR", engine::JOULES_PER_KILOWATT_HOUR)?;
-    module.add(
-        "WATT_HOURS_PER_KILOWATT_HOUR",
-        engine::WATT_HOURS_PER_KILOWATT_HOUR,
-    )?;
+    module.add("WATT_HOURS_PER_KILOWATT_HOUR", engine::WATT_HOURS_PER_KILOWATT_HOUR)?;
     module.add("LITERS_PER_CUBIC_METER", engine::LITERS_PER_CUBIC_METER)?;
-    module.add(
-        "WATER_SPECIFIC_HEAT_J_PER_KG_K",
-        engine::WATER_SPECIFIC_HEAT_J_PER_KG_K,
-    )?;
+    module.add("WATER_SPECIFIC_HEAT_J_PER_KG_K", engine::WATER_SPECIFIC_HEAT_J_PER_KG_K)?;
     module.add("WATER_DENSITY_KG_PER_M3", engine::WATER_DENSITY_KG_PER_M3)?;
-    module.add(
-        "WATER_DENSITY_KG_PER_LITER",
-        engine::WATER_DENSITY_KG_PER_LITER,
-    )?;
-    module.add(
-        "BRINE_SPECIFIC_HEAT_J_PER_KG_K",
-        engine::BRINE_SPECIFIC_HEAT_J_PER_KG_K,
-    )?;
+    module.add("WATER_DENSITY_KG_PER_LITER", engine::WATER_DENSITY_KG_PER_LITER)?;
+    module.add("BRINE_SPECIFIC_HEAT_J_PER_KG_K", engine::BRINE_SPECIFIC_HEAT_J_PER_KG_K)?;
     module.add("SMALL_A_THRESHOLD", engine::SMALL_A_THRESHOLD)?;
 
     module.add_function(wrap_pyfunction!(circuit_power_w, module)?)?;
@@ -157,10 +115,7 @@ fn hisim_rust_hydronics(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(fluid_stream_carrying, module)?)?;
     module.add_function(wrap_pyfunction!(fluid_stream_at_part_load, module)?)?;
     module.add_function(wrap_pyfunction!(throttled_supply_temperature_c, module)?)?;
-    module.add_function(wrap_pyfunction!(
-        capped_hot_water_supply_temperature_c,
-        module
-    )?)?;
+    module.add_function(wrap_pyfunction!(capped_hot_water_supply_temperature_c, module)?)?;
     module.add_function(wrap_pyfunction!(relaxation_mean_factor, module)?)?;
     module.add_function(wrap_pyfunction!(check_constants, module)?)?;
     module.add_function(wrap_pyfunction!(mixed_node_step, module)?)?;

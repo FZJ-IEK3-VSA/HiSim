@@ -38,11 +38,7 @@ impl InputPort {
     /// Bind an input the component declares only in some configurations; `None` when it is absent.
     pub fn bind_optional(handover: &Handover, name: &'static str) -> Option<Self> {
         let index = handover.input_names.iter().position(|candidate| candidate == name)?;
-        Some(Self {
-            name,
-            index,
-            connected: handover.connected_inputs[index],
-        })
+        Some(Self { name, index, connected: handover.connected_inputs[index] })
     }
 
     /// The input's value in this call.
@@ -110,7 +106,9 @@ impl Outputs {
     /// A `ValueError` refusal if this configuration does not declare it, where Python would fail on the missing
     /// attribute.
     pub fn set_declared(&mut self, port: Option<OutputPort>, name: &str, value: f64) -> Result<(), Refusal> {
-        let port = port.ok_or_else(|| Refusal::value_error(format!("The step sets the output {name}, which this configuration does not declare.")))?;
+        let port = port.ok_or_else(|| {
+            Refusal::value_error(format!("The step sets the output {name}, which this configuration does not declare."))
+        })?;
         self.set(port, value);
         Ok(())
     }
@@ -195,8 +193,12 @@ macro_rules! __port_type {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __port_bind {
-    ($port:ident, required, $handover:expr, $name:literal) => { $crate::$port::bind($handover, $name)? };
-    ($port:ident, optional, $handover:expr, $name:literal) => { $crate::$port::bind_optional($handover, $name) };
+    ($port:ident, required, $handover:expr, $name:literal) => {
+        $crate::$port::bind($handover, $name)?
+    };
+    ($port:ident, optional, $handover:expr, $name:literal) => {
+        $crate::$port::bind_optional($handover, $name)
+    };
 }
 
 #[cfg(test)]

@@ -1,0 +1,121 @@
+//! The backup heating rod beside the compressor, mirroring `backup_rod.py`: `RodAssistedHeating` and
+//! `BackupHeatingRod.heating`.
+
+use hisim_hydronics::engine as hydronics;
+use hisim_twin::numbers::{py_float_repr, py_max, py_min};
+use hisim_twin::Refusal;
+
+/// One heating circuit's step shared between the compressor and the backup heating rod.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RodAssistedHeating {
+    /// The heat the compressor delivers, in W.
+    pub compressor_thermal_power_in_watt: f64,
+    /// The electricity the compressor draws for it, in W.
+    pub compressor_electrical_power_in_watt: f64,
+    /// The electricity the backup heating rod draws, in W; it is also the rod's heat.
+    pub heating_rod_electrical_power_in_watt: f64,
+    /// The fraction of the step the compressor runs at its full output, from 0 to 1.
+    pub compressor_running_share: f64,
+    /// The circuit's averaged mass flow, in kg/s.
+    pub mass_flow_in_kg_per_second: f64,
+    /// The circuit's outlet temperature, in degC.
+    pub outlet_temperature_in_celsius: f64,
+}
+
+impl RodAssistedHeating {
+    /// The heat the circuit's water carries, the compressor's and the rod's, in W.
+    pub fn thermal_power_in_watt(&self) -> f64 {
+        self.compressor_thermal_power_in_watt + self.heating_rod_electrical_power_in_watt
+    }
+
+    /// The electricity of the compressor and the rod, in W.
+    pub fn electrical_power_in_watt(&self) -> f64 {
+        self.compressor_electrical_power_in_watt + self.heating_rod_electrical_power_in_watt
+    }
+
+    /// The circuit's coefficient of performance with the rod, heat over electricity; 0 without electricity.
+    pub fn cop(&self) -> f64 {
+        let electrical_power_in_watt = self.electrical_power_in_watt();
+        if electrical_power_in_watt <= 0.0 {
+            return 0.0;
+        }
+        self.thermal_power_in_watt() / electrical_power_in_watt
+    }
+}
+
+/// One heating circuit's step shared between the compressor and the rod: the compressor's most and the rod's rest.
+#[allow(clippy::too_many_arguments)]
+pub fn backup_heating_rod_heating(
+    part_load_ratio: f64,
+    mass_flow_in_kg_per_second: f64,
+    return_temperature_in_celsius: f64,
+    required_outlet_temperature_in_celsius: f64,
+    compressor_thermal_capacity_in_watt: f64,
+    compressor_maximal_outlet_temperature_in_celsius: f64,
+    compressor_cop: f64,
+    rated_electrical_power_in_watt: f64,
+) -> Result<RodAssistedHeating, Refusal> {
+    let heat_per_kelvin_in_watt_per_kelvin = mass_flow_in_kg_per_second * hydronics::WATER_SPECIFIC_HEAT_J_PER_KG_K;
+    let full_load_heat_in_watt = heat_per_kelvin_in_watt_per_kelvin
+        * py_max(required_outlet_temperature_in_celsius - return_temperature_in_celsius, 0.0);
+    let requested_heat_in_watt = part_load_ratio * full_load_heat_in_watt;
+    let mass_flow_averaged_in_kg_per_second = part_load_ratio * mass_flow_in_kg_per_second;
+    if requested_heat_in_watt <= 0.0 {
+        return Ok(RodAssistedHeating {
+            compressor_thermal_power_in_watt: 0.0,
+            compressor_electrical_power_in_watt: 0.0,
+            heating_rod_electrical_power_in_watt: 0.0,
+            compressor_running_share: 0.0,
+            mass_flow_in_kg_per_second: mass_flow_averaged_in_kg_per_second,
+            outlet_temperature_in_celsius: return_temperature_in_celsius,
+        });
+    }
+    let compressor_maximal_heat_in_watt = py_max(
+        py_min(
+            compressor_thermal_capacity_in_watt,
+            heat_per_kelvin_in_watt_per_kelvin
+                * (py_min(compressor_maximal_outlet_temperature_in_celsius, required_outlet_temperature_in_celsius)
+                    - return_temperature_in_celsius),
+        ),
+        0.0,
+    );
+    let compressor_heat_in_watt = py_min(requested_heat_in_watt, compressor_maximal_heat_in_watt);
+    let rod_heat_in_watt = py_min(requested_heat_in_watt - compressor_heat_in_watt, rated_electrical_power_in_watt);
+    let outlet_in_celsius = if compressor_heat_in_watt + rod_heat_in_watt < requested_heat_in_watt {
+        return_temperature_in_celsius
+            + (compressor_heat_in_watt + rod_heat_in_watt)
+                / (mass_flow_averaged_in_kg_per_second * hydronics::WATER_SPECIFIC_HEAT_J_PER_KG_K)
+    } else {
+        required_outlet_temperature_in_celsius
+    };
+    let carried_heat_in_watt = hydronics::circuit_power_w(
+        mass_flow_averaged_in_kg_per_second,
+        outlet_in_celsius,
+        return_temperature_in_celsius,
+    )?;
+    let compressor_heat_in_watt = py_max(carried_heat_in_watt - rod_heat_in_watt, 0.0);
+    if compressor_heat_in_watt > 0.0 && (compressor_cop.is_nan() || compressor_cop <= 0.0) {
+        return Err(Refusal::value_error(format!(
+            "A running compressor needs a coefficient of performance above 0 to book its electricity, got {} for \
+             {} W of heat.",
+            py_float_repr(compressor_cop),
+            py_float_repr(compressor_heat_in_watt)
+        )));
+    }
+    Ok(RodAssistedHeating {
+        compressor_thermal_power_in_watt: compressor_heat_in_watt,
+        compressor_electrical_power_in_watt: if compressor_heat_in_watt != 0.0 {
+            compressor_heat_in_watt / compressor_cop
+        } else {
+            0.0
+        },
+        heating_rod_electrical_power_in_watt: rod_heat_in_watt,
+        compressor_running_share: if compressor_maximal_heat_in_watt > 0.0 {
+            py_min(compressor_heat_in_watt / compressor_maximal_heat_in_watt, 1.0)
+        } else {
+            0.0
+        },
+        mass_flow_in_kg_per_second: mass_flow_averaged_in_kg_per_second,
+        outlet_temperature_in_celsius: outlet_in_celsius,
+    })
+}

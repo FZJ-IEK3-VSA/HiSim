@@ -98,9 +98,7 @@ impl Fields {
     /// # Errors
     /// A `ValueError` refusal if the key is missing.
     pub fn value(&self, key: &str) -> Result<&Value, Refusal> {
-        self.0
-            .get(key)
-            .ok_or_else(|| Refusal::value_error(format!("The hand-over has no value for {key}.")))
+        self.0.get(key).ok_or_else(|| Refusal::value_error(format!("The hand-over has no value for {key}.")))
     }
 
     /// Whether the object holds a key.

@@ -2,7 +2,10 @@
 //!
 //! This module is a twin of the Python module `hisim/hydronics.py` and reproduces its arithmetic operation by
 //! operation, in the same order, so that the same inputs give the same bits. It does not call into Python: the
-//! PyO3 layer in `lib.rs` is a thin wrapper over the functions here, and a Rust engine can call them directly.
+//! PyO3 module `hisim_rust_hydronics` (`rust/python/hisim-rust-hydronics`) is a thin wrapper over the functions
+//! here, and a Rust engine can call them directly. Python's `max`, `min`, `math.fsum` and float `repr` come from
+//! `hisim_twin::numbers`; every refusal is a `hisim_twin::Refusal` named by the `HydronicsError` subclass Python
+//! raises.
 //!
 //! A **circuit** is one closed water loop between two components: a mass flow `m >= 0` (kg/s), a supply
 //! temperature (the water leaving the supply owner, degC) and a return temperature (the water coming back to it,
@@ -11,7 +14,8 @@
 //! Names keep the Python module's short unit suffixes: `_w` (W), `_c` (degC), `_j` (J), `_s` (s),
 //! `_kg_per_s` (kg/s), `_w_per_k` (W/K), `_j_per_k` (J/K).
 
-use std::fmt;
+use hisim_twin::numbers::{fsum, py_float_repr, py_max, py_min};
+use hisim_twin::Refusal;
 
 // ---------------------------------------------------------------- the constants
 
@@ -42,89 +46,7 @@ pub const BRINE_SPECIFIC_HEAT_J_PER_KG_K: f64 = 3976.8;
 /// Below this relaxation exponent `a = k dt` the relaxation mean factor is the Taylor polynomial.
 pub const SMALL_A_THRESHOLD: f64 = 1e-4;
 
-// ---------------------------------------------------------------- the errors
-
-/// A value the hydronic arithmetic cannot compute with, with the Python exception class it stands for.
-///
-/// The Python reference raises a `HydronicsError` subclass (a `ValueError`) for each of these; `class_name` is
-/// that subclass's name, and the twin's Python message starts with it and a colon.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HydronicsError {
-    /// The Python exception class name, e.g. `NegativeMassFlowError`.
-    pub class_name: &'static str,
-    /// The message, without the class-name prefix.
-    pub message: String,
-}
-
-impl HydronicsError {
-    /// Build an error of the named Python exception class.
-    fn new(class_name: &'static str, message: String) -> Self {
-        Self {
-            class_name,
-            message,
-        }
-    }
-
-    /// The message the twin raises: the Python class name, a colon, a space and the message.
-    pub fn python_message(&self) -> String {
-        format!("{}: {}", self.class_name, self.message)
-    }
-}
-
-impl fmt::Display for HydronicsError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{}", self.python_message())
-    }
-}
-
-impl std::error::Error for HydronicsError {}
-
-/// The Python `repr` of a float, as far as the error messages need it.
-///
-/// Rust's shortest round-trip form agrees with Python's in the digits; this makes the spellings of nan, inf and
-/// the exponent agree as well (Python writes `1e+20`, not `1e20`).
-pub fn python_float_repr(value: f64) -> String {
-    if value.is_nan() {
-        return "nan".to_string();
-    }
-    if value.is_infinite() {
-        return if value.is_sign_positive() {
-            "inf"
-        } else {
-            "-inf"
-        }
-        .to_string();
-    }
-    let text = format!("{value:?}");
-    match text.split_once(['e', 'E']) {
-        None => text,
-        Some((mantissa, exponent)) => {
-            let exponent_value: i32 = exponent.parse().unwrap_or_default();
-            let sign = if exponent_value < 0 { '-' } else { '+' };
-            format!("{mantissa}e{sign}{:02}", exponent_value.abs())
-        }
-    }
-}
-
 // ---------------------------------------------------------------- Python's max and min
-
-/// Python's `max(a, b)`: the first argument when the two compare equal, and no NaN special case.
-fn python_max(a: f64, b: f64) -> f64 {
-    if b > a {
-        b
-    } else {
-        a
-    }
-}
-
-/// Python's `min(a, b)`: the first argument when the two compare equal, and no NaN special case.
-fn python_min(a: f64, b: f64) -> f64 {
-    if b < a {
-        b
-    } else {
-        a
-    }
-}
 
 /// Python's `not (a > b)`: true as well when either value is a NaN, which fails every comparison.
 fn python_not_greater(a: f64, b: f64) -> bool {
@@ -138,102 +60,6 @@ fn python_not_at_least(a: f64, b: f64) -> bool {
 
 // ---------------------------------------------------------------- math.fsum
 
-/// An exactly rounded sum of the values, IEEE-754 half-even, as CPython's `math.fsum`.
-///
-/// Shewchuk's algorithm with CPython's partials table and its final half-even fix-up, so the bits agree with
-/// `math.fsum` on every input. A NaN summand makes the sum NaN; of several infinities only one sign survives.
-///
-/// The two refusals CPython makes are made here as well: `OverflowError` for an intermediate overflow of finite
-/// summands, and `ValueError` for `-inf + inf`.
-pub fn fsum(values: &[f64]) -> Result<f64, HydronicsError> {
-    let mut partials: Vec<f64> = Vec::new();
-    let mut special_sum = 0.0f64;
-    let mut inf_sum = 0.0f64;
-
-    for &value in values {
-        let xsave = value;
-        let mut x = value;
-        let mut written = 0usize;
-        for read in 0..partials.len() {
-            let mut y = partials[read];
-            if x.abs() < y.abs() {
-                std::mem::swap(&mut x, &mut y);
-            }
-            let hi = x + y;
-            let year = hi - x;
-            let lo = y - year;
-            if lo != 0.0 {
-                partials[written] = lo;
-                written += 1;
-            }
-            x = hi;
-        }
-        partials.truncate(written);
-
-        if x != 0.0 {
-            if !x.is_finite() {
-                // A non-finite x from summands: CPython separates an overflow of finite summands from the
-                // infinities the summands themselves brought.
-                if xsave.is_finite() {
-                    return Err(HydronicsError::new(
-                        "OverflowError",
-                        "intermediate overflow in fsum".to_string(),
-                    ));
-                }
-                if xsave.is_infinite() {
-                    inf_sum += xsave;
-                }
-                special_sum += xsave;
-                partials.clear();
-            } else {
-                partials.push(x);
-            }
-        }
-    }
-
-    if special_sum != 0.0 {
-        if inf_sum.is_nan() {
-            return Err(HydronicsError::new(
-                "ValueError",
-                "-inf + inf in fsum".to_string(),
-            ));
-        }
-        return Ok(special_sum);
-    }
-
-    let mut remaining = partials.len();
-    let mut hi = 0.0f64;
-    if remaining > 0 {
-        remaining -= 1;
-        hi = partials[remaining];
-        let mut lo = 0.0f64;
-        while remaining > 0 {
-            let x = hi;
-            remaining -= 1;
-            let y = partials[remaining];
-            hi = x + y;
-            let year = hi - x;
-            lo = y - year;
-            if lo != 0.0 {
-                break;
-            }
-        }
-        // Make half-even rounding work across multiple partials, as CPython does.
-        if remaining > 0
-            && ((lo < 0.0 && partials[remaining - 1] < 0.0)
-                || (lo > 0.0 && partials[remaining - 1] > 0.0))
-        {
-            let y = lo * 2.0;
-            let x = hi + y;
-            let year = x - hi;
-            if y == year {
-                hi = x;
-            }
-        }
-    }
-    Ok(hi)
-}
-
 // ---------------------------------------------------------------- the circuits
 
 /// The heat flow a circuit's water carries, `m c (T_sup - T_ret)`, in W.
@@ -241,13 +67,13 @@ pub fn circuit_power_w(
     mass_flow_kg_per_s: f64,
     t_supply_c: f64,
     t_return_c: f64,
-) -> Result<f64, HydronicsError> {
+) -> Result<f64, Refusal> {
     if mass_flow_kg_per_s < 0.0 {
-        return Err(HydronicsError::new(
+        return Err(Refusal::new(
             "NegativeMassFlowError",
             format!(
                 "mass_flow_kg_per_s must be >= 0 kg/s, got {}.",
-                python_float_repr(mass_flow_kg_per_s)
+                py_float_repr(mass_flow_kg_per_s)
             ),
         ));
     }
@@ -267,7 +93,7 @@ pub fn fluid_stream_carrying(
     mass_flow_kg_per_s: f64,
     t_supply_c: f64,
     t_return_c: f64,
-) -> Result<FluidStream, HydronicsError> {
+) -> Result<FluidStream, Refusal> {
     let power_w = circuit_power_w(mass_flow_kg_per_s, t_supply_c, t_return_c)?;
     Ok((mass_flow_kg_per_s, t_supply_c, power_w))
 }
@@ -277,14 +103,14 @@ pub fn fluid_stream_at_part_load(
     stream: FluidStream,
     part_load_ratio: f64,
     t_return_c: f64,
-) -> Result<FluidStream, HydronicsError> {
+) -> Result<FluidStream, Refusal> {
     // Python: `not 0.0 <= part_load_ratio <= 1.0`, which a NaN fails and so is refused.
     if part_load_ratio.is_nan() || part_load_ratio < 0.0 || part_load_ratio > 1.0 {
-        return Err(HydronicsError::new(
+        return Err(Refusal::new(
             "ValueError",
             format!(
                 "A part-load ratio is a fraction from 0 to 1, not {}.",
-                python_float_repr(part_load_ratio)
+                py_float_repr(part_load_ratio)
             ),
         ));
     }
@@ -306,7 +132,7 @@ pub fn throttled_supply_temperature_c(
     if python_not_greater(unthrottled_supply_c, supply_limit_c) {
         return unthrottled_supply_c;
     }
-    python_max(supply_limit_c, return_c)
+    py_max(supply_limit_c, return_c)
 }
 
 /// A generator's hot-water supply temperature, capped at its maximum and its controller's set point, in degC.
@@ -315,20 +141,20 @@ pub fn capped_hot_water_supply_temperature_c(
     return_c: f64,
     maximal_supply_c: f64,
     set_supply_c: f64,
-) -> Result<f64, HydronicsError> {
+) -> Result<f64, Refusal> {
     if set_supply_c > maximal_supply_c {
-        return Err(HydronicsError::new(
+        return Err(Refusal::new(
             "SetTemperatureAboveMaximumError",
             format!(
                 "The hot-water set temperature {} degC lies above the generator's maximum supply temperature \
                  {} degC, so a charge towards it never ends; lower the controller's set temperature or raise \
                  the generator's maximum.",
-                python_float_repr(set_supply_c),
-                python_float_repr(maximal_supply_c)
+                py_float_repr(set_supply_c),
+                py_float_repr(maximal_supply_c)
             ),
         ));
     }
-    let limit = python_min(maximal_supply_c, set_supply_c);
+    let limit = py_min(maximal_supply_c, set_supply_c);
     Ok(throttled_supply_temperature_c(
         unthrottled_supply_c,
         return_c,
@@ -339,13 +165,13 @@ pub fn capped_hot_water_supply_temperature_c(
 // ---------------------------------------------------------------- the mixed node
 
 /// `phi(a) = (1 - e^(-a)) / a`, the share of a node's start deviation left in its step mean.
-pub fn relaxation_mean_factor(a: f64) -> Result<f64, HydronicsError> {
+pub fn relaxation_mean_factor(a: f64) -> Result<f64, Refusal> {
     if a < 0.0 {
-        return Err(HydronicsError::new(
+        return Err(Refusal::new(
             "HydronicsError",
             format!(
                 "The relaxation exponent a = k dt must be >= 0, got {}.",
-                python_float_repr(a)
+                py_float_repr(a)
             ),
         ));
     }
@@ -360,28 +186,28 @@ pub fn check_constants(
     ua_w_per_k: f64,
     dt_s: f64,
     heat_capacity_j_per_k: f64,
-) -> Result<(), HydronicsError> {
+) -> Result<(), Refusal> {
     if python_not_at_least(ua_w_per_k, 0.0) {
-        return Err(HydronicsError::new(
+        return Err(Refusal::new(
             "NegativeHeatLossCoefficientError",
             format!(
                 "ua_w_per_k must be >= 0 W/K, got {}.",
-                python_float_repr(ua_w_per_k)
+                py_float_repr(ua_w_per_k)
             ),
         ));
     }
     if python_not_greater(dt_s, 0.0) {
-        return Err(HydronicsError::new(
+        return Err(Refusal::new(
             "NonPositiveTimestepError",
-            format!("dt_s must be > 0 s, got {}.", python_float_repr(dt_s)),
+            format!("dt_s must be > 0 s, got {}.", py_float_repr(dt_s)),
         ));
     }
     if python_not_greater(heat_capacity_j_per_k, 0.0) {
-        return Err(HydronicsError::new(
+        return Err(Refusal::new(
             "NonPositiveHeatCapacityError",
             format!(
                 "heat_capacity_j_per_k must be > 0 J/K, got {}.",
-                python_float_repr(heat_capacity_j_per_k)
+                py_float_repr(heat_capacity_j_per_k)
             ),
         ));
     }
@@ -413,15 +239,15 @@ pub fn mixed_node_step(
     t_amb_c: f64,
     dt_s: f64,
     heat_capacity_j_per_k: f64,
-) -> Result<NodeStep, HydronicsError> {
+) -> Result<NodeStep, Refusal> {
     let mut conductances: Vec<f64> = Vec::with_capacity(inflows.len());
     for (mass_flow_kg_per_s, _temperature_c) in inflows {
         if *mass_flow_kg_per_s < 0.0 {
-            return Err(HydronicsError::new(
+            return Err(Refusal::new(
                 "NegativeMassFlowError",
                 format!(
                     "An inflow's mass_flow_kg_per_s must be >= 0 kg/s, got {}.",
-                    python_float_repr(*mass_flow_kg_per_s)
+                    py_float_repr(*mass_flow_kg_per_s)
                 ),
             ));
         }
@@ -636,30 +462,11 @@ mod tests {
             .starts_with("NegativeMassFlowError: "));
     }
 
-    /// fsum is exactly rounded: a left-to-right sum of these differs in the last bits.
+    /// A negative exponent is refused as Python's base HydronicsError, not one of its subclasses.
     #[test]
-    fn fsum_is_exactly_rounded() {
-        assert_eq!(fsum(&[1e3, 1.0, -1e3]).expect("ok"), 1.0);
-        let exact = fsum(&[0.1, 0.2, 0.3]).expect("ok");
-        assert_eq!(exact, 0.6);
-        assert_ne!(0.1 + 0.2 + 0.3, exact);
-        assert_eq!(fsum(&[1e16, 1.0, 1.0, 1.0, -1e16]).expect("ok"), 3.0);
-        assert_eq!(fsum(&[]).expect("ok"), 0.0);
-        assert_eq!(fsum(&[-0.0]).expect("ok"), 0.0);
-        assert!(fsum(&[f64::NAN]).expect("a NaN passes").is_nan());
-        assert_eq!(fsum(&[f64::INFINITY, 1.0]).expect("ok"), f64::INFINITY);
-        assert_eq!(
-            fsum(&[f64::INFINITY, f64::NEG_INFINITY])
-                .expect_err("inf - inf")
-                .class_name,
-            "ValueError"
-        );
-        assert_eq!(
-            fsum(&[f64::MAX, f64::MAX])
-                .expect_err("an overflow of finite summands")
-                .class_name,
-            "OverflowError"
-        );
+    fn a_negative_relaxation_exponent_is_a_hydronics_error() {
+        let error = relaxation_mean_factor(-1.0).expect_err("negative");
+        assert_eq!(error.python_message(), "HydronicsError: The relaxation exponent a = k dt must be >= 0, got -1.0.");
     }
 
     /// The check-constant refusals name the class Python raises for each of the three values.

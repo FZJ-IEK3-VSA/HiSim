@@ -6,8 +6,9 @@
 //! outlet and flow and replaces hplib's COP plane by the Carnot-efficiency law. Every expression keeps Python's
 //! order of operations.
 
-use crate::numbers::{py_max, py_min};
-use crate::refusal::Refusal;
+use hisim_twin::numbers::{py_max, py_min};
+use hisim_twin::state::StateField;
+use hisim_twin::{Refusal, StateValue};
 
 /// The share of the Carnot COP the machine reaches, per source type.
 pub const CARNOT_EFFICIENCY_AIR: f64 = 0.451;
@@ -38,12 +39,15 @@ pub enum SourceType {
 }
 
 impl SourceType {
-    /// The source type of a group's name, as the component's hand-over spells it (`"air"`, `"brine"`).
-    pub fn of_name(name: &str) -> Self {
-        if name.eq_ignore_ascii_case("brine") {
-            SourceType::Brine
-        } else {
-            SourceType::Air
+    /// The source type of `HeatSourceType`'s value, as the hand-over spells it (`"air"`, `"brine"`).
+    ///
+    /// # Errors
+    /// A `ValueError` refusal for any other value.
+    pub fn of_name(name: &str) -> Result<Self, Refusal> {
+        match name {
+            "air" => Ok(SourceType::Air),
+            "brine" => Ok(SourceType::Brine),
+            other => Err(Refusal::value_error(format!("The heat source type should be air or brine, got {other}."))),
         }
     }
 
@@ -198,6 +202,38 @@ impl DeltaT {
         Self {
             value,
             is_int: false,
+        }
+    }
+
+    /// The lift as Python holds it in the snapshot.
+    pub fn state_value(self) -> StateValue {
+        if self.is_int {
+            StateValue::Int(self.value as i64)
+        } else {
+            StateValue::Float(self.value)
+        }
+    }
+
+    /// The lift a snapshot value sets, keeping its kind.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal, naming the path, for a value that is no number.
+    pub fn of_state_value(value: &StateValue, path: &str) -> Result<Self, Refusal> {
+        match value {
+            StateValue::Int(number) => Ok(Self::int(*number)),
+            StateValue::Float(number) => Ok(Self::float(*number)),
+            StateValue::Bool(_) => Err(Refusal::value_error(format!("The state value {path} should be a number, got {value:?}."))),
+        }
+    }
+
+    /// The lift the hand-over's attributes hold, keeping its kind.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal, naming the path, for a value that is no number.
+    pub fn of_json(value: &serde_json::Value, path: &str) -> Result<Self, Refusal> {
+        match value.as_i64() {
+            Some(number) => Ok(Self::int(number)),
+            None => f64::from_json(value, path).map(Self::float),
         }
     }
 }

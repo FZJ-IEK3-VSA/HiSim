@@ -125,10 +125,20 @@ cache key, since a twin must not change results.
 
 ### 4.1 Layout
 
-- `rust/` — a Cargo workspace, the only place local agents write (D4): `hisim-engine` (the value store, the
-  convergence test and its thresholds, save/restore, the evaluation order as computed by Python's
-  `hisim/evaluation_order.py` and handed over, not recomputed), `hisim-components` (one module per twin),
-  `hisim-py` (the PyO3 cdylib, built with maturin).
+- `rust/` — a Cargo workspace, the only place local agents write (D4). As built (2026-11-26):
+  - `hisim-twin`, the shared crate every twin builds on: the `Twin` trait the engine calls (`from_handover`,
+    `simulate(step, inputs, outputs)`, `save_state`, `restore_state`, `get_state`, `set_state`), the hand-over read
+    so that a missing value fails with its path, `input_ports!`/`output_ports!` binding port names to positions once,
+    `state_record!` and `Memento` for the state dataclass with Python's int and float kinds, Python's numerics
+    (`round`, `min`/`max`, `math.fsum`, `np.interp`, float `repr`) and the `Refusal` named by its Python exception
+    class. Written by people and Opus; a conversion's gate refuses a change to it.
+  - one plain crate per twin (`hisim-heat-pump`) or shared Python module (`hisim-hydronics`), with no pyo3
+    dependency, so a twin cannot call into Python; the gate checks the dependency tree.
+  - `hisim-twin-py` and, under `python/`, one three-line crate per twin whose `python_twin!` makes it the extension
+    module `hisim.rust_engine.twins` registers (`hisim_rust_heat_pump`).
+  - still to come: `hisim-engine` (the value store, the convergence test and its thresholds, save/restore, the
+    evaluation order as computed by Python's `hisim/evaluation_order.py` and handed over, not recomputed), calling
+    the twins through the trait.
 - `hisim/rust_engine/` — the Python half: the switch, the shims, the hand-over of prepared data, the loading of
   results. Python-owned, normal pull requests.
 - The wheel is built into the RenoVisor image only. `pip install hisim` does not need a Rust toolchain; without
@@ -167,7 +177,7 @@ would spend roughly 15 s of its loop in the heat pump and land near 22 s: slower
 
 ### 4.4 The provenance manifest and keeping the twins current (D5, D8)
 
-Each twin carries `rust/hisim-components/src/<twin>/provenance.toml`:
+Each twin carries `rust/<twin crate>/provenance.toml`:
 
 ```toml
 twin = "hisim.components.more_advanced_heat_pump.heat_pump.MoreAdvancedHeatPumpHPLib"

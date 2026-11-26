@@ -67,16 +67,27 @@ crates and weather data are downloaded once.
 
 A directory with `brief.md` (the agent's message: the contract and how to check it), `check_twin.py`
 (the differential check the agent runs, Python against Rust), `gate.sh` (the host's verdict) and
-optionally `holdout/` (cases only the gate sees). `tasks/hydronics/` is the first: a Rust twin of
-`hisim/hydronics.py` as the PyO3 module `hisim_rust_hydronics`. Its check is itself checked: a Python
-stand-in that forwards to `hisim.hydronics` passes bit-identically, and one with a left-to-right sum
-instead of `math.fsum` fails on the held-out cancellation cases.
+optionally `holdout/` (cases only the gate sees).
+
+The worktree's `rust/` is the repository's Cargo workspace: the shared crates `hisim-twin` (the twin trait, the
+hand-over, ports, state records, Python's numerics) and `hisim-twin-py` (the PyO3 macro), one plain crate per twin,
+and under `python/` one small crate per twin that makes it the Python module. A conversion writes its twin's crate
+only; a gate refuses a change to the shared crates or the workspace manifest, and any crate but the PyO3 ones that
+depends on pyo3.
+
+`tasks/hydronics/` was the first (step 1): a Rust twin of `hisim/hydronics.py` as the PyO3 module
+`hisim_rust_hydronics`. It records that step and predates the workspace: its brief and gate ask for a standalone
+crate with its own PyO3 layer, which the committed `rust/hisim-hydronics` and `rust/python/hisim-rust-hydronics` now
+split in two. Its check is itself checked: a Python stand-in that forwards to `hisim.hydronics` passes
+bit-identically, and one with a left-to-right sum instead of `math.fsum` fails on the held-out cancellation cases.
+`check_twin.py` still checks the committed module.
 
 `tasks/heat_pump/` is the pilot of the spec (D6): a Rust twin of `MoreAdvancedHeatPumpHPLib` as the PyO3 module
-`hisim_rust_heat_pump`, implementing the twin contract of `hisim/rust_engine/twins.py`. Its traces are generated, not
-committed: run `tasks/heat_pump/make_traces.sh` once. Its gate builds the crate, runs the heat pump's harness
+`hisim_rust_heat_pump`, implementing the twin contract of `hisim/rust_engine/twins.py`. Its brief records the pilot
+and predates the shared crates; its gate follows the workspace. Its traces are generated, not committed: run
+`tasks/heat_pump/make_traces.sh` once. Its gate builds the workspace, runs the heat pump's harness
 (`tests/rust_twins/`) with the visible and the held-out traces, and runs the four heat-pump golden setups for a full
-year at 900 s and 60 s in mixed mode on the twin. Start it from the hydronics twin:
+year at 900 s and 60 s in mixed mode on the twin. The pilot started from the hydronics twin:
 
 ```bash
 python tools/rust_agents/run_agent.py tools/rust_agents/tasks/heat_pump --name hp-1 \

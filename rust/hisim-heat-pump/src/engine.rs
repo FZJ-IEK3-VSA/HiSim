@@ -12,12 +12,12 @@
 
 use std::collections::HashMap;
 
-use hisim_rust_hydronics::engine as hydronics;
+use hisim_hydronics::engine as hydronics;
+use hisim_twin::numbers::{np_interp_two_points, py_float_repr, py_floor, py_max, py_min, py_round};
+use hisim_twin::{Fields, Handover, InputPort, Memento, Outputs, Refusal, StateRecord, StateValue, Step, Twin};
 
-use crate::handover::{Handover, Reader};
 use crate::hplib::{carnot_cop, DeltaT, HeatPump, HplibParams, HplibResult, SourceType};
-use crate::numbers::{py_floor, py_max, py_min, py_round};
-use crate::refusal::Refusal;
+use crate::ports::{HeatPumpDhwInputs, HeatPumpDhwOutputs, HeatPumpInputs, HeatPumpOutputs, HeatPumpPrimaryOutputs};
 
 /// The time constant of the heat pump's start-up in the fixed-flow mode, in s.
 pub const START_UP_TIME_CONSTANT_IN_SECONDS: f64 = 360.0;
@@ -47,250 +47,46 @@ pub const HEATING_DHW_OPERATION_MODE: &str = "heating_dhw";
 /// The operation mode of a cooling step.
 pub const COOLING_BUILDING_OPERATION_MODE: &str = "cooling_building";
 
-/// A number as Python holds it: an `int` stays an `int` in the state snapshot.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Num {
-    /// A Python `int`.
-    Int(i64),
-    /// A Python `float`.
-    Float(f64),
-}
-
-impl Num {
-    /// The value as a float.
-    pub fn as_f64(self) -> f64 {
-        match self {
-            Num::Int(value) => value as f64,
-            Num::Float(value) => value,
-        }
-    }
-}
-
-/// The heat pump's state between steps: both tracks of its mode and run timers, its running totals and counters.
-#[derive(Debug, Clone, PartialEq)]
-pub struct State {
-    /// How long the control track has been heating, in s.
-    pub time_on_heating: i64,
-    /// How long the control track has been off, in s.
-    pub time_off: i64,
-    /// How long the heat pump has been cooling, in s.
-    pub time_on_cooling: i64,
-    /// The control mode of the step before: 1 space heating, 2 hot water, -1 cooling, 0 off.
-    pub on_off_previous: f64,
-    /// How long the published track has been heating, in s.
-    pub published_time_on_heating: i64,
-    /// How long the published track has been off, in s.
-    pub published_time_off: i64,
-    /// The published mode of the step before.
-    pub published_on_off_previous: f64,
-    /// The running total of the heat of both circuits, in Wh.
-    pub cumulative_thermal_energy_tot_in_watt_hour: f64,
-    /// The running total of the space-heating heat, in Wh.
-    pub cumulative_thermal_energy_space_heating_in_watt_hour: f64,
-    /// The running total of the hot-water heat, in Wh.
-    pub cumulative_thermal_energy_dhw_in_watt_hour: f64,
-    /// The running total of all electricity, in Wh.
-    pub cumulative_electrical_energy_tot_in_watt_hour: f64,
-    /// The running total of the space-heating electricity, in Wh.
-    pub cumulative_electrical_energy_space_heating_in_watt_hour: f64,
-    /// The running total of the hot-water electricity, in Wh.
-    pub cumulative_electrical_energy_dhw_in_watt_hour: f64,
-    /// Switches into space heating.
-    pub counter_switch_space_heating: i64,
-    /// Switches into hot water.
-    pub counter_switch_dhw: i64,
-    /// Switches from off into any mode.
-    pub counter_onoff: i64,
-    /// The lift of the water across the machine at the end of the last step, in K.
-    pub delta_t_secondary_side: f64,
-    /// The temperature difference across the source circuit, in K.
-    pub delta_t_primary_side: f64,
-}
-
-impl Default for State {
-    fn default() -> Self {
-        Self {
-            time_on_heating: 0,
-            time_off: 0,
-            time_on_cooling: 0,
-            on_off_previous: 0.0,
-            published_time_on_heating: 0,
-            published_time_off: 0,
-            published_on_off_previous: 0.0,
-            cumulative_thermal_energy_tot_in_watt_hour: 0.0,
-            cumulative_thermal_energy_space_heating_in_watt_hour: 0.0,
-            cumulative_thermal_energy_dhw_in_watt_hour: 0.0,
-            cumulative_electrical_energy_tot_in_watt_hour: 0.0,
-            cumulative_electrical_energy_space_heating_in_watt_hour: 0.0,
-            cumulative_electrical_energy_dhw_in_watt_hour: 0.0,
-            counter_switch_space_heating: 0,
-            counter_switch_dhw: 0,
-            counter_onoff: 0,
-            delta_t_secondary_side: 0.0,
-            delta_t_primary_side: 0.0,
-        }
-    }
-}
-
-/// The names of the state's fields, in the Python dataclass's order.
-pub const STATE_FIELDS: &[&str] = &[
-    "time_on_heating",
-    "time_off",
-    "time_on_cooling",
-    "on_off_previous",
-    "published_time_on_heating",
-    "published_time_off",
-    "published_on_off_previous",
-    "cumulative_thermal_energy_tot_in_watt_hour",
-    "cumulative_thermal_energy_space_heating_in_watt_hour",
-    "cumulative_thermal_energy_dhw_in_watt_hour",
-    "cumulative_electrical_energy_tot_in_watt_hour",
-    "cumulative_electrical_energy_space_heating_in_watt_hour",
-    "cumulative_electrical_energy_dhw_in_watt_hour",
-    "counter_switch_space_heating",
-    "counter_switch_dhw",
-    "counter_onoff",
-    "delta_t_secondary_side",
-    "delta_t_primary_side",
-];
-
-impl State {
-    /// The state a hand-over's attributes hold under `state.` or `previous_state.`.
-    pub fn from_reader(reader: &Reader, prefix: &str) -> Self {
-        let mut state = State::default();
-        let path = |name: &str| format!("{prefix}{name}");
-        let integer = |name: &str| reader.integer(&path(name)).unwrap_or(0);
-        let float = |name: &str| {
-            reader
-                .number(&path(name))
-                .map(Num::as_f64)
-                .unwrap_or(0.0)
-        };
-        state.time_on_heating = integer("time_on_heating");
-        state.time_off = integer("time_off");
-        state.time_on_cooling = integer("time_on_cooling");
-        state.on_off_previous = float("on_off_previous");
-        state.published_time_on_heating = integer("published_time_on_heating");
-        state.published_time_off = integer("published_time_off");
-        state.published_on_off_previous = float("published_on_off_previous");
-        state.cumulative_thermal_energy_tot_in_watt_hour =
-            float("cumulative_thermal_energy_tot_in_watt_hour");
-        state.cumulative_thermal_energy_space_heating_in_watt_hour =
-            float("cumulative_thermal_energy_space_heating_in_watt_hour");
-        state.cumulative_thermal_energy_dhw_in_watt_hour =
-            float("cumulative_thermal_energy_dhw_in_watt_hour");
-        state.cumulative_electrical_energy_tot_in_watt_hour =
-            float("cumulative_electrical_energy_tot_in_watt_hour");
-        state.cumulative_electrical_energy_space_heating_in_watt_hour =
-            float("cumulative_electrical_energy_space_heating_in_watt_hour");
-        state.cumulative_electrical_energy_dhw_in_watt_hour =
-            float("cumulative_electrical_energy_dhw_in_watt_hour");
-        state.counter_switch_space_heating = integer("counter_switch_space_heating");
-        state.counter_switch_dhw = integer("counter_switch_dhw");
-        state.counter_onoff = integer("counter_onoff");
-        state.delta_t_secondary_side = float("delta_t_secondary_side");
-        state.delta_t_primary_side = float("delta_t_primary_side");
-        state
-    }
-
-    /// Set one field of the state by its name; `false` when it is no field.
-    pub fn set_field(&mut self, name: &str, value: Num) -> bool {
-        match name {
-            "time_on_heating" => self.time_on_heating = integer_of(value),
-            "time_off" => self.time_off = integer_of(value),
-            "time_on_cooling" => self.time_on_cooling = integer_of(value),
-            "on_off_previous" => self.on_off_previous = value.as_f64(),
-            "published_time_on_heating" => self.published_time_on_heating = integer_of(value),
-            "published_time_off" => self.published_time_off = integer_of(value),
-            "published_on_off_previous" => self.published_on_off_previous = value.as_f64(),
-            "cumulative_thermal_energy_tot_in_watt_hour" => {
-                self.cumulative_thermal_energy_tot_in_watt_hour = value.as_f64()
-            }
-            "cumulative_thermal_energy_space_heating_in_watt_hour" => {
-                self.cumulative_thermal_energy_space_heating_in_watt_hour = value.as_f64()
-            }
-            "cumulative_thermal_energy_dhw_in_watt_hour" => {
-                self.cumulative_thermal_energy_dhw_in_watt_hour = value.as_f64()
-            }
-            "cumulative_electrical_energy_tot_in_watt_hour" => {
-                self.cumulative_electrical_energy_tot_in_watt_hour = value.as_f64()
-            }
-            "cumulative_electrical_energy_space_heating_in_watt_hour" => {
-                self.cumulative_electrical_energy_space_heating_in_watt_hour = value.as_f64()
-            }
-            "cumulative_electrical_energy_dhw_in_watt_hour" => {
-                self.cumulative_electrical_energy_dhw_in_watt_hour = value.as_f64()
-            }
-            "counter_switch_space_heating" => self.counter_switch_space_heating = integer_of(value),
-            "counter_switch_dhw" => self.counter_switch_dhw = integer_of(value),
-            "counter_onoff" => self.counter_onoff = integer_of(value),
-            "delta_t_secondary_side" => self.delta_t_secondary_side = value.as_f64(),
-            "delta_t_primary_side" => self.delta_t_primary_side = value.as_f64(),
-            _ => return false,
-        }
-        true
-    }
-
-    /// The state's values by field name, as Python holds them.
-    pub fn entries(&self) -> Vec<(&'static str, Num)> {
-        vec![
-            ("time_on_heating", Num::Int(self.time_on_heating)),
-            ("time_off", Num::Int(self.time_off)),
-            ("time_on_cooling", Num::Int(self.time_on_cooling)),
-            ("on_off_previous", Num::Float(self.on_off_previous)),
-            (
-                "published_time_on_heating",
-                Num::Int(self.published_time_on_heating),
-            ),
-            ("published_time_off", Num::Int(self.published_time_off)),
-            (
-                "published_on_off_previous",
-                Num::Float(self.published_on_off_previous),
-            ),
-            (
-                "cumulative_thermal_energy_tot_in_watt_hour",
-                Num::Float(self.cumulative_thermal_energy_tot_in_watt_hour),
-            ),
-            (
-                "cumulative_thermal_energy_space_heating_in_watt_hour",
-                Num::Float(self.cumulative_thermal_energy_space_heating_in_watt_hour),
-            ),
-            (
-                "cumulative_thermal_energy_dhw_in_watt_hour",
-                Num::Float(self.cumulative_thermal_energy_dhw_in_watt_hour),
-            ),
-            (
-                "cumulative_electrical_energy_tot_in_watt_hour",
-                Num::Float(self.cumulative_electrical_energy_tot_in_watt_hour),
-            ),
-            (
-                "cumulative_electrical_energy_space_heating_in_watt_hour",
-                Num::Float(self.cumulative_electrical_energy_space_heating_in_watt_hour),
-            ),
-            (
-                "cumulative_electrical_energy_dhw_in_watt_hour",
-                Num::Float(self.cumulative_electrical_energy_dhw_in_watt_hour),
-            ),
-            (
-                "counter_switch_space_heating",
-                Num::Int(self.counter_switch_space_heating),
-            ),
-            ("counter_switch_dhw", Num::Int(self.counter_switch_dhw)),
-            ("counter_onoff", Num::Int(self.counter_onoff)),
-            (
-                "delta_t_secondary_side",
-                Num::Float(self.delta_t_secondary_side),
-            ),
-            ("delta_t_primary_side", Num::Float(self.delta_t_primary_side)),
-        ]
-    }
-}
-
-/// `int(value)` of a number as a state's integer field holds it.
-fn integer_of(value: Num) -> i64 {
-    match value {
-        Num::Int(value) => value,
-        Num::Float(value) => value as i64,
+hisim_twin::state_record! {
+    /// The heat pump's state between steps (`MoreAdvancedHeatPumpHPLibState`): both tracks of its mode and run timers,
+    /// its running totals and counters.
+    pub struct HeatPumpState {
+        /// How long the control track has been heating, in s.
+        time_on_heating: i64,
+        /// How long the control track has been off, in s.
+        time_off: i64,
+        /// How long the heat pump has been cooling, in s.
+        time_on_cooling: i64,
+        /// The control mode of the step before: 1 space heating, 2 hot water, -1 cooling, 0 off.
+        on_off_previous: f64,
+        /// How long the published track has been heating, in s.
+        published_time_on_heating: i64,
+        /// How long the published track has been off, in s.
+        published_time_off: i64,
+        /// The published mode of the step before.
+        published_on_off_previous: f64,
+        /// The running total of the heat of both circuits, in Wh.
+        cumulative_thermal_energy_tot_in_watt_hour: f64,
+        /// The running total of the space-heating heat, in Wh.
+        cumulative_thermal_energy_space_heating_in_watt_hour: f64,
+        /// The running total of the hot-water heat, in Wh.
+        cumulative_thermal_energy_dhw_in_watt_hour: f64,
+        /// The running total of all electricity, in Wh.
+        cumulative_electrical_energy_tot_in_watt_hour: f64,
+        /// The running total of the space-heating electricity, in Wh.
+        cumulative_electrical_energy_space_heating_in_watt_hour: f64,
+        /// The running total of the hot-water electricity, in Wh.
+        cumulative_electrical_energy_dhw_in_watt_hour: f64,
+        /// Switches into space heating.
+        counter_switch_space_heating: i64,
+        /// Switches into hot water.
+        counter_switch_dhw: i64,
+        /// Switches from off into any mode.
+        counter_onoff: i64,
+        /// The lift of the water across the machine at the end of the last step, in K.
+        delta_t_secondary_side: f64,
+        /// The temperature difference across the source circuit, in K.
+        delta_t_primary_side: f64,
     }
 }
 
@@ -635,7 +431,7 @@ impl ScopCalibration {
                 .map(|(_, factor)| *factor)
                 .unwrap_or(f64::NAN)
         };
-        interp2(
+        np_interp_two_points(
             outlet_temperature,
             SCOP_ANCHOR_W35_IN_CELSIUS,
             SCOP_ANCHOR_W55_IN_CELSIUS,
@@ -655,35 +451,6 @@ impl ScopCalibration {
     }
 }
 
-/// `np.interp` of one point through two sample points, as `compiled_base.c`'s `arr_interp` computes it.
-fn interp2(x: f64, x0: f64, x1: f64, f0: f64, f1: f64) -> f64 {
-    if x.is_nan() {
-        return x;
-    }
-    if x < x0 {
-        return f0;
-    }
-    if x > x1 {
-        return f1;
-    }
-    // The linear search from the second sample point: `x >= x1` puts the point on the last interval's start.
-    if x >= x1 {
-        return f1;
-    }
-    if x0 == x {
-        return f0;
-    }
-    let slope = (f1 - f0) / (x1 - x0);
-    let mut result = slope * (x - x0) + f0;
-    if result.is_nan() {
-        result = slope * (x - x1) + f1;
-        if result.is_nan() && f0 == f1 {
-            result = f0;
-        }
-    }
-    result
-}
-
 /// The key of the hplib result cache: the rounded source, return and ambient temperatures, the mode and the
 /// operation mode; not the minimal thermal power.
 type CacheKey = (u64, u64, u64, i32, &'static str);
@@ -694,14 +461,10 @@ type PowerRangeKey = (f64, f64, f64);
 /// The heat pump component's step: everything `i_simulate`, `i_save_state` and `i_restore_state` read and write.
 #[derive(Debug, Clone)]
 pub struct HeatPumpTwin {
-    /// Whether the machine also heats domestic hot water.
-    with_domestic_hot_water_preparation: bool,
     /// Whether the brine circuit may cool the building passively.
     passive_cooling_with_brine: bool,
     /// Whether the space-heating buffer sits parallel to the machine.
     parallel_storage: bool,
-    /// Whether the configuration reads the space-heating set temperature.
-    reads_space_heating_set_temperature: bool,
     /// Whether the machine is allowed to cycle.
     cycling_mode: bool,
     /// The shortest run once the machine switched on, in s.
@@ -712,8 +475,8 @@ pub struct HeatPumpTwin {
     minimum_thermal_output_power_in_watt: f64,
     /// The highest supply temperature the hot-water circuit delivers, in degC.
     maximal_dhw_supply_temperature_in_celsius: f64,
-    /// The nominal massflow on the secondary side, in kg/s.
-    m_dot_ref: f64,
+    /// The nominal flow on the secondary side, in kg/s, which passive cooling circulates; None if unset.
+    m_dot_ref: Option<f64>,
     /// The fixed-flow pump's design flow, in kg/s, when the machine runs a fixed flow.
     fixed_flow_design_flow: Option<f64>,
     /// The electrical power the brine pump draws, in W.
@@ -728,233 +491,87 @@ pub struct HeatPumpTwin {
     scop_calibration: ScopCalibration,
     /// The simulation's step length, in s.
     seconds_per_timestep: i64,
-    /// The state between steps.
-    state: State,
-    /// The state at the start of the step, which every pass restores.
-    previous_state: State,
+    /// The state between steps and the copy saved at the start of the step, which every pass restores.
+    state: Memento<HeatPumpState>,
     /// hplib's answers at grid points, computed once per run and not part of the state.
     calculation_cache: HashMap<CacheKey, HplibResult>,
     /// The last space-heating power range computed, with the temperatures it was computed at.
     space_heating_power_range_memo: Option<(PowerRangeKey, SpaceHeatingPowerRange)>,
-    /// The input names, in the order the twin is called with.
-    input_names: Vec<String>,
-    /// The output names, in the order the step answers with.
-    output_names: Vec<String>,
-    /// The index of each input in the call's values.
-    input_index: HashMap<String, usize>,
-    /// The index of each output in the step's answer.
-    output_index: HashMap<String, usize>,
-    /// Whether each input is connected.
-    connected_inputs: HashMap<String, bool>,
+    /// The inputs every configuration declares.
+    inputs: HeatPumpInputs,
+    /// The hot-water inputs, declared with hot-water preparation only.
+    dhw_inputs: Option<HeatPumpDhwInputs>,
+    /// The space-heating set temperature, declared with a storage in series, none, or passive cooling.
+    space_heating_set_temperature: Option<InputPort>,
+    /// The outputs every configuration declares.
+    outputs: HeatPumpOutputs,
+    /// The hot-water outputs, declared with hot-water preparation only.
+    dhw_outputs: Option<HeatPumpDhwOutputs>,
+    /// The source circuit's outputs, declared for a brine or water source (hplib groups 2, 3, 5 and 6).
+    primary_outputs: Option<HeatPumpPrimaryOutputs>,
 }
 
-impl HeatPumpTwin {
-    /// The twin a hand-over describes.
-    pub fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
+/// The path of hplib's lift in the snapshot, the one state value outside the state dataclass.
+const DELTA_T_PATH: &str = "heatpump.hplib_heat_pump.delta_t";
+
+/// The hplib groups whose machine has a source circuit of its own (brine or water), which publishes its outputs.
+const GROUPS_WITH_PRIMARY_CIRCUIT: [i64; 4] = [2, 3, 5, 6];
+
+impl Twin for HeatPumpTwin {
+    fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
         let config = &handover.config;
-        let attributes = Reader::new(&handover.attributes);
-        let group_id = config.group_id;
-        let parameters = Reader::new(&handover.hplib_parameters);
-        let hplib_params = HplibParams {
-            group_id: parameters.float_or("Group", group_id as f64),
-            p1_p_el_h: parameters.float("p1_P_el_h [1/°C]"),
-            p2_p_el_h: parameters.float("p2_P_el_h [1/°C]"),
-            p3_p_el_h: parameters.float("p3_P_el_h [-]"),
-            p4_p_el_h: parameters.float("p4_P_el_h [1/°C]"),
-            p1_cop: parameters.float("p1_COP [-]"),
-            p2_cop: parameters.float("p2_COP [-]"),
-            p3_cop: parameters.float("p3_COP [-]"),
-            p4_cop: parameters.float("p4_COP [-]"),
-            p_el_ref: parameters.float("P_el_h_ref [W]"),
-            p_th_ref: parameters.float("P_th_h_ref [W]"),
-            p1_eer: parameters.float("p1_EER [-]"),
-            p2_eer: parameters.float("p2_EER [-]"),
-            p3_eer: parameters.float("p3_EER [-]"),
-            p4_eer: parameters.float("p4_EER [-]"),
-            p1_p_el_c: parameters.float("p1_P_el_c [1/°C]"),
-            p2_p_el_c: parameters.float("p2_P_el_c [1/°C]"),
-            p3_p_el_c: parameters.float("p3_P_el_c [-]"),
-            p4_p_el_c: parameters.float("p4_P_el_c [1/°C]"),
-            p_el_col_ref: parameters.float("P_el_c_ref [W]"),
-            cp: attributes.float_or("heatpump.hplib_heat_pump.cp", 4200.0),
-        };
-        let source_type = SourceType::of_name(
-            attributes
-                .string("heatpump.source_type")
-                .unwrap_or(if group_id == 1 || group_id == 4 {
-                    "air"
-                } else {
-                    "brine"
-                }),
-        );
-        let delta_t = match attributes
-            .number("heatpump.hplib_heat_pump.delta_t")
-            .unwrap_or(Num::Float(5.0))
-        {
-            Num::Int(value) => DeltaT::int(value),
-            Num::Float(value) => DeltaT::float(value),
-        };
-        let heatpump = HeatPump {
-            params: hplib_params,
-            source_type,
-            delta_t,
-        };
-        let position = config.position_hot_water_storage_in_system.clone();
-        let parallel_storage = position == "PARALLEL";
-        let reads_space_heating_set_temperature =
-            !parallel_storage || config.passive_cooling_with_brine;
-        let m_dot_ref = config.massflow_nominal_secondary_side_in_kg_per_s;
-        let fixed_flow_design_flow = attributes
-            .value("fixed_flow_pump.design_mass_flow_in_kg_per_second")
-            .and_then(|value| value.as_f64());
-        let electrical_input_power_brine_pump_in_watt = attributes
-            .value("electrical_input_power_brine_pump_in_watt")
-            .and_then(|value| value.as_f64())
-            .or(config.electrical_input_power_brine_pump_in_watt)
-            .unwrap_or(0.0);
-        let rod_rated_electrical_power_in_watt = attributes
-            .value("backup_heating_rod.rated_electrical_power_in_watt")
-            .and_then(|value| value.as_f64())
-            .unwrap_or(0.0);
-        let input_index = handover
-            .input_names
-            .iter()
-            .enumerate()
-            .map(|(index, name)| (name.clone(), index))
-            .collect();
-        let output_index = handover
-            .output_names
-            .iter()
-            .enumerate()
-            .map(|(index, name)| (name.clone(), index))
-            .collect();
-        let connected_inputs = handover
-            .input_names
-            .iter()
-            .zip(handover.connected_inputs.iter().copied())
-            .map(|(name, connected)| (name.clone(), connected))
-            .collect();
+        let attributes = &handover.attributes;
+        let group_id = config.i64("group_id")?;
+        let with_domestic_hot_water_preparation = config.bool("with_domestic_hot_water_preparation")?;
+        let passive_cooling_with_brine = config.bool("passive_cooling_with_brine")?;
+        let parallel_storage = config.str("position_hot_water_storage_in_system")? == "PARALLEL";
         Ok(Self {
-            with_domestic_hot_water_preparation: config.with_domestic_hot_water_preparation,
-            passive_cooling_with_brine: config.passive_cooling_with_brine,
+            passive_cooling_with_brine,
             parallel_storage,
-            reads_space_heating_set_temperature,
-            cycling_mode: config.cycling_mode,
-            minimum_running_time_in_seconds: config.minimum_running_time_in_seconds,
-            minimum_idle_time_in_seconds: config.minimum_idle_time_in_seconds,
-            minimum_thermal_output_power_in_watt: config.minimum_thermal_output_power_in_watt,
-            maximal_dhw_supply_temperature_in_celsius: config
-                .maximal_dhw_supply_temperature_in_celsius,
-            m_dot_ref,
-            fixed_flow_design_flow,
-            electrical_input_power_brine_pump_in_watt,
-            specific_heat_capacity_of_primary_fluid: config
-                .specific_heat_capacity_of_primary_fluid,
-            rod_rated_electrical_power_in_watt,
-            heatpump,
-            scop_calibration: ScopCalibration::new(handover.scop_calibration_factors.clone()),
+            cycling_mode: config.bool("cycling_mode")?,
+            minimum_running_time_in_seconds: config.optional_f64("minimum_running_time_in_seconds")?,
+            minimum_idle_time_in_seconds: config.optional_f64("minimum_idle_time_in_seconds")?,
+            minimum_thermal_output_power_in_watt: config.f64("minimum_thermal_output_power_in_watt")?,
+            maximal_dhw_supply_temperature_in_celsius: config.f64("maximal_dhw_supply_temperature_in_celsius")?,
+            m_dot_ref: attributes.optional_f64("m_dot_ref")?,
+            fixed_flow_design_flow: optional_object_value(attributes, "fixed_flow_pump", "design_mass_flow_in_kg_per_second")?,
+            electrical_input_power_brine_pump_in_watt: attributes.f64("electrical_input_power_brine_pump_in_watt")?,
+            specific_heat_capacity_of_primary_fluid: config.optional_f64("specific_heat_capacity_of_primary_fluid")?,
+            rod_rated_electrical_power_in_watt: attributes.f64("backup_heating_rod.rated_electrical_power_in_watt")?,
+            heatpump: heat_pump_from_handover(handover)?,
+            scop_calibration: ScopCalibration::new(scop_calibration_factors(&handover.extra.fields("scop_calibration_factors")?)?),
             seconds_per_timestep: handover.seconds_per_timestep,
-            state: State::from_reader(&attributes, "state."),
-            previous_state: State::from_reader(&attributes, "previous_state."),
+            state: Memento::from_attributes(handover)?,
             calculation_cache: HashMap::new(),
             space_heating_power_range_memo: None,
-            input_names: handover.input_names.clone(),
-            output_names: handover.output_names.clone(),
-            input_index,
-            output_index,
-            connected_inputs,
+            inputs: HeatPumpInputs::bind(handover)?,
+            dhw_inputs: with_domestic_hot_water_preparation.then(|| HeatPumpDhwInputs::bind(handover)).transpose()?,
+            space_heating_set_temperature: (!parallel_storage || passive_cooling_with_brine)
+                .then(|| InputPort::bind(handover, "SetHeatingTemperatureSH"))
+                .transpose()?,
+            outputs: HeatPumpOutputs::bind(handover)?,
+            dhw_outputs: with_domestic_hot_water_preparation.then(|| HeatPumpDhwOutputs::bind(handover)).transpose()?,
+            primary_outputs: GROUPS_WITH_PRIMARY_CIRCUIT
+                .contains(&group_id)
+                .then(|| HeatPumpPrimaryOutputs::bind(handover))
+                .transpose()?,
         })
     }
 
-    /// The state between steps.
-    pub fn state(&self) -> &State {
-        &self.state
-    }
-
-    /// The input names, in the order the twin is called with.
-    pub fn input_names(&self) -> Vec<String> {
-        self.input_names.clone()
-    }
-
-    /// The output names, in the order the step answers with.
-    pub fn output_names(&self) -> Vec<String> {
-        self.output_names.clone()
-    }
-
-    /// `i_save_state`: keep a copy of the state at the start of a time step.
-    pub fn save_state(&mut self) {
-        self.previous_state = self.state.clone();
-    }
-
-    /// `i_restore_state`: restore the state saved at the start of the time step.
-    pub fn restore_state(&mut self) {
-        self.state = self.previous_state.clone();
-    }
-
-    /// The state under the snapshot's dotted paths: `state.*`, `previous_state.*` and the hplib lift.
-    pub fn get_state(&self) -> Vec<(String, Num)> {
-        let mut entries = Vec::new();
-        for (name, value) in self.state.entries() {
-            entries.push((format!("state.{name}"), value));
-        }
-        for (name, value) in self.previous_state.entries() {
-            entries.push((format!("previous_state.{name}"), value));
-        }
-        entries.push((
-            "heatpump.hplib_heat_pump.delta_t".to_string(),
-            if self.heatpump.delta_t.is_int {
-                Num::Int(self.heatpump.delta_t.value as i64)
-            } else {
-                Num::Float(self.heatpump.delta_t.value)
-            },
-        ));
-        entries
-    }
-
-    /// Set the state from a snapshot's dotted paths; paths the twin does not model are ignored.
-    pub fn set_state_entry(&mut self, path: &str, value: Num) {
-        if let Some(name) = path.strip_prefix("state.") {
-            self.state.set_field(name, value);
-        } else if let Some(name) = path.strip_prefix("previous_state.") {
-            self.previous_state.set_field(name, value);
-        } else if path == "heatpump.hplib_heat_pump.delta_t" {
-            self.heatpump.delta_t = match value {
-                Num::Int(value) => DeltaT::int(value),
-                Num::Float(value) => DeltaT::float(value),
-            };
-        }
-    }
-
-    /// One `i_simulate`: the inputs in the hand-over's order in, the outputs in its order out.
-    pub fn simulate(
-        &mut self,
-        _timestep: i64,
-        inputs: &[f64],
-        _force_convergence: bool,
-    ) -> Result<Vec<Option<f64>>, Refusal> {
-        let mut outputs = vec![None; self.output_index.len()];
+    fn simulate(&mut self, _step: Step, inputs: &[f64], outputs: &mut Outputs) -> Result<(), Refusal> {
         let conditions = self.step_conditions(inputs);
         let power_range = self.space_heating_power_range_in_watt(&conditions, inputs)?;
-        self.publish(
-            &mut outputs,
-            "ElectricalPowerAtFullLoadSpaceHeatingInWatt",
-            power_range.full_load_electrical_power_in_watt,
-        );
-        self.publish(
-            &mut outputs,
-            "ElectricalPowerAtMinimumLoadSpaceHeatingInWatt",
-            power_range.minimum_load_electrical_power_in_watt,
-        );
+        outputs.set(self.outputs.electrical_power_at_full_load, power_range.full_load_electrical_power_in_watt);
+        outputs.set(self.outputs.electrical_power_at_minimum_load, power_range.minimum_load_electrical_power_in_watt);
         let timers = RunTimers {
-            time_on_heating_in_seconds: self.state.time_on_heating,
-            time_on_cooling_in_seconds: self.state.time_on_cooling,
-            time_off_in_seconds: self.state.time_off,
+            time_on_heating_in_seconds: self.state.current.time_on_heating,
+            time_on_cooling_in_seconds: self.state.current.time_on_cooling,
+            time_off_in_seconds: self.state.current.time_off,
         };
-        let on_off_space_heating = self.input("OnOffSwitchSH", inputs);
-        let on_off_dhw = if self.with_domestic_hot_water_preparation {
-            self.input("OnOffSwitchDHW", inputs)
-        } else {
-            0.0
+        let on_off_space_heating = self.inputs.on_off_switch_space_heating.value(inputs);
+        let on_off_dhw = match self.dhw_inputs {
+            Some(dhw_inputs) => dhw_inputs.on_off_switch_dhw.value(inputs),
+            None => 0.0,
         };
         let mut on_off = if on_off_dhw != 0.0 {
             on_off_dhw
@@ -973,7 +590,7 @@ impl HeatPumpTwin {
             };
             on_off = on_off_after_minimum_times(
                 on_off,
-                self.state.on_off_previous,
+                self.state.current.on_off_previous,
                 &timers,
                 minimum_running_time_in_seconds,
                 minimum_idle_time_in_seconds,
@@ -985,13 +602,13 @@ impl HeatPumpTwin {
             self.operation_in_mode(on_off, &conditions, &timers, actual_ratio)?;
         let actual_ratio =
             validated_ratio(actual_ratio, "the heat pump's space-heating charge (actual ratio)")?;
-        self.publish(&mut outputs, "ActualPartLoadRatioSh", actual_ratio);
+        outputs.set(self.outputs.actual_part_load_ratio_space_heating, actual_ratio);
         let seconds_per_timestep = self.seconds_per_timestep;
         let published_on_off = published_mode(on_off, actual_ratio);
         let published_timers = RunTimers {
-            time_on_heating_in_seconds: self.state.published_time_on_heating,
-            time_on_cooling_in_seconds: self.state.time_on_cooling,
-            time_off_in_seconds: self.state.published_time_off,
+            time_on_heating_in_seconds: self.state.current.published_time_on_heating,
+            time_on_cooling_in_seconds: self.state.current.time_on_cooling,
+            time_off_in_seconds: self.state.current.published_time_off,
         };
         let control = ModeTrack {
             on_off,
@@ -1002,64 +619,104 @@ impl HeatPumpTwin {
             timers: advanced_run_timers(published_on_off, &published_timers, seconds_per_timestep)?,
         };
         self.publish_operation(
-            &mut outputs,
+            outputs,
             &conditions,
             &operation,
             &control,
             &published,
         )?;
-        Ok(outputs)
+        Ok(())
     }
 
-    /// One input's value, 0.0 when it is not in the call's values.
-    fn input(&self, name: &str, inputs: &[f64]) -> f64 {
-        self.input_index
-            .get(name)
-            .and_then(|index| inputs.get(*index))
-            .copied()
-            .unwrap_or(0.0)
+    fn save_state(&mut self) {
+        self.state.save();
     }
 
-    /// Whether an input is connected.
-    fn connected(&self, name: &str) -> bool {
-        self.connected_inputs.get(name).copied().unwrap_or(false)
+    fn restore_state(&mut self) {
+        self.state.restore();
     }
 
-    /// Set an output by name; a name the component does not have is ignored.
-    fn publish(&self, outputs: &mut [Option<f64>], name: &str, value: f64) {
-        if let Some(index) = self.output_index.get(name) {
-            outputs[*index] = Some(value);
+    fn get_state(&self) -> Vec<(String, StateValue)> {
+        let mut entries = Vec::with_capacity(2 * HeatPumpState::FIELDS.len() + 1);
+        self.state.push_entries(&mut entries);
+        entries.push((DELTA_T_PATH.to_string(), self.heatpump.delta_t.state_value()));
+        entries
+    }
+
+    fn set_state(&mut self, path: &str, value: &StateValue) -> Result<(), Refusal> {
+        if path == DELTA_T_PATH {
+            self.heatpump.delta_t = DeltaT::of_state_value(value, path)?;
+            return Ok(());
         }
+        self.state.set(path, value)?;
+        Ok(())
     }
+}
 
+/// The machine the hand-over describes: hplib's parameter row, the source type and the lift hplib starts with.
+fn heat_pump_from_handover(handover: &Handover) -> Result<HeatPump, Refusal> {
+    let attributes = &handover.attributes;
+    let parameters = handover.extra.fields("hplib_parameters")?;
+    let params = HplibParams {
+        group_id: parameters.f64("Group")?,
+        p1_p_el_h: parameters.f64_or_nan("p1_P_el_h [1/°C]")?,
+        p2_p_el_h: parameters.f64_or_nan("p2_P_el_h [1/°C]")?,
+        p3_p_el_h: parameters.f64_or_nan("p3_P_el_h [-]")?,
+        p4_p_el_h: parameters.f64_or_nan("p4_P_el_h [1/°C]")?,
+        p1_cop: parameters.f64_or_nan("p1_COP [-]")?,
+        p2_cop: parameters.f64_or_nan("p2_COP [-]")?,
+        p3_cop: parameters.f64_or_nan("p3_COP [-]")?,
+        p4_cop: parameters.f64_or_nan("p4_COP [-]")?,
+        p_el_ref: parameters.f64_or_nan("P_el_h_ref [W]")?,
+        p_th_ref: parameters.f64_or_nan("P_th_h_ref [W]")?,
+        p1_eer: parameters.f64_or_nan("p1_EER [-]")?,
+        p2_eer: parameters.f64_or_nan("p2_EER [-]")?,
+        p3_eer: parameters.f64_or_nan("p3_EER [-]")?,
+        p4_eer: parameters.f64_or_nan("p4_EER [-]")?,
+        p1_p_el_c: parameters.f64_or_nan("p1_P_el_c [1/°C]")?,
+        p2_p_el_c: parameters.f64_or_nan("p2_P_el_c [1/°C]")?,
+        p3_p_el_c: parameters.f64_or_nan("p3_P_el_c [-]")?,
+        p4_p_el_c: parameters.f64_or_nan("p4_P_el_c [1/°C]")?,
+        p_el_col_ref: parameters.f64_or_nan("P_el_c_ref [W]")?,
+        cp: attributes.f64("heatpump.hplib_heat_pump.cp")?,
+    };
+    Ok(HeatPump {
+        params,
+        source_type: SourceType::of_name(attributes.str("heatpump.source_type")?)?,
+        delta_t: DeltaT::of_json(attributes.value(DELTA_T_PATH)?, DELTA_T_PATH)?,
+    })
+}
+
+/// The SCOP calibration factors by application (`W35`, `W55`); empty for a machine without a stated SCOP.
+fn scop_calibration_factors(factors: &Fields) -> Result<Vec<(String, f64)>, Refusal> {
+    factors.entries().map(|(application, _)| Ok((application.clone(), factors.f64(application)?))).collect()
+}
+
+/// A number on an optional sub-object of the component: `Some` under `object.field`, `None` where the snapshot
+/// holds the object itself as `null` (Python's `None`).
+fn optional_object_value(attributes: &Fields, object: &str, field: &str) -> Result<Option<f64>, Refusal> {
+    let path = format!("{object}.{field}");
+    if attributes.contains(&path) {
+        return attributes.f64(&path).map(Some);
+    }
+    match attributes.value(object)? {
+        serde_json::Value::Null => Ok(None),
+        other => Err(Refusal::value_error(format!("The hand-over holds {object} as {other}, without {path}."))),
+    }
+}
+
+impl HeatPumpTwin {
     /// The temperatures the heat pump reads in this step.
     fn step_conditions(&self, inputs: &[f64]) -> StepConditions {
         StepConditions {
-            source_temperature_in_celsius: self.input("TemperatureInputPrimary", inputs),
-            ambient_temperature_in_celsius: self.input("TemperatureAmbient", inputs),
-            space_heating_return_temperature_in_celsius: self
-                .input("TemperatureInputSecondarySH", inputs),
-            hot_water_return_temperature_in_celsius: if self
-                .with_domestic_hot_water_preparation
-            {
-                self.input("TemperatureInputSecondaryDHW", inputs)
-            } else {
-                0.0
-            },
-            space_heating_set_temperature_in_celsius: if self
-                .reads_space_heating_set_temperature
-            {
-                Some(self.input("SetHeatingTemperatureSH", inputs))
-            } else {
-                None
-            },
-            hot_water_supply_set_temperature_in_celsius: if self
-                .with_domestic_hot_water_preparation
-            {
-                Some(self.input("SupplyTemperatureSetForDHWInCelsius", inputs))
-            } else {
-                None
-            },
+            source_temperature_in_celsius: self.inputs.t_in_primary.value(inputs),
+            ambient_temperature_in_celsius: self.inputs.t_amb.value(inputs),
+            space_heating_return_temperature_in_celsius: self.inputs.t_in_secondary_space_heating.value(inputs),
+            hot_water_return_temperature_in_celsius: self.dhw_inputs.map_or(0.0, |dhw_inputs| dhw_inputs.t_in_secondary_dhw.value(inputs)),
+            space_heating_set_temperature_in_celsius: self.space_heating_set_temperature.map(|port| port.value(inputs)),
+            hot_water_supply_set_temperature_in_celsius: self
+                .dhw_inputs
+                .map(|dhw_inputs| dhw_inputs.supply_temperature_set_for_dhw_in_celsius.value(inputs)),
         }
     }
 
@@ -1069,13 +726,8 @@ impl HeatPumpTwin {
         conditions: &StepConditions,
         inputs: &[f64],
     ) -> Result<SpaceHeatingPowerRange, Refusal> {
-        let start_temperature_in_celsius = if self.connected(
-            "SpaceHeatingStorageTemperatureAtStartOfStepInCelsius",
-        ) {
-            self.input(
-                "SpaceHeatingStorageTemperatureAtStartOfStepInCelsius",
-                inputs,
-            )
+        let start_temperature_in_celsius = if self.inputs.space_heating_storage_start_temperature.is_connected() {
+            self.inputs.space_heating_storage_start_temperature.value(inputs)
         } else {
             conditions.space_heating_return_temperature_in_celsius
         };
@@ -1175,11 +827,11 @@ impl HeatPumpTwin {
         on_off_space_heating: f64,
     ) -> Result<f64, Refusal> {
         if on_off == 1.0 && on_off_space_heating == 1.0 {
-            if !self.connected("RequestedPartLoadRatioSh") {
+            if !self.inputs.requested_part_load_ratio_space_heating.is_connected() {
                 return Ok(1.0);
             }
             return validated_ratio(
-                self.input("RequestedPartLoadRatioSh", inputs),
+                self.inputs.requested_part_load_ratio_space_heating.value(inputs),
                 "the heat pump's space-heating charge",
             );
         }
@@ -1285,13 +937,13 @@ impl HeatPumpTwin {
         let Some(set_temperature_in_celsius) =
             conditions.space_heating_set_temperature_in_celsius
         else {
-            return Err(Refusal::named(
+            return Err(Refusal::new(
                 "AssertionError",
                 "the fixed-flow modes read the space-heating set temperature",
             ));
         };
         let Some(design_mass_flow_in_kg_per_second) = self.fixed_flow_design_flow else {
-            return Err(Refusal::named(
+            return Err(Refusal::new(
                 "AssertionError",
                 "the fixed-flow modes require a nominal flow, checked when built",
             ));
@@ -1352,7 +1004,7 @@ impl HeatPumpTwin {
         let Some(set_supply_in_celsius) =
             conditions.hot_water_supply_set_temperature_in_celsius
         else {
-            return Err(Refusal::named(
+            return Err(Refusal::new(
                 "AssertionError",
                 "a hot-water step reads the hot-water set temperature",
             ));
@@ -1386,7 +1038,7 @@ impl HeatPumpTwin {
         timers: &RunTimers,
     ) -> Result<HeatPumpOperation, Refusal> {
         let Some(design_mass_flow_in_kg_per_second) = self.fixed_flow_design_flow else {
-            return Err(Refusal::named(
+            return Err(Refusal::new(
                 "AssertionError",
                 "the fixed-flow modes require a nominal flow, checked when built",
             ));
@@ -1409,7 +1061,7 @@ impl HeatPumpTwin {
         let Some(set_supply_in_celsius) =
             conditions.hot_water_supply_set_temperature_in_celsius
         else {
-            return Err(Refusal::named(
+            return Err(Refusal::new(
                 "AssertionError",
                 "a hot-water step reads the hot-water set temperature",
             ));
@@ -1444,13 +1096,15 @@ impl HeatPumpTwin {
         let Some(set_temperature_in_celsius) =
             conditions.space_heating_set_temperature_in_celsius
         else {
-            return Err(Refusal::named(
+            return Err(Refusal::new(
                 "AssertionError",
                 "passive cooling reads the space-heating set temperature",
             ));
         };
         let return_in_celsius = conditions.space_heating_return_temperature_in_celsius;
-        let mass_flow_in_kg_per_second = self.m_dot_ref;
+        let Some(mass_flow_in_kg_per_second) = self.m_dot_ref else {
+            return Err(Refusal::new("TypeError", "passive cooling circulates the nominal flow m_dot_ref, which is None"));
+        };
         let mut lift_in_kelvin = py_min(
             return_in_celsius - set_temperature_in_celsius,
             NOMINAL_LIFT_IN_KELVIN,
@@ -1605,243 +1259,93 @@ impl HeatPumpTwin {
     /// Publish the step's circuits, powers, energies, totals and counters, and store them in the state.
     fn publish_operation(
         &mut self,
-        outputs: &mut [Option<f64>],
+        outputs: &mut Outputs,
         conditions: &StepConditions,
         operation: &HeatPumpOperation,
         control: &ModeTrack,
         published: &ModeTrack,
     ) -> Result<(), Refusal> {
-        let totals = stepped_energy_totals(operation, &self.state, self.seconds_per_timestep);
-        let counters = switch_counters(published.on_off, &self.state);
-        if matches!(
-            self.heatpump.group_id() as i64,
-            2 | 3 | 5 | 6
-        ) {
-            self.publish_primary_side(outputs, published.on_off, conditions, operation)?;
+        let totals = stepped_energy_totals(operation, &self.state.current, self.seconds_per_timestep);
+        let counters = switch_counters(published.on_off, &self.state.current);
+        if let Some(primary) = self.primary_outputs {
+            self.publish_primary_side(outputs, primary, published.on_off, conditions, operation)?;
         }
-        self.publish(
-            outputs,
-            "ThermalOutputPowerSH",
-            operation.thermal_power_space_heating_in_watt,
-        );
-        self.publish(
-            outputs,
-            "ThermalOutputPowerTotalHeatpump",
-            operation.total_thermal_power_in_watt(),
-        );
-        self.publish(
-            outputs,
-            "ElectricalInputPowerSH",
-            operation.electrical_power_space_heating_in_watt,
-        );
-        self.publish(
-            outputs,
-            "ElectricalInputPowerForCooling",
-            operation.electrical_power_cooling_in_watt,
-        );
-        self.publish(
-            outputs,
-            "ElectricalInputPowerBrinePump",
-            operation.electrical_power_brine_pump_in_watt,
-        );
-        self.publish(
-            outputs,
-            "ElectricalInputPowerHeatingRod",
-            operation.electrical_power_heating_rod_in_watt,
-        );
-        self.publish(
-            outputs,
-            "ElectricalInputPowerTotalHeatpump",
-            operation.total_electrical_power_in_watt(),
-        );
-        self.publish(outputs, "COP", operation.cop);
-        self.publish(outputs, "EER", operation.eer);
-        self.publish(outputs, "OnOffStateHeatpump", published.on_off);
-        self.publish(
-            outputs,
-            "TemperatureInputSH",
-            conditions.space_heating_return_temperature_in_celsius,
-        );
-        self.publish(
-            outputs,
-            "TemperatureOutputSH",
-            operation.outlet_temperature_space_heating_in_celsius,
-        );
-        self.publish(
-            outputs,
-            "MassFlowOutputSH",
-            operation.mass_flow_space_heating_in_kg_per_second,
-        );
-        self.publish(
-            outputs,
-            "TimeOnHeating",
-            published.timers.time_on_heating_in_seconds as f64,
-        );
-        self.publish(
-            outputs,
-            "TimeOnCooling",
-            published.timers.time_on_cooling_in_seconds as f64,
-        );
-        self.publish(outputs, "TimeOff", published.timers.time_off_in_seconds as f64);
-        self.publish(
-            outputs,
-            "ThermalPowerInputFromEnvironment",
-            operation.thermal_power_from_environment_in_watt(),
-        );
-        self.publish(
-            outputs,
-            "HeatFromAmbientInWatt",
-            operation.heat_from_ambient_in_watt(),
-        );
-        self.publish(
-            outputs,
-            "HeatToAmbientInWatt",
-            operation.heat_to_ambient_in_watt(),
-        );
-        self.publish(
-            outputs,
-            "ElectricityLostInWatt",
-            operation.electricity_lost_in_watt(),
-        );
-        self.publish(
-            outputs,
-            "ThermalPowerDeliveredForSpaceHeating",
-            py_max(operation.thermal_power_space_heating_in_watt, 0.0),
-        );
-        self.publish(
-            outputs,
-            "ThermalPowerDrawnForCooling",
-            py_max(-operation.thermal_power_space_heating_in_watt, 0.0),
-        );
-        self.publish(
-            outputs,
-            "ThermalEnergyTotal",
-            totals.thermal_total_in_watt_hour,
-        );
-        self.publish(
-            outputs,
-            "ThermalEnergySH",
-            totals.thermal_space_heating_in_watt_hour,
-        );
-        self.publish(
-            outputs,
-            "ElectricalEnergyTotal",
-            totals.electrical_total_in_watt_hour,
-        );
-        self.publish(
-            outputs,
-            "ElectricalEnergySH",
-            totals.electrical_space_heating_in_watt_hour,
-        );
-        self.publish(
-            outputs,
-            "CumulativeThermalEnergyTotal",
-            totals.cumulative_thermal_total_in_watt_hour,
-        );
-        self.publish(
-            outputs,
-            "CumulativeThermalEnergySH",
-            totals.cumulative_thermal_space_heating_in_watt_hour,
-        );
-        self.publish(
-            outputs,
-            "CumulativeElectricalEnergyTotal",
-            totals.cumulative_electrical_total_in_watt_hour,
-        );
-        self.publish(
-            outputs,
-            "CumulativeElectricalEnergySH",
-            totals.cumulative_electrical_space_heating_in_watt_hour,
-        );
-        self.publish(outputs, "CounterOnOff", counters.on_off as f64);
-        self.publish(
-            outputs,
-            "DeltaTHeatpumpSecondarySide",
-            self.heatpump.delta_t.value,
-        );
-        if self.with_domestic_hot_water_preparation {
-            self.publish(
-                outputs,
-                "ThermalOutputPowerDHW",
-                operation.thermal_power_hot_water_in_watt,
-            );
-            self.publish(
-                outputs,
-                "ElectricalInputPowerDHW",
-                operation.electrical_power_hot_water_in_watt,
-            );
-            self.publish(
-                outputs,
-                "TemperatureInputDHW",
-                conditions.hot_water_return_temperature_in_celsius,
-            );
-            self.publish(
-                outputs,
-                "TemperatureOutputDHW",
-                operation.outlet_temperature_hot_water_in_celsius,
-            );
-            self.publish(
-                outputs,
-                "MassFlowOutputDHW",
-                operation.mass_flow_hot_water_in_kg_per_second,
-            );
-            self.publish(
-                outputs,
-                "ThermalEnergyDHW",
-                totals.thermal_hot_water_in_watt_hour,
-            );
-            self.publish(
-                outputs,
-                "ElectricalEnergyDHW",
-                totals.electrical_hot_water_in_watt_hour,
-            );
-            self.publish(
-                outputs,
-                "CumulativeThermalEnergyDHW",
-                totals.cumulative_thermal_hot_water_in_watt_hour,
-            );
-            self.publish(
-                outputs,
-                "CumulativeElectricalEnergyDHW",
-                totals.cumulative_electrical_hot_water_in_watt_hour,
-            );
-            self.publish(outputs, "CounterSwitchToDHW", counters.hot_water as f64);
-            self.publish(
-                outputs,
-                "CounterSwitchToSH",
-                counters.space_heating as f64,
-            );
+        outputs.set(self.outputs.p_th_space_heating, operation.thermal_power_space_heating_in_watt);
+        outputs.set(self.outputs.p_th_tot, operation.total_thermal_power_in_watt());
+        outputs.set(self.outputs.p_el_space_heating, operation.electrical_power_space_heating_in_watt);
+        outputs.set(self.outputs.p_el_cooling, operation.electrical_power_cooling_in_watt);
+        outputs.set(self.outputs.p_el_brine_pump, operation.electrical_power_brine_pump_in_watt);
+        outputs.set(self.outputs.p_el_heating_rod, operation.electrical_power_heating_rod_in_watt);
+        outputs.set(self.outputs.p_el_tot, operation.total_electrical_power_in_watt());
+        outputs.set(self.outputs.cop, operation.cop);
+        outputs.set(self.outputs.eer, operation.eer);
+        outputs.set(self.outputs.heatpump_state, published.on_off);
+        outputs.set(self.outputs.t_in_space_heating, conditions.space_heating_return_temperature_in_celsius);
+        outputs.set(self.outputs.t_out_space_heating, operation.outlet_temperature_space_heating_in_celsius);
+        outputs.set(self.outputs.m_dot_space_heating, operation.mass_flow_space_heating_in_kg_per_second);
+        outputs.set(self.outputs.time_on_heating, published.timers.time_on_heating_in_seconds as f64);
+        outputs.set(self.outputs.time_on_cooling, published.timers.time_on_cooling_in_seconds as f64);
+        outputs.set(self.outputs.time_off, published.timers.time_off_in_seconds as f64);
+        outputs.set(self.outputs.thermal_power_from_environment, operation.thermal_power_from_environment_in_watt());
+        outputs.set(self.outputs.heat_from_ambient, operation.heat_from_ambient_in_watt());
+        outputs.set(self.outputs.heat_to_ambient, operation.heat_to_ambient_in_watt());
+        outputs.set(self.outputs.electricity_lost, operation.electricity_lost_in_watt());
+        outputs.set(self.outputs.thermal_power_delivered_for_space_heating, py_max(operation.thermal_power_space_heating_in_watt, 0.0));
+        outputs.set(self.outputs.thermal_power_drawn_for_cooling, py_max(-operation.thermal_power_space_heating_in_watt, 0.0));
+        outputs.set(self.outputs.thermal_energy_hp_tot, totals.thermal_total_in_watt_hour);
+        outputs.set(self.outputs.thermal_energy_hp_space_heating, totals.thermal_space_heating_in_watt_hour);
+        outputs.set(self.outputs.electrical_energy_hp_tot, totals.electrical_total_in_watt_hour);
+        outputs.set(self.outputs.electrical_energy_hp_space_heating, totals.electrical_space_heating_in_watt_hour);
+        outputs.set(self.outputs.cumulative_hp_thermal_energy_tot, totals.cumulative_thermal_total_in_watt_hour);
+        outputs.set(self.outputs.cumulative_hp_thermal_energy_space_heating, totals.cumulative_thermal_space_heating_in_watt_hour);
+        outputs.set(self.outputs.cumulative_hp_electrical_energy_tot, totals.cumulative_electrical_total_in_watt_hour);
+        outputs.set(self.outputs.cumulative_hp_electrical_energy_space_heating, totals.cumulative_electrical_space_heating_in_watt_hour);
+        outputs.set(self.outputs.counter_on_off, counters.on_off as f64);
+        outputs.set(self.outputs.delta_t_hp_secondary_side, self.heatpump.delta_t.value);
+        if let Some(dhw) = self.dhw_outputs {
+            outputs.set(dhw.p_th_dhw, operation.thermal_power_hot_water_in_watt);
+            outputs.set(dhw.p_el_dhw, operation.electrical_power_hot_water_in_watt);
+            outputs.set(dhw.t_in_dhw, conditions.hot_water_return_temperature_in_celsius);
+            outputs.set(dhw.t_out_dhw, operation.outlet_temperature_hot_water_in_celsius);
+            outputs.set(dhw.m_dot_dhw, operation.mass_flow_hot_water_in_kg_per_second);
+            outputs.set(dhw.thermal_energy_hp_dhw, totals.thermal_hot_water_in_watt_hour);
+            outputs.set(dhw.electrical_energy_hp_dhw, totals.electrical_hot_water_in_watt_hour);
+            outputs.set(dhw.cumulative_hp_thermal_energy_dhw, totals.cumulative_thermal_hot_water_in_watt_hour);
+            outputs.set(dhw.cumulative_hp_electrical_energy_dhw, totals.cumulative_electrical_hot_water_in_watt_hour);
+            outputs.set(dhw.counter_switch_dhw, counters.hot_water as f64);
+            outputs.set(dhw.counter_switch_space_heating, counters.space_heating as f64);
         }
-        self.state.time_on_heating = control.timers.time_on_heating_in_seconds;
-        self.state.time_on_cooling = control.timers.time_on_cooling_in_seconds;
-        self.state.time_off = control.timers.time_off_in_seconds;
-        self.state.on_off_previous = control.on_off;
-        self.state.published_time_on_heating = published.timers.time_on_heating_in_seconds;
-        self.state.published_time_off = published.timers.time_off_in_seconds;
-        self.state.published_on_off_previous = published.on_off;
-        self.state.cumulative_thermal_energy_tot_in_watt_hour =
+        self.state.current.time_on_heating = control.timers.time_on_heating_in_seconds;
+        self.state.current.time_on_cooling = control.timers.time_on_cooling_in_seconds;
+        self.state.current.time_off = control.timers.time_off_in_seconds;
+        self.state.current.on_off_previous = control.on_off;
+        self.state.current.published_time_on_heating = published.timers.time_on_heating_in_seconds;
+        self.state.current.published_time_off = published.timers.time_off_in_seconds;
+        self.state.current.published_on_off_previous = published.on_off;
+        self.state.current.cumulative_thermal_energy_tot_in_watt_hour =
             totals.cumulative_thermal_total_in_watt_hour;
-        self.state.cumulative_thermal_energy_space_heating_in_watt_hour =
+        self.state.current.cumulative_thermal_energy_space_heating_in_watt_hour =
             totals.cumulative_thermal_space_heating_in_watt_hour;
-        self.state.cumulative_thermal_energy_dhw_in_watt_hour =
+        self.state.current.cumulative_thermal_energy_dhw_in_watt_hour =
             totals.cumulative_thermal_hot_water_in_watt_hour;
-        self.state.cumulative_electrical_energy_tot_in_watt_hour =
+        self.state.current.cumulative_electrical_energy_tot_in_watt_hour =
             totals.cumulative_electrical_total_in_watt_hour;
-        self.state.cumulative_electrical_energy_space_heating_in_watt_hour =
+        self.state.current.cumulative_electrical_energy_space_heating_in_watt_hour =
             totals.cumulative_electrical_space_heating_in_watt_hour;
-        self.state.cumulative_electrical_energy_dhw_in_watt_hour =
+        self.state.current.cumulative_electrical_energy_dhw_in_watt_hour =
             totals.cumulative_electrical_hot_water_in_watt_hour;
-        self.state.counter_switch_space_heating = counters.space_heating;
-        self.state.counter_switch_dhw = counters.hot_water;
-        self.state.counter_onoff = counters.on_off;
-        self.state.delta_t_secondary_side = self.heatpump.delta_t.value;
+        self.state.current.counter_switch_space_heating = counters.space_heating;
+        self.state.current.counter_switch_dhw = counters.hot_water;
+        self.state.current.counter_onoff = counters.on_off;
+        self.state.current.delta_t_secondary_side = self.heatpump.delta_t.value;
         Ok(())
     }
 
     /// Publish the brine or water source circuit of a machine with a primary circuit of its own.
     fn publish_primary_side(
         &mut self,
-        outputs: &mut [Option<f64>],
+        outputs: &mut Outputs,
+        primary: HeatPumpPrimaryOutputs,
         on_off: f64,
         conditions: &StepConditions,
         operation: &HeatPumpOperation,
@@ -1863,19 +1367,11 @@ impl HeatPumpTwin {
         }
         let t_out_primary =
             conditions.source_temperature_in_celsius - temperature_difference_primary_side;
-        self.state.delta_t_primary_side = temperature_difference_primary_side;
-        self.publish(outputs, "MassflowPrimarySide", m_dot_water_primary);
-        self.publish(
-            outputs,
-            "BrineTemperaturePrimaryIn",
-            conditions.source_temperature_in_celsius,
-        );
-        self.publish(outputs, "BrineTemperaturePrimaryOut", t_out_primary);
-        self.publish(
-            outputs,
-            "DeltaTHeatpumpPrimarySide",
-            temperature_difference_primary_side,
-        );
+        self.state.current.delta_t_primary_side = temperature_difference_primary_side;
+        outputs.set(primary.m_dot_water_primary, m_dot_water_primary);
+        outputs.set(primary.temp_brine_primary_side_in, conditions.source_temperature_in_celsius);
+        outputs.set(primary.temp_brine_primary_side_out, t_out_primary);
+        outputs.set(primary.temperature_difference_primary_side, temperature_difference_primary_side);
         Ok(())
     }
 }
@@ -1962,8 +1458,8 @@ pub fn minimum_load_electrical_power_in_watt(
         return Err(Refusal::value_error(format!(
             "The heat pump's full-load electricity and minimum thermal power must not be negative, got {} W and \
              {} W.",
-            hydronics::python_float_repr(full_load_electrical_power_in_watt),
-            hydronics::python_float_repr(minimum_thermal_power_in_watt)
+            py_float_repr(full_load_electrical_power_in_watt),
+            py_float_repr(minimum_thermal_power_in_watt)
         )));
     }
     if full_load_thermal_power_in_watt <= 0.0 {
@@ -1985,8 +1481,8 @@ pub fn active_cooling_electrical_power_in_watt(
         return Err(Refusal::value_error(format!(
             "An actively cooling heat pump needs an energy efficiency ratio above 0 to book its electricity, got \
              {} for a thermal power of {} W.",
-            hydronics::python_float_repr(eer),
-            hydronics::python_float_repr(thermal_power_in_watt)
+            py_float_repr(eer),
+            py_float_repr(thermal_power_in_watt)
         )));
     }
     Ok(-thermal_power_in_watt / eer)
@@ -2056,8 +1552,8 @@ pub fn backup_heating_rod_heating(
         return Err(Refusal::value_error(format!(
             "A running compressor needs a coefficient of performance above 0 to book its electricity, got {} for \
              {} W of heat.",
-            hydronics::python_float_repr(compressor_cop),
-            hydronics::python_float_repr(compressor_heat_in_watt)
+            py_float_repr(compressor_cop),
+            py_float_repr(compressor_heat_in_watt)
         )));
     }
     Ok(RodAssistedHeating {
@@ -2114,7 +1610,7 @@ pub fn fixed_flow_operating_point(
 /// The step's thermal and electrical energies in Wh and the running totals after the step.
 pub fn stepped_energy_totals(
     operation: &HeatPumpOperation,
-    state: &State,
+    state: &HeatPumpState,
     seconds_per_timestep: i64,
 ) -> HeatPumpEnergyTotals {
     let seconds_per_hour = hydronics::JOULES_PER_WATT_HOUR;
@@ -2159,7 +1655,7 @@ pub fn stepped_energy_totals(
 }
 
 /// The space-heating, hot-water and on/off switch counters after a step, on the published track.
-pub fn switch_counters(on_off: f64, state: &State) -> HeatPumpSwitchCounters {
+pub fn switch_counters(on_off: f64, state: &HeatPumpState) -> HeatPumpSwitchCounters {
     let previous = state.published_on_off_previous;
     HeatPumpSwitchCounters {
         space_heating: state.counter_switch_space_heating
@@ -2174,7 +1670,7 @@ fn validated_ratio(value: f64, name: &str) -> Result<f64, Refusal> {
     if value.is_nan() || value < 0.0 || value > 1.0 {
         return Err(Refusal::value_error(format!(
             "{name}: a part-load ratio is a fraction from 0 to 1, not {}.",
-            hydronics::python_float_repr(value)
+            py_float_repr(value)
         )));
     }
     Ok(value)
@@ -2186,7 +1682,7 @@ mod tests {
 
     fn example_twin() -> HeatPumpTwin {
         let handover =
-            crate::handover::Handover::parse(include_str!("../tests/handover_example.json"))
+            Handover::parse(include_str!("../../hisim-twin/tests/handover_example.json"))
                 .expect("the example hand-over parses");
         HeatPumpTwin::from_handover(&handover).expect("the example twin builds")
     }
@@ -2271,49 +1767,35 @@ mod tests {
         assert_eq!(twin.calculation_cache.len(), 2);
     }
 
+    /// The lift lives on hplib's object, outside the state dataclass: a save or restore that touched it would
+    /// change every pass after the first.
     #[test]
-    fn save_and_restore_copy_the_state_and_leave_the_lift_alone() {
+    fn save_and_restore_leave_the_lift_alone() {
         let mut twin = example_twin();
-        let before = twin.state().clone();
-        twin.state.time_on_heating = 900;
-        twin.state.counter_onoff = 3;
+        twin.state.current.time_on_heating = 900;
         twin.heatpump.delta_t = DeltaT::float(4.5);
         twin.save_state();
-        twin.state.time_on_heating = 1800;
+        twin.state.current.time_on_heating = 1800;
+        twin.heatpump.delta_t = DeltaT::float(3.0);
         twin.restore_state();
-        assert_eq!(twin.state(), &before_with(&before, 900, 3));
-        assert_eq!(twin.heatpump.delta_t.value, 4.5);
+        assert_eq!(twin.state.current.time_on_heating, 900);
+        assert_eq!(twin.heatpump.delta_t, DeltaT::float(3.0));
     }
 
-    fn before_with(before: &State, time_on_heating: i64, counter_onoff: i64) -> State {
-        let mut state = before.clone();
-        state.time_on_heating = time_on_heating;
-        state.counter_onoff = counter_onoff;
-        state
-    }
-
+    /// The snapshot must keep Python's kinds: the lift starts as the int 5 and becomes a float once a step sets it.
     #[test]
-    fn the_state_paths_hold_pythons_types() {
+    fn the_state_paths_hold_pythons_kinds() {
         let mut twin = example_twin();
-        let entries = twin.get_state();
-        let entry = |path: &str| {
-            entries
-                .iter()
-                .find(|(name, _)| name == path)
-                .map(|(_, value)| *value)
-                .unwrap_or(Num::Float(f64::NAN))
+        let entry = |twin: &HeatPumpTwin, path: &str| {
+            twin.get_state().into_iter().find(|(name, _)| name == path).map(|(_, value)| value)
         };
-        assert_eq!(entry("state.time_on_heating"), Num::Int(0));
-        assert_eq!(entry("state.on_off_previous"), Num::Float(0.0));
-        assert_eq!(
-            entry("heatpump.hplib_heat_pump.delta_t"),
-            Num::Int(5),
-            "the lift starts as Python's int 5"
-        );
-        twin.set_state_entry("state.time_on_heating", Num::Int(600));
-        twin.set_state_entry("heatpump.hplib_heat_pump.delta_t", Num::Float(4.0));
-        twin.set_state_entry("state.unknown_field", Num::Int(1));
-        assert_eq!(twin.state().time_on_heating, 600);
+        assert_eq!(entry(&twin, "state.time_on_heating"), Some(StateValue::Int(0)));
+        assert_eq!(entry(&twin, "state.on_off_previous"), Some(StateValue::Float(0.0)));
+        assert_eq!(entry(&twin, DELTA_T_PATH), Some(StateValue::Int(5)));
+        twin.set_state("state.time_on_heating", &StateValue::Int(600)).expect("an int field");
+        twin.set_state(DELTA_T_PATH, &StateValue::Float(4.0)).expect("a number");
+        twin.set_state("state.unknown_field", &StateValue::Int(1)).expect("ignored");
+        assert_eq!(twin.state.current.time_on_heating, 600);
         assert_eq!(twin.heatpump.delta_t, DeltaT::float(4.0));
     }
 
@@ -2358,13 +1840,13 @@ mod tests {
         // np.interp through the two SCOP anchors.
         let x0 = SCOP_ANCHOR_W35_IN_CELSIUS;
         let x1 = SCOP_ANCHOR_W55_IN_CELSIUS;
-        assert_eq!(interp2(x0, x0, x1, 2.0, 3.0), 2.0);
-        assert_eq!(interp2(x1, x0, x1, 2.0, 3.0), 3.0);
-        assert_eq!(interp2(x0 - 1.0, x0, x1, 2.0, 3.0), 2.0);
-        assert_eq!(interp2(x1 + 1.0, x0, x1, 2.0, 3.0), 3.0);
-        let middle = interp2((x0 + x1) / 2.0, x0, x1, 2.0, 3.0);
+        assert_eq!(np_interp_two_points(x0, x0, x1, 2.0, 3.0), 2.0);
+        assert_eq!(np_interp_two_points(x1, x0, x1, 2.0, 3.0), 3.0);
+        assert_eq!(np_interp_two_points(x0 - 1.0, x0, x1, 2.0, 3.0), 2.0);
+        assert_eq!(np_interp_two_points(x1 + 1.0, x0, x1, 2.0, 3.0), 3.0);
+        let middle = np_interp_two_points((x0 + x1) / 2.0, x0, x1, 2.0, 3.0);
         assert!((middle - 2.5).abs() < 1e-15);
-        assert!(interp2(f64::NAN, x0, x1, 2.0, 3.0).is_nan());
+        assert!(np_interp_two_points(f64::NAN, x0, x1, 2.0, 3.0).is_nan());
     }
 
     #[test]

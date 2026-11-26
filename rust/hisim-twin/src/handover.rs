@@ -1,0 +1,250 @@
+//! The hand-over a twin is built from, as `hisim.rust_engine.twins.TwinSpec.handover` writes it.
+//!
+//! The hand-over is strict JSON: Python writes a NaN or an infinity as `null`. Every value is read through
+//! [`Fields`], whose readers fail with the value's path when it is missing or of the wrong type, so a twin never
+//! computes with a default that hides a renamed configuration field.
+
+use std::collections::BTreeMap;
+
+use serde::Deserialize;
+use serde_json::{Map, Value};
+
+use crate::refusal::Refusal;
+use crate::state::Kind;
+
+/// One component's hand-over.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Handover {
+    /// The twin's registered name, such as `heat_pump`.
+    pub twin: String,
+    /// The mirrored Python class, `module.ClassName`.
+    #[serde(rename = "class")]
+    pub class_path: String,
+    /// The component's name in the simulation.
+    pub component_name: String,
+    /// The configuration's Python class, `module.ClassName`.
+    pub config_class: String,
+    /// The configuration, by field name.
+    pub config: Fields,
+    /// The simulation's step length, in s.
+    pub seconds_per_timestep: i64,
+    /// The input names, in the order `simulate` receives the values.
+    pub input_names: Vec<String>,
+    /// Whether each input, in the same order, is connected to an output.
+    pub connected_inputs: Vec<bool>,
+    /// The output names, in the order `simulate` answers.
+    pub output_names: Vec<String>,
+    /// The component's scalar attributes after `__init__`, by dotted path.
+    pub attributes: Fields,
+    /// The state paths beyond `state.*` and `previous_state.*` the twin must model.
+    pub state_paths: Vec<String>,
+    /// The kind of every state path, as Python declares it.
+    pub state_types: BTreeMap<String, Kind>,
+    /// What the class adds to the common hand-over, such as hplib's parameter row.
+    #[serde(flatten)]
+    pub extra: Fields,
+}
+
+impl Handover {
+    /// Parse a hand-over's JSON text.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal if the text is not a hand-over, or if its port lists disagree in length.
+    pub fn parse(json: &str) -> Result<Self, Refusal> {
+        let handover: Handover = serde_json::from_str(json)
+            .map_err(|error| Refusal::value_error(format!("The hand-over is not readable: {error}.")))?;
+        if handover.connected_inputs.len() != handover.input_names.len() {
+            return Err(Refusal::value_error(format!(
+                "The hand-over of {} names {} inputs but says for {} whether they are connected.",
+                handover.component_name,
+                handover.input_names.len(),
+                handover.connected_inputs.len()
+            )));
+        }
+        Ok(handover)
+    }
+
+    /// Check that the hand-over declares each of a record's state paths with the kind the record holds it in.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal naming the first path that is missing or has another kind; a Python field
+    /// re-annotated from int to float then fails at construction instead of drifting in the last bits.
+    pub fn check_state_kinds(&self, prefix: &str, fields: &[(&str, Kind)]) -> Result<(), Refusal> {
+        for (name, kind) in fields {
+            let path = format!("{prefix}{name}");
+            match self.state_types.get(&path) {
+                Some(declared) if declared == kind => {}
+                declared => {
+                    return Err(Refusal::value_error(format!(
+                        "The twin holds {path} as {kind:?}, but the hand-over declares it as {declared:?}."
+                    )))
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A JSON object of the hand-over (the configuration, the attributes, an extra), read by key.
+///
+/// A key is the dotted path for the attributes (`state.time_on_heating`) and the field name for the configuration.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(transparent)]
+pub struct Fields(Map<String, Value>);
+
+impl Fields {
+    /// The raw value under a key.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal if the key is missing.
+    pub fn value(&self, key: &str) -> Result<&Value, Refusal> {
+        self.0
+            .get(key)
+            .ok_or_else(|| Refusal::value_error(format!("The hand-over has no value for {key}.")))
+    }
+
+    /// Whether the object holds a key.
+    pub fn contains(&self, key: &str) -> bool {
+        self.0.contains_key(key)
+    }
+
+    /// The keys and values, in key order.
+    pub fn entries(&self) -> impl Iterator<Item = (&String, &Value)> {
+        self.0.iter()
+    }
+
+    /// A finite or non-finite number; `null` is not accepted (use [`Fields::f64_or_nan`] or [`Fields::optional_f64`]).
+    ///
+    /// # Errors
+    /// A `ValueError` refusal if the key is missing or not a number.
+    pub fn f64(&self, key: &str) -> Result<f64, Refusal> {
+        let value = self.value(key)?;
+        value.as_f64().ok_or_else(|| wrong_type(key, "a number", value))
+    }
+
+    /// A number, where `null` stands for a NaN (strict JSON's spelling of it).
+    ///
+    /// # Errors
+    /// A `ValueError` refusal if the key is missing or neither a number nor `null`.
+    pub fn f64_or_nan(&self, key: &str) -> Result<f64, Refusal> {
+        match self.value(key)? {
+            Value::Null => Ok(f64::NAN),
+            value => value.as_f64().ok_or_else(|| wrong_type(key, "a number or null", value)),
+        }
+    }
+
+    /// A number Python may leave `None`.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal if the key is missing or neither a number nor `null`.
+    pub fn optional_f64(&self, key: &str) -> Result<Option<f64>, Refusal> {
+        match self.value(key)? {
+            Value::Null => Ok(None),
+            value => value.as_f64().map(Some).ok_or_else(|| wrong_type(key, "a number or null", value)),
+        }
+    }
+
+    /// An integer (a Python `int`, or a float with an integral value).
+    ///
+    /// # Errors
+    /// A `ValueError` refusal if the key is missing or not an integral number.
+    pub fn i64(&self, key: &str) -> Result<i64, Refusal> {
+        let value = self.value(key)?;
+        integral(value).ok_or_else(|| wrong_type(key, "an integer", value))
+    }
+
+    /// A boolean.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal if the key is missing or not a boolean.
+    pub fn bool(&self, key: &str) -> Result<bool, Refusal> {
+        let value = self.value(key)?;
+        value.as_bool().ok_or_else(|| wrong_type(key, "a boolean", value))
+    }
+
+    /// A string, such as an enum's value.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal if the key is missing or not a string.
+    pub fn str(&self, key: &str) -> Result<&str, Refusal> {
+        let value = self.value(key)?;
+        value.as_str().ok_or_else(|| wrong_type(key, "a string", value))
+    }
+
+    /// A nested object, such as an extra of the hand-over.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal if the key is missing or not an object.
+    pub fn fields(&self, key: &str) -> Result<Fields, Refusal> {
+        match self.value(key)? {
+            Value::Object(map) => Ok(Fields(map.clone())),
+            value => Err(wrong_type(key, "an object", value)),
+        }
+    }
+}
+
+/// A JSON number's integral value: an int, or a float whose value is a whole number.
+pub(crate) fn integral(value: &Value) -> Option<i64> {
+    value.as_i64().or_else(|| {
+        value
+            .as_f64()
+            .filter(|number| number.fract() == 0.0 && number.abs() < 9.007_199_254_740_992e15)
+            .map(|number| number as i64)
+    })
+}
+
+/// The refusal for a value of the wrong JSON type.
+fn wrong_type(key: &str, expected: &str, value: &Value) -> Refusal {
+    Refusal::value_error(format!("The hand-over's {key} should be {expected}, got {value}."))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fields(json: &str) -> Fields {
+        serde_json::from_str(json).expect("an object")
+    }
+
+    /// A default for a missing value would hide a configuration field renamed in Python.
+    #[test]
+    fn a_missing_key_fails_with_its_name() {
+        let error = fields("{}").f64("minimum_thermal_output_power_in_watt").expect_err("missing");
+        assert!(error.message.contains("minimum_thermal_output_power_in_watt"), "{error}");
+    }
+
+    /// Strict JSON writes a NaN as null; reading it as 0 or as None would change the arithmetic.
+    #[test]
+    fn null_is_a_nan_or_a_none_only_where_asked() {
+        let object = fields(r#"{"x": null, "y": 2, "z": 2.5, "b": true, "s": "air"}"#);
+        assert!(object.f64("x").is_err());
+        assert!(object.f64_or_nan("x").expect("nan").is_nan());
+        assert_eq!(object.optional_f64("x").expect("none"), None);
+        assert_eq!(object.f64("y").expect("int as float"), 2.0);
+        assert_eq!(object.i64("y").expect("int"), 2);
+        assert!(object.i64("z").is_err());
+        assert!(object.bool("b").expect("bool"));
+        assert!(object.bool("y").is_err());
+        assert_eq!(object.str("s").expect("str"), "air");
+    }
+
+    /// The committed example hand-over must parse, with its class extras kept apart from the common keys.
+    #[test]
+    fn the_example_handover_parses_with_its_extras() {
+        let handover = Handover::parse(include_str!("../tests/handover_example.json")).expect("parses");
+        assert_eq!(handover.input_names.len(), handover.connected_inputs.len());
+        assert!(handover.extra.contains("hplib_parameters"));
+        assert!(!handover.extra.contains("config"));
+        assert_eq!(handover.state_types.get("state.time_on_heating"), Some(&Kind::Int));
+        assert_eq!(handover.state_types.get("state.on_off_previous"), Some(&Kind::Float));
+    }
+
+    /// A twin whose field kinds drift from Python's annotations must fail at construction.
+    #[test]
+    fn state_kinds_are_checked_against_the_handover() {
+        let handover = Handover::parse(include_str!("../tests/handover_example.json")).expect("parses");
+        assert!(handover.check_state_kinds("state.", &[("time_on_heating", Kind::Int)]).is_ok());
+        assert!(handover.check_state_kinds("state.", &[("time_on_heating", Kind::Float)]).is_err());
+        assert!(handover.check_state_kinds("state.", &[("no_such_field", Kind::Int)]).is_err());
+    }
+}

@@ -1,0 +1,320 @@
+//! A component's state between steps, with Python's int and float kinds, and the memento that saves and restores it.
+//!
+//! Most HiSim components keep their state in one dataclass, `self.state`, and copy it to `self.previous_state` in
+//! `i_save_state` and back in `i_restore_state`. A twin declares the dataclass's mirror with
+//! [`state_record!`](crate::state_record) and keeps the pair in a [`Memento`]. The record reads itself from the
+//! hand-over's attributes and lists itself under the snapshot's dotted paths, each value in the kind Python declares
+//! for it, so a snapshot of the twin compares with Python's.
+
+use serde::Deserialize;
+use serde_json::Value;
+
+use crate::handover::{integral, Handover};
+use crate::refusal::Refusal;
+
+/// The kind of a state value, as the hand-over's `state_types` names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    /// A Python `bool`.
+    Bool,
+    /// A Python `int`.
+    Int,
+    /// A Python `float`.
+    Float,
+    /// A Python `str`.
+    Str,
+}
+
+/// One state value as Python holds it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum StateValue {
+    /// A Python `bool`.
+    Bool(bool),
+    /// A Python `int`.
+    Int(i64),
+    /// A Python `float`.
+    Float(f64),
+}
+
+/// A Rust type a state field can have: `bool`, `i64` or `f64`.
+pub trait StateField: Sized + Copy {
+    /// The kind Python declares for such a field.
+    const KIND: Kind;
+
+    /// The value as Python holds it.
+    fn to_state_value(self) -> StateValue;
+
+    /// The field's value from a state value, as Python's dataclass would hold it after the assignment.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal, naming the path, if the value does not fit the kind (0.5 for an int).
+    fn from_state_value(value: &StateValue, path: &str) -> Result<Self, Refusal>;
+
+    /// The field's value from the hand-over's JSON.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal, naming the path, if the JSON value does not fit the kind.
+    fn from_json(value: &Value, path: &str) -> Result<Self, Refusal>;
+}
+
+/// The refusal for a state value of the wrong kind.
+fn misfit(path: &str, kind: Kind, value: &dyn std::fmt::Debug) -> Refusal {
+    Refusal::value_error(format!("The state value {path} should be {kind:?}, got {value:?}."))
+}
+
+impl StateField for bool {
+    const KIND: Kind = Kind::Bool;
+
+    fn to_state_value(self) -> StateValue {
+        StateValue::Bool(self)
+    }
+
+    fn from_state_value(value: &StateValue, path: &str) -> Result<Self, Refusal> {
+        match value {
+            StateValue::Bool(flag) => Ok(*flag),
+            other => Err(misfit(path, Self::KIND, other)),
+        }
+    }
+
+    fn from_json(value: &Value, path: &str) -> Result<Self, Refusal> {
+        value.as_bool().ok_or_else(|| misfit(path, Self::KIND, value))
+    }
+}
+
+impl StateField for i64 {
+    const KIND: Kind = Kind::Int;
+
+    fn to_state_value(self) -> StateValue {
+        StateValue::Int(self)
+    }
+
+    fn from_state_value(value: &StateValue, path: &str) -> Result<Self, Refusal> {
+        match value {
+            StateValue::Int(number) => Ok(*number),
+            StateValue::Float(number) if number.fract() == 0.0 => Ok(*number as i64),
+            other => Err(misfit(path, Self::KIND, other)),
+        }
+    }
+
+    fn from_json(value: &Value, path: &str) -> Result<Self, Refusal> {
+        integral(value).ok_or_else(|| misfit(path, Self::KIND, value))
+    }
+}
+
+impl StateField for f64 {
+    const KIND: Kind = Kind::Float;
+
+    fn to_state_value(self) -> StateValue {
+        StateValue::Float(self)
+    }
+
+    fn from_state_value(value: &StateValue, path: &str) -> Result<Self, Refusal> {
+        match value {
+            StateValue::Float(number) => Ok(*number),
+            // Python's float field may still hold the int it was initialised with; the arithmetic is the same.
+            StateValue::Int(number) => Ok(*number as f64),
+            other => Err(misfit(path, Self::KIND, other)),
+        }
+    }
+
+    fn from_json(value: &Value, path: &str) -> Result<Self, Refusal> {
+        match value {
+            // Strict JSON writes a NaN as null.
+            Value::Null => Ok(f64::NAN),
+            other => other.as_f64().ok_or_else(|| misfit(path, Self::KIND, other)),
+        }
+    }
+}
+
+/// A state dataclass's mirror: read from the hand-over, listed and set by field name.
+///
+/// Implemented by [`state_record!`](crate::state_record), not by hand.
+pub trait StateRecord: Sized + Clone {
+    /// The fields and their kinds, in the dataclass's order.
+    const FIELDS: &'static [(&'static str, Kind)];
+
+    /// The record the hand-over's attributes hold under `prefix` (`"state."`).
+    ///
+    /// # Errors
+    /// A `ValueError` refusal for the first field that is missing or does not fit its kind.
+    fn from_attributes(handover: &Handover, prefix: &str) -> Result<Self, Refusal>;
+
+    /// Append every field as `(prefix + name, value)`.
+    fn push_entries(&self, prefix: &str, entries: &mut Vec<(String, StateValue)>);
+
+    /// Set a field by name; `Ok(false)` if the record has no such field.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal if the value does not fit the field's kind.
+    fn set_field(&mut self, name: &str, value: &StateValue, path: &str) -> Result<bool, Refusal>;
+}
+
+/// Declare the mirror of a state dataclass: a struct and its [`StateRecord`] implementation.
+///
+/// ```
+/// hisim_twin::state_record! {
+///     /// The heat pump's state between steps.
+///     pub struct HeatPumpState {
+///         /// How long the control track has been heating, in s.
+///         time_on_heating: i64,
+///         /// The control mode of the step before.
+///         on_off_previous: f64,
+///     }
+/// }
+/// ```
+#[macro_export]
+macro_rules! state_record {
+    ($(#[$meta:meta])* $vis:vis struct $name:ident { $($(#[$field_meta:meta])* $field:ident : $ty:ty),* $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, PartialEq)]
+        $vis struct $name {
+            $($(#[$field_meta])* pub $field: $ty,)*
+        }
+
+        impl $crate::StateRecord for $name {
+            const FIELDS: &'static [(&'static str, $crate::Kind)] =
+                &[$((stringify!($field), <$ty as $crate::state::StateField>::KIND),)*];
+
+            fn from_attributes(handover: &$crate::Handover, prefix: &str) -> Result<Self, $crate::Refusal> {
+                handover.check_state_kinds(prefix, Self::FIELDS)?;
+                Ok(Self {
+                    $($field: {
+                        let path = format!("{prefix}{}", stringify!($field));
+                        <$ty as $crate::state::StateField>::from_json(handover.attributes.value(&path)?, &path)?
+                    },)*
+                })
+            }
+
+            fn push_entries(&self, prefix: &str, entries: &mut Vec<(String, $crate::StateValue)>) {
+                $(entries.push((format!("{prefix}{}", stringify!($field)), $crate::state::StateField::to_state_value(self.$field)));)*
+            }
+
+            fn set_field(&mut self, name: &str, value: &$crate::StateValue, path: &str) -> Result<bool, $crate::Refusal> {
+                match name {
+                    $(stringify!($field) => self.$field = <$ty as $crate::state::StateField>::from_state_value(value, path)?,)*
+                    _ => return Ok(false),
+                }
+                Ok(true)
+            }
+        }
+    };
+}
+
+/// Python's `state` and `previous_state` pair: the memento pattern of `i_save_state` and `i_restore_state`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Memento<S: StateRecord> {
+    /// The state the step reads and writes (`self.state`).
+    pub current: S,
+    /// The state saved at the start of the timestep (`self.previous_state`).
+    pub saved: S,
+}
+
+impl<S: StateRecord> Memento<S> {
+    /// The path prefix of the current state in the snapshot.
+    pub const CURRENT_PREFIX: &'static str = "state.";
+    /// The path prefix of the saved state in the snapshot.
+    pub const SAVED_PREFIX: &'static str = "previous_state.";
+
+    /// The pair the hand-over's attributes hold under `state.` and `previous_state.`.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal for the first field that is missing or does not fit its kind.
+    pub fn from_attributes(handover: &Handover) -> Result<Self, Refusal> {
+        Ok(Self {
+            current: S::from_attributes(handover, Self::CURRENT_PREFIX)?,
+            saved: S::from_attributes(handover, Self::SAVED_PREFIX)?,
+        })
+    }
+
+    /// `i_save_state`: keep a copy of the state at the start of the timestep.
+    pub fn save(&mut self) {
+        self.saved = self.current.clone();
+    }
+
+    /// `i_restore_state`: go back to the state saved at the start of the timestep.
+    pub fn restore(&mut self) {
+        self.current = self.saved.clone();
+    }
+
+    /// Append both states under their snapshot paths.
+    pub fn push_entries(&self, entries: &mut Vec<(String, StateValue)>) {
+        self.current.push_entries(Self::CURRENT_PREFIX, entries);
+        self.saved.push_entries(Self::SAVED_PREFIX, entries);
+    }
+
+    /// Set a value under `state.*` or `previous_state.*`; `Ok(false)` for any other path.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal if the value does not fit the field's kind.
+    pub fn set(&mut self, path: &str, value: &StateValue) -> Result<bool, Refusal> {
+        if let Some(name) = path.strip_prefix(Self::CURRENT_PREFIX) {
+            return self.current.set_field(name, value, path);
+        }
+        if let Some(name) = path.strip_prefix(Self::SAVED_PREFIX) {
+            return self.saved.set_field(name, value, path);
+        }
+        Ok(false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    crate::state_record! {
+        /// Three fields of the heat pump's state.
+        struct Example {
+            /// An int field.
+            time_on_heating: i64,
+            /// A float field Python initialises with the int 0.
+            on_off_previous: f64,
+            /// Another float field.
+            cumulative_thermal_energy_tot_in_watt_hour: f64,
+        }
+    }
+
+    fn example() -> Handover {
+        Handover::parse(include_str!("../tests/handover_example.json")).expect("parses")
+    }
+
+    /// A field read with the wrong kind, or a memento that copies the wrong way, would break every iteration.
+    #[test]
+    fn the_memento_reads_saves_and_restores_the_pair() {
+        let mut memento: Memento<Example> = Memento::from_attributes(&example()).expect("reads");
+        memento.current.time_on_heating = 900;
+        memento.save();
+        memento.current.time_on_heating = 1800;
+        memento.restore();
+        assert_eq!(memento.current.time_on_heating, 900);
+        let mut entries = Vec::new();
+        memento.push_entries(&mut entries);
+        assert_eq!(entries[0], ("state.time_on_heating".to_string(), StateValue::Int(900)));
+        assert_eq!(entries[1], ("state.on_off_previous".to_string(), StateValue::Float(0.0)));
+        assert_eq!(entries.len(), 6);
+    }
+
+    /// set_state must follow Python's assignment: an int into a float field is fine, 0.5 into an int is not.
+    #[test]
+    fn set_follows_the_field_kind_and_ignores_unknown_paths() {
+        let mut memento: Memento<Example> = Memento::from_attributes(&example()).expect("reads");
+        assert!(memento.set("previous_state.on_off_previous", &StateValue::Int(1)).expect("fits"));
+        assert_eq!(memento.saved.on_off_previous, 1.0);
+        assert!(memento.set("state.time_on_heating", &StateValue::Float(0.5)).is_err());
+        assert!(!memento.set("heatpump.delta_t", &StateValue::Float(5.0)).expect("ignored"));
+        assert!(!memento.set("state.no_such_field", &StateValue::Int(1)).expect("ignored"));
+    }
+
+    /// A field whose kind differs from the hand-over's declaration must fail at construction.
+    #[test]
+    fn a_kind_mismatch_fails_at_construction() {
+        crate::state_record! {
+            /// time_on_heating declared as float, against Python's int.
+            struct Wrong {
+                /// The wrong kind.
+                time_on_heating: f64,
+            }
+        }
+        assert!(Wrong::from_attributes(&example(), "state.").is_err());
+    }
+}

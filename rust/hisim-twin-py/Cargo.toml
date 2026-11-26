@@ -1,0 +1,16 @@
+[package]
+name = "hisim-twin-py"
+version = "0.1.0"
+edition = "2021"
+description = "The PyO3 layer every Rust twin of a HiSim component shares: python_twin! makes a twin a Python module"
+license = "BSD-3-Clause"
+
+[lib]
+name = "hisim_twin_py"
+
+[dependencies]
+pyo3 = { version = "0.23" }
+hisim-twin = { path = "../hisim-twin" }
+
+[lints]
+workspace = true

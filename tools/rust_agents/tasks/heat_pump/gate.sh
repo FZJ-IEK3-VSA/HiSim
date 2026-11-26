@@ -14,21 +14,28 @@ fail() { echo "GATE FAIL: $*"; exit 1; }
 [ -f "$CRATE/Cargo.toml" ] || fail "no crate at $CRATE"
 ls /task/holdout/traces/*.jsonl.gz >/dev/null 2>&1 || fail "the held-out traces are not visible to the gate"
 
-if grep -rnE '\bunsafe\b' /workspace/rust/*/src; then fail "a crate uses unsafe"; fi
-# Any import of a Python module goes through one of these PyO3 calls; a plain string such as "hplib_parameters" is
-# not an import.
-if grep -rnE 'PyModule::import|\.import\(|import_bound|py\.import' /workspace/rust/*/src; then fail "a crate imports a Python module"; fi
-echo "GATE ok: no unsafe, no Python imports"
+if grep -rnE '\bunsafe\b' /workspace/rust --include=*.rs; then fail "a crate uses unsafe"; fi
+# The shared crates and the workspace manifest are written by people and Opus, never by a conversion.
+git -C /workspace diff --quiet HEAD -- rust/hisim-twin rust/hisim-twin-py rust/Cargo.toml \
+    || fail "the conversion changed a shared crate or the workspace manifest"
+echo "GATE ok: no unsafe, shared crates unchanged"
 
-# The crates are copied so the build can write; the heat pump may use the hydronics crate as a path dependency.
+# The crates are copied so the build can write.
 rm -rf /tmp/gate && mkdir -p "$BUILD" && cp -r /workspace/rust/. "$BUILD"/ || fail "cannot copy the crates"
-cd "$BUILD/hisim-heat-pump" || fail "no crate"
+cd "$BUILD" || fail "no workspace"
 export CARGO_TARGET_DIR=/tmp/gate-target
-cargo clippy --all-targets --quiet -- -D warnings || fail "clippy"
+# A twin cannot call into Python: no crate but the PyO3 ones has pyo3 among its dependencies.
+for manifest in hisim-*/Cargo.toml; do
+    crate=$(dirname "$manifest")
+    [ "$crate" = hisim-twin-py ] && continue
+    if cargo tree --quiet -p "$crate" -e normal | grep -q pyo3; then fail "$crate depends on pyo3"; fi
+done
+echo "GATE ok: only the PyO3 crates depend on pyo3"
+cargo clippy --workspace --all-targets --quiet -- -D warnings || fail "clippy"
 echo "GATE ok: clippy -D warnings"
-cargo test --quiet || fail "cargo test"
+cargo test --workspace --quiet || fail "cargo test"
 echo "GATE ok: cargo test"
-maturin build --release --quiet --out /tmp/gate-wheels || fail "maturin build"
+(cd python/hisim-rust-heat-pump && maturin build --release --quiet --out /tmp/gate-wheels) || fail "maturin build"
 python -m pip install --quiet --no-deps --target /tmp/gate-site /tmp/gate-wheels/hisim_rust_heat_pump-*.whl || fail "wheel install"
 export PYTHONPATH="/tmp/gate-site:/workspace"
 python -c "import hisim_rust_heat_pump" || fail "the module does not import"

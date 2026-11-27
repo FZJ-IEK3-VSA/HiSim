@@ -53,7 +53,7 @@ def test_the_field_names_twins_and_the_variable_overrides_it(monkeypatch: pytest
     """``rust_twins`` chooses; ``HISIM_TWINS``, when set, replaces it, also by an empty value."""
     monkeypatch.delenv(twins.TWINS_VARIABLE, raising=False)
     assert [spec.name for spec in twins.switched_on(Choosing.parameters(["heat_pump"]))] == ["heat_pump"]
-    assert [spec.name for spec in twins.switched_on(Choosing.parameters(["*"]))] == sorted(twins.TWINS)
+    assert sorted(spec.name for spec in twins.switched_on(Choosing.parameters(["*"]))) == sorted(twins.TWINS)
     monkeypatch.setenv(twins.TWINS_VARIABLE, "")
     assert not twins.switched_on(Choosing.parameters(["heat_pump"]))
 

@@ -125,6 +125,51 @@ def heat_pump_extra(component: Any) -> Dict[str, Any]:
     }
 
 
+def dynamic_inputs(component: Any) -> List[Dict[str, Any]]:
+    """The dynamic inputs of a ``DynamicComponent`` in the order they were created, so a stand-in can grow them again.
+
+    Each entry holds the input's field name, its source component and output, its weight and its tags
+    (``InandOutputType.HEAT_TO_BUILDING``); the summation order of a channel follows from them
+    (``DynamicComponent.get_dynamic_inputs``).
+    """
+    entries = []
+    for element in getattr(component, "my_component_inputs", []):
+        created = getattr(component, element.source_component_class)
+        entries.append({
+            "field_name": created.field_name,
+            "source_object_name": created.src_object_name,
+            "source_field_name": element.source_component_field_name,
+            "weight": element.source_weight,
+            "tags": [f"{type(tag).__name__}.{tag.name}" for tag in element.source_tags],
+        })
+    return entries
+
+
+def building_extra(component: Any) -> Dict[str, Any]:
+    """What the building's twin needs beyond the common hand-over: its solar gains and its device-heat inputs.
+
+    ``solar_heat_gain_through_windows_in_watt`` is the series the Python step indexes by timestep, one value per
+    timestep of the run. The building fetches it at its first step; the hand-over fetches it now and sets it on the
+    component, as that step would, so that a trace's baseline holds it once instead of every call recording it as
+    changed. The attributes leave it out (:attr:`TwinSpec.not_attributes`). ``device_heat_input_names`` are the
+    inputs of the device-heat channel in the order the step sums them; ``dynamic_inputs`` lets a stand-in grow them
+    again.
+    """
+    if component.solar_heat_gain_through_windows is None:
+        component.solar_heat_gain_through_windows = component.fetch_solar_heat_gains_through_windows()
+    series = component.solar_heat_gain_through_windows
+    return {
+        "solar_heat_gain_through_windows_in_watt": [float(value) for value in series],
+        "device_heat_input_names": [port.field_name for port in component.get_channel_inputs(component.DEVICE_HEAT_CHANNEL)],
+        "dynamic_inputs": dynamic_inputs(component),
+    }
+
+
+def building_rebuild(component: Any, handover: Dict[str, Any]) -> None:
+    """Give a building rebuilt from its hand-over the solar gains of the hand-over instead of fetching them."""
+    component.solar_heat_gain_through_windows = list(handover["solar_heat_gain_through_windows_in_watt"])
+
+
 @dataclass(frozen=True)
 class TwinSpec:
     """One registered twin: the Python class it mirrors, the module that implements it, and its hand-over."""
@@ -139,6 +184,11 @@ class TwinSpec:
     state_paths: Sequence[str]
     #: What the class's hand-over adds to the common one.
     extra: Callable[[Any], Dict[str, Any]]
+    #: What a component rebuilt from the hand-over (:mod:`hisim.rust_engine.standin`) needs set beyond its
+    #: configuration and state, such as a series the step reads that the class fetches at its first step.
+    rebuild: Optional[Callable[[Any, Dict[str, Any]], None]] = None
+    #: Attribute paths the hand-over's attributes leave out because its extra carries them, such as a series.
+    not_attributes: Sequence[str] = ()
 
     def mirrors(self, component: Any) -> bool:
         """Whether the component is of the mirrored class itself, not a subclass."""
@@ -146,7 +196,7 @@ class TwinSpec:
 
     def handover(self, component: Any) -> Dict[str, Any]:
         """The hand-over a twin of this component is built from (module docstring), JSON-ready."""
-        attributes = StateSnapshot.take(component)
+        attributes = {key: value for key, value in StateSnapshot.take(component).items() if key not in self.not_attributes}
         return {
             "twin": self.name,
             "class": self.class_path,
@@ -179,6 +229,16 @@ TWINS: Dict[str, TwinSpec] = {
             module="hisim_rust_heat_pump",
             state_paths=("heatpump.hplib_heat_pump.delta_t",),
             extra=heat_pump_extra,
+        ),
+        TwinSpec(
+            name="building",
+            class_path="hisim.components.building.building.Building",
+            module="hisim_rust_building",
+            # The step sets both outside its state record: the check of its inputs at the first step, and the window.
+            state_paths=("internal_heat_gain_inputs_checked", "window_open"),
+            extra=building_extra,
+            rebuild=building_rebuild,
+            not_attributes=("solar_heat_gain_through_windows",),
         ),
     ]
 }

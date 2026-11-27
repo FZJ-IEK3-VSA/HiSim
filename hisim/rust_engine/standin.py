@@ -14,11 +14,41 @@ from typing import Any, Dict, List, Optional
 
 from hisim.rust_engine.snapshot import StateSnapshot
 from hisim.rust_engine.trace import PythonReplayTarget
-from hisim.rust_engine.twins import TwinSpec
+from hisim.rust_engine.twins import TWINS, TwinSpec
+
+
+def grow_dynamic_inputs(component: Any, entries: List[Dict[str, Any]]) -> None:
+    """Create a rebuilt dynamic component's inputs again, under their recorded names (:func:`twins.dynamic_inputs`).
+
+    The inputs are created as the wiring stage creates a resolved feed's, so their channels find them by their tags
+    and sum them in the recorded order.
+    """
+    from hisim import loadtypes as lt  # pylint: disable=import-outside-toplevel
+    from hisim.component import ComponentInput  # pylint: disable=import-outside-toplevel
+    from hisim.dynamic_component import DynamicConnectionInput  # pylint: disable=import-outside-toplevel
+
+    for entry in entries:
+        tags = [getattr(lt, enum_name)[member] for enum_name, member in (tag.split(".") for tag in entry["tags"])]
+        created = ComponentInput(component.component_name, entry["field_name"], lt.LoadTypes.ANY, lt.Units.ANY, False)
+        created.src_object_name = entry["source_object_name"]
+        created.src_field_name = entry["source_field_name"]
+        component.inputs.append(created)
+        setattr(component, entry["field_name"], created)
+        component.my_component_inputs.append(
+            DynamicConnectionInput(
+                source_component_class=entry["field_name"],
+                source_component_field_name=entry["source_field_name"],
+                source_load_type=lt.LoadTypes.ANY,
+                source_unit=lt.Units.ANY,
+                source_tags=tags,
+                source_weight=entry["weight"],
+            )
+        )
 
 
 def component_from_handover(handover: Dict[str, Any]) -> Any:
-    """Build the component a hand-over describes, from its configuration and step length."""
+    """Build the component a hand-over describes, from its configuration and step length, with its dynamic inputs
+    and what its twin's :attr:`TwinSpec.rebuild` sets."""
     from hisim.simulationparameters import SimulationParameters  # pylint: disable=import-outside-toplevel
 
     module_name, _, class_name = handover["class"].rpartition(".")
@@ -26,7 +56,15 @@ def component_from_handover(handover: Dict[str, Any]) -> Any:
     config_module, _, config_name = handover["config_class"].rpartition(".")
     config = getattr(importlib.import_module(config_module), config_name).from_dict(handover["config"])
     parameters = SimulationParameters.one_day_only(2021, handover["seconds_per_timestep"])
-    return component_class(my_simulation_parameters=parameters, config=config)
+    component = component_class(my_simulation_parameters=parameters, config=config)
+    grow_dynamic_inputs(component, handover.get("dynamic_inputs", []))
+    names = [component_input.field_name for component_input in component.inputs]
+    if names != handover["input_names"]:
+        raise ValueError(f"The {class_name} rebuilt from its hand-over has the inputs {names}, the hand-over names {handover['input_names']}.")
+    spec = TWINS.get(handover["twin"])
+    if spec is not None and spec.rebuild is not None:
+        spec.rebuild(component, handover)
+    return component
 
 
 class Twin:

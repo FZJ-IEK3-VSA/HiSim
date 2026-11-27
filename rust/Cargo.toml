@@ -8,8 +8,10 @@ members = [
     "hisim-twin-py",
     "hisim-hydronics",
     "hisim-heat-pump",
+    "hisim-building",
     "python/hisim-rust-hydronics",
     "python/hisim-rust-heat-pump",
+    "python/hisim-rust-building",
 ]
 
 [workspace.lints.rust]

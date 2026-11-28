@@ -478,6 +478,60 @@ def heat_pump_controller_dhw_extra(component: Any) -> Dict[str, Any]:
     return {}
 
 
+#: The parameters of bslib's ``ACBatMod`` the AC-coupled battery's step computes with, by their bslib attribute names.
+BSLIB_MODEL_PARAMETERS = (
+    "_E_BAT",
+    "_P_AC2BAT_IN",
+    "_P_BAT2AC_OUT",
+    "_ETA_BAT",
+    "_AC2BAT_A_IN",
+    "_AC2BAT_B_IN",
+    "_AC2BAT_C_IN",
+    "_BAT2AC_A_OUT",
+    "_BAT2AC_B_OUT",
+    "_BAT2AC_C_OUT",
+    "_SOC_THRESHOLD",
+    "_P_AC2BAT_DEV",
+    "_P_BAT2AC_DEV",
+    "_P_SYS_SOC0_DC",
+    "_P_SYS_SOC0_AC",
+    "_P_SYS_SOC1_DC",
+    "_P_SYS_SOC1_AC",
+    "_P_PERI_AC",
+    "_P_AC2BAT_MIN",
+    "_P_BAT2AC_MIN",
+    "_CORR_FACTOR",
+)
+
+
+def battery_extra(component: Any) -> Dict[str, Any]:
+    """What the battery's twin needs beyond the common hand-over: bslib's model of it and where its losses go.
+
+    ``bslib_parameters`` are the numbers bslib's ``ACBatMod`` computes with, read from its private attributes after
+    ``__init__`` (the snapshot leaves private attributes out), so a generic system's custom capacity and inverter
+    power are already applied: ``E_BAT`` in Wh, the powers in W, ``ETA_BAT`` from 0 to 1. ``bslib_generic`` says
+    whether the system is generic, which scales the conversion losses by the inverter power in kW;
+    ``bslib_recharge_hysteresis_set`` is bslib's own ``_threshold`` flag, which lives in the bslib object and not in the
+    component's state; ``bslib_version`` names the release whose equations the twin mirrors.
+    ``releases_into_heated_zone`` says whether the losses go on ``HeatToHeatedZoneInWatt`` (true) or ``HeatLossInWatt``.
+    """
+    from importlib import metadata  # pylint: disable=import-outside-toplevel
+
+    battery = component.ac_coupled_battery_object
+    # pylint: disable=protected-access
+    parameters = {name.lstrip("_"): float(getattr(battery, name)) for name in BSLIB_MODEL_PARAMETERS}
+    generic = battery._ACBatMod__parameter["Manufacturer (PE)"] == "Generic"
+    hysteresis = bool(battery._threshold)
+    # pylint: enable=protected-access
+    return {
+        "bslib_version": metadata.version("bslib"),
+        "bslib_generic": generic,
+        "bslib_parameters": parameters,
+        "bslib_recharge_hysteresis_set": hysteresis,
+        "releases_into_heated_zone": bool(component.installation_location.releases_into_heated_zone),
+    }
+
+
 @dataclass(frozen=True)
 class TwinSpec:
     """One registered twin: the Python class it mirrors, the module that implements it, and its hand-over."""
@@ -608,6 +662,15 @@ TWINS: Dict[str, TwinSpec] = {
             # As the space-heating controller: the state record behind its two references, the priority timer by field.
             state_paths=tuple(explicit_state_paths(HEAT_PUMP_CONTROLLER_DHW_STATE_FIELDS)),
             extra=heat_pump_controller_dhw_extra,
+        ),
+        TwinSpec(
+            name="battery",
+            class_path="hisim.components.advanced_battery_bslib.Battery",
+            module="hisim_rust_battery",
+            # The step sets the once-only warning flag outside its state record when the state of charge goes negative,
+            # and restoring the state does not reset it.
+            state_paths=("negative_soa_warning",),
+            extra=battery_extra,
         ),
     ]
 }

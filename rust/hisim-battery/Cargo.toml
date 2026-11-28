@@ -1,0 +1,17 @@
+[package]
+name = "hisim-battery"
+version = "0.1.0"
+edition = "2021"
+description = "HiSim's AC-coupled battery (Battery on bslib's ACBatMod) as a plain Rust twin of its Python step"
+license = "BSD-3-Clause"
+
+[lib]
+name = "hisim_battery"
+
+[dependencies]
+hisim-twin = { path = "../hisim-twin" }
+# float_roundtrip: parse every hand-over float exactly; the feature unifies into hisim-twin when this wheel is built alone.
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
+
+[lints]
+workspace = true

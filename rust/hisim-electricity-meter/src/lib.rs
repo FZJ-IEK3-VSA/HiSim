@@ -1,33 +1,23 @@
-//! HiSim's electricity meter `ElectricityMeter` as a Rust twin of its Python step: not written yet.
+//! HiSim's `ElectricityMeter` as a plain Rust twin of its Python step.
 //!
-//! [`ElectricityMeterTwin`] refuses every hand-over until the conversion replaces this crate's source, so the
-//! workspace and the Python module `hisim_rust_electricity_meter` build, and a run that asks for the twin fails at
-//! construction instead of running a step nobody wrote.
+//! [`ElectricityMeterTwin`] implements [`hisim_twin::Twin`]; the PyO3 module `hisim_rust_electricity_meter`
+//! (`rust/python/hisim-rust-electricity-meter`) wraps it for mixed mode, and the Rust loop calls it directly. One
+//! module per Python module the step uses:
+//!
+//! - [`electricity_meter`]: `hisim/components/electricity_meter.py`, `i_simulate`, both sums, the grid exchange,
+//!   `ElectricityMeterState` and `i_save_state` / `i_restore_state`;
+//! - [`loadtypes`]: `hisim/loadtypes.py`, `DistrictNames.is_district`, which adds a district meter's two outputs;
+//! - [`ports`]: the twelve fixed outputs, the two district outputs and the wiring-grown inputs bound once.
+//!
+//! `math.fsum` comes from `hisim_twin::numbers`; the inputs and outputs pass through `hisim_twin::Outputs`. The
+//! channel readings, their factors, the building feeds and the district flag come from the hand-over
+//! (`hisim.rust_engine.twins.meter_extra`), as does a wiring's refusal: the twin derives nothing from the wiring.
 
-use hisim_twin::{Handover, Outputs, Refusal, StateValue, Step, Twin};
+pub mod electricity_meter;
+pub mod loadtypes;
+pub mod ports;
 
-/// The electricity meter's twin, before the conversion: it refuses to be built.
-#[derive(Debug)]
-pub struct ElectricityMeterTwin;
+#[cfg(test)]
+mod tests;
 
-impl Twin for ElectricityMeterTwin {
-    fn from_handover(_handover: &Handover) -> Result<Self, Refusal> {
-        Err(Refusal::new("NotImplementedError", "the electricity meter's Rust twin is not written yet"))
-    }
-
-    fn simulate(&mut self, _step: Step, _inputs: &[f64], _outputs: &mut Outputs) -> Result<(), Refusal> {
-        Err(Refusal::new("NotImplementedError", "the electricity meter's Rust twin is not written yet"))
-    }
-
-    fn save_state(&mut self) {}
-
-    fn restore_state(&mut self) {}
-
-    fn get_state(&self) -> Vec<(String, StateValue)> {
-        Vec::new()
-    }
-
-    fn set_state(&mut self, _path: &str, _value: &StateValue) -> Result<(), Refusal> {
-        Ok(())
-    }
-}
+pub use electricity_meter::ElectricityMeterTwin;

@@ -228,6 +228,8 @@ A log, newest last. Class B is blocking, N non-blocking.
 | 2026-11-28 | battery | bslib caps a discharge at 90 % of the content on the AC side, but the conversion loss takes the cells below empty (SG1 10 kWh at 900 s: state of charge -0.00225) | N (the twin reproduces it), modelling | hisim-component-physics-4g9.82 | open |
 | 2026-11-28 | battery | bslib's hysteresis flag `_threshold` lives outside save/restore; bslib 0.7's systems never set it, and the docstrings say they do | N (latent; blocking for a system that sets it) | hisim-component-physics-4g9.83 | open |
 
+| 2026-11-28 | all nine converted components | Steps 1 and 2 (inspection, triage) were skipped for every conversion so far: the inspection was never built (4fhq.12), not even calibrated on the heat pump (4fhq.13). What stood in for it: the audit's replay of all 30 classes in recorded and shuffled order and its static scan (2026-11-25), and findings made while writing the harnesses. The checklist of §4.2 was not read against any step code. Owner decision: build the inspection, calibrate it on the heat pump, inspect the nine retroactively and the next six before their conversion | N, protocol (a deviation from P1) | hisim-renovisor-rust-engine-4fhq.12 | open |
+
 Measurements of the protocol itself (inspection precision, harness scores, misses per twin) go here as they come.
 
 ## 8. Open questions

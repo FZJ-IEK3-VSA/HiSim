@@ -1,0 +1,14 @@
+[build-system]
+requires = ["maturin>=1.5,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "hisim_rust_pv_system"
+version = "0.1.0"
+description = "HiSim's PV system as a Rust twin of its Python step"
+requires-python = ">=3.9"
+license = { text = "BSD-3-Clause" }
+
+[tool.maturin]
+module-name = "hisim_rust_pv_system"
+features = ["extension-module"]

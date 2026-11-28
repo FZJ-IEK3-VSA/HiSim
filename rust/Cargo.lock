@@ -129,6 +129,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hisim-pv-system"
+version = "0.1.0"
+dependencies = [
+ "hisim-twin",
+ "serde_json",
+]
+
+[[package]]
 name = "hisim-rust-battery"
 version = "0.1.0"
 dependencies = [
@@ -233,6 +241,15 @@ version = "0.1.0"
 dependencies = [
  "hisim-hydronics",
  "hisim-twin",
+ "pyo3",
+]
+
+[[package]]
+name = "hisim-rust-pv-system"
+version = "0.1.0"
+dependencies = [
+ "hisim-pv-system",
+ "hisim-twin-py",
  "pyo3",
 ]
 

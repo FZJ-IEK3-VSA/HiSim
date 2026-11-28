@@ -20,6 +20,7 @@ members = [
     "hisim-heat-pump-controller-dhw",
     "hisim-battery",
     "hisim-heating-curve",
+    "hisim-pv-system",
     "python/hisim-rust-hydronics",
     "python/hisim-rust-heat-pump",
     "python/hisim-rust-building",
@@ -32,6 +33,7 @@ members = [
     "python/hisim-rust-heat-pump-controller-dhw",
     "python/hisim-rust-battery",
     "python/hisim-rust-heating-curve",
+    "python/hisim-rust-pv-system",
 ]
 
 [workspace.lints.rust]

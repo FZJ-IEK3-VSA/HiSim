@@ -541,6 +541,41 @@ def heating_curve_extra(component: Any) -> Dict[str, Any]:
     return {}
 
 
+#: The PV system's three series of ratios to its peak power, one value per timestep of the run, which its hand-over
+#: carries in its extra (:func:`pv_system_extra`) and its attributes leave out.
+PV_SYSTEM_SERIES = (
+    "ac_power_ratios_for_all_timesteps_output",
+    "dc_power_ratios_for_all_timesteps",
+    "solar_power_ratios_for_all_timesteps",
+)
+
+
+def pv_system_extra(component: Any) -> Dict[str, Any]:
+    """What the PV system's twin needs beyond the common hand-over: its three series, where its inverter's loss goes,
+    and whether it publishes a forecast.
+
+    The series are the ratios of the AC, the DC and the solar power on the modules to the peak power, one per timestep
+    of the run, as ``i_prepare_simulation`` computed or read them (:data:`PV_SYSTEM_SERIES`); the step multiplies the
+    one of its timestep by ``peak_power_in_watt``, which is in the attributes. ``releases_into_heated_zone`` says
+    whether the inverter's loss goes on ``HeatToHeatedZoneInWatt`` (true) or ``HeatLossInWatt``.
+    ``publishes_a_forecast`` is true when predictive control writes the rolling forecast into the simulation
+    repository every step, which a twin cannot reach: its twin refuses such a hand-over. No recorded system does.
+    """
+    return {
+        **{name: [float(value) for value in getattr(component, name)] for name in PV_SYSTEM_SERIES},
+        "releases_into_heated_zone": bool(component.installation_location.releases_into_heated_zone),
+        "publishes_a_forecast": bool(component.pvconfig.predictive_control and component.pvconfig.prediction_horizon is not None),
+    }
+
+
+def pv_system_rebuild(component: Any, handover: Dict[str, Any]) -> None:
+    """Give a PV system rebuilt from its hand-over the series and the peak power its preparation resolved; a null in a
+    series is NaN, as strict JSON carries it (:func:`handover_json`)."""
+    for name in PV_SYSTEM_SERIES:
+        setattr(component, name, [math.nan if value is None else float(value) for value in handover[name]])
+    component.peak_power_in_watt = float(handover["attributes"]["peak_power_in_watt"])
+
+
 @dataclass(frozen=True)
 class TwinSpec:
     """One registered twin: the Python class it mirrors, the module that implements it, and its hand-over."""
@@ -679,6 +714,16 @@ TWINS: Dict[str, TwinSpec] = {
             # A stateless controller: a forced pass sets nothing, so its outputs keep the last free pass's values.
             state_paths=(),
             extra=heating_curve_extra,
+        ),
+        TwinSpec(
+            name="pv_system",
+            class_path="hisim.components.generic_pv_system.PVSystem",
+            module="hisim_rust_pv_system",
+            # The step reads its series by timestep and changes nothing.
+            state_paths=(),
+            extra=pv_system_extra,
+            rebuild=pv_system_rebuild,
+            not_attributes=PV_SYSTEM_SERIES,
         ),
         TwinSpec(
             name="battery",

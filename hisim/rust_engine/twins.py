@@ -576,6 +576,52 @@ def pv_system_rebuild(component: Any, handover: Dict[str, Any]) -> None:
     component.peak_power_in_watt = float(handover["attributes"]["peak_power_in_watt"])
 
 
+#: The weather's twelve series, one value per row of the source's year, which its hand-over carries over the run's
+#: window in its extra (:func:`weather_extra`) and its attributes leave out, with the row the window starts at. They
+#: are the values of ``Weather.LIST_ATTRIBUTE_PER_COLUMN``, which this module does not import;
+#: ``tests/rust_twins/test_weather.py`` asserts the two agree.
+WEATHER_SERIES = (
+    "temperature_list",
+    "dni_list",
+    "dniextra_list",
+    "dhi_list",
+    "ghi_list",
+    "altitude_list",
+    "azimuth_list",
+    "apparent_zenith_list",
+    "wind_speed_list",
+    "pressure_list",
+    "daily_average_outside_temperature_list_in_celsius",
+    "relative_humidity_list_in_percent",
+)
+WEATHER_NOT_ATTRIBUTES = (*WEATHER_SERIES, "window_offset_in_timesteps")
+
+
+def weather_extra(component: Any) -> Dict[str, Any]:
+    """What the weather's twin needs beyond the common hand-over: its twelve series over the run's window, and whether
+    it publishes a forecast.
+
+    The step reads row ``window_offset_in_timesteps + timestep`` of each series; the hand-over carries each series from
+    that offset on, ``timesteps`` values (:meth:`Weather.run_window_of`), so the twin reads row ``timestep`` of the window,
+    and a timestep past the window is refused. The series are named by the attributes they fill
+    (:data:`WEATHER_SERIES`). ``publishes_a_forecast`` is true when predictive control writes the 24 h temperature
+    forecast into the simulation repository every step, which a twin cannot reach: its twin refuses such a hand-over.
+    No recorded system does.
+    """
+    return {
+        **{name: [float(value) for value in component.run_window_of(getattr(component, name))] for name in WEATHER_SERIES},
+        "publishes_a_forecast": bool(component.weather_config.predictive_control),
+    }
+
+
+def weather_rebuild(component: Any, handover: Dict[str, Any]) -> None:
+    """Give a weather rebuilt from its hand-over its series over the run's window, starting at row 0; a null in a series
+    is NaN, as strict JSON carries it (:func:`handover_json`)."""
+    for name in WEATHER_SERIES:
+        setattr(component, name, [math.nan if value is None else float(value) for value in handover[name]])
+    component.window_offset_in_timesteps = 0
+
+
 @dataclass(frozen=True)
 class TwinSpec:
     """One registered twin: the Python class it mirrors, the module that implements it, and its hand-over."""
@@ -724,6 +770,16 @@ TWINS: Dict[str, TwinSpec] = {
             extra=pv_system_extra,
             rebuild=pv_system_rebuild,
             not_attributes=PV_SYSTEM_SERIES,
+        ),
+        TwinSpec(
+            name="weather",
+            class_path="hisim.components.weather.Weather",
+            module="hisim_rust_weather",
+            # The step sets the timestep it last published outside a state record; save and restore do nothing.
+            state_paths=("last_timestep_with_update",),
+            extra=weather_extra,
+            rebuild=weather_rebuild,
+            not_attributes=WEATHER_NOT_ATTRIBUTES,
         ),
         TwinSpec(
             name="battery",

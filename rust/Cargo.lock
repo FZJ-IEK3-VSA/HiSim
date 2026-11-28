@@ -254,6 +254,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hisim-rust-weather"
+version = "0.1.0"
+dependencies = [
+ "hisim-twin-py",
+ "hisim-weather",
+ "pyo3",
+]
+
+[[package]]
 name = "hisim-twin"
 version = "0.1.0"
 dependencies = [
@@ -267,6 +276,14 @@ version = "0.1.0"
 dependencies = [
  "hisim-twin",
  "pyo3",
+]
+
+[[package]]
+name = "hisim-weather"
+version = "0.1.0"
+dependencies = [
+ "hisim-twin",
+ "serde_json",
 ]
 
 [[package]]

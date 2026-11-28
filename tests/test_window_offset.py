@@ -27,6 +27,7 @@ import pandas as pd
 import pytest
 
 from hisim import sim_repository
+from hisim.caching import CacheSettings
 from hisim.component import SingleTimeStepValues
 from hisim.components import weather
 from hisim.components.weather import calculation
@@ -57,6 +58,7 @@ class ShippedSources:
         WeatherDataSourceEnum.NSRDB_15MIN: "NSRDB_15min/Potsdam/742114_52.41_13.06_2019.csv",
         WeatherDataSourceEnum.DWD_10MIN: "dwd_10min_data/dwd_10min_2021-2022_AACHEN_6.08_50.77.csv",
         WeatherDataSourceEnum.DWD_15MIN: "dwd_15min_data/dwd_15min_2024_Duesseldorf_6.7686_51.2960.csv",
+        WeatherDataSourceEnum.EPW: "EPW/Denver_Intl_AP/725650TYCST.epw",
     }
 
     #: The first label of each reader's raw frame: the anchor the source's own rows carry.
@@ -67,6 +69,7 @@ class ShippedSources:
         WeatherDataSourceEnum.DWD_10MIN: "2021-01-01 00:00:00+00:00",
         WeatherDataSourceEnum.DWD_15MIN: "2021-01-01 00:00:00+00:00",
         WeatherDataSourceEnum.ERA5: "2021-01-01 00:00:00+00:00",
+        WeatherDataSourceEnum.EPW: "2021-01-01 00:30:00-07:00",
     }
 
     #: The first label of the one-minute frame the producer computes from: the hourly sources are
@@ -78,6 +81,7 @@ class ShippedSources:
         WeatherDataSourceEnum.DWD_10MIN: "2021-01-01 00:00:00+00:00",
         WeatherDataSourceEnum.DWD_15MIN: "2021-01-01 00:00:00+00:00",
         WeatherDataSourceEnum.ERA5: "2021-01-01 00:00:00+00:00",
+        WeatherDataSourceEnum.EPW: "2021-01-01 00:00:00-07:00",
     }
 
     @classmethod
@@ -255,7 +259,7 @@ def test_a_full_leap_year_of_weather_is_refused_when_the_weather_prepares(tmp_pa
 def test_each_reader_starts_where_its_source_does(data_source: WeatherDataSourceEnum, tmp_path: pathlib.Path) -> None:
     """Each reader's first label, before and after the interpolation, and the run's first timestep.
 
-    The six sources use three anchors. Whatever the anchor, the produced frame's first label is
+    The seven sources use four anchors. Whatever the anchor, the produced frame's first label is
     1 January 00:00 in the source's standard time at every resolution, and a run from 1 January
     resolves to row 0 -- the first-timestep identity that keeps every January run unchanged.
     """
@@ -407,8 +411,7 @@ def test_a_july_window_from_a_warm_cache_is_the_window_from_a_cold_one(
     Catches: a window lost on the way through the cache -- labels not written or not read back, which
     would resolve a warm run to another row or refuse it -- and the window not moving at all.
     """
-    for variable in ("HISIM_CACHE_DIR", "HISIM_CACHE_SHARED_DIR"):
-        monkeypatch.delenv(variable, raising=False)
+    monkeypatch.delenv(CacheSettings.Variables.DIRECTORIES, raising=False)
     cold = prepared_july_weather(tmp_path)
     warm = prepared_july_weather(tmp_path)
 
@@ -436,8 +439,7 @@ def test_a_july_window_feeds_july_into_the_weather_outputs_at_every_timestep(
     other components are wired to. Catches: ``i_simulate`` dropping the window offset, which would hand
     every wired consumer January's temperature and irradiance while the published series say July.
     """
-    for variable in ("HISIM_CACHE_DIR", "HISIM_CACHE_SHARED_DIR"):
-        monkeypatch.delenv(variable, raising=False)
+    monkeypatch.delenv(CacheSettings.Variables.DIRECTORIES, raising=False)
     july = prepared_july_weather(tmp_path)
     outputs = july.get_outputs()
     for global_index, output in enumerate(outputs):

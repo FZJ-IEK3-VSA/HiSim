@@ -46,6 +46,7 @@ split, and has no `renovisor_probes` job: its `pytest-others` takes those tests.
 | `mpc` | Model-predictive-control system tests. | `pytest (others)`; no test carries it today |
 | `hpcharness` | The HPC-harness tests. | `pytest (others)` |
 | `upstream_history` | Tests that need the unsquashed upstream history of `golden_references/`; carried instead of `base`. | `pytest (others)`, whose checkout fetches the full history |
+| `verification` | The building-model verification suite under `tests/verification/`: full-year runs of the ANSI/ASHRAE 140 cases at three step lengths, compared with reference ranges that stay outside the repository. Each test skips unless `HISIM_VERIFICATION_DATA` names that private folder. The unit tests of the suite's own helpers (schema, parameter derivation, aggregation) carry the base marker instead. | `pytest (others)`, where every test skips: the data is private; the suite runs where the folder is mounted |
 
 Two markers select a group inside a job and are carried beside a job marker: `worked_examples` (the cost
 module's hand-computed examples, inside `base`) and `xdist_group` (pytest-xdist's grouping).
@@ -134,7 +135,8 @@ runs many times a day.
   `tests/idealized_heater_rig.py`. Search them before writing a new helper (`coding_style.md` §1, DRY).
 - **Files go to `tmp_path` or the result directory.** The autouse fixture `guard_against_stray_files` in
   `tests/conftest.py` fails a module that leaves a file git would track anywhere else. The `HISIM_CACHE_*`
-  variables are cleared for every test by `_isolate_cache_environment`; a test that needs one sets it itself.
+  variables (the retired `HISIM_CACHE_DIR` and `HISIM_CACHE_SHARED_DIR` included) are cleared for every test by
+  `_isolate_cache_environment`; a test that needs one sets it itself.
 - **A stale input cache fakes failures.** `hisim/inputs/cache` may hold entries written by another branch. When a
   test fails for a reason the change does not explain, rerun it in a clean worktree before calling the failure
   pre-existing.

@@ -187,8 +187,8 @@ A log, newest last. Class B is blocking, N non-blocking.
 
 | Date | Component | Finding | Class | Bead | State |
 |---|---|---|---|---|---|
-| 2026-11-25 | heat pump | The hplib cache key leaves out the minimal thermal power, so a grid point's answer is the first call's; today every operation mode always passes the same minimum, so no result depends on it | N (latent) | hisim-component-physics-4g9.70 | open |
-| 2026-11-25 | heat pump | `np.exp` in the start-up ramp (`fixed_flow_operating_point`, storage in series or none) differs from the C library's `exp` in the last bit for about 5 % of inputs on this machine, so results depend on the CPU; not on RenoVisor's path (parallel storage) | N under D7 | hisim-component-physics-4g9.71 | open, owner decision |
+| 2026-11-25 | heat pump | The hplib cache key leaves out the minimal thermal power, so a grid point's answer is the first call's; today every operation mode always passes the same minimum, so no result depends on it | N (latent) | hisim-component-physics-4g9.72 | open |
+| 2026-11-25 | heat pump | `np.exp` in the start-up ramp (`fixed_flow_operating_point`, storage in series or none) differs from the C library's `exp` in the last bit for about 5 % of inputs on this machine, so results depend on the CPU; not on RenoVisor's path (parallel storage) | N under D7 | hisim-component-physics-4g9.73 | open, owner decision |
 | 2026-11-25 | heat pump | No golden or RenoVisor run states a SCOP, so the calibration curve (`ScopCalibration.factor`, `np.interp`) runs in no real run | N, test gap | – | closed by the harness configuration `air_scop_calibrated_900s` |
 | 2026-11-25 | heat pump | The step's state is exactly the 15 `state.*` fields: a week's 4,534 calls replay bit for bit; the hplib `delta_t` is set before every use and carries nothing | – (confirms) | – | – |
 | 2026-11-25 | heat pump | One 900 s step of the heat-pump household took 27 passes (mean 6.3); the pass count drives the loop's time | N, speed | hisim-renovisor-rust-engine-4fhq.19 | open |
@@ -196,9 +196,9 @@ A log, newest last. Class B is blocking, N non-blocking.
 | 2026-11-25 | hydronics | Nothing: the module was pure and its twin bit-identical in 8 of 8 conversions | – | – | – |
 | 2026-11-25 | heat pump (pilot) | 4 of 4 agent conversions pass the gate on their first attempt; every twin is bit-identical to Python on all 49,079 recorded calls, the held-out ones included; a step costs 91–96 µs in Python, 6.7–9.1 µs through PyO3, 3.0–5.1 µs in Rust alone | – (measures) | – | – |
 | 2026-11-25 | all 30 RenoVisor classes | The audit (`HISIM_TRACE_COMPONENTS=*`, `HISIM_TRACE_AUDIT=1`; 12 setups, a January week at 900 s, about 680,000 calls): 29 of 30 classes replay without a disagreement in the recorded *and* a shuffled order, so their step is already a function of (state, inputs). State is small: at most 30 scalar paths (the heat pump), one sequence in the building, the energy manager and the solar thermal system; no step mutates a container | – (answers "how realistic is a pure step") | – | – |
-| 2026-11-25 | heat distribution controller | In a forced pass it republishes its decision by reading its own output back from the value vector (`int(stsv.values[...])`), so its step is no function of (state, inputs); a twin, which receives only inputs, cannot do this | B (for its twin) | hisim-component-physics-4g9.72 | open |
-| 2026-11-25 | heat distribution system | `np.exp` in its thermal lag, on RenoVisor's path (10 of 12 setups): the CPU dependence of the heat pump finding is not confined to fixed-flow configurations | N under D7; Q3 | hisim-component-physics-4g9.71 | open, owner decision |
-| 2026-11-25 | building | Reaches the simulation repository from its step through two weather lookups; no result depends on it (the shuffled replay agrees) | N | hisim-component-physics-4g9.73 | open |
+| 2026-11-25 | heat distribution controller | In a forced pass it republishes its decision by reading its own output back from the value vector (`int(stsv.values[...])`), so its step is no function of (state, inputs); a twin, which receives only inputs, cannot do this | B (for its twin) | hisim-component-physics-4g9.74 | open |
+| 2026-11-25 | heat distribution system | `np.exp` in its thermal lag, on RenoVisor's path (10 of 12 setups): the CPU dependence of the heat pump finding is not confined to fixed-flow configurations | N under D7; Q3 | hisim-component-physics-4g9.73 | open, owner decision |
+| 2026-11-25 | building | Reaches the simulation repository from its step through two weather lookups; no result depends on it (the shuffled replay agrees) | N | hisim-component-physics-4g9.75 | open |
 | 2026-11-25 | all setups | Long steps (>10 passes) are 0–5 % of steps; in each, after the controllers freeze, the generator and the hot-water tank converge geometrically (the gap halving per pass) down to the absolute 1e-4 threshold, 1e-8 relative on a 9.6 kW flow: a real, slowly contracting fixed point, not a defect; the ~6 passes of an ordinary step cost more in total | N, speed | hisim-renovisor-rust-engine-4fhq.19 | measured |
 | 2026-11-25 | audit tooling | The first audit attempts mistook three things for defects: a `NamedTuple` state (restored as a bare tuple, enums as raw values), state that `i_save_state` sets between calls, and containers of objects (fingerprinted at every call, two hours a week). The snapshot now walks `NamedTuple`s and frozen dataclasses by field and replaces them in their parent, counts a path that differs anywhere in a trace as state, and leaves containers of objects to the static scan | – (tooling) | – | fixed |
 
@@ -215,7 +215,7 @@ Measurements of the protocol itself (inspection precision, harness scores, misse
   hisim-renovisor-rust-engine-4fhq.17 (`owner-decision`).
 - **Q3. `np.exp` in the heat pump's ramp**: change it to `math.exp` (results of the series and no-storage
   configurations move in the last bits; the goldens of setups that use them are re-blessed), or keep it under D7.
-  Recommendation: change it; a model whose results depend on the CPU's vector unit is a defect regardless of Rust. Bead hisim-component-physics-4g9.71 (`owner-decision`).
+  Recommendation: change it; a model whose results depend on the CPU's vector unit is a defect regardless of Rust. Bead hisim-component-physics-4g9.73 (`owner-decision`).
 - **Q4. The heat pump retroactively**: run the inspection (step 1) on it now, while the pilot runs, and compare with
   the findings above. Recommendation: yes; it is the cheapest calibration of the inspector. Bead hisim-renovisor-rust-engine-4fhq.13.
 
@@ -234,5 +234,5 @@ Epic hisim-renovisor-rust-engine-4fhq; component findings under hisim-component-
 | hisim-renovisor-rust-engine-4fhq.18 (P2) | the goldens leave the gate and run after it (P5) | – |
 | hisim-renovisor-rust-engine-4fhq.19 (P2) | the 27-pass step (§7) | – |
 | hisim-renovisor-rust-engine-4fhq.20 (P3) | the intermittent harness errors in one gate check (§7) | – |
-| hisim-component-physics-4g9.70 (P3) | the hplib cache key without the minimal power (§7) | – |
-| hisim-component-physics-4g9.71 (P3) | Q3, `np.exp` or `math.exp` in the start-up ramp (`owner-decision`) | – |
+| hisim-component-physics-4g9.72 (P3) | the hplib cache key without the minimal power (§7) | – |
+| hisim-component-physics-4g9.73 (P3) | Q3, `np.exp` or `math.exp` in the start-up ramp (`owner-decision`) | – |

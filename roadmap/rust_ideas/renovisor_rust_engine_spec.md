@@ -348,7 +348,7 @@ publishes is a float: the Rust vector holds `f64`.
   totals while no gas flows); pandas makes such a column `int64`.
 - 11 classes read unconnected inputs, which `get_input_value` returns as the int `0`.
 - No component writes another component's outputs; only `HeatDistributionController` reads the values past its
-  ports, its own output (bead hisim-component-physics-4g9.72). Gathering a component's input sources and its own
+  ports, its own output (bead hisim-component-physics-4g9.74). Gathering a component's input sources and its own
   output slots is therefore enough.
 
 **The float-only loop.** With `set_output_value` storing `float(value)` and an unconnected input reading `0.0`, all

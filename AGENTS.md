@@ -9,7 +9,7 @@ Where each document belongs -- the root, the binding guidelines in `system_docs/
 ## Guidelines for coding
 - All result files should always end up in the results directory directly underneath the repository directory. If that directory doesn't exist it needs to be created.
 - No test should leave any calculation artefact in any other directory
-- Exception — cache directories (hisim-renovisor-translator-epc.22): the directories listed in `SimulationParameters.cache_directories` (or the `HISIM_CACHE_DIRECTORIES` environment variable) are shared state, not output, and are exempt from both rules above. A cache entry is content-keyed and deterministic; keeping it across calculations is wanted. Its location must be a declared directory, never the repository working tree.
+- Exception — cache directories (hisim-renovisor-translator-epc.22): the directories listed in `SimulationParameters.cache_directories` (or, when the parameters list none, the `HISIM_CACHE_DIRECTORIES` environment variable, the one variable naming cache directories; `HISIM_CACHE_DIR` and `HISIM_CACHE_SHARED_DIR` are refused) are shared state, not output, and are exempt from both rules above. A cache entry is content-keyed and deterministic; keeping it across calculations is wanted. Its location must be a declared directory, never the repository working tree.
 - When components expose string constants for field names, connection names, output names, or class-derived identifiers, reference those constants instead of duplicating the literal strings. This keeps connections safe when the constants are renamed or adjusted.
 - Every name that holds a physical quantity carries its unit: Python variables, attributes, function parameters,
   config fields, constants, component input and output names, KPI helpers and test helpers alike. Spell it as the
@@ -88,6 +88,9 @@ and what a test must prove.
   (session fixtures in `tests/renovisor/conftest.py`). The first test builds the whole probe set, about
   100 s; run it when you change the translator, the catalogue or the capability document. Run without
   xdist (`-p no:xdist` or `-n 0`), or every worker builds the document again.
+- `verification` — the building-model verification suite against ANSI/ASHRAE 140 (`tests/verification/`).
+  Skips unless `HISIM_VERIFICATION_DATA` names the private reference-data folder; with it, full-year
+  runs. Avoid.
 
 Deselect the slow/networked ones explicitly when running a broader-than-base subset, e.g.:
 ```bash

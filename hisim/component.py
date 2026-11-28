@@ -352,9 +352,9 @@ class SingleTimeStepValues:
     component publishes arrives as the same number in float form, and an unconnected input reads 0.0. For example,
     a controller that publishes its mode as the int 1 is read back as 1.0, and its result column is a float column.
 
-    Why: the Rust loop holds the step values as one vector of 64-bit floats; with floats only, the Python loop and
-    the Rust loop hand every component the same values and give result tables of the same types. Converting costs
-    about 1 % of a run's time.
+    Why: a result column holds one type for the whole run, whatever a component publishes in a given step, and a
+    loop that holds the step values as one vector of 64-bit floats (the planned Rust engine) hands every component
+    the same values as this one. Converting costs about 1 % of a run's time.
     """
 
     #: How far a value may move in a pass for the time step to count as converged (``is_close_enough_to_previous``).

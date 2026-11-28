@@ -281,6 +281,11 @@ FILES = (
     "automatic_default_connections.energy_system.yaml",
 )
 
+#: The cache variables the suite was started with, read at import, before ``tests/conftest.py`` clears them for each
+#: test. The real setups get them back: in a read-only checkout (the agents' gate) the fallback ``hisim/inputs/cache``
+#: cannot be written.
+STARTING_CACHE_VARIABLES = {name: value for name, value in os.environ.items() if name.startswith("HISIM_CACHE")}
+
 #: A January day, when the heat pump, the storages and the controllers all switch.
 WINTER_DAY = ("2021-01-10T00:00:00", "2021-01-11T00:00:00")
 
@@ -310,9 +315,11 @@ def engine_of(simulator: Any) -> Optional[rust_loop.RustLoop]:
 
 @pytest.fixture(name="engine_variable")
 def fixture_engine_variable(implementation: str, monkeypatch: pytest.MonkeyPatch) -> str:
-    """The ``HISIM_ENGINE`` value of the implementation; the module must be importable."""
+    """The ``HISIM_ENGINE`` value of the implementation; the module must be importable. Restores the starting cache."""
     engine_module(implementation)
     monkeypatch.delenv(twins.TWINS_VARIABLE, raising=False)
+    for name, value in STARTING_CACHE_VARIABLES.items():
+        monkeypatch.setenv(name, value)
     return "rust-standin" if implementation == "standin" else "rust"
 
 

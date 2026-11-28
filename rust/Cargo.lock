@@ -68,6 +68,7 @@ dependencies = [
 name = "hisim-hot-water-storage"
 version = "0.1.0"
 dependencies = [
+ "hisim-hydronics",
  "hisim-twin",
  "serde_json",
 ]

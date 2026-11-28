@@ -10,7 +10,10 @@ name = "hisim_hot_water_storage"
 
 [dependencies]
 hisim-twin = { path = "../hisim-twin" }
-serde_json = "1.0"
+hisim-hydronics = { path = "../hisim-hydronics" }
+# The hand-over writes Python's float repr; serde_json's default parser can round a 17-digit value one ULP away
+# (248793.59999999998 became 248793.6). Cargo unifies the feature for hisim-twin's parsing of the same JSON.
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
 
 [lints]
 workspace = true

@@ -1,33 +1,28 @@
-//! HiSim's space-heating controller `MoreAdvancedHeatPumpHPLibControllerSpaceHeating` as a Rust twin of its Python step: not written yet.
+//! HiSim's space-heating controller `MoreAdvancedHeatPumpHPLibControllerSpaceHeating` as a Rust twin of its Python
+//! step, in plain Rust.
 //!
-//! [`HeatPumpControllerShTwin`] refuses every hand-over until the conversion replaces this crate's source, so the workspace and the
-//! Python module `hisim_rust_heat_pump_controller_sh` build, and a run that asks for the twin fails at construction instead of running a
-//! step nobody wrote.
+//! [`HeatPumpControllerShTwin`] implements [`hisim_twin::Twin`]; the Python module
+//! `hisim_rust_heat_pump_controller_sh` (`rust/python/hisim-rust-heat-pump-controller-sh`) wraps it for mixed mode,
+//! and the Rust loop calls it directly. One module per Python module the step uses, so a change there points at its
+//! Rust mirror:
+//!
+//! - [`controller_space_heating`]: `hisim/components/more_advanced_heat_pump/controller_space_heating.py`, the
+//!   mode, the state record, the two hysteresis laws, the target, the PV-mode ratio and the outputs;
+//! - [`explicit_state_controller`]: `hisim/explicit_state_controller.py`, the lifecycle of a controller whose whole
+//!   memory is one immutable record held by two references;
+//! - [`part_load`]: `hisim/part_load.py`, `PartLoadRule` and `StartOfStepPartLoadRule`/`StartOfStepPartLoadControl`
+//!   as far as this controller uses them;
+//! - [`ports`]: the ten inputs and four outputs, bound by name once, at construction.
+//!
+//! Python is the master: every expression keeps its operations in Python's order and its `min`/`max` semantics, so
+//! the same inputs give the same bits.
 
-use hisim_twin::{Handover, Outputs, Refusal, StateValue, Step, Twin};
+pub mod controller_space_heating;
+pub mod explicit_state_controller;
+pub mod part_load;
+pub mod ports;
 
-/// The space-heating controller's twin, before the conversion: it refuses to be built.
-#[derive(Debug)]
-pub struct HeatPumpControllerShTwin;
+#[cfg(test)]
+mod tests;
 
-impl Twin for HeatPumpControllerShTwin {
-    fn from_handover(_handover: &Handover) -> Result<Self, Refusal> {
-        Err(Refusal::new("NotImplementedError", "the space-heating controller's Rust twin is not written yet"))
-    }
-
-    fn simulate(&mut self, _step: Step, _inputs: &[f64], _outputs: &mut Outputs) -> Result<(), Refusal> {
-        Err(Refusal::new("NotImplementedError", "the space-heating controller's Rust twin is not written yet"))
-    }
-
-    fn save_state(&mut self) {}
-
-    fn restore_state(&mut self) {}
-
-    fn get_state(&self) -> Vec<(String, StateValue)> {
-        Vec::new()
-    }
-
-    fn set_state(&mut self, _path: &str, _value: &StateValue) -> Result<(), Refusal> {
-        Ok(())
-    }
-}
+pub use controller_space_heating::HeatPumpControllerShTwin;

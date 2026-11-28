@@ -52,8 +52,21 @@ from typing import Any, Dict, List, Optional
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 WRITABLE = "rust"
+#: The shortest time a session or a gate may run before it is killed: a day, the owner's decision of 2026-11-28. A run
+#: killed early loses its whole session, while a run that finishes early costs nothing, so a shorter --timeout or
+#: --gate-timeout is raised to this, with a note.
+MINIMAL_TIMEOUT_IN_SECONDS = 24 * 3600
 # Text in an assistant message that looks like a tool call the server failed to parse into one.
 LEAKED_MARKUP = re.compile(r"<\s*[|｜]?\s*tool[▁_ ]?call|<\s*function\s*=|</?\s*(arg_key|arg_value|parameter)\b|\"arguments\"\s*:\s*\{", re.I)
+
+
+def at_least_a_day(text: str) -> int:
+    """Parse a timeout in seconds, raised to :data:`MINIMAL_TIMEOUT_IN_SECONDS` if it is shorter."""
+    seconds = int(text)
+    if seconds < MINIMAL_TIMEOUT_IN_SECONDS:
+        print(f"run_agent.py: a timeout of {seconds} s is raised to the minimum of {MINIMAL_TIMEOUT_IN_SECONDS} s", file=sys.stderr)
+        return MINIMAL_TIMEOUT_IN_SECONDS
+    return seconds
 
 
 def docker_command(arguments: argparse.Namespace, run_dir: Path, name: str, command: List[str], writable_rust: bool,
@@ -266,7 +279,8 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument("--model-url", default="http://host.docker.internal:8000/v1")
     parser.add_argument("--model-id", default="deepseek-v4.1-flash")
     parser.add_argument("--thinking", default="high", help="Pi's thinking level (default: %(default)s)")
-    parser.add_argument("--timeout", type=int, default=7200, help="seconds before the session is killed (default: %(default)s)")
+    parser.add_argument("--timeout", type=at_least_a_day, default=MINIMAL_TIMEOUT_IN_SECONDS,
+                        help="seconds before the session is killed, at least a day (default: %(default)s)")
     parser.add_argument("--cpus", type=float, default=4.0, help="CPUs per container (default: %(default)s)")
     parser.add_argument("--memory", default="16g", help="memory per container (default: %(default)s)")
     parser.add_argument("--repeat", type=int, default=1, help="run the task this many times")
@@ -274,7 +288,8 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument("--seed-rust", help="a directory of crates copied into the worktree's rust/ before the session")
     parser.add_argument("--gate-cpus", type=float, default=8.0, help="CPUs of the gate's container (default: %(default)s)")
     parser.add_argument("--gate-memory", default="48g", help="memory of the gate's container (default: %(default)s)")
-    parser.add_argument("--gate-timeout", type=int, default=7200, help="seconds before the gate is killed (default: %(default)s)")
+    parser.add_argument("--gate-timeout", type=at_least_a_day, default=MINIMAL_TIMEOUT_IN_SECONDS,
+                        help="seconds before the gate is killed, at least a day (default: %(default)s)")
     parser.add_argument("--no-gate", action="store_true", help="skip the gate")
     parser.add_argument("--gate-only", action="store_true", help="re-run the summary and gate of an existing run")
     return parser.parse_args()

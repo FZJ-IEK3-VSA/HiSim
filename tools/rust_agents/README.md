@@ -59,8 +59,9 @@ deleting its directory: the run's checkout is a one-commit shallow clone of a sn
 `hide.txt` lists repository paths the snapshot leaves out, so no file and no history of them is in the container.
 
 `--seed-rust DIR` starts the worktree's `rust/` with the crates in `DIR` (earlier twins a task builds on). Containers
-get 4 CPUs and 16 GB each by default (`--cpus`, `--memory`), the gate 8 CPUs, 48 GB and two hours (`--gate-cpus`,
-`--gate-memory`, `--gate-timeout`), since it runs full-year simulations. The Cargo registry and the
+get 4 CPUs and 16 GB each by default (`--cpus`, `--memory`), the gate 8 CPUs and 48 GB (`--gate-cpus`,
+`--gate-memory`), since it runs full-year simulations. A session and a gate each run for at least a day before
+they are killed (`--timeout`, `--gate-timeout`): a shorter value is raised to 86400 s, with a note. The Cargo registry and the
 HiSim cache are shared named volumes (`hisim-agent-cargo-registry`, `hisim-agent-hisim-cache`), so
 crates and weather data are downloaded once.
 
@@ -91,7 +92,7 @@ the heat pump's harness (`tests/rust_twins/`) with the visible and the held-out 
 golden setups for a full year at 900 s and 60 s in mixed mode on the twin:
 
 ```bash
-python tools/rust_agents/run_agent.py tools/rust_agents/tasks/heat_pump --name hpt --repeat 4 --parallel 4 --timeout 14400
+python tools/rust_agents/run_agent.py tools/rust_agents/tasks/heat_pump --name hpt --repeat 4 --parallel 4
 ```
 
 `tasks/building/` converts `Building` (`hisim/components/building/building.py`, the EN ISO 13790 5R1C zone) to the

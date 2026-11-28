@@ -1,6 +1,8 @@
 # The Rust twins of HiSim components. Python stays the master: a twin crate is the plain Rust of one component's
 # step (or of a shared Python module, as hydronics), built on hisim-twin; the crates under python/ wrap them as the
-# extension modules hisim.rust_engine.twins runs in mixed mode. Only those and hisim-twin-py depend on pyo3.
+# extension modules hisim.rust_engine.twins runs in mixed mode. hisim-engine is the timestep loop, which
+# hisim.rust_engine.rust_loop runs through python/hisim-rust-engine. Only the crates under python/ and hisim-twin-py
+# depend on pyo3.
 [workspace]
 resolver = "2"
 members = [
@@ -9,9 +11,11 @@ members = [
     "hisim-hydronics",
     "hisim-heat-pump",
     "hisim-building",
+    "hisim-engine",
     "python/hisim-rust-hydronics",
     "python/hisim-rust-heat-pump",
     "python/hisim-rust-building",
+    "python/hisim-rust-engine",
 ]
 
 [workspace.lints.rust]

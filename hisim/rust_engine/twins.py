@@ -283,7 +283,9 @@ class MixedModeShim:
     def __init__(self, component: Any, spec: TwinSpec, module: Any) -> None:
         self.component = component
         self.spec = spec
-        self.twin = module.Twin(handover_json(spec.handover(component)))
+        #: The hand-over the twin was built from, taken before the component's methods were shadowed.
+        self.handover = spec.handover(component)
+        self.twin = module.Twin(handover_json(self.handover))
         self.inputs = list(component.inputs)
         self.outputs = list(component.outputs)
 

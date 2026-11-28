@@ -29,6 +29,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "hisim-engine"
+version = "0.1.0"
+dependencies = [
+ "hisim-heat-pump",
+ "hisim-twin",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "hisim-heat-pump"
 version = "0.1.0"
 dependencies = [
@@ -49,6 +59,15 @@ name = "hisim-rust-building"
 version = "0.1.0"
 dependencies = [
  "hisim-building",
+ "hisim-twin-py",
+ "pyo3",
+]
+
+[[package]]
+name = "hisim-rust-engine"
+version = "0.1.0"
+dependencies = [
+ "hisim-engine",
  "hisim-twin-py",
  "pyo3",
 ]

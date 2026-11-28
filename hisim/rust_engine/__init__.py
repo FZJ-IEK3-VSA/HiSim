@@ -15,7 +15,8 @@ active unless a run asks for it:
 with ``HISIM_TRACE_COMPONENTS=*`` audits every component of a run, and ``passes`` and ``scan`` read such a run's
 traces (:mod:`hisim.rust_engine.audit`). ``HISIM_LOOP_CENSUS=1`` records what every component exchanges through the
 step values, for the Rust loop (:mod:`hisim.rust_engine.census`). ``HISIM_ENGINE=reference`` runs every time step
-through the Python reference of the Rust loop (:mod:`hisim.rust_engine.reference_loop`).
+through the Python reference of the Rust loop (:mod:`hisim.rust_engine.reference_loop`); ``HISIM_ENGINE=rust`` runs
+them on the Rust loop, ``HISIM_ENGINE=rust-standin`` on its Python stand-in (:mod:`hisim.rust_engine.rust_loop`).
 
 The simulator calls :func:`prepare_run` once the system is connected and :func:`finish_run` after the last step.
 """
@@ -24,7 +25,7 @@ import os
 from typing import Any, Dict, List
 
 from hisim import log
-from hisim.rust_engine import census, reference_loop, trace, twins
+from hisim.rust_engine import census, reference_loop, rust_loop, trace, twins
 
 #: Set (to anything) with ``HISIM_TRACE_COMPONENTS``, the end of the run replays every traced component on its live
 #: instance, in order and shuffled (:func:`hisim.rust_engine.audit.audit_live`).
@@ -63,6 +64,8 @@ def prepare_run(simulator: Any) -> List[str]:
     paths = trace.install(simulator.wrapped_components, simulator._simulation_parameters.result_directory, header_extra)  # pylint: disable=protected-access
     for path in paths:
         log.information(f"Tracing to {path}")
+    # Last, so that the Rust loop sees the attached twins, the trace recorders and the census it gives way to.
+    rust_loop.install(simulator)
     return lines + [f"trace {path}" for path in paths]
 
 

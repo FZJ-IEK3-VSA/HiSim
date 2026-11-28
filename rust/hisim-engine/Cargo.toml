@@ -1,0 +1,18 @@
+[package]
+name = "hisim-engine"
+version = "0.1.0"
+edition = "2021"
+description = "HiSim's timestep loop in plain Rust: the fixed-point iteration over a loop plan, components called back or run as native twins"
+license = "BSD-3-Clause"
+
+[lib]
+name = "hisim_engine"
+
+[dependencies]
+hisim-twin = { path = "../hisim-twin" }
+hisim-heat-pump = { path = "../hisim-heat-pump" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
+
+[lints]
+workspace = true

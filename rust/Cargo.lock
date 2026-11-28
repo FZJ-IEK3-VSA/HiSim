@@ -271,6 +271,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hisim-rust-utsp-connector"
+version = "0.1.0"
+dependencies = [
+ "hisim-twin-py",
+ "hisim-utsp-connector",
+ "pyo3",
+]
+
+[[package]]
 name = "hisim-rust-weather"
 version = "0.1.0"
 dependencies = [
@@ -293,6 +302,14 @@ version = "0.1.0"
 dependencies = [
  "hisim-twin",
  "pyo3",
+]
+
+[[package]]
+name = "hisim-utsp-connector"
+version = "0.1.0"
+dependencies = [
+ "hisim-twin",
+ "serde_json",
 ]
 
 [[package]]

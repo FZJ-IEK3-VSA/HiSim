@@ -632,6 +632,59 @@ def weather_rebuild(component: Any, handover: Dict[str, Any]) -> None:
     component.window_offset_in_timesteps = 0
 
 
+#: The occupancy's five series, one value per timestep of the run, which its hand-over carries in its extra
+#: (:func:`utsp_connector_extra`) and its attributes leave out.
+UTSP_CONNECTOR_SERIES = (
+    "number_of_residents",
+    "heating_by_residents",
+    "heating_by_devices",
+    "electricity_consumption",
+    "water_consumption",
+)
+
+
+def utsp_connector_extra(component: Any) -> Dict[str, Any]:
+    """What the occupancy's twin needs beyond the common hand-over: its five series, the constants of its warm-water
+    branch, and whether it publishes a forecast.
+
+    The series are the LoadProfileGenerator's profiles cut to the run, one value per timestep, as ``build`` read or
+    computed them (:data:`UTSP_CONNECTOR_SERIES`); the step publishes the one of its timestep. The warm-water branch,
+    taken where ``WarmWaterMassInput`` is wired (``connected_inputs``), publishes nothing but divides by the difference
+    between the supply and the return temperature, and so raises where they are equal; its constants are
+    ``warm_water``: the demanded and the fresh water's temperature, the return's difference to the fresh water, the
+    placeholder supply temperature and mass flow it reads before the storage has published, and the water's specific
+    heat capacity. ``publishes_a_forecast`` is true when predictive control writes the 24 h electricity forecast into
+    the simulation repository every step, which a twin cannot reach: its twin refuses such a hand-over. No recorded
+    system does.
+    """
+    # pylint: disable=import-outside-toplevel  # this module imports no component; the component's module is loaded
+    from hisim.components import loadprofilegenerator_utsp_connector as connector
+    from hisim.components.configuration import HouseholdWarmWaterDemandConfig, PhysicsConfig
+    from hisim import loadtypes
+
+    return {
+        **{name: [float(value) for value in getattr(component, name)] for name in UTSP_CONNECTOR_SERIES},
+        "warm_water": {
+            "ww_temperature_demand_in_celsius": float(HouseholdWarmWaterDemandConfig.ww_temperature_demand),
+            "freshwater_temperature_in_celsius": float(HouseholdWarmWaterDemandConfig.freshwater_temperature),
+            "temperature_difference_cold_in_kelvin": float(HouseholdWarmWaterDemandConfig.temperature_difference_cold),
+            "default_ww_temperature_input_in_celsius": float(connector.DEFAULT_WW_TEMPERATURE_INPUT),
+            "default_ww_mass_input_in_kg_per_second": float(connector.DEFAULT_WW_MASS_INPUT),
+            "specific_heat_capacity_of_water_in_joule_per_kg_per_kelvin": float(
+                PhysicsConfig.get_properties_for_energy_carrier(energy_carrier=loadtypes.LoadTypes.WATER).specific_heat_capacity_in_joule_per_kg_per_kelvin
+            ),
+        },
+        "publishes_a_forecast": bool(component.config.predictive_control),
+    }
+
+
+def utsp_connector_rebuild(component: Any, handover: Dict[str, Any]) -> None:
+    """Give an occupancy rebuilt from its hand-over the series its build read; a null in a series is NaN, as strict JSON
+    carries it (:func:`handover_json`)."""
+    for name in UTSP_CONNECTOR_SERIES:
+        setattr(component, name, [math.nan if value is None else float(value) for value in handover[name]])
+
+
 @dataclass(frozen=True)
 class TwinSpec:
     """One registered twin: the Python class it mirrors, the module that implements it, and its hand-over."""
@@ -798,6 +851,16 @@ TWINS: Dict[str, TwinSpec] = {
             extra=weather_extra,
             rebuild=weather_rebuild,
             not_attributes=WEATHER_NOT_ATTRIBUTES,
+        ),
+        TwinSpec(
+            name="utsp_connector",
+            class_path="hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector",
+            module="hisim_rust_utsp_connector",
+            # The step reads its series by timestep and changes nothing.
+            state_paths=(),
+            extra=utsp_connector_extra,
+            rebuild=utsp_connector_rebuild,
+            not_attributes=UTSP_CONNECTOR_SERIES,
         ),
         TwinSpec(
             name="battery",

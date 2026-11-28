@@ -1,33 +1,20 @@
-//! HiSim's AC-coupled battery `Battery` (on bslib's `ACBatMod`) as a Rust twin of its Python step: not written yet.
+//! HiSim's AC-coupled battery `Battery` on bslib's `ACBatMod`, as a plain Rust twin of its Python step.
 //!
-//! [`BatteryTwin`] refuses every hand-over until the conversion replaces this crate's source, so the workspace and the
-//! Python module `hisim_rust_battery` build, and a run that asks for the twin fails at construction instead of running
-//! a step nobody wrote.
+//! [`BatteryTwin`] implements [`hisim_twin::Twin`]; the Python module `hisim_rust_battery`
+//! (`rust/python/hisim-rust-battery`) wraps it for mixed mode, and the Rust loop can call it directly. One module
+//! per Python module the step uses:
+//!
+//! - [`advanced_battery_bslib`]: `hisim/components/advanced_battery_bslib.py` — the component's step, its state
+//!   dataclass, its charging bounds, its losses and its released-heat outputs;
+//! - [`bslib`]: `bslib/bslib.py`'s `ACBatMod` — the conversion losses, the caps, the battery state and the state of
+//!   charge of one step, from the parameters the hand-over carries;
+//! - [`ports`]: the component's one input and twelve outputs, bound once from the hand-over.
+//!
+//! The twin refuses a hand-over from any bslib release but 0.7. It never calls into Python: no crate but the PyO3
+//! wrapper depends on pyo3.
 
-use hisim_twin::{Handover, Outputs, Refusal, StateValue, Step, Twin};
+pub mod advanced_battery_bslib;
+pub mod bslib;
+pub mod ports;
 
-/// The battery's twin, before the conversion: it refuses to be built.
-#[derive(Debug)]
-pub struct BatteryTwin;
-
-impl Twin for BatteryTwin {
-    fn from_handover(_handover: &Handover) -> Result<Self, Refusal> {
-        Err(Refusal::new("NotImplementedError", "the battery's Rust twin is not written yet"))
-    }
-
-    fn simulate(&mut self, _step: Step, _inputs: &[f64], _outputs: &mut Outputs) -> Result<(), Refusal> {
-        Err(Refusal::new("NotImplementedError", "the battery's Rust twin is not written yet"))
-    }
-
-    fn save_state(&mut self) {}
-
-    fn restore_state(&mut self) {}
-
-    fn get_state(&self) -> Vec<(String, StateValue)> {
-        Vec::new()
-    }
-
-    fn set_state(&mut self, _path: &str, _value: &StateValue) -> Result<(), Refusal> {
-        Ok(())
-    }
-}
+pub use advanced_battery_bslib::BatteryTwin;

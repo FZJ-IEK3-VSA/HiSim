@@ -10,7 +10,9 @@ name = "hisim_building"
 
 [dependencies]
 hisim-twin = { path = "../hisim-twin" }
-serde_json = "1.0"
+# The hand-over writes Python's repr(float) as JSON. serde_json's default fast parser can round a long decimal to
+# the neighbouring float (201.81934079999994 -> 201.8193407999999); float_roundtrip parses it exactly as Python does.
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
 
 [lints]
 workspace = true

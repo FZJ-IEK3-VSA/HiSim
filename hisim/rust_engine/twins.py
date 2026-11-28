@@ -170,6 +170,16 @@ def building_rebuild(component: Any, handover: Dict[str, Any]) -> None:
     component.solar_heat_gain_through_windows = list(handover["solar_heat_gain_through_windows_in_watt"])
 
 
+def dhw_storage_extra(component: Any) -> Dict[str, Any]:
+    """What the hot-water tank's twin needs beyond the common hand-over: the input its standby loss is computed against.
+
+    ``surrounding_temperature_input`` is the one of the tank's three temperature inputs that its installation location
+    picks (``SimpleWaterStorage.SURROUNDING_TEMPERATURE_INPUT_BY_LOCATION``), a mapping of the class the attributes do
+    not hold. The tank's constants (``tank.*``) and its location are in the attributes.
+    """
+    return {"surrounding_temperature_input": component.surrounding_temperature_channel.field_name}
+
+
 @dataclass(frozen=True)
 class TwinSpec:
     """One registered twin: the Python class it mirrors, the module that implements it, and its hand-over."""
@@ -239,6 +249,14 @@ TWINS: Dict[str, TwinSpec] = {
             extra=building_extra,
             rebuild=building_rebuild,
             not_attributes=("solar_heat_gain_through_windows",),
+        ),
+        TwinSpec(
+            name="dhw_storage",
+            class_path="hisim.components.simple_water_storage.SimpleDHWStorage",
+            module="hisim_rust_dhw_storage",
+            # The step keeps all it carries from step to step in its state record, the tank's start temperature.
+            state_paths=(),
+            extra=dhw_storage_extra,
         ),
     ]
 }

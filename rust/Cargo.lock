@@ -105,6 +105,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hisim-heating-curve"
+version = "0.1.0"
+dependencies = [
+ "hisim-twin",
+ "serde_json",
+]
+
+[[package]]
 name = "hisim-hot-water-storage"
 version = "0.1.0"
 dependencies = [
@@ -197,6 +205,15 @@ name = "hisim-rust-heat-pump-controller-sh"
 version = "0.1.0"
 dependencies = [
  "hisim-heat-pump-controller-sh",
+ "hisim-twin-py",
+ "pyo3",
+]
+
+[[package]]
+name = "hisim-rust-heating-curve"
+version = "0.1.0"
+dependencies = [
+ "hisim-heating-curve",
  "hisim-twin-py",
  "pyo3",
 ]

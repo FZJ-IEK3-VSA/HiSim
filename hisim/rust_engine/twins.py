@@ -532,6 +532,15 @@ def battery_extra(component: Any) -> Dict[str, Any]:
     }
 
 
+def heating_curve_extra(component: Any) -> Dict[str, Any]:
+    """What the heating curve's twin needs beyond the common hand-over: nothing; it is a function taking the component,
+    as every :attr:`TwinSpec.extra` is. The resolved room set temperature, design day and threshold and the emitter's
+    design point are in the attributes (``room_set_temperature_in_celsius``, ``emitter_design.*``), the floor of the
+    cooling branch is the class constant ``MINIMAL_COOLING_SUPPLY_TEMPERATURE_IN_CELSIUS`` (19 °C)."""
+    del component
+    return {}
+
+
 @dataclass(frozen=True)
 class TwinSpec:
     """One registered twin: the Python class it mirrors, the module that implements it, and its hand-over."""
@@ -662,6 +671,14 @@ TWINS: Dict[str, TwinSpec] = {
             # As the space-heating controller: the state record behind its two references, the priority timer by field.
             state_paths=tuple(explicit_state_paths(HEAT_PUMP_CONTROLLER_DHW_STATE_FIELDS)),
             extra=heat_pump_controller_dhw_extra,
+        ),
+        TwinSpec(
+            name="heating_curve",
+            class_path="hisim.components.heating_curve.HeatingCurveController",
+            module="hisim_rust_heating_curve",
+            # A stateless controller: a forced pass sets nothing, so its outputs keep the last free pass's values.
+            state_paths=(),
+            extra=heating_curve_extra,
         ),
         TwinSpec(
             name="battery",

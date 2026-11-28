@@ -180,6 +180,25 @@ def dhw_storage_extra(component: Any) -> Dict[str, Any]:
     return {"surrounding_temperature_input": component.surrounding_temperature_channel.field_name}
 
 
+def hot_water_storage_extra(component: Any) -> Dict[str, Any]:
+    """What the space-heating buffer's twin needs beyond the common hand-over: where it stands, said in two facts.
+
+    ``surrounding_temperature_input_name`` is the one of the three temperature inputs the installation location picks
+    (``SURROUNDING_TEMPERATURE_INPUT_BY_LOCATION``), the temperature the standby loss is computed against;
+    ``releases_into_heated_zone`` says whether that loss goes on ``HeatToHeatedZoneInWatt`` (true) or on
+    ``HeatLossInWatt``.
+    """
+    return {
+        "surrounding_temperature_input_name": component.surrounding_temperature_channel.field_name,
+        "releases_into_heated_zone": bool(component.installation_location.releases_into_heated_zone),
+    }
+
+
+def hot_water_storage_rebuild(component: Any, handover: Dict[str, Any]) -> None:
+    """Give a buffer rebuilt from its hand-over the model its run chose, which follows from the run's part-load threshold."""
+    component.runs_start_of_step_node = bool(handover["attributes"]["runs_start_of_step_node"])
+
+
 @dataclass(frozen=True)
 class TwinSpec:
     """One registered twin: the Python class it mirrors, the module that implements it, and its hand-over."""
@@ -257,6 +276,15 @@ TWINS: Dict[str, TwinSpec] = {
             # The step keeps all it carries from step to step in its state record, the tank's start temperature.
             state_paths=(),
             extra=dhw_storage_extra,
+        ),
+        TwinSpec(
+            name="hot_water_storage",
+            class_path="hisim.components.simple_water_storage.SimpleHotWaterStorage",
+            module="hisim_rust_hot_water_storage",
+            # The step sets the mean temperature the doublecheck reads outside its state record.
+            state_paths=("mean_water_temperature_in_water_storage_in_celsius",),
+            extra=hot_water_storage_extra,
+            rebuild=hot_water_storage_rebuild,
         ),
     ]
 }

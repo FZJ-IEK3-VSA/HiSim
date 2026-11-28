@@ -57,6 +57,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hisim-hot-water-storage"
+version = "0.1.0"
+dependencies = [
+ "hisim-twin",
+ "serde_json",
+]
+
+[[package]]
 name = "hisim-hydronics"
 version = "0.1.0"
 dependencies = [
@@ -95,6 +103,15 @@ name = "hisim-rust-heat-pump"
 version = "0.1.0"
 dependencies = [
  "hisim-heat-pump",
+ "hisim-twin-py",
+ "pyo3",
+]
+
+[[package]]
+name = "hisim-rust-hot-water-storage"
+version = "0.1.0"
+dependencies = [
+ "hisim-hot-water-storage",
  "hisim-twin-py",
  "pyo3",
 ]

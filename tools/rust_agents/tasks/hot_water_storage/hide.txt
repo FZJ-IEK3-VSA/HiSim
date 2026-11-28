@@ -1,0 +1,4 @@
+# The paths the run's checkout leaves out: the placeholder source of the space-heating buffer twin, which refuses every
+# hand-over and which this task asks the agent to replace. Its Cargo.toml and the Python module crate
+# rust/python/hisim-rust-hot-water-storage stay, so the workspace still lists it.
+rust/hisim-hot-water-storage/src

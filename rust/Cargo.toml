@@ -11,11 +11,13 @@ members = [
     "hisim-hydronics",
     "hisim-heat-pump",
     "hisim-building",
+    "hisim-hot-water-storage",
     "hisim-engine",
     "hisim-dhw-storage",
     "python/hisim-rust-hydronics",
     "python/hisim-rust-heat-pump",
     "python/hisim-rust-building",
+    "python/hisim-rust-hot-water-storage",
     "python/hisim-rust-engine",
     "python/hisim-rust-dhw-storage",
 ]

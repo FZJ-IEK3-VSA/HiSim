@@ -1,33 +1,23 @@
-//! HiSim's hot-water controller `MoreAdvancedHeatPumpHPLibControllerDHW` as a Rust twin of its Python step: not written yet.
+//! HiSim's hot-water controller `MoreAdvancedHeatPumpHPLibControllerDHW` as a plain Rust twin of its Python step.
 //!
-//! [`HeatPumpControllerDhwTwin`] refuses every hand-over until the conversion replaces this crate's source, so the workspace and the
-//! Python module `hisim_rust_heat_pump_controller_dhw` build, and a run that asks for the twin fails at construction instead of running a
-//! step nobody wrote.
+//! [`HeatPumpControllerDhwTwin`] implements [`hisim_twin::Twin`]; the Python module
+//! `hisim_rust_heat_pump_controller_dhw` (`rust/python/hisim-rust-heat-pump-controller-dhw`) wraps it for mixed
+//! mode, and the Rust loop calls it directly. One module per Python module the step uses:
+//!
+//! - [`controller_dhw`]: `hisim/components/more_advanced_heat_pump/controller_dhw.py`, the component's state
+//!   record, its hysteresis (`next_state`), `decide`, `publish` and `initial_state`;
+//! - [`explicit_state_controller`]: `hisim/explicit_state_controller.py`, the base class that owns `i_simulate`,
+//!   `i_save_state`, `i_restore_state` and the publishing of a forced pass;
+//! - [`dual_circuit_system`]: `hisim/components/dual_circuit_system.py`, `HotWaterPriorityTimer` and
+//!   `HotWaterPriorityLimit.decide` only, since the module's other classes belong to other components;
+//! - [`ports`]: the component's inputs and outputs, bound once from the hand-over.
+//!
+//! The step refuses nothing: Python validates the configuration before the twin is built. It computes with `+`, `-`,
+//! comparisons and Python's `max`, so its results agree with Python bit for bit.
 
-use hisim_twin::{Handover, Outputs, Refusal, StateValue, Step, Twin};
+pub mod controller_dhw;
+pub mod dual_circuit_system;
+pub mod explicit_state_controller;
+pub mod ports;
 
-/// The hot-water controller's twin, before the conversion: it refuses to be built.
-#[derive(Debug)]
-pub struct HeatPumpControllerDhwTwin;
-
-impl Twin for HeatPumpControllerDhwTwin {
-    fn from_handover(_handover: &Handover) -> Result<Self, Refusal> {
-        Err(Refusal::new("NotImplementedError", "the hot-water controller's Rust twin is not written yet"))
-    }
-
-    fn simulate(&mut self, _step: Step, _inputs: &[f64], _outputs: &mut Outputs) -> Result<(), Refusal> {
-        Err(Refusal::new("NotImplementedError", "the hot-water controller's Rust twin is not written yet"))
-    }
-
-    fn save_state(&mut self) {}
-
-    fn restore_state(&mut self) {}
-
-    fn get_state(&self) -> Vec<(String, StateValue)> {
-        Vec::new()
-    }
-
-    fn set_state(&mut self, _path: &str, _value: &StateValue) -> Result<(), Refusal> {
-        Ok(())
-    }
-}
+pub use controller_dhw::HeatPumpControllerDhwTwin;

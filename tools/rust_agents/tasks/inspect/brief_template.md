@@ -48,6 +48,10 @@ four make a finding blocking; name the one that applies:
 - `platform_arithmetic`: a result that depends on the CPU or the library in a way a tolerance of 1e-9 relative does
   not absorb.
 
+A finding is blocking only if a **valid configuration** reaches it: a run built from a configuration HiSim accepts, without
+changing a class constant or setting an internal attribute by hand. Name that configuration in the `consequence`.
+If you can trigger it only by editing a constant or an object's private field, it is a latent trap: non-blocking.
+
 Everything else is **non-blocking**: design, naming, structure, latent traps, physics defects the twin would copy
 faithfully, test gaps.
 

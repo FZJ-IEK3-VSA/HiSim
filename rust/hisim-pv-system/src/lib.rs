@@ -1,33 +1,24 @@
-//! HiSim's PV system `PVSystem` as a Rust twin of its Python step: not written yet.
+//! HiSim's `PVSystem` as a plain Rust twin of its Python step, in `hisim/components/generic_pv_system/`.
 //!
-//! [`PvSystemTwin`] refuses every hand-over until the conversion replaces this crate's source, so the workspace
-//! and the Python module `hisim_rust_pv_system` build, and a run that asks for the twin fails at construction
-//! instead of running a step nobody wrote.
+//! [`PvSystemTwin`] implements [`hisim_twin::Twin`]; the Python module `hisim_rust_pv_system`
+//! (`rust/python/hisim-rust-pv-system`) wraps it for mixed mode, and the Rust loop calls it directly. One module per
+//! Python module the step uses, so a change there points at its Rust mirror:
+//!
+//! - [`pv_system`]: `hisim/components/generic_pv_system/pv_system.py`, `PVSystem.i_simulate` up to the forecast,
+//!   `PVSystem.released_heat_in_watt`, `i_save_state` and `i_restore_state`;
+//! - [`ports`]: the eight weather inputs and the seven outputs of `PVSystem.__init__`, bound once from the hand-over.
+//!
+//! The configuration, the wiring, the cost and KPI hooks and `i_prepare_simulation` with pvlib stay Python. The
+//! hand-over carries what that preparation resolved: three series of ratios to the array's peak power, one value per
+//! timestep (`pv_system_extra`), the peak power itself (`attributes.peak_power_in_watt`) and where the inverter's
+//! loss goes (`releases_into_heated_zone`). The step reads no input, holds no state and ignores `force_convergence`:
+//! every pass publishes all seven outputs from the timestep alone. A hand-over whose predictive control publishes a
+//! rolling forecast into the simulation repository is refused, since a twin cannot reach that repository.
 
-use hisim_twin::{Handover, Outputs, Refusal, StateValue, Step, Twin};
+pub mod ports;
+pub mod pv_system;
 
-/// The PV system's twin, before the conversion: it refuses to be built.
-#[derive(Debug)]
-pub struct PvSystemTwin;
+#[cfg(test)]
+mod tests;
 
-impl Twin for PvSystemTwin {
-    fn from_handover(_handover: &Handover) -> Result<Self, Refusal> {
-        Err(Refusal::new("NotImplementedError", "the PV system's Rust twin is not written yet"))
-    }
-
-    fn simulate(&mut self, _step: Step, _inputs: &[f64], _outputs: &mut Outputs) -> Result<(), Refusal> {
-        Err(Refusal::new("NotImplementedError", "the PV system's Rust twin is not written yet"))
-    }
-
-    fn save_state(&mut self) {}
-
-    fn restore_state(&mut self) {}
-
-    fn get_state(&self) -> Vec<(String, StateValue)> {
-        Vec::new()
-    }
-
-    fn set_state(&mut self, _path: &str, _value: &StateValue) -> Result<(), Refusal> {
-        Ok(())
-    }
-}
+pub use pv_system::PvSystemTwin;

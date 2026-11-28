@@ -548,7 +548,20 @@ fn a_callback_list_that_does_not_fit_the_plan_is_refused() {
 /// Every twin the engine runs natively, under the name Python registers it by.
 #[test]
 fn every_twin_is_registered_under_its_python_name() {
-    assert_eq!(crate::native_twins(), vec!["building", "dhw_storage", "ems", "heat_pump", "hot_water_storage"]);
+    assert_eq!(
+        crate::native_twins(),
+        vec![
+            "battery",
+            "building",
+            "dhw_storage",
+            "electricity_meter",
+            "ems",
+            "heat_pump",
+            "heat_pump_controller_dhw",
+            "heat_pump_controller_sh",
+            "hot_water_storage",
+        ]
+    );
 }
 
 /// A minimal hand-over with two inputs and two outputs, for a fake native twin's ports.

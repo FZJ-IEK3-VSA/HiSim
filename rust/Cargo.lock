@@ -65,10 +65,14 @@ dependencies = [
 name = "hisim-engine"
 version = "0.1.0"
 dependencies = [
+ "hisim-battery",
  "hisim-building",
  "hisim-dhw-storage",
+ "hisim-electricity-meter",
  "hisim-ems",
  "hisim-heat-pump",
+ "hisim-heat-pump-controller-dhw",
+ "hisim-heat-pump-controller-sh",
  "hisim-hot-water-storage",
  "hisim-twin",
  "serde",

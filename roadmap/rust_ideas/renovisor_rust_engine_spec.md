@@ -1,6 +1,6 @@
-# Spec: A full-year RenoVisor calculation finishes in under 20 s, with the simulator loop and RenoVisor's components running as Rust twins of the Python master
+# Spec: A RenoVisor calculation runs in Rust alone, in under 5 s and 2 s as the target, with Python as the reference every Rust component is checked against
 
-Status: building: steps 1 and 2 of the pilot (the agent tooling, the Python half of the twins and the heat pump's harness) are built; the Rust engine and every production twin are not. Owner decisions D1–D12 taken. Owner: Noah Pflugradt.
+Status: building. The agent tooling, the Python half of the twins, the Rust loop (§4.7) and the twins of the heat pump and the building are built; the twins of the two storages and the energy manager are being converted. D13–D15 (2026-11-28) widen the goal from twins of the step to whole components and a run without Python (§4.8). Owner decisions D1–D15 taken. Owner: Noah Pflugradt.
 Epic: hisim-renovisor-rust-engine-4fhq. Builds on: `roadmap/rust_ideas/rust_simulator_spec.md` (options O2–O7,
 O10 and the discarded ideas D1–D6 there), `roadmap/rust_ideas/hisim_rust_recommended_cleanup_steps.md`,
 `roadmap/rust_ideas/feasibility_rust_hisim.md`. How each component gets from Python to its twin, and what each conversion finds, is
@@ -110,6 +110,27 @@ hand every component the same values and give result tables of the same types. M
 the 31 outputs that only ever held ints (counters, controller modes) become float columns, so exports print `3.0`
 where they printed `3`; a run costs about 1 % more Python time (`float()` on 38 million published values of a
 full-year heat-pump run).
+
+**D13 — A calculation must finish in under 5 s to be usable, and 2 s is the target** (owner, 2026-11-28). Replaces
+the 20 s of D1 and D10 as the long-term goal; 20 s stays the near-term step. Consequence: Python cannot be in the
+process. Importing HiSim alone takes 2.3–2.7 s and Python's fixed costs outside the loop about 8 s (§4.8), so the
+2 s needs a run in which no Python executes at all.
+
+**D14 — Rust converts whole components and the whole run, not only the step; Python stays the reference and the
+oracle** (owner, 2026-11-28). Amends D2. A Rust component is built from its configuration, prepares itself, runs its
+step, saves and restores its state, checks itself (`i_doublecheck`) and declares its ports, as the Python component
+does; around the components, Rust reads the energy-system and simulation files, sizes, wires, reads the prepared
+data and writes the results. Python stays where components are designed and changed first, and the definition of
+every result: each Rust layer is accepted by comparing it with what Python produces for the same input (§4.8). D4
+holds unchanged. Consequence: the twins of the step are the first part of each Rust component, not a separate
+artifact; the hand-over, the loop plan and the goldens, which today feed Rust, become the oracles the new Rust layers
+are tested against.
+
+**D15 — The first run without Python is one RenoVisor energy system, from its YAML to its results** (owner,
+2026-11-28). `energy_systems/household_heatpump_building_sizer.energy_system.yaml`, full year at 900 s, with the KPIs
+RenoVisor reads; weather, load profiles and other prepared data are read from the cache a Python run wrote. It
+matches its golden (D7's tolerance). Consequence: the 15 components of that system get whole Rust components first,
+and the layers around them only as far as that system needs.
 
 ## 3. Terms
 
@@ -349,6 +370,50 @@ identical, with and without the float-only change.
    on recorded weeks of the golden setups, then every golden.
 3. The heat pump twin runs natively inside it, and the full-year goldens still match.
 
+### 4.8 The run without Python (D13–D15)
+
+**Where a run's time goes without the loop**, measured 2026-11-28 at `7c9d1da6`: `household_heatpump_building_sizer`,
+full year at 900 s, in the `hisim-rust-agent` image, warm cache, Python only.
+
+| Phase | Time |
+|---|---|
+| `import hisim` | 2.3–2.7 s |
+| building the system (YAML, sizing, construction, `i_prepare_simulation`) and postprocessing (KPIs, costs) | about 6 s |
+| the loop | 40–50 s (the machine was loaded on the second number) |
+| exporting every result to CSV (`EXPORT_TO_CSV`, pandas `to_csv`), when asked for | about 20 s more |
+
+Under cProfile the loop splits as §1 found, plus `set_output_value` (7 %) and pandas lookups inside steps (6 %). A
+loop with every component native does about 3.5 million component calls a year, well under a second in Rust; the
+budget of 2 s then goes to reading the prepared data and writing the results, both of which Rust does in
+milliseconds where Python and pandas take seconds.
+
+**The layers, and what checks each against Python:**
+
+| Layer | Python today | Rust | Its oracle |
+|---|---|---|---|
+| reading the energy-system and simulation YAML, presets, sizing | `hisim/energy_system/`, `hisim/config/sizing.py` | to write | the resolved configurations Python realizes (`realized.simulation.yaml`, each component's `config` in its hand-over) |
+| wiring: explicit and default connections, dynamic ports, evaluation order | `hisim/simulator.py`, `hisim/evaluation_order.py`, `DynamicComponent` | to write | the loop plan (`rust_loop.plan_of`): slots, input sources, evaluation order, compared as JSON |
+| preparing a component (`i_prepare_simulation`, the step's first-call derivations) | each component | per component | its hand-over's attributes and extra (`twins.TwinSpec.handover`), compared value by value |
+| prepared data: weather, load profiles (the LPG is an external binary), PV, solar gains | `hisim/caching`, data-source components | readers of the cache Python writes | the hand-over's series and the data sources' outputs in a trace |
+| the step, save and restore | each component | the twins (§4.5) | the harness, traces and goldens, as today |
+| `i_doublecheck` | each component | per component | the harness: a case whose state goes implausible fails in both (bead 4fhq.31) |
+| the loop | `Simulator.run_timestep_loop` | `hisim-engine` (§4.7) | the stand-in and the goldens, as today |
+| results, KPIs, costs, the files RenoVisor reads | `hisim/postprocessing/`, `hisim/renovisor/result.py` | to write | the golden's KPIs and the results table, D7's tolerance |
+
+**A whole component** extends the twin of §4.5: next to `from_handover` it gets a constructor from its configuration
+and the run's parameters that does what `__init__` and `i_prepare_simulation` do, and the two must agree: built from
+the configuration, it holds the attributes the Python hand-over carries. Its ports come from the same declarations
+the Python class makes, so the wiring layer can connect it without Python. The hand-over path stays: it is how a
+component is checked one layer at a time, and how mixed runs keep working while the layers around it are written.
+
+**The order of work.** (1) The step twins of the 15 components of `household_heatpump_building_sizer` (heat pump,
+building and, in conversion, both storages and the energy manager; then the controllers, meter, battery, PV, heat
+distribution, heating curve, weather and LPG connector), each native in the Rust loop, which measures how close the
+mixed run comes. (2) Each of them whole: construction and preparation against its hand-over, `i_doublecheck`.
+(3) The prepared-data readers. (4) Wiring against the loop plan. (5) Reading and sizing the energy-system YAML
+against the realized configurations. (6) Results and KPIs against the golden. (7) A Rust executable that runs the
+system from its two files, timed against D13.
+
 ## 5. What changes and what does not
 
 - Results: none. Python stays the definition (D2); a twin that differs is not accepted (D3).
@@ -449,3 +514,12 @@ Epic hisim-renovisor-rust-engine-4fhq.
 | hisim-renovisor-rust-engine-4fhq.26 (P2) | the heat-pump household on native twins and its first timing, blocked by .23, .25 | – |
 | hisim-renovisor-rust-engine-4fhq.27 (P3) | the wheel in the RenoVisor image and the CI parity job, blocked by .9, .26 | – |
 | hisim-renovisor-rust-engine-4fhq.28 | Q: are the step values floats; closed by D12 | – |
+| hisim-renovisor-rust-engine-4fhq.30 (P2) | `float_roundtrip` in the shared crate, so every wheel reads the hand-over's floats exactly | – |
+| hisim-renovisor-rust-engine-4fhq.31 (P2) | a twinned component's `i_doublecheck` reads Python state the twin never updates | – |
+| hisim-renovisor-rust-engine-4fhq.32 (P2) | the 15 components of `household_heatpump_building_sizer` native in the Rust loop, timed (§4.8 step 1) | – |
+| hisim-renovisor-rust-engine-4fhq.33 (P2) | whole Rust components: construction, preparation, ports, `i_doublecheck`, against the hand-over (D14), blocked by .32 | – |
+| hisim-renovisor-rust-engine-4fhq.34 (P2) | Rust readers of the prepared data in the cache (§4.8 step 3) | – |
+| hisim-renovisor-rust-engine-4fhq.35 (P2) | wiring in Rust, equal to the loop plan (§4.8 step 4) | – |
+| hisim-renovisor-rust-engine-4fhq.36 (P2) | the YAML and sizing in Rust, equal to the realized configurations (§4.8 step 5) | – |
+| hisim-renovisor-rust-engine-4fhq.37 (P2) | results, KPIs and costs in Rust, equal to the golden (§4.8 step 6), blocked by .35, .36 | – |
+| hisim-renovisor-rust-engine-4fhq.38 (P2) | the run without Python: under 5 s, 2 s the target (D13, D15), blocked by .32–.37 | – |

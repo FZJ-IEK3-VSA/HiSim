@@ -74,6 +74,7 @@ dependencies = [
  "hisim-heat-pump-controller-dhw",
  "hisim-heat-pump-controller-sh",
  "hisim-hot-water-storage",
+ "hisim-pv-system",
  "hisim-twin",
  "serde",
  "serde_json",

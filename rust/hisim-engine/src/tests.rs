@@ -560,6 +560,7 @@ fn every_twin_is_registered_under_its_python_name() {
             "heat_pump_controller_dhw",
             "heat_pump_controller_sh",
             "hot_water_storage",
+            "pv_system",
         ]
     );
 }

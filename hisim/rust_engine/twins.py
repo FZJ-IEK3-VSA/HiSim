@@ -576,6 +576,16 @@ def pv_system_rebuild(component: Any, handover: Dict[str, Any]) -> None:
     component.peak_power_in_watt = float(handover["attributes"]["peak_power_in_watt"])
 
 
+def heat_distribution_extra(component: Any) -> Dict[str, Any]:
+    """What the heat distribution system's twin needs beyond the common hand-over: nothing; it is a function taking the
+    component, as every :attr:`TwinSpec.extra` is. The attributes hold what the step reads: the position
+    (``position_hot_water_storage_in_system``), whether it pumps its design flow (``pumps_its_design_flow``) and that
+    flow (``heating_distribution_system_water_mass_flow_rate_in_kg_per_second``), ``cooling_enabled``, the floor area,
+    the water's specific heat capacity and density, and the state record (``state.*``, ``previous_state.*``)."""
+    del component
+    return {}
+
+
 #: The weather's twelve series, one value per row of the source's year, which its hand-over carries over the run's
 #: window in its extra (:func:`weather_extra`) and its attributes leave out, with the row the window starts at. They
 #: are the values of ``Weather.LIST_ATTRIBUTE_PER_COLUMN``, which this module does not import;
@@ -770,6 +780,14 @@ TWINS: Dict[str, TwinSpec] = {
             extra=pv_system_extra,
             rebuild=pv_system_rebuild,
             not_attributes=PV_SYSTEM_SERIES,
+        ),
+        TwinSpec(
+            name="heat_distribution",
+            class_path="hisim.components.heat_distribution_system.HeatDistribution",
+            module="hisim_rust_heat_distribution",
+            # The step keeps all it carries from step to step in its state record.
+            state_paths=(),
+            extra=heat_distribution_extra,
         ),
         TwinSpec(
             name="weather",

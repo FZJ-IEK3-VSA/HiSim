@@ -80,6 +80,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hisim-heat-distribution"
+version = "0.1.0"
+dependencies = [
+ "hisim-twin",
+ "serde_json",
+]
+
+[[package]]
 name = "hisim-heat-pump"
 version = "0.1.0"
 dependencies = [
@@ -186,6 +194,15 @@ name = "hisim-rust-engine"
 version = "0.1.0"
 dependencies = [
  "hisim-engine",
+ "hisim-twin-py",
+ "pyo3",
+]
+
+[[package]]
+name = "hisim-rust-heat-distribution"
+version = "0.1.0"
+dependencies = [
+ "hisim-heat-distribution",
  "hisim-twin-py",
  "pyo3",
 ]

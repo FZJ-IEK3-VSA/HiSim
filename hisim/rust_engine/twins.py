@@ -199,6 +199,122 @@ def hot_water_storage_rebuild(component: Any, handover: Dict[str, Any]) -> None:
     component.runs_start_of_step_node = bool(handover["attributes"]["runs_start_of_step_node"])
 
 
+def dynamic_outputs(component: Any) -> List[Dict[str, Any]]:
+    """The dynamic outputs of a ``DynamicComponent`` in the order they were created, so a stand-in can grow them again.
+
+    Each entry holds the output's field name, its load type and unit, its tags and weight (what the dispatch lookups
+    ``get_all_dynamic_outputs`` search), the class of the participant it steers, the prefix it was named from and
+    whether a default connection grew it (:class:`hisim.dynamic_component.DynamicConnectionOutput`).
+    """
+    entries = []
+    for element in getattr(component, "my_component_outputs", []):
+        created = getattr(component, element.source_component_label)
+        entries.append({
+            "field_name": created.field_name,
+            "load_type": created.load_type.name,
+            "unit": created.unit.name,
+            "weight": element.source_weight,
+            "tags": [f"{type(tag).__name__}.{tag.name}" for tag in element.source_tags],
+            "source_component_class": element.source_component_class,
+            "name_prefix": element.source_output_name_prefix,
+            "grown_by_a_default_connection": element.grown_by_a_default_connection,
+        })
+    return entries
+
+
+#: The attributes the energy manager derives from its wiring at its first step (``i_simulate`` at timestep 0):
+#: :func:`ems_wiring` sets them when the hand-over is taken, and the hand-over carries them by name instead.
+EMS_WIRING_ATTRIBUTES = (
+    "inputs_sorted",
+    "component_types_sorted",
+    "outputs_sorted",
+    "production_inputs",
+    "consumption_uncontrolled_inputs",
+    "consumption_ems_controlled_inputs",
+    "battery_charging_limit_inputs",
+    "heat_pump_information",
+)
+
+
+def ems_wiring(component: Any) -> Optional[str]:
+    """Do what the energy manager's first step does with its wiring, now; return the refusal it raises, or None.
+
+    ``L2GenericEnergyManagementSystem.i_simulate`` ranks its participants and pairs its battery-limit and heat-pump
+    inputs at timestep 0 (``sort_source_weights_and_components``, ``pair_battery_charging_limit_inputs``,
+    ``pair_heat_pump_information_inputs``), from the wiring alone. Doing it when the hand-over is taken gives the
+    twin the result by name, and a component rebuilt from the hand-over the same lists as the step would, so a trace
+    that starts after timestep 0 replays on it; the first step then computes the same lists again. A wiring the step
+    refuses is not set: the refusal (``"ValueError: ..."``) goes into the hand-over, and the twin raises it at
+    timestep 0 as the step does.
+    """
+    try:
+        (inputs_sorted, component_types_sorted, outputs_sorted, production_inputs, consumption_uncontrolled_inputs,
+         consumption_ems_controlled_inputs) = component.sort_source_weights_and_components()
+        battery_charging_limit_inputs = component.pair_battery_charging_limit_inputs(inputs_sorted, component_types_sorted)
+        heat_pump_information = component.pair_heat_pump_information_inputs(inputs_sorted, component_types_sorted)
+    except ValueError as error:
+        return f"{type(error).__name__}: {error}"
+    component.inputs_sorted = inputs_sorted
+    component.component_types_sorted = component_types_sorted
+    component.outputs_sorted = outputs_sorted
+    component.production_inputs = production_inputs
+    component.consumption_uncontrolled_inputs = consumption_uncontrolled_inputs
+    component.consumption_ems_controlled_inputs = consumption_ems_controlled_inputs
+    component.battery_charging_limit_inputs = battery_charging_limit_inputs
+    component.heat_pump_information = heat_pump_information
+    return None
+
+
+def _field_name(port: Any) -> Optional[str]:
+    """A port's field name, or None for no port."""
+    return None if port is None else port.field_name
+
+
+def ems_extra(component: Any) -> Dict[str, Any]:
+    """What the energy manager's twin needs beyond the common hand-over: what its first step derives from the wiring.
+
+    All by input and output name: the ranked participants (``ranked_input_names``, their component types by enum
+    name, the component each input reads from, and ``ranked_output_names``, the dispatch outputs in the order the
+    step pairs them by position); the inputs of the production, uncontrolled and controlled consumption channels in
+    their summation order; each battery's charging-limit inputs by the battery's component name; the heat pump's
+    information inputs (None without a ranked space-heating heat pump); and ``wiring_refusal``, the error the first
+    step raises instead (None when it raises none), in which case the lists are empty. ``dynamic_inputs`` and
+    ``dynamic_outputs`` let a stand-in grow the ports again.
+    """
+    refusal = ems_wiring(component)
+    information = None if refusal is not None else component.heat_pump_information
+    ranked = [] if refusal is not None else component.inputs_sorted
+    return {
+        "wiring_refusal": refusal,
+        "ranked_input_names": [port.field_name for port in ranked],
+        "ranked_component_types": [] if refusal is not None else [component_type.name for component_type in component.component_types_sorted],
+        "ranked_input_sources": [port.src_object_name for port in ranked],
+        "ranked_output_names": [] if refusal is not None else [port.field_name for port in component.outputs_sorted],
+        "production_input_names": [] if refusal is not None else [port.field_name for port in component.production_inputs],
+        "consumption_uncontrolled_input_names": [] if refusal is not None else [port.field_name for port in component.consumption_uncontrolled_inputs],
+        "consumption_ems_controlled_input_names": [] if refusal is not None else [port.field_name for port in component.consumption_ems_controlled_inputs],
+        "battery_charging_limit_input_names": {} if refusal is not None else {
+            battery: {"maximum": limits.maximum_charging_power_in_watt.field_name, "minimum": limits.minimum_charging_power_in_watt.field_name}
+            for battery, limits in component.battery_charging_limit_inputs.items()
+        },
+        "heat_pump_information": None if information is None else {
+            "full_load": information.full_load_electrical_power_in_watt.field_name,
+            "minimum_load": information.minimum_load_electrical_power_in_watt.field_name,
+            "own_need": information.own_need_electrical_power_in_watt.field_name,
+            "hot_water_charge_is_own_need": _field_name(information.hot_water_charge_is_own_need),
+            "hot_water_draw": _field_name(information.hot_water_draw_in_watt),
+        },
+        "dynamic_inputs": dynamic_inputs(component),
+        "dynamic_outputs": dynamic_outputs(component),
+    }
+
+
+def ems_rebuild(component: Any, handover: Dict[str, Any]) -> None:
+    """Give an energy manager rebuilt from its hand-over the wiring its first step derives (:func:`ems_wiring`)."""
+    del handover
+    ems_wiring(component)
+
+
 @dataclass(frozen=True)
 class TwinSpec:
     """One registered twin: the Python class it mirrors, the module that implements it, and its hand-over."""
@@ -216,7 +332,8 @@ class TwinSpec:
     #: What a component rebuilt from the hand-over (:mod:`hisim.rust_engine.standin`) needs set beyond its
     #: configuration and state, such as a series the step reads that the class fetches at its first step.
     rebuild: Optional[Callable[[Any, Dict[str, Any]], None]] = None
-    #: Attribute paths the hand-over's attributes leave out because its extra carries them, such as a series.
+    #: Attribute paths the hand-over's attributes leave out, with every path below them, because its extra carries
+    #: them, such as a series.
     not_attributes: Sequence[str] = ()
 
     def mirrors(self, component: Any) -> bool:
@@ -225,7 +342,7 @@ class TwinSpec:
 
     def handover(self, component: Any) -> Dict[str, Any]:
         """The hand-over a twin of this component is built from (module docstring), JSON-ready."""
-        attributes = {key: value for key, value in StateSnapshot.take(component).items() if key not in self.not_attributes}
+        attributes = {key: value for key, value in StateSnapshot.take(component).items() if not self.leaves_out(key)}
         return {
             "twin": self.name,
             "class": self.class_path,
@@ -241,6 +358,10 @@ class TwinSpec:
             "state_types": state_types(component, attributes, [*self.state_keys(attributes), *self.state_paths]),
             **self.extra(component),
         }
+
+    def leaves_out(self, key: str) -> bool:
+        """Whether the hand-over's attributes leave a snapshot path out: it is one of :attr:`not_attributes` or below one."""
+        return any(key == path or key.startswith(path + ".") for path in self.not_attributes)
 
     @staticmethod
     def state_keys(attributes: Dict[str, Any]) -> List[str]:
@@ -285,6 +406,17 @@ TWINS: Dict[str, TwinSpec] = {
             state_paths=("mean_water_temperature_in_water_storage_in_celsius",),
             extra=hot_water_storage_extra,
             rebuild=hot_water_storage_rebuild,
+        ),
+        TwinSpec(
+            name="ems",
+            class_path="hisim.components.controller_l2_energy_management_system.L2GenericEnergyManagementSystem",
+            module="hisim_rust_ems",
+            # The step changes nothing outside its two state records but what its first step derives from the wiring,
+            # which the hand-over carries (ems_extra).
+            state_paths=(),
+            extra=ems_extra,
+            rebuild=ems_rebuild,
+            not_attributes=EMS_WIRING_ATTRIBUTES,
         ),
     ]
 }

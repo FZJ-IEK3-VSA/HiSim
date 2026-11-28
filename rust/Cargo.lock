@@ -38,6 +38,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hisim-ems"
+version = "0.1.0"
+dependencies = [
+ "hisim-twin",
+ "serde_json",
+]
+
+[[package]]
 name = "hisim-engine"
 version = "0.1.0"
 dependencies = [
@@ -85,6 +93,15 @@ name = "hisim-rust-dhw-storage"
 version = "0.1.0"
 dependencies = [
  "hisim-dhw-storage",
+ "hisim-twin-py",
+ "pyo3",
+]
+
+[[package]]
+name = "hisim-rust-ems"
+version = "0.1.0"
+dependencies = [
+ "hisim-ems",
  "hisim-twin-py",
  "pyo3",
 ]

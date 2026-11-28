@@ -1,0 +1,80 @@
+//! The energy manager's ports, by the Python attribute names of `L2GenericEnergyManagementSystem.__init__` (without
+//! the `_channel` suffix), bound to their positions in the hand-over once.
+//!
+//! Only the two static inputs and the eight static outputs are fixed. Every other port belongs to a participant or
+//! a channel the wiring grew; [`input_by_name`] and [`output_by_name`] bind such a name once, at construction, so a
+//! pass reads `port.value(inputs)` instead of looking a name up.
+
+use hisim_twin::{Handover, InputPort, OutputPort, Refusal};
+
+hisim_twin::input_ports! {
+    /// The two inputs the class itself declares in `__init__`.
+    pub struct EmsInputs {
+        /// `ElectricityToElectrolyzerUnused`; declared but never read by the step.
+        electricity_to_electrolyzer_unused: required "ElectricityToElectrolyzerUnused",
+        /// `ElectricityToBuildingFromDistrict`; read as an unconnected input's 0.0 when it has no source.
+        electricity_to_building_from_district: required "ElectricityToBuildingFromDistrict",
+    }
+}
+
+hisim_twin::output_ports! {
+    /// The eight outputs the class itself declares in `__init__`.
+    pub struct EmsOutputs {
+        /// `TotalElectricityToOrFromGrid`, the grid balance of this pass, in W.
+        total_electricity_to_or_from_grid: required "TotalElectricityToOrFromGrid",
+        /// `TotalElectricityConsumption`, uncontrolled plus controlled consumption, in W.
+        total_electricity_consumption: required "TotalElectricityConsumption",
+        /// `BuildingTemperatureModifierInKelvin`, the building's set-temperature raise, in K.
+        building_indoor_temperature_modifier: required "BuildingTemperatureModifierInKelvin",
+        /// `DomesticHotWaterStorageTemperatureModifier`, the hot-water storage's raise, in K.
+        domestic_hot_water_storage_temperature_modifier: required "DomesticHotWaterStorageTemperatureModifier",
+        /// `SpaceHeatingWaterStorageTemperatureModifier`, the space-heating storage's raise, in K.
+        space_heating_water_storage_temperature_modifier: required "SpaceHeatingWaterStorageTemperatureModifier",
+        /// `PeakShavingStatus`; declared but never written by the step.
+        peak_shaving_status: required "PeakShavingStatus",
+        /// `ElectricityToBuildingFromDistrictEMSOutput`, the district input passed through, in W.
+        electricity_to_building_from_district_output: required "ElectricityToBuildingFromDistrictEMSOutput",
+        /// `HeatPumpElectricalPowerTargetInWatt`, the space-heating heat pump's PV-mode target, in W.
+        heat_pump_electrical_power_target: required "HeatPumpElectricalPowerTargetInWatt",
+    }
+}
+
+/// Bind an input whose name the hand-over carries, once at construction.
+///
+/// `hisim_twin::InputPort` keeps a `&'static str` name, while a dynamic input's name comes from JSON at run time.
+/// The name is leaked once per port of one twin; the energy manager builds one twin per component per run, and this
+/// keeps every read on the shared crate's `InputPort::value` instead of a private index.
+///
+/// # Errors
+/// A `ValueError` refusal if the hand-over declares no input of that name.
+pub fn input_by_name(handover: &Handover, name: &str) -> Result<InputPort, Refusal> {
+    let name: &'static str = Box::leak(name.to_owned().into_boxed_str());
+    InputPort::bind(handover, name)
+}
+
+/// Bind an output whose name the hand-over carries, once at construction; see [`input_by_name`].
+///
+/// # Errors
+/// A `ValueError` refusal if the hand-over declares no output of that name.
+pub fn output_by_name(handover: &Handover, name: &str) -> Result<OutputPort, Refusal> {
+    let name: &'static str = Box::leak(name.to_owned().into_boxed_str());
+    OutputPort::bind(handover, name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A dynamic name must bind to its own position, not to the first port of the hand-over.
+    #[test]
+    fn a_named_port_reads_its_own_input() {
+        let handover = Handover::parse(include_str!("../../hisim-twin/tests/handover_example.json")).expect("parses");
+        let port = input_by_name(&handover, "TemperatureAmbient").expect("binds");
+        let index = handover.input_names.iter().position(|name| name == "TemperatureAmbient").expect("declared");
+        let mut inputs = vec![0.0; handover.input_names.len()];
+        inputs[index] = -7.25;
+        assert_eq!(port.value(&inputs), -7.25);
+        assert!(input_by_name(&handover, "NoSuchInput").is_err());
+        assert!(output_by_name(&handover, "COP").is_ok());
+    }
+}

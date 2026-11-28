@@ -1,33 +1,24 @@
-//! HiSim's energy manager `L2GenericEnergyManagementSystem` as a Rust twin of its Python step: not written yet.
+//! HiSim's `L2GenericEnergyManagementSystem` as a Rust twin of its Python step, in plain Rust.
 //!
-//! [`EmsTwin`] refuses every hand-over until the conversion replaces this crate's source, so the workspace and the
-//! Python module `hisim_rust_ems` build, and a run that asks for the twin fails at construction instead of running a
-//! step nobody wrote.
+//! [`EmsTwin`] implements [`hisim_twin::Twin`]; the Python module `hisim_rust_ems`
+//! (`rust/python/hisim-rust-ems`) wraps it for mixed mode, and the Rust loop calls it directly. One module per Python
+//! module the step uses, so a change there points at its Rust mirror:
+//!
+//! - [`controller_l2_energy_management_system`]: `hisim/components/controller_l2_energy_management_system.py`, the
+//!   step, its three surplus tallies, the raise decision and its state;
+//! - [`loadtypes`]: `hisim/loadtypes.py`, the `ComponentType` names the participant branches compare;
+//! - [`component`]: `hisim/component.py`, the port full names a wiring refusal prints;
+//! - [`ports`]: the two static inputs and the eight static outputs, and the hand-over's named ports.
+//!
+//! The manager's participants, ranks and channels are grown by the wiring. The twin never derives them: the
+//! hand-over carries them by name, already ranked and paired (`hisim.rust_engine.twins.ems_extra`).
 
-use hisim_twin::{Handover, Outputs, Refusal, StateValue, Step, Twin};
+pub mod component;
+pub mod controller_l2_energy_management_system;
+pub mod loadtypes;
+pub mod ports;
 
-/// The energy manager's twin, before the conversion: it refuses to be built.
-#[derive(Debug)]
-pub struct EmsTwin;
+#[cfg(test)]
+mod tests;
 
-impl Twin for EmsTwin {
-    fn from_handover(_handover: &Handover) -> Result<Self, Refusal> {
-        Err(Refusal::new("NotImplementedError", "the energy manager's Rust twin is not written yet"))
-    }
-
-    fn simulate(&mut self, _step: Step, _inputs: &[f64], _outputs: &mut Outputs) -> Result<(), Refusal> {
-        Err(Refusal::new("NotImplementedError", "the energy manager's Rust twin is not written yet"))
-    }
-
-    fn save_state(&mut self) {}
-
-    fn restore_state(&mut self) {}
-
-    fn get_state(&self) -> Vec<(String, StateValue)> {
-        Vec::new()
-    }
-
-    fn set_state(&mut self, _path: &str, _value: &StateValue) -> Result<(), Refusal> {
-        Ok(())
-    }
-}
+pub use controller_l2_energy_management_system::EmsTwin;

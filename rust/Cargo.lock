@@ -77,6 +77,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "hisim-heat-pump-controller-dhw"
+version = "0.1.0"
+dependencies = [
+ "hisim-twin",
+ "serde_json",
+]
+
+[[package]]
+name = "hisim-heat-pump-controller-sh"
+version = "0.1.0"
+dependencies = [
+ "hisim-twin",
+ "serde_json",
+]
+
+[[package]]
 name = "hisim-hot-water-storage"
 version = "0.1.0"
 dependencies = [
@@ -142,6 +158,24 @@ name = "hisim-rust-heat-pump"
 version = "0.1.0"
 dependencies = [
  "hisim-heat-pump",
+ "hisim-twin-py",
+ "pyo3",
+]
+
+[[package]]
+name = "hisim-rust-heat-pump-controller-dhw"
+version = "0.1.0"
+dependencies = [
+ "hisim-heat-pump-controller-dhw",
+ "hisim-twin-py",
+ "pyo3",
+]
+
+[[package]]
+name = "hisim-rust-heat-pump-controller-sh"
+version = "0.1.0"
+dependencies = [
+ "hisim-heat-pump-controller-sh",
  "hisim-twin-py",
  "pyo3",
 ]

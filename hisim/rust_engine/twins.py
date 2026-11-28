@@ -61,13 +61,27 @@ def _declared_type(parent: Any, name: str) -> Optional[type]:
     return arguments[0] if len(arguments) == 1 and arguments[0] in STATE_KINDS else None
 
 
+def _kind_of_value(value: Any) -> Optional[str]:
+    """The kind of a state value: ``bool``, ``int``, ``float`` or ``str``, or None for anything else.
+
+    An enum with an int or str mixin counts as its value's kind, as the snapshot keeps it (``HeatPumpSpaceHeatingMode``
+    is an int); a bool is a bool, not an int.
+    """
+    for kind_type in (bool, int, float, str):
+        if isinstance(value, kind_type):
+            return STATE_KINDS[kind_type]
+    return None
+
+
 def state_types(component: Any, attributes: Dict[str, Any], paths: Sequence[str]) -> Dict[str, str]:
     """Return the kind (``bool``, ``int``, ``float`` or ``str``) of each state path, as Python declares it.
 
     The kind comes from the annotation of the dataclass field the path ends in, so a field declared ``float`` is a
     float even while its value is the int ``0`` it was initialised with (the heat pump's state starts with ints in
-    every field); a path into a plain object, such as hplib's ``delta_t``, takes the kind of its value. A twin keeps
-    these kinds in ``get_state``, so its snapshot compares with Python's.
+    every field); a path into a plain object, such as hplib's ``delta_t``, or a ``NamedTuple`` takes the kind of its
+    value. A path the snapshot left out takes the kind of its live value: the snapshot walks an object once, so of two
+    attributes that hold the same record (an explicit-state controller's two state references after a save) only the
+    first appears. A twin keeps these kinds in ``get_state``, so its snapshot compares with Python's.
 
     Args:
         component: The component the paths start at.
@@ -84,9 +98,10 @@ def state_types(component: Any, attributes: Dict[str, Any], paths: Sequence[str]
         for step in parents:
             parent = getattr(parent, step)
         declared = _declared_type(parent, name)
-        kind = STATE_KINDS.get(declared) if declared is not None else STATE_KINDS.get(type(attributes.get(path)))
+        value = attributes[path] if path in attributes else getattr(parent, name, None)
+        kind = STATE_KINDS.get(declared) if declared is not None else _kind_of_value(value)
         if kind is None:
-            raise ValueError(f"The state path {path} of {type(component).__qualname__} holds {attributes.get(path)!r}, whose kind is "
+            raise ValueError(f"The state path {path} of {type(component).__qualname__} holds {value!r}, whose kind is "
                              f"neither annotated nor one of {sorted(STATE_KINDS.values())}.")
         kinds[path] = kind
     return kinds
@@ -410,6 +425,59 @@ def meter_rebuild(component: Any, handover: Dict[str, Any]) -> None:
     component.readings_sorted = True
 
 
+def explicit_state_paths(fields: Sequence[str]) -> List[str]:
+    """The state paths of an explicit-state controller whose state record has ``fields``: both of its references.
+
+    :class:`hisim.explicit_state_controller.ExplicitStateController` keeps its whole memory in two references to one
+    ``NamedTuple`` type, the state every unforced pass decides from (``state_at_step_start``) and the state of the last
+    unforced pass (``state_of_last_free_pass``), which a forced pass republishes and the next save commits. A field of
+    a dataclass inside the record is one path per field (``hot_water_priority_timer.charge_time_in_seconds``).
+    """
+    return [f"{reference}.{name}" for reference in ("state_at_step_start", "state_of_last_free_pass") for name in fields]
+
+
+#: The fields of the space-heating controller's state record, ``HeatPumpSpaceHeatingControllerState``.
+HEAT_PUMP_CONTROLLER_SH_STATE_FIELDS = (
+    "mode",
+    "requested_part_load_ratio_sh",
+    "target_temperature_sh_in_celsius",
+    "mode_without_raise",
+    "part_load_ratio_without_raise_sh",
+    "own_need_electrical_power_in_watt",
+)
+
+#: The fields of the hot-water controller's state record, ``HeatPumpDhwControllerState``, its priority timer by field.
+HEAT_PUMP_CONTROLLER_DHW_STATE_FIELDS = (
+    "charge",
+    "commanded_charge",
+    "hot_water_priority_timer.charge_time_in_seconds",
+    "hot_water_priority_timer.space_heating_interval_left_in_seconds",
+    "hot_water_priority_timer.charge_interrupted",
+    "supply_temperature_set_for_dhw_in_celsius",
+    "charge_without_raise",
+)
+
+
+def heat_pump_controller_sh_extra(component: Any) -> Dict[str, Any]:
+    """What the space-heating controller's twin needs beyond the common hand-over: the name its ratio refusal gives.
+
+    ``actual_ratio_input_fullname`` is the full name of the actual-ratio input (``"<component> # ActualPartLoadRatioSh"``),
+    which the refusal of an actual ratio outside [0, 1] names (``StartOfStepPartLoadControl.actual_ratio``). Whether
+    the step runs part load is in the attributes (``space_heating_part_load.runs_part_load``), whether the buffer is
+    wired in ``connected_inputs`` (both end-temperature inputs connected), the control law, the band and the building's
+    set temperature in the attributes and the configuration.
+    """
+    return {"actual_ratio_input_fullname": component.space_heating_part_load.actual_ratio_channel.fullname}
+
+
+def heat_pump_controller_dhw_extra(component: Any) -> Dict[str, Any]:
+    """What the hot-water controller's twin needs beyond the common hand-over: nothing; it is a function taking the
+    component, as every :attr:`TwinSpec.extra` is. The band, the charge end and the priority times are in the
+    configuration, the step length in ``seconds_per_timestep``."""
+    del component
+    return {}
+
+
 @dataclass(frozen=True)
 class TwinSpec:
     """One registered twin: the Python class it mirrors, the module that implements it, and its hand-over."""
@@ -523,6 +591,23 @@ TWINS: Dict[str, TwinSpec] = {
             extra=meter_extra,
             rebuild=meter_rebuild,
             not_attributes=METER_WIRING_ATTRIBUTES,
+        ),
+        TwinSpec(
+            name="heat_pump_controller_sh",
+            class_path="hisim.components.more_advanced_heat_pump.controller_space_heating.MoreAdvancedHeatPumpHPLibControllerSpaceHeating",
+            module="hisim_rust_heat_pump_controller_sh",
+            # Its whole memory is the state record behind its two references (ExplicitStateController), which the
+            # snapshot names by reference, not under "state.".
+            state_paths=tuple(explicit_state_paths(HEAT_PUMP_CONTROLLER_SH_STATE_FIELDS)),
+            extra=heat_pump_controller_sh_extra,
+        ),
+        TwinSpec(
+            name="heat_pump_controller_dhw",
+            class_path="hisim.components.more_advanced_heat_pump.controller_dhw.MoreAdvancedHeatPumpHPLibControllerDHW",
+            module="hisim_rust_heat_pump_controller_dhw",
+            # As the space-heating controller: the state record behind its two references, the priority timer by field.
+            state_paths=tuple(explicit_state_paths(HEAT_PUMP_CONTROLLER_DHW_STATE_FIELDS)),
+            extra=heat_pump_controller_dhw_extra,
         ),
     ]
 }

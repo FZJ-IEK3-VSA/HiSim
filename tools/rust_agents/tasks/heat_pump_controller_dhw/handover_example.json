@@ -1,0 +1,84 @@
+{
+ "twin": "heat_pump_controller_dhw",
+ "class": "hisim.components.more_advanced_heat_pump.controller_dhw.MoreAdvancedHeatPumpHPLibControllerDHW",
+ "component_name": "HeatPumpControllerDHW",
+ "config_class": "hisim.components.more_advanced_heat_pump.controller_dhw.MoreAdvancedHeatPumpHPLibControllerDHWConfig",
+ "config": {
+  "component_id": {
+   "name": "HeatPumpControllerDHW",
+   "building": null,
+   "unit": null
+  },
+  "t_min_dhw_storage_in_celsius": 40.0,
+  "t_max_dhw_storage_in_celsius": 60.0,
+  "charge_end_below_target_in_kelvin": 2.0,
+  "maximum_hot_water_priority_time_in_seconds": 900.0,
+  "space_heating_interval_after_hot_water_priority_in_seconds": 900.0
+ },
+ "seconds_per_timestep": 900,
+ "input_names": [
+  "WaterTemperatureInputFromDHWStorage",
+  "DHWStorageTemperatureModifier",
+  "SpaceHeatingStateFromController"
+ ],
+ "connected_inputs": [
+  true,
+  true,
+  true
+ ],
+ "output_names": [
+  "StateDHW",
+  "SupplyTemperatureSetForDHWInCelsius",
+  "ChargesWithoutRaise"
+ ],
+ "attributes": {
+  "enable_logging": false,
+  "heatpump_controller_dhw_config.charge_end_below_target_in_kelvin": 2.0,
+  "heatpump_controller_dhw_config.maximum_hot_water_priority_time_in_seconds": 900.0,
+  "heatpump_controller_dhw_config.space_heating_interval_after_hot_water_priority_in_seconds": 900.0,
+  "heatpump_controller_dhw_config.t_max_dhw_storage_in_celsius": 60.0,
+  "heatpump_controller_dhw_config.t_min_dhw_storage_in_celsius": 40.0,
+  "inputs_initialized": false,
+  "log_connections": [],
+  "outputs_initialized": false,
+  "state_at_step_start.charge": 0,
+  "state_at_step_start.charge_without_raise": 0,
+  "state_at_step_start.commanded_charge": 0,
+  "state_at_step_start.hot_water_priority_timer.charge_interrupted": false,
+  "state_at_step_start.hot_water_priority_timer.charge_time_in_seconds": 0.0,
+  "state_at_step_start.hot_water_priority_timer.space_heating_interval_left_in_seconds": 0.0,
+  "state_at_step_start.supply_temperature_set_for_dhw_in_celsius": 60.0
+ },
+ "state_paths": [
+  "state_at_step_start.charge",
+  "state_at_step_start.commanded_charge",
+  "state_at_step_start.hot_water_priority_timer.charge_time_in_seconds",
+  "state_at_step_start.hot_water_priority_timer.space_heating_interval_left_in_seconds",
+  "state_at_step_start.hot_water_priority_timer.charge_interrupted",
+  "state_at_step_start.supply_temperature_set_for_dhw_in_celsius",
+  "state_at_step_start.charge_without_raise",
+  "state_of_last_free_pass.charge",
+  "state_of_last_free_pass.commanded_charge",
+  "state_of_last_free_pass.hot_water_priority_timer.charge_time_in_seconds",
+  "state_of_last_free_pass.hot_water_priority_timer.space_heating_interval_left_in_seconds",
+  "state_of_last_free_pass.hot_water_priority_timer.charge_interrupted",
+  "state_of_last_free_pass.supply_temperature_set_for_dhw_in_celsius",
+  "state_of_last_free_pass.charge_without_raise"
+ ],
+ "state_types": {
+  "state_at_step_start.charge": "int",
+  "state_at_step_start.commanded_charge": "int",
+  "state_at_step_start.hot_water_priority_timer.charge_time_in_seconds": "float",
+  "state_at_step_start.hot_water_priority_timer.space_heating_interval_left_in_seconds": "float",
+  "state_at_step_start.hot_water_priority_timer.charge_interrupted": "bool",
+  "state_at_step_start.supply_temperature_set_for_dhw_in_celsius": "float",
+  "state_at_step_start.charge_without_raise": "int",
+  "state_of_last_free_pass.charge": "int",
+  "state_of_last_free_pass.commanded_charge": "int",
+  "state_of_last_free_pass.hot_water_priority_timer.charge_time_in_seconds": "float",
+  "state_of_last_free_pass.hot_water_priority_timer.space_heating_interval_left_in_seconds": "float",
+  "state_of_last_free_pass.hot_water_priority_timer.charge_interrupted": "bool",
+  "state_of_last_free_pass.supply_temperature_set_for_dhw_in_celsius": "float",
+  "state_of_last_free_pass.charge_without_raise": "int"
+ }
+}

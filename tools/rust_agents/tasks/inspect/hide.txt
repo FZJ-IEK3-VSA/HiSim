@@ -1,0 +1,6 @@
+# An inspection finds defects in the code, so it does not see what earlier work already wrote down about them: the
+# beads, the Rust plans and the conversion log, the twins' harnesses and the conversion tasks' briefs.
+.beads
+roadmap/rust_ideas
+tests/rust_twins
+tools/rust_agents/tasks

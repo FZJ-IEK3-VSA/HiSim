@@ -176,3 +176,14 @@ Siemens system S2, set points around the minimum and rated power, NaN and infini
 and one discharged below empty) with the visible and held-out traces and four golden setups with a battery
 (`dynamic_components` among them) for a full year at 900 s and 60 s in mixed mode. The harness covers 95.2 % of the
 step code's branches, bslib's included.
+
+`tasks/inspect/` is step 1 of the conversion protocol (`roadmap/rust_ideas/conversion_protocol_spec.md`, §4.2), the
+inspection a component gets before its conversion, and it changes nothing. `tasks/inspect/make_task.sh NAME CLASS
+ENERGY_SYSTEM...` runs the mechanical checks (`python -m hisim.rust_engine inspect`, `hisim/rust_engine/inspection.py`)
+on a few January days of the energy systems in the agent image: the step code with what the run did not reach, the
+trace replayed in recorded and shuffled order, and the static checks over exactly that code. It writes the generated
+task `tasks/inspect/NAME/` (not committed) with the brief rendered from `brief_template.md`. The agent reads the step
+code against the checklist and writes `/logs/findings.json`; the gate checks its form only (every checklist item
+answered, every finding with a file, a line inside it, a class, and for a blocking one the criterion of §4.3). The
+snapshot leaves out the beads, the Rust plans, the twins' harnesses and the conversion tasks (`hide.txt`), so an
+inspection finds defects instead of copying earlier notes about them.

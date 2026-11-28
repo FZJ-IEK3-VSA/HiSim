@@ -5,6 +5,8 @@
     on the Rust twin; exit 0 when every call agrees.
 ``python -m hisim.rust_engine diff-traces A B [--rel-tol X] [--abs-tol X]``
     prints the first call where two traces of one component disagree; exit 0 when none does.
+``python -m hisim.rust_engine inspect CLASS --setup FILE [--setup FILE ...] [--days N] --out DIR``
+    the mechanical checks of a component's inspection (:mod:`hisim.rust_engine.inspection`).
 """
 
 import argparse
@@ -53,7 +55,20 @@ def main() -> int:
     passes.add_argument("--long", type=int, default=10, help="a step with at least this many passes is long (default 10)")
     scan = commands.add_parser("scan", help="the static scan of the step code of every class traced in a run")
     scan.add_argument("traces", type=Path, help="the run's traces directory")
+    inspect = commands.add_parser("inspect", help="the mechanical checks of a component's inspection, from a short run")
+    inspect.add_argument("class_path", help="the component class, module.ClassName")
+    inspect.add_argument("--setup", type=Path, action="append", required=True, help="an energy-system file with the class")
+    inspect.add_argument("--days", type=int, default=3, help="January days to run at 900 s (default 3)")
+    inspect.add_argument("--out", type=Path, required=True, help="the directory for mechanical.json and mechanical.md")
     arguments = parser.parse_args()
+
+    if arguments.command == "inspect":
+        from hisim.rust_engine import inspection  # pylint: disable=import-outside-toplevel
+
+        found = inspection.inspect(arguments.class_path, arguments.setup, arguments.days, arguments.out)
+        log.information(f"{found.class_path}: {json.dumps(found.totals())}; {len(found.hits)} static hits; "
+                        f"written to {arguments.out}")
+        return 0
 
     if arguments.command == "passes":
         report = audit.pass_analysis(arguments.traces, arguments.long)

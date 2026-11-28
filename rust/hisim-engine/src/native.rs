@@ -7,7 +7,11 @@
 
 use std::collections::BTreeMap;
 
+use hisim_building::BuildingTwin;
+use hisim_dhw_storage::DhwStorageTwin;
+use hisim_ems::EmsTwin;
 use hisim_heat_pump::HeatPumpTwin;
+use hisim_hot_water_storage::HotWaterStorageTwin;
 use hisim_twin::{Handover, Outputs, Refusal, Step, Twin};
 
 /// The object-safe view of one [`Twin`] that the loop needs; `Twin` itself is `Sized`.
@@ -49,10 +53,15 @@ pub struct TwinRegistry {
 }
 
 impl TwinRegistry {
-    /// The registry of every twin this loop runs natively: `heat_pump`.
+    /// The registry of every twin this loop runs natively, under the names `hisim.rust_engine.twins.TWINS` gives
+    /// them: the heat pump, the building, the hot-water tank, the space-heating buffer and the energy manager.
     pub fn standard() -> Self {
         let mut constructors: BTreeMap<&'static str, TwinConstructor> = BTreeMap::new();
-        constructors.insert("heat_pump", heat_pump_constructor);
+        constructors.insert("building", construct::<BuildingTwin>);
+        constructors.insert("dhw_storage", construct::<DhwStorageTwin>);
+        constructors.insert("ems", construct::<EmsTwin>);
+        constructors.insert("heat_pump", construct::<HeatPumpTwin>);
+        constructors.insert("hot_water_storage", construct::<HotWaterStorageTwin>);
         Self { constructors }
     }
 
@@ -88,13 +97,12 @@ impl Default for TwinRegistry {
     }
 }
 
-/// Build the heat pump's twin from its hand-over.
+/// Build a twin of type `T` from its hand-over, erased behind [`TwinObject`].
 ///
 /// # Errors
 /// The twin's refusal if a hand-over field is missing, mistyped or describes a configuration it does not mirror.
-fn heat_pump_constructor(handover: &Handover) -> Result<Box<dyn TwinObject>, Refusal> {
-    let twin = HeatPumpTwin::from_handover(handover)?;
-    Ok(Box::new(twin))
+fn construct<T: Twin + 'static>(handover: &Handover) -> Result<Box<dyn TwinObject>, Refusal> {
+    Ok(Box::new(T::from_handover(handover)?))
 }
 
 /// One component the loop runs natively, with the buffers of one call reused from pass to pass.

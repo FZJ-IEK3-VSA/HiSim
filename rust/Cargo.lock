@@ -49,7 +49,11 @@ dependencies = [
 name = "hisim-engine"
 version = "0.1.0"
 dependencies = [
+ "hisim-building",
+ "hisim-dhw-storage",
+ "hisim-ems",
  "hisim-heat-pump",
+ "hisim-hot-water-storage",
  "hisim-twin",
  "serde",
  "serde_json",

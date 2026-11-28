@@ -31,6 +31,7 @@ mv "$TASK/report/mechanical.json" "$TASK/report/mechanical.md" "$TASK/"
 rm -rf "$TASK/report"
 
 cp "$HERE/gate.sh" "$HERE/hide.txt" "$TASK/"
+: > "$TASK/read_only"
 python3 - "$HERE/brief_template.md" "$TASK/brief.md" "$CLASS" "$DAYS" "$@" <<'PY'
 import sys
 from pathlib import Path

@@ -9,6 +9,8 @@ A **task** is a directory with:
 - optionally ``holdout/``, cases only the gate sees: an empty tmpfs covers it during the session;
 - optionally ``hide.txt``, paths of the repository (one per line, ``#`` comments) the run's checkout leaves out, such
   as the committed twin a task asks the agent to write anew.
+- optionally ``read_only``, an empty file: the session sees ``/workspace/rust`` read-only too, as an inspection
+  (conversion protocol §4.2) writes nothing but its report.
 
 A **run** goes into ``<runs>/<name>/``:
 
@@ -144,7 +146,7 @@ def run_session(arguments: argparse.Namespace, run_dir: Path, name: str) -> floa
     brief = (Path(arguments.task) / "brief.md").read_text(encoding="utf-8")
     pi = ["pi", "--mode", "json", "--no-context-files", "--no-extensions", "--no-skills",
           "--session-dir", "/logs/session", "--thinking", arguments.thinking, brief]
-    command = docker_command(arguments, run_dir, name, pi, writable_rust=True)
+    command = docker_command(arguments, run_dir, name, pi, writable_rust=not (Path(arguments.task) / "read_only").exists())
     print(f"[{name}] session started {datetime.datetime.now():%H:%M:%S}, timeout {arguments.timeout} s", flush=True)
     start = time.monotonic()
     with open(run_dir / "logs" / "events.jsonl", "w", encoding="utf-8") as events, \

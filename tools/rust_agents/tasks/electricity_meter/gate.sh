@@ -8,9 +8,6 @@
 # their goldens.
 set -uo pipefail
 
-# HISIM_CACHE_DIR is retired (HISIM_CACHE_DIRECTORIES alone names the cache); an image whose entrypoint still sets it
-# would fail every run, so the gate empties it.
-export HISIM_CACHE_DIR=
 CRATE=/workspace/rust/hisim-electricity-meter
 BUILD=/tmp/gate/rust
 fail() { echo "GATE FAIL: $*"; exit 1; }

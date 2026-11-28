@@ -119,7 +119,6 @@ The harness covers 100 % of the lines and branches of the step code (`i_simulate
 ## How to build and check
 
 ```bash
-export HISIM_CACHE_DIR=   # retired: HISIM_CACHE_DIRECTORIES alone names the cache; a set value fails every run
 cd /workspace/rust
 export CARGO_TARGET_DIR=/tmp/target
 cargo fmt --all

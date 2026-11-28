@@ -17,10 +17,8 @@ record() {  # name setup start end seconds destination [first:last traced steps]
     cp "$REPO/energy_systems/$setup.energy_system.yaml" "$WORK/$name/"
     printf 'start_date: "%s"\nend_date: "%s"\nseconds_per_timestep: %s\ncountry: "DE"\nlogging_level: 3\npost_processing_options: []\n' \
         "$start" "$end" "$seconds" > "$WORK/$name/period.simulation.yaml"
-    # HISIM_CACHE_DIR is retired (HISIM_CACHE_DIRECTORIES alone names the cache); an empty value keeps an image whose
-    # entrypoint still sets it from failing the run.
     docker run --rm -v "$REPO:/workspace:ro" -v "$WORK/$name:/run" -v hisim-agent-hisim-cache:/home/agent/hisim-cache \
-        -e HISIM_CACHE_DIR= -e HISIM_TRACE_COMPONENTS=ElectricityMeter -e HISIM_TRACE_STEPS="$steps" -w /run hisim-rust-agent:latest \
+        -e HISIM_TRACE_COMPONENTS=ElectricityMeter -e HISIM_TRACE_STEPS="$steps" -w /run hisim-rust-agent:latest \
         python /workspace/hisim/hisim_main.py "/run/$setup.energy_system.yaml" /run/period.simulation.yaml > "$WORK/$name.log" 2>&1
     mkdir -p "$TASK/$destination"
     # The trace file is named by the component, which a setup may name otherwise than its class.

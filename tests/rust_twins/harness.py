@@ -44,13 +44,18 @@ ABS_TOL = 1e-12
 class Stepper:
     """One component with every input fed from a fake output, stepped like the simulator steps it."""
 
-    def __init__(self, component: Any, implementation: str, unconnected: Sequence[str] = ()) -> None:
+    def __init__(self, component: Any, implementation: str, unconnected: Sequence[str] = (),
+                 source_ports: Optional[Dict[str, Any]] = None) -> None:
         self.component = component
         self.implementation = implementation
         self.fakes: Dict[str, cp.ComponentOutput] = {}
         index = 0
         for component_input in component.inputs:
-            fake = cp.ComponentOutput("Fake", component_input.field_name, lt.LoadTypes.ANY, lt.Units.ANY, component_id=ComponentID("Fake"))
+            # ``source_ports`` gives a fake output the energy port of the output it stands for, by input name, for a
+            # component that reads its sources' ports (the electricity meter's factors); such a fake is a power in W.
+            port = (source_ports or {}).get(component_input.field_name)
+            fake = cp.ComponentOutput("Fake", component_input.field_name, lt.LoadTypes.ANY, lt.Units.ANY if port is None else lt.Units.WATT,
+                                      component_id=ComponentID("Fake"), energy_port=port)
             fake.global_index = index
             component_input.source_output = fake
             self.fakes[component_input.field_name] = fake
@@ -120,13 +125,15 @@ class SequenceResult:
     raised: Optional[str] = None
 
 
-def run_sequence(make: Callable[[], Any], implementation: str, steps: Sequence[Step], unconnected: Sequence[str] = ()) -> SequenceResult:
+def run_sequence(make: Callable[[], Any], implementation: str, steps: Sequence[Step], unconnected: Sequence[str] = (),
+                 source_ports: Optional[Dict[str, Any]] = None) -> SequenceResult:
     """Build a component, step it through a sequence and collect the outputs.
 
     A refusal ends the sequence; its exception class name is the result (for a twin, the prefix of its message).
-    ``unconnected`` names inputs left without a source, as an optional input a setup does not wire.
+    ``unconnected`` names inputs left without a source, as an optional input a setup does not wire; ``source_ports``
+    gives the outputs feeding the inputs energy ports, by input name (:class:`Stepper`).
     """
-    stepper = Stepper(make(), implementation, unconnected)
+    stepper = Stepper(make(), implementation, unconnected, source_ports)
     result = SequenceResult()
     for timestep, step in enumerate(steps):
         try:
@@ -151,7 +158,8 @@ def _same(a: float, b: float, rel_tol: float, abs_tol: float) -> bool:
 
 
 def assert_same_as_python(make: Callable[[], Any], implementation: str, steps: Sequence[Step],
-                          rel_tol: float = 0.0, abs_tol: float = 0.0, unconnected: Sequence[str] = ()) -> SequenceResult:
+                          rel_tol: float = 0.0, abs_tol: float = 0.0, unconnected: Sequence[str] = (),
+                          source_ports: Optional[Dict[str, Any]] = None) -> SequenceResult:
     """Run a sequence on the implementation and on a fresh Python reference, and assert they agree.
 
     Bit-identical for the stand-in, which is Python; within D7's tolerance (:data:`REL_TOL`, :data:`ABS_TOL`) for a
@@ -162,8 +170,8 @@ def assert_same_as_python(make: Callable[[], Any], implementation: str, steps: S
     """
     if implementation == "rust" and rel_tol == 0.0 and abs_tol == 0.0:
         rel_tol, abs_tol = REL_TOL, ABS_TOL
-    expected = run_sequence(make, "python", steps, unconnected)
-    got = expected if implementation == "python" else run_sequence(make, implementation, steps, unconnected)
+    expected = run_sequence(make, "python", steps, unconnected, source_ports)
+    got = expected if implementation == "python" else run_sequence(make, implementation, steps, unconnected, source_ports)
     assert got.raised == expected.raised, f"python raised {expected.raised}, {implementation} raised {got.raised}"
     for number, (want, have) in enumerate(zip(expected.outputs, got.outputs)):
         differing = {name: (want[name], have.get(name)) for name in want

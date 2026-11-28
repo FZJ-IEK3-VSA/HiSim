@@ -315,6 +315,101 @@ def ems_rebuild(component: Any, handover: Dict[str, Any]) -> None:
     ems_wiring(component)
 
 
+#: The attributes the electricity meter derives from its wiring at its first step (``readings_sorted`` false):
+#: :func:`meter_wiring` sets them when the hand-over is taken, and the hand-over carries them by name instead.
+METER_WIRING_ATTRIBUTES = (
+    "production_readings",
+    "consumption_readings",
+    "readings_sorted",
+    "production_inputs_building",
+    "consumption_inputs_building",
+)
+
+
+def meter_wiring(component: Any) -> Optional[str]:
+    """Do what the electricity meter's first step does with its wiring, now; return the refusal it raises, or None.
+
+    ``ElectricityMeter.i_simulate`` reads its two channels at its first step (``readings_of_channel``): each input in
+    the channel's summation order with the factor its value is read with, -1 for a port published with the opposite
+    sign of its role (the battery's ``DischargingPower``), from the energy port of the output the input reads, which
+    only the wiring knows. It also looks up the building-tagged inputs a district meter sums. Doing it when the
+    hand-over is taken gives the twin the result by name, and a component rebuilt from the hand-over the same lists
+    (:func:`meter_rebuild`). A wiring the step refuses (an input that reads a port the meter does not read) is not
+    set: the refusal (``"ValueError: ..."``) goes into the hand-over, and the twin raises it at every step, as the
+    Python step does.
+    """
+    from hisim import loadtypes as lt  # pylint: disable=import-outside-toplevel
+
+    try:
+        production = component.readings_of_channel(component.PRODUCTION_CHANNEL)
+        consumption = component.readings_of_channel(component.CONSUMPTION_UNCONTROLLED_CHANNEL)
+    except ValueError as error:
+        return f"{type(error).__name__}: {error}"
+    component.production_readings = production
+    component.consumption_readings = consumption
+    component.production_inputs_building = component.get_dynamic_inputs(tags=[lt.InandOutputType.ELECTRICITY_PRODUCTION, lt.ComponentType.BUILDINGS])
+    component.consumption_inputs_building = component.get_dynamic_inputs(
+        tags=[lt.InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED, lt.ComponentType.BUILDINGS])
+    component.readings_sorted = True
+    return None
+
+
+def meter_extra(component: Any) -> Dict[str, Any]:
+    """What the electricity meter's twin needs beyond the common hand-over: what its first step derives from the wiring.
+
+    All by input name, in the order the step sums them: ``production_readings`` and ``consumption_readings``, each an
+    input with its factor (1.0, or -1.0 for a port published with the opposite sign of its role), summed with
+    ``math.fsum``; ``production_inputs_building`` and ``consumption_inputs_building``, the inputs a district meter
+    sums with a plain ``sum`` into its two building outputs; ``is_district``, whether the meter's building is a
+    district (``lt.DistrictNames.is_district``), which adds those two outputs; and ``wiring_refusal``, the error the
+    first step raises instead (None when it raises none), in which case the lists are empty. ``dynamic_inputs`` lets
+    a stand-in grow the inputs again.
+    """
+    from hisim import loadtypes as lt  # pylint: disable=import-outside-toplevel
+
+    refusal = meter_wiring(component)
+
+    def readings(entries: List[Any]) -> List[Dict[str, Any]]:
+        return [] if refusal is not None else [{"input": port.field_name, "factor": float(factor)} for port, factor in entries]
+
+    def names(ports: List[Any]) -> List[str]:
+        return [] if refusal is not None else [port.field_name for port in ports]
+
+    return {
+        "wiring_refusal": refusal,
+        "production_readings": readings(component.production_readings),
+        "consumption_readings": readings(component.consumption_readings),
+        "production_inputs_building": names(component.production_inputs_building),
+        "consumption_inputs_building": names(component.consumption_inputs_building),
+        "is_district": bool(lt.DistrictNames.is_district(component.config.component_id.building)),
+        "dynamic_inputs": dynamic_inputs(component),
+    }
+
+
+def meter_rebuild(component: Any, handover: Dict[str, Any]) -> None:
+    """Give an electricity meter rebuilt from its hand-over the readings its first step derives (:func:`meter_wiring`).
+
+    A rebuilt meter's inputs read no output, so it cannot find the energy ports the factors come from; it takes the
+    readings from the hand-over by input name. For a wiring the step refuses, its step raises the recorded refusal.
+    """
+    refusal = handover["wiring_refusal"]
+    if refusal is not None:
+        message = refusal.split(": ", 1)[1]
+
+        def refuse(channel_key: str) -> List[Any]:
+            del channel_key
+            raise ValueError(message)
+
+        component.readings_of_channel = refuse
+        return
+    by_name = {port.field_name: port for port in component.inputs}
+    component.production_readings = [(by_name[entry["input"]], entry["factor"]) for entry in handover["production_readings"]]
+    component.consumption_readings = [(by_name[entry["input"]], entry["factor"]) for entry in handover["consumption_readings"]]
+    component.production_inputs_building = [by_name[name] for name in handover["production_inputs_building"]]
+    component.consumption_inputs_building = [by_name[name] for name in handover["consumption_inputs_building"]]
+    component.readings_sorted = True
+
+
 @dataclass(frozen=True)
 class TwinSpec:
     """One registered twin: the Python class it mirrors, the module that implements it, and its hand-over."""
@@ -417,6 +512,17 @@ TWINS: Dict[str, TwinSpec] = {
             extra=ems_extra,
             rebuild=ems_rebuild,
             not_attributes=EMS_WIRING_ATTRIBUTES,
+        ),
+        TwinSpec(
+            name="electricity_meter",
+            class_path="hisim.components.electricity_meter.ElectricityMeter",
+            module="hisim_rust_electricity_meter",
+            # The step keeps its two cumulative totals in its state record; what its first step derives from the
+            # wiring the hand-over carries (meter_extra).
+            state_paths=(),
+            extra=meter_extra,
+            rebuild=meter_rebuild,
+            not_attributes=METER_WIRING_ATTRIBUTES,
         ),
     ]
 }

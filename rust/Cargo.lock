@@ -38,6 +38,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hisim-electricity-meter"
+version = "0.1.0"
+dependencies = [
+ "hisim-twin",
+ "serde_json",
+]
+
+[[package]]
 name = "hisim-ems"
 version = "0.1.0"
 dependencies = [
@@ -98,6 +106,15 @@ name = "hisim-rust-dhw-storage"
 version = "0.1.0"
 dependencies = [
  "hisim-dhw-storage",
+ "hisim-twin-py",
+ "pyo3",
+]
+
+[[package]]
+name = "hisim-rust-electricity-meter"
+version = "0.1.0"
+dependencies = [
+ "hisim-electricity-meter",
  "hisim-twin-py",
  "pyo3",
 ]

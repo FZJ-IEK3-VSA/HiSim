@@ -1,9 +1,11 @@
 # Spec: Every component reaches its Rust twin through one protocol that cleans up the Python first, pins it with tests that check behaviour, and turns every golden miss into a test
 
-Status: draft, decisions P1–P6 taken (owner, 2026-11-25); nothing of the protocol beyond what the heat-pump pilot
-already uses is built. A living document: §7 collects what each conversion finds, and the protocol changes with it.
+Status: draft, decisions P1–P6 taken (owner, 2026-11-25). Steps 3–6 are in use: Opus wrote the harnesses, traces and
+gates of the heat pump, the building, both storages and the energy manager, and local agents converted the heat pump
+and the building (§7); the inspection (steps 1–2), the coverage and mutation bar of step 3 and the miss tool of step 7
+are not built. A living document: §7 collects what each conversion finds, and the protocol changes with it.
 Owner: Noah Pflugradt. Epic: hisim-renovisor-rust-engine-4fhq. Builds on: `roadmap/rust_ideas/renovisor_rust_engine_spec.md`
-(D1–D11; called *the engine spec* below), `roadmap/rust_ideas/hisim_rust_recommended_cleanup_steps.md`.
+(D1–D15; called *the engine spec* below), `roadmap/rust_ideas/hisim_rust_recommended_cleanup_steps.md`.
 
 ## 1. Problem
 
@@ -84,6 +86,13 @@ clean measurement; the protocol applies from the next task on, and to the heat p
 
 Steps 1–3 of the next component run while step 4 of the current one does. The bottleneck is the review of the step-2
 pull requests, not the agents.
+
+**Whole components** (D14 of the engine spec, 2026-11-28). A conversion so far produces the twin of the step:
+`i_simulate`, `i_save_state` and `i_restore_state`, built from the hand-over Python writes after preparation. The goal
+is now the whole component in Rust (construction from the configuration, preparation, ports, `i_doublecheck`). The
+protocol stays the same and runs twice per component: first for the step, with the hand-over as its input; then for
+the rest, with the hand-over as its oracle (the component built from its configuration in Rust must hold the
+attributes the Python hand-over carries). Step code in §3 widens accordingly for the second pass.
 
 ### 4.2 The inspection checklist
 
@@ -202,6 +211,17 @@ A log, newest last. Class B is blocking, N non-blocking.
 | 2026-11-25 | all setups | Long steps (>10 passes) are 0–5 % of steps; in each, after the controllers freeze, the generator and the hot-water tank converge geometrically (the gap halving per pass) down to the absolute 1e-4 threshold, 1e-8 relative on a 9.6 kW flow: a real, slowly contracting fixed point, not a defect; the ~6 passes of an ordinary step cost more in total | N, speed | hisim-renovisor-rust-engine-4fhq.19 | measured |
 | 2026-11-25 | audit tooling | The first audit attempts mistook three things for defects: a `NamedTuple` state (restored as a bare tuple, enums as raw values), state that `i_save_state` sets between calls, and containers of objects (fingerprinted at every call, two hours a week). The snapshot now walks `NamedTuple`s and frozen dataclasses by field and replaces them in their parent, counts a path that differs anywhere in a trace as state, and leaves containers of objects to the static scan | – (tooling) | – | fixed |
 
+| 2026-11-27 | building (agent `hy4`) | The shared crate reads a 17-digit decimal of the hand-over one bit low (serde_json without `float_roundtrip`), so 3–5 % of the building's replayed calls disagreed until the agent enabled the feature in its crate; a wheel built alone still misses it | N, tooling (shared crate) | hisim-renovisor-rust-engine-4fhq.30 | open |
+| 2026-11-27 | building, heat pump (agent `hy4`) | Both conversions pass their gates on the first attempt, bit-identical on every replayed call (25,079 and 23,735) and on 8 full-year golden runs each | – (measures) | – | – |
+| 2026-11-28 | every twin in mixed mode and native | `i_doublecheck` stays the Python component's and reads Python state the twin never updates, so a twinned component's plausibility checks check nothing (the hot-water tank's sees its initial 50 °C all year) | N, but a lost check | hisim-renovisor-rust-engine-4fhq.31 | open |
+| 2026-11-28 | space-heating buffer | The start-of-step node neither clips nor refuses a step that turns the water over many times: a 60 l buffer at 900 s with household-scale flows returns water at −63.6 °C, then 816 °C, and reaches 1e41 within 48 steps; the iterated mixed node refuses such a step (`MixedNodeStepTooLongError`) | N (the twin reproduces it), modelling | hisim-component-physics-4g9.80 | open |
+| 2026-11-28 | space-heating buffer, heat pump | A state field starts as an int and later holds floats (`temperature_loss_in_celsius_per_timestep` = 0, like the heat pump's `delta_t_secondary_side` = 5) | N | hisim-component-physics-4g9.78 (heat pump); the shared crate's type absorbs both | open |
+| 2026-11-28 | energy manager | It derives its participants, their order and its battery and heat-pump inputs from the wiring in its first `i_simulate`, so its first call is no function of (state, inputs); the hand-over does the same work when it is taken and carries the result by port name, and its dynamic outputs are recorded so the stand-in grows them again | N, structure | hisim-component-physics-4g9.81 | open |
+| 2026-11-28 | energy manager | Its refusals start with `EMS:`, which the harness took for the exception's class; the stand-in now raises a step's `ValueError` as `<class>: <message>`, as the twin contract states | – (tooling) | – | fixed |
+| 2026-11-28 | building, storages, energy manager | Their harnesses (57, 128, 198 and 167 cases) were written without measuring the branch coverage §4.4 asks for, and their conversions started anyway | N, protocol | hisim-renovisor-rust-engine-4fhq.39 | open |
+| 2026-11-28 | gates | A gate's checkout is read-only, so a test that runs a real energy system needs the cache variables `tests/conftest.py` clears per test; the Rust loop's first gate failed on that, not on the loop | – (tooling) | – | fixed |
+| 2026-11-28 | goldens in the gate | Every gate built so far still runs the goldens itself, against P5 | N, protocol | hisim-renovisor-rust-engine-4fhq.18 | open |
+
 Measurements of the protocol itself (inspection precision, harness scores, misses per twin) go here as they come.
 
 ## 8. Open questions
@@ -212,7 +232,8 @@ Measurements of the protocol itself (inspection precision, harness scores, misse
   (`owner-decision`).
 - **Q2. Who writes the harness**: Opus, or a local agent in a test-writing role with a person's review. Recommendation:
   Opus for the heat pump and the next two components, then measure a local test writer against them. Bead
-  hisim-renovisor-rust-engine-4fhq.17 (`owner-decision`).
+  hisim-renovisor-rust-engine-4fhq.17 (`owner-decision`). *So far Opus wrote five (heat pump, building, both
+  storages, energy manager); no local test writer has been measured.*
 - **Q3. `np.exp` in the heat pump's ramp**: change it to `math.exp` (results of the series and no-storage
   configurations move in the last bits; the goldens of setups that use them are re-blessed), or keep it under D7.
   Recommendation: change it; a model whose results depend on the CPU's vector unit is a defect regardless of Rust. Bead hisim-component-physics-4g9.73 (`owner-decision`).
@@ -236,3 +257,8 @@ Epic hisim-renovisor-rust-engine-4fhq; component findings under hisim-component-
 | hisim-renovisor-rust-engine-4fhq.20 (P3) | the intermittent harness errors in one gate check (§7) | – |
 | hisim-component-physics-4g9.72 (P3) | the hplib cache key without the minimal power (§7) | – |
 | hisim-component-physics-4g9.73 (P3) | Q3, `np.exp` or `math.exp` in the start-up ramp (`owner-decision`) | – |
+| hisim-renovisor-rust-engine-4fhq.30 (P2) | `float_roundtrip` in the shared crate (§7) | – |
+| hisim-renovisor-rust-engine-4fhq.31 (P2) | `i_doublecheck` of a twinned component (§7) | – |
+| hisim-renovisor-rust-engine-4fhq.39 (P2) | the harness quality bar for the building, both storages and the energy manager (§7) | – |
+| hisim-component-physics-4g9.80 (P2) | the buffer's start-of-step node on a step that is too long (§7) | – |
+| hisim-component-physics-4g9.81 (P3) | the energy manager's wiring derived in its first step (§7) | – |

@@ -63,28 +63,33 @@ class ExpGuard:
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("time_on_heating_in_seconds", [60.0, 600.0, 1234.5, 3600.0])
-def test_the_heat_pump_start_up_ramp_is_math_exp(monkeypatch: pytest.MonkeyPatch, time_on_heating_in_seconds: float) -> None:
-    """The fixed-flow start-up ramp delivers ``1 - math.exp(-t / 360 s)`` of the target power, bit for bit.
+@pytest.mark.parametrize("seconds_per_timestep", [60.0, 900.0])
+@pytest.mark.parametrize("time_on_heating_in_seconds", [0.0, 600.0, 1234.5])
+def test_the_heat_pump_start_up_ramp_is_math_exp(
+    monkeypatch: pytest.MonkeyPatch, time_on_heating_in_seconds: float, seconds_per_timestep: float
+) -> None:
+    """The nominal-flow start-up ramp delivers the step mean ``1 - (tau / dt) e^(-t0 / tau) (1 - e^(-dt / tau))``, bit for bit.
 
     At 0.333 kg/s over 5 K the target is 6959.7 W, above the 1800 W minimum; the outlet is the return plus the
     ramped power over ``m c``. The expected value is computed with ``math.exp``.
     """
     ExpGuard.forbid_numpy_exp(monkeypatch)
     pump = ConstantFlowPump(design_mass_flow_in_kg_per_second=0.333)
-    point = MoreAdvancedHeatPumpHPLib.fixed_flow_operating_point(
+    point = MoreAdvancedHeatPumpHPLib.nominal_flow_operating_point(
         pump=pump,
         return_temperature_in_celsius=40.0,
         lift_in_kelvin=5.0,
         minimal_thermal_power_in_watt=1800.0,
         time_on_heating_in_seconds=time_on_heating_in_seconds,
+        seconds_per_timestep=seconds_per_timestep,
     )
+    time_constant_in_seconds = MoreAdvancedHeatPumpHPLib.START_UP_TIME_CONSTANT_IN_SECONDS
     target_power_in_watt = 0.333 * PumpedWater.SPECIFIC_HEAT_IN_JOULE_PER_KG_PER_KELVIN * 5.0
-    ramped_power_in_watt = target_power_in_watt * (
-        1 - math.exp(-time_on_heating_in_seconds / MoreAdvancedHeatPumpHPLib.START_UP_TIME_CONSTANT_IN_SECONDS)
-    )
+    started_up_share = 1.0 - (time_constant_in_seconds / seconds_per_timestep) * math.exp(
+        -time_on_heating_in_seconds / time_constant_in_seconds
+    ) * (1.0 - math.exp(-seconds_per_timestep / time_constant_in_seconds))
     assert point.supply_temperature_in_celsius == PumpedWater.supply_temperature_in_celsius(
-        heat_power_in_watt=ramped_power_in_watt, return_temperature_in_celsius=40.0, mass_flow_in_kg_per_second=0.333
+        heat_power_in_watt=target_power_in_watt * started_up_share, return_temperature_in_celsius=40.0, mass_flow_in_kg_per_second=0.333
     )
 
 

@@ -64,7 +64,7 @@ def space_heating_at(part_load_ratio: float) -> HeatPumpOperation:
         ambient_temperature_in_celsius=2.0,
         space_heating_return_temperature_in_celsius=30.0,
         hot_water_return_temperature_in_celsius=45.0,
-        space_heating_set_temperature_in_celsius=None,
+        space_heating_set_temperature_in_celsius=35.0,
         hot_water_supply_set_temperature_in_celsius=None,
     )
     return HeatPumpOperation.space_heating(conditions, heating=heating, electrical_power_brine_pump_in_watt=100.0, eer=0.0)

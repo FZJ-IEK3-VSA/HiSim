@@ -92,6 +92,35 @@ impl NaiveTimestamp {
         Ok(Self { nanoseconds: days * NANOS_PER_DAY + within_day })
     }
 
+    /// `datetime.datetime(year, month, day, hour, minute)` as one standard-time label.
+    ///
+    /// # Errors
+    /// A message naming the parts when Python's datetime constructor would refuse them.
+    pub fn from_calendar(year: i128, month: i128, day: i128, hour: i128, minute: i128) -> Result<Self, String> {
+        Self::from_parts(&DateParts { year, month, day, hour, minute, second: 0, nanosecond: 0 })
+    }
+
+    /// `datetime.replace(year=year)`: the same wall-clock label in another run's year.
+    ///
+    /// # Errors
+    /// A message naming the parts when the replacement is not a date Python can hold, such as
+    /// 29 February in a year that is not a leap year.
+    pub fn with_year(self, year: i128) -> Result<Self, String> {
+        let mut parts = self.parts();
+        parts.year = year;
+        Self::from_parts(&parts)
+    }
+
+    /// The whole days since 1970-01-01, as `pd.Timestamp` counts them for a weekday.
+    pub fn days_since_epoch(self) -> i128 {
+        self.nanoseconds.div_euclid(NANOS_PER_DAY)
+    }
+
+    /// `(later - self).days`: Python's `timedelta.days`, a floor division by one day.
+    pub fn days_until(self, later: Self) -> i128 {
+        (later.nanoseconds - self.nanoseconds).div_euclid(NANOS_PER_DAY)
+    }
+
     /// The instant `seconds` later, as `start + pd.Timedelta(seconds=...)` gives it, or `None` when
     /// the arithmetic would overflow, so an absurd window is refused instead of panicking.
     pub fn plus_seconds(self, seconds: i128) -> Option<Self> {
@@ -116,7 +145,7 @@ impl NaiveTimestamp {
     }
 
     /// The year of this instant, as `pd.Timestamp.year`.
-    fn year(self) -> i128 {
+    pub fn year(self) -> i128 {
         self.parts().year
     }
 }

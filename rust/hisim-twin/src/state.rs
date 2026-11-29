@@ -35,9 +35,24 @@ pub enum StateValue {
     Int(i64),
     /// A Python `float`.
     Float(f64),
+    /// A Python `str`: the value of a str enum, such as a valve's mode `"heating"`.
+    Str(String),
 }
 
-/// A Rust type a state field can have: `bool`, `i64` or `f64`.
+impl StateValue {
+    /// The kind the hand-over's `state_types` names for this value.
+    pub fn kind(&self) -> Kind {
+        match self {
+            Self::Bool(_) => Kind::Bool,
+            Self::Int(_) => Kind::Int,
+            Self::Float(_) => Kind::Float,
+            Self::Str(_) => Kind::Str,
+        }
+    }
+}
+
+/// A Rust type a state field can have: `bool`, `i64`, `f64`, or a twin's mirror of a Python str enum, which
+/// implements this trait itself with [`Kind::Str`] and [`StateValue::Str`].
 pub trait StateField: Sized + Copy {
     /// The kind Python declares for such a field.
     const KIND: Kind;
@@ -167,7 +182,7 @@ impl PythonNumber {
         match value {
             StateValue::Int(number) => Ok(Self::int(*number)),
             StateValue::Float(number) => Ok(Self::float(*number)),
-            StateValue::Bool(_) => Err(misfit(path, Kind::Float, value)),
+            StateValue::Bool(_) | StateValue::Str(_) => Err(misfit(path, Kind::Float, value)),
         }
     }
 
@@ -373,6 +388,18 @@ mod tests {
         assert_eq!(set.to_state_value(), StateValue::Float(4.5));
         assert!(PythonNumber::from_state_value(&StateValue::Bool(true), "lift").is_err());
         assert!(PythonNumber::from_attributes(&example(), "no.such.path").is_err());
+    }
+
+    /// A str enum's value set into a numeric field would otherwise reach the arithmetic as a number.
+    #[test]
+    fn a_string_fits_no_numeric_field() {
+        let heating = StateValue::Str("heating".to_string());
+        assert!(<bool as StateField>::from_state_value(&heating, "state.flag").is_err());
+        assert!(<i64 as StateField>::from_state_value(&heating, "state.count").is_err());
+        assert!(<f64 as StateField>::from_state_value(&heating, "state.temperature").is_err());
+        assert!(PythonNumber::from_state_value(&heating, "lift").is_err());
+        assert_eq!(heating.kind(), Kind::Str);
+        assert_eq!(StateValue::Int(1).kind(), Kind::Int);
     }
 
     /// A field whose kind differs from the hand-over's declaration must fail at construction.

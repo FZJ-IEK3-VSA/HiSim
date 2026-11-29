@@ -510,12 +510,7 @@ mod tests {
             Handover::parse(include_str!("../tests/handover_example.json")).expect("the example hand-over parses");
         let twin = HeatPumpControllerDhwTwin::from_handover(&handover).expect("the example hand-over builds");
         for (path, value) in twin.get_state() {
-            let kind = match value {
-                StateValue::Bool(_) => Kind::Bool,
-                StateValue::Int(_) => Kind::Int,
-                StateValue::Float(_) => Kind::Float,
-            };
-            assert_eq!(handover.state_types.get(&path), Some(&kind), "{path}");
+            assert_eq!(handover.state_types.get(&path), Some(&value.kind()), "{path}");
         }
     }
 

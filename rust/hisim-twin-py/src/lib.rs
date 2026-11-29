@@ -10,7 +10,7 @@
 use hisim_twin::{Refusal, StateValue};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyFloat, PyInt};
+use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyString};
 
 #[doc(hidden)]
 pub use hisim_twin;
@@ -33,15 +33,17 @@ pub fn state_dict<'py>(py: Python<'py>, entries: Vec<(String, StateValue)>) -> P
             StateValue::Bool(flag) => dict.set_item(path, flag)?,
             StateValue::Int(number) => dict.set_item(path, number)?,
             StateValue::Float(number) => dict.set_item(path, number)?,
+            StateValue::Str(text) => dict.set_item(path, text)?,
         }
     }
     Ok(dict)
 }
 
-/// A Python value of a state dict as a state value; `None` for a value that is no bool, int or float (Python's
-/// `None`, a string), which the twin then leaves alone.
+/// A Python value of a state dict as a state value; `None` for a value that is no bool, int, float or str (Python's
+/// `None`), which the twin then leaves alone.
 ///
-/// A `bool` is checked before an `int`, since Python's `bool` is a subclass of `int`.
+/// A `bool` is checked before an `int`, since Python's `bool` is a subclass of `int`. A str enum's member is a `str`,
+/// so it arrives as its value (`"heating"`).
 ///
 /// # Errors
 /// A Python error if an int does not fit 64 bits.
@@ -54,6 +56,9 @@ pub fn state_value(value: &Bound<'_, PyAny>) -> PyResult<Option<StateValue>> {
     }
     if value.is_instance_of::<PyFloat>() {
         return Ok(Some(StateValue::Float(value.extract()?)));
+    }
+    if value.is_instance_of::<PyString>() {
+        return Ok(Some(StateValue::Str(value.extract()?)));
     }
     Ok(None)
 }

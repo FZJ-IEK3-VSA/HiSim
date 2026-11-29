@@ -589,8 +589,10 @@ class StartOfStepPartLoadControl:
       :meth:`StartOfStepPartLoadRule.raising_ratio`, at most the budget the controller allows
       (:meth:`publish_raising`); for a device that lowers it, the ratio of
       :meth:`StartOfStepPartLoadRule.lowering_ratio`, which has no budget (:meth:`publish_lowering`);
-    * under ``force_convergence``, above the threshold with a store wired, the actual ratio the device reports it ran;
-      otherwise the requested ratio of the last unforced pass (:meth:`publish_held`).
+    * under ``force_convergence``, where the controller calls :meth:`publish_held`: above the threshold with a store
+      wired, the actual ratio the device reports it ran; otherwise the requested ratio of the last unforced pass. A
+      controller of a device that lowers the store may instead keep setting its ratio by the rule in a forced pass,
+      as :class:`hisim.components.heat_distribution_system.HeatDistributionController` does.
 
     The inputs are optional, since a controller may run its device without a store. The part keeps no state.
     """

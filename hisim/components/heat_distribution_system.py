@@ -3,7 +3,7 @@
 import importlib
 import math
 from enum import Enum, unique
-from typing import Any, ClassVar, List, Optional, Tuple, assert_never
+from typing import Any, ClassVar, List, NamedTuple, Optional, Tuple, assert_never
 from dataclasses import dataclass
 from dataclasses_json import dataclass_json
 
@@ -11,6 +11,7 @@ import pandas as pd
 import numpy as np
 
 import hisim.component as cp
+from hisim.explicit_state_controller import ExplicitStateController
 from hisim.part_load import PartLoadCommand, StartOfStepPartLoadControl
 from hisim.components.building import Building
 
@@ -1157,19 +1158,23 @@ class HeatDistributionValveMode(str, Enum):
     COOLING = "cooling"
 
 
-@dataclass(frozen=True)
-class HeatDistributionControllerState:
-    """The heat-distribution controller's state from one step to the next: the mode of its valve.
+class HeatDistributionControllerState(NamedTuple):
+    """The whole memory of the heat-distribution controller: the mode of its valve and the state it publishes.
 
-    ``i_simulate`` reads the mode the last step converged to and writes this pass's mode as the end-of-step state;
-    ``i_save_state`` makes the converged pass's mode the next step's start, so every pass of a step starts from the
-    same mode.
+    :class:`HeatDistributionController` keeps nothing else between passes or steps
+    (:class:`hisim.explicit_state_controller.ExplicitStateController`). For example, a valve opened for heating on a
+    day outside the heating season holds ``valve_mode=HeatDistributionValveMode.HEATING`` and ``state=0``. Every
+    unforced pass of a step decides from the state the step started with; a forced pass publishes the state of the last
+    unforced pass again, and the next step starts from it.
     """
 
+    #: The valve's mode: closed, open for heating or open for cooling.
     valve_mode: HeatDistributionValveMode
+    #: The published ``State``: 1 heating, -1 cooling, 0 closed or open for heating outside the heating season.
+    state: int
 
 
-class HeatDistributionController(cp.L1ControllerComponent):
+class HeatDistributionController(ExplicitStateController[HeatDistributionControllerState], cp.L1ControllerComponent):
     """L1 controller of the heat distribution: it opens the circuit's valve for heating or cooling, or closes it.
 
     The valve follows the building's theoretical demand (:meth:`next_valve_mode`): a closed valve opens for heating
@@ -1186,6 +1191,11 @@ class HeatDistributionController(cp.L1ControllerComponent):
     node: it is booked on its start temperature and does not see its own fall within the step, so a whole step of the
     building's demand could draw it far below the room. Without a buffer, at and below the threshold (where the buffer
     is an iterated mixed node that sees its own fall), and while it cools, the circuit runs the whole step.
+
+    The controller keeps its whole memory in :class:`HeatDistributionControllerState` and leaves ``i_simulate``,
+    ``i_save_state`` and ``i_restore_state`` to :class:`hisim.explicit_state_controller.ExplicitStateController`:
+    :meth:`decide` sets the valve, :meth:`publish` writes ``State`` and the requested ratio. A forced pass holds the
+    valve's state and still sets the requested ratio by the floor rule (:meth:`publish`).
     """
 
     cost_relevance = CostRelevance.FREE_OF_COST
@@ -1271,10 +1281,6 @@ class HeatDistributionController(cp.L1ControllerComponent):
             aggregation=lt.OutputAggregation.NONE,
         )
 
-        #: The valve's mode at the start of the step, and the mode the latest free pass of the step decided.
-        self.state = HeatDistributionControllerState(valve_mode=HeatDistributionValveMode.OFF)
-        self.end_of_step_state = self.state
-
         self.add_default_connections(self.get_default_connections_from_building())
         self.add_default_connections(self.get_default_connections_from_heating_curve())
         self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage())
@@ -1356,20 +1362,17 @@ class HeatDistributionController(cp.L1ControllerComponent):
             )
         ]
 
+    def initial_state(self) -> HeatDistributionControllerState:
+        """Return the state before the first step: a closed valve, publishing 0.
+
+        Returns:
+            The initial state.
+        """
+        return HeatDistributionControllerState(valve_mode=HeatDistributionValveMode.OFF, state=0)
+
     def i_prepare_simulation(self) -> None:
         """Prepare the simulation."""
         pass
-
-    def i_save_state(self) -> None:
-        """Make the valve mode the converged pass decided the next step's start."""
-        self.state = self.end_of_step_state
-
-    def i_restore_state(self) -> None:
-        """Restore nothing: a pass reads only the start-of-step state, which no pass changes.
-
-        The end-of-step state is not reset either. A free pass overwrites it; under forced convergence the controller
-        is frozen, so the step ends with the mode of its last free pass, the mode its frozen ``State`` output shows.
-        """
 
     def i_doublecheck(self, timestep: int, stsv: cp.SingleTimeStepValues) -> None:
         """Doublecheck."""
@@ -1381,30 +1384,46 @@ class HeatDistributionController(cp.L1ControllerComponent):
         lines.append("Heat Distribution Controller")
         return lines
 
-    def i_simulate(self, timestep: int, stsv: cp.SingleTimeStepValues, force_convergence: bool) -> None:
-        """Set the valve from the building's demand and the heating season, and publish its state and the fraction.
+    def decide(
+        self, *, timestep: int, stsv: cp.SingleTimeStepValues, state: HeatDistributionControllerState
+    ) -> HeatDistributionControllerState:
+        """Set the valve from the building's demand and the heating season, starting from the step's start mode.
 
-        Under ``force_convergence`` the state keeps the value of the last free pass, and the fraction is still set by
-        the floor rule from that state: the floor is a limit of the water, not a decision that could cycle, and with
-        the other controllers frozen the rule settles in one pass. Holding the fraction the circuit last ran instead
-        let a forced step drain the buffer far below the room.
+        Args:
+            timestep: The step.
+            stsv: The step's values, to read the inputs from.
+            state: The state at the start of the step.
+
+        Returns:
+            The valve's new mode and the state it publishes.
         """
-        if force_convergence:
-            self.publish_fraction(stsv, int(stsv.values[self.state_channel.global_index]))
-            return
         theoretical_thermal_building_demand_in_watt = stsv.get_input_value(
             self.theoretical_thermal_building_demand_channel
         )
         is_heating_season = stsv.get_input_value(self.heating_season_channel) > 0.5
         valve_mode = self.next_valve_mode(
-            self.state.valve_mode,
+            state.valve_mode,
             theoretical_thermal_building_demand_in_watt,
             cooling_enabled=self.hsd_controller_config.cooling_enabled,
         )
-        self.end_of_step_state = HeatDistributionControllerState(valve_mode=valve_mode)
-        state = self.valve_state(valve_mode, is_heating_season=is_heating_season)
-        stsv.set_output_value(self.state_channel, state)
-        self.publish_fraction(stsv, state)
+        return HeatDistributionControllerState(
+            valve_mode=valve_mode, state=self.valve_state(valve_mode, is_heating_season=is_heating_season)
+        )
+
+    def publish(self, *, stsv: cp.SingleTimeStepValues, state: HeatDistributionControllerState) -> None:
+        """Write ``State`` and the requested ratio, which the floor rule sets from this pass's buffer temperatures.
+
+        A forced pass publishes the state of the last unforced pass through this method too: the valve's state is held,
+        and the fraction is still set by the floor rule from it. Why: the floor is a limit of the water, not a decision
+        that could cycle, and with the other controllers frozen the rule settles in one pass. Holding the fraction the
+        circuit last ran instead let a forced step drain the buffer far below the room.
+
+        Args:
+            stsv: The step's values.
+            state: The state whose outputs are written.
+        """
+        stsv.set_output_value(self.state_channel, state.state)
+        self.publish_fraction(stsv, state.state)
 
     def publish_fraction(self, stsv: cp.SingleTimeStepValues, state: int) -> None:
         """Publish the requested ratio, the fraction of the step the circuit is to run, for this pass's valve state.

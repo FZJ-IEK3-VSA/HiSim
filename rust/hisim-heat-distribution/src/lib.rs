@@ -1,33 +1,21 @@
-//! HiSim's heat distribution system, `HeatDistribution`, as a Rust twin of its Python step: not written yet.
+//! HiSim's heat distribution system `HeatDistribution` as a plain Rust twin of its Python step, in the shared
+//! `hisim-twin` crate's contract.
 //!
-//! [`HeatDistributionTwin`] refuses every hand-over until the conversion replaces this crate's source, so the workspace
-//! and the Python module `hisim_rust_heat_distribution` build, and a run that asks for the twin fails at construction
-//! instead of running a step nobody wrote.
+//! [`HeatDistributionTwin`] implements [`hisim_twin::Twin`]; the PyO3 module `hisim_rust_heat_distribution`
+//! (`rust/python/hisim-rust-heat-distribution`) wraps it for mixed mode, and the Rust loop can call it directly. The
+//! circuit takes its flow from its own constant pump or from its heat generator, relaxes its water towards the room
+//! while no water moves, exchanges the building's demand with the water while it flows, and publishes either this
+//! pass's values (behind a buffer) or the state of the step before.
+//!
+//! One module per Python module the step uses:
+//! - [`heat_distribution_system`]: `hisim/components/heat_distribution_system.py`, the step, the state record, the
+//!   position enum and the two heat-exchange functions;
+//! - [`part_load`]: `hisim/part_load.py`, `PartLoadCommand.requested_ratio`, `publish_actual_ratio` and
+//!   `PartLoadRule.validated_ratio`;
+//! - [`ports`]: the component's inputs and outputs, bound to their positions once.
 
-use hisim_twin::{Handover, Outputs, Refusal, StateValue, Step, Twin};
+pub mod heat_distribution_system;
+pub mod part_load;
+pub mod ports;
 
-/// The heat distribution system's twin, before the conversion: it refuses to be built.
-#[derive(Debug)]
-pub struct HeatDistributionTwin;
-
-impl Twin for HeatDistributionTwin {
-    fn from_handover(_handover: &Handover) -> Result<Self, Refusal> {
-        Err(Refusal::new("NotImplementedError", "the heat distribution system's Rust twin is not written yet"))
-    }
-
-    fn simulate(&mut self, _step: Step, _inputs: &[f64], _outputs: &mut Outputs) -> Result<(), Refusal> {
-        Err(Refusal::new("NotImplementedError", "the heat distribution system's Rust twin is not written yet"))
-    }
-
-    fn save_state(&mut self) {}
-
-    fn restore_state(&mut self) {}
-
-    fn get_state(&self) -> Vec<(String, StateValue)> {
-        Vec::new()
-    }
-
-    fn set_state(&mut self, _path: &str, _value: &StateValue) -> Result<(), Refusal> {
-        Ok(())
-    }
-}
+pub use heat_distribution_system::HeatDistributionTwin;

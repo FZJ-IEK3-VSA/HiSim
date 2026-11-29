@@ -1,42 +1,41 @@
-//! A placeholder: the readers of the data sources' cache files, which the conversion task replaces.
+//! The prepared series of a run without Python, read from the cache files Python's data sources write.
 //!
-//! The functions keep the signatures the Python module `hisim_rust_cache` (`rust/python/hisim-rust-cache`) calls and
-//! refuse every call.
+//! Python is the reference: `hisim/rust_engine/cache_readers.py` states what the weather, the PV
+//! system and the building's solar gains hold after a cache hit, and these readers return exactly
+//! those values, bit for bit, from the file alone. The modules mirror the Python ones:
+//! [`cache_readers`] (`hisim/rust_engine/cache_readers.py`), [`window_offset`]
+//! (`hisim/window_offset.py`) and [`csv`] (the `pandas.read_csv` they share).
+//!
+//! The PyO3 wrapper `hisim_rust_cache` (`rust/python/hisim-rust-cache`) calls the three functions
+//! re-exported here. A failure is a `hisim_twin::Refusal` named for the Python exception class.
 
-use std::collections::BTreeMap;
+pub mod cache_readers;
+pub mod csv;
+pub mod window_offset;
 
-use hisim_twin::Refusal;
+pub use cache_readers::{pv_series, solar_gains, weather_series};
 
-/// The refusal of the placeholder.
-fn not_implemented() -> Refusal {
-    Refusal::new("NotImplementedError", "The cache readers are a placeholder.")
-}
+/// A unique file in the temporary directory for a unit test's CSV text.
+#[cfg(test)]
+pub(crate) mod test_files {
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// The weather's twelve series over the run's window, by the component's attribute names.
-///
-/// # Errors
-/// Always, as a placeholder.
-pub fn weather_series(
-    _path: &str,
-    _window_start: &str,
-    _timesteps: usize,
-    _seconds_per_timestep: i64,
-) -> Result<BTreeMap<String, Vec<f64>>, Refusal> {
-    Err(not_implemented())
-}
+    /// The number of files this test process has written, so names cannot collide.
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
 
-/// The PV system's three power ratios per timestep, by the component's attribute names.
-///
-/// # Errors
-/// Always, as a placeholder.
-pub fn pv_series(_path: &str, _timesteps: usize) -> Result<BTreeMap<String, Vec<f64>>, Refusal> {
-    Err(not_implemented())
-}
+    /// Write `contents` to a unique temporary file and return its path.
+    pub fn write(name: &str, contents: &str) -> String {
+        let path = std::env::temp_dir().join(format!(
+            "hisim-cache-test-{}-{}-{name}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::write(&path, contents).expect("the temporary directory is writable");
+        path.to_string_lossy().into_owned()
+    }
 
-/// The building's solar gains through its windows per timestep, in W.
-///
-/// # Errors
-/// Always, as a placeholder.
-pub fn solar_gains(_path: &str) -> Result<Vec<f64>, Refusal> {
-    Err(not_implemented())
+    /// Remove a file a test wrote.
+    pub fn remove(path: &str) {
+        let _ = std::fs::remove_file(path);
+    }
 }

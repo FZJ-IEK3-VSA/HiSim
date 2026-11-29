@@ -1,0 +1,14 @@
+[build-system]
+requires = ["maturin>=1.5,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "hisim_rust_cache"
+version = "0.1.0"
+description = "The readers of the cache files of HiSim's weather, PV system and solar gains in Rust"
+requires-python = ">=3.9"
+license = { text = "BSD-3-Clause" }
+
+[tool.maturin]
+module-name = "hisim_rust_cache"
+features = ["extension-module"]

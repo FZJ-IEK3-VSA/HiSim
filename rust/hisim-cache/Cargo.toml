@@ -1,0 +1,15 @@
+[package]
+name = "hisim-cache"
+version = "0.1.0"
+edition = "2021"
+description = "Readers of the cache files HiSim's weather, PV system and building solar gains write, in plain Rust"
+license = "BSD-3-Clause"
+
+[lib]
+name = "hisim_cache"
+
+[dependencies]
+hisim-twin = { path = "../hisim-twin" }
+
+[lints]
+workspace = true

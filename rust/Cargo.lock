@@ -37,6 +37,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "hisim-cache"
+version = "0.1.0"
+dependencies = [
+ "hisim-twin",
+]
+
+[[package]]
 name = "hisim-dhw-storage"
 version = "0.1.0"
 dependencies = [
@@ -177,6 +184,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hisim-rust-cache"
+version = "0.1.0"
+dependencies = [
+ "hisim-cache",
+ "hisim-twin",
+ "pyo3",
+]
+
+[[package]]
 name = "hisim-rust-dhw-storage"
 version = "0.1.0"
 dependencies = [
@@ -312,6 +328,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hisim-rust-wiring"
+version = "0.1.0"
+dependencies = [
+ "hisim-twin",
+ "hisim-wiring",
+ "pyo3",
+]
+
+[[package]]
 name = "hisim-twin"
 version = "0.1.0"
 dependencies = [
@@ -340,6 +365,15 @@ name = "hisim-weather"
 version = "0.1.0"
 dependencies = [
  "hisim-twin",
+ "serde_json",
+]
+
+[[package]]
+name = "hisim-wiring"
+version = "0.1.0"
+dependencies = [
+ "hisim-twin",
+ "serde",
  "serde_json",
 ]
 

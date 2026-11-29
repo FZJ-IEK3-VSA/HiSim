@@ -258,3 +258,17 @@ threshold) and 900 s, every valve transition with zeros of both signs and NaN, t
 steps, also from a run's first step, unwired buffer, room and ratio inputs, extreme inputs and the refusal of an actual
 ratio outside [0, 1]) with the visible and held-out traces and four golden setups with a heat distribution controller
 for a full year at 900 s and 60 s in mixed mode.
+
+`tasks/wiring_loop_plan/` and `tasks/cache_readers/` are the first two layers of the run without Python (spec §4.8),
+not twins, and each writes one plain crate behind a PyO3 module that is already written. `wiring_loop_plan` writes
+`rust/hisim-wiring`: the loop plan (output slots with Python's skip rule for dynamic outputs, input sources, the
+evaluation order with its physics and L2 cycles, the pass limit) from the wired system `hisim/rust_engine/wired_system.py`
+exports; its gate runs `tests/test_rust_wiring.py` (hand-made and ten times the visible number of generated systems,
+generated graphs, refusals, and the plans of all 23 golden setups at 900 s and 60 s). `cache_readers` writes
+`rust/hisim-cache`: the weather's, the PV system's and the building's solar-gain cache CSVs read into what the
+components hold, the weather's window looked up as `WindowOffset.resolve` does; its gate runs
+`tests/test_rust_cache_readers.py` (files written as the producers write them, with NaN, signed zeros, subnormal and
+huge values, the refusals, and the cache files every golden setup at 900 s and 60 s reads). Both references are Python
+stand-ins written from the JSON or the file alone (`plan_from_wired_system`, `hisim/rust_engine/cache_readers.py`),
+which the harnesses check against the simulator and the components themselves. The two tasks touch different crates
+and run in parallel.

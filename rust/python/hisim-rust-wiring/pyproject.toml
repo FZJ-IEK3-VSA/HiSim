@@ -1,0 +1,14 @@
+[build-system]
+requires = ["maturin>=1.5,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "hisim_rust_wiring"
+version = "0.1.0"
+description = "HiSim's loop plan from a wired system (slots, sources, evaluation order) in Rust"
+requires-python = ">=3.9"
+license = { text = "BSD-3-Clause" }
+
+[tool.maturin]
+module-name = "hisim_rust_wiring"
+features = ["extension-module"]

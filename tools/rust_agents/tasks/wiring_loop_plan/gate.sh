@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# The gate of the wiring_loop_plan task, run by run_agent.py in a fresh container that sees the agent's /workspace/rust
+# read-only. Exit 0 accepts the crate. Every check prints a line starting with GATE.
+#
+# What accepts the loop plan computed from a wired system (roadmap/rust_ideas/renovisor_rust_engine_spec.md §4.8): the
+# build is clean and every case of tests/test_rust_wiring.py on the Rust crate, none skipped: hand-made systems, ten
+# times the visible number of generated systems, 400 generated graphs, the refusals, and the plans of all 23 golden
+# setups at 900 s and 60 s, equal to Python's.
+set -uo pipefail
+
+BUILD=/tmp/gate/rust
+fail() { echo "GATE FAIL: $*"; exit 1; }
+
+[ -f "/workspace/rust/hisim-wiring/src/lib.rs" ] || fail "no source in rust/hisim-wiring"
+if grep -rnE '\bunsafe\b' /workspace/rust --include=*.rs; then fail "a crate uses unsafe"; fi
+# The task writes one crate and nothing else under rust/: its PyO3 module, the shared crates and the workspace
+# manifest are written by people and Opus.
+changed=$(git -C /workspace status --porcelain --untracked-files=all -- rust \
+    | awk '{print $NF}' | grep -vE '^rust/hisim-wiring/' | grep -v '^rust/Cargo.lock$')
+[ -z "$changed" ] || fail "the task changed files outside its crate: $changed"
+if grep -rn --include=*.rs 'allow(clippy::too_many_lines' /workspace/rust; then fail "a function silences the 100-line limit"; fi
+if grep -rn --include=*.rs 'allow(clippy::too_many_arguments' /workspace/rust/hisim-wiring; then
+    fail "the crate silences the 6-argument limit instead of passing a struct"
+fi
+echo "GATE ok: no unsafe, only the crate changed, size limits not silenced"
+
+rm -rf /tmp/gate && mkdir -p "$BUILD" && cp -r /workspace/rust/. "$BUILD"/ || fail "cannot copy the crates"
+cd "$BUILD" || fail "no workspace"
+export CARGO_TARGET_DIR=/tmp/gate-target
+if cargo tree --quiet -p hisim-wiring -e normal | grep -q pyo3; then fail "hisim-wiring depends on pyo3"; fi
+echo "GATE ok: hisim-wiring does not depend on pyo3"
+cargo clippy --workspace --all-targets --quiet -- -D warnings || fail "clippy"
+echo "GATE ok: clippy -D warnings"
+cargo test --workspace --quiet > /logs/gate_cargo_test.txt 2>&1 || { tail -30 /logs/gate_cargo_test.txt; fail "cargo test"; }
+echo "GATE ok: cargo test ($(grep -c '^test result: ok' /logs/gate_cargo_test.txt) test binaries)"
+(cd python/hisim-rust-wiring && maturin build --release --quiet --out /tmp/gate-wheels) || fail "maturin build"
+python -m pip install --quiet --no-deps --target /tmp/gate-site /tmp/gate-wheels/hisim_rust_wiring-*.whl || fail "wheel install"
+export PYTHONPATH="/tmp/gate-site:/workspace"
+python -c "import hisim_rust_wiring" || fail "the module does not import"
+echo "GATE ok: wheel built and imported"
+
+cd /workspace || fail "no workspace"
+export HISIM_WIRING_REQUIRED=1 HISIM_WIRING_IMPLEMENTATIONS=rust HISIM_WIRING_GENERATED_SYSTEMS=2000
+python -m pytest -p no:cacheprovider -q -n 8 -rfE tests/test_rust_wiring.py > /logs/gate_tests.txt 2>&1
+summary=$(tail -1 /logs/gate_tests.txt)
+echo "$summary" | grep -qE "^[0-9]+ passed" && ! echo "$summary" | grep -qE "failed|error|skipped" \
+    || fail "tests/test_rust_wiring.py: $summary (report: /logs/gate_tests.txt)"
+echo "GATE ok: tests/test_rust_wiring.py ($summary)"
+echo "GATE PASS"

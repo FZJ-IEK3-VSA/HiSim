@@ -1,22 +1,31 @@
-//! `hisim/components/heat_distribution_system.py`'s `HeatDistribution` step in plain Rust: the water circuit between a
-//! heat generator (or a buffer) and the rooms.
+//! `hisim/components/heat_distribution_system.py`'s whole `HeatDistribution` component in plain Rust: the water
+//! circuit between a heat generator (or a buffer) and the rooms.
 //!
-//! [`HeatDistributionTwin`] mirrors `i_simulate`, `i_save_state` and `i_restore_state`, and holds
-//! [`HeatDistributionSystemState`] in a [`Memento`]. The two heat-exchange functions are pure: one relaxes the
+//! [`HeatDistributionTwin`] mirrors `__init__`, `build()`, `i_prepare_simulation`, `i_simulate`, `i_save_state` and
+//! `i_restore_state`. Its constructor reads the realized [`HeatDistributionConfig`], the run's simulation parameters
+//! and the ports as wired; [`HeatDistributionConstruction`] derives the design flow, the pump, the position's flow
+//! behaviour, the water constants and the initial state, with Python's two configuration refusals. The hand-over's
+//! scalar attributes, state paths, state kinds and extras are not read.
+//! [`HeatDistributionSystemState`] lives in a [`Memento`]. The two heat-exchange functions are pure: one relaxes the
 //! circuit's water towards the room by free convection while no water moves, the other exchanges the building's
 //! demand with the flowing water and clamps the return at the room. The position decides whether the circuit pumps
 //! its own design flow, whether the requested part-load ratio scales the flow and heat, and whether the published
 //! temperatures and power are this pass's or the state's from the step before.
 //!
 //! Every expression keeps Python's order of operations, including Python's `max` and `min` from
-//! [`hisim_twin::numbers`]. The attributes of the hand-over hold what `build()` and `__init__` computed; nothing is
-//! derived from the configuration here. The step ignores `force_convergence`.
+//! [`hisim_twin::numbers`]. The step ignores `force_convergence`; `i_prepare_simulation` is Python's `pass`.
 
 use std::f64::consts::PI;
 
 use hisim_twin::numbers::{py_float_repr, py_max, py_min};
-use hisim_twin::{Fields, Handover, Memento, Outputs, Refusal, StateRecord, StateValue, Step, Twin};
+use hisim_twin::{
+    Fields, Handover, Memento, Outputs, Refusal, SimulationParameters, StateRecord, StateValue, Step, Twin,
+};
+use serde_json::Value;
 
+use crate::config_base::{python_type_name, ComponentID};
+use crate::configuration::{LoadTypes, PhysicsConfig};
+use crate::heating_curve::HeatDistributionSystemType;
 use crate::part_load::PartLoadCommand;
 use crate::ports::{HeatDistributionInputs, HeatDistributionOutputs};
 
@@ -36,11 +45,24 @@ const PIPE_LENGTH_PER_FLOOR_AREA_IN_METER_PER_SQUARE_METER: f64 = 8.8;
 const CIRCLE_AREA_DIVISOR: f64 = 4.0;
 /// `0.01`: the fraction of its difference to the room the water drifts while the valve is shut but water moves.
 const TEMPERATURE_DRIFT_TOWARDS_ROOM_FRACTION: f64 = 0.01;
+/// `HeatDistribution.__init__`'s initial circuit water temperature, in °C (Python writes the int `21`).
+const INITIAL_WATER_TEMPERATURE_IN_CELSIUS: f64 = 21.0;
+/// `HeatDistribution.__init__`'s initial signed delivered power, in W (Python writes the int `0`).
+const INITIAL_THERMAL_POWER_DELIVERED_IN_WATT: f64 = 0.0;
+/// `_AutoSize.WIRE_SPELLING`: the spelling of an unresolved sizable field in a configuration.
+const AUTO_SIZE_WIRE_SPELLING: &str = "AUTO";
+/// The four sizable fields of `HeatDistributionConfig` and the sizing law `ConfigBase` names for each.
+const SIZED_FIELDS: [(&str, &str); 4] = [
+    ("heating_system", "Size.HEAT_DISTRIBUTION_SYSTEM_TYPE"),
+    ("water_mass_flow_rate_in_kg_per_second", "Size.WATER_MASS_FLOW_RATE_IN_KG_PER_SECOND.rounded(2)"),
+    ("absolute_conditioned_floor_area_in_m2", "Size.CONDITIONED_FLOOR_AREA_IN_M2"),
+    ("cooling_enabled", "Size.HEAT_DISTRIBUTION_COOLING_ENABLED"),
+];
 
 /// `PositionHotWaterStorageInSystemSetup`: where the space-heating buffer stands, by the member's name.
 ///
-/// Only `PARALLEL` changes what the step publishes and whether it reads a requested part-load ratio; the other three
-/// positions differ in `__init__`, which the hand-over's `pumps_its_design_flow` describes.
+/// Only `PARALLEL` changes what the step publishes and whether it reads a requested part-load ratio; `__init__` also
+/// derives `pumps_its_design_flow` from the position, as `POSITIONS_PUMPING_THE_DESIGN_FLOW` states.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PositionHotWaterStorageInSystemSetup {
     /// Behind a buffer: the circuit pumps its design flow and publishes this pass's values.
@@ -54,7 +76,7 @@ pub enum PositionHotWaterStorageInSystemSetup {
 }
 
 impl PositionHotWaterStorageInSystemSetup {
-    /// The member of the enum whose name the hand-over gives.
+    /// `PositionHotWaterStorageInSystemSetup(value)`: the member whose name a configuration spells out.
     ///
     /// # Errors
     /// A `ValueError` refusal for a name the Python enum has no member of.
@@ -65,8 +87,19 @@ impl PositionHotWaterStorageInSystemSetup {
             "NO_STORAGE_MASS_FLOW_FROM_HEAT_GENERATOR" => Ok(Self::NoStorageMassFlowFromHeatGenerator),
             "NO_STORAGE_MASS_FLOW_FIX" => Ok(Self::NoStorageMassFlowFix),
             other => Err(Refusal::value_error(format!(
-                "The hand-over names {other:?} as the position of the hot-water storage, which is no member of PositionHotWaterStorageInSystemSetup."
+                "{} is not a valid PositionHotWaterStorageInSystemSetup",
+                python_str_repr(other)
             ))),
+        }
+    }
+
+    /// The member's `value`, as Python's refusal messages spell it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Parallel => "PARALLEL",
+            Self::Series => "SERIES",
+            Self::NoStorageMassFlowFromHeatGenerator => "NO_STORAGE_MASS_FLOW_FROM_HEAT_GENERATOR",
+            Self::NoStorageMassFlowFix => "NO_STORAGE_MASS_FLOW_FIX",
         }
     }
 
@@ -76,7 +109,14 @@ impl PositionHotWaterStorageInSystemSetup {
     }
 }
 
+/// `HeatDistribution.POSITIONS_PUMPING_THE_DESIGN_FLOW`: the positions whose circuit moves its own design flow.
+const POSITIONS_PUMPING_THE_DESIGN_FLOW: [PositionHotWaterStorageInSystemSetup; 2] =
+    [PositionHotWaterStorageInSystemSetup::Parallel, PositionHotWaterStorageInSystemSetup::NoStorageMassFlowFix];
+
 /// The scalar attributes of `HeatDistribution` the step computes with after `__init__` and `build()`.
+///
+/// The constructor derives them from the configuration and the run's simulation parameters, not from Python's
+/// prepared attributes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HeatDistributionProperties {
     /// `absolute_conditioned_floor_area_in_m2`: the rooms' floor area, in m².
@@ -90,26 +130,28 @@ pub struct HeatDistributionProperties {
 }
 
 impl HeatDistributionProperties {
-    /// Read the step's constants from the hand-over's attributes and its step length.
+    /// `HeatDistribution.__init__`'s `concrete` reads and `build`: the area from the configuration, water's two
+    /// constants from `PhysicsConfig` and the step length from the run's simulation parameters.
     ///
-    /// # Errors
-    /// A `ValueError` refusal naming the first attribute that is missing or is not a number.
-    pub fn from_attributes(attributes: &Fields, seconds_per_timestep: i64) -> Result<Self, Refusal> {
-        Ok(Self {
-            absolute_conditioned_floor_area_in_m2: attributes.f64("absolute_conditioned_floor_area_in_m2")?,
-            specific_heat_capacity_of_water_in_joule_per_kilogram_per_celsius: attributes
-                .f64("specific_heat_capacity_of_water_in_joule_per_kilogram_per_celsius")?,
-            density_of_water_in_kg_per_m3: attributes.f64("density_of_water_in_kg_per_m3")?,
-            seconds_per_timestep,
-        })
+    /// `concrete` is a no-op here: `HeatDistributionConfig::from_fields` has already made `Component.__init__`'s
+    /// check that no sizable field is left `AUTO`.
+    pub fn from_config(config: &HeatDistributionConfig, parameters: &SimulationParameters) -> Self {
+        let water = PhysicsConfig::get_properties_for_energy_carrier(LoadTypes::Water);
+        Self {
+            absolute_conditioned_floor_area_in_m2: config.absolute_conditioned_floor_area_in_m2,
+            specific_heat_capacity_of_water_in_joule_per_kilogram_per_celsius: water
+                .specific_heat_capacity_in_joule_per_kg_per_kelvin,
+            density_of_water_in_kg_per_m3: water.density_in_kg_per_m3,
+            seconds_per_timestep: parameters.seconds_per_timestep,
+        }
     }
 }
 
 hisim_twin::state_record! {
     /// `HeatDistributionSystemState`: the circuit's inlet and return temperatures and the heat it delivered, between steps.
     ///
-    /// Python declares all three float, although `__init__` starts the power with the int `0`; the state kinds of the
-    /// hand-over say float, and an int in the JSON or a replay's state is read as a float here.
+    /// Python declares all three float, although `__init__` starts the power with the int `0`; the Rust record states
+    /// the float kind the Python dataclass declares, so `get_state` and `set_state` need no kinds from the hand-over.
     pub struct HeatDistributionSystemState {
         /// `water_output_temperature_in_celsius`: the circuit's return temperature, in °C.
         water_output_temperature_in_celsius: f64,
@@ -118,6 +160,357 @@ hisim_twin::state_record! {
         /// `thermal_power_delivered_in_watt`: the signed heat the circuit delivered, in W.
         thermal_power_delivered_in_watt: f64,
     }
+}
+
+/// `HeatDistributionConfig`: the realized configuration of `HeatDistribution`, as `from_dict` decodes it.
+///
+/// The four sizable fields have been resolved. `heating_system` and the optional cost fields are not read by the
+/// step, but the emitter type is decoded and checked as Python's configuration class does. `None` in
+/// `pumps_the_distribution_loop` stands for a JSON `null`, which Python's first configuration check refuses.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HeatDistributionConfig {
+    /// `component_id.key`: the runtime name `HeatDistribution.__init__` derives and its refusals name.
+    pub component_name: String,
+    /// `heating_system`: the resolved emitter type, whose name `from_dict` validates.
+    pub heating_system: HeatDistributionSystemType,
+    /// `water_mass_flow_rate_in_kg_per_second`: the circuit's design flow, in kg/s.
+    pub water_mass_flow_rate_in_kg_per_second: f64,
+    /// `absolute_conditioned_floor_area_in_m2`: the rooms' floor area, in m².
+    pub absolute_conditioned_floor_area_in_m2: f64,
+    /// `cooling_enabled`: whether the controller may command cooling.
+    pub cooling_enabled: bool,
+    /// `position_hot_water_storage_in_system`: where the buffer stands.
+    pub position_hot_water_storage_in_system: PositionHotWaterStorageInSystemSetup,
+    /// `pumps_the_distribution_loop`: the wiring's statement of who pumps, `None` for Python's `None`.
+    pub pumps_the_distribution_loop: Option<bool>,
+}
+
+impl HeatDistributionConfig {
+    /// `HeatDistributionConfig.from_dict`: decode a realized configuration and make `Component.__init__`'s central
+    /// check that no sizable field is left `AUTO`.
+    ///
+    /// Python decodes every field before the component's central sizing check; an invalid enum is therefore refused
+    /// while a sibling field is still `AUTO`. A missing position or pumping flag takes the dataclass's default, as
+    /// Python's decoder does. The numeric `concrete` reads follow the central check, in `__init__`'s order.
+    ///
+    /// # Errors
+    /// A `KeyError` for a missing component identity, a `ValueError` for an invalid name, emitter or position, a
+    /// `ConfigSizingError` for a sizable field left unresolved, a `FluidLoopError` for a non-bool cooling decision,
+    /// or a `ValueError` from the hand-over for a missing or mistyped numeric field.
+    pub fn from_fields(fields: &Fields) -> Result<Self, Refusal> {
+        let component_name = ComponentID::from_fields(fields)?.key;
+        let heating_system = heating_system_from_fields(fields)?;
+        let position = position_from_fields(fields)?;
+        let pumps_the_distribution_loop = pumps_flag_from_fields(fields);
+        refuse_unresolved_sized_fields(fields, &component_name)?;
+        let heating_system = heating_system.ok_or_else(|| {
+            Refusal::new("ConfigSizingError", "HeatDistributionConfig.heating_system is still unresolved.")
+        })?;
+        Ok(Self {
+            component_name,
+            heating_system,
+            water_mass_flow_rate_in_kg_per_second: concrete_f64(fields, "water_mass_flow_rate_in_kg_per_second")?,
+            absolute_conditioned_floor_area_in_m2: concrete_f64(fields, "absolute_conditioned_floor_area_in_m2")?,
+            cooling_enabled: concrete_cooling_enabled(fields)?,
+            position_hot_water_storage_in_system: position,
+            pumps_the_distribution_loop,
+        })
+    }
+}
+
+/// `Component.__init__`'s central sizing check: refuse every sizable field still carrying `AUTO`.
+///
+/// A missing field, a JSON `null` and the decoder's empty-string spelling all become Python's `AUTO` sentinel. The
+/// message names every unresolved field with its sizing law, as `ConfigBase.describe_auto_fields` does.
+///
+/// # Errors
+/// A `ConfigSizingError` refusal naming the unresolved fields, or none when all four are concrete.
+fn refuse_unresolved_sized_fields(fields: &Fields, component_name: &str) -> Result<(), Refusal> {
+    let mut descriptions = Vec::new();
+    for (name, law) in SIZED_FIELDS {
+        if sized_field_is_unresolved(fields, name) {
+            descriptions.push(format!("  {name}  <-  {law}"));
+        }
+    }
+    if !descriptions.is_empty() {
+        let count = descriptions.len();
+        return Err(Refusal::new(
+            "ConfigSizingError",
+            format!(
+                "The config of component '{component_name}' (HeatDistributionConfig) still requires sizing in {count} field(s):\n{}\nCall .resolve(ctx) with a SizingContext or set the fields explicitly -- for an identity field, from its provider, e.g. config.weather_identity = my_weather_config.identity().",
+                descriptions.join("\n")
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// Whether a sizable field's decoded value is Python's unresolved `AUTO` sentinel.
+fn sized_field_is_unresolved(fields: &Fields, key: &str) -> bool {
+    match fields.value(key) {
+        Ok(Value::Null) | Err(_) => true,
+        Ok(Value::String(text)) => text.as_str() == AUTO_SIZE_WIRE_SPELLING || text.is_empty(),
+        Ok(_) => false,
+    }
+}
+
+/// The sizable `heating_system` decoder: an emitter member, or `None` for the unresolved sentinel.
+///
+/// # Errors
+/// A `ValueError` refusal for a value that names no member, as the sizable enum codec in `hisim/config/sizing.py`
+/// raises.
+fn heating_system_from_fields(fields: &Fields) -> Result<Option<HeatDistributionSystemType>, Refusal> {
+    let value = match fields.value("heating_system") {
+        Ok(value) => value,
+        Err(_) => return Ok(None),
+    };
+    match value {
+        Value::Null => Ok(None),
+        Value::String(text) if text.as_str() == AUTO_SIZE_WIRE_SPELLING || text.is_empty() => Ok(None),
+        Value::String(text) => match HeatDistributionSystemType::from_name(text.as_str()) {
+            Some(emitter) => Ok(Some(emitter)),
+            None => Err(invalid_emitter(value)),
+        },
+        other => Err(invalid_emitter(other)),
+    }
+}
+
+/// `HeatDistributionConfig.heating_system`'s sizable enum refusal, naming the value and the three members.
+fn invalid_emitter(value: &Value) -> Refusal {
+    Refusal::value_error(format!(
+        "HeatDistributionConfig.heating_system is set to {}, which names no member of HeatDistributionSystemType; write one of RADIATOR, FLOORHEATING, LOW_TEMPERATURE_RADIATOR, or AUTO.",
+        python_value_repr(value)
+    ))
+}
+
+/// `PositionHotWaterStorageInSystemSetup(value)`: decode the regular enum field, `PARALLEL` by Python's default.
+///
+/// # Errors
+/// A `ValueError` refusal for a value that names no member, or an `AttributeError` for Python's `None`, whose
+/// `.value` the first configuration refusal reads.
+fn position_from_fields(fields: &Fields) -> Result<PositionHotWaterStorageInSystemSetup, Refusal> {
+    let value = match fields.value("position_hot_water_storage_in_system") {
+        Ok(value) => value,
+        Err(_) => return Ok(PositionHotWaterStorageInSystemSetup::Parallel),
+    };
+    match value {
+        Value::String(name) => PositionHotWaterStorageInSystemSetup::from_name(name.as_str()),
+        Value::Null => Err(Refusal::new("AttributeError", "'NoneType' object has no attribute 'value'")),
+        other => Err(Refusal::value_error(format!(
+            "{} is not a valid PositionHotWaterStorageInSystemSetup",
+            python_value_repr(other)
+        ))),
+    }
+}
+
+/// `pumps_the_distribution_loop`: the dataclass's `True` default, Python's `None` for `null`, or `bool(value)`.
+fn pumps_flag_from_fields(fields: &Fields) -> Option<bool> {
+    match fields.value("pumps_the_distribution_loop") {
+        Ok(Value::Null) => None,
+        Ok(value) => Some(python_truth(value)),
+        Err(_) => Some(true),
+    }
+}
+
+/// Python's `bool(value)` for the JSON kinds `dataclasses_json` coerces into a regular bool field.
+fn python_truth(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(flag) => *flag,
+        Value::Number(number) => number.as_f64() != Some(0.0),
+        Value::String(text) => !text.is_empty(),
+        Value::Array(items) => !items.is_empty(),
+        Value::Object(map) => !map.is_empty(),
+    }
+}
+
+/// `concrete` of a sizable float: Python's `bool` is an `int` here, and a non-numeric design flow reaches
+/// `refuse_a_design_flow_that_moves_no_water`'s `<= 0` as Python's `TypeError`.
+///
+/// # Errors
+/// A `TypeError` refusal for a non-numeric design flow, or a `ValueError` refusal naming a missing or mistyped
+/// floor area.
+fn concrete_f64(fields: &Fields, key: &str) -> Result<f64, Refusal> {
+    match fields.value(key)? {
+        Value::Bool(flag) => Ok(if *flag { 1.0 } else { 0.0 }),
+        Value::Number(_) => fields.f64(key),
+        other if key == "water_mass_flow_rate_in_kg_per_second" => Err(Refusal::new(
+            "TypeError",
+            format!("'<=' not supported between instances of '{}' and 'int'", python_type_name(other)),
+        )),
+        other => Err(Refusal::value_error(format!("The hand-over's {key} should be a number, got {other}."))),
+    }
+}
+
+/// `concrete` of the sizable `cooling_enabled`: `FluidLoop` refuses a value that is neither `True` nor `False`.
+///
+/// # Errors
+/// A `FluidLoopError` refusal for a non-bool decision, or a `ValueError` refusal if the field is missing.
+fn concrete_cooling_enabled(fields: &Fields) -> Result<bool, Refusal> {
+    match fields.value("cooling_enabled")? {
+        Value::Bool(flag) => Ok(*flag),
+        other => Err(Refusal::new(
+            "FluidLoopError",
+            format!(
+                "The fluid loop 'distribution' states may_cool as True or False, got {}.",
+                python_value_repr(other)
+            ),
+        )),
+    }
+}
+
+/// Python's `repr` of one JSON value, for the configuration refusals that name a decoded value.
+fn python_value_repr(value: &Value) -> String {
+    match value {
+        Value::Null => "None".to_string(),
+        Value::Bool(flag) => if *flag { "True" } else { "False" }.to_string(),
+        Value::Number(number) => number.to_string(),
+        Value::String(text) => python_str_repr(text),
+        Value::Array(items) => format!("[{}]", items.iter().map(python_value_repr).collect::<Vec<_>>().join(", ")),
+        Value::Object(map) => format!(
+            "{{{}}}",
+            map.iter()
+                .map(|(key, item)| format!("{}: {}", python_str_repr(key), python_value_repr(item)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    }
+}
+
+/// Python's `repr` of a string, single-quoted with its quotes and backslashes escaped.
+fn python_str_repr(text: &str) -> String {
+    format!("'{}'", text.replace('\\', "\\\\").replace('\'', "\\'"))
+}
+
+/// What `HeatDistribution.__init__` derives from its resolved configuration and the run's parameters.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HeatDistributionConstruction {
+    /// `self.heating_distribution_system_water_mass_flow_rate_in_kg_per_second`: `concrete(config.flow)`, in kg/s.
+    pub design_mass_flow_in_kg_per_second: f64,
+    /// `self.cooling_enabled`: `concrete(config.cooling_enabled)`.
+    pub cooling_enabled: bool,
+    /// `self.position_hot_water_storage_in_system`.
+    pub position: PositionHotWaterStorageInSystemSetup,
+    /// `self.pumps_its_design_flow`: whether the position belongs to `POSITIONS_PUMPING_THE_DESIGN_FLOW`.
+    pub pumps_its_design_flow: bool,
+    /// `self.pump.design_mass_flow_in_kg_per_second` where Python creates a `ConstantFlowPump`, else `None`.
+    pub pump_design_mass_flow_in_kg_per_second: Option<f64>,
+    /// `self.declares_energy_ports`: only `PARALLEL` publishes this step's heat on the buffer's temperature.
+    pub declares_energy_ports: bool,
+    /// `build()`'s water constants, the configuration's floor area and the run's step length.
+    pub properties: HeatDistributionProperties,
+    /// `self.state` and `self.previous_state` as `__init__` leaves them, before the first save or step.
+    pub state: Memento<HeatDistributionSystemState>,
+}
+
+impl HeatDistributionConstruction {
+    /// `HeatDistribution.__init__` and `build`: read `concrete` values, derive the pump, make the two configuration
+    /// checks, create the fluid loop's declaration, read water's properties and initialize both state records.
+    ///
+    /// `i_prepare_simulation` is `pass`, so this is the component's whole preparation. `PhysicsConfig` and the
+    /// `FluidLoop` flags that the step never reads are still derived in Python's order: the flag check comes before
+    /// the design-flow check, and `build()` comes after both.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal for a pumping flag the position contradicts or a pumping design flow that is not
+    /// above 0 kg/s, each with Python's message.
+    pub fn from_config(config: &HeatDistributionConfig, parameters: &SimulationParameters) -> Result<Self, Refusal> {
+        let design_mass_flow_in_kg_per_second = config.water_mass_flow_rate_in_kg_per_second;
+        let cooling_enabled = config.cooling_enabled;
+        let position = config.position_hot_water_storage_in_system;
+        let pumps_its_design_flow = POSITIONS_PUMPING_THE_DESIGN_FLOW.contains(&position);
+        refuse_a_pumping_flag_the_position_contradicts(
+            config.pumps_the_distribution_loop,
+            pumps_its_design_flow,
+            position,
+            &config.component_name,
+        )?;
+        refuse_a_design_flow_that_moves_no_water(
+            pumps_its_design_flow,
+            design_mass_flow_in_kg_per_second,
+            position,
+            &config.component_name,
+        )?;
+        let pump_design_mass_flow_in_kg_per_second =
+            if pumps_its_design_flow { Some(design_mass_flow_in_kg_per_second) } else { None };
+        let declares_energy_ports = position.is_parallel();
+        Ok(Self {
+            design_mass_flow_in_kg_per_second,
+            cooling_enabled,
+            position,
+            pumps_its_design_flow,
+            pump_design_mass_flow_in_kg_per_second,
+            declares_energy_ports,
+            properties: HeatDistributionProperties::from_config(config, parameters),
+            state: initial_memento(),
+        })
+    }
+}
+
+/// `HeatDistribution.refuse_a_pumping_flag_the_position_contradicts`: the flag must agree with the position.
+///
+/// # Errors
+/// A `ValueError` refusal naming the stated flag, the position, what the position does and the flag to set.
+fn refuse_a_pumping_flag_the_position_contradicts(
+    stated: Option<bool>,
+    pumps_its_design_flow: bool,
+    position: PositionHotWaterStorageInSystemSetup,
+    component_name: &str,
+) -> Result<(), Refusal> {
+    if stated != Some(pumps_its_design_flow) {
+        let behaviour =
+            if pumps_its_design_flow { "pumps its design flow" } else { "runs on the flow its heat generator pumps" };
+        return Err(Refusal::value_error(format!(
+            "{component_name}: pumps_the_distribution_loop is {}, but at position {} the circuit {behaviour}; set pumps_the_distribution_loop: {}.",
+            python_flag_text(stated),
+            position.name(),
+            python_flag_text(Some(pumps_its_design_flow))
+        )));
+    }
+    Ok(())
+}
+
+/// `HeatDistribution.refuse_a_design_flow_that_moves_no_water`: a circuit pumping its own flow needs flow > 0.
+///
+/// Python writes `<= 0`, so a NaN would pass this check; a strict-JSON configuration cannot carry one, but the
+/// comparison keeps Python's spelling. A circuit that reads its generator's flow does not check its design flow.
+///
+/// # Errors
+/// A `ValueError` refusal naming the flow and the position where the circuit pumps it itself.
+fn refuse_a_design_flow_that_moves_no_water(
+    pumps_its_design_flow: bool,
+    design_flow_in_kg_per_second: f64,
+    position: PositionHotWaterStorageInSystemSetup,
+    component_name: &str,
+) -> Result<(), Refusal> {
+    if pumps_its_design_flow && design_flow_in_kg_per_second <= 0.0 {
+        return Err(Refusal::value_error(format!(
+            "{component_name}: water_mass_flow_rate_in_kg_per_second is {} kg/s, but at position {} the heat distribution system pumps this design flow itself, so it must be above 0 kg/s; a circuit without flow delivers no heat to the building.",
+            py_float_repr(design_flow_in_kg_per_second),
+            position.name()
+        )));
+    }
+    Ok(())
+}
+
+/// `str(flag).lower()` as Python's configuration refusals spell a bool, or `none` for Python's `None`.
+fn python_flag_text(flag: Option<bool>) -> &'static str {
+    match flag {
+        Some(true) => "true",
+        Some(false) => "false",
+        None => "none",
+    }
+}
+
+/// `HeatDistribution.__init__`'s `state` and `state.self_copy()` into `previous_state`, at 21 °C and 0 W.
+fn initial_memento() -> Memento<HeatDistributionSystemState> {
+    let current = HeatDistributionSystemState {
+        water_output_temperature_in_celsius: INITIAL_WATER_TEMPERATURE_IN_CELSIUS,
+        water_input_temperature_in_celsius: INITIAL_WATER_TEMPERATURE_IN_CELSIUS,
+        thermal_power_delivered_in_watt: INITIAL_THERMAL_POWER_DELIVERED_IN_WATT,
+    };
+    let saved = current.clone();
+    Memento { current, saved }
 }
 
 /// The keyword-only argument of `determine_water_temperature_input_output_effective_thermal_power_without_mass_flow`.
@@ -293,10 +686,10 @@ pub fn pump_stopped_by_the_valve(valve_state: f64) -> bool {
     valve_state == 0.0
 }
 
-/// `HeatDistribution`: the component's step, state and the attributes and ports it reads.
+/// `HeatDistribution`: the component's configuration-derived values, step, state and ports.
 #[derive(Debug, Clone)]
 pub struct HeatDistributionTwin {
-    /// The step's constants, built once from the hand-over.
+    /// The step's constants, derived once from the configuration and the run's parameters.
     properties: HeatDistributionProperties,
     /// Where the buffer stands, which decides the flow, the ratio and the published values.
     position: PositionHotWaterStorageInSystemSetup,
@@ -316,21 +709,19 @@ pub struct HeatDistributionTwin {
 
 impl Twin for HeatDistributionTwin {
     fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
-        let attributes = &handover.attributes;
-        let position =
-            PositionHotWaterStorageInSystemSetup::from_name(attributes.str("position_hot_water_storage_in_system")?)?;
-        let design_mass_flow_in_kg_per_second =
-            attributes.f64("heating_distribution_system_water_mass_flow_rate_in_kg_per_second")?;
-        let pump_design_mass_flow_in_kg_per_second =
-            if attributes.bool("pumps_its_design_flow")? { Some(design_mass_flow_in_kg_per_second) } else { None };
+        let parameters = handover.parameters()?;
+        let config = HeatDistributionConfig::from_fields(&handover.config)?;
+        let construction = HeatDistributionConstruction::from_config(&config, parameters)?;
         let inputs = HeatDistributionInputs::bind(handover)?;
         let outputs = HeatDistributionOutputs::bind(handover)?;
+        // Python declares its ports and part-load command after `build()` and the state, and prepares nothing more.
+        Self::i_prepare_simulation();
         Ok(Self {
-            properties: HeatDistributionProperties::from_attributes(attributes, handover.seconds_per_timestep)?,
-            position,
-            cooling_enabled: attributes.bool("cooling_enabled")?,
-            pump_design_mass_flow_in_kg_per_second,
-            state: Memento::from_attributes(handover)?,
+            properties: construction.properties,
+            position: construction.position,
+            cooling_enabled: construction.cooling_enabled,
+            pump_design_mass_flow_in_kg_per_second: construction.pump_design_mass_flow_in_kg_per_second,
+            state: construction.state,
             inputs,
             outputs,
             part_load_command: PartLoadCommand {
@@ -418,6 +809,9 @@ impl Twin for HeatDistributionTwin {
 }
 
 impl HeatDistributionTwin {
+    /// `HeatDistribution.i_prepare_simulation`: `pass`; `__init__`'s `build()` is the whole preparation.
+    fn i_prepare_simulation() {}
+
     /// The three values of one pass: no water while the pump stands, free convection at an exact zero flow, or the
     /// supply and a heat exchange, a 1 % drift or a refusal according to the valve state.
     ///
@@ -498,8 +892,9 @@ impl HeatDistributionTwin {
 mod tests {
     use super::*;
     use hisim_twin::Outputs;
+    use serde_json::{json, Value};
 
-    /// A recorded hand-over of this component: a January week at 900 s, behind a buffer.
+    /// A recorded whole-component hand-over of this component: a January week at 900 s, behind a buffer.
     const EXAMPLE: &str = include_str!("../tests/handover_example.json");
 
     /// One recorded free-convection case: its step length, floor area, previous state, room and three expected values.
@@ -513,14 +908,39 @@ mod tests {
         expected_power_in_watt: f64,
     }
 
-    /// The step constants of a 150 m² circuit at 900 s, as `hds_factory` builds it in the harness.
+    /// The step constants of one circuit, as `HeatDistribution.build` derives them from `PhysicsConfig`.
     fn properties(seconds_per_timestep: i64, absolute_conditioned_floor_area_in_m2: f64) -> HeatDistributionProperties {
+        let water = PhysicsConfig::get_properties_for_energy_carrier(LoadTypes::Water);
         HeatDistributionProperties {
             absolute_conditioned_floor_area_in_m2,
-            specific_heat_capacity_of_water_in_joule_per_kilogram_per_celsius: 4180.0,
-            density_of_water_in_kg_per_m3: 992.0,
+            specific_heat_capacity_of_water_in_joule_per_kilogram_per_celsius: water
+                .specific_heat_capacity_in_joule_per_kg_per_kelvin,
+            density_of_water_in_kg_per_m3: water.density_in_kg_per_m3,
             seconds_per_timestep,
         }
+    }
+
+    /// The recorded hand-over as a JSON value, for a test to change its configuration or parameters.
+    fn example_json() -> Value {
+        serde_json::from_str(EXAMPLE).expect("a hand-over")
+    }
+
+    /// Parse a whole-component hand-over's JSON value.
+    fn parse(value: &Value) -> Handover {
+        Handover::parse(&value.to_string()).expect("parses")
+    }
+
+    /// What the constructor derives from a hand-over's configuration and simulation parameters.
+    fn construction_of(value: &Value) -> HeatDistributionConstruction {
+        let handover = parse(value);
+        let config = HeatDistributionConfig::from_fields(&handover.config).expect("a resolved configuration");
+        HeatDistributionConstruction::from_config(&config, handover.parameters().expect("parameters"))
+            .expect("a valid configuration")
+    }
+
+    /// The refusal `from_handover` gives for a configuration or an interface Python would not accept.
+    fn refusal_of(value: &Value) -> Refusal {
+        HeatDistributionTwin::from_handover(&parse(value)).expect_err("a refusal")
     }
 
     /// A state record from the three values Python's dataclass holds.
@@ -553,13 +973,14 @@ mod tests {
         }
     }
 
-    /// A hand-over like the recorded one, with the position, pumping flag and cooling decision changed.
-    fn handover_with(position: &str, pumps_its_design_flow: bool, cooling_enabled: bool) -> Handover {
-        let mut json: serde_json::Value = serde_json::from_str(EXAMPLE).expect("a hand-over");
-        json["attributes"]["position_hot_water_storage_in_system"] = serde_json::json!(position);
-        json["attributes"]["pumps_its_design_flow"] = serde_json::json!(pumps_its_design_flow);
-        json["attributes"]["cooling_enabled"] = serde_json::json!(cooling_enabled);
-        Handover::parse(&json.to_string()).expect("parses")
+    /// A hand-over like the recorded one, with the configuration's position, pumping flag and cooling decision
+    /// changed. The flag must agree with the position, as Python's first configuration check requires.
+    fn handover_with(position: &str, pumps_the_distribution_loop: bool, cooling_enabled: bool) -> Handover {
+        let mut json = example_json();
+        json["config"]["position_hot_water_storage_in_system"] = json!(position);
+        json["config"]["pumps_the_distribution_loop"] = json!(pumps_the_distribution_loop);
+        json["config"]["cooling_enabled"] = json!(cooling_enabled);
+        parse(&json)
     }
 
     /// One ordinary step's inputs, with the named values overridden.
@@ -831,8 +1252,9 @@ mod tests {
         assert_eq!(value_of(&handover, &second, "WaterMassFlowHDS"), 0.5);
     }
 
-    /// The state snapshot uses Python's dotted paths; an int in a float field is fine, and restoring after a pass
-    /// brings back the values save copied at the start of the timestep.
+    /// The constructor initializes the state record; its snapshot uses Python's dotted paths and the float kind the
+    /// Python dataclass declares. An int in a float field is fine, and restoring after a pass brings back the values
+    /// save copied at the start of the timestep.
     #[test]
     fn the_memento_reads_saves_and_restores_the_state_paths() {
         let handover = Handover::parse(EXAMPLE).expect("parses");
@@ -852,5 +1274,227 @@ mod tests {
         twin.restore_state();
         assert_eq!(twin.state.current.water_input_temperature_in_celsius, 21.0);
         assert_eq!(twin.state.current.thermal_power_delivered_in_watt, 0.0);
+    }
+
+    /// One configuration's values as Python's `HeatDistribution.__init__`, `build()` and `i_prepare_simulation`
+    /// leave them, to assert against the Rust construction and the built twin.
+    struct DerivedCase {
+        /// The configured position of the buffer.
+        position: PositionHotWaterStorageInSystemSetup,
+        /// `heating_distribution_system_water_mass_flow_rate_in_kg_per_second`, in kg/s.
+        flow: f64,
+        /// `absolute_conditioned_floor_area_in_m2`, in m².
+        area: f64,
+        /// `cooling_enabled`.
+        cooling: bool,
+        /// `pumps_its_design_flow`.
+        pumps: bool,
+        /// `pump.design_mass_flow_in_kg_per_second`, or `None` where Python creates no pump.
+        pump_flow: Option<f64>,
+        /// `declares_energy_ports`.
+        declares: bool,
+        /// `my_simulation_parameters.seconds_per_timestep`, in s.
+        seconds: i64,
+    }
+
+    /// Assert the values Python computed for one configuration, both in the construction and in the built twin.
+    fn assert_derived(value: &Value, expected: &DerivedCase) {
+        let construction = construction_of(value);
+        let twin = HeatDistributionTwin::from_handover(&parse(value)).expect("builds");
+        assert_eq!(construction.design_mass_flow_in_kg_per_second, expected.flow);
+        assert_eq!(construction.cooling_enabled, expected.cooling);
+        assert_eq!(construction.position, expected.position);
+        assert_eq!(construction.pumps_its_design_flow, expected.pumps);
+        assert_eq!(construction.pump_design_mass_flow_in_kg_per_second, expected.pump_flow);
+        assert_eq!(construction.declares_energy_ports, expected.declares);
+        assert_eq!(construction.properties.absolute_conditioned_floor_area_in_m2, expected.area);
+        // Python's `PhysicsConfig.get_properties_for_energy_carrier(LoadTypes.WATER)` and `SimulationParameters`.
+        assert_eq!(construction.properties.specific_heat_capacity_of_water_in_joule_per_kilogram_per_celsius, 4180.0);
+        assert_eq!(construction.properties.density_of_water_in_kg_per_m3, 992.0);
+        assert_eq!(construction.properties.seconds_per_timestep, expected.seconds);
+        assert_eq!(construction.state.current, state(21.0, 21.0, 0.0));
+        assert_eq!(construction.state.saved, state(21.0, 21.0, 0.0));
+        assert_eq!(twin.properties, construction.properties);
+        assert_eq!(twin.position, construction.position);
+        assert_eq!(twin.cooling_enabled, construction.cooling_enabled);
+        assert_eq!(twin.pump_design_mass_flow_in_kg_per_second, construction.pump_design_mass_flow_in_kg_per_second);
+        assert_eq!(twin.state, construction.state);
+        let config = HeatDistributionConfig::from_fields(&parse(value).config).expect("a resolved configuration");
+        assert_eq!(config.heating_system, HeatDistributionSystemType::Floorheating);
+        assert_eq!(config.component_name, "HeatDistributionSystem");
+    }
+
+    /// The derived values of three configurations, recorded from Python with
+    /// `hisim.rust_engine.standin.component_from_handover`: the example's 900 s buffer, a 60 s circuit that reads its
+    /// generator's flow, and a 3600 s circuit that pumps its own fixed flow. `simulation_parameters`, not the
+    /// hand-over's top-level step length, decides the step length the free-convection branch integrates over.
+    #[test]
+    fn the_constructor_derives_python_values_of_three_configurations() {
+        assert_derived(
+            &example_json(),
+            &DerivedCase {
+                position: PositionHotWaterStorageInSystemSetup::Parallel,
+                flow: 0.27,
+                area: 121.2,
+                cooling: false,
+                pumps: true,
+                pump_flow: Some(0.27),
+                declares: true,
+                seconds: 900,
+            },
+        );
+        let mut series = example_json();
+        series["config"]["position_hot_water_storage_in_system"] = json!("SERIES");
+        series["config"]["pumps_the_distribution_loop"] = json!(false);
+        series["config"]["water_mass_flow_rate_in_kg_per_second"] = json!(0.8);
+        series["config"]["absolute_conditioned_floor_area_in_m2"] = json!(400.0);
+        series["config"]["cooling_enabled"] = json!(true);
+        series["simulation_parameters"]["seconds_per_timestep"] = json!(60);
+        assert_derived(
+            &series,
+            &DerivedCase {
+                position: PositionHotWaterStorageInSystemSetup::Series,
+                flow: 0.8,
+                area: 400.0,
+                cooling: true,
+                pumps: false,
+                pump_flow: None,
+                declares: false,
+                seconds: 60,
+            },
+        );
+        let mut fixed = example_json();
+        fixed["config"]["position_hot_water_storage_in_system"] = json!("NO_STORAGE_MASS_FLOW_FIX");
+        fixed["config"]["water_mass_flow_rate_in_kg_per_second"] = json!(0.21);
+        fixed["config"]["absolute_conditioned_floor_area_in_m2"] = json!(92.5);
+        fixed["config"]["cooling_enabled"] = json!(true);
+        fixed["simulation_parameters"]["seconds_per_timestep"] = json!(3600);
+        assert_derived(
+            &fixed,
+            &DerivedCase {
+                position: PositionHotWaterStorageInSystemSetup::NoStorageMassFlowFix,
+                flow: 0.21,
+                area: 92.5,
+                cooling: true,
+                pumps: true,
+                pump_flow: Some(0.21),
+                declares: false,
+                seconds: 3600,
+            },
+        );
+    }
+
+    /// Every sizable field left `AUTO`, `null` or missing is refused with Python's `ConfigSizingError`, before any
+    /// component-specific check reads it.
+    #[test]
+    fn every_unresolved_sized_field_refuses_with_config_sizing_error() {
+        for field in [
+            "heating_system",
+            "water_mass_flow_rate_in_kg_per_second",
+            "absolute_conditioned_floor_area_in_m2",
+            "cooling_enabled",
+        ] {
+            for spelling in [json!("AUTO"), json!(null)] {
+                let mut value = example_json();
+                value["config"][field] = spelling;
+                let error = refusal_of(&value);
+                assert_eq!(error.class_name, "ConfigSizingError", "{field}");
+                assert!(error.message.contains(field), "{error}");
+            }
+            let mut missing = example_json();
+            missing["config"].as_object_mut().expect("a config object").remove(field);
+            let error = refusal_of(&missing);
+            assert_eq!(error.class_name, "ConfigSizingError", "{field} missing");
+            assert!(error.message.contains(field), "{error}");
+        }
+    }
+
+    /// The configuration decoder's refusals: an emitter or position name Python's enum has no member of, a null
+    /// position, a non-bool cooling decision, a missing component identity and a hand-over without parameters.
+    #[test]
+    fn invalid_configuration_values_refuse_with_python_exception_classes() {
+        let mut emitter = example_json();
+        emitter["config"]["heating_system"] = json!("BANANA");
+        assert_eq!(refusal_of(&emitter).class_name, "ValueError");
+        let mut position = example_json();
+        position["config"]["position_hot_water_storage_in_system"] = json!("BANANA");
+        assert_eq!(refusal_of(&position).class_name, "ValueError");
+        position["config"]["position_hot_water_storage_in_system"] = json!(null);
+        assert_eq!(refusal_of(&position).class_name, "AttributeError");
+        let mut cooling = example_json();
+        cooling["config"]["cooling_enabled"] = json!(1);
+        assert_eq!(refusal_of(&cooling).class_name, "FluidLoopError");
+        let mut flow = example_json();
+        flow["config"]["water_mass_flow_rate_in_kg_per_second"] = json!("0.3");
+        assert_eq!(refusal_of(&flow).class_name, "TypeError");
+        let mut identity = example_json();
+        identity["config"].as_object_mut().expect("a config object").remove("component_id");
+        assert_eq!(refusal_of(&identity).class_name, "KeyError");
+        let mut parameters = example_json();
+        parameters.as_object_mut().expect("a hand-over object").remove("simulation_parameters");
+        assert_eq!(refusal_of(&parameters).class_name, "ValueError");
+    }
+
+    /// `refuse_a_pumping_flag_the_position_contradicts`: all four positions refuse a flag that disagrees with the
+    /// flow behaviour `__init__` derives from the position, and a `None` flag is refused as Python's `None` is.
+    #[test]
+    fn every_position_refuses_a_pumping_flag_it_contradicts() {
+        for (position, pumps) in [
+            ("PARALLEL", true),
+            ("NO_STORAGE_MASS_FLOW_FIX", true),
+            ("SERIES", false),
+            ("NO_STORAGE_MASS_FLOW_FROM_HEAT_GENERATOR", false),
+        ] {
+            let mut value = example_json();
+            value["config"]["position_hot_water_storage_in_system"] = json!(position);
+            value["config"]["pumps_the_distribution_loop"] = json!(!pumps);
+            let error = refusal_of(&value);
+            assert_eq!(error.class_name, "ValueError", "{position}");
+            assert!(error.message.contains("pumps_the_distribution_loop"), "{error}");
+            assert!(error.message.contains(position), "{error}");
+        }
+        let mut none = example_json();
+        none["config"]["pumps_the_distribution_loop"] = json!(null);
+        let error = refusal_of(&none);
+        assert_eq!(error.class_name, "ValueError");
+        assert!(error.message.contains("is none"), "{error}");
+    }
+
+    /// `refuse_a_design_flow_that_moves_no_water`: a pumping circuit's design flow must be above 0 kg/s; a circuit
+    /// that reads its generator's flow does not use the design flow and Python accepts zero there.
+    #[test]
+    fn a_pumping_design_flow_that_moves_no_water_is_refused() {
+        for position in ["PARALLEL", "NO_STORAGE_MASS_FLOW_FIX"] {
+            for flow in [0.0, -0.0, -0.2] {
+                let mut value = example_json();
+                value["config"]["position_hot_water_storage_in_system"] = json!(position);
+                value["config"]["water_mass_flow_rate_in_kg_per_second"] = json!(flow);
+                let error = refusal_of(&value);
+                assert_eq!(error.class_name, "ValueError", "{position} at {flow}");
+                assert!(error.message.contains("must be above 0 kg/s"), "{error}");
+            }
+        }
+        let mut generator_flow = example_json();
+        generator_flow["config"]["position_hot_water_storage_in_system"] = json!("SERIES");
+        generator_flow["config"]["pumps_the_distribution_loop"] = json!(false);
+        generator_flow["config"]["water_mass_flow_rate_in_kg_per_second"] = json!(0.0);
+        let twin = HeatDistributionTwin::from_handover(&parse(&generator_flow)).expect("Python accepts this flow");
+        assert_eq!(twin.pump_design_mass_flow_in_kg_per_second, None);
+    }
+
+    /// `ComponentID.key` names the component in Python's refusal messages, including a building, unit and an
+    /// assembly address; the hand-over's own component name is not the source of that name.
+    #[test]
+    fn the_component_name_comes_from_the_configuration_identity() {
+        let mut building = example_json();
+        building["config"]["component_id"] = json!({"name": "HDS", "building": "BUI1", "unit": "APT2"});
+        building["config"]["pumps_the_distribution_loop"] = json!(false);
+        let error = refusal_of(&building);
+        assert!(error.message.starts_with("BUI1_APT2_HDS:"), "{error}");
+        let mut address = example_json();
+        address["config"]["component_id"] =
+            json!({"name": "HDS", "building": null, "unit": null, "path": [{"import_key": "pv", "instance": "east"}]});
+        let config = HeatDistributionConfig::from_fields(&parse(&address).config).expect("an identity");
+        assert_eq!(config.component_name, "pv-east-HDS");
     }
 }

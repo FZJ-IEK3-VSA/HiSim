@@ -2,7 +2,7 @@
 name = "hisim-heat-distribution"
 version = "0.1.0"
 edition = "2021"
-description = "HiSim's heat distribution system (HeatDistribution) as a plain Rust twin of its Python step"
+description = "HiSim's heat distribution system (HeatDistribution) as a whole Rust component"
 license = "BSD-3-Clause"
 
 [lib]
@@ -10,6 +10,7 @@ name = "hisim_heat_distribution"
 
 [dependencies]
 hisim-twin = { path = "../hisim-twin" }
+hisim-hydronics = { path = "../hisim-hydronics" }
 # float_roundtrip: parse every hand-over float exactly; the feature unifies into hisim-twin when this wheel is built alone.
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
 

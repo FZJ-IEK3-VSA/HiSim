@@ -1,20 +1,28 @@
-//! HiSim's heat distribution system `HeatDistribution` as a plain Rust twin of its Python step, in the shared
-//! `hisim-twin` crate's contract.
+//! HiSim's heat distribution system `HeatDistribution` as a whole Rust component, in the shared `hisim-twin` crate's
+//! contract.
 //!
 //! [`HeatDistributionTwin`] implements [`hisim_twin::Twin`]; the PyO3 module `hisim_rust_heat_distribution`
 //! (`rust/python/hisim-rust-heat-distribution`) wraps it for mixed mode, and the Rust loop can call it directly. The
-//! circuit takes its flow from its own constant pump or from its heat generator, relaxes its water towards the room
-//! while no water moves, exchanges the building's demand with the water while it flows, and publishes either this
-//! pass's values (behind a buffer) or the state of the step before.
+//! constructor mirrors Python's `__init__`, `build()` and `i_prepare_simulation` from the realized configuration, the
+//! run's simulation parameters and the ports as wired; it reads nothing of Python's internals. The circuit takes its
+//! flow from its own constant pump or from its heat generator, relaxes its water towards the room while no water
+//! moves, exchanges the building's demand with the water while it flows, and publishes either this pass's values
+//! (behind a buffer) or the state of the step before.
 //!
-//! One module per Python module the step uses:
-//! - [`heat_distribution_system`]: `hisim/components/heat_distribution_system.py`, the step, the state record, the
-//!   position enum and the two heat-exchange functions;
+//! One module per Python module the component uses:
+//! - [`heat_distribution_system`]: `hisim/components/heat_distribution_system.py`, `HeatDistributionConfig`,
+//!   `__init__`, `build`, the step, the state record, the position enum and the two heat-exchange functions;
+//! - [`config_base`]: `hisim/config/base.py`, the `ComponentID` that names the component;
+//! - [`configuration`]: `hisim/components/configuration.py`, `PhysicsConfig` for water's properties;
+//! - [`heating_curve`]: `hisim/components/heating_curve.py`, `HeatDistributionSystemType`;
 //! - [`part_load`]: `hisim/part_load.py`, `PartLoadCommand.requested_ratio`, `publish_actual_ratio` and
 //!   `PartLoadRule.validated_ratio`;
 //! - [`ports`]: the component's inputs and outputs, bound to their positions once.
 
+pub mod config_base;
+pub mod configuration;
 pub mod heat_distribution_system;
+pub mod heating_curve;
 pub mod part_load;
 pub mod ports;
 

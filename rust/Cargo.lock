@@ -96,6 +96,7 @@ dependencies = [
 name = "hisim-heat-distribution"
 version = "0.1.0"
 dependencies = [
+ "hisim-hydronics",
  "hisim-twin",
  "serde_json",
 ]

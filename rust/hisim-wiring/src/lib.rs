@@ -25,6 +25,8 @@
 //! - [`dispatch_signals`] and [`aggregator_ports`] hold the checks an aggregator's batch passes;
 //! - [`dynamic_component`] grows the aggregators' ports;
 //! - [`names`] holds `NameSyntax.port_name_part`.
+//!
+//! The wiring rules of the setup rules judge the plan: [`setup_rules_wiring`] (`hisim/setup_rules/wiring.py`).
 
 use std::collections::BTreeSet;
 
@@ -43,6 +45,7 @@ pub mod evaluation_order;
 pub mod feed_resolution;
 pub mod names;
 pub mod reference_loop;
+pub mod setup_rules_wiring;
 pub mod simulator;
 pub mod wired_system;
 pub mod wiring;
@@ -51,6 +54,7 @@ pub use component::{Kind, CONVERGENCE_THRESHOLD};
 pub use constructed_system::ConstructedSystem;
 pub use evaluation_order::EvaluationOrder;
 pub use reference_loop::{ComponentPlan, LoopPlan};
+pub use setup_rules_wiring::wiring_findings_json;
 pub use simulator::{FORCED_CONVERGENCE_AFTER_PASSES, MAXIMUM_PASSES_PER_60_S_OF_STEP_LENGTH};
 pub use wired_system::{WiredComponent, WiredInput, WiredOutput, WiredSource, WiredSystem};
 pub use wiring::{wiring_plan_json, PlannedWire, WiringPlan, WiringPlanner};

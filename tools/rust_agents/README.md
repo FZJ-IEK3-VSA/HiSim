@@ -283,3 +283,9 @@ exports, ending in the wired system the loop plan is computed from. Its referenc
 over proxy components rebuilt from the JSON alone; its gate runs `tests/test_rust_wiring_plan.py` (the 23 golden
 setups against the real planner and the connected simulator, systems generated from five committed constructed
 systems) and `tests/test_rust_wiring.py`.
+`tasks/wiring_rules/` adds the wiring rules of the setup rules (`hisim/setup_rules/wiring.py`): the planner records
+its refusals and plans on, and the rules, the registry's order, skips and sort, and every message (the catalogue's
+"Did you mean" hint through a port of `difflib`) judge the plan. Its reference runs Python's real planner and rules
+over the proxies; its gate runs `tests/test_rust_wiring_rules.py` (the 23 golden setups and a corpus of 45 golden
+files broken in one place, each against the real build's findings, and systems generated from the committed
+constructed systems), and the planner's and the loop plan's tests.

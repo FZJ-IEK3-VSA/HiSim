@@ -1,41 +1,97 @@
-//! A placeholder: the loop plan computed from a wired system, which the conversion task replaces.
+//! HiSim's loop plan computed from a wired system: output slots, input sources, evaluation order and the loop's
+//! limits.
 //!
-//! The functions keep the signatures the Python module `hisim_rust_wiring` (`rust/python/hisim-rust-wiring`) calls
-//! and refuse every call.
+//! Python's `hisim/rust_engine/wired_system.py` writes down what a run without Python has to compute its plan from:
+//! the step length and every component in the order added, with its outputs and the wires into its inputs. A built
+//! simulator gives the same plan through `LoopPlan.of` and `Simulator.evaluation_order_of`; this crate computes it
+//! from the JSON alone, so the Python module `hisim_rust_wiring` and the Rust executable both read one computation.
+//!
+//! One module per Python module:
+//! - [`component`]: the five kind base classes and `SingleTimeStepValues.CONVERGENCE_THRESHOLD`;
+//! - [`evaluation_order`]: `EvaluationOrder`, `ConstraintGraph`, `PhysicsOrder` and `L2Order`;
+//! - [`simulator`]: `Simulator.evaluation_positions`, `evaluation_order_of` and the loop's limits;
+//! - [`component_wrapper`]: `ComponentWrapper.register_component_outputs`, the slots;
+//! - [`wired_system`]: the wired system's JSON and `plan_from_wired_system`;
+//! - [`reference_loop`]: `LoopPlan` and `ComponentPlan`.
+
+use std::collections::BTreeSet;
 
 use hisim_twin::Refusal;
 
-/// The order a pass evaluates the components in, and the components whose ordering constraints form a cycle.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EvaluationOrder {
-    /// The positions of the components in the order a pass evaluates them.
-    pub positions: Vec<usize>,
-    /// Each group of physics positions whose ordering constraints require one another first, in the order added.
-    pub physics_cycles: Vec<Vec<usize>>,
-    /// Each group of L2 controller positions that read one another in a cycle, in the order added.
-    pub l2_cycles: Vec<Vec<usize>>,
-}
+pub mod component;
+pub mod component_wrapper;
+pub mod evaluation_order;
+pub mod reference_loop;
+pub mod simulator;
+pub mod wired_system;
 
-/// The refusal of the placeholder.
-fn not_implemented() -> Refusal {
-    Refusal::new("NotImplementedError", "The wiring crate is a placeholder.")
-}
+pub use component::{Kind, CONVERGENCE_THRESHOLD};
+pub use evaluation_order::EvaluationOrder;
+pub use reference_loop::{ComponentPlan, LoopPlan};
+pub use simulator::{FORCED_CONVERGENCE_AFTER_PASSES, MAXIMUM_PASSES_PER_60_S_OF_STEP_LENGTH};
+pub use wired_system::{WiredComponent, WiredInput, WiredOutput, WiredSource, WiredSystem};
 
-/// The loop plan of a wired system's JSON, as JSON.
+/// `wired_system.loop_plan_of`: the loop plan of a wired system's JSON, as JSON.
 ///
 /// # Errors
-/// Always, as a placeholder.
-pub fn loop_plan_json(_wired_system_json: &str) -> Result<String, Refusal> {
-    Err(not_implemented())
+/// A `ValueError` refusal if the JSON lacks a field or holds one of the wrong type, names a kind the simulator does
+/// not evaluate, or names an input source no component of the system has.
+pub fn loop_plan_json(wired_system_json: &str) -> Result<String, Refusal> {
+    let system = WiredSystem::parse(wired_system_json)?;
+    wired_system::plan_from_wired_system(&system)?.to_json()
 }
 
-/// `Simulator.evaluation_positions` over kinds given by their class names.
+/// `Simulator.evaluation_positions` over kinds given by their base class names and sources by their positions.
 ///
 /// # Errors
-/// Always, as a placeholder.
+/// A `ValueError` refusal if a kind is none of the five, `kinds` and `sources` differ in length, or the ordering
+/// constraints cannot be placed.
 pub fn evaluation_positions_of_kind_names(
-    _kinds: &[String],
-    _sources: &[Vec<usize>],
+    kinds: &[String],
+    sources: &[Vec<usize>],
 ) -> Result<EvaluationOrder, Refusal> {
-    Err(not_implemented())
+    let parsed = wired_system::kinds_of_names(kinds)?;
+    let sets: Vec<BTreeSet<usize>> = sources.iter().map(|positions| positions.iter().copied().collect()).collect();
+    simulator::evaluation_positions(&parsed, &sets)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The Python module calls the public functions: an empty system has an empty order and no cycles.
+    #[test]
+    fn an_empty_system_has_an_empty_order() {
+        let system = r#"{"seconds_per_timestep": 60, "components": []}"#;
+        let plan = loop_plan_json(system).expect("a plan");
+        assert!(plan.contains("\"evaluation_order\":[]"), "{plan}");
+        assert_eq!(
+            evaluation_positions_of_kind_names(&[], &[]),
+            Ok(EvaluationOrder { positions: vec![], physics_cycles: vec![], l2_cycles: vec![] })
+        );
+    }
+
+    /// The generated graphs' kinds and sources reach the public order function, which reports both kinds of cycles.
+    #[test]
+    fn the_public_order_reports_physics_and_l2_cycles() {
+        let kinds = [
+            String::from("PhysicsComponent"),
+            String::from("PhysicsComponent"),
+            String::from("L1ControllerComponent"),
+            String::from("L1ControllerComponent"),
+        ];
+        let sources = [vec![2], vec![3], vec![1], vec![0]];
+        assert_eq!(
+            evaluation_positions_of_kind_names(&kinds, &sources).expect("an order"),
+            EvaluationOrder { positions: vec![2, 3, 0, 1], physics_cycles: vec![vec![0, 1]], l2_cycles: vec![] }
+        );
+    }
+
+    /// An unknown kind given to the public order function is refused with its name quoted.
+    #[test]
+    fn the_public_order_refuses_an_unknown_kind() {
+        let refusal = evaluation_positions_of_kind_names(&[String::from("Component")], &[vec![]]).expect_err("unknown");
+        assert_eq!(refusal.class_name, "ValueError");
+        assert!(refusal.message.contains("'Component'"), "{}", refusal.message);
+    }
 }

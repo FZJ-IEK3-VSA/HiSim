@@ -208,6 +208,22 @@ def test_a_pumping_circuit_does_not_read_the_generators_flow(implementation: str
                                   unconnected=(Hds.WaterMassFlowInput,))
 
 
+@pytest.mark.parametrize("position", [Position.NO_STORAGE_MASS_FLOW_FROM_HEAT_GENERATOR, Position.SERIES])
+def test_free_convection_with_no_floor_area_agrees_with_python(implementation: str, position: Position) -> None:
+    """A floor area of 0, which the configuration does not refuse: free convection divides the screed's resistance, a
+    Python float, by a pipe surface of 0, a numpy float; ``np.float64`` subclasses ``float``, so the division raises
+    ``ZeroDivisionError`` as Python's does, not numpy's NaN, at the first step without flow."""
+    make = hds_factory(position=position, floor_area_in_m2=0.0, cooling_enabled=True)
+    rng = random.Random(13)
+    steps = []
+    for index in range(12):
+        point = operating_point(rng, "generator_flow_900s")
+        point[Hds.WaterMassFlowInput] = 0.0 if index % 3 else 0.3
+        steps.append(Step(point))
+    result = harness.assert_same_as_python(make, implementation, steps)
+    assert result.raised == "ZeroDivisionError"
+
+
 #: Refusals by name: the inputs of the refused step over an ordinary one, and whether it needs a configuration without
 #: cooling. Each follows two ordinary steps.
 REFUSALS = {
@@ -221,14 +237,17 @@ REFUSALS = {
 }
 
 
-@pytest.mark.parametrize("configuration", sorted(CONFIGURATIONS))
-@pytest.mark.parametrize("refusal", sorted(REFUSALS))
+#: Every configuration with every refusal it can reach: cooling while it is not enabled needs a configuration without
+#: cooling. A gate refuses a skipped case, so the pairs are listed rather than skipped.
+REFUSAL_CASES = [(configuration, refusal) for configuration in sorted(CONFIGURATIONS) for refusal in sorted(REFUSALS)
+                 if not (REFUSALS[refusal][1] and cooling(configuration))]
+
+
+@pytest.mark.parametrize("configuration,refusal", REFUSAL_CASES)
 def test_refusals_agree_with_python(implementation: str, configuration: str, refusal: str) -> None:
     """Each refusal where its configuration reaches it: the same exception class as Python, or none where Python has
     none (a ratio is read only behind a buffer, a valve state is not tested while no water moves)."""
-    inputs, needs_cooling_disabled = REFUSALS[refusal]
-    if needs_cooling_disabled and cooling(configuration):
-        pytest.skip("the configuration enables cooling")
+    inputs, _ = REFUSALS[refusal]
     point = {Hds.State: 1.0, Hds.TheoreticalThermalBuildingDemand: 2000.0, Hds.ResidenceTemperatureIndoorAir: 20.0,
              Hds.WaterTemperatureInput: 40.0, Hds.WaterMassFlowInput: 0.3, Hds.RequestedPartLoadRatio: 1.0}
     steps = [Step(dict(point)), Step(dict(point), passes=2), Step({**point, **inputs})]

@@ -64,46 +64,19 @@
   "WaterMassFlowRateOfDHW",
   "HotWaterMassFlowRateFromStorageInKgPerSecond"
  ],
- "attributes": {
-  "enable_logging": false,
-  "generator_loop.carrier": "domestic_hot_water_heat",
-  "generator_loop.fluid": "water",
-  "generator_loop.may_cool": false,
-  "generator_loop.name": "generator",
-  "generator_loop.pumps": false,
-  "generator_loop.supplies": false,
-  "inputs_initialized": false,
-  "installation_location": "unheated_space",
-  "log_connections": [],
-  "outputs_initialized": false,
-  "previous_state.temperature_at_start_of_step_in_celsius": 50.0,
-  "secondary_generator_loop.carrier": "domestic_hot_water_heat",
-  "secondary_generator_loop.fluid": "water",
-  "secondary_generator_loop.may_cool": false,
-  "secondary_generator_loop.name": "secondary_generator",
-  "secondary_generator_loop.pumps": false,
-  "secondary_generator_loop.supplies": false,
+ "simulation_parameters": {
+  "start_date": "2021-01-04T00:00:00",
+  "end_date": "2021-01-11T00:00:00",
   "seconds_per_timestep": 900,
-  "state.temperature_at_start_of_step_in_celsius": 50.0,
-  "tank.heat_capacity_in_joule_per_kelvin": 1036640.0,
-  "tank.loss_coefficient_in_watt_per_kelvin": 0.8303715668898128,
-  "tank.mains_water_temperature_in_celsius": 10,
-  "tank.seconds_per_timestep": 900,
-  "tank.tap_temperature_in_celsius": 40,
-  "water_mass_in_storage_in_kg": 248.0,
-  "waterstorageconfig.device_co2_footprint_in_kg": null,
-  "waterstorageconfig.heat_transfer_coefficient_in_watt_per_m2_per_kelvin": 0.36,
-  "waterstorageconfig.installation_location": "unheated_space",
-  "waterstorageconfig.investment_costs_in_euro": null,
-  "waterstorageconfig.lifetime_in_years": null,
-  "waterstorageconfig.maintenance_costs_in_euro_per_year": null,
-  "waterstorageconfig.subsidy_as_percentage_of_investment_costs": null,
-  "waterstorageconfig.volume_heating_water_storage_in_liter": 250.0
+  "year": 2021,
+  "timesteps": 672,
+  "country": "DE",
+  "weather_year": null,
+  "part_load_above_seconds": 600.0,
+  "surplus_control": true,
+  "multiple_buildings": false
  },
+ "attributes": {},
  "state_paths": [],
- "state_types": {
-  "previous_state.temperature_at_start_of_step_in_celsius": "float",
-  "state.temperature_at_start_of_step_in_celsius": "float"
- },
- "surrounding_temperature_input": "UnheatedCellarTemperatureInCelsius"
+ "state_types": {}
 }

@@ -1,9 +1,9 @@
 //! The part of HiSim's `hisim/loadtypes.py` the hot-water tank's step uses: `InstallationLocation`.
 //!
 //! A tank stands in the heated zone, in an unheated space or outdoors. The location picks the temperature input the
-//! tank loses its standby heat against, and decides whether that heat enters the building as a room gain. Only the
-//! second decision is arithmetic the twin reproduces; the input is named by the hand-over's
-//! `surrounding_temperature_input`.
+//! tank loses its standby heat against, and decides whether that heat enters the building as a room gain. The
+//! configuration names the location; `SimpleWaterStorage.SURROUNDING_TEMPERATURE_INPUT_BY_LOCATION` names the input
+//! that follows from it, and this module's enum decides where the standby heat goes.
 
 use hisim_twin::Refusal;
 
@@ -19,19 +19,21 @@ pub enum InstallationLocation {
 }
 
 impl InstallationLocation {
-    /// Return the location a hand-over's attribute names, by the enum member's value or its name.
+    /// Return the location a configuration's wire value names, by the enum member's value or its name.
     ///
-    /// A configuration accepts both spellings of a member (`_sizable_decoder`), so the snapshot may hold either.
+    /// `_sizable_decoder` accepts both spellings of a member, so a realized configuration may hold either.
     ///
     /// # Errors
-    /// A `ValueError` refusal naming the value if the hand-over names none of the three locations.
+    /// A `ValueError` refusal naming the value if the configuration names none of the three locations; the caller
+    /// (`sizing::decode_sized_location`) turns it into the decoder's own refusal, which lists the accepted words.
     pub fn from_name(name: &str) -> Result<Self, Refusal> {
         match name {
             "heated_zone" | "HEATED_ZONE" => Ok(Self::HeatedZone),
             "unheated_space" | "UNHEATED_SPACE" => Ok(Self::UnheatedSpace),
             "outdoors" | "OUTDOORS" => Ok(Self::Outdoors),
             other => Err(Refusal::value_error(format!(
-                "The hand-over names the installation location {other:?}, which is not heated_zone, unheated_space or outdoors."
+                "The configuration names the installation location {other:?}, which is not heated_zone, \
+                 unheated_space or outdoors."
             ))),
         }
     }

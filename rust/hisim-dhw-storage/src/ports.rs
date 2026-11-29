@@ -2,8 +2,9 @@
 //! suffix), bound to their positions in the hand-over once.
 //!
 //! `SimpleWaterStorage.add_surrounding_temperature_inputs` declares all three surrounding-temperature inputs whatever
-//! the installation location; the hand-over's `surrounding_temperature_input` names the one the step reads. The
-//! other two are still read as 0.0 where they are unconnected, and must not stand in for the picked one.
+//! the installation location; `SimpleWaterStorage.SURROUNDING_TEMPERATURE_INPUT_BY_LOCATION` names the one the step
+//! reads from that location. The other two are still read as 0.0 where they are unconnected, and must not stand in
+//! for the picked one.
 
 use hisim_twin::{InputPort, Refusal};
 
@@ -30,10 +31,11 @@ hisim_twin::input_ports! {
 }
 
 impl DhwStorageInputs {
-    /// Return the one of the three surrounding-temperature inputs the hand-over names, in °C.
+    /// Return the one of the three surrounding-temperature inputs the installation location names, in °C.
     ///
-    /// Python's `SimpleWaterStorage.SURROUNDING_TEMPERATURE_INPUT_BY_LOCATION` picks one of these three by the
-    /// installation location; `dhw_storage_extra` hands the chosen field name to the twin.
+    /// `SimpleWaterStorage.add_surrounding_temperature_inputs` looks the name up in
+    /// `SimpleWaterStorage.SURROUNDING_TEMPERATURE_INPUT_BY_LOCATION` and returns that input; the name comes from
+    /// the constructor, not from the hand-over.
     ///
     /// # Errors
     /// A `ValueError` refusal naming the unknown input, where Python's mapping holds no such field name.
@@ -43,7 +45,8 @@ impl DhwStorageInputs {
             "UnheatedCellarTemperatureInCelsius" => Ok(self.unheated_cellar_temperature_in_celsius),
             "OutsideAirTemperatureInCelsius" => Ok(self.outside_air_temperature_in_celsius),
             other => Err(Refusal::value_error(format!(
-                "The hand-over names {other:?} as the surrounding temperature input, which the tank does not declare."
+                "The installation location names {other:?} as the surrounding temperature input, which the tank \
+                 does not declare."
             ))),
         }
     }
@@ -106,7 +109,7 @@ mod tests {
     use super::*;
     use hisim_twin::Handover;
 
-    /// A recorded hand-over of this component, with an unheated-cellar tank.
+    /// A recorded whole hand-over of this component, with an unheated-cellar tank.
     const EXAMPLE: &str = include_str!("../tests/handover_example.json");
 
     /// Reading the wrong one of the three temperature inputs would change every standby loss of a run.

@@ -1,7 +1,11 @@
-//! The hot-water tank's step in plain Rust, mirroring `hisim/components/simple_water_storage.py`.
+//! The hot-water tank as a whole Rust component, mirroring `hisim/components/simple_water_storage.py`.
 //!
-//! [`DhwStorageTwin`] is the twin of `SimpleDHWStorage.i_save_state`, `i_restore_state` and `i_simulate`; it reads
-//! the two charging coils, the household's draw and the picked surrounding temperature, solves the tap valve on the
+//! [`DhwStorageTwin`] is built from the component's interface alone: its realized configuration, the run's
+//! simulation parameters and its ports. Its constructor does what `SimpleDHWStorage.__init__`, `build()` and
+//! `i_prepare_simulation` do: it decodes the configuration, derives the water mass, heat capacity, loss coefficient,
+//! tap and mains temperatures and step length, starts the state at the tank's initial temperature, picks the
+//! surrounding-temperature input from the installation location and refuses a secondary coil wired by half. It then
+//! reads the two charging coils, the household's draw and that surrounding temperature, solves the tap valve on the
 //! tank's own step mean and publishes every heat from the same node step. `ValveDraw`, `TemperatureRange`,
 //! `IllinoisSide`, `DhwTankStep`, `DhwTankProperties` and `DhwTankState` are the Python module's value objects.
 //! `publish_surroundings`, which `SimpleWaterStorage` shares with the space-heating buffer, lives here too.
@@ -18,12 +22,49 @@ use hisim_twin::{Fields, Handover, InputPort, Memento, Outputs, Refusal, StateRe
 
 use crate::loadtypes::InstallationLocation;
 use crate::ports::{DhwStorageInputs, DhwStorageOutputs};
+use crate::{configuration, simulationparameters, sizing};
 
 /// `SimpleDHWStorage.TAP_SOLVE_TOLERANCE_IN_KELVIN`: the tap solve's largest accepted residual, in K.
 pub const TAP_SOLVE_TOLERANCE_IN_KELVIN: f64 = 1e-10;
 
 /// `SimpleDHWStorage.TAP_SOLVE_MAXIMUM_ITERATIONS`: the most evaluations inside the bracket before the solve fails.
 pub const TAP_SOLVE_MAXIMUM_ITERATIONS: usize = 200;
+
+/// `SimpleDHWStorage.INITIAL_TEMPERATURE_IN_CELSIUS`: the tank's temperature before its first step, in °C.
+pub const INITIAL_TEMPERATURE_IN_CELSIUS: f64 = 50.0;
+
+/// `SimpleDHWStorageConfig.heat_transfer_coefficient_in_watt_per_m2_per_kelvin`'s dataclass default, in W/(m² K).
+pub const DEFAULT_HEAT_TRANSFER_COEFFICIENT_IN_WATT_PER_M2_PER_KELVIN: f64 = 0.36;
+
+/// `SimpleWaterStorage.IndoorAirTemperatureInCelsius`: the building's air temperature at the start of the step.
+pub const INDOOR_AIR_TEMPERATURE_IN_CELSIUS: &str = "IndoorAirTemperatureInCelsius";
+
+/// `SimpleWaterStorage.UnheatedCellarTemperatureInCelsius`: the temperature of the building's unheated cellar.
+pub const UNHEATED_CELLAR_TEMPERATURE_IN_CELSIUS: &str = "UnheatedCellarTemperatureInCelsius";
+
+/// `SimpleWaterStorage.OutsideAirTemperatureInCelsius`: the weather's outside temperature.
+pub const OUTSIDE_AIR_TEMPERATURE_IN_CELSIUS: &str = "OutsideAirTemperatureInCelsius";
+
+/// `SimpleWaterStorage.calculate_surface_area_of_storage`: cubic metres in one litre.
+const CUBIC_METERS_PER_LITER: f64 = 1e-3;
+
+/// `SimpleWaterStorage.calculate_surface_area_of_storage`: the cylinder's height in radii, `h = 4 r`.
+const HEIGHT_IN_RADII: f64 = 4.0;
+
+/// `SimpleWaterStorage.calculate_surface_area_of_storage`: the cube root's exponent, Python's `1 / 3`.
+const CUBE_ROOT_EXPONENT: f64 = 1.0 / 3.0;
+
+/// `np.pi`, the ratio of a circle's circumference to its diameter.
+const PI: f64 = std::f64::consts::PI;
+
+/// `SimpleDHWStorageConfig.volume_heating_water_storage_in_liter`: the field `build()` reads.
+const VOLUME_FIELD: &str = "volume_heating_water_storage_in_liter";
+
+/// `SimpleDHWStorageConfig.installation_location`: the field `__init__` reads.
+const LOCATION_FIELD: &str = "installation_location";
+
+/// `SimpleDHWStorageConfig.heat_transfer_coefficient_in_watt_per_m2_per_kelvin`: the field `build()` reads.
+const HEAT_TRANSFER_FIELD: &str = "heat_transfer_coefficient_in_watt_per_m2_per_kelvin";
 
 /// What a thermostatic tap valve lets out of a tank for one hot-water demand (`ValveDraw`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -119,8 +160,8 @@ pub struct DhwTankStep {
 
 /// The constants of a hot-water tank that one tank step computes with (`DhwTankProperties`).
 ///
-/// Built once from the hand-over's attributes, which hold what Python's `build()` computed after `__init__`. The
-/// surrounding temperature is not one of them: it is an input of the step.
+/// Built once by [`build`] from the configuration and the run's step length, as Python's `SimpleDHWStorage.build()`
+/// computes them in `__init__`. The surrounding temperature is not one of them: it is an input of the step.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DhwTankProperties {
     /// The tank's heat capacity `C = M c`, in J/K.
@@ -135,34 +176,12 @@ pub struct DhwTankProperties {
     pub seconds_per_timestep: f64,
 }
 
-impl DhwTankProperties {
-    /// Read the tank's constants from the hand-over's attributes and check them as Python's `build()` does.
-    ///
-    /// The tap and mains temperatures are JSON integers in a hand-over; `Fields::f64` reads both kinds. A constant
-    /// the node step cannot integrate with is refused once, here, instead of on every pass.
-    ///
-    /// # Errors
-    /// A `ValueError` refusal naming a missing or mistyped attribute, or the hydronics refusal Python's
-    /// `MixedNode.check_constants` raises for a loss coefficient, step length or heat capacity out of range.
-    pub fn from_attributes(attributes: &Fields) -> Result<Self, Refusal> {
-        let properties = Self {
-            heat_capacity_in_joule_per_kelvin: attributes.f64("tank.heat_capacity_in_joule_per_kelvin")?,
-            loss_coefficient_in_watt_per_kelvin: attributes.f64("tank.loss_coefficient_in_watt_per_kelvin")?,
-            tap_temperature_in_celsius: attributes.f64("tank.tap_temperature_in_celsius")?,
-            mains_water_temperature_in_celsius: attributes.f64("tank.mains_water_temperature_in_celsius")?,
-            seconds_per_timestep: attributes.f64("tank.seconds_per_timestep")?,
-        };
-        hydronics::check_constants(
-            properties.loss_coefficient_in_watt_per_kelvin,
-            properties.seconds_per_timestep,
-            properties.heat_capacity_in_joule_per_kelvin,
-        )?;
-        Ok(properties)
-    }
-}
-
 hisim_twin::state_record! {
     /// The hot-water tank's state between steps (`DhwTankState`): its temperature at the start of the step.
+    ///
+    /// The `f64` field states the kind the Python dataclass declares (`float`); a whole component's hand-over
+    /// carries no `state_types` to check it against. The constructor starts both copies at
+    /// [`INITIAL_TEMPERATURE_IN_CELSIUS`], as `DhwTankState` and `dataclasses.replace` do in Python.
     pub struct DhwTankState {
         /// The tank's temperature at the start of the step, `T0`, in °C.
         temperature_at_start_of_step_in_celsius: f64,
@@ -360,10 +379,179 @@ pub fn solve_tank_step(conditions: &TankStepConditions, tank: &DhwTankProperties
     )
 }
 
-/// The hot-water tank component's step: everything `i_simulate`, `i_save_state` and `i_restore_state` read and write.
+/// `SimpleDHWStorageConfig`: the fields of the realized configuration the tank's construction reads.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SimpleDHWStorageConfig {
+    /// Heat the tank loses per square metre of surface and kelvin of difference, in W/(m² K).
+    pub heat_transfer_coefficient_in_watt_per_m2_per_kelvin: f64,
+    /// The tank's resolved volume, in l.
+    pub volume_heating_water_storage_in_liter: f64,
+    /// Where the tank stands, resolved from the building's technical room or pinned by the file.
+    pub installation_location: InstallationLocation,
+}
+
+/// `SimpleDHWStorageConfig.from_dict`: the same three fields on the wire, with the two sizable ones still possibly
+/// `AUTO` (`Sizable[float]` and `Sizable[InstallationLocation]`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct DecodedConfig {
+    /// The non-sized float field, in W/(m² K).
+    heat_transfer_coefficient_in_watt_per_m2_per_kelvin: f64,
+    /// The volume in l, or `None` while it still needs sizing.
+    volume_heating_water_storage_in_liter: Option<f64>,
+    /// The installation location, or `None` while it still needs sizing.
+    installation_location: Option<InstallationLocation>,
+}
+
+impl DecodedConfig {
+    /// `SimpleDHWStorageConfig.from_dict`: decode the three fields in the dataclass's order.
+    ///
+    /// A missing heat-transfer coefficient takes the dataclass default; a missing sizable field takes the `AUTO`
+    /// sentinel. The location's decoder is the one that refuses an unknown enum spelling, before the sizing check.
+    ///
+    /// # Errors
+    /// A `ValueError` or `TypeError` refusal where Python's decoders refuse a wire value.
+    fn from_fields(fields: &Fields) -> Result<Self, Refusal> {
+        Ok(Self {
+            heat_transfer_coefficient_in_watt_per_m2_per_kelvin: sizing::decode_float_field(
+                fields.value(HEAT_TRANSFER_FIELD).ok(),
+                DEFAULT_HEAT_TRANSFER_COEFFICIENT_IN_WATT_PER_M2_PER_KELVIN,
+                HEAT_TRANSFER_FIELD,
+            )?,
+            volume_heating_water_storage_in_liter: sizing::decode_sized_volume(fields.value(VOLUME_FIELD).ok())?,
+            installation_location: sizing::decode_sized_location(fields.value(LOCATION_FIELD).ok())?,
+        })
+    }
+
+    /// `Component.__init__`'s central sizing check and `concrete`, which `build()` and `__init__` call.
+    ///
+    /// # Errors
+    /// A `ConfigSizingError` refusal naming every sizable field that is still unresolved.
+    fn resolve(self, component_name: &str) -> Result<SimpleDHWStorageConfig, Refusal> {
+        let mut unresolved = Vec::with_capacity(2);
+        if self.volume_heating_water_storage_in_liter.is_none() {
+            unresolved.push(sizing::UnresolvedField { name: VOLUME_FIELD, law: sizing::VOLUME_LAW });
+        }
+        if self.installation_location.is_none() {
+            unresolved.push(sizing::UnresolvedField { name: LOCATION_FIELD, law: sizing::LOCATION_LAW });
+        }
+        sizing::check_resolved(component_name, &unresolved)?;
+        Ok(SimpleDHWStorageConfig {
+            heat_transfer_coefficient_in_watt_per_m2_per_kelvin: self
+                .heat_transfer_coefficient_in_watt_per_m2_per_kelvin,
+            volume_heating_water_storage_in_liter: sizing::concrete(
+                self.volume_heating_water_storage_in_liter,
+                VOLUME_FIELD,
+            )?,
+            installation_location: sizing::concrete(self.installation_location, LOCATION_FIELD)?,
+        })
+    }
+}
+
+/// `SimpleDHWStorage.build`: derive the tank's constants from the configuration and the run's step length.
+///
+/// The water mass is the volume times water's density; the surface is that of a cylinder four radii high; the tap
+/// temperature is the warm-water demand minus its approach difference; the loss coefficient is the configured heat
+/// transfer coefficient times that surface. Python checks the constants once, in `DhwTankProperties.__post_init__`.
+///
+/// # Errors
+/// A `ValueError` refusal for a tank that holds no water, or the hydronics refusal of a loss coefficient, step
+/// length or heat capacity the node step cannot integrate with.
+fn build(
+    config: &SimpleDHWStorageConfig,
+    seconds_per_timestep: f64,
+    component_name: &str,
+) -> Result<DhwTankProperties, Refusal> {
+    let volume_in_liter = config.volume_heating_water_storage_in_liter;
+    let water_mass_in_storage_in_kg = hydronics::WATER_DENSITY_KG_PER_LITER * volume_in_liter;
+    refuse_a_tank_without_water(water_mass_in_storage_in_kg, component_name)?;
+    let storage_surface_in_m2 = calculate_surface_area_of_storage(volume_in_liter);
+    let tap_temperature_in_celsius = configuration::WW_TEMPERATURE_DEMAND - configuration::TEMPERATURE_DIFFERENCE_HOT;
+    let tank = DhwTankProperties {
+        heat_capacity_in_joule_per_kelvin: water_mass_in_storage_in_kg * hydronics::WATER_SPECIFIC_HEAT_J_PER_KG_K,
+        loss_coefficient_in_watt_per_kelvin: config.heat_transfer_coefficient_in_watt_per_m2_per_kelvin
+            * storage_surface_in_m2,
+        tap_temperature_in_celsius,
+        mains_water_temperature_in_celsius: configuration::FRESHWATER_TEMPERATURE,
+        seconds_per_timestep,
+    };
+    hydronics::check_constants(
+        tank.loss_coefficient_in_watt_per_kelvin,
+        tank.seconds_per_timestep,
+        tank.heat_capacity_in_joule_per_kelvin,
+    )?;
+    Ok(tank)
+}
+
+/// `SimpleWaterStorage.calculate_surface_area_of_storage`: the surface of a cylinder four radii high, in m².
+///
+/// `V = 4 pi r³` gives the radius, then `2 pi r h` is the lateral surface and `pi r²` one circular face. Every
+/// operation keeps Python's order, including `np.pi` as a plain float and Python's `** (1 / 3)` and `r ** 2`.
+fn calculate_surface_area_of_storage(storage_volume_in_liter: f64) -> f64 {
+    let storage_volume_in_m3 = storage_volume_in_liter * CUBIC_METERS_PER_LITER;
+    let radius_of_storage_in_m = (storage_volume_in_m3 / (HEIGHT_IN_RADII * PI)).powf(CUBE_ROOT_EXPONENT);
+    let lateral_surface_in_m2 = 2.0 * radius_of_storage_in_m * PI * (HEIGHT_IN_RADII * radius_of_storage_in_m);
+    let circle_surface_in_m2 = PI * radius_of_storage_in_m.powf(2.0);
+    lateral_surface_in_m2 + 2.0 * circle_surface_in_m2
+}
+
+/// `SimpleDHWStorage.refuse_a_tank_without_water`: refuse a tank whose volume gives it no water to heat.
+///
+/// # Errors
+/// A `ValueError` refusal naming the water mass and the configuration field to correct.
+fn refuse_a_tank_without_water(water_mass_in_kg: f64, component_name: &str) -> Result<(), Refusal> {
+    if water_mass_in_kg <= 0.0 {
+        return Err(Refusal::value_error(format!(
+            "The DHW water storage {component_name} holds {} kg of water; a water storage needs a positive \
+             volume_heating_water_storage_in_liter.",
+            py_float_repr(water_mass_in_kg)
+        )));
+    }
+    Ok(())
+}
+
+/// `SimpleWaterStorage.SURROUNDING_TEMPERATURE_INPUT_BY_LOCATION`: the temperature input a location's tank reads.
+///
+/// `add_surrounding_temperature_inputs` declares all three inputs and returns this one by the location, so the
+/// constructor needs no hand-written name from the hand-over.
+pub fn surrounding_temperature_input(installation_location: InstallationLocation) -> &'static str {
+    match installation_location {
+        InstallationLocation::HeatedZone => INDOOR_AIR_TEMPERATURE_IN_CELSIUS,
+        InstallationLocation::UnheatedSpace => UNHEATED_CELLAR_TEMPERATURE_IN_CELSIUS,
+        InstallationLocation::Outdoors => OUTSIDE_AIR_TEMPERATURE_IN_CELSIUS,
+    }
+}
+
+/// `SimpleDHWStorage.i_prepare_simulation`: refuse a secondary charging coil wired by half.
+///
+/// Python reads `src_object_name` of the coil's mass-flow and supply-temperature inputs; a whole component's
+/// interface carries which inputs are connected instead. Both wired is a circuit, neither wired is no circuit.
+///
+/// # Errors
+/// A `CoilWiredByHalfError` refusal naming the wired and the unwired input.
+fn refuse_a_coil_wired_by_half(inputs: &DhwStorageInputs, component_name: &str) -> Result<(), Refusal> {
+    let mass_flow = inputs.water_mass_flow_rate_secondary_heat_generator_input;
+    let temperature = inputs.water_temperature_secondary_heat_generator_input;
+    let mass_flow_is_wired = mass_flow.is_connected();
+    let temperature_is_wired = temperature.is_connected();
+    if mass_flow_is_wired == temperature_is_wired {
+        return Ok(());
+    }
+    let (wired, unwired) = if mass_flow_is_wired { (mass_flow, temperature) } else { (temperature, mass_flow) };
+    Err(Refusal::new(
+        "CoilWiredByHalfError",
+        format!(
+            "The storage '{component_name}' has its input '{}' wired but its input '{}' not wired. A charging \
+             circuit needs both '{}' and '{}': wire '{}' to the same generator's matching output, or wire neither.",
+            wired.name, unwired.name, mass_flow.name, temperature.name, unwired.name
+        ),
+    ))
+}
+
+/// The hot-water tank component: its construction from the interface and everything `i_simulate`, `i_save_state`
+/// and `i_restore_state` read and write.
 #[derive(Debug, Clone)]
 pub struct DhwStorageTwin {
-    /// The tank's constants, built once from the hand-over.
+    /// The tank's constants, derived once from the configuration and the run's step length.
     tank: DhwTankProperties,
     /// `self.seconds_per_timestep`: the step length the demand and the published powers use, in s.
     seconds_per_timestep: f64,
@@ -375,25 +563,31 @@ pub struct DhwStorageTwin {
     inputs: DhwStorageInputs,
     /// The component's outputs, bound to their positions.
     outputs: DhwStorageOutputs,
-    /// The one of the three surrounding-temperature inputs the hand-over names.
+    /// The one of the three surrounding-temperature inputs the installation location picks.
     surrounding_temperature_input: InputPort,
 }
 
 impl Twin for DhwStorageTwin {
     fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
-        let attributes = &handover.attributes;
-        let tank = DhwTankProperties::from_attributes(attributes)?;
-        let installation_location = InstallationLocation::from_name(attributes.str("installation_location")?)?;
+        let decoded = DecodedConfig::from_fields(&handover.config)?;
+        let parameters = handover.parameters()?;
+        let seconds_per_timestep =
+            simulationparameters::validated_seconds_per_timestep(parameters.seconds_per_timestep)?;
+        let config = decoded.resolve(&handover.component_name)?;
+        let tank = build(&config, seconds_per_timestep, &handover.component_name)?;
+        let initial = DhwTankState { temperature_at_start_of_step_in_celsius: INITIAL_TEMPERATURE_IN_CELSIUS };
         let inputs = DhwStorageInputs::bind(handover)?;
         let surrounding_temperature_input =
-            inputs.surrounding_temperature_input(handover.extra.str("surrounding_temperature_input")?)?;
+            inputs.surrounding_temperature_input(surrounding_temperature_input(config.installation_location))?;
+        let outputs = DhwStorageOutputs::bind(handover)?;
+        refuse_a_coil_wired_by_half(&inputs, &handover.component_name)?;
         Ok(Self {
             tank,
-            seconds_per_timestep: attributes.f64("seconds_per_timestep")?,
-            installation_location,
-            state: Memento::from_attributes(handover)?,
+            seconds_per_timestep,
+            installation_location: config.installation_location,
+            state: Memento { current: initial.clone(), saved: initial },
             inputs,
-            outputs: DhwStorageOutputs::bind(handover)?,
+            outputs,
             surrounding_temperature_input,
         })
     }
@@ -541,12 +735,36 @@ mod tests {
     use hisim_twin::Outputs;
     use std::cell::RefCell;
 
-    /// A recorded hand-over of this component: a 250 l tank in an unheated cellar at 900 s.
+    /// A recorded whole hand-over of this component: a 250 l tank in an unheated cellar at 900 s.
     const EXAMPLE: &str = include_str!("../tests/handover_example.json");
 
     /// The valve request of the Python docstring: 0.05 kg/s at 40 °C, mains water at 10 °C.
     fn valve_request(t_tank_c: f64) -> MixingValveRequest {
         MixingValveRequest { t_tank_c, t_warm_c: 40.0, t_cold_c: 10.0, demand_kg_per_s: 0.05 }
+    }
+
+    /// One recorded configuration and the tank constants Python derives from it.
+    type DerivedCase = (f64, f64, i64, &'static str, f64, f64, f64, f64, &'static str);
+
+    /// A labelled change to the example hand-over.
+    type ConfigChange = (&'static str, fn(&mut serde_json::Value));
+
+    /// The example hand-over's shape, as JSON a test may change before it builds a component.
+    fn example_json() -> serde_json::Value {
+        serde_json::from_str(EXAMPLE).expect("a hand-over")
+    }
+
+    /// Parse a hand-over built from the example's shape.
+    fn handover_of(json: &serde_json::Value) -> Handover {
+        Handover::parse(&json.to_string()).expect("parses")
+    }
+
+    /// Build the whole component from a hand-over of the example's shape, changed by `change`.
+    fn built_from(change: impl FnOnce(&mut serde_json::Value)) -> Result<DhwStorageTwin, Refusal> {
+        let mut json = example_json();
+        change(&mut json);
+        let handover = handover_of(&json);
+        DhwStorageTwin::from_handover(&handover)
     }
 
     /// The three branches of the valve: blended above the tap temperature, unmixed below it, nothing at or below the
@@ -724,8 +942,8 @@ mod tests {
         }
     }
 
-    /// A hand-over with the surrounding input of each location must read that input for the loss and send the loss to
-    /// the output the location names; the other output stays 0.
+    /// A configuration's location must pick the surrounding input and the output the standby loss goes to; the other
+    /// output stays 0. No hand-written input name reaches the component any more.
     #[test]
     fn the_surrounding_temperature_and_the_loss_follow_the_installation_location() {
         let cases: &[(&str, &str, f64, bool)] = &[
@@ -734,11 +952,11 @@ mod tests {
             ("outdoors", "OutsideAirTemperatureInCelsius", -3.5, false),
         ];
         for (location, input_name, picked_temperature, into_heated_zone) in cases {
-            let mut json: serde_json::Value = serde_json::from_str(EXAMPLE).expect("a hand-over");
-            json["attributes"]["installation_location"] = serde_json::json!(location);
-            json["surrounding_temperature_input"] = serde_json::json!(input_name);
-            let handover = Handover::parse(&json.to_string()).expect("parses");
+            let mut json = example_json();
+            json["config"][LOCATION_FIELD] = serde_json::json!(location);
+            let handover = handover_of(&json);
             let mut twin = DhwStorageTwin::from_handover(&handover).expect("builds");
+            assert_eq!(twin.surrounding_temperature_input.name, *input_name, "{location}");
             let mut inputs = vec![0.0; handover.input_names.len()];
             for (name, temperature) in [
                 ("IndoorAirTemperatureInCelsius", 22.0),
@@ -802,6 +1020,29 @@ mod tests {
         assert_eq!(first.values(), again.values());
     }
 
+    /// `get_state` and `set_state` stay for debugging of a whole component: both state copies use Python's dotted
+    /// paths and the float kind its dataclass declares, even though no hand-over declares them any more.
+    #[test]
+    fn the_debug_state_round_trips_through_python_paths() {
+        let handover = Handover::parse(EXAMPLE).expect("parses");
+        let mut twin = DhwStorageTwin::from_handover(&handover).expect("builds");
+        twin.set_state("state.temperature_at_start_of_step_in_celsius", &StateValue::Float(61.5))
+            .expect("a float fits");
+        twin.set_state("previous_state.temperature_at_start_of_step_in_celsius", &StateValue::Int(42))
+            .expect("an int fits a float field");
+        let entries = twin.get_state();
+        assert_eq!(entries[0].1, StateValue::Float(61.5));
+        assert_eq!(entries[1].1, StateValue::Float(42.0));
+        twin.restore_state();
+        assert_eq!(twin.get_state()[0].1, StateValue::Float(42.0));
+        assert!(twin.set_state("state.no_such_field", &StateValue::Float(1.0)).is_ok(), "unknown paths are ignored");
+        assert!(
+            twin.set_state("state.temperature_at_start_of_step_in_celsius", &StateValue::Str("warm".to_string()))
+                .is_err(),
+            "a string fits no float field"
+        );
+    }
+
     /// A negative coil flow is refused by the node step, and a negative draw by the circuit power of its heat,
     /// with the same Python exception classes the harness compares.
     #[test]
@@ -820,5 +1061,219 @@ mod tests {
                 .expect_err("a negative flow");
             assert_eq!(error.class_name, class_name, "{name}");
         }
+    }
+
+    /// The values Python's `SimpleDHWStorage.build` derives from four realized configurations, recorded with
+    /// `hisim.rust_engine.standin.component_from_handover` on whole hand-overs of the example's shape. A wrong
+    /// density, surface, tap temperature or step length shows here before any trace is replayed.
+    #[test]
+    fn the_constructor_derives_the_tank_constants_as_python_does() {
+        // volume, coefficient, seconds, location, C in J/K, UA in W/K, tap in °C, mains in °C, picked input.
+        let cases: &[DerivedCase] = &[
+            (
+                250.0,
+                0.36,
+                900,
+                "unheated_space",
+                1036640.0,
+                0.8303715668898128,
+                40.0,
+                10.0,
+                UNHEATED_CELLAR_TEMPERATURE_IN_CELSIUS,
+            ),
+            (
+                500.0,
+                0.9,
+                60,
+                "heated_zone",
+                2073280.0,
+                3.2953317470134276,
+                40.0,
+                10.0,
+                INDOOR_AIR_TEMPERATURE_IN_CELSIUS,
+            ),
+            (150.0, 2.0, 900, "outdoors", 621984.0, 3.2817145183436645, 40.0, 10.0, OUTSIDE_AIR_TEMPERATURE_IN_CELSIUS),
+            (
+                123.456,
+                0.36,
+                60,
+                "HEATED_ZONE",
+                511917.71135999996,
+                0.5187848263971314,
+                40.0,
+                10.0,
+                INDOOR_AIR_TEMPERATURE_IN_CELSIUS,
+            ),
+        ];
+        for (volume, coefficient, seconds, location, heat_capacity, loss, tap, mains, picked) in cases {
+            let mut json = example_json();
+            json["config"][VOLUME_FIELD] = serde_json::json!(volume);
+            json["config"][HEAT_TRANSFER_FIELD] = serde_json::json!(coefficient);
+            json["config"][LOCATION_FIELD] = serde_json::json!(location);
+            json["simulation_parameters"]["seconds_per_timestep"] = serde_json::json!(seconds);
+            let handover = handover_of(&json);
+            let twin = DhwStorageTwin::from_handover(&handover).expect("builds");
+            assert_eq!(
+                twin.tank.heat_capacity_in_joule_per_kelvin.to_bits(),
+                heat_capacity.to_bits(),
+                "C of {volume} l"
+            );
+            assert_eq!(twin.tank.loss_coefficient_in_watt_per_kelvin.to_bits(), loss.to_bits(), "UA of {volume} l");
+            assert_eq!(twin.tank.tap_temperature_in_celsius.to_bits(), tap.to_bits(), "tap of {volume} l");
+            assert_eq!(twin.tank.mains_water_temperature_in_celsius.to_bits(), mains.to_bits(), "mains of {volume} l");
+            assert_eq!(twin.tank.seconds_per_timestep.to_bits(), (*seconds as f64).to_bits(), "dt of {volume} l");
+            assert_eq!(twin.seconds_per_timestep.to_bits(), (*seconds as f64).to_bits(), "self.seconds_per_timestep");
+            assert_eq!(twin.surrounding_temperature_input.name, *picked, "surroundings of {location}");
+            assert_eq!(twin.get_state()[0].1, StateValue::Float(INITIAL_TEMPERATURE_IN_CELSIUS));
+        }
+    }
+
+    /// `SimpleWaterStorage.calculate_surface_area_of_storage` on four volumes, recorded from Python: the cylinder
+    /// geometry and `np.pi` must agree in the last bit for the loss coefficient to agree.
+    #[test]
+    fn the_storage_surface_keeps_pythons_bits() {
+        let cases: &[(f64, f64)] = &[
+            (250.0, 2.306587685805036),
+            (500.0, 3.6614797189038084),
+            (150.0, 1.6408572591718322),
+            (123.456, 1.441068962214254),
+        ];
+        for (volume, surface_in_m2) in cases {
+            assert_eq!(calculate_surface_area_of_storage(*volume).to_bits(), surface_in_m2.to_bits(), "{volume} l");
+        }
+    }
+
+    /// `SimpleDHWStorage.refuse_a_tank_without_water`: a zero or negative volume leaves the tank with no water.
+    #[test]
+    fn a_tank_without_water_is_refused_with_value_error() {
+        for (volume, mass) in [(0.0, "0.0"), (-1.0, "-0.992")] {
+            let error = built_from(|json| json["config"][VOLUME_FIELD] = serde_json::json!(volume))
+                .expect_err("a tank without water");
+            assert_eq!(error.class_name, "ValueError", "{volume} l");
+            assert_eq!(
+                error.message,
+                format!("The DHW water storage DHWStorage holds {mass} kg of water; a water storage needs a positive volume_heating_water_storage_in_liter.")
+            );
+        }
+    }
+
+    /// `DhwTankProperties.__post_init__`: a negative loss coefficient reaches `MixedNode.check_constants`.
+    #[test]
+    fn a_negative_heat_transfer_coefficient_is_refused_with_the_hydronics_class() {
+        let error = built_from(|json| json["config"][HEAT_TRANSFER_FIELD] = serde_json::json!(-0.36))
+            .expect_err("a negative loss coefficient");
+        assert_eq!(error.class_name, "NegativeHeatLossCoefficientError");
+        assert_eq!(error.message, "ua_w_per_k must be >= 0 W/K, got -0.8303715668898128.");
+    }
+
+    /// A step length of zero is refused by `SimulationParameters.validated_window` before the tank is built; a
+    /// direct `build` also reaches `MixedNode.check_constants`, which names its own class.
+    #[test]
+    fn a_non_positive_step_length_is_refused_before_the_first_step() {
+        let error = built_from(|json| json["simulation_parameters"]["seconds_per_timestep"] = serde_json::json!(0))
+            .expect_err("a zero step length");
+        assert_eq!(error.class_name, "SimulationWindowError");
+        assert_eq!(error.message, "seconds_per_timestep must be a positive number of seconds, not 0.");
+        let config = SimpleDHWStorageConfig {
+            heat_transfer_coefficient_in_watt_per_m2_per_kelvin: 0.36,
+            volume_heating_water_storage_in_liter: 250.0,
+            installation_location: InstallationLocation::UnheatedSpace,
+        };
+        let error = build(&config, 0.0, "DHWStorage").expect_err("a zero dt in the node step");
+        assert_eq!(error.class_name, "NonPositiveTimestepError");
+    }
+
+    /// `Component.__init__` refuses every form of an unresolved sizable field: AUTO, null, a missing key and a
+    /// blank volume, with the law of each field in one message.
+    #[test]
+    fn an_unrealized_configuration_is_refused_with_config_sizing_error() {
+        let changes: &[ConfigChange] = &[
+            ("volume AUTO", |json| json["config"][VOLUME_FIELD] = serde_json::json!(sizing::AUTO_SPELLING)),
+            ("volume null", |json| json["config"][VOLUME_FIELD] = serde_json::Value::Null),
+            ("volume missing", |json| {
+                json["config"].as_object_mut().expect("an object").remove(VOLUME_FIELD);
+            }),
+            ("volume blank", |json| json["config"][VOLUME_FIELD] = serde_json::json!("  ")),
+            ("location AUTO", |json| json["config"][LOCATION_FIELD] = serde_json::json!(sizing::AUTO_SPELLING)),
+            ("location null", |json| json["config"][LOCATION_FIELD] = serde_json::Value::Null),
+            ("location missing", |json| {
+                json["config"].as_object_mut().expect("an object").remove(LOCATION_FIELD);
+            }),
+        ];
+        for (label, change) in changes {
+            let error = built_from(change).expect_err("an unresolved field");
+            assert_eq!(error.class_name, "ConfigSizingError", "{label}");
+            assert!(error.message.contains("still requires sizing in 1 field(s):"), "{label}: {error}");
+        }
+        let error = built_from(|json| {
+            json["config"][VOLUME_FIELD] = serde_json::Value::Null;
+            json["config"][LOCATION_FIELD] = serde_json::json!(sizing::AUTO_SPELLING);
+        })
+        .expect_err("two unresolved fields");
+        assert!(error.message.contains("still requires sizing in 2 field(s):"), "{error}");
+        assert!(error.message.contains(sizing::VOLUME_LAW), "{error}");
+        assert!(error.message.contains(sizing::LOCATION_LAW), "{error}");
+    }
+
+    /// `_sizable_decoder` refuses a location that names no `InstallationLocation` member, with Python's message.
+    #[test]
+    fn an_unknown_installation_location_is_refused_with_value_error() {
+        let error = built_from(|json| json["config"][LOCATION_FIELD] = serde_json::json!("cellar"))
+            .expect_err("an unknown location");
+        assert_eq!(error.class_name, "ValueError");
+        assert_eq!(
+            error.message,
+            "SimpleDHWStorageConfig.installation_location is set to 'cellar', which names no member of \
+             InstallationLocation; write one of HEATED_ZONE ('heated_zone'), UNHEATED_SPACE ('unheated_space'), \
+             OUTDOORS ('outdoors'), or AUTO."
+        );
+    }
+
+    /// `SimpleDHWStorage.i_prepare_simulation` refuses a secondary coil whose two inputs are not both wired or
+    /// both unwired; the whole component reads the connected flags of its ports.
+    #[test]
+    fn a_coil_wired_by_half_is_refused_at_preparation() {
+        for (temperature_is_wired, mass_flow_is_wired) in [(true, false), (false, true)] {
+            let error = built_from(|json| {
+                json["connected_inputs"][6] = serde_json::json!(temperature_is_wired);
+                json["connected_inputs"][7] = serde_json::json!(mass_flow_is_wired);
+            })
+            .expect_err("a coil wired by half");
+            assert_eq!(error.class_name, "CoilWiredByHalfError");
+            assert!(error.message.contains("The storage 'DHWStorage'"), "{error}");
+        }
+        for both in [false, true] {
+            let built = built_from(|json| {
+                json["connected_inputs"][6] = serde_json::json!(both);
+                json["connected_inputs"][7] = serde_json::json!(both);
+            });
+            assert!(built.is_ok(), "both inputs wired the same way: {both}");
+        }
+    }
+
+    /// A missing heat-transfer coefficient takes the dataclass default, as Python's `from_dict` does; a null one
+    /// reaches the multiplication as `None` and is refused with Python's TypeError.
+    #[test]
+    fn the_heat_transfer_coefficient_keeps_pythons_default_and_type_error() {
+        let twin = built_from(|json| {
+            json["config"].as_object_mut().expect("an object").remove(HEAT_TRANSFER_FIELD);
+        })
+        .expect("the default builds");
+        assert_eq!(twin.tank.loss_coefficient_in_watt_per_kelvin.to_bits(), 0.8303715668898128_f64.to_bits());
+        let error = built_from(|json| json["config"][HEAT_TRANSFER_FIELD] = serde_json::Value::Null)
+            .expect_err("a null coefficient");
+        assert_eq!(error.class_name, "TypeError");
+        assert_eq!(error.message, "unsupported operand type(s) for *: 'NoneType' and 'float'");
+    }
+
+    /// A whole hand-over has no simulation parameters only when it was written for a twin of the step; reading the
+    /// run's parameters must fail then, not silently use the hand-over's step length.
+    #[test]
+    fn a_hand_over_without_simulation_parameters_is_refused() {
+        let mut json = example_json();
+        json.as_object_mut().expect("an object").remove("simulation_parameters");
+        let handover = handover_of(&json);
+        assert_eq!(handover.parameters().expect_err("no parameters").class_name, "ValueError");
+        assert_eq!(DhwStorageTwin::from_handover(&handover).expect_err("no parameters").class_name, "ValueError");
     }
 }

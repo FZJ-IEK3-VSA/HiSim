@@ -2,7 +2,7 @@
 name = "hisim-dhw-storage"
 version = "0.1.0"
 edition = "2021"
-description = "HiSim's domestic-hot-water tank (SimpleDHWStorage) as a plain Rust twin of its Python step"
+description = "HiSim's domestic-hot-water tank (SimpleDHWStorage) as a whole Rust component, built from its configuration"
 license = "BSD-3-Clause"
 
 [lib]

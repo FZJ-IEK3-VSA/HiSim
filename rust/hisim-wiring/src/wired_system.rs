@@ -1,4 +1,4 @@
-//! `hisim/rust_engine/wired_system.py`: the wired system's JSON and `plan_from_wired_system`, the plan computed
+//! `tests/rust_references/wired_system.py`: the wired system's JSON and `plan_from_wired_system`, the plan computed
 //! from it alone.
 //!
 //! The *wired system* is the step length and every component in the order added, with its name, class name, kind,

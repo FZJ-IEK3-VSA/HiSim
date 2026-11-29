@@ -1,7 +1,7 @@
 //! HiSim's loop plan computed from a wired system: output slots, input sources, evaluation order and the loop's
 //! limits.
 //!
-//! Python's `hisim/rust_engine/wired_system.py` writes down what a run without Python has to compute its plan from:
+//! Python's `tests/rust_references/wired_system.py` writes down what a run without Python has to compute its plan from:
 //! the step length and every component in the order added, with its outputs and the wires into its inputs. A built
 //! simulator gives the same plan through `LoopPlan.of` and `Simulator.evaluation_order_of`; this crate computes it
 //! from the JSON alone, so the Python module `hisim_rust_wiring` and the Rust executable both read one computation.
@@ -14,7 +14,7 @@
 //! - [`wired_system`]: the wired system's JSON and `plan_from_wired_system`;
 //! - [`reference_loop`]: `LoopPlan` and `ComponentPlan`;
 //! - [`wiring`]: the wires an energy-system file plans to, from its constructed system
-//!   (`hisim/rust_engine/constructed_system.py`).
+//!   (`tests/rust_references/constructed_system.py`).
 //!
 //! The wiring planner adds one module per Python module of the energy-system package it mirrors:
 //! - [`constructed_system`] holds the constructed system's JSON, its proxies and `wired_system_from`;
@@ -26,7 +26,10 @@
 //! - [`dynamic_component`] grows the aggregators' ports;
 //! - [`names`] holds `NameSyntax.port_name_part`.
 //!
-//! The wiring rules of the setup rules judge the plan: [`setup_rules_wiring`] (`hisim/setup_rules/wiring.py`).
+//! The wiring rules of the setup rules judge the plan: [`setup_rules_wiring`] (`hisim/setup_rules/wiring.py`),
+//! [`setup_rules_assemblies`] (the three selection rules of `hisim/setup_rules/assemblies.py`),
+//! [`setup_rules_rule`] (`hisim/setup_rules/rule.py`), [`setup_rules_registry`] (`hisim/setup_rules/registry.py`),
+//! [`energy_system_errors`] (`hisim/energy_system/errors.py`) and [`difflib`] (Python's `difflib`).
 
 use std::collections::BTreeSet;
 
@@ -39,12 +42,17 @@ pub mod component;
 pub mod component_wrapper;
 pub mod config_channels;
 pub mod constructed_system;
+pub mod difflib;
 pub mod dispatch_signals;
 pub mod dynamic_component;
+pub mod energy_system_errors;
 pub mod evaluation_order;
 pub mod feed_resolution;
 pub mod names;
 pub mod reference_loop;
+pub mod setup_rules_assemblies;
+pub mod setup_rules_registry;
+pub mod setup_rules_rule;
 pub mod setup_rules_wiring;
 pub mod simulator;
 pub mod wired_system;
@@ -52,12 +60,15 @@ pub mod wiring;
 
 pub use component::{Kind, CONVERGENCE_THRESHOLD};
 pub use constructed_system::ConstructedSystem;
+pub use energy_system_errors::{EnergySystemErrorId, WiringRefusal};
 pub use evaluation_order::EvaluationOrder;
 pub use reference_loop::{ComponentPlan, LoopPlan};
+pub use setup_rules_registry::{Findings, SetupRuleRegistry};
+pub use setup_rules_rule::{Fault, RuleStage, SetupKind, Skip};
 pub use setup_rules_wiring::wiring_findings_json;
 pub use simulator::{FORCED_CONVERGENCE_AFTER_PASSES, MAXIMUM_PASSES_PER_60_S_OF_STEP_LENGTH};
 pub use wired_system::{WiredComponent, WiredInput, WiredOutput, WiredSource, WiredSystem};
-pub use wiring::{wiring_plan_json, PlannedWire, WiringPlan, WiringPlanner};
+pub use wiring::{wiring_plan_json, PlannedWire, WiredSystem as PlannedWiredSystem, WiringPlan, WiringPlanner};
 
 /// `wired_system.loop_plan_of`: the loop plan of a wired system's JSON, as JSON.
 ///

@@ -1,4 +1,4 @@
-//! `hisim/rust_engine/constructed_system.py`: the constructed system's JSON, the proxies' reading of it, and the
+//! `tests/rust_references/constructed_system.py`: the constructed system's JSON, the proxies' reading of it, and the
 //! wired system the plan ends in.
 //!
 //! The constructed system is what Python hands a run without Python: the step length and every component in file
@@ -17,7 +17,9 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::config_channels::{ChannelDeclaration, ConnectionTag, DynamicConnectionChannel};
+use crate::config_channels::{
+    load_types_agree, ChannelDeclaration, ConnectionTag, DynamicConnectionChannel, ResolvedDynamicConnection,
+};
 use crate::wired_system::{WiredComponent, WiredInput, WiredOutput, WiredSource, WiredSystem};
 use crate::wiring::{PlannedWire, WiringPlan, WiringPlanner};
 
@@ -25,6 +27,10 @@ use crate::wiring::{PlannedWire, WiringPlan, WiringPlanner};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "Value")]
 pub struct ConstructedSystem {
+    /// `model.name`: the energy system's name, quoted by an open-input message.
+    pub name: String,
+    /// `model.setup_kind.value`: the setup kind that selects the rules and opens a violation.
+    pub setup_kind: String,
     /// `seconds_per_timestep`: the run's step length.
     pub seconds_per_timestep: i64,
     /// `components`: every component, in the order the file declares it.
@@ -63,9 +69,11 @@ impl ConstructedSystem {
 
     /// Read one system from a strict JSON object.
     fn from_fields(mut fields: Fields) -> Result<Self, Refusal> {
+        let name = fields.string("name")?;
+        let setup_kind = fields.string("setup_kind")?;
         let seconds_per_timestep = fields.integer("seconds_per_timestep")?;
         let components = fields.objects("components", ComponentEntry::from_fields)?;
-        Ok(Self { seconds_per_timestep, components })
+        Ok(Self { name, setup_kind, seconds_per_timestep, components })
     }
 }
 
@@ -94,6 +102,8 @@ pub struct ComponentEntry {
     pub aggregator: bool,
     /// The declared channels, empty for a component that is not an aggregator.
     pub channels: Vec<ChannelDeclaration>,
+    /// The carrier check the gas and fuel meters' resolution hook adds, or `None`.
+    pub carrier_check: Option<CarrierCheck>,
     /// The control signals the aggregator already publishes.
     pub published_signals: Vec<PublishedSignalEntry>,
     /// The file's input items, in file order.
@@ -115,21 +125,31 @@ impl ComponentEntry {
             default_feeds: fields.object_of_arrays("default_feeds", DeclaredFeed::from_fields)?,
             aggregator: fields.boolean("aggregator")?,
             channels: fields.typed_objects("channels")?,
+            carrier_check: match fields.nullable_object("carrier_check")? {
+                Some(check) => Some(CarrierCheck::from_fields(check)?),
+                None => None,
+            },
             published_signals: fields.objects("published_signals", PublishedSignalEntry::from_fields)?,
             items: fields.objects("items", InputItem::from_fields)?,
         })
     }
 }
 
-/// `ComponentInput`: one constructed input port, with the types the channel matcher reads.
+/// `ComponentInput`: one constructed input port, with the types and flags the wiring rules read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InputPort {
     /// The input's field name.
     pub field_name: String,
     /// The load type's member name.
     pub load_type: String,
-    /// The unit's member name.
+    /// The unit's member name, which compatibility compares.
     pub unit: String,
+    /// The unit's symbol, as a mismatch message writes it.
+    pub unit_value: String,
+    /// `is_mandatory`: whether an open input refuses the file.
+    pub mandatory: bool,
+    /// `allow_unconnected_mandatory`: whether the component permits this input to stay open.
+    pub allow_unconnected_mandatory: bool,
 }
 
 impl InputPort {
@@ -139,6 +159,9 @@ impl InputPort {
             field_name: fields.string("field_name")?,
             load_type: fields.string("load_type")?,
             unit: fields.string("unit")?,
+            unit_value: fields.string("unit_value")?,
+            mandatory: fields.boolean("mandatory")?,
+            allow_unconnected_mandatory: fields.boolean("allow_unconnected_mandatory")?,
         })
     }
 }
@@ -150,8 +173,10 @@ pub struct OutputPort {
     pub field_name: String,
     /// The load type's member name.
     pub load_type: String,
-    /// The unit's member name.
+    /// The unit's member name, which compatibility compares.
     pub unit: String,
+    /// The unit's symbol, as a mismatch message writes it.
+    pub unit_value: String,
     /// The class a dynamic output stands for, or `None` for most outputs and for every grown one.
     pub source_component_class: Option<String>,
 }
@@ -163,6 +188,7 @@ impl OutputPort {
             field_name: fields.string("field_name")?,
             load_type: fields.string("load_type")?,
             unit: fields.string("unit")?,
+            unit_value: fields.string("unit_value")?,
             source_component_class: fields.nullable_string("source_component_class")?,
         })
     }
@@ -185,6 +211,28 @@ impl ComponentConnection {
         Ok(Self {
             target_input_name: fields.string("target_input")?,
             source_output_name: fields.string("source_output")?,
+        })
+    }
+}
+
+/// `carrier_check_of`: the gas and fuel meters' instance-level check before they grow ports.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CarrierCheck {
+    /// The configuration field the message names, `gas_loadtype` or `fuel_loadtype`.
+    pub parameter: String,
+    /// The configured load type's member name.
+    pub configured: String,
+    /// The carriers the fuel meter accepts besides the configured one.
+    pub also_accepted: Vec<String>,
+}
+
+impl CarrierCheck {
+    /// Read one carrier check from a strict JSON object.
+    fn from_fields(mut fields: Fields) -> Result<Self, Refusal> {
+        Ok(Self {
+            parameter: fields.string("parameter")?,
+            configured: fields.string("configured")?,
+            also_accepted: fields.strings("also_accepted")?,
         })
     }
 }
@@ -361,6 +409,8 @@ pub struct ComponentProxy {
     pub my_component_outputs: Vec<PublishedSignalEntry>,
     /// `CHANNELS`: the declared channels; empty for a component accepting no feeds.
     pub channels: Vec<DynamicConnectionChannel>,
+    /// `carrier_check`: what the meter's resolution hook checks before growing a port.
+    pub carrier_check: Option<CarrierCheck>,
 }
 
 impl ComponentProxy {
@@ -386,6 +436,7 @@ impl ComponentProxy {
             declared_feeds: entry.default_feeds.clone(),
             my_component_outputs: entry.published_signals.clone(),
             channels,
+            carrier_check: entry.carrier_check.clone(),
         })
     }
 
@@ -415,6 +466,29 @@ impl ComponentProxy {
     /// `DynamicConnectionResolver._find_output`: one output port by its field name.
     pub fn find_output(&self, field_name: &str) -> Option<&OutputPort> {
         self.outputs.iter().find(|output| output.field_name == field_name)
+    }
+
+    /// `ComponentProxy.check_carriers`: the gas and fuel meters' check, refusing the first feed of another carrier.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal with the hook's message, which `resolve_target` records as `EF-30`.
+    pub fn check_carriers(&self, connections: &[ResolvedDynamicConnection]) -> Result<(), Refusal> {
+        let Some(check) = &self.carrier_check else { return Ok(()) };
+        for connection in connections {
+            let carrier = connection.source_port.load_type.as_str();
+            if load_types_agree(carrier, &check.configured) || check.also_accepted.iter().any(|name| name == carrier) {
+                continue;
+            }
+            return Err(Refusal::value_error(format!(
+                "the feed '{}.{}' carries '{}', but this meter is configured to measure and price '{}' ({}); configure the meter for the carrier it meters, or feed it the matching source.",
+                connection.source_name,
+                connection.source_output,
+                carrier,
+                check.configured,
+                check.parameter
+            )));
+        }
+        Ok(())
     }
 }
 
@@ -516,10 +590,15 @@ pub fn wired_system_from(seconds_per_timestep: i64, proxies: &[ComponentProxy], 
 /// `plan_from_constructed_system`: the plan of a constructed system, from its JSON alone.
 ///
 /// # Errors
-/// The first refusal the planner records, or a `ValueError` refusal naming a missing or mistyped JSON field.
+/// The message of the first refusal the planner records, or a `ValueError` refusal naming a missing or mistyped
+/// JSON field.
 pub fn plan_from_constructed_system(constructed: &ConstructedSystem) -> Result<WiringPlan, Refusal> {
     let mut planner = WiringPlanner::new(constructed)?;
-    planner.plan(constructed)
+    let plan = planner.plan(constructed)?;
+    if let Some(first) = planner.refusals.first() {
+        return Err(Refusal::value_error(first.message()));
+    }
+    Ok(plan)
 }
 
 /// A strict reader for one object of the constructed system's JSON, with the path a refusal names.
@@ -602,6 +681,16 @@ impl Fields {
         match self.object.remove(key) {
             None => Ok(default),
             Some(value) => integral(&value).ok_or_else(|| wrong_type(&path, "an integer", &value)),
+        }
+    }
+
+    /// Take a field that must be `null` or an object; a missing one is a refusal, not a default.
+    fn nullable_object(&mut self, key: &str) -> Result<Option<Self>, Refusal> {
+        let path = self.path_of(key);
+        match self.field(key)? {
+            Value::Null => Ok(None),
+            Value::Object(object) => Ok(Some(Self { object, path })),
+            other => Err(wrong_type(&path, "an object or null", &other)),
         }
     }
 
@@ -727,7 +816,8 @@ mod tests {
     /// A missing component field names its path instead of reading as a default.
     #[test]
     fn a_missing_field_is_refused_with_its_path() {
-        let json = r#"{"seconds_per_timestep": 60, "components": [{"name": "S"}]}"#;
+        let json =
+            r#"{"name": "house", "setup_kind": "demo", "seconds_per_timestep": 60, "components": [{"name": "S"}]}"#;
         let refusal = ConstructedSystem::parse(json).expect_err("a missing field");
         assert_eq!(refusal.class_name, "ValueError");
         assert!(refusal.message.contains("components[0]"), "{}", refusal.message);
@@ -736,7 +826,7 @@ mod tests {
     /// A mistyped field names the value that was read.
     #[test]
     fn a_mistyped_field_is_refused_with_the_value() {
-        let json = r#"{"seconds_per_timestep": "900", "components": []}"#;
+        let json = r#"{"name": "house", "setup_kind": "demo", "seconds_per_timestep": "900", "components": []}"#;
         let refusal = ConstructedSystem::parse(json).expect_err("a mistyped field");
         assert!(refusal.message.contains("seconds_per_timestep"), "{}", refusal.message);
         assert!(refusal.message.contains("\"900\""), "{}", refusal.message);
@@ -749,11 +839,11 @@ mod tests {
     /// A Rust caller deserializing the system directly reads it through the same strict reader.
     #[test]
     fn direct_deserialization_is_strict() {
-        let empty = r#"{"seconds_per_timestep": 900, "components": []}"#;
+        let empty = r#"{"name": "house", "setup_kind": "demo", "seconds_per_timestep": 900, "components": []}"#;
         let system: ConstructedSystem = serde_json::from_str(empty).expect("a system");
         assert_eq!(system.seconds_per_timestep, 900);
         assert!(system.components.is_empty());
-        let broken = r#"{"seconds_per_timestep": 60, "components": [{"name": "S"}]}"#;
+        let broken = r#"{"setup_kind": "demo", "seconds_per_timestep": 60, "components": [{"name": "S"}]}"#;
         let error = serde_json::from_str::<ConstructedSystem>(broken).expect_err("a missing field");
         assert!(error.to_string().contains("no field"), "{error}");
     }
@@ -761,7 +851,7 @@ mod tests {
     /// An unreadable tag of a declared feed is refused with the path of the tag list.
     #[test]
     fn an_unwritten_tag_enumeration_is_refused() {
-        let json = r#"{"seconds_per_timestep": 60, "components": []}"#;
+        let json = r#"{"name": "house", "setup_kind": "demo", "seconds_per_timestep": 60, "components": []}"#;
         let system = ConstructedSystem::parse(json).expect("a system");
         assert_eq!(system.components.len(), 0);
         let value = serde_json::json!({"source_class_name": "Battery", "source_output": "Power", "tags": ["BATTERY"], "weight": 999});

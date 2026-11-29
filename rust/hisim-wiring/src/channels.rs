@@ -6,9 +6,8 @@
 
 use std::collections::BTreeSet;
 
-use hisim_twin::Refusal;
-
 pub use crate::config_channels::{ConnectionTag, DispatchRule, DynamicConnectionChannel, MONITORED_ONLY_WEIGHT};
+use crate::energy_system_errors::{EnergySystemErrorId, WiringRefusal};
 
 /// `lt.ComponentType`: the member names `TagDecoder.component_type` accepts, from `hisim/loadtypes.py`.
 pub const COMPONENT_TYPE_NAMES: &[&str] = &[
@@ -150,7 +149,11 @@ impl FeedRequest {
 
     /// `FeedRequest.describe`: the one-line rendering of the feed a refusal names it by.
     pub fn describe(&self) -> String {
-        let port = self.output.as_ref().map_or_else(String::new, |output| format!(".{output}"));
+        let port = self
+            .output
+            .as_deref()
+            .filter(|output| !output.is_empty())
+            .map_or_else(String::new, |output| format!(".{output}"));
         format!("feed '{}{}' -> '{}' (weight {})", self.source, port, self.consumer, self.weight)
     }
 
@@ -169,39 +172,48 @@ impl FeedRequest {
 pub struct TagDecoder;
 
 impl TagDecoder {
-    /// `TagDecoder.component_type`: decode the `component_type` of a feed, which may legitimately be absent.
-    ///
-    /// # Errors
-    /// A `ValueError` refusal at the feed's location if the name is no component type.
-    pub fn component_type(name: Option<&str>, location: &str) -> Result<Option<ConnectionTag>, Refusal> {
-        let Some(name) = name else { return Ok(None) };
+    /// `TagDecoder.component_type`: decode the optional `component_type`, recording an `EF-2A` refusal for an unknown name.
+    pub fn component_type(
+        name: Option<&str>,
+        location: &str,
+        refusals: &mut Vec<WiringRefusal>,
+    ) -> Option<ConnectionTag> {
+        let name = name?;
         if !COMPONENT_TYPE_NAMES.contains(&name) {
-            return Err(Refusal::value_error(format!(
-                "{location}: '{name}' is not a component type; the component types are [{}].",
-                COMPONENT_TYPE_NAMES.join(", ")
-            )));
+            refusals.push(
+                WiringRefusal::new(
+                    EnergySystemErrorId::UNKNOWN_TAG,
+                    location,
+                    format!("'{name}' is not a component type."),
+                )
+                .with_alternatives(COMPONENT_TYPE_NAMES.iter().copied(), "component types", Some(name)),
+            );
+            return None;
         }
-        Ok(Some(ConnectionTag::component_type(name)))
+        Some(ConnectionTag::component_type(name))
     }
 
-    /// `TagDecoder.flow_tags`: decode the `tags` of a feed or a dispatch block, in the written order.
-    ///
-    /// # Errors
-    /// A `ValueError` refusal at the feed's location if a name is no flow tag.
-    pub fn flow_tags(names: &[String], location: &str) -> Result<Vec<ConnectionTag>, Refusal> {
+    /// `TagDecoder.flow_tags`: decode the known names of `tags`, recording every unknown one as `EF-2A`.
+    pub fn flow_tags(names: &[String], location: &str, refusals: &mut Vec<WiringRefusal>) -> Vec<ConnectionTag> {
         let mut decoded = Vec::with_capacity(names.len());
         for name in names {
             if !FLOW_TAG_NAMES.contains(&name.as_str()) {
-                let remedy = if COMPONENT_TYPE_NAMES.contains(&name.as_str()) {
-                    format!(" '{name}' is a component type; write it under 'component_type'.")
-                } else {
-                    String::new()
-                };
-                return Err(Refusal::value_error(format!("{location}: '{name}' is not a flow tag.{remedy}")));
+                let mut refusal = WiringRefusal::new(
+                    EnergySystemErrorId::UNKNOWN_TAG,
+                    location,
+                    format!("'{name}' is not a flow tag."),
+                )
+                .with_alternatives(FLOW_TAG_NAMES.iter().copied(), "flow tags", Some(name));
+                if COMPONENT_TYPE_NAMES.contains(&name.as_str()) {
+                    refusal =
+                        refusal.with_remedy(format!("'{name}' is a component type; write it under 'component_type'."));
+                }
+                refusals.push(refusal);
+                continue;
             }
             decoded.push(ConnectionTag::flow_tag(name));
         }
-        Ok(decoded)
+        decoded
     }
 }
 
@@ -229,13 +241,16 @@ mod tests {
         assert_eq!(feed.describe(), "feed 'battery.AcBatteryPowerUsed' -> 'ems' (weight 6)");
     }
 
-    /// A name of the other vocabulary is refused, not silently read as a tag of this one.
+    /// A name of the other vocabulary is recorded, not silently read as a tag of this one.
     #[test]
     fn a_component_type_name_is_no_flow_tag() {
-        let refusal =
-            TagDecoder::flow_tags(&[String::from("BATTERY")], "components.ems.inputs").expect_err("no flow tag");
-        assert!(refusal.message.contains("'component_type'"), "{}", refusal.message);
-        assert!(TagDecoder::component_type(Some("BATTERIE"), "components.ems.inputs").is_err());
-        assert_eq!(TagDecoder::component_type(None, "components.ems.inputs").expect("absent"), None);
+        let mut refusals = Vec::new();
+        let decoded = TagDecoder::flow_tags(&[String::from("BATTERY")], "components.ems.inputs", &mut refusals);
+        assert!(decoded.is_empty());
+        assert!(refusals[0].message().contains("'component_type'"), "{}", refusals[0].message());
+        assert_eq!(refusals[0].error_id, EnergySystemErrorId::UNKNOWN_TAG);
+        assert!(TagDecoder::component_type(Some("BATTERIE"), "components.ems.inputs", &mut refusals).is_none());
+        assert_eq!(refusals.len(), 2);
+        assert_eq!(TagDecoder::component_type(None, "components.ems.inputs", &mut refusals), None);
     }
 }

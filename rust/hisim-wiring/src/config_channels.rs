@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 use hisim_twin::Refusal;
 use serde::{Deserialize, Serialize};
 
+use crate::constructed_system::OutputPort;
 use crate::names::port_name_part;
 
 /// `DynamicConnectionChannel.MONITORED_ONLY_WEIGHT`: the weight of a participant only measured, never controlled.
@@ -128,6 +129,8 @@ pub struct ChannelDeclaration {
     pub load_type: String,
     /// The unit's member name.
     pub unit: String,
+    /// The unit's symbol, as a mismatch message writes it.
+    pub unit_value: String,
     /// The dispatch rule's member name.
     pub dispatch: String,
     /// The qualified tags its dispatch signal carries.
@@ -145,6 +148,8 @@ pub struct DynamicConnectionChannel {
     pub load_type: String,
     /// The unit the channel's inputs carry.
     pub unit: String,
+    /// The unit's symbol, as a mismatch message writes it.
+    pub unit_value: String,
     /// Whether and when the channel dispatches to its participants.
     pub dispatch: DispatchRule,
     /// The tags a dispatch output of this channel carries.
@@ -182,6 +187,7 @@ impl DynamicConnectionChannel {
             tags,
             load_type: declaration.load_type.clone(),
             unit: declaration.unit.clone(),
+            unit_value: declaration.unit_value.clone(),
             dispatch,
             dispatch_tags,
         })
@@ -225,6 +231,8 @@ pub struct ResolvedDynamicConnection {
     pub source_name: String,
     /// The participant's measured output.
     pub source_output: String,
+    /// `source_port`: the participant's constructed output, whose carrier the meters check.
+    pub source_port: OutputPort,
     /// The aggregator's name in the file.
     pub target_name: String,
     /// The participant's kind, when the feed carries one.
@@ -311,6 +319,13 @@ mod tests {
         let connection = ResolvedDynamicConnection {
             source_name: String::from("pv-east-PVSystem"),
             source_output: String::from("ElectricityOutput"),
+            source_port: OutputPort {
+                field_name: String::from("ElectricityOutput"),
+                load_type: String::from("ELECTRICITY"),
+                unit: String::from("WATT"),
+                unit_value: String::from("W"),
+                source_component_class: None,
+            },
             target_name: String::from("meter"),
             component_type: None,
             flow_tags: vec![],
@@ -320,6 +335,7 @@ mod tests {
                 tags: BTreeSet::new(),
                 load_type: String::from("ELECTRICITY"),
                 unit: String::from("WATT"),
+                unit_value: String::from("W"),
                 dispatch: DispatchRule::Forbidden,
                 dispatch_tags: BTreeSet::new(),
             },
@@ -336,6 +352,13 @@ mod tests {
         let mut connection = ResolvedDynamicConnection {
             source_name: String::from("Battery"),
             source_output: String::from("AcBatteryPowerUsed"),
+            source_port: OutputPort {
+                field_name: String::from("AcBatteryPowerUsed"),
+                load_type: String::from("ELECTRICITY"),
+                unit: String::from("WATT"),
+                unit_value: String::from("W"),
+                source_component_class: None,
+            },
             target_name: String::from("ems"),
             component_type: None,
             flow_tags: vec![],
@@ -345,6 +368,7 @@ mod tests {
                 tags: BTreeSet::new(),
                 load_type: String::from("ELECTRICITY"),
                 unit: String::from("WATT"),
+                unit_value: String::from("W"),
                 dispatch: DispatchRule::Required,
                 dispatch_tags: BTreeSet::new(),
             },

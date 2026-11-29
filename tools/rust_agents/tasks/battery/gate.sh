@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The gate of the battery task, run by run_agent.py in a fresh container that sees the agent's /workspace/rust
+# The gate of the battery task (a whole component, D18), run by run_agent.py in a fresh container that sees the agent's /workspace/rust
 # read-only and /task/holdout. Exit 0 accepts the twin. Every check prints a line starting with GATE.
 #
 # What accepts a twin (D3, D7 of roadmap/rust_ideas/renovisor_rust_engine_spec.md): the build is clean; every case of
@@ -27,6 +27,18 @@ if grep -rn --include=*.rs 'allow(clippy::too_many_arguments' /workspace/rust --
     fail "a twin silences the 6-argument limit instead of passing a struct"
 fi
 echo "GATE ok: no unsafe, only the twin's crates changed, size limits not silenced"
+# A whole component reads only its interface (D18): nothing of the hand-over's attributes, state kinds or extra.
+if grep -rnE '\.attributes\b|\.state_types\b|\.state_paths\b|\.extra\b|check_state_kinds' "$CRATE/src"; then
+    fail "the component still reads Python's internals from the hand-over"
+fi
+echo "GATE ok: the component reads only its configuration, its simulation parameters and its ports"
+# The crate carries bslib's database: the copy must be the installed release's file, and that release the one mirrored.
+BSLIB_DIR="$(python -c 'import bslib, os; print(os.path.dirname(bslib.__file__))')" || fail "cannot locate bslib"
+[ "$(python -c 'from importlib import metadata; print(metadata.version("bslib"))')" = "0.7" ] \
+    || fail "the installed bslib is not 0.7, the release the crate mirrors"
+cmp -s "$BSLIB_DIR/bslib_database.csv" "$CRATE/data/bslib_database.csv" \
+    || fail "rust/hisim-battery/data/bslib_database.csv is not bslib 0.7's bslib_database.csv"
+echo "GATE ok: the crate's bslib database is bslib 0.7's, byte for byte"
 
 # The crates are copied so the build can write.
 rm -rf /tmp/gate && mkdir -p "$BUILD" && cp -r /workspace/rust/. "$BUILD"/ || fail "cannot copy the crates"

@@ -28,7 +28,7 @@ import pytest
 from hisim.components.heat_distribution_system import HeatDistributionController as Controller
 from hisim.components.heat_distribution_system import HeatDistributionControllerConfig as ControllerConfig
 from hisim.config import ComponentID
-from hisim.rust_engine import standin, trace, twins
+from hisim.rust_engine import trace
 from hisim.simulationparameters import SimulationParameters
 from tests.rust_twins import harness
 from tests.rust_twins.harness import Step
@@ -250,19 +250,6 @@ TRACES = recorded_traces()
 
 @pytest.mark.parametrize("path", TRACES, ids=[path.name for path in TRACES])
 def test_recorded_traces_replay(implementation: str, path: Path) -> None:
-    """Every call of a recorded run, replayed from its recorded state, gives the recorded outputs."""
-    header = next(trace.read(path))
-    if implementation == "python":
-        component = standin.component_from_handover(header["handover"])
-        target: trace.ReplayTarget = trace.PythonReplayTarget(component)
-        # The replay target feeds every input; an input the run left unwired stays unwired, as in the stand-in, since
-        # an unwired buffer makes the circuit run whole steps.
-        for component_input, connected in zip(component.inputs, header["handover"]["connected_inputs"]):
-            if not connected:
-                component_input.source_output = None
-    else:
-        module = standin if implementation == "standin" else pytest.importorskip(twins.TWINS[TWIN].module)
-        target = twins.TwinReplayTarget(module, header)
-    tolerances = (harness.REL_TOL, harness.ABS_TOL) if implementation == "rust" else (0.0, 0.0)
-    result = trace.replay(path, target, *tolerances)
+    """Every call of a recorded run gives the recorded outputs: a whole component replays the run in order, as built."""
+    result = harness.replay_recorded_trace(path, implementation)
     assert result.passed, f"{result.mismatching_calls} of {result.calls} calls disagree: {result.mismatches[:3]}"

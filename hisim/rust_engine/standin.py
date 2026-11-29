@@ -101,8 +101,8 @@ def is_whole(handover: Dict[str, Any]) -> bool:
 
 def component_from_handover(handover: Dict[str, Any]) -> Any:
     """Build the component a hand-over describes, from its configuration and step length (a whole component's: from
-    its simulation parameters), with its dynamic inputs and outputs and what its twin's :attr:`TwinSpec.rebuild`
-    sets."""
+    its simulation parameters), with its dynamic inputs and outputs and, unless it is whole, what its twin's
+    :attr:`TwinSpec.rebuild` sets."""
     from hisim.simulationparameters import SimulationParameters  # pylint: disable=import-outside-toplevel
 
     module_name, _, class_name = handover["class"].rpartition(".")
@@ -122,8 +122,9 @@ def component_from_handover(handover: Dict[str, Any]) -> Any:
     names = [output.field_name for output in component.outputs]
     if names != handover["output_names"]:
         raise ValueError(f"The {class_name} rebuilt from its hand-over has the outputs {names}, the hand-over names {handover['output_names']}.")
-    spec =TWINS.get(handover["twin"])
-    if spec is not None and spec.rebuild is not None:
+    spec = TWINS.get(handover["twin"])
+    # A whole component is built from the run's own parameters, so it needs nothing restored from Python's internals.
+    if spec is not None and spec.rebuild is not None and not is_whole(handover):
         spec.rebuild(component, handover)
     return component
 

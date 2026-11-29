@@ -832,6 +832,7 @@ TWINS: Dict[str, TwinSpec] = {
             state_paths=("mean_water_temperature_in_water_storage_in_celsius",),
             extra=hot_water_storage_extra,
             rebuild=hot_water_storage_rebuild,
+            whole=True,
         ),
         TwinSpec(
             name="ems",
@@ -863,6 +864,7 @@ TWINS: Dict[str, TwinSpec] = {
             # snapshot names by reference, not under "state.".
             state_paths=tuple(explicit_state_paths(HEAT_PUMP_CONTROLLER_SH_STATE_FIELDS)),
             extra=heat_pump_controller_sh_extra,
+            whole=True,
         ),
         TwinSpec(
             name="heat_pump_controller_dhw",
@@ -908,6 +910,7 @@ TWINS: Dict[str, TwinSpec] = {
             # Its whole memory is the state record behind its two references (ExplicitStateController).
             state_paths=tuple(explicit_state_paths(HEAT_DISTRIBUTION_CONTROLLER_STATE_FIELDS)),
             extra=heat_distribution_controller_extra,
+            whole=True,
         ),
         TwinSpec(
             name="weather",
@@ -937,6 +940,7 @@ TWINS: Dict[str, TwinSpec] = {
             # and restoring the state does not reset it.
             state_paths=("negative_soa_warning",),
             extra=battery_extra,
+            whole=True,
         ),
     ]
 }

@@ -1,132 +1,78 @@
-# Task: a Rust twin of the heat pump's space-heating controller, `MoreAdvancedHeatPumpHPLibControllerSpaceHeating`, on the shared twin crate
+# Task: the heat pump's space-heating controller, `MoreAdvancedHeatPumpHPLibControllerSpaceHeating` as a whole Rust component, built from its configuration
 
-You are converting one simulation component of HiSim, a household energy simulator, into Rust. The Python
-component is the reference and must not change. Your Rust twin computes the component's step; HiSim runs it in place
-of the Python step ("mixed mode") and checks that every result is the same, bit for bit.
+You are converting one simulation component of HiSim, a household energy simulator, into Rust. The Python component
+is the reference and must not change. Its step already runs in Rust: the crate `/workspace/rust/hisim-heat-pump-controller-sh/` is an
+accepted *twin of the step*, which Python builds, prepares and then hands its internals (the attributes after
+preparation, the state's dotted paths and kinds, a hand-written extra). Your task is to make it a **whole component**:
+built from the component's interface alone, its configuration, the run's simulation parameters and its ports, doing
+itself what Python's `__init__` and `i_prepare_simulation` do. The step's results must stay the same, bit for bit.
 
 `/workspace` is the repository, read-only except `/workspace/rust/`. Write nothing anywhere else. The internet is
 reachable (crates.io, source code you want to read).
 
-## What the component is
+## What changes
 
-The L1 controller in front of the heat pump's space-heating side. Each step it decides heating, off (and, in control
-mode 2, cooling) with a hysteresis band around the flow temperature the heating curve asks for, on the space-heating
-buffer's start-of-step temperature; it commands how much of the step the heat pump runs (the requested part-load
-ratio, from the buffer's end temperatures with and without the heat pump), the buffer temperature the charge aims at,
-and the electricity the heat pump would draw for the controller's own need, without the energy manager's raise (PV
-mode). It is simulated in timesteps (60 s or 900 s). Every timestep the simulator calls `i_save_state()` once, then
-repeats `i_restore_state()` + `i_simulate(timestep, stsv, force_convergence)` until all outputs of the whole system stop
-changing (a fixed-point iteration, often 2–10 passes; after 10 passes `force_convergence` is true); only the pass that
-ends the step counts.
+The hand-over of a whole component (`hisim/rust_engine/twins.py`, the module docstring and `TwinSpec.handover` with
+`whole=True`; `/task/handover_example.json` is a real one of this component) carries:
 
-The controller is an **explicit-state controller**: `hisim/explicit_state_controller.py`'s `ExplicitStateController`
-owns its `i_simulate`, `i_save_state` and `i_restore_state`, and the controller only implements `initial_state`,
-`decide`, `publish` and `publish_forced`. Its whole memory is one immutable record, `HeatPumpSpaceHeatingControllerState`
-(a `NamedTuple`), held by two references: `state_at_step_start`, which every unforced pass decides from, and
-`state_of_last_free_pass`, the state the last unforced pass decided, which a forced pass republishes and the next
-`i_save_state` commits. **Mirror that base logic inside your crate** (a module `explicit_state_controller.rs` mirroring
-the Python module): there is no shared Rust crate for it, and the gate refuses changes outside your two crates.
-The hot-water controller beside it is converted in a separate task with its own copy.
+- `config`: the component's configuration as realized for the run, every sized field resolved;
+- `simulation_parameters`: the run's window, step length, year, number of timesteps, country, weather year,
+  part-load threshold and two switches (`hisim_twin::SimulationParameters`, read with `handover.parameters()?`);
+- `input_names`, `connected_inputs`, `output_names`: its ports as wired, in the order `simulate` receives and answers;
+- and **nothing of Python's internals**: `attributes` and `state_types` are empty, `state_paths` is empty, there is no
+  extra. A read of any of them fails.
+
+Today the crate reads the initial values of its state records and their kinds (`from_attributes`, `state_types`), `mode`, `space_heating_part_load.runs_part_load`, the control law, band and set temperature it reads from the attributes, and the extra `actual_ratio_input_fullname`: `__init__` derives them from the configuration, `runs_part_load` follows from the run's part-load threshold (`hisim_twin::SimulationParameters::runs_part_load`), and the input's full name is `"<component name> # <field name>"`, `ComponentInput.fullname`. Port that derivation: whatever the step needs, the constructor computes from
+`config` and the simulation parameters the way the Python `__init__` and `i_prepare_simulation` of `MoreAdvancedHeatPumpHPLibControllerSpaceHeating` do, in
+the same order and with the same arithmetic, including the checks that refuse a configuration (a refusal carries the
+Python exception's class). The step, save and restore stay as they are unless the change needs otherwise.
+
+**What not to port.** The configuration is *realized*: Python's reader has decoded it, resolved every sized field
+and validated it before the hand-over is written, and the reader is where that belongs, not each component. So do not
+re-implement the configuration's generic decoding and validation: no check of `component_id` or its names, no
+`ConfigSizingError` for a field left `AUTO`, no Python `float()` of a string, no `repr` of a JSON value for an error
+message. Read each field with `hisim_twin::Fields` (`f64_or_nan`, `str`, `bool`, ...) as the type the configuration
+class declares, and map an enum's wire spelling to a Rust enum, refusing an unknown one with a `ValueError`. Port the
+checks the component's own `__init__`, `build()` and `i_prepare_simulation` make, and nothing above them; the four
+whole components already accepted (`rust/hisim-heating-curve`, `hisim-heat-distribution`,
+`hisim-heat-pump-controller-dhw`, `hisim-dhw-storage`) carry such generic decoding and are not the pattern to copy
+for it. Where the shared crate has no initial-state constructor for a `state_record!` (it has `from_attributes`, which
+reads the internals), build the `Memento` directly from the values `__init__` sets.
+
+`get_state` and `set_state` stay in the `Twin` trait for debugging; keep them working, but nothing checks them any
+more. Where the crate used `state_types` to know a field's int or float kind, the Rust state record states the kind the
+Python dataclass declares.
 
 ## What to read first
 
-1. `/workspace/system_docs/rust_coding_style.md`: **how a twin is written**. Follow it: the crate layout, one Rust
-   module per Python module with the Python names, the shared crate for everything it offers, the order of
-   operations, the lints. `/workspace/system_docs/coding_style.md` is the Python original it builds on.
-2. `/workspace/rust/hisim-twin/`: **the shared crate you build on**. Read all of `src/` and its tests: the `Twin`
-   trait, `Handover` and `Fields`, `input_ports!`/`output_ports!`, `state_record!` and `Memento`, `numbers` (Python's
-   `min`/`max` as `py_min`/`py_max`, float `repr` as `py_float_repr`), `Refusal`.
-3. `/workspace/hisim/rust_engine/twins.py`: the twin contract (module docstring), the hand-over
-   (`TwinSpec.handover`), what the controller's adds (`heat_pump_controller_sh_extra`) and its state paths
-   (`explicit_state_paths`, `HEAT_PUMP_CONTROLLER_SH_STATE_FIELDS`). `/task/handover_example.json` is a real hand-over
-   of this component.
-4. The Python you convert:
-   - `/workspace/hisim/explicit_state_controller.py`: `i_simulate`, `i_save_state`, `i_restore_state`, `publish_forced`;
-   - `/workspace/hisim/components/more_advanced_heat_pump/controller_space_heating.py`: `HeatPumpSpaceHeatingMode`,
-     `HeatPumpSpaceHeatingControllerState`, and in the controller `initial_state`, `decide`, `mode_after_decision`,
-     `pv_mode_part_load_ratio`, `publish`, `publish_forced`, `space_heating_target_temperature_in_celsius`,
-     `conditions_on_off`, `heating_switch_temperatures_in_celsius`, `heating_is_due`,
-     `conditions_heating_cooling_off`, `summer_cooling_condition`;
-   - `/workspace/hisim/part_load.py`: `PartLoadRule.aim_temperature_in_celsius` and `validated_ratio`,
-     `StartOfStepPartLoadRule.raising_ratio`, and in `StartOfStepPartLoadControl` `store_is_wired`, `runs_fractions`,
-     `next_requested_raising_ratio`, `publish_held`, `actual_ratio`.
-
-   The rest stays Python: the configuration, `__init__` and `build()` (whose attributes the hand-over carries:
-   `mode`, `upper_temperature_offset_for_state_conditions_in_celsius`,
-   `lower_temperature_offset_for_state_conditions_in_celsius`, `set_heating_temperature_for_building_in_celsius`,
-   `space_heating_part_load.runs_part_load`; the cooling threshold is the configuration's
-   `set_cooling_threshold_outside_temperature_in_celsius`, possibly `null`), `i_prepare_simulation`, `i_doublecheck`,
-   the wiring and the KPI and cost code. The other classes of `part_load.py` belong to other controllers: leave them.
-5. `/workspace/tests/rust_twins/test_heat_pump_controller_sh.py` and `harness.py`: the tests your twin must pass.
+1. `/workspace/roadmap/rust_ideas/renovisor_rust_engine_spec.md`, D18 and §4.9: what a whole component is and how it is
+   checked.
+2. `/workspace/system_docs/rust_coding_style.md`: how Rust is written here; one Rust module per Python module with the
+   Python names, Python's operations and order, `hisim_twin::Refusal` for every error, no `unwrap`/`expect` outside
+   tests, functions of at most 100 code lines and 6 arguments, doc comments on every item.
+3. `/workspace/rust/hisim-twin/src/`: the shared crate, in particular `handover.rs` and `simulation_parameters.rs`.
+4. Your crate, `/workspace/rust/hisim-heat-pump-controller-sh/src/`: its `from_handover` and everything it reads from the hand-over.
+5. The Python you port: `/workspace/hisim/components/more_advanced_heat_pump/controller_space_heating.py`, `MoreAdvancedHeatPumpHPLibControllerSpaceHeating.__init__`, `i_prepare_simulation` and every helper they call
+   (follow them into other modules), and the configuration class.
+6. `/workspace/tests/rust_twins/test_heat_pump_controller_sh.py` and `harness.py`: the tests your crate must pass. A recorded trace is
+   now replayed **in order from the run's first timestep** on the component as built (`replay_recorded_trace`,
+   `hisim.rust_engine.trace.replay_in_order`): nothing is set from Python's state, so a wrong constructor shows at the
+   first call it changes.
 
 ## What to build
 
-The crate `/workspace/rust/hisim-heat-pump-controller-sh/` exists with its `Cargo.toml` and no source. Write its `src/`:
+Change only `/workspace/rust/hisim-heat-pump-controller-sh/` (its `src/` and, if you need them, dependencies in its `Cargo.toml`, and
+`Cargo.lock`). The Python module crate `rust/python/hisim-rust-heat-pump-controller-sh/` is written and stays. Do not change the
+shared crates, another crate, `rust/Cargo.toml`, `rust/clippy.toml` or `rust/rustfmt.toml`; the gate refuses it. If
+the shared crate lacks something, write it in your crate and say so in your report. Do not depend on pyo3.
 
-- `lib.rs` exporting **`HeatPumpControllerShTwin`** at the crate root, a type implementing `hisim_twin::Twin`. The Python
-  module crate `/workspace/rust/python/hisim-rust-heat-pump-controller-sh/` is already written (one line,
-  `python_twin!`) and builds the extension module `hisim_rust_heat_pump_controller_sh` from it.
-- One module per Python module the step uses (the guidelines, §2), a `ports.rs` with the component's ports, and unit
-  tests for what you port beyond the harness, at least the band's switch points (`heating_switch_temperatures_in_celsius`
-  with the building's floor), every case of `raising_ratio`, `pv_mode_part_load_ratio`'s three outcomes and refusals,
-  and a forced pass republishing the last free decision.
-
-You may add dependencies to `rust/hisim-heat-pump-controller-sh/Cargo.toml` (it enables serde_json's
-`float_roundtrip`, which parses the hand-over's floats exactly; keep it). Change nothing else under `rust/` but your
-two crates (and `Cargo.lock`): not the shared crates `hisim-twin` and `hisim-twin-py`, not another twin, not
-`rust/Cargo.toml`, `rust/clippy.toml` or `rust/rustfmt.toml`; the gate refuses it. If a shared crate lacks something
-you need, write it in your crate and say so in your report. Do not depend on pyo3 or call into Python.
-
-## Getting the same numbers
-
-Reproduce the Python arithmetic operation by operation, in the same order. Known traps in this code:
-
-- **The lifecycle** (`ExplicitStateController`): an unforced pass sets `state_of_last_free_pass = decide(state =
-  state_at_step_start)` and publishes it; a forced pass decides nothing and calls `publish_forced(state_of_last_free_pass)`;
-  `i_save_state` sets `state_at_step_start = state_of_last_free_pass`; `i_restore_state` does nothing. A step forced
-  from its first pass republishes the state the step before committed.
-- **The state** has six fields; the modes are ints (`COOLING = -1`, `OFF = 0`, `HEATING = 1`), the rest floats. The
-  initial state is OFF, 0.0, 0.0, OFF, 1.0, 0.0 (both references). `get_state` returns all twelve paths,
-  `state_at_step_start.<field>` and `state_of_last_free_pass.<field>`, with the kinds of `state_types`; `set_state`
-  sets one path (the replay may set only the `state_at_step_start` ones).
-- **`decide`, in this order**: read the buffer temperature, the supply temperature and the modifier; the mode after
-  one decision with the modifier, then without it (`storage_temperature_modifier = 0.0`, from `mode_without_raise`);
-  the target `supply + modifier + 0.5 * upper_offset` (left to right); the requested ratio
-  (`next_requested_raising_ratio`, the device runs when the mode is HEATING); the own ratio (the state's
-  `part_load_ratio_without_raise_sh` when the mode without the raise is HEATING, else 0.0); the full-load electricity;
-  in HEATING `pv_mode_part_load_ratio`; the target without the raise `supply + 0.0 + 0.5 * upper_offset`; the ratio
-  without the raise (`next_requested_raising_ratio` with the device running, at that target); the own need `own_ratio
-  * full_load`. Every input is read through its port; an unconnected one reads 0.0.
-- **The heating season** is on when the input is `> 0.5`. **The band**: `switch_on = py_max(supply - lower,
-  building_set)`, `switch_off = py_max(supply, switch_on) + upper`, both plus the modifier. Mode 1 ends heating at
-  `water > switch_off` (strictly) or out of season and starts it at `water < switch_on` in season; mode 2 ends heating
-  at `water >= switch_off`, ends cooling at `water <= supply - lower` or when cooling is off, starts heating as mode 1,
-  else starts cooling at `water > supply + upper` when cooling is on. Mode 2 asks `summer_cooling_condition` in every
-  decision (with and without the raise): no threshold is on, a day above it on, below it off, and a day equal to it (or
-  NaN) is a `ValueError`.
-- **The part-load rule** runs fractions only when `space_heating_part_load.runs_part_load` is true **and** both
-  end-temperature inputs are connected (`connected_inputs` of the hand-over); otherwise a running device asks for 1.0.
-  `raising_ratio`'s cases are taken in order, the first deciding; `aim = target + 0.05 / 2.0`; the result is
-  `py_min(1.0, py_max(0.0, actual * needed / rise))`; the requested ratio is then `py_min(ratio, 1.0)` (the budget).
-- **The actual ratio** is validated twice when the rule runs (`actual_ratio()`, then inside `raising_ratio`), each
-  outside [0, 1] or NaN a `ValueError`; the first message names the input by the hand-over's
-  `actual_ratio_input_fullname`: `"<fullname> (actual ratio): a part-load ratio is a fraction from 0 to 1, not
-  <repr>."`. The ratio without the raise runs the rule with the device running, so an invalid actual ratio is refused
-  even while the controller is off.
-- **PV mode**: validate both ratios, refuse a negative target, return the raised ratio for a target of exactly 0.0,
-  refuse a target with a full load `<= 0.0`, else `py_max(own, py_min(target / full_load, raised))`.
-- **`publish`** sets all four outputs (the mode as a float). **`publish_forced`** publishes, then, when the rule runs
-  fractions, overwrites `RequestedPartLoadRatioSh` with the validated actual ratio of this pass.
-- **Refusals** are `ValueError`; the harness compares the class name, the replay the outputs.
-
-**What passes:** every case of the harness and every recorded call within relative 1e-9 / absolute 1e-12 (nothing in
-this step needs more than `+ - * /`, comparisons, `min`/`max`, so expect bit-identical), and full-year runs of the four
-heat-pump golden setups in mixed mode whose KPIs match the committed goldens at the same tolerance.
-
-**The harness's quality bar** (protocol §4.4): under the `python` case it covers 100 of the 103 lines and 43 of the 46
-branches of this step code (96.0 % combined, 93.5 % of the branches). What it does not reach cannot be reached: a
-control mode other than 1 or 2 (refused by `build()`), a missing target output (this controller always has one),
-cooling under mode 1, and the base class's `publish_forced`, which this controller overrides.
+- `from_handover` builds the component from `config`, `handover.parameters()?` and the ports alone. The gate refuses
+  a crate whose source still reads `attributes`, `state_types`, `state_paths`, `extra` or `check_state_kinds`.
+- One Rust module per Python module, as the crate has it: the construction goes where its Python is (a configuration
+  module if the configuration class does work, the component's module for `__init__`).
+- Unit tests of what the harness does not show: the derived values of at least two configurations against the values
+  Python computes for them (compute them with the Python code, `python -c ...`, and write them into the test), and
+  every refusal of a configuration. Build the tests' hand-overs from `/task/handover_example.json`'s shape.
 
 ## How to build and check
 
@@ -140,26 +86,25 @@ cargo test --workspace
 pip install --user --force-reinstall --no-deps /tmp/wheels/hisim_rust_heat_pump_controller_sh-*.whl
 cd /workspace
 
-# the harness, your twin's cases only (without HISIM_TWIN_IMPLEMENTATIONS every case also runs as python and standin)
+# the harness, your crate's cases, with the visible traces replayed in order
 HISIM_TWIN_IMPLEMENTATIONS=rust HISIM_TWIN_REQUIRED=1 HISIM_TWIN_TRACES=/task/traces \
     python -m pytest -p no:cacheprovider -q -n 8 tests/rust_twins/test_heat_pump_controller_sh.py
 
-# replay a recorded week call by call and see the first calls that disagree
-python -m hisim.rust_engine replay /task/traces/hp_jan_week_900.jsonl.gz --twin hisim_rust_heat_pump_controller_sh \
-    --rel-tol 0 --abs-tol 0
-
-# a full year of a real household in mixed mode against its golden (about 1 minute)
-HISIM_TWINS=heat_pump_controller_sh python scripts/golden_check.py \
-    --pairs household_heatpump_building_sizer:full_year_900s --mode yaml --results-root /tmp/golden
+# a full year of a real household in mixed mode against its golden (about a minute)
+HISIM_TWINS=heat_pump_controller_sh python scripts/golden_check.py --pairs household_heatpump_building_sizer:full_year_900s \
+    --mode yaml --results-root /tmp/golden
 ```
 
-The visible traces are a January week at 900 s (part load, forced passes, PV mode), two January days at 60 s and a
-June week at 900 s outside the heating season. The harness prints, for a disagreeing case, the step, its inputs and
-every output that differs. A replay prints the first disagreeing calls with the recorded and the twin's values.
-Iterate until all pass and clippy is clean.
+A failing trace case names the first calls whose outputs differ; the first is where your component and Python part.
+To see what Python computes in its constructor, build the component from a hand-over's configuration:
+`hisim.rust_engine.standin.component_from_handover(handover)` returns the Python component built from it.
+
+**What passes:** every case of the harness, the visible and the held-out traces replayed in order within relative 1e-9
+/ absolute 1e-12 (bit-identical is expected), full-year runs of four golden setups with this component in mixed mode
+at 900 s and 60 s against their goldens, clippy clean, and no read of Python's internals.
 
 ## When you are done
 
-Finish with a short report: the crate's modules and which Python module each mirrors; the last results of the checks
-above (harness cases passed, replayed calls bit-identical and within tolerance); anything you could not make
-identical and why; anything the guidelines or the shared crates made hard, missed or got wrong; and the clippy result.
+Finish with a short report: what the constructor now derives and from which Python it is ported; the last results of
+the checks above; anything you could not make identical and why; anything the guidelines or `hisim-twin` made hard,
+missed or got wrong; and the clippy result.

@@ -556,11 +556,15 @@ fn every_twin_is_registered_under_its_python_name() {
             "dhw_storage",
             "electricity_meter",
             "ems",
+            "heat_distribution",
             "heat_pump",
             "heat_pump_controller_dhw",
             "heat_pump_controller_sh",
+            "heating_curve",
             "hot_water_storage",
             "pv_system",
+            "utsp_connector",
+            "weather",
         ]
     );
 }

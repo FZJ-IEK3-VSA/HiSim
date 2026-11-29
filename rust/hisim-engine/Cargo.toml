@@ -15,11 +15,15 @@ hisim-building = { path = "../hisim-building" }
 hisim-dhw-storage = { path = "../hisim-dhw-storage" }
 hisim-electricity-meter = { path = "../hisim-electricity-meter" }
 hisim-ems = { path = "../hisim-ems" }
+hisim-heat-distribution = { path = "../hisim-heat-distribution" }
 hisim-heat-pump = { path = "../hisim-heat-pump" }
 hisim-heat-pump-controller-dhw = { path = "../hisim-heat-pump-controller-dhw" }
 hisim-heat-pump-controller-sh = { path = "../hisim-heat-pump-controller-sh" }
+hisim-heating-curve = { path = "../hisim-heating-curve" }
 hisim-hot-water-storage = { path = "../hisim-hot-water-storage" }
 hisim-pv-system = { path = "../hisim-pv-system" }
+hisim-utsp-connector = { path = "../hisim-utsp-connector" }
+hisim-weather = { path = "../hisim-weather" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
 

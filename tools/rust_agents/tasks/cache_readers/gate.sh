@@ -36,11 +36,17 @@ cargo test --workspace --quiet > /logs/gate_cargo_test.txt 2>&1 || { tail -30 /l
 echo "GATE ok: cargo test ($(grep -c '^test result: ok' /logs/gate_cargo_test.txt) test binaries)"
 (cd python/hisim-rust-cache && maturin build --release --quiet --out /tmp/gate-wheels) || fail "maturin build"
 python -m pip install --quiet --no-deps --target /tmp/gate-site /tmp/gate-wheels/hisim_rust_cache-*.whl || fail "wheel install"
-export PYTHONPATH="/tmp/gate-site:/workspace"
+# The golden cases build setups, and a build needs a writable cache directory: the suite clears HISIM_CACHE_*
+# (tests/conftest.py), so a build uses the default hisim/inputs/cache, which the read-only checkout cannot hold. The
+# tests run in a writable copy whose default cache is the persistent, warm cache volume.
+WORKSPACE=/tmp/gate-workspace
+rm -rf "$WORKSPACE" && cp -a /workspace/. "$WORKSPACE"/ || fail "cannot copy the checkout"
+mkdir -p /home/agent/hisim-cache && ln -sfn /home/agent/hisim-cache "$WORKSPACE/hisim/inputs/cache" || fail "no cache"
+export PYTHONPATH="/tmp/gate-site:$WORKSPACE"
 python -c "import hisim_rust_cache" || fail "the module does not import"
 echo "GATE ok: wheel built and imported"
 
-cd /workspace || fail "no workspace"
+cd "$WORKSPACE" || fail "no workspace"
 export HISIM_CACHE_READERS_REQUIRED=1 HISIM_CACHE_READERS_IMPLEMENTATIONS=rust
 python -m pytest -p no:cacheprovider -q -n 8 -rfE tests/test_rust_cache_readers.py > /logs/gate_tests.txt 2>&1
 summary=$(tail -1 /logs/gate_tests.txt)

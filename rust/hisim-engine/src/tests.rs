@@ -557,6 +557,7 @@ fn every_twin_is_registered_under_its_python_name() {
             "electricity_meter",
             "ems",
             "heat_distribution",
+            "heat_distribution_controller",
             "heat_pump",
             "heat_pump_controller_dhw",
             "heat_pump_controller_sh",

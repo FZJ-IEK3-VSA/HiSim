@@ -16,6 +16,7 @@ hisim-dhw-storage = { path = "../hisim-dhw-storage" }
 hisim-electricity-meter = { path = "../hisim-electricity-meter" }
 hisim-ems = { path = "../hisim-ems" }
 hisim-heat-distribution = { path = "../hisim-heat-distribution" }
+hisim-heat-distribution-controller = { path = "../hisim-heat-distribution-controller" }
 hisim-heat-pump = { path = "../hisim-heat-pump" }
 hisim-heat-pump-controller-dhw = { path = "../hisim-heat-pump-controller-dhw" }
 hisim-heat-pump-controller-sh = { path = "../hisim-heat-pump-controller-sh" }

@@ -71,6 +71,7 @@ dependencies = [
  "hisim-electricity-meter",
  "hisim-ems",
  "hisim-heat-distribution",
+ "hisim-heat-distribution-controller",
  "hisim-heat-pump",
  "hisim-heat-pump-controller-dhw",
  "hisim-heat-pump-controller-sh",

@@ -13,6 +13,7 @@ use hisim_dhw_storage::DhwStorageTwin;
 use hisim_electricity_meter::ElectricityMeterTwin;
 use hisim_ems::EmsTwin;
 use hisim_heat_distribution::HeatDistributionTwin;
+use hisim_heat_distribution_controller::HeatDistributionControllerTwin;
 use hisim_heat_pump::HeatPumpTwin;
 use hisim_heat_pump_controller_dhw::HeatPumpControllerDhwTwin;
 use hisim_heat_pump_controller_sh::HeatPumpControllerShTwin;
@@ -64,7 +65,7 @@ pub struct TwinRegistry {
 impl TwinRegistry {
     /// The registry of every twin this loop runs natively, under the names `hisim.rust_engine.twins.TWINS` gives
     /// them: the weather, the occupancy, the heat pump and its two controllers, the heating curve, the heat
-    /// distribution system, the building, the hot-water tank, the space-heating buffer, the energy manager, the
+    /// distribution system and its controller, the building, the hot-water tank, the space-heating buffer, the energy manager, the
     /// electricity meter, the battery and the PV system.
     pub fn standard() -> Self {
         let mut constructors: BTreeMap<&'static str, TwinConstructor> = BTreeMap::new();
@@ -74,6 +75,7 @@ impl TwinRegistry {
         constructors.insert("electricity_meter", construct::<ElectricityMeterTwin>);
         constructors.insert("ems", construct::<EmsTwin>);
         constructors.insert("heat_distribution", construct::<HeatDistributionTwin>);
+        constructors.insert("heat_distribution_controller", construct::<HeatDistributionControllerTwin>);
         constructors.insert("heat_pump", construct::<HeatPumpTwin>);
         constructors.insert("heat_pump_controller_dhw", construct::<HeatPumpControllerDhwTwin>);
         constructors.insert("heat_pump_controller_sh", construct::<HeatPumpControllerShTwin>);

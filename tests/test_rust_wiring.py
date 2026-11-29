@@ -103,6 +103,8 @@ def built_golden(setup: str, seconds_per_timestep: int, directory: Path) -> Tupl
         parameters = SimulationParameters.full_year(year=2021, seconds_per_timestep=seconds_per_timestep)
         parameters.result_directory = str(results)
         simulator = build_energy_system(f"energy_systems/{setup}.energy_system.yaml", parameters, assembly_resolver=None).simulator
+        # The inputs resolve to the outputs they read when the simulator connects them, first thing of a run
+        simulator.connect_all_components()
         return wired_system.wired_system_of(simulator), wired_system.loop_plan_of(simulator)
 
 

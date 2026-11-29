@@ -1,7 +1,8 @@
 //! The Python module `hisim_rust_wiring`: a thin PyO3 wrapper over the plain functions of `hisim_wiring`.
 //!
 //! `tests/test_rust_wiring.py` calls it: `loop_plan(wired_system_json) -> plan_json` and
-//! `evaluation_positions(kinds, sources) -> (positions, physics_cycles, l2_cycles)`. A refusal is a Python
+//! `evaluation_positions(kinds, sources) -> (positions, physics_cycles, l2_cycles)`; `tests/test_rust_wiring_plan.py`
+//! calls `wiring_plan(constructed_system_json) -> plan_json`. A refusal is a Python
 //! `ValueError` whose message starts with the Python exception class's name and a colon.
 
 use pyo3::exceptions::PyValueError;
@@ -31,10 +32,18 @@ fn evaluation_positions(
     Ok((order.positions, order.physics_cycles, order.l2_cycles))
 }
 
+/// The wires an energy-system file plans to, from its constructed system (`hisim.rust_engine.constructed_system`), both
+/// as JSON text.
+#[pyfunction]
+fn wiring_plan(constructed_system_json: &str) -> PyResult<String> {
+    hisim_wiring::wiring_plan_json(constructed_system_json).map_err(to_py_error)
+}
+
 /// The Python module.
 #[pymodule]
 fn hisim_rust_wiring(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(loop_plan, module)?)?;
     module.add_function(wrap_pyfunction!(evaluation_positions, module)?)?;
+    module.add_function(wrap_pyfunction!(wiring_plan, module)?)?;
     Ok(())
 }

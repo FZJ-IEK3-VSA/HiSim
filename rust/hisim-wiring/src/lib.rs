@@ -12,7 +12,9 @@
 //! - [`simulator`]: `Simulator.evaluation_positions`, `evaluation_order_of` and the loop's limits;
 //! - [`component_wrapper`]: `ComponentWrapper.register_component_outputs`, the slots;
 //! - [`wired_system`]: the wired system's JSON and `plan_from_wired_system`;
-//! - [`reference_loop`]: `LoopPlan` and `ComponentPlan`.
+//! - [`reference_loop`]: `LoopPlan` and `ComponentPlan`;
+//! - [`wiring`]: the wires an energy-system file plans to, from its constructed system
+//!   (`hisim/rust_engine/constructed_system.py`).
 
 use std::collections::BTreeSet;
 
@@ -24,12 +26,14 @@ pub mod evaluation_order;
 pub mod reference_loop;
 pub mod simulator;
 pub mod wired_system;
+pub mod wiring;
 
 pub use component::{Kind, CONVERGENCE_THRESHOLD};
 pub use evaluation_order::EvaluationOrder;
 pub use reference_loop::{ComponentPlan, LoopPlan};
 pub use simulator::{FORCED_CONVERGENCE_AFTER_PASSES, MAXIMUM_PASSES_PER_60_S_OF_STEP_LENGTH};
 pub use wired_system::{WiredComponent, WiredInput, WiredOutput, WiredSource, WiredSystem};
+pub use wiring::wiring_plan_json;
 
 /// `wired_system.loop_plan_of`: the loop plan of a wired system's JSON, as JSON.
 ///

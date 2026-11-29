@@ -277,3 +277,9 @@ is the warm cache volume: the suite clears `HISIM_CACHE_*`, and a golden build n
 minute profiles) read into its five series: the minutes on standard time with the spring hour dropped and the autumn
 hour twice, the window, the averaging with Python 3.11's `sum`, the sum over households. Its reference
 `occupancy_series` calls the component's own methods; its gate runs the same harness, the earlier readers included.
+`tasks/wiring_planner/` adds to `rust/hisim-wiring` the planner of an energy-system file's wires (bare items, explicit
+wires, aggregator feeds and the ports they grow) from the constructed system `hisim/rust_engine/constructed_system.py`
+exports, ending in the wired system the loop plan is computed from. Its reference runs Python's real `WiringPlanner`
+over proxy components rebuilt from the JSON alone; its gate runs `tests/test_rust_wiring_plan.py` (the 23 golden
+setups against the real planner and the connected simulator, systems generated from five committed constructed
+systems) and `tests/test_rust_wiring.py`.

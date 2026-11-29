@@ -15,25 +15,45 @@
 //! - [`reference_loop`]: `LoopPlan` and `ComponentPlan`;
 //! - [`wiring`]: the wires an energy-system file plans to, from its constructed system
 //!   (`hisim/rust_engine/constructed_system.py`).
+//!
+//! The wiring planner adds one module per Python module of the energy-system package it mirrors:
+//! - [`constructed_system`] holds the constructed system's JSON, its proxies and `wired_system_from`;
+//! - [`channels`] holds `FeedRequest` and `TagDecoder`;
+//! - [`config_channels`] holds the channels, the resolved connections and the derived port-name templates;
+//! - [`channel_matching`] holds most-specific subset matching and the checks against a channel;
+//! - [`feed_resolution`] holds `DynamicConnectionResolver`;
+//! - [`dispatch_signals`] and [`aggregator_ports`] hold the checks an aggregator's batch passes;
+//! - [`dynamic_component`] grows the aggregators' ports;
+//! - [`names`] holds `NameSyntax.port_name_part`.
 
 use std::collections::BTreeSet;
 
 use hisim_twin::Refusal;
 
+pub mod aggregator_ports;
+pub mod channel_matching;
+pub mod channels;
 pub mod component;
 pub mod component_wrapper;
+pub mod config_channels;
+pub mod constructed_system;
+pub mod dispatch_signals;
+pub mod dynamic_component;
 pub mod evaluation_order;
+pub mod feed_resolution;
+pub mod names;
 pub mod reference_loop;
 pub mod simulator;
 pub mod wired_system;
 pub mod wiring;
 
 pub use component::{Kind, CONVERGENCE_THRESHOLD};
+pub use constructed_system::ConstructedSystem;
 pub use evaluation_order::EvaluationOrder;
 pub use reference_loop::{ComponentPlan, LoopPlan};
 pub use simulator::{FORCED_CONVERGENCE_AFTER_PASSES, MAXIMUM_PASSES_PER_60_S_OF_STEP_LENGTH};
 pub use wired_system::{WiredComponent, WiredInput, WiredOutput, WiredSource, WiredSystem};
-pub use wiring::wiring_plan_json;
+pub use wiring::{wiring_plan_json, PlannedWire, WiringPlan, WiringPlanner};
 
 /// `wired_system.loop_plan_of`: the loop plan of a wired system's JSON, as JSON.
 ///

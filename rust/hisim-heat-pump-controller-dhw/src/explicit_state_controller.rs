@@ -8,8 +8,10 @@
 //! [`ControllerLogic::publish`] only; [`ControllerLogic::publish_forced`] has the base class's default, which
 //! publishes.
 //!
-//! The records are listed and set by dotted path through [`StateRecord`], so a trace's snapshot of both references
-//! compares with Python's. This module is the hot-water controller's copy: the space-heating controller has its own.
+//! `__init__` is [`ExplicitStateController::new`]: both references begin at the record the whole component derives
+//! from its configuration, not from a prepared snapshot. The records are listed and set by dotted path through
+//! [`StateRecord`], so `get_state` and `set_state` stay comparable with Python's for debugging. This module is the
+//! hot-water controller's copy: the space-heating controller has its own.
 
 use hisim_twin::{Outputs, Refusal, StateRecord, StateValue, Step};
 

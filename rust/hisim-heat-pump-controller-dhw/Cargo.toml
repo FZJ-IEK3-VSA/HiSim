@@ -2,7 +2,7 @@
 name = "hisim-heat-pump-controller-dhw"
 version = "0.1.0"
 edition = "2021"
-description = "HiSim's the hplib heat pump's hot-water controller (MoreAdvancedHeatPumpHPLibControllerDHW) as a plain Rust twin of its Python step"
+description = "HiSim's hplib heat pump's hot-water controller (MoreAdvancedHeatPumpHPLibControllerDHW) as a whole plain-Rust component built from its configuration"
 license = "BSD-3-Clause"
 
 [lib]

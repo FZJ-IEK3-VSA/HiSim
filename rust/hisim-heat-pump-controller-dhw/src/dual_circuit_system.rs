@@ -1,12 +1,15 @@
-//! `HotWaterPriorityTimer` and `HotWaterPriorityLimit.decide` of
+//! `HotWaterPriorityTimer`, `HotWaterPriorityLimit.decide` and `HotWaterPriorityLimit.require_valid_times` of
 //! `hisim/components/dual_circuit_system.py`, the hot-water priority limit the DHW controller calls.
 //!
 //! The other classes of that Python module belong to other components and are not mirrored here. The timer is a
 //! frozen dataclass nested in the controller's state record, so its three fields appear in the snapshot under
 //! `hot_water_priority_timer.`. `decide` holds no state between calls: it takes the timer at the start of a step and
-//! returns whether the charge runs in this step plus the timer at the step's end.
+//! returns whether the charge runs in this step plus the timer at the step's end. `require_valid_times` is the
+//! configuration check the DHW controller's `__post_init__` calls. The whole component builds its idle timer from
+//! the dataclass's defaults itself; the record declares the Python dataclass's kinds for `get_state` and `set_state`.
 
-use hisim_twin::numbers::py_max;
+use hisim_twin::numbers::{py_float_repr, py_max};
+use hisim_twin::Refusal;
 
 hisim_twin::state_record! {
     /// `HotWaterPriorityTimer`: where a hot-water charge stands against its maximum priority time, in s.
@@ -47,10 +50,48 @@ pub struct PriorityLimitRequest {
     pub seconds_per_timestep: f64,
 }
 
+/// The keyword-only values of `HotWaterPriorityLimit.require_valid_times`.
+#[derive(Debug, Clone, Copy)]
+pub struct PriorityTimesRequest {
+    /// How long a charge has priority before it is interrupted, in s; 0 switches the limit off.
+    pub maximum_priority_time_in_seconds: f64,
+    /// How long space heating has the heat pump after an interruption, in s.
+    pub space_heating_interval_in_seconds: f64,
+    /// Which controller's configuration is checked, for the refusal's message.
+    pub controller_description: &'static str,
+}
+
 /// `HotWaterPriorityLimit`: the maximum time a hot-water charge has priority over space heating.
 pub struct HotWaterPriorityLimit;
 
 impl HotWaterPriorityLimit {
+    /// `HotWaterPriorityLimit.require_valid_times`: refuse a negative maximum priority time, a non-finite time,
+    /// or a limit whose space-heating interval is not above 0 s.
+    ///
+    /// A maximum time of 0 s switches the limit off, so it needs no interval. Python's `not interval > 0.0`
+    /// refuses a NaN interval; an equivalent-looking `interval <= 0.0` would let it through.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal naming both configured times.
+    #[allow(clippy::neg_cmp_op_on_partial_ord)] // Python's `not interval > 0.0` refuses a NaN interval; `<=` would not
+    pub fn require_valid_times(request: &PriorityTimesRequest) -> Result<(), Refusal> {
+        let maximum = request.maximum_priority_time_in_seconds;
+        let interval = request.space_heating_interval_in_seconds;
+        let finite = maximum.is_finite() && interval.is_finite();
+        let limit_without_interval = maximum > 0.0 && !(interval > 0.0);
+        if !finite || maximum < 0.0 || limit_without_interval {
+            return Err(Refusal::value_error(format!(
+                "{} needs maximum_hot_water_priority_time_in_seconds of at least 0 s (0 means \
+                 no limit) and, with a limit, space_heating_interval_after_hot_water_priority_in_seconds above 0 s, \
+                 got {} s and {} s.",
+                request.controller_description,
+                py_float_repr(maximum),
+                py_float_repr(interval)
+            )));
+        }
+        Ok(())
+    }
+
     /// Return whether the charge runs in this step, and the timer at the step's end.
     ///
     /// The first rule that applies wins: a limit switched off or no charge requested gives the requested decision and
@@ -98,6 +139,15 @@ mod tests {
     use hisim_twin::StateRecord;
 
     use super::*;
+
+    /// The configuration check as the DHW controller calls it, for recorded valid and invalid times.
+    fn times(maximum_priority_time_in_seconds: f64, space_heating_interval_in_seconds: f64) -> PriorityTimesRequest {
+        PriorityTimesRequest {
+            maximum_priority_time_in_seconds,
+            space_heating_interval_in_seconds,
+            controller_description: "The heat pump's hot-water controller",
+        }
+    }
 
     /// The timer of a charge that has had priority for 900 s and an interval that ran for one step.
     fn running_timer() -> HotWaterPriorityTimer {
@@ -214,5 +264,51 @@ mod tests {
         assert_eq!(entries.len(), 3);
         assert_eq!(entries[0].0, "state_at_step_start.hot_water_priority_timer.charge_time_in_seconds");
         assert_eq!(entries[2].0, "state_at_step_start.hot_water_priority_timer.charge_interrupted");
+    }
+
+    /// A switched-off limit needs no interval; a positive maximum needs a positive interval.
+    #[test]
+    fn the_priority_times_accept_the_boundaries() {
+        for (maximum, interval) in [(900.0, 900.0), (0.0, 900.0), (0.0, 0.0), (900.0, 60.0)] {
+            assert!(
+                HotWaterPriorityLimit::require_valid_times(&times(maximum, interval)).is_ok(),
+                "{maximum}/{interval}"
+            );
+        }
+    }
+
+    /// Every branch of `require_valid_times` refuses with Python's class and message, non-finite values included.
+    #[test]
+    fn every_invalid_pair_of_priority_times_is_refused() {
+        let cases: &[(f64, f64, &str)] = &[
+            (-1.0, 900.0, "-1.0 s and 900.0 s"),
+            (f64::NAN, 900.0, "nan s and 900.0 s"),
+            (f64::INFINITY, 900.0, "inf s and 900.0 s"),
+            (f64::NEG_INFINITY, 900.0, "-inf s and 900.0 s"),
+            (900.0, 0.0, "900.0 s and 0.0 s"),
+            (900.0, -60.0, "900.0 s and -60.0 s"),
+            (900.0, f64::NAN, "900.0 s and nan s"),
+            (900.0, f64::INFINITY, "900.0 s and inf s"),
+            (0.0, f64::NAN, "0.0 s and nan s"),
+        ];
+        for (maximum, interval, values) in cases {
+            let refusal = HotWaterPriorityLimit::require_valid_times(&times(*maximum, *interval))
+                .expect_err("an invalid time is refused");
+            assert_eq!(refusal.class_name, "ValueError", "{maximum}/{interval}");
+            assert!(refusal.message.contains("maximum_hot_water_priority_time_in_seconds"), "{refusal}");
+            assert!(refusal.message.contains(values), "{refusal}");
+        }
+    }
+
+    /// The exact Python message of one refusal, recorded with `HotWaterPriorityLimit.require_valid_times`.
+    #[test]
+    fn the_priority_times_refusal_keeps_pythons_message() {
+        let refusal = HotWaterPriorityLimit::require_valid_times(&times(-1.0, 900.0)).expect_err("a negative maximum");
+        assert_eq!(
+            refusal.message,
+            "The heat pump's hot-water controller needs maximum_hot_water_priority_time_in_seconds of at least 0 s (0 \
+             means no limit) and, with a limit, space_heating_interval_after_hot_water_priority_in_seconds above 0 s, \
+             got -1.0 s and 900.0 s."
+        );
     }
 }

@@ -1,5 +1,11 @@
-//! `HeatingCurveController`'s step in `hisim/components/heating_curve.py`: one day's supply temperature set point
-//! and heating season, and the stateless component's lifecycle.
+//! `HeatingCurveController` of `hisim/components/heating_curve.py`: its construction, one day's supply temperature
+//! set point and heating season, and the stateless component's lifecycle.
+//!
+//! [`HeatingCurveTwin::from_handover`] builds the whole component from the realized configuration, the run's
+//! simulation parameters and its ports. It mirrors `__init__`: `EmitterDesign.for_type` picks the design point from
+//! the emitter type, the three temperatures are read as `float(concrete(...))`, each is checked finite in the order
+//! Python uses, and the design day must be colder than the room. `StatelessComponent.i_prepare_simulation` is a
+//! no-op and `get_state`/`set_state` stay for debugging, since the curve holds no state.
 //!
 //! The step reads the day's mean outside temperature and the energy manager's raise of the room set temperature,
 //! then publishes the supply temperature of the heating curve and whether the day belongs to the heating season.
@@ -11,24 +17,43 @@
 //! Python's operations are kept in their order and Python's comparisons keep their spelling. In particular the two
 //! refusals are negations, `not raised > design_day` and `not load_fraction >= 0.0`, so a NaN in either operand is
 //! refused as Python refuses it. The power is Python's float `**`, the C library's `pow`, as Rust's `powf` is.
-//! `EmitterDesign.for_type`, the configuration, its sizing laws and `__init__` with its checks stay Python: the twin
-//! reads the resolved values of the hand-over's attributes as given.
 
 use hisim_twin::numbers::{py_float_repr, py_max};
-use hisim_twin::{Handover, InputPort, Outputs, Refusal, StateValue, Step, Twin};
+use hisim_twin::{Handover, InputPort, Outputs, Refusal, SimulationParameters, StateValue, Step, Twin};
 
+use crate::config::{
+    HeatDistributionSystemType, HeatingCurveControllerConfig, DESIGN_DAY_FIELD, ROOM_FIELD, THRESHOLD_FIELD,
+};
 use crate::ports::{HeatingCurveInputs, HeatingCurveOutputs};
 
 /// `HeatingCurveController.MINIMAL_COOLING_SUPPLY_TEMPERATURE_IN_CELSIUS`: the lowest supply temperature in the
 /// cooling case, in °C. Colder water would let the room air condense on a floor heating.
 pub const MINIMAL_COOLING_SUPPLY_TEMPERATURE_IN_CELSIUS: f64 = 19.0;
 
+/// `EmitterDesign.for_type`: a floor heating's maximal supply temperature on the design day, in °C.
+const FLOORHEATING_SUPPLY_IN_CELSIUS: f64 = 35.0;
+/// `EmitterDesign.for_type`: a floor heating's maximal return temperature on the design day, in °C.
+const FLOORHEATING_RETURN_IN_CELSIUS: f64 = 28.0;
+/// `EmitterDesign.for_type`: a floor heating's emitter exponent, dimensionless.
+const FLOORHEATING_EXPONENT: f64 = 1.1;
+/// `EmitterDesign.for_type`: a low-temperature radiator's maximal supply temperature on the design day, in °C.
+const LOW_TEMPERATURE_RADIATOR_SUPPLY_IN_CELSIUS: f64 = 55.0;
+/// `EmitterDesign.for_type`: a low-temperature radiator's maximal return temperature on the design day, in °C.
+const LOW_TEMPERATURE_RADIATOR_RETURN_IN_CELSIUS: f64 = 45.0;
+/// `EmitterDesign.for_type`: a low-temperature radiator's emitter exponent, dimensionless.
+const LOW_TEMPERATURE_RADIATOR_EXPONENT: f64 = 1.2;
+/// `EmitterDesign.for_type`: a radiator's maximal supply temperature on the design day, in °C.
+const RADIATOR_SUPPLY_IN_CELSIUS: f64 = 70.0;
+/// `EmitterDesign.for_type`: a radiator's maximal return temperature on the design day, in °C.
+const RADIATOR_RETURN_IN_CELSIUS: f64 = 55.0;
+/// `EmitterDesign.for_type`: a radiator's emitter exponent, dimensionless.
+const RADIATOR_EXPONENT: f64 = 1.3;
+
 /// `EmitterDesign`: the design point of an emitter type, the temperatures it runs at on the coldest day and the
 /// exponent of its heat output over the temperature difference to the room.
 ///
 /// The emitter hands the circuit's heat to the room: a floor heating or a radiator. `EmitterDesign.for_type` picks
-/// these three values from the emitter type and stays Python; the twin reads the resolved design point from the
-/// hand-over's attributes.
+/// these three values from the emitter type in `__init__`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EmitterDesign {
     /// The supply temperature on the design day, in °C.
@@ -40,22 +65,30 @@ pub struct EmitterDesign {
 }
 
 impl EmitterDesign {
-    /// Read the emitter's resolved design point from the hand-over's `emitter_design.*` attributes.
+    /// `EmitterDesign.for_type`: return the design point of an emitter type.
     ///
-    /// The attributes hold the values `__init__` computed through `for_type`, so the twin needs neither the emitter
-    /// type nor its table. A `null` is strict JSON's spelling of a NaN, as `Fields::f64_or_nan` reads it.
-    ///
-    /// # Errors
-    /// A `ValueError` refusal if the hand-over lacks one of the three fields or holds a non-number there.
-    pub fn from_attributes(handover: &Handover) -> Result<Self, Refusal> {
-        let attributes = &handover.attributes;
-        Ok(Self {
-            maximal_supply_temperature_in_celsius: attributes
-                .f64_or_nan("emitter_design.maximal_supply_temperature_in_celsius")?,
-            maximal_return_temperature_in_celsius: attributes
-                .f64_or_nan("emitter_design.maximal_return_temperature_in_celsius")?,
-            exponent: attributes.f64_or_nan("emitter_design.exponent")?,
-        })
+    /// The values are the ones of the hplib heating-system table Python's match uses: floor heating 35/28 °C with
+    /// exponent 1.1, low-temperature radiators 55/45 °C with 1.2, radiators 70/55 °C with 1.3. Rust's enum is
+    /// closed, so Python's `assert_never` branch has no counterpart; an unknown wire name is refused as a
+    /// `ValueError` by [`HeatDistributionSystemType::from_wire`].
+    pub fn for_type(heat_distribution_system_type: HeatDistributionSystemType) -> Self {
+        match heat_distribution_system_type {
+            HeatDistributionSystemType::FloorHeating => Self {
+                maximal_supply_temperature_in_celsius: FLOORHEATING_SUPPLY_IN_CELSIUS,
+                maximal_return_temperature_in_celsius: FLOORHEATING_RETURN_IN_CELSIUS,
+                exponent: FLOORHEATING_EXPONENT,
+            },
+            HeatDistributionSystemType::LowTemperatureRadiator => Self {
+                maximal_supply_temperature_in_celsius: LOW_TEMPERATURE_RADIATOR_SUPPLY_IN_CELSIUS,
+                maximal_return_temperature_in_celsius: LOW_TEMPERATURE_RADIATOR_RETURN_IN_CELSIUS,
+                exponent: LOW_TEMPERATURE_RADIATOR_EXPONENT,
+            },
+            HeatDistributionSystemType::Radiator => Self {
+                maximal_supply_temperature_in_celsius: RADIATOR_SUPPLY_IN_CELSIUS,
+                maximal_return_temperature_in_celsius: RADIATOR_RETURN_IN_CELSIUS,
+                exponent: RADIATOR_EXPONENT,
+            },
+        }
     }
 }
 
@@ -165,41 +198,114 @@ fn input_value(port: InputPort, inputs: &[f64]) -> f64 {
     }
 }
 
-/// `HeatingCurveController.i_simulate`, `i_save_state` and `i_restore_state` as a [`Twin`].
+/// `HeatingCurveController.__init__`: refuse a threshold, design day or room set temperature that is not finite.
+///
+/// `math.isfinite` is used in Python's order: threshold, design day, room. A strict-JSON `null` reaches this check
+/// as a NaN, so a configuration that Python's constructor would decline is not silently defaulted in Rust.
+///
+/// # Errors
+/// A `ValueError` refusal naming the first field that is NaN or infinite.
+fn check_temperatures_are_finite(threshold: f64, design_day: f64, room: f64) -> Result<(), Refusal> {
+    for (field_name, temperature_in_celsius) in
+        [(THRESHOLD_FIELD, threshold), (DESIGN_DAY_FIELD, design_day), (ROOM_FIELD, room)]
+    {
+        if !temperature_in_celsius.is_finite() {
+            return Err(Refusal::value_error(format!(
+                "The heating curve's {field_name} must be a finite temperature in °C, got {}.",
+                py_float_repr(temperature_in_celsius)
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// `HeatingCurveController.__init__`: refuse a design day that is not colder than the room the curve heats.
+///
+/// The finite-temperature check has run first, so Python's exact `>=` comparison has no NaN here.
+///
+/// # Errors
+/// A `ValueError` refusal naming both temperatures.
+fn check_design_day_is_colder(design_day: f64, room: f64) -> Result<(), Refusal> {
+    if design_day >= room {
+        return Err(Refusal::value_error(format!(
+            "The heating curve's design day must be colder than the room it heats: the heating reference temperature \
+             is {} °C and the room set temperature {} °C.",
+            py_float_repr(design_day),
+            py_float_repr(room)
+        )));
+    }
+    Ok(())
+}
+
+/// `HeatingCurveController.i_simulate`, `i_save_state` and `i_restore_state` as a [`Twin`], built as a whole
+/// component from its configuration, the run's simulation parameters and its ports.
 ///
 /// The curve holds no state: every free pass computes both outputs from its inputs alone, while a forced pass
 /// publishes nothing, so the simulator keeps the outputs of the last free pass. The supply temperature is computed
 /// before the heating season, as in Python, so a day the supply temperature refuses leaves the season unset too.
 #[derive(Debug, Clone)]
 pub struct HeatingCurveTwin {
+    /// `self.config`: the resolved configuration `__init__` reads its four sized fields from.
+    config: HeatingCurveControllerConfig,
+    /// `self.my_simulation_parameters`: the run's parameters `Component.__init__` holds.
+    my_simulation_parameters: SimulationParameters,
     /// `self.room_set_temperature_in_celsius`: the room temperature the building is heated to, in °C.
-    room_set_temperature_in_celsius: f64,
+    pub room_set_temperature_in_celsius: f64,
     /// `self.heating_reference_temperature_in_celsius`: the outside temperature of the design day, in °C.
-    heating_reference_temperature_in_celsius: f64,
+    pub heating_reference_temperature_in_celsius: f64,
     /// `self.heating_threshold_in_celsius`: the day mean at or below which space heating runs, in °C.
-    heating_threshold_in_celsius: f64,
-    /// `self.emitter_design`: the emitter's resolved design point.
-    emitter_design: EmitterDesign,
+    pub heating_threshold_in_celsius: f64,
+    /// `self.emitter_design`: the emitter's design point, derived from the configuration's emitter type.
+    pub emitter_design: EmitterDesign,
     /// The two inputs, bound to their positions in the hand-over's input list.
     inputs: HeatingCurveInputs,
     /// The two outputs, bound to their positions in the hand-over's output list.
     outputs: HeatingCurveOutputs,
 }
 
+impl HeatingCurveTwin {
+    /// `StatelessComponent.i_prepare_simulation`: the heating curve has nothing to prepare.
+    fn i_prepare_simulation(&self) {}
+
+    /// The resolved configuration the component was built from.
+    pub fn config(&self) -> HeatingCurveControllerConfig {
+        self.config
+    }
+
+    /// The run's simulation parameters the component was built with.
+    pub fn simulation_parameters(&self) -> &SimulationParameters {
+        &self.my_simulation_parameters
+    }
+}
+
 impl Twin for HeatingCurveTwin {
     fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
-        // The attributes hold what the Python step computes with after __init__; nothing is derived from the
-        // configuration here, and a missing or mistyped attribute fails instead of silently defaulting.
-        let attributes = &handover.attributes;
-        Ok(Self {
-            room_set_temperature_in_celsius: attributes.f64_or_nan("room_set_temperature_in_celsius")?,
-            heating_reference_temperature_in_celsius: attributes
-                .f64_or_nan("heating_reference_temperature_in_celsius")?,
-            heating_threshold_in_celsius: attributes.f64_or_nan("heating_threshold_in_celsius")?,
-            emitter_design: EmitterDesign::from_attributes(handover)?,
-            inputs: HeatingCurveInputs::bind(handover)?,
-            outputs: HeatingCurveOutputs::bind(handover)?,
-        })
+        let my_simulation_parameters = handover.parameters()?.clone();
+        let config = HeatingCurveControllerConfig::from_fields(&handover.config, &handover.component_name)?;
+        let emitter_design = EmitterDesign::for_type(config.heat_distribution_system_type);
+        let heating_reference_temperature_in_celsius = config.heating_reference_temperature_in_celsius;
+        let room_set_temperature_in_celsius = config.set_heating_temperature_for_building_in_celsius;
+        let heating_threshold_in_celsius = config.set_heating_threshold_outside_temperature_in_celsius;
+        check_temperatures_are_finite(
+            heating_threshold_in_celsius,
+            heating_reference_temperature_in_celsius,
+            room_set_temperature_in_celsius,
+        )?;
+        check_design_day_is_colder(heating_reference_temperature_in_celsius, room_set_temperature_in_celsius)?;
+        let inputs = HeatingCurveInputs::bind(handover)?;
+        let outputs = HeatingCurveOutputs::bind(handover)?;
+        let component = Self {
+            config,
+            my_simulation_parameters,
+            room_set_temperature_in_celsius,
+            heating_reference_temperature_in_celsius,
+            heating_threshold_in_celsius,
+            emitter_design,
+            inputs,
+            outputs,
+        };
+        component.i_prepare_simulation();
+        Ok(component)
     }
 
     fn simulate(&mut self, step: Step, inputs: &[f64], outputs: &mut Outputs) -> Result<(), Refusal> {

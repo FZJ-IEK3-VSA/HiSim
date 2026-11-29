@@ -210,9 +210,9 @@ def test_a_pumping_circuit_does_not_read_the_generators_flow(implementation: str
 
 @pytest.mark.parametrize("position", [Position.NO_STORAGE_MASS_FLOW_FROM_HEAT_GENERATOR, Position.SERIES])
 def test_free_convection_with_no_floor_area_agrees_with_python(implementation: str, position: Position) -> None:
-    """A floor area of 0, which the configuration does not refuse: free convection divides the screed's resistance, a
-    Python float, by a pipe surface of 0, a numpy float; ``np.float64`` subclasses ``float``, so the division raises
-    ``ZeroDivisionError`` as Python's does, not numpy's NaN, at the first step without flow."""
+    """A floor area of 0, which the configuration does not refuse: free convection divides the screed's resistance by a
+    pipe surface of 0, ``np.pi * diameter * length``; ``np.pi`` is a plain Python float, so the surface is one and the
+    division raises ``ZeroDivisionError`` at the first step without flow, not numpy's infinity."""
     make = hds_factory(position=position, floor_area_in_m2=0.0, cooling_enabled=True)
     rng = random.Random(13)
     steps = []

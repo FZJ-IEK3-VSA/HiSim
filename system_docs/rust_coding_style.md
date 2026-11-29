@@ -74,6 +74,13 @@ whose annotation changes from `int` to `float` fails at once.
   and `int()` truncate as Python's do. Use `hisim_twin::numbers` and the state kinds rather than reasoning it out
   again.
 - **Exact float comparisons are allowed where Python compares exactly** (`if on_off == 1.0`), and only there.
+- **A comparison keeps Python's spelling, because NaN fails every comparison.** `if not a > b` is `!(a > b)`, not
+  `a <= b`, which lets a NaN through; `0.0 <= r <= 1.0` is `0.0 <= r && r <= 1.0`. Clippy objects to both
+  (`neg_cmp_op_on_partial_ord`, `manual_range_contains`): allow the lint on that item with the NaN as its reason.
+- **Python's float division by zero raises `ZeroDivisionError`; Rust's gives an infinity or a NaN.** Refuse a zero
+  divisor of a Python float division with that class. Look at the operands' types, not at the module: `np.pi` is a
+  plain Python float, so `np.pi * d * length` is one and dividing by it raises; a division with a numpy scalar on
+  either side (`np.exp(...)`, an array element) is IEEE's and returns an infinity or a NaN with a warning.
 - **`f64::exp` and the other `libm` functions where Python calls `math.*`.** Where Python calls `np.exp`, numpy's
   result can differ in the last bit; that difference is reported, not hidden.
 - **A cache keeps Python's key and lifetime**, including its flaws (a key that leaves a field out), until the Python

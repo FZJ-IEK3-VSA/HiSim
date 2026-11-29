@@ -27,18 +27,19 @@
   "SpaceHeatingSupplyTemperatureSetInCelsius",
   "HeatingSeason"
  ],
- "attributes": {
-  "emitter_design.exponent": 1.1,
-  "emitter_design.maximal_return_temperature_in_celsius": 28.0,
-  "emitter_design.maximal_supply_temperature_in_celsius": 35.0,
-  "enable_logging": false,
-  "heating_reference_temperature_in_celsius": -7.0,
-  "heating_threshold_in_celsius": 18.0,
-  "inputs_initialized": false,
-  "log_connections": [],
-  "outputs_initialized": false,
-  "room_set_temperature_in_celsius": 20.0
+ "simulation_parameters": {
+  "start_date": "2021-01-04T00:00:00",
+  "end_date": "2021-01-11T00:00:00",
+  "seconds_per_timestep": 900,
+  "year": 2021,
+  "timesteps": 672,
+  "country": "DE",
+  "weather_year": null,
+  "part_load_above_seconds": 600.0,
+  "surplus_control": true,
+  "multiple_buildings": false
  },
+ "attributes": {},
  "state_paths": [],
  "state_types": {}
 }

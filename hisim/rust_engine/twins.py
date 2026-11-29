@@ -27,6 +27,14 @@ than Python, since every call crosses into Rust and back.
 ``get_state() -> dict`` and ``set_state(state: dict)``
     the state under the snapshot's dotted paths (:class:`~hisim.rust_engine.snapshot.StateSnapshot`), at least the
     ``state_paths`` of the hand-over; ``set_state`` ignores paths it does not model. The replay of a trace uses them.
+
+**A whole component** (:attr:`TwinSpec.whole`, D18 of the spec) is built from the component's interface only: its
+hand-over carries the configuration, the run's simulation parameters (:func:`simulation_parameters_of`) and its ports
+as wired (the input and output names, which inputs are connected), and empty ``attributes``, ``state_paths`` and
+``state_types`` and no extra. What ``__init__`` and ``i_prepare_simulation`` derive, the Rust component derives
+itself. It is checked by its behaviour: the harness cases and the traces replayed in order from the start
+(:func:`hisim.rust_engine.trace.replay_in_order`), with no state set from Python; ``get_state`` and ``set_state``
+stay for debugging and are not part of its check.
 """
 
 import dataclasses
@@ -700,6 +708,28 @@ def utsp_connector_rebuild(component: Any, handover: Dict[str, Any]) -> None:
         setattr(component, name, [math.nan if value is None else float(value) for value in handover[name]])
 
 
+def simulation_parameters_of(parameters: Any) -> Dict[str, Any]:
+    """What a whole component's hand-over carries of the run's :class:`~hisim.simulationparameters.SimulationParameters`.
+
+    The window (ISO dates, the end excluded), the step length, the year and the number of timesteps, the country, the
+    weather year (None for the window's own), the part-load threshold and the two switches a component may read.
+    For example, ``{"start_date": "2021-01-01T00:00:00", "end_date": "2022-01-01T00:00:00", "seconds_per_timestep":
+    900, "year": 2021, "timesteps": 35040, ...}``.
+    """
+    return {
+        "start_date": parameters.start_date.isoformat(),
+        "end_date": parameters.end_date.isoformat(),
+        "seconds_per_timestep": int(parameters.seconds_per_timestep),
+        "year": int(parameters.year),
+        "timesteps": int(parameters.timesteps),
+        "country": str(parameters.country),
+        "weather_year": parameters.weather_year,
+        "part_load_above_seconds": float(parameters.part_load_above_seconds),
+        "surplus_control": bool(parameters.surplus_control),
+        "multiple_buildings": bool(parameters.multiple_buildings),
+    }
+
+
 @dataclass(frozen=True)
 class TwinSpec:
     """One registered twin: the Python class it mirrors, the module that implements it, and its hand-over."""
@@ -720,15 +750,18 @@ class TwinSpec:
     #: Attribute paths the hand-over's attributes leave out, with every path below them, because its extra carries
     #: them, such as a series.
     not_attributes: Sequence[str] = ()
+    #: Whether the Rust side is the whole component (module docstring): its hand-over carries the configuration, the
+    #: simulation parameters and the ports, and nothing of Python's internals.
+    whole: bool = False
 
     def mirrors(self, component: Any) -> bool:
         """Whether the component is of the mirrored class itself, not a subclass."""
         return f"{type(component).__module__}.{type(component).__qualname__}" == self.class_path
 
     def handover(self, component: Any) -> Dict[str, Any]:
-        """The hand-over a twin of this component is built from (module docstring), JSON-ready."""
-        attributes = {key: value for key, value in StateSnapshot.take(component).items() if not self.leaves_out(key)}
-        return {
+        """The hand-over a twin of this component is built from (module docstring), JSON-ready; for a whole component
+        only its interface: configuration, simulation parameters and ports."""
+        interface = {
             "twin": self.name,
             "class": self.class_path,
             "component_name": component.component_name,
@@ -738,6 +771,13 @@ class TwinSpec:
             "input_names": [component_input.field_name for component_input in component.inputs],
             "connected_inputs": [component_input.source_output is not None for component_input in component.inputs],
             "output_names": [output.field_name for output in component.outputs],
+        }
+        if self.whole:
+            return {**interface, "simulation_parameters": simulation_parameters_of(component.my_simulation_parameters),
+                    "attributes": {}, "state_paths": [], "state_types": {}}
+        attributes = {key: value for key, value in StateSnapshot.take(component).items() if not self.leaves_out(key)}
+        return {
+            **interface,
             "attributes": attributes,
             "state_paths": list(self.state_paths),
             "state_types": state_types(component, attributes, [*self.state_keys(attributes), *self.state_paths]),
@@ -782,6 +822,7 @@ TWINS: Dict[str, TwinSpec] = {
             # The step keeps all it carries from step to step in its state record, the tank's start temperature.
             state_paths=(),
             extra=dhw_storage_extra,
+            whole=True,
         ),
         TwinSpec(
             name="hot_water_storage",
@@ -830,6 +871,7 @@ TWINS: Dict[str, TwinSpec] = {
             # As the space-heating controller: the state record behind its two references, the priority timer by field.
             state_paths=tuple(explicit_state_paths(HEAT_PUMP_CONTROLLER_DHW_STATE_FIELDS)),
             extra=heat_pump_controller_dhw_extra,
+            whole=True,
         ),
         TwinSpec(
             name="heating_curve",
@@ -838,6 +880,7 @@ TWINS: Dict[str, TwinSpec] = {
             # A stateless controller: a forced pass sets nothing, so its outputs keep the last free pass's values.
             state_paths=(),
             extra=heating_curve_extra,
+            whole=True,
         ),
         TwinSpec(
             name="pv_system",
@@ -856,6 +899,7 @@ TWINS: Dict[str, TwinSpec] = {
             # The step keeps all it carries from step to step in its state record.
             state_paths=(),
             extra=heat_distribution_extra,
+            whole=True,
         ),
         TwinSpec(
             name="heat_distribution_controller",
@@ -1018,6 +1062,12 @@ class TwinReplayTarget(ReplayTarget):
 
     def set_state(self, state: Dict[str, Any], keys: Sequence[str]) -> None:
         self.twin.set_state({key: state[key] for key in keys})
+
+    def save_state(self) -> None:
+        self.twin.save_state()
+
+    def restore_state(self) -> None:
+        self.twin.restore_state()
 
     def call(self, timestep: int, inputs: Dict[str, float], force_convergence: bool) -> Dict[str, Optional[float]]:
         values = self.twin.simulate(timestep, [float(inputs.get(name, 0.0)) for name in self.handover["input_names"]], force_convergence)

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The gate of the hot-water controller task, run by run_agent.py in a fresh container that sees the agent's
+# The gate of the hot-water controller task (a whole component, D18), run by run_agent.py in a fresh container that sees the agent's
 # /workspace/rust read-only and /task/holdout. Exit 0 accepts the twin. Every check prints a line starting with GATE.
 #
 # What accepts a twin (D3, D7 of roadmap/rust_ideas/renovisor_rust_engine_spec.md): the build is clean; every case of
@@ -28,6 +28,11 @@ if grep -rn --include=*.rs 'allow(clippy::too_many_arguments' /workspace/rust --
     fail "a twin silences the 6-argument limit instead of passing a struct"
 fi
 echo "GATE ok: no unsafe, only the twin's crates changed, size limits not silenced"
+# A whole component reads only its interface (D18): nothing of the hand-over's attributes, state kinds or extra.
+if grep -rnE '\.attributes\b|\.state_types\b|\.state_paths\b|\.extra\b|check_state_kinds' "$CRATE/src"; then
+    fail "the component still reads Python's internals from the hand-over"
+fi
+echo "GATE ok: the component reads only its configuration, its simulation parameters and its ports"
 
 # The crates are copied so the build can write.
 rm -rf /tmp/gate && mkdir -p "$BUILD" && cp -r /workspace/rust/. "$BUILD"/ || fail "cannot copy the crates"

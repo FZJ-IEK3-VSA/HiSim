@@ -7,6 +7,7 @@ module named like the twin that re-exports :class:`Twin` (``hisim_rust_heat_pump
 ``from hisim.rust_engine.standin import Twin``) on the Python path stands in for the Rust module.
 """
 
+import datetime
 import importlib
 import json
 import math
@@ -77,16 +78,41 @@ def grow_dynamic_outputs(component: Any, entries: List[Dict[str, Any]]) -> None:
         )
 
 
+def simulation_parameters_from(entry: Dict[str, Any]) -> Any:
+    """The simulation parameters a whole component's hand-over carries (:func:`twins.simulation_parameters_of`)."""
+    from hisim.simulationparameters import SimulationParameters  # pylint: disable=import-outside-toplevel
+
+    return SimulationParameters(
+        start_date=datetime.datetime.fromisoformat(entry["start_date"]),
+        end_date=datetime.datetime.fromisoformat(entry["end_date"]),
+        seconds_per_timestep=entry["seconds_per_timestep"],
+        country=entry["country"],
+        surplus_control=entry["surplus_control"],
+        multiple_buildings=entry["multiple_buildings"],
+        weather_year=entry["weather_year"],
+        part_load_above_seconds=entry["part_load_above_seconds"],
+    )
+
+
+def is_whole(handover: Dict[str, Any]) -> bool:
+    """Whether a hand-over is a whole component's: it carries the simulation parameters instead of Python's internals."""
+    return "simulation_parameters" in handover
+
+
 def component_from_handover(handover: Dict[str, Any]) -> Any:
-    """Build the component a hand-over describes, from its configuration and step length, with its dynamic inputs
-    and outputs and what its twin's :attr:`TwinSpec.rebuild` sets."""
+    """Build the component a hand-over describes, from its configuration and step length (a whole component's: from
+    its simulation parameters), with its dynamic inputs and outputs and what its twin's :attr:`TwinSpec.rebuild`
+    sets."""
     from hisim.simulationparameters import SimulationParameters  # pylint: disable=import-outside-toplevel
 
     module_name, _, class_name = handover["class"].rpartition(".")
     component_class = getattr(importlib.import_module(module_name), class_name)
     config_module, _, config_name = handover["config_class"].rpartition(".")
     config = getattr(importlib.import_module(config_module), config_name).from_dict(handover["config"])
-    parameters = SimulationParameters.one_day_only(2021, handover["seconds_per_timestep"])
+    if is_whole(handover):
+        parameters = simulation_parameters_from(handover["simulation_parameters"])
+    else:
+        parameters = SimulationParameters.one_day_only(2021, handover["seconds_per_timestep"])
     component = component_class(my_simulation_parameters=parameters, config=config)
     grow_dynamic_inputs(component, handover.get("dynamic_inputs", []))
     names = [component_input.field_name for component_input in component.inputs]
@@ -116,6 +142,9 @@ class Twin:
         for component_input, connected in zip(self.component.inputs, self.handover["connected_inputs"]):
             if not connected:
                 component_input.source_output = None
+        if is_whole(self.handover):
+            # A whole component prepares itself from its configuration, as the run prepared the one it stands for.
+            self.component.i_prepare_simulation()
 
     def simulate(self, timestep: int, inputs: List[float], force_convergence: bool) -> List[Optional[float]]:
         """One step: the inputs in the hand-over's order in, the outputs in its order out, None where not set.

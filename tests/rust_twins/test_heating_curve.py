@@ -26,7 +26,7 @@ import pytest
 from hisim.components.heating_curve import HeatDistributionSystemType as EmitterType
 from hisim.components.heating_curve import HeatingCurveController as Curve
 from hisim.components.heating_curve import HeatingCurveControllerConfig as CurveConfig
-from hisim.rust_engine import standin, trace, twins
+from hisim.rust_engine import trace
 from hisim.simulationparameters import SimulationParameters
 from tests.rust_twins import harness
 from tests.rust_twins.harness import Step
@@ -225,13 +225,6 @@ TRACES = recorded_traces()
 
 @pytest.mark.parametrize("path", TRACES, ids=[path.name for path in TRACES])
 def test_recorded_traces_replay(implementation: str, path: Path) -> None:
-    """Every call of a recorded run, replayed from its recorded state, gives the recorded outputs."""
-    header = next(trace.read(path))
-    if implementation == "python":
-        target: trace.ReplayTarget = trace.PythonReplayTarget(standin.component_from_handover(header["handover"]))
-    else:
-        module = standin if implementation == "standin" else pytest.importorskip(twins.TWINS[TWIN].module)
-        target = twins.TwinReplayTarget(module, header)
-    tolerances = (harness.REL_TOL, harness.ABS_TOL) if implementation == "rust" else (0.0, 0.0)
-    result = trace.replay(path, target, *tolerances)
+    """Every call of a recorded run gives the recorded outputs: a whole component replays the run in order, as built."""
+    result = harness.replay_recorded_trace(path, implementation)
     assert result.passed, f"{result.mismatching_calls} of {result.calls} calls disagree: {result.mismatches[:3]}"

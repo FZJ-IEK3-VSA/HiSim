@@ -1,6 +1,6 @@
 # Spec: A RenoVisor calculation runs in Rust alone, in under 5 s and 2 s as the target, with Python as the reference every Rust component is checked against
 
-Status: building, on the branch `renovisor-rust-engine-spec`; the code reaches `main` in the pull requests that follow this spec. The agent tooling, the Python half of the twins, the Rust loop (§4.7) and the twins of the heat pump and the building are built; the twins of the two storages and the energy manager are being converted. D13–D15 (2026-11-28) widen the goal from twins of the step to whole components and a run without Python (§4.8). Owner decisions D1–D17 taken. Owner: Noah Pflugradt.
+Status: building, on the branch `renovisor-rust-engine-spec`; the code reaches `main` in the pull requests that follow this spec. The agent tooling, the Python half of the twins, the Rust loop (§4.7) and the twins of the heat pump and the building are built; the twins of the two storages and the energy manager are being converted. D13–D15 (2026-11-28) widen the goal from twins of the step to whole components and a run without Python (§4.8). D18 (2026-11-29) makes the whole component the unit of conversion and its configuration the interface (§4.9). Owner decisions D1–D18 taken. Owner: Noah Pflugradt.
 Epic: hisim-renovisor-rust-engine-4fhq. Builds on: `roadmap/rust_ideas/rust_simulator_spec.md` (options O2–O7,
 O10 and the discarded ideas D1–D6 there), `roadmap/rust_ideas/hisim_rust_recommended_cleanup_steps.md`,
 `roadmap/rust_ideas/feasibility_rust_hisim.md`. How each component gets from Python to its twin, and what each conversion finds, is
@@ -158,6 +158,21 @@ component together), and whole components for every class the capability probes 
 Their oracles exist: path verification tier 1 translates every capability probe, and a Python run writes the
 `result.json` and economics result to compare with.
 
+**D18 — The unit of conversion is the whole component, and its interface is its configuration, the run's simulation
+parameters and its ports; a Rust component is checked by its behaviour, not by Python's internals** (owner,
+2026-11-29, from the review of the twin architecture, `roadmap/rust_ideas/twin_architecture.excalidraw`). Sharpens
+D14. A twin of the step was built from Python's internals after preparation (attribute names, the state's dotted
+paths and kinds, 15 hand-written extras), so every Python refactor could break it and it could never run without
+Python; checking it needed a Python stand-in of every Rust contract and five ways to run the loop. Consequence: a Rust
+component is built from the realized configuration (what `realized.simulation.yaml` records), the simulation
+parameters and its ports as wired, the same interface while Python still reads and wires the system and once Rust does
+(4fhq.35, 4fhq.36); bead 4fhq.33 replaces the hand-over constructor instead of adding a second one beside it. The
+checks are the harness cases with both implementations built from the same configuration, the traces of Python runs
+replayed in order from the first timestep, the ports, and the goldens. The run gets one switch, `engine = python |
+rust`, and one Python extension module; mixed mode, the per-component list of D11, the Python stand-ins and the
+reference loop retire once every component of D15's household is whole (§4.9). Python stays the reference and the
+oracle (D2, D14).
+
 ## 3. Terms
 
 - **Twin**: the Rust implementation of one Python component class, or of a shared helper module
@@ -172,6 +187,9 @@ Their oracles exist: path verification tier 1 translates every capability probe,
 - **Covered setup**: a golden setup whose every component class has a fresh twin.
 - **Component harness**: the pytest suite of defined cases for one component, parametrized over the Python
   implementation and its twin (§4.5).
+- **Whole component**: a Rust component built from the component's interface alone, its configuration, the
+  simulation parameters and its ports, doing what `__init__` and `i_prepare_simulation` do (D18, §4.9). A twin of the
+  step is the earlier kind, built from Python's internals after preparation.
 - **Trace**: per component call, the timestep, `force_convergence`, the inputs, the state before, the outputs and
   the state after, plus the save/restore sequence; recorded from Python.
 
@@ -222,6 +240,9 @@ well; until each layer of §4.8 is accepted, the boundary is the one below.
   measured run). Native mode needs those fit equations in Rust; mixed mode may call back into Python.
 
 ### 4.3 The switch and the per-component choice (D8)
+
+*Amended by D18 (2026-11-29): the run gets one switch, `engine = python | rust`; mixed mode, `rust_twins` and the
+Python stand-ins retire once D15's household is whole (§4.9). What follows is the state before.*
 
 **As built (2026-11-28).** `rust_twins` in the simulation parameters (D11; `["*"]` for every twin, `HISIM_TWINS`
 overrides it) switches the twins on; on the Python loop they run in mixed mode. `HISIM_ENGINE=rust` runs every time
@@ -472,7 +493,8 @@ milliseconds where Python and pandas take seconds.
 | the RenoVisor translator: a calculation request into an energy system and its mapping report (D17) | `hisim/renovisor/` (request, measures, envelope, TABULA, translate, report) | to write | path verification tier 1: the energy-system YAML and `mapping_report.json` of every capability probe and worked mockup, and `problems.json` of a refused request |
 | RenoVisor's result payload and the lifecycle cost engine (D17) | `hisim/renovisor/` (result, KPIs, costs, layers, provenance), `hisim/economics/` | to write | Python's `result.json`, `economic_inputs.json` and economics result for the same run, per capability probe |
 
-**A whole component** extends the twin of §4.5: next to `from_handover` it gets a constructor from its configuration
+*Amended by D18: the constructor from the configuration replaces the hand-over's internals instead of standing
+beside them, and a whole component is checked by its behaviour (§4.9).* **A whole component** extends the twin of §4.5: next to `from_handover` it gets a constructor from its configuration
 and the run's parameters that does what `__init__` and `i_prepare_simulation` do, and the two must agree: built from
 the configuration, it holds the attributes the Python hand-over carries. Its ports come from the same declarations
 the Python class makes, so the wiring layer can connect it without Python. The hand-over path stays: it is how a
@@ -487,6 +509,41 @@ against the realized configurations. (6) Results and KPIs against the golden. (7
 system from its two files, timed against D13. Then D17: (8) the translator against the capability probes; (9) the
 result payload and the cost engine; (10) whole components for every class the probes reach; (11) a RenoVisor
 calculation from its request to its `result.json` in Rust alone, timed against D13.
+
+### 4.9 Whole components (D18)
+
+The drawing `roadmap/rust_ideas/twin_architecture.excalidraw` sets the twins of the step (left) beside the whole
+components (right).
+
+**The interface.** A whole component's hand-over (`hisim.rust_engine.twins.TwinSpec.handover` with `whole=True`)
+carries the realized configuration, the simulation parameters (`simulation_parameters_of`: the window, the step
+length, the year and the number of timesteps, the country, the weather year, the part-load threshold, two switches;
+`hisim_twin::SimulationParameters` in Rust) and the ports as wired (input and output names, which inputs are
+connected), and empty attributes, state paths and state kinds and no extra. What Python's `__init__` and
+`i_prepare_simulation` derive, the Rust constructor derives. A dynamic component's grown ports belong to its wiring and
+join the interface when the first dynamic component is converted; prepared data (weather, load profiles, PV) is read
+from the cache by the component itself (§4.8 step 3), first by the paths Python resolves and, after 4fhq.53, by the
+cache key.
+
+**The checks.** The harness cases, Python and Rust built from the same configuration; the traces of Python runs
+replayed in their recorded order from the run's first timestep, saves and restores included, on the component as built,
+comparing every output (`hisim.rust_engine.trace.replay_in_order`): nothing is set from Python's state, so the first
+mismatching call is where the two part, and a state field is no longer named. That is the price of the cleaner
+interface; a debug dump of the state can still be compared, outside the contract. Then the goldens in mixed mode.
+The Python stand-in rebuilds the component from the same hand-over and passes every case, which is what showed the
+interface sufficient before the first conversion: for the heating curve, the heat distribution system, the heat pump's
+hot-water controller and the hot-water storage, 1,044 harness cases and 24 recorded runs, each replayed in order on Python and the stand-in, bit for
+bit (2026-11-29).
+
+**The order.** (1) The components whose construction needs nothing but their configuration and parameters, in
+parallel, three or four hy4 sessions at once: the four above first, then the two other controllers, the hot-water
+tank, the battery and the heat pump (its hplib parameters are a table read by model name). (2) The data sources and the
+building, which read prepared data, after the cache readers are wired to their keys (4fhq.53). (3) The meter and the
+energy manager, whose ports grow with the wiring. (4) Then, with every component of D15's household whole: one Python
+extension module `hisim_rust` for the engine, the components, the wiring and the cache readers instead of one wheel
+per crate; the switch `engine = python | rust`; the retirement of mixed mode, `rust_twins`/`HISIM_TWINS`, the Python
+stand-ins (`standin`, `engine_standin`), the reference loop and the hand-over's internals with the 15 extras and
+rebuilds. The trace recorder, the state snapshot and the census stay as diagnostics of Python runs.
 
 ## 5. What changes and what does not
 
@@ -628,7 +685,8 @@ Epic hisim-renovisor-rust-engine-4fhq.
 | hisim-renovisor-rust-engine-4fhq.30 (P2) | `float_roundtrip` in the shared crate, so every wheel reads the hand-over's floats exactly | – |
 | hisim-renovisor-rust-engine-4fhq.31 (P2) | a twinned component's `i_doublecheck` reads Python state the twin never updates | – |
 | hisim-renovisor-rust-engine-4fhq.32 | closed as a duplicate of .26 | – |
-| hisim-renovisor-rust-engine-4fhq.33 (P2) | whole Rust components: construction, preparation, ports, `i_doublecheck`, against the hand-over (D14), blocked by .26 | – |
+| hisim-renovisor-rust-engine-4fhq.33 (P2) | whole Rust components (D18, §4.9): built from the configuration, the simulation parameters and the ports, checked by behaviour; one child per component | – |
+| hisim-renovisor-rust-engine-4fhq.33.1–.4 (P2) | the first four whole components, in parallel hy4 sessions: heating curve, heat distribution system, hot-water controller, hot-water storage | – |
 | hisim-renovisor-rust-engine-4fhq.34 (P2) | Rust readers of the prepared data in the cache (§4.8 step 3) | – |
 | hisim-renovisor-rust-engine-4fhq.35 (P2) | wiring in Rust, equal to the loop plan (§4.8 step 4) | – |
 | hisim-renovisor-rust-engine-4fhq.36 (P2) | the YAML and sizing in Rust, equal to the realized configurations (§4.8 step 5) | – |
@@ -640,3 +698,5 @@ Epic hisim-renovisor-rust-engine-4fhq.
 | hisim-renovisor-rust-engine-4fhq.43 (P2) | the result payload and the lifecycle cost engine in Rust (D17) | – |
 | hisim-renovisor-rust-engine-4fhq.44 (P2) | a RenoVisor calculation from its request to its `result.json` in Rust alone, under 5 s (D17), blocked by .38, .42, .43 | – |
 | hisim-renovisor-rust-engine-4fhq.39 (P2) | the harness quality bar of the conversion protocol for the building, both storages and the energy manager | – |
+| hisim-renovisor-rust-engine-4fhq.58 (P2) | one Python extension module `hisim_rust` instead of one wheel per crate (D18) | – |
+| hisim-renovisor-rust-engine-4fhq.59 (P2) | one switch `engine = python \| rust`; mixed mode, `rust_twins`, the stand-ins, the reference loop and the hand-over's internals retire (D18), blocked by .33 | – |

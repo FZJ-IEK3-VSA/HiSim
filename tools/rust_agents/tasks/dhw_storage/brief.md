@@ -1,104 +1,66 @@
-# Task: a Rust twin of HiSim's hot-water tank, `SimpleDHWStorage`, on the shared twin crate
+# Task: the hot-water storage, `SimpleDHWStorage` as a whole Rust component, built from its configuration
 
-You are converting one simulation component of HiSim, a household energy simulator, into Rust. The Python
-component is the reference and must not change. Your Rust twin computes the component's step; HiSim runs it in place
-of the Python step ("mixed mode") and checks that every result is the same, bit for bit.
+You are converting one simulation component of HiSim, a household energy simulator, into Rust. The Python component
+is the reference and must not change. Its step already runs in Rust: the crate `/workspace/rust/hisim-dhw-storage/` is an
+accepted *twin of the step*, which Python builds, prepares and then hands its internals (the attributes after
+preparation, the state's dotted paths and kinds, a hand-written extra). Your task is to make it a **whole component**:
+built from the component's interface alone, its configuration, the run's simulation parameters and its ports, doing
+itself what Python's `__init__` and `i_prepare_simulation` do. The step's results must stay the same, bit for bit.
 
 `/workspace` is the repository, read-only except `/workspace/rust/`. Write nothing anywhere else. The internet is
 reachable (crates.io, source code you want to read).
 
-## What the component is
+## What changes
 
-A household's domestic-hot-water tank: one fully mixed node of water with up to two charging coils (a boiler's or a
-heat pump's, and a solar collector's), a tap with a thermostatic mixing valve that the mains water refills, and a
-standby loss to the temperature of where it stands. It is simulated in timesteps (60 s or 900 s). Every timestep the
-simulator calls `i_save_state()` once, then repeats `i_restore_state()` + `i_simulate(timestep, stsv,
-force_convergence)` until all outputs of the whole system stop changing (a fixed-point iteration, often 2–10 passes);
-only the pass that ends the step counts. So `i_simulate` must be a pure function of (state saved at the start of the
-step, inputs of this pass). The tank ignores `force_convergence`. It reads its inputs and writes its outputs through
-`stsv`.
+The hand-over of a whole component (`hisim/rust_engine/twins.py`, the module docstring and `TwinSpec.handover` with
+`whole=True`; `/task/handover_example.json` is a real one of this component) carries:
+
+- `config`: the component's configuration as realized for the run, every sized field resolved;
+- `simulation_parameters`: the run's window, step length, year, number of timesteps, country, weather year,
+  part-load threshold and two switches (`hisim_twin::SimulationParameters`, read with `handover.parameters()?`);
+- `input_names`, `connected_inputs`, `output_names`: its ports as wired, in the order `simulate` receives and answers;
+- and **nothing of Python's internals**: `attributes` and `state_types` are empty, `state_paths` is empty, there is no
+  extra. A read of any of them fails.
+
+Today the crate reads `seconds_per_timestep`, the tank's constants (`tank.heat_capacity_in_joule_per_kelvin`, `tank.loss_coefficient_in_watt_per_kelvin`, `tank.mains_water_temperature_in_celsius`, `tank.tap_temperature_in_celsius`, `tank.seconds_per_timestep`), `installation_location`, and the name of the surrounding-temperature input that the extra `surrounding_temperature_input` carries today: `SimpleDHWStorage.__init__` computes them from the configuration and the run's parameters, and `add_surrounding_temperature_inputs` names the input by the installation location. Port that derivation: whatever the step needs, the constructor computes from
+`config` and the simulation parameters the way the Python `__init__` and `i_prepare_simulation` of `SimpleDHWStorage` do, in
+the same order and with the same arithmetic, including the checks that refuse a configuration (a refusal carries the
+Python exception's class). The step, save and restore stay as they are unless the change needs otherwise.
+
+`get_state` and `set_state` stay in the `Twin` trait for debugging; keep them working, but nothing checks them any
+more. Where the crate used `state_types` to know a field's int or float kind, the Rust state record states the kind the
+Python dataclass declares.
 
 ## What to read first
 
-1. `/workspace/system_docs/rust_coding_style.md`: **how a twin is written**. Follow it: the crate layout, one Rust
-   module per Python module with the Python names, the shared crate for everything it offers, the order of
-   operations, the lints. `/workspace/system_docs/coding_style.md` is the Python original it builds on.
-2. `/workspace/rust/hisim-twin/`: **the shared crate you build on**. Read all of `src/` and its tests: the `Twin`
-   trait, `Handover` and `Fields`, `input_ports!`/`output_ports!`, `state_record!` and `Memento`, `numbers`,
-   `Refusal`.
-3. `/workspace/rust/hisim-hydronics/`: **the Rust twin of `hisim/hydronics.py`**, already converted and checked bit
-   for bit against Python. The tank's node step is `mixed_node_step` (Python's `MixedNode.step`), its circuit heat
-   `circuit_power_w`, its water constants `WATER_DENSITY_KG_PER_LITER`, `WATER_SPECIFIC_HEAT_J_PER_KG_K` and
-   `JOULES_PER_WATT_HOUR`. Depend on it (it is already in your crate's `Cargo.toml`); do not copy it.
-4. `/workspace/hisim/rust_engine/twins.py`: the twin contract (module docstring), the hand-over
-   (`TwinSpec.handover`) and what the tank's adds (`dhw_storage_extra`). `/task/handover_example.json` is a real
-   hand-over of this component.
-5. The Python you convert, `/workspace/hisim/components/simple_water_storage.py`:
-   - from `class ValveDraw` (~line 2236) to the end of `DhwTankState`: the value objects of the step;
-   - in `SimpleDHWStorage` (~line 2380): `i_save_state`, `i_restore_state`, `mixing_valve_draw`,
-     `solve_bracketed_fixed_point`, `solve_tank_step`, `i_simulate` and `publish_tank_step`;
-   - in the base class `SimpleWaterStorage`: `publish_surroundings` and `SURROUNDING_TEMPERATURE_INPUT_BY_LOCATION`;
-   - the exceptions at the top of the file (`ValveTemperatureOrderError`, `NegativeDemandError`,
-     `FixedPointNotFoundError`).
-
-   The rest stays Python: the configuration, `__init__` and `build()` (which compute the tank's constants; the
-   hand-over's attributes hold them as `tank.*`), `i_prepare_simulation`, `i_doublecheck`, the wiring, and the KPI
-   and cost code. `SimpleHotWaterStorage`, the space-heating buffer in the same file, is another component: leave it.
-6. `/workspace/tests/rust_twins/test_dhw_storage.py` and `harness.py`: the tests your twin must pass.
+1. `/workspace/roadmap/rust_ideas/renovisor_rust_engine_spec.md`, D18 and §4.9: what a whole component is and how it is
+   checked.
+2. `/workspace/system_docs/rust_coding_style.md`: how Rust is written here; one Rust module per Python module with the
+   Python names, Python's operations and order, `hisim_twin::Refusal` for every error, no `unwrap`/`expect` outside
+   tests, functions of at most 100 code lines and 6 arguments, doc comments on every item.
+3. `/workspace/rust/hisim-twin/src/`: the shared crate, in particular `handover.rs` and `simulation_parameters.rs`.
+4. Your crate, `/workspace/rust/hisim-dhw-storage/src/`: its `from_handover` and everything it reads from the hand-over.
+5. The Python you port: `/workspace/hisim/components/simple_water_storage.py`, `SimpleDHWStorage.__init__`, `i_prepare_simulation` and every helper they call
+   (follow them into other modules), and the configuration class.
+6. `/workspace/tests/rust_twins/test_dhw_storage.py` and `harness.py`: the tests your crate must pass. A recorded trace is
+   now replayed **in order from the run's first timestep** on the component as built (`replay_recorded_trace`,
+   `hisim.rust_engine.trace.replay_in_order`): nothing is set from Python's state, so a wrong constructor shows at the
+   first call it changes.
 
 ## What to build
 
-The crate `/workspace/rust/hisim-dhw-storage/` exists with its `Cargo.toml` and no source. Write its `src/`:
+Change only `/workspace/rust/hisim-dhw-storage/` (its `src/` and, if you need them, dependencies in its `Cargo.toml`, and
+`Cargo.lock`). The Python module crate `rust/python/hisim-rust-dhw-storage/` is written and stays. Do not change the
+shared crates, another crate, `rust/Cargo.toml`, `rust/clippy.toml` or `rust/rustfmt.toml`; the gate refuses it. If
+the shared crate lacks something, write it in your crate and say so in your report. Do not depend on pyo3.
 
-- `lib.rs` exporting **`DhwStorageTwin`** at the crate root, a type implementing `hisim_twin::Twin`. The Python module
-  crate `/workspace/rust/python/hisim-rust-dhw-storage/` is already written (one line, `python_twin!`) and builds the
-  extension module `hisim_rust_dhw_storage` from it.
-- One module per Python module the step uses (the guidelines, §2; the hydronics come from `hisim-hydronics`), a
-  `ports.rs` with the component's ports, and unit tests for what you port beyond the harness, at least
-  `mixing_valve_draw`'s three branches and `solve_bracketed_fixed_point`'s early returns and Illinois halving.
-
-You may add dependencies to `rust/hisim-dhw-storage/Cargo.toml`. Change nothing else under `rust/` but your two
-crates (and `Cargo.lock`): not the shared crates `hisim-twin`, `hisim-twin-py` and `hisim-hydronics`, not another
-twin, not `rust/Cargo.toml`, `rust/clippy.toml` or `rust/rustfmt.toml`; the gate refuses it. If a shared crate lacks
-something you need, write it in your crate and say so in your report. Do not depend on pyo3 or call into Python.
-
-## Getting the same numbers
-
-Reproduce the Python arithmetic operation by operation, in the same order. Known traps in this code:
-
-- **The surrounding temperature** is the input the hand-over's `surrounding_temperature_input` names (the one of
-  `IndoorAirTemperatureInCelsius`, `UnheatedCellarTemperatureInCelsius` and `OutsideAirTemperatureInCelsius` that the
-  installation location picks). The loss goes to `HeatToHeatedZoneInWatt` when the attribute `installation_location`
-  is `heated_zone` (`InstallationLocation.releases_into_heated_zone` in `hisim/loadtypes.py`), else to
-  `HeatLossInWatt`; the other output gets `0.0`.
-- **The demand** is `WaterConsumption` (litres per step) `* WATER_DENSITY_KG_PER_LITER / seconds_per_timestep`, in
-  that order. The inflows are the primary coil, then the secondary coil, and in the node step the mains refill last.
-  An unconnected input reads 0.0, so an open coil is an inflow of no water.
-- **The tap solve.** Without a demand (`demand <= 0.0`) the node step runs once with no hot water and unmet `0.0`.
-  Otherwise the bracket is the min and max of `[T0, T_mains, T_surrounding]` followed by the temperatures of the
-  coils whose flow is `> 0.0` (`TemperatureRange.of_node`), and `solve_bracketed_fixed_point` runs exactly as written:
-  both ends evaluated first, the two early returns (low first), then the Illinois regula falsi with its halving, its
-  two stopping tests and its limit of 200 evaluations (`FixedPointNotFoundError`). The tolerance is
-  `TAP_SOLVE_TOLERANCE_IN_KELVIN = 1e-10`. A single evaluation is `mixing_valve_draw` at the assumed mean, then the
-  node step; the fixed point's image is the node step's `t_mean_c`.
-- **The tank's constants** come from the attributes `tank.heat_capacity_in_joule_per_kelvin`,
-  `tank.loss_coefficient_in_watt_per_kelvin`, `tank.tap_temperature_in_celsius`, `tank.mains_water_temperature_in_celsius`
-  and `tank.seconds_per_timestep`; the tap and mains temperatures are JSON integers (40 and 10), read them as `f64`.
-- **The published heats.** `ThermalEnergyConsumptionDHW` and `ThermalPowerConsumptionDHW` are the refill's heat with
-  its sign turned; the unmet heat is `unmet_fraction * demand_heat / JOULES_PER_WATT_HOUR`, with `demand_heat =
-  circuit_power_w(demand, tap temperature, mains temperature) * dt`. The coils' flows and supply temperatures pass
-  through to their outputs unchanged. Every output is set in every step.
-- **The refusals.** A negative coil flow is refused by the node step (`NegativeMassFlowError`); a negative draw skips
-  the solve (`demand <= 0.0`) and is refused by `circuit_power_w` when the demand's heat is computed. The twin refuses
-  in the same place with the same class name.
-- **The state** is `DhwTankState`, one float: the tank's temperature at the start of the step, 50.0 before the first
-  step. The step's end temperature becomes the next step's start temperature; save and restore copy it whole. Use
-  Python's paths, `state.temperature_at_start_of_step_in_celsius` and `previous_state.temperature_at_start_of_step_in_celsius`.
-
-**What passes:** every case of the harness and every recorded call within relative 1e-9 / absolute 1e-12, and
-full-year runs of four golden setups with a hot-water tank in mixed mode whose KPIs match the committed goldens at the
-same tolerance. `relaxation_mean_factor` in the hydronics crate calls `exp_m1` (Python's `math.expm1`), whose last bit
-may differ from the C library's; everything else should be bit-identical.
+- `from_handover` builds the component from `config`, `handover.parameters()?` and the ports alone. The gate refuses
+  a crate whose source still reads `attributes`, `state_types`, `state_paths`, `extra` or `check_state_kinds`.
+- One Rust module per Python module, as the crate has it: the construction goes where its Python is (a configuration
+  module if the configuration class does work, the component's module for `__init__`).
+- Unit tests of what the harness does not show: the derived values of at least two configurations against the values
+  Python computes for them (compute them with the Python code, `python -c ...`, and write them into the test), and
+  every refusal of a configuration. Build the tests' hand-overs from `/task/handover_example.json`'s shape.
 
 ## How to build and check
 
@@ -112,23 +74,25 @@ cargo test --workspace
 pip install --user --force-reinstall --no-deps /tmp/wheels/hisim_rust_dhw_storage-*.whl
 cd /workspace
 
-# the harness, your twin's cases only (without HISIM_TWIN_IMPLEMENTATIONS every case also runs as python and standin)
+# the harness, your crate's cases, with the visible traces replayed in order
 HISIM_TWIN_IMPLEMENTATIONS=rust HISIM_TWIN_REQUIRED=1 HISIM_TWIN_TRACES=/task/traces \
     python -m pytest -p no:cacheprovider -q -n 8 tests/rust_twins/test_dhw_storage.py
 
-# replay a recorded week call by call and see the first calls that disagree
-python -m hisim.rust_engine replay /task/traces/hp_jan_week_900.jsonl.gz --twin hisim_rust_dhw_storage --rel-tol 0 --abs-tol 0
-
-# a full year of a real household in mixed mode against its golden (about 1 minute)
+# a full year of a real household in mixed mode against its golden (about a minute)
 HISIM_TWINS=dhw_storage python scripts/golden_check.py --pairs household_heatpump_building_sizer:full_year_900s \
     --mode yaml --results-root /tmp/golden
 ```
 
-The harness prints, for a disagreeing case, the step, its inputs and every output that differs. A replay prints the
-first disagreeing calls with the recorded and the twin's values. Iterate until all pass and clippy is clean.
+A failing trace case names the first calls whose outputs differ; the first is where your component and Python part.
+To see what Python computes in its constructor, build the component from a hand-over's configuration:
+`hisim.rust_engine.standin.component_from_handover(handover)` returns the Python component built from it.
+
+**What passes:** every case of the harness, the visible and the held-out traces replayed in order within relative 1e-9
+/ absolute 1e-12 (bit-identical is expected), full-year runs of four golden setups with this component in mixed mode
+at 900 s and 60 s against their goldens, clippy clean, and no read of Python's internals.
 
 ## When you are done
 
-Finish with a short report: the crate's modules and which Python module each mirrors; the last results of the checks
-above (harness cases passed, replayed calls bit-identical and within tolerance); anything you could not make
-identical and why; anything the guidelines or the shared crates made hard, missed or got wrong; and the clippy result.
+Finish with a short report: what the constructor now derives and from which Python it is ported; the last results of
+the checks above; anything you could not make identical and why; anything the guidelines or `hisim-twin` made hard,
+missed or got wrong; and the clippy result.

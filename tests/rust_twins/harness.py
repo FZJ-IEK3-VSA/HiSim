@@ -19,6 +19,7 @@ import math
 import os
 import struct
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 import pytest
@@ -26,7 +27,7 @@ import pytest
 from hisim import component as cp
 from hisim import loadtypes as lt
 from hisim.config import ComponentID
-from hisim.rust_engine import standin, twins
+from hisim.rust_engine import standin, trace, twins
 
 #: The implementations every case runs as; ``HISIM_TWIN_IMPLEMENTATIONS`` (comma separated) limits them, as a gate
 #: does to run only the twin's cases.
@@ -178,3 +179,32 @@ def assert_same_as_python(make: Callable[[], Any], implementation: str, steps: S
                      if not _same(float(want[name]), float(have.get(name, math.nan)), rel_tol, abs_tol)}
         assert not differing, f"step {number} ({steps[number]}): python against {implementation}: {differing}"
     return got
+
+
+def replay_recorded_trace(path: Path, implementation: str) -> trace.ReplayResult:
+    """Replay a recorded trace on one implementation of the component its header names.
+
+    A whole component's trace (:attr:`twins.TwinSpec.whole`) is replayed in order from the run's first timestep, the
+    implementation built from the hand-over's configuration, simulation parameters and ports and carrying its own state
+    (:func:`trace.replay_in_order`); ``python`` and ``standin`` both build the Python component from it. Any other trace
+    is replayed call by call from its recorded state (:func:`trace.replay`). The ``rust`` case is skipped when the twin's
+    module is not installed, unless ``HISIM_TWIN_REQUIRED`` is set.
+    """
+    header = next(trace.read(path))
+    spec = twins.TWINS[header["handover"]["twin"]]
+    module: Any = standin
+    if implementation == "rust":
+        try:
+            module = importlib.import_module(spec.module)
+        except ModuleNotFoundError:
+            if os.environ.get(TWIN_REQUIRED_VARIABLE):
+                raise
+            pytest.skip(f"the Rust twin {spec.module} is not built")
+    tolerances = (REL_TOL, ABS_TOL) if implementation == "rust" else (0.0, 0.0)
+    if spec.whole:
+        return trace.replay_in_order(path, twins.TwinReplayTarget(module, header), *tolerances)
+    if implementation == "python":
+        target: trace.ReplayTarget = trace.PythonReplayTarget(standin.component_from_handover(header["handover"]))
+    else:
+        target = twins.TwinReplayTarget(module, header)
+    return trace.replay(path, target, *tolerances)

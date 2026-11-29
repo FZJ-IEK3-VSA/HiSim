@@ -321,6 +321,14 @@ class ReplayTarget:
         """The implementation's state, for the given paths."""
         raise NotImplementedError
 
+    def save_state(self) -> None:
+        """``i_save_state``, for the replay in order (:func:`replay_in_order`)."""
+        raise NotImplementedError
+
+    def restore_state(self) -> None:
+        """``i_restore_state``, for the replay in order (:func:`replay_in_order`)."""
+        raise NotImplementedError
+
 
 class PythonReplayTarget(ReplayTarget):
     """A Python component as a replay target, its inputs fed from fake outputs."""
@@ -359,6 +367,12 @@ class PythonReplayTarget(ReplayTarget):
     def get_state(self, keys: Sequence[str]) -> Dict[str, Any]:
         snapshot = StateSnapshot.take(self.component)
         return {key: snapshot.get(key) for key in keys}
+
+    def save_state(self) -> None:
+        self.component.i_save_state()
+
+    def restore_state(self) -> None:
+        self.component.i_restore_state()
 
 
 def agree(a: Any, b: Any, rel_tol: float = 0.0, abs_tol: float = 0.0) -> bool:
@@ -420,6 +434,54 @@ def replay(path: Path, target: ReplayTarget, rel_tol: float = 0.0, abs_tol: floa
         if mismatches:
             result.mismatching_calls += 1
             result.mismatches.extend(mismatches[: max(0, show - len(result.mismatches))])
+    return result
+
+
+def replay_in_order(path: Path, target: ReplayTarget, rel_tol: float = 0.0, abs_tol: float = 0.0, show: int = 10) -> ReplayResult:
+    """Replay a whole trace in its recorded order, saves and restores included, and compare the outputs of every call.
+
+    The target starts as built and carries its own state from call to call; nothing is set from the recording. This is
+    the check of a whole component (:mod:`hisim.rust_engine.twins`): built from the configuration of the traced run,
+    it must give every recorded output, so the trace must start at the run's first timestep. The first mismatching
+    call is where the two part; every later one may follow from it.
+
+    Args:
+        path: The trace file, recorded from the run's first timestep.
+        target: The implementation to drive, as built.
+        rel_tol: Relative tolerance; 0 asks for bit-identical values.
+        abs_tol: Absolute tolerance.
+        show: How many mismatches to keep.
+
+    Returns:
+        The calls replayed and the mismatches found.
+
+    Raises:
+        ValueError: If the trace does not start at timestep 0.
+    """
+    result = ReplayResult()
+    for record in read(path):
+        event = record["event"]
+        if event == "save":
+            target.save_state()
+        elif event == "restore":
+            target.restore_state()
+        elif event == "call":
+            if result.calls == 0 and record["timestep"] != 0:
+                raise ValueError(f"{path} starts at timestep {record['timestep']}; a replay in order needs the run from its first timestep.")
+            result.calls += 1
+            outputs: Dict[str, Any]
+            try:
+                outputs = dict(target.call(record["timestep"], record["inputs"], record["force_convergence"]))
+            except Exception as error:  # pylint: disable=broad-except
+                outputs = {"<raised>": f"{type(error).__name__}: {error}"}
+            mismatches = [
+                ReplayMismatch(record["timestep"], record["pass"], f"output {name}", record["outputs"].get(name), outputs.get(name))
+                for name in sorted(set(record["set"]) | set(outputs))
+                if not agree(record["outputs"].get(name) if name in record["set"] else None, outputs.get(name), rel_tol, abs_tol)
+            ]
+            if mismatches:
+                result.mismatching_calls += 1
+                result.mismatches.extend(mismatches[: max(0, show - len(result.mismatches))])
     return result
 
 

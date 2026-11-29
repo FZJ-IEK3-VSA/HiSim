@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use crate::refusal::Refusal;
+use crate::simulation_parameters::SimulationParameters;
 use crate::state::Kind;
 
 /// One component's hand-over.
@@ -34,7 +35,11 @@ pub struct Handover {
     pub connected_inputs: Vec<bool>,
     /// The output names, in the order `simulate` answers.
     pub output_names: Vec<String>,
-    /// The component's scalar attributes after `__init__`, by dotted path.
+    /// The run's simulation parameters; present exactly in a whole component's hand-over, which carries no
+    /// attributes, state paths, state kinds or extra (`hisim.rust_engine.twins`, D18 of the spec).
+    #[serde(default)]
+    pub simulation_parameters: Option<SimulationParameters>,
+    /// The component's scalar attributes after `__init__`, by dotted path; empty for a whole component.
     pub attributes: Fields,
     /// The state paths beyond `state.*` and `previous_state.*` the twin must model.
     pub state_paths: Vec<String>,
@@ -62,6 +67,21 @@ impl Handover {
             )));
         }
         Ok(handover)
+    }
+
+    /// The simulation parameters of a whole component's hand-over.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal if the hand-over carries none: it was written for a twin of the step, not for a whole
+    /// component.
+    pub fn parameters(&self) -> Result<&SimulationParameters, Refusal> {
+        self.simulation_parameters.as_ref().ok_or_else(|| {
+            Refusal::value_error(format!(
+                "The hand-over of {} carries no simulation_parameters: it was written for a twin of the step, not for \
+                 a whole component.",
+                self.component_name
+            ))
+        })
     }
 
     /// Check that the hand-over declares each of a record's state paths with the kind the record holds it in.

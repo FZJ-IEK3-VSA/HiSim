@@ -13,6 +13,7 @@
 //! - [`numbers`]: Python's and numpy's arithmetic where it differs from the obvious Rust (`round`, `min`, `max`,
 //!   `math.fsum`, `np.interp`, a float's `repr`);
 //! - [`refusal`]: the error a step raises, named by the Python exception class it stands for.
+//! - [`simulation_parameters`]: the run's parameters a whole component is built with, `hisim/simulationparameters.py`.
 //!
 //! No crate under `rust/` but the PyO3 ones depends on pyo3: a twin cannot call into Python.
 
@@ -20,11 +21,13 @@ pub mod handover;
 pub mod numbers;
 pub mod ports;
 pub mod refusal;
+pub mod simulation_parameters;
 pub mod state;
 
 pub use handover::{Fields, Handover};
 pub use ports::{InputPort, OutputPort, Outputs};
 pub use refusal::Refusal;
+pub use simulation_parameters::SimulationParameters;
 pub use state::{Kind, Memento, PythonNumber, StateRecord, StateValue};
 
 /// One call of a component's step: the timestep and whether the simulator forces convergence in this pass.

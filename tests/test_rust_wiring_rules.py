@@ -2,10 +2,10 @@
 
 A run without Python refuses a mis-wired file itself (bead 4fhq.50): the wiring rules of the setup rules
 (``hisim/setup_rules/wiring.py``) judge the planned wires and what the planner recorded it could not do. Python hands
-what they read over as JSON, the constructed system (``hisim/rust_engine/constructed_system.py``). Every case runs as
+what they read over as JSON, the constructed system (``tests/rust_references/constructed_system.py``). Every case runs as
 each implementation:
 
-- ``standin``: :func:`hisim.rust_engine.constructed_system.findings_from_constructed_system`, the real planner and the
+- ``standin``: :func:`tests.rust_references.constructed_system.findings_from_constructed_system`, the real planner and the
   real rules over proxy components rebuilt from the JSON alone;
 - ``rust``: ``hisim_rust_wiring.wiring_findings`` (``rust/python/hisim-rust-wiring``) over the plain crate
   ``rust/hisim-wiring``. Skipped when it is not installed, unless ``HISIM_WIRING_RULES_REQUIRED`` is set.
@@ -36,11 +36,11 @@ import yaml
 from hisim.calculation_scope import CalculationScope
 from hisim.energy_system import wiring
 from hisim.energy_system.executor import build_energy_system
-from hisim.rust_engine import constructed_system
 from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage
 from hisim.setup_rules.subjects import BuiltDocument
 from hisim.simulationparameters import SimulationParameters
+from tests.rust_references import constructed_system
 from tests.test_rust_wiring import GOLDEN_SETUPS
 from tests.test_rust_wiring_plan import seed_systems
 

@@ -25,7 +25,7 @@ SETUP_ARGS=()
 for setup in "$@"; do SETUP_ARGS+=(--setup "/workspace/$setup"); done
 docker run --rm -u "$(id -u):$(id -g)" -v "$REPO:/workspace:ro" -v "$TASK:/out" \
     -v hisim-agent-hisim-cache:/home/agent/hisim-cache -w /tmp hisim-rust-agent:latest \
-    python -m hisim.rust_engine inspect "$CLASS" "${SETUP_ARGS[@]}" --days "$DAYS" --out /out/report > "$TASK/make_task.log" 2>&1 \
+    python /workspace/tools/rust_agents/inspection.py "$CLASS" "${SETUP_ARGS[@]}" --days "$DAYS" --out /out/report > "$TASK/make_task.log" 2>&1 \
     || { tail -20 "$TASK/make_task.log"; exit 1; }
 mv "$TASK/report/mechanical.json" "$TASK/report/mechanical.md" "$TASK/"
 rm -rf "$TASK/report"

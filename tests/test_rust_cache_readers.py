@@ -1,10 +1,10 @@
 """The series read from the weather's, the PV system's and the solar gains' cache files agree with Python's, bit for bit.
 
 A run without Python reads the series the data sources prepare from the cache files Python writes
-(``hisim/rust_engine/cache_readers.py``, bead 4fhq.34): the weather's, the PV system's and the building's CSV files
+(``tests/rust_references/cache_readers.py``, bead 4fhq.34): the weather's, the PV system's and the building's CSV files
 (4fhq.51) and the occupancy's JSON minute profiles (4fhq.52). Every case runs as each implementation:
 
-- ``standin``: :mod:`hisim.rust_engine.cache_readers`, the reading in Python from the file alone;
+- ``standin``: :mod:`tests.rust_references.cache_readers`, the reading in Python from the file alone;
 - ``rust``: the module ``hisim_rust_cache`` (``rust/python/hisim-rust-cache``), whose functions of the same names
   and arguments are the plain crate ``rust/hisim-cache``'s. Skipped when it is not installed, unless
   ``HISIM_CACHE_READERS_REQUIRED`` is set.
@@ -39,9 +39,9 @@ from hisim.components.generic_pv_system.pv_system import PVSystem
 from hisim.components.loadprofilegenerator_utsp_connector import LpgMinuteProfile, UtspLpgConnector
 from hisim.components.weather.weather import Weather
 from hisim.energy_system.executor import build_energy_system
-from hisim.rust_engine import cache_readers
 from hisim.simulationparameters import SimulationParameters
 from hisim.window_offset import WindowOffsetError
+from tests.rust_references import cache_readers
 from tests.test_rust_wiring import GOLDEN_SETUPS, STEP_LENGTHS_IN_SECONDS
 
 #: The implementations every case runs as.

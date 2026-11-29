@@ -31,7 +31,7 @@ Finding an entry from the run's inputs is **not** part of this task: you are giv
 
 ## What to read first
 
-1. `/workspace/hisim/rust_engine/cache_readers.py`, `occupancy_series`: **the contract and the reference**, the
+1. `/workspace/tests/rust_references/cache_readers.py`, `occupancy_series`: **the contract and the reference**, the
    arguments and the result your function has. It calls the component's own methods, so read those:
 2. `/workspace/hisim/components/loadprofilegenerator_utsp_connector.py`: `LpgMinuteProfile`,
    `read_cached_minute_profiles`, `minute_values_of` (the minutes in the occupancy's quantities),

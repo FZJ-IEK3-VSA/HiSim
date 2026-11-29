@@ -26,14 +26,14 @@ aggregator's feeds sorted by weight, participant, output) and returns the wires:
 then the ones feed resolution derives.
 
 The planner reads the constructed components by duck typing. Until the components' port declarations are Rust's,
-Python hands what it reads over as JSON, the **constructed system** (`hisim/rust_engine/constructed_system.py`): the
+Python hands what it reads over as JSON, the **constructed system** (`tests/rust_references/constructed_system.py`): the
 step length and every component in file order with its names, class, kind, ports as constructed, static default
 connections, the default feeds it declares per participant, its channels and published signals when it is an
 aggregator, and its items as the file has them.
 
 ## What to read first
 
-1. `/workspace/hisim/rust_engine/constructed_system.py`, **the contract and the reference**: the module docstring
+1. `/workspace/tests/rust_references/constructed_system.py`, **the contract and the reference**: the module docstring
    states the constructed system and the plan; `plan_from_constructed_system` runs Python's real planner over proxy
    components rebuilt from the JSON (`ComponentProxy`, whose `resolve_dynamic_connections` grows the ports), and
    `wired_system_from` composes the wired system. On every golden setup that stand-in equals the real planner and the
@@ -54,7 +54,7 @@ aggregator, and its items as the file has them.
      the checks every aggregator's batch passes before ports are grown;
    - `/workspace/hisim/dynamic_component.py`: `resolve_dynamic_connections`, `add_resolved_dynamic_input`,
      `add_resolved_dispatch_output` (what the proxy does: one input per feed, one output per dispatch block).
-3. `/workspace/hisim/rust_engine/wired_system.py` and the crate's `wired_system.rs`: the wired system your plan ends
+3. `/workspace/tests/rust_references/wired_system.py` and the crate's `wired_system.rs`: the wired system your plan ends
    in.
 4. `/workspace/tests/test_rust_wiring_plan.py`: the tests your crate must pass (below);
    `/workspace/tests/rust_twins/constructed_systems.json` holds five golden setups' constructed systems, which the

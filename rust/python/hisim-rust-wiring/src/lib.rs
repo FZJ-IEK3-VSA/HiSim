@@ -16,7 +16,7 @@ fn to_py_error(error: Refusal) -> PyErr {
     PyValueError::new_err(error.python_message())
 }
 
-/// The loop plan of a wired system (`hisim.rust_engine.wired_system`), both as JSON text.
+/// The loop plan of a wired system (`tests.rust_references.wired_system`), both as JSON text.
 #[pyfunction]
 fn loop_plan(wired_system_json: &str) -> PyResult<String> {
     hisim_wiring::loop_plan_json(wired_system_json).map_err(to_py_error)
@@ -33,7 +33,7 @@ fn evaluation_positions(
     Ok((order.positions, order.physics_cycles, order.l2_cycles))
 }
 
-/// The wires an energy-system file plans to, from its constructed system (`hisim.rust_engine.constructed_system`), both
+/// The wires an energy-system file plans to, from its constructed system (`tests.rust_references.constructed_system`), both
 /// as JSON text.
 #[pyfunction]
 fn wiring_plan(constructed_system_json: &str) -> PyResult<String> {
@@ -41,7 +41,7 @@ fn wiring_plan(constructed_system_json: &str) -> PyResult<String> {
 }
 
 /// What the wiring rules find in an energy-system file, from its constructed system
-/// (`hisim.rust_engine.constructed_system`), both as JSON text.
+/// (`tests.rust_references.constructed_system`), both as JSON text.
 #[pyfunction]
 fn wiring_findings(constructed_system_json: &str) -> PyResult<String> {
     hisim_wiring::wiring_findings_json(constructed_system_json).map_err(to_py_error)

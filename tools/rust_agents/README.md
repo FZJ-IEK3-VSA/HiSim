@@ -180,7 +180,7 @@ step code's branches, bslib's included.
 
 `tasks/inspect/` is step 1 of the conversion protocol (`roadmap/rust_ideas/conversion_protocol_spec.md`, §4.2), the
 inspection a component gets before its conversion, and it changes nothing. `tasks/inspect/make_task.sh NAME CLASS
-ENERGY_SYSTEM...` runs the mechanical checks (`python -m hisim.rust_engine inspect`, `hisim/rust_engine/inspection.py`)
+ENERGY_SYSTEM...` runs the mechanical checks (`python tools/rust_agents/inspection.py`, `tools/rust_agents/inspection.py`)
 on a few January days of the energy systems in the agent image: the step code with what the run did not reach, the
 trace replayed in recorded and shuffled order, and the static checks over exactly that code. It writes the generated
 task `tasks/inspect/NAME/` (not committed) with the brief rendered from `brief_template.md`. The agent reads the step
@@ -262,14 +262,14 @@ for a full year at 900 s and 60 s in mixed mode.
 `tasks/wiring_loop_plan/` and `tasks/cache_readers/` are the first two layers of the run without Python (spec §4.8),
 not twins, and each writes one plain crate behind a PyO3 module that is already written. `wiring_loop_plan` writes
 `rust/hisim-wiring`: the loop plan (output slots with Python's skip rule for dynamic outputs, input sources, the
-evaluation order with its physics and L2 cycles, the pass limit) from the wired system `hisim/rust_engine/wired_system.py`
+evaluation order with its physics and L2 cycles, the pass limit) from the wired system `tests/rust_references/wired_system.py`
 exports; its gate runs `tests/test_rust_wiring.py` (hand-made and ten times the visible number of generated systems,
 generated graphs, refusals, and the plans of all 23 golden setups at 900 s and 60 s). `cache_readers` writes
 `rust/hisim-cache`: the weather's, the PV system's and the building's solar-gain cache CSVs read into what the
 components hold, the weather's window looked up as `WindowOffset.resolve` does; its gate runs
 `tests/test_rust_cache_readers.py` (files written as the producers write them, with NaN, signed zeros, subnormal and
 huge values, the refusals, and the cache files every golden setup at 900 s and 60 s reads). Both references are Python
-stand-ins written from the JSON or the file alone (`plan_from_wired_system`, `hisim/rust_engine/cache_readers.py`),
+stand-ins written from the JSON or the file alone (`plan_from_wired_system`, `tests/rust_references/cache_readers.py`),
 which the harnesses check against the simulator and the components themselves. The two tasks touch different crates
 and run in parallel. Their gates run the tests in a writable copy of the checkout whose default cache
 is the warm cache volume: the suite clears `HISIM_CACHE_*`, and a golden build needs a writable cache directory.
@@ -278,7 +278,7 @@ minute profiles) read into its five series: the minutes on standard time with th
 hour twice, the window, the averaging with Python 3.11's `sum`, the sum over households. Its reference
 `occupancy_series` calls the component's own methods; its gate runs the same harness, the earlier readers included.
 `tasks/wiring_planner/` adds to `rust/hisim-wiring` the planner of an energy-system file's wires (bare items, explicit
-wires, aggregator feeds and the ports they grow) from the constructed system `hisim/rust_engine/constructed_system.py`
+wires, aggregator feeds and the ports they grow) from the constructed system `tests/rust_references/constructed_system.py`
 exports, ending in the wired system the loop plan is computed from. Its reference runs Python's real `WiringPlanner`
 over proxy components rebuilt from the JSON alone; its gate runs `tests/test_rust_wiring_plan.py` (the 23 golden
 setups against the real planner and the connected simulator, systems generated from five committed constructed

@@ -2,10 +2,10 @@
 
 A run without Python plans the wires of an energy-system file itself (bead 4fhq.49): every input item becomes
 field-level wires, a feed through the aggregator's channels, which grows the aggregator's ports. Python hands what the
-planner reads over as JSON, the constructed system (``hisim/rust_engine/constructed_system.py``). Every case runs as
+planner reads over as JSON, the constructed system (``tests/rust_references/constructed_system.py``). Every case runs as
 each implementation:
 
-- ``standin``: :func:`hisim.rust_engine.constructed_system.plan_from_constructed_system`, the real ``WiringPlanner``
+- ``standin``: :func:`tests.rust_references.constructed_system.plan_from_constructed_system`, the real ``WiringPlanner``
   over proxy components rebuilt from the JSON alone;
 - ``rust``: ``hisim_rust_wiring.wiring_plan`` (``rust/python/hisim-rust-wiring``) over the plain crate
   ``rust/hisim-wiring``. Skipped when it is not installed, unless ``HISIM_WIRING_PLAN_REQUIRED`` is set.
@@ -15,7 +15,7 @@ each implementation:
 
 - the golden setups: every one is built at 900 s and 60 s, its constructed system captured as the planner gets it,
   and each implementation's plan compared with the real planner's wires, written-wire count and created ports, and its
-  wired system with the connected simulator's (``hisim/rust_engine/wired_system.py``);
+  wired system with the connected simulator's (``tests/rust_references/wired_system.py``);
 - generated systems: the constructed systems of five golden setups (``CONSTRUCTED_SYSTEMS``, committed; a system test
   keeps them current) renamed, reordered, reweighted and thinned per seed, planned by the stand-in, which the first
   oracle checks against the real planner. A generated system the planner refuses something of is a plan of a file the
@@ -37,9 +37,9 @@ import pytest
 from hisim.calculation_scope import CalculationScope
 from hisim.energy_system import wiring
 from hisim.energy_system.executor import build_energy_system
-from hisim.rust_engine import constructed_system
-from hisim.rust_engine.wired_system import wired_system_of
 from hisim.simulationparameters import SimulationParameters
+from tests.rust_references import constructed_system
+from tests.rust_references.wired_system import wired_system_of
 from tests.test_rust_wiring import GOLDEN_SETUPS, STEP_LENGTHS_IN_SECONDS
 
 #: The implementations every case runs as.

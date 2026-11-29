@@ -1,16 +1,16 @@
 """The loop plan computed from a wired system agrees with Python's: slots, input sources, evaluation order, limits.
 
 A run without Python computes the loop plan itself from the components it built and the wires it made
-(``hisim/rust_engine/wired_system.py``, bead 4fhq.35). Every case runs as each implementation:
+(``tests/rust_references/wired_system.py``, bead 4fhq.35). Every case runs as each implementation:
 
-- ``standin``: :func:`hisim.rust_engine.wired_system.plan_from_wired_system`, the computation in Python from the JSON
+- ``standin``: :func:`tests.rust_references.wired_system.plan_from_wired_system`, the computation in Python from the JSON
   alone;
 - ``rust``: the module ``hisim_rust_wiring`` (``rust/python/hisim-rust-wiring``), whose ``loop_plan(json) -> json``
   and ``evaluation_positions(kinds, sources) -> (positions, physics_cycles, l2_cycles)`` are the plain crate
   ``rust/hisim-wiring``'s. Skipped when the module is not installed, unless ``HISIM_WIRING_REQUIRED`` is set.
 
 ``HISIM_WIRING_IMPLEMENTATIONS`` (comma separated) limits the implementations, as a gate does. The oracle is Python's
-own plan of a built simulator (:func:`~hisim.rust_engine.wired_system.loop_plan_of`) for every golden setup at 900 s
+own plan of a built simulator (:func:`~tests.rust_references.wired_system.loop_plan_of`) for every golden setup at 900 s
 and 60 s, and :meth:`hisim.simulator.Simulator.evaluation_positions` for generated graphs.
 """
 
@@ -28,9 +28,9 @@ import pytest
 from hisim import component as cp
 from hisim.calculation_scope import CalculationScope
 from hisim.energy_system.executor import build_energy_system
-from hisim.rust_engine import wired_system
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
+from tests.rust_references import wired_system
 
 #: The implementations every case runs as.
 IMPLEMENTATIONS = tuple(name for name in os.environ.get("HISIM_WIRING_IMPLEMENTATIONS", "standin,rust").split(",") if name)

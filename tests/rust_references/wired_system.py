@@ -42,6 +42,7 @@ from typing import Any, Dict, List, Optional
 
 from hisim import component as cp
 from hisim.rust_engine.reference_loop import LoopPlan
+from hisim.simulator import Simulator
 
 
 def wired_system_of(simulator: Any) -> Dict[str, Any]:
@@ -139,8 +140,6 @@ def plan_from_wired_system(wired_system: Dict[str, Any]) -> Dict[str, Any]:
     Raises:
         ValueError: If a kind is none of the simulator's, or an input reads an output no component of the system has.
     """
-    from hisim.simulator import Simulator  # pylint: disable=import-outside-toplevel  # the simulator imports this package
-
     entries = wired_system["components"]
     kind_of = {kind.__name__: kind for kind in Simulator.EVALUATION_ORDER_OF_KINDS}
     unknown = sorted({entry["kind"] for entry in entries} - set(kind_of))

@@ -30,7 +30,7 @@ A tag is written ``"ComponentType.<NAME>"`` or ``"InandOutputType.<NAME>"``; an 
 them. The *plan* (:func:`plan_from_constructed_system`) is the planned wires (``source_name``,
 ``source_runtime_name``, ``source_output``, ``target_name``, ``target_runtime_name``, ``target_input``, ``origin``) in
 the order ``WiringPlanner.plan`` gives them, ``written_wire_count``, ``created_ports`` per aggregator, and the
-``wired_system`` they make (``hisim/rust_engine/wired_system.py``), which the loop plan is computed from.
+``wired_system`` they make (``tests/rust_references/wired_system.py``), which the loop plan is computed from.
 
 :func:`plan_from_constructed_system` is the stand-in: it runs the real ``WiringPlanner`` over proxy components rebuilt
 from the JSON alone, so the harness (``tests/test_rust_wiring_plan.py``) shows the JSON holds everything the planner

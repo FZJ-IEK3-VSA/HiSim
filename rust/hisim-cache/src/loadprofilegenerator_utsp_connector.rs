@@ -344,7 +344,7 @@ struct OccupancySeries {
     number_of_residents: Vec<PyNumber>,
 }
 
-/// `value_dict` of `hisim.rust_engine.cache_readers.occupancy_series`, in its attribute order.
+/// `value_dict` of `tests.rust_references.cache_readers.occupancy_series`, in its attribute order.
 struct ValueDict {
     /// One household's series per entry, in the order the paths and households were read.
     electricity_consumption: Vec<Vec<PyNumber>>,
@@ -616,7 +616,7 @@ fn series_of_the_run(run: &Run, minute_profile: &MinuteProfile) -> Result<Occupa
     })
 }
 
-/// `hisim.rust_engine.cache_readers.occupancy_series`: the occupancy's five series per timestep,
+/// `tests.rust_references.cache_readers.occupancy_series`: the occupancy's five series per timestep,
 /// summed over the households of every entry, by the component's attributes.
 ///
 /// Every entry is read as `read_cached_minute_profiles` reads it, and every household becomes the run's

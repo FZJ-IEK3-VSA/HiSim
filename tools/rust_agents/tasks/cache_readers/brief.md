@@ -30,7 +30,7 @@ the path.
 
 ## What to read first
 
-1. `/workspace/hisim/rust_engine/cache_readers.py`, **the contract and the reference**: `weather_series`,
+1. `/workspace/tests/rust_references/cache_readers.py`, **the contract and the reference**: `weather_series`,
    `pv_series` and `solar_gains`, the reading in Python from the file alone, with the arguments and the results your
    functions have. The harness checks this reference against the components themselves on every golden setup.
 2. The components it states: `/workspace/hisim/components/weather/weather.py` (`i_prepare_simulation`'s cache hit,
@@ -60,7 +60,7 @@ pub fn solar_gains(path: &str) -> Result<Vec<f64>, Refusal>;
 the components' attribute names, as the reference returns them. `/workspace/rust/python/hisim-rust-cache/` (written,
 do not change it) wraps the three as the Python module `hisim_rust_cache`.
 
-One module per Python module: `cache_readers.rs` (the three readers, `hisim/rust_engine/cache_readers.py`),
+One module per Python module: `cache_readers.rs` (the three readers, `tests/rust_references/cache_readers.py`),
 `window_offset.rs` (`hisim/window_offset.py`, what `resolve` needs), and a module for the CSV reading you share
 between them; unit tests of what the harness does not show (a refusal's class name, a label at midnight, a field in
 exponent form).

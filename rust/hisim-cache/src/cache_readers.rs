@@ -1,4 +1,4 @@
-//! `hisim/rust_engine/cache_readers.py`: the three prepared series, read from their cache files alone.
+//! `tests/rust_references/cache_readers.py`: the three prepared series, read from their cache files alone.
 //!
 //! The weather's file holds a whole source year and its twelve columns, indexed by naive
 //! standard-time labels; `Weather.read_series` takes the columns, `WindowOffset.resolve` finds the

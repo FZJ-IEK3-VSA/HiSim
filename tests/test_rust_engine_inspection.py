@@ -1,11 +1,11 @@
-"""The static checks of a component's inspection (:mod:`hisim.rust_engine.inspection`) find the lines they name."""
+"""The static checks of a component's inspection (:mod:`tools.rust_agents.inspection`) find the lines they name."""
 
 import textwrap
 from typing import Dict, List
 
 import pytest
 
-from hisim.rust_engine import inspection
+from tools.rust_agents import inspection
 
 pytestmark = pytest.mark.base
 

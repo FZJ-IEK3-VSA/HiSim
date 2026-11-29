@@ -20,10 +20,11 @@ it needs no harness (which the protocol writes after the inspection):
   the simulation repository, nondeterminism, reads of the step values past the ports, and the exceptions a step
   raises. Framework code (:data:`FRAMEWORK_FILES`) is left out.
 
-``python -m hisim.rust_engine inspect CLASS --setup FILE [--setup FILE ...] [--days N] --out DIR`` writes
+``python tools/rust_agents/inspection.py CLASS --setup FILE [--setup FILE ...] [--days N] --out DIR`` writes
 ``mechanical.json`` and ``mechanical.md`` to DIR. Coverage slows the run, so a few days suffice.
 """
 
+import argparse
 import ast
 import json
 import os
@@ -430,7 +431,7 @@ def inspect(class_path: str, setups: Sequence[Path], days: int, out: Path) -> Re
     import importlib  # pylint: disable=import-outside-toplevel
 
     # coverage.py comes with pytest-cov (requirements.txt); only the inspection needs it, so it is imported here.
-    import coverage as coverage_module  # pylint: disable=import-outside-toplevel,import-error
+    import coverage as coverage_module  # type: ignore[import-not-found]  # pylint: disable=import-outside-toplevel,import-error
 
     from hisim.energy_system.executor import run_energy_system  # pylint: disable=import-outside-toplevel
 
@@ -508,3 +509,23 @@ def _replay_line(entry: Dict[str, Any]) -> str:
     if "error" in entry:
         return f"error {entry['error']}"
     return f"{entry.get('disagreeing_calls', '?')} of {entry.get('calls', '?')} calls disagree"
+
+
+def main() -> int:
+    """Run the mechanical checks of one component and write its report."""
+    from hisim import log  # pylint: disable=import-outside-toplevel
+
+    parser = argparse.ArgumentParser(prog="python tools/rust_agents/inspection.py", description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("class_path", help="the component class, module.ClassName")
+    parser.add_argument("--setup", type=Path, action="append", required=True, help="an energy-system file with the class")
+    parser.add_argument("--days", type=int, default=3, help="January days to run at 900 s (default 3)")
+    parser.add_argument("--out", type=Path, required=True, help="the directory for mechanical.json and mechanical.md")
+    arguments = parser.parse_args()
+    found = inspect(arguments.class_path, arguments.setup, arguments.days, arguments.out)
+    log.information(f"{found.class_path}: {json.dumps(found.totals())}; {len(found.hits)} static hits; written to {arguments.out}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

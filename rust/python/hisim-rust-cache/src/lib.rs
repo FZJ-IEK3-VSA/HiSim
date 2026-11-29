@@ -1,6 +1,6 @@
 //! The Python module `hisim_rust_cache`: a thin PyO3 wrapper over the plain functions of `hisim_cache`.
 //!
-//! `tests/test_rust_cache_readers.py` calls it with the arguments of `hisim.rust_engine.cache_readers`:
+//! `tests/test_rust_cache_readers.py` calls it with the arguments of `tests.rust_references.cache_readers`:
 //! `weather_series(path, window_start, timesteps, seconds_per_timestep)`, `pv_series(path, timesteps)` and
 //! `solar_gains(path)` and `occupancy_series(paths, window_start, window_end, seconds_per_timestep)`. The window's start
 //! (and end) arrives as a Python `datetime` and crosses as its `isoformat()`. A refusal is

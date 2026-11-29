@@ -33,7 +33,7 @@ its execution order, skips a rule whose requirements found faults or were skippe
 
 ## What to read first
 
-1. `/workspace/hisim/rust_engine/constructed_system.py`, **the contract and the reference**: the module docstring
+1. `/workspace/tests/rust_references/constructed_system.py`, **the contract and the reference**: the module docstring
    states the constructed system (it gained `name`, `setup_kind`, the ports' `unit_value`, the inputs' `mandatory`
    and `allow_unconnected_mandatory`, the channels' `unit_value` and the aggregators' `carrier_check`) and the
    findings; `findings_from_constructed_system` runs the real planner and the real rules over proxy components

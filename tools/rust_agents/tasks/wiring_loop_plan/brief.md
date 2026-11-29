@@ -18,14 +18,14 @@ and the slot each of its inputs reads, the order a pass evaluates the components
 
 Today Python computes the plan from a built simulator (`hisim/rust_engine/rust_loop.py`, `plan_of`). A run without
 Python has to compute it itself. Python writes down what that computation starts from as JSON, the *wired system*
-(`hisim/rust_engine/wired_system.py`, `wired_system_of`): the step length and every component in the order added
+(`tests/rust_references/wired_system.py`, `wired_system_of`): the step length and every component in the order added
 with its name, class name, kind, outputs (field name, and the class name of the component a dynamic output stands
 for, or null) and inputs (field name, and the component and output it reads, or null). Your crate reads that JSON and
 returns the plan.
 
 ## What to read first
 
-1. `/workspace/hisim/rust_engine/wired_system.py`, **the contract and the reference**: the module docstring states
+1. `/workspace/tests/rust_references/wired_system.py`, **the contract and the reference**: the module docstring states
    the wired system and every rule of the plan; `plan_from_wired_system` is the computation in about 70 lines of
    Python, from the JSON alone, and agrees with Python's plan on every golden setup. `loop_plan_of` is the plan your
    output is compared with.
@@ -70,7 +70,7 @@ Behind them, typed and usable from Rust, because the Rust executable will call t
 
 One module per Python module: `evaluation_order.rs` (`hisim/evaluation_order.py`), `simulator.rs` (the parts of
 `Simulator` above), `component_wrapper.rs` (the output registration), `wired_system.rs`
-(`hisim/rust_engine/wired_system.py`: the JSON and the plan computation), `reference_loop.rs` (`LoopPlan`), and unit
+(`tests/rust_references/wired_system.py`: the JSON and the plan computation), `reference_loop.rs` (`LoopPlan`), and unit
 tests of what the harness does not show: a refusal's message, the docstring examples of `evaluation_order.py`.
 
 ## Getting the same plan

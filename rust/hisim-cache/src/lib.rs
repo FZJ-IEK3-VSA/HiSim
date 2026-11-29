@@ -1,9 +1,9 @@
 //! The prepared series of a run without Python, read from the cache files Python's data sources write.
 //!
-//! Python is the reference: `hisim/rust_engine/cache_readers.py` states what the weather, the PV
+//! Python is the reference: `tests/rust_references/cache_readers.py` states what the weather, the PV
 //! system, the building's solar gains and the occupancy hold after a cache hit, and these readers
 //! return exactly those values, bit for bit, from the file alone. The modules mirror the Python ones:
-//! [`cache_readers`] (`hisim/rust_engine/cache_readers.py`), [`window_offset`]
+//! [`cache_readers`] (`tests/rust_references/cache_readers.py`), [`window_offset`]
 //! (`hisim/window_offset.py`), [`csv`] (the `pandas.read_csv` they share),
 //! [`loadprofilegenerator_utsp_connector`] (the occupancy's minute profiles) and
 //! [`lpg_local_time`] (`hisim/components/lpg_local_time.py`). The occupancy's JSON reader is

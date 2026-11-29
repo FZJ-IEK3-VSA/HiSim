@@ -271,4 +271,9 @@ components hold, the weather's window looked up as `WindowOffset.resolve` does; 
 huge values, the refusals, and the cache files every golden setup at 900 s and 60 s reads). Both references are Python
 stand-ins written from the JSON or the file alone (`plan_from_wired_system`, `hisim/rust_engine/cache_readers.py`),
 which the harnesses check against the simulator and the components themselves. The two tasks touch different crates
-and run in parallel.
+and run in parallel. Their gates run the tests in a writable copy of the checkout whose default cache
+is the warm cache volume: the suite clears `HISIM_CACHE_*`, and a golden build needs a writable cache directory.
+`tasks/occupancy_reader/` adds to `rust/hisim-cache` the occupancy's cache entries (the LoadProfileGenerator's JSON
+minute profiles) read into its five series: the minutes on standard time with the spring hour dropped and the autumn
+hour twice, the window, the averaging with Python 3.11's `sum`, the sum over households. Its reference
+`occupancy_series` calls the component's own methods; its gate runs the same harness, the earlier readers included.

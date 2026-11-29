@@ -4,16 +4,19 @@
 //! system and the building's solar gains hold after a cache hit, and these readers return exactly
 //! those values, bit for bit, from the file alone. The modules mirror the Python ones:
 //! [`cache_readers`] (`hisim/rust_engine/cache_readers.py`), [`window_offset`]
-//! (`hisim/window_offset.py`) and [`csv`] (the `pandas.read_csv` they share).
+//! (`hisim/window_offset.py`), [`csv`] (the `pandas.read_csv` they share) and
+//! [`loadprofilegenerator_utsp_connector`] (the occupancy's JSON minute profiles).
 //!
 //! The PyO3 wrapper `hisim_rust_cache` (`rust/python/hisim-rust-cache`) calls the three functions
 //! re-exported here. A failure is a `hisim_twin::Refusal` named for the Python exception class.
 
 pub mod cache_readers;
 pub mod csv;
+pub mod loadprofilegenerator_utsp_connector;
 pub mod window_offset;
 
 pub use cache_readers::{pv_series, solar_gains, weather_series};
+pub use loadprofilegenerator_utsp_connector::occupancy_series;
 
 /// A unique file in the temporary directory for a unit test's CSV text.
 #[cfg(test)]

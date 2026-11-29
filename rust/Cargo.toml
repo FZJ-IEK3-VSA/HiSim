@@ -24,6 +24,7 @@ members = [
     "hisim-weather",
     "hisim-heat-distribution",
     "hisim-utsp-connector",
+    "hisim-heat-distribution-controller",
     "python/hisim-rust-hydronics",
     "python/hisim-rust-heat-pump",
     "python/hisim-rust-building",
@@ -40,6 +41,7 @@ members = [
     "python/hisim-rust-weather",
     "python/hisim-rust-heat-distribution",
     "python/hisim-rust-utsp-connector",
+    "python/hisim-rust-heat-distribution-controller",
 ]
 
 [workspace.lints.rust]

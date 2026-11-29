@@ -70,18 +70,30 @@ dependencies = [
  "hisim-dhw-storage",
  "hisim-electricity-meter",
  "hisim-ems",
+ "hisim-heat-distribution",
  "hisim-heat-pump",
  "hisim-heat-pump-controller-dhw",
  "hisim-heat-pump-controller-sh",
+ "hisim-heating-curve",
  "hisim-hot-water-storage",
  "hisim-pv-system",
  "hisim-twin",
+ "hisim-utsp-connector",
+ "hisim-weather",
  "serde",
  "serde_json",
 ]
 
 [[package]]
 name = "hisim-heat-distribution"
+version = "0.1.0"
+dependencies = [
+ "hisim-twin",
+ "serde_json",
+]
+
+[[package]]
+name = "hisim-heat-distribution-controller"
 version = "0.1.0"
 dependencies = [
  "hisim-twin",
@@ -204,6 +216,15 @@ name = "hisim-rust-heat-distribution"
 version = "0.1.0"
 dependencies = [
  "hisim-heat-distribution",
+ "hisim-twin-py",
+ "pyo3",
+]
+
+[[package]]
+name = "hisim-rust-heat-distribution-controller"
+version = "0.1.0"
+dependencies = [
+ "hisim-heat-distribution-controller",
  "hisim-twin-py",
  "pyo3",
 ]

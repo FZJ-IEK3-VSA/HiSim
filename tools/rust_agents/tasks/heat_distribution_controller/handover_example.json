@@ -1,0 +1,63 @@
+{
+ "twin": "heat_distribution_controller",
+ "class": "hisim.components.heat_distribution_system.HeatDistributionController",
+ "component_name": "HeatDistributionController",
+ "config_class": "hisim.components.heat_distribution_system.HeatDistributionControllerConfig",
+ "config": {
+  "component_id": {
+   "name": "HeatDistributionController",
+   "building": null,
+   "unit": null
+  },
+  "heating_system": "FLOORHEATING",
+  "heating_load_of_building_in_watt": 7780.75,
+  "cooling_enabled": false
+ },
+ "seconds_per_timestep": 900,
+ "input_names": [
+  "TheoreticalThermalBuildingDemand",
+  "HeatingSeason",
+  "TemperatureIndoorAirAtStartOfStepInCelsius",
+  "WaterTemperatureAtEndOfStepFromWaterStorageInCelsius",
+  "WaterTemperatureAtEndOfStepWithoutHeatDistributionFromWaterStorageInCelsius",
+  "ActualPartLoadRatio"
+ ],
+ "connected_inputs": [
+  true,
+  true,
+  true,
+  true,
+  true,
+  true
+ ],
+ "output_names": [
+  "RequestedPartLoadRatio",
+  "State"
+ ],
+ "attributes": {
+  "enable_logging": false,
+  "hsd_controller_config.cooling_enabled": false,
+  "hsd_controller_config.heating_load_of_building_in_watt": 7780.75,
+  "hsd_controller_config.heating_system": "FLOORHEATING",
+  "inputs_initialized": false,
+  "log_connections": [],
+  "outputs_initialized": false,
+  "part_load.runs_part_load": true,
+  "part_load.target_channel": null,
+  "state_at_step_start.state": 0,
+  "state_at_step_start.valve_mode": "off"
+ },
+ "state_paths": [
+  "state_at_step_start.valve_mode",
+  "state_at_step_start.state",
+  "state_of_last_free_pass.valve_mode",
+  "state_of_last_free_pass.state"
+ ],
+ "state_types": {
+  "state_at_step_start.valve_mode": "str",
+  "state_at_step_start.state": "int",
+  "state_of_last_free_pass.valve_mode": "str",
+  "state_of_last_free_pass.state": "int"
+ },
+ "actual_ratio_input_fullname": "HeatDistributionController # ActualPartLoadRatio"
+}

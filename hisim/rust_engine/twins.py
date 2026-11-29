@@ -541,6 +541,21 @@ def heating_curve_extra(component: Any) -> Dict[str, Any]:
     return {}
 
 
+#: The fields of the heat distribution controller's state record, ``HeatDistributionControllerState``.
+HEAT_DISTRIBUTION_CONTROLLER_STATE_FIELDS = ("valve_mode", "state")
+
+
+def heat_distribution_controller_extra(component: Any) -> Dict[str, Any]:
+    """What the heat distribution controller's twin needs beyond the common hand-over: the name its ratio refusal gives.
+
+    ``actual_ratio_input_fullname`` is the full name of the actual-ratio input (``"<component> # ActualPartLoadRatio"``),
+    which the refusal of an actual ratio outside [0, 1] names (``StartOfStepPartLoadControl.actual_ratio``). Whether
+    the step runs part load is in the attributes (``part_load.runs_part_load``), whether the buffer is wired in
+    ``connected_inputs`` (both end-temperature inputs connected), whether cooling is enabled in the configuration.
+    """
+    return {"actual_ratio_input_fullname": component.part_load.actual_ratio_channel.fullname}
+
+
 #: The PV system's three series of ratios to its peak power, one value per timestep of the run, which its hand-over
 #: carries in its extra (:func:`pv_system_extra`) and its attributes leave out.
 PV_SYSTEM_SERIES = (
@@ -841,6 +856,14 @@ TWINS: Dict[str, TwinSpec] = {
             # The step keeps all it carries from step to step in its state record.
             state_paths=(),
             extra=heat_distribution_extra,
+        ),
+        TwinSpec(
+            name="heat_distribution_controller",
+            class_path="hisim.components.heat_distribution_system.HeatDistributionController",
+            module="hisim_rust_heat_distribution_controller",
+            # Its whole memory is the state record behind its two references (ExplicitStateController).
+            state_paths=tuple(explicit_state_paths(HEAT_DISTRIBUTION_CONTROLLER_STATE_FIELDS)),
+            extra=heat_distribution_controller_extra,
         ),
         TwinSpec(
             name="weather",

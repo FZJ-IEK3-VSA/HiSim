@@ -64,8 +64,8 @@ components:
       standardized_scop_en14825_w35: {$param: scop_en14825_w35}
       standardized_scop_en14825_w55: {$param: scop_en14825_w55}
     inputs:
+      - ControllerSH                                        # the space-heating set point, CompressorStartsInStep
       - ControllerDHW                                       # StateDHW, SupplyTemperatureSetForDHWInCelsius
-      - ControllerSH
       - {$port: dhw}                                        # TemperatureInputSecondaryDHW, the cylinder's return leg
       - Buffer                                              # TemperatureInputSecondarySH, its start-of-step temperature
       - {$port: ambient}                                    # the two weather wires (G2)

@@ -985,19 +985,17 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             The starts in the step, 0 or more, a fraction of a start in general.
 
         Raises:
-            ValueError: If the band heat is not a finite heat above 0 J, a minimum time or the minimum output is
-                negative, or the delivered power is not finite.
+            ValueError: If the band heat is not above 0 J, or a minimum time or the minimum output is negative. A
+                non-finite value is caught once after the run (setup rule AR-01), not on every step.
         """
-        if not (math.isfinite(band_heat_in_joule) and band_heat_in_joule > 0.0):
-            raise ValueError(f"The buffer's band heat is a finite heat above 0 J, got {band_heat_in_joule!r} J.")
+        if band_heat_in_joule <= 0.0:
+            raise ValueError(f"The buffer's band heat is a heat above 0 J, got {band_heat_in_joule!r} J.")
         if minimum_running_time_in_seconds < 0.0 or minimum_idle_time_in_seconds < 0.0 or minimum_thermal_power_in_watt < 0.0:
             raise ValueError(
                 "The heat pump's minimum running time, minimum idle time and minimum output are 0 or more, got "
                 f"{minimum_running_time_in_seconds!r} s, {minimum_idle_time_in_seconds!r} s and "
                 f"{minimum_thermal_power_in_watt!r} W."
             )
-        if not math.isfinite(delivered_thermal_power_in_watt):
-            raise ValueError(f"The heat pump's delivered heat is a finite power, got {delivered_thermal_power_in_watt!r} W.")
         if delivered_thermal_power_in_watt <= 0.0 or delivered_thermal_power_in_watt >= minimum_thermal_power_in_watt:
             return 0.0
         on_phase_in_seconds = max(
@@ -1023,10 +1021,9 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             The whole starts and the fraction carried on.
 
         Raises:
-            ValueError: If either value is negative or not finite.
+            ValueError: If either value is negative. A non-finite value is caught once after the run (setup rule
+                AR-01), not on every step.
         """
-        if not (math.isfinite(accumulated_starts) and math.isfinite(starts_in_step)):
-            raise ValueError(f"Carried and estimated starts are finite counts, got {accumulated_starts!r} and {starts_in_step!r}.")
         if accumulated_starts < 0.0 or starts_in_step < 0.0:
             raise ValueError(f"Carried and estimated starts are 0 or more, got {accumulated_starts!r} and {starts_in_step!r}.")
         total = accumulated_starts + starts_in_step

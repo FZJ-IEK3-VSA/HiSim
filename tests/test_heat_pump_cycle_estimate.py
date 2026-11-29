@@ -105,14 +105,12 @@ def test_the_minimum_times_floor_the_on_and_the_off_phase() -> None:
     ("arguments", "match"),
     [
         ({"band_heat_in_joule": 0.0}, "band heat"),
-        ({"band_heat_in_joule": math.inf}, "band heat"),
         ({"minimum_running_time_in_seconds": -1.0}, "0 or more"),
         ({"minimum_thermal_power_in_watt": -1.0}, "0 or more"),
-        ({"delivered_thermal_power_in_watt": math.nan}, "finite"),
     ],
 )
 def test_the_cycle_estimate_refuses_impossible_inputs(arguments: Dict[str, float], match: str) -> None:
-    """A band of no heat, a negative minimum time or output, or a non-finite power is refused, not estimated."""
+    """A band of no heat or a negative minimum time or output is refused, not estimated."""
     values = {
         "delivered_thermal_power_in_watt": 900.0,
         "minimum_thermal_power_in_watt": 1945.0,
@@ -150,9 +148,9 @@ def test_a_six_hour_cycle_at_900_s_gives_one_start_every_24_steps() -> None:
     assert steps_with_a_start == [24, 48, 72]
 
 
-@pytest.mark.parametrize(("accumulated", "in_step"), [(-0.1, 0.1), (0.1, -0.1), (math.nan, 0.1), (0.1, math.inf)])
-def test_the_accumulator_refuses_a_negative_or_non_finite_count(accumulated: float, in_step: float) -> None:
-    """A negative or non-finite count would publish a wrong whole start; it is refused."""
+@pytest.mark.parametrize(("accumulated", "in_step"), [(-0.1, 0.1), (0.1, -0.1)])
+def test_the_accumulator_refuses_a_negative_count(accumulated: float, in_step: float) -> None:
+    """A negative count would publish a wrong whole start; it is refused."""
     with pytest.raises(ValueError, match="Carried and estimated starts"):
         Controller.whole_starts_of(accumulated_starts=accumulated, starts_in_step=in_step)
 

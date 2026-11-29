@@ -46,6 +46,8 @@ class HotPathScan:
     #:   never per pass, and names the weather gap that caused a NaN.
     #: - The heat pump's minimum output and nominal flow are its configuration's sizing laws, evaluated once when the
     #:   component is sized, and refuse a rated power that is not a finite positive power.
+    #: - The buffer's heat capacity is evaluated once, when the buffer is sized and built, and refuses a volume that
+    #:   is not a finite positive volume.
     EXCEPTIONS: ClassVar[FrozenSet[Tuple[str, str]]] = frozenset(
         {
             ("hisim/components/generic_pv_system/calculation.py", "dc_and_ac_power_ratios"),
@@ -54,6 +56,7 @@ class HotPathScan:
             ("hisim/components/building/window.py", "calc_solar_heat_gains"),
             ("hisim/components/more_advanced_heat_pump/heat_pump.py", "minimum_thermal_output_power_in_watt_of"),
             ("hisim/components/more_advanced_heat_pump/heat_pump.py", "nominal_mass_flow_in_kg_per_second_of"),
+            ("hisim/components/simple_water_storage.py", "heat_capacity_in_joule_per_kelvin_of"),
         }
     )
 

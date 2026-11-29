@@ -64,8 +64,8 @@ components:
       standardized_scop_en14825_w35: {$param: scop_en14825_w35}
       standardized_scop_en14825_w55: {$param: scop_en14825_w55}
     inputs:
+      - ControllerSH                                        # the space-heating set point, CompressorStartsInStep
       - ControllerDHW                                       # StateDHW, SupplyTemperatureSetForDHWInCelsius
-      - ControllerSH
       - {$port: dhw}                                        # TemperatureInputSecondaryDHW, the cylinder's return leg
       - Buffer                                              # TemperatureInputSecondarySH, its start-of-step temperature
       - {$port: ambient}                                    # the two weather wires (G2)
@@ -153,6 +153,8 @@ tests:
       # what the heat pump would draw at full load from the step's start temperatures, a signal; 40 kW at a COP >= 2
     - {output: HeatPump.ElectricalPowerAtMinimumLoadSpaceHeatingInWatt, unit: WATT, min: 0, max: 20000}
       # the minimum thermal power over the full-load COP, at most the full load
+    - {output: HeatPump.ThermalPowerAtMinimumLoadSpaceHeatingInWatt, unit: WATT, min: 0, max: 40000}
+      # the sized minimum output (a share of the rated capacity), which the space-heating controller's starts estimate reads
     - {output: HeatPump.ThermalOutputPowerDHW, unit: WATT, min: 0, max: 40000}
     - {output: HeatPump.ElectricalInputPowerDHW, unit: WATT, min: 0, max: 25000}
       # the compressor's share of a charge; above the compressor's maximal outlet the backup rod's electricity is its

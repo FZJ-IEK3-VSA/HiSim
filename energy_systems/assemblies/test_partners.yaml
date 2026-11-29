@@ -150,8 +150,8 @@ partners:
       config:
         with_domestic_hot_water_preparation: true
       inputs:
-        - HeatPumpControllerDHW
         - HeatPumpControllerSH
+        - HeatPumpControllerDHW
         - {$port: dhw}
         - Buffer
         - {input: TemperatureAmbient, from: Weather.DailyAverageOutsideTemperatures}
@@ -169,12 +169,13 @@ partners:
       ports:
         cylinder: {partner: SimpleDHWStorage}
   HeatPumpControllerSH:
-    # Reads the heat pump's buffer, which joins with the heat pump: it reads it without requiring it.
+    # Reads the heat pump, whose delivered heat and minimum output its starts estimate takes, and the heat pump's
+    # buffer; both join with the heat pump, so it reads them without requiring them.
     requires: [Weather, HeatingCurveController]
     component:
       class: hisim.components.more_advanced_heat_pump.controller_space_heating.MoreAdvancedHeatPumpHPLibControllerSpaceHeating
       preset: standard
-      inputs: [Weather, HeatingCurveController, Buffer]
+      inputs: [HeatPump, Weather, HeatingCurveController, Buffer]
   Buffer:
     # Reads the heat pump it joins with, without requiring it back.
     requires: [HeatDistributionSystem, Building, Weather]

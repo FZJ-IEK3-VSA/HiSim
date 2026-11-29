@@ -1,33 +1,27 @@
-//! HiSim's heat distribution controller `HeatDistributionController` as a Rust twin of its Python step: not written yet.
+//! HiSim's `HeatDistributionController` as a Rust twin of its Python step, in plain Rust.
 //!
-//! [`HeatDistributionControllerTwin`] refuses every hand-over until the conversion replaces this crate's source, so the
-//! workspace and the Python module `hisim_rust_heat_distribution_controller` build, and a run that asks for the twin
-//! fails at construction instead of running a step nobody wrote.
+//! [`HeatDistributionControllerTwin`] implements [`hisim_twin::Twin`]; the Python module
+//! `hisim_rust_heat_distribution_controller` (`rust/python/hisim-rust-heat-distribution-controller`) wraps it for
+//! mixed mode, and the Rust loop calls it directly. One module per Python module the step uses, so a change there
+//! points at its Rust mirror:
+//!
+//! - [`heat_distribution_system`]: `hisim/components/heat_distribution_system.py`, the valve's mode, the state
+//!   record, the decision, `State` and the requested ratio;
+//! - [`explicit_state_controller`]: `hisim/explicit_state_controller.py`, the lifecycle of a controller whose whole
+//!   memory is one immutable record held by two references;
+//! - [`part_load`]: `hisim/part_load.py`, `PartLoadRule`, `StartOfStepPartLoadRule` and
+//!   `StartOfStepPartLoadControl` as far as this controller uses them;
+//! - [`ports`]: the six inputs and two outputs, bound by name once, at construction.
+//!
+//! Python is the master: every expression keeps its operations in Python's order and its comparison spelling, so the
+//! same inputs give the same bits. The valve's mode is a Python `str` in the state, `hisim_twin::StateValue::Str`.
 
-use hisim_twin::{Handover, Outputs, Refusal, StateValue, Step, Twin};
+pub mod explicit_state_controller;
+pub mod heat_distribution_system;
+pub mod part_load;
+pub mod ports;
 
-/// The heat distribution controller's twin, before the conversion: it refuses to be built.
-#[derive(Debug)]
-pub struct HeatDistributionControllerTwin;
+#[cfg(test)]
+mod tests;
 
-impl Twin for HeatDistributionControllerTwin {
-    fn from_handover(_handover: &Handover) -> Result<Self, Refusal> {
-        Err(Refusal::new("NotImplementedError", "the heat distribution controller's Rust twin is not written yet"))
-    }
-
-    fn simulate(&mut self, _step: Step, _inputs: &[f64], _outputs: &mut Outputs) -> Result<(), Refusal> {
-        Err(Refusal::new("NotImplementedError", "the heat distribution controller's Rust twin is not written yet"))
-    }
-
-    fn save_state(&mut self) {}
-
-    fn restore_state(&mut self) {}
-
-    fn get_state(&self) -> Vec<(String, StateValue)> {
-        Vec::new()
-    }
-
-    fn set_state(&mut self, _path: &str, _value: &StateValue) -> Result<(), Refusal> {
-        Ok(())
-    }
-}
+pub use heat_distribution_system::HeatDistributionControllerTwin;

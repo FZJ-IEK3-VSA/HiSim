@@ -804,6 +804,7 @@ TWINS: Dict[str, TwinSpec] = {
             module="hisim_rust_heat_pump",
             state_paths=("heatpump.hplib_heat_pump.delta_t",),
             extra=heat_pump_extra,
+            whole=True,
         ),
         TwinSpec(
             name="building",

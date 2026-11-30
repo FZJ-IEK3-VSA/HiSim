@@ -535,6 +535,17 @@ interface sufficient before the first conversion: for the heating curve, the hea
 hot-water controller and the hot-water storage, 1,044 harness cases and 24 recorded runs, each replayed in order on Python and the stand-in, bit for
 bit (2026-11-29).
 
+**What a component ports, and what it does not.** The configuration is realized: the reader has decoded it,
+resolved every sized field and validated it before the hand-over is written, so a whole component ports the checks of
+its own `__init__`, `build()` and `i_prepare_simulation` and none of the generic ones (the identity's names, a field
+left `AUTO`, Python's `float()` of a string). The first four conversions re-implemented them; bead 4fhq.33.9 moves what
+the crates share into `hisim-twin` and drops the rest. A library a component builds from (bslib's battery database,
+hplib's heat-pump database and its least-squares fit of a generic machine) is ported with its data: the crate carries
+the release's table unchanged (`include_str!`), a test keeps the copy equal to the installed file and the release
+pinned, so upgrading the library fails until the Rust port follows; a fit or solver is ported operation for operation
+and checked against recorded answers of the library (hplib: 4000 generic fits by `scipy.optimize.leastsq`, bit for
+bit).
+
 **The order.** (1) The components whose construction needs nothing but their configuration and parameters, in
 parallel, three or four hy4 sessions at once: the four above first, then the two other controllers, the hot-water
 tank, the battery and the heat pump (its hplib parameters are a table read by model name). (2) The data sources and the

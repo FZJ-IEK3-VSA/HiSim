@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The gate of the heat-pump task, run by run_agent.py in a fresh container that sees the agent's /workspace/rust
+# The gate of the heat-pump task (a whole component, D18), run by run_agent.py in a fresh container that sees the agent's /workspace/rust
 # read-only and /task/holdout. Exit 0 accepts the twin. Every check prints a line starting with GATE.
 #
 # What accepts a twin (D3, D7 of roadmap/rust_ideas/renovisor_rust_engine_spec.md): the build is clean; every case of
@@ -25,6 +25,20 @@ if grep -rn --include=*.rs 'allow(clippy::too_many_arguments' /workspace/rust --
     fail "a twin silences the 6-argument limit instead of passing a struct"
 fi
 echo "GATE ok: no unsafe, shared crates unchanged, size limits not silenced"
+# A whole component reads only its interface (D18): nothing of the hand-over's attributes, state kinds or extra.
+if grep -rnE '\.attributes\b|\.state_types\b|\.state_paths\b|\.extra\b|check_state_kinds' "$CRATE/src"; then
+    fail "the component still reads Python's internals from the hand-over"
+fi
+echo "GATE ok: the component reads only its configuration, its simulation parameters and its ports"
+# The crate carries hplib's database and the recorded answers of get_parameters: both copies must be the originals.
+HPLIB_DIR="$(python -c 'import hplib, os; print(os.path.dirname(hplib.__file__))')" || fail "cannot locate hplib"
+[ "$(python -c 'from importlib import metadata; print(metadata.version("hplib"))')" = "1.9" ] \
+    || fail "the installed hplib is not 1.9, the release the crate mirrors"
+cmp -s "$HPLIB_DIR/hplib_database.csv" "$CRATE/data/hplib_database.csv" \
+    || fail "rust/hisim-heat-pump/data/hplib_database.csv is not hplib 1.9's hplib_database.csv"
+cmp -s /task/hplib_cases.json "$CRATE/tests/data/hplib_cases.json" \
+    || fail "rust/hisim-heat-pump/tests/data/hplib_cases.json is not the task's hplib_cases.json"
+echo "GATE ok: the crate's hplib database is hplib 1.9's and its get_parameters cases are the recorded ones"
 
 # The crates are copied so the build can write.
 rm -rf /tmp/gate && mkdir -p "$BUILD" && cp -r /workspace/rust/. "$BUILD"/ || fail "cannot copy the crates"
@@ -38,6 +52,9 @@ for manifest in hisim-*/Cargo.toml; do
 done
 echo "GATE ok: only the PyO3 crates depend on pyo3"
 cargo clippy --workspace --all-targets --quiet -- -D warnings || fail "clippy"
+cargo test --quiet -p hisim-heat-pump --test hplib_get_parameters >/tmp/gate-hplib.txt 2>&1 \
+    || { tail -20 /tmp/gate-hplib.txt; fail "hplib's get_parameters is not reproduced bit for bit (tests/hplib_get_parameters.rs)"; }
+echo "GATE ok: get_parameters reproduced bit for bit: every recorded generic fit, refusal and named model"
 echo "GATE ok: clippy -D warnings"
 cargo test --workspace --quiet || fail "cargo test"
 echo "GATE ok: cargo test"

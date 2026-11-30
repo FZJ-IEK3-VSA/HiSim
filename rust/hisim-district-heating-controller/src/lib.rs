@@ -1,39 +1,31 @@
-//! HiSim's district heating connection's controller `DistrictHeatingController` as a whole Rust component: not written yet.
+//! HiSim's district heating connection's controller `DistrictHeatingController` as a whole plain-Rust component.
 //!
-//! [`DistrictHeatingControllerTwin`] refuses every hand-over until the conversion replaces this crate's source, so the workspace and the
-//! Python module `hisim_rust_district_heating_controller` build, and a run that asks for the twin fails at construction instead of running
-//! a step nobody wrote.
+//! [`DistrictHeatingControllerTwin`] implements [`hisim_twin::Twin`]; the Python module
+//! `hisim_rust_district_heating_controller` (`rust/python/hisim-rust-district-heating-controller`) wraps it for mixed
+//! mode, and the Rust loop calls it directly. It is built from its interface alone: the realized configuration,
+//! `handover.parameters()?` for the run's parameters, and the ports as wired. It does itself what Python's `__init__`,
+//! `build` and `i_prepare_simulation` (a `pass`) do: hold the configuration and the run's parameters, set the warm-water
+//! aim to 60 °C, refuse an invalid hysteresis, start in mode `OFF` with both references to the mode equal, and bind the
+//! declared ports. No prepared Python internals are read.
+//!
+//! One module per Python module the component uses:
+//!
+//! - [`generic_district_heating`]: `hisim/components/generic_district_heating.py`, the configuration, `build`,
+//!   `i_simulate`, `determine_operating_mode`, `i_save_state` and `i_restore_state`;
+//! - [`dual_circuit_system`]: `hisim/components/dual_circuit_system.py`, `HeatingMode`, `SetTemperatureConfig`,
+//!   `DiverterValve` and `DualCircuitHotWater.lift_in_kelvin`;
+//! - [`ports`]: the inputs and outputs of `__init__`, bound by name once, at construction.
+//!
+//! The component's whole memory is its mode: a save copies it into `previous_controller_mode`, a restore copies it
+//! back, so every pass of a timestep decides from the mode the timestep began with. A forced pass returns before it
+//! reads an input, publishes nothing and changes no mode. Python's operations keep their order and their spelling of
+//! comparisons, so a NaN fails every comparison here as it does there. The cost, KPI and report code stays Python's.
 
-use hisim_twin::{Handover, Outputs, Refusal, StateValue, Step, Twin};
+pub mod dual_circuit_system;
+pub mod generic_district_heating;
+pub mod ports;
 
-/// The district heating connection's controller's twin, before the conversion: it refuses to be built.
-#[derive(Debug)]
-pub struct DistrictHeatingControllerTwin;
+#[cfg(test)]
+mod tests;
 
-impl Twin for DistrictHeatingControllerTwin {
-    fn from_handover(_handover: &Handover) -> Result<Self, Refusal> {
-        Err(Refusal::new(
-            "NotImplementedError",
-            "the district heating connection's controller's Rust twin is not written yet",
-        ))
-    }
-
-    fn simulate(&mut self, _step: Step, _inputs: &[f64], _outputs: &mut Outputs) -> Result<(), Refusal> {
-        Err(Refusal::new(
-            "NotImplementedError",
-            "the district heating connection's controller's Rust twin is not written yet",
-        ))
-    }
-
-    fn save_state(&mut self) {}
-
-    fn restore_state(&mut self) {}
-
-    fn get_state(&self) -> Vec<(String, StateValue)> {
-        Vec::new()
-    }
-
-    fn set_state(&mut self, _path: &str, _value: &StateValue) -> Result<(), Refusal> {
-        Ok(())
-    }
-}
+pub use generic_district_heating::DistrictHeatingControllerTwin;

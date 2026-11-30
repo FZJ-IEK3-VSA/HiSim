@@ -28,7 +28,7 @@ sets all seven outputs from the timestep alone.
 1. `/workspace/system_docs/rust_coding_style.md`: **how a twin is written**. Follow it: the crate layout, one Rust
    module per Python module with the Python names, the shared crate for everything it offers, the order of
    operations, the lints. `/workspace/system_docs/coding_style.md` is the Python original it builds on.
-2. `/workspace/rust/hisim-twin/`: **the shared crate you build on**. Read all of `src/` and its tests: the `Twin`
+2. `/workspace/rust/component/`: **the shared crate you build on**. Read all of `src/` and its tests: the `Twin`
    trait, `Handover` and `Fields`, `input_ports!`/`output_ports!`, `Refusal`.
 3. `/workspace/hisim/rust_engine/twins.py`: the twin contract (module docstring), the hand-over (`TwinSpec.handover`)
    and what the PV system's adds (`pv_system_extra`, `PV_SYSTEM_SERIES`). `/task/handover_example.json` is a real
@@ -41,17 +41,17 @@ sets all seven outputs from the timestep alone.
 
 ## What to build
 
-The crate `/workspace/rust/hisim-pv-system/` exists with its `Cargo.toml` and no source. Write its `src/`:
+The crate `/workspace/rust/components/generic_pv_system/` exists with its `Cargo.toml` and no source. Write its `src/`:
 
-- `lib.rs` exporting **`PvSystemTwin`** at the crate root, a type implementing `hisim_twin::Twin`. The Python module
-  crate `/workspace/rust/python/hisim-rust-pv-system/` is already written (one line, `python_twin!`) and builds the
+- `lib.rs` exporting **`PvSystemTwin`** at the crate root, a type implementing `hisim_component::Twin`. The Python module
+  crate `/workspace/rust/components/generic_pv_system/python/` is already written (one line, `python_twin!`) and builds the
   extension module `hisim_rust_pv_system` from it.
 - One module per Python module the step uses (the guidelines, §2): `pv_system.rs` with the step and
   `released_heat_in_watt`, a `ports.rs` with the component's ports, and unit tests for what you port beyond the
   harness, at least `released_heat_in_watt` for both answers, a null in a series read as NaN, and the refusal of a
   hand-over that publishes a forecast.
 
-You may add dependencies to `rust/hisim-pv-system/Cargo.toml`. Change nothing else under `rust/` but your two crates
+You may add dependencies to `rust/components/generic_pv_system/Cargo.toml`. Change nothing else under `rust/` but your two crates
 (and `Cargo.lock`): not the shared crates, not another twin, not `rust/Cargo.toml`, `rust/clippy.toml` or
 `rust/rustfmt.toml`; the gate refuses it. If a shared crate lacks something you need, write it in your crate and say
 so in your report. Do not depend on pyo3 or call into Python.
@@ -100,7 +100,7 @@ export CARGO_TARGET_DIR=/tmp/target
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-(cd python/hisim-rust-pv-system && maturin build --release --out /tmp/wheels)
+(cd components/generic_pv_system/python && maturin build --release --out /tmp/wheels)
 pip install --user --force-reinstall --no-deps /tmp/wheels/hisim_rust_pv_system-*.whl
 cd /workspace
 

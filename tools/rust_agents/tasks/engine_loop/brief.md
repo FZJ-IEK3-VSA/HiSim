@@ -6,7 +6,7 @@ every time step, calls each component back into Python once per pass (or runs it
 and returns the result rows once. It must give the Python loop's results **bit for bit**.
 
 `/workspace` is the repository, read-only except `/workspace/rust/`, and there you write only two crates:
-`rust/hisim-engine/` and `rust/python/hisim-rust-engine/`. Write nothing anywhere else. The internet is reachable
+`rust/simulator/` and `rust/simulator/python/`. Write nothing anywhere else. The internet is reachable
 (crates.io, documentation, source code you want to read).
 
 ## What the loop is
@@ -28,9 +28,9 @@ per step.
    lines of Python. The tests compare your module with it call by call. Mirror its order of operations exactly.
 3. `/workspace/hisim/simulator.py`: `run_timestep_loop` and `process_one_timestep`, the Python loop both implement.
 4. `/workspace/tests/test_rust_loop.py`: the tests your module must pass (below).
-5. `/workspace/rust/hisim-twin/` (all of `src/`): the `Twin` trait, `Handover`, `Outputs`, `Step`, `Refusal`. A
-   native twin is a type implementing `Twin`; `/workspace/rust/hisim-heat-pump/` is one (`HeatPumpTwin`).
-   `/workspace/rust/hisim-twin-py/src/lib.rs` turns a twin into a Python module: read how it gathers and scatters, and
+5. `/workspace/rust/component/` (all of `src/`): the `Twin` trait, `Handover`, `Outputs`, `Step`, `Refusal`. A
+   native twin is a type implementing `Twin`; `/workspace/rust/components/more_advanced_heat_pump/heat_pump/` is one (`HeatPumpTwin`).
+   `/workspace/rust/python_bridge/src/lib.rs` turns a twin into a Python module: read how it gathers and scatters, and
    how a `Refusal` becomes a Python `ValueError` (`to_py_error`); reuse that function.
 6. `/workspace/hisim/rust_engine/twins.py`, `MixedModeShim`: how a twin's inputs are gathered (0.0 for an unconnected
    input) and its outputs scattered (only the outputs it sets) in mixed mode; a native twin in your loop does the same.
@@ -40,21 +40,21 @@ per step.
 
 ## What to build
 
-**`rust/hisim-engine/`** (its `Cargo.toml` exists; write `src/`): the loop in plain Rust, **without pyo3**, so that it
+**`rust/simulator/`** (its `Cargo.toml` exists; write `src/`): the loop in plain Rust, **without pyo3**, so that it
 can be tested and later run without Python.
 
 - The loop plan, deserialized from the plan JSON (serde; `native` carries the twin's name and its hand-over as JSON).
 - The loop itself, generic over what it calls: a callback component (Python, in the other crate; fakes in your
   tests) and the hooks (`progress`, `pass_limit`, `doublecheck`), behind traits with an error type the caller
   chooses, so a Python exception passes through unchanged.
-- Native twins: a dyn-compatible wrapper over `hisim_twin::Twin` (the trait itself is `Sized`) and a registry from a
+- Native twins: a dyn-compatible wrapper over `hisim_component::Twin` (the trait itself is `Sized`) and a registry from a
   twin's name to its constructor. Register `heat_pump` (`hisim_heat_pump::HeatPumpTwin`). A refusal of a native twin
   is an error the Python crate raises as `to_py_error` does.
 - Unit tests with fake components: the warm start, the save order (order added) against the pass order (evaluation
   order), the gathered slots, the convergence test with NaN and -0.0, forced convergence, the pass limit, an error in
   the middle of a pass, a native twin's unset outputs keeping their values.
 
-**`rust/python/hisim-rust-engine/`** (its `Cargo.toml` and `pyproject.toml` exist; write `src/lib.rs`): the Python
+**`rust/simulator/python/`** (its `Cargo.toml` and `pyproject.toml` exist; write `src/lib.rs`): the Python
 module `hisim_rust_engine` with `native_twins()` and the class `Loop(plan_json, components, hooks)` with `run()`, as
 the contract states. Here the callback component and the hooks are Python objects. Hold the GIL for the whole run.
 Keep per-pass work small: precompute every component's gathered slots once, write them with `PyList` set-item, read
@@ -102,8 +102,8 @@ export CARGO_TARGET_DIR=/tmp/target
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-(cd python/hisim-rust-engine && maturin build --release --out /tmp/wheels)
-(cd python/hisim-rust-heat-pump && maturin build --release --out /tmp/wheels)   # for the mixed mode the native test starts from
+(cd simulator/python && maturin build --release --out /tmp/wheels)
+(cd components/more_advanced_heat_pump/heat_pump/python && maturin build --release --out /tmp/wheels)   # for the mixed mode the native test starts from
 pip install --user --force-reinstall --no-deps /tmp/wheels/*.whl
 cd /workspace
 

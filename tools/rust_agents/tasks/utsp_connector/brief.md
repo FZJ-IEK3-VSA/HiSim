@@ -1,7 +1,7 @@
 # Task: HiSim's occupancy, `UtspLpgConnector`, as a whole Rust component that reads its households' profiles itself
 
 You are converting one simulation component of HiSim, a household energy simulator, into Rust. The Python component
-is the reference and must not change. The crate `/workspace/rust/hisim-utsp-connector/` holds the accepted twin of its
+is the reference and must not change. The crate `/workspace/rust/components/loadprofilegenerator_utsp_connector/` holds the accepted twin of its
 step, built from a hand-over that carried the five series Python had read. Make it a **whole component** (D18 and D19
 of the engine spec): built from the component's interface alone (its configuration, the run's simulation parameters
 and its ports), it reads its households' minute profiles itself and cuts the run's series from them, as Python's
@@ -20,7 +20,7 @@ The hand-over of a whole component (`hisim/rust_engine/twins.py`, the module doc
   reference or a list of them), `energy_intensity`, the three mobility sets, `profile_with_washing_machine_and_dishwasher`,
   `predictive_control`, `result_dir_path`, `cache_dir_path`, `name_of_predefined_loadprofile`,
   `predefined_loadprofile_filepaths`, `guid`, `calculation_index_for_local_lpg`, `cars`), as `to_json` writes it;
-- `simulation_parameters` (`hisim_twin::SimulationParameters`, read with `handover.parameters()?`): the window, the step
+- `simulation_parameters` (`hisim_component::SimulationParameters`, read with `handover.parameters()?`): the window, the step
   length, the year, the number of timesteps and, new for these tasks, **`cache_directories`** (the directories the run
   reads prepared data from, in order) and **`inputs_directory`** (where the run's shipped data lies,
   `hisim.utils.get_input_directory()`);
@@ -85,13 +85,13 @@ data, the flexibility and the reports.
 
 1. `/workspace/roadmap/rust_ideas/renovisor_rust_engine_spec.md`, D18, D19 and §4.9.
 2. `/workspace/system_docs/rust_coding_style.md`: how Rust is written here; one Rust module per Python module with the
-   Python names, Python's operations and order, `hisim_twin::Refusal` for every error, no `unwrap`/`expect` outside
+   Python names, Python's operations and order, `hisim_component::Refusal` for every error, no `unwrap`/`expect` outside
    tests, functions of at most 100 code lines and 6 arguments, doc comments on every item.
-3. `/workspace/rust/hisim-twin/src/` (`handover.rs`, `simulation_parameters.rs`, the `Twin` trait) and
-   `/workspace/rust/hisim-cache/src/` (`loadprofilegenerator_utsp_connector.rs`, `minute_profile_json.rs`,
+3. `/workspace/rust/component/src/` (`handover.rs`, `simulation_parameters.rs`, the `Twin` trait) and
+   `/workspace/rust/caching/src/` (`loadprofilegenerator_utsp_connector.rs`, `minute_profile_json.rs`,
    `lpg_local_time.rs`, `csv.rs`, `local.rs`, `keys.rs`): the occupancy's reader and key, accepted in beads 4fhq.52 and
    4fhq.60.
-4. `/workspace/rust/hisim-utsp-connector/`: the accepted twin of the step, which you turn into the whole component.
+4. `/workspace/rust/components/loadprofilegenerator_utsp_connector/`: the accepted twin of the step, which you turn into the whole component.
 5. The Python you port: `/workspace/hisim/components/loadprofilegenerator_utsp_connector.py` (`UtspLpgConnectorConfig`,
    `__init__`, `build`, `get_profiles_from_predefined_profile`, `read_minute_profile`, `common_start_time`,
    `minute_profile_cache_entries_of_households`, `minute_profile_key_material`, `lpg_request_days`, the guid variation,
@@ -103,12 +103,12 @@ data, the flexibility and the reports.
 
 ## What to build
 
-Change `/workspace/rust/hisim-utsp-connector/` (its `src/` and its `Cargo.toml`: add `hisim-cache` and what else you
-need), and `/workspace/rust/hisim-cache/` where its occupancy reader must serve the component: make what the component
+Change `/workspace/rust/components/loadprofilegenerator_utsp_connector/` (its `src/` and its `Cargo.toml`: add `hisim-cache` and what else you
+need), and `/workspace/rust/caching/` where its occupancy reader must serve the component: make what the component
 needs public (`series_of_the_run` for a profile read from the shipped files, the minute profile, the summation) and
 add what is missing, **without changing what its public functions return**; the gate reruns its key and reader
-harnesses. And `Cargo.lock`. The Python module crate `rust/python/hisim-rust-utsp-connector/` stays: it exposes
-`UtspConnectorTwin` of your crate's root, so keep that name. Do not change `hisim-twin`, `hisim-twin-py`, another crate,
+harnesses. And `Cargo.lock`. The Python module crate `rust/components/loadprofilegenerator_utsp_connector/python/` stays: it exposes
+`UtspConnectorTwin` of your crate's root, so keep that name. Do not change `hisim-component`, `hisim-python-bridge`, another crate,
 `rust/Cargo.toml`, `rust/clippy.toml` or `rust/rustfmt.toml`; the gate refuses it. Do not depend on pyo3.
 
 - `from_handover` builds the component from `config`, `handover.parameters()?` and the ports alone. The gate refuses a
@@ -149,7 +149,7 @@ export HISIM_PRODUCER_MANIFEST=/tmp/producer_manifest.json   # written as above
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-(cd python/hisim-rust-utsp-connector && maturin build --release --out /tmp/wheels)
+(cd components/loadprofilegenerator_utsp_connector/python && maturin build --release --out /tmp/wheels)
 pip install --user --force-reinstall --no-deps /tmp/wheels/hisim_rust_utsp_connector-*.whl
 cd /workspace
 export HISIM_CACHE_DIRECTORIES=/home/agent/hisim-cache
@@ -159,7 +159,7 @@ HISIM_TWIN_IMPLEMENTATIONS=rust HISIM_TWIN_REQUIRED=1 HISIM_TWIN_TRACES=/task/tr
     python -m pytest -p no:cacheprovider -q -n 8 tests/rust_twins/test_utsp_connector.py
 
 # if you changed hisim-cache: its harnesses, on the module built from it
-(cd rust/python/hisim-rust-cache && maturin build --release --out /tmp/wheels) && \
+(cd rust/caching/python && maturin build --release --out /tmp/wheels) && \
     pip install --user --force-reinstall --no-deps /tmp/wheels/hisim_rust_cache-*.whl
 HISIM_CACHE_READERS_REQUIRED=1 HISIM_CACHE_READERS_IMPLEMENTATIONS=rust \
     python -m pytest -p no:cacheprovider -q -n 8 tests/test_rust_cache_readers.py
@@ -183,4 +183,4 @@ their goldens, clippy clean with and without the manifest, and no read of Python
 
 Finish with a short report: what the component derives before its first step and from which Python it is ported, and
 what you changed in `hisim-cache`; the last results of the checks above; anything you could not make identical and why;
-anything the guidelines, `hisim-twin` or `hisim-cache` made hard, missed or got wrong; and the clippy result.
+anything the guidelines, `hisim-component` or `hisim-cache` made hard, missed or got wrong; and the clippy result.

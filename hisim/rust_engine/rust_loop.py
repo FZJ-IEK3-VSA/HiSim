@@ -1,7 +1,7 @@
 """The Rust loop: the simulator's time steps run by the engine module, every component without a native twin called back.
 
 ``HISIM_ENGINE=rust`` replaces :meth:`Simulator.run_timestep_loop` by the engine module ``hisim_rust_engine``, built
-from ``rust/hisim-engine`` and ``rust/python/hisim-rust-engine`` (roadmap/rust_ideas/renovisor_rust_engine_spec.md,
+from ``rust/simulator`` and ``rust/simulator/python`` (roadmap/rust_ideas/renovisor_rust_engine_spec.md,
 §4.7). ``HISIM_ENGINE=rust-standin`` uses :mod:`hisim.rust_engine.engine_standin` instead, which keeps the same
 contract in Python, so this half is tested without Rust. Both must give the Python loop's result rows and pass counts
 bit for bit. A run that asks for what only the Python loop offers (detailed iteration logging, the trace recorder, the

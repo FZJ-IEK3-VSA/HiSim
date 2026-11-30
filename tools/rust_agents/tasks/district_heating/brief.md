@@ -1,7 +1,7 @@
 # Task: the district heating substation, `DistrictHeating`, as a whole Rust component, built from its configuration
 
 You are converting one simulation component of HiSim, a household energy simulator, into Rust. The Python component
-is the reference and must not change. The crate `/workspace/rust/hisim-district-heating/` is a placeholder that refuses
+is the reference and must not change. The crate `/workspace/rust/components/generic_district_heating/district_heating/` is a placeholder that refuses
 every hand-over; write the component there as a **whole component** (D18 of the engine spec): built from the
 component's interface alone, its configuration, the run's simulation parameters and its ports as wired, doing itself
 what Python's `__init__` and `i_prepare_simulation` do, and then stepping, saving and restoring as Python's
@@ -18,7 +18,7 @@ The hand-over of a whole component (`hisim/rust_engine/twins.py`, the module doc
 - `config`: the `DistrictHeatingConfig` as realized for the run, every sized field resolved (`connected_load_in_w`, the
   building's heating load, is a number);
 - `simulation_parameters`: the run's window, step length, year, number of timesteps and the rest
-  (`hisim_twin::SimulationParameters`, read with `handover.parameters()?`);
+  (`hisim_component::SimulationParameters`, read with `handover.parameters()?`);
 - `input_names`, `connected_inputs`, `output_names`: its ports as wired, in the order `simulate` receives and answers.
   Which ports exist depends on the configuration (`with_domestic_hot_water_preparation` adds three inputs); bind each
   port by its name, once;
@@ -62,7 +62,7 @@ steps: `i_save_state` and `i_restore_state` do nothing, and `i_prepare_simulatio
 **Python's arithmetic.** Keep every operation in Python's order: `m * c * lift` as written, the energy as
 `power * seconds / 3600`, the throttled supply with Python's `max` of a NaN. The water's specific heat is
 `hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K` (4180), the pump's the same constant through `PumpedWater`.
-`/workspace/rust/hisim-hydronics/` (accepted, shared) holds `hisim/hydronics.py`'s circuits already:
+`/workspace/rust/hydronics/` (accepted, shared) holds `hisim/hydronics.py`'s circuits already:
 `fluid_stream_idle`, `fluid_stream_carrying` (with its `NegativeMassFlowError`), `throttled_supply_temperature_c`, the
 constants; depend on it (it is in the crate's `Cargo.toml` already) instead of porting them again. The pump
 (`FixedLiftPump.operating_point`, `PumpedWater.operating_point_at_nearer_bound`, `supply_temperature_in_celsius`) and
@@ -71,7 +71,7 @@ the hot-water rules of `dual_circuit_system.py` this component calls are yours t
 **What not to port.** The configuration is *realized*: Python's reader has decoded it, resolved every sized field
 and validated it before the hand-over is written. Do not re-implement the configuration's generic decoding and
 validation: no check of `component_id` or its names, no `ConfigSizingError` for a field left `AUTO`, no Python
-`float()` of a string, no check of the simulation window. Read each field with `hisim_twin::Fields` as the type the
+`float()` of a string, no check of the simulation window. Read each field with `hisim_component::Fields` as the type the
 configuration class declares. Port the checks the component's own `__init__` makes, and nothing above them. The fluid
 loops (`FluidLoop`, the energy ports) describe the wiring for the energy balance and are checked before the hand-over
 is written; the step does not read them. The reports (`get_cost_opex`, `get_cost_capex`,
@@ -85,11 +85,11 @@ they are given.
 1. `/workspace/roadmap/rust_ideas/renovisor_rust_engine_spec.md`, D18 and §4.9: what a whole component is and how it is
    checked.
 2. `/workspace/system_docs/rust_coding_style.md`: how Rust is written here; one Rust module per Python module with the
-   Python names, Python's operations and order, `hisim_twin::Refusal` for every error, no `unwrap`/`expect` outside
+   Python names, Python's operations and order, `hisim_component::Refusal` for every error, no `unwrap`/`expect` outside
    tests, functions of at most 100 code lines and 6 arguments, doc comments on every item.
-3. `/workspace/rust/hisim-twin/src/`: the shared crate, in particular `handover.rs`, `simulation_parameters.rs`,
-   `numbers.rs` (`py_max`, `py_min`, `py_float_repr`) and the `Twin` trait; `/workspace/rust/hisim-hydronics/`.
-4. `/workspace/rust/hisim-heat-distribution/`: an accepted whole component of the same hydronic chain, the closest
+3. `/workspace/rust/component/src/`: the shared crate, in particular `handover.rs`, `simulation_parameters.rs`,
+   `numbers.rs` (`py_max`, `py_min`, `py_float_repr`) and the `Twin` trait; `/workspace/rust/hydronics/`.
+4. `/workspace/rust/components/heat_distribution_system/heat_distribution/`: an accepted whole component of the same hydronic chain, the closest
    relative of this one.
 5. The Python you port: `/workspace/hisim/components/generic_district_heating.py` (the configuration class,
    `DistrictHeating.__init__`, `i_simulate` and every helper it calls), `dual_circuit_system.py` (`HeatingMode`,
@@ -101,10 +101,10 @@ they are given.
 
 ## What to build
 
-Change only `/workspace/rust/hisim-district-heating/` (its `src/` and, if you need them, dependencies in its
-`Cargo.toml`, and `Cargo.lock`). The Python module crate `rust/python/hisim-rust-district-heating/` is written and
+Change only `/workspace/rust/components/generic_district_heating/district_heating/` (its `src/` and, if you need them, dependencies in its
+`Cargo.toml`, and `Cargo.lock`). The Python module crate `rust/components/generic_district_heating/district_heating/python/` is written and
 stays: it exposes the type `DistrictHeatingTwin` of your crate's root, so keep that name. Do not change the shared
-crates (`hisim-twin`, `hisim-twin-py`, `hisim-hydronics`), another crate, `rust/Cargo.toml`, `rust/clippy.toml` or
+crates (`hisim-component`, `hisim-python-bridge`, `hisim-hydronics`), another crate, `rust/Cargo.toml`, `rust/clippy.toml` or
 `rust/rustfmt.toml`; the gate refuses it. If a shared crate lacks something, write it in your crate and say so in your
 report. Do not depend on pyo3.
 
@@ -126,7 +126,7 @@ export CARGO_TARGET_DIR=/tmp/target
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-(cd python/hisim-rust-district-heating && maturin build --release --out /tmp/wheels)
+(cd components/generic_district_heating/district_heating/python && maturin build --release --out /tmp/wheels)
 pip install --user --force-reinstall --no-deps /tmp/wheels/hisim_rust_district_heating-*.whl
 cd /workspace
 
@@ -151,5 +151,5 @@ clean, and no read of Python's internals.
 ## When you are done
 
 Finish with a short report: what the component derives at construction, and from which Python it is ported; the last
-results of the checks above; anything you could not make identical and why; anything the guidelines, `hisim-twin` or
+results of the checks above; anything you could not make identical and why; anything the guidelines, `hisim-component` or
 `hisim-hydronics` made hard, missed or got wrong; and the clippy result.

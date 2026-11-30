@@ -8,7 +8,7 @@
 # their goldens.
 set -uo pipefail
 
-CRATE=/workspace/rust/hisim-ems
+CRATE=/workspace/rust/components/controller_l2_energy_management_system
 BUILD=/tmp/gate/rust
 fail() { echo "GATE FAIL: $*"; exit 1; }
 
@@ -16,10 +16,10 @@ fail() { echo "GATE FAIL: $*"; exit 1; }
 ls /task/holdout/traces/*.jsonl.gz >/dev/null 2>&1 || fail "the held-out traces are not visible to the gate"
 
 if grep -rnE '\bunsafe\b' /workspace/rust --include=*.rs; then fail "a crate uses unsafe"; fi
-# The task writes the twin's two crates and nothing else under rust/: the shared crates (hisim-twin, hisim-twin-py),
+# The task writes the twin's two crates and nothing else under rust/: the shared crates (hisim-component, hisim-python-bridge),
 # the other twins, the engine and the workspace manifest are written by people and Opus.
 changed=$(git -C /workspace status --porcelain --untracked-files=all -- rust \
-    | awk '{print $NF}' | grep -vE '^rust/(hisim-ems|python/hisim-rust-ems)/' | grep -v '^rust/Cargo.lock$')
+    | awk '{print $NF}' | grep -vE '^rust/components/controller_l2_energy_management_system/' | grep -v '^rust/Cargo.lock$')
 [ -z "$changed" ] || fail "the conversion changed files outside its two crates: $changed"
 # The size limits are not silenced (system_docs/rust_coding_style.md §5): too_many_lines nowhere, too_many_arguments
 # only in the PyO3 crates, whose Python signature fixes the arguments.
@@ -44,9 +44,8 @@ rm -rf /tmp/gate && mkdir -p "$BUILD" && cp -r /workspace/rust/. "$BUILD"/ || fa
 cd "$BUILD" || fail "no workspace"
 export CARGO_TARGET_DIR=/tmp/gate-target
 # A twin cannot call into Python: no crate but the PyO3 ones has pyo3 among its dependencies.
-for manifest in hisim-*/Cargo.toml; do
-    crate=$(dirname "$manifest")
-    [ "$crate" = hisim-twin-py ] && continue
+for manifest in $(find . -name Cargo.toml -not -path ./Cargo.toml -not -path '*/python/*' -not -path ./python_bridge/Cargo.toml); do
+    crate=$(sed -n 's/^name = "\(.*\)"$/\1/p' "$manifest" | head -1)
     if cargo tree --quiet -p "$crate" -e normal | grep -q pyo3; then fail "$crate depends on pyo3"; fi
 done
 echo "GATE ok: only the PyO3 crates depend on pyo3"
@@ -54,7 +53,7 @@ cargo clippy --workspace --all-targets --quiet -- -D warnings || fail "clippy"
 echo "GATE ok: clippy -D warnings"
 cargo test --workspace --quiet || fail "cargo test"
 echo "GATE ok: cargo test"
-(cd python/hisim-rust-ems && maturin build --release --quiet --out /tmp/gate-wheels) || fail "maturin build"
+(cd components/controller_l2_energy_management_system/python && maturin build --release --quiet --out /tmp/gate-wheels) || fail "maturin build"
 python -m pip install --quiet --no-deps --target /tmp/gate-site /tmp/gate-wheels/hisim_rust_ems-*.whl || fail "wheel install"
 export PYTHONPATH="/tmp/gate-site:/workspace"
 python -c "import hisim_rust_ems" || fail "the module does not import"

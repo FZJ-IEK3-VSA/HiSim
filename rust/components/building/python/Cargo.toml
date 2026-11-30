@@ -1,0 +1,22 @@
+[package]
+name = "hisim-rust-building"
+version = "0.1.0"
+edition = "2021"
+description = "The Python module hisim_rust_building over the building twin"
+license = "BSD-3-Clause"
+
+[lib]
+name = "hisim_rust_building"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.23" }
+hisim-python-bridge = { path = "../../../python_bridge" }
+hisim-building = { path = ".." }
+
+[features]
+default = []
+extension-module = ["pyo3/extension-module"]
+
+[lints]
+workspace = true

@@ -1,0 +1,22 @@
+[package]
+name = "hisim-rust-heat-pump-controller-sh"
+version = "0.1.0"
+edition = "2021"
+description = "The Python module hisim_rust_heat_pump_controller_sh over the space-heating controller twin"
+license = "BSD-3-Clause"
+
+[lib]
+name = "hisim_rust_heat_pump_controller_sh"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.23" }
+hisim-python-bridge = { path = "../../../../python_bridge" }
+hisim-heat-pump-controller-sh = { path = ".." }
+
+[features]
+default = []
+extension-module = ["pyo3/extension-module"]
+
+[lints]
+workspace = true

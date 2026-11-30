@@ -34,14 +34,14 @@ counts. The component reads its inputs and writes its outputs through `stsv`.
 
 ## What you start with
 
-`/workspace/rust/hisim-hydronics/` is a finished, verified Rust twin of `hisim/hydronics.py` (plain Rust functions
+`/workspace/rust/hydronics/` is a finished, verified Rust twin of `hisim/hydronics.py` (plain Rust functions
 in `src/engine.rs`, a PyO3 layer in `src/lib.rs`, an exact `fsum`). Use it as a path dependency instead of
 rewriting hydronics; you may change its `Cargo.toml` (for example `crate-type = ["cdylib", "rlib"]`) but not its
 arithmetic.
 
 ## What to build
 
-A Cargo crate `/workspace/rust/hisim-heat-pump/`, built with maturin (`pyproject.toml` with
+A Cargo crate `/workspace/rust/components/more_advanced_heat_pump/heat_pump/`, built with maturin (`pyproject.toml` with
 `build-backend = "maturin"`) into the Python extension module **`hisim_rust_heat_pump`** (PyO3), holding a class
 **`Twin`**:
 
@@ -96,7 +96,7 @@ whose KPIs match the committed goldens at the same tolerance.
 ## How to build and check
 
 ```bash
-cd /workspace/rust/hisim-heat-pump
+cd /workspace/rust/components/more_advanced_heat_pump/heat_pump
 export CARGO_TARGET_DIR=/tmp/target
 maturin build --release --out /tmp/wheels
 pip install --user --force-reinstall --no-deps /tmp/wheels/hisim_rust_heat_pump-*.whl

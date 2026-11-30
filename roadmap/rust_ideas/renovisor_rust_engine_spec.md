@@ -1,6 +1,6 @@
 # Spec: A RenoVisor calculation runs in Rust alone, in under 5 s and 2 s as the target, with Python as the reference every Rust component is checked against
 
-Status: building, on the branch `renovisor-rust-engine-spec`; the code reaches `main` in the pull requests that follow this spec. The agent tooling, the Python half of the twins, the Rust loop (§4.7) and the twins of the heat pump and the building are built; the twins of the two storages and the energy manager are being converted. D13–D15 (2026-11-28) widen the goal from twins of the step to whole components and a run without Python (§4.8). D18 (2026-11-29) makes the whole component the unit of conversion and its configuration the interface (§4.9). D19 (2026-11-30) settles how a run without Python finds and fills its prepared data. Owner decisions D1–D19 taken. Owner: Noah Pflugradt.
+Status: building, on the branch `renovisor-rust-engine-spec`; the code reaches `main` in the pull requests that follow this spec. The agent tooling, the Python half of the twins, the Rust loop (§4.7) and the twins of the heat pump and the building are built; the twins of the two storages and the energy manager are being converted. D13–D15 (2026-11-28) widen the goal from twins of the step to whole components and a run without Python (§4.8). D18 (2026-11-29) makes the whole component the unit of conversion and its configuration the interface (§4.9). D19 (2026-11-30) settles how a run without Python finds and fills its prepared data, D20 (2026-11-30) how components share run-level values. Owner decisions D1–D20 taken. Owner: Noah Pflugradt.
 Epic: hisim-renovisor-rust-engine-4fhq. Builds on: `roadmap/rust_ideas/rust_simulator_spec.md` (options O2–O7,
 O10 and the discarded ideas D1–D6 there), `roadmap/rust_ideas/hisim_rust_recommended_cleanup_steps.md`,
 `roadmap/rust_ideas/feasibility_rust_hisim.md`. How each component gets from Python to its twin, and what each conversion finds, is
@@ -200,6 +200,29 @@ cannot hash Python sources or installed packages at run time. Consequences:
   Python's entries, with a miss stopping the run; then the producers, one task each (weather, PV, solar gains, the
   LoadProfileGenerator runner).
 
+**D20 — Components share run-level values through a Rust sim repository whose entries are declared** (owner,
+2026-11-30, from the PV's and the building's cache keys). Python's components share values that are not port
+quantities through `SimRepository`, an untyped dictionary every component reads and writes: the weather publishes the
+digest of its series' cache key (`weather_series_artifact_key`), and the PV and the building put it into their own keys,
+so a change to the weather re-keys everything computed from it. A whole Rust component sees only its configuration, the
+simulation parameters and its ports (D18), so it cannot reach that dictionary. Consequences:
+
+- *A Rust sim repository.* The run holds one repository of named entries, as Python's does. A component publishes into
+  it while it prepares and reads from it while it prepares or steps.
+- *Declared, not open.* Each component declares the entries it publishes and the ones it reads, by key, in its twin
+  entry (`TwinSpec.publishes`, `TwinSpec.reads`) and its Rust crate. Two uses follow. The engine orders the preparation
+  by them (a reader prepares after every publisher of what it reads) and refuses a read nobody publishes when it plans
+  the run, not as a `KeyError` in the middle of it. And in mixed mode, a Rust component's hand-over carries exactly the
+  entries it declares it reads, taken from Python's repository after Python's publishers prepared; a Rust publisher's
+  entries are written back into Python's repository, so Python's readers see them.
+- *Typed entries.* An entry is a string, a number, a list of numbers or `null`, as JSON carries them; a table that is
+  prepared data (the weather's series over the run's window) is not a repository entry but a cache entry, found by its
+  key (D19).
+- *What it does not change.* The ports stay the only channel within a step. A Python component that reaches into the
+  repository for a value a port could carry is a finding for its own bead, not a reason for a new entry.
+- *Order.* The weather publishes its key digest (its task's follow-up); the PV and the building read it and become
+  whole (bead 4fhq.61); solar thermal follows them.
+
 ## 3. Terms
 
 - **Twin**: the Rust implementation of one Python component class, or of a shared helper module
@@ -224,24 +247,25 @@ cannot hash Python sources or installed packages at run time. Consequences:
 
 ### 4.1 Layout
 
-- `rust/` — a Cargo workspace, the only place local agents write (D4). As built (2026-11-28, on the branch):
-  - `hisim-twin`, the shared crate every twin builds on: the `Twin` trait the engine calls (`from_handover`,
-    `simulate(step, inputs, outputs)`, `save_state`, `restore_state`, `get_state`, `set_state`), the hand-over read
-    so that a missing value fails with its path, `input_ports!`/`output_ports!` binding port names to positions once,
-    `state_record!` and `Memento` for the state dataclass with Python's int and float kinds, Python's numerics
-    (`round`, `min`/`max`, `math.fsum`, `np.interp`, float `repr`) and the `Refusal` named by its Python exception
-    class. Written by people and Opus; a conversion's gate refuses a change to it.
-  - one plain crate per twin (`hisim-heat-pump`) or shared Python module (`hisim-hydronics`), with no pyo3
-    dependency, so a twin cannot call into Python; the gate checks the dependency tree. `hisim-building`,
-    `hisim-dhw-storage`, `hisim-hot-water-storage` and `hisim-ems` are placeholders that refuse every hand-over until
-    their conversions are accepted (the building's passed its gate, §7).
-  - `hisim-twin-py` and, under `python/`, one three-line crate per twin whose `python_twin!` makes it the extension
-    module `hisim.rust_engine.twins` registers (`hisim_rust_heat_pump`).
-  - `hisim-engine`, the loop of §4.7 in plain Rust: the loop plan, the value vector, save/restore, the convergence
-    test with the plan's threshold, the evaluation order as computed by Python's `hisim/evaluation_order.py` and
-    handed over, not recomputed. It is generic over the callback component and the hooks with an error type its
-    caller chooses, and holds the registry of the twins it runs natively behind a dyn-compatible wrapper of `Twin`
-    (which is `Sized`). `python/hisim-rust-engine` makes it the module `hisim_rust_engine`.
+- `rust/` — a Cargo workspace, the only place local agents write (D4), laid out as a mirror of `hisim/` (2026-11-30;
+  `system_docs/rust_coding_style.md` §1 holds the table):
+  - `component/` (`hisim-component`), the crate every component builds on, as `hisim/component.py` is: the `Component`
+    trait the engine calls (`from_handover`, `simulate(step, inputs, outputs)`, `save_state`, `restore_state`,
+    `get_state`, `set_state`), the hand-over read so that a missing value fails with its path, `input_ports!` /
+    `output_ports!` binding port names to positions once, `state_record!` and `Memento` for the state dataclass with
+    Python's int and float kinds, Python's numerics (`round`, `min`/`max`, `math.fsum`, `np.interp`, float `repr`) and
+    the `Refusal` named by its Python exception class. Written by people and Opus; a conversion's gate refuses a change
+    to it.
+  - `components/<module>/`, one plain crate per component where its Python module lies (`components/gas_meter/`,
+    `components/more_advanced_heat_pump/heat_pump/`), with no pyo3 dependency, so a component cannot call into Python;
+    the gate checks the dependency tree. Shared Python modules have theirs: `hydronics/`, `caching/`.
+  - `python_bridge/` (`hisim-python-bridge`) and, in the `python/` folder beside each component, one three-line crate
+    whose `python_twin!` makes it the extension module `hisim.rust_engine.twins` registers (`hisim_rust_heat_pump`).
+  - `simulator/` (`hisim-engine`), the loop of §4.7 in plain Rust: the loop plan, the value vector, save/restore, the
+    convergence test with the plan's threshold, the evaluation order as computed by Python's
+    `hisim/evaluation_order.py` and handed over, not recomputed. It holds the registry of the components it runs
+    natively behind a dyn-compatible wrapper of `Component` (which is `Sized`). `simulator/python` makes it the module
+    `hisim_rust_engine`. `energy_system/` (`hisim-wiring`) computes the loop plan and the wiring from a wired system.
 - `hisim/rust_engine/` — the Python half: the switch, the shims, the hand-over of prepared data, the loading of
   results. Python-owned, normal pull requests.
 - The wheels are built into the RenoVisor image only (planned, bead 4fhq.27). `pip install hisim` does not need a
@@ -545,10 +569,10 @@ components (right).
 **The interface.** A whole component's hand-over (`hisim.rust_engine.twins.TwinSpec.handover` with `whole=True`)
 carries the realized configuration, the simulation parameters (`simulation_parameters_of`: the window, the step
 length, the year and the number of timesteps, the country, the weather year, the part-load threshold, two switches,
-the cache directories in their order; `hisim_twin::SimulationParameters` in Rust) and the ports as wired (input and output names, which inputs are
+the cache directories in their order; `hisim_component::SimulationParameters` in Rust) and the ports as wired (input and output names, which inputs are
 connected), and empty attributes, state paths and state kinds and no extra. What Python's `__init__` and
 `i_prepare_simulation` derive, the Rust constructor derives. A dynamic component's grown ports belong to its wiring
-and are part of the interface (`ports_as_wired`, `hisim_twin::Handover::dynamic_ports`): the grown inputs and outputs
+and are part of the interface (`ports_as_wired`, `hisim_component::Handover::dynamic_ports`): the grown inputs and outputs
 with their tags and weights in the order they were created, and for every input what it reads, the source's names and
 the output's load type, unit and energy port; the component derives its channels, its ranking and the meter's factors
 from them. Prepared data (weather, load profiles, PV) is read from the cache by the component itself (§4.8 step 3), by
@@ -568,7 +592,7 @@ bit (2026-11-29).
 resolved every sized field and validated it before the hand-over is written, so a whole component ports the checks of
 its own `__init__`, `build()` and `i_prepare_simulation` and none of the generic ones (the identity's names, a field
 left `AUTO`, Python's `float()` of a string). The first four conversions re-implemented them; bead 4fhq.33.9 moves what
-the crates share into `hisim-twin` and drops the rest. A library a component builds from (bslib's battery database,
+the crates share into `hisim-component` and drops the rest. A library a component builds from (bslib's battery database,
 hplib's heat-pump database and its least-squares fit of a generic machine) is ported with its data: the crate carries
 the release's table unchanged (`include_str!`), a test keeps the copy equal to the installed file and the release
 pinned, so upgrading the library fails until the Rust port follows; a fit or solver is ported operation for operation
@@ -707,14 +731,14 @@ Epic hisim-renovisor-rust-engine-4fhq.
 | hisim-renovisor-rust-engine-4fhq.2 (P2) | the trace recorder (§4.5) | – |
 | hisim-renovisor-rust-engine-4fhq.3 (P2) | the Rust engine with Python fallback components and `--engine` (§4.1–4.3) | – |
 | hisim-renovisor-rust-engine-4fhq.4 (P2) | the agent containers and the host gates (§4.5) | – |
-| hisim-renovisor-rust-engine-4fhq.5 (P2) | the throwaway heat-pump pilot (D6); closed: go, 4 of 4 passed, hp-2 kept as the reference twin in `rust/hisim-heat-pump` | – |
+| hisim-renovisor-rust-engine-4fhq.5 (P2) | the throwaway heat-pump pilot (D6); closed: go, 4 of 4 passed, hp-2 kept as the reference twin in `rust/components/more_advanced_heat_pump/heat_pump` | – |
 | hisim-renovisor-rust-engine-4fhq.6 | Q1, closed by D7 | – |
 | hisim-renovisor-rust-engine-4fhq.7 | Q2, closed by D8 | – |
 | hisim-renovisor-rust-engine-4fhq.8 (P2) | Q3, cold cache in the ceiling (`owner-decision`) | – |
 | hisim-renovisor-rust-engine-4fhq.9 (P2) | the provenance manifests and the start-up choice (D8, §4.4) | – |
 | hisim-renovisor-rust-engine-4fhq.10 (P2) | the heat pump's component harness (D9, §4.5), blocked by .3 | – |
 | hisim-renovisor-rust-engine-4fhq.11 (P2) | the 6.2 s outside the loop (D10) | – |
-| hisim-renovisor-rust-engine-4fhq.21 (P2) | the shared crate `hisim-twin`: native twin trait, typed hand-over, ports by index, state snapshot, Python numerics, refusal, PyO3 macro; component crates without pyo3 | – |
+| hisim-renovisor-rust-engine-4fhq.21 (P2) | the shared crate `hisim-component`: native twin trait, typed hand-over, ports by index, state snapshot, Python numerics, refusal, PyO3 macro; component crates without pyo3 | – |
 | hisim-renovisor-rust-engine-4fhq.22 (P2) | Rust coding guidelines and the lints that check them | – |
 | hisim-renovisor-rust-engine-4fhq.23 (P2) | the scaffold command that writes a twin crate from a hand-over, blocked by .21, .24 | – |
 | hisim-renovisor-rust-engine-4fhq.24 (P2) | strict-JSON hand-over with the state's int and float kinds | – |

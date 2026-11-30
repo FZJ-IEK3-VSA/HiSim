@@ -23,11 +23,22 @@ for component in $COMPONENTS; do
     esac
     CRATES="$CRATES $dashed"
 done
+# Where each crate lies, below rust/: the mirror of its Python module (system_docs/rust_coding_style.md §1).
+declare -A DIRECTORY=(
+    [heating-curve]=components/heating_curve
+    [heat-distribution]=components/heat_distribution_system/heat_distribution
+    [heat-pump-controller-dhw]=components/more_advanced_heat_pump/controller_dhw
+    [dhw-storage]=components/simple_water_storage/simple_dhw_storage
+    [heat-distribution-controller]=components/heat_distribution_system/heat_distribution_controller
+    [heat-pump-controller-sh]=components/more_advanced_heat_pump/controller_space_heating
+    [hot-water-storage]=components/simple_water_storage/simple_hot_water_storage
+    [battery]=components/advanced_battery_bslib
+)
 
 ls /task/holdout/traces/*.jsonl.gz >/dev/null 2>&1 || fail "the held-out traces are not visible to the gate"
 if grep -rnE '\bunsafe\b' /workspace/rust --include=*.rs; then fail "a crate uses unsafe"; fi
-allowed="hisim-twin"
-for dashed in $CRATES; do allowed="$allowed|hisim-$dashed|python/hisim-rust-$dashed"; done
+allowed="component"
+for dashed in $CRATES; do allowed="$allowed|${DIRECTORY[$dashed]}"; done
 changed=$(git -C /workspace status --porcelain --untracked-files=all -- rust \
     | awk '{print $NF}' | grep -vE "^rust/($allowed)/" | grep -v '^rust/Cargo.lock$')
 [ -z "$changed" ] || fail "the change touched files outside the shared crate and the eight components: $changed"
@@ -38,7 +49,7 @@ fi
 echo "GATE ok: no unsafe, only the shared crate and the eight components changed, size limits not silenced"
 
 for dashed in $CRATES; do
-    src=/workspace/rust/hisim-$dashed/src
+    src=/workspace/rust/${DIRECTORY[$dashed]}/src
     if grep -rnE '\.attributes\b|\.state_types\b|\.state_paths\b|\.extra\b|check_state_kinds' "$src"; then
         fail "hisim-$dashed reads Python's internals from the hand-over"
     fi
@@ -53,9 +64,8 @@ echo "GATE ok: the eight read only their interface and carry none of the reader'
 rm -rf /tmp/gate && mkdir -p "$BUILD" && cp -r /workspace/rust/. "$BUILD"/ || fail "cannot copy the crates"
 cd "$BUILD" || fail "no workspace"
 export CARGO_TARGET_DIR=/tmp/gate-target
-for manifest in hisim-*/Cargo.toml; do
-    crate=$(dirname "$manifest")
-    [ "$crate" = hisim-twin-py ] && continue
+for manifest in $(find . -name Cargo.toml -not -path ./Cargo.toml -not -path '*/python/*' -not -path ./python_bridge/Cargo.toml); do
+    crate=$(sed -n 's/^name = "\(.*\)"$/\1/p' "$manifest" | head -1)
     if cargo tree --quiet -p "$crate" -e normal | grep -q pyo3; then fail "$crate depends on pyo3"; fi
 done
 echo "GATE ok: only the PyO3 crates depend on pyo3"
@@ -64,7 +74,7 @@ echo "GATE ok: clippy -D warnings"
 cargo test --workspace --quiet || fail "cargo test"
 echo "GATE ok: cargo test"
 for dashed in $CRATES; do
-    (cd python/hisim-rust-$dashed && maturin build --release --quiet --out /tmp/gate-wheels) || fail "maturin build of $dashed"
+    (cd "${DIRECTORY[$dashed]}/python" && maturin build --release --quiet --out /tmp/gate-wheels) || fail "maturin build of $dashed"
 done
 python -m pip install --quiet --no-deps --target /tmp/gate-site /tmp/gate-wheels/*.whl || fail "wheel install"
 export PYTHONPATH="/tmp/gate-site:/workspace"

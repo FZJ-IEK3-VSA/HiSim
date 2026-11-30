@@ -8,7 +8,7 @@
 # goldens.
 set -uo pipefail
 
-CRATE=/workspace/rust/hisim-hot-water-storage
+CRATE=/workspace/rust/components/simple_water_storage/simple_hot_water_storage
 BUILD=/tmp/gate/rust
 fail() { echo "GATE FAIL: $*"; exit 1; }
 
@@ -18,7 +18,7 @@ ls /task/holdout/traces/*.jsonl.gz >/dev/null 2>&1 || fail "the held-out traces 
 if grep -rnE '\bunsafe\b' /workspace/rust --include=*.rs; then fail "a crate uses unsafe"; fi
 # The shared crates and the workspace manifest are written by people and Opus, never by a conversion; nor is the
 # hydronics twin, which the buffer may depend on.
-git -C /workspace diff --quiet HEAD -- rust/hisim-twin rust/hisim-twin-py rust/hisim-hydronics rust/Cargo.toml rust/clippy.toml rust/rustfmt.toml \
+git -C /workspace diff --quiet HEAD -- rust/component rust/python_bridge rust/hydronics rust/Cargo.toml rust/clippy.toml rust/rustfmt.toml \
     || fail "the conversion changed a shared crate or a workspace file"
 # The size limits are not silenced (system_docs/rust_coding_style.md §5): too_many_lines nowhere, too_many_arguments
 # only in the PyO3 crates, whose Python signature fixes the arguments.
@@ -38,9 +38,8 @@ rm -rf /tmp/gate && mkdir -p "$BUILD" && cp -r /workspace/rust/. "$BUILD"/ || fa
 cd "$BUILD" || fail "no workspace"
 export CARGO_TARGET_DIR=/tmp/gate-target
 # A twin cannot call into Python: no crate but the PyO3 ones has pyo3 among its dependencies.
-for manifest in hisim-*/Cargo.toml; do
-    crate=$(dirname "$manifest")
-    [ "$crate" = hisim-twin-py ] && continue
+for manifest in $(find . -name Cargo.toml -not -path ./Cargo.toml -not -path '*/python/*' -not -path ./python_bridge/Cargo.toml); do
+    crate=$(sed -n 's/^name = "\(.*\)"$/\1/p' "$manifest" | head -1)
     if cargo tree --quiet -p "$crate" -e normal | grep -q pyo3; then fail "$crate depends on pyo3"; fi
 done
 echo "GATE ok: only the PyO3 crates depend on pyo3"
@@ -48,7 +47,7 @@ cargo clippy --workspace --all-targets --quiet -- -D warnings || fail "clippy"
 echo "GATE ok: clippy -D warnings"
 cargo test --workspace --quiet || fail "cargo test"
 echo "GATE ok: cargo test"
-(cd python/hisim-rust-hot-water-storage && maturin build --release --quiet --out /tmp/gate-wheels) || fail "maturin build"
+(cd components/simple_water_storage/simple_hot_water_storage/python && maturin build --release --quiet --out /tmp/gate-wheels) || fail "maturin build"
 python -m pip install --quiet --no-deps --target /tmp/gate-site /tmp/gate-wheels/hisim_rust_hot_water_storage-*.whl || fail "wheel install"
 export PYTHONPATH="/tmp/gate-site:/workspace"
 python -c "import hisim_rust_hot_water_storage" || fail "the module does not import"

@@ -290,13 +290,13 @@ def test_the_handover_carries_bslib_as_the_step_computes_with_it() -> None:
 
 
 def test_the_rust_battery_carries_the_installed_bslib_database() -> None:
-    """The Rust battery reads bslib 0.7's database from its own copy (``rust/hisim-battery/data``); an upgraded bslib
+    """The Rust battery reads bslib 0.7's database from its own copy (``rust/components/advanced_battery_bslib/data``); an upgraded bslib
     would make Python read another table, so the copy must be the installed package's file, byte for byte."""
     from importlib import metadata  # pylint: disable=import-outside-toplevel
 
     import bslib  # pylint: disable=import-outside-toplevel
 
     installed = Path(bslib.__file__).parent / "bslib_database.csv"
-    copy = Path(__file__).resolve().parents[2] / "rust" / "hisim-battery" / "data" / "bslib_database.csv"
+    copy = Path(__file__).resolve().parents[2] / "rust" / "components" / "advanced_battery_bslib" / "data" / "bslib_database.csv"
     assert metadata.version("bslib") == "0.7", "the Rust battery mirrors bslib 0.7; port the new release before upgrading"
     assert copy.read_bytes() == installed.read_bytes(), f"{copy} is not the installed {installed}"

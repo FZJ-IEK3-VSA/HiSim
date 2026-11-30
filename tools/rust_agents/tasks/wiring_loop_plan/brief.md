@@ -6,7 +6,7 @@ from. Python is the reference and must not change; your crate computes from the 
 computes, for every golden setup and every generated case.
 
 `/workspace` is the repository, read-only except `/workspace/rust/`, and there you write only one crate,
-`rust/hisim-wiring/` (its `src/` and, if you need them, dependencies in its `Cargo.toml`, and `Cargo.lock`). Write
+`rust/energy_system/` (its `src/` and, if you need them, dependencies in its `Cargo.toml`, and `Cargo.lock`). Write
 nothing anywhere else. The internet is reachable (crates.io, documentation, source code you want to read).
 
 ## What the loop plan is
@@ -42,13 +42,13 @@ returns the plan.
 6. `/workspace/tests/test_rust_wiring.py`: the tests your crate must pass (below).
 7. `/workspace/system_docs/rust_coding_style.md`: how Rust is written here. It is written for component twins, but
    its rules hold for this crate too: one Rust module per Python module with the Python names, Python's operations and
-   comparisons as written, `hisim_twin::Refusal` for every error, no `unwrap`/`expect` outside tests, functions of at
-   most 100 code lines and 6 arguments, doc comments on every item, the lints. `/workspace/rust/hisim-twin/` holds
+   comparisons as written, `hisim_component::Refusal` for every error, no `unwrap`/`expect` outside tests, functions of at
+   most 100 code lines and 6 arguments, doc comments on every item, the lints. `/workspace/rust/component/` holds
    `Refusal`; use it.
 
 ## What to build
 
-`/workspace/rust/hisim-wiring/` exists with a `Cargo.toml` and a placeholder `src/lib.rs` that refuses every call.
+`/workspace/rust/energy_system/` exists with a `Cargo.toml` and a placeholder `src/lib.rs` that refuses every call.
 Replace it. Keep the two public functions the Python module calls, with their signatures:
 
 ```rust
@@ -57,7 +57,7 @@ pub fn evaluation_positions_of_kind_names(kinds: &[String], sources: &[Vec<usize
 ```
 
 and the public struct `EvaluationOrder { positions, physics_cycles, l2_cycles }` (all `Vec<usize>` or
-`Vec<Vec<usize>>`, public fields). `/workspace/rust/python/hisim-rust-wiring/` (written, do not change it) wraps them
+`Vec<Vec<usize>>`, public fields). `/workspace/rust/energy_system/python/` (written, do not change it) wraps them
 as the Python module `hisim_rust_wiring` with `loop_plan(json) -> json` and `evaluation_positions(kinds, sources)`.
 
 Behind them, typed and usable from Rust, because the Rust executable will call this crate directly:
@@ -100,7 +100,7 @@ export CARGO_TARGET_DIR=/tmp/target
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-(cd python/hisim-rust-wiring && maturin build --release --out /tmp/wheels)
+(cd energy_system/python && maturin build --release --out /tmp/wheels)
 pip install --user --force-reinstall --no-deps /tmp/wheels/hisim_rust_wiring-*.whl
 cd /workspace
 
@@ -120,5 +120,5 @@ and clippy clean. The plan is integers and two constants: it is equal or it is w
 ## When you are done
 
 Finish with a short report: the crate's modules and which Python each mirrors; the last results of the checks above;
-anything you could not make equal and why; anything the guidelines or `hisim-twin` made hard, missed or got wrong; and
+anything you could not make equal and why; anything the guidelines or `hisim-component` made hard, missed or got wrong; and
 the clippy result.

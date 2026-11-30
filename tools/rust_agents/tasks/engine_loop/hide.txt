@@ -1,4 +1,4 @@
 # The paths the run's checkout leaves out: the placeholder sources of the engine crates, which this task asks the agent
 # to write. Their Cargo.toml and pyproject.toml stay, so the workspace still lists them.
-rust/hisim-engine/src
-rust/python/hisim-rust-engine/src
+rust/simulator/src
+rust/simulator/python/src

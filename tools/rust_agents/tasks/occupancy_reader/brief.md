@@ -6,7 +6,7 @@ steps with, so a run without Python can start from them. Python is the reference
 returns from the same files exactly the values Python's component holds, bit for bit.
 
 `/workspace` is the repository, read-only except `/workspace/rust/`, and there you write only one crate,
-`rust/hisim-cache/` (its `src/` and, if you need them, dependencies in its `Cargo.toml`, and `Cargo.lock`). Write
+`rust/caching/` (its `src/` and, if you need them, dependencies in its `Cargo.toml`, and `Cargo.lock`). Write
 nothing anywhere else. The internet is reachable (crates.io, documentation, source code you want to read).
 
 The crate already reads the weather, PV and solar-gain cache files (`cache_readers.rs`, `csv.rs`) and ports
@@ -39,17 +39,17 @@ Finding an entry from the run's inputs is **not** part of this task: you are giv
    sum over households), `BODY_HEAT_PER_PERSON_IN_WATT`, and `build` for how they fit together.
 3. `/workspace/hisim/components/lpg_local_time.py`: `LpgLocalTime.window_in_standard_time`, `standard_time_rows`,
    `first_label_in_year`. Port them as `lpg_local_time.rs`.
-4. `/workspace/hisim/window_offset.py` and its port `/workspace/rust/hisim-cache/src/window_offset.rs`.
+4. `/workspace/hisim/window_offset.py` and its port `/workspace/rust/caching/src/window_offset.rs`.
 5. `/workspace/tests/test_rust_cache_readers.py`: the tests your crate must pass (the occupancy cases are at the end;
    the golden case reads every golden setup's entries).
 6. `/workspace/system_docs/rust_coding_style.md`: how Rust is written here: one Rust module per Python module with the
-   Python names, Python's operations in Python's order, `hisim_twin::Refusal` for every error with the Python
+   Python names, Python's operations in Python's order, `hisim_component::Refusal` for every error with the Python
    exception's class name, no `unwrap`/`expect` outside tests, functions of at most 100 code lines and 6 arguments,
    doc comments on every item, the lints.
 
 ## What to build
 
-`rust/hisim-cache/src/loadprofilegenerator_utsp_connector.rs` is a placeholder that refuses every call. Replace it,
+`rust/caching/src/loadprofilegenerator_utsp_connector.rs` is a placeholder that refuses every call. Replace it,
 keeping its public function and signature (re-exported from `lib.rs`):
 
 ```rust
@@ -60,7 +60,7 @@ pub fn occupancy_series(paths: &[String], window_start: &str, window_end: &str, 
 `window_start` and `window_end` are Python's `datetime.isoformat()` of the run's `start_date` and `end_date`, such as
 `2021-01-01T00:00:00`; the run's year is the start's year. The keys are the component's attributes:
 `electricity_consumption`, `heating_by_residents`, `water_consumption`, `heating_by_devices`, `number_of_residents`.
-`/workspace/rust/python/hisim-rust-cache/` (written, do not change it) wraps it as `hisim_rust_cache.occupancy_series`.
+`/workspace/rust/caching/python/` (written, do not change it) wraps it as `hisim_rust_cache.occupancy_series`.
 
 Modules: `loadprofilegenerator_utsp_connector.rs` (reading the entries, `minute_values_of`, `series_of_the_run`, the
 sum), `lpg_local_time.rs` (`hisim/components/lpg_local_time.py`), and a module for the JSON reading if it grows; unit
@@ -110,7 +110,7 @@ export CARGO_TARGET_DIR=/tmp/target
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-(cd python/hisim-rust-cache && maturin build --release --out /tmp/wheels)
+(cd caching/python && maturin build --release --out /tmp/wheels)
 pip install --user --force-reinstall --no-deps /tmp/wheels/hisim_rust_cache-*.whl
 
 # The golden cases build setups and need a writable default cache: the suite clears HISIM_CACHE_*, and the checkout is
@@ -136,4 +136,4 @@ none skipped, and clippy clean. Nothing here needs an approximation: the values 
 
 Finish with a short report: the modules you added or changed and which Python each mirrors; the last results of the
 checks above; the time your crate takes to read a real 61 MB entry; anything you could not make equal and why;
-anything the guidelines or `hisim-twin` made hard, missed or got wrong; and the clippy result.
+anything the guidelines or `hisim-component` made hard, missed or got wrong; and the clippy result.

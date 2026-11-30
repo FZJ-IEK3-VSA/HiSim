@@ -201,6 +201,6 @@ def test_the_rust_heat_pump_carries_the_installed_hplib_database() -> None:
     """The Rust heat pump reads hplib's database from its own copy (§4.9's rule for a library's data): an upgraded
     hplib or a drifted copy would let Python and Rust fit their models from different tables."""
     installed = Path(hplib.__file__).parent / "hplib_database.csv"
-    copy = Path(__file__).resolve().parents[2] / "rust" / "hisim-heat-pump" / "data" / "hplib_database.csv"
+    copy = Path(__file__).resolve().parents[2] / "rust" / "components" / "more_advanced_heat_pump" / "heat_pump" / "data" / "hplib_database.csv"
     assert metadata.version("hplib") == "1.9", "the Rust heat pump mirrors hplib 1.9: update its copy and its recorded fits with hplib"
     assert copy.read_bytes() == installed.read_bytes(), f"{copy} is not the installed hplib's {installed}"

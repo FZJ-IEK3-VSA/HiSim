@@ -11,15 +11,15 @@ set -uo pipefail
 BUILD=/tmp/gate/rust
 fail() { echo "GATE FAIL: $*"; exit 1; }
 
-[ -f "/workspace/rust/hisim-wiring/src/lib.rs" ] || fail "no source in rust/hisim-wiring"
+[ -f "/workspace/rust/energy_system/src/lib.rs" ] || fail "no source in rust/energy_system"
 if grep -rnE '\bunsafe\b' /workspace/rust --include=*.rs; then fail "a crate uses unsafe"; fi
 # The task writes one crate and nothing else under rust/: its PyO3 module, the shared crates and the workspace
 # manifest are written by people and Opus.
 changed=$(git -C /workspace status --porcelain --untracked-files=all -- rust \
-    | awk '{print $NF}' | grep -vE '^rust/hisim-wiring/' | grep -v '^rust/Cargo.lock$')
+    | awk '{print $NF}' | grep -vE '^rust/energy_system/' | grep -v '^rust/Cargo.lock$')
 [ -z "$changed" ] || fail "the task changed files outside its crate: $changed"
 if grep -rn --include=*.rs 'allow(clippy::too_many_lines' /workspace/rust; then fail "a function silences the 100-line limit"; fi
-if grep -rn --include=*.rs 'allow(clippy::too_many_arguments' /workspace/rust/hisim-wiring; then
+if grep -rn --include=*.rs 'allow(clippy::too_many_arguments' /workspace/rust/energy_system; then
     fail "the crate silences the 6-argument limit instead of passing a struct"
 fi
 echo "GATE ok: no unsafe, only the crate changed, size limits not silenced"
@@ -33,7 +33,7 @@ cargo clippy --workspace --all-targets --quiet -- -D warnings || fail "clippy"
 echo "GATE ok: clippy -D warnings"
 cargo test --workspace --quiet > /logs/gate_cargo_test.txt 2>&1 || { tail -30 /logs/gate_cargo_test.txt; fail "cargo test"; }
 echo "GATE ok: cargo test ($(grep -c '^test result: ok' /logs/gate_cargo_test.txt) test binaries)"
-(cd python/hisim-rust-wiring && maturin build --release --quiet --out /tmp/gate-wheels) || fail "maturin build"
+(cd energy_system/python && maturin build --release --quiet --out /tmp/gate-wheels) || fail "maturin build"
 python -m pip install --quiet --no-deps --target /tmp/gate-site /tmp/gate-wheels/hisim_rust_wiring-*.whl || fail "wheel install"
 # The golden cases build setups, and a build needs a writable cache directory: the suite clears HISIM_CACHE_*
 # (tests/conftest.py), so a build uses the default hisim/inputs/cache, which the read-only checkout cannot hold. The

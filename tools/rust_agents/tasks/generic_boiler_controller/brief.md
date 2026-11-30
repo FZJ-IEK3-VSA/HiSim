@@ -1,7 +1,7 @@
 # Task: the generic boiler's controller, `GenericBoilerController`, as a whole Rust component, built from its configuration
 
 You are converting one simulation component of HiSim, a household energy simulator, into Rust. The Python component
-is the reference and must not change. The crate `/workspace/rust/hisim-generic-boiler-controller/` is a placeholder
+is the reference and must not change. The crate `/workspace/rust/components/generic_boiler/generic_boiler_controller/` is a placeholder
 that refuses every hand-over; write the component there as a **whole component** (D18 of the engine spec): built from
 the component's interface alone, its configuration, the run's simulation parameters and its ports as wired, doing
 itself what Python's `__init__` and `i_prepare_simulation` do, and then stepping, saving and restoring as Python's
@@ -21,7 +21,7 @@ The hand-over of a whole component (`hisim/rust_engine/twins.py`, the module doc
   `with_domestic_hot_water_preparation`, `secondary_mode` (no step reads it), `hysteresis_water_temperature_offset`,
   `maximum_hot_water_priority_time_in_seconds` and `space_heating_interval_after_hot_water_priority_in_seconds`;
 - `simulation_parameters`: the run's window, step length, part-load threshold and the rest
-  (`hisim_twin::SimulationParameters`, read with `handover.parameters()?`; `runs_part_load()` is Python's
+  (`hisim_component::SimulationParameters`, read with `handover.parameters()?`; `runs_part_load()` is Python's
   `SimulationParameters.runs_part_load`);
 - `input_names`, `connected_inputs`, `output_names`: its ports in the order `simulate` receives and answers them, and
   which inputs are wired. The inputs differ with the configuration: the tank's start temperature
@@ -46,7 +46,7 @@ buffer is wired; and `initial_state`.
 The controller is an `ExplicitStateController` (`hisim/explicit_state_controller.py`): an unforced pass decides a new
 state from the state at the step's start and publishes it, a forced pass republishes the last unforced pass's state
 (`publish_forced`: with both requested ratios held at the boiler's actual ones by `publish_held` above the part-load
-threshold), saving commits it, restoring does nothing. `hisim_twin::explicit_state_controller` is the accepted Rust of
+threshold), saving commits it, restoring does nothing. `hisim_component::explicit_state_controller` is the accepted Rust of
 that lifecycle: implement its `Controller` trait. Its state record is `GenericBoilerControllerState`, the priority
 timer (`HotWaterPriorityTimer`) inside it.
 
@@ -65,7 +65,7 @@ validated it (`GenericBoilerControllerConfig.__post_init__`: the minimum times a
 `HotWaterPriorityLimit.require_valid_times`) before the hand-over is written, and the reader is where that belongs. So
 do not re-implement the configuration's generic decoding and validation: no check of `component_id`, no
 `ConfigSizingError`, no `__post_init__` check, no check of the simulation window. Read each field with
-`hisim_twin::Fields` as the type the configuration class declares. The hysteresis check is the component's own
+`hisim_component::Fields` as the type the configuration class declares. The hysteresis check is the component's own
 (`__init__`), so port it. The reports and costs (`get_cost_opex`, `get_cost_capex`, `get_component_kpi_entries`,
 `write_to_report`) and the default connections stay Python's.
 
@@ -74,13 +74,13 @@ do not re-implement the configuration's generic decoding and validation: no chec
 1. `/workspace/roadmap/rust_ideas/renovisor_rust_engine_spec.md`, D18 and §4.9: what a whole component is and how it is
    checked.
 2. `/workspace/system_docs/rust_coding_style.md`: how Rust is written here; one Rust module per Python module with the
-   Python names, Python's operations and order, `hisim_twin::Refusal` for every error, no `unwrap`/`expect` outside
+   Python names, Python's operations and order, `hisim_component::Refusal` for every error, no `unwrap`/`expect` outside
    tests, functions of at most 100 code lines and 6 arguments, doc comments on every item.
-3. `/workspace/rust/hisim-twin/src/` (`handover.rs`, `simulation_parameters.rs`, `explicit_state_controller.rs`,
+3. `/workspace/rust/component/src/` (`handover.rs`, `simulation_parameters.rs`, `explicit_state_controller.rs`,
    `numbers.rs` for Python's `min`/`max`, the `Twin` trait).
-4. Accepted controllers to learn from: `/workspace/rust/hisim-heat-pump-controller-dhw/` (`dual_circuit_system.rs`:
-   the priority limit and timer) and `/workspace/rust/hisim-heat-pump-controller-sh/` and
-   `/workspace/rust/hisim-heat-distribution-controller/` (`part_load.rs`). Copy what you need into your crate; do not
+4. Accepted controllers to learn from: `/workspace/rust/components/more_advanced_heat_pump/controller_dhw/` (`dual_circuit_system.rs`:
+   the priority limit and timer) and `/workspace/rust/components/more_advanced_heat_pump/controller_space_heating/` and
+   `/workspace/rust/components/heat_distribution_system/heat_distribution_controller/` (`part_load.rs`). Copy what you need into your crate; do not
    depend on them.
 5. The Python you port: `/workspace/hisim/components/generic_boiler.py` (`GenericBoilerControllerConfig`,
    `GenericBoilerControllerState`, `GenericBoilerController`; `BurnerTimes.whole_steps`),
@@ -93,10 +93,10 @@ do not re-implement the configuration's generic decoding and validation: no chec
 
 ## What to build
 
-Change only `/workspace/rust/hisim-generic-boiler-controller/` (its `src/` and, if you need them, dependencies in its
-`Cargo.toml`) and `Cargo.lock`. The Python module crate `rust/python/hisim-rust-generic-boiler-controller/` is written
+Change only `/workspace/rust/components/generic_boiler/generic_boiler_controller/` (its `src/` and, if you need them, dependencies in its
+`Cargo.toml`) and `Cargo.lock`. The Python module crate `rust/components/generic_boiler/generic_boiler_controller/python/` is written
 and stays: it exposes the type `GenericBoilerControllerTwin` of your crate's root, so keep that name. Do not change the
-shared crates (`hisim-twin`, `hisim-twin-py`, `hisim-hydronics`), another crate, `rust/Cargo.toml`, `rust/clippy.toml`
+shared crates (`hisim-component`, `hisim-python-bridge`, `hisim-hydronics`), another crate, `rust/Cargo.toml`, `rust/clippy.toml`
 or `rust/rustfmt.toml`, and do not depend on another twin's crate; the gate refuses it. If a shared crate lacks
 something, write it in your crate and say so in your report. Do not depend on pyo3.
 
@@ -118,7 +118,7 @@ export CARGO_TARGET_DIR=/tmp/target
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-(cd python/hisim-rust-generic-boiler-controller && maturin build --release --out /tmp/wheels)
+(cd components/generic_boiler/generic_boiler_controller/python && maturin build --release --out /tmp/wheels)
 pip install --user --force-reinstall --no-deps /tmp/wheels/hisim_rust_generic_boiler_controller-*.whl
 cd /workspace
 export HISIM_CACHE_DIRECTORIES=/home/agent/hisim-cache
@@ -144,5 +144,5 @@ Python's internals.
 ## When you are done
 
 Finish with a short report: what the component derives at construction, and from which Python it is ported; the last
-results of the checks above; anything you could not make identical and why; anything the guidelines or `hisim-twin`
+results of the checks above; anything you could not make identical and why; anything the guidelines or `hisim-component`
 made hard, missed or got wrong; and the clippy result.

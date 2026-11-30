@@ -29,8 +29,8 @@ source's whole conversion. Here the inputs arrive as JSON text.
 
 ## What to build
 
-In the crate `rust/hisim-cache` (it already holds the cache *readers*) and its Python module
-`rust/python/hisim-rust-cache`, five functions with exactly the names, arguments and results of the Python reference
+In the crate `rust/caching` (it already holds the cache *readers*) and its Python module
+`rust/caching/python`, five functions with exactly the names, arguments and results of the Python reference
 `/workspace/tests/rust_references/cache_keys.py`:
 
 | function | returns |
@@ -41,7 +41,7 @@ In the crate `rust/hisim-cache` (it already holds the cache *readers*) and its P
 | `legacy_json(value_text)` | the `to_json` form of a value given as JSON text, keys in the text's order |
 | `lpg_minute_profile_key(view_text, year)` | `(material, digest)` of an occupancy's key |
 
-A refusal is a Python `ValueError` (`hisim_twin::Refusal`'s `ValueError`): text that is not exactly one JSON value, a
+A refusal is a Python `ValueError` (`hisim_component::Refusal`'s `ValueError`): text that is not exactly one JSON value, a
 non-finite number (`NaN`, `Infinity`, which Python's parser accepts and canonical JSON refuses), a kind the manifest
 does not name (the message names the kind), and any key function of a module built without a manifest (the message
 names `HISIM_PRODUCER_MANIFEST`).
@@ -53,7 +53,7 @@ once.
 
 **Python's JSON, exactly.** Read `json.dumps` and its encoder (CPython's `Lib/json/encoder.py` and `_json.c`):
 - floats: `float.__repr__`, the shortest round-trip digits, with exponent notation below 1e-4 and from 1e16 up
-  (`1e-05`, `0.0001`, `1e+16`, `1234567890123456.0`, `-0.0`, `5e-324`); `hisim_twin::numbers::py_float_repr` was written
+  (`1e-05`, `0.0001`, `1e+16`, `1234567890123456.0`, `-0.0`, `5e-324`); `hisim_component::numbers::py_float_repr` was written
   for error messages, so test it against these before you rely on it;
 - an int stays an int, a float stays a float (`1` and `1.0` render differently); parse numbers exactly
   (serde_json's `float_roundtrip`), ints up to the range of `i64`/`u64`;
@@ -69,13 +69,13 @@ once.
 
 ## The rules
 
-- Change only `rust/hisim-cache/`, `rust/python/hisim-rust-cache/` and `rust/Cargo.lock`. Not `hisim-twin`, not
+- Change only `rust/caching/`, `rust/caching/python/` and `rust/Cargo.lock`. Not `hisim-component`, not
   another crate, not `rust/Cargo.toml`, `rust/clippy.toml` or `rust/rustfmt.toml`. If the shared crate lacks
   something, write it in yours and say so in your report. `hisim-cache` does not depend on pyo3.
 - `/workspace/system_docs/rust_coding_style.md`: one Rust module per Python module with the Python names (`keys.rs`
   for `hisim/caching/keys.py`, `local.rs` for the hash in `hisim/caching/local.py`, `producer_manifest.rs` for
   `hisim/rust_engine/producer_manifest.py`, a module for Python's `json` encoding, the occupancy's key in the
-  existing `loadprofilegenerator_utsp_connector.rs`), Python's operations and order, `hisim_twin::Refusal` for every
+  existing `loadprofilegenerator_utsp_connector.rs`), Python's operations and order, `hisim_component::Refusal` for every
   error, no `unwrap`/`expect` outside tests, functions of at most 100 code lines and 6 arguments, doc comments on
   every item naming the Python they stand for.
 - Unit tests in Rust of the float and string spellings above and of every refusal.
@@ -92,7 +92,7 @@ export CARGO_TARGET_DIR=/tmp/target
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings          # without the manifest: must pass
 HISIM_PRODUCER_MANIFEST=/tmp/producer_manifest.json cargo test --workspace
-(cd python/hisim-rust-cache && HISIM_PRODUCER_MANIFEST=/tmp/producer_manifest.json maturin build --release --out /tmp/wheels)
+(cd caching/python && HISIM_PRODUCER_MANIFEST=/tmp/producer_manifest.json maturin build --release --out /tmp/wheels)
 pip install --user --force-reinstall --no-deps /tmp/wheels/hisim_rust_cache-*.whl
 cd /workspace
 
@@ -119,4 +119,4 @@ the generated values, the refusals, the embedded manifest equal to the environme
 
 Finish with a short report: the modules and what each ports; how the manifest is embedded and what a build without
 it does; the float and string cases that needed care; the last results of the checks above; anything the guidelines
-or `hisim-twin` made hard, missed or got wrong; and the clippy result.
+or `hisim-component` made hard, missed or got wrong; and the clippy result.

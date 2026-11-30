@@ -1,0 +1,22 @@
+[package]
+name = "hisim-rust-electric-heating-controller"
+version = "0.1.0"
+edition = "2021"
+description = "The Python module hisim_rust_electric_heating_controller over the direct electric heating's controller twin"
+license = "BSD-3-Clause"
+
+[lib]
+name = "hisim_rust_electric_heating_controller"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.23" }
+hisim-python-bridge = { path = "../../../../python_bridge" }
+hisim-electric-heating-controller = { path = ".." }
+
+[features]
+default = []
+extension-module = ["pyo3/extension-module"]
+
+[lints]
+workspace = true

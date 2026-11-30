@@ -10,7 +10,7 @@
 # in mixed mode on the component, match their goldens.
 set -uo pipefail
 
-CRATE=/workspace/rust/hisim-utsp-connector
+CRATE=/workspace/rust/components/loadprofilegenerator_utsp_connector
 BUILD=/tmp/gate/rust
 fail() { echo "GATE FAIL: $*"; exit 1; }
 
@@ -19,10 +19,10 @@ ls /task/holdout/traces/*.jsonl.gz >/dev/null 2>&1 || fail "the held-out traces 
 
 if grep -rnE '\bunsafe\b' /workspace/rust --include=*.rs; then fail "a crate uses unsafe"; fi
 # The task writes the component's two crates and hisim-cache, whose occupancy reader it may extend, and nothing else
-# under rust/: the other shared crates (hisim-twin, hisim-twin-py), the other components, the engine and the workspace
+# under rust/: the other shared crates (hisim-component, hisim-python-bridge), the other components, the engine and the workspace
 # manifest are written by people and Opus.
 changed=$(git -C /workspace status --porcelain --untracked-files=all -- rust \
-    | awk '{print $NF}' | grep -vE '^rust/(hisim-utsp-connector|python/hisim-rust-utsp-connector|hisim-cache)/' | grep -v '^rust/Cargo.lock$')
+    | awk '{print $NF}' | grep -vE '^rust/(components/loadprofilegenerator_utsp_connector|caching)/' | grep -v '^rust/Cargo.lock$')
 [ -z "$changed" ] || fail "the conversion changed files outside its two crates and hisim-cache: $changed"
 # The size limits are not silenced (system_docs/rust_coding_style.md §5): too_many_lines nowhere, too_many_arguments
 # only in the PyO3 crates, whose Python signature fixes the arguments.
@@ -40,7 +40,7 @@ if grep -rnE 'ConfigSizingError|SimulationWindowError|could not convert string t
 fi
 # A run without Python reads Python's entries and writes none until it runs the generator itself (D19, bead 4fhq.65).
 # Unit tests that write a temporary file keep to src/tests.rs.
-if grep -rnE 'fs::write|File::create|OpenOptions|remove_file|fs::rename' "$CRATE/src" /workspace/rust/hisim-cache/src --exclude=tests.rs; then
+if grep -rnE 'fs::write|File::create|OpenOptions|remove_file|fs::rename' "$CRATE/src" /workspace/rust/caching/src --exclude=tests.rs; then
     fail "the component writes or deletes in the cache"
 fi
 echo "GATE ok: the component reads only its configuration, its simulation parameters and its ports, and writes nothing"
@@ -50,9 +50,8 @@ rm -rf /tmp/gate && mkdir -p "$BUILD" && cp -r /workspace/rust/. "$BUILD"/ || fa
 cd "$BUILD" || fail "no workspace"
 export CARGO_TARGET_DIR=/tmp/gate-target
 # A component cannot call into Python: no crate but the PyO3 ones has pyo3 among its dependencies.
-for manifest in hisim-*/Cargo.toml; do
-    crate=$(dirname "$manifest")
-    [ "$crate" = hisim-twin-py ] && continue
+for manifest in $(find . -name Cargo.toml -not -path ./Cargo.toml -not -path '*/python/*' -not -path ./python_bridge/Cargo.toml); do
+    crate=$(sed -n 's/^name = "\(.*\)"$/\1/p' "$manifest" | head -1)
     if cargo tree --quiet -p "$crate" -e normal | grep -q pyo3; then fail "$crate depends on pyo3"; fi
 done
 echo "GATE ok: only the PyO3 crates depend on pyo3"
@@ -66,8 +65,8 @@ cargo clippy --workspace --all-targets --quiet -- -D warnings || fail "clippy wi
 echo "GATE ok: clippy -D warnings with the manifest"
 cargo test --workspace --quiet > /logs/gate_cargo_test.txt 2>&1 || { tail -30 /logs/gate_cargo_test.txt; fail "cargo test"; }
 echo "GATE ok: cargo test ($(grep -c '^test result: ok' /logs/gate_cargo_test.txt) test binaries)"
-for module in utsp-connector cache; do
-    (cd "python/hisim-rust-$module" && maturin build --release --quiet --out /tmp/gate-wheels) || fail "maturin build of $module"
+for directory in components/loadprofilegenerator_utsp_connector caching; do
+    (cd "$directory/python" && maturin build --release --quiet --out /tmp/gate-wheels) || fail "maturin build of $directory"
 done
 python -m pip install --quiet --no-deps --target /tmp/gate-site /tmp/gate-wheels/hisim_rust_utsp_connector-*.whl \
     /tmp/gate-wheels/hisim_rust_cache-*.whl || fail "wheel install"

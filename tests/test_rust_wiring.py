@@ -5,9 +5,9 @@ A run without Python computes the loop plan itself from the components it built 
 
 - ``standin``: :func:`tests.rust_references.wired_system.plan_from_wired_system`, the computation in Python from the JSON
   alone;
-- ``rust``: the module ``hisim_rust_wiring`` (``rust/python/hisim-rust-wiring``), whose ``loop_plan(json) -> json``
+- ``rust``: the module ``hisim_rust_wiring`` (``rust/energy_system/python``), whose ``loop_plan(json) -> json``
   and ``evaluation_positions(kinds, sources) -> (positions, physics_cycles, l2_cycles)`` are the plain crate
-  ``rust/hisim-wiring``'s. Skipped when the module is not installed, unless ``HISIM_WIRING_REQUIRED`` is set.
+  ``rust/energy_system``'s. Skipped when the module is not installed, unless ``HISIM_WIRING_REQUIRED`` is set.
 
 ``HISIM_WIRING_IMPLEMENTATIONS`` (comma separated) limits the implementations, as a gate does. The oracle is Python's
 own plan of a built simulator (:func:`~tests.rust_references.wired_system.loop_plan_of`) for every golden setup at 900 s

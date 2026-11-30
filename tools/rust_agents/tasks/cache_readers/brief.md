@@ -6,7 +6,7 @@ reference and must not change; your readers return from the same file exactly th
 bit for bit.
 
 `/workspace` is the repository, read-only except `/workspace/rust/`, and there you write only one crate,
-`rust/hisim-cache/` (its `src/` and, if you need them, dependencies in its `Cargo.toml`, and `Cargo.lock`). Write
+`rust/caching/` (its `src/` and, if you need them, dependencies in its `Cargo.toml`, and `Cargo.lock`). Write
 nothing anywhere else. The internet is reachable (crates.io, documentation, source code you want to read).
 
 ## What the files are
@@ -40,13 +40,13 @@ the path.
 3. `/workspace/hisim/window_offset.py`: `WindowOffset.resolve`, the window lookup and its refusals. Port it.
 4. `/workspace/tests/test_rust_cache_readers.py`: the tests your crate must pass (below).
 5. `/workspace/system_docs/rust_coding_style.md`: how Rust is written here. It is written for component twins, but
-   its rules hold for this crate too: one Rust module per Python module with the Python names, `hisim_twin::Refusal`
+   its rules hold for this crate too: one Rust module per Python module with the Python names, `hisim_component::Refusal`
    for every error (with the Python exception's class name), no `unwrap`/`expect` outside tests, functions of at most
    100 code lines and 6 arguments, doc comments on every item, the lints.
 
 ## What to build
 
-`/workspace/rust/hisim-cache/` exists with a `Cargo.toml` and a placeholder `src/lib.rs` that refuses every call.
+`/workspace/rust/caching/` exists with a `Cargo.toml` and a placeholder `src/lib.rs` that refuses every call.
 Replace it. Keep its three public functions with their signatures:
 
 ```rust
@@ -57,7 +57,7 @@ pub fn solar_gains(path: &str) -> Result<Vec<f64>, Refusal>;
 ```
 
 `window_start` is Python's `datetime.isoformat()` of the run's start, such as `2021-01-01T00:00:00`. The map keys are
-the components' attribute names, as the reference returns them. `/workspace/rust/python/hisim-rust-cache/` (written,
+the components' attribute names, as the reference returns them. `/workspace/rust/caching/python/` (written,
 do not change it) wraps the three as the Python module `hisim_rust_cache`.
 
 One module per Python module: `cache_readers.rs` (the three readers, `tests/rust_references/cache_readers.py`),
@@ -93,7 +93,7 @@ export CARGO_TARGET_DIR=/tmp/target
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-(cd python/hisim-rust-cache && maturin build --release --out /tmp/wheels)
+(cd caching/python && maturin build --release --out /tmp/wheels)
 pip install --user --force-reinstall --no-deps /tmp/wheels/hisim_rust_cache-*.whl
 cd /workspace
 
@@ -113,4 +113,4 @@ none skipped, and clippy clean. Nothing here needs an approximation: the values 
 
 Finish with a short report: the crate's modules and which Python each mirrors; the last results of the checks above;
 the time your crate takes to read the largest weather file; anything you could not make equal and why; anything the
-guidelines or `hisim-twin` made hard, missed or got wrong; and the clippy result.
+guidelines or `hisim-component` made hard, missed or got wrong; and the clippy result.

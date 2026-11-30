@@ -1,7 +1,7 @@
 # Task: HiSim's weather, `Weather`, as a whole Rust component that finds its prepared series by key
 
 You are converting one simulation component of HiSim, a household energy simulator, into Rust. The Python component
-is the reference and must not change. The crate `/workspace/rust/hisim-weather/` holds the accepted twin of its step,
+is the reference and must not change. The crate `/workspace/rust/components/weather/` holds the accepted twin of its step,
 built from a hand-over that carried the twelve series Python had prepared. Make it a **whole component** (D18 and D19
 of the engine spec): built from the component's interface alone (its configuration, the run's simulation parameters
 and its ports), it finds and reads its prepared series itself, as Python's `i_prepare_simulation` does on a cache hit,
@@ -19,7 +19,7 @@ The hand-over of a whole component (`hisim/rust_engine/twins.py`, the module doc
   stem of a `.dat` file, as an absolute path on this machine), `data_source` (the reader: `DWD_TRY`, `NSRDB`,
   `NSRDB_15MIN`, `DWD_10MIN`, `DWD_15MIN`, `ERA5`, `EPW`), `heating_reference_temperature_in_celsius` and
   `predictive_control`;
-- `simulation_parameters` (`hisim_twin::SimulationParameters`, read with `handover.parameters()?`): the window, the step
+- `simulation_parameters` (`hisim_component::SimulationParameters`, read with `handover.parameters()?`): the window, the step
   length, the year, the number of timesteps and, new for this task, **`cache_directories`**: the directories the run
   reads prepared data from, in order (`SimulationParameters.cache_locations()`);
 - `input_names`, `connected_inputs`, `output_names`: its ports (no inputs, twelve outputs);
@@ -40,7 +40,7 @@ hit, in its order, from `hisim/components/weather/weather.py` and `calculation.p
    byte; no file at all is a `FileNotFoundError` naming the candidates.
 3. **The key** (`build_calculation_inputs`, `series_cache_key`): the DTO `WeatherSeriesInputs` (its key-material
    fields only: `source_path` is payload and stays out) as JSON, with `data_source` as its enum value, and its digest
-   by `hisim_cache::producer_key("weather_series", dto_json)`. `hisim-cache` (`/workspace/rust/hisim-cache/`, accepted
+   by `hisim_cache::producer_key("weather_series", dto_json)`. `hisim-cache` (`/workspace/rust/caching/`, accepted
    in bead 4fhq.60) computes the canonical JSON and the key from the producer manifest the build embeds
    (`HISIM_PRODUCER_MANIFEST`, see below); depend on it, do not reimplement it.
 4. **The entry** (`CacheClient.lookup_producer`, `lookup_across`, `CacheEntryMetadata.describes` in `hisim/caching/`):
@@ -73,7 +73,7 @@ it is) and set `last_timestep_with_update = timestep`. Save and restore do nothi
 
 **What not to port.** The configuration is realized: Python's reader has decoded and validated it before the hand-over
 is written, so do not re-implement the configuration's generic decoding: no check of `component_id`, no
-`ConfigSizingError`, no check of the simulation window. Read each field with `hisim_twin::Fields`, the enum with
+`ConfigSizingError`, no check of the simulation window. Read each field with `hisim_component::Fields`, the enum with
 `Fields::wire_enum`. The producer (`produce_weather_series`, the readers of the raw data files, the sun position) stays
 Python's until bead 4fhq.62; so do the reports.
 
@@ -82,11 +82,11 @@ Python's until bead 4fhq.62; so do the reports.
 1. `/workspace/roadmap/rust_ideas/renovisor_rust_engine_spec.md`, D18, D19 and §4.9: what a whole component is, how a
    run without Python finds its prepared data, and how both are checked.
 2. `/workspace/system_docs/rust_coding_style.md`: how Rust is written here; one Rust module per Python module with the
-   Python names, Python's operations and order, `hisim_twin::Refusal` for every error, no `unwrap`/`expect` outside
+   Python names, Python's operations and order, `hisim_component::Refusal` for every error, no `unwrap`/`expect` outside
    tests, functions of at most 100 code lines and 6 arguments, doc comments on every item.
-3. `/workspace/rust/hisim-twin/src/` (`handover.rs`, `simulation_parameters.rs`, the `Twin` trait) and
-   `/workspace/rust/hisim-cache/src/` (`keys.rs`, `local.rs`, `csv.rs`, `window_offset.rs`, `cache_readers.rs`).
-4. `/workspace/rust/hisim-weather/`: the accepted twin of the step, which you turn into the whole component.
+3. `/workspace/rust/component/src/` (`handover.rs`, `simulation_parameters.rs`, the `Twin` trait) and
+   `/workspace/rust/caching/src/` (`keys.rs`, `local.rs`, `csv.rs`, `window_offset.rs`, `cache_readers.rs`).
+4. `/workspace/rust/components/weather/`: the accepted twin of the step, which you turn into the whole component.
 5. The Python you port: `/workspace/hisim/components/weather/weather.py` (`__init__`, `i_prepare_simulation` up to
    `read_series` and `WindowOffset.resolve`, `build_calculation_inputs`, `series_cache_key`, `cache_entry`,
    `read_series`, `i_simulate`), `calculation.py` (`WeatherDataSourceEnum`, `WeatherSourceFiles`, `StationHeader`,
@@ -97,9 +97,9 @@ Python's until bead 4fhq.62; so do the reports.
 
 ## What to build
 
-Change only `/workspace/rust/hisim-weather/` (its `src/` and its `Cargo.toml`: add `hisim-cache`, `sha2` and what else
-you need) and `Cargo.lock`. The Python module crate `rust/python/hisim-rust-weather/` stays: it exposes `WeatherTwin` of
-your crate's root, so keep that name. Do not change the shared crates (`hisim-twin`, `hisim-cache`, `hisim-twin-py`),
+Change only `/workspace/rust/components/weather/` (its `src/` and its `Cargo.toml`: add `hisim-cache`, `sha2` and what else
+you need) and `Cargo.lock`. The Python module crate `rust/components/weather/python/` stays: it exposes `WeatherTwin` of
+your crate's root, so keep that name. Do not change the shared crates (`hisim-component`, `hisim-cache`, `hisim-python-bridge`),
 another crate, `rust/Cargo.toml`, `rust/clippy.toml` or `rust/rustfmt.toml`; the gate refuses it. If a shared crate
 lacks something, write it in your crate and say so in your report. Do not depend on pyo3.
 
@@ -141,7 +141,7 @@ export HISIM_PRODUCER_MANIFEST=/tmp/producer_manifest.json   # written as above
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-(cd python/hisim-rust-weather && maturin build --release --out /tmp/wheels)
+(cd components/weather/python && maturin build --release --out /tmp/wheels)
 pip install --user --force-reinstall --no-deps /tmp/wheels/hisim_rust_weather-*.whl
 cd /workspace
 export HISIM_CACHE_DIRECTORIES=/home/agent/hisim-cache
@@ -170,4 +170,4 @@ and without the manifest, and no read of Python's internals.
 
 Finish with a short report: what the component derives before its first step and from which Python it is ported; the
 last results of the checks above; anything you could not make identical and why; anything the guidelines,
-`hisim-twin` or `hisim-cache` made hard, missed or got wrong; and the clippy result.
+`hisim-component` or `hisim-cache` made hard, missed or got wrong; and the clippy result.

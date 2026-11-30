@@ -5,8 +5,8 @@ A run without Python finds a prepared series by its cache key. The build embeds 
 digest, and the LoadProfileGenerator connector's legacy key. Every case runs as each implementation:
 
 - ``standin``: :mod:`tests.rust_references.cache_keys`, the keys stated in Python with the components' own code;
-- ``rust``: the module ``hisim_rust_cache`` (``rust/python/hisim-rust-cache``), whose functions of the same names and
-  arguments are the plain crate ``rust/hisim-cache``'s, built with ``HISIM_PRODUCER_MANIFEST`` naming this
+- ``rust``: the module ``hisim_rust_cache`` (``rust/caching/python``), whose functions of the same names and
+  arguments are the plain crate ``rust/caching``'s, built with ``HISIM_PRODUCER_MANIFEST`` naming this
   environment's manifest. Skipped when it is not installed, unless ``HISIM_CACHE_KEYS_REQUIRED`` is set.
 
 ``HISIM_CACHE_KEYS_IMPLEMENTATIONS`` (comma separated) limits the implementations, as a gate does. Two oracles:

@@ -6,7 +6,7 @@ system* the loop plan is computed from. Python is the reference and must not cha
 input exactly the plan Python's planner computes, for every golden setup and every generated case.
 
 `/workspace` is the repository, read-only except `/workspace/rust/`, and there you write only one crate,
-`rust/hisim-wiring/` (its `src/` and, if you need them, dependencies in its `Cargo.toml`, and `Cargo.lock`). Write
+`rust/energy_system/` (its `src/` and, if you need them, dependencies in its `Cargo.toml`, and `Cargo.lock`). Write
 nothing anywhere else. The internet is reachable (crates.io, documentation, source code you want to read).
 
 The crate already computes the loop plan from a wired system (`wired_system.rs`, `simulator.rs`, ...). Keep that
@@ -60,13 +60,13 @@ aggregator, and its items as the file has them.
    `/workspace/tests/rust_twins/constructed_systems.json` holds five golden setups' constructed systems, which the
    generated cases rename, reorder, reweight and thin.
 5. `/workspace/system_docs/rust_coding_style.md`: how Rust is written here: one Rust module per Python module with the
-   Python names, Python's operations and orders as written, `hisim_twin::Refusal` for every error, no
+   Python names, Python's operations and orders as written, `hisim_component::Refusal` for every error, no
    `unwrap`/`expect` outside tests, functions of at most 100 code lines and 6 arguments, doc comments on every item,
    the lints.
 
 ## What to build
 
-`rust/hisim-wiring/src/wiring.rs` is a placeholder that refuses every call. Replace it, keeping its public function and
+`rust/energy_system/src/wiring.rs` is a placeholder that refuses every call. Replace it, keeping its public function and
 signature (re-exported from `lib.rs`):
 
 ```rust
@@ -76,7 +76,7 @@ pub fn wiring_plan_json(constructed_system_json: &str) -> Result<String, Refusal
 It returns the plan as JSON: `wires` (each `source_name`, `source_runtime_name`, `source_output`, `target_name`,
 `target_runtime_name`, `target_input`, `origin`, in plan order), `written_wire_count`, `created_ports` (per aggregator
 by its file name, the port names in the order created) and `wired_system` (the crate's `WiredSystem` JSON).
-`/workspace/rust/python/hisim-rust-wiring/` (written, do not change it) wraps it as `hisim_rust_wiring.wiring_plan`.
+`/workspace/rust/energy_system/python/` (written, do not change it) wraps it as `hisim_rust_wiring.wiring_plan`.
 
 Behind it, typed and usable from Rust, because the Rust executable will call this crate directly: a
 `ConstructedSystem` (serde) parsed from the JSON and refusing a missing or mistyped field, the planner over it, and a
@@ -118,7 +118,7 @@ export CARGO_TARGET_DIR=/tmp/target
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-(cd python/hisim-rust-wiring && maturin build --release --out /tmp/wheels)
+(cd energy_system/python && maturin build --release --out /tmp/wheels)
 pip install --user --force-reinstall --no-deps /tmp/wheels/hisim_rust_wiring-*.whl
 
 # The golden cases build setups and need a writable default cache: the suite clears HISIM_CACHE_*, and the checkout is
@@ -149,5 +149,5 @@ wrong.
 ## When you are done
 
 Finish with a short report: the modules you added and which Python each mirrors; the last results of the checks above;
-anything you could not make equal and why; anything the guidelines or `hisim-twin` made hard, missed or got wrong; and
+anything you could not make equal and why; anything the guidelines or `hisim-component` made hard, missed or got wrong; and
 the clippy result.

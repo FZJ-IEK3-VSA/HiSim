@@ -1,4 +1,4 @@
-# Task: what the eight whole Rust components share goes into `hisim-twin`, and what they need not do goes
+# Task: what the eight whole Rust components share goes into `hisim-component`, and what they need not do goes
 
 You are working on HiSim, a household energy simulator whose components are being converted into Rust. Eight
 components are already accepted as *whole* Rust components (D18 of the engine spec): each is built from its hand-over's
@@ -14,14 +14,14 @@ The eight crates, their Python and their harness:
 
 | crate | Python class | harness |
 |---|---|---|
-| `rust/hisim-heating-curve` | `HeatingCurveController`, `hisim/components/heating_curve.py` | `tests/rust_twins/test_heating_curve.py` |
-| `rust/hisim-heat-distribution` | `HeatDistribution`, `hisim/components/heat_distribution_system.py` | `tests/rust_twins/test_heat_distribution.py` |
-| `rust/hisim-heat-pump-controller-dhw` | `MoreAdvancedHeatPumpHPLibControllerDHW` | `tests/rust_twins/test_heat_pump_controller_dhw.py` |
-| `rust/hisim-dhw-storage` | `SimpleDHWStorage`, `hisim/components/simple_water_storage.py` | `tests/rust_twins/test_dhw_storage.py` |
-| `rust/hisim-heat-distribution-controller` | `HeatDistributionController` | `tests/rust_twins/test_heat_distribution_controller.py` |
-| `rust/hisim-heat-pump-controller-sh` | `MoreAdvancedHeatPumpHPLibControllerSpaceHeating` | `tests/rust_twins/test_heat_pump_controller_sh.py` |
-| `rust/hisim-hot-water-storage` | `SimpleHotWaterStorage` | `tests/rust_twins/test_hot_water_storage.py` |
-| `rust/hisim-battery` | `Battery`, `hisim/components/advanced_battery_bslib.py` | `tests/rust_twins/test_battery.py` |
+| `rust/components/heating_curve` | `HeatingCurveController`, `hisim/components/heating_curve.py` | `tests/rust_twins/test_heating_curve.py` |
+| `rust/components/heat_distribution_system/heat_distribution` | `HeatDistribution`, `hisim/components/heat_distribution_system.py` | `tests/rust_twins/test_heat_distribution.py` |
+| `rust/components/more_advanced_heat_pump/controller_dhw` | `MoreAdvancedHeatPumpHPLibControllerDHW` | `tests/rust_twins/test_heat_pump_controller_dhw.py` |
+| `rust/components/simple_water_storage/simple_dhw_storage` | `SimpleDHWStorage`, `hisim/components/simple_water_storage.py` | `tests/rust_twins/test_dhw_storage.py` |
+| `rust/components/heat_distribution_system/heat_distribution_controller` | `HeatDistributionController` | `tests/rust_twins/test_heat_distribution_controller.py` |
+| `rust/components/more_advanced_heat_pump/controller_space_heating` | `MoreAdvancedHeatPumpHPLibControllerSpaceHeating` | `tests/rust_twins/test_heat_pump_controller_sh.py` |
+| `rust/components/simple_water_storage/simple_hot_water_storage` | `SimpleHotWaterStorage` | `tests/rust_twins/test_hot_water_storage.py` |
+| `rust/components/advanced_battery_bslib` | `Battery`, `hisim/components/advanced_battery_bslib.py` | `tests/rust_twins/test_battery.py` |
 
 ## What to do
 
@@ -35,13 +35,13 @@ from the crates every re-implementation of that generic work, with its unit test
 - Python's `float()` of a string, Python's `repr` of a JSON value, Python's type names in messages;
 - the simulation window's validation (`SimulationWindowError`), which belongs to the run's parameters.
 
-Read each field with `hisim_twin::Fields` as the type the configuration class declares; map an enum's wire spelling to
+Read each field with `hisim_component::Fields` as the type the configuration class declares; map an enum's wire spelling to
 a Rust enum and refuse an unknown one with a `ValueError`. Keep every check the component's own `__init__`, `build()`,
 `i_prepare_simulation` and the helpers they call make, with Python's exception class and message. The four crates
 written later (heat distribution controller, space-heating controller, buffer, battery) were told this rule and show
 the intended size.
 
-**2. Put what they share into `hisim-twin`.** Each crate solved these alone; give the shared crate one version, use it
+**2. Put what they share into `hisim-component`.** Each crate solved these alone; give the shared crate one version, use it
 in all eight, and delete the local copies:
 
 - an initial state: `Memento` (and, where a controller keeps its state behind two references, the
@@ -62,16 +62,16 @@ makes. `get_state`/`set_state` keep working.
 
 ## The rules
 
-- Change only `rust/hisim-twin/`, the eight crates above, their PyO3 crates under `rust/python/` if a signature change
-  needs it, and `rust/Cargo.lock`. Not `hisim-twin-py`, not another crate (the other twins still build against
-  `hisim-twin`: keep every public item they use), not `rust/Cargo.toml`, `rust/clippy.toml` or `rust/rustfmt.toml`.
+- Change only `rust/component/`, the eight crates above, their PyO3 crates (the `python/` folder beside each) if a signature
+  change needs it, and `rust/Cargo.lock`. Not `hisim-python-bridge`, not another crate (the other twins still build against
+  `hisim-component`: keep every public item they use), not `rust/Cargo.toml`, `rust/clippy.toml` or `rust/rustfmt.toml`.
 - `/workspace/system_docs/rust_coding_style.md` holds: one Rust module per Python module with the Python names, Python's
-  operations and order, `hisim_twin::Refusal` for every error, no `unwrap`/`expect` outside tests, functions of at most
+  operations and order, `hisim_component::Refusal` for every error, no `unwrap`/`expect` outside tests, functions of at most
   100 code lines and 6 arguments, doc comments on every item. Each shared item states in its doc comment which Python
   it stands for.
 - Every crate keeps unit tests of its derived values against Python's and of every refusal its component makes.
 - Read first: `/workspace/roadmap/rust_ideas/renovisor_rust_engine_spec.md` D18 and §4.9 ("What a component ports"),
-  `/workspace/rust/hisim-twin/src/`, then the eight crates.
+  `/workspace/rust/component/src/`, then the eight crates.
 
 ## How to build and check
 
@@ -81,9 +81,12 @@ export CARGO_TARGET_DIR=/tmp/target
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-for crate in heating-curve heat-distribution heat-pump-controller-dhw dhw-storage heat-distribution-controller \
-    heat-pump-controller-sh hot-water-storage battery; do
-    (cd python/hisim-rust-$crate && maturin build --release --out /tmp/wheels)
+for directory in components/heating_curve components/heat_distribution_system/heat_distribution \
+    components/more_advanced_heat_pump/controller_dhw components/simple_water_storage/simple_dhw_storage \
+    components/heat_distribution_system/heat_distribution_controller \
+    components/more_advanced_heat_pump/controller_space_heating components/simple_water_storage/simple_hot_water_storage \
+    components/advanced_battery_bslib; do
+    (cd $directory/python && maturin build --release --out /tmp/wheels)
 done
 pip install --user --force-reinstall --no-deps /tmp/wheels/*.whl
 cd /workspace
@@ -111,6 +114,6 @@ the eight crates; and none of the generic validation of step 1 left in them.
 
 ## When you are done
 
-Finish with a short report: what moved into `hisim-twin` and its API; per crate, what was removed and how many lines it
+Finish with a short report: what moved into `hisim-component` and its API; per crate, what was removed and how many lines it
 lost; anything you kept that the brief says to remove, and why; the last results of the checks above; and the clippy
 result.

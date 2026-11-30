@@ -21,7 +21,7 @@ component reads its inputs and writes its outputs through `stsv`.
 1. `/workspace/system_docs/rust_coding_style.md`: **how a twin is written**. Follow it: the crate layout, one Rust
    module per Python module with the Python names, the shared crate for everything it offers, the order of
    operations, the lints. `/workspace/system_docs/coding_style.md` is the Python original it builds on.
-2. `/workspace/rust/hisim-twin/`: **the shared crate you build on**. Read all of `src/` and its tests: the `Twin`
+2. `/workspace/rust/component/`: **the shared crate you build on**. Read all of `src/` and its tests: the `Twin`
    trait, `Handover` and `Fields`, `input_ports!`/`output_ports!`, `state_record!` and `Memento`, `numbers`,
    `Refusal`.
 3. `/workspace/hisim/rust_engine/twins.py`: the twin contract (module docstring), the hand-over
@@ -43,15 +43,15 @@ component reads its inputs and writes its outputs through `stsv`.
 
 ## What to build
 
-The crate `/workspace/rust/hisim-building/` exists with its `Cargo.toml` and no source. Write its `src/`:
+The crate `/workspace/rust/components/building/` exists with its `Cargo.toml` and no source. Write its `src/`:
 
-- `lib.rs` exporting **`BuildingTwin`** at the crate root, a type implementing `hisim_twin::Twin`. The Python module
-  crate `/workspace/rust/python/hisim-rust-building/` is already written (one line, `python_twin!`) and builds the
+- `lib.rs` exporting **`BuildingTwin`** at the crate root, a type implementing `hisim_component::Twin`. The Python module
+  crate `/workspace/rust/components/building/python/` is already written (one line, `python_twin!`) and builds the
   extension module `hisim_rust_building` from it.
 - One module per Python module the step uses (the guidelines, §2), a `ports.rs` with the component's ports, and
   unit tests for what you port beyond the harness.
 
-You may add dependencies to `rust/hisim-building/Cargo.toml`. Do not change `rust/hisim-twin`, `rust/hisim-twin-py`,
+You may add dependencies to `rust/components/building/Cargo.toml`. Do not change `rust/component`, `rust/python_bridge`,
 `rust/Cargo.toml`, `rust/clippy.toml` or `rust/rustfmt.toml`: the gate refuses it. If the shared crate lacks
 something you need, write it in your crate and say so in your report. Do not depend on pyo3 or call into Python.
 
@@ -90,7 +90,7 @@ export CARGO_TARGET_DIR=/tmp/target
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-(cd python/hisim-rust-building && maturin build --release --out /tmp/wheels)
+(cd components/building/python && maturin build --release --out /tmp/wheels)
 pip install --user --force-reinstall --no-deps /tmp/wheels/hisim_rust_building-*.whl
 cd /workspace
 

@@ -12,16 +12,16 @@ set -uo pipefail
 BUILD=/tmp/gate/rust
 fail() { echo "GATE FAIL: $*"; exit 1; }
 
-for crate in hisim-engine python/hisim-rust-engine; do
+for crate in hisim-engine simulator/python; do
     [ -f "/workspace/rust/$crate/src/lib.rs" ] || fail "no source in rust/$crate"
 done
 if grep -rnE '\bunsafe\b' /workspace/rust --include=*.rs; then fail "a crate uses unsafe"; fi
 # The task writes two crates and nothing else under rust/.
 changed=$(git -C /workspace status --porcelain --untracked-files=all -- rust \
-    | awk '{print $NF}' | grep -vE '^rust/(hisim-engine|python/hisim-rust-engine)/' | grep -v '^rust/Cargo.lock$')
+    | awk '{print $NF}' | grep -vE '^rust/simulator/' | grep -v '^rust/Cargo.lock$')
 [ -z "$changed" ] || fail "the task changed files outside its two crates: $changed"
 if grep -rn --include=*.rs 'allow(clippy::too_many_lines' /workspace/rust; then fail "a function silences the 100-line limit"; fi
-if grep -rn --include=*.rs 'allow(clippy::too_many_arguments' /workspace/rust/hisim-engine; then
+if grep -rn --include=*.rs 'allow(clippy::too_many_arguments' /workspace/rust/simulator; then
     fail "the engine silences the 6-argument limit instead of passing a struct"
 fi
 echo "GATE ok: no unsafe, only the two crates changed, size limits not silenced"
@@ -29,9 +29,8 @@ echo "GATE ok: no unsafe, only the two crates changed, size limits not silenced"
 rm -rf /tmp/gate && mkdir -p "$BUILD" && cp -r /workspace/rust/. "$BUILD"/ || fail "cannot copy the crates"
 cd "$BUILD" || fail "no workspace"
 export CARGO_TARGET_DIR=/tmp/gate-target
-for manifest in hisim-*/Cargo.toml; do
-    crate=$(dirname "$manifest")
-    [ "$crate" = hisim-twin-py ] && continue
+for manifest in $(find . -name Cargo.toml -not -path ./Cargo.toml -not -path '*/python/*' -not -path ./python_bridge/Cargo.toml); do
+    crate=$(sed -n 's/^name = "\(.*\)"$/\1/p' "$manifest" | head -1)
     if cargo tree --quiet -p "$crate" -e normal | grep -q pyo3; then fail "$crate depends on pyo3"; fi
 done
 echo "GATE ok: only the PyO3 crates depend on pyo3"
@@ -39,8 +38,8 @@ cargo clippy --workspace --all-targets --quiet -- -D warnings || fail "clippy"
 echo "GATE ok: clippy -D warnings"
 cargo test --workspace --quiet > /logs/gate_cargo_test.txt 2>&1 || { tail -30 /logs/gate_cargo_test.txt; fail "cargo test"; }
 echo "GATE ok: cargo test ($(grep -c '^test result: ok' /logs/gate_cargo_test.txt) test binaries)"
-for crate in engine heat-pump; do
-    (cd "python/hisim-rust-$crate" && maturin build --release --quiet --out /tmp/gate-wheels) || fail "maturin build of $crate"
+for directory in simulator components/more_advanced_heat_pump/heat_pump; do
+    (cd "$directory/python" && maturin build --release --quiet --out /tmp/gate-wheels) || fail "maturin build of $directory"
 done
 python -m pip install --quiet --no-deps --target /tmp/gate-site /tmp/gate-wheels/*.whl || fail "wheel install"
 export PYTHONPATH="/tmp/gate-site:/workspace"

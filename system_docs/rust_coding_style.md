@@ -13,14 +13,29 @@ the state's fields.
 
 ## 1. Layout
 
-- **One plain crate per twin, without pyo3.** `rust/hisim-heat-pump/` holds the heat pump's arithmetic and depends
-  on `hisim-twin` and other plain crates only. Why: a twin that cannot reach Python cannot call into it, and the
-  Rust loop links it directly. The gate checks the dependency tree (`cargo tree -e normal`), not the source text.
-- **One three-line PyO3 crate per twin under `rust/python/`.** It holds only
-  `hisim_twin_py::python_twin!(hisim_heat_pump::HeatPumpTwin, hisim_rust_heat_pump);`, which makes the twin the
+- **`rust/` mirrors `hisim/`.** A crate lies where its Python counterpart lies, so a reader finds one from the other:
+
+  | Rust | Python |
+  |---|---|
+  | `rust/component/` (`hisim-component`): the `Component` trait, ports, hand-over, state records, refusals, Python's number rules | `hisim/component.py` |
+  | `rust/python_bridge/` (`hisim-python-bridge`): the PyO3 layer that hands a Rust component to Python's simulator | (none: the bridge) |
+  | `rust/hydronics/`, `rust/caching/` | `hisim/hydronics.py`, `hisim/caching/` |
+  | `rust/simulator/`: the timestep loop | `hisim/simulator.py` |
+  | `rust/energy_system/`: the wiring and the loop plan | `hisim/energy_system/` |
+  | `rust/components/<module>/` | `hisim/components/<module>.py` or the package `hisim/components/<module>/` |
+
+  A Python module that holds several components (`generic_boiler.py`: the boiler and its controller) or a package of
+  several modules (`more_advanced_heat_pump/`) has one folder per component below its own:
+  `rust/components/generic_boiler/generic_boiler_controller/`. Every Rust folder name is its Python name.
+- **One plain crate per component, without pyo3.** `rust/components/more_advanced_heat_pump/heat_pump/` holds the heat
+  pump's arithmetic and depends on `hisim-component` and other plain crates only. Why: a component that cannot reach
+  Python cannot call into it, and the Rust loop links it directly. The gate checks the dependency tree
+  (`cargo tree -e normal`), not the source text.
+- **One three-line PyO3 crate per component, in the `python/` folder beside it.** It holds only
+  `hisim_python_bridge::python_twin!(hisim_heat_pump::HeatPumpTwin, hisim_rust_heat_pump);`, which makes the twin the
   Python module `hisim.rust_engine.twins` registers. Why: the PyO3 layer is the same for every twin and is written
   once.
-- **The shared crates are not a conversion's to change.** `hisim-twin`, `hisim-twin-py`, `rust/Cargo.toml`,
+- **The shared crates are not a conversion's to change.** `hisim-component`, `hisim-python-bridge`, `rust/Cargo.toml`,
   `rust/clippy.toml` and `rust/rustfmt.toml` change by a pull request of their own, with tests; a conversion's gate
   refuses a diff that touches them. Why: every twin depends on them, and a change made for one twin's convenience
   changes all of them. A twin that needs something the shared crate lacks says so in its report.
@@ -44,7 +59,7 @@ the state's fields.
 
 ## 3. Use the shared crate, never re-implement it
 
-`hisim-twin` holds what every twin needs. A twin uses it and does not write its own version.
+`hisim-component` holds what every twin needs. A twin uses it and does not write its own version.
 
 | Need | Use | Not |
 |---|---|---|
@@ -54,7 +69,7 @@ the state's fields.
 | The state dataclass | `state_record!` with the Python fields in their order and kinds, kept in a `Memento` (`state` and `previous_state`) | listing fields by hand in `get_state` and `set_state` |
 | A state value outside the dataclass whose Python kind can change (hplib's lift, the int 5 until a step stores a float) | `PythonNumber`: `from_attributes`, `from_state_value`, `to_state_value`, its path handled in the twin's `get_state` / `set_state` | parsing its JSON by hand, dropping it from the snapshot |
 | A value the hand-over holds twice (an extra and the attributes) | the attributes: they hold what the Python step computes with after `__init__` | reading both, or the extra |
-| Python's `round`, `min`, `max`, `math.floor`, `math.fsum`, `np.interp`, float `repr` | `hisim_twin::numbers` | `f64::round`, `f64::max`, a left-to-right sum |
+| Python's `round`, `min`, `max`, `math.floor`, `math.fsum`, `np.interp`, float `repr` | `hisim_component::numbers` | `f64::round`, `f64::max`, a left-to-right sum |
 | Raising where Python raises | `Refusal::new("<Python exception class>", message)`, `Refusal::value_error(message)` | a `String` error, `panic!` |
 
 Why a missing value fails and is not defaulted: a renamed Python configuration field would otherwise give the twin a
@@ -71,7 +86,7 @@ whose annotation changes from `int` to `float` fails at once.
   two. Why: floating point is not associative, and the gate compares bit for bit.
 - **Python semantics where they differ from Rust's**: `min`/`max` keep the first argument on a tie and do no NaN
   handling; `round(x, n)` rounds the exact binary value; an `int` stays an `int` in the snapshot; integer division
-  and `int()` truncate as Python's do. Use `hisim_twin::numbers` and the state kinds rather than reasoning it out
+  and `int()` truncate as Python's do. Use `hisim_component::numbers` and the state kinds rather than reasoning it out
   again.
 - **Exact float comparisons are allowed where Python compares exactly** (`if on_off == 1.0`), and only there.
 - **A comparison keeps Python's spelling, because NaN fails every comparison.** `if not a > b` is `!(a > b)`, not
@@ -105,7 +120,7 @@ whose annotation changes from `int` to `float` fails at once.
 - **The size limits are not silenced.** `#[allow(clippy::too_many_lines)]` is never allowed: a function that mirrors a
   long Python function is split into parts that each make sense on their own (the outputs of one circuit, the state
   update), as `coding_style.md` §2 rule 1 asks. `#[allow(clippy::too_many_arguments)]` is allowed only in the PyO3
-  crates under `rust/python/`, where the Python signature fixes the arguments; a twin passes a struct instead (above).
+  `python/` crates, where the Python signature fixes the arguments; a twin passes a struct instead (above).
   The gate refuses both elsewhere.
 - **Every other `#[allow(...)]` names its own reason on the same line**, specific to that item:
   `#[allow(<lint>)] // <why this lint is wrong for this item>`. A reason copied from elsewhere is no reason.

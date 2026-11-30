@@ -1,7 +1,7 @@
 # Task: the gas meter, `GasMeter`, as a whole Rust component, built from its configuration
 
 You are converting one simulation component of HiSim, a household energy simulator, into Rust. The Python component
-is the reference and must not change. The crate `/workspace/rust/hisim-gas-meter/` is a placeholder that refuses every
+is the reference and must not change. The crate `/workspace/rust/components/gas_meter/` is a placeholder that refuses every
 hand-over; write the component there as a **whole component** (D18 of the engine spec): built from the component's
 interface alone, its configuration, the run's simulation parameters and its ports as wired, doing itself what Python's
 `__init__` and `i_prepare_simulation` do, and then stepping, saving and restoring as Python's `i_simulate`,
@@ -17,11 +17,11 @@ The hand-over of a whole component (`hisim/rust_engine/twins.py`, the module doc
 
 - `config`: the component's configuration as realized for the run, every sized field resolved;
 - `simulation_parameters`: the run's window, step length, year, number of timesteps, country, weather year,
-  part-load threshold and two switches (`hisim_twin::SimulationParameters`, read with `handover.parameters()?`);
+  part-load threshold and two switches (`hisim_component::SimulationParameters`, read with `handover.parameters()?`);
 - `input_names`, `connected_inputs`, `output_names`: its ports as wired, in the order `simulate` receives and answers;
 - `dynamic_inputs`, `dynamic_outputs` and `input_sources`, the ports as wired of a dynamic component
   (`hisim.rust_engine.twins.ports_as_wired`), which `handover.dynamic_ports()?` reads typed
-  (`hisim_twin::dynamic_component`): the grown inputs in the order they were created, each with its own load type and
+  (`hisim_component::dynamic_component`): the grown inputs in the order they were created, each with its own load type and
   unit (the `ComponentInput`'s), its source component and output, its weight and its tags (spelled
   `InandOutputType.GAS_PRODUCTION`), and for every input what it reads: the source's names and that output's load
   type, unit and energy port, or nulls for an input wired to nothing;
@@ -46,8 +46,8 @@ the balance, the gas from and to the grid and the cumulative totals.
 the order they return, and the class's `CHANNELS` declaration, into the crate's `dynamic_component.rs` (one module per
 Python module). The order matters for the bits: `get_dynamic_inputs` sorts a channel's inputs by
 `ResolvedDynamicConnection.order_key` (weight, then the source component's name, an unnamed one as the empty string,
-then the source output's name), stably, and the step sums them in that order. `rust/hisim-electricity-meter` and
-`rust/hisim-ems` (`src/dynamic_component.rs`) are accepted whole dynamic components; read how they do it. Python
+then the source output's name), stably, and the step sums them in that order. `rust/components/electricity_meter` and
+`rust/components/controller_l2_energy_management_system` (`src/dynamic_component.rs`) are accepted whole dynamic components; read how they do it. Python
 derives the wiring at its first step, not in `__init__`; derive it in the constructor if you like, but a refusal of the
 wiring comes where Python raises it, at the step, with Python's class and message.
 
@@ -59,12 +59,12 @@ that, `0.0` plus each value in the channel's order. An empty channel sums to 0.
 and validated it before the hand-over is written, and the reader is where that belongs, not each component. So do not
 re-implement the configuration's generic decoding and validation: no check of `component_id` or its names, no
 `ConfigSizingError` for a field left `AUTO`, no Python `float()` of a string, no `repr` of a JSON value for an error
-message, no check of the simulation window. Read each field with `hisim_twin::Fields` (`f64_or_nan`, `str`, `bool`,
-...) as the type the configuration class declares, and an enum with `Fields::wire_enum` (`hisim_twin::WireEnum`).
+message, no check of the simulation window. Read each field with `hisim_component::Fields` (`f64_or_nan`, `str`, `bool`,
+...) as the type the configuration class declares, and an enum with `Fields::wire_enum` (`hisim_component::WireEnum`).
 Port the checks the component's own `__init__` and `i_prepare_simulation` make, and nothing above them; the wiring
 stage's checks (`resolve_dynamic_connections` and its carrier check) ran before the hand-over was written and are not
 the component's step either. The reports (`get_cost_opex`, `get_component_kpi_entries`, `get_cost_capex`,
-`metered_exchanges`, `write_to_report`) stay Python's. `hisim-twin` has what the accepted whole components share:
+`metered_exchanges`, `write_to_report`) stay Python's. `hisim-component` has what the accepted whole components share:
 `Memento::from_initial_state` for the state `__init__` sets, `WireEnum`, and `ComponentInput` for an input's full
 name; use them rather than writing your own.
 
@@ -77,11 +77,11 @@ holds.
 1. `/workspace/roadmap/rust_ideas/renovisor_rust_engine_spec.md`, D18 and §4.9: what a whole component is and how it is
    checked.
 2. `/workspace/system_docs/rust_coding_style.md`: how Rust is written here; one Rust module per Python module with the
-   Python names, Python's operations and order, `hisim_twin::Refusal` for every error, no `unwrap`/`expect` outside
+   Python names, Python's operations and order, `hisim_component::Refusal` for every error, no `unwrap`/`expect` outside
    tests, functions of at most 100 code lines and 6 arguments, doc comments on every item.
-3. `/workspace/rust/hisim-twin/src/`: the shared crate, in particular `handover.rs`, `dynamic_component.rs`,
+3. `/workspace/rust/component/src/`: the shared crate, in particular `handover.rs`, `dynamic_component.rs`,
    `simulation_parameters.rs` and the `Twin` trait.
-4. `/workspace/rust/hisim-electricity-meter/`: an accepted whole meter, the closest relative of this one.
+4. `/workspace/rust/components/electricity_meter/`: an accepted whole meter, the closest relative of this one.
 5. The Python you port: `/workspace/hisim/components/gas_meter.py`, the configuration class, `GasMeter.__init__`, `i_simulate`,
    `i_save_state`, `i_restore_state` and every helper they call (follow them into other modules).
 6. `/workspace/tests/rust_twins/test_gas_meter.py` and `harness.py`: the tests your crate must pass. A recorded trace is
@@ -91,8 +91,8 @@ holds.
 
 ## What to build
 
-Change only `/workspace/rust/hisim-gas-meter/` (its `src/` and, if you need them, dependencies in its `Cargo.toml`, and
-`Cargo.lock`). The Python module crate `rust/python/hisim-rust-gas-meter/` is written and stays: it exposes the type
+Change only `/workspace/rust/components/gas_meter/` (its `src/` and, if you need them, dependencies in its `Cargo.toml`, and
+`Cargo.lock`). The Python module crate `rust/components/gas_meter/python/` is written and stays: it exposes the type
 `GasMeterTwin` of your crate's root, so keep that name. Do not change the shared crates, another crate,
 `rust/Cargo.toml`, `rust/clippy.toml` or `rust/rustfmt.toml`; the gate refuses it. If the shared crate lacks
 something, write it in your crate and say so in your report. Do not depend on pyo3.
@@ -115,7 +115,7 @@ export CARGO_TARGET_DIR=/tmp/target
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-(cd python/hisim-rust-gas-meter && maturin build --release --out /tmp/wheels)
+(cd components/gas_meter/python && maturin build --release --out /tmp/wheels)
 pip install --user --force-reinstall --no-deps /tmp/wheels/hisim_rust_gas_meter-*.whl
 cd /workspace
 
@@ -140,4 +140,4 @@ at 900 s and 60 s against their goldens, clippy clean, and no read of Python's i
 
 Finish with a short report: what the component derives at construction and at its first step, and from which Python
 it is ported; the last results of the checks above; anything you could not make identical and why; anything the
-guidelines or `hisim-twin` made hard, missed or got wrong; and the clippy result.
+guidelines or `hisim-component` made hard, missed or got wrong; and the clippy result.

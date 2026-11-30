@@ -72,7 +72,7 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 name = "hisim-battery"
 version = "0.1.0"
 dependencies = [
- "hisim-twin",
+ "hisim-component",
  "serde_json",
 ]
 
@@ -80,7 +80,7 @@ dependencies = [
 name = "hisim-building"
 version = "0.1.0"
 dependencies = [
- "hisim-twin",
+ "hisim-component",
  "serde_json",
 ]
 
@@ -88,18 +88,26 @@ dependencies = [
 name = "hisim-cache"
 version = "0.1.0"
 dependencies = [
- "hisim-twin",
+ "hisim-component",
  "ryu",
  "serde_json",
  "sha2",
 ]
 
 [[package]]
+name = "hisim-component"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "hisim-dhw-storage"
 version = "0.1.0"
 dependencies = [
+ "hisim-component",
  "hisim-hydronics",
- "hisim-twin",
  "serde_json",
 ]
 
@@ -107,8 +115,8 @@ dependencies = [
 name = "hisim-district-heating"
 version = "0.1.0"
 dependencies = [
+ "hisim-component",
  "hisim-hydronics",
- "hisim-twin",
  "serde_json",
 ]
 
@@ -116,7 +124,7 @@ dependencies = [
 name = "hisim-district-heating-controller"
 version = "0.1.0"
 dependencies = [
- "hisim-twin",
+ "hisim-component",
  "serde_json",
 ]
 
@@ -124,8 +132,8 @@ dependencies = [
 name = "hisim-electric-heating"
 version = "0.1.0"
 dependencies = [
+ "hisim-component",
  "hisim-hydronics",
- "hisim-twin",
  "serde_json",
 ]
 
@@ -133,7 +141,7 @@ dependencies = [
 name = "hisim-electric-heating-controller"
 version = "0.1.0"
 dependencies = [
- "hisim-twin",
+ "hisim-component",
  "serde_json",
 ]
 
@@ -141,7 +149,7 @@ dependencies = [
 name = "hisim-electricity-meter"
 version = "0.1.0"
 dependencies = [
- "hisim-twin",
+ "hisim-component",
  "serde_json",
 ]
 
@@ -149,7 +157,7 @@ dependencies = [
 name = "hisim-ems"
 version = "0.1.0"
 dependencies = [
- "hisim-twin",
+ "hisim-component",
  "serde_json",
 ]
 
@@ -159,6 +167,7 @@ version = "0.1.0"
 dependencies = [
  "hisim-battery",
  "hisim-building",
+ "hisim-component",
  "hisim-dhw-storage",
  "hisim-electricity-meter",
  "hisim-ems",
@@ -170,7 +179,6 @@ dependencies = [
  "hisim-heating-curve",
  "hisim-hot-water-storage",
  "hisim-pv-system",
- "hisim-twin",
  "hisim-utsp-connector",
  "hisim-weather",
  "serde",
@@ -181,7 +189,7 @@ dependencies = [
 name = "hisim-fuel-meter"
 version = "0.1.0"
 dependencies = [
- "hisim-twin",
+ "hisim-component",
  "serde_json",
 ]
 
@@ -189,7 +197,7 @@ dependencies = [
 name = "hisim-gas-meter"
 version = "0.1.0"
 dependencies = [
- "hisim-twin",
+ "hisim-component",
  "serde_json",
 ]
 
@@ -197,8 +205,8 @@ dependencies = [
 name = "hisim-generic-boiler"
 version = "0.1.0"
 dependencies = [
+ "hisim-component",
  "hisim-hydronics",
- "hisim-twin",
  "serde_json",
 ]
 
@@ -206,7 +214,7 @@ dependencies = [
 name = "hisim-generic-boiler-controller"
 version = "0.1.0"
 dependencies = [
- "hisim-twin",
+ "hisim-component",
  "serde_json",
 ]
 
@@ -214,8 +222,8 @@ dependencies = [
 name = "hisim-heat-distribution"
 version = "0.1.0"
 dependencies = [
+ "hisim-component",
  "hisim-hydronics",
- "hisim-twin",
  "serde_json",
 ]
 
@@ -223,7 +231,7 @@ dependencies = [
 name = "hisim-heat-distribution-controller"
 version = "0.1.0"
 dependencies = [
- "hisim-twin",
+ "hisim-component",
  "serde_json",
 ]
 
@@ -231,8 +239,8 @@ dependencies = [
 name = "hisim-heat-pump"
 version = "0.1.0"
 dependencies = [
+ "hisim-component",
  "hisim-hydronics",
- "hisim-twin",
  "serde_json",
 ]
 
@@ -240,7 +248,7 @@ dependencies = [
 name = "hisim-heat-pump-controller-dhw"
 version = "0.1.0"
 dependencies = [
- "hisim-twin",
+ "hisim-component",
  "serde_json",
 ]
 
@@ -248,7 +256,7 @@ dependencies = [
 name = "hisim-heat-pump-controller-sh"
 version = "0.1.0"
 dependencies = [
- "hisim-twin",
+ "hisim-component",
  "serde_json",
 ]
 
@@ -256,7 +264,7 @@ dependencies = [
 name = "hisim-heating-curve"
 version = "0.1.0"
 dependencies = [
- "hisim-twin",
+ "hisim-component",
  "serde_json",
 ]
 
@@ -264,8 +272,8 @@ dependencies = [
 name = "hisim-hot-water-storage"
 version = "0.1.0"
 dependencies = [
+ "hisim-component",
  "hisim-hydronics",
- "hisim-twin",
  "serde_json",
 ]
 
@@ -273,15 +281,23 @@ dependencies = [
 name = "hisim-hydronics"
 version = "0.1.0"
 dependencies = [
- "hisim-twin",
+ "hisim-component",
 ]
 
 [[package]]
 name = "hisim-pv-system"
 version = "0.1.0"
 dependencies = [
- "hisim-twin",
+ "hisim-component",
  "serde_json",
+]
+
+[[package]]
+name = "hisim-python-bridge"
+version = "0.1.0"
+dependencies = [
+ "hisim-component",
+ "pyo3",
 ]
 
 [[package]]
@@ -289,7 +305,7 @@ name = "hisim-rust-battery"
 version = "0.1.0"
 dependencies = [
  "hisim-battery",
- "hisim-twin-py",
+ "hisim-python-bridge",
  "pyo3",
 ]
 
@@ -298,7 +314,7 @@ name = "hisim-rust-building"
 version = "0.1.0"
 dependencies = [
  "hisim-building",
- "hisim-twin-py",
+ "hisim-python-bridge",
  "pyo3",
 ]
 
@@ -307,7 +323,7 @@ name = "hisim-rust-cache"
 version = "0.1.0"
 dependencies = [
  "hisim-cache",
- "hisim-twin",
+ "hisim-component",
  "pyo3",
 ]
 
@@ -316,7 +332,7 @@ name = "hisim-rust-dhw-storage"
 version = "0.1.0"
 dependencies = [
  "hisim-dhw-storage",
- "hisim-twin-py",
+ "hisim-python-bridge",
  "pyo3",
 ]
 
@@ -325,7 +341,7 @@ name = "hisim-rust-district-heating"
 version = "0.1.0"
 dependencies = [
  "hisim-district-heating",
- "hisim-twin-py",
+ "hisim-python-bridge",
  "pyo3",
 ]
 
@@ -334,7 +350,7 @@ name = "hisim-rust-district-heating-controller"
 version = "0.1.0"
 dependencies = [
  "hisim-district-heating-controller",
- "hisim-twin-py",
+ "hisim-python-bridge",
  "pyo3",
 ]
 
@@ -343,7 +359,7 @@ name = "hisim-rust-electric-heating"
 version = "0.1.0"
 dependencies = [
  "hisim-electric-heating",
- "hisim-twin-py",
+ "hisim-python-bridge",
  "pyo3",
 ]
 
@@ -352,7 +368,7 @@ name = "hisim-rust-electric-heating-controller"
 version = "0.1.0"
 dependencies = [
  "hisim-electric-heating-controller",
- "hisim-twin-py",
+ "hisim-python-bridge",
  "pyo3",
 ]
 
@@ -361,7 +377,7 @@ name = "hisim-rust-electricity-meter"
 version = "0.1.0"
 dependencies = [
  "hisim-electricity-meter",
- "hisim-twin-py",
+ "hisim-python-bridge",
  "pyo3",
 ]
 
@@ -370,7 +386,7 @@ name = "hisim-rust-ems"
 version = "0.1.0"
 dependencies = [
  "hisim-ems",
- "hisim-twin-py",
+ "hisim-python-bridge",
  "pyo3",
 ]
 
@@ -379,7 +395,7 @@ name = "hisim-rust-engine"
 version = "0.1.0"
 dependencies = [
  "hisim-engine",
- "hisim-twin-py",
+ "hisim-python-bridge",
  "pyo3",
 ]
 
@@ -388,7 +404,7 @@ name = "hisim-rust-fuel-meter"
 version = "0.1.0"
 dependencies = [
  "hisim-fuel-meter",
- "hisim-twin-py",
+ "hisim-python-bridge",
  "pyo3",
 ]
 
@@ -397,7 +413,7 @@ name = "hisim-rust-gas-meter"
 version = "0.1.0"
 dependencies = [
  "hisim-gas-meter",
- "hisim-twin-py",
+ "hisim-python-bridge",
  "pyo3",
 ]
 
@@ -406,7 +422,7 @@ name = "hisim-rust-generic-boiler"
 version = "0.1.0"
 dependencies = [
  "hisim-generic-boiler",
- "hisim-twin-py",
+ "hisim-python-bridge",
  "pyo3",
 ]
 
@@ -415,7 +431,7 @@ name = "hisim-rust-generic-boiler-controller"
 version = "0.1.0"
 dependencies = [
  "hisim-generic-boiler-controller",
- "hisim-twin-py",
+ "hisim-python-bridge",
  "pyo3",
 ]
 
@@ -424,7 +440,7 @@ name = "hisim-rust-heat-distribution"
 version = "0.1.0"
 dependencies = [
  "hisim-heat-distribution",
- "hisim-twin-py",
+ "hisim-python-bridge",
  "pyo3",
 ]
 
@@ -433,7 +449,7 @@ name = "hisim-rust-heat-distribution-controller"
 version = "0.1.0"
 dependencies = [
  "hisim-heat-distribution-controller",
- "hisim-twin-py",
+ "hisim-python-bridge",
  "pyo3",
 ]
 
@@ -442,7 +458,7 @@ name = "hisim-rust-heat-pump"
 version = "0.1.0"
 dependencies = [
  "hisim-heat-pump",
- "hisim-twin-py",
+ "hisim-python-bridge",
  "pyo3",
 ]
 
@@ -451,7 +467,7 @@ name = "hisim-rust-heat-pump-controller-dhw"
 version = "0.1.0"
 dependencies = [
  "hisim-heat-pump-controller-dhw",
- "hisim-twin-py",
+ "hisim-python-bridge",
  "pyo3",
 ]
 
@@ -460,7 +476,7 @@ name = "hisim-rust-heat-pump-controller-sh"
 version = "0.1.0"
 dependencies = [
  "hisim-heat-pump-controller-sh",
- "hisim-twin-py",
+ "hisim-python-bridge",
  "pyo3",
 ]
 
@@ -469,7 +485,7 @@ name = "hisim-rust-heating-curve"
 version = "0.1.0"
 dependencies = [
  "hisim-heating-curve",
- "hisim-twin-py",
+ "hisim-python-bridge",
  "pyo3",
 ]
 
@@ -478,7 +494,7 @@ name = "hisim-rust-hot-water-storage"
 version = "0.1.0"
 dependencies = [
  "hisim-hot-water-storage",
- "hisim-twin-py",
+ "hisim-python-bridge",
  "pyo3",
 ]
 
@@ -486,8 +502,8 @@ dependencies = [
 name = "hisim-rust-hydronics"
 version = "0.1.0"
 dependencies = [
+ "hisim-component",
  "hisim-hydronics",
- "hisim-twin",
  "pyo3",
 ]
 
@@ -496,7 +512,7 @@ name = "hisim-rust-pv-system"
 version = "0.1.0"
 dependencies = [
  "hisim-pv-system",
- "hisim-twin-py",
+ "hisim-python-bridge",
  "pyo3",
 ]
 
@@ -504,7 +520,7 @@ dependencies = [
 name = "hisim-rust-utsp-connector"
 version = "0.1.0"
 dependencies = [
- "hisim-twin-py",
+ "hisim-python-bridge",
  "hisim-utsp-connector",
  "pyo3",
 ]
@@ -513,7 +529,7 @@ dependencies = [
 name = "hisim-rust-weather"
 version = "0.1.0"
 dependencies = [
- "hisim-twin-py",
+ "hisim-python-bridge",
  "hisim-weather",
  "pyo3",
 ]
@@ -522,24 +538,8 @@ dependencies = [
 name = "hisim-rust-wiring"
 version = "0.1.0"
 dependencies = [
- "hisim-twin",
+ "hisim-component",
  "hisim-wiring",
- "pyo3",
-]
-
-[[package]]
-name = "hisim-twin"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "hisim-twin-py"
-version = "0.1.0"
-dependencies = [
- "hisim-twin",
  "pyo3",
 ]
 
@@ -548,7 +548,7 @@ name = "hisim-utsp-connector"
 version = "0.1.0"
 dependencies = [
  "hisim-cache",
- "hisim-twin",
+ "hisim-component",
  "serde",
  "serde_json",
 ]
@@ -558,7 +558,7 @@ name = "hisim-weather"
 version = "0.1.0"
 dependencies = [
  "hisim-cache",
- "hisim-twin",
+ "hisim-component",
  "serde_json",
  "sha2",
 ]
@@ -567,7 +567,7 @@ dependencies = [
 name = "hisim-wiring"
 version = "0.1.0"
 dependencies = [
- "hisim-twin",
+ "hisim-component",
  "serde",
  "serde_json",
 ]

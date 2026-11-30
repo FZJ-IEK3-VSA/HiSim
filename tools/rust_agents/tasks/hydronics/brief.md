@@ -16,7 +16,7 @@ this container. The internet is reachable for crates.io.
 
 ## What to build
 
-A Cargo crate in `/workspace/rust/hisim-hydronics/`, built with maturin into the Python extension
+A Cargo crate in `/workspace/rust/hydronics/`, built with maturin into the Python extension
 module **`hisim_rust_hydronics`** (PyO3, `crate-type = ["cdylib"]`, a `pyproject.toml` with
 `build-backend = "maturin"`). Put the arithmetic in plain Rust functions and keep the PyO3 layer a
 thin wrapper over them, so the Rust engine can later call the plain functions directly.
@@ -69,7 +69,7 @@ everything itself. No `unsafe`.
 ## How to build and check
 
 ```bash
-cd /workspace/rust/hisim-hydronics
+cd /workspace/rust/hydronics
 export CARGO_TARGET_DIR=/tmp/target
 maturin build --release --out /tmp/wheels
 pip install --user --force-reinstall --no-deps /tmp/wheels/hisim_rust_hydronics-*.whl

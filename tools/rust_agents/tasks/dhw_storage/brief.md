@@ -1,7 +1,7 @@
 # Task: the hot-water storage, `SimpleDHWStorage` as a whole Rust component, built from its configuration
 
 You are converting one simulation component of HiSim, a household energy simulator, into Rust. The Python component
-is the reference and must not change. Its step already runs in Rust: the crate `/workspace/rust/hisim-dhw-storage/` is an
+is the reference and must not change. Its step already runs in Rust: the crate `/workspace/rust/components/simple_water_storage/simple_dhw_storage/` is an
 accepted *twin of the step*, which Python builds, prepares and then hands its internals (the attributes after
 preparation, the state's dotted paths and kinds, a hand-written extra). Your task is to make it a **whole component**:
 built from the component's interface alone, its configuration, the run's simulation parameters and its ports, doing
@@ -17,7 +17,7 @@ The hand-over of a whole component (`hisim/rust_engine/twins.py`, the module doc
 
 - `config`: the component's configuration as realized for the run, every sized field resolved;
 - `simulation_parameters`: the run's window, step length, year, number of timesteps, country, weather year,
-  part-load threshold and two switches (`hisim_twin::SimulationParameters`, read with `handover.parameters()?`);
+  part-load threshold and two switches (`hisim_component::SimulationParameters`, read with `handover.parameters()?`);
 - `input_names`, `connected_inputs`, `output_names`: its ports as wired, in the order `simulate` receives and answers;
 - and **nothing of Python's internals**: `attributes` and `state_types` are empty, `state_paths` is empty, there is no
   extra. A read of any of them fails.
@@ -36,10 +36,10 @@ Python dataclass declares.
 1. `/workspace/roadmap/rust_ideas/renovisor_rust_engine_spec.md`, D18 and §4.9: what a whole component is and how it is
    checked.
 2. `/workspace/system_docs/rust_coding_style.md`: how Rust is written here; one Rust module per Python module with the
-   Python names, Python's operations and order, `hisim_twin::Refusal` for every error, no `unwrap`/`expect` outside
+   Python names, Python's operations and order, `hisim_component::Refusal` for every error, no `unwrap`/`expect` outside
    tests, functions of at most 100 code lines and 6 arguments, doc comments on every item.
-3. `/workspace/rust/hisim-twin/src/`: the shared crate, in particular `handover.rs` and `simulation_parameters.rs`.
-4. Your crate, `/workspace/rust/hisim-dhw-storage/src/`: its `from_handover` and everything it reads from the hand-over.
+3. `/workspace/rust/component/src/`: the shared crate, in particular `handover.rs` and `simulation_parameters.rs`.
+4. Your crate, `/workspace/rust/components/simple_water_storage/simple_dhw_storage/src/`: its `from_handover` and everything it reads from the hand-over.
 5. The Python you port: `/workspace/hisim/components/simple_water_storage.py`, `SimpleDHWStorage.__init__`, `i_prepare_simulation` and every helper they call
    (follow them into other modules), and the configuration class.
 6. `/workspace/tests/rust_twins/test_dhw_storage.py` and `harness.py`: the tests your crate must pass. A recorded trace is
@@ -49,8 +49,8 @@ Python dataclass declares.
 
 ## What to build
 
-Change only `/workspace/rust/hisim-dhw-storage/` (its `src/` and, if you need them, dependencies in its `Cargo.toml`, and
-`Cargo.lock`). The Python module crate `rust/python/hisim-rust-dhw-storage/` is written and stays. Do not change the
+Change only `/workspace/rust/components/simple_water_storage/simple_dhw_storage/` (its `src/` and, if you need them, dependencies in its `Cargo.toml`, and
+`Cargo.lock`). The Python module crate `rust/components/simple_water_storage/simple_dhw_storage/python/` is written and stays. Do not change the
 shared crates, another crate, `rust/Cargo.toml`, `rust/clippy.toml` or `rust/rustfmt.toml`; the gate refuses it. If
 the shared crate lacks something, write it in your crate and say so in your report. Do not depend on pyo3.
 
@@ -71,7 +71,7 @@ export CARGO_TARGET_DIR=/tmp/target
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-(cd python/hisim-rust-dhw-storage && maturin build --release --out /tmp/wheels)
+(cd components/simple_water_storage/simple_dhw_storage/python && maturin build --release --out /tmp/wheels)
 pip install --user --force-reinstall --no-deps /tmp/wheels/hisim_rust_dhw_storage-*.whl
 cd /workspace
 
@@ -95,5 +95,5 @@ at 900 s and 60 s against their goldens, clippy clean, and no read of Python's i
 ## When you are done
 
 Finish with a short report: what the constructor now derives and from which Python it is ported; the last results of
-the checks above; anything you could not make identical and why; anything the guidelines or `hisim-twin` made hard,
+the checks above; anything you could not make identical and why; anything the guidelines or `hisim-component` made hard,
 missed or got wrong; and the clippy result.

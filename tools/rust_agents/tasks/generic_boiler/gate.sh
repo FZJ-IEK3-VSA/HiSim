@@ -12,7 +12,8 @@ set -uo pipefail
 TWIN=generic_boiler
 CRATE_NAME=hisim-generic-boiler
 MODULE=hisim_rust_generic_boiler
-CRATE=/workspace/rust/$CRATE_NAME
+CRATE_DIRECTORY=components/generic_boiler/generic_boiler
+CRATE=/workspace/rust/$CRATE_DIRECTORY
 BUILD=/tmp/gate/rust
 fail() { echo "GATE FAIL: $*"; exit 1; }
 
@@ -20,11 +21,11 @@ fail() { echo "GATE FAIL: $*"; exit 1; }
 ls /task/holdout/traces/*.jsonl.gz >/dev/null 2>&1 || fail "the held-out traces are not visible to the gate"
 
 if grep -rnE '\bunsafe\b' /workspace/rust --include=*.rs; then fail "a crate uses unsafe"; fi
-# The task writes the twin's two crates and nothing else under rust/: the shared crates (hisim-twin, hisim-twin-py,
+# The task writes the twin's two crates and nothing else under rust/: the shared crates (hisim-component, hisim-python-bridge,
 # hisim-hydronics, hisim-cache), the other twins and the workspace files are written by people and Opus, never by a
 # conversion.
 changed=$(git -C /workspace status --porcelain --untracked-files=all -- rust \
-    | awk '{print $NF}' | grep -vE "^rust/($CRATE_NAME|python/hisim-rust-${CRATE_NAME#hisim-})/" | grep -v '^rust/Cargo.lock$')
+    | awk '{print $NF}' | grep -vE "^rust/$CRATE_DIRECTORY/" | grep -v '^rust/Cargo.lock$')
 [ -z "$changed" ] || fail "the task changed files outside the twin's two crates: $changed"
 # The size limits are not silenced (system_docs/rust_coding_style.md §5): too_many_lines nowhere, too_many_arguments
 # only in the PyO3 crates, whose Python signature fixes the arguments.
@@ -45,8 +46,8 @@ fi
 # A twin crate depends on the shared crates only, not on another twin's crate.
 for dependency in $(grep -oE '^hisim-[a-z-]+' "$CRATE/Cargo.toml" | sort -u); do
     case "$dependency" in
-        hisim-twin|hisim-hydronics|"$CRATE_NAME") ;;
-        *) fail "$CRATE_NAME depends on $dependency: only hisim-twin and hisim-hydronics are shared" ;;
+        hisim-component|hisim-hydronics|"$CRATE_NAME") ;;
+        *) fail "$CRATE_NAME depends on $dependency: only hisim-component and hisim-hydronics are shared" ;;
     esac
 done
 echo "GATE ok: the component reads only its configuration, its simulation parameters and its ports"
@@ -56,9 +57,8 @@ rm -rf /tmp/gate && mkdir -p "$BUILD" && cp -r /workspace/rust/. "$BUILD"/ || fa
 cd "$BUILD" || fail "no workspace"
 export CARGO_TARGET_DIR=/tmp/gate-target
 # A twin cannot call into Python: no crate but the PyO3 ones has pyo3 among its dependencies.
-for manifest in hisim-*/Cargo.toml; do
-    crate=$(dirname "$manifest")
-    [ "$crate" = hisim-twin-py ] && continue
+for manifest in $(find . -name Cargo.toml -not -path ./Cargo.toml -not -path '*/python/*' -not -path ./python_bridge/Cargo.toml); do
+    crate=$(sed -n 's/^name = "\(.*\)"$/\1/p' "$manifest" | head -1)
     if cargo tree --quiet -p "$crate" -e normal | grep -q pyo3; then fail "$crate depends on pyo3"; fi
 done
 echo "GATE ok: only the PyO3 crates depend on pyo3"
@@ -66,7 +66,7 @@ cargo clippy --workspace --all-targets --quiet -- -D warnings || fail "clippy"
 echo "GATE ok: clippy -D warnings"
 cargo test --workspace --quiet || fail "cargo test"
 echo "GATE ok: cargo test"
-(cd "python/hisim-rust-${CRATE_NAME#hisim-}" && maturin build --release --quiet --out /tmp/gate-wheels) || fail "maturin build"
+(cd "$CRATE_DIRECTORY/python" && maturin build --release --quiet --out /tmp/gate-wheels) || fail "maturin build"
 python -m pip install --quiet --no-deps --target /tmp/gate-site /tmp/gate-wheels/${MODULE}-*.whl || fail "wheel install"
 export PYTHONPATH="/tmp/gate-site:/workspace"
 python -c "import $MODULE" || fail "the module does not import"

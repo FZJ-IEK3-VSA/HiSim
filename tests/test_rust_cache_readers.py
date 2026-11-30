@@ -5,8 +5,8 @@ A run without Python reads the series the data sources prepare from the cache fi
 (4fhq.51) and the occupancy's JSON minute profiles (4fhq.52). Every case runs as each implementation:
 
 - ``standin``: :mod:`tests.rust_references.cache_readers`, the reading in Python from the file alone;
-- ``rust``: the module ``hisim_rust_cache`` (``rust/python/hisim-rust-cache``), whose functions of the same names
-  and arguments are the plain crate ``rust/hisim-cache``'s. Skipped when it is not installed, unless
+- ``rust``: the module ``hisim_rust_cache`` (``rust/caching/python``), whose functions of the same names
+  and arguments are the plain crate ``rust/caching``'s. Skipped when it is not installed, unless
   ``HISIM_CACHE_READERS_REQUIRED`` is set.
 
 ``HISIM_CACHE_READERS_IMPLEMENTATIONS`` (comma separated) limits the implementations, as a gate does. Two oracles:

@@ -4,7 +4,7 @@
 # Every check prints a line starting with GATE so the log reads as a verdict.
 set -uo pipefail
 
-CRATE=/workspace/rust/hisim-hydronics
+CRATE=/workspace/rust/hydronics
 BUILD=/tmp/gate
 fail() { echo "GATE FAIL: $*"; exit 1; }
 

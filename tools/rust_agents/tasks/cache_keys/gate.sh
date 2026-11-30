@@ -11,15 +11,15 @@ set -uo pipefail
 BUILD=/tmp/gate/rust
 fail() { echo "GATE FAIL: $*"; exit 1; }
 
-[ -f "/workspace/rust/hisim-cache/src/lib.rs" ] || fail "no source in rust/hisim-cache"
+[ -f "/workspace/rust/caching/src/lib.rs" ] || fail "no source in rust/caching"
 if grep -rnE '\bunsafe\b' /workspace/rust --include=*.rs; then fail "a crate uses unsafe"; fi
 # The task writes its crate and its Python module and nothing else under rust/: the shared crates, the other crates and
 # the workspace manifest are written by people and Opus.
 changed=$(git -C /workspace status --porcelain --untracked-files=all -- rust \
-    | awk '{print $NF}' | grep -vE '^rust/(hisim-cache|python/hisim-rust-cache)/' | grep -v '^rust/Cargo.lock$')
+    | awk '{print $NF}' | grep -vE '^rust/caching/' | grep -v '^rust/Cargo.lock$')
 [ -z "$changed" ] || fail "the task changed files outside its crate and its Python module: $changed"
 if grep -rn --include=*.rs 'allow(clippy::too_many_lines' /workspace/rust; then fail "a function silences the 100-line limit"; fi
-if grep -rn --include=*.rs 'allow(clippy::too_many_arguments' /workspace/rust/hisim-cache; then
+if grep -rn --include=*.rs 'allow(clippy::too_many_arguments' /workspace/rust/caching; then
     fail "the crate silences the 6-argument limit instead of passing a struct"
 fi
 if grep -rn 'preserve_order' /workspace/rust --include=Cargo.toml; then fail "a crate enables serde_json's preserve_order"; fi
@@ -39,7 +39,7 @@ cargo clippy --workspace --all-targets --quiet -- -D warnings || fail "clippy wi
 echo "GATE ok: clippy -D warnings with the manifest"
 cargo test --workspace --quiet > /logs/gate_cargo_test.txt 2>&1 || { tail -30 /logs/gate_cargo_test.txt; fail "cargo test"; }
 echo "GATE ok: cargo test ($(grep -c '^test result: ok' /logs/gate_cargo_test.txt) test binaries)"
-(cd python/hisim-rust-cache && maturin build --release --quiet --out /tmp/gate-wheels) || fail "maturin build"
+(cd caching/python && maturin build --release --quiet --out /tmp/gate-wheels) || fail "maturin build"
 python -m pip install --quiet --no-deps --target /tmp/gate-site /tmp/gate-wheels/hisim_rust_cache-*.whl || fail "wheel install"
 # The golden cases build setups, and a build needs a writable cache directory: the tests run in a writable copy whose
 # default cache is the persistent, warm cache volume.

@@ -7,8 +7,8 @@ each implementation:
 
 - ``standin``: :func:`tests.rust_references.constructed_system.findings_from_constructed_system`, the real planner and the
   real rules over proxy components rebuilt from the JSON alone;
-- ``rust``: ``hisim_rust_wiring.wiring_findings`` (``rust/python/hisim-rust-wiring``) over the plain crate
-  ``rust/hisim-wiring``. Skipped when it is not installed, unless ``HISIM_WIRING_RULES_REQUIRED`` is set.
+- ``rust``: ``hisim_rust_wiring.wiring_findings`` (``rust/energy_system/python``) over the plain crate
+  ``rust/energy_system``. Skipped when it is not installed, unless ``HISIM_WIRING_RULES_REQUIRED`` is set.
 
 ``HISIM_WIRING_RULES_IMPLEMENTATIONS`` (comma separated) limits the implementations, as a gate does, and
 ``HISIM_WIRING_RULES_GENERATED`` sets the number of generated systems (default 300). Three oracles:

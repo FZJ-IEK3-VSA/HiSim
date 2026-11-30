@@ -1,0 +1,265 @@
+//! The Python module `hisim_rust_engine`: `native_twins()` and `Loop(plan_json, components, hooks).run()`.
+//!
+//! The plain Rust loop in [`hisim_engine`] does the fixed-point iteration. Here the callback components and hooks
+//! are Python objects. Their methods and each callback's `values` list are bound once, when the loop is built; every
+//! pass writes the precomputed gathered slots with `PyList` set-item and reads the output slots back as `f64`. The
+//! GIL is held for the whole run, and a Python exception travels back through the loop as the same `PyErr`.
+
+use hisim_engine::{parse_plan, CallbackComponent, Loop as EngineLoop, LoopError, LoopHooks, Progress, Step};
+use hisim_python_bridge::to_py_error;
+use pyo3::exceptions::{PyRuntimeError, PyValueError};
+use pyo3::prelude::*;
+use pyo3::types::{PyBytes, PyList, PyModule};
+
+/// A callback component's bound methods and value list, with the slots it reads and writes.
+struct PythonCallback {
+    /// The component's own `values` list, shared with its value store.
+    values: Py<PyList>,
+    /// Its bound `save_state` method.
+    save_state: Py<PyAny>,
+    /// Its bound `restore_state` method.
+    restore_state: Py<PyAny>,
+    /// Its bound `simulate` method.
+    simulate: Py<PyAny>,
+    /// Connected input sources and own output slots, ascending and without repeats.
+    gathered_slots: Vec<usize>,
+    /// The component's output slots, in the order it declares them.
+    output_slots: Vec<usize>,
+}
+
+impl PythonCallback {
+    /// Bind a component's methods and value list once, before any pass runs.
+    ///
+    /// # Errors
+    /// A `ValueError` if its `values` is not a list long enough for the plan, or a method is missing.
+    fn new(
+        component: &Bound<'_, PyAny>,
+        number_of_values: usize,
+        gathered_slots: Vec<usize>,
+        output_slots: Vec<usize>,
+    ) -> PyResult<Self> {
+        let raw_values = component
+            .getattr("values")
+            .map_err(|error| value_error("A callback component has no values list", error))?;
+        let values = raw_values
+            .downcast_into::<PyList>()
+            .map_err(|error| value_error("A callback component's values must be a list", error.into()))?;
+        if values.len() < number_of_values {
+            return Err(PyValueError::new_err(format!(
+                "A callback component's values list has {} entries, the plan has {number_of_values} values.",
+                values.len()
+            )));
+        }
+        Ok(Self {
+            values: values.unbind(),
+            save_state: bound_method(component, "callback component", "save_state")?,
+            restore_state: bound_method(component, "callback component", "restore_state")?,
+            simulate: bound_method(component, "callback component", "simulate")?,
+            gathered_slots,
+            output_slots,
+        })
+    }
+}
+
+impl<'py> CallbackComponent<Python<'py>, PyErr> for PythonCallback {
+    fn gather(&mut self, context: &Python<'py>, values: &[f64]) -> Result<(), PyErr> {
+        let own = self.values.bind(*context);
+        for &slot in &self.gathered_slots {
+            own.set_item(slot, values[slot])?;
+        }
+        Ok(())
+    }
+
+    fn restore_state(&mut self, context: &Python<'py>) -> Result<(), PyErr> {
+        self.restore_state.call0(*context)?;
+        Ok(())
+    }
+
+    fn simulate(&mut self, context: &Python<'py>, step: Step) -> Result<(), PyErr> {
+        self.simulate.call1(*context, (step.timestep, step.force_convergence))?;
+        Ok(())
+    }
+
+    fn scatter(&mut self, context: &Python<'py>, values: &mut [f64]) -> Result<(), PyErr> {
+        let own = self.values.bind(*context);
+        for &slot in &self.output_slots {
+            values[slot] = own.get_item(slot)?.extract::<f64>()?;
+        }
+        Ok(())
+    }
+
+    fn save_state(&mut self, context: &Python<'py>) -> Result<(), PyErr> {
+        self.save_state.call0(*context)?;
+        Ok(())
+    }
+}
+
+/// The simulator's hooks, with their bound methods.
+struct PythonHooks {
+    /// Its bound `progress` method.
+    progress: Py<PyAny>,
+    /// Its bound `pass_limit` method.
+    pass_limit: Py<PyAny>,
+    /// Its bound `doublecheck` method.
+    doublecheck: Py<PyAny>,
+}
+
+impl PythonHooks {
+    /// Bind the three hook methods once, before any pass runs.
+    ///
+    /// # Errors
+    /// A `ValueError` if the hooks object lacks one of the methods.
+    fn new(hooks: &Bound<'_, PyAny>) -> PyResult<Self> {
+        Ok(Self {
+            progress: bound_method(hooks, "hooks", "progress")?,
+            pass_limit: bound_method(hooks, "hooks", "pass_limit")?,
+            doublecheck: bound_method(hooks, "hooks", "doublecheck")?,
+        })
+    }
+}
+
+impl<'py> LoopHooks<Python<'py>, PyErr> for PythonHooks {
+    fn check_signals(&mut self, context: &Python<'py>, _timestep: i64) -> Result<(), PyErr> {
+        (*context).check_signals()
+    }
+
+    fn pass_limit(
+        &mut self,
+        context: &Python<'py>,
+        timestep: i64,
+        current: &[f64],
+        previous: &[f64],
+    ) -> Result<(), PyErr> {
+        let py = *context;
+        let current_list = float_list(py, current)?;
+        let previous_list = float_list(py, previous)?;
+        self.pass_limit.call1(py, (timestep, current_list, previous_list))?;
+        Ok(())
+    }
+
+    fn doublecheck(&mut self, context: &Python<'py>, timestep: i64, row: &[f64]) -> Result<(), PyErr> {
+        let py = *context;
+        let row_list = float_list(py, row)?;
+        self.doublecheck.call1(py, (timestep, row_list))?;
+        Ok(())
+    }
+
+    fn progress(&mut self, context: &Python<'py>, progress: Progress) -> Result<(), PyErr> {
+        self.progress
+            .call1(*context, (progress.step, progress.passes, progress.last_step, progress.force_convergence))?;
+        Ok(())
+    }
+}
+
+/// A fresh Python list of floats, so a hook cannot change the loop's own values.
+///
+/// # Errors
+/// A Python error if a float cannot be converted.
+fn float_list<'py>(py: Python<'py>, values: &[f64]) -> PyResult<Bound<'py, PyList>> {
+    PyList::new(py, values.iter().copied())
+}
+
+/// A bound Python method, looked up once at construction.
+///
+/// # Errors
+/// A `ValueError` naming the owner and the method when the object does not have it.
+fn bound_method(object: &Bound<'_, PyAny>, owner: &str, name: &str) -> PyResult<Py<PyAny>> {
+    object
+        .getattr(name)
+        .map(|method| method.unbind())
+        .map_err(|error| value_error(&format!("The {owner} has no {name} method"), error))
+}
+
+/// A construction error as a Python `ValueError`, with the original error's message.
+fn value_error(context: &str, error: PyErr) -> PyErr {
+    PyValueError::new_err(format!("{context}: {error}"))
+}
+
+/// A loop error as a Python error: callback, hook and signal errors are passed through unchanged.
+fn loop_error(error: LoopError<PyErr>) -> PyErr {
+    match error {
+        LoopError::Refusal(refusal) => to_py_error(refusal),
+        LoopError::Callback(error) | LoopError::Hook(error) | LoopError::Signal(error) => error,
+        LoopError::PassLimitReturned(timestep) => {
+            PyRuntimeError::new_err(format!("hooks.pass_limit returned at time step {timestep} instead of raising."))
+        }
+    }
+}
+
+/// `Loop(plan_json, components, hooks)`: the engine's contract over the plain Rust loop.
+#[pyclass(name = "Loop", unsendable)]
+struct PyLoop {
+    /// The loop, with its Python callbacks and hooks.
+    engine: EngineLoop<PythonCallback, PythonHooks>,
+}
+
+#[pymethods]
+impl PyLoop {
+    /// Build the loop from a plan's JSON, one optional callback per component and the hooks object.
+    ///
+    /// # Errors
+    /// A `ValueError` for an invalid plan, a callback list that does not fit it, an unknown twin, or a twin's
+    /// refusal; a Python object without the methods or value list the contract asks for is refused as well.
+    #[new]
+    fn new(plan_json: &str, components: &Bound<'_, PyAny>, hooks: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let py = components.py();
+        let plan = parse_plan(plan_json).map_err(to_py_error)?;
+        let components: Vec<Option<Py<PyAny>>> = components
+            .extract()
+            .map_err(|error| value_error("The components must be a sequence of callbacks or None", error))?;
+        if components.len() != plan.components.len() {
+            return Err(PyValueError::new_err(format!(
+                "The plan has {} components, the loop was given {}.",
+                plan.components.len(),
+                components.len()
+            )));
+        }
+        let gathered = plan.gathered_slots();
+        let mut callbacks = Vec::with_capacity(components.len());
+        for (position, (entry, component)) in plan.components.iter().zip(components).enumerate() {
+            let callback = match (entry.native.is_some(), component) {
+                (false, Some(object)) => Some(PythonCallback::new(
+                    object.bind(py),
+                    plan.number_of_values,
+                    gathered[position].clone(),
+                    entry.output_slots.clone(),
+                )?),
+                (true, None) => None,
+                _ => {
+                    return Err(PyValueError::new_err(format!(
+                        "The component {} must be given as a callback exactly when the plan does not run it natively.",
+                        entry.name
+                    )))
+                }
+            };
+            callbacks.push(callback);
+        }
+        let engine = EngineLoop::new(plan, callbacks, PythonHooks::new(hooks)?).map_err(to_py_error)?;
+        Ok(Self { engine })
+    }
+
+    /// Run every time step; return the rows as one `bytes` object and the pass counts as a list of ints.
+    ///
+    /// # Errors
+    /// A callback's, hook's or signal's own Python exception, or a native twin's refusal as a `ValueError`.
+    fn run(&mut self, py: Python<'_>) -> PyResult<(Py<PyBytes>, Py<PyList>)> {
+        let output = self.engine.run(&py).map_err(loop_error)?;
+        let data = PyBytes::new(py, &output.data).unbind();
+        let pass_counts = PyList::new(py, output.pass_counts)?.unbind();
+        Ok((data, pass_counts))
+    }
+}
+
+/// The names of the twins this engine runs natively.
+#[pyfunction]
+fn native_twins() -> Vec<&'static str> {
+    hisim_engine::native_twins()
+}
+
+/// The Python module's two exports: `native_twins` and `Loop`.
+#[pymodule]
+fn hisim_rust_engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(native_twins, module)?)?;
+    module.add_class::<PyLoop>()?;
+    Ok(())
+}

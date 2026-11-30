@@ -1,7 +1,7 @@
 # Task: the direct electric heater's controller, `ElectricHeatingController`, as a whole Rust component
 
 You are converting one simulation component of HiSim, a household energy simulator, into Rust. The Python component
-is the reference and must not change. The crate `/workspace/rust/hisim-electric-heating-controller/` is a placeholder
+is the reference and must not change. The crate `/workspace/rust/components/generic_electric_heating/electric_heating_controller/` is a placeholder
 that refuses every hand-over; write the component there as a **whole component** (D18 of the engine spec): built from
 the component's interface alone, its configuration, the run's simulation parameters and its ports as wired, doing
 itself what Python's `__init__` and `i_prepare_simulation` do, and then stepping, saving and restoring as Python's
@@ -17,7 +17,7 @@ The hand-over of a whole component (`hisim/rust_engine/twins.py`, the module doc
 
 - `config`: the `ElectricHeatingControllerConfig` as realized for the run;
 - `simulation_parameters`: the run's window, step length, year, number of timesteps and the rest
-  (`hisim_twin::SimulationParameters`, read with `handover.parameters()?`);
+  (`hisim_component::SimulationParameters`, read with `handover.parameters()?`);
 - `input_names`, `connected_inputs`, `output_names`: its ports as wired, in the order `simulate` receives and answers.
   Which ports exist depends on the configuration (`with_domestic_hot_water_preparation` adds the tank's temperature
   input); bind each port by its name, once;
@@ -59,7 +59,7 @@ every pass, so every pass of a timestep decides from the mode the timestep began
 **What not to port.** The configuration is *realized*: Python's reader has decoded it and validated it before the
 hand-over is written. Do not re-implement the configuration's generic decoding and validation: no check of
 `component_id` or its names, no Python `float()` of a string, no check of the simulation window. Read each field with
-`hisim_twin::Fields` as the type the configuration class declares. Port the check the component's own `build` makes
+`hisim_component::Fields` as the type the configuration class declares. Port the check the component's own `build` makes
 (the hysteresis), and nothing above it. The reports (`get_cost_opex`, `get_cost_capex`, `get_component_kpi_entries`,
 `write_to_report`) stay Python's.
 
@@ -71,11 +71,11 @@ snapshot names it, `controller_mode` and `previous_controller_mode`, an int), bu
 1. `/workspace/roadmap/rust_ideas/renovisor_rust_engine_spec.md`, D18 and §4.9: what a whole component is and how it is
    checked.
 2. `/workspace/system_docs/rust_coding_style.md`: how Rust is written here; one Rust module per Python module with the
-   Python names, Python's operations and order, `hisim_twin::Refusal` for every error, no `unwrap`/`expect` outside
+   Python names, Python's operations and order, `hisim_component::Refusal` for every error, no `unwrap`/`expect` outside
    tests, functions of at most 100 code lines and 6 arguments, doc comments on every item.
-3. `/workspace/rust/hisim-twin/src/`: the shared crate, in particular `handover.rs`, `simulation_parameters.rs`,
+3. `/workspace/rust/component/src/`: the shared crate, in particular `handover.rs`, `simulation_parameters.rs`,
    `numbers.rs` (`py_max`, `py_float_repr`) and the `Twin` trait.
-4. `/workspace/rust/hisim-heat-distribution-controller/` and `/workspace/rust/hisim-heat-pump-controller-dhw/`
+4. `/workspace/rust/components/heat_distribution_system/heat_distribution_controller/` and `/workspace/rust/components/more_advanced_heat_pump/controller_dhw/`
    (which ports part of `dual_circuit_system.py` into its own `dual_circuit_system.rs`): accepted controllers.
 5. The Python you port: `/workspace/hisim/components/generic_electric_heating.py` (the controller's configuration class,
    `__init__`, `build`, `i_simulate`, `determine_operating_mode`, `i_save_state`, `i_restore_state`) and
@@ -87,8 +87,8 @@ snapshot names it, `controller_mode` and `previous_controller_mode`, an int), bu
 
 ## What to build
 
-Change only `/workspace/rust/hisim-electric-heating-controller/` (its `src/` and, if you need them, dependencies in its
-`Cargo.toml`, and `Cargo.lock`). The Python module crate `rust/python/hisim-rust-electric-heating-controller/` is
+Change only `/workspace/rust/components/generic_electric_heating/electric_heating_controller/` (its `src/` and, if you need them, dependencies in its
+`Cargo.toml`, and `Cargo.lock`). The Python module crate `rust/components/generic_electric_heating/electric_heating_controller/python/` is
 written and stays: it exposes the type `ElectricHeatingControllerTwin` of your crate's root, so keep that name. Do not
 change the shared crates, another crate, `rust/Cargo.toml`, `rust/clippy.toml` or `rust/rustfmt.toml`; the gate refuses
 it. If a shared crate lacks something, write it in your crate and say so in your report. Do not depend on pyo3.
@@ -112,7 +112,7 @@ export CARGO_TARGET_DIR=/tmp/target
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-(cd python/hisim-rust-electric-heating-controller && maturin build --release --out /tmp/wheels)
+(cd components/generic_electric_heating/electric_heating_controller/python && maturin build --release --out /tmp/wheels)
 pip install --user --force-reinstall --no-deps /tmp/wheels/hisim_rust_electric_heating_controller-*.whl
 cd /workspace
 
@@ -137,5 +137,5 @@ clean, and no read of Python's internals.
 ## When you are done
 
 Finish with a short report: what the component derives at construction, and from which Python it is ported; the last
-results of the checks above; anything you could not make identical and why; anything the guidelines or `hisim-twin`
+results of the checks above; anything you could not make identical and why; anything the guidelines or `hisim-component`
 made hard, missed or got wrong; and the clippy result.

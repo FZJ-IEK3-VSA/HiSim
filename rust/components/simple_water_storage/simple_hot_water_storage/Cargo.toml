@@ -1,0 +1,19 @@
+[package]
+name = "hisim-hot-water-storage"
+version = "0.1.0"
+edition = "2021"
+description = "HiSim's space-heating buffer SimpleHotWaterStorage as a plain Rust twin of its Python step"
+license = "BSD-3-Clause"
+
+[lib]
+name = "hisim_hot_water_storage"
+
+[dependencies]
+hisim-component = { path = "../../../component" }
+hisim-hydronics = { path = "../../../hydronics" }
+# The hand-over writes Python's float repr; serde_json's default parser can round a 17-digit value one ULP away
+# (248793.59999999998 became 248793.6). Cargo unifies the feature for hisim-component's parsing of the same JSON.
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
+
+[lints]
+workspace = true

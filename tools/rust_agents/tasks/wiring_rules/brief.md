@@ -8,7 +8,7 @@ same input exactly the findings Python's rules compute, message for message, for
 file of the corpus and every generated case.
 
 `/workspace` is the repository, read-only except `/workspace/rust/`, and there you write only one crate,
-`rust/hisim-wiring/` (its `src/` and, if you need them, dependencies in its `Cargo.toml`, and `Cargo.lock`). Write
+`rust/energy_system/` (its `src/` and, if you need them, dependencies in its `Cargo.toml`, and `Cargo.lock`). Write
 nothing anywhere else. The internet is reachable (crates.io, documentation, source code you want to read).
 
 The crate already plans the wires of a constructed system (`wiring.rs`, `feed_resolution.rs`, ...) and computes the
@@ -63,13 +63,13 @@ its execution order, skips a rule whose requirements found faults or were skippe
    golden files and the rules each is written for; `generated_system(seed)` changes the committed constructed
    systems (`/workspace/tests/rust_twins/constructed_systems.json`) in their items and ports.
 4. `/workspace/system_docs/rust_coding_style.md`: how Rust is written here: one Rust module per Python module with the
-   Python names, Python's operations and orders as written, `hisim_twin::Refusal` for every error, no
+   Python names, Python's operations and orders as written, `hisim_component::Refusal` for every error, no
    `unwrap`/`expect` outside tests, functions of at most 100 code lines and 6 arguments, doc comments on every item,
    the lints.
 
 ## What to build
 
-`rust/hisim-wiring/src/setup_rules_wiring.rs` is a placeholder that refuses every call. Replace it, keeping its public
+`rust/energy_system/src/setup_rules_wiring.rs` is a placeholder that refuses every call. Replace it, keeping its public
 function and signature (re-exported from `lib.rs`):
 
 ```rust
@@ -80,7 +80,7 @@ It returns the findings as JSON, as `findings_dict` writes them: `stage` (`"buil
 `kind` (the setup kind's value), `faults` and `logged` (each `code`, `name`, `stage`, `message`, `component`, `port`,
 `key_path`), `skipped` (each `code` and `because_of`), and `violation`: the message of the error the faults raise
 (`SetupRuleViolation.describe`), or null when there is no fault.
-`/workspace/rust/python/hisim-rust-wiring/` (written, do not change it) wraps it as `hisim_rust_wiring.wiring_findings`.
+`/workspace/rust/energy_system/python/` (written, do not change it) wraps it as `hisim_rust_wiring.wiring_findings`.
 
 Behind it, typed and usable from Rust, because the Rust executable will call this crate directly: the planner records
 its refusals (`WiringRefusal`: error id, location, problem, alternatives, alternatives label, offending value, remedy)
@@ -135,7 +135,7 @@ export CARGO_TARGET_DIR=/tmp/target
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-(cd python/hisim-rust-wiring && maturin build --release --out /tmp/wheels)
+(cd energy_system/python && maturin build --release --out /tmp/wheels)
 pip install --user --force-reinstall --no-deps /tmp/wheels/hisim_rust_wiring-*.whl
 
 # The golden and corpus cases build files and need a writable default cache: the suite clears HISIM_CACHE_*, and the
@@ -167,5 +167,5 @@ none skipped, and clippy clean. The findings are messages and orders: they are e
 ## When you are done
 
 Finish with a short report: the modules you added or changed and which Python each mirrors; the last results of the
-checks above; anything you could not make equal and why; anything the guidelines or `hisim-twin` made hard, missed or
+checks above; anything you could not make equal and why; anything the guidelines or `hisim-component` made hard, missed or
 got wrong; and the clippy result.

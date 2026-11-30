@@ -7,7 +7,7 @@
 # full-year runs of the four heat-pump golden setups at 900 s and 60 s, in mixed mode on the twin, match their goldens.
 set -uo pipefail
 
-CRATE=/workspace/rust/hisim-heat-pump
+CRATE=/workspace/rust/components/more_advanced_heat_pump/heat_pump
 BUILD=/tmp/gate/rust
 fail() { echo "GATE FAIL: $*"; exit 1; }
 
@@ -16,7 +16,7 @@ ls /task/holdout/traces/*.jsonl.gz >/dev/null 2>&1 || fail "the held-out traces 
 
 if grep -rnE '\bunsafe\b' /workspace/rust --include=*.rs; then fail "a crate uses unsafe"; fi
 # The shared crates and the workspace manifest are written by people and Opus, never by a conversion.
-git -C /workspace diff --quiet HEAD -- rust/hisim-twin rust/hisim-twin-py rust/Cargo.toml rust/clippy.toml rust/rustfmt.toml \
+git -C /workspace diff --quiet HEAD -- rust/component rust/python_bridge rust/Cargo.toml rust/clippy.toml rust/rustfmt.toml \
     || fail "the conversion changed a shared crate or a workspace file"
 # The size limits are not silenced (system_docs/rust_coding_style.md §5): too_many_lines nowhere, too_many_arguments
 # only in the PyO3 crates, whose Python signature fixes the arguments.
@@ -35,9 +35,9 @@ HPLIB_DIR="$(python -c 'import hplib, os; print(os.path.dirname(hplib.__file__))
 [ "$(python -c 'from importlib import metadata; print(metadata.version("hplib"))')" = "1.9" ] \
     || fail "the installed hplib is not 1.9, the release the crate mirrors"
 cmp -s "$HPLIB_DIR/hplib_database.csv" "$CRATE/data/hplib_database.csv" \
-    || fail "rust/hisim-heat-pump/data/hplib_database.csv is not hplib 1.9's hplib_database.csv"
+    || fail "rust/components/more_advanced_heat_pump/heat_pump/data/hplib_database.csv is not hplib 1.9's hplib_database.csv"
 cmp -s /task/hplib_cases.json "$CRATE/tests/data/hplib_cases.json" \
-    || fail "rust/hisim-heat-pump/tests/data/hplib_cases.json is not the task's hplib_cases.json"
+    || fail "rust/components/more_advanced_heat_pump/heat_pump/tests/data/hplib_cases.json is not the task's hplib_cases.json"
 echo "GATE ok: the crate's hplib database is hplib 1.9's and its get_parameters cases are the recorded ones"
 
 # The crates are copied so the build can write.
@@ -45,9 +45,8 @@ rm -rf /tmp/gate && mkdir -p "$BUILD" && cp -r /workspace/rust/. "$BUILD"/ || fa
 cd "$BUILD" || fail "no workspace"
 export CARGO_TARGET_DIR=/tmp/gate-target
 # A twin cannot call into Python: no crate but the PyO3 ones has pyo3 among its dependencies.
-for manifest in hisim-*/Cargo.toml; do
-    crate=$(dirname "$manifest")
-    [ "$crate" = hisim-twin-py ] && continue
+for manifest in $(find . -name Cargo.toml -not -path ./Cargo.toml -not -path '*/python/*' -not -path ./python_bridge/Cargo.toml); do
+    crate=$(sed -n 's/^name = "\(.*\)"$/\1/p' "$manifest" | head -1)
     if cargo tree --quiet -p "$crate" -e normal | grep -q pyo3; then fail "$crate depends on pyo3"; fi
 done
 echo "GATE ok: only the PyO3 crates depend on pyo3"
@@ -58,7 +57,7 @@ echo "GATE ok: get_parameters reproduced bit for bit: every recorded generic fit
 echo "GATE ok: clippy -D warnings"
 cargo test --workspace --quiet || fail "cargo test"
 echo "GATE ok: cargo test"
-(cd python/hisim-rust-heat-pump && maturin build --release --quiet --out /tmp/gate-wheels) || fail "maturin build"
+(cd components/more_advanced_heat_pump/heat_pump/python && maturin build --release --quiet --out /tmp/gate-wheels) || fail "maturin build"
 python -m pip install --quiet --no-deps --target /tmp/gate-site /tmp/gate-wheels/hisim_rust_heat_pump-*.whl || fail "wheel install"
 export PYTHONPATH="/tmp/gate-site:/workspace"
 python -c "import hisim_rust_heat_pump" || fail "the module does not import"

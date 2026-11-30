@@ -1,0 +1,2 @@
+# Nothing is hidden: the task adds the cache keys to the crate rust/hisim-cache, against the Python reference
+# tests/rust_references/cache_keys.py and the harness tests/test_rust_cache_keys.py.

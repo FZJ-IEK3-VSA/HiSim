@@ -181,7 +181,10 @@ cannot hash Python sources or installed packages at run time. Consequences:
 - *Lookup.* The build embeds each producer's code fingerprint and library pins in the binary as a manifest, beside
   D16's; Rust computes the inputs' canonical JSON and the digest itself and opens exactly that entry. A binary matches
   only the entries of the Python of its own commit and pins: binary and Python ship from one commit, and a producer
-  change re-keys its entries for Rust as it does for Python. No scan of `*.meta` files, no index written by Python.
+  change re-keys its entries for Rust as it does for Python. No scan of `*.meta` files, no index written by Python. The
+  build writes the manifest in its own environment (`python -m hisim.rust_engine.producer_manifest`, read through
+  `HISIM_PRODUCER_MANIFEST`), and no copy is committed: the library pins depend on what is installed (numpy is not
+  pinned), so only the environment that ships the binary can state them.
 - *The LoadProfileGenerator* keeps its legacy key (a hash over `dataclasses_json` of the connector's configuration);
   Rust mirrors it bit for bit, checked against Python's key for every golden setup. The connector module is not edited.
 - *A miss.* Rust computes it: the weather processing, the PV series and the building's solar gains are ported as

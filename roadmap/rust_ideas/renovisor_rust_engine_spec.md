@@ -610,6 +610,40 @@ readers instead of one wheel per crate; the switch `engine = python | rust`; the
 internals with the 15 extras and rebuilds. The trace recorder, the state snapshot and the census stay as diagnostics of
 Python runs.
 
+### 4.10 The Rust run from a realized record, and then from an authored file (4fhq.35, 4fhq.36)
+
+Mixed mode is the acceptance check only because nothing else can run a whole Rust component through a real system:
+the Rust engine does not yet build the system itself. Two layers close that, in this order, each against Python as the
+oracle.
+
+**A realized record runs in Rust (4fhq.35).** The realized record (`hisim/energy_system/record.py`) is the energy-system
+file as a run built it: every preset expanded into a complete `config` block, every sized value written as the number
+it was sized to, nothing `AUTO`, switched-off groups absent. Re-running it sizes nothing, so it is the boundary where
+reading the authored file ends and running begins. The Rust run reads the record and its `realized.simulation.yaml`
+and then does what Python's executor does after sizing:
+
+1. *Read the record* into the file's components (name, class, realized config) and input items (bead 4fhq.71). The
+   oracle is the configuration in each component's whole hand-over and the items of the constructed system.
+2. *Declare the ports.* Each whole component states, from its realized config and the simulation parameters, what its
+   Python `__init__` declares: its inputs and outputs with load type, unit, mandatory flags and energy ports, its
+   default connections and default feeds, and, for an aggregator, its channels and published signals: one component's
+   entry of the constructed system (`tests/rust_references/constructed_system.py`). `hisim-component` gains the type
+   (moved from the wiring crate, which reads it today) and an associated function `Component::declare` (4fhq.72; one hy4
+   task per component, the constructed system of every golden setup the oracle).
+3. *Wire and plan* with the crates that exist: the planner, the wiring rules and the loop plan (4fhq.48–.50).
+4. *Build and run:* every component from its realized config, the parameters, its ports as wired and its declared
+   repository reads (D18, D20), in an order that prepares every publisher before its readers; then the engine of §4.7,
+   all components native. The output is every output's series in the order of `all_outputs` (4fhq.73).
+5. *Check:* a gate runs a golden setup in Python and from its realized record in Rust and compares every output's
+   series (D7's tolerance; bit-identical expected). This replaces mixed mode in the gates; mixed mode, the stand-ins
+   and the per-twin wheels then retire (4fhq.74, 4fhq.59). Results, KPIs and costs (4fhq.37) follow on top.
+
+**An authored file is realized in Rust (4fhq.36).** Groups, assemblies and imports expanded, presets and named
+constructors applied, sizing rules evaluated, the build rules that refuse a setup: the realized record Python writes,
+compared field by field for every golden setup. It comes second because it is the larger part (about 14 000 lines of
+`hisim/energy_system/` and `hisim/config/`) and the run of a realized record does not depend on it; RenoVisor's
+translator (4fhq.42) needs it.
+
 ## 5. What changes and what does not
 
 - Results: none. Python stays the definition (D2); a twin that differs is not accepted (D3).

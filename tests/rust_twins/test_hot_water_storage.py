@@ -57,7 +57,8 @@ def buffer_factory(
             heat_exchanger_is_present=heat_exchanger,
         ).resolve(SizingContext())
         parameters = SimulationParameters.one_day_only(2021, seconds_per_timestep)
-        return Buffer(my_simulation_parameters=parameters, config=config)
+        storage: SimpleHotWaterStorage = Buffer(my_simulation_parameters=parameters, config=config)
+        return storage
 
     return make
 

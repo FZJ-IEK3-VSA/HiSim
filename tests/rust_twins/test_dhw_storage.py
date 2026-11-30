@@ -55,7 +55,8 @@ def tank_factory(
             installation_location=location,
             heat_transfer_coefficient_in_watt_per_m2_per_kelvin=heat_transfer_coefficient,
         ).resolve(SizingContext())
-        return SimpleDHWStorage(SimulationParameters.one_day_only(2021, seconds_per_timestep), config)
+        storage: SimpleDHWStorage = SimpleDHWStorage(SimulationParameters.one_day_only(2021, seconds_per_timestep), config)
+        return storage
 
     return make
 

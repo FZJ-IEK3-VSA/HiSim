@@ -197,6 +197,7 @@ dependencies = [
 name = "hisim-generic-boiler"
 version = "0.1.0"
 dependencies = [
+ "hisim-hydronics",
  "hisim-twin",
  "serde_json",
 ]

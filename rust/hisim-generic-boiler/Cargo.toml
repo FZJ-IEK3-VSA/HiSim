@@ -10,6 +10,7 @@ name = "hisim_generic_boiler"
 
 [dependencies]
 hisim-twin = { path = "../hisim-twin" }
+hisim-hydronics = { path = "../hisim-hydronics" }
 # float_roundtrip: parse every hand-over float exactly; the feature unifies into hisim-twin when this wheel is built alone.
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
 

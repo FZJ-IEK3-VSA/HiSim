@@ -1,33 +1,26 @@
-//! HiSim's generic boiler `GenericBoiler` as a whole Rust component: not written yet.
+//! HiSim's generic boiler `GenericBoiler` as a whole plain Rust component.
 //!
-//! [`GenericBoilerTwin`] refuses every hand-over until the conversion replaces this crate's source, so the workspace and the
-//! Python module `hisim_rust_generic_boiler` build, and a run that asks for the twin fails at construction instead of
-//! running a step nobody wrote.
+//! [`GenericBoilerTwin`] implements [`hisim_twin::Twin`]. It derives its efficiency curve, burner band, circulation pump
+//! and burner times from the realized configuration and the run's parameters, then steps both water circuits, saves and
+//! restores the burner's memory. The hydronic water arithmetic comes from `hisim-hydronics`.
+//!
+//! One module per Python module the component uses:
+//! - [`generic_boiler`]: `hisim/components/generic_boiler.py`, the configuration, the sourced efficiency curves, the
+//!   burner, the burner times, the constructor and the step;
+//! - [`pumps`]: `hisim/subcomponents/pumps.py`, `ControllerLiftPump` and its water law;
+//! - [`part_load`]: `hisim/part_load.py`, `PartLoadCommand` and `PartLoadRule.validated_ratio`;
+//! - [`configuration`]: `hisim/components/configuration.py`, the five fuels' `PhysicsConfig` properties;
+//! - [`loadtypes`]: `hisim/loadtypes.py`, `LoadTypes` and `CalorificBasis.reported_for`;
+//! - [`ports`]: the input and output positions of `GenericBoiler.__init__`.
 
-use hisim_twin::{Handover, Outputs, Refusal, StateValue, Step, Twin};
+pub mod configuration;
+pub mod generic_boiler;
+pub mod loadtypes;
+pub mod part_load;
+pub mod ports;
+pub mod pumps;
 
-/// The generic boiler's twin, before the conversion: it refuses to be built.
-#[derive(Debug)]
-pub struct GenericBoilerTwin;
+#[cfg(test)]
+mod tests;
 
-impl Twin for GenericBoilerTwin {
-    fn from_handover(_handover: &Handover) -> Result<Self, Refusal> {
-        Err(Refusal::new("NotImplementedError", "the generic boiler's Rust twin is not written yet"))
-    }
-
-    fn simulate(&mut self, _step: Step, _inputs: &[f64], _outputs: &mut Outputs) -> Result<(), Refusal> {
-        Err(Refusal::new("NotImplementedError", "the generic boiler's Rust twin is not written yet"))
-    }
-
-    fn save_state(&mut self) {}
-
-    fn restore_state(&mut self) {}
-
-    fn get_state(&self) -> Vec<(String, StateValue)> {
-        Vec::new()
-    }
-
-    fn set_state(&mut self, _path: &str, _value: &StateValue) -> Result<(), Refusal> {
-        Ok(())
-    }
-}
+pub use generic_boiler::GenericBoilerTwin;

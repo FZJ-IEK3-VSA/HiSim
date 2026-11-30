@@ -22,7 +22,10 @@
 use hisim_hydronics::engine as hydronics;
 use hisim_twin::numbers::{fsum, py_float_repr};
 use hisim_twin::state::StateField;
-use hisim_twin::{Fields, Handover, InputPort, Memento, Outputs, Refusal, StateRecord, StateValue, Step, Twin};
+use hisim_twin::{
+    Fields, Handover, InputPort, Memento, Outputs, Refusal, StateRecord, StateValue, Step, Twin, WireEnum,
+    WireEnumMember,
+};
 
 use crate::loadtypes::InstallationLocation;
 use crate::ports::{EndOfStepWithoutCircuitOutputs, GeneratorInputs, StorageInputs, StorageOutputs};
@@ -91,22 +94,23 @@ pub enum PositionHotWaterStorageInSystemSetup {
     SeriesToHeatSource,
 }
 
-impl PositionHotWaterStorageInSystemSetup {
-    /// The position a realized configuration's wire spelling names.
-    ///
-    /// # Errors
-    /// A `ValueError` refusal naming the spelling if it names neither member, as `dataclasses_json` refuses an
-    /// unknown value of a `str` enum.
-    pub fn from_wire(name: &str) -> Result<Self, Refusal> {
-        match name {
-            PARALLEL_TO_HEAT_SOURCE => Ok(Self::ParallelToHeatSource),
-            SERIES_TO_HEAT_SOURCE => Ok(Self::SeriesToHeatSource),
-            other => {
-                Err(Refusal::value_error(format!("'{other}' is not a valid PositionHotWaterStorageInSystemSetup")))
+impl WireEnum for PositionHotWaterStorageInSystemSetup {
+    const PYTHON_NAME: &'static str = "PositionHotWaterStorageInSystemSetup";
+    const MEMBERS: &'static [Self] = &[Self::ParallelToHeatSource, Self::SeriesToHeatSource];
+
+    fn wire_member(self) -> WireEnumMember<Self> {
+        match self {
+            Self::ParallelToHeatSource => {
+                WireEnumMember::new(PARALLEL_TO_HEAT_SOURCE, PARALLEL_TO_HEAT_SOURCE, &[PARALLEL_TO_HEAT_SOURCE], self)
+            }
+            Self::SeriesToHeatSource => {
+                WireEnumMember::new(SERIES_TO_HEAT_SOURCE, SERIES_TO_HEAT_SOURCE, &[SERIES_TO_HEAT_SOURCE], self)
             }
         }
     }
+}
 
+impl PositionHotWaterStorageInSystemSetup {
     /// `SimpleHotWaterStorage.__init__`: whether the buffer stands parallel to its heat source.
     pub fn is_parallel(self) -> bool {
         matches!(self, Self::ParallelToHeatSource)
@@ -145,11 +149,10 @@ impl SimpleHotWaterStorageConfig {
             heat_transfer_coefficient_in_watt_per_m2_per_kelvin: fields
                 .f64_or_nan("heat_transfer_coefficient_in_watt_per_m2_per_kelvin")?,
             heat_exchanger_is_present: fields.bool("heat_exchanger_is_present")?,
-            position_hot_water_storage_in_system: PositionHotWaterStorageInSystemSetup::from_wire(
-                fields.str("position_hot_water_storage_in_system")?,
-            )?,
+            position_hot_water_storage_in_system: fields
+                .wire_enum::<PositionHotWaterStorageInSystemSetup>("position_hot_water_storage_in_system")?,
             volume_heating_water_storage_in_liter: fields.f64_or_nan("volume_heating_water_storage_in_liter")?,
-            installation_location: InstallationLocation::from_wire(fields.str("installation_location")?)?,
+            installation_location: fields.wire_enum::<InstallationLocation>("installation_location")?,
         })
     }
 }
@@ -667,7 +670,7 @@ impl Twin for HotWaterStorageTwin {
             runs_start_of_step_node,
             parallel,
             releases_into_heated_zone: config.installation_location.releases_into_heated_zone(),
-            state: Memento { current: initial.clone(), saved: initial },
+            state: Memento::from_initial_state(initial),
             mean_water_temperature_in_water_storage_in_celsius: INITIAL_TEMPERATURE_IN_CELSIUS,
             inputs,
             generator_inputs,
@@ -1304,10 +1307,6 @@ mod tests {
     /// configuration alone. The expected values are `component_from_handover`'s attributes, computed with Python.
     #[test]
     fn derived_constants_match_python_for_the_900_s_buffer() {
-        let example: Value = serde_json::from_str(EXAMPLE).expect("the example is JSON");
-        assert!(example["attributes"].as_object().expect("no attributes").is_empty());
-        assert!(example["state_types"].as_object().expect("no state kinds").is_empty());
-        assert!(example["state_paths"].as_array().expect("no state paths").is_empty());
         let (_, twin) = twin_from(EXAMPLE);
         assert_eq!(twin.seconds_per_timestep, 900.0);
         assert_eq!(twin.water_mass_in_storage_in_kg, 385.92768);
@@ -1384,38 +1383,6 @@ mod tests {
         assert_eq!(calculate_surface_area_of_storage(60.0), 0.8907943701227312);
         assert_eq!(calculate_surface_area_of_storage(1500.0), 7.616184731724446);
         assert_eq!(calculate_surface_area_of_storage(171.18), 1.7918926085840645);
-    }
-
-    /// A missing or mistyped configuration field must fail at construction, with its name, not default silently.
-    #[test]
-    fn a_missing_or_mistyped_configuration_field_is_refused() {
-        let refusal = refusal_edited(|value| {
-            value["config"].as_object_mut().expect("a config object").remove("volume_heating_water_storage_in_liter");
-        });
-        assert_eq!(refusal.class_name, "ValueError");
-        assert!(refusal.message.contains("volume_heating_water_storage_in_liter"), "{refusal}");
-
-        let refusal = refusal_edited(|value| {
-            value["config"]["heat_exchanger_is_present"] = json!("yes");
-        });
-        assert_eq!(refusal.class_name, "ValueError");
-        assert!(refusal.message.contains("heat_exchanger_is_present"), "{refusal}");
-    }
-
-    /// An enum's wire spelling Python's decoder does not know is a `ValueError`, not another position or location.
-    #[test]
-    fn unknown_enum_spellings_are_refused_as_value_errors() {
-        let refusal = refusal_edited(|value| {
-            value["config"]["installation_location"] = json!("cellar");
-        });
-        assert_eq!(refusal.class_name, "ValueError");
-        assert!(refusal.message.contains("cellar"), "{refusal}");
-
-        let refusal = refusal_edited(|value| {
-            value["config"]["position_hot_water_storage_in_system"] = json!("parallel_to_heat_source");
-        });
-        assert_eq!(refusal.class_name, "ValueError");
-        assert!(refusal.message.contains("parallel_to_heat_source"), "{refusal}");
     }
 
     /// A whole component needs the run's simulation parameters: the model switch and the safety check read them.

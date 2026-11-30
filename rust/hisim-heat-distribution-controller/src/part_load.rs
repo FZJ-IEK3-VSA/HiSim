@@ -11,8 +11,8 @@
 use hisim_twin::numbers::{py_float_repr, py_max, py_min};
 use hisim_twin::{Handover, InputPort, OutputPort, Outputs, Refusal, SimulationParameters};
 
-use crate::component::ComponentInput;
 use crate::ports::{PartLoadInputs, PartLoadOutputs};
+use hisim_twin::ComponentInput;
 
 /// The requested ratio of a device that does not run: nothing of the step.
 pub const NO_RUN_RATIO: f64 = 0.0;

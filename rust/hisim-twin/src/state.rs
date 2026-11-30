@@ -206,11 +206,21 @@ pub trait StateRecord: Sized + Clone {
     /// The fields and their kinds, in the dataclass's order.
     const FIELDS: &'static [(&'static str, Kind)];
 
-    /// The record the hand-over's attributes hold under `prefix` (`"state."`).
+    /// The record the hand-over's attributes hold under `prefix` (`"state."`), for a twin of the step.
+    ///
+    /// [`state_record!`](crate::state_record) implements this with a check against the hand-over's `state_types`.
+    /// A whole component derives its state from its configuration instead, through
+    /// [`Memento::from_initial_state`] or [`crate::ExplicitStateController::from_initial_state`]; the default is a
+    /// refusal so that such a component never reads the hand-over's prepared internals.
     ///
     /// # Errors
-    /// A `ValueError` refusal for the first field that is missing or does not fit its kind.
-    fn from_attributes(handover: &Handover, prefix: &str) -> Result<Self, Refusal>;
+    /// A `ValueError` refusal for the first field that is missing or does not fit its kind, or for a whole component
+    /// that has no prepared attributes to read.
+    fn from_attributes(_handover: &Handover, prefix: &str) -> Result<Self, Refusal> {
+        Err(Refusal::value_error(format!(
+            "A whole component derives its state from its configuration; it has no prepared attributes under {prefix}."
+        )))
+    }
 
     /// Append every field as `(prefix + name, value)`.
     fn push_entries(&self, prefix: &str, entries: &mut Vec<(String, StateValue)>);
@@ -288,7 +298,7 @@ impl<S: StateRecord> Memento<S> {
     /// The path prefix of the saved state in the snapshot.
     pub const SAVED_PREFIX: &'static str = "previous_state.";
 
-    /// The pair the hand-over's attributes hold under `state.` and `previous_state.`.
+    /// The pair the hand-over's attributes hold under `state.` and `previous_state.`, for a twin of the step.
     ///
     /// # Errors
     /// A `ValueError` refusal for the first field that is missing or does not fit its kind.
@@ -297,6 +307,16 @@ impl<S: StateRecord> Memento<S> {
             current: S::from_attributes(handover, Self::CURRENT_PREFIX)?,
             saved: S::from_attributes(handover, Self::SAVED_PREFIX)?,
         })
+    }
+
+    /// A component's `__init__` (`hisim/component.py`'s components, such as
+    /// `hisim/components/advanced_battery_bslib.py`'s `Battery.__init__`): both `self.state` and
+    /// `self.previous_state` start at the record its values set.
+    ///
+    /// For example, `HeatDistributionSystemState` starts at 21 °C and 0 W, and `BatteryState` at half charge. A whole
+    /// component's hand-over carries no `state_types`, so no prepared snapshot or kind check is involved.
+    pub fn from_initial_state(initial_state: S) -> Self {
+        Self { current: initial_state.clone(), saved: initial_state }
     }
 
     /// `i_save_state`: keep a copy of the state at the start of the timestep.
@@ -364,6 +384,33 @@ mod tests {
         assert_eq!(entries[0], ("state.time_on_heating".to_string(), StateValue::Int(900)));
         assert_eq!(entries[1], ("state.on_off_previous".to_string(), StateValue::Float(0.0)));
         assert_eq!(entries.len(), 6);
+    }
+
+    /// A whole component's initial state is held by both references, without the hand-over's state kinds.
+    #[test]
+    fn the_initial_state_fills_both_references() {
+        let initial =
+            Example { time_on_heating: 0, on_off_previous: 0.0, cumulative_thermal_energy_tot_in_watt_hour: 0.0 };
+        let mut memento = Memento::from_initial_state(initial.clone());
+        assert_eq!(memento.current, initial);
+        assert_eq!(memento.saved, initial);
+        memento.current.time_on_heating = 900;
+        assert_eq!(memento.saved.time_on_heating, 0);
+    }
+
+    /// A state record a whole component writes by hand never reads prepared attributes; the macro's reader stays.
+    #[test]
+    fn a_whole_components_state_record_needs_no_prepared_reader() {
+        crate::state_record! {
+            /// The initial state of a whole component.
+            struct Whole {
+                /// One float field.
+                temperature_in_celsius: f64,
+            }
+        }
+        let error = Whole::from_attributes(&example(), "state.").expect_err("no prepared attributes");
+        assert_eq!(error.class_name, "ValueError");
+        assert!(<Example as StateRecord>::from_attributes(&example(), "state.").is_ok(), "the macro keeps its reader");
     }
 
     /// set_state must follow Python's assignment: an int into a float field is fine, 0.5 into an int is not.

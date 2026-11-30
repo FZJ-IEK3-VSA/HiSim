@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
+use crate::enums::WireEnum;
 use crate::refusal::Refusal;
 use crate::simulation_parameters::SimulationParameters;
 use crate::state::Kind;
@@ -189,6 +190,25 @@ impl Fields {
         value.as_str().ok_or_else(|| wrong_type(key, "a string", value))
     }
 
+    /// A Python `str` enum's wire spelling, as `dataclasses_json` and `hisim/config/sizing.py` decode it.
+    ///
+    /// `E` implements [`WireEnum`] with the spellings Python's decoder accepts; a spelling that names no member is
+    /// refused with the Python `ValueError` of that decoder, naming the accepted ones. The reader has validated the
+    /// configuration before the hand-over was written, so this is a mapping, not another validation of the run.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal if the key is missing, is not a string, or names no member of `E`.
+    pub fn wire_enum<E: WireEnum>(&self, key: &str) -> Result<E, Refusal> {
+        let wire = self.str(key)?;
+        E::from_wire(wire).ok_or_else(|| {
+            Refusal::value_error(format!(
+                "The configuration's {key} is set to '{wire}', which names no member of {}; write one of {}.",
+                E::PYTHON_NAME,
+                E::accepted_wire_spellings()
+            ))
+        })
+    }
+
     /// A nested object, such as an extra of the hand-over.
     ///
     /// # Errors
@@ -255,6 +275,30 @@ mod tests {
         assert!(!handover.extra.contains("config"));
         assert_eq!(handover.state_types.get("state.time_on_heating"), Some(&Kind::Int));
         assert_eq!(handover.state_types.get("state.on_off_previous"), Some(&Kind::Float));
+    }
+
+    /// An enum's unknown wire spelling must fail at construction, naming every spelling Python accepts.
+    #[test]
+    fn an_unknown_wire_spelling_names_the_accepted_ones() {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        enum Example {
+            HeatedZone,
+        }
+        impl crate::enums::WireEnum for Example {
+            const PYTHON_NAME: &'static str = "InstallationLocation";
+            const MEMBERS: &'static [Self] = &[Self::HeatedZone];
+            fn wire_member(self) -> crate::enums::WireEnumMember<Self> {
+                crate::enums::WireEnumMember::new("HEATED_ZONE", "heated_zone", &["HEATED_ZONE", "heated_zone"], self)
+            }
+        }
+        let object = fields(r#"{"location": "cellar"}"#);
+        let error = object.wire_enum::<Example>("location").expect_err("not a member");
+        assert_eq!(error.class_name, "ValueError");
+        assert!(error.message.contains("cellar"), "{error}");
+        assert!(error.message.contains("HEATED_ZONE, heated_zone"), "{error}");
+        assert_eq!(object.wire_enum::<Example>("missing").expect_err("missing").class_name, "ValueError");
+        let named = fields(r#"{"location": "HEATED_ZONE"}"#);
+        assert_eq!(named.wire_enum::<Example>("location").expect("a member"), Example::HeatedZone);
     }
 
     /// A twin whose field kinds drift from Python's annotations must fail at construction.

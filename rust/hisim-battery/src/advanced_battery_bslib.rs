@@ -69,7 +69,7 @@ impl BatteryConfig {
             system_id: fields.str("system_id")?.to_string(),
             custom_battery_capacity_generic_in_kilowatt_hour: fields.f64_or_nan(CAPACITY_FIELD)?,
             custom_pv_inverter_power_generic_in_watt: fields.f64_or_nan(INVERTER_POWER_FIELD)?,
-            installation_location: InstallationLocation::from_wire(fields.str("installation_location")?)?,
+            installation_location: fields.wire_enum::<InstallationLocation>("installation_location")?,
         })
     }
 }
@@ -100,8 +100,8 @@ pub fn refuse_an_impossible_size(config: &BatteryConfig, component_name: &str) -
     Ok((capacity_in_kilowatt_hour, inverter_power_in_watt))
 }
 
-/// Python's `repr` of a plain string, as `of_battery` names a system id in its refusal.
-fn py_str_repr(text: &str) -> String {
+/// Python's `repr` of a plain string, as `of_battery` names a system id in its own refusal.
+fn quoted_system_id(text: &str) -> String {
     format!("'{}'", text.replace('\\', "\\\\").replace('\'', "\\'"))
 }
 
@@ -164,7 +164,7 @@ impl BslibChargingParameters {
             minimum_charging_power_in_watt: battery.parameters.p_ac2bat_min,
             recharge_threshold_state_of_charge: battery.parameters.soc_threshold,
         };
-        let system = py_str_repr(system_id);
+        let system = quoted_system_id(system_id);
         parameters.checked().map_err(|error| {
             Refusal::new(
                 &error.class_name,
@@ -190,13 +190,8 @@ hisim_twin::state_record! {
 }
 
 /// `Battery.__init__`'s `state` and `state.clone()` into `previous_state`, half charged and not blocked.
-///
-/// The shared crate has no initial-state constructor that does not read the hand-over's attributes, so a whole
-/// component builds the memento directly from the values Python's dataclass starts with.
 fn initial_memento() -> Memento<BatteryState> {
-    let current = BatteryState { state_of_charge: INITIAL_STATE_OF_CHARGE, recharging_is_blocked: false };
-    let saved = current.clone();
-    Memento { current, saved }
+    Memento::from_initial_state(BatteryState { state_of_charge: INITIAL_STATE_OF_CHARGE, recharging_is_blocked: false })
 }
 
 /// The keyword-only arguments of `Battery.maximum_charging_power_in_watt`.
@@ -661,34 +656,14 @@ mod tests {
         assert_eq!(refuse_an_impossible_size(&config(10.0, 5000.0), "Battery").expect("a valid size"), (10.0, 5000.0));
     }
 
-    /// A configuration field that is missing, of the wrong type, null (a NaN), or an unknown enum spelling is
-    /// refused as a `ValueError`; no generic decoding of strings into floats is repeated here.
+    /// A whole component needs the run's parameters; that is part of its interface, not a prepared internal.
     #[test]
-    fn unrealized_or_missing_configuration_fields_are_refused() {
-        let nan = error_edited(|value| value["config"][CAPACITY_FIELD] = json!(null));
-        assert_eq!(nan.class_name, "ValueError");
-        assert!(nan.message.contains(CAPACITY_FIELD), "{nan}");
-        let text = error_edited(|value| value["config"][CAPACITY_FIELD] = json!("10.0"));
-        assert_eq!(text.class_name, "ValueError");
-        assert!(text.message.contains(CAPACITY_FIELD), "{text}");
-        let missing = error_edited(|value| {
-            value["config"].as_object_mut().expect("a config object").remove("system_id");
-        });
-        assert_eq!(missing.class_name, "ValueError");
-        assert!(missing.message.contains("system_id"), "{missing}");
-        let location = error_edited(|value| value["config"]["installation_location"] = json!("cellar"));
-        assert_eq!(location.class_name, "ValueError");
-        assert!(location.message.contains("cellar"), "{location}");
-        let system_type = error_edited(|value| value["config"]["system_id"] = json!(7));
-        assert_eq!(system_type.class_name, "ValueError");
-        assert!(system_type.message.contains("system_id"), "{system_type}");
-        let location_type = error_edited(|value| value["config"]["installation_location"] = json!(false));
-        assert_eq!(location_type.class_name, "ValueError");
-        let no_parameters = error_edited(|value| {
+    fn a_handover_without_simulation_parameters_is_refused() {
+        let refusal = error_edited(|value| {
             value.as_object_mut().expect("a hand-over object").remove("simulation_parameters");
         });
-        assert_eq!(no_parameters.class_name, "ValueError");
-        assert!(no_parameters.message.contains("simulation_parameters"), "{no_parameters}");
+        assert_eq!(refusal.class_name, "ValueError");
+        assert!(refusal.message.contains("simulation_parameters"), "{refusal}");
     }
 
     /// `load_parameters` refuses an unknown system, and `of_battery` refuses every database row whose charging

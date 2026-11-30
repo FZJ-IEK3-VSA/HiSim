@@ -6,7 +6,7 @@
 //! that emitter's design temperature difference. The heating curve itself and its supply-temperature law belong to
 //! another component and are not mirrored here.
 
-use hisim_twin::Refusal;
+use hisim_twin::{WireEnum, WireEnumMember};
 
 /// `EmitterDesign.for_type`: a floor heating's maximal supply temperature on the design day, in °C.
 const FLOORHEATING_SUPPLY_IN_CELSIUS: f64 = 35.0;
@@ -40,27 +40,28 @@ pub enum HeatDistributionSystemType {
     LowTemperatureRadiator,
 }
 
-impl HeatDistributionSystemType {
-    /// `HeatDistributionSystemType(value)`: the member a resolved configuration's wire spelling names.
-    ///
-    /// # Errors
-    /// A `ValueError` refusal for a name the enum has no member of, as Python's enum constructor raises.
-    pub fn from_wire(name: &str) -> Result<Self, Refusal> {
-        match name {
-            "RADIATOR" => Ok(Self::Radiator),
-            "FLOORHEATING" => Ok(Self::Floorheating),
-            "LOW_TEMPERATURE_RADIATOR" => Ok(Self::LowTemperatureRadiator),
-            _ => Err(Refusal::value_error(format!("'{name}' is not a valid HeatDistributionSystemType"))),
+impl WireEnum for HeatDistributionSystemType {
+    const PYTHON_NAME: &'static str = "HeatDistributionSystemType";
+    const MEMBERS: &'static [Self] = &[Self::Radiator, Self::Floorheating, Self::LowTemperatureRadiator];
+
+    fn wire_member(self) -> WireEnumMember<Self> {
+        match self {
+            Self::Radiator => WireEnumMember::new("RADIATOR", "RADIATOR", &["RADIATOR"], self),
+            Self::Floorheating => WireEnumMember::new("FLOORHEATING", "FLOORHEATING", &["FLOORHEATING"], self),
+            Self::LowTemperatureRadiator => WireEnumMember::new(
+                "LOW_TEMPERATURE_RADIATOR",
+                "LOW_TEMPERATURE_RADIATOR",
+                &["LOW_TEMPERATURE_RADIATOR"],
+                self,
+            ),
         }
     }
+}
 
-    /// The member's serialized value, its name in the configuration.
+impl HeatDistributionSystemType {
+    /// `HeatDistributionSystemType.value`: the member's serialized spelling in a configuration.
     pub fn value(self) -> &'static str {
-        match self {
-            Self::Radiator => "RADIATOR",
-            Self::Floorheating => "FLOORHEATING",
-            Self::LowTemperatureRadiator => "LOW_TEMPERATURE_RADIATOR",
-        }
+        self.python_value()
     }
 }
 

@@ -7,7 +7,7 @@
 //!
 //! The state record declares the kinds of Python's `NamedTuple` and `HotWaterPriorityTimer` fields itself; no
 //! prepared snapshot crosses the boundary. The lifecycle (`i_simulate`, `i_save_state`, `i_restore_state`) lives in
-//! [`crate::explicit_state_controller`], the priority limit and its configuration check in
+//! [`hisim_twin::explicit_state_controller`], the priority limit and its configuration check in
 //! [`crate::dual_circuit_system`]. The wiring, the KPI and the cost code stay Python; the ports are bound as wired.
 //!
 //! Every expression keeps Python's order of operations, in particular
@@ -15,13 +15,14 @@
 
 use hisim_twin::numbers::py_float_repr;
 use hisim_twin::state::StateField;
-use hisim_twin::{Handover, Kind, Outputs, Refusal, StateRecord, StateValue, Step, Twin};
+use hisim_twin::{
+    Controller, ExplicitStateController, Handover, Kind, Outputs, Refusal, StateRecord, StateValue, Step, Twin,
+};
 use serde_json::Value;
 
 use crate::dual_circuit_system::{
     HotWaterPriorityLimit, HotWaterPriorityTimer, PriorityLimitRequest, PriorityTimesRequest,
 };
-use crate::explicit_state_controller::{ControllerLogic, ExplicitStateController};
 use crate::ports::{ControllerDhwInputs, ControllerDhwOutputs};
 
 /// The prefix of the timer's three fields inside the controller's state record.
@@ -172,18 +173,6 @@ impl StateRecord for HeatPumpDhwControllerState {
         ("charge_without_raise", Kind::Int),
     ];
 
-    /// The whole component builds this record from its configuration, never from a prepared snapshot.
-    ///
-    /// # Errors
-    /// Always a `ValueError` refusal: [`StateRecord`] keeps this method for twins of the step, but a whole
-    /// component's hand-over carries no initial state values to read.
-    fn from_attributes(_handover: &Handover, _prefix: &str) -> Result<Self, Refusal> {
-        Err(Refusal::value_error(
-            "A whole hot-water controller derives its state from its configuration; it never reads a prepared \
-             snapshot.",
-        ))
-    }
-
     fn push_entries(&self, prefix: &str, entries: &mut Vec<(String, StateValue)>) {
         entries.push((format!("{prefix}charge"), self.charge.to_state_value()));
         entries.push((format!("{prefix}commanded_charge"), self.commanded_charge.to_state_value()));
@@ -263,17 +252,6 @@ impl HeatPumpDhwController {
     /// `i_prepare_simulation`: Python's preparation is `pass`, so nothing follows the construction.
     pub fn i_prepare_simulation(&self) {}
 
-    /// `initial_state`: no charge, an idle priority timer and `t_max` as the set temperature, in °C.
-    pub fn initial_state(&self) -> HeatPumpDhwControllerState {
-        HeatPumpDhwControllerState {
-            charge: HeatPumpDhwState::Off,
-            commanded_charge: HeatPumpDhwState::Off,
-            hot_water_priority_timer: HotWaterPriorityTimer::idle(),
-            supply_temperature_set_for_dhw_in_celsius: self.config.t_max_dhw_storage_in_celsius,
-            charge_without_raise: HeatPumpDhwState::Off,
-        }
-    }
-
     /// Return the hot-water state after one decision on the tank's start-of-step temperature.
     ///
     /// The transitions are applied in Python's order, the last that applies winning: below `t_min` ON; at or above
@@ -299,8 +277,21 @@ impl HeatPumpDhwController {
     }
 }
 
-impl ControllerLogic<HeatPumpDhwControllerState> for HeatPumpDhwController {
-    fn decide(&self, _step: Step, inputs: &[f64], state: &HeatPumpDhwControllerState) -> HeatPumpDhwControllerState {
+impl Controller for HeatPumpDhwController {
+    type State = HeatPumpDhwControllerState;
+
+    /// `initial_state`: no charge, an idle priority timer and `t_max` as the set temperature, in °C.
+    fn initial_state(&self) -> Self::State {
+        Self::State {
+            charge: HeatPumpDhwState::Off,
+            commanded_charge: HeatPumpDhwState::Off,
+            hot_water_priority_timer: HotWaterPriorityTimer::idle(),
+            supply_temperature_set_for_dhw_in_celsius: self.config.t_max_dhw_storage_in_celsius,
+            charge_without_raise: HeatPumpDhwState::Off,
+        }
+    }
+
+    fn decide(&self, _step: Step, inputs: &[f64], state: &Self::State) -> Result<Self::State, Refusal> {
         let raise_in_kelvin = self.inputs.storage_temperature_modifier.value(inputs);
         let storage_temperature_in_celsius = self.inputs.water_temperature_input.value(inputs);
         let charge = Self::next_state(&NextStateRequest {
@@ -327,16 +318,16 @@ impl ControllerLogic<HeatPumpDhwControllerState> for HeatPumpDhwController {
             space_heating_interval_in_seconds: self.config.space_heating_interval_after_hot_water_priority_in_seconds,
             seconds_per_timestep: self.seconds_per_timestep,
         });
-        HeatPumpDhwControllerState {
+        Ok(Self::State {
             charge,
             commanded_charge: if charges { charge } else { HeatPumpDhwState::Off },
             hot_water_priority_timer: timer,
             supply_temperature_set_for_dhw_in_celsius: self.config.t_max_dhw_storage_in_celsius + raise_in_kelvin,
             charge_without_raise,
-        }
+        })
     }
 
-    fn publish(&self, outputs: &mut Outputs, state: &HeatPumpDhwControllerState) {
+    fn publish(&self, _inputs: &[f64], outputs: &mut Outputs, state: &Self::State) -> Result<(), Refusal> {
         outputs.set(self.outputs.state_dhw, state.commanded_charge.value());
         outputs.set(
             self.outputs.supply_temperature_set_for_dhw_in_celsius,
@@ -345,6 +336,7 @@ impl ControllerLogic<HeatPumpDhwControllerState> for HeatPumpDhwController {
         let charges_on_its_own =
             state.commanded_charge == HeatPumpDhwState::On && state.charge_without_raise == HeatPumpDhwState::On;
         outputs.set(self.outputs.charges_without_raise, if charges_on_its_own { 1.0 } else { 0.0 });
+        Ok(())
     }
 }
 
@@ -364,13 +356,12 @@ impl Twin for HeatPumpControllerDhwTwin {
         controller.i_prepare_simulation();
         // `ExplicitStateController.__init__` points both references at the record `initial_state` derives from
         // `t_max`; `i_prepare_simulation` changes neither.
-        let state = ExplicitStateController::new(controller.initial_state());
+        let state = ExplicitStateController::from_initial_state(controller.initial_state());
         Ok(Self { controller, state })
     }
 
     fn simulate(&mut self, step: Step, inputs: &[f64], outputs: &mut Outputs) -> Result<(), Refusal> {
-        self.state.i_simulate(&self.controller, step, inputs, outputs);
-        Ok(())
+        self.state.i_simulate(&self.controller, step, inputs, outputs)
     }
 
     fn save_state(&mut self) {
@@ -635,13 +626,13 @@ mod tests {
         let mut state = twin.controller.initial_state();
         state.commanded_charge = HeatPumpDhwState::On;
         state.supply_temperature_set_for_dhw_in_celsius = 65.0;
-        twin.controller.publish(&mut outputs, &state);
+        twin.controller.publish(&[], &mut outputs, &state).expect("publishes");
         assert_eq!(outputs.values(), &[Some(2.0), Some(65.0), Some(0.0)]);
         state.charge_without_raise = HeatPumpDhwState::On;
-        twin.controller.publish(&mut outputs, &state);
+        twin.controller.publish(&[], &mut outputs, &state).expect("publishes");
         assert_eq!(outputs.values(), &[Some(2.0), Some(65.0), Some(1.0)]);
         state.commanded_charge = HeatPumpDhwState::Off;
-        twin.controller.publish(&mut outputs, &state);
+        twin.controller.publish(&[], &mut outputs, &state).expect("publishes");
         assert_eq!(outputs.values(), &[Some(0.0), Some(65.0), Some(0.0)]);
     }
 
@@ -826,27 +817,5 @@ mod tests {
         )
         .is_ok());
         assert!(twin_from_example(&[], 60).is_ok());
-    }
-
-    /// A missing configuration field fails at construction instead of gaining a default Python does not use here.
-    #[test]
-    fn a_missing_configuration_field_is_refused() {
-        let mut value: Value =
-            serde_json::from_str(include_str!("../tests/handover_example.json")).expect("the example parses as JSON");
-        value["config"].as_object_mut().expect("a configuration object").remove("t_min_dhw_storage_in_celsius");
-        let handover = Handover::parse(&value.to_string()).expect("the hand-over parses");
-        let refusal = HeatPumpControllerDhwTwin::from_handover(&handover).expect_err("a missing configuration field");
-        assert_eq!(refusal.class_name, "ValueError");
-        assert!(refusal.message.contains("t_min_dhw_storage_in_celsius"), "{refusal}");
-    }
-
-    /// The state record is built from the configuration; the trait's snapshot reader is a refusal, not a read.
-    #[test]
-    fn the_state_record_does_not_read_a_prepared_snapshot() {
-        let handover = handover_from_example(&[], 900);
-        let refusal = <HeatPumpDhwControllerState as StateRecord>::from_attributes(&handover, "state_at_step_start.")
-            .expect_err("a whole component has no prepared state");
-        assert_eq!(refusal.class_name, "ValueError");
-        assert!(refusal.message.contains("configuration"), "{refusal}");
     }
 }

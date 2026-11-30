@@ -270,32 +270,10 @@ fn assert_refusal(change: impl FnOnce(&mut Value), class_name: &str, text: &str)
     assert!(refusal.message.contains(text), "{refusal}");
 }
 
-/// Every way the component's constructor declines an interface keeps the exception class Python raises there: a
-/// missing, mistyped or unknown configuration field, missing simulation parameters or a missing required port.
+/// The interface a whole component is built from must carry its parameters and declare its ports; the emitter's
+/// zero design lift is the one configuration value the component itself refuses.
 #[test]
-fn every_configuration_refusal_keeps_pythons_exception_class() {
-    for field in ["heating_system", "heating_load_of_building_in_watt", "cooling_enabled"] {
-        assert_refusal(
-            |handover| {
-                handover["config"].as_object_mut().expect("config").remove(field);
-            },
-            "ValueError",
-            field,
-        );
-    }
-    assert_refusal(
-        |handover| handover["config"]["heating_system"] = json!("UNDERFLOOR"),
-        "ValueError",
-        "'UNDERFLOOR' is not a valid HeatDistributionSystemType",
-    );
-    assert_refusal(|handover| handover["config"]["heating_system"] = json!(1), "ValueError", "heating_system");
-    assert_refusal(|handover| handover["config"]["heating_system"] = json!(null), "ValueError", "heating_system");
-    assert_refusal(
-        |handover| handover["config"]["heating_load_of_building_in_watt"] = json!("7780.75"),
-        "ValueError",
-        "heating_load_of_building_in_watt",
-    );
-    assert_refusal(|handover| handover["config"]["cooling_enabled"] = json!("false"), "ValueError", "cooling_enabled");
+fn the_interface_and_the_components_own_refusal_keep_pythons_exception_class() {
     assert_refusal(
         |handover| {
             handover.as_object_mut().expect("hand-over").remove("simulation_parameters");
@@ -303,17 +281,6 @@ fn every_configuration_refusal_keeps_pythons_exception_class() {
         "ValueError",
         "no simulation_parameters",
     );
-    assert_refusal(
-        |handover| {
-            handover["simulation_parameters"].as_object_mut().expect("parameters").remove("part_load_above_seconds");
-        },
-        "ValueError",
-        "part_load_above_seconds",
-    );
-    let bad_threshold = changed_value(|handover| {
-        handover["simulation_parameters"]["part_load_above_seconds"] = json!("600");
-    });
-    assert_eq!(twin_from(&bad_threshold).expect_err("a mistyped threshold").class_name, "ValueError");
     assert_refusal(
         |handover| handover["connected_inputs"] = json!([true, true, true, true, true]),
         "ValueError",

@@ -12,14 +12,13 @@
 //! One module per Python module the component uses:
 //! - [`heat_distribution_system`]: `hisim/components/heat_distribution_system.py`, `HeatDistributionConfig`,
 //!   `__init__`, `build`, the step, the state record, the position enum and the two heat-exchange functions;
-//! - [`config_base`]: `hisim/config/base.py`, the `ComponentID` that names the component;
 //! - [`configuration`]: `hisim/components/configuration.py`, `PhysicsConfig` for water's properties;
 //! - [`heating_curve`]: `hisim/components/heating_curve.py`, `HeatDistributionSystemType`;
+//! - `hisim_twin::Fields`: the realized configuration's typed reader and its enum wire decoder;
 //! - [`part_load`]: `hisim/part_load.py`, `PartLoadCommand.requested_ratio`, `publish_actual_ratio` and
 //!   `PartLoadRule.validated_ratio`;
 //! - [`ports`]: the component's inputs and outputs, bound to their positions once.
 
-pub mod config_base;
 pub mod configuration;
 pub mod heat_distribution_system;
 pub mod heating_curve;

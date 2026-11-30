@@ -13,10 +13,16 @@
 //! - [`numbers`]: Python's and numpy's arithmetic where it differs from the obvious Rust (`round`, `min`, `max`,
 //!   `math.fsum`, `np.interp`, a float's `repr`);
 //! - [`refusal`]: the error a step raises, named by the Python exception class it stands for.
-//! - [`simulation_parameters`]: the run's parameters a whole component is built with, `hisim/simulationparameters.py`.
+//! - [`simulation_parameters`]: the run's parameters a whole component is built with, `hisim/simulationparameters.py`;
+//! - [`enums`]: a Python `str` enum's wire spellings, member names and values in a realized configuration;
+//! - [`explicit_state_controller`]: `hisim/explicit_state_controller.py`, a controller's two references to one state;
+//! - [`component`]: `hisim/component.py`, an input's `ComponentInput.fullname`.
 //!
 //! No crate under `rust/` but the PyO3 ones depends on pyo3: a twin cannot call into Python.
 
+pub mod component;
+pub mod enums;
+pub mod explicit_state_controller;
 pub mod handover;
 pub mod numbers;
 pub mod ports;
@@ -24,6 +30,9 @@ pub mod refusal;
 pub mod simulation_parameters;
 pub mod state;
 
+pub use component::ComponentInput;
+pub use enums::{WireEnum, WireEnumMember};
+pub use explicit_state_controller::{Controller, ExplicitStateController};
 pub use handover::{Fields, Handover};
 pub use ports::{InputPort, OutputPort, Outputs};
 pub use refusal::Refusal;

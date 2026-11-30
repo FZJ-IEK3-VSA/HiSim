@@ -11,8 +11,8 @@
 //!
 //! - [`controller_dhw`]: `hisim/components/more_advanced_heat_pump/controller_dhw.py`, the configuration and its
 //!   checks, `__init__`, `initial_state`, the state record, the hysteresis (`next_state`), `decide` and `publish`;
-//! - [`explicit_state_controller`]: `hisim/explicit_state_controller.py`, the base class that owns `i_simulate`,
-//!   `i_save_state`, `i_restore_state` and the publishing of a forced pass;
+//! - `hisim_twin::explicit_state_controller`: `hisim/explicit_state_controller.py`, the base class that owns
+//!   `i_simulate`, `i_save_state`, `i_restore_state` and the publishing of a forced pass;
 //! - [`dual_circuit_system`]: `hisim/components/dual_circuit_system.py`, `HotWaterPriorityTimer`,
 //!   `HotWaterPriorityLimit.decide` and `HotWaterPriorityLimit.require_valid_times`;
 //! - [`ports`]: the component's inputs and outputs, bound once from the hand-over.
@@ -23,7 +23,6 @@
 
 pub mod controller_dhw;
 pub mod dual_circuit_system;
-pub mod explicit_state_controller;
 pub mod ports;
 
 pub use controller_dhw::HeatPumpControllerDhwTwin;

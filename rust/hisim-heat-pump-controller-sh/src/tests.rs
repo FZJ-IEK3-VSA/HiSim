@@ -3,7 +3,7 @@
 //! part-load rule, PV mode's outcomes and refusals, the cooling condition and a forced pass.
 
 use hisim_twin::numbers::{py_max, py_min};
-use hisim_twin::{Handover, Kind, Outputs, StateRecord, StateValue, Step, Twin};
+use hisim_twin::{Controller, Handover, Kind, Outputs, StateRecord, StateValue, Step, Twin, WireEnum};
 use serde_json::{json, Value};
 
 use crate::controller_space_heating::{
@@ -11,7 +11,6 @@ use crate::controller_space_heating::{
     HeatPumpSpaceHeatingMode, HeatingBand, HeatingDue, PvModeRatios, SpaceHeatingController,
     SpaceHeatingControllerConfig, SummerMode, SwitchTemperatures,
 };
-use crate::explicit_state_controller::Controller;
 use crate::heating_curve::HeatDistributionSystemType;
 use crate::part_load::{PartLoadRule, RaisingRatio, StartOfStepPartLoadControl, StartOfStepPartLoadRule};
 
@@ -592,7 +591,7 @@ fn mode_two_refuses_every_emitter_but_floor_heating() {
             "<HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR: 'LOW_TEMPERATURE_RADIATOR'>",
         ),
     ];
-    for (emitter, python_repr) in cases {
+    for (emitter, enum_member_repr) in cases {
         let handover = whole_handover(&[("mode", json!(2)), ("heat_distribution_system_type", json!(emitter))], 900);
         let refusal = HeatPumpControllerShTwin::from_handover(&handover).expect_err("an emitter that cannot cool");
         assert_eq!(refusal.class_name, "ValueError", "{emitter}");
@@ -600,7 +599,7 @@ fn mode_two_refuses_every_emitter_but_floor_heating() {
             refusal.message,
             format!(
                 "MoreAdvancedHeatPumpHPLibControllerSH: the space-heating controller's mode 2 cools through the \
-                 emitter, which only floor heating can do, but the emitter is {python_repr}."
+                 emitter, which only floor heating can do, but the emitter is {enum_member_repr}."
             ),
             "{emitter}"
         );
@@ -621,9 +620,9 @@ fn the_build_checks_accept_their_boundaries() {
     assert!(HeatPumpControllerShTwin::from_handover(&any_weather).is_ok());
 }
 
-/// The three wire names map to the enum members, and any other name is refused with a `ValueError`.
+/// The three wire names map to the enum members and the Python `repr` `build()` writes in its own refusal.
 #[test]
-fn every_emitter_wire_name_maps_to_its_member_and_others_are_refused() {
+fn every_emitter_wire_name_maps_to_its_member() {
     let cases = [
         ("RADIATOR", HeatDistributionSystemType::Radiator, "<HeatDistributionSystemType.RADIATOR: 'RADIATOR'>"),
         (
@@ -637,34 +636,16 @@ fn every_emitter_wire_name_maps_to_its_member_and_others_are_refused() {
             "<HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR: 'LOW_TEMPERATURE_RADIATOR'>",
         ),
     ];
-    for (name, member, python_repr) in cases {
+    for (name, member, enum_member_repr) in cases {
         let mapped = HeatDistributionSystemType::from_wire(name).expect("a member");
         assert_eq!(mapped, member, "{name}");
-        assert_eq!(mapped.python_repr(), python_repr, "{name}");
-    }
-    for name in ["FLOOR", "AUTO", ""] {
-        let handover = whole_handover(&[("heat_distribution_system_type", json!(name))], 900);
-        let refusal = HeatPumpControllerShTwin::from_handover(&handover).expect_err("an unknown emitter");
-        assert_eq!(refusal.class_name, "ValueError", "{name}");
-        assert!(refusal.message.contains("names no member of HeatDistributionSystemType"), "{refusal}");
+        assert_eq!(mapped.enum_member_repr(), enum_member_repr, "{name}");
     }
 }
 
-/// A missing field, a mistyped field, absent simulation parameters or a missing port fails at construction.
+/// A whole component needs the run's parameters and its declared ports; neither is an internal of Python's component.
 #[test]
-fn missing_or_mistyped_interface_values_are_refused() {
-    let missing_field = changed_handover(|value| {
-        assert!(value["config"].as_object_mut().expect("a configuration object").remove("mode").is_some());
-    });
-    let refusal = HeatPumpControllerShTwin::from_handover(&missing_field).expect_err("a missing field");
-    assert_eq!(refusal.class_name, "ValueError");
-    assert!(refusal.message.contains("mode"), "{refusal}");
-
-    let mistyped = whole_handover(&[("upper_temperature_offset_for_state_conditions_in_celsius", json!("5.0"))], 900);
-    let refusal = HeatPumpControllerShTwin::from_handover(&mistyped).expect_err("a string for a float field");
-    assert_eq!(refusal.class_name, "ValueError");
-    assert!(refusal.message.contains("upper_temperature_offset_for_state_conditions_in_celsius"), "{refusal}");
-
+fn absent_parameters_or_a_missing_port_are_refused() {
     let no_parameters = changed_handover(|value| {
         assert!(value.as_object_mut().expect("an object").remove("simulation_parameters").is_some());
     });
@@ -704,14 +685,4 @@ fn the_state_record_declares_pythons_kinds() {
         let kind = declared.iter().find(|(field, _)| *field == name).map(|(_, kind)| *kind).expect("a declared field");
         assert_eq!(value.kind(), kind, "{path}");
     }
-}
-
-/// A whole component builds both state references from `initial_state`, never from a prepared snapshot.
-#[test]
-fn the_state_record_refuses_the_prepared_snapshot_reader() {
-    let refusal =
-        <HeatPumpSpaceHeatingControllerState as StateRecord>::from_attributes(&example(), "state_at_step_start.")
-            .expect_err("a whole component has no prepared state");
-    assert_eq!(refusal.class_name, "ValueError");
-    assert!(refusal.message.contains("configuration"), "{refusal}");
 }

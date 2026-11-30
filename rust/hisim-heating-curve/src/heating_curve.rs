@@ -70,7 +70,7 @@ impl EmitterDesign {
     /// The values are the ones of the hplib heating-system table Python's match uses: floor heating 35/28 °C with
     /// exponent 1.1, low-temperature radiators 55/45 °C with 1.2, radiators 70/55 °C with 1.3. Rust's enum is
     /// closed, so Python's `assert_never` branch has no counterpart; an unknown wire name is refused as a
-    /// `ValueError` by [`HeatDistributionSystemType::from_wire`].
+    /// `ValueError` by [`Fields::wire_enum`](hisim_twin::Fields::wire_enum).
     pub fn for_type(heat_distribution_system_type: HeatDistributionSystemType) -> Self {
         match heat_distribution_system_type {
             HeatDistributionSystemType::FloorHeating => Self {
@@ -281,7 +281,7 @@ impl HeatingCurveTwin {
 impl Twin for HeatingCurveTwin {
     fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
         let my_simulation_parameters = handover.parameters()?.clone();
-        let config = HeatingCurveControllerConfig::from_fields(&handover.config, &handover.component_name)?;
+        let config = HeatingCurveControllerConfig::from_fields(&handover.config)?;
         let emitter_design = EmitterDesign::for_type(config.heat_distribution_system_type);
         let heating_reference_temperature_in_celsius = config.heating_reference_temperature_in_celsius;
         let room_set_temperature_in_celsius = config.set_heating_temperature_for_building_in_celsius;

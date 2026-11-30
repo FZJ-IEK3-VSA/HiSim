@@ -1,8 +1,9 @@
 //! `hisim/components/heating_curve.py`: `HeatDistributionSystemType`, the emitter type in `HeatDistributionConfig`.
 //!
-//! The distribution system's step uses none of the emitter's design point; `HeatDistributionConfig.from_dict` still
-//! decodes and validates the type, and `Component.__init__` refuses a configuration that leaves it `AUTO`. Only the
-//! three member names are mirrored here, so the configuration parser can refuse a name Python's enum has no member of.
+//! The distribution system's step uses none of the emitter's design point; the realized configuration carries one of
+//! the three member names, which `hisim_twin::Fields::wire_enum` maps to this Rust enum.
+
+use hisim_twin::{WireEnum, WireEnumMember};
 
 /// `HeatDistributionSystemType`: the emitter whose design point the heating curve is drawn for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -15,17 +16,20 @@ pub enum HeatDistributionSystemType {
     LowTemperatureRadiator,
 }
 
-impl HeatDistributionSystemType {
-    /// `HeatDistributionSystemType(value)`: the member whose name a resolved configuration spells out.
-    ///
-    /// `AUTO` is the sizable field's sentinel, not a member: the configuration parser handles it before it calls
-    /// this method, and `Component.__init__` refuses it as an unresolved field.
-    pub fn from_name(name: &str) -> Option<Self> {
-        match name {
-            "RADIATOR" => Some(Self::Radiator),
-            "FLOORHEATING" => Some(Self::Floorheating),
-            "LOW_TEMPERATURE_RADIATOR" => Some(Self::LowTemperatureRadiator),
-            _ => None,
+impl WireEnum for HeatDistributionSystemType {
+    const PYTHON_NAME: &'static str = "HeatDistributionSystemType";
+    const MEMBERS: &'static [Self] = &[Self::Radiator, Self::Floorheating, Self::LowTemperatureRadiator];
+
+    fn wire_member(self) -> WireEnumMember<Self> {
+        match self {
+            Self::Radiator => WireEnumMember::new("RADIATOR", "RADIATOR", &["RADIATOR"], self),
+            Self::Floorheating => WireEnumMember::new("FLOORHEATING", "FLOORHEATING", &["FLOORHEATING"], self),
+            Self::LowTemperatureRadiator => WireEnumMember::new(
+                "LOW_TEMPERATURE_RADIATOR",
+                "LOW_TEMPERATURE_RADIATOR",
+                &["LOW_TEMPERATURE_RADIATOR"],
+                self,
+            ),
         }
     }
 }

@@ -20,9 +20,9 @@ use hisim_hydronics::engine::NodeStep;
 use hisim_twin::numbers::{py_float_repr, py_max, py_min};
 use hisim_twin::{Fields, Handover, InputPort, Memento, Outputs, Refusal, StateRecord, StateValue, Step, Twin};
 
+use crate::configuration;
 use crate::loadtypes::InstallationLocation;
 use crate::ports::{DhwStorageInputs, DhwStorageOutputs};
-use crate::{configuration, simulationparameters, sizing};
 
 /// `SimpleDHWStorage.TAP_SOLVE_TOLERANCE_IN_KELVIN`: the tap solve's largest accepted residual, in K.
 pub const TAP_SOLVE_TOLERANCE_IN_KELVIN: f64 = 1e-10;
@@ -32,9 +32,6 @@ pub const TAP_SOLVE_MAXIMUM_ITERATIONS: usize = 200;
 
 /// `SimpleDHWStorage.INITIAL_TEMPERATURE_IN_CELSIUS`: the tank's temperature before its first step, in °C.
 pub const INITIAL_TEMPERATURE_IN_CELSIUS: f64 = 50.0;
-
-/// `SimpleDHWStorageConfig.heat_transfer_coefficient_in_watt_per_m2_per_kelvin`'s dataclass default, in W/(m² K).
-pub const DEFAULT_HEAT_TRANSFER_COEFFICIENT_IN_WATT_PER_M2_PER_KELVIN: f64 = 0.36;
 
 /// `SimpleWaterStorage.IndoorAirTemperatureInCelsius`: the building's air temperature at the start of the step.
 pub const INDOOR_AIR_TEMPERATURE_IN_CELSIUS: &str = "IndoorAirTemperatureInCelsius";
@@ -390,59 +387,20 @@ pub struct SimpleDHWStorageConfig {
     pub installation_location: InstallationLocation,
 }
 
-/// `SimpleDHWStorageConfig.from_dict`: the same three fields on the wire, with the two sizable ones still possibly
-/// `AUTO` (`Sizable[float]` and `Sizable[InstallationLocation]`).
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct DecodedConfig {
-    /// The non-sized float field, in W/(m² K).
-    heat_transfer_coefficient_in_watt_per_m2_per_kelvin: f64,
-    /// The volume in l, or `None` while it still needs sizing.
-    volume_heating_water_storage_in_liter: Option<f64>,
-    /// The installation location, or `None` while it still needs sizing.
-    installation_location: Option<InstallationLocation>,
-}
-
-impl DecodedConfig {
-    /// `SimpleDHWStorageConfig.from_dict`: decode the three fields in the dataclass's order.
+impl SimpleDHWStorageConfig {
+    /// Read the realized configuration's three fields, in the order the dataclass declares them.
     ///
-    /// A missing heat-transfer coefficient takes the dataclass default; a missing sizable field takes the `AUTO`
-    /// sentinel. The location's decoder is the one that refuses an unknown enum spelling, before the sizing check.
+    /// A float field is read with [`Fields::f64_or_nan`] because strict JSON writes a NaN as `null`; the location's
+    /// wire spelling is decoded by [`Fields::wire_enum`]. Python's reader has already resolved the two sized fields
+    /// and validated the identity, so no sizing or decoder checks are repeated here.
     ///
     /// # Errors
-    /// A `ValueError` or `TypeError` refusal where Python's decoders refuse a wire value.
-    fn from_fields(fields: &Fields) -> Result<Self, Refusal> {
+    /// A `ValueError` refusal if a field is missing, is not of its declared type, or names no location member.
+    pub fn from_fields(fields: &Fields) -> Result<Self, Refusal> {
         Ok(Self {
-            heat_transfer_coefficient_in_watt_per_m2_per_kelvin: sizing::decode_float_field(
-                fields.value(HEAT_TRANSFER_FIELD).ok(),
-                DEFAULT_HEAT_TRANSFER_COEFFICIENT_IN_WATT_PER_M2_PER_KELVIN,
-                HEAT_TRANSFER_FIELD,
-            )?,
-            volume_heating_water_storage_in_liter: sizing::decode_sized_volume(fields.value(VOLUME_FIELD).ok())?,
-            installation_location: sizing::decode_sized_location(fields.value(LOCATION_FIELD).ok())?,
-        })
-    }
-
-    /// `Component.__init__`'s central sizing check and `concrete`, which `build()` and `__init__` call.
-    ///
-    /// # Errors
-    /// A `ConfigSizingError` refusal naming every sizable field that is still unresolved.
-    fn resolve(self, component_name: &str) -> Result<SimpleDHWStorageConfig, Refusal> {
-        let mut unresolved = Vec::with_capacity(2);
-        if self.volume_heating_water_storage_in_liter.is_none() {
-            unresolved.push(sizing::UnresolvedField { name: VOLUME_FIELD, law: sizing::VOLUME_LAW });
-        }
-        if self.installation_location.is_none() {
-            unresolved.push(sizing::UnresolvedField { name: LOCATION_FIELD, law: sizing::LOCATION_LAW });
-        }
-        sizing::check_resolved(component_name, &unresolved)?;
-        Ok(SimpleDHWStorageConfig {
-            heat_transfer_coefficient_in_watt_per_m2_per_kelvin: self
-                .heat_transfer_coefficient_in_watt_per_m2_per_kelvin,
-            volume_heating_water_storage_in_liter: sizing::concrete(
-                self.volume_heating_water_storage_in_liter,
-                VOLUME_FIELD,
-            )?,
-            installation_location: sizing::concrete(self.installation_location, LOCATION_FIELD)?,
+            heat_transfer_coefficient_in_watt_per_m2_per_kelvin: fields.f64_or_nan(HEAT_TRANSFER_FIELD)?,
+            volume_heating_water_storage_in_liter: fields.f64_or_nan(VOLUME_FIELD)?,
+            installation_location: fields.wire_enum::<InstallationLocation>(LOCATION_FIELD)?,
         })
     }
 }
@@ -569,11 +527,9 @@ pub struct DhwStorageTwin {
 
 impl Twin for DhwStorageTwin {
     fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
-        let decoded = DecodedConfig::from_fields(&handover.config)?;
+        let config = SimpleDHWStorageConfig::from_fields(&handover.config)?;
         let parameters = handover.parameters()?;
-        let seconds_per_timestep =
-            simulationparameters::validated_seconds_per_timestep(parameters.seconds_per_timestep)?;
-        let config = decoded.resolve(&handover.component_name)?;
+        let seconds_per_timestep = parameters.seconds_per_timestep as f64;
         let tank = build(&config, seconds_per_timestep, &handover.component_name)?;
         let initial = DhwTankState { temperature_at_start_of_step_in_celsius: INITIAL_TEMPERATURE_IN_CELSIUS };
         let inputs = DhwStorageInputs::bind(handover)?;
@@ -585,7 +541,7 @@ impl Twin for DhwStorageTwin {
             tank,
             seconds_per_timestep,
             installation_location: config.installation_location,
-            state: Memento { current: initial.clone(), saved: initial },
+            state: Memento::from_initial_state(initial),
             inputs,
             outputs,
             surrounding_temperature_input,
@@ -745,9 +701,6 @@ mod tests {
 
     /// One recorded configuration and the tank constants Python derives from it.
     type DerivedCase = (f64, f64, i64, &'static str, f64, f64, f64, f64, &'static str);
-
-    /// A labelled change to the example hand-over.
-    type ConfigChange = (&'static str, fn(&mut serde_json::Value));
 
     /// The example hand-over's shape, as JSON a test may change before it builds a component.
     fn example_json() -> serde_json::Value {
@@ -1166,14 +1119,9 @@ mod tests {
         assert_eq!(error.message, "ua_w_per_k must be >= 0 W/K, got -0.8303715668898128.");
     }
 
-    /// A step length of zero is refused by `SimulationParameters.validated_window` before the tank is built; a
-    /// direct `build` also reaches `MixedNode.check_constants`, which names its own class.
+    /// `MixedNode.check_constants`, called by `build`, refuses a zero step length with its own exception class.
     #[test]
-    fn a_non_positive_step_length_is_refused_before_the_first_step() {
-        let error = built_from(|json| json["simulation_parameters"]["seconds_per_timestep"] = serde_json::json!(0))
-            .expect_err("a zero step length");
-        assert_eq!(error.class_name, "SimulationWindowError");
-        assert_eq!(error.message, "seconds_per_timestep must be a positive number of seconds, not 0.");
+    fn a_zero_step_length_is_refused_by_the_node_steps_check_constants() {
         let config = SimpleDHWStorageConfig {
             heat_transfer_coefficient_in_watt_per_m2_per_kelvin: 0.36,
             volume_heating_water_storage_in_liter: 250.0,
@@ -1181,52 +1129,6 @@ mod tests {
         };
         let error = build(&config, 0.0, "DHWStorage").expect_err("a zero dt in the node step");
         assert_eq!(error.class_name, "NonPositiveTimestepError");
-    }
-
-    /// `Component.__init__` refuses every form of an unresolved sizable field: AUTO, null, a missing key and a
-    /// blank volume, with the law of each field in one message.
-    #[test]
-    fn an_unrealized_configuration_is_refused_with_config_sizing_error() {
-        let changes: &[ConfigChange] = &[
-            ("volume AUTO", |json| json["config"][VOLUME_FIELD] = serde_json::json!(sizing::AUTO_SPELLING)),
-            ("volume null", |json| json["config"][VOLUME_FIELD] = serde_json::Value::Null),
-            ("volume missing", |json| {
-                json["config"].as_object_mut().expect("an object").remove(VOLUME_FIELD);
-            }),
-            ("volume blank", |json| json["config"][VOLUME_FIELD] = serde_json::json!("  ")),
-            ("location AUTO", |json| json["config"][LOCATION_FIELD] = serde_json::json!(sizing::AUTO_SPELLING)),
-            ("location null", |json| json["config"][LOCATION_FIELD] = serde_json::Value::Null),
-            ("location missing", |json| {
-                json["config"].as_object_mut().expect("an object").remove(LOCATION_FIELD);
-            }),
-        ];
-        for (label, change) in changes {
-            let error = built_from(change).expect_err("an unresolved field");
-            assert_eq!(error.class_name, "ConfigSizingError", "{label}");
-            assert!(error.message.contains("still requires sizing in 1 field(s):"), "{label}: {error}");
-        }
-        let error = built_from(|json| {
-            json["config"][VOLUME_FIELD] = serde_json::Value::Null;
-            json["config"][LOCATION_FIELD] = serde_json::json!(sizing::AUTO_SPELLING);
-        })
-        .expect_err("two unresolved fields");
-        assert!(error.message.contains("still requires sizing in 2 field(s):"), "{error}");
-        assert!(error.message.contains(sizing::VOLUME_LAW), "{error}");
-        assert!(error.message.contains(sizing::LOCATION_LAW), "{error}");
-    }
-
-    /// `_sizable_decoder` refuses a location that names no `InstallationLocation` member, with Python's message.
-    #[test]
-    fn an_unknown_installation_location_is_refused_with_value_error() {
-        let error = built_from(|json| json["config"][LOCATION_FIELD] = serde_json::json!("cellar"))
-            .expect_err("an unknown location");
-        assert_eq!(error.class_name, "ValueError");
-        assert_eq!(
-            error.message,
-            "SimpleDHWStorageConfig.installation_location is set to 'cellar', which names no member of \
-             InstallationLocation; write one of HEATED_ZONE ('heated_zone'), UNHEATED_SPACE ('unheated_space'), \
-             OUTDOORS ('outdoors'), or AUTO."
-        );
     }
 
     /// `SimpleDHWStorage.i_prepare_simulation` refuses a secondary coil whose two inputs are not both wired or
@@ -1249,21 +1151,6 @@ mod tests {
             });
             assert!(built.is_ok(), "both inputs wired the same way: {both}");
         }
-    }
-
-    /// A missing heat-transfer coefficient takes the dataclass default, as Python's `from_dict` does; a null one
-    /// reaches the multiplication as `None` and is refused with Python's TypeError.
-    #[test]
-    fn the_heat_transfer_coefficient_keeps_pythons_default_and_type_error() {
-        let twin = built_from(|json| {
-            json["config"].as_object_mut().expect("an object").remove(HEAT_TRANSFER_FIELD);
-        })
-        .expect("the default builds");
-        assert_eq!(twin.tank.loss_coefficient_in_watt_per_kelvin.to_bits(), 0.8303715668898128_f64.to_bits());
-        let error = built_from(|json| json["config"][HEAT_TRANSFER_FIELD] = serde_json::Value::Null)
-            .expect_err("a null coefficient");
-        assert_eq!(error.class_name, "TypeError");
-        assert_eq!(error.message, "unsupported operand type(s) for *: 'NoneType' and 'float'");
     }
 
     /// A whole hand-over has no simulation parameters only when it was written for a twin of the step; reading the

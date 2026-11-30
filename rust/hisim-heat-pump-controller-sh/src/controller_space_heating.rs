@@ -12,17 +12,18 @@
 //! temperature against a hysteresis band around the heating curve's flow temperature, then commands the fraction
 //! of the step the space-heating charge runs and publishes the buffer temperature the charge aims at and the
 //! electricity of the controller's own need without the energy manager's raise. [`HeatPumpControllerShTwin`] holds
-//! the configuration and ports; its whole memory lives in [`ExplicitStateController`](crate::explicit_state_controller::ExplicitStateController).
+//! the configuration and ports; its whole memory lives in [`ExplicitStateController`](hisim_twin::ExplicitStateController).
 //!
 //! Python is the master: the target, the band, the part-load ratio and PV mode keep Python's operations in their
 //! order, and Python's `min`/`max` semantics, so the same inputs give the same bits.
 
 use hisim_twin::numbers::{py_float_repr, py_max, py_min};
 use hisim_twin::state::StateField;
-use hisim_twin::{Handover, Kind, Outputs, Refusal, StateRecord, StateValue, Step, Twin};
+use hisim_twin::{
+    Controller, ExplicitStateController, Handover, Kind, Outputs, Refusal, StateRecord, StateValue, Step, Twin,
+};
 use serde_json::Value;
 
-use crate::explicit_state_controller::{Controller, ExplicitStateController};
 use crate::heating_curve::HeatDistributionSystemType;
 use crate::part_load::{PartLoadRule, StartOfStepPartLoadControl};
 use crate::ports::{ControllerInputs, ControllerOutputs};
@@ -67,7 +68,7 @@ impl HeatPumpSpaceHeatingMode {
     }
 
     /// Python's `repr` of the enum member, for the refusal of control mode 1's impossible cooling state.
-    pub fn python_repr(self) -> &'static str {
+    pub fn enum_member_repr(self) -> &'static str {
         match self {
             Self::Cooling => "<HeatPumpSpaceHeatingMode.COOLING: -1>",
             Self::Off => "<HeatPumpSpaceHeatingMode.OFF: 0>",
@@ -137,17 +138,6 @@ impl StateRecord for HeatPumpSpaceHeatingControllerState {
         ("part_load_ratio_without_raise_sh", Kind::Float),
         ("own_need_electrical_power_in_watt", Kind::Float),
     ];
-
-    /// The whole component derives its state from `__init__`; the trait's prepared-snapshot reader is a refusal.
-    ///
-    /// # Errors
-    /// Always a `ValueError` refusal: a whole component's hand-over carries no initial state values to read.
-    fn from_attributes(_handover: &Handover, _prefix: &str) -> Result<Self, Refusal> {
-        Err(Refusal::value_error(
-            "A whole space-heating controller derives its state from its configuration; it never reads a prepared \
-             snapshot.",
-        ))
-    }
 
     fn push_entries(&self, prefix: &str, entries: &mut Vec<(String, StateValue)>) {
         entries.push((format!("{prefix}mode"), self.mode.to_state_value()));
@@ -351,9 +341,8 @@ impl RealizedConfiguration {
                 .f64_or_nan("upper_temperature_offset_for_state_conditions_in_celsius")?,
             lower_temperature_offset_for_state_conditions_in_celsius: config
                 .f64_or_nan("lower_temperature_offset_for_state_conditions_in_celsius")?,
-            heat_distribution_system_type: HeatDistributionSystemType::from_wire(
-                config.str("heat_distribution_system_type")?,
-            )?,
+            heat_distribution_system_type: config
+                .wire_enum::<HeatDistributionSystemType>("heat_distribution_system_type")?,
             set_heating_temperature_for_building_in_celsius: config
                 .f64_or_nan("set_heating_temperature_for_building_in_celsius")?,
         })
@@ -380,7 +369,7 @@ impl RealizedConfiguration {
             return Err(Refusal::value_error(format!(
                 "{component_name}: the space-heating controller's mode 2 cools through the emitter, which only floor \
                  heating can do, but the emitter is {}.",
-                self.heat_distribution_system_type.python_repr()
+                self.heat_distribution_system_type.enum_member_repr()
             )));
         }
         Ok(SpaceHeatingControllerConfig {
@@ -606,7 +595,7 @@ impl SpaceHeatingController {
         Err(Refusal::value_error(format!(
             "{}: control mode 1 has no mode {}.",
             self.component_name,
-            conditions.mode.python_repr()
+            conditions.mode.enum_member_repr()
         )))
     }
 
@@ -776,7 +765,7 @@ impl Twin for HeatPumpControllerShTwin {
     fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
         let controller = SpaceHeatingController::from_handover(handover)?;
         // `ExplicitStateController.__init__` points both references at `initial_state`; preparation changes neither.
-        let lifecycle = ExplicitStateController::new(controller.initial_state());
+        let lifecycle = ExplicitStateController::from_initial_state(controller.initial_state());
         controller.i_prepare_simulation();
         Ok(Self { controller, lifecycle })
     }

@@ -11,7 +11,7 @@
 //! One unforced pass decides the valve's mode from the building's theoretical demand, then the state it publishes:
 //! 1 heating in season, -1 cooling, 0 for a shut valve or a valve open for heating out of season. A forced pass
 //! republishes the last unforced pass's state. [`HeatDistributionControllerTwin`] holds the configuration and ports;
-//! its whole memory lives in [`ExplicitStateController`](crate::explicit_state_controller::ExplicitStateController).
+//! its whole memory lives in [`ExplicitStateController`](hisim_twin::ExplicitStateController).
 //!
 //! [`publish`](Controller::publish) writes `State` and then the requested ratio: 1 while cooling, 0 while shut, and
 //! otherwise the largest fraction of the step that keeps the buffer's end temperature at or above the room's
@@ -19,11 +19,13 @@
 //! open valve open and a closed valve closed, and the ratio keeps Python's `min`/`max` and order of operations.
 
 use hisim_twin::state::StateField;
-use hisim_twin::{Fields, Handover, Kind, Outputs, Refusal, SimulationParameters, StateValue, Step, Twin};
+use hisim_twin::{
+    Controller, ExplicitStateController, Fields, Handover, Kind, Outputs, Refusal, SimulationParameters, StateValue,
+    Step, Twin,
+};
 use serde_json::Value;
 
 use crate::configuration::{LoadTypes, PhysicsConfig};
-use crate::explicit_state_controller::{Controller, ExplicitStateController};
 use crate::heating_curve::{EmitterDesign, HeatDistributionSystemType};
 use crate::part_load::{StartOfStepPartLoadControl, WHOLE_STEP_RATIO};
 use crate::ports::{ControllerInputs, ControllerOutputs};
@@ -136,7 +138,7 @@ impl HeatDistributionControllerConfig {
     /// A `ValueError` refusal for a missing or mistyped field, or for a heating system the enum has no member of.
     pub fn from_fields(fields: &Fields) -> Result<Self, Refusal> {
         Ok(Self {
-            heating_system: HeatDistributionSystemType::from_wire(fields.str("heating_system")?)?,
+            heating_system: fields.wire_enum::<HeatDistributionSystemType>("heating_system")?,
             heating_load_of_building_in_watt: fields.f64_or_nan("heating_load_of_building_in_watt")?,
             cooling_enabled: fields.bool("cooling_enabled")?,
         })

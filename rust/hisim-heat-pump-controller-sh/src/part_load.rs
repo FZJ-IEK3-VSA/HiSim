@@ -15,7 +15,7 @@
 //! the refusal's name for the actual ratio is Python's `ComponentInput.fullname`, `"<component name> # <field name>"`.
 
 use hisim_twin::numbers::{py_float_repr, py_max, py_min};
-use hisim_twin::{Handover, InputPort, OutputPort, Outputs, Refusal};
+use hisim_twin::{ComponentInput, Handover, InputPort, OutputPort, Outputs, Refusal};
 
 use crate::ports::{PartLoadInputs, PartLoadOutputs};
 
@@ -133,7 +133,7 @@ impl StartOfStepPartLoadControl {
         let runs_part_load = handover.parameters()?.runs_part_load();
         let inputs = PartLoadInputs::bind(handover)?;
         let outputs = PartLoadOutputs::bind(handover)?;
-        let fullname = format!("{} # {}", handover.component_name, inputs.actual_ratio.name);
+        let fullname = ComponentInput::new(&handover.component_name, inputs.actual_ratio.name).fullname;
         Ok(Self {
             runs_part_load,
             end_temperature: inputs.end_temperature,

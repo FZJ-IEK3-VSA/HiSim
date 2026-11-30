@@ -9,7 +9,7 @@
 use hisim_twin::{Handover, Outputs, Refusal, StateValue, Step, Twin};
 use serde_json::{json, Value};
 
-use crate::config::{HeatDistributionSystemType, DESIGN_DAY_FIELD, EMITTER_FIELD, ROOM_FIELD, THRESHOLD_FIELD};
+use crate::config::{DESIGN_DAY_FIELD, EMITTER_FIELD, ROOM_FIELD, THRESHOLD_FIELD};
 use crate::heating_curve::{
     is_heating_season, supply_temperature_set_in_celsius, EmitterDesign, HeatingSeasonRequest,
     SupplyTemperatureRequest, MINIMAL_COOLING_SUPPLY_TEMPERATURE_IN_CELSIUS,
@@ -416,41 +416,20 @@ fn the_constructor_derives_the_values_python_computes() {
     }
 }
 
-/// A numeric field Python's `float` accepts must not be defaulted away, and an assembly member's identity is a
-/// valid configuration identity, not a refusal.
-#[test]
-fn the_configuration_wire_decoder_follows_python_float_and_identity_rules() {
-    let text = changed_handover(|handover| {
-        handover["config"][THRESHOLD_FIELD] = json!(" 1_8.5 ");
-        handover["config"][DESIGN_DAY_FIELD] = json!(true);
-        handover["config"][ROOM_FIELD] = json!(20);
-        handover["config"]["component_id"] = json!({
-            "name": "HeatingCurve", "building": "BUI1", "unit": "APT2",
-            "path": [{"import_key": "pv", "instance": "east"}]
-        });
-    });
-    let twin = twin_from(&text).expect("Python's float spellings and an assembly identity");
-    assert_bits(twin.heating_threshold_in_celsius, 18.5, "a numeric string with underscores");
-    assert_bits(twin.heating_reference_temperature_in_celsius, 1.0, "Python's float(True) is 1.0");
-    assert_bits(twin.room_set_temperature_in_celsius, 20.0, "an integer room");
-    assert_eq!(twin.config().heat_distribution_system_type, HeatDistributionSystemType::FloorHeating);
-}
-
-/// Every non-finite spelling of every temperature reaches `__init__`'s finite check in Python's field order.
+/// Strict JSON writes a non-finite float as `null`; every such temperature reaches `__init__`'s finite check in
+/// Python's field order, with the field's name and Python's exception class.
 #[test]
 fn every_non_finite_temperature_is_refused_with_its_field_name() {
     for field in [THRESHOLD_FIELD, DESIGN_DAY_FIELD, ROOM_FIELD] {
-        for spelling in [json!("nan"), json!("inf"), json!("-inf"), json!(null)] {
-            let refusal = refused(|handover| handover["config"][field] = spelling.clone());
-            assert_eq!(refusal.class_name, "ValueError", "{field}: {refusal}");
-            assert!(refusal.message.contains(field), "{field}: {refusal}");
-            assert!(refusal.message.contains("finite temperature"), "{field}: {refusal}");
-        }
+        let refusal = refused(|handover| handover["config"][field] = json!(null));
+        assert_eq!(refusal.class_name, "ValueError", "{field}: {refusal}");
+        assert!(refusal.message.contains(field), "{field}: {refusal}");
+        assert!(refusal.message.contains("finite temperature"), "{field}: {refusal}");
     }
     let both = refused(|handover| {
-        handover["config"][THRESHOLD_FIELD] = json!("nan");
-        handover["config"][DESIGN_DAY_FIELD] = json!("inf");
-        handover["config"][ROOM_FIELD] = json!("nan");
+        for field in [THRESHOLD_FIELD, DESIGN_DAY_FIELD, ROOM_FIELD] {
+            handover["config"][field] = json!(null);
+        }
     });
     assert!(both.message.contains(THRESHOLD_FIELD), "Python checks the threshold first: {both}");
 }
@@ -466,65 +445,9 @@ fn a_design_day_not_colder_than_the_room_is_refused() {
     }
 }
 
-/// An unresolved field, an emitter name Python's enum does not know, or a value `float` cannot convert must carry
-/// the exception class Python raises at that point of its configuration decoding and construction.
+/// A whole component's run parameters are part of its interface; a hand-over written for a twin of the step is not.
 #[test]
-fn every_configuration_refusal_keeps_pythons_exception_class() {
-    for unresolved in [json!("AUTO"), json!(""), json!("   ")] {
-        assert_refusal(
-            |handover| handover["config"][THRESHOLD_FIELD] = unresolved.clone(),
-            "ConfigSizingError",
-            "still requires sizing",
-        );
-    }
-    assert_refusal(
-        |handover| {
-            handover["config"].as_object_mut().expect("config").remove(THRESHOLD_FIELD);
-        },
-        "ConfigSizingError",
-        THRESHOLD_FIELD,
-    );
-    assert_refusal(
-        |handover| handover["config"][EMITTER_FIELD] = json!(null),
-        "ConfigSizingError",
-        "still requires sizing",
-    );
-    for unknown in [json!("floorheating"), json!(3), json!(true), json!([])] {
-        assert_refusal(
-            |handover| handover["config"][EMITTER_FIELD] = unknown.clone(),
-            "ValueError",
-            "names no member of HeatDistributionSystemType",
-        );
-    }
-    assert_refusal(
-        |handover| handover["config"][THRESHOLD_FIELD] = json!("oops"),
-        "ValueError",
-        "could not convert string to float",
-    );
-    for not_a_number in [json!([]), json!({})] {
-        assert_refusal(
-            |handover| handover["config"][THRESHOLD_FIELD] = not_a_number.clone(),
-            "TypeError",
-            "float() argument must be a string or a real number",
-        );
-    }
-}
-
-/// The component identity and the run's parameters are part of the whole component's interface, as are its ports.
-#[test]
-fn an_invalid_identity_missing_parameters_or_a_missing_port_is_refused() {
-    assert_refusal(
-        |handover| {
-            handover["config"].as_object_mut().expect("config").remove("component_id");
-        },
-        "KeyError",
-        "'component_id'",
-    );
-    assert_refusal(
-        |handover| handover["config"]["component_id"]["name"] = json!("not a name"),
-        "ValueError",
-        "not a usable component name",
-    );
+fn a_handover_without_simulation_parameters_is_refused() {
     assert_refusal(
         |handover| {
             handover.as_object_mut().expect("handover").remove("simulation_parameters");

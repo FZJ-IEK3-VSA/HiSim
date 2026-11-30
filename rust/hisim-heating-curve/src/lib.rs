@@ -5,8 +5,7 @@
 //! per Python module the component uses, so a change there points at its Rust mirror:
 //!
 //! - [`config`]: `HeatingCurveControllerConfig` and `HeatDistributionSystemType` of
-//!   `hisim/components/heating_curve.py`, with the wire decoding and sizing check of `hisim/config/sizing.py` and the
-//!   identity check of `hisim/config/names.py`;
+//!   `hisim/components/heating_curve.py`, read with `hisim_twin::Fields`;
 //! - [`heating_curve`]: `HeatingCurveController.__init__` with its finite-temperature and design-day checks,
 //!   `EmitterDesign.for_type`, `StatelessComponent.i_prepare_simulation`, `i_simulate`, its two static methods, the
 //!   cooling floor and the stateless lifecycle;

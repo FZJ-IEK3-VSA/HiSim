@@ -9,11 +9,11 @@
 //!
 //! - [`heat_distribution_system`]: `hisim/components/heat_distribution_system.py`, the configuration, the sizing
 //!   fact, the valve's mode, the state record, the decision, `State` and the requested ratio;
-//! - [`explicit_state_controller`]: `hisim/explicit_state_controller.py`, the lifecycle of a controller whose whole
-//!   memory is one immutable record held by two references;
+//! - `hisim_twin::explicit_state_controller`: `hisim/explicit_state_controller.py`, the lifecycle of a controller
+//!   whose whole memory is one immutable record held by two references;
 //! - [`part_load`]: `hisim/part_load.py`, `PartLoadRule`, `StartOfStepPartLoadRule` and
 //!   `StartOfStepPartLoadControl` as far as this controller uses them;
-//! - [`component`]: `hisim/component.py`, the full name `ComponentInput` gives an input;
+//! - `hisim_twin::ComponentInput`: `hisim/component.py`, the full name an input gives itself;
 //! - [`configuration`]: `hisim/components/configuration.py`, water's specific heat capacity;
 //! - [`heating_curve`]: `hisim/components/heating_curve.py`, the emitter type and its design point;
 //! - [`ports`]: the six inputs and two outputs, bound by name once, at construction.
@@ -21,9 +21,7 @@
 //! Python is the master: every expression keeps its operations in Python's order and its comparison spelling, so the
 //! same inputs give the same bits. The valve's mode is a Python `str` in the state, `hisim_twin::StateValue::Str`.
 
-pub mod component;
 pub mod configuration;
-pub mod explicit_state_controller;
 pub mod heat_distribution_system;
 pub mod heating_curve;
 pub mod part_load;

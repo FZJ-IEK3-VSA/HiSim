@@ -16,9 +16,8 @@
 //!   value objects of the tank step, the mixing valve, the bracketed solve and the [`DhwStorageTwin`] lifecycle;
 //! - [`loadtypes`]: `hisim/loadtypes.py`, the `InstallationLocation` that decides where the standby loss goes;
 //! - [`configuration`]: `hisim/components/configuration.py`, the warm-water demand's temperature constants;
-//! - [`sizing`]: `hisim/config/sizing.py`, the decoding and the checks of the configuration's sizable fields;
-//! - [`simulationparameters`]: `hisim/simulationparameters.py`, the step length's validation, which the shared
-//!   `hisim_twin::SimulationParameters` record does not carry;
+//! - `hisim_twin::Fields`: the realized configuration's typed reader and its enum wire decoder;
+//! - `hisim_twin::SimulationParameters`: `hisim/simulationparameters.py`'s run parameters, already validated;
 //! - [`ports`]: the tank's inputs and outputs, bound to their positions once.
 //!
 //! The node step, `circuit_power_w` and the water constants come from `hisim-hydronics`, the checked twin of
@@ -28,7 +27,5 @@ pub mod configuration;
 pub mod loadtypes;
 pub mod ports;
 pub mod simple_water_storage;
-pub mod simulationparameters;
-pub mod sizing;
 
 pub use simple_water_storage::DhwStorageTwin;

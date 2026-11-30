@@ -1,135 +1,171 @@
-# Task: a Rust twin of HiSim's weather, `Weather`, on the shared twin crate
+# Task: HiSim's weather, `Weather`, as a whole Rust component that finds its prepared series by key
 
-You are converting one simulation component of HiSim, a household energy simulator, into Rust. The Python
-component is the reference and must not change. Your Rust twin computes the component's step; HiSim runs it in place
-of the Python step ("mixed mode") and checks that every result is the same, bit for bit.
+You are converting one simulation component of HiSim, a household energy simulator, into Rust. The Python component
+is the reference and must not change. The crate `/workspace/rust/hisim-weather/` holds the accepted twin of its step,
+built from a hand-over that carried the twelve series Python had prepared. Make it a **whole component** (D18 and D19
+of the engine spec): built from the component's interface alone (its configuration, the run's simulation parameters
+and its ports), it finds and reads its prepared series itself, as Python's `i_prepare_simulation` does on a cache hit,
+and then steps as Python's `i_simulate` does. Its outputs must be Python's, bit for bit.
 
 `/workspace` is the repository, read-only except `/workspace/rust/`. Write nothing anywhere else. The internet is
 reachable (crates.io, source code you want to read).
 
-## What the component is
+## What the component gets
 
-The data source of the weather. Before the run, `i_prepare_simulation` reads the weather file (or its cache) into
-twelve series over the source's year, one value per timestep, and finds the row the run's first timestep reads
-(`window_offset_in_timesteps`). **That stays Python**: the hand-over carries the twelve series over the run's window,
-starting at that row. The step looks up its timestep and publishes twelve outputs: the outside temperature, the direct
-normal, extraterrestrial direct normal, diffuse horizontal and global horizontal irradiance, the sun's altitude,
-azimuth and apparent zenith, the wind speed, the pressure (the series is in hPa, the output in Pa: times 100), the
-day's mean outside temperature and the relative humidity. It has no inputs.
+The hand-over of a whole component (`hisim/rust_engine/twins.py`, the module docstring and `TwinSpec.handover` with
+`whole=True`; `/task/handover_example.json` is a real one of this component) carries:
 
-It is simulated in timesteps (60 s or 900 s). Every timestep the simulator calls `i_save_state()` once, then repeats
-`i_restore_state()` + `i_simulate(timestep, stsv, force_convergence)` until all outputs of the whole system stop
-changing; only the pass that ends the step counts. Save and restore do nothing. The step publishes **once per
-timestep**: it remembers the timestep it last published (`last_timestep_with_update`, starting at -1, an attribute
-outside any state record, which the hand-over names in `state_paths`), and a pass at that same timestep sets no output;
-neither does a pass under `force_convergence`, which also leaves the remembered timestep as it was. Set no output means
-the twin contract's unset output (the simulator keeps the value the first pass wrote).
+- `config`: the `WeatherConfig` as realized for the run: `location` (a label), `source_path` (the data file, or the
+  stem of a `.dat` file, as an absolute path on this machine), `data_source` (the reader: `DWD_TRY`, `NSRDB`,
+  `NSRDB_15MIN`, `DWD_10MIN`, `DWD_15MIN`, `ERA5`, `EPW`), `heating_reference_temperature_in_celsius` and
+  `predictive_control`;
+- `simulation_parameters` (`hisim_twin::SimulationParameters`, read with `handover.parameters()?`): the window, the step
+  length, the year, the number of timesteps and, new for this task, **`cache_directories`**: the directories the run
+  reads prepared data from, in order (`SimulationParameters.cache_locations()`);
+- `input_names`, `connected_inputs`, `output_names`: its ports (no inputs, twelve outputs);
+- and **nothing of Python's internals**: `attributes` and `state_types` are empty, `state_paths` is empty, there is no
+  extra (no series, no `publishes_a_forecast`). A read of any of them fails.
+
+## What the component does before its first step
+
+Port `Weather.__init__`'s own check (a set `weather_year` is refused) and what `i_prepare_simulation` does on a cache
+hit, in its order, from `hisim/components/weather/weather.py` and `calculation.py`:
+
+1. **The station header** (`get_coordinates`, `StationHeader.read`): the station's name, latitude and longitude, read by
+   their labels from the data file's header, which differs by data source: the `LOCATION` line of an EPW file, the
+   first two rows of a CSV export, the `label : value` lines at the top of a `.dat` file (a byte order mark dropped).
+   The two coordinates are Python's `float()` of the header's text (Python strips surrounding whitespace first).
+2. **The content hash** (`WeatherSourceFiles.content_hash`): sha256 over every file the data source's reader may open,
+   in `SUFFIXES` order, each as its suffix, a NUL byte, its bytes (or `absent` when the file is not there) and a NUL
+   byte; no file at all is a `FileNotFoundError` naming the candidates.
+3. **The key** (`build_calculation_inputs`, `series_cache_key`): the DTO `WeatherSeriesInputs` (its key-material
+   fields only: `source_path` is payload and stays out) as JSON, with `data_source` as its enum value, and its digest
+   by `hisim_cache::producer_key("weather_series", dto_json)`. `hisim-cache` (`/workspace/rust/hisim-cache/`, accepted
+   in bead 4fhq.60) computes the canonical JSON and the key from the producer manifest the build embeds
+   (`HISIM_PRODUCER_MANIFEST`, see below); depend on it, do not reimplement it.
+4. **The entry** (`CacheClient.lookup_producer`, `lookup_across`, `CacheEntryMetadata.describes` in `hisim/caching/`):
+   the file `weather_series_<digest>.cache` in the first of `cache_directories`, in order, that holds it **with** its
+   `.cache.meta` companion whose sha256 is the digest in the file's name. Where Python would compute a missing entry
+   (or discard and recompute one that fails the check), the component refuses with a `ValueError` whose message names
+   the artifact kind, the digest and the directories it looked in: the producer is ported later (bead 4fhq.62). It
+   writes nothing and deletes nothing.
+5. **The series** (`read_series`, `WindowOffset.resolve`): the twelve columns of `Weather.LIST_ATTRIBUTE_PER_COLUMN`
+   from the entry's CSV, and the row of the run's first timestep. `hisim_cache::cache_readers::weather_series` reads
+   them already cut to the run's window; the step, however, reads row `window_offset_in_timesteps + timestep` of the
+   **whole** series, so a timestep past the window reads the next rows and only a row past the series' end raises
+   Python's `IndexError` (the harness checks it). Keep the whole series and the offset, composing the read from
+   `hisim_cache::csv::read_csv` and `hisim_cache::window_offset::resolve`, which are public; do not change
+   `hisim-cache`.
+
+A configuration with `predictive_control` set writes the 24 h forecast into the simulation repository every step,
+which the component cannot reach: refuse it at construction with `Refusal::new("NotImplementedError", ...)`, as the
+twin did. What `i_prepare_simulation` publishes into the simulation repository (the run-window series for the PV and
+the building, the weather's key digest, its location and its year) is for Python's other components, which read the
+run's own; the component does not publish it.
+
+## The step
+
+Unchanged from the accepted twin: first `if last_timestep_with_update == timestep: set nothing`, then
+`if force_convergence: set nothing`; only then publish all twelve outputs (the pressure times 100.0; every other value as
+it is) and set `last_timestep_with_update = timestep`. Save and restore do nothing. `last_timestep_with_update` starts at
+-1; `get_state`/`set_state` read and write it for debugging, but nothing checks them. A row past the series' end is a
+`Refusal::new("IndexError", ...)` that publishes nothing and leaves the remembered timestep as it was.
+
+**What not to port.** The configuration is realized: Python's reader has decoded and validated it before the hand-over
+is written, so do not re-implement the configuration's generic decoding: no check of `component_id`, no
+`ConfigSizingError`, no check of the simulation window. Read each field with `hisim_twin::Fields`, the enum with
+`Fields::wire_enum`. The producer (`produce_weather_series`, the readers of the raw data files, the sun position) stays
+Python's until bead 4fhq.62; so do the reports.
 
 ## What to read first
 
-1. `/workspace/system_docs/rust_coding_style.md`: **how a twin is written**. Follow it: the crate layout, one Rust
-   module per Python module with the Python names, the shared crate for everything it offers, the order of
-   operations, the lints. `/workspace/system_docs/coding_style.md` is the Python original it builds on.
-2. `/workspace/rust/hisim-twin/`: **the shared crate you build on**. Read all of `src/` and its tests: the `Twin`
-   trait, `Handover` and `Fields`, `input_ports!`/`output_ports!`, `Refusal`, and how a twin's `get_state`/`set_state`
-   expose a state path.
-3. `/workspace/hisim/rust_engine/twins.py`: the twin contract (module docstring), the hand-over (`TwinSpec.handover`)
-   and what the weather's adds (`weather_extra`, `WEATHER_SERIES`). `/task/handover_example.json` is a real hand-over
-   of this component (a June week at 900 s).
-4. The Python you convert, `/workspace/hisim/components/weather/weather.py`: in `Weather` `i_simulate` (up to the
-   predictive-control branch), `i_save_state`, `i_restore_state`, and the output declarations in `__init__`. The rest
-   stays Python: the configuration, `__init__`, `i_prepare_simulation`, `read_series`, `run_window_of` and the producer
-   (`calculation.py`), and the cost and KPI code.
-5. `/workspace/tests/rust_twins/test_weather.py` and `harness.py`: the tests your twin must pass.
+1. `/workspace/roadmap/rust_ideas/renovisor_rust_engine_spec.md`, D18, D19 and §4.9: what a whole component is, how a
+   run without Python finds its prepared data, and how both are checked.
+2. `/workspace/system_docs/rust_coding_style.md`: how Rust is written here; one Rust module per Python module with the
+   Python names, Python's operations and order, `hisim_twin::Refusal` for every error, no `unwrap`/`expect` outside
+   tests, functions of at most 100 code lines and 6 arguments, doc comments on every item.
+3. `/workspace/rust/hisim-twin/src/` (`handover.rs`, `simulation_parameters.rs`, the `Twin` trait) and
+   `/workspace/rust/hisim-cache/src/` (`keys.rs`, `local.rs`, `csv.rs`, `window_offset.rs`, `cache_readers.rs`).
+4. `/workspace/rust/hisim-weather/`: the accepted twin of the step, which you turn into the whole component.
+5. The Python you port: `/workspace/hisim/components/weather/weather.py` (`__init__`, `i_prepare_simulation` up to
+   `read_series` and `WindowOffset.resolve`, `build_calculation_inputs`, `series_cache_key`, `cache_entry`,
+   `read_series`, `i_simulate`), `calculation.py` (`WeatherDataSourceEnum`, `WeatherSourceFiles`, `StationHeader`,
+   `get_coordinates`, `WeatherSeriesInputs`), `hisim/caching/keys.py`, `client.py` and `local.py`.
+6. `/workspace/tests/rust_twins/test_weather.py` and `harness.py`: the tests your crate must pass. A recorded trace is
+   replayed **in order from the run's first timestep** on the component as built from its hand-over
+   (`harness.replay_recorded_trace`, `hisim.rust_engine.trace.replay_in_order`).
 
 ## What to build
 
-The crate `/workspace/rust/hisim-weather/` exists with its `Cargo.toml` and no source. Write its `src/`:
+Change only `/workspace/rust/hisim-weather/` (its `src/` and its `Cargo.toml`: add `hisim-cache`, `sha2` and what else
+you need) and `Cargo.lock`. The Python module crate `rust/python/hisim-rust-weather/` stays: it exposes `WeatherTwin` of
+your crate's root, so keep that name. Do not change the shared crates (`hisim-twin`, `hisim-cache`, `hisim-twin-py`),
+another crate, `rust/Cargo.toml`, `rust/clippy.toml` or `rust/rustfmt.toml`; the gate refuses it. If a shared crate
+lacks something, write it in your crate and say so in your report. Do not depend on pyo3.
 
-- `lib.rs` exporting **`WeatherTwin`** at the crate root, a type implementing `hisim_twin::Twin`. The Python module
-  crate `/workspace/rust/python/hisim-rust-weather/` is already written (one line, `python_twin!`) and builds the
-  extension module `hisim_rust_weather` from it.
-- One module per Python module the step uses (the guidelines, §2): `weather.rs` with the step, a `ports.rs` with the
-  component's ports, and unit tests for what you port beyond the harness, at least the second pass of a timestep and
-  a forced pass setting nothing, a null in a series read as NaN, a timestep past the window refused, and the refusal
-  of a hand-over that publishes a forecast.
+- `from_handover` builds the component from `config`, `handover.parameters()?` and the ports alone. The gate refuses a
+  crate whose source reads `attributes`, `state_types`, `state_paths`, `extra`, `publishes_a_forecast` or
+  `check_state_kinds`, or writes or deletes a file outside `src/tests.rs`.
+- One Rust module per Python module: `weather.rs` (the component, its preparation and its step), `calculation.rs` (the
+  data sources, the content hash, the station header, the DTO), `caching.rs` or one module per Python module of
+  `hisim/caching/` you port from (the entry's name and its validation), `ports.rs`.
+- Unit tests of what the harness does not show: the station header of every data source the repository ships (one file
+  each under `/workspace/hisim/inputs/weather/`) and the content hash and key DTO of at least three of them against the
+  values Python computes (compute them with the Python code, `python -c ...`, and write them into the test); every
+  refusal with Python's class: a `weather_year`, `predictive_control`, no data file, a header without a label, an entry
+  that is missing, one without its `.meta` and one whose `.meta` hashes to another name. Build the tests' hand-overs from
+  `/task/handover_example.json`'s shape.
 
-You may add dependencies to `rust/hisim-weather/Cargo.toml`. Change nothing else under `rust/` but your two crates
-(and `Cargo.lock`): not the shared crates, not another twin, not `rust/Cargo.toml`, `rust/clippy.toml` or
-`rust/rustfmt.toml`; the gate refuses it. If a shared crate lacks something you need, write it in your crate and say
-so in your report. Do not depend on pyo3 or call into Python.
+## The manifest and the cache
 
-## The hand-over
+The key needs the producer manifest embedded at build time. Write it once in your session and export it for every
+build and test (`cargo clippy`, `cargo test` and `maturin build` all compile `hisim-cache`):
 
-Besides the common fields, `weather_extra` adds:
+```bash
+(cd /workspace && python -m hisim.rust_engine.producer_manifest) > /tmp/producer_manifest.json
+export HISIM_PRODUCER_MANIFEST=/tmp/producer_manifest.json
+```
 
-- the twelve series, named by the Python attribute each fills (`WEATHER_SERIES`: `temperature_list`, `dni_list`,
-  `dniextra_list`, `dhi_list`, `ghi_list`, `altitude_list`, `azimuth_list`, `apparent_zenith_list`,
-  `wind_speed_list`, `pressure_list`, `daily_average_outside_temperature_list_in_celsius`,
-  `relative_humidity_list_in_percent`), each over the run's window: **row `timestep` of the window is what Python reads
-  at row `window_offset_in_timesteps + timestep`** of its whole series, so the twin needs no offset (the attributes
-  leave it out). Which output each series goes to is in `i_simulate`; the output order is the hand-over's
-  `output_names`. The hand-over is strict JSON: a NaN in a series is `null`; read it as NaN.
-- `publishes_a_forecast`: true when predictive control writes the 24 h temperature forecast into the simulation
-  repository every step, which a twin cannot reach. **Refuse such a hand-over** at construction with
-  `Refusal::new("NotImplementedError", ...)`. No recorded system sets it.
-
-The attribute `last_timestep_with_update` (an integer, -1 before the first step) is the one state path: the twin
-starts from the hand-over's value and exposes it through `get_state`/`set_state` (a trace replay sets it before a call
-and reads it after).
-
-## Getting the same numbers
-
-Reproduce the Python step in the same order:
-
-- First `if last_timestep_with_update == timestep: set nothing`, then `if force_convergence: set nothing`; only then
-  publish all twelve, and set `last_timestep_with_update = timestep`. Timesteps may come in any order in the harness.
-- The pressure is `pressure_list[t] * 100` (a float times the integer 100, which Python converts exactly: multiply by
-  `100.0`). Every other output is its series' value as it is.
-- **A timestep past the window** raises `IndexError` in Python (in the harness the window ends where the series ends):
-  refuse the step with `Refusal::new("IndexError", ...)`, never panic. The refused step publishes nothing and leaves
-  the remembered timestep as it was.
-- The harness puts NaN, huge, subnormal and negative values and zeros of both signs into some series: pass them on
-  unchanged (`1.7e308 * 100` overflows to an infinity, as in Python). Do not clamp, round or check anything Python
-  does not.
-
-**What passes:** every case of the harness and every recorded call within relative 1e-9 / absolute 1e-12, and
-full-year runs of four golden setups in mixed mode whose KPIs match the committed goldens at the same tolerance.
-Nothing here needs an approximation: the twin should be bit-identical. A full year at 60 s hands over twelve series of
-525 600 values; build the twin from it without copying a series more often than needed.
-
-Under the `python` case the harness covers every line and branch of the step code; the predictive-control branch runs
-only in Python and the stand-in, since the twin refuses it.
+The cache entries are on the volume at `/home/agent/hisim-cache`; the recorded traces name it as their cache
+directory, and the harness must use it too (`HISIM_CACHE_DIRECTORIES`), since `/workspace/hisim/inputs/cache` is
+read-only. Python fills a missing entry there when the harness prepares a weather before building yours.
 
 ## How to build and check
 
 ```bash
 cd /workspace/rust
 export CARGO_TARGET_DIR=/tmp/target
+export HISIM_PRODUCER_MANIFEST=/tmp/producer_manifest.json   # written as above
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 (cd python/hisim-rust-weather && maturin build --release --out /tmp/wheels)
 pip install --user --force-reinstall --no-deps /tmp/wheels/hisim_rust_weather-*.whl
 cd /workspace
+export HISIM_CACHE_DIRECTORIES=/home/agent/hisim-cache
 
-# the harness, your twin's cases only (without HISIM_TWIN_IMPLEMENTATIONS every case also runs as python and standin)
+# the harness, your crate's cases, with the visible traces replayed in order
 HISIM_TWIN_IMPLEMENTATIONS=rust HISIM_TWIN_REQUIRED=1 HISIM_TWIN_TRACES=/task/traces \
     python -m pytest -p no:cacheprovider -q -n 8 tests/rust_twins/test_weather.py
 
-# replay a recorded week call by call and see the first calls that disagree
-python -m hisim.rust_engine replay /task/traces/hp_jun_week_900.jsonl.gz --twin hisim_rust_weather --rel-tol 0 --abs-tol 0
-
-# a full year of a real household in mixed mode against its golden (about 1 minute)
+# a full year of a real household in mixed mode against its golden (about a minute)
 HISIM_TWINS=weather python scripts/golden_check.py --pairs household_heatpump_building_sizer:full_year_900s \
     --mode yaml --results-root /tmp/golden
 ```
 
-The harness prints, for a disagreeing case, the step, its inputs and every output that differs. A replay prints the
-first disagreeing calls with the recorded and the twin's values. Iterate until all pass and clippy is clean.
+A failing trace case names the first calls whose outputs differ. A refusal of a missing entry names the digest your
+component computed: compare it with Python's,
+`python -c "from tests.rust_twins import test_weather as t; ..."` (`t.python_digest(weather)` gives Python's for a
+weather built by one of `t.CONFIGURATIONS`). To see what Python computes in its preparation, build the component from a
+hand-over: `hisim.rust_engine.standin.component_from_handover(handover)` returns the Python component built from it.
+
+**What passes:** every case of the harness, the visible and the held-out traces replayed in order within relative 1e-9
+/ absolute 1e-12 (bit-identical is expected: the component reads Python's numbers), full-year runs of four golden
+setups at 900 s and 60 s and two July weeks with this component in mixed mode against their goldens, clippy clean with
+and without the manifest, and no read of Python's internals.
 
 ## When you are done
 
-Finish with a short report: the crate's modules and which Python module each mirrors; the last results of the checks
-above (harness cases passed, replayed calls bit-identical and within tolerance); anything you could not make
-identical and why; anything the guidelines or the shared crates made hard, missed or got wrong; and the clippy result.
+Finish with a short report: what the component derives before its first step and from which Python it is ported; the
+last results of the checks above; anything you could not make identical and why; anything the guidelines,
+`hisim-twin` or `hisim-cache` made hard, missed or got wrong; and the clippy result.

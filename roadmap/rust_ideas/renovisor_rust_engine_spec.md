@@ -544,8 +544,8 @@ components (right).
 
 **The interface.** A whole component's hand-over (`hisim.rust_engine.twins.TwinSpec.handover` with `whole=True`)
 carries the realized configuration, the simulation parameters (`simulation_parameters_of`: the window, the step
-length, the year and the number of timesteps, the country, the weather year, the part-load threshold, two switches;
-`hisim_twin::SimulationParameters` in Rust) and the ports as wired (input and output names, which inputs are
+length, the year and the number of timesteps, the country, the weather year, the part-load threshold, two switches,
+the cache directories in their order; `hisim_twin::SimulationParameters` in Rust) and the ports as wired (input and output names, which inputs are
 connected), and empty attributes, state paths and state kinds and no extra. What Python's `__init__` and
 `i_prepare_simulation` derive, the Rust constructor derives. A dynamic component's grown ports belong to its wiring
 and are part of the interface (`ports_as_wired`, `hisim_twin::Handover::dynamic_ports`): the grown inputs and outputs

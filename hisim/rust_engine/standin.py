@@ -119,6 +119,7 @@ def simulation_parameters_from(entry: Dict[str, Any]) -> Any:
         multiple_buildings=entry["multiple_buildings"],
         weather_year=entry["weather_year"],
         part_load_above_seconds=entry["part_load_above_seconds"],
+        cache_directories=list(entry.get("cache_directories") or []) or None,
     )
 
 
@@ -174,7 +175,12 @@ class Twin:
             if not connected:
                 component_input.source_output = None
         if is_whole(self.handover):
-            # A whole component prepares itself from its configuration, as the run prepared the one it stands for.
+            # A whole component prepares itself from its configuration, as the run prepared the one it stands for. What
+            # it publishes into the simulation repository (the weather's run-window series) is for the run's other
+            # components, which read the run's own: the stand-in's goes into a repository of its own.
+            from hisim.sim_repository import SimRepository  # pylint: disable=import-outside-toplevel
+
+            self.component.set_sim_repo(SimRepository())
             self.component.i_prepare_simulation()
 
     def simulate(self, timestep: int, inputs: List[float], force_convergence: bool) -> List[Optional[float]]:

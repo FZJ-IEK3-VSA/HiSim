@@ -33,6 +33,10 @@ pub struct SimulationParameters {
     pub surplus_control: bool,
     /// `multiple_buildings`.
     pub multiple_buildings: bool,
+    /// `cache_locations().directories`: the cache directories the run reads prepared data from, in order (D19). A
+    /// hand-over written before they joined it has none.
+    #[serde(default)]
+    pub cache_directories: Vec<String>,
 }
 
 impl SimulationParameters {
@@ -88,6 +92,18 @@ mod tests {
     #[test]
     fn the_start_date_splits_into_its_parts() {
         assert_eq!(parameters(900, 600.0).start_date_parts().expect("parts"), (2021, 3, 15));
+    }
+
+    #[test]
+    fn the_cache_directories_keep_their_order_and_default_to_none() {
+        assert!(parameters(900, 600.0).cache_directories.is_empty());
+        let value = serde_json::json!({
+            "start_date": "2021-03-15T00:00:00", "end_date": "2021-03-17T00:00:00", "seconds_per_timestep": 900, "year": 2021,
+            "timesteps": 192, "country": "DE", "weather_year": null, "part_load_above_seconds": 600.0,
+            "surplus_control": true, "multiple_buildings": false, "cache_directories": ["/seed", "/volume"]
+        });
+        let read: SimulationParameters = serde_json::from_value(value).expect("parameters");
+        assert_eq!(read.cache_directories, ["/seed", "/volume"]);
     }
 
     #[test]

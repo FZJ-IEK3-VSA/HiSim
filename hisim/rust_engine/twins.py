@@ -770,9 +770,11 @@ def simulation_parameters_of(parameters: Any) -> Dict[str, Any]:
     """What a whole component's hand-over carries of the run's :class:`~hisim.simulationparameters.SimulationParameters`.
 
     The window (ISO dates, the end excluded), the step length, the year and the number of timesteps, the country, the
-    weather year (None for the window's own), the part-load threshold and the two switches a component may read.
-    For example, ``{"start_date": "2021-01-01T00:00:00", "end_date": "2022-01-01T00:00:00", "seconds_per_timestep":
-    900, "year": 2021, "timesteps": 35040, ...}``.
+    weather year (None for the window's own), the part-load threshold, the two switches a component may read, and the
+    cache directories the run reads its prepared data from, in order (:meth:`SimulationParameters.cache_locations`:
+    the parameters' own list, else ``HISIM_CACHE_DIRECTORIES``, else the single default), where a data source finds
+    its entry by key (D19). For example, ``{"start_date": "2021-01-01T00:00:00", "end_date": "2022-01-01T00:00:00",
+    "seconds_per_timestep": 900, "year": 2021, "timesteps": 35040, ..., "cache_directories": ["/cache"]}``.
     """
     return {
         "start_date": parameters.start_date.isoformat(),
@@ -785,6 +787,7 @@ def simulation_parameters_of(parameters: Any) -> Dict[str, Any]:
         "part_load_above_seconds": float(parameters.part_load_above_seconds),
         "surplus_control": bool(parameters.surplus_control),
         "multiple_buildings": bool(parameters.multiple_buildings),
+        "cache_directories": [str(directory) for directory in parameters.cache_locations().directories],
     }
 
 
@@ -988,6 +991,9 @@ TWINS: Dict[str, TwinSpec] = {
             extra=weather_extra,
             rebuild=weather_rebuild,
             not_attributes=WEATHER_NOT_ATTRIBUTES,
+            # Whole, it finds its series itself: the station header and the data file's hash give the key of the
+            # processed series, read from the run's cache directories (D19).
+            whole=True,
         ),
         TwinSpec(
             name="utsp_connector",

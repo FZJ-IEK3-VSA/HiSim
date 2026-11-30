@@ -11,6 +11,8 @@ name = "hisim_python_bridge"
 [dependencies]
 pyo3 = { version = "0.23" }
 hisim-component = { path = "../component" }
+# The published sim repository entries go to Python as JSON text (D20).
+serde_json = "1.0"
 
 [lints]
 workspace = true

@@ -89,4 +89,11 @@ pub trait Component: Sized {
     /// # Errors
     /// A [`Refusal`] if the value does not fit the field's kind, such as 0.5 for an int.
     fn set_state(&mut self, path: &str, value: &StateValue) -> Result<(), Refusal>;
+
+    /// The sim repository entries the component publishes once it is built (D20 of the engine spec), by key: what
+    /// Python's component sets with `simulation_repository.set_entry` while it prepares and another component reads,
+    /// such as the weather's key digest. Most components publish none.
+    fn published(&self) -> Vec<(String, serde_json::Value)> {
+        Vec::new()
+    }
 }

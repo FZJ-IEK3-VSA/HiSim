@@ -841,6 +841,12 @@ class TwinSpec:
     #: Whether the Rust side is the whole component (module docstring): its hand-over carries the configuration, the
     #: simulation parameters and the ports, and nothing of Python's internals.
     whole: bool = False
+    #: The simulation repository keys the component publishes while it prepares (D20 of the spec), such as the weather's
+    #: key digest. A Rust publisher's entries are checked against Python's when it is attached (:func:`attach`).
+    publishes: Sequence[str] = ()
+    #: The simulation repository keys the component reads (D20): a whole component's hand-over carries exactly these
+    #: entries, as the run's repository holds them when the hand-over is written.
+    reads: Sequence[str] = ()
 
     def mirrors(self, component: Any) -> bool:
         """Whether the component is of the mirrored class itself, not a subclass."""
@@ -863,6 +869,7 @@ class TwinSpec:
         if self.whole:
             return {**interface, **ports_as_wired(component),
                     "simulation_parameters": simulation_parameters_of(component.my_simulation_parameters),
+                    "repository": self.repository_reads(component),
                     "attributes": {}, "state_paths": [], "state_types": {}}
         attributes = {key: value for key, value in StateSnapshot.take(component).items() if not self.leaves_out(key)}
         return {
@@ -872,6 +879,23 @@ class TwinSpec:
             "state_types": state_types(component, attributes, [*self.state_keys(attributes), *self.state_paths]),
             **self.extra(component),
         }
+
+    def repository_reads(self, component: Any) -> Dict[str, Any]:
+        """The simulation repository entries the component declares it reads (:attr:`reads`), JSON-ready (D20).
+
+        Raises:
+            KeyError: If an entry is not in the run's repository: nothing published it before the hand-over was written.
+        """
+        if not self.reads:
+            return {}
+        repository = component.simulation_repository
+        entries = {}
+        for key in self.reads:
+            if not repository.entry_exists(key):
+                raise KeyError(f"{component.component_name} reads the simulation repository entry '{key}', which no "
+                               "component has published yet: the publisher must be added and prepared before it.")
+            entries[key] = repository.get_entry(key)
+        return entries
 
     def leaves_out(self, key: str) -> bool:
         """Whether the hand-over's attributes leave a snapshot path out: it is one of :attr:`not_attributes` or below one."""
@@ -1016,6 +1040,8 @@ TWINS: Dict[str, TwinSpec] = {
             # Whole, it finds its series itself: the station header and the data file's hash give the key of the
             # processed series, read from the run's cache directories (D19).
             whole=True,
+            # The digest of that key is what the PV and the building put into their own keys (D20).
+            publishes=("weather_series_artifact_key",),
         ),
         TwinSpec(
             name="utsp_connector",
@@ -1194,6 +1220,29 @@ class MixedModeShim:
         self.twin.restore_state()
 
 
+def publish(component: Any, spec: TwinSpec, published: Dict[str, Any]) -> None:
+    """Put a Rust publisher's entries into the run's simulation repository, or check them against Python's (D20).
+
+    In mixed mode the Python component has prepared before its twin was attached, so its entries are there already:
+    the twin's must be the same, or a Rust reader would compute from other data than the Python one beside it. An
+    entry Python has not published is set.
+
+    Raises:
+        ValueError: If the twin publishes another set of keys than :attr:`TwinSpec.publishes`, or an entry that differs
+            from Python's.
+    """
+    if sorted(published) != sorted(spec.publishes):
+        raise ValueError(f"The twin {spec.module} publishes {sorted(published)}, its twin entry declares {sorted(spec.publishes)}.")
+    if not published:
+        return
+    repository = component.simulation_repository
+    for key, value in published.items():
+        if repository.entry_exists(key) and repository.get_entry(key) != value:
+            raise ValueError(f"{component.component_name}: the twin {spec.module} publishes {key}={value!r}, Python "
+                             f"published {repository.get_entry(key)!r}.")
+        repository.set_entry(key, value)
+
+
 def attach(component: Any, spec: TwinSpec, module: Any) -> MixedModeShim:
     """Make the component run its step on its twin, keeping everything else Python's; return the shim.
 
@@ -1201,6 +1250,7 @@ def attach(component: Any, spec: TwinSpec, module: Any) -> MixedModeShim:
     class, its ports and its hooks stay what they are.
     """
     shim = MixedModeShim(component, spec, module)
+    publish(component, spec, json.loads(shim.twin.published()) if spec.publishes else {})
     component.rust_twin = shim
     component.i_simulate = shim.i_simulate
     component.i_save_state = shim.i_save_state

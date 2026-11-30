@@ -337,17 +337,26 @@ pub(crate) fn preparation_key(config: &WeatherConfig, parameters: &SimulationPar
 /// # Errors
 /// Every refusal of the station header, the content hash, the key, the entry lookup, the CSV's
 /// columns and the window's labels, with Python's exception class.
-fn i_prepare_simulation(config: &WeatherConfig, parameters: &SimulationParameters) -> Result<WeatherSeries, Refusal> {
+fn i_prepare_simulation(
+    config: &WeatherConfig,
+    parameters: &SimulationParameters,
+) -> Result<(WeatherSeries, String), Refusal> {
     let key = preparation_key(config, parameters)?;
     let path = cache_entry(&key, &parameters.cache_directories)?;
-    WeatherSeries::read(&path, config, parameters)
+    Ok((WeatherSeries::read(&path, config, parameters)?, key.digest))
 }
+
+/// `Weather.SERIES_ARTIFACT_KEY`: the sim repository key the weather publishes its series' key digest under, which the
+/// PV and the building put into their own cache keys (D20 of the engine spec).
+pub const SERIES_ARTIFACT_KEY: &str = "weather_series_artifact_key";
 
 /// `Weather` as a whole Rust component: the preparation, the whole series and the step.
 #[derive(Debug)]
 pub struct WeatherTwin {
     /// The twelve series over the source's whole year and the row the run's timestep 0 reads.
     series: WeatherSeries,
+    /// The digest of the series' cache key, which `i_prepare_simulation` publishes under [`SERIES_ARTIFACT_KEY`].
+    series_artifact_key: String,
     /// `Weather.last_timestep_with_update`: the last timestep whose row was published, -1 before the first.
     last_timestep_with_update: i64,
     /// The twelve outputs, bound to their positions in the call's output list once, at construction.
@@ -410,7 +419,8 @@ impl Component for WeatherTwin {
             ));
         }
         let outputs = WeatherOutputs::bind(handover)?;
-        Ok(Self { series: i_prepare_simulation(&config, parameters)?, last_timestep_with_update: -1, outputs })
+        let (series, series_artifact_key) = i_prepare_simulation(&config, parameters)?;
+        Ok(Self { series, series_artifact_key, last_timestep_with_update: -1, outputs })
     }
 
     /// `Weather.i_simulate`: publish one row of the source's year on the first free pass of a new
@@ -440,6 +450,10 @@ impl Component for WeatherTwin {
     fn restore_state(&mut self) {}
 
     /// `last_timestep_with_update` under its snapshot path, as Python's `int`.
+    fn published(&self) -> Vec<(String, serde_json::Value)> {
+        vec![(SERIES_ARTIFACT_KEY.to_string(), serde_json::Value::String(self.series_artifact_key.clone()))]
+    }
+
     fn get_state(&self) -> Vec<(String, StateValue)> {
         vec![(LAST_TIMESTEP_WITH_UPDATE.to_string(), self.last_timestep_with_update.to_state_value())]
     }

@@ -22,6 +22,15 @@ pub fn to_py_error(refusal: Refusal) -> PyErr {
     PyValueError::new_err(refusal.python_message())
 }
 
+/// The sim repository entries a component publishes (D20), as the JSON object text `hisim.rust_engine.twins` reads.
+///
+/// # Errors
+/// A `ValueError` if an entry cannot be written as JSON, which a `serde_json::Value` always can.
+pub fn published_json(entries: Vec<(String, serde_json::Value)>) -> PyResult<String> {
+    let object: serde_json::Map<String, serde_json::Value> = entries.into_iter().collect();
+    serde_json::to_string(&object).map_err(|error| PyValueError::new_err(format!("ValueError: {error}")))
+}
+
 /// The state entries as a Python dict, each value in its Python kind (an int stays an int).
 ///
 /// # Errors
@@ -129,6 +138,13 @@ macro_rules! python_twin {
                     py,
                     <$twin as hisim_component_glue::Component>::get_state(&self.twin),
                 )
+            }
+
+            /// The sim repository entries the component publishes (D20), as JSON object text.
+            fn published(&self) -> PyResult<String> {
+                hisim_python_bridge_glue::published_json(<$twin as hisim_component_glue::Component>::published(
+                    &self.twin,
+                ))
             }
 
             /// Set the state from a snapshot's dotted paths; paths and values the twin does not model are ignored.

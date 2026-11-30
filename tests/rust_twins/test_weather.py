@@ -25,6 +25,7 @@ forecasting weather, which the twin refuses, and the missing entries. Recorded t
 
 import dataclasses
 import datetime
+import json
 import math
 import os
 import random
@@ -253,6 +254,20 @@ def unprepared_weather(configuration: str, cache_directory: Path) -> Weather:
     weather = CONFIGURATIONS[configuration]()
     weather.my_simulation_parameters.cache_directories = [str(cache_directory)]
     return weather
+
+
+@pytest.mark.parametrize("configuration", ["aachen_try_jan_1_900s", "madrid_nsrdb_jun_1_900s", "denver_epw_oct_10_3600s",
+                                           "aachen_try_second_cache_directory_900s"])
+def test_the_published_key_digest_is_pythons(implementation: str, configuration: str) -> None:
+    """D20: the weather publishes the digest of its series' key under ``weather_series_artifact_key``, which the PV and
+    the building put into their own keys. Every implementation publishes Python's digest; attaching a twin that
+    published another would refuse (:func:`hisim.rust_engine.twins.publish`)."""
+    stepper = harness.Stepper(CONFIGURATIONS[configuration](), implementation)
+    weather = stepper.component
+    expected = python_digest(weather)
+    assert weather.simulation_repository.get_entry(Weather.SERIES_ARTIFACT_KEY) == expected
+    if implementation != "python":
+        assert json.loads(weather.rust_twin.twin.published()) == {Weather.SERIES_ARTIFACT_KEY: expected}
 
 
 @pytest.mark.parametrize("configuration", ["aachen_try_jan_1_900s", "madrid_nsrdb_jun_1_900s", "denver_epw_oct_10_3600s"])

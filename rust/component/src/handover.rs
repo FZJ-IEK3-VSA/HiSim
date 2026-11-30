@@ -58,6 +58,11 @@ pub struct Handover {
     pub state_paths: Vec<String>,
     /// The kind of every state path, as Python declares it.
     pub state_types: BTreeMap<String, Kind>,
+    /// The sim repository's entries the component declares it reads (D20 of the engine spec), as the run's repository
+    /// held them when the hand-over was written: the weather's key digest for the PV, for example. A hand-over written
+    /// before D20, or for a component that reads none, has none.
+    #[serde(default)]
+    pub repository: BTreeMap<String, serde_json::Value>,
     /// What the class adds to the common hand-over, such as hplib's parameter row.
     #[serde(flatten)]
     pub extra: Fields,
@@ -120,6 +125,38 @@ impl Handover {
                  a whole component.",
                 self.component_name
             ))
+        })
+    }
+
+    /// One of the sim repository's entries the component declares it reads (D20).
+    ///
+    /// # Errors
+    /// A `KeyError` refusal, as Python's `SimRepository.get_entry` raises, if the hand-over does not carry the entry:
+    /// the component's twin entry does not declare it among its reads, or nothing published it before the hand-over
+    /// was written.
+    pub fn repository_entry(&self, key: &str) -> Result<&serde_json::Value, Refusal> {
+        self.repository.get(key).ok_or_else(|| {
+            Refusal::new(
+                "KeyError",
+                format!(
+                    "The hand-over of {} carries no sim repository entry '{key}': its twin entry must declare it among \
+                     its reads, and a component that publishes it must prepare first.",
+                    self.component_name
+                ),
+            )
+        })
+    }
+
+    /// A text entry of the sim repository the component declares it reads (D20), such as a cache key's digest.
+    ///
+    /// # Errors
+    /// A `KeyError` refusal if the hand-over does not carry the entry; a `TypeError` refusal if it is not text.
+    pub fn repository_text(&self, key: &str) -> Result<&str, Refusal> {
+        self.repository_entry(key)?.as_str().ok_or_else(|| {
+            Refusal::new(
+                "TypeError",
+                format!("The sim repository entry '{key}' of {} is not text.", self.component_name),
+            )
         })
     }
 
@@ -280,6 +317,26 @@ mod tests {
 
     fn fields(json: &str) -> Fields {
         serde_json::from_str(json).expect("an object")
+    }
+
+    /// D20: a hand-over without `repository` (one written before D20, or for a component that reads none) carries
+    /// no entry, and a read of one is Python's `KeyError`; a declared entry is read back as written, and a text read of
+    /// an entry that is no text is a `TypeError`, not an empty string.
+    #[test]
+    fn the_repository_entries_are_the_declared_reads_only() {
+        let plain = Handover::parse(include_str!("../tests/handover_example.json")).expect("parses");
+        assert!(plain.repository.is_empty());
+        let missing = plain.repository_entry("weather_series_artifact_key").expect_err("no entry");
+        assert_eq!(missing.class_name, "KeyError");
+        assert!(missing.message.contains("weather_series_artifact_key"), "{missing}");
+
+        let mut value: Value = serde_json::from_str(include_str!("../tests/handover_example.json")).expect("example");
+        value["repository"] = serde_json::json!({"weather_series_artifact_key": "abc", "year": 2021});
+        let handover = Handover::parse(&value.to_string()).expect("parses");
+        assert_eq!(handover.repository_text("weather_series_artifact_key").expect("text"), "abc");
+        assert_eq!(handover.repository_entry("year").expect("number"), &serde_json::json!(2021));
+        assert_eq!(handover.repository_text("year").expect_err("not text").class_name, "TypeError");
+        assert!(!handover.extra.contains("repository"), "the repository is no extra of the class");
     }
 
     /// A default for a missing value would hide a configuration field renamed in Python.

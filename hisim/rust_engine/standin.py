@@ -180,8 +180,19 @@ class Twin:
             # components, which read the run's own: the stand-in's goes into a repository of its own.
             from hisim.sim_repository import SimRepository  # pylint: disable=import-outside-toplevel
 
-            self.component.set_sim_repo(SimRepository())
+            repository = SimRepository()
+            # The entries it declares it reads, as the run's repository held them (D20).
+            for key, value in self.handover.get("repository", {}).items():
+                repository.set_entry(key, value)
+            self.component.set_sim_repo(repository)
             self.component.i_prepare_simulation()
+
+    def published(self) -> str:
+        """The simulation repository entries the component declares it publishes (D20), as JSON object text, as a twin gives them."""
+        spec = TWINS.get(self.handover.get("twin", ""))
+        repository = getattr(self.component, "simulation_repository", None)
+        keys = spec.publishes if spec is not None else ()
+        return json.dumps({key: repository.get_entry(key) for key in keys if repository is not None and repository.entry_exists(key)})
 
     def simulate(self, timestep: int, inputs: List[float], force_convergence: bool) -> List[Optional[float]]:
         """One step: the inputs in the hand-over's order in, the outputs in its order out, None where not set.

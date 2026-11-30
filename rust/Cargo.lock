@@ -160,6 +160,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "hisim-generic-boiler"
+version = "0.1.0"
+dependencies = [
+ "hisim-twin",
+ "serde_json",
+]
+
+[[package]]
+name = "hisim-generic-boiler-controller"
+version = "0.1.0"
+dependencies = [
+ "hisim-twin",
+ "serde_json",
+]
+
+[[package]]
 name = "hisim-heat-distribution"
 version = "0.1.0"
 dependencies = [
@@ -310,6 +326,24 @@ name = "hisim-rust-gas-meter"
 version = "0.1.0"
 dependencies = [
  "hisim-gas-meter",
+ "hisim-twin-py",
+ "pyo3",
+]
+
+[[package]]
+name = "hisim-rust-generic-boiler"
+version = "0.1.0"
+dependencies = [
+ "hisim-generic-boiler",
+ "hisim-twin-py",
+ "pyo3",
+]
+
+[[package]]
+name = "hisim-rust-generic-boiler-controller"
+version = "0.1.0"
+dependencies = [
+ "hisim-generic-boiler-controller",
  "hisim-twin-py",
  "pyo3",
 ]

@@ -29,6 +29,8 @@ members = [
     "hisim-cache",
     "hisim-gas-meter",
     "hisim-fuel-meter",
+    "hisim-generic-boiler",
+    "hisim-generic-boiler-controller",
     "python/hisim-rust-hydronics",
     "python/hisim-rust-wiring",
     "python/hisim-rust-cache",
@@ -50,6 +52,8 @@ members = [
     "python/hisim-rust-heat-distribution-controller",
     "python/hisim-rust-gas-meter",
     "python/hisim-rust-fuel-meter",
+    "python/hisim-rust-generic-boiler",
+    "python/hisim-rust-generic-boiler-controller",
 ]
 
 [workspace.lints.rust]

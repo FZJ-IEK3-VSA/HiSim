@@ -1,0 +1,22 @@
+[package]
+name = "hisim-rust-generic-boiler"
+version = "0.1.0"
+edition = "2021"
+description = "The Python module hisim_rust_generic_boiler over the generic boiler twin"
+license = "BSD-3-Clause"
+
+[lib]
+name = "hisim_rust_generic_boiler"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.23" }
+hisim-twin-py = { path = "../../hisim-twin-py" }
+hisim-generic-boiler = { path = "../../hisim-generic-boiler" }
+
+[features]
+default = []
+extension-module = ["pyo3/extension-module"]
+
+[lints]
+workspace = true

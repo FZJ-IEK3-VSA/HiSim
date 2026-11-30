@@ -184,6 +184,21 @@ shipped profile, and the recorder switches three runs of setups on the generator
 two of the gate's four golden setups read it; the harness's generator cases use the one cached household and year
 (CHR01, 2021) and never run the generator.
 
+`tasks/generic_boiler/` and `tasks/generic_boiler_controller/` convert the last two components of RenoVisor's gas, oil,
+pellet, wood-chip and hydrogen systems that had no Rust, `GenericBoiler` and `GenericBoilerController`, whole from the
+start (twins `generic_boiler` and `generic_boiler_controller`, placeholder crates `rust/hisim-generic-boiler` and
+`rust/hisim-generic-boiler-controller`, nothing hidden). The boiler derives its combustion efficiency curve (the
+sourced test points of its fuel, type and vintage, the size law, the calorific bases, a stated seasonal efficiency),
+its burner's power band on the fuel's reported basis, its pump's largest flow and its burner's minimum times from its
+configuration and the step length; its memory is the burner's state, lit or out and since when. The controller is an
+explicit-state controller (`hisim_twin::explicit_state_controller`) whose part-load rules follow from the part-load
+threshold and which store inputs are wired. Their harnesses (`tests/rust_twins/test_generic_boiler.py`,
+`test_generic_boiler_controller.py`) cover every reachable line and branch of the step code, the construction's
+refusals included (the twin built from a valid hand-over carrying the refused configuration); the traces of each task's
+`make_traces.sh` add a boiler without hot water (`basic_household_only_heating`) and one on the heat distribution
+system's flow (`gas_boiler_household`) to the held-out set; each gate runs the harness with the visible and held-out
+traces and the five boiler setups for a full year at 900 s and 60 s in mixed mode.
+
 `tasks/heat_pump_controller_sh/` and `tasks/heat_pump_controller_dhw/` convert the heat pump's two controllers,
 `MoreAdvancedHeatPumpHPLibControllerSpaceHeating` and `MoreAdvancedHeatPumpHPLibControllerDHW`, to the PyO3 modules
 `hisim_rust_heat_pump_controller_sh` and `hisim_rust_heat_pump_controller_dhw`, from the placeholder crates

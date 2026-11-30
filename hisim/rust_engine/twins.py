@@ -610,6 +610,23 @@ def heating_curve_extra(component: Any) -> Dict[str, Any]:
 #: The fields of the heat distribution controller's state record, ``HeatDistributionControllerState``.
 HEAT_DISTRIBUTION_CONTROLLER_STATE_FIELDS = ("valve_mode", "state")
 
+#: The fields of the boiler controller's state record, ``GenericBoilerControllerState``, its priority timer by field.
+GENERIC_BOILER_CONTROLLER_STATE_FIELDS = (
+    "mode",
+    "hot_water_priority_timer.charge_time_in_seconds",
+    "hot_water_priority_timer.space_heating_interval_left_in_seconds",
+    "hot_water_priority_timer.charge_interrupted",
+    "activation_timestep",
+    "deactivation_timestep",
+    "control_signal",
+    "temperature_delta_in_kelvin",
+    "requested_part_load_ratio_dhw",
+    "requested_part_load_ratio_sh",
+    "target_temperature_sh_in_celsius",
+    "control_signal_for_space_heating_remainder",
+    "temperature_delta_for_space_heating_remainder_in_kelvin",
+)
+
 
 def heat_distribution_controller_extra(component: Any) -> Dict[str, Any]:
     """What the heat distribution controller's twin needs beyond the common hand-over: the name its ratio refusal gives.
@@ -1040,6 +1057,33 @@ TWINS: Dict[str, TwinSpec] = {
             # Whole from the start: its cumulative total is its state record, its channel follows from the ports as
             # wired.
             state_paths=(),
+            extra=no_extra,
+            whole=True,
+        ),
+        TwinSpec(
+            name="generic_boiler",
+            class_path="hisim.components.generic_boiler.GenericBoiler",
+            module="hisim_rust_generic_boiler",
+            # Whole from the start: its efficiency curve, burner band, pump and burner times follow from its
+            # configuration and the step length. Its memory is the burner's state, lit or out and since when, kept
+            # outside a state record: the one committed at the end of the last step and the one this pass leaves.
+            state_paths=(
+                "committed_burner_state.is_lit",
+                "committed_burner_state.seconds_in_state",
+                "burner_state.is_lit",
+                "burner_state.seconds_in_state",
+            ),
+            extra=no_extra,
+            whole=True,
+        ),
+        TwinSpec(
+            name="generic_boiler_controller",
+            class_path="hisim.components.generic_boiler.GenericBoilerController",
+            module="hisim_rust_generic_boiler_controller",
+            # Whole from the start: an explicit-state controller whose state record is its whole memory; its minimum
+            # times in whole steps and its part-load rules follow from its configuration, the simulation parameters
+            # and which store inputs are wired.
+            state_paths=tuple(explicit_state_paths(GENERIC_BOILER_CONTROLLER_STATE_FIELDS)),
             extra=no_extra,
             whole=True,
         ),

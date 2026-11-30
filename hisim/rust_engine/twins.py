@@ -152,8 +152,9 @@ def heat_pump_extra(component: Any) -> Dict[str, Any]:
 def dynamic_inputs(component: Any) -> List[Dict[str, Any]]:
     """The dynamic inputs of a ``DynamicComponent`` in the order they were created, so a stand-in can grow them again.
 
-    Each entry holds the input's field name, its source component and output, its weight and its tags
-    (``InandOutputType.HEAT_TO_BUILDING``); the summation order of a channel follows from them
+    Each entry holds the input's field name, its own load type and unit (the ``ComponentInput``'s, by member names,
+    which a component may check against its channel's, as the gas meter does), its source component and output, its
+    weight and its tags (``InandOutputType.HEAT_TO_BUILDING``); the summation order of a channel follows from them
     (``DynamicComponent.get_dynamic_inputs``).
     """
     entries = []
@@ -161,6 +162,8 @@ def dynamic_inputs(component: Any) -> List[Dict[str, Any]]:
         created = getattr(component, element.source_component_class)
         entries.append({
             "field_name": created.field_name,
+            "load_type": created.loadtype.name,
+            "unit": created.unit.name,
             "source_object_name": created.src_object_name,
             "source_field_name": element.source_component_field_name,
             "weight": element.source_weight,
@@ -785,6 +788,11 @@ def simulation_parameters_of(parameters: Any) -> Dict[str, Any]:
     }
 
 
+def no_extra(component: Any) -> Dict[str, Any]:  # pylint: disable=unused-argument
+    """The extra of a twin registered whole from the start: a whole hand-over is the interface alone (:attr:`TwinSpec.whole`)."""
+    return {}
+
+
 @dataclass(frozen=True)
 class TwinSpec:
     """One registered twin: the Python class it mirrors, the module that implements it, and its hand-over."""
@@ -999,6 +1007,26 @@ TWINS: Dict[str, TwinSpec] = {
             # and restoring the state does not reset it.
             state_paths=("negative_soa_warning",),
             extra=battery_extra,
+            whole=True,
+        ),
+        TwinSpec(
+            name="gas_meter",
+            class_path="hisim.components.gas_meter.GasMeter",
+            module="hisim_rust_gas_meter",
+            # Whole from the start: its two cumulative totals are its state record, its channels follow from the ports
+            # as wired.
+            state_paths=(),
+            extra=no_extra,
+            whole=True,
+        ),
+        TwinSpec(
+            name="fuel_meter",
+            class_path="hisim.components.fuel_meter.FuelMeter",
+            module="hisim_rust_fuel_meter",
+            # Whole from the start: its cumulative total is its state record, its channel follows from the ports as
+            # wired.
+            state_paths=(),
+            extra=no_extra,
             whole=True,
         ),
     ]

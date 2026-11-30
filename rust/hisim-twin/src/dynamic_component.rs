@@ -15,6 +15,11 @@ use serde::Deserialize;
 pub struct DynamicInput {
     /// The input's field name, as `input_names` lists it.
     pub field_name: String,
+    /// The input's own `LoadTypes` member name (`ComponentInput.load_type`), such as `GAS` or `ANY`.
+    pub load_type: String,
+    /// The input's own `Units` member name (`ComponentInput.unit`), such as `WATT_HOUR`: what a component compares
+    /// with its channel's unit, as the gas meter does.
+    pub unit: String,
     /// The component the input reads from (`ComponentInput.src_object_name`).
     pub source_object_name: Option<String>,
     /// The output the input reads (`DynamicConnectionInput.source_component_field_name`).

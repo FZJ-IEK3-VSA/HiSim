@@ -248,7 +248,8 @@ mod tests {
     /// Build a hand-over of two controlled inputs and two production feeds, all wired by hand.
     fn wired_value() -> Value {
         let input = |name: &str, source: &str, field: &str, weight: i64, tags: &[&str]| {
-            json!({"field_name": name, "source_object_name": source, "source_field_name": field,
+            json!({"field_name": name, "load_type": "ELECTRICITY", "unit": "WATT", "source_object_name": source,
+                   "source_field_name": field,
                    "weight": weight, "tags": tags})
         };
         json!({

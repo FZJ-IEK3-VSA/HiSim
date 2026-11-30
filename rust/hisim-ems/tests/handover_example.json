@@ -68,6 +68,8 @@
  "dynamic_inputs": [
   {
    "field_name": "ElectricalPowerConsumptionFromUTSPConnector",
+   "load_type": "ELECTRICITY",
+   "unit": "WATT",
    "source_object_name": "UTSPConnector",
    "source_field_name": "ElectricalPowerConsumption",
    "weight": 1,
@@ -78,6 +80,8 @@
   },
   {
    "field_name": "ElectricalInputPowerSHFromMoreAdvancedHeatPumpHPLib",
+   "load_type": "ELECTRICITY",
+   "unit": "WATT",
    "source_object_name": "MoreAdvancedHeatPumpHPLib",
    "source_field_name": "ElectricalInputPowerSH",
    "weight": 2,
@@ -88,6 +92,8 @@
   },
   {
    "field_name": "ElectricalInputPowerDHWFromMoreAdvancedHeatPumpHPLib",
+   "load_type": "ELECTRICITY",
+   "unit": "WATT",
    "source_object_name": "MoreAdvancedHeatPumpHPLib",
    "source_field_name": "ElectricalInputPowerDHW",
    "weight": 3,
@@ -98,6 +104,8 @@
   },
   {
    "field_name": "AcBatteryPowerUsedFromBattery",
+   "load_type": "ELECTRICITY",
+   "unit": "WATT",
    "source_object_name": "Battery",
    "source_field_name": "AcBatteryPowerUsed",
    "weight": 6,
@@ -108,6 +116,8 @@
   },
   {
    "field_name": "MaximumChargingPowerInWattFromBattery",
+   "load_type": "ELECTRICITY",
+   "unit": "WATT",
    "source_object_name": "Battery",
    "source_field_name": "MaximumChargingPowerInWatt",
    "weight": 999,
@@ -118,6 +128,8 @@
   },
   {
    "field_name": "MinimumChargingPowerInWattFromBattery",
+   "load_type": "ELECTRICITY",
+   "unit": "WATT",
    "source_object_name": "Battery",
    "source_field_name": "MinimumChargingPowerInWatt",
    "weight": 999,
@@ -128,6 +140,8 @@
   },
   {
    "field_name": "ChargesWithoutRaiseFromHeatPumpControllerDHW",
+   "load_type": "ANY",
+   "unit": "BINARY",
    "source_object_name": "HeatPumpControllerDHW",
    "source_field_name": "ChargesWithoutRaise",
    "weight": 999,
@@ -138,6 +152,8 @@
   },
   {
    "field_name": "ElectricalPowerAtFullLoadSpaceHeatingInWattFromMoreAdvancedHeatPumpHPLib",
+   "load_type": "ELECTRICITY",
+   "unit": "WATT",
    "source_object_name": "MoreAdvancedHeatPumpHPLib",
    "source_field_name": "ElectricalPowerAtFullLoadSpaceHeatingInWatt",
    "weight": 999,
@@ -148,6 +164,8 @@
   },
   {
    "field_name": "ElectricalPowerAtMinimumLoadSpaceHeatingInWattFromMoreAdvancedHeatPumpHPLib",
+   "load_type": "ELECTRICITY",
+   "unit": "WATT",
    "source_object_name": "MoreAdvancedHeatPumpHPLib",
    "source_field_name": "ElectricalPowerAtMinimumLoadSpaceHeatingInWatt",
    "weight": 999,
@@ -158,6 +176,8 @@
   },
   {
    "field_name": "OwnNeedElectricalPowerInWattFromMoreAdvancedHeatPumpHPLibControllerSH",
+   "load_type": "ELECTRICITY",
+   "unit": "WATT",
    "source_object_name": "MoreAdvancedHeatPumpHPLibControllerSH",
    "source_field_name": "OwnNeedElectricalPowerInWatt",
    "weight": 999,
@@ -168,6 +188,8 @@
   },
   {
    "field_name": "ElectricityOutputFromPVSystem",
+   "load_type": "ELECTRICITY",
+   "unit": "WATT",
    "source_object_name": "PVSystem",
    "source_field_name": "ElectricityOutput",
    "weight": 999,

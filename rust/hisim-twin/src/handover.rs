@@ -320,6 +320,7 @@ mod tests {
     fn a_dynamic_components_ports_as_wired_are_read() {
         let mut value: Value = serde_json::from_str(include_str!("../tests/handover_example.json")).expect("example");
         value["dynamic_inputs"] = serde_json::json!([{"field_name": "Input_Battery_DischargingPower_1",
+            "load_type": "ELECTRICITY", "unit": "WATT",
             "source_object_name": "Battery", "source_field_name": "DischargingPower", "weight": 999,
             "tags": ["InandOutputType.ELECTRICITY_PRODUCTION"]}]);
         value["dynamic_outputs"] = serde_json::json!([]);

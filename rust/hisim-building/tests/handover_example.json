@@ -958,6 +958,8 @@
  "dynamic_inputs": [
   {
    "field_name": "HeatToHeatedZoneInWattFromBattery",
+   "load_type": "ANY",
+   "unit": "WATT",
    "source_object_name": "Battery",
    "source_field_name": "HeatToHeatedZoneInWatt",
    "weight": 999,
@@ -967,6 +969,8 @@
   },
   {
    "field_name": "HeatToHeatedZoneInWattFromDHWStorage",
+   "load_type": "ANY",
+   "unit": "WATT",
    "source_object_name": "DHWStorage",
    "source_field_name": "HeatToHeatedZoneInWatt",
    "weight": 999,
@@ -976,6 +980,8 @@
   },
   {
    "field_name": "HeatToHeatedZoneInWattFromPVSystem",
+   "load_type": "ANY",
+   "unit": "WATT",
    "source_object_name": "PVSystem",
    "source_field_name": "HeatToHeatedZoneInWatt",
    "weight": 999,
@@ -985,6 +991,8 @@
   },
   {
    "field_name": "HeatToHeatedZoneInWattFromSimpleHotWaterStorage",
+   "load_type": "ANY",
+   "unit": "WATT",
    "source_object_name": "SimpleHotWaterStorage",
    "source_field_name": "HeatToHeatedZoneInWatt",
    "weight": 999,

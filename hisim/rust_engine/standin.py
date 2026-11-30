@@ -30,7 +30,8 @@ def grow_dynamic_inputs(component: Any, entries: List[Dict[str, Any]]) -> None:
 
     for entry in entries:
         tags = [getattr(lt, enum_name)[member] for enum_name, member in (tag.split(".") for tag in entry["tags"])]
-        created = ComponentInput(component.component_name, entry["field_name"], lt.LoadTypes.ANY, lt.Units.ANY, False)
+        load_type, unit = lt.LoadTypes[entry["load_type"]], lt.Units[entry["unit"]]
+        created = ComponentInput(component.component_name, entry["field_name"], load_type, unit, False)
         created.src_object_name = entry["source_object_name"]
         created.src_field_name = entry["source_field_name"]
         component.inputs.append(created)
@@ -39,8 +40,8 @@ def grow_dynamic_inputs(component: Any, entries: List[Dict[str, Any]]) -> None:
             DynamicConnectionInput(
                 source_component_class=entry["field_name"],
                 source_component_field_name=entry["source_field_name"],
-                source_load_type=lt.LoadTypes.ANY,
-                source_unit=lt.Units.ANY,
+                source_load_type=load_type,
+                source_unit=unit,
                 source_tags=tags,
                 source_weight=entry["weight"],
             )

@@ -1,0 +1,103 @@
+{
+ "twin": "gas_meter",
+ "class": "hisim.components.gas_meter.GasMeter",
+ "component_name": "GasMeter",
+ "config_class": "hisim.components.gas_meter.GasMeterConfig",
+ "config": {
+  "component_id": {
+   "name": "GasMeter",
+   "building": null,
+   "unit": null
+  },
+  "device_co2_footprint_in_kg": null,
+  "investment_costs_in_euro": null,
+  "lifetime_in_years": null,
+  "maintenance_costs_in_euro_per_year": null,
+  "subsidy_as_percentage_of_investment_costs": null,
+  "gas_loadtype": "Gas"
+ },
+ "seconds_per_timestep": 900,
+ "input_names": [
+  "EnergyDemandDhwFromCondensingGasBoiler",
+  "EnergyDemandShFromCondensingGasBoiler"
+ ],
+ "connected_inputs": [
+  true,
+  true
+ ],
+ "output_names": [
+  "GasAvailable",
+  "GasFromGrid",
+  "GasToGridInWattHour",
+  "GasConsumption",
+  "GasProduction",
+  "CumulativeConsumption",
+  "CumulativeProduction"
+ ],
+ "dynamic_inputs": [
+  {
+   "field_name": "EnergyDemandDhwFromCondensingGasBoiler",
+   "load_type": "ANY",
+   "unit": "WATT_HOUR",
+   "source_object_name": "CondensingGasBoiler",
+   "source_field_name": "EnergyDemandDhw",
+   "weight": 999,
+   "tags": [
+    "InandOutputType.GAS_CONSUMPTION_UNCONTROLLED"
+   ]
+  },
+  {
+   "field_name": "EnergyDemandShFromCondensingGasBoiler",
+   "load_type": "ANY",
+   "unit": "WATT_HOUR",
+   "source_object_name": "CondensingGasBoiler",
+   "source_field_name": "EnergyDemandSh",
+   "weight": 999,
+   "tags": [
+    "InandOutputType.GAS_CONSUMPTION_UNCONTROLLED"
+   ]
+  }
+ ],
+ "dynamic_outputs": [],
+ "input_sources": [
+  {
+   "source_object_name": "CondensingGasBoiler",
+   "source_field_name": "EnergyDemandDhw",
+   "load_type": "GAS",
+   "unit": "WATT_HOUR",
+   "energy_port": {
+    "role": "CONSUMPTION",
+    "carrier": "NATURAL_GAS",
+    "environment": null,
+    "negated": false
+   }
+  },
+  {
+   "source_object_name": "CondensingGasBoiler",
+   "source_field_name": "EnergyDemandSh",
+   "load_type": "GAS",
+   "unit": "WATT_HOUR",
+   "energy_port": {
+    "role": "CONSUMPTION",
+    "carrier": "NATURAL_GAS",
+    "environment": null,
+    "negated": false
+   }
+  }
+ ],
+ "simulation_parameters": {
+  "start_date": "2021-01-04T00:00:00",
+  "end_date": "2021-01-11T00:00:00",
+  "seconds_per_timestep": 900,
+  "year": 2021,
+  "timesteps": 672,
+  "country": "DE",
+  "weather_year": null,
+  "part_load_above_seconds": 600.0,
+  "surplus_control": true,
+  "multiple_buildings": false
+ },
+ "attributes": {},
+ "state_paths": [],
+ "state_types": {}
+}

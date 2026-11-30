@@ -34,9 +34,12 @@ const TYPE_ERROR: &str = "TypeError";
 /// The largest nesting of a skipped car or flexibility value; a deeper one is refused, not recursed into.
 const MAX_NESTING: usize = 64;
 
-/// One household of an occupancy's cache entry, with only the fields the five series need.
+/// One household of an occupancy's cache entry or shipped result files, with the five series the occupancy reads.
+///
+/// The four car and flexibility fields of Python's `LpgMinuteProfile` are not needed for the five run series;
+/// [`read_cached_minute_profiles`] still checks them as JSON before it skips them.
 #[derive(Debug)]
-pub(crate) struct MinuteProfile {
+pub struct MinuteProfile {
     /// The first wall-clock minute, ISO 8601 without a time zone.
     pub(crate) start_time: String,
     /// The residents at a high activity level per minute.
@@ -52,12 +55,37 @@ pub(crate) struct MinuteProfile {
 }
 
 /// One of a household's five series, in the one dtype `pandas.Series` gives the whole list.
+///
+/// The dtype matters: Python's `sum` starts from the int 0 and an `int64` column's multiplication by
+/// 1000 and 60 wraps at 64 bits, while a `float64` column's does not.
 #[derive(Debug)]
-pub(crate) enum NumberSeries {
-    /// An `int64` series: every JSON number is an int that fits an `i64`, and Python keeps it as an int.
+pub enum NumberSeries {
+    /// An `int64` series: every number is an int that fits an `i64`, and Python keeps it as an int.
     Integers(Vec<i64>),
-    /// A `float64` series: at least one JSON number is a float, `NaN`, an infinity or `null`.
+    /// A `float64` series: at least one number is a float, `NaN`, an infinity or `null`.
     Floats(Vec<f64>),
+}
+
+impl MinuteProfile {
+    /// `LpgMinuteProfile`'s six fields the occupancy's five run series read, in the dataclass's order.
+    #[must_use]
+    pub fn new(
+        start_time: String,
+        persons_at_high_activity: NumberSeries,
+        persons_at_low_activity: NumberSeries,
+        electricity_per_minute_in_kwh: NumberSeries,
+        warm_water_per_minute_in_liter: NumberSeries,
+        inner_device_heat_gains_per_minute_in_kwh: NumberSeries,
+    ) -> Self {
+        Self {
+            start_time,
+            persons_at_high_activity,
+            persons_at_low_activity,
+            electricity_per_minute_in_kwh,
+            warm_water_per_minute_in_liter,
+            inner_device_heat_gains_per_minute_in_kwh,
+        }
+    }
 }
 
 impl NumberSeries {
@@ -80,7 +108,7 @@ impl NumberSeries {
 
 /// JSON number of one minute, before a series decides its one pandas dtype.
 #[derive(Debug, Clone, Copy)]
-enum NumberValue {
+pub(crate) enum NumberValue {
     /// A JSON int Python's `json.load` holds as an `int`.
     Integer(i64),
     /// A JSON float, a bare non-finite token or `null`, held as a Python `float` or NaN.
@@ -128,7 +156,7 @@ impl ProfileFields {
 }
 
 /// A series under construction: ints until the first float makes pandas give the whole column dtype `float64`.
-struct NumberSeriesBuilder {
+pub(crate) struct NumberSeriesBuilder {
     /// The ints read so far, while the column is still an `int64` series.
     integers: Vec<i64>,
     /// The floats read after the column became a `float64` series.
@@ -139,12 +167,12 @@ struct NumberSeriesBuilder {
 
 impl NumberSeriesBuilder {
     /// A series with no minutes yet, as Python's empty list becomes an `int64` series.
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self { integers: Vec::new(), floats: Vec::new(), all_integers: true }
     }
 
-    /// Append one JSON number in the list's order.
-    fn push(&mut self, value: NumberValue) {
+    /// Append one JSON number or CSV field in the list's order.
+    pub(crate) fn push(&mut self, value: NumberValue) {
         match value {
             NumberValue::Integer(number) if self.all_integers => self.integers.push(number),
             NumberValue::Integer(number) => self.floats.push(number as f64),
@@ -165,7 +193,7 @@ impl NumberSeriesBuilder {
     }
 
     /// The finished series, in the one dtype its values gave it.
-    fn finish(self) -> NumberSeries {
+    pub(crate) fn finish(self) -> NumberSeries {
         if self.all_integers {
             NumberSeries::Integers(self.integers)
         } else {
@@ -188,10 +216,30 @@ pub(crate) fn read_cached_minute_profiles(path: &str) -> Result<Vec<MinuteProfil
     Parser::new(path, text.as_bytes()).parse_entry()
 }
 
-/// A byte reader of one entry, naming the file and the byte in every JSON refusal.
+/// `json.load` of one shipped bodily-activity file: its `StartTime` and its `Values` minute series.
+///
+/// `UtspLpgConnector.read_minute_profile` reads the two activity files before the three sum-profile CSVs.
+/// The file's other keys (the name and the time resolution) are checked as JSON but read no further.
+///
+/// # Errors
+/// A `ValueError` naming the file when it cannot be read, is not UTF-8 or is not JSON; a `TypeError`
+/// when `StartTime` or `Values` is missing or has another kind.
+pub(crate) fn read_activity_profile(path: &str) -> Result<(String, NumberSeries), Refusal> {
+    let bytes = std::fs::read(path).map_err(|error| {
+        Refusal::value_error(format!("The occupancy activity file {path} cannot be read: {error}."))
+    })?;
+    let text = std::str::from_utf8(&bytes).map_err(|error| {
+        Refusal::value_error(format!("The occupancy activity file {path} is not UTF-8 JSON: {error}."))
+    })?;
+    Parser::new_activity(path, text.as_bytes()).parse_activity()
+}
+
+/// A byte reader of one entry or activity file, naming the file and the byte in every JSON refusal.
 struct Parser<'a> {
-    /// The cache entry, for the refusals.
+    /// The file, for the refusals.
     path: &'a str,
+    /// What kind of file this is, for the refusals.
+    label: &'a str,
     /// The UTF-8 JSON text, as bytes so the large skipped values do not have to be decoded.
     bytes: &'a [u8],
     /// The next byte to read.
@@ -199,9 +247,14 @@ struct Parser<'a> {
 }
 
 impl<'a> Parser<'a> {
-    /// A reader at the first byte of one entry's text.
+    /// A reader at the first byte of one cache entry's text.
     fn new(path: &'a str, bytes: &'a [u8]) -> Self {
-        Self { path, bytes, position: 0 }
+        Self { path, label: "occupancy cache entry", bytes, position: 0 }
+    }
+
+    /// A reader at the first byte of one shipped activity file's text.
+    fn new_activity(path: &'a str, bytes: &'a [u8]) -> Self {
+        Self { path, label: "occupancy activity file", bytes, position: 0 }
     }
 
     /// `json.load`: one list of households and nothing else after its closing bracket.
@@ -233,6 +286,57 @@ impl<'a> Parser<'a> {
             return Err(self.error("extra data after the list of households"));
         }
         Ok(households)
+    }
+
+    /// `json.load` of one activity file: an object whose `StartTime` is a string and `Values` a minute series.
+    ///
+    /// Python's dict keeps the last value of a duplicate key, so this reader overwrites rather than refusing.
+    ///
+    /// # Errors
+    /// A `ValueError` for invalid JSON; a `TypeError` naming a missing field or one of another kind.
+    fn parse_activity(&mut self) -> Result<(String, NumberSeries), Refusal> {
+        self.expect_byte(b'{')?;
+        let mut start_time = None;
+        let mut values = None;
+        self.skip_whitespace();
+        if self.peek() == Some(b'}') {
+            self.position += 1;
+        } else {
+            loop {
+                self.skip_whitespace();
+                let key = self.parse_string()?;
+                self.expect_byte(b':')?;
+                match key.as_str() {
+                    "StartTime" => {
+                        self.skip_whitespace();
+                        if self.peek() != Some(b'"') {
+                            self.skip_value(0)?;
+                            return Err(type_error(self.path, &key, "is not a string"));
+                        }
+                        start_time = Some(self.parse_string()?);
+                    }
+                    "Values" => values = Some(self.parse_series(&key)?),
+                    _ => self.skip_value(0)?,
+                }
+                self.skip_whitespace();
+                match self.peek() {
+                    Some(b',') => self.position += 1,
+                    Some(b'}') => {
+                        self.position += 1;
+                        break;
+                    }
+                    _ => return Err(self.error("expected a comma or the end of the activity file")),
+                }
+            }
+        }
+        self.skip_whitespace();
+        if self.position != self.bytes.len() {
+            return Err(self.error("extra data after the activity file"));
+        }
+        let start =
+            start_time.ok_or_else(|| type_error(self.path, "StartTime", "is missing from the activity file"))?;
+        let values = values.ok_or_else(|| type_error(self.path, "Values", "is missing from the activity file"))?;
+        Ok((start, values))
     }
 
     /// `LpgMinuteProfile(**household)`: one object with exactly the dataclass's ten fields.
@@ -694,11 +798,11 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// `json.JSONDecodeError`, a `ValueError`, naming the entry and the byte that is wrong.
+    /// `json.JSONDecodeError`, a `ValueError`, naming the file and the byte that is wrong.
     fn error(&self, reason: &str) -> Refusal {
         Refusal::value_error(format!(
-            "The occupancy cache entry {} is not JSON at byte {}: {reason}.",
-            self.path, self.position
+            "The {} {} is not JSON at byte {}: {reason}.",
+            self.label, self.path, self.position
         ))
     }
 }
@@ -801,5 +905,21 @@ mod tests {
         remove(&path);
         assert_eq!(refusal.class_name, "ValueError");
         assert!(refusal.message.contains(&path), "{}", refusal.message);
+    }
+
+    /// A shipped bodily-activity file's start and float values keep `json.load`'s kinds.
+    #[test]
+    fn an_activity_file_reads_its_start_and_values() {
+        let path = write(
+            "activity_high.json",
+            "{\n  \"Name\": \"Person Count for Activity Level High HH1\",\n  \"TimeResolution\": \"00:01:00\",\n  \"StartTime\": \"2021-01-01T00:00:00\",\n  \"Values\": [2.0, 1.0]\n}\n",
+        );
+        let (start, values) = read_activity_profile(&path).expect("the activity file parses");
+        remove(&path);
+        assert_eq!(start, "2021-01-01T00:00:00");
+        let NumberSeries::Floats(values) = values else {
+            panic!("a float in Values gives a float64 series");
+        };
+        assert_eq!(values, [2.0, 1.0]);
     }
 }

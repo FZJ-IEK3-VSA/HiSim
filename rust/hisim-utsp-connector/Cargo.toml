@@ -2,7 +2,7 @@
 name = "hisim-utsp-connector"
 version = "0.1.0"
 edition = "2021"
-description = "HiSim's occupancy (UtspLpgConnector) as a plain Rust twin of its Python step"
+description = "HiSim's occupancy (UtspLpgConnector) as a whole Rust component"
 license = "BSD-3-Clause"
 
 [lib]
@@ -10,6 +10,9 @@ name = "hisim_utsp_connector"
 
 [dependencies]
 hisim-twin = { path = "../hisim-twin" }
+hisim-cache = { path = "../hisim-cache" }
+# The realized configuration is decoded from the hand-over's JSON object into its typed fields.
+serde = { version = "1.0", features = ["derive"] }
 # float_roundtrip: parse every hand-over float exactly; the feature unifies into hisim-twin when this wheel is built alone.
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
 

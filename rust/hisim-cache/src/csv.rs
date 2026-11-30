@@ -9,6 +9,7 @@
 
 use hisim_twin::Refusal;
 
+use crate::minute_profile_json::{NumberSeries, NumberSeriesBuilder, NumberValue};
 use crate::window_offset::{parse_time, NaiveTimestamp, ParsedTime};
 
 /// The UTF-8 byte-order mark a CSV's header may carry.
@@ -71,12 +72,26 @@ impl Chunk {
     }
 }
 
-/// `pandas.read_csv`: read `columns` by name from the file, optionally with a time-label `index`.
+/// `pandas.read_csv` of one of the cache's comma-separated files: read `columns` by name, with an index.
 ///
 /// # Errors
 /// A `KeyError` naming a column the header lacks; a `ValueError` naming the file, the line and the
 /// field when the file cannot be read or a field is not a number or a standard-time label.
 pub fn read_csv(path: &str, columns: &[&'static str], index: Option<&'static str>) -> Result<Frame, Refusal> {
+    read_csv_with_separator(path, b',', columns, index)
+}
+
+/// `pandas.read_csv` with the separator its caller asks for, the cache's comma or the generator's semicolon.
+///
+/// # Errors
+/// A `KeyError` naming a column the header lacks; a `ValueError` naming the file, the line and the
+/// field when the file cannot be read or a field is not a number or a standard-time label.
+fn read_csv_with_separator(
+    path: &str,
+    separator: u8,
+    columns: &[&'static str],
+    index: Option<&'static str>,
+) -> Result<Frame, Refusal> {
     let bytes = std::fs::read(path).map_err(|error| {
         Refusal::value_error(format!("The cache file {path} cannot be read on line 1, field 1: {error}."))
     })?;
@@ -85,12 +100,12 @@ pub fn read_csv(path: &str, columns: &[&'static str], index: Option<&'static str
     let Some(header_bytes) = data.get(..header_end) else {
         return Err(Refusal::value_error(format!("The cache file {path} has no header on line 1, field 1.")));
     };
-    let header = header_fields(strip_line_ending(header_bytes), path)?;
+    let header = header_fields(strip_line_ending(header_bytes), separator, path)?;
     let layout = layout(&header, columns, index, path)?;
     let Some(body) = data.get(header_end..) else {
         return Err(Refusal::value_error(format!("The cache file {path} has no rows on line 2, field 1.")));
     };
-    let chunks = parse_chunks(body, &layout, columns.len(), path)?;
+    let chunks = parse_chunks(body, &layout, columns.len(), path, separator)?;
     let mut frame = Frame {
         values: (0..columns.len()).map(|_| Vec::new()).collect(),
         labels: Vec::new(),
@@ -107,9 +122,9 @@ pub fn read_csv(path: &str, columns: &[&'static str], index: Option<&'static str
 }
 
 /// The header's field names, with `""` and doubled quotes read as `pandas.read_csv` reads them.
-fn header_fields(line: &[u8], path: &str) -> Result<Vec<Vec<u8>>, Refusal> {
+fn header_fields(line: &[u8], separator: u8, path: &str) -> Result<Vec<Vec<u8>>, Refusal> {
     let mut fields: Vec<Vec<u8>> = Vec::new();
-    visit_fields(line, &mut |_position, field| {
+    visit_fields(line, separator, &mut |_position, field| {
         fields.push(field.to_vec());
         Ok(())
     })?;
@@ -156,14 +171,22 @@ fn column_position(header: &[Vec<u8>], name: &'static str, path: &str) -> Result
 }
 
 /// Parse the file's rows, on several threads when it is large, returning the parts in row order.
-fn parse_chunks(body: &[u8], layout: &[FieldUse], column_count: usize, path: &str) -> Result<Vec<Chunk>, Refusal> {
+fn parse_chunks(
+    body: &[u8],
+    layout: &[FieldUse],
+    column_count: usize,
+    path: &str,
+    separator: u8,
+) -> Result<Vec<Chunk>, Refusal> {
     let specs = split_body(body, worker_count(body.len()));
     if specs.len() <= 1 {
-        return specs.iter().map(|spec| parse_chunk(body, spec, layout, column_count, path)).collect();
+        return specs.iter().map(|spec| parse_chunk(body, spec, layout, column_count, path, separator)).collect();
     }
     let results: Vec<Result<Chunk, Refusal>> = std::thread::scope(|scope| {
-        let handles: Vec<_> =
-            specs.iter().map(|spec| scope.spawn(move || parse_chunk(body, spec, layout, column_count, path))).collect();
+        let handles: Vec<_> = specs
+            .iter()
+            .map(|spec| scope.spawn(move || parse_chunk(body, spec, layout, column_count, path, separator)))
+            .collect();
         handles
             .into_iter()
             .map(|handle| {
@@ -219,6 +242,7 @@ fn parse_chunk(
     layout: &[FieldUse],
     column_count: usize,
     path: &str,
+    separator: u8,
 ) -> Result<Chunk, Refusal> {
     let Some(bytes) = body.get(spec.start..spec.end) else {
         return Err(field_refusal(path, spec.first_line, "row", &[], "lies outside the file"));
@@ -230,7 +254,7 @@ fn parse_chunk(
             continue;
         }
         let line_number = spec.first_line + row;
-        let count = visit_fields(line, &mut |position, field| {
+        let count = visit_fields(line, separator, &mut |position, field| {
             let Some(use_of_field) = layout.get(position) else {
                 return Err(field_refusal(path, line_number, "row", field, "has more fields than the header"));
             };
@@ -266,10 +290,14 @@ fn parse_chunk(
 }
 
 /// Call `visit` once per CSV field, reading quotes only on the rare line that holds one.
-fn visit_fields(line: &[u8], visit: &mut impl FnMut(usize, &[u8]) -> Result<(), Refusal>) -> Result<usize, Refusal> {
+fn visit_fields(
+    line: &[u8],
+    separator: u8,
+    visit: &mut impl FnMut(usize, &[u8]) -> Result<(), Refusal>,
+) -> Result<usize, Refusal> {
     if !line.contains(&b'"') {
         let mut count = 0;
-        for (position, field) in line.split(|byte| *byte == b',').enumerate() {
+        for (position, field) in line.split(|byte| *byte == separator).enumerate() {
             count = position + 1;
             visit(position, field)?;
         }
@@ -293,7 +321,7 @@ fn visit_fields(line: &[u8], visit: &mut impl FnMut(usize, &[u8]) -> Result<(), 
         } else if byte == b'"' && at_start {
             in_quotes = true;
             at_start = false;
-        } else if byte == b',' {
+        } else if byte == separator {
             visit(position, &buffer)?;
             buffer.clear();
             position += 1;
@@ -306,6 +334,74 @@ fn visit_fields(line: &[u8], visit: &mut impl FnMut(usize, &[u8]) -> Result<(), 
     }
     visit(position, &buffer)?;
     Ok(position + 1)
+}
+
+/// `pd.read_csv(file, sep=";", decimal=".", usecols=[column])[column]` of one shipped LPG result file.
+///
+/// The sum profiles have three semicolon-separated columns; the occupancy reads only `Sum [kWh]` or
+/// `Sum [L]`. Pandas gives the whole column one dtype: `int64` when every field is an integer and
+/// `float64` as soon as one field is a float or missing. The [`NumberSeries`] keeps that dtype, so
+/// Python 3.11's `sum` and the multiplication into watt see the same Python ints and floats.
+///
+/// # Errors
+/// A `KeyError` naming a column the header lacks; a `ValueError` naming the file, the line and the
+/// field when the file cannot be read, a row has another number of fields or a field is not a number.
+pub fn read_lpg_column(path: &str, column: &'static str) -> Result<NumberSeries, Refusal> {
+    let bytes = std::fs::read(path).map_err(|error| {
+        Refusal::value_error(format!("The LPG result file {path} cannot be read on line 1, field 1: {error}."))
+    })?;
+    let data = if bytes.starts_with(&BOM) { &bytes[BOM.len()..] } else { &bytes[..] };
+    let header_end = data.iter().position(|byte| *byte == b'\n').map_or(data.len(), |position| position + 1);
+    let header_bytes = data
+        .get(..header_end)
+        .ok_or_else(|| Refusal::value_error(format!("The LPG result file {path} has no header on line 1, field 1.")))?;
+    let header = header_fields(strip_line_ending(header_bytes), b';', path)?;
+    let position = column_position(&header, column, path)?;
+    let body = data
+        .get(header_end..)
+        .ok_or_else(|| Refusal::value_error(format!("The LPG result file {path} has no rows on line 2, field 1.")))?;
+    let mut builder = NumberSeriesBuilder::new();
+    for (row, raw_line) in body.split(|byte| *byte == b'\n').enumerate() {
+        let line = strip_line_ending(raw_line);
+        if line.is_empty() {
+            continue;
+        }
+        let line_number = row + 2;
+        let count = visit_fields(line, b';', &mut |field_position, field| {
+            if field_position == position {
+                builder.push(parse_lpg_field(field, path, line_number, column)?);
+            }
+            Ok(())
+        })?;
+        if count != header.len() {
+            return Err(field_refusal(
+                path,
+                line_number,
+                "row",
+                line,
+                &format!("has {count} fields, but the header has {}", header.len()),
+            ));
+        }
+    }
+    Ok(builder.finish())
+}
+
+/// One LPG sum-profile field, as pandas' converter decides the column's one dtype from every field.
+///
+/// # Errors
+/// A `ValueError` naming the file, line and column for a field that is neither an int, a missing
+/// value nor a correctly rounded float.
+fn parse_lpg_field(field: &[u8], path: &str, line: usize, column: &str) -> Result<NumberValue, Refusal> {
+    let text = std::str::from_utf8(field).map_err(|_| field_refusal(path, line, column, field, "is not UTF-8 text"))?;
+    let trimmed = text.trim_matches(|character: char| character.is_ascii_whitespace());
+    if is_missing(trimmed.as_bytes()) {
+        return Ok(NumberValue::Float(f64::NAN));
+    }
+    if let Ok(integer) = trimmed.parse::<i64>() {
+        return Ok(NumberValue::Integer(integer));
+    }
+    let number = trimmed.parse::<f64>().map_err(|_| field_refusal(path, line, column, field, "is not a number"))?;
+    Ok(NumberValue::Float(number))
 }
 
 /// `pandas.read_csv`'s float converter: an NA field is NaN, every other field one correctly rounded f64.
@@ -482,5 +578,29 @@ mod tests {
         remove(&path);
         assert!(refusal.message.contains("1,5"), "{}", refusal.message);
         assert!(refusal.message.contains("line 2"), "{}", refusal.message);
+    }
+
+    /// A semicolon-separated LPG column keeps pandas' one dtype: all integer fields give `int64`.
+    #[test]
+    fn an_all_integer_lpg_column_stays_an_integer_column() {
+        let path = write("lpg_integers.cache", "Timestep;Time;Sum [L]\n0;01.01.2021 00:00;0\n1;01.01.2021 00:01;2\n");
+        let column = read_lpg_column(&path, "Sum [L]").expect("the semicolon column reads");
+        remove(&path);
+        let NumberSeries::Integers(values) = column else {
+            panic!("pandas gives an all-integer column the int64 dtype");
+        };
+        assert_eq!(values, [0, 2]);
+    }
+
+    /// One float, a missing field or a decimal point promotes the entire LPG column to `float64`.
+    #[test]
+    fn a_float_promotes_the_whole_lpg_column() {
+        let path = write("lpg_floats.cache", "Timestep;Time;Sum [kWh]\n0;01.01.2021 00:00;1\n1;01.01.2021 00:01;2.5\n");
+        let column = read_lpg_column(&path, "Sum [kWh]").expect("the semicolon column reads");
+        remove(&path);
+        let NumberSeries::Floats(values) = column else {
+            panic!("one float makes the whole pandas column float64");
+        };
+        assert_eq!(values, [1.0, 2.5]);
     }
 }

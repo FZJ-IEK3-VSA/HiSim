@@ -1,20 +1,24 @@
-//! `hisim/components/loadprofilegenerator_utsp_connector.py`: the occupancy's series from its cache entries.
+//! `hisim/components/loadprofilegenerator_utsp_connector.py`: the occupancy's series from its cache entries
+//! and from the five result files of a shipped predefined profile.
 //!
 //! One entry holds the minute profiles of one LoadProfileGenerator request, as
-//! [`crate::minute_profile_json`] reads them. `minute_values_of` turns each household's five series into the
-//! occupancy's quantities; [`crate::lpg_local_time`] puts those minutes on the run's standard-time clock and
-//! cuts the window; `series_of_the_run` averages to the timestep; and
-//! `get_result_lists_by_summing_over_value_dict` sums the households of all entries. Python is the master:
+//! [`crate::minute_profile_json`] reads them. [`read_minute_profile`] reads the same five series from the
+//! shipped bodily-activity JSON files and semicolon-separated sum-profile CSVs. `minute_values_of` turns
+//! each household's five series into the occupancy's quantities; [`crate::lpg_local_time`] puts those
+//! minutes on the run's standard-time clock and cuts the window; [`series_of_the_run`] averages to the
+//! timestep; and [`sum_occupancy_series`] sums the households of all entries. Python is the master:
 //! every operation keeps its order, including `sum` from the int 0, left to right (Python 3.11, not the
 //! compensated `sum` Python 3.12 added), and `pandas.Series * 1000 * 60`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use hisim_twin::Refusal;
 
+use crate::csv::read_lpg_column;
 use crate::local::hash_of;
 use crate::lpg_local_time::{first_label_in_year, window_in_standard_time, SECONDS_PER_MINUTE};
-use crate::minute_profile_json::{read_cached_minute_profiles, MinuteProfile, NumberSeries};
+use crate::minute_profile_json::{read_activity_profile, read_cached_minute_profiles};
+pub use crate::minute_profile_json::{MinuteProfile, NumberSeries};
 use crate::producer_manifest;
 use crate::python_json::legacy_json_text;
 use crate::window_offset::{parse_time, NaiveTimestamp, Window};
@@ -61,6 +65,65 @@ const MINUTE_PROFILE_CACHE_VERSION: i64 = 2;
 const PYTHON_MIN_YEAR: i64 = 1;
 /// `datetime.MAX_YEAR`: the last year `lpg_request_days` can name as the next 1 January.
 const PYTHON_MAX_YEAR: i64 = 9999;
+/// `read_minute_profile`'s column of the electricity and device-heat sum profiles, `Sum [kWh]`.
+const SUM_KWH_COLUMN: &str = "Sum [kWh]";
+/// `read_minute_profile`'s column of the warm-water sum profile, `Sum [L]`.
+const SUM_LITER_COLUMN: &str = "Sum [L]";
+
+/// `LpgResultFiles`: the five result files of one household the shipped predefined profile holds.
+///
+/// A generator result also has flexibility and car files, and the UTSP hands over file contents rather
+/// than paths; the occupancy's five run series need only these five paths.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LpgResultFiles {
+    /// The electricity sum profile, `SumProfiles.HH1.Electricity.csv` or its `NoFlex` variant.
+    pub electricity: String,
+    /// The warm-water sum profile, `SumProfiles.HH1.Warm Water.csv`.
+    pub warm_water: String,
+    /// The devices' heat-gain sum profile, `SumProfiles.HH1.Inner Device Heat Gains.csv`.
+    pub inner_device_heat_gains: String,
+    /// The residents at a high activity level, `BodilyActivityLevel.High.HH1.json`.
+    pub high_activity: String,
+    /// The residents at a low activity level, `BodilyActivityLevel.Low.HH1.json`.
+    pub low_activity: String,
+}
+
+/// `UtspLpgConnector.read_minute_profile` of a shipped profile: the two activity JSONs and three CSV columns.
+///
+/// The files hold one value per wall-clock minute, in the generator's units. [`common_start_time`] gives
+/// the profile's first minute; the car and flexibility fields of a generator profile stay empty here,
+/// because the five series this reader serves do not read them.
+///
+/// # Errors
+/// A `ValueError` naming a file that cannot be read, is not JSON or CSV or states a different start;
+/// a `TypeError` naming a missing or mistyped activity field; a `KeyError` naming a missing CSV column.
+pub fn read_minute_profile(result_files: &LpgResultFiles) -> Result<MinuteProfile, Refusal> {
+    let (high_start, high) = read_activity_profile(&result_files.high_activity)?;
+    let (low_start, low) = read_activity_profile(&result_files.low_activity)?;
+    let start_time = common_start_time(&high_start, &low_start)?;
+    let electricity = read_lpg_column(&result_files.electricity, SUM_KWH_COLUMN)?;
+    let warm_water = read_lpg_column(&result_files.warm_water, SUM_LITER_COLUMN)?;
+    let inner_device_heat_gains = read_lpg_column(&result_files.inner_device_heat_gains, SUM_KWH_COLUMN)?;
+    Ok(MinuteProfile::new(start_time, high, low, electricity, warm_water, inner_device_heat_gains))
+}
+
+/// `UtspLpgConnector.common_start_time`: the one `StartTime` both bodily-activity files state.
+///
+/// # Errors
+/// A `ValueError` naming both starts, as Python's set of two different strings raises.
+pub fn common_start_time(first: &str, second: &str) -> Result<String, Refusal> {
+    let mut starts = BTreeSet::new();
+    starts.insert(first.to_string());
+    starts.insert(second.to_string());
+    if starts.len() != 1 {
+        let sorted: Vec<&String> = starts.iter().collect();
+        return Err(Refusal::value_error(format!(
+            "The bodily-activity files of {COMPONENT_NAME} state different starts, {sorted:?}; the files of one \
+             household come from one LoadProfileGenerator calculation and start together."
+        )));
+    }
+    Ok(first.to_string())
+}
 
 /// One Python number, whose kind matters to `+`, `sum`, `/` and `int()`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -342,7 +405,12 @@ fn minute_values_of(minute_profile: &MinuteProfile) -> Result<MinuteValues, Refu
 }
 
 /// `OccupancySeries`: the five series of one household, one value per timestep.
-struct OccupancySeries {
+///
+/// The fields hold Python's int or float kind, because [`sum_occupancy_series`] adds them with Python
+/// 3.11's `sum` from the int 0. [`OccupancySeries::as_f64_map`] gives a lone shipped profile's values
+/// without that sum, as `build` leaves a predefined profile's series untouched.
+#[derive(Debug, Clone)]
+pub struct OccupancySeries {
     /// Electrical power, in W.
     electricity_consumption: Vec<PyNumber>,
     /// Devices' heat gains, in W.
@@ -353,6 +421,21 @@ struct OccupancySeries {
     heating_by_residents: Vec<PyNumber>,
     /// Residents at home, an int per timestep when the step is longer than a minute.
     number_of_residents: Vec<PyNumber>,
+}
+
+impl OccupancySeries {
+    /// The five series as the component's attributes, by their Python names and as doubles.
+    #[must_use]
+    pub fn as_f64_map(&self) -> BTreeMap<String, Vec<f64>> {
+        let to_doubles = |values: &[PyNumber]| values.iter().map(|value| value.to_f64()).collect::<Vec<f64>>();
+        let mut series = BTreeMap::new();
+        series.insert("electricity_consumption".to_string(), to_doubles(&self.electricity_consumption));
+        series.insert("heating_by_devices".to_string(), to_doubles(&self.heating_by_devices));
+        series.insert("water_consumption".to_string(), to_doubles(&self.water_consumption));
+        series.insert("heating_by_residents".to_string(), to_doubles(&self.heating_by_residents));
+        series.insert("number_of_residents".to_string(), to_doubles(&self.number_of_residents));
+        series
+    }
 }
 
 /// `value_dict` of `tests.rust_references.cache_readers.occupancy_series`, in its attribute order.
@@ -403,6 +486,19 @@ impl ValueDict {
         summed.insert("number_of_residents".to_string(), sum_households(&self.number_of_residents));
         summed
     }
+}
+
+/// `UtspLpgConnector.get_result_lists_by_summing_over_value_dict`: sum every timestep of the households.
+///
+/// The households arrive in the order Python's `build` read them: the profiles of every request, in the
+/// requests' order. An empty list gives five empty series, as `zip(*value_dict[name])` gives no timesteps.
+#[must_use]
+pub fn sum_occupancy_series(series: Vec<OccupancySeries>) -> BTreeMap<String, Vec<f64>> {
+    let mut value_dict = ValueDict::new();
+    for household in series {
+        value_dict.push(household);
+    }
+    value_dict.summed()
 }
 
 /// `[sum(x) for x in zip(*value_dict[name])]`: Python's `sum` from the int 0, per timestep.
@@ -478,7 +574,8 @@ fn integer_means(
 }
 
 /// The run's window and timestep, parsed once from the arguments all households share.
-struct Run {
+#[derive(Debug, Clone)]
+pub struct Run {
     /// `start_date`, read in standard time without a time zone.
     start: NaiveTimestamp,
     /// `datetime.isoformat()`'s text of `start_date`, for `WindowOffset.resolve`'s refusals.
@@ -507,7 +604,7 @@ impl Run {
     /// # Errors
     /// A `ValueError` naming a text that is not a standard-time date and time; a `TypeError` when the
     /// end carries a time zone, as Python cannot subtract it from a naive start.
-    fn new(window_start: &str, window_end: &str, seconds_per_timestep: i64) -> Result<Self, Refusal> {
+    pub fn new(window_start: &str, window_end: &str, seconds_per_timestep: i64) -> Result<Self, Refusal> {
         let start_time = parse_time(window_start).map_err(|reason| {
             Refusal::value_error(format!(
                 "The run's start_date {window_start:?} cannot be read as a datetime: {reason}."
@@ -593,7 +690,7 @@ fn source_text() -> String {
 /// # Errors
 /// A `ValueError` for a step that is not a whole number of minutes or a NaN mean of the number of
 /// residents; a `WindowOffsetError` for a window the profile cannot serve.
-fn series_of_the_run(run: &Run, minute_profile: &MinuteProfile) -> Result<OccupancySeries, Refusal> {
+pub fn series_of_the_run(run: &Run, minute_profile: &MinuteProfile) -> Result<OccupancySeries, Refusal> {
     let parameters = run.series_parameters()?;
     let minute_values = minute_values_of(minute_profile)?;
     let first_label = first_label_in_year(&minute_profile.start_time, run.year)?;
@@ -644,7 +741,7 @@ pub fn occupancy_series(
     window_end: &str,
     seconds_per_timestep: i64,
 ) -> Result<BTreeMap<String, Vec<f64>>, Refusal> {
-    let mut value_dict = ValueDict::new();
+    let mut series = Vec::new();
     let mut run: Option<Run> = None;
     for path in paths {
         for minute_profile in read_cached_minute_profiles(path)? {
@@ -654,10 +751,38 @@ pub fn occupancy_series(
             let Some(current_run) = run.as_ref() else {
                 return Err(Refusal::value_error("The run's window could not be read."));
             };
-            value_dict.push(series_of_the_run(current_run, &minute_profile)?);
+            series.push(series_of_the_run(current_run, &minute_profile)?);
         }
     }
-    Ok(value_dict.summed())
+    Ok(sum_occupancy_series(series))
+}
+
+/// The occupancy's five summed series from minute profiles that a caller has already read.
+///
+/// A whole component reads validated cache entries through [`occupancy_series`]; this entry point lets a
+/// caller that has its own source of [`MinuteProfile`] values use the same window, clock and summation.
+///
+/// # Errors
+/// A `ValueError` for a step that is not a whole number of minutes or a NaN mean of the number of
+/// residents; a `WindowOffsetError` for a window a profile cannot serve.
+pub fn occupancy_series_from_profiles(
+    profiles: &[MinuteProfile],
+    window_start: &str,
+    window_end: &str,
+    seconds_per_timestep: i64,
+) -> Result<BTreeMap<String, Vec<f64>>, Refusal> {
+    let mut series = Vec::with_capacity(profiles.len());
+    let mut run: Option<Run> = None;
+    for profile in profiles {
+        if run.is_none() {
+            run = Some(Run::new(window_start, window_end, seconds_per_timestep)?);
+        }
+        let Some(current_run) = run.as_ref() else {
+            return Err(Refusal::value_error("The run's window could not be read."));
+        };
+        series.push(series_of_the_run(current_run, profile)?);
+    }
+    Ok(sum_occupancy_series(series))
 }
 
 /// `tests/rust_references/cache_keys.py::lpg_minute_profile_key`: an occupancy's legacy key material and digest.

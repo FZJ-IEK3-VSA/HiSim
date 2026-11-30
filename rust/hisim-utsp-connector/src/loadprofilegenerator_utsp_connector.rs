@@ -1,26 +1,33 @@
-//! `UtspLpgConnector`'s step in `hisim/components/loadprofilegenerator_utsp_connector.py`: the five LPG
-//! series' values of one timestep, the electricity's energy over the step and the appliance electricity not released
-//! indoors, published on eight outputs.
+//! `hisim/components/loadprofilegenerator_utsp_connector.py`: `UtspLpgConnector`'s construction and step.
 //!
-//! `build` reads, caches and cuts the generator's minute profiles; the hand-over carries the five series it leaves on
-//! the component, and `i_simulate` only indexes them by `timestep`. Before any output, and only where
-//! `WarmWaterMassInput` is wired, the step runs a warm-water branch whose results it publishes nowhere: it computes
-//! the warm water's energy demand and divides it by the difference between the storage's supply and the return
-//! temperature. Every arithmetic expression below keeps Python's order of operations, including the multiply-then-
-//! divide of the energy and the division of the warm-water branch, so an overflow to infinity, a NaN and a negative
-//! zero have the same bits. `i_save_state` and `i_restore_state` are empty, and `force_convergence` is not read.
+//! Built from the configuration, the run's parameters and the ports alone, `build` reads the household's
+//! minute profiles itself. A shipped predefined profile comes from the five files below the run's inputs
+//! directory, or from the external directory the configuration names; a generator profile comes from the
+//! one cache entry of each request, named by the configuration's legacy key. Every profile is cut to the
+//! run by `series_of_the_run`, and the households of all requests are summed with Python 3.11's `sum`.
+//! Where Python would run the LoadProfileGenerator or discard an unvalidated entry, the component
+//! refuses: the generator and its UTSP client stay Python's until bead 4fhq.65.
 //!
-//! `HouseholdWarmWaterDemandConfig`'s temperatures and `PhysicsConfig`'s heat capacity are in [`WarmWaterConfig`];
-//! the placeholder the branch reads before the storage has published is in [`WarmWaterDefaults`]. Both come from the
-//! hand-over's `warm_water` object, so a constant changed in Python changes the twin's arithmetic without a change
-//! here. The two constants of the demand's `specific_heat = 4180 / 3600` are literals of this Python step and are
-//! named below.
+//! `i_simulate` is unchanged from the accepted twin of the step: it indexes the five series by timestep,
+//! publishes the energy over the step and the appliance electricity not released indoors, and runs the
+//! warm-water branch when `WarmWaterMassInput` is wired. Every arithmetic expression keeps Python's
+//! order of operations, including the multiply-then-divide of the energy and the division of that branch.
+//! `i_save_state` and `i_restore_state` are empty, and `force_convergence` is not read.
 
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use hisim_cache::{LpgResultFiles, MinuteProfile, OccupancySeries, Run};
 use hisim_twin::numbers::py_float_repr;
-use hisim_twin::{Fields, Handover, Outputs, Refusal, StateValue, Step, Twin};
+use hisim_twin::{Fields, Handover, Outputs, Refusal, SimulationParameters, StateValue, Step, Twin};
+use serde::Deserialize;
+use serde_json::{Map, Value};
 
+use crate::base;
+use crate::client::CacheEntry;
 use crate::configuration::WarmWaterConfig;
 use crate::ports::{UtspConnectorInputs, UtspConnectorOutputs};
+use crate::utils;
 
 /// `utsp_connector_extra`'s key of the series of how many residents are at home, one per timestep.
 pub const NUMBER_OF_RESIDENTS_KEY: &str = "number_of_residents";
@@ -28,32 +35,517 @@ pub const NUMBER_OF_RESIDENTS_KEY: &str = "number_of_residents";
 pub const HEATING_BY_RESIDENTS_KEY: &str = "heating_by_residents";
 /// `utsp_connector_extra`'s key of the series of the appliances' heat gains, in W, one per timestep.
 pub const HEATING_BY_DEVICES_KEY: &str = "heating_by_devices";
-/// `utsp_connector_extra`'s key of the series of the appliances' electricity consumption, in W, one per timestep.
+/// `utsp_connector_extra`'s key of the series of the appliances' electricity, in W, one per timestep.
 pub const ELECTRICITY_CONSUMPTION_KEY: &str = "electricity_consumption";
 /// `utsp_connector_extra`'s key of the series of warm water drawn, in l, one per timestep.
 pub const WATER_CONSUMPTION_KEY: &str = "water_consumption";
-/// `utsp_connector_extra`'s key of the object holding the warm-water branch's constants.
-pub const WARM_WATER_KEY: &str = "warm_water";
+
+/// `LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE`'s wire spelling.
+pub const USE_PREDEFINED_PROFILE: &str = "use_predefined_profile";
+/// `LpgDataAcquisitionMode.USE_LOCAL_LPG`'s wire spelling.
+pub const USE_LOCAL_LPG: &str = "use_local_lpg";
+/// `LpgDataAcquisitionMode.USE_UTSP`'s wire spelling.
+pub const USE_UTSP: &str = "use_utsp";
+/// `__init__`'s default when `name_of_predefined_loadprofile` is `None`, in `get_profiles_from_predefined_profile`.
+pub const DEFAULT_PREDEFINED_PROFILE: &str = "CHR01 Couple both at Work";
+
+/// `DEFAULT_WW_TEMPERATURE_INPUT` of this Python module, in °C.
+pub const DEFAULT_WW_TEMPERATURE_INPUT: f64 = 40.45;
+/// `DEFAULT_WW_MASS_INPUT` of this Python module, in kg/s.
+pub const DEFAULT_WW_MASS_INPUT: f64 = 9.3;
 
 /// The literal `4180` of `i_simulate`'s `specific_heat = 4180 / 3600`, in J/(kg·K).
-///
-/// Python writes the numerator as an integer literal of the step, independently of `PhysicsConfig`'s water heat
-/// capacity (which the hand-over's `warm_water` carries for the branch's divisor). The twin keeps that literal and
-/// reads the hand-over's value only where Python reads the configuration.
 pub const WATER_HEAT_CAPACITY_OF_DEMAND_IN_JOULE_PER_KILOGRAM_PER_KELVIN: f64 = 4180.0;
-
-/// The divisor of `specific_heat = 4180 / 3600` and of the step's `electricity * seconds_per_timestep / 3600`:
-/// seconds per hour, in s.
+/// The divisor of `specific_heat = 4180 / 3600` and of the step's energy, in s per hour.
 pub const SECONDS_PER_HOUR: f64 = 3600.0;
-
-/// `i_simulate`'s `energy_losses = 0`, in Wh, added to the warm water's energy demand before the division.
+/// `i_simulate`'s `energy_losses = 0`, in Wh.
 pub const ENERGY_LOSSES_IN_WATT_HOUR: f64 = 0.0;
+/// `datetime.MINYEAR`, the first year `lpg_request_days` can ask the generator for.
+const PYTHON_MIN_YEAR: i64 = 1;
+/// `datetime.MAX_YEAR`, the last year whose next 1 January `lpg_request_days` can name.
+const PYTHON_MAX_YEAR: i64 = 9999;
+
+/// `hisim.config.base.ComponentID`'s fields the occupancy's key view keeps.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+pub struct ComponentID {
+    /// The instance name, which also prefixes every cache entry's filename.
+    pub name: String,
+    /// The optional unit; `cache_key_view` keeps it while clearing the building and the address.
+    #[serde(default)]
+    pub unit: Option<String>,
+}
+
+/// `utspclient.helpers.lpgpythonbindings.StrGuid`: the one string field of a catalogue reference's guid.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+pub struct StrGuid {
+    /// `StrVal`, the guid's text.
+    #[serde(rename = "StrVal", default)]
+    pub str_val: Option<String>,
+}
+
+/// `utspclient.helpers.lpgpythonbindings.JsonReference`: one household or mobility set of the catalogue.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+pub struct JsonReference {
+    /// `Name`, the catalogue entry's name.
+    #[serde(rename = "Name", default)]
+    pub name: Option<String>,
+    /// `Guid`, the catalogue entry's identifier.
+    #[serde(rename = "Guid", default)]
+    pub guid: Option<StrGuid>,
+}
+
+/// `UtspLpgConnectorConfig.household`: one reference, or one reference per apartment.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(untagged)]
+pub enum LpgHouseholds {
+    /// One household of the LoadProfileGenerator's catalogue.
+    One(JsonReference),
+    /// Several apartments, requested together or one by one when the configuration has no guid.
+    Many(Vec<JsonReference>),
+}
+
+/// `UtspLpgConnectorConfig` as realized for the run, decoded in the dataclass's declared field order.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct UtspLpgConnectorConfig {
+    /// The component's structured identity.
+    pub component_id: ComponentID,
+    /// Where the profile comes from: the shipped files, a local generator or the UTSP.
+    pub data_acquisition_mode: String,
+    /// The catalogue household, or one reference per apartment.
+    pub household: LpgHouseholds,
+    /// `EnergyIntensityType`'s wire spelling.
+    pub energy_intensity: String,
+    /// The residents' commuting distances.
+    pub travel_route_set: Option<JsonReference>,
+    /// The vehicles available to the residents.
+    pub transportation_device_set: Option<JsonReference>,
+    /// The charging equipment at home.
+    pub charging_station_set: Option<JsonReference>,
+    /// Whether the shipped electricity file includes the washing machine and dishwasher.
+    pub profile_with_washing_machine_and_dishwasher: bool,
+    /// Whether every step writes a 24 h forecast into Python's simulation repository.
+    pub predictive_control: bool,
+    /// Where Python would write a result file; cleared from the key view.
+    pub result_dir_path: String,
+    /// One cache directory that wins over the run's directories; cleared from the key view.
+    pub cache_dir_path: Option<String>,
+    /// The name of the shipped predefined profile.
+    pub name_of_predefined_loadprofile: Option<String>,
+    /// An external directory of predefined result files.
+    pub predefined_loadprofile_filepaths: Option<String>,
+    /// The guid of one LoadProfileGenerator request.
+    pub guid: String,
+    /// The generator's scratch-directory index; cleared from the key view.
+    pub calculation_index_for_local_lpg: Option<i64>,
+    /// The cars whose profiles Python's other components read.
+    pub cars: Option<Vec<String>>,
+}
+
+impl JsonReference {
+    /// `JsonReference.to_json`: its two fields, in the dataclass's declared order.
+    ///
+    /// # Errors
+    /// A `ValueError` if a string cannot be serialized.
+    pub fn to_json_text(&self) -> Result<String, Refusal> {
+        let name = base::to_json(&self.name)?;
+        let guid = match &self.guid {
+            Some(guid) => format!("{{\"StrVal\": {}}}", base::to_json(&guid.str_val)?),
+            None => "null".to_string(),
+        };
+        Ok(format!("{{\"Name\": {name}, \"Guid\": {guid}}}"))
+    }
+}
+
+impl LpgHouseholds {
+    /// `to_json` of one reference, or of a list of them in their given order.
+    ///
+    /// # Errors
+    /// A `ValueError` if a string cannot be serialized.
+    pub fn to_json_text(&self) -> Result<String, Refusal> {
+        match self {
+            Self::One(reference) => reference.to_json_text(),
+            Self::Many(references) => {
+                let mut texts = Vec::with_capacity(references.len());
+                for reference in references {
+                    texts.push(reference.to_json_text()?);
+                }
+                Ok(format!("[{}]", texts.join(", ")))
+            }
+        }
+    }
+}
+
+impl UtspLpgConnectorConfig {
+    /// Decode the realized configuration from the hand-over's JSON object.
+    ///
+    /// The reader has already sized and validated every field; this is a decode of `to_json`'s object,
+    /// not another sizing or identity check.
+    ///
+    /// # Errors
+    /// A `ValueError` naming a field that is missing or has another JSON kind.
+    pub fn from_fields(fields: &Fields) -> Result<Self, Refusal> {
+        let mut object = Map::new();
+        for (name, value) in fields.entries() {
+            object.insert(name.clone(), value.clone());
+        }
+        serde_json::from_value(Value::Object(object))
+            .map_err(|error| Refusal::value_error(format!("The occupancy configuration cannot be read: {error}.")))
+    }
+
+    /// `ConfigBase.cache_key_view().to_json()`: the dataclass's fields in order, three of them cleared.
+    ///
+    /// `result_dir_path`, `cache_dir_path` and `calculation_index_for_local_lpg` only place the run;
+    /// `component_id.building`, its path, assembly and display name are cleared by the base view.
+    /// Every other field stays key material, in the order the dataclass declares it.
+    ///
+    /// # Errors
+    /// A `ValueError` if a field cannot be written as JSON or the built-in producer manifest is absent.
+    pub fn cache_key_view_json(&self) -> Result<String, Refusal> {
+        let fields = [
+            ("component_id", base::component_id_view_json(&self.component_id.name, self.component_id.unit.as_deref())?),
+            ("data_acquisition_mode", base::to_json(&self.data_acquisition_mode)?),
+            ("household", self.household.to_json_text()?),
+            ("energy_intensity", base::to_json(&self.energy_intensity)?),
+            ("travel_route_set", optional_reference_json(&self.travel_route_set)?),
+            ("transportation_device_set", optional_reference_json(&self.transportation_device_set)?),
+            ("charging_station_set", optional_reference_json(&self.charging_station_set)?),
+            (
+                "profile_with_washing_machine_and_dishwasher",
+                base::to_json(&self.profile_with_washing_machine_and_dishwasher)?,
+            ),
+            ("predictive_control", base::to_json(&self.predictive_control)?),
+            ("result_dir_path", base::to_json("")?),
+            ("cache_dir_path", "null".to_string()),
+            ("name_of_predefined_loadprofile", base::to_json(&self.name_of_predefined_loadprofile)?),
+            ("predefined_loadprofile_filepaths", base::to_json(&self.predefined_loadprofile_filepaths)?),
+            ("guid", base::to_json(&self.guid)?),
+            ("calculation_index_for_local_lpg", "null".to_string()),
+            ("cars", base::to_json(&self.cars)?),
+        ];
+        base::render_view(&fields)
+    }
+}
+
+/// `to_json` of an optional catalogue reference: `null` when Python's field is `None`.
+///
+/// # Errors
+/// A `ValueError` if a string cannot be serialized.
+fn optional_reference_json(reference: &Option<JsonReference>) -> Result<String, Refusal> {
+    match reference {
+        Some(reference) => reference.to_json_text(),
+        None => Ok("null".to_string()),
+    }
+}
+
+/// `vary_guids_for_lpg_utsp_requests_if_config_household_is_a_list_and_contains_duplicated_household_types`.
+///
+/// A list of households without a request guid is requested one household at a time. Python counts the
+/// equal references still in a copy, removes the first one after a duplicate, so the first duplicate
+/// gets the count and the last one gets `"1"`. Distinct households all get `"1"`.
+#[must_use]
+pub fn vary_guids_for_lpg_utsp_requests_if_config_household_is_a_list_and_contains_duplicated_household_types(
+    households: &[JsonReference],
+) -> Vec<String> {
+    let mut copied = households.to_vec();
+    let mut guids = Vec::with_capacity(households.len());
+    for household in households {
+        let count = copied.iter().filter(|candidate| *candidate == household).count();
+        if count == 1 {
+            guids.push("1".to_string());
+        } else if count > 1 {
+            guids.push(count.to_string());
+            if let Some(position) = copied.iter().position(|candidate| candidate == household) {
+                copied.remove(position);
+            }
+        }
+    }
+    guids
+}
+
+/// `minute_profile_cache_entries_of_households`: one request per configuration, apart from a guid-less list.
+#[must_use]
+pub fn request_configs(config: &UtspLpgConnectorConfig) -> Vec<UtspLpgConnectorConfig> {
+    match &config.household {
+        LpgHouseholds::Many(households) if config.guid.is_empty() => {
+            let guids =
+                vary_guids_for_lpg_utsp_requests_if_config_household_is_a_list_and_contains_duplicated_household_types(
+                    households,
+                );
+            households
+                .iter()
+                .zip(guids)
+                .map(|(household, guid)| {
+                    let mut request = config.clone();
+                    request.household = LpgHouseholds::One(household.clone());
+                    request.guid = guid;
+                    request
+                })
+                .collect()
+        }
+        _ => vec![config.clone()],
+    }
+}
+
+/// `lpg_request_days`: 1 January of the run's year through 1 January of the next, as the generator reads them.
+///
+/// # Errors
+/// A `ValueError` for an ISO start date Python cannot read, or a year whose next 1 January lies outside
+/// `datetime.date`'s calendar.
+pub fn lpg_request_days(parameters: &SimulationParameters) -> Result<(String, String), Refusal> {
+    let (year, _, _) = parameters.start_date_parts()?;
+    let next_year = year.checked_add(1).ok_or_else(|| python_year_refusal(year))?;
+    if year < PYTHON_MIN_YEAR || next_year > PYTHON_MAX_YEAR {
+        return Err(python_year_refusal(year));
+    }
+    Ok((format!("{year}-01-01"), format!("{next_year}-01-01")))
+}
+
+/// Python's `ValueError` for a year outside `datetime.date`'s calendar.
+fn python_year_refusal(year: i64) -> Refusal {
+    Refusal::value_error(format!("The run's year {year} has no next 1 January in Python's calendar."))
+}
+
+/// `minute_profile_key_material`: the key view's JSON, what the entry holds, its version and the year.
+///
+/// `hisim_cache::lpg_minute_profile_key` computes the material and `CacheEntryMetadata.hash_of`'s digest.
+///
+/// # Errors
+/// A `ValueError` for a start date Python cannot read, a key view that is not one JSON value, a missing
+/// producer manifest or a year outside Python's calendar.
+fn minute_profile_key_material(
+    config: &UtspLpgConnectorConfig,
+    parameters: &SimulationParameters,
+) -> Result<(String, String), Refusal> {
+    let view = config.cache_key_view_json()?;
+    let (year, _, _) = parameters.start_date_parts()?;
+    hisim_cache::lpg_minute_profile_key(&view, year)
+}
+
+/// `minute_profile_cache_entries_of_households`: one legacy key and one cache entry per request.
+///
+/// # Errors
+/// A `ValueError` for a configuration or date Python cannot key, or a component name with a separator.
+pub fn minute_profile_cache_entries_of_households(
+    config: &UtspLpgConnectorConfig,
+    parameters: &SimulationParameters,
+) -> Result<Vec<CacheEntry>, Refusal> {
+    let mut entries = Vec::new();
+    for request in request_configs(config) {
+        let (key_material, digest) = minute_profile_key_material(&request, parameters)?;
+        entries.push(utils::get_cache_entry(
+            &config.component_id.name,
+            &key_material,
+            &digest,
+            parameters,
+            config.cache_dir_path.as_deref(),
+        )?);
+    }
+    Ok(entries)
+}
+
+/// The `ValueError` naming every request whose entry is missing and the directories that were read.
+fn missing_entries_refusal(
+    missing: &[&CacheEntry],
+    config: &UtspLpgConnectorConfig,
+    parameters: &SimulationParameters,
+) -> Refusal {
+    let digests = missing.iter().map(|entry| entry.digest.as_str()).collect::<Vec<&str>>().join(", ");
+    let directories = utils::cache_directories(parameters, config.cache_dir_path.as_deref());
+    let looked_in = if directories.is_empty() {
+        "no cache directories".to_string()
+    } else {
+        format!("[{}]", directories.join(", "))
+    };
+    Refusal::value_error(format!(
+        "The occupancy's minute-profile cache entries are missing and the LoadProfileGenerator cannot run here; \
+         missing key digests: {digests}; directories looked in: {looked_in}."
+    ))
+}
+
+/// `get_profiles_from_predefined_profile`: the shipped files, or an external directory's five files.
+///
+/// A `None` name takes Python's default CHR01 name; an external directory whose basename does not name
+/// the profile gets the profile name joined to it, and Python raises a `ValueError` when that directory
+/// does not exist or is empty.
+///
+/// # Errors
+/// A `ValueError` for a missing inputs directory or a bad external directory; a `KeyError` for a shipped
+/// profile name that is not in `HISIMPATH["occupancy"]` or lacks one of the five files.
+fn get_profiles_from_predefined_profile(
+    config: &UtspLpgConnectorConfig,
+    parameters: &SimulationParameters,
+) -> Result<LpgResultFiles, Refusal> {
+    let name = match &config.name_of_predefined_loadprofile {
+        Some(name) => name.clone(),
+        None => DEFAULT_PREDEFINED_PROFILE.to_string(),
+    };
+    match &config.predefined_loadprofile_filepaths {
+        Some(directory) => external_profile_files(directory, &name, config.profile_with_washing_machine_and_dishwasher),
+        None => {
+            let inputs_directory = parameters.inputs_directory.as_deref().ok_or_else(|| {
+                Refusal::value_error("The simulation parameters name no inputs_directory for the shipped profile.")
+            })?;
+            utils::occupancy_files(inputs_directory, &name, config.profile_with_washing_machine_and_dishwasher)
+        }
+    }
+}
+
+/// `os.path.basename` on POSIX: the text after the last slash, empty for a trailing slash.
+fn python_basename(path: &str) -> &str {
+    path.rsplit_once('/').map_or(path, |(_, tail)| tail)
+}
+
+/// The five result files of an external predefined profile, with Python's name check and two refusals.
+///
+/// # Errors
+/// A `ValueError` when the directory does not exist or holds no files; an `OSError` when it cannot be
+/// listed. The component reads only: it does not create the directory or discard an invalid one.
+fn external_profile_files(
+    parent: &str,
+    name: &str,
+    with_washing_machine_and_dishwasher: bool,
+) -> Result<LpgResultFiles, Refusal> {
+    let clean_basename = python_basename(parent).replace('_', " ").to_lowercase();
+    let clean_target = name.replace('_', " ").to_lowercase();
+    let directory = if clean_basename.trim().contains(clean_target.trim()) {
+        parent.to_string()
+    } else {
+        utils::joined(parent, name)
+    };
+    let path = Path::new(&directory);
+    if !path.is_dir() {
+        return Err(Refusal::value_error(format!("External path of loadprofle {directory} doesn´t exist!")));
+    }
+    let mut files = std::fs::read_dir(path).map_err(|error| {
+        Refusal::new("OSError", format!("The external profile directory {directory} cannot be listed: {error}."))
+    })?;
+    match files.next() {
+        None => {
+            return Err(Refusal::value_error("Something in name or path of external predefinded loadprofile is wrong!"))
+        }
+        Some(entry) => {
+            entry.map_err(|error| {
+                Refusal::new(
+                    "OSError",
+                    format!("The external profile directory {directory} cannot be listed: {error}."),
+                )
+            })?;
+        }
+    }
+    let electricity = if with_washing_machine_and_dishwasher {
+        "SumProfiles.HH1.Electricity.csv"
+    } else {
+        "SumProfiles.NoFlex.HH1.Electricity.csv"
+    };
+    Ok(LpgResultFiles {
+        electricity: utils::joined(&directory, electricity),
+        warm_water: utils::joined(&directory, "SumProfiles.HH1.Warm Water.csv"),
+        inner_device_heat_gains: utils::joined(&directory, "SumProfiles.HH1.Inner Device Heat Gains.csv"),
+        high_activity: utils::joined(&directory, "BodilyActivityLevel.High.HH1.json"),
+        low_activity: utils::joined(&directory, "BodilyActivityLevel.Low.HH1.json"),
+    })
+}
+
+/// `UtspLpgConnector.read_minute_profile` of a shipped profile, as `hisim-cache` reads its five files.
+///
+/// The cache reader ports the two activity JSONs, the three `;`-separated CSV columns and
+/// `common_start_time`; the generator's content-in-a-string branch is not needed for a shipped profile.
+///
+/// # Errors
+/// A `ValueError`, `TypeError` or `KeyError` named by that reader for an unreadable result file.
+fn read_minute_profile(result_files: &LpgResultFiles) -> Result<MinuteProfile, Refusal> {
+    hisim_cache::read_minute_profile(result_files)
+}
+
+/// `UtspLpgConnector.series_of_the_run`: one household's profile cut to the run's window and timestep.
+///
+/// # Errors
+/// A `ValueError` or `WindowOffsetError` named by `hisim-cache`'s reader for a step or window the profile
+/// cannot serve.
+fn series_of_the_run(
+    parameters: &SimulationParameters,
+    minute_profile: &MinuteProfile,
+) -> Result<OccupancySeries, Refusal> {
+    let run = Run::new(&parameters.start_date, &parameters.end_date, parameters.seconds_per_timestep)?;
+    hisim_cache::series_of_the_run(&run, minute_profile)
+}
+
+/// `get_result_lists_by_summing_over_value_dict`: read every validated entry and sum its households.
+///
+/// # Errors
+/// A `ValueError`, `TypeError` or `WindowOffsetError` named by `hisim-cache`'s occupancy reader.
+fn get_result_lists_by_summing_over_value_dict(
+    paths: &[String],
+    parameters: &SimulationParameters,
+) -> Result<BTreeMap<String, Vec<f64>>, Refusal> {
+    hisim_cache::occupancy_series(paths, &parameters.start_date, &parameters.end_date, parameters.seconds_per_timestep)
+}
+
+/// `build`'s `self.max_hot_water_demand = max(self.water_consumption)`, with Python's `>` comparison.
+///
+/// The step does not read this attribute, but `build` raises on a run whose water series is empty.
+///
+/// # Errors
+/// A `ValueError` for an empty water series, as Python's `max()` raises.
+fn max_hot_water_demand(series: &BTreeMap<String, Vec<f64>>) -> Result<f64, Refusal> {
+    let water = series
+        .get(WATER_CONSUMPTION_KEY)
+        .ok_or_else(|| Refusal::value_error(format!("The occupancy has no {WATER_CONSUMPTION_KEY} series.")))?;
+    let mut values = water.iter().copied();
+    let Some(mut maximum) = values.next() else {
+        return Err(Refusal::value_error("max() arg is an empty sequence"));
+    };
+    for value in values {
+        if value > maximum {
+            maximum = value;
+        }
+    }
+    Ok(maximum)
+}
+
+/// `UtspLpgConnector.build`: the five series of the run, from the shipped profile or the cache entries.
+///
+/// The car profiles, flexibility and the forecast Python's other components read are not derived here.
+/// A configuration that publishes the forecast is refused before this function runs.
+///
+/// # Errors
+/// A `ValueError` for a missing or unvalidated cache entry, a bad external directory, a mode Python does
+/// not know, a file that cannot be read or a window the profile cannot serve; a `KeyError` for a shipped
+/// profile file Python's `HISIMPATH` lacks.
+fn build(
+    config: &UtspLpgConnectorConfig,
+    parameters: &SimulationParameters,
+) -> Result<BTreeMap<String, Vec<f64>>, Refusal> {
+    let series = match config.data_acquisition_mode.as_str() {
+        USE_PREDEFINED_PROFILE => {
+            let result_files = get_profiles_from_predefined_profile(config, parameters)?;
+            let minute_profile = read_minute_profile(&result_files)?;
+            series_of_the_run(parameters, &minute_profile)?.as_f64_map()
+        }
+        USE_LOCAL_LPG | USE_UTSP => {
+            let entries = minute_profile_cache_entries_of_households(config, parameters)?;
+            let missing: Vec<&CacheEntry> = entries.iter().filter(|entry| !entry.exists).collect();
+            if !missing.is_empty() {
+                return Err(missing_entries_refusal(&missing, config, parameters));
+            }
+            let paths: Vec<String> = entries.into_iter().map(|entry| entry.path).collect();
+            get_result_lists_by_summing_over_value_dict(&paths, parameters)?
+        }
+        other => {
+            return Err(Refusal::value_error(format!(
+                "The occupancy's data_acquisition_mode {other:?} is not one Python's build reads."
+            )))
+        }
+    };
+    let _max_hot_water_demand = max_hot_water_demand(&series)?;
+    Ok(series)
+}
 
 /// The two `DEFAULT_WW_*` constants of `hisim/components/loadprofilegenerator_utsp_connector.py`.
 ///
-/// The step reads them where it has drawn warm water but the storage has published nothing yet (both warm-water
-/// inputs read 0.0), which happens in the first pass of timestep 0. The hand-over's `warm_water` carries them.
-#[derive(Debug, Clone, Copy)]
+/// The step reads them where it has drawn warm water but the storage has published nothing yet (both
+/// warm-water inputs read 0.0), which happens in the first pass of timestep 0.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WarmWaterDefaults {
     /// `DEFAULT_WW_TEMPERATURE_INPUT`: the placeholder supply temperature, in °C.
     pub default_ww_temperature_input_in_celsius: f64,
@@ -62,21 +554,17 @@ pub struct WarmWaterDefaults {
 }
 
 impl WarmWaterDefaults {
-    /// Read the two placeholders from the hand-over's `warm_water` object.
-    ///
-    /// # Errors
-    /// A `ValueError` refusal if a placeholder is missing or is neither a number nor `null`.
-    pub fn from_fields(fields: &Fields) -> Result<Self, Refusal> {
-        Ok(Self {
-            default_ww_temperature_input_in_celsius: fields.f64_or_nan("default_ww_temperature_input_in_celsius")?,
-            default_ww_mass_input_in_kg_per_second: fields.f64_or_nan("default_ww_mass_input_in_kg_per_second")?,
-        })
+    /// Python's two module constants, pinned against Python by a unit test.
+    #[must_use]
+    pub fn constants() -> Self {
+        Self {
+            default_ww_temperature_input_in_celsius: DEFAULT_WW_TEMPERATURE_INPUT,
+            default_ww_mass_input_in_kg_per_second: DEFAULT_WW_MASS_INPUT,
+        }
     }
 }
 
 /// What the warm-water branch of one call reads: the timestep's water draw and the two storage inputs.
-///
-/// A struct with named fields keeps two temperatures and a mass flow from being swapped at the call.
 #[derive(Debug, Clone, Copy)]
 pub struct WarmWaterBranchRequest {
     /// `self.water_consumption[timestep]`: the warm water drawn, in l.
@@ -88,9 +576,6 @@ pub struct WarmWaterBranchRequest {
 }
 
 /// The three local values the warm-water branch leaves at the end of the step, published nowhere.
-///
-/// Python assigns them but no output reads them; the branch's refusal of a zero divisor is the only way it changes
-/// what a caller sees. The twin keeps them so the branch can be read and tested on its own.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WarmWaterBranchResult {
     /// Python's `ww_temperature_output`: the water going back to the storage, in °C.
@@ -101,20 +586,20 @@ pub struct WarmWaterBranchResult {
     pub energy_discharged_in_watt_hour: f64,
 }
 
-/// `UtspLpgConnector.i_simulate`'s warm-water branch: return its three local values, with the mass flow the storage
-/// must send in kg/s, from the water drawn in l and the storage's mass flow and supply temperature.
+/// `UtspLpgConnector.i_simulate`'s warm-water branch: return its three local values, with the mass flow the
+/// storage must send in kg/s, from the water drawn in l and the storage's mass flow and supply temperature.
 ///
 /// A branch exists only where `WarmWaterMassInput` is wired; the caller decides that. The demand is
 /// `specific_heat * water * (ww_temperature_demand - freshwater_temperature)`, with `specific_heat = 4180 / 3600`.
-/// Where the demand is positive and both inputs read zero, the supply temperature and the mass flow take Python's
-/// placeholders. Then the positive-demand branch divides by the water's heat capacity times the difference between
-/// the supply and the return (`freshwater_temperature + temperature_difference_cold`); the otherwise branch leaves
-/// the supply temperature as it is and sets the mass flow and the discharged energy to zero. Nothing is published.
+/// Where demand is positive and both inputs read zero, the supply temperature and mass flow take Python's
+/// placeholders. The positive-demand branch divides by the water's heat capacity times the difference
+/// between the supply and the return (`freshwater_temperature + temperature_difference_cold`); the
+/// otherwise branch leaves the supply temperature as it is and sets the other two values to zero.
 ///
 /// # Errors
-/// A `ZeroDivisionError` refusal where Python's float division raises one: a divisor equal to zero of either sign,
-/// including when the demand is infinite. A NaN demand skips the division, and a NaN or an infinite divisor is no
-/// refusal: IEEE division gives a NaN or a zero, as in Python.
+/// A `ZeroDivisionError` refusal where Python's float division raises one: a divisor equal to zero of
+/// either sign, including when the demand is infinite. A NaN demand skips the division, and a NaN or an
+/// infinite divisor is no refusal: IEEE division gives a NaN or a zero, as in Python.
 pub fn warm_water_branch(
     config: &WarmWaterConfig,
     defaults: &WarmWaterDefaults,
@@ -200,25 +685,27 @@ pub struct UtspConnectorTwin {
 
 impl Twin for UtspConnectorTwin {
     fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
-        if handover.extra.bool("publishes_a_forecast")? {
+        let parameters = handover.parameters()?;
+        let config = UtspLpgConnectorConfig::from_fields(&handover.config)?;
+        if config.predictive_control {
             return Err(Refusal::new(
                 "NotImplementedError",
                 concat!(
-                    "The occupancy's Rust twin cannot publish a 24 h electricity forecast into the simulation ",
-                    "repository; predictive control must run in Python."
+                    "The occupancy's Rust component cannot publish a 24 h electricity forecast into the ",
+                    "simulation repository; predictive control must run in Python."
                 ),
             ));
         }
-        let warm_water = handover.extra.fields(WARM_WATER_KEY)?;
+        let series = build(&config, parameters)?;
         Ok(Self {
-            number_of_residents: series(handover, NUMBER_OF_RESIDENTS_KEY)?,
-            heating_by_residents: series(handover, HEATING_BY_RESIDENTS_KEY)?,
-            heating_by_devices: series(handover, HEATING_BY_DEVICES_KEY)?,
-            electricity_consumption: series(handover, ELECTRICITY_CONSUMPTION_KEY)?,
-            water_consumption: series(handover, WATER_CONSUMPTION_KEY)?,
-            warm_water_config: WarmWaterConfig::from_fields(&warm_water)?,
-            warm_water_defaults: WarmWaterDefaults::from_fields(&warm_water)?,
-            seconds_per_timestep: handover.seconds_per_timestep as f64,
+            number_of_residents: series_from(&series, NUMBER_OF_RESIDENTS_KEY)?,
+            heating_by_residents: series_from(&series, HEATING_BY_RESIDENTS_KEY)?,
+            heating_by_devices: series_from(&series, HEATING_BY_DEVICES_KEY)?,
+            electricity_consumption: series_from(&series, ELECTRICITY_CONSUMPTION_KEY)?,
+            water_consumption: series_from(&series, WATER_CONSUMPTION_KEY)?,
+            warm_water_config: WarmWaterConfig::constants(),
+            warm_water_defaults: WarmWaterDefaults::constants(),
+            seconds_per_timestep: parameters.seconds_per_timestep as f64,
             inputs: UtspConnectorInputs::bind(handover)?,
             outputs: UtspConnectorOutputs::bind(handover)?,
         })
@@ -298,6 +785,14 @@ impl Twin for UtspConnectorTwin {
     }
 }
 
+/// One of the five series `build` leaves on the component, by its Python attribute name.
+///
+/// # Errors
+/// A `ValueError` if the reader did not produce the series, instead of a defaulted empty one.
+fn series_from(series: &BTreeMap<String, Vec<f64>>, key: &str) -> Result<Vec<f64>, Refusal> {
+    series.get(key).cloned().ok_or_else(|| Refusal::value_error(format!("The occupancy's run series have no {key}.")))
+}
+
 /// Python's `series[timestep]`, including its indexing of negative timesteps from the end of the series.
 ///
 /// # Errors
@@ -308,25 +803,8 @@ fn series_at_timestep(series: &[f64], key: &str, timestep: i64) -> Result<f64, R
     if index < 0 || index >= length {
         return Err(Refusal::new(
             "IndexError",
-            format!("The hand-over's {key} has no timestep {timestep}: it holds {length} timesteps."),
+            format!("The occupancy's {key} has no timestep {timestep}: it holds {length} timesteps."),
         ));
     }
     Ok(series[index as usize])
-}
-
-/// Read one of `utsp_connector_extra`'s five series, one value per timestep of the run.
-///
-/// `Fields` has no reader for an array, so this one looks the key up through `Fields::value` and deserializes it.
-/// Strict JSON writes a non-finite float as `null`, which `Option<f64>` reads and this turns back into a NaN, as
-/// `handover_json` writes it, as `Fields::f64_or_nan` reads a scalar and as `utsp_connector_rebuild` reads it back.
-///
-/// # Errors
-/// A `ValueError` refusal if the series is missing or is not an array of numbers and nulls.
-fn series(handover: &Handover, key: &str) -> Result<Vec<f64>, Refusal> {
-    let value = handover.extra.value(key)?;
-    let entries: Vec<Option<f64>> = serde_json::from_value(value.clone()).map_err(|error| {
-        Refusal::value_error(format!("The hand-over's {key} should be an array of numbers and nulls: {error}."))
-    })?;
-    // `None` is strict JSON's `null`, the spelling of a NaN; it is not a missing value with a default.
-    Ok(entries.into_iter().map(|entry| entry.unwrap_or(f64::NAN)).collect())
 }

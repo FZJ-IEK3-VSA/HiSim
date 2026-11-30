@@ -14,6 +14,9 @@
 //! [`producer_manifest`] (`hisim/rust_engine/producer_manifest.py`, embedded by `build.rs`),
 //! [`python_json`] (Python's `json` encoding) and the occupancy's key in
 //! [`loadprofilegenerator_utsp_connector`] (`hisim/components/loadprofilegenerator_utsp_connector.py`).
+//! That module also serves a whole occupancy component: [`read_minute_profile`] reads the five shipped result
+//! files, [`Run`] and [`series_of_the_run`] cut one profile to the run, and [`sum_occupancy_series`] sums the
+//! households. [`occupancy_series`] keeps reading validated cache entries as the reader harness requires.
 //! The PyO3 wrapper `hisim_rust_cache` (`rust/python/hisim-rust-cache`) calls the nine functions
 //! re-exported here. A failure is a `hisim_twin::Refusal` named for the Python exception class.
 
@@ -30,31 +33,14 @@ pub mod window_offset;
 
 pub use cache_readers::{pv_series, solar_gains, weather_series};
 pub use keys::{canonical_json, producer_key};
-pub use loadprofilegenerator_utsp_connector::{lpg_minute_profile_key, occupancy_series};
+pub use loadprofilegenerator_utsp_connector::{
+    common_start_time, lpg_minute_profile_key, occupancy_series, occupancy_series_from_profiles, read_minute_profile,
+    series_of_the_run, sum_occupancy_series, LpgResultFiles, MinuteProfile, NumberSeries, OccupancySeries, Run,
+};
 pub use producer_manifest::producer_manifest;
 pub use python_json::legacy_json;
 
-/// A unique file in the temporary directory for a unit test's CSV text.
 #[cfg(test)]
-pub(crate) mod test_files {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    /// The number of files this test process has written, so names cannot collide.
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-
-    /// Write `contents` to a unique temporary file and return its path.
-    pub fn write(name: &str, contents: &str) -> String {
-        let path = std::env::temp_dir().join(format!(
-            "hisim-cache-test-{}-{}-{name}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::write(&path, contents).expect("the temporary directory is writable");
-        path.to_string_lossy().into_owned()
-    }
-
-    /// Remove a file a test wrote.
-    pub fn remove(path: &str) {
-        let _ = std::fs::remove_file(path);
-    }
-}
+mod tests;
+#[cfg(test)]
+pub(crate) use tests::test_files;

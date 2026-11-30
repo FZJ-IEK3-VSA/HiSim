@@ -352,3 +352,11 @@ its refusals and plans on, and the rules, the registry's order, skips and sort, 
 over the proxies; its gate runs `tests/test_rust_wiring_rules.py` (the 23 golden setups and a corpus of 45 golden
 files broken in one place, each against the real build's findings, and systems generated from the committed
 constructed systems), and the planner's and the loop plan's tests.
+
+**Unit-test conversions (`tasks/unit_tests_<crate>/`, bead 4fhq.68).** The crates converted before
+`system_docs/rust_coding_style.md` §7 changed carry unit tests with numbers pasted from Python's output. One task per
+crate rewrites them as properties a reader can check; `tasks/_unit_tests_template/` holds the brief, the gate and
+`literals.sh`, and `task.env` names the crate, its package, its PyO3 module and its harness. The gate requires the
+crate's code byte-identical up to every `#[cfg(test)]`, no float literal with ten or more digits after the point in
+the test code unless its line says `// source:`, a clean build, and the component's harness green on Rust with the
+traces copied from the component's own task (`traces/`, not committed).

@@ -1,0 +1,1 @@
+# Nothing is hidden: the task rewrites the accepted crate's tests and leaves its code as it is.

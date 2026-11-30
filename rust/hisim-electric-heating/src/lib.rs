@@ -1,33 +1,26 @@
-//! HiSim's direct electric heating `ElectricHeating` as a whole Rust component: not written yet.
+//! HiSim's direct electric heater `ElectricHeating` as a whole Rust component, in the shared `hisim-twin` contract.
 //!
-//! [`ElectricHeatingTwin`] refuses every hand-over until the conversion replaces this crate's source, so the workspace and the
-//! Python module `hisim_rust_electric_heating` build, and a run that asks for the twin fails at construction instead of running
-//! a step nobody wrote.
+//! [`ElectricHeatingTwin`] implements [`hisim_twin::Twin`]; the PyO3 module `hisim_rust_electric_heating`
+//! (`rust/python/hisim-rust-electric-heating`) wraps it for mixed mode, and the Rust loop can call it directly. The
+//! constructor mirrors Python's `__init__` and `i_prepare_simulation` from the realized configuration, the run's
+//! simulation parameters and the ports as wired; it reads nothing of Python's internals. The heater keeps no state:
+//! its hot-water circuit's pump is built once, and every step reads its inputs, runs the hot-water circuit or idles
+//! it, covers the building's demand and publishes the heat and the electricity, which equals it.
+//!
+//! One module per Python module the component uses:
+//! - [`generic_electric_heating`]: `hisim/components/generic_electric_heating.py`, `ElectricHeatingConfig`,
+//!   `__init__`, the configuration's realized fields, the step and its helpers;
+//! - [`dual_circuit_system`]: `hisim/components/dual_circuit_system.py`, `HeatingMode`,
+//!   `DiverterValve.CHARGING_MODES` and `DualCircuitHotWater.return_temperature_in_celsius`;
+//! - [`pumps`]: `hisim/subcomponents/pumps.py`, `ControllerLiftPump` and `PumpedWater`;
+//! - [`ports`]: the component's inputs and outputs, bound to their positions once.
+//!
+//! `hisim/hydronics.py`'s circuits and constants come from the shared `hisim-hydronics` crate.
 
-use hisim_twin::{Handover, Outputs, Refusal, StateValue, Step, Twin};
+pub mod dual_circuit_system;
+pub mod generic_electric_heating;
+pub mod ports;
+pub mod pumps;
 
-/// The direct electric heating's twin, before the conversion: it refuses to be built.
-#[derive(Debug)]
-pub struct ElectricHeatingTwin;
-
-impl Twin for ElectricHeatingTwin {
-    fn from_handover(_handover: &Handover) -> Result<Self, Refusal> {
-        Err(Refusal::new("NotImplementedError", "the direct electric heating's Rust twin is not written yet"))
-    }
-
-    fn simulate(&mut self, _step: Step, _inputs: &[f64], _outputs: &mut Outputs) -> Result<(), Refusal> {
-        Err(Refusal::new("NotImplementedError", "the direct electric heating's Rust twin is not written yet"))
-    }
-
-    fn save_state(&mut self) {}
-
-    fn restore_state(&mut self) {}
-
-    fn get_state(&self) -> Vec<(String, StateValue)> {
-        Vec::new()
-    }
-
-    fn set_state(&mut self, _path: &str, _value: &StateValue) -> Result<(), Refusal> {
-        Ok(())
-    }
-}
+/// The whole component, re-exported at the crate root for the Python extension module.
+pub use generic_electric_heating::ElectricHeatingTwin;

@@ -63,6 +63,7 @@ class ComponentSweep:
         number_of_apartments=1,
         conditioned_floor_area_in_m2=120.0,
         water_mass_flow_rate_in_kg_per_second=0.5,
+        emitter_design_load_in_watt=8558.825,
         heat_distribution_system_type=HeatDistributionSystemType.RADIATOR,
         heat_distribution_cooling_enabled=False,
         number_of_residents=3,

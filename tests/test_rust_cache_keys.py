@@ -156,7 +156,7 @@ def test_the_golden_setups_compute_every_kind_of_key(tmp_path: Path, monkeypatch
         found = prepared_keys(setup, 900, tmp_path / setup, monkeypatch)
         kinds |= {key.artifact_kind for key in found["producers"]}
         occupancies += len(found["occupancy"])
-    assert kinds == set(manifest_module.PRODUCERS) and occupancies
+    assert kinds == set(manifest_module.producers()) and occupancies
 
 
 # --- the manifest -----------------------------------------------------------------------------------------------------
@@ -168,7 +168,7 @@ def test_the_manifest_names_every_producer_on_the_key_scheme() -> None:
     declared = set()
     for path in (REPOSITORY / "hisim").rglob("*.py"):
         declared |= set(re.findall(r'ARTIFACT_KIND(?:\s*:\s*[\w\[\]]+)?\s*=\s*"([^"]+)"', path.read_text(encoding="utf-8")))
-    assert declared == set(manifest_module.PRODUCERS)
+    assert declared == set(manifest_module.producers())
 
 
 @pytest.mark.base

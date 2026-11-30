@@ -674,59 +674,6 @@ def pv_system_rebuild(component: Any, handover: Dict[str, Any]) -> None:
     component.peak_power_in_watt = float(handover["attributes"]["peak_power_in_watt"])
 
 
-#: The keys under which ``Weather.i_prepare_simulation`` publishes its series over the run's window, by the attribute
-#: ``Weather.read_series`` fills from the processed series' columns.
-WEATHER_RUN_WINDOW_ATTRIBUTES: Dict[str, str] = {
-    "weather_run_window_temperature_outside_in_celsius": "temperature_list",
-    "weather_run_window_diffuse_horizontal_irradiance_in_watt_per_square_meter": "dhi_list",
-    "weather_run_window_direct_normal_irradiance_in_watt_per_square_meter": "dni_list",
-    "weather_run_window_direct_normal_irradiance_extra_in_watt_per_square_meter": "dniextra_list",
-    "weather_run_window_global_horizontal_irradiance_in_watt_per_square_meter": "ghi_list",
-    "weather_run_window_azimuth_in_degrees": "azimuth_list",
-    "weather_run_window_apparent_zenith_in_degrees": "apparent_zenith_list",
-    "weather_run_window_wind_speed_in_meter_per_second": "wind_speed_list",
-}
-
-
-def weather_run_window_from_cache(component: Any, handover: Dict[str, Any]) -> Dict[str, Any]:
-    """The weather's run-window series, as its preparation publishes them, read from its cache entry by the digest the
-    hand-over carries (D19, D20).
-
-    A whole PV system or building rebuilt in Python from its hand-over prepares as Python's does, and that reads the
-    eight series from the simulation repository (as the producer's payload; the key holds only the weather's digest).
-    The hand-over does not carry them: D20 keeps tables out of the repository, and the Rust side reads them only to
-    compute a missing entry. They are the processed series of the weather whose key digest the hand-over carries, cut
-    to the run's window as ``Weather.i_prepare_simulation`` cuts them, with Python's own reader and window lookup.
-
-    Raises:
-        ValueError: If no cache directory of the run holds a validated entry under the digest.
-    """
-    # pylint: disable=import-outside-toplevel
-    import pandas as pd
-
-    from hisim.caching.local import CacheEntryMetadata
-    from hisim.components.weather.calculation import ProducedFrame
-    from hisim.components.weather.weather import Weather
-    from hisim.window_offset import WindowOffset
-
-    digest = handover["repository"][Weather.SERIES_ARTIFACT_KEY]
-    parameters = component.my_simulation_parameters
-    filename = f"weather_series_{digest}.cache"
-    paths = [os.path.join(directory, filename) for directory in parameters.cache_locations().directories]
-    path = next((candidate for candidate in paths if CacheEntryMetadata.describes(candidate)), None)
-    if path is None:
-        raise ValueError(f"No cache directory of the run holds the weather's series {filename}: looked in {paths}.")
-    frame = pd.read_csv(path, sep=",", decimal=".", encoding="cp1252", index_col=ProducedFrame.INDEX_NAME,
-                        parse_dates=[ProducedFrame.INDEX_NAME])
-    weather = types.SimpleNamespace(LIST_ATTRIBUTE_PER_COLUMN=Weather.LIST_ATTRIBUTE_PER_COLUMN, my_simulation_parameters=parameters)
-    Weather.read_series(weather, frame, path)  # type: ignore[arg-type]
-    weather.window_offset_in_timesteps = WindowOffset.resolve(
-        labels=weather.standard_time_labels, window_start=parameters.start_date, timesteps=parameters.timesteps,
-        seconds_per_timestep=parameters.seconds_per_timestep, source=f"The weather series of {path}")
-    return {key: Weather.run_window_of(weather, getattr(weather, attribute))  # type: ignore[arg-type]
-            for key, attribute in WEATHER_RUN_WINDOW_ATTRIBUTES.items()}
-
-
 def heat_distribution_extra(component: Any) -> Dict[str, Any]:
     """What the heat distribution system's twin needs beyond the common hand-over: nothing; it is a function taking the
     component, as every :attr:`TwinSpec.extra` is. The attributes hold what the step reads: the position
@@ -781,59 +728,6 @@ def weather_rebuild(component: Any, handover: Dict[str, Any]) -> None:
     for name in WEATHER_SERIES:
         setattr(component, name, [math.nan if value is None else float(value) for value in handover[name]])
     component.window_offset_in_timesteps = 0
-
-
-#: The occupancy's five series, one value per timestep of the run, which its hand-over carries in its extra
-#: (:func:`utsp_connector_extra`) and its attributes leave out.
-UTSP_CONNECTOR_SERIES = (
-    "number_of_residents",
-    "heating_by_residents",
-    "heating_by_devices",
-    "electricity_consumption",
-    "water_consumption",
-)
-
-
-def utsp_connector_extra(component: Any) -> Dict[str, Any]:
-    """What the occupancy's twin needs beyond the common hand-over: its five series, the constants of its warm-water
-    branch, and whether it publishes a forecast.
-
-    The series are the LoadProfileGenerator's profiles cut to the run, one value per timestep, as ``build`` read or
-    computed them (:data:`UTSP_CONNECTOR_SERIES`); the step publishes the one of its timestep. The warm-water branch,
-    taken where ``WarmWaterMassInput`` is wired (``connected_inputs``), publishes nothing but divides by the difference
-    between the supply and the return temperature, and so raises where they are equal; its constants are
-    ``warm_water``: the demanded and the fresh water's temperature, the return's difference to the fresh water, the
-    placeholder supply temperature and mass flow it reads before the storage has published, and the water's specific
-    heat capacity. ``publishes_a_forecast`` is true when predictive control writes the 24 h electricity forecast into
-    the simulation repository every step, which a twin cannot reach: its twin refuses such a hand-over. No recorded
-    system does.
-    """
-    # pylint: disable=import-outside-toplevel  # this module imports no component; the component's module is loaded
-    from hisim.components import loadprofilegenerator_utsp_connector as connector
-    from hisim.components.configuration import HouseholdWarmWaterDemandConfig, PhysicsConfig
-    from hisim import loadtypes
-
-    return {
-        **{name: [float(value) for value in getattr(component, name)] for name in UTSP_CONNECTOR_SERIES},
-        "warm_water": {
-            "ww_temperature_demand_in_celsius": float(HouseholdWarmWaterDemandConfig.ww_temperature_demand),
-            "freshwater_temperature_in_celsius": float(HouseholdWarmWaterDemandConfig.freshwater_temperature),
-            "temperature_difference_cold_in_kelvin": float(HouseholdWarmWaterDemandConfig.temperature_difference_cold),
-            "default_ww_temperature_input_in_celsius": float(connector.DEFAULT_WW_TEMPERATURE_INPUT),
-            "default_ww_mass_input_in_kg_per_second": float(connector.DEFAULT_WW_MASS_INPUT),
-            "specific_heat_capacity_of_water_in_joule_per_kg_per_kelvin": float(
-                PhysicsConfig.get_properties_for_energy_carrier(energy_carrier=loadtypes.LoadTypes.WATER).specific_heat_capacity_in_joule_per_kg_per_kelvin
-            ),
-        },
-        "publishes_a_forecast": bool(component.config.predictive_control),
-    }
-
-
-def utsp_connector_rebuild(component: Any, handover: Dict[str, Any]) -> None:
-    """Give an occupancy rebuilt from its hand-over the series its build read; a null in a series is NaN, as strict JSON
-    carries it (:func:`handover_json`)."""
-    for name in UTSP_CONNECTOR_SERIES:
-        setattr(component, name, [math.nan if value is None else float(value) for value in handover[name]])
 
 
 def simulation_parameters_of(parameters: Any) -> Dict[str, Any]:
@@ -903,8 +797,9 @@ class TwinSpec:
     #: What a whole component rebuilt from its hand-over in Python (:mod:`hisim.rust_engine.standin`) needs in its
     #: simulation repository beyond :attr:`reads`, derived from data a whole component may read itself, such as a cache
     #: entry found by a key the hand-over carries: the PV's and the building's Python preparation reads the weather's
-    #: run-window series, which the Rust side needs only to compute a missing entry (:func:`weather_run_window_from_cache`).
-    standin_repository: Optional[Callable[[Any, Dict[str, Any]], Dict[str, Any]]] = None
+    #: run-window series, which the Rust side needs only to compute a missing entry. The name of a hook in
+    #: :data:`hisim.rust_engine.standin.STANDIN_REPOSITORIES`, which loads the component modules it needs by name.
+    standin_repository: Optional[str] = None
 
     def mirrors(self, component: Any) -> bool:
         """Whether the component is of the mirrored class itself, not a subclass."""
@@ -991,7 +886,7 @@ TWINS: Dict[str, TwinSpec] = {
             # (D19).
             whole=True,
             reads=("weather_series_artifact_key",),
-            standin_repository=weather_run_window_from_cache,
+            standin_repository="weather_run_window",
         ),
         TwinSpec(
             name="dhw_storage",
@@ -1077,7 +972,7 @@ TWINS: Dict[str, TwinSpec] = {
             # entry is read from the run's cache directories (D19).
             whole=True,
             reads=("weather_series_artifact_key",),
-            standin_repository=weather_run_window_from_cache,
+            standin_repository="weather_run_window",
         ),
         TwinSpec(
             name="heat_distribution",
@@ -1118,9 +1013,7 @@ TWINS: Dict[str, TwinSpec] = {
             module="hisim_rust_utsp_connector",
             # The step reads its series by timestep and changes nothing.
             state_paths=(),
-            extra=utsp_connector_extra,
-            rebuild=utsp_connector_rebuild,
-            not_attributes=UTSP_CONNECTOR_SERIES,
+            extra=no_extra,
             # Whole, it reads its households' minute profiles itself: the shipped profile's files below the inputs
             # directory, or the generator's cache entries by their legacy key (D19).
             whole=True,

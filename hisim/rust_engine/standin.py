@@ -11,7 +11,9 @@ import datetime
 import importlib
 import json
 import math
-from typing import Any, Dict, List, Optional
+import os
+import types
+from typing import Any, Callable, Dict, List, Optional
 
 from hisim.rust_engine.snapshot import StateSnapshot
 from hisim.rust_engine.trace import PythonReplayTarget
@@ -123,6 +125,68 @@ def simulation_parameters_from(entry: Dict[str, Any]) -> Any:
     )
 
 
+
+#: The keys under which ``Weather.i_prepare_simulation`` publishes its series over the run's window, by the attribute
+#: ``Weather.read_series`` fills from the processed series' columns.
+WEATHER_RUN_WINDOW_ATTRIBUTES: Dict[str, str] = {
+    "weather_run_window_temperature_outside_in_celsius": "temperature_list",
+    "weather_run_window_diffuse_horizontal_irradiance_in_watt_per_square_meter": "dhi_list",
+    "weather_run_window_direct_normal_irradiance_in_watt_per_square_meter": "dni_list",
+    "weather_run_window_direct_normal_irradiance_extra_in_watt_per_square_meter": "dniextra_list",
+    "weather_run_window_global_horizontal_irradiance_in_watt_per_square_meter": "ghi_list",
+    "weather_run_window_azimuth_in_degrees": "azimuth_list",
+    "weather_run_window_apparent_zenith_in_degrees": "apparent_zenith_list",
+    "weather_run_window_wind_speed_in_meter_per_second": "wind_speed_list",
+}
+
+
+def weather_run_window_from_cache(component: Any, handover: Dict[str, Any]) -> Dict[str, Any]:
+    """The weather's run-window series, as its preparation publishes them, read from its cache entry by the digest the
+    hand-over carries (D19, D20).
+
+    A whole PV system or building rebuilt in Python from its hand-over prepares as Python's does, and that reads the
+    eight series from the simulation repository (as the producer's payload; the key holds only the weather's digest).
+    The hand-over does not carry them: D20 keeps tables out of the repository, and the Rust side reads them only to
+    compute a missing entry. They are the processed series of the weather whose key digest the hand-over carries, cut
+    to the run's window as ``Weather.i_prepare_simulation`` cuts them, with Python's own reader and window lookup.
+
+    Raises:
+        ValueError: If no cache directory of the run holds a validated entry under the digest.
+    """
+    # pylint: disable=import-outside-toplevel
+    import pandas as pd
+
+    from hisim.caching.local import CacheEntryMetadata
+    from hisim.window_offset import WindowOffset
+
+    # The stand-in names the component modules it rebuilds by string, as it loads every component class it stands in for.
+    ProducedFrame = importlib.import_module("hisim.components.weather.calculation").ProducedFrame  # pylint: disable=invalid-name
+    Weather = importlib.import_module("hisim.components.weather.weather").Weather  # pylint: disable=invalid-name
+
+    digest = handover["repository"][Weather.SERIES_ARTIFACT_KEY]
+    parameters = component.my_simulation_parameters
+    filename = f"weather_series_{digest}.cache"
+    paths = [os.path.join(directory, filename) for directory in parameters.cache_locations().directories]
+    path = next((candidate for candidate in paths if CacheEntryMetadata.describes(candidate)), None)
+    if path is None:
+        raise ValueError(f"No cache directory of the run holds the weather's series {filename}: looked in {paths}.")
+    frame = pd.read_csv(path, sep=",", decimal=".", encoding="cp1252", index_col=ProducedFrame.INDEX_NAME,
+                        parse_dates=[ProducedFrame.INDEX_NAME])
+    weather = types.SimpleNamespace(LIST_ATTRIBUTE_PER_COLUMN=Weather.LIST_ATTRIBUTE_PER_COLUMN, my_simulation_parameters=parameters)
+    Weather.read_series(weather, frame, path)  # type: ignore[arg-type]
+    weather.window_offset_in_timesteps = WindowOffset.resolve(
+        labels=weather.standard_time_labels, window_start=parameters.start_date, timesteps=parameters.timesteps,
+        seconds_per_timestep=parameters.seconds_per_timestep, source=f"The weather series of {path}")
+    return {key: Weather.run_window_of(weather, getattr(weather, attribute))  # type: ignore[arg-type]
+            for key, attribute in WEATHER_RUN_WINDOW_ATTRIBUTES.items()}
+
+
+#: The stand-in's repository hooks by the name :attr:`hisim.rust_engine.twins.TwinSpec.standin_repository` gives them.
+STANDIN_REPOSITORIES: Dict[str, Callable[[Any, Dict[str, Any]], Dict[str, Any]]] = {
+    "weather_run_window": weather_run_window_from_cache,
+}
+
+
 def is_whole(handover: Dict[str, Any]) -> bool:
     """Whether a hand-over is a whole component's: it carries the simulation parameters instead of Python's internals."""
     return "simulation_parameters" in handover
@@ -183,7 +247,7 @@ class Twin:
                 repository.set_entry(key, value)
             spec = TWINS.get(self.handover.get("twin", ""))
             if spec is not None and spec.standin_repository is not None:
-                for key, value in spec.standin_repository(self.component, self.handover).items():
+                for key, value in STANDIN_REPOSITORIES[spec.standin_repository](self.component, self.handover).items():
                     repository.set_entry(key, value)
             self.component.set_sim_repo(repository)
             self.component.i_prepare_simulation()

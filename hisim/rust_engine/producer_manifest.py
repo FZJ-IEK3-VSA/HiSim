@@ -17,24 +17,37 @@ For example ``{"pv_series": {"producer_module": "hisim.components.generic_pv_sys
 "code_fingerprint": "3f...", "third_party_fingerprint": "numpy==2.3.1;pandas==3.1.0;pvlib==0.13.0;python==3.11"}}``.
 """
 
+import functools
+import importlib
 import json
 from types import ModuleType
 from typing import Dict, Tuple
 
 from hisim.caching.keys import Fingerprints, ImportClosure, ProducerLayering
-from hisim.components import generic_car_profile
-from hisim.components.building import solar_gains
-from hisim.components.generic_pv_system import calculation as pv_calculation
-from hisim.components.weather import calculation as weather_calculation
 
-#: Every producer on the cache-key scheme, by its artifact kind, with the module its key fingerprints
-#: (the module :meth:`hisim.caching.keys.CacheKey.for_producer` is called with).
-PRODUCERS: Dict[str, ModuleType] = {
-    weather_calculation.ARTIFACT_KIND: weather_calculation,
-    pv_calculation.ARTIFACT_KIND: pv_calculation,
-    solar_gains.ARTIFACT_KIND: solar_gains,
-    generic_car_profile.CarProfileInputs.ARTIFACT_KIND: generic_car_profile,
-}
+#: Every producer on the cache-key scheme: the module its key fingerprints (the module
+#: :meth:`hisim.caching.keys.CacheKey.for_producer` is called with) and the dotted path of its artifact kind within it.
+#: Named by string: this module fingerprints the producers' code and does not call it, so it loads them by name, as a
+#: registry of the module graph may (``system_docs/module_graph.yaml``).
+PRODUCER_MODULES: Tuple[Tuple[str, str], ...] = (
+    ("hisim.components.weather.calculation", "ARTIFACT_KIND"),
+    ("hisim.components.generic_pv_system.calculation", "ARTIFACT_KIND"),
+    ("hisim.components.building.solar_gains", "ARTIFACT_KIND"),
+    ("hisim.components.generic_car_profile", "CarProfileInputs.ARTIFACT_KIND"),
+)
+
+
+@functools.lru_cache(maxsize=None)
+def producers() -> Dict[str, ModuleType]:
+    """Every producer on the cache-key scheme, by its artifact kind, with the module its key fingerprints."""
+    result: Dict[str, ModuleType] = {}
+    for module_name, kind_path in PRODUCER_MODULES:
+        module = importlib.import_module(module_name)
+        kind: object = module
+        for attribute in kind_path.split("."):
+            kind = getattr(kind, attribute)
+        result[str(kind)] = module
+    return result
 
 
 def fingerprints(module: ModuleType) -> Tuple[str, str]:
@@ -47,7 +60,7 @@ def fingerprints(module: ModuleType) -> Tuple[str, str]:
 def manifest() -> Dict[str, Dict[str, str]]:
     """Every producer's fingerprints in this environment, by artifact kind."""
     entries = {}
-    for kind, module in PRODUCERS.items():
+    for kind, module in producers().items():
         code, third_party = fingerprints(module)
         entries[kind] = {"producer_module": module.__name__, "code_fingerprint": code, "third_party_fingerprint": third_party}
     return entries

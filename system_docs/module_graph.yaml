@@ -129,6 +129,12 @@ registries:
   hisim.rust_engine.standin:
     may_load: [components]
     reason: the Python stand-in of a twin rebuilds the component a hand-over names by its dotted class path
+  hisim.rust_engine.rust_loop:
+    may_load: []
+    reason: the loop runs on the engine HISIM_ENGINE names, the extension module hisim_rust_engine (built from rust/) or its Python stand-in in its own package
+  hisim.rust_engine.producer_manifest:
+    may_load: [components]
+    reason: the build's producer manifest fingerprints each producer module's code, named by its dotted path, without calling it (D19)
   hisim.rust_engine.__main__:
     may_load: [components]
     reason: "`python -m hisim.rust_engine replay` rebuilds the traced component from the class path in the trace"

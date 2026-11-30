@@ -184,6 +184,10 @@ class Twin:
             # The entries it declares it reads, as the run's repository held them (D20).
             for key, value in self.handover.get("repository", {}).items():
                 repository.set_entry(key, value)
+            spec = TWINS.get(self.handover.get("twin", ""))
+            if spec is not None and spec.standin_repository is not None:
+                for key, value in spec.standin_repository(self.component, self.handover).items():
+                    repository.set_entry(key, value)
             self.component.set_sim_repo(repository)
             self.component.i_prepare_simulation()
 

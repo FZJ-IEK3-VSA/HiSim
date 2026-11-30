@@ -191,6 +191,19 @@ as their cache directory, so the component replaying one finds its entry. The ha
 repository ships; the gate adds full years of four golden setups (Seville's NSRDB house among them) at 900 s and 60 s
 and two July weeks.
 
+`tasks/pv_system/` and `tasks/building/` make the accepted twins of the PV system's and the building's steps whole
+components that read prepared data keyed on another component's value (D20, bead 4fhq.61): each declares it reads the
+simulation repository entry `weather_series_artifact_key` (`TwinSpec.reads`), the whole hand-over carries it as the run's
+weather published it, and the key of the PV series and of the building's solar gains holds it, so a change to the
+weather moves both keys. The PV system hashes its module and inverter databases below the inputs directory; the
+building derives its envelope from its configuration and the TABULA table and computes its window geometries, which are
+key material bit for bit. A missing entry, or one without its metadata, is refused naming the digest until the
+producers are ported (beads 4fhq.63, 4fhq.64). Python's preparation of either also reads the weather's run-window
+series, which only the producer needs: a stand-in rebuilt from the hand-over reads them from the weather's cache entry
+by the digest (`TwinSpec.standin_repository`, `twins.weather_run_window_from_cache`). The harnesses build each component
+beside a real weather that shares its repository; the traces are recorded with the cache volume, and each gate runs
+four golden setups for a full year at 900 s and 60 s.
+
 `tasks/utsp_connector/` does the same for the occupancy (bead 4fhq.61): in `USE_PREDEFINED_PROFILE` mode, the one every
 RenoVisor calculation runs, it reads the shipped CHR01 files below the run's inputs directory, which the whole
 hand-over now carries (`simulation_parameters.inputs_directory`); in the generator's modes it finds every request's

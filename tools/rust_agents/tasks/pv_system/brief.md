@@ -1,126 +1,165 @@
-# Task: a Rust twin of HiSim's PV system, `PVSystem`, on the shared twin crate
+# Task: HiSim's PV system, `PVSystem`, as a whole Rust component that finds its prepared series by key
 
-You are converting one simulation component of HiSim, a household energy simulator, into Rust. The Python
-component is the reference and must not change. Your Rust twin computes the component's step; HiSim runs it in place
-of the Python step ("mixed mode") and checks that every result is the same, bit for bit.
+You are converting one simulation component of HiSim, a household energy simulator, into Rust. The Python component
+is the reference and must not change. The crate `/workspace/rust/components/generic_pv_system/` holds the accepted twin
+of its step, built from a hand-over that carried the three series Python had prepared. Make it a **whole component**
+(D18, D19 and D20 of the engine spec): built from the component's interface alone (its configuration, the run's
+simulation parameters, its ports and the one simulation repository entry it declares it reads), it finds and reads its
+prepared series itself, as Python's `i_prepare_simulation` does on a cache hit, and then steps as Python's
+`i_simulate` does. Its outputs must be Python's, bit for bit.
 
 `/workspace` is the repository, read-only except `/workspace/rust/`. Write nothing anywhere else. The internet is
 reachable (crates.io, source code you want to read).
 
-## What the component is
+## What the component gets
 
-A rooftop PV array with its inverter. Before the run, `i_prepare_simulation` computes with pvlib (or reads from a
-cache) three series over every timestep of the run: the AC power, the DC power and the solar power on the modules,
-each as a ratio to the array's peak power. **That stays Python**: the hand-over carries the three series. The step
-then only looks up its timestep and multiplies by the peak power, and publishes seven outputs: the AC power
-(`ElectricityOutput`, W) and its energy over the step (`ElectricityEnergyOutput`, Wh), the solar power on the modules,
-the DC power, the modules' loss (solar minus DC), and the inverter's loss (DC minus AC) on one of two outputs, by where
-the inverter stands: `HeatToHeatedZoneInWatt` in the heated zone, `HeatLossInWatt` elsewhere; the other is 0.0. Its
-eight inputs (weather) are wired but **not read**.
+The hand-over of a whole component (`hisim/rust_engine/twins.py`, the module docstring and `TwinSpec.handover` with
+`whole=True`; `/task/handover_example.json` is a real one of this component) carries:
 
-It is simulated in timesteps (60 s or 900 s). Every timestep the simulator calls `i_save_state()` once, then repeats
-`i_restore_state()` + `i_simulate(timestep, stsv, force_convergence)` until all outputs of the whole system stop
-changing; only the pass that ends the step counts. The step holds no state and ignores `force_convergence`: every pass
-sets all seven outputs from the timestep alone.
+- `config`: the `PVSystemConfig` as realized for the run, every sized field resolved (`power_in_watt`,
+  `installation_location`, `weather_identity`): the module and inverter names and databases, `integrate_inverter`,
+  `load_module_data`, `tilt`, `azimuth`, `predictive_control`, `prediction_horizon`, and fields only the reports read;
+- `simulation_parameters` (`hisim_component::SimulationParameters`, read with `handover.parameters()?`): the window, the
+  step length, the number of timesteps, `cache_directories` (the directories the run reads prepared data from, in
+  order) and `inputs_directory` (where the run's shipped data lies: the module and inverter databases);
+- `repository`: the simulation repository entries the component declares it reads (D20), here one:
+  `weather_series_artifact_key`, the digest of the weather's series key, which the run's weather published while it
+  prepared. Read it with `handover.repository_text("weather_series_artifact_key")?`;
+- `input_names`, `connected_inputs`, `output_names`: its ports (eight weather inputs it does not read, eight outputs);
+- and **nothing of Python's internals**: `attributes` and `state_types` are empty, `state_paths` is empty, there is no
+  extra (no series, no `peak_power_in_watt`, no `releases_into_heated_zone`, no `publishes_a_forecast`). A read of any of
+  them fails.
+
+## What the component does before its first step
+
+Port `PVSystem.__init__` and what `i_prepare_simulation` does on a cache hit, in its order, from
+`hisim/components/generic_pv_system/pv_system.py` and `calculation.py`:
+
+1. **The peak power and the installation location** (`peak_power_in_watt = float(power_in_watt)`; whether the
+   inverter's loss goes into the heated zone, `InstallationLocation.releases_into_heated_zone` in `hisim/loadtypes.py`).
+2. **The databases** (`database_path`, `DATABASE_FILE_KEYS`, `utils.HISIMPATH["photovoltaic"]`): the file each of the
+   module and the inverter database is read from, below `inputs_directory`; none when `load_module_data` is set or the
+   database has no bundled file. **Their content hashes** (`calculation.content_hash`): the sha256 hex digest of the
+   file's bytes, `None` for no file, a `FileNotFoundError` for a path that names no file.
+3. **The key** (`build_calculation_inputs`, `cache_entry`): the DTO `PvSeriesInputs` (its key-material fields only: the
+   two database paths and the weather series are payload and stay out) as JSON, with the enums as their values, and
+   its digest by `hisim_cache::producer_key("pv_series", dto_json)`. `hisim-cache` (`/workspace/rust/caching/`)
+   computes the canonical JSON and the key from the producer manifest the build embeds (`HISIM_PRODUCER_MANIFEST`, see
+   below); depend on it, do not reimplement it. The weather's digest from the hand-over's repository is the DTO's first
+   field: a change to the weather moves this key.
+4. **The entry** (`CacheClient.lookup_producer`, `lookup_across`, `CacheEntryMetadata.describes` in `hisim/caching/`):
+   the file `pv_series_<digest>.cache` in the first of `cache_directories`, in order, that holds it **with** its
+   `.cache.meta` companion whose sha256 is the digest in the file's name. Where Python would compute a missing entry
+   (or discard and recompute one that fails the check), the component refuses with a `ValueError` whose message names
+   the artifact kind, the digest and the directories it looked in: the producer is ported later (bead 4fhq.63). It
+   writes nothing and deletes nothing. `/workspace/rust/components/weather/src/caching.rs` does the same for the
+   weather; read it.
+5. **The series** (the `entry.exists` branch): the three ratio columns, one value per timestep of the run, read with
+   `hisim_cache::cache_readers::pv_series`, which refuses a length that is not the run's as Python's check does.
+
+Python's preparation also reads the eight weather series of the run's window from the simulation repository: they are
+the producer's payload, which a cache hit does not use, so the component neither reads nor needs them. A configuration
+with `predictive_control` set and a `prediction_horizon` writes the forecast into the simulation repository every step,
+which the component cannot reach: refuse it at construction with `Refusal::new("NotImplementedError", ...)`, as the
+twin did.
+
+## The step
+
+Unchanged from the accepted twin: the AC, DC and solar power of the timestep are its ratio times the peak power, the
+inverter's loss goes to `HeatToHeatedZoneInWatt` or `HeatLossInWatt` by the installation location, and the energy
+output is the AC power times the step length over 3600; `force_convergence` changes nothing; a timestep past the
+series' end is a `Refusal::new("IndexError", ...)` that publishes nothing. Save and restore do nothing.
+
+**What not to port.** The configuration is realized: do not re-implement the configuration's generic decoding or its
+sizing (`size_pv_system`, `ROOFTOP_POWER_LAW`), no check of `component_id`, no `ConfigSizingError`, no check of the
+simulation window. Read each field with `hisim_component::Fields`, the enums with `Fields::wire_enum`. The producer
+(`produce_pv_series`, pvlib), the costs, the KPIs and the reports stay Python's.
 
 ## What to read first
 
-1. `/workspace/system_docs/rust_coding_style.md`: **how a twin is written**. Follow it: the crate layout, one Rust
-   module per Python module with the Python names, the shared crate for everything it offers, the order of
-   operations, the lints. `/workspace/system_docs/coding_style.md` is the Python original it builds on.
-2. `/workspace/rust/component/`: **the shared crate you build on**. Read all of `src/` and its tests: the `Twin`
-   trait, `Handover` and `Fields`, `input_ports!`/`output_ports!`, `Refusal`.
-3. `/workspace/hisim/rust_engine/twins.py`: the twin contract (module docstring), the hand-over (`TwinSpec.handover`)
-   and what the PV system's adds (`pv_system_extra`, `PV_SYSTEM_SERIES`). `/task/handover_example.json` is a real
-   hand-over of this component (a June week at 900 s).
-4. The Python you convert, `/workspace/hisim/components/generic_pv_system/pv_system.py`: in `PVSystem` `i_simulate`
-   (up to the predictive-control branch), `released_heat_in_watt`, `i_save_state`, `i_restore_state`. The rest stays
-   Python: the configuration, `__init__`, `i_prepare_simulation` and pvlib (`calculation.py`), the wiring and the KPI
-   and cost code.
-5. `/workspace/tests/rust_twins/test_pv_system.py` and `harness.py`: the tests your twin must pass.
+1. `/workspace/roadmap/rust_ideas/renovisor_rust_engine_spec.md`, D18, D19, D20 and §4.9.
+2. `/workspace/system_docs/rust_coding_style.md`: how Rust is written here, §7 on unit tests above all.
+3. `/workspace/rust/component/src/` (`handover.rs`: `parameters`, `repository_text`; the `Component` trait) and
+   `/workspace/rust/caching/src/` (`keys.rs`, `local.rs`, `cache_readers.rs`).
+4. `/workspace/rust/components/weather/`: an accepted whole component that finds its entry by key the same way.
+5. `/workspace/rust/components/generic_pv_system/`: the accepted twin of the step, which you turn into the whole
+   component.
+6. The Python you port: `pv_system.py` (`__init__`, `i_prepare_simulation`, `build_calculation_inputs`,
+   `database_path`, `weather_artifact_key`, `cache_entry`, `i_simulate`, `released_heat_in_watt`), `calculation.py`
+   (`PVLibModuleAndInverterEnum`, `DATABASE_FILE_KEYS`, `content_hash`, `PvSeriesInputs`, `PvSeriesColumn`),
+   `hisim/caching/keys.py`, `client.py` and `local.py`, `hisim/utils.py` (`HISIMPATH`).
+7. `/workspace/tests/rust_twins/test_pv_system.py` and `harness.py`: the tests your crate must pass.
 
 ## What to build
 
-The crate `/workspace/rust/components/generic_pv_system/` exists with its `Cargo.toml` and no source. Write its `src/`:
+Change only `/workspace/rust/components/generic_pv_system/` (its `src/` and its `Cargo.toml`: add `hisim-cache`,
+`sha2` and what else you need) and `Cargo.lock`. Its `python/` crate stays as it is and exposes the crate's root type.
+Do not change the shared crates (`hisim-component`, `hisim-cache`, `hisim-python-bridge`), another crate,
+`rust/Cargo.toml`, `rust/clippy.toml` or `rust/rustfmt.toml`; the gate refuses it. If a shared crate lacks something,
+write it in your crate and say so in your report. Do not depend on pyo3.
 
-- `lib.rs` exporting **`PvSystemTwin`** at the crate root, a type implementing `hisim_component::Twin`. The Python module
-  crate `/workspace/rust/components/generic_pv_system/python/` is already written (one line, `python_twin!`) and builds the
-  extension module `hisim_rust_pv_system` from it.
-- One module per Python module the step uses (the guidelines, §2): `pv_system.rs` with the step and
-  `released_heat_in_watt`, a `ports.rs` with the component's ports, and unit tests for what you port beyond the
-  harness, at least `released_heat_in_watt` for both answers, a null in a series read as NaN, and the refusal of a
-  hand-over that publishes a forecast.
+- `from_handover` builds the component from `config`, `handover.parameters()?`, `handover.repository_text(...)?` and
+  the ports alone. The gate refuses a crate whose source reads `attributes`, `state_types`, `state_paths`, `extra`,
+  `publishes_a_forecast` or `check_state_kinds`, or writes or deletes a file outside `src/tests.rs`.
+- One Rust module per Python module: `pv_system.rs` (the component, its preparation and its step), `calculation.rs` (the
+  databases, the content hash, the DTO), `caching.rs` or one module per Python module of `hisim/caching/` you port
+  from (the entry's name and its validation), `ports.rs`.
+- Unit tests of what the harness does not show, written as properties a reader can check (`rust_coding_style.md` §7:
+  never a number copied from Python's output; the digests themselves are the harness's, which computes both sides):
+  the database file of each enum member and none under `load_module_data`; the content hash's framing (a sha256
+  computed in the test over a small file); the DTO's key-material fields, their order and the payload ones left out;
+  every refusal with Python's class: `predictive_control`, a database path that names no file, an entry that is
+  missing, one without its `.meta` and one whose `.meta` hashes to another name, a timestep past the series. Build the
+  tests' hand-overs from `/task/handover_example.json`'s shape.
 
-You may add dependencies to `rust/components/generic_pv_system/Cargo.toml`. Change nothing else under `rust/` but your two crates
-(and `Cargo.lock`): not the shared crates, not another twin, not `rust/Cargo.toml`, `rust/clippy.toml` or
-`rust/rustfmt.toml`; the gate refuses it. If a shared crate lacks something you need, write it in your crate and say
-so in your report. Do not depend on pyo3 or call into Python.
+## The manifest and the cache
 
-## The hand-over
+The key needs the producer manifest embedded at build time. Write it once in your session and export it for every
+build and test (`cargo clippy`, `cargo test` and `maturin build` all compile `hisim-cache`):
 
-Besides the common fields, `pv_system_extra` adds:
+```bash
+(cd /workspace && python -m hisim.rust_engine.producer_manifest) > /tmp/producer_manifest.json
+export HISIM_PRODUCER_MANIFEST=/tmp/producer_manifest.json
+```
 
-- `ac_power_ratios_for_all_timesteps_output`, `dc_power_ratios_for_all_timesteps`,
-  `solar_power_ratios_for_all_timesteps`: the three series, one number per timestep of the run, indexed by the
-  `timestep` the step gets (0 is the run's first step). The hand-over is strict JSON: a NaN in a series is `null`;
-  read it as NaN.
-- `releases_into_heated_zone`: whether the inverter's loss goes on `HeatToHeatedZoneInWatt` (true) or `HeatLossInWatt`.
-- `publishes_a_forecast`: true when predictive control publishes a forecast into the simulation repository every step,
-  which a twin cannot reach. **Refuse such a hand-over** at construction with `Refusal::new("NotImplementedError",
-  ...)`. No recorded system sets it.
-
-The peak power is the attribute `peak_power_in_watt` (W), as `i_prepare_simulation` resolved it; the step length is
-`seconds_per_timestep` (an integer; use it as `f64`).
-
-## Getting the same numbers
-
-Reproduce the Python arithmetic operation by operation, in the same order:
-
-- `ac = ac_ratio[t] * peak`, `dc = dc_ratio[t] * peak`, `solar = solar_ratio[t] * peak`, `inverter_loss = dc - ac`;
-  the module loss is `solar - dc`; the energy is `ac * seconds_per_timestep / 3600` (multiply first, then divide).
-- The released heat: `(inverter_loss, 0.0)` or `(0.0, inverter_loss)`; the other output is the float `0.0`.
-- **A timestep past the series' end** raises `IndexError` in Python: refuse the step with
-  `Refusal::new("IndexError", ...)`, never panic.
-- The harness puts NaN, huge and subnormal ratios and negative zeros into some series: the products and differences
-  must keep IEEE semantics (overflow to infinity, `-0.0` where Python gives it). Do not clamp, round or check anything
-  Python does not.
-
-**What passes:** every case of the harness and every recorded call within relative 1e-9 / absolute 1e-12, and
-full-year runs of four golden setups with a PV system in mixed mode whose KPIs match the committed goldens at the same
-tolerance. Nothing here needs an approximation: the twin should be bit-identical.
-
-Under the `python` case the harness covers every line and branch of the step code but the predictive-control branch,
-which the twin refuses.
+The cache entries are on the volume at `/home/agent/hisim-cache`; the recorded traces name it as their cache
+directory, and the harness must use it too (`HISIM_CACHE_DIRECTORIES`), since `/workspace/hisim/inputs/cache` is
+read-only. Python fills a missing entry there when the harness prepares a PV system before building yours.
 
 ## How to build and check
 
 ```bash
 cd /workspace/rust
 export CARGO_TARGET_DIR=/tmp/target
+export HISIM_PRODUCER_MANIFEST=/tmp/producer_manifest.json   # written as above
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 (cd components/generic_pv_system/python && maturin build --release --out /tmp/wheels)
 pip install --user --force-reinstall --no-deps /tmp/wheels/hisim_rust_pv_system-*.whl
 cd /workspace
+export HISIM_CACHE_DIRECTORIES=/home/agent/hisim-cache
 
-# the harness, your twin's cases only (without HISIM_TWIN_IMPLEMENTATIONS every case also runs as python and standin)
+# the harness, your crate's cases, with the visible traces replayed in order
 HISIM_TWIN_IMPLEMENTATIONS=rust HISIM_TWIN_REQUIRED=1 HISIM_TWIN_TRACES=/task/traces \
     python -m pytest -p no:cacheprovider -q -n 8 tests/rust_twins/test_pv_system.py
 
-# replay a recorded week call by call and see the first calls that disagree
-python -m hisim.rust_engine replay /task/traces/hp_jun_week_900.jsonl.gz --twin hisim_rust_pv_system --rel-tol 0 --abs-tol 0
-
-# a full year of a real household in mixed mode against its golden (about 1 minute)
+# a full year of a real household in mixed mode against its golden (about a minute)
 HISIM_TWINS=pv_system python scripts/golden_check.py --pairs household_heatpump_building_sizer:full_year_900s \
     --mode yaml --results-root /tmp/golden
 ```
 
-The harness prints, for a disagreeing case, the step, its inputs and every output that differs. A replay prints the
-first disagreeing calls with the recorded and the twin's values. Iterate until all pass and clippy is clean.
+A failing trace case names the first calls whose outputs differ. A refusal of a missing entry names the digest your
+component computed: compare it with Python's, `python -c "from tests.rust_twins import test_pv_system as t; ..."`
+(`t.python_digest(system)` gives Python's for a system built by one of `t.CONFIGURATIONS`).
+
+**What passes:** every case of the harness, the visible and the held-out traces replayed in order within relative 1e-9
+/ absolute 1e-12 (bit-identical is expected: the component reads Python's numbers), full-year runs of four golden
+setups at 900 s and 60 s with this component in mixed mode against their goldens, clippy clean with and without the
+manifest, and no read of Python's internals.
 
 ## When you are done
 
-Finish with a short report: the crate's modules and which Python module each mirrors; the last results of the checks
-above (harness cases passed, replayed calls bit-identical and within tolerance); anything you could not make
-identical and why; anything the guidelines or the shared crates made hard, missed or got wrong; and the clippy result.
+Finish with a short report: what the component derives before its first step and from which Python it is ported; the
+last results of the checks above; anything you could not make identical and why; anything the guidelines,
+`hisim-component` or `hisim-cache` made hard, missed or got wrong; and the clippy result.

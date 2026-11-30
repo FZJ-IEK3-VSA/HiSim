@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Record the PV system task's traces with the agent image: visible ones into traces/, held-out ones into holdout/traces/.
-# Each is one run of a recorded energy system with every PVSystem traced (HISIM_TRACE_COMPONENTS); a setup with
-# several arrays (dynamic_components, basic_household) gives one trace per array. Run from anywhere; needs the image hisim-rust-agent:latest
+# Each is one run of a recorded energy system with its PVSystem traced (HISIM_TRACE_COMPONENTS). The runs' cache is the
+# volume the agent's session and the gate mount at /home/agent/hisim-cache (HISIM_CACHE_DIRECTORIES), so the whole PV
+# system replaying a trace finds its entry under the cache directories its hand-over names; the hand-over carries the
+# weather's key digest the run's weather published (D20). Run from anywhere; needs the image hisim-rust-agent:latest
 # (tools/rust_agents/build_image.py).
 set -euo pipefail
 TASK="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -17,11 +19,11 @@ record() {  # name setup start end seconds destination
     printf 'start_date: "%s"\nend_date: "%s"\nseconds_per_timestep: %s\ncountry: "DE"\nlogging_level: 3\npost_processing_options: []\n' \
         "$start" "$end" "$seconds" > "$WORK/$name/period.simulation.yaml"
     docker run --rm -v "$REPO:/workspace:ro" -v "$WORK/$name:/run" -v hisim-agent-hisim-cache:/home/agent/hisim-cache \
-        -e HISIM_TRACE_COMPONENTS=PVSystem -w /run hisim-rust-agent:latest \
+        -e HISIM_TRACE_COMPONENTS=PVSystem -e HISIM_CACHE_DIRECTORIES=/home/agent/hisim-cache -w /run hisim-rust-agent:latest \
         python /workspace/hisim/hisim_main.py "/run/$setup.energy_system.yaml" /run/period.simulation.yaml \
         > "$WORK/$name.log" 2>&1 || { echo "FAILED $name:"; tail -5 "$WORK/$name.log"; return 1; }
     mkdir -p "$TASK/$destination"
-    # A trace file is named by its component; a run with several arrays gives several.
+    # A trace file is named by its component; a run with several PV systems would give several.
     local files=("$WORK/$name"/results/*/traces/*.jsonl.gz)
     if [ "${#files[@]}" -eq 1 ]; then
         cp "${files[0]}" "$TASK/$destination/$name.jsonl.gz"
@@ -34,15 +36,15 @@ record() {  # name setup start end seconds destination
     fi
 }
 
-# Visible: the heat-pump household in a June week at 900 s and two March days at 60 s, and the arrays of
-# dynamic_components in an August week.
+# Visible: the heat-pump household in the first January week and a June week at 900 s, two March days at 60 s.
+record hp_jan_week_900 household_heatpump_building_sizer 2021-01-01T00:00:00 2021-01-08T00:00:00 900 traces &
 record hp_jun_week_900 household_heatpump_building_sizer 2021-06-14T00:00:00 2021-06-21T00:00:00 900 traces &
 record hp_mar_2days_60 household_heatpump_building_sizer 2021-03-15T00:00:00 2021-03-17T00:00:00 60 traces &
-record dynamic_aug_week_900 dynamic_components 2021-08-02T00:00:00 2021-08-09T00:00:00 900 traces &
-# Held out: the gas household in December, basic_household's arrays at 60 s in April, the car household in a September week.
-record gas_dec_week_900 household_gas_building_sizer 2021-12-06T00:00:00 2021-12-13T00:00:00 900 holdout/traces &
-record basic_apr_2days_60 basic_household 2021-04-19T00:00:00 2021-04-21T00:00:00 60 holdout/traces &
-record car_sep_week_900 household_heatpump_car_building_sizer 2021-09-13T00:00:00 2021-09-20T00:00:00 900 holdout/traces &
+# Held out: the gas household in the last December week at 900 s, the district-heating household on two July days at
+# 60 s, the electric-heating household in a September week at 3600 s.
+record gas_dec_week_900 household_gas_building_sizer 2021-12-24T00:00:00 2021-12-31T00:00:00 900 holdout/traces &
+record dh_jul_2days_60 household_district_heating_building_sizer 2021-07-05T00:00:00 2021-07-07T00:00:00 60 holdout/traces &
+record elec_sep_week_3600 household_electric_heating_building_sizer 2021-09-13T00:00:00 2021-09-20T00:00:00 3600 holdout/traces &
 wait
 docker run --rm -v "$REPO:/workspace:ro" -v "$TASK:/task" -w /workspace hisim-rust-agent:latest python -c "
 import gzip, json

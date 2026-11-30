@@ -674,6 +674,59 @@ def pv_system_rebuild(component: Any, handover: Dict[str, Any]) -> None:
     component.peak_power_in_watt = float(handover["attributes"]["peak_power_in_watt"])
 
 
+#: The keys under which ``Weather.i_prepare_simulation`` publishes its series over the run's window, by the attribute
+#: ``Weather.read_series`` fills from the processed series' columns.
+WEATHER_RUN_WINDOW_ATTRIBUTES: Dict[str, str] = {
+    "weather_run_window_temperature_outside_in_celsius": "temperature_list",
+    "weather_run_window_diffuse_horizontal_irradiance_in_watt_per_square_meter": "dhi_list",
+    "weather_run_window_direct_normal_irradiance_in_watt_per_square_meter": "dni_list",
+    "weather_run_window_direct_normal_irradiance_extra_in_watt_per_square_meter": "dniextra_list",
+    "weather_run_window_global_horizontal_irradiance_in_watt_per_square_meter": "ghi_list",
+    "weather_run_window_azimuth_in_degrees": "azimuth_list",
+    "weather_run_window_apparent_zenith_in_degrees": "apparent_zenith_list",
+    "weather_run_window_wind_speed_in_meter_per_second": "wind_speed_list",
+}
+
+
+def weather_run_window_from_cache(component: Any, handover: Dict[str, Any]) -> Dict[str, Any]:
+    """The weather's run-window series, as its preparation publishes them, read from its cache entry by the digest the
+    hand-over carries (D19, D20).
+
+    A whole PV system or building rebuilt in Python from its hand-over prepares as Python's does, and that reads the
+    eight series from the simulation repository (as the producer's payload; the key holds only the weather's digest).
+    The hand-over does not carry them: D20 keeps tables out of the repository, and the Rust side reads them only to
+    compute a missing entry. They are the processed series of the weather whose key digest the hand-over carries, cut
+    to the run's window as ``Weather.i_prepare_simulation`` cuts them, with Python's own reader and window lookup.
+
+    Raises:
+        ValueError: If no cache directory of the run holds a validated entry under the digest.
+    """
+    # pylint: disable=import-outside-toplevel
+    import pandas as pd
+
+    from hisim.caching.local import CacheEntryMetadata
+    from hisim.components.weather.calculation import ProducedFrame
+    from hisim.components.weather.weather import Weather
+    from hisim.window_offset import WindowOffset
+
+    digest = handover["repository"][Weather.SERIES_ARTIFACT_KEY]
+    parameters = component.my_simulation_parameters
+    filename = f"weather_series_{digest}.cache"
+    paths = [os.path.join(directory, filename) for directory in parameters.cache_locations().directories]
+    path = next((candidate for candidate in paths if CacheEntryMetadata.describes(candidate)), None)
+    if path is None:
+        raise ValueError(f"No cache directory of the run holds the weather's series {filename}: looked in {paths}.")
+    frame = pd.read_csv(path, sep=",", decimal=".", encoding="cp1252", index_col=ProducedFrame.INDEX_NAME,
+                        parse_dates=[ProducedFrame.INDEX_NAME])
+    weather = types.SimpleNamespace(LIST_ATTRIBUTE_PER_COLUMN=Weather.LIST_ATTRIBUTE_PER_COLUMN, my_simulation_parameters=parameters)
+    Weather.read_series(weather, frame, path)  # type: ignore[arg-type]
+    weather.window_offset_in_timesteps = WindowOffset.resolve(
+        labels=weather.standard_time_labels, window_start=parameters.start_date, timesteps=parameters.timesteps,
+        seconds_per_timestep=parameters.seconds_per_timestep, source=f"The weather series of {path}")
+    return {key: Weather.run_window_of(weather, getattr(weather, attribute))  # type: ignore[arg-type]
+            for key, attribute in WEATHER_RUN_WINDOW_ATTRIBUTES.items()}
+
+
 def heat_distribution_extra(component: Any) -> Dict[str, Any]:
     """What the heat distribution system's twin needs beyond the common hand-over: nothing; it is a function taking the
     component, as every :attr:`TwinSpec.extra` is. The attributes hold what the step reads: the position
@@ -847,6 +900,11 @@ class TwinSpec:
     #: The simulation repository keys the component reads (D20): a whole component's hand-over carries exactly these
     #: entries, as the run's repository holds them when the hand-over is written.
     reads: Sequence[str] = ()
+    #: What a whole component rebuilt from its hand-over in Python (:mod:`hisim.rust_engine.standin`) needs in its
+    #: simulation repository beyond :attr:`reads`, derived from data a whole component may read itself, such as a cache
+    #: entry found by a key the hand-over carries: the PV's and the building's Python preparation reads the weather's
+    #: run-window series, which the Rust side needs only to compute a missing entry (:func:`weather_run_window_from_cache`).
+    standin_repository: Optional[Callable[[Any, Dict[str, Any]], Dict[str, Any]]] = None
 
     def mirrors(self, component: Any) -> bool:
         """Whether the component is of the mirrored class itself, not a subclass."""
@@ -928,6 +986,12 @@ TWINS: Dict[str, TwinSpec] = {
             extra=building_extra,
             rebuild=building_rebuild,
             not_attributes=("solar_heat_gain_through_windows",),
+            # Whole, it derives its envelope from its configuration and the TABULA table and reads its solar gains
+            # itself: their key holds the weather's key digest (D20), the entry is read from the run's cache directories
+            # (D19).
+            whole=True,
+            reads=("weather_series_artifact_key",),
+            standin_repository=weather_run_window_from_cache,
         ),
         TwinSpec(
             name="dhw_storage",
@@ -1009,6 +1073,11 @@ TWINS: Dict[str, TwinSpec] = {
             extra=pv_system_extra,
             rebuild=pv_system_rebuild,
             not_attributes=PV_SYSTEM_SERIES,
+            # Whole, it reads its series itself: the key of the PV series holds the weather's key digest (D20), and the
+            # entry is read from the run's cache directories (D19).
+            whole=True,
+            reads=("weather_series_artifact_key",),
+            standin_repository=weather_run_window_from_cache,
         ),
         TwinSpec(
             name="heat_distribution",

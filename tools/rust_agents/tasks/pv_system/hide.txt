@@ -1,4 +1,3 @@
-# The paths the run's checkout leaves out: the placeholder source of the PV system twin, which refuses every hand-over
-# and which this task asks the agent to replace. Its Cargo.toml and the Python module crate rust/components/generic_pv_system/python
-# stay, so the workspace still lists it.
-rust/components/generic_pv_system/src
+# Nothing is hidden: the task makes the accepted twin of the step a whole component that reads its prepared series by
+# key and the weather's key digest from its hand-over (D18 to D20 of roadmap/rust_ideas/renovisor_rust_engine_spec.md),
+# so the agent works on the crate's committed source.

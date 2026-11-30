@@ -1,75 +1,113 @@
-//! Unit tests of the details the component harness cannot name: the two differences' rounding, the sign of zero in
-//! `fsum` and in Python's `sum`, the refusals' classes and messages, the district outputs and the state's memento.
+//! Unit tests of what the component harness does not name: the values the constructor derives from two configurations
+//! against Python, every refusal of a configuration or wiring, the channel and dispatch lookups, the two sums'
+//! rounding, the district outputs and the state's memento.
+//!
+//! The hand-overs have `/task/handover_example.json`'s shape and are built from the checked-in copy of that example;
+//! the district and refused wirings edit its configuration, simulation parameters and ports. The expected channel
+//! orders, factors and messages were computed with `hisim.rust_engine.standin.component_from_handover` in Python and
+//! are written into the tests below.
 
 use hisim_twin::numbers::fsum;
 use hisim_twin::{Handover, Outputs, Refusal, StateValue, Step, Twin};
 use serde_json::{json, Value};
 
+use crate::dynamic_component::{
+    get_all_dynamic_outputs, get_channel_inputs, get_first_dynamic_output, wired_inputs, BUILDINGS_TAG,
+    ELECTRICITY_CONSUMPTION_UNCONTROLLED_TAG,
+};
 use crate::electricity_meter::{
     building_total_in_watt, channel_total_in_watt, grid_exchange_in_watt_hour, GridExchangeInWattHour,
 };
 use crate::ports::NamedInput;
 use crate::ElectricityMeterTwin;
 
-/// A hand-over of a household with PV and a battery, named as `hisim.rust_engine.twins.meter_extra` writes it.
-pub(crate) fn base_handover() -> Value {
-    json!({
-        "twin": "electricity_meter",
-        "class": "hisim.components.electricity_meter.ElectricityMeter",
-        "component_name": "ElectricityMeter",
-        "config_class": "hisim.components.electricity_meter.ElectricityMeterConfig",
-        "config": {"component_id": {"name": "ElectricityMeter", "building": null, "unit": null}},
-        "seconds_per_timestep": 900,
-        "input_names": ["BatteryCharging", "BatteryDischarging", "PVInput", "ResidentsInput"],
-        "connected_inputs": [true, true, true, true],
-        "output_names": [
-            "ElectricityToGridInWatt",
-            "ElectricityFromGridInWatt",
-            "ElectricityProductionInWatt",
-            "ElectricityConsumptionInWatt",
-            "ElectricityAvailable",
-            "ElectricityToAndFromGrid",
-            "ElectricityToGrid",
-            "ElectricityFromGrid",
-            "ElectricityConsumption",
-            "ElectricityProduction",
-            "CumulativeConsumption",
-            "CumulativeProduction"
-        ],
-        "attributes": {
-            "seconds_per_timestep": 900,
-            "state.cumulative_production_in_watt_hour": 0,
-            "state.cumulative_consumption_in_watt_hour": 0,
-            "previous_state.cumulative_production_in_watt_hour": 0,
-            "previous_state.cumulative_consumption_in_watt_hour": 0
-        },
-        "state_paths": [],
-        "state_types": {
-            "state.cumulative_production_in_watt_hour": "float",
-            "state.cumulative_consumption_in_watt_hour": "float",
-            "previous_state.cumulative_production_in_watt_hour": "float",
-            "previous_state.cumulative_consumption_in_watt_hour": "float"
-        },
-        "wiring_refusal": null,
-        "production_readings": [
-            {"input": "BatteryDischarging", "factor": -1.0},
-            {"input": "PVInput", "factor": 1.0}
-        ],
-        "consumption_readings": [
-            {"input": "BatteryCharging", "factor": 1.0},
-            {"input": "ResidentsInput", "factor": 1.0}
-        ],
-        "production_inputs_building": [],
-        "consumption_inputs_building": [],
-        "is_district": false
-    })
+/// The recorded whole hand-over of a 900 s household with a battery, a heat pump, PV and the occupants.
+const EXAMPLE: &str = include_str!("handover_example.json");
+
+/// The first `readings_of_channel` refusal: an electricity loss port on the consumption channel.
+const LOSS_REFUSAL: &str = concat!(
+    "The electricity meter 'ElectricityMeter' reads Battery.ChargingPower, a electricity loss port. A meter reads ",
+    "the electricity a component takes in or gives out (its CONSUMPTION and PRODUCTION ports of electricity), ",
+    "never a loss, a stored change or another carrier."
+);
+/// The same refusal for a port of a carrier no electricity meter reads.
+const CARRIER_REFUSAL: &str = concat!(
+    "The electricity meter 'ElectricityMeter' reads Battery.ChargingPower, a vehicle_electricity consumption port. ",
+    "A meter reads the electricity a component takes in or gives out (its CONSUMPTION and PRODUCTION ports of ",
+    "electricity), never a loss, a stored change or another carrier."
+);
+/// The second `readings_of_channel` refusal: a production port tagged as consumption.
+const ROLE_REFUSAL: &str = concat!(
+    "The electricity meter 'ElectricityMeter' reads PVSystem.ElectricityOutput, an electricity production port, as ",
+    "ELECTRICITY_CONSUMPTION_UNCONTROLLED; its role makes it ELECTRICITY_PRODUCTION. Feed it with that tag."
+);
+
+/// One edit of the whole component's interface that its constructor must refuse.
+struct RefusedInterface {
+    /// The case's name, in an assertion.
+    name: &'static str,
+    /// The edit of the example hand-over.
+    edit: fn(&mut Value),
 }
 
-/// A twin and the hand-over it was built from.
+/// A copy of the recorded whole hand-over, in `/task/handover_example.json`'s shape.
+pub(crate) fn example_handover() -> Value {
+    serde_json::from_str(EXAMPLE).expect("the example is JSON")
+}
+
+/// Parse a hand-over and build its whole component, including one whose first step would refuse its wiring.
 fn twin(handover: &Value) -> (ElectricityMeterTwin, Handover) {
     let parsed = Handover::parse(&handover.to_string()).expect("a hand-over");
-    let twin = ElectricityMeterTwin::from_handover(&parsed).expect("a twin");
+    let twin = ElectricityMeterTwin::from_handover(&parsed).expect("a buildable hand-over");
     (twin, parsed)
+}
+
+/// A 60 s district meter of the same wiring: two building-tagged feeds in each channel and the district outputs.
+fn district_handover() -> Value {
+    let mut value = example_handover();
+    value["config"]["component_id"]["building"] = json!("District");
+    value["component_name"] = json!("District_ElectricityMeter");
+    value["seconds_per_timestep"] = json!(60);
+    value["simulation_parameters"]["seconds_per_timestep"] = json!(60);
+    let mut names = value["output_names"].as_array().expect("output names").clone();
+    names.insert(3, json!("SurplusUnusedFromBuildingEMSOutput"));
+    names.insert(4, json!("ElectricityConsumptionOfBuildingsInWatt"));
+    value["output_names"] = Value::Array(names);
+    for entry in value["dynamic_inputs"].as_array_mut().expect("dynamic inputs") {
+        let field_name = entry["field_name"].as_str().expect("a field name").to_string();
+        let building_tagged = [
+            "DischargingPowerFromBattery",
+            "ElectricityOutputFromPVSystem",
+            "ChargingPowerFromBattery",
+            "ElectricalPowerConsumptionFromUTSPConnector",
+        ]
+        .contains(&field_name.as_str());
+        if building_tagged {
+            entry["tags"].as_array_mut().expect("tags").insert(0, json!(BUILDINGS_TAG));
+        }
+    }
+    value
+}
+
+/// The example hand-over with one wiring the first step refuses.
+fn refused_handover(kind: &str) -> Value {
+    let mut value = example_handover();
+    match kind {
+        "loss" => value["input_sources"][0]["energy_port"]["role"] = json!("LOSS"),
+        "carrier" => value["input_sources"][0]["energy_port"]["carrier"] = json!("VEHICLE_ELECTRICITY"),
+        "role" => {
+            let index = value["dynamic_inputs"]
+                .as_array()
+                .expect("dynamic inputs")
+                .iter()
+                .position(|entry| entry["field_name"] == "ElectricityOutputFromPVSystem")
+                .expect("the PV feed");
+            value["dynamic_inputs"][index]["tags"] = json!([ELECTRICITY_CONSUMPTION_UNCONTROLLED_TAG]);
+            value["input_sources"][index]["energy_port"]["role"] = json!("PRODUCTION");
+        }
+        other => panic!("no such refused wiring: {other}"),
+    }
+    value
 }
 
 /// The step's inputs in the hand-over's order, all zero but the named ones.
@@ -96,12 +134,233 @@ fn call(twin: &mut ElectricityMeterTwin, handover: &Handover, values: &[(&str, f
     Ok(outputs)
 }
 
+/// The accepted wiring of one twin, for a test to read its derived values.
+fn wiring(twin: &ElectricityMeterTwin) -> &crate::electricity_meter::MeterWiring {
+    twin.wiring.as_ref().expect("an accepted wiring")
+}
+
+/// One channel's readings as `(input name, factor)`, in Python's summation order.
+fn readings(twin: &ElectricityMeterTwin, handover: &Handover, production: bool) -> Vec<(String, f64)> {
+    let wiring = wiring(twin);
+    let readings = if production { &wiring.production_readings } else { &wiring.consumption_readings };
+    readings.iter().map(|reading| (handover.input_names[reading.input.position].clone(), reading.factor)).collect()
+}
+
+/// One district sum's inputs by name, in Python `sum`'s order.
+fn building_inputs(twin: &ElectricityMeterTwin, handover: &Handover, production: bool) -> Vec<String> {
+    let wiring = wiring(twin);
+    let inputs = if production { &wiring.production_inputs_building } else { &wiring.consumption_inputs_building };
+    inputs.iter().map(|input| handover.input_names[input.position].clone()).collect()
+}
+
+/// Build the expected `(input name, factor)` pairs of a Python-derived channel.
+fn expected_readings(values: &[(&str, f64)]) -> Vec<(String, f64)> {
+    values.iter().map(|(name, factor)| ((*name).to_string(), *factor)).collect()
+}
+
+/// Build the expected input names of a Python-derived district sum.
+fn expected_names(values: &[&str]) -> Vec<String> {
+    values.iter().map(|name| (*name).to_string()).collect()
+}
+
+/// The constructor derives both channels, the building feeds, the step length, the district flag and the state as
+/// `standin.component_from_handover` computes them for the recorded 900 s household and a 60 s district meter.
+#[test]
+fn the_constructor_derives_two_configurations_as_python_does() {
+    let (household, parsed_household) = twin(&example_handover());
+    assert_eq!(household.seconds_per_timestep, 900.0);
+    assert!(!household.config.is_district());
+    assert!(household.district_outputs.is_none());
+    assert_eq!(household.state.current.cumulative_production_in_watt_hour, 0.0);
+    assert_eq!(household.state.current.cumulative_consumption_in_watt_hour, 0.0);
+    assert_eq!(
+        readings(&household, &parsed_household, true),
+        expected_readings(&[("DischargingPowerFromBattery", -1.0), ("ElectricityOutputFromPVSystem", 1.0)])
+    );
+    assert_eq!(
+        readings(&household, &parsed_household, false),
+        expected_readings(&[
+            ("ChargingPowerFromBattery", 1.0),
+            ("ElectricalInputPowerBrinePumpFromMoreAdvancedHeatPumpHPLib", 1.0),
+            ("ElectricalInputPowerDHWFromMoreAdvancedHeatPumpHPLib", 1.0),
+            ("ElectricalInputPowerForCoolingFromMoreAdvancedHeatPumpHPLib", 1.0),
+            ("ElectricalInputPowerHeatingRodFromMoreAdvancedHeatPumpHPLib", 1.0),
+            ("ElectricalInputPowerSHFromMoreAdvancedHeatPumpHPLib", 1.0),
+            ("ElectricalPowerConsumptionFromUTSPConnector", 1.0)
+        ])
+    );
+    assert!(building_inputs(&household, &parsed_household, true).is_empty());
+    assert!(building_inputs(&household, &parsed_household, false).is_empty());
+
+    let (district, parsed_district) = twin(&district_handover());
+    assert_eq!(district.seconds_per_timestep, 60.0);
+    assert_eq!(district.config.component_id.building.as_deref(), Some("District"));
+    assert!(district.config.is_district());
+    assert!(district.district_outputs.is_some());
+    assert_eq!(district.state.current.cumulative_production_in_watt_hour, 0.0);
+    assert_eq!(district.state.current.cumulative_consumption_in_watt_hour, 0.0);
+    assert_eq!(
+        readings(&district, &parsed_district, true),
+        expected_readings(&[("DischargingPowerFromBattery", -1.0), ("ElectricityOutputFromPVSystem", 1.0)])
+    );
+    assert_eq!(readings(&district, &parsed_district, false), readings(&household, &parsed_household, false));
+    assert_eq!(
+        building_inputs(&district, &parsed_district, true),
+        expected_names(&["DischargingPowerFromBattery", "ElectricityOutputFromPVSystem"])
+    );
+    assert_eq!(
+        building_inputs(&district, &parsed_district, false),
+        expected_names(&["ChargingPowerFromBattery", "ElectricalPowerConsumptionFromUTSPConnector"])
+    );
+
+    let ports = parsed_household.dynamic_ports().expect("dynamic ports");
+    let wired = wired_inputs(&parsed_household, ports).expect("wired inputs");
+    assert_eq!(wired[0].fullname.fullname, "ElectricityMeter # ChargingPowerFromBattery");
+}
+
+/// Every refusal of `readings_of_channel` is held by the constructor and raised at every step, with Python's message.
+#[test]
+fn every_wiring_refusal_keeps_its_python_class_and_message() {
+    for (kind, message) in [("loss", LOSS_REFUSAL), ("carrier", CARRIER_REFUSAL), ("role", ROLE_REFUSAL)] {
+        let (mut meter, parsed) = twin(&refused_handover(kind));
+        assert!(meter.wiring.is_err(), "{kind}");
+        for timestep in [0, 1, 2] {
+            let mut outputs = Outputs::new(parsed.output_names.len());
+            let inputs = vec![0.0; parsed.input_names.len()];
+            meter.save_state();
+            meter.restore_state();
+            let refusal = meter
+                .simulate(Step { timestep, force_convergence: false }, &inputs, &mut outputs)
+                .expect_err("refuses every step");
+            assert_eq!(refusal.class_name, "ValueError", "{kind}");
+            assert_eq!(refusal.python_message(), format!("ValueError: {message}"), "{kind}");
+            assert!(outputs.values().iter().all(Option::is_none), "{kind}");
+        }
+    }
+}
+
+/// A missing or mistyped configuration field, a missing run parameter or port, and a district without its outputs
+/// all fail at construction as `ValueError`, without a default hiding the interface's drift.
+#[test]
+fn a_broken_interface_is_refused_at_construction() {
+    let error = |edit: fn(&mut Value)| {
+        let mut value = example_handover();
+        edit(&mut value);
+        let parsed = Handover::parse(&value.to_string()).expect("a readable hand-over");
+        ElectricityMeterTwin::from_handover(&parsed).expect_err("a refused interface")
+    };
+    let cases = [
+        RefusedInterface {
+            name: "a missing identity",
+            edit: |value| {
+                let _ = value["config"].as_object_mut().expect("config").remove("component_id");
+            },
+        },
+        RefusedInterface {
+            name: "a mistyped building",
+            edit: |value| value["config"]["component_id"]["building"] = json!(7),
+        },
+        RefusedInterface {
+            name: "a missing cost field",
+            edit: |value| {
+                let _ = value["config"].as_object_mut().expect("config").remove("lifetime_in_years");
+            },
+        },
+        RefusedInterface {
+            name: "no simulation parameters",
+            edit: |value| {
+                let _ = value.as_object_mut().expect("hand-over").remove("simulation_parameters");
+            },
+        },
+        RefusedInterface {
+            name: "no dynamic ports",
+            edit: |value| {
+                let _ = value.as_object_mut().expect("hand-over").remove("dynamic_inputs");
+            },
+        },
+        RefusedInterface {
+            name: "a district without its outputs",
+            edit: |value| value["config"]["component_id"]["building"] = json!("District"),
+        },
+    ];
+    for case in cases {
+        assert_eq!(error(case.edit).class_name, "ValueError", "{}", case.name);
+    }
+}
+
+/// `get_channel_inputs` refuses an undeclared channel as Python's `ChannelDeclarationError` does.
+#[test]
+fn an_undeclared_channel_is_refused_with_python_class() {
+    let parsed = Handover::parse(&example_handover().to_string()).expect("a hand-over");
+    let ports = parsed.dynamic_ports().expect("dynamic ports");
+    let wired = wired_inputs(&parsed, ports).expect("wired inputs");
+    let refusal = get_channel_inputs(&wired, "unknown").expect_err("an undeclared channel");
+    assert_eq!(refusal.class_name, "ChannelDeclarationError");
+    assert_eq!(
+        refusal.message,
+        "hisim.components.electricity_meter.ElectricityMeter declares no dynamic-connection channel 'unknown'; \
+         its channels are ['production', 'consumption_uncontrolled']."
+    );
+}
+
+/// `get_all_dynamic_outputs` and `get_first_dynamic_output` filter a grown output by weight and every searched tag.
+#[test]
+fn dynamic_output_lookups_follow_weight_and_tags() {
+    let mut value = example_handover();
+    value["dynamic_outputs"] = json!([
+        {"field_name": "DispatchToBattery_1", "load_type": "ELECTRICITY", "unit": "WATT", "weight": 1,
+         "tags": ["ComponentType.BATTERY", "InandOutputType.CHARGE_DISCHARGE"],
+         "source_component_class": "Battery", "name_prefix": "DispatchToBattery_",
+         "grown_by_a_default_connection": true},
+        {"field_name": "DispatchToPV_2", "load_type": "ELECTRICITY", "unit": "WATT", "weight": 2,
+         "tags": ["ComponentType.PV"], "source_component_class": "PVSystem", "name_prefix": "DispatchToPV_",
+         "grown_by_a_default_connection": true},
+        {"field_name": "DispatchToBattery_1b", "load_type": "ELECTRICITY", "unit": "WATT", "weight": 1,
+         "tags": ["ComponentType.BATTERY"], "source_component_class": "Battery", "name_prefix": null,
+         "grown_by_a_default_connection": false}
+    ]);
+    let parsed = Handover::parse(&value.to_string()).expect("a hand-over");
+    let ports = parsed.dynamic_ports().expect("dynamic ports");
+    let tags = ["ComponentType.BATTERY"];
+    let matches = get_all_dynamic_outputs(ports.outputs, &tags, 1);
+    assert_eq!(
+        matches.iter().map(|output| output.field_name.as_str()).collect::<Vec<_>>(),
+        ["DispatchToBattery_1", "DispatchToBattery_1b"]
+    );
+    assert_eq!(
+        get_first_dynamic_output(ports.outputs, &tags, 1).map(|output| output.field_name.as_str()),
+        Some("DispatchToBattery_1")
+    );
+    assert!(get_all_dynamic_outputs(ports.outputs, &tags, 2).is_empty());
+    assert!(get_all_dynamic_outputs(ports.outputs, &["ComponentType.PV"], 1).is_empty());
+}
+
+/// An unconnected feed and a feed whose output declares no energy port are both read with the factor 1.
+#[test]
+fn unconnected_and_undeclared_ports_are_read_with_one() {
+    let mut value = example_handover();
+    value["input_sources"][1]["energy_port"] = Value::Null;
+    let pv = value["input_names"]
+        .as_array()
+        .expect("input names")
+        .iter()
+        .position(|name| name == "ElectricityOutputFromPVSystem")
+        .expect("the PV feed");
+    value["connected_inputs"][pv] = json!(false);
+    value["input_sources"][pv]["load_type"] = Value::Null;
+    value["input_sources"][pv]["energy_port"] = Value::Null;
+    let (meter, parsed) = twin(&value);
+    assert_eq!(
+        readings(&meter, &parsed, true),
+        expected_readings(&[("DischargingPowerFromBattery", 1.0), ("ElectricityOutputFromPVSystem", 1.0)])
+    );
+}
+
 /// A battery that is not discharging reads -0.0 with its -1 factor; `fsum` must publish +0.0, not -0.0.
 #[test]
 fn fsum_turns_a_negated_zero_into_positive_zero() {
-    let handover = base_handover();
-    let (mut meter, parsed) = twin(&handover);
-    let outputs = call(&mut meter, &parsed, &[("BatteryDischarging", -0.0)]).expect("a step");
+    let (mut meter, parsed) = twin(&example_handover());
+    let outputs = call(&mut meter, &parsed, &[("DischargingPowerFromBattery", -0.0)]).expect("a step");
     let production = output(&parsed, &outputs, "ElectricityProductionInWatt").expect("published");
     assert_eq!(production.to_bits(), 0.0_f64.to_bits());
     assert_eq!(output(&parsed, &outputs, "ElectricityToGridInWatt"), Some(0.0));
@@ -112,15 +371,19 @@ fn fsum_turns_a_negated_zero_into_positive_zero() {
 /// `math.fsum` refuses `inf + -inf` with a ValueError and an overflow of finite summands with an OverflowError.
 #[test]
 fn fsum_refusals_keep_their_python_classes() {
-    let handover = base_handover();
-    let (_, parsed) = twin(&handover);
-    let readings = crate::ports::readings(&parsed, &parsed.extra, "production_readings").expect("readings");
+    let (_, parsed) = twin(&example_handover());
+    let meter = ElectricityMeterTwin::from_handover(&parsed).expect("a twin");
+    let readings = wiring(&meter).production_readings.clone();
     // The -1 factor of the battery's discharging power turns -inf into +inf, against PV's -inf.
-    let infinities = inputs(&parsed, &[("BatteryDischarging", f64::NEG_INFINITY), ("PVInput", f64::NEG_INFINITY)]);
+    let infinities = inputs(
+        &parsed,
+        &[("DischargingPowerFromBattery", f64::NEG_INFINITY), ("ElectricityOutputFromPVSystem", f64::NEG_INFINITY)],
+    );
     assert_eq!(channel_total_in_watt(&readings, &infinities).expect_err("inf - inf").class_name, "ValueError");
-    let overflow = inputs(&parsed, &[("BatteryDischarging", -1.7e308), ("PVInput", 1.7e308)]);
+    let overflow =
+        inputs(&parsed, &[("DischargingPowerFromBattery", -1.7e308), ("ElectricityOutputFromPVSystem", 1.7e308)]);
     assert_eq!(channel_total_in_watt(&readings, &overflow).expect_err("overflow").class_name, "OverflowError");
-    let nan = inputs(&parsed, &[("PVInput", f64::NAN)]);
+    let nan = inputs(&parsed, &[("ElectricityOutputFromPVSystem", f64::NAN)]);
     assert!(channel_total_in_watt(&readings, &nan).expect("a NaN passes").is_nan());
 }
 
@@ -128,10 +391,7 @@ fn fsum_refusals_keep_their_python_classes() {
 /// between 1e16 and -1e16, where `fsum` would keep it.
 #[test]
 fn the_district_sum_is_python_sum_not_fsum() {
-    let handover = base_handover();
-    let (_, parsed) = twin(&handover);
-    let ports: Vec<NamedInput> =
-        parsed.input_names.iter().take(3).map(|name| NamedInput::bind(&parsed, name).expect("binds")).collect();
+    let ports = [NamedInput::at(0), NamedInput::at(1), NamedInput::at(2)];
     let values = [1e16, 1.0, -1e16];
     assert_eq!(building_total_in_watt(&[], &values), 0.0);
     assert_eq!(building_total_in_watt(&ports, &values), 0.0);
@@ -143,13 +403,18 @@ fn the_district_sum_is_python_sum_not_fsum() {
 /// `(production - consumption) * seconds / 3600`: at 60 s those two round differently.
 #[test]
 fn the_watt_hour_difference_is_not_the_watt_difference_converted() {
-    let mut handover = base_handover();
-    handover["attributes"]["seconds_per_timestep"] = json!(60);
-    let (mut meter, parsed) = twin(&handover);
+    let mut value = example_handover();
+    value["seconds_per_timestep"] = json!(60);
+    value["simulation_parameters"]["seconds_per_timestep"] = json!(60);
+    let (mut meter, parsed) = twin(&value);
     let production = 4954.350870919409_f64;
     let consumption = 4494.910647887381_f64;
-    let outputs =
-        call(&mut meter, &parsed, &[("PVInput", production), ("ResidentsInput", consumption)]).expect("a step");
+    let outputs = call(
+        &mut meter,
+        &parsed,
+        &[("ElectricityOutputFromPVSystem", production), ("ElectricalPowerConsumptionFromUTSPConnector", consumption)],
+    )
+    .expect("a step");
     let watt_difference = production - consumption;
     let watt_hour_difference = production * 60.0 / 3600.0 - consumption * 60.0 / 3600.0;
     assert_ne!(watt_hour_difference, watt_difference * 60.0 / 3600.0);
@@ -163,9 +428,8 @@ fn the_watt_hour_difference_is_not_the_watt_difference_converted() {
 /// A NaN balance publishes 0.0 on both W and both Wh grid outputs but a NaN on the totals and cumulatives.
 #[test]
 fn a_nan_balance_publishes_zero_grid_exchange() {
-    let handover = base_handover();
-    let (mut meter, parsed) = twin(&handover);
-    let outputs = call(&mut meter, &parsed, &[("PVInput", f64::NAN)]).expect("a step");
+    let (mut meter, parsed) = twin(&example_handover());
+    let outputs = call(&mut meter, &parsed, &[("ElectricityOutputFromPVSystem", f64::NAN)]).expect("a step");
     for name in ["ElectricityToGridInWatt", "ElectricityFromGridInWatt", "ElectricityToGrid", "ElectricityFromGrid"] {
         assert_eq!(output(&parsed, &outputs, name), Some(0.0), "{name}");
     }
@@ -195,31 +459,17 @@ fn the_grid_exchange_follows_pythons_if_elif_else() {
 /// A district meter writes its two extra outputs from the building feeds, with no factor and Python's `sum`.
 #[test]
 fn a_district_meter_publishes_its_two_building_sums() {
-    let mut handover = base_handover();
-    handover["config"]["component_id"]["building"] = json!("District");
-    handover["is_district"] = json!(true);
-    handover["output_names"] = json!([
-        "ElectricityToGridInWatt",
-        "ElectricityFromGridInWatt",
-        "ElectricityProductionInWatt",
-        "SurplusUnusedFromBuildingEMSOutput",
-        "ElectricityConsumptionOfBuildingsInWatt",
-        "ElectricityConsumptionInWatt",
-        "ElectricityAvailable",
-        "ElectricityToAndFromGrid",
-        "ElectricityToGrid",
-        "ElectricityFromGrid",
-        "ElectricityConsumption",
-        "ElectricityProduction",
-        "CumulativeConsumption",
-        "CumulativeProduction"
-    ]);
-    handover["production_inputs_building"] = json!(["BatteryDischarging", "PVInput"]);
-    handover["consumption_inputs_building"] = json!(["ResidentsInput"]);
-    let (mut meter, parsed) = twin(&handover);
-    let outputs =
-        call(&mut meter, &parsed, &[("BatteryDischarging", -1500.0), ("PVInput", 2000.0), ("ResidentsInput", 350.0)])
-            .expect("a step");
+    let (mut meter, parsed) = twin(&district_handover());
+    let outputs = call(
+        &mut meter,
+        &parsed,
+        &[
+            ("DischargingPowerFromBattery", -1500.0),
+            ("ElectricityOutputFromPVSystem", 2000.0),
+            ("ElectricalPowerConsumptionFromUTSPConnector", 350.0),
+        ],
+    )
+    .expect("a step");
     // The building sum reads the feeds raw: a negated port keeps its negative sign.
     assert_eq!(output(&parsed, &outputs, "SurplusUnusedFromBuildingEMSOutput"), Some(500.0));
     assert_eq!(output(&parsed, &outputs, "ElectricityConsumptionOfBuildingsInWatt"), Some(350.0));
@@ -228,54 +478,29 @@ fn a_district_meter_publishes_its_two_building_sums() {
     assert!(outputs.values().iter().all(Option::is_some));
 }
 
-/// A hand-over whose district flag contradicts its building name must fail at construction.
-#[test]
-fn the_district_flag_is_checked_against_the_building() {
-    let mut handover = base_handover();
-    handover["is_district"] = json!(true);
-    let parsed = Handover::parse(&handover.to_string()).expect("a hand-over");
-    assert!(ElectricityMeterTwin::from_handover(&parsed).is_err());
-}
-
-/// A refused wiring builds a twin that refuses every call with the recorded class and message, and sets no output.
-#[test]
-fn a_refused_wiring_refuses_every_call_with_its_python_message() {
-    let mut handover = base_handover();
-    let text =
-        "ValueError: The electricity meter 'ElectricityMeter' reads Battery.LossInWatt, a electricity loss port.";
-    handover["wiring_refusal"] = json!(text);
-    let (mut meter, parsed) = twin(&handover);
-    for timestep in [0, 1, 2] {
-        let mut outputs = Outputs::new(parsed.output_names.len());
-        let inputs = vec![0.0; parsed.input_names.len()];
-        meter.save_state();
-        meter.restore_state();
-        let refusal =
-            meter.simulate(Step { timestep, force_convergence: false }, &inputs, &mut outputs).expect_err("refuses");
-        assert_eq!(refusal.class_name, "ValueError");
-        assert_eq!(refusal.python_message(), text);
-        assert!(outputs.values().iter().all(Option::is_none));
-    }
-}
-
 /// Only the pass that ends a step counts: every pass starts from the state saved at the step's start.
 #[test]
 fn repeated_passes_do_not_stack_their_cumulative_totals() {
-    let handover = base_handover();
-    let (mut meter, parsed) = twin(&handover);
+    let (mut meter, parsed) = twin(&example_handover());
     let step_energy = 1000.0 * 900.0 / 3600.0;
     let mut outputs = Outputs::new(parsed.output_names.len());
     let step = Step { timestep: 0, force_convergence: false };
     meter.save_state();
     for _ in 0..3 {
         meter.restore_state();
-        meter.simulate(step, &inputs(&parsed, &[("PVInput", 1000.0)]), &mut outputs).expect("a pass");
+        meter
+            .simulate(step, &inputs(&parsed, &[("ElectricityOutputFromPVSystem", 1000.0)]), &mut outputs)
+            .expect("a pass");
     }
     assert_eq!(output(&parsed, &outputs, "CumulativeProduction"), Some(step_energy));
     meter.save_state();
     meter.restore_state();
     meter
-        .simulate(Step { timestep: 1, force_convergence: true }, &inputs(&parsed, &[("PVInput", 1000.0)]), &mut outputs)
+        .simulate(
+            Step { timestep: 1, force_convergence: true },
+            &inputs(&parsed, &[("ElectricityOutputFromPVSystem", 1000.0)]),
+            &mut outputs,
+        )
         .expect("a pass");
     assert_eq!(output(&parsed, &outputs, "CumulativeProduction"), Some(2.0 * step_energy));
 

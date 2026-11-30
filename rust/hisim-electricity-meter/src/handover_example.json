@@ -1,0 +1,265 @@
+{
+ "twin": "electricity_meter",
+ "class": "hisim.components.electricity_meter.ElectricityMeter",
+ "component_name": "ElectricityMeter",
+ "config_class": "hisim.components.electricity_meter.ElectricityMeterConfig",
+ "config": {
+  "component_id": {
+   "name": "ElectricityMeter",
+   "building": null,
+   "unit": null
+  },
+  "device_co2_footprint_in_kg": null,
+  "investment_costs_in_euro": null,
+  "lifetime_in_years": null,
+  "maintenance_costs_in_euro_per_year": null,
+  "subsidy_as_percentage_of_investment_costs": null
+ },
+ "seconds_per_timestep": 900,
+ "input_names": [
+  "ChargingPowerFromBattery",
+  "DischargingPowerFromBattery",
+  "ElectricalInputPowerBrinePumpFromMoreAdvancedHeatPumpHPLib",
+  "ElectricalInputPowerDHWFromMoreAdvancedHeatPumpHPLib",
+  "ElectricalInputPowerForCoolingFromMoreAdvancedHeatPumpHPLib",
+  "ElectricalInputPowerHeatingRodFromMoreAdvancedHeatPumpHPLib",
+  "ElectricalInputPowerSHFromMoreAdvancedHeatPumpHPLib",
+  "ElectricityOutputFromPVSystem",
+  "ElectricalPowerConsumptionFromUTSPConnector"
+ ],
+ "connected_inputs": [
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true
+ ],
+ "output_names": [
+  "ElectricityToGridInWatt",
+  "ElectricityFromGridInWatt",
+  "ElectricityProductionInWatt",
+  "ElectricityConsumptionInWatt",
+  "ElectricityAvailable",
+  "ElectricityToAndFromGrid",
+  "ElectricityToGrid",
+  "ElectricityFromGrid",
+  "ElectricityConsumption",
+  "ElectricityProduction",
+  "CumulativeConsumption",
+  "CumulativeProduction"
+ ],
+ "dynamic_inputs": [
+  {
+   "field_name": "ChargingPowerFromBattery",
+   "source_object_name": "Battery",
+   "source_field_name": "ChargingPower",
+   "weight": 999,
+   "tags": [
+    "InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED"
+   ]
+  },
+  {
+   "field_name": "DischargingPowerFromBattery",
+   "source_object_name": "Battery",
+   "source_field_name": "DischargingPower",
+   "weight": 999,
+   "tags": [
+    "InandOutputType.ELECTRICITY_PRODUCTION"
+   ]
+  },
+  {
+   "field_name": "ElectricalInputPowerBrinePumpFromMoreAdvancedHeatPumpHPLib",
+   "source_object_name": "MoreAdvancedHeatPumpHPLib",
+   "source_field_name": "ElectricalInputPowerBrinePump",
+   "weight": 999,
+   "tags": [
+    "InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED"
+   ]
+  },
+  {
+   "field_name": "ElectricalInputPowerDHWFromMoreAdvancedHeatPumpHPLib",
+   "source_object_name": "MoreAdvancedHeatPumpHPLib",
+   "source_field_name": "ElectricalInputPowerDHW",
+   "weight": 999,
+   "tags": [
+    "InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED"
+   ]
+  },
+  {
+   "field_name": "ElectricalInputPowerForCoolingFromMoreAdvancedHeatPumpHPLib",
+   "source_object_name": "MoreAdvancedHeatPumpHPLib",
+   "source_field_name": "ElectricalInputPowerForCooling",
+   "weight": 999,
+   "tags": [
+    "InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED"
+   ]
+  },
+  {
+   "field_name": "ElectricalInputPowerHeatingRodFromMoreAdvancedHeatPumpHPLib",
+   "source_object_name": "MoreAdvancedHeatPumpHPLib",
+   "source_field_name": "ElectricalInputPowerHeatingRod",
+   "weight": 999,
+   "tags": [
+    "InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED"
+   ]
+  },
+  {
+   "field_name": "ElectricalInputPowerSHFromMoreAdvancedHeatPumpHPLib",
+   "source_object_name": "MoreAdvancedHeatPumpHPLib",
+   "source_field_name": "ElectricalInputPowerSH",
+   "weight": 999,
+   "tags": [
+    "InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED"
+   ]
+  },
+  {
+   "field_name": "ElectricityOutputFromPVSystem",
+   "source_object_name": "PVSystem",
+   "source_field_name": "ElectricityOutput",
+   "weight": 999,
+   "tags": [
+    "ComponentType.PV",
+    "InandOutputType.ELECTRICITY_PRODUCTION"
+   ]
+  },
+  {
+   "field_name": "ElectricalPowerConsumptionFromUTSPConnector",
+   "source_object_name": "UTSPConnector",
+   "source_field_name": "ElectricalPowerConsumption",
+   "weight": 999,
+   "tags": [
+    "InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED"
+   ]
+  }
+ ],
+ "dynamic_outputs": [],
+ "input_sources": [
+  {
+   "source_object_name": "Battery",
+   "source_field_name": "ChargingPower",
+   "load_type": "ELECTRICITY",
+   "unit": "WATT",
+   "energy_port": {
+    "role": "CONSUMPTION",
+    "carrier": "ELECTRICITY",
+    "environment": null,
+    "negated": false
+   }
+  },
+  {
+   "source_object_name": "Battery",
+   "source_field_name": "DischargingPower",
+   "load_type": "ELECTRICITY",
+   "unit": "WATT",
+   "energy_port": {
+    "role": "PRODUCTION",
+    "carrier": "ELECTRICITY",
+    "environment": null,
+    "negated": true
+   }
+  },
+  {
+   "source_object_name": "MoreAdvancedHeatPumpHPLib",
+   "source_field_name": "ElectricalInputPowerBrinePump",
+   "load_type": "ELECTRICITY",
+   "unit": "WATT",
+   "energy_port": {
+    "role": "CONSUMPTION",
+    "carrier": "ELECTRICITY",
+    "environment": null,
+    "negated": false
+   }
+  },
+  {
+   "source_object_name": "MoreAdvancedHeatPumpHPLib",
+   "source_field_name": "ElectricalInputPowerDHW",
+   "load_type": "ELECTRICITY",
+   "unit": "WATT",
+   "energy_port": {
+    "role": "CONSUMPTION",
+    "carrier": "ELECTRICITY",
+    "environment": null,
+    "negated": false
+   }
+  },
+  {
+   "source_object_name": "MoreAdvancedHeatPumpHPLib",
+   "source_field_name": "ElectricalInputPowerForCooling",
+   "load_type": "ELECTRICITY",
+   "unit": "WATT",
+   "energy_port": {
+    "role": "CONSUMPTION",
+    "carrier": "ELECTRICITY",
+    "environment": null,
+    "negated": false
+   }
+  },
+  {
+   "source_object_name": "MoreAdvancedHeatPumpHPLib",
+   "source_field_name": "ElectricalInputPowerHeatingRod",
+   "load_type": "ELECTRICITY",
+   "unit": "WATT",
+   "energy_port": {
+    "role": "CONSUMPTION",
+    "carrier": "ELECTRICITY",
+    "environment": null,
+    "negated": false
+   }
+  },
+  {
+   "source_object_name": "MoreAdvancedHeatPumpHPLib",
+   "source_field_name": "ElectricalInputPowerSH",
+   "load_type": "ELECTRICITY",
+   "unit": "WATT",
+   "energy_port": {
+    "role": "CONSUMPTION",
+    "carrier": "ELECTRICITY",
+    "environment": null,
+    "negated": false
+   }
+  },
+  {
+   "source_object_name": "PVSystem",
+   "source_field_name": "ElectricityOutput",
+   "load_type": "ELECTRICITY",
+   "unit": "WATT",
+   "energy_port": {
+    "role": "PRODUCTION",
+    "carrier": "ELECTRICITY",
+    "environment": null,
+    "negated": false
+   }
+  },
+  {
+   "source_object_name": "UTSPConnector",
+   "source_field_name": "ElectricalPowerConsumption",
+   "load_type": "ELECTRICITY",
+   "unit": "WATT",
+   "energy_port": {
+    "role": "CONSUMPTION",
+    "carrier": "ELECTRICITY",
+    "environment": null,
+    "negated": false
+   }
+  }
+ ],
+ "simulation_parameters": {
+  "start_date": "2021-01-04T00:00:00",
+  "end_date": "2021-01-11T00:00:00",
+  "seconds_per_timestep": 900,
+  "year": 2021,
+  "timesteps": 672,
+  "country": "DE",
+  "weather_year": null,
+  "part_load_above_seconds": 600.0,
+  "surplus_control": true,
+  "multiple_buildings": false
+ },
+ "attributes": {},
+ "state_paths": [],
+ "state_types": {}
+}

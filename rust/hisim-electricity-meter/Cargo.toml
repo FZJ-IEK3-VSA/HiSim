@@ -2,7 +2,7 @@
 name = "hisim-electricity-meter"
 version = "0.1.0"
 edition = "2021"
-description = "HiSim's electricity meter ElectricityMeter as a plain Rust twin of its Python step"
+description = "HiSim's electricity meter ElectricityMeter as a whole plain Rust component built from its interface"
 license = "BSD-3-Clause"
 
 [lib]

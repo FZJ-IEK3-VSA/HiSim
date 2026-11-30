@@ -1,31 +1,38 @@
-//! HiSim's space-heating buffer `SimpleHotWaterStorage` in plain Rust, mirroring
-//! `hisim/components/simple_water_storage.py`: the component's `i_simulate`, `i_save_state` and `i_restore_state`,
-//! the surroundings and calculation helpers of its base class `SimpleWaterStorage`, the state dataclass and the
-//! `StartOfStepNodeStep` result.
+//! HiSim's space-heating buffer `SimpleHotWaterStorage` as a whole Rust component, mirroring
+//! `hisim/components/simple_water_storage.py`: the component's `SimpleHotWaterStorageConfig`-reading `__init__`,
+//! `build()`, `i_prepare_simulation`, `i_simulate`, `i_save_state` and `i_restore_state`, the surroundings and
+//! calculation helpers of its base class `SimpleWaterStorage`, the state dataclass and the `StartOfStepNodeStep` result.
 //!
-//! The step chooses one of three models once, when the hand-over is read: the iterated mixed node
+//! Built from the component's interface alone — the realized configuration, the run's simulation parameters and its
+//! ports as wired — the constructor derives what Python derives when it is built: the water mass, the cylinder's
+//! surface, the loss coefficient, the heat capacity, the mixing factors, the step length, the model switch and the
+//! initial state. It refuses what Python refuses, with the Python exception's class. The configuration's generic
+//! decoding, validation and sizing belong to Python's reader and are not repeated here.
+//!
+//! The step chooses one of three models once, when the component is built: the iterated mixed node
 //! (`hisim.hydronics.MixedNode.step`), the start-of-step node (`start_of_step_node_step`), both of them followed by
 //! `publish_node_step`, or the older mass-mixing law (`simulate_stratification_path`). `hisim/hydronics.py` is the
-//! shared crate `hisim-hydronics`, which this module calls for `mixed_node_step`, `circuit_power_w` and the water
-//! constants; `hisim/components/configuration.py`'s water properties are the same `Water.SPECIFIC_HEAT_J_PER_KG_K`.
+//! shared crate `hisim-hydronics`, which this module calls for `mixed_node_step`, `circuit_power_w`, `check_constants`
+//! and the water constants; `hisim/components/configuration.py`'s water properties are the same
+//! `Water.SPECIFIC_HEAT_J_PER_KG_K`.
 //!
-//! Every expression keeps Python's order of operations. Every value the step reads from the component after
-//! `__init__` comes from the hand-over's attributes, which hold the results of `build()`: the mass, the surface, the
-//! loss coefficient, the heat capacity, the mixing factors and the step length.
+//! Every expression keeps Python's order of operations, in the constructor as in the step: floating point is not
+//! associative, and a different derivation of a constant shows in every output of the run.
 
 use hisim_hydronics::engine as hydronics;
-use hisim_twin::numbers::fsum;
+use hisim_twin::numbers::{fsum, py_float_repr};
 use hisim_twin::state::StateField;
-use hisim_twin::{Handover, InputPort, Kind, Memento, Outputs, Refusal, StateRecord, StateValue, Step, Twin};
+use hisim_twin::{Fields, Handover, InputPort, Memento, Outputs, Refusal, StateRecord, StateValue, Step, Twin};
 
-use crate::ports::{
-    EndOfStepWithoutCircuitOutputs, GeneratorInputs, StorageInputs, StorageOutputs, INDOOR_AIR_TEMPERATURE_IN_CELSIUS,
-    OUTSIDE_AIR_TEMPERATURE_IN_CELSIUS, UNHEATED_CELLAR_TEMPERATURE_IN_CELSIUS,
-};
+use crate::loadtypes::InstallationLocation;
+use crate::ports::{EndOfStepWithoutCircuitOutputs, GeneratorInputs, StorageInputs, StorageOutputs};
 use crate::NUMBER_OF_CIRCUITS;
 
 /// `PositionHotWaterStorageInSystemSetup.PARALLEL_TO_HEAT_SOURCE`: the buffer has four generator inputs.
 pub const PARALLEL_TO_HEAT_SOURCE: &str = "PARALLEL_TO_HEAT_SOURCE";
+
+/// `PositionHotWaterStorageInSystemSetup.SERIES_TO_HEAT_SOURCE`: the buffer has no generator inputs.
+pub const SERIES_TO_HEAT_SOURCE: &str = "SERIES_TO_HEAT_SOURCE";
 
 /// `start_of_step_node_step`'s default `heat_drawn_w`, in W: this buffer draws heat through circuits only.
 pub const HEAT_DRAWN_IN_WATT: f64 = 0.0;
@@ -33,11 +40,35 @@ pub const HEAT_DRAWN_IN_WATT: f64 = 0.0;
 /// The state value outside the state dataclass that `publish_node_step` and `i_doublecheck` read, by its snapshot path.
 pub const MEAN_WATER_TEMPERATURE_PATH: &str = "mean_water_temperature_in_water_storage_in_celsius";
 
+/// `SimpleHotWaterStorage.INITIAL_TEMPERATURE_IN_CELSIUS`: the buffer's temperature before its first step, in °C.
+pub const INITIAL_TEMPERATURE_IN_CELSIUS: f64 = 35.0;
+
+/// `SimpleHotWaterStorage.LONGEST_MIXED_NODE_STEP_IN_SECONDS`: the longest step a mixed node may iterate over, in s.
+pub const LONGEST_MIXED_NODE_STEP_IN_SECONDS: f64 = 600.0;
+
+/// `SimulationParameters.PART_LOAD_ABOVE_SECONDS_DEFAULT`, in s: the threshold the safety refusal recommends.
+const PART_LOAD_ABOVE_SECONDS_DEFAULT: f64 = 600.0;
+
+/// `SimpleWaterStorage.calculate_mixing_factor_for_water_temperature_outputs`: the hour its factors divide by, in s.
+const SECONDS_PER_HOUR: f64 = 3600.0;
+
+/// `SimpleWaterStorage.calculate_surface_area_of_storage`: litres to cubic metres.
+const CUBIC_METERS_PER_LITER: f64 = 1e-3;
+
+/// `SimpleWaterStorage.calculate_surface_area_of_storage`: the cylinder's height, in radii.
+const HEIGHT_IN_RADII: f64 = 4.0;
+
+/// `SimpleWaterStorage.calculate_surface_area_of_storage`: Python's `1 / 3` in `V = 4 pi r³`.
+const CUBE_ROOT_EXPONENT: f64 = 1.0 / 3.0;
+
+/// `np.pi`, a plain Python float in the surface's arithmetic.
+const PI: f64 = std::f64::consts::PI;
+
 hisim_twin::state_record! {
     /// `SimpleWaterStorageState`: the buffer's temperature, its loss of temperature and its standby loss between steps.
     ///
-    /// Python initialises `temperature_loss_in_celsius_per_timestep` with the int 0 but declares it a float, so the
-    /// hand-over's `state_types` says float and `get_state` reports it as one.
+    /// Python initialises `temperature_loss_in_celsius_per_timestep` with the int 0 but declares it a float; the
+    /// record states the dataclass's float kind, so `get_state` reports 0.0 without reading the hand-over's kinds.
     pub struct SimpleWaterStorageState {
         /// The buffer's temperature at the start of the step, in °C.
         mean_water_temperature_in_celsius: f64,
@@ -46,6 +77,270 @@ hisim_twin::state_record! {
         /// The standby loss of the last step, in W.
         heat_loss_in_watt: f64,
     }
+}
+
+/// `PositionHotWaterStorageInSystemSetup`: whether the buffer stands parallel to or in series with its heat source.
+///
+/// Every member carries its own name as its value, so a realized configuration's wire spelling is the member's name.
+/// Only the parallel position declares the four generator inputs and checks the secondary charging circuit's wiring.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PositionHotWaterStorageInSystemSetup {
+    /// `PARALLEL_TO_HEAT_SOURCE`: the buffer has four generator inputs.
+    ParallelToHeatSource,
+    /// `SERIES_TO_HEAT_SOURCE`: the buffer has no generator inputs.
+    SeriesToHeatSource,
+}
+
+impl PositionHotWaterStorageInSystemSetup {
+    /// The position a realized configuration's wire spelling names.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal naming the spelling if it names neither member, as `dataclasses_json` refuses an
+    /// unknown value of a `str` enum.
+    pub fn from_wire(name: &str) -> Result<Self, Refusal> {
+        match name {
+            PARALLEL_TO_HEAT_SOURCE => Ok(Self::ParallelToHeatSource),
+            SERIES_TO_HEAT_SOURCE => Ok(Self::SeriesToHeatSource),
+            other => {
+                Err(Refusal::value_error(format!("'{other}' is not a valid PositionHotWaterStorageInSystemSetup")))
+            }
+        }
+    }
+
+    /// `SimpleHotWaterStorage.__init__`: whether the buffer stands parallel to its heat source.
+    pub fn is_parallel(self) -> bool {
+        matches!(self, Self::ParallelToHeatSource)
+    }
+}
+
+/// `SimpleHotWaterStorageConfig`: the realized fields `SimpleHotWaterStorage.__init__` and `build()` read.
+///
+/// The configuration's decoding, the validation of `component_id` and the laws that size the volume and the
+/// installation location belong to Python's configuration reader: a whole component's hand-over carries them resolved.
+/// The cost, lifetime and `sizing_option` fields are read by the report and the sizing law, not by the component.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SimpleHotWaterStorageConfig {
+    /// Heat lost per square metre of surface and kelvin of difference, in W/(m² K).
+    pub heat_transfer_coefficient_in_watt_per_m2_per_kelvin: f64,
+    /// Whether the buffer has a heat exchanger, which chooses the node model over the mass-mixing law.
+    pub heat_exchanger_is_present: bool,
+    /// Where the buffer stands in the system, which decides its generator inputs.
+    pub position_hot_water_storage_in_system: PositionHotWaterStorageInSystemSetup,
+    /// The vessel's realized volume, in l.
+    pub volume_heating_water_storage_in_liter: f64,
+    /// Where the vessel stands in the building, which decides the surroundings and the loss's destination.
+    pub installation_location: InstallationLocation,
+}
+
+impl SimpleHotWaterStorageConfig {
+    /// Read the realized configuration's fields, in the order the dataclass declares them.
+    ///
+    /// A float field is read with [`Fields::f64_or_nan`] because strict JSON writes a NaN as `null`; an enum's wire
+    /// spelling is mapped to the Rust enum, and an unknown one is refused.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal if a field is missing, of another type, or names no member of its enum.
+    pub fn from_fields(fields: &Fields) -> Result<Self, Refusal> {
+        Ok(Self {
+            heat_transfer_coefficient_in_watt_per_m2_per_kelvin: fields
+                .f64_or_nan("heat_transfer_coefficient_in_watt_per_m2_per_kelvin")?,
+            heat_exchanger_is_present: fields.bool("heat_exchanger_is_present")?,
+            position_hot_water_storage_in_system: PositionHotWaterStorageInSystemSetup::from_wire(
+                fields.str("position_hot_water_storage_in_system")?,
+            )?,
+            volume_heating_water_storage_in_liter: fields.f64_or_nan("volume_heating_water_storage_in_liter")?,
+            installation_location: InstallationLocation::from_wire(fields.str("installation_location")?)?,
+        })
+    }
+}
+
+/// The constants `SimpleHotWaterStorage.build()` derives from the configuration and the run's step length.
+///
+/// Python stores them as attributes of the component; the step reads them all, so every one is derived here with
+/// Python's operations in Python's order.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StorageConstants {
+    /// `self.seconds_per_timestep`: the run's step length, in s.
+    pub seconds_per_timestep: f64,
+    /// `M = rho V`, the mass of water the vessel holds, in kg.
+    pub water_mass_in_storage_in_kg: f64,
+    /// The vessel's surface, in m².
+    pub storage_surface_in_m2: f64,
+    /// `C = M c`, the vessel's heat capacity, in J/K.
+    pub heat_capacity_in_joule_per_kelvin: f64,
+    /// `UA = h A`, the standby loss coefficient, in W/K.
+    pub heat_loss_coefficient_in_watt_per_kelvin: f64,
+    /// The configured heat transfer coefficient, in W/(m² K).
+    pub heat_transfer_coefficient_in_watt_per_m2_per_kelvin: f64,
+    /// The mixing factor of the water the vessel holds, dimensionless.
+    pub factor_for_water_storage_portion: f64,
+    /// The mixing factor of the incoming water, dimensionless.
+    pub factor_for_water_input_portion: f64,
+    /// Whether the buffer has a heat exchanger: the model switch.
+    pub heat_exchanger_is_present: bool,
+}
+
+/// `SimpleHotWaterStorage.build`: derive the vessel's constants from the configuration and the step length.
+///
+/// Python multiplies the realized volume by water's density at 40 °C, computes the surface of a cylinder four radii
+/// high, then `C = M c` and `UA = h A`. With a heat exchanger the mixing factors are the ints 1 and 0; without one
+/// they follow from the step length.
+///
+/// # Errors
+/// A `ValueError` refusal for a negative step length, where `calculate_mixing_factor_for_water_temperature_outputs`
+/// refuses one.
+fn build(config: &SimpleHotWaterStorageConfig, seconds_per_timestep: f64) -> Result<StorageConstants, Refusal> {
+    let volume_in_liter = config.volume_heating_water_storage_in_liter;
+    let water_mass_in_storage_in_kg = hydronics::WATER_DENSITY_KG_PER_LITER * volume_in_liter;
+    let heat_transfer_coefficient_in_watt_per_m2_per_kelvin =
+        config.heat_transfer_coefficient_in_watt_per_m2_per_kelvin;
+    let storage_surface_in_m2 = calculate_surface_area_of_storage(volume_in_liter);
+    let heat_capacity_in_joule_per_kelvin = water_mass_in_storage_in_kg * hydronics::WATER_SPECIFIC_HEAT_J_PER_KG_K;
+    let heat_loss_coefficient_in_watt_per_kelvin =
+        heat_transfer_coefficient_in_watt_per_m2_per_kelvin * storage_surface_in_m2;
+    let heat_exchanger_is_present = config.heat_exchanger_is_present;
+    let (factor_for_water_storage_portion, factor_for_water_input_portion) = if heat_exchanger_is_present {
+        (1.0, 0.0)
+    } else {
+        calculate_mixing_factor_for_water_temperature_outputs(seconds_per_timestep)?
+    };
+    Ok(StorageConstants {
+        seconds_per_timestep,
+        water_mass_in_storage_in_kg,
+        storage_surface_in_m2,
+        heat_capacity_in_joule_per_kelvin,
+        heat_loss_coefficient_in_watt_per_kelvin,
+        heat_transfer_coefficient_in_watt_per_m2_per_kelvin,
+        factor_for_water_storage_portion,
+        factor_for_water_input_portion,
+        heat_exchanger_is_present,
+    })
+}
+
+/// `SimpleWaterStorage.calculate_surface_area_of_storage`: the surface of a cylinder four radii high, in m².
+///
+/// `V = 4 pi r³` gives the radius, then `2 pi r h` is the lateral surface and `pi r²` one circular face. Every
+/// operation keeps Python's order, including `np.pi` as a plain float and Python's `** (1 / 3)` and `r ** 2`.
+fn calculate_surface_area_of_storage(storage_volume_in_liter: f64) -> f64 {
+    let storage_volume_in_m3 = storage_volume_in_liter * CUBIC_METERS_PER_LITER;
+    let radius_of_storage_in_m = (storage_volume_in_m3 / (HEIGHT_IN_RADII * PI)).powf(CUBE_ROOT_EXPONENT);
+    let lateral_surface_in_m2 = 2.0 * radius_of_storage_in_m * PI * (HEIGHT_IN_RADII * radius_of_storage_in_m);
+    let circle_surface_in_m2 = PI * radius_of_storage_in_m.powf(2.0);
+    lateral_surface_in_m2 + 2.0 * circle_surface_in_m2
+}
+
+/// `SimpleWaterStorage.calculate_mixing_factor_for_water_temperature_outputs`: the two factors of a stratified tank.
+///
+/// A step of at most an hour keeps a fraction `dt / 3600` of the stored water; a longer one keeps all of it. A
+/// negative step is refused, as is a NaN, which fails every comparison.
+///
+/// # Errors
+/// A `ValueError` refusal with Python's message for a step length Python's else branch reaches.
+#[allow(clippy::manual_range_contains)] // Python's `0 <= dt <= 3600`: keep the chain whose NaN reaches the refusal.
+fn calculate_mixing_factor_for_water_temperature_outputs(seconds_per_timestep: f64) -> Result<(f64, f64), Refusal> {
+    if 0.0 <= seconds_per_timestep && seconds_per_timestep <= SECONDS_PER_HOUR {
+        let factor_for_water_storage_portion = seconds_per_timestep / SECONDS_PER_HOUR;
+        let factor_for_water_input_portion = 1.0 - factor_for_water_storage_portion;
+        Ok((factor_for_water_storage_portion, factor_for_water_input_portion))
+    } else if seconds_per_timestep > SECONDS_PER_HOUR {
+        Ok((1.0, 0.0))
+    } else {
+        Err(Refusal::value_error("unknown value for seconds per timestep"))
+    }
+}
+
+/// The keyword-only values of `SimpleHotWaterStorage.check_mixed_node_step_is_safe`.
+#[derive(Debug, Clone, Copy)]
+struct MixedNodeStepRequest<'a> {
+    /// The buffer's component name, for the message.
+    buffer_name: &'a str,
+    /// The run's step length, in s.
+    seconds_per_timestep: f64,
+    /// The run's part-load threshold, in s.
+    part_load_above_seconds: f64,
+}
+
+/// `SimpleHotWaterStorage.check_mixed_node_step_is_safe`: refuse a mixed node over a step longer than 600 s.
+///
+/// A step above the longest safe one and at or below the part-load threshold would iterate a mixed node whose circuits
+/// run whole steps and overcharge the buffer. Python calls this once, when a buffer with a heat exchanger is built.
+///
+/// # Errors
+/// A `MixedNodeStepTooLongError` refusal with the step length and threshold Python's message names.
+fn check_mixed_node_step_is_safe(request: &MixedNodeStepRequest<'_>) -> Result<(), Refusal> {
+    let longest_in_seconds = LONGEST_MIXED_NODE_STEP_IN_SECONDS;
+    if request.seconds_per_timestep <= longest_in_seconds
+        || request.seconds_per_timestep > request.part_load_above_seconds
+    {
+        return Ok(());
+    }
+    let buffer_name = request.buffer_name;
+    let seconds = python_g(request.seconds_per_timestep);
+    let threshold = python_g(request.part_load_above_seconds);
+    let longest = python_g(longest_in_seconds);
+    let default = python_g(PART_LOAD_ABOVE_SECONDS_DEFAULT);
+    Err(Refusal::new(
+        "MixedNodeStepTooLongError",
+        format!(
+            "The space-heating buffer '{buffer_name}' cannot run {seconds} s steps with part_load_above_seconds = \
+             {threshold} s. At and below the threshold the buffer iterates as a mixed node and every circuit runs \
+             whole steps; above {longest} s the mixed node contracts by up to about 0.7 per pass at 900 s and 0.9 \
+             at 3600 s, and whole steps overcharge it (measured +3.2 % space-heating electricity at 900 s and \
+             +17.5 % at 3600 s against 60 s). Above the threshold it is a start-of-step node whose generators and \
+             heat distribution system run a fraction of the step. Lower part_load_above_seconds below {seconds} s \
+             (the default is {default} s), or run with steps of at most {longest} s."
+        ),
+    ))
+}
+
+/// Python's `{value:g}` for the step lengths and thresholds a refusal names: a whole number has no fractional part.
+///
+/// The general format's scientific spelling of very large or very small numbers cannot arise from a run's step
+/// length or its part-load threshold; a non-finite value keeps Python's `repr` spelling.
+fn python_g(value: f64) -> String {
+    if value.fract() == 0.0 {
+        format!("{value:.0}")
+    } else {
+        py_float_repr(value)
+    }
+}
+
+/// `SimpleWaterStorage.SURROUNDING_TEMPERATURE_INPUT_BY_LOCATION`: the temperature input a location's buffer reads.
+///
+/// `add_surrounding_temperature_inputs` declares all three inputs and returns this one by the location, so the
+/// constructor needs no hand-written name from the hand-over.
+pub fn surrounding_temperature_port(installation_location: InstallationLocation, inputs: &StorageInputs) -> InputPort {
+    match installation_location {
+        InstallationLocation::HeatedZone => inputs.indoor_air_temperature_in_celsius,
+        InstallationLocation::UnheatedSpace => inputs.unheated_cellar_temperature_in_celsius,
+        InstallationLocation::Outdoors => inputs.outside_air_temperature_in_celsius,
+    }
+}
+
+/// `SimpleHotWaterStorage.i_prepare_simulation`: refuse a secondary charging circuit wired by half.
+///
+/// Python reads `src_object_name` of the coil's mass-flow and supply-temperature inputs; a whole component's
+/// interface carries which inputs are connected instead. Both wired is a circuit, neither wired is no circuit.
+///
+/// # Errors
+/// A `CoilWiredByHalfError` refusal naming the wired and the unwired input.
+fn refuse_a_coil_wired_by_half(generator_inputs: GeneratorInputs, component_name: &str) -> Result<(), Refusal> {
+    let mass_flow = generator_inputs.water_mass_flow_rate_secondary_heat_generator_input;
+    let temperature = generator_inputs.water_temperature_secondary_heat_generator_input;
+    let mass_flow_is_wired = mass_flow.is_connected();
+    let temperature_is_wired = temperature.is_connected();
+    if mass_flow_is_wired == temperature_is_wired {
+        return Ok(());
+    }
+    let (wired, unwired) = if mass_flow_is_wired { (mass_flow, temperature) } else { (temperature, mass_flow) };
+    Err(Refusal::new(
+        "CoilWiredByHalfError",
+        format!(
+            "The storage '{component_name}' has its input '{}' wired but its input '{}' not wired. A charging \
+             circuit needs both '{}' and '{}': wire '{}' to the same generator's matching output, or wire neither.",
+            wired.name, unwired.name, mass_flow.name, temperature.name, unwired.name
+        ),
+    ))
 }
 
 /// `hisim.hydronics.Inflow`: one stream entering a water node.
@@ -324,44 +619,61 @@ pub struct HotWaterStorageTwin {
 
 impl Twin for HotWaterStorageTwin {
     fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
-        let attributes = &handover.attributes;
-        let parallel = attributes.str("position_hot_water_storage_in_system")? == PARALLEL_TO_HEAT_SOURCE;
-        let heat_exchanger_is_present = attributes.bool("heat_exchanger_is_present")?;
-        let seconds_per_timestep = handover.seconds_per_timestep as f64;
-        let heat_capacity_in_joule_per_kelvin = attributes.f64("heat_capacity_in_joule_per_kelvin")?;
-        let heat_loss_coefficient_in_watt_per_kelvin = attributes.f64("heat_loss_coefficient_in_watt_per_kelvin")?;
-        if heat_exchanger_is_present {
-            // `SimpleHotWaterStorage.__init__` checks the node's constants once, when the component is built.
-            hydronics::check_constants(
-                heat_loss_coefficient_in_watt_per_kelvin,
+        // `SimpleHotWaterStorage.__init__` reads the configuration, builds the constants and the state, then declares
+        // its ports; `i_prepare_simulation` checks the secondary circuit once the component has been wired.
+        let config = SimpleHotWaterStorageConfig::from_fields(&handover.config)?;
+        let parameters = handover.parameters()?;
+        let seconds_per_timestep = parameters.seconds_per_timestep as f64;
+        let constants = build(&config, seconds_per_timestep)?;
+        let runs_start_of_step_node = parameters.runs_part_load();
+        if constants.heat_exchanger_is_present {
+            check_mixed_node_step_is_safe(&MixedNodeStepRequest {
+                buffer_name: &handover.component_name,
                 seconds_per_timestep,
-                heat_capacity_in_joule_per_kelvin,
+                part_load_above_seconds: parameters.part_load_above_seconds,
+            })?;
+            hydronics::check_constants(
+                constants.heat_loss_coefficient_in_watt_per_kelvin,
+                seconds_per_timestep,
+                constants.heat_capacity_in_joule_per_kelvin,
             )?;
         }
-        handover.check_state_kinds("", &[(MEAN_WATER_TEMPERATURE_PATH, Kind::Float)])?;
+        let parallel = config.position_hot_water_storage_in_system.is_parallel();
         let inputs = StorageInputs::bind(handover)?;
-        let surrounding_temperature = surrounding_temperature_port(handover, &inputs)?;
+        let generator_inputs = parallel.then(|| GeneratorInputs::bind(handover)).transpose()?;
+        let surrounding_temperature = surrounding_temperature_port(config.installation_location, &inputs);
+        let outputs = StorageOutputs::bind(handover)?;
+        let end_of_step_without_circuit_outputs = EndOfStepWithoutCircuitOutputs::bind(handover)?;
+        if let Some(ports) = generator_inputs {
+            refuse_a_coil_wired_by_half(ports, &handover.component_name)?;
+        }
+        let initial = SimpleWaterStorageState {
+            mean_water_temperature_in_celsius: INITIAL_TEMPERATURE_IN_CELSIUS,
+            // Python passes the int 0 here but declares the field a float, so the snapshot reports 0.0.
+            temperature_loss_in_celsius_per_timestep: 0.0,
+            heat_loss_in_watt: 0.0,
+        };
         Ok(Self {
-            seconds_per_timestep,
-            heat_capacity_in_joule_per_kelvin,
-            heat_loss_coefficient_in_watt_per_kelvin,
-            water_mass_in_storage_in_kg: attributes.f64("water_mass_in_storage_in_kg")?,
-            storage_surface_in_m2: attributes.f64("storage_surface_in_m2")?,
-            heat_transfer_coefficient_in_watt_per_m2_per_kelvin: attributes
-                .f64("heat_transfer_coefficient_in_watt_per_m2_per_kelvin")?,
-            factor_for_water_storage_portion: attributes.f64("factor_for_water_storage_portion")?,
-            factor_for_water_input_portion: attributes.f64("factor_for_water_input_portion")?,
-            heat_exchanger_is_present,
-            runs_start_of_step_node: attributes.bool("runs_start_of_step_node")?,
+            seconds_per_timestep: constants.seconds_per_timestep,
+            heat_capacity_in_joule_per_kelvin: constants.heat_capacity_in_joule_per_kelvin,
+            heat_loss_coefficient_in_watt_per_kelvin: constants.heat_loss_coefficient_in_watt_per_kelvin,
+            water_mass_in_storage_in_kg: constants.water_mass_in_storage_in_kg,
+            storage_surface_in_m2: constants.storage_surface_in_m2,
+            heat_transfer_coefficient_in_watt_per_m2_per_kelvin: constants
+                .heat_transfer_coefficient_in_watt_per_m2_per_kelvin,
+            factor_for_water_storage_portion: constants.factor_for_water_storage_portion,
+            factor_for_water_input_portion: constants.factor_for_water_input_portion,
+            heat_exchanger_is_present: constants.heat_exchanger_is_present,
+            runs_start_of_step_node,
             parallel,
-            releases_into_heated_zone: handover.extra.bool("releases_into_heated_zone")?,
-            state: Memento::from_attributes(handover)?,
-            mean_water_temperature_in_water_storage_in_celsius: attributes.f64_or_nan(MEAN_WATER_TEMPERATURE_PATH)?,
+            releases_into_heated_zone: config.installation_location.releases_into_heated_zone(),
+            state: Memento { current: initial.clone(), saved: initial },
+            mean_water_temperature_in_water_storage_in_celsius: INITIAL_TEMPERATURE_IN_CELSIUS,
             inputs,
-            generator_inputs: parallel.then(|| GeneratorInputs::bind(handover)).transpose()?,
+            generator_inputs,
             surrounding_temperature,
-            outputs: StorageOutputs::bind(handover)?,
-            end_of_step_without_circuit_outputs: EndOfStepWithoutCircuitOutputs::bind(handover)?,
+            outputs,
+            end_of_step_without_circuit_outputs,
         })
     }
 
@@ -401,26 +713,6 @@ impl Twin for HotWaterStorageTwin {
         }
         self.state.set(path, value)?;
         Ok(())
-    }
-}
-
-/// Bind the one of the three surrounding temperature inputs `hot_water_storage_extra` names.
-///
-/// # Errors
-/// A `ValueError` refusal if the hand-over names an input Python's location-to-input mapping does not know.
-fn surrounding_temperature_port(handover: &Handover, inputs: &StorageInputs) -> Result<InputPort, Refusal> {
-    let name = handover.extra.str("surrounding_temperature_input_name")?;
-    match name {
-        INDOOR_AIR_TEMPERATURE_IN_CELSIUS => Ok(inputs.indoor_air_temperature_in_celsius),
-        UNHEATED_CELLAR_TEMPERATURE_IN_CELSIUS => Ok(inputs.unheated_cellar_temperature_in_celsius),
-        OUTSIDE_AIR_TEMPERATURE_IN_CELSIUS => Ok(inputs.outside_air_temperature_in_celsius),
-        other => Err(Refusal::value_error(format!(
-            "The hand-over of {} names {other} as its surrounding temperature input, which is none of {}, {} and {}.",
-            handover.component_name,
-            INDOOR_AIR_TEMPERATURE_IN_CELSIUS,
-            UNHEATED_CELLAR_TEMPERATURE_IN_CELSIUS,
-            OUTSIDE_AIR_TEMPERATURE_IN_CELSIUS,
-        ))),
     }
 }
 
@@ -938,7 +1230,12 @@ mod tests {
     use hisim_twin::{Handover, Outputs};
     use serde_json::{json, Value};
 
-    /// A recorded hand-over of a 900 s buffer in an unheated space, parallel to its heat source.
+    use crate::ports::{
+        INDOOR_AIR_TEMPERATURE_IN_CELSIUS, OUTSIDE_AIR_TEMPERATURE_IN_CELSIUS, UNHEATED_CELLAR_TEMPERATURE_IN_CELSIUS,
+    };
+
+    /// A whole hand-over of a 900 s buffer in an unheated space, parallel to its heat source, as
+    /// `/task/handover_example.json` records it: configuration, simulation parameters and ports, no internals.
     const EXAMPLE: &str = include_str!("../tests/handover_example.json");
 
     /// The example hand-over's ten inputs, in its `input_names` order: distribution return and flow, primary
@@ -952,11 +1249,42 @@ mod tests {
         (handover, twin)
     }
 
-    /// Build a twin from the recorded hand-over with some of its values changed.
-    fn twin_edited(edits: impl FnOnce(&mut Value)) -> (Handover, HotWaterStorageTwin) {
+    /// The example hand-over as a JSON value with some of its values changed.
+    fn edited(edits: impl FnOnce(&mut Value)) -> Value {
         let mut value: Value = serde_json::from_str(EXAMPLE).expect("the example is JSON");
         edits(&mut value);
-        twin_from(&value.to_string())
+        value
+    }
+
+    /// Build a twin from the recorded hand-over with some of its values changed.
+    fn twin_edited(edits: impl FnOnce(&mut Value)) -> (Handover, HotWaterStorageTwin) {
+        twin_from(&edited(edits).to_string())
+    }
+
+    /// The refusal of a configuration edited from the example hand-over.
+    fn refusal_edited(edits: impl FnOnce(&mut Value)) -> Refusal {
+        let handover = Handover::parse(&edited(edits).to_string()).expect("a readable hand-over");
+        HotWaterStorageTwin::from_handover(&handover).expect_err("a refused configuration")
+    }
+
+    /// Set the run's step length in the hand-over and in its simulation parameters.
+    fn set_seconds(value: &mut Value, seconds: i64) {
+        value["seconds_per_timestep"] = json!(seconds);
+        value["simulation_parameters"]["seconds_per_timestep"] = json!(seconds);
+    }
+
+    /// Make the hand-over describe a buffer in series with its heat source: six inputs, no generator inputs.
+    fn make_series(value: &mut Value) {
+        value["config"]["position_hot_water_storage_in_system"] = json!(SERIES_TO_HEAT_SOURCE);
+        value["input_names"] = json!([
+            "WaterTemperatureFromHeatDistribution",
+            "WaterMassFlowRateFromHeatDistributionSystem",
+            "State",
+            "IndoorAirTemperatureInCelsius",
+            "UnheatedCellarTemperatureInCelsius",
+            "OutsideAirTemperatureInCelsius"
+        ]);
+        value["connected_inputs"] = json!([true, true, false, true, true, true]);
     }
 
     /// The value an output of one call holds, by its Python name.
@@ -970,6 +1298,240 @@ mod tests {
         let mut outputs = Outputs::new(23);
         twin.simulate(Step { timestep: 0, force_convergence: false }, inputs, &mut outputs).expect("a step");
         outputs
+    }
+
+    /// A whole hand-over carries no internals: the constructor must derive the example's 900 s buffer from its
+    /// configuration alone. The expected values are `component_from_handover`'s attributes, computed with Python.
+    #[test]
+    fn derived_constants_match_python_for_the_900_s_buffer() {
+        let example: Value = serde_json::from_str(EXAMPLE).expect("the example is JSON");
+        assert!(example["attributes"].as_object().expect("no attributes").is_empty());
+        assert!(example["state_types"].as_object().expect("no state kinds").is_empty());
+        assert!(example["state_paths"].as_array().expect("no state paths").is_empty());
+        let (_, twin) = twin_from(EXAMPLE);
+        assert_eq!(twin.seconds_per_timestep, 900.0);
+        assert_eq!(twin.water_mass_in_storage_in_kg, 385.92768);
+        assert_eq!(twin.heat_transfer_coefficient_in_watt_per_m2_per_kelvin, 2.0);
+        assert_eq!(twin.storage_surface_in_m2, 3.097463050406236);
+        assert_eq!(twin.heat_capacity_in_joule_per_kelvin, 1613177.7024);
+        assert_eq!(twin.heat_loss_coefficient_in_watt_per_kelvin, 6.194926100812472);
+        assert_eq!(twin.factor_for_water_storage_portion, 1.0);
+        assert_eq!(twin.factor_for_water_input_portion, 0.0);
+        assert!(twin.heat_exchanger_is_present);
+        assert!(twin.runs_start_of_step_node);
+        assert!(twin.parallel);
+        assert!(!twin.releases_into_heated_zone);
+        assert_eq!(twin.surrounding_temperature.name, UNHEATED_CELLAR_TEMPERATURE_IN_CELSIUS);
+        assert_eq!(twin.mean_water_temperature_in_water_storage_in_celsius, 35.0);
+        assert_eq!(twin.state.current.mean_water_temperature_in_celsius, 35.0);
+        assert_eq!(twin.state.current.temperature_loss_in_celsius_per_timestep, 0.0);
+        assert_eq!(twin.state.current.heat_loss_in_watt, 0.0);
+        assert_eq!(twin.state.current, twin.state.saved);
+    }
+
+    /// A second configuration without a heat exchanger, in series, at 60 s in the heated zone. Python's
+    /// `calculate_mixing_factor_for_water_temperature_outputs` gives 60/3600 and one minus it.
+    #[test]
+    fn derived_constants_match_python_for_a_60_s_series_buffer_without_a_heat_exchanger() {
+        let (_, twin) = twin_edited(|value| {
+            make_series(value);
+            set_seconds(value, 60);
+            value["config"]["volume_heating_water_storage_in_liter"] = json!(250.0);
+            value["config"]["heat_exchanger_is_present"] = json!(false);
+            value["config"]["installation_location"] = json!("heated_zone");
+        });
+        assert_eq!(twin.seconds_per_timestep, 60.0);
+        assert_eq!(twin.water_mass_in_storage_in_kg, 248.0);
+        assert_eq!(twin.storage_surface_in_m2, 2.306587685805036);
+        assert_eq!(twin.heat_capacity_in_joule_per_kelvin, 1036640.0);
+        assert_eq!(twin.heat_loss_coefficient_in_watt_per_kelvin, 4.613175371610072);
+        assert_eq!(twin.factor_for_water_storage_portion, 0.016666666666666666);
+        assert_eq!(twin.factor_for_water_input_portion, 0.9833333333333333);
+        assert!(!twin.heat_exchanger_is_present);
+        assert!(!twin.runs_start_of_step_node);
+        assert!(!twin.parallel);
+        assert!(twin.releases_into_heated_zone);
+        assert_eq!(twin.surrounding_temperature.name, INDOOR_AIR_TEMPERATURE_IN_CELSIUS);
+        assert!(twin.generator_inputs.is_none());
+    }
+
+    /// A third configuration outdoors at 3600 s, with the mass-mixing factors of the long-step branch.
+    #[test]
+    fn derived_constants_match_python_for_a_3600_s_outdoor_buffer() {
+        let (_, twin) = twin_edited(|value| {
+            set_seconds(value, 3600);
+            value["config"]["volume_heating_water_storage_in_liter"] = json!(1500.0);
+            value["config"]["heat_transfer_coefficient_in_watt_per_m2_per_kelvin"] = json!(1.5);
+            value["config"]["heat_exchanger_is_present"] = json!(false);
+            value["config"]["installation_location"] = json!("outdoors");
+        });
+        assert_eq!(twin.water_mass_in_storage_in_kg, 1488.0);
+        assert_eq!(twin.storage_surface_in_m2, 7.616184731724446);
+        assert_eq!(twin.heat_capacity_in_joule_per_kelvin, 6219840.0);
+        assert_eq!(twin.heat_loss_coefficient_in_watt_per_kelvin, 11.42427709758667);
+        assert_eq!(twin.factor_for_water_storage_portion, 1.0);
+        assert_eq!(twin.factor_for_water_input_portion, 0.0);
+        assert!(twin.runs_start_of_step_node);
+        assert!(!twin.releases_into_heated_zone);
+        assert_eq!(twin.surrounding_temperature.name, OUTSIDE_AIR_TEMPERATURE_IN_CELSIUS);
+    }
+
+    /// `calculate_surface_area_of_storage` must give numpy's bits for every vessel the harness uses.
+    #[test]
+    fn the_cylinder_surface_matches_python_values() {
+        assert_eq!(calculate_surface_area_of_storage(389.04), 3.097463050406236);
+        assert_eq!(calculate_surface_area_of_storage(250.0), 2.306587685805036);
+        assert_eq!(calculate_surface_area_of_storage(60.0), 0.8907943701227312);
+        assert_eq!(calculate_surface_area_of_storage(1500.0), 7.616184731724446);
+        assert_eq!(calculate_surface_area_of_storage(171.18), 1.7918926085840645);
+    }
+
+    /// A missing or mistyped configuration field must fail at construction, with its name, not default silently.
+    #[test]
+    fn a_missing_or_mistyped_configuration_field_is_refused() {
+        let refusal = refusal_edited(|value| {
+            value["config"].as_object_mut().expect("a config object").remove("volume_heating_water_storage_in_liter");
+        });
+        assert_eq!(refusal.class_name, "ValueError");
+        assert!(refusal.message.contains("volume_heating_water_storage_in_liter"), "{refusal}");
+
+        let refusal = refusal_edited(|value| {
+            value["config"]["heat_exchanger_is_present"] = json!("yes");
+        });
+        assert_eq!(refusal.class_name, "ValueError");
+        assert!(refusal.message.contains("heat_exchanger_is_present"), "{refusal}");
+    }
+
+    /// An enum's wire spelling Python's decoder does not know is a `ValueError`, not another position or location.
+    #[test]
+    fn unknown_enum_spellings_are_refused_as_value_errors() {
+        let refusal = refusal_edited(|value| {
+            value["config"]["installation_location"] = json!("cellar");
+        });
+        assert_eq!(refusal.class_name, "ValueError");
+        assert!(refusal.message.contains("cellar"), "{refusal}");
+
+        let refusal = refusal_edited(|value| {
+            value["config"]["position_hot_water_storage_in_system"] = json!("parallel_to_heat_source");
+        });
+        assert_eq!(refusal.class_name, "ValueError");
+        assert!(refusal.message.contains("parallel_to_heat_source"), "{refusal}");
+    }
+
+    /// A whole component needs the run's simulation parameters: the model switch and the safety check read them.
+    #[test]
+    fn a_handover_without_simulation_parameters_is_refused() {
+        let refusal = refusal_edited(|value| {
+            value.as_object_mut().expect("a hand-over object").remove("simulation_parameters");
+        });
+        assert_eq!(refusal.class_name, "ValueError");
+        assert!(refusal.message.contains("simulation_parameters"), "{refusal}");
+    }
+
+    /// `check_mixed_node_step_is_safe`: a 900 s step at or below the threshold would iterate a mixed node.
+    #[test]
+    fn a_mixed_node_over_a_step_above_600_s_is_refused() {
+        let refusal = refusal_edited(|value| {
+            set_seconds(value, 900);
+            value["simulation_parameters"]["part_load_above_seconds"] = json!(900.0);
+        });
+        assert_eq!(refusal.class_name, "MixedNodeStepTooLongError");
+        assert!(refusal.message.contains("900 s steps"), "{refusal}");
+        assert!(refusal.message.contains("part_load_above_seconds = 900 s"), "{refusal}");
+
+        // The same step with the default threshold is a start-of-step node; 600 s is safe at any threshold.
+        let (_, twin) = twin_from(EXAMPLE);
+        assert!(twin.runs_start_of_step_node);
+        let (_, short) = twin_edited(|value| {
+            set_seconds(value, 600);
+            value["simulation_parameters"]["part_load_above_seconds"] = json!(600.0);
+        });
+        assert!(!short.runs_start_of_step_node);
+        // The safety check belongs to the node model: a stratified buffer has no mixed node to overcharge.
+        let (_, stratified) = twin_edited(|value| {
+            set_seconds(value, 900);
+            value["config"]["heat_exchanger_is_present"] = json!(false);
+            value["simulation_parameters"]["part_load_above_seconds"] = json!(900.0);
+        });
+        assert!(!stratified.heat_exchanger_is_present);
+        assert!(!stratified.runs_start_of_step_node);
+    }
+
+    /// `MixedNode.check_constants`: the buffer refuses a negative loss coefficient at construction.
+    #[test]
+    fn a_negative_loss_coefficient_is_refused() {
+        let refusal = refusal_edited(|value| {
+            value["config"]["heat_transfer_coefficient_in_watt_per_m2_per_kelvin"] = json!(-2.0);
+        });
+        assert_eq!(refusal.class_name, "NegativeHeatLossCoefficientError");
+    }
+
+    /// `MixedNode.check_constants`: a vessel without water has no heat capacity to integrate with.
+    #[test]
+    fn a_vessel_without_water_is_refused() {
+        let refusal = refusal_edited(|value| {
+            value["config"]["volume_heating_water_storage_in_liter"] = json!(0.0);
+        });
+        assert_eq!(refusal.class_name, "NonPositiveHeatCapacityError");
+        // A NaN volume (strict JSON's null) fails the same check, through the loss coefficient's NaN.
+        let refusal = refusal_edited(|value| {
+            value["config"]["volume_heating_water_storage_in_liter"] = json!(null);
+        });
+        assert_eq!(refusal.class_name, "NegativeHeatLossCoefficientError");
+    }
+
+    /// `MixedNode.check_constants`: a non-positive step length cannot be integrated, even with a good vessel.
+    #[test]
+    fn a_non_positive_step_length_is_refused_by_the_node_constants() {
+        for seconds in [0, -60] {
+            let refusal = refusal_edited(|value| {
+                set_seconds(value, seconds);
+            });
+            assert_eq!(refusal.class_name, "NonPositiveTimestepError", "{seconds}");
+        }
+    }
+
+    /// Without a heat exchanger a negative step reaches Python's mixing-factor branch instead.
+    #[test]
+    fn a_negative_step_without_a_heat_exchanger_is_refused_by_the_mixing_factors() {
+        let refusal = refusal_edited(|value| {
+            set_seconds(value, -60);
+            value["config"]["heat_exchanger_is_present"] = json!(false);
+        });
+        assert_eq!(refusal.class_name, "ValueError");
+        assert_eq!(refusal.message, "unknown value for seconds per timestep");
+    }
+
+    /// `i_prepare_simulation`: exactly one wired input of the secondary charging circuit is refused.
+    #[test]
+    fn a_secondary_coil_wired_by_half_is_refused_from_either_side() {
+        for index in [4usize, 5usize] {
+            let refusal = refusal_edited(|value| {
+                value["connected_inputs"][index] = json!(true);
+            });
+            assert_eq!(refusal.class_name, "CoilWiredByHalfError", "index {index}");
+            let wired = if index == 4 {
+                "WaterTemperatureFromSecondaryHeatGenerator"
+            } else {
+                "WaterMassFlowRateFromSecondaryHeatGenerator"
+            };
+            let unwired = if index == 4 {
+                "WaterMassFlowRateFromSecondaryHeatGenerator"
+            } else {
+                "WaterTemperatureFromSecondaryHeatGenerator"
+            };
+            assert!(
+                refusal.message.contains(&format!("'{wired}' wired but its input '{unwired}' not wired")),
+                "{refusal}"
+            );
+        }
+        // Both wired is a circuit, and neither wired is no circuit.
+        let (_, both) = twin_edited(|value| {
+            value["connected_inputs"][4] = json!(true);
+            value["connected_inputs"][5] = json!(true);
+        });
+        assert!(both.generator_inputs.is_some());
+        assert!(twin_from(EXAMPLE).1.generator_inputs.is_some());
     }
 
     /// The state's initial int 0 is declared a float in Python, so the snapshot must report it as 0.0, not 0.
@@ -1016,7 +1578,7 @@ mod tests {
     #[test]
     fn an_unknown_controller_state_refuses_as_a_value_error() {
         let (handover, mut twin) = twin_edited(|value| {
-            value["attributes"]["heat_exchanger_is_present"] = json!(false);
+            value["config"]["heat_exchanger_is_present"] = json!(false);
         });
         assert!(!twin.heat_exchanger_is_present);
         let mut inputs = EXAMPLE_INPUTS;
@@ -1136,8 +1698,7 @@ mod tests {
         assert_eq!(output(&handover, &outputs, "HeatLossInWatt"), 142.48330031868684);
 
         let (heated, mut heated_twin) = twin_edited(|value| {
-            value["surrounding_temperature_input_name"] = json!(INDOOR_AIR_TEMPERATURE_IN_CELSIUS);
-            value["releases_into_heated_zone"] = json!(true);
+            value["config"]["installation_location"] = json!("heated_zone");
         });
         let outputs = simulate(&mut heated_twin, &EXAMPLE_INPUTS);
         assert_eq!(output(&heated, &outputs, "SurroundingTemperatureInCelsius"), 20.0);
@@ -1146,34 +1707,10 @@ mod tests {
         assert_eq!(output(&heated, &outputs, "HeatLossInWatt"), 0.0);
     }
 
-    /// An input name that Python's location mapping does not know fails at construction, not with a default.
-    #[test]
-    fn an_unknown_surrounding_temperature_input_refuses_at_construction() {
-        let handover = Handover::parse(&EXAMPLE.replace(
-            "UnheatedCellarTemperatureInCelsius\",\n \"releases_into_heated_zone",
-            "NoSuchTemperatureInput\",\n \"releases_into_heated_zone",
-        ))
-        .expect("a readable hand-over");
-        let refusal = HotWaterStorageTwin::from_handover(&handover).expect_err("unknown name");
-        assert_eq!(refusal.class_name, "ValueError");
-        assert!(refusal.message.contains("NoSuchTemperatureInput"), "{refusal}");
-    }
-
     /// A buffer in series has no generator inputs: its streams are (0, 0) and both generator flows are 0 kg/s.
     #[test]
     fn a_series_buffer_has_no_generator_streams_and_publishes_zero_flows() {
-        let (handover, mut twin) = twin_edited(|value| {
-            value["input_names"] = json!([
-                "WaterTemperatureFromHeatDistribution",
-                "WaterMassFlowRateFromHeatDistributionSystem",
-                "State",
-                "IndoorAirTemperatureInCelsius",
-                "UnheatedCellarTemperatureInCelsius",
-                "OutsideAirTemperatureInCelsius"
-            ]);
-            value["connected_inputs"] = json!([true, true, false, true, true, true]);
-            value["attributes"]["position_hot_water_storage_in_system"] = json!("SERIES_TO_HEAT_SOURCE");
-        });
+        let (handover, mut twin) = twin_edited(make_series);
         assert!(twin.generator_inputs.is_none());
         let outputs = simulate(&mut twin, &[31.0, 0.5, 0.0, 20.0, 12.0, 5.0]);
         assert_eq!(output(&handover, &outputs, "WaterMassFlowRateToHeatGenerator"), 0.0);
@@ -1183,35 +1720,35 @@ mod tests {
         assert_eq!(output(&handover, &outputs, "WaterTemperatureToHeatGenerator"), 35.0);
     }
 
-    /// The model switch comes from the attributes, never from the length of a step: 60 s may be a
-    /// start-of-step node and 900 s an iterated mixed node.
+    /// `runs_part_load()` chooses the model from the run's threshold, not from the length of a step alone.
     #[test]
-    fn the_attributes_choose_the_model_not_the_step_length() {
+    fn the_part_load_threshold_chooses_the_model_not_the_step_length() {
         let (short, mut short_twin) = twin_edited(|value| {
-            value["seconds_per_timestep"] = json!(60);
-            value["attributes"]["seconds_per_timestep"] = json!(60);
-            value["attributes"]["runs_start_of_step_node"] = json!(true);
+            set_seconds(value, 60);
+            value["simulation_parameters"]["part_load_above_seconds"] = json!(30.0);
         });
+        assert!(short_twin.runs_start_of_step_node);
         let outputs = simulate(&mut short_twin, &EXAMPLE_INPUTS);
         assert_eq!(output(&short, &outputs, "WaterTemperatureToHeatDistribution"), 35.0);
 
         let (long, mut long_twin) = twin_edited(|value| {
-            value["attributes"]["runs_start_of_step_node"] = json!(false);
+            set_seconds(value, 60);
         });
+        assert!(!long_twin.runs_start_of_step_node);
         let outputs = simulate(&mut long_twin, &EXAMPLE_INPUTS);
-        assert_eq!(output(&long, &outputs, "WaterTemperatureToHeatDistribution"), 37.239315750789864);
-        assert_eq!(output(&long, &outputs, "WaterTemperatureAtEndOfStepInCelsius"), 38.37495652001368);
+        assert_eq!(output(&long, &outputs, "WaterTemperatureToHeatDistribution"), 35.2572641354586);
+        assert_eq!(output(&long, &outputs, "WaterTemperatureAtEndOfStepInCelsius"), 35.50278758265752);
     }
 
     /// A small vessel at 900 s runs away without a clip or a refusal, as Python's start-of-step node does.
     #[test]
     fn a_diverging_buffer_stays_diverging() {
         let (handover, mut twin) = twin_edited(|value| {
-            value["attributes"]["heat_capacity_in_joule_per_kelvin"] = json!(248793.59999999998);
-            value["attributes"]["heat_loss_coefficient_in_watt_per_kelvin"] = json!(1.7815887402454624);
-            value["surrounding_temperature_input_name"] = json!(INDOOR_AIR_TEMPERATURE_IN_CELSIUS);
-            value["releases_into_heated_zone"] = json!(true);
+            value["config"]["volume_heating_water_storage_in_liter"] = json!(60.0);
+            value["config"]["installation_location"] = json!("heated_zone");
         });
+        assert_eq!(twin.heat_capacity_in_joule_per_kelvin, 248793.59999999998);
+        assert_eq!(twin.heat_loss_coefficient_in_watt_per_kelvin, 1.7815887402454624);
         let mut inputs = EXAMPLE_INPUTS;
         inputs[2] = 0.0;
         inputs[3] = 0.0;

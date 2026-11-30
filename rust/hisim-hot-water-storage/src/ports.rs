@@ -3,8 +3,8 @@
 //!
 //! Fields keep the Python channel attribute names without the `_channel` suffix. The buffer declares the four
 //! generator inputs only when it stands parallel to its heat source, so they are a separate group held as an
-//! `Option`. The three surrounding-temperature inputs are always declared: the installation location picks one of
-//! them by name (`surrounding_temperature_input_name` in the hand-over), and the other two are read by nobody.
+//! `Option`. The three surrounding-temperature inputs are always declared: the configuration's installation location
+//! picks one of them by `SURROUNDING_TEMPERATURE_INPUT_BY_LOCATION`, and the other two are read by nobody.
 
 use hisim_twin::OutputPort;
 

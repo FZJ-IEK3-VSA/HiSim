@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Record the energy manager task's traces with the agent image: three visible ones into traces/, three held-out ones
 # into holdout/traces/. Each is one run of a recorded energy system with the energy manager traced
-# (HISIM_TRACE_COMPONENTS); two of them start tracing after the first step (HISIM_TRACE_STEPS), so their replay starts
-# from a twin that never ran timestep 0. Run from anywhere; needs the image hisim-rust-agent:latest
+# (HISIM_TRACE_COMPONENTS), from the run's first timestep: a whole component replays a trace in order from timestep 0
+# (D18). Run from anywhere; needs the image hisim-rust-agent:latest
 # (tools/rust_agents/build_image.py).
 set -euo pipefail
 TASK="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -27,10 +27,10 @@ record() {  # name setup start end seconds destination [first:last traced steps]
 }
 
 record hp_jan_week_900 household_heatpump_building_sizer 2021-01-04T00:00:00 2021-01-11T00:00:00 900 traces &
-record hp_jun_2days_60 household_heatpump_building_sizer 2021-06-14T00:00:00 2021-06-16T00:00:00 60 traces 600: &
+record hp_jun_2days_60 household_heatpump_building_sizer 2021-06-14T00:00:00 2021-06-16T00:00:00 60 traces &
 record electric_jul_900 household_electric_heating_building_sizer 2021-07-12T00:00:00 2021-07-19T00:00:00 900 traces &
 record dynamic_apr_900 dynamic_components 2021-04-05T00:00:00 2021-04-12T00:00:00 900 holdout/traces &
-record solar_thermal_aug_60 household_heatpump_solar_thermal_building_sizer 2021-08-02T00:00:00 2021-08-04T00:00:00 60 holdout/traces 700: &
+record solar_thermal_aug_60 household_heatpump_solar_thermal_building_sizer 2021-08-02T00:00:00 2021-08-04T00:00:00 60 holdout/traces &
 record car_oct_60 household_heatpump_car_building_sizer 2021-10-18T00:00:00 2021-10-20T00:00:00 60 holdout/traces &
 wait
 docker run --rm -v "$REPO:/workspace:ro" -v "$TASK:/task" -w /workspace hisim-rust-agent:latest python -c "

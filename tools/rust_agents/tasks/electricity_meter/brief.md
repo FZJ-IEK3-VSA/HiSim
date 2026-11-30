@@ -1,120 +1,80 @@
-# Task: a Rust twin of HiSim's electricity meter, `ElectricityMeter`, on the shared twin crate
+# Task: the electricity meter, `ElectricityMeter` as a whole Rust component, built from its configuration
 
-You are converting one simulation component of HiSim, a household energy simulator, into Rust. The Python
-component is the reference and must not change. Your Rust twin computes the component's step; HiSim runs it in place
-of the Python step ("mixed mode") and checks that every result is the same, bit for bit.
+You are converting one simulation component of HiSim, a household energy simulator, into Rust. The Python component
+is the reference and must not change. Its step already runs in Rust: the crate `/workspace/rust/hisim-electricity-meter/` is an
+accepted *twin of the step*, which Python builds, prepares and then hands its internals (the attributes after
+preparation, the state's dotted paths and kinds, a hand-written extra). Your task is to make it a **whole component**:
+built from the component's interface alone, its configuration, the run's simulation parameters and its ports, doing
+itself what Python's `__init__` and `i_prepare_simulation` do. The step's results must stay the same, bit for bit.
 
 `/workspace` is the repository, read-only except `/workspace/rust/`. Write nothing anywhere else. The internet is
 reachable (crates.io, source code you want to read).
 
-## What the component is
+## What changes
 
-The household's electricity meter. Every pass it adds up what the electricity ports of the house give out
-(production: PV, a battery discharging, a CHP) and take in (consumption: residents, heat pump, a battery charging, a
-car), and publishes the grid import and export in W and in Wh, the two totals and two cumulative totals. A district
-meter also sums its buildings' feeds into two extra outputs. It is simulated in timesteps (60 s, 900 s, up to 3600 s).
-Every timestep the simulator calls `i_save_state()` once, then repeats `i_restore_state()` +
-`i_simulate(timestep, stsv, force_convergence)` until all outputs of the whole system stop changing (a fixed-point
-iteration, often 2–10 passes, up to ~30). So `i_simulate` must be a pure function of (state saved at the start of the
-step, inputs of this pass); only the pass that ends the step counts. The component reads its inputs and writes its
-outputs through `stsv`.
+The hand-over of a whole component (`hisim/rust_engine/twins.py`, the module docstring and `TwinSpec.handover` with
+`whole=True`; `/task/handover_example.json` is a real one of this component) carries:
 
-The meter's inputs are grown by the wiring (it is a dynamic component): every input is named by the wiring, and the
-factor each is read with depends on the energy port of the output feeding it (-1 for a port published with the
-opposite sign of its role, the battery's `DischargingPower`, which is <= 0). **The twin never derives them.** The
-hand-over carries them by name, in summation order, with their factors (below).
+- `config`: the component's configuration as realized for the run, every sized field resolved;
+- `simulation_parameters`: the run's window, step length, year, number of timesteps, country, weather year,
+  part-load threshold and two switches (`hisim_twin::SimulationParameters`, read with `handover.parameters()?`);
+- `input_names`, `connected_inputs`, `output_names`: its ports as wired, in the order `simulate` receives and answers;
+- and **nothing of Python's internals**: `attributes` and `state_types` are empty, `state_paths` is empty, there is no
+  extra. A read of any of them fails.
+
+Today the crate reads `seconds_per_timestep` from the attributes, its state record with `from_attributes`, and from the extra what its first step derives from the wiring: the inputs of its two channels each with the factor it is read with (`production_readings`, `consumption_readings`), the building-tagged inputs a district meter sums (`production_inputs_building`, `consumption_inputs_building`), `is_district` and `wiring_refusal`: `ElectricityMeter.__init__` sets the step length and the initial state, `lt.DistrictNames.is_district` of the configuration's `component_id.building` decides the district outputs (reading the building for that is the component's own derivation, not a check of the identity), and the first step (`readings_sorted` false) reads `readings_of_channel` from the energy port of each input's source and the building-tagged inputs with `get_dynamic_inputs`; a wiring it refuses raises at every step, as the Python step does, since `readings_sorted` stays false. Port that derivation: whatever the step needs, the constructor computes from
+`config` and the simulation parameters the way the Python `__init__` and `i_prepare_simulation` of `ElectricityMeter` do, in
+the same order and with the same arithmetic, including the checks that refuse a configuration (a refusal carries the
+Python exception's class). The step, save and restore stay as they are unless the change needs otherwise.
+
+**What not to port.** The configuration is *realized*: Python's reader has decoded it, resolved every sized field
+and validated it before the hand-over is written, and the reader is where that belongs, not each component. So do not
+re-implement the configuration's generic decoding and validation: no check of `component_id` or its names, no
+`ConfigSizingError` for a field left `AUTO`, no Python `float()` of a string, no `repr` of a JSON value for an error
+message, no check of the simulation window. Read each field with `hisim_twin::Fields` (`f64_or_nan`, `str`, `bool`,
+...) as the type the configuration class declares, and an enum with `Fields::wire_enum` (`hisim_twin::WireEnum`).
+Port the checks the component's own `__init__`, `build()` and `i_prepare_simulation` make, and nothing above them.
+`hisim-twin` has what the accepted whole components share: `Memento::from_initial_state` and
+`ExplicitStateController::from_initial_state` for the state `__init__` sets, `WireEnum`, and `ComponentInput` for an
+input's full name; use them rather than writing your own. The eight whole components already accepted (for example
+`rust/hisim-battery`, `hisim-hot-water-storage`, `hisim-heat-distribution-controller`) show the intended size.
+
+**The ports as wired.** A dynamic component's ports grow with the wiring, so its whole hand-over also carries `dynamic_inputs`, `dynamic_outputs` and `input_sources` (`hisim.rust_engine.twins.ports_as_wired`), which `handover.dynamic_ports()?` reads typed (`hisim_twin::dynamic_component`): the grown inputs and outputs in the order they were created, each with its tags (spelled `ComponentType.BATTERY`, `InandOutputType.ELECTRICITY_PRODUCTION`) and weight, and for every input, declared or grown, what it reads: the source's component and output names and that output's load type, unit and energy port (role, carrier, negated), or nulls for an input wired to nothing. Everything the component derives from its wiring follows from these: port `DynamicComponent.get_dynamic_inputs`, `get_channel_inputs` and `get_all_dynamic_outputs` (`hisim/dynamic_component.py`) with the order they return, and the class's `CHANNELS` declaration, into the crate's `dynamic_component.rs` (one module per Python module). Python derives the wiring at its first step, not in `__init__`; derive it in the constructor if you like, but a refusal of the wiring comes where Python raises it, at the step, with Python's class and message.
+
+`get_state` and `set_state` stay in the `Twin` trait for debugging; keep them working, but nothing checks them any
+more. Where the crate used `state_types` to know a field's int or float kind, the Rust state record states the kind the
+Python dataclass declares.
 
 ## What to read first
 
-1. `/workspace/system_docs/rust_coding_style.md`: **how a twin is written**. Follow it: the crate layout, one Rust
-   module per Python module with the Python names, the shared crate for everything it offers, the order of
-   operations, the lints. `/workspace/system_docs/coding_style.md` is the Python original it builds on.
-2. `/workspace/rust/hisim-twin/`: **the shared crate you build on**. Read all of `src/` and its tests: the `Twin`
-   trait, `Handover` and `Fields`, `input_ports!`/`output_ports!`, `state_record!` and `Memento`, `numbers` (in
-   particular `numbers::fsum`, CPython's `math.fsum` with its refusals), `Refusal`.
-3. `/workspace/hisim/rust_engine/twins.py`: the twin contract (module docstring), the hand-over
-   (`TwinSpec.handover`) and what the meter's adds (`meter_extra`, `meter_wiring`). `/task/handover_example.json`
-   is a real hand-over of this component (a heat pump household with PV and a battery).
-4. The Python you convert, `/workspace/hisim/components/electricity_meter.py`:
-   - `ElectricityMeterState` (the end of the file) and the output names (the class constants);
-   - the step: `i_simulate` (~line 468), and `i_save_state`, `i_restore_state`.
-
-   The rest stays Python: `__init__`, the default connections, `readings_of_channel` (its result is in the
-   hand-over), the cost, KPI and energy-flow code (which read the results and the configuration only, never the
-   step's state), `i_doublecheck` (empty).
-5. `/workspace/tests/rust_twins/test_electricity_meter.py` and `harness.py`: the tests your twin must pass, with the
-   wirings they build.
-
-## The hand-over's extra
-
-Every name is an input or output name of the hand-over's `input_names` / `output_names`.
-
-- `wiring_refusal`: `null`, or the error the Python step raises because the wiring does not fit (an input that reads
-  a loss port, or a production port fed as consumption), for example `"ValueError: The electricity meter ... reads
-  ..."`. Then the twin builds, and **every** `simulate` refuses with exactly that class and message (the Python step
-  raises on every call, since it never gets past reading its channels). The lists below are empty then.
-- `production_readings` and `consumption_readings`: lists of `{"input": name, "factor": 1.0 | -1.0}`, in the order
-  the step sums them. An input whose source declares no port has the factor 1.0, and so does an unconnected one.
-- `production_inputs_building` and `consumption_inputs_building`: the inputs a district meter sums into its two
-  building outputs, in summation order.
-- `is_district`: whether the meter's building is a district; then the outputs `SurplusUnusedFromBuildingEMSOutput`
-  and `ElectricityConsumptionOfBuildingsInWatt` exist (they are in `output_names` only then) and are written.
-- `dynamic_inputs`: how the inputs were grown, for the Python stand-in; the twin does not need it.
-- `attributes.seconds_per_timestep`: the step length (also the hand-over's `seconds_per_timestep`).
+1. `/workspace/roadmap/rust_ideas/renovisor_rust_engine_spec.md`, D18 and §4.9: what a whole component is and how it is
+   checked.
+2. `/workspace/system_docs/rust_coding_style.md`: how Rust is written here; one Rust module per Python module with the
+   Python names, Python's operations and order, `hisim_twin::Refusal` for every error, no `unwrap`/`expect` outside
+   tests, functions of at most 100 code lines and 6 arguments, doc comments on every item.
+3. `/workspace/rust/hisim-twin/src/`: the shared crate, in particular `handover.rs` and `simulation_parameters.rs`.
+4. Your crate, `/workspace/rust/hisim-electricity-meter/src/`: its `from_handover` and everything it reads from the hand-over.
+5. The Python you port: `/workspace/hisim/components/electricity_meter.py`, `ElectricityMeter.__init__`, `i_prepare_simulation` and every helper they call
+   (follow them into other modules), and the configuration class.
+6. `/workspace/tests/rust_twins/test_electricity_meter.py` and `harness.py`: the tests your crate must pass. A recorded trace is
+   now replayed **in order from the run's first timestep** on the component as built (`replay_recorded_trace`,
+   `hisim.rust_engine.trace.replay_in_order`): nothing is set from Python's state, so a wrong constructor shows at the
+   first call it changes.
 
 ## What to build
 
-The crate `/workspace/rust/hisim-electricity-meter/` exists with its `Cargo.toml` and no source. Write its `src/`:
+Change only `/workspace/rust/hisim-electricity-meter/` (its `src/` and, if you need them, dependencies in its `Cargo.toml`, and
+`Cargo.lock`). The Python module crate `rust/python/hisim-rust-electricity-meter/` is written and stays. Do not change the
+shared crates, another crate, `rust/Cargo.toml`, `rust/clippy.toml` or `rust/rustfmt.toml`; the gate refuses it. If
+the shared crate lacks something, write it in your crate and say so in your report. Do not depend on pyo3.
 
-- `lib.rs` exporting **`ElectricityMeterTwin`** at the crate root, a type implementing `hisim_twin::Twin`. The
-  Python module crate `/workspace/rust/python/hisim-rust-electricity-meter/` is already written (one line,
-  `python_twin!`) and builds the extension module `hisim_rust_electricity_meter` from it.
-- One module per Python module the step uses (the guidelines, §2), a `ports.rs` with the component's fixed outputs,
-  and unit tests for what you port beyond the harness.
-- The meter has **no fixed inputs**: every input is named by the hand-over. The shared crate's `InputPort::bind`
-  takes only a `&'static str` (bead 4fhq.40 will change that), so resolve each named input to its position in
-  `input_names` once, at construction, and read `inputs[position]` in the step. Do not leak strings
-  (`Box::leak`) to get `'static` names. The outputs are fixed names; the two district outputs exist only when
-  `is_district` is true.
-
-You may add dependencies to `rust/hisim-electricity-meter/Cargo.toml` (keep `serde_json`'s `float_roundtrip`: without
-it a long decimal of the hand-over can read one bit low, bead 4fhq.30). Do not change anything else under `rust/`:
-the shared crates, the other twins, `rust/Cargo.toml`, `rust/clippy.toml`, `rust/rustfmt.toml`; the gate refuses it.
-If the shared crate lacks something you need, write it in your crate and say so in your report. Do not depend on
-pyo3 or call into Python.
-
-## Getting the same numbers
-
-Reproduce the Python arithmetic operation by operation, in the same order. Known traps in this code:
-
-- **The two totals are `math.fsum`**, not a running sum: `production = fsum(factor * value for each reading)`, the
-  same for consumption. Use `numbers::fsum` on the products `factor * value`; it is exactly rounded, so `-1.0 * 0.0`
-  (a battery not discharging) gives `-0.0`, which `fsum` turns into `+0.0` as CPython does. `fsum` refuses `inf +
-  -inf` (`ValueError`) and an intermediate overflow of finite values (`OverflowError`); the twin refuses the same, with
-  the same class. A NaN reading makes the total NaN.
-- **The district sums are Python's `sum`**, which starts from the int `0` and adds left to right in the hand-over's
-  order (start from `+0.0`: `0 + -0.0` is `+0.0`, as in Python); an empty list publishes `0.0`.
-- **Two different differences.** The W outputs use `difference = production - consumption`. The Wh outputs use
-  `production_wh - consumption_wh`, where each is `value * seconds_per_timestep / 3600` (multiply first, then divide,
-  left to right): **not** `difference * seconds / 3600`, which rounds differently.
-- **The grid outputs in W**: `ElectricityToGridInWatt = difference if difference > 0 else 0`, `ElectricityFromGridInWatt
-  = -difference if difference < 0 else 0` (the int `0` is published as `0.0`; a NaN difference gives `0.0` on both).
-- **The grid outputs in Wh** follow an `if / elif / else` on the Wh difference: `< 0` import `-difference_wh` and
-  export `0.0`; `> 0` export `difference_wh` and import `0.0`; else (zero or NaN) both `0.0`.
-- **The cumulative totals.** `cumulative = state.cumulative_* + this step's Wh`, published, and written into `state`
-  at the end of the step. `ElectricityMeterState` is a mutable dataclass with `cumulative_production_in_watt_hour` and
-  `cumulative_consumption_in_watt_hour` under `state.` and `previous_state.` (they start as the int `0`; the dataclass
-  declares `float`, and `state_types` in the hand-over gives the kinds). `i_save_state` copies `state` into
-  `previous_state`, `i_restore_state` copies `previous_state` into `state`. `force_convergence` changes nothing.
-- **Every output is written every pass** (the district ones only in a district meter); none stays unset.
-
-**What passes:** every case of the harness and every recorded call within relative 1e-9 / absolute 1e-12, and
-full-year runs of four golden setups with an electricity meter in mixed mode whose KPIs match the committed goldens
-at the same tolerance. The step has only additions, multiplications, one division and comparisons: aim for
-bit-identical.
-
-The harness covers 100 % of the lines and branches of the step code (`i_simulate`, `readings_of_channel`,
-`i_save_state`, `i_restore_state`, the state's copy) under its `python` case, measured with coverage.py.
+- `from_handover` builds the component from `config`, `handover.parameters()?` and the ports alone. The gate refuses
+  a crate whose source still reads `attributes`, `state_types`, `state_paths`, `extra` or `check_state_kinds`.
+- One Rust module per Python module, as the crate has it: the construction goes where its Python is (a configuration
+  module if the configuration class does work, the component's module for `__init__`).
+- Unit tests of what the harness does not show: the derived values of at least two configurations against the values
+  Python computes for them (compute them with the Python code, `python -c ...`, and write them into the test), and
+  every refusal of a configuration. Build the tests' hand-overs from `/task/handover_example.json`'s shape.
 
 ## How to build and check
 
@@ -128,23 +88,25 @@ cargo test --workspace
 pip install --user --force-reinstall --no-deps /tmp/wheels/hisim_rust_electricity_meter-*.whl
 cd /workspace
 
-# the harness, your twin's cases only (without HISIM_TWIN_IMPLEMENTATIONS every case also runs as python and standin)
+# the harness, your crate's cases, with the visible traces replayed in order
 HISIM_TWIN_IMPLEMENTATIONS=rust HISIM_TWIN_REQUIRED=1 HISIM_TWIN_TRACES=/task/traces \
     python -m pytest -p no:cacheprovider -q -n 8 tests/rust_twins/test_electricity_meter.py
 
-# replay a recorded week call by call and see the first calls that disagree
-python -m hisim.rust_engine replay /task/traces/hp_jan_week_900.jsonl.gz --twin hisim_rust_electricity_meter --rel-tol 0 --abs-tol 0
-
-# a full year of a real household in mixed mode against its golden (about 1 minute)
+# a full year of a real household in mixed mode against its golden (about a minute)
 HISIM_TWINS=electricity_meter python scripts/golden_check.py --pairs household_heatpump_building_sizer:full_year_900s \
     --mode yaml --results-root /tmp/golden
 ```
 
-The harness prints, for a disagreeing case, the step, its inputs and every output that differs. A replay prints the
-first disagreeing calls with the recorded and the twin's values. Iterate until all pass and clippy is clean.
+A failing trace case names the first calls whose outputs differ; the first is where your component and Python part.
+To see what Python computes in its constructor, build the component from a hand-over's configuration:
+`hisim.rust_engine.standin.component_from_handover(handover)` returns the Python component built from it.
+
+**What passes:** every case of the harness, the visible and the held-out traces replayed in order within relative 1e-9
+/ absolute 1e-12 (bit-identical is expected), full-year runs of four golden setups with this component in mixed mode
+at 900 s and 60 s against their goldens, clippy clean, and no read of Python's internals.
 
 ## When you are done
 
-Finish with a short report: the crate's modules and which Python module each mirrors; the last results of the checks
-above (harness cases passed, replayed calls bit-identical and within tolerance); anything you could not make
-identical and why; anything the guidelines or the shared crate made hard, missed or got wrong; and the clippy result.
+Finish with a short report: what the constructor now derives and from which Python it is ported; the last results of
+the checks above; anything you could not make identical and why; anything the guidelines or `hisim-twin` made hard,
+missed or got wrong; and the clippy result.

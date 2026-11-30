@@ -520,10 +520,12 @@ carries the realized configuration, the simulation parameters (`simulation_param
 length, the year and the number of timesteps, the country, the weather year, the part-load threshold, two switches;
 `hisim_twin::SimulationParameters` in Rust) and the ports as wired (input and output names, which inputs are
 connected), and empty attributes, state paths and state kinds and no extra. What Python's `__init__` and
-`i_prepare_simulation` derive, the Rust constructor derives. A dynamic component's grown ports belong to its wiring and
-join the interface when the first dynamic component is converted; prepared data (weather, load profiles, PV) is read
-from the cache by the component itself (§4.8 step 3), first by the paths Python resolves and, after 4fhq.53, by the
-cache key.
+`i_prepare_simulation` derive, the Rust constructor derives. A dynamic component's grown ports belong to its wiring
+and are part of the interface (`ports_as_wired`, `hisim_twin::Handover::dynamic_ports`): the grown inputs and outputs
+with their tags and weights in the order they were created, and for every input what it reads, the source's names and
+the output's load type, unit and energy port; the component derives its channels, its ranking and the meter's factors
+from them. Prepared data (weather, load profiles, PV) is read from the cache by the component itself (§4.8 step 3),
+first by the paths Python resolves and, after 4fhq.53, by the cache key.
 
 **The checks.** The harness cases, Python and Rust built from the same configuration; the traces of Python runs
 replayed in their recorded order from the run's first timestep, saves and restores included, on the component as built,

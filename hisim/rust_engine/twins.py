@@ -30,8 +30,9 @@ than Python, since every call crosses into Rust and back.
 
 **A whole component** (:attr:`TwinSpec.whole`, D18 of the spec) is built from the component's interface only: its
 hand-over carries the configuration, the run's simulation parameters (:func:`simulation_parameters_of`) and its ports
-as wired (the input and output names, which inputs are connected), and empty ``attributes``, ``state_paths`` and
-``state_types`` and no extra. What ``__init__`` and ``i_prepare_simulation`` derive, the Rust component derives
+as wired (the input and output names, which inputs are connected; for a ``DynamicComponent`` also its grown ports
+and what each input reads, :func:`ports_as_wired`), and empty ``attributes``, ``state_paths`` and ``state_types`` and
+no extra. What ``__init__`` and ``i_prepare_simulation`` derive, the Rust component derives
 itself. It is checked by its behaviour: the harness cases and the traces replayed in order from the start
 (:func:`hisim.rust_engine.trace.replay_in_order`), with no state set from Python; ``get_state`` and ``set_state``
 stay for debugging and are not part of its check.
@@ -166,6 +167,60 @@ def dynamic_inputs(component: Any) -> List[Dict[str, Any]]:
             "tags": [f"{type(tag).__name__}.{tag.name}" for tag in element.source_tags],
         })
     return entries
+
+
+def _energy_port_entry(port: Any) -> Optional[Dict[str, Any]]:
+    """An energy port as the hand-over carries it, by enum names, or None for no port."""
+    if port is None:
+        return None
+    return {
+        "role": port.role.name,
+        "carrier": port.carrier.name,
+        "environment": None if port.environment is None else port.environment.name,
+        "negated": bool(port.negated),
+    }
+
+
+def input_sources(component: Any) -> List[Dict[str, Any]]:
+    """What each input of a component reads, in the order of its inputs: the far end of every wire.
+
+    Each entry holds the source component's and output's names the input was wired to (None for an input wired to
+    nothing), and, for a connected input, the load type and unit of the output it reads and that output's energy port
+    (:class:`hisim.energy_port.EnergyPort`, None when it declares none). These are facts of the wiring, not of the
+    component: the electricity meter reads each input with the factor its source's port implies (-1 for a port
+    published with the opposite sign of its role), and refuses a port it does not meter.
+    """
+    entries = []
+    for component_input in component.inputs:
+        source = component_input.source_output
+        entries.append({
+            "source_object_name": component_input.src_object_name,
+            "source_field_name": component_input.src_field_name,
+            "load_type": None if source is None else source.load_type.name,
+            "unit": None if source is None else source.unit.name,
+            "energy_port": None if source is None else _energy_port_entry(source.energy_port),
+        })
+    return entries
+
+
+def ports_as_wired(component: Any) -> Dict[str, Any]:
+    """What a whole dynamic component's hand-over carries of its wiring beyond the port names (D18, §4.9 of the spec).
+
+    A ``DynamicComponent``'s ports grow with the wiring: ``dynamic_inputs`` and ``dynamic_outputs`` are the grown
+    ports in the order they were created, with their tags and weights, from which the component's channels and its
+    ranking follow (:meth:`hisim.dynamic_component.DynamicComponent.get_dynamic_inputs`); ``input_sources`` is what
+    every input reads (:func:`input_sources`). A component that is not dynamic carries none of them: its ports are its
+    own declaration.
+    """
+    from hisim.dynamic_component import DynamicComponent  # pylint: disable=import-outside-toplevel
+
+    if not isinstance(component, DynamicComponent):
+        return {}
+    return {
+        "dynamic_inputs": dynamic_inputs(component),
+        "dynamic_outputs": dynamic_outputs(component),
+        "input_sources": input_sources(component),
+    }
 
 
 def building_extra(component: Any) -> Dict[str, Any]:
@@ -773,7 +828,8 @@ class TwinSpec:
             "output_names": [output.field_name for output in component.outputs],
         }
         if self.whole:
-            return {**interface, "simulation_parameters": simulation_parameters_of(component.my_simulation_parameters),
+            return {**interface, **ports_as_wired(component),
+                    "simulation_parameters": simulation_parameters_of(component.my_simulation_parameters),
                     "attributes": {}, "state_paths": [], "state_types": {}}
         attributes = {key: value for key, value in StateSnapshot.take(component).items() if not self.leaves_out(key)}
         return {
@@ -845,6 +901,7 @@ TWINS: Dict[str, TwinSpec] = {
             extra=ems_extra,
             rebuild=ems_rebuild,
             not_attributes=EMS_WIRING_ATTRIBUTES,
+            whole=True,
         ),
         TwinSpec(
             name="electricity_meter",
@@ -856,6 +913,7 @@ TWINS: Dict[str, TwinSpec] = {
             extra=meter_extra,
             rebuild=meter_rebuild,
             not_attributes=METER_WIRING_ATTRIBUTES,
+            whole=True,
         ),
         TwinSpec(
             name="heat_pump_controller_sh",

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The gate of the energy manager task, run by run_agent.py in a fresh container that sees the agent's /workspace/rust
+# The gate of the energy manager task (a whole component, D18), run by run_agent.py in a fresh container that sees the agent's /workspace/rust
 # read-only and /task/holdout. Exit 0 accepts the twin. Every check prints a line starting with GATE.
 #
 # What accepts a twin (D3, D7 of roadmap/rust_ideas/renovisor_rust_engine_spec.md): the build is clean; every case of
@@ -12,20 +12,32 @@ CRATE=/workspace/rust/hisim-ems
 BUILD=/tmp/gate/rust
 fail() { echo "GATE FAIL: $*"; exit 1; }
 
-[ -f "$CRATE/Cargo.toml" ] || fail "no crate at $CRATE"
+[ -f "$CRATE/src/lib.rs" ] || fail "no source in $CRATE"
 ls /task/holdout/traces/*.jsonl.gz >/dev/null 2>&1 || fail "the held-out traces are not visible to the gate"
 
 if grep -rnE '\bunsafe\b' /workspace/rust --include=*.rs; then fail "a crate uses unsafe"; fi
-# The shared crates and the workspace manifest are written by people and Opus, never by a conversion.
-git -C /workspace diff --quiet HEAD -- rust/hisim-twin rust/hisim-twin-py rust/Cargo.toml rust/clippy.toml rust/rustfmt.toml \
-    || fail "the conversion changed a shared crate or a workspace file"
+# The task writes the twin's two crates and nothing else under rust/: the shared crates (hisim-twin, hisim-twin-py),
+# the other twins, the engine and the workspace manifest are written by people and Opus.
+changed=$(git -C /workspace status --porcelain --untracked-files=all -- rust \
+    | awk '{print $NF}' | grep -vE '^rust/(hisim-ems|python/hisim-rust-ems)/' | grep -v '^rust/Cargo.lock$')
+[ -z "$changed" ] || fail "the conversion changed files outside its two crates: $changed"
 # The size limits are not silenced (system_docs/rust_coding_style.md §5): too_many_lines nowhere, too_many_arguments
 # only in the PyO3 crates, whose Python signature fixes the arguments.
 if grep -rn --include=*.rs 'allow(clippy::too_many_lines' /workspace/rust; then fail "a function silences the 100-line limit"; fi
 if grep -rn --include=*.rs 'allow(clippy::too_many_arguments' /workspace/rust --exclude-dir=python; then
     fail "a twin silences the 6-argument limit instead of passing a struct"
 fi
-echo "GATE ok: no unsafe, shared crates unchanged, size limits not silenced"
+echo "GATE ok: no unsafe, only the twin's crates changed, size limits not silenced"
+# A whole component reads only its interface (D18): nothing of the hand-over's attributes, state kinds or extra.
+if grep -rnE '\.attributes\b|\.state_types\b|\.state_paths\b|\.extra\b|check_state_kinds' "$CRATE/src"; then
+    fail "the component still reads Python's internals from the hand-over"
+fi
+# The reader's generic validation is not the component's: the identity's names, unresolved sized fields, Python's
+# float() of a string, the simulation window.
+if grep -rnE 'ConfigSizingError|SimulationWindowError|could not convert string to float|is not a usable|NameSyntax|AddressStep' "$CRATE/src"; then
+    fail "the component carries the configuration reader's generic validation"
+fi
+echo "GATE ok: the component reads only its configuration, its simulation parameters and its ports"
 
 # The crates are copied so the build can write.
 rm -rf /tmp/gate && mkdir -p "$BUILD" && cp -r /workspace/rust/. "$BUILD"/ || fail "cannot copy the crates"

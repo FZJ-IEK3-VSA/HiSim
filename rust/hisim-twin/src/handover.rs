@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
+use crate::dynamic_component::{DynamicInput, DynamicOutput, DynamicPorts, InputSource};
 use crate::enums::WireEnum;
 use crate::refusal::Refusal;
 use crate::simulation_parameters::SimulationParameters;
@@ -40,6 +41,17 @@ pub struct Handover {
     /// attributes, state paths, state kinds or extra (`hisim.rust_engine.twins`, D18 of the spec).
     #[serde(default)]
     pub simulation_parameters: Option<SimulationParameters>,
+    /// A whole dynamic component's grown inputs (`hisim.rust_engine.twins.ports_as_wired`); read them with
+    /// [`Handover::dynamic_ports`].
+    #[serde(default)]
+    pub dynamic_inputs: Option<Vec<DynamicInput>>,
+    /// A whole dynamic component's grown outputs; read them with [`Handover::dynamic_ports`].
+    #[serde(default)]
+    pub dynamic_outputs: Option<Vec<DynamicOutput>>,
+    /// What each input of a whole dynamic component reads, in the order of `input_names`; read them with
+    /// [`Handover::dynamic_ports`].
+    #[serde(default)]
+    pub input_sources: Option<Vec<InputSource>>,
     /// The component's scalar attributes after `__init__`, by dotted path; empty for a whole component.
     pub attributes: Fields,
     /// The state paths beyond `state.*` and `previous_state.*` the twin must model.
@@ -67,7 +79,33 @@ impl Handover {
                 handover.connected_inputs.len()
             )));
         }
+        if let Some(sources) = &handover.input_sources {
+            if sources.len() != handover.input_names.len() {
+                return Err(Refusal::value_error(format!(
+                    "The hand-over of {} names {} inputs but the sources of {}.",
+                    handover.component_name,
+                    handover.input_names.len(),
+                    sources.len()
+                )));
+            }
+        }
         Ok(handover)
+    }
+
+    /// A whole dynamic component's ports as wired: its grown inputs and outputs and what every input reads.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal if the hand-over carries them not: it was written for a twin of the step, or for a
+    /// component that is not a `DynamicComponent`.
+    pub fn dynamic_ports(&self) -> Result<DynamicPorts<'_>, Refusal> {
+        match (&self.dynamic_inputs, &self.dynamic_outputs, &self.input_sources) {
+            (Some(inputs), Some(outputs), Some(sources)) => Ok(DynamicPorts { inputs, outputs, sources }),
+            _ => Err(Refusal::value_error(format!(
+                "The hand-over of {} carries no dynamic_inputs, dynamic_outputs and input_sources: it was not written \
+                 for a whole dynamic component.",
+                self.component_name
+            ))),
+        }
     }
 
     /// The simulation parameters of a whole component's hand-over.
@@ -275,6 +313,36 @@ mod tests {
         assert!(!handover.extra.contains("config"));
         assert_eq!(handover.state_types.get("state.time_on_heating"), Some(&Kind::Int));
         assert_eq!(handover.state_types.get("state.on_off_previous"), Some(&Kind::Float));
+    }
+
+    /// A whole dynamic component reads its grown ports and the far end of every wire, typed.
+    #[test]
+    fn a_dynamic_components_ports_as_wired_are_read() {
+        let mut value: Value = serde_json::from_str(include_str!("../tests/handover_example.json")).expect("example");
+        value["dynamic_inputs"] = serde_json::json!([{"field_name": "Input_Battery_DischargingPower_1",
+            "source_object_name": "Battery", "source_field_name": "DischargingPower", "weight": 999,
+            "tags": ["InandOutputType.ELECTRICITY_PRODUCTION"]}]);
+        value["dynamic_outputs"] = serde_json::json!([]);
+        let inputs = value["input_names"].as_array().expect("names").len();
+        let unconnected = serde_json::json!({"source_object_name": null, "source_field_name": null,
+            "load_type": null, "unit": null, "energy_port": null});
+        let mut sources = vec![unconnected; inputs];
+        sources[0] = serde_json::json!({"source_object_name": "Battery", "source_field_name": "DischargingPower",
+            "load_type": "ELECTRICITY", "unit": "WATT",
+            "energy_port": {"role": "PRODUCTION", "carrier": "ELECTRICITY", "environment": null, "negated": true}});
+        value["input_sources"] = Value::Array(sources);
+        let handover = Handover::parse(&value.to_string()).expect("a whole dynamic hand-over");
+        let ports = handover.dynamic_ports().expect("ports as wired");
+        assert!(ports.inputs[0].has_tag("InandOutputType.ELECTRICITY_PRODUCTION"));
+        assert_eq!(ports.inputs[0].weight, 999);
+        assert!(ports.sources[0].energy_port.as_ref().is_some_and(|port| port.negated && port.role == "PRODUCTION"));
+        assert!(ports.sources[1].energy_port.is_none());
+        assert!(!handover.extra.contains("input_sources"), "typed, not an extra");
+
+        value["input_sources"] = serde_json::json!([]);
+        assert_eq!(Handover::parse(&value.to_string()).expect_err("too few sources").class_name, "ValueError");
+        let plain = Handover::parse(include_str!("../tests/handover_example.json")).expect("example");
+        assert_eq!(plain.dynamic_ports().expect_err("not dynamic").class_name, "ValueError");
     }
 
     /// An enum's unknown wire spelling must fail at construction, naming every spelling Python accepts.

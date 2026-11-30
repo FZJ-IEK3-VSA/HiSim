@@ -65,82 +65,6 @@
   "DispatchForMoreAdvancedHeatPumpHPLib_ElectricalInputPowerDHW",
   "DispatchToBattery_LoadingPowerInput"
  ],
- "attributes": {
-  "building_indoor_temperature_offset_in_kelvin": 2,
-  "domestic_hot_water_storage_temperature_offset_value": 10,
-  "ems_config.building_indoor_temperature_offset_in_kelvin": 2,
-  "ems_config.device_co2_footprint_in_kg": null,
-  "ems_config.domestic_hot_water_storage_temperature_offset_value": 10,
-  "ems_config.investment_costs_in_euro": null,
-  "ems_config.lifetime_in_years": null,
-  "ems_config.limit_to_shave": 0,
-  "ems_config.maintenance_costs_in_euro_per_year": null,
-  "ems_config.space_heating_water_storage_temperature_offset_value": 10,
-  "ems_config.strategy": "optimize_own_consumption",
-  "ems_config.subsidy_as_percentage_of_investment_costs": null,
-  "enable_logging": false,
-  "inputs_initialized": false,
-  "limit_to_shave": 0,
-  "log_connections": [],
-  "outputs_initialized": false,
-  "previous_state.set_temperatures_are_raised": false,
-  "space_heating_water_storage_temperature_offset_value": 10,
-  "state.set_temperatures_are_raised": false,
-  "strategy": "optimize_own_consumption"
- },
- "state_paths": [],
- "state_types": {
-  "previous_state.set_temperatures_are_raised": "bool",
-  "state.set_temperatures_are_raised": "bool"
- },
- "wiring_refusal": null,
- "ranked_input_names": [
-  "ElectricalPowerConsumptionFromUTSPConnector",
-  "ElectricalInputPowerSHFromMoreAdvancedHeatPumpHPLib",
-  "ElectricalInputPowerDHWFromMoreAdvancedHeatPumpHPLib",
-  "AcBatteryPowerUsedFromBattery"
- ],
- "ranked_component_types": [
-  "RESIDENTS",
-  "HEAT_PUMP_BUILDING",
-  "HEAT_PUMP_DHW",
-  "BATTERY"
- ],
- "ranked_input_sources": [
-  "UTSPConnector",
-  "MoreAdvancedHeatPumpHPLib",
-  "MoreAdvancedHeatPumpHPLib",
-  "Battery"
- ],
- "ranked_output_names": [
-  "DispatchForUTSPConnector_ElectricalPowerConsumption",
-  "DispatchForMoreAdvancedHeatPumpHPLib_ElectricalInputPowerSH",
-  "DispatchForMoreAdvancedHeatPumpHPLib_ElectricalInputPowerDHW",
-  "DispatchToBattery_LoadingPowerInput"
- ],
- "production_input_names": [
-  "ElectricityOutputFromPVSystem"
- ],
- "consumption_uncontrolled_input_names": [],
- "consumption_ems_controlled_input_names": [
-  "ElectricalPowerConsumptionFromUTSPConnector",
-  "ElectricalInputPowerSHFromMoreAdvancedHeatPumpHPLib",
-  "ElectricalInputPowerDHWFromMoreAdvancedHeatPumpHPLib",
-  "AcBatteryPowerUsedFromBattery"
- ],
- "battery_charging_limit_input_names": {
-  "Battery": {
-   "maximum": "MaximumChargingPowerInWattFromBattery",
-   "minimum": "MinimumChargingPowerInWattFromBattery"
-  }
- },
- "heat_pump_information": {
-  "full_load": "ElectricalPowerAtFullLoadSpaceHeatingInWattFromMoreAdvancedHeatPumpHPLib",
-  "minimum_load": "ElectricalPowerAtMinimumLoadSpaceHeatingInWattFromMoreAdvancedHeatPumpHPLib",
-  "own_need": "OwnNeedElectricalPowerInWattFromMoreAdvancedHeatPumpHPLibControllerSH",
-  "hot_water_charge_is_own_need": "ChargesWithoutRaiseFromHeatPumpControllerDHW",
-  "hot_water_draw": "ElectricalInputPowerDHWFromMoreAdvancedHeatPumpHPLib"
- },
  "dynamic_inputs": [
   {
    "field_name": "ElectricalPowerConsumptionFromUTSPConnector",
@@ -306,5 +230,133 @@
    "name_prefix": null,
    "grown_by_a_default_connection": false
   }
- ]
+ ],
+ "input_sources": [
+  {
+   "source_object_name": null,
+   "source_field_name": null,
+   "load_type": null,
+   "unit": null,
+   "energy_port": null
+  },
+  {
+   "source_object_name": null,
+   "source_field_name": null,
+   "load_type": null,
+   "unit": null,
+   "energy_port": null
+  },
+  {
+   "source_object_name": "UTSPConnector",
+   "source_field_name": "ElectricalPowerConsumption",
+   "load_type": "ELECTRICITY",
+   "unit": "WATT",
+   "energy_port": {
+    "role": "CONSUMPTION",
+    "carrier": "ELECTRICITY",
+    "environment": null,
+    "negated": false
+   }
+  },
+  {
+   "source_object_name": "MoreAdvancedHeatPumpHPLib",
+   "source_field_name": "ElectricalInputPowerSH",
+   "load_type": "ELECTRICITY",
+   "unit": "WATT",
+   "energy_port": {
+    "role": "CONSUMPTION",
+    "carrier": "ELECTRICITY",
+    "environment": null,
+    "negated": false
+   }
+  },
+  {
+   "source_object_name": "MoreAdvancedHeatPumpHPLib",
+   "source_field_name": "ElectricalInputPowerDHW",
+   "load_type": "ELECTRICITY",
+   "unit": "WATT",
+   "energy_port": {
+    "role": "CONSUMPTION",
+    "carrier": "ELECTRICITY",
+    "environment": null,
+    "negated": false
+   }
+  },
+  {
+   "source_object_name": "Battery",
+   "source_field_name": "AcBatteryPowerUsed",
+   "load_type": "ELECTRICITY",
+   "unit": "WATT",
+   "energy_port": null
+  },
+  {
+   "source_object_name": "Battery",
+   "source_field_name": "MaximumChargingPowerInWatt",
+   "load_type": "ELECTRICITY",
+   "unit": "WATT",
+   "energy_port": null
+  },
+  {
+   "source_object_name": "Battery",
+   "source_field_name": "MinimumChargingPowerInWatt",
+   "load_type": "ELECTRICITY",
+   "unit": "WATT",
+   "energy_port": null
+  },
+  {
+   "source_object_name": "HeatPumpControllerDHW",
+   "source_field_name": "ChargesWithoutRaise",
+   "load_type": "ANY",
+   "unit": "BINARY",
+   "energy_port": null
+  },
+  {
+   "source_object_name": "MoreAdvancedHeatPumpHPLib",
+   "source_field_name": "ElectricalPowerAtFullLoadSpaceHeatingInWatt",
+   "load_type": "ELECTRICITY",
+   "unit": "WATT",
+   "energy_port": null
+  },
+  {
+   "source_object_name": "MoreAdvancedHeatPumpHPLib",
+   "source_field_name": "ElectricalPowerAtMinimumLoadSpaceHeatingInWatt",
+   "load_type": "ELECTRICITY",
+   "unit": "WATT",
+   "energy_port": null
+  },
+  {
+   "source_object_name": "MoreAdvancedHeatPumpHPLibControllerSH",
+   "source_field_name": "OwnNeedElectricalPowerInWatt",
+   "load_type": "ELECTRICITY",
+   "unit": "WATT",
+   "energy_port": null
+  },
+  {
+   "source_object_name": "PVSystem",
+   "source_field_name": "ElectricityOutput",
+   "load_type": "ELECTRICITY",
+   "unit": "WATT",
+   "energy_port": {
+    "role": "PRODUCTION",
+    "carrier": "ELECTRICITY",
+    "environment": null,
+    "negated": false
+   }
+  }
+ ],
+ "simulation_parameters": {
+  "start_date": "2021-01-04T00:00:00",
+  "end_date": "2021-01-11T00:00:00",
+  "seconds_per_timestep": 900,
+  "year": 2021,
+  "timesteps": 672,
+  "country": "DE",
+  "weather_year": null,
+  "part_load_above_seconds": 600.0,
+  "surplus_control": true,
+  "multiple_buildings": false
+ },
+ "attributes": {},
+ "state_paths": [],
+ "state_types": {}
 }

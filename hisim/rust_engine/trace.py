@@ -342,8 +342,12 @@ class PythonReplayTarget(ReplayTarget):
         self.fakes: Dict[str, Any] = {}
         index = 0
         for component_input in component.inputs:
-            fake = cp.ComponentOutput("ReplayInput", component_input.field_name, lt.LoadTypes.ANY, lt.Units.ANY,
-                                      component_id=ComponentID("ReplayInput"))
+            # A fake keeps the load type, unit and energy port of the output the input reads, if any: a component may
+            # derive something from them (the electricity meter's factor of each input).
+            source = component_input.source_output
+            fake = cp.ComponentOutput("ReplayInput", component_input.field_name, lt.LoadTypes.ANY if source is None else source.load_type,
+                                      lt.Units.ANY if source is None else source.unit, component_id=ComponentID("ReplayInput"),
+                                      energy_port=None if source is None else source.energy_port)
             fake.global_index = index
             component_input.source_output = fake
             self.fakes[component_input.field_name] = fake

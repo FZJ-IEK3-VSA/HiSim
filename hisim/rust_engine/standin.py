@@ -78,6 +78,33 @@ def grow_dynamic_outputs(component: Any, entries: List[Dict[str, Any]]) -> None:
         )
 
 
+def connect_recorded_sources(component: Any, entries: List[Dict[str, Any]]) -> None:
+    """Feed every input of a rebuilt component from an output like the one it read (:func:`twins.input_sources`).
+
+    The output stands in for the wire's far end: it carries the recorded load type, unit and energy port, so that a
+    component reading its sources' ports (the electricity meter's factors and refusals) derives from them what it did
+    in the run. An input the run wired to nothing keeps no source.
+    """
+    from hisim import loadtypes as lt  # pylint: disable=import-outside-toplevel
+    from hisim.component import ComponentOutput  # pylint: disable=import-outside-toplevel
+    from hisim.config import ComponentID  # pylint: disable=import-outside-toplevel
+    from hisim.energy_port import EnergyPort  # pylint: disable=import-outside-toplevel
+
+    for component_input, entry in zip(component.inputs, entries):
+        if entry["load_type"] is None:
+            component_input.source_output = None
+            continue
+        recorded = entry["energy_port"]
+        port = None if recorded is None else EnergyPort(
+            role=lt.EnergyRole[recorded["role"]],
+            carrier=lt.EnergyBalanceCarrier[recorded["carrier"]],
+            environment=None if recorded["environment"] is None else lt.EnvironmentNode[recorded["environment"]],
+            negated=recorded["negated"],
+        )
+        component_input.source_output = ComponentOutput("Source", component_input.field_name, lt.LoadTypes[entry["load_type"]],
+                                                        lt.Units[entry["unit"]], component_id=ComponentID("Source"), energy_port=port)
+
+
 def simulation_parameters_from(entry: Dict[str, Any]) -> Any:
     """The simulation parameters a whole component's hand-over carries (:func:`twins.simulation_parameters_of`)."""
     from hisim.simulationparameters import SimulationParameters  # pylint: disable=import-outside-toplevel
@@ -101,8 +128,8 @@ def is_whole(handover: Dict[str, Any]) -> bool:
 
 def component_from_handover(handover: Dict[str, Any]) -> Any:
     """Build the component a hand-over describes, from its configuration and step length (a whole component's: from
-    its simulation parameters), with its dynamic inputs and outputs and, unless it is whole, what its twin's
-    :attr:`TwinSpec.rebuild` sets."""
+    its simulation parameters), with its dynamic inputs and outputs and, if it is whole, its inputs fed from outputs like
+    the ones they read (:func:`connect_recorded_sources`), else what its twin's :attr:`TwinSpec.rebuild` sets."""
     from hisim.simulationparameters import SimulationParameters  # pylint: disable=import-outside-toplevel
 
     module_name, _, class_name = handover["class"].rpartition(".")
@@ -122,6 +149,8 @@ def component_from_handover(handover: Dict[str, Any]) -> Any:
     names = [output.field_name for output in component.outputs]
     if names != handover["output_names"]:
         raise ValueError(f"The {class_name} rebuilt from its hand-over has the outputs {names}, the hand-over names {handover['output_names']}.")
+    if is_whole(handover) and "input_sources" in handover:
+        connect_recorded_sources(component, handover["input_sources"])
     spec = TWINS.get(handover["twin"])
     # A whole component is built from the run's own parameters, so it needs nothing restored from Python's internals.
     if spec is not None and spec.rebuild is not None and not is_whole(handover):

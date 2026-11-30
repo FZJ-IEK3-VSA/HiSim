@@ -285,7 +285,9 @@ def test_the_distribution_controller_cuts_the_draw_at_the_room_temperature() -> 
     controller = controller_class(
         my_simulation_parameters=SimulationParameters.one_day_only(2021, ControllerPass.SECONDS_PER_TIMESTEP),
         config=heat_distribution_system.HeatDistributionControllerConfig(
-            component_id=ComponentID(name="HeatDistributionController"), heating_load_of_building_in_watt=8000.0
+            component_id=ComponentID(name="HeatDistributionController"),
+            heating_load_of_building_in_watt=8000.0,
+            emitter_design_load_in_watt=8800.0,
         ),
     )
     outputs = ControllerPass.outputs(

@@ -214,7 +214,9 @@ def test_the_pilot_chain_resolves_without_any_sources_mapping():
         ),
     )  # deliberately shuffled
     resolved_hds, resolved_boiler = resolved[0], resolved[1]
-    assert resolved_hds.water_mass_flow_rate_in_kg_per_second == 0.27
+    # the design flow carries the emitters' rating, 1.1 times the heating load, at the floor heating's 7 K
+    assert resolved_hds.water_mass_flow_rate_in_kg_per_second == 0.29
+    assert resolved_hds.emitter_design_load_in_watt == pytest.approx(heating_load * 1.1)
     assert resolved_hds.heating_system is HeatDistributionSystemType.FLOORHEATING
     assert resolved_hds.absolute_conditioned_floor_area_in_m2 == pytest.approx(121.2)
     assert heating_load is not None

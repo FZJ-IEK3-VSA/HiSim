@@ -110,11 +110,13 @@ lacks something, write it in your crate and say so in your report. Do not depend
   data sources, the content hash, the station header, the DTO), `caching.rs` or one module per Python module of
   `hisim/caching/` you port from (the entry's name and its validation), `ports.rs`.
 - Unit tests of what the harness does not show: the station header of every data source the repository ships (one file
-  each under `/workspace/hisim/inputs/weather/`) and the content hash and key DTO of at least three of them against the
-  values Python computes (compute them with the Python code, `python -c ...`, and write them into the test); every
-  refusal with Python's class: a `weather_year`, `predictive_control`, no data file, a header without a label, an entry
-  that is missing, one without its `.meta` and one whose `.meta` hashes to another name. Build the tests' hand-overs from
-  `/task/handover_example.json`'s shape.
+  each under `/workspace/hisim/inputs/weather/`: its name and coordinates as the file states them, read off its header
+  in the test), the content hash's framing (a hash computed in the test over a small file and an absent one, each as its
+  suffix, a NUL byte, its bytes or `absent`, and a NUL byte) and the key DTO's fields and their order
+  (`system_docs/rust_coding_style.md` §7: never a number copied from Python's output; the digests themselves are the
+  harness's, which computes both sides); every refusal with Python's class: a `weather_year`, `predictive_control`, no
+  data file, a header without a label, an entry that is missing, one without its `.meta` and one whose `.meta` hashes to
+  another name. Build the tests' hand-overs from `/task/handover_example.json`'s shape.
 
 ## The manifest and the cache
 

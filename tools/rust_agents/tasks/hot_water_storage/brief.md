@@ -70,9 +70,10 @@ the shared crate lacks something, write it in your crate and say so in your repo
   a crate whose source still reads `attributes`, `state_types`, `state_paths`, `extra` or `check_state_kinds`.
 - One Rust module per Python module, as the crate has it: the construction goes where its Python is (a configuration
   module if the configuration class does work, the component's module for `__init__`).
-- Unit tests of what the harness does not show: the derived values of at least two configurations against the values
-  Python computes for them (compute them with the Python code, `python -c ...`, and write them into the test), and
-  every refusal of a configuration. Build the tests' hand-overs from `/task/handover_example.json`'s shape.
+- Unit tests of what the harness does not show: the derived values of at least two configurations as properties a reader
+  can check (`system_docs/rust_coding_style.md` §7: round inputs, expected values that follow from the law the function
+  implements, never a number copied from Python's output; agreement with Python is the harness's), and every refusal of
+  a configuration. Build the tests' hand-overs from `/task/handover_example.json`'s shape.
 
 ## How to build and check
 

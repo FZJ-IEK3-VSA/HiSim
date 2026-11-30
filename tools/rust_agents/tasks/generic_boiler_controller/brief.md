@@ -105,8 +105,9 @@ something, write it in your crate and say so in your report. Do not depend on py
 - One Rust module per Python module: `generic_boiler.rs` (the configuration, the state record and the controller),
   `dual_circuit_system.rs`, `part_load.rs`, `ports.rs`.
 - Unit tests of what the harness does not show: the derived values (supply set temperature, minimum times in steps,
-  whether each part runs part load or fractions) of at least four configurations against the values Python computes
-  for them (compute them with the Python code, `python -c ...`, and write them into the test), and every refusal of
+  whether each part runs part load or fractions) of at least four configurations as properties a reader can check
+  (`system_docs/rust_coding_style.md` §7: round inputs, expected values that follow from the law the function
+  implements, never a number copied from Python's output; agreement with Python is the harness's), and every refusal of
   the construction with Python's message. Build the tests' hand-overs from `/task/handover_example.json`'s shape.
 
 ## How to build and check

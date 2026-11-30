@@ -112,10 +112,11 @@ report. Do not depend on pyo3.
   a crate whose source reads `attributes`, `state_types`, `state_paths`, `extra` or `check_state_kinds`.
 - One Rust module per Python module: `generic_district_heating.rs` for the configuration, `__init__` and the step,
   `dual_circuit_system.rs`, `pumps.rs`, and a `ports.rs` binding the ports by name.
-- Unit tests of what the harness does not show: the pump's flow and the circuits of at least two operating points
-  against the values Python computes for them (compute them with the Python code, `python -c ...`, and write them into
-  the test), the configuration's refusal and every refusal of a step, with Python's class and message. Build the tests'
-  hand-overs from `/task/handover_example.json`'s shape.
+- Unit tests of what the harness does not show: the pump's flow and the circuits of at least two operating points as
+  properties a reader can check (`system_docs/rust_coding_style.md` §7: round inputs, expected values that follow from
+  the law the function implements, never a number copied from Python's output; agreement with Python is the harness's),
+  the configuration's refusal and every refusal of a step, with Python's class and message. Build the tests' hand-overs
+  from `/task/handover_example.json`'s shape.
 
 ## How to build and check
 

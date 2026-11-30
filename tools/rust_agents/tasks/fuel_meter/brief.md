@@ -95,10 +95,11 @@ something, write it in your crate and say so in your report. Do not depend on py
   a crate whose source reads `attributes`, `state_types`, `state_paths`, `extra` or `check_state_kinds`.
 - One Rust module per Python module: the component's module for `__init__` and the step, `dynamic_component.rs` for
   the channel lookups, and a module per other Python module you port from (for example `energy_port.rs`).
-- Unit tests of what the harness does not show: the derived values of at least two configurations against the values
-  Python computes for them (compute them with the Python code, `python -c ...`, and write them into the test), every
-  refusal of a configuration and of a wiring, with Python's message. Build the tests' hand-overs from
-  `/task/handover_example.json`'s shape.
+- Unit tests of what the harness does not show: the derived values of at least two configurations as properties a reader
+  can check (`system_docs/rust_coding_style.md` §7: round inputs, expected values that follow from the law the function
+  implements, never a number copied from Python's output; agreement with Python is the harness's), every refusal of a
+  configuration and of a wiring, with Python's message. Build the tests' hand-overs from `/task/handover_example.json`'s
+  shape.
 
 ## How to build and check
 

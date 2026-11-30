@@ -117,10 +117,11 @@ harnesses. And `Cargo.lock`. The Python module crate `rust/python/hisim-rust-uts
 - One Rust module per Python module: the component's module for `__init__`, `build` and the step, and a module per other
   Python module you port from (`configuration.rs` for the warm-water constants, `utils.rs` for `HISIMPATH` and
   `get_cache_entry`, ...).
-- Unit tests of what the harness does not show: the key view's JSON and digest of at least three configurations (one
-  household, a list with duplicates, another mode or name) against the values Python computes for them (compute them
-  with the Python code, `python -c ...`, and write them into the test), the guids of lists with and without duplicates,
-  the warm-water constants, and every refusal with Python's class: `predictive_control`, an external profile directory
+- Unit tests of what the harness does not show: the key view's JSON of at least three configurations (one household, a
+  list with duplicates, another mode or name): its fields in the dataclass's order and the cleared ones empty
+  (`system_docs/rust_coding_style.md` §7: never a number copied from Python's output; the digests themselves are the
+  harness's, which computes both sides), the guids of lists with and without duplicates, the warm-water constants as
+  Python's code states them, and every refusal with Python's class: `predictive_control`, an external profile directory
   that does not exist or is empty, a missing entry, one without its `.meta`, one whose `.meta` hashes to another name.
   Build the tests' hand-overs from `/task/handover_example.json`'s shape.
 

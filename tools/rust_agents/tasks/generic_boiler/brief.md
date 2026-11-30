@@ -123,9 +123,10 @@ shared crate lacks something, write it in your crate and say so in your report. 
   burner times and the component), `pumps.rs`, `part_load.rs`, `configuration.rs` (the fuels' properties),
   `loadtypes.rs` (the carriers and the calorific basis), `ports.rs`.
 - Unit tests of what the harness does not show: the derived curve, burner band, pump flow and burner times of at least
-  five configurations (each fuel, a vintage, a stated seasonal efficiency) against the values Python computes for them
-  (compute them with the Python code, `python -c ...`, and write them into the test), and every refusal of the
-  construction with Python's message. Build the tests' hand-overs from `/task/handover_example.json`'s shape.
+  five configurations (each fuel, a vintage, a stated seasonal efficiency) as properties a reader can check
+  (`system_docs/rust_coding_style.md` §7: round inputs, expected values that follow from the law the function
+  implements, never a number copied from Python's output; agreement with Python is the harness's), and every refusal of
+  the construction with Python's message. Build the tests' hand-overs from `/task/handover_example.json`'s shape.
 
 ## How to build and check
 

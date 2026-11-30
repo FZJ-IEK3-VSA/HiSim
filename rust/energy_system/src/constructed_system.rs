@@ -111,6 +111,60 @@ pub struct ComponentEntry {
 }
 
 impl ComponentEntry {
+    /// One component's entry of the constructed system from its declaration (`hisim_component::Declaration`, bead
+    /// 4fhq.72), its names, the default feeds its rule gives from each participant (`Declaration::feeds_from`, by the
+    /// participant's name in the file) and its items.
+    ///
+    /// The entry is written in the constructed system's JSON and read back through the same strict reader as
+    /// Python's export, so an entry built from a declaration and one exported by Python are read alike: what a
+    /// declaration adds for the run (energy ports, component types, a feed's load type, unit and port) is left out.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal if the entry does not read back, as for Python's export.
+    pub fn from_declaration(
+        names: (&str, &str),
+        declaration: &hisim_component::Declaration,
+        default_feeds: &BTreeMap<String, Vec<hisim_component::DeclaredFeed>>,
+        items: &[InputItem],
+    ) -> Result<Self, Refusal> {
+        let (name, runtime_name) = names;
+        let feeds: Map<String, Value> = default_feeds
+            .iter()
+            .filter(|(_, feeds)| !feeds.is_empty())
+            .map(|(participant, feeds)| {
+                let entries = feeds
+                    .iter()
+                    .map(|feed| {
+                        serde_json::json!({
+                            "source_class_name": feed.source_class_name, "source_output": feed.source_output,
+                            "tags": feed.tags, "weight": feed.weight,
+                        })
+                    })
+                    .collect();
+                (participant.clone(), Value::Array(entries))
+            })
+            .collect();
+        let outputs: Vec<Value> = declaration
+            .outputs
+            .iter()
+            .map(|output| {
+                serde_json::json!({
+                    "field_name": output.field_name, "load_type": output.load_type, "unit": output.unit,
+                    "unit_value": output.unit_value, "source_component_class": output.source_component_class,
+                })
+            })
+            .collect();
+        let entry = serde_json::json!({
+            "name": name, "runtime_name": runtime_name, "class_name": declaration.class_name,
+            "full_class_name": declaration.full_class_name, "kind": declaration.kind, "inputs": declaration.inputs,
+            "outputs": outputs, "default_connections": declaration.default_connections, "default_feeds": feeds,
+            "aggregator": declaration.aggregator, "channels": declaration.channels,
+            "published_signals": declaration.published_signals, "carrier_check": declaration.carrier_check,
+            "items": items,
+        });
+        Self::from_fields(Fields::object(entry, "component")?)
+    }
+
     /// Read one component from a strict JSON object.
     fn from_fields(mut fields: Fields) -> Result<Self, Refusal> {
         Ok(Self {
@@ -846,6 +900,54 @@ mod tests {
         let broken = r#"{"setup_kind": "demo", "seconds_per_timestep": 60, "components": [{"name": "S"}]}"#;
         let error = serde_json::from_str::<ConstructedSystem>(broken).expect_err("a missing field");
         assert!(error.to_string().contains("no field"), "{error}");
+    }
+
+    /// An entry built from a declaration reads exactly as the same entry exported by Python: the declaration's run-only
+    /// details (energy ports, component types, a feed's load type, unit and port) leave no trace, and a participant
+    /// the component reads nothing of is absent from its feeds.
+    #[test]
+    fn an_entry_from_a_declaration_reads_as_python_s_export() {
+        let exported = serde_json::json!({
+            "name": "Meter", "runtime_name": "ElectricityMeter", "class_name": "ElectricityMeter",
+            "full_class_name": "hisim.components.electricity_meter.ElectricityMeter", "kind": "MeterComponent",
+            "inputs": [{"field_name": "In", "load_type": "ELECTRICITY", "unit": "WATT", "unit_value": "W",
+                        "mandatory": false, "allow_unconnected_mandatory": false}],
+            "outputs": [{"field_name": "Out", "load_type": "ELECTRICITY", "unit": "WATT", "unit_value": "W",
+                         "source_component_class": null}],
+            "default_connections": {"PVSystem": [{"source_output": "Power", "target_input": "In"}]},
+            "default_feeds": {"PV": [{"source_class_name": "PVSystem", "source_output": "Power",
+                                      "tags": ["InandOutputType.ELECTRICITY_PRODUCTION"], "weight": 999}]},
+            "aggregator": false, "channels": [], "published_signals": [], "carrier_check": null,
+            "items": [{"item_kind": "default_inputs", "source": "PV"}],
+        });
+        let expected =
+            ComponentEntry::from_fields(Fields::object(exported.clone(), "c").expect("an object")).expect("read");
+        let declaration: hisim_component::Declaration = serde_json::from_value(serde_json::json!({
+            "class_name": "ElectricityMeter", "full_class_name": "hisim.components.electricity_meter.ElectricityMeter",
+            "kind": "MeterComponent", "inputs": exported["inputs"],
+            "outputs": [{"field_name": "Out", "load_type": "ELECTRICITY", "unit": "WATT", "unit_value": "W",
+                         "source_component_class": null,
+                         "energy_port": {"role": "PRODUCTION", "carrier": "ELECTRICITY", "environment": null, "negated": false},
+                         "component_types": ["ComponentType.PV"]}],
+            "default_connections": exported["default_connections"], "default_feeds": {},
+            "feed_rule": {"rule": "by_class"}, "aggregator": false, "channels": [], "published_signals": [],
+            "carrier_check": null,
+        }))
+        .expect("a declaration");
+        let feed = hisim_component::DeclaredFeed {
+            source_class_name: "PVSystem".into(),
+            source_output: "Power".into(),
+            tags: vec!["InandOutputType.ELECTRICITY_PRODUCTION".into()],
+            weight: 999,
+            load_type: "ELECTRICITY".into(),
+            unit: "WATT".into(),
+            energy_port: None,
+        };
+        let feeds = BTreeMap::from([("PV".to_string(), vec![feed]), ("Building".to_string(), Vec::new())]);
+        let items = [InputItem::DefaultInputs { source: "PV".into() }];
+        let built = ComponentEntry::from_declaration(("Meter", "ElectricityMeter"), &declaration, &feeds, &items)
+            .expect("an entry");
+        assert_eq!(built, expected);
     }
 
     /// An unreadable tag of a declared feed is refused with the path of the tag list.

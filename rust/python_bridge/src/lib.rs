@@ -31,6 +31,34 @@ pub fn published_json(entries: Vec<(String, serde_json::Value)>) -> PyResult<Str
     serde_json::to_string(&object).map_err(|error| PyValueError::new_err(format!("ValueError: {error}")))
 }
 
+/// `Component::declare` of a twin type over JSON texts: the realized configuration and the whole hand-over's
+/// simulation parameters in, the declaration out (bead 4fhq.72).
+///
+/// # Errors
+/// A `ValueError` naming the refusal's Python class for unreadable JSON or a component that refuses to declare.
+pub fn declare_json<T: hisim_component::Component>(config_json: &str, parameters_json: &str) -> PyResult<String> {
+    let config: hisim_component::Fields = serde_json::from_str(config_json)
+        .map_err(|error| PyValueError::new_err(format!("ValueError: the configuration is not readable: {error}")))?;
+    let parameters: hisim_component::SimulationParameters = serde_json::from_str(parameters_json).map_err(|error| {
+        PyValueError::new_err(format!("ValueError: the simulation parameters are not readable: {error}"))
+    })?;
+    let declaration = T::declare(&config, &parameters).map_err(to_py_error)?;
+    serde_json::to_string(&declaration).map_err(|error| PyValueError::new_err(format!("ValueError: {error}")))
+}
+
+/// `Declaration::feeds_from` over JSON texts: the default feeds a target declares from one participant.
+///
+/// # Errors
+/// A `ValueError` if either declaration is not readable.
+pub fn feeds_from_json(target_json: &str, source_json: &str, source_is_self: bool) -> PyResult<String> {
+    let read = |text: &str| -> PyResult<hisim_component::Declaration> {
+        serde_json::from_str(text)
+            .map_err(|error| PyValueError::new_err(format!("ValueError: the declaration is not readable: {error}")))
+    };
+    let feeds = read(target_json)?.feeds_from(&read(source_json)?, source_is_self);
+    serde_json::to_string(&feeds).map_err(|error| PyValueError::new_err(format!("ValueError: {error}")))
+}
+
 /// The state entries as a Python dict, each value in its Python kind (an int stays an int).
 ///
 /// # Errors
@@ -105,6 +133,13 @@ macro_rules! python_twin {
                 Ok(Self { twin, outputs: hisim_component_glue::Outputs::new(handover.output_names.len()) })
             }
 
+            /// `Component::declare`: what the component declares, from its realized configuration and the simulation
+            /// parameters, as JSON (bead 4fhq.72).
+            #[staticmethod]
+            fn declare(config_json: &str, parameters_json: &str) -> PyResult<String> {
+                hisim_python_bridge_glue::declare_json::<$twin>(config_json, parameters_json)
+            }
+
             /// One `i_simulate`: the inputs in the hand-over's order in, the outputs in its order out, `None` where unset.
             fn simulate(
                 &mut self,
@@ -160,10 +195,17 @@ macro_rules! python_twin {
             }
         }
 
+        /// `Declaration::feeds_from` over JSON texts, the same in every twin module (bead 4fhq.72).
+        #[pyfunction]
+        fn feeds_from(target_json: &str, source_json: &str, source_is_self: bool) -> PyResult<String> {
+            hisim_python_bridge_glue::feeds_from_json(target_json, source_json, source_is_self)
+        }
+
         /// The Python module of the twin.
         #[pymodule]
         fn $module(module: &Bound<'_, PyModule>) -> PyResult<()> {
             module.add_class::<PythonTwin>()?;
+            module.add_function(wrap_pyfunction!(feeds_from, module)?)?;
             Ok(())
         }
     };

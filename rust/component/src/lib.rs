@@ -17,11 +17,14 @@
 //! - [`enums`]: a Python `str` enum's wire spellings, member names and values in a realized configuration;
 //! - [`explicit_state_controller`]: `hisim/explicit_state_controller.py`, a controller's two references to one state;
 //! - [`component`]: `hisim/component.py`, an input's `ComponentInput.fullname`;
+//! - [`declaration`]: what a component's `__init__` declares, from its configuration alone, and the default feeds it
+//!   reads from a participant (`Component::declare`);
 //! - [`dynamic_component`]: `hisim/dynamic_component.py`, a dynamic component's grown ports and what each input reads.
 //!
 //! No crate under `rust/` but the PyO3 ones depends on pyo3: a twin cannot call into Python.
 
 pub mod component;
+pub mod declaration;
 pub mod dynamic_component;
 pub mod enums;
 pub mod explicit_state_controller;
@@ -33,6 +36,7 @@ pub mod simulation_parameters;
 pub mod state;
 
 pub use component::ComponentInput;
+pub use declaration::{Declaration, DeclaredFeed, FeedRule};
 pub use dynamic_component::{DynamicInput, DynamicOutput, DynamicPorts, EnergyPort, InputSource};
 pub use enums::{WireEnum, WireEnumMember};
 pub use explicit_state_controller::{Controller, ExplicitStateController};
@@ -95,5 +99,21 @@ pub trait Component: Sized {
     /// such as the weather's key digest. Most components publish none.
     fn published(&self) -> Vec<(String, serde_json::Value)> {
         Vec::new()
+    }
+
+    /// What the component's Python `__init__` declares, from its realized configuration and the run's simulation
+    /// parameters alone (§4.10 of the engine spec, bead 4fhq.72): its ports, its static default connections, its
+    /// default feeds and, for an aggregator, its channels and published signals. A run without Python wires the
+    /// system from the declarations of its components.
+    ///
+    /// # Errors
+    /// A `NotImplementedError` refusal for a component that does not declare yet (the default), and the refusals of
+    /// Python's `__init__` for a configuration it refuses.
+    fn declare(config: &Fields, parameters: &SimulationParameters) -> Result<Declaration, Refusal> {
+        let _ = (config, parameters);
+        Err(Refusal::new(
+            "NotImplementedError",
+            format!("{} does not declare its ports yet (bead 4fhq.72).", std::any::type_name::<Self>()),
+        ))
     }
 }

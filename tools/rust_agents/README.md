@@ -406,3 +406,12 @@ and a synthetic ERA5 year, the labels and every column exactly except those its 
 (the sun position, which runs numpy's AVX512 `arctan2`, `arcsin` and `tan`, and the direct normal irradiance computed
 from it), which agree within D7's tolerance. The gate runs the committed harness, so the table is not the task's to
 widen. No traces: the cases are inputs, not runs.
+
+**Declarations (`tasks/declare_<twin>/`, bead 4fhq.72).** A run without Python wires a system from what each component
+declares (spec §4.10). One task per whole twin implements `Component::declare` from the realized configuration and the
+simulation parameters, equal to `tests/rust_references/declarations.py`'s `declaration_of`.
+`python tools/rust_agents/make_declare_tasks.py` writes the tasks from `tasks/_declare_template/` (run it in the
+checkout that holds the twins' recorded traces: it copies each twin's into its task's `traces/`). The gate requires
+only the crate changed, the declaration of every instance in every golden setup at 900 s and 60 s equal to Python's
+(`tests/rust_twins/test_declarations.py`, `HISIM_DECLARATIONS_REQUIRED`), and the component's harness still green on
+Rust with its traces.

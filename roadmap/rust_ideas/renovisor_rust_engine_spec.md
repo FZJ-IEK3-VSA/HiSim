@@ -625,11 +625,26 @@ and then does what Python's executor does after sizing:
 1. *Read the record* into the file's components (name, class, realized config) and input items (bead 4fhq.71). The
    oracle is the configuration in each component's whole hand-over and the items of the constructed system.
 2. *Declare the ports.* Each whole component states, from its realized config and the simulation parameters, what its
-   Python `__init__` declares: its inputs and outputs with load type, unit, mandatory flags and energy ports, its
-   default connections and default feeds, and, for an aggregator, its channels and published signals: one component's
-   entry of the constructed system (`tests/rust_references/constructed_system.py`). `hisim-component` gains the type
-   (moved from the wiring crate, which reads it today) and an associated function `Component::declare` (4fhq.72; one hy4
-   task per component, the constructed system of every golden setup the oracle).
+   Python `__init__` declares (`hisim_component::Declaration`, `Component::declare`, bead 4fhq.72; the oracle is
+   `tests/rust_references/declarations.py`): its class and kind; its inputs with load type, unit and mandatory flags;
+   its outputs with load type, unit, the class a dynamic output stands for, the output's energy port and the
+   `ComponentType` members among its postprocessing flags (a reader's hand-over carries its sources' ports, and the
+   electricity meter's feeds carry those types); its static default connections by source class; its default feeds by
+   participant *class* with a feed rule; and, for an aggregator, its channels, published signals and the gas and fuel
+   meters' carrier check. Python reads a participant through `default_connections_for`, and three rules cover every
+   class: `by_class` (`DynamicComponent`: the feeds registered for the participant's class), `electricity_ports` (the
+   electricity meter: the feeds by class, then every participant output with an electricity energy port of a role in
+   `FLOW_TAG_OF_ROLE`, tagged with the output's component types and the role's flow tag, at the monitored-only weight,
+   never itself) and `heat_released_into_the_heated_zone` (the building: instead of the feeds by class, every
+   participant output whose port is `EnergyPort.HEAT_RELEASED_INTO_THE_HEATED_ZONE` and that no static default
+   connection of the building from that class reads, with the device-heat channel's tags and port, never itself).
+   `Declaration::feeds_from` applies a rule to a participant's declaration. The harness
+   (`tests/rust_twins/test_declarations.py`) shows on every golden setup at 900 s and 60 s that the declarations
+   reproduce every component's constructed-system entry and the rules every `default_feeds_of`, and that a component
+   rebuilt from its configuration alone declares the same; so a declaration is a function of the configuration and the
+   parameters. The wiring crate reads an entry built from a declaration through its own strict reader
+   (`ComponentEntry::from_declaration`); one hy4 task per whole component implements `declare`
+   (`tools/rust_agents/make_declare_tasks.py`).
 3. *Wire and plan* with the crates that exist: the planner, the wiring rules and the loop plan (4fhq.48–.50).
 4. *Build and run:* every component from its realized config, the parameters, its ports as wired and its declared
    repository reads (D18, D20), in an order that prepares every publisher before its readers; then the engine of §4.7,

@@ -1,33 +1,36 @@
-//! HiSim's generic boiler's controller `GenericBoilerController` as a whole Rust component: not written yet.
+//! HiSim's generic boiler's controller `GenericBoilerController` as a whole plain-Rust component, built from its
+//! interface alone.
 //!
-//! [`GenericBoilerControllerTwin`] refuses every hand-over until the conversion replaces this crate's source, so the workspace and the
-//! Python module `hisim_rust_generic_boiler_controller` build, and a run that asks for the twin fails at construction instead of
-//! running a step nobody wrote.
+//! [`GenericBoilerControllerTwin`] implements [`hisim_twin::Twin`]; the Python module
+//! `hisim_rust_generic_boiler_controller` (`rust/python/hisim-rust-generic-boiler-controller`) wraps it for mixed
+//! mode, and the Rust loop calls it directly. `from_handover` reads only the realized configuration, the run's
+//! simulation parameters (`handover.parameters()?`) and its ports as wired. It derives what Python's `__init__`
+//! derives: the warm-water aim, the hysteresis check, the hot-water supply set temperature, the two minimum times in
+//! whole steps, the two part-load controls and `initial_state`. Python's `i_prepare_simulation` is `pass`. The
+//! lifecycle (`i_simulate`, `i_save_state`, `i_restore_state`) lives in
+//! [`hisim_twin::explicit_state_controller`].
+//!
+//! One module per Python module the component uses, so a change there points at its Rust mirror:
+//!
+//! - [`generic_boiler`]: `hisim/components/generic_boiler.py`, the realized configuration, `BurnerTimes.whole_steps`,
+//!   `GenericBoilerControllerState`, `GenericBoilerController` and its decisions and outputs;
+//! - [`dual_circuit_system`]: `hisim/components/dual_circuit_system.py`, `HeatingMode`, `SetTemperatureConfig`,
+//!   `DiverterValve`, `HotWaterPriorityTimer` and `HotWaterPriorityLimit.decide`;
+//! - [`part_load`]: `hisim/part_load.py`, `PartLoadRule` and both part-load controls as far as this controller uses
+//!   them, including their construction from the run's parameters and the ports as wired;
+//! - [`ports`]: the inputs and outputs, bound by name once, at construction.
+//!
+//! Python is the master: every expression keeps Python's operations in their order and its `min`/`max` semantics, so
+//! the same inputs give the same bits. `get_state` and `set_state` stay for debugging, with the kinds Python's
+//! `NamedTuple` and `HotWaterPriorityTimer` declare.
 
-use hisim_twin::{Handover, Outputs, Refusal, StateValue, Step, Twin};
+pub mod dual_circuit_system;
+pub mod generic_boiler;
+pub mod part_load;
+pub mod ports;
 
-/// The generic boiler's controller's twin, before the conversion: it refuses to be built.
-#[derive(Debug)]
-pub struct GenericBoilerControllerTwin;
+/// The whole component's construction tests, built from `/task/handover_example.json`'s shape.
+#[cfg(test)]
+mod tests;
 
-impl Twin for GenericBoilerControllerTwin {
-    fn from_handover(_handover: &Handover) -> Result<Self, Refusal> {
-        Err(Refusal::new("NotImplementedError", "the generic boiler's controller's Rust twin is not written yet"))
-    }
-
-    fn simulate(&mut self, _step: Step, _inputs: &[f64], _outputs: &mut Outputs) -> Result<(), Refusal> {
-        Err(Refusal::new("NotImplementedError", "the generic boiler's controller's Rust twin is not written yet"))
-    }
-
-    fn save_state(&mut self) {}
-
-    fn restore_state(&mut self) {}
-
-    fn get_state(&self) -> Vec<(String, StateValue)> {
-        Vec::new()
-    }
-
-    fn set_state(&mut self, _path: &str, _value: &StateValue) -> Result<(), Refusal> {
-        Ok(())
-    }
-}
+pub use generic_boiler::GenericBoilerControllerTwin;

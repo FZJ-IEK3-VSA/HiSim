@@ -41,6 +41,19 @@ pub enum ComponentType {
 }
 
 impl ComponentType {
+    /// The participant kind a grown input's first tag names, or [`ComponentType::Other`] for a tag that is no
+    /// `ComponentType` or a member no branch compares.
+    ///
+    /// `sort_source_weights_and_components` takes `source_tags[0]` as the participant's component type. The hand-over
+    /// spells a tag `"<enum class>.<member name>"`, so a tag of another enum leaves every branch of the step
+    /// unvisited, exactly as Python's comparisons of it with `ComponentType` members do.
+    pub fn from_tag(tag: &str) -> Self {
+        match tag.strip_prefix("ComponentType.") {
+            Some(member) => Self::from_name(member),
+            None => Self::Other,
+        }
+    }
+
     /// The participant kind the hand-over names, or [`ComponentType::Other`] for one no branch compares.
     pub fn from_name(name: &str) -> Self {
         match name {
@@ -126,6 +139,9 @@ mod tests {
     /// A member the step does not compare must behave like a fuel cell, not like a consumer.
     #[test]
     fn unknown_members_take_no_branch() {
+        assert_eq!(ComponentType::from_tag("ComponentType.BATTERY"), ComponentType::Battery);
+        assert_eq!(ComponentType::from_tag("InandOutputType.ELECTRICITY_TARGET"), ComponentType::Other);
+        assert_eq!(ComponentType::from_tag("ComponentType.PV"), ComponentType::Other);
         assert_eq!(ComponentType::from_name("PV"), ComponentType::Other);
         let other = ComponentType::from_name("GAS_HEATER");
         assert!(!other.is_consumer());

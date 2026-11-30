@@ -1,14 +1,10 @@
-//! The port names and Python string repr of the energy manager's wiring refusal, mirroring `hisim/component.py`.
+//! Python's `repr` of the names and counts the energy manager's wiring refusals print, mirroring the strings
+//! `hisim/component.py` and the pairing methods of `controller_l2_energy_management_system.py` format.
 //!
-//! `distribute_available_surplus_electricity_iterative` prints the ranked inputs' `ComponentInput.fullname` and the
-//! ranked outputs' `ComponentOutput.full_name` when their lengths disagree. Both are `<object name> # <field name>`,
-//! and Python's `repr` of the list quotes every name. Nothing else of `component.py` takes part in the step: the
-//! step's input and output values are the twin's `inputs` slice and `Outputs`.
-
-/// `ComponentInput.fullname` and `ComponentOutput.full_name`: the owning component's name, `" # "`, the field name.
-pub fn full_name(component_name: &str, field_name: &str) -> String {
-    format!("{component_name} # {field_name}")
-}
+//! `ComponentInput.fullname` and `ComponentOutput.full_name` are `hisim_twin::ComponentInput`, which joins the
+//! owning component's name and a port's field name with `" # "`. What is left here is Python's `repr` of a list of
+//! strings (`f"{missing}"`, `f"{[input.fullname for input in inputs_sorted]}"`) and of a list of integers
+//! (`f"{[len(found[key]) for key in missing]}"`), so a refusal carries the same message as Python's.
 
 /// Python's `repr` of a list of strings, as the f-strings of a refusal print it.
 ///
@@ -22,6 +18,19 @@ pub fn python_names<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
             text.push_str(", ");
         }
         text.push_str(&python_string(name));
+    }
+    text.push(']');
+    text
+}
+
+/// Python's `repr` of a list of integers, as a battery-pairing refusal prints its counts.
+pub fn python_ints(counts: &[usize]) -> String {
+    let mut text = String::from("[");
+    for (index, count) in counts.iter().enumerate() {
+        if index > 0 {
+            text.push_str(", ");
+        }
+        text.push_str(&count.to_string());
     }
     text.push(']');
     text
@@ -55,14 +64,17 @@ pub fn python_string(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hisim_twin::ComponentInput;
 
     /// A refusal prints `<component> # <field>` and Python's list repr, not Rust's Debug form.
     #[test]
     fn full_names_and_python_lists_follow_python() {
-        assert_eq!(full_name("EMS", "PV"), "EMS # PV");
+        assert_eq!(ComponentInput::new("EMS", "PV").fullname, "EMS # PV",);
         assert_eq!(python_names(["EMS # PV", "EMS # HP"]), "['EMS # PV', 'EMS # HP']");
         assert_eq!(python_names([]), "[]");
         assert_eq!(python_names(["it's"]), "[\"it's\"]");
         assert_eq!(python_names(["a\\b"]), "['a\\\\b']");
+        assert_eq!(python_ints(&[]), "[]");
+        assert_eq!(python_ints(&[0, 2]), "[0, 2]");
     }
 }

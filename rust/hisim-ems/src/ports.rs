@@ -2,8 +2,8 @@
 //! the `_channel` suffix), bound to their positions in the hand-over once.
 //!
 //! Only the two static inputs and the eight static outputs are fixed. Every other port belongs to a participant or
-//! a channel the wiring grew; [`input_by_name`] and [`output_by_name`] bind such a name once, at construction, so a
-//! pass reads `port.value(inputs)` instead of looking a name up.
+//! a channel the wiring grew; [`input_by_name`] and [`output_by_name`] bind such a name once, at construction, so the
+//! wiring derivation and every later pass read `port.value(inputs)` instead of looking a name up.
 
 use hisim_twin::{Handover, InputPort, OutputPort, Refusal};
 

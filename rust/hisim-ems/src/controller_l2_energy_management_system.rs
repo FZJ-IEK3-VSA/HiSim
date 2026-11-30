@@ -1,6 +1,13 @@
-//! HiSim's `L2GenericEnergyManagementSystem` step in plain Rust, mirroring
-//! `hisim/components/controller_l2_energy_management_system.py`: `i_simulate`, `i_save_state`,
-//! `i_restore_state` and the pure functions they call.
+//! HiSim's `L2GenericEnergyManagementSystem` as a whole Rust component, in plain Rust, mirroring
+//! `hisim/components/controller_l2_energy_management_system.py`.
+//!
+//! [`EmsTwin`] is built from its interface alone: the realized `EMSConfig`, the run's simulation parameters and its
+//! ports as wired. Its constructor does what Python's `__init__` does — hold the configuration, set `state` and
+//! `previous_state` to `EMSState()`'s decision and bind the declared ports — and derives what Python's `i_simulate`
+//! derives from the grown ports at timestep 0: [`sort_source_weights_and_components`],
+//! [`pair_battery_charging_limit_inputs`] and [`pair_heat_pump_information_inputs`]. `i_prepare_simulation` is empty
+//! in Python, so it prepares nothing here. A wiring one of those three refuses is carried as a [`Refusal`] and
+//! raised where Python raises it, at the first step.
 //!
 //! One pass sums production and the two consumption channels, hands the surplus to the ranked participants in
 //! order, publishes the grid balance and total consumption, and - in an unforced pass of the
@@ -12,15 +19,22 @@
 //! `min` and `max` semantics, so the same inputs give the same bits. A ranked participant's type is a
 //! [`ComponentType`]; a type no branch knows writes no signal and leaves the surplus alone as Python does.
 
-use std::collections::HashMap;
-
 use hisim_twin::numbers::{py_float_repr, py_max, py_min};
-use hisim_twin::{Fields, Handover, InputPort, Memento, OutputPort, Outputs, Refusal, StateValue, Step, Twin};
-use serde_json::Value;
+use hisim_twin::{
+    ComponentInput, Fields, Handover, InputPort, Memento, OutputPort, Outputs, Refusal, SimulationParameters,
+    StateValue, Step, Twin,
+};
 
 use crate::component;
+use crate::dynamic_component::{
+    get_all_dynamic_outputs, get_channel_inputs, CONSUMPTION_CONTROLLED_CHANNEL, CONSUMPTION_UNCONTROLLED_CHANNEL,
+    ELECTRICITY_TARGET_TAG, HEAT_PUMP_FULL_LOAD_CHANNEL, HEAT_PUMP_MINIMUM_LOAD_CHANNEL, HEAT_PUMP_OWN_NEED_CHANNEL,
+    HOT_WATER_OWN_CHARGE_CHANNEL, MONITORED_ONLY_WEIGHT, PRODUCTION_CHANNEL, STORAGE_MAXIMUM_CHARGING_POWER_CHANNEL,
+    STORAGE_MINIMUM_CHARGING_POWER_CHANNEL,
+};
+use crate::dynamic_component::{DynamicInputPort, WiredPorts};
 use crate::loadtypes::ComponentType;
-use crate::ports::{self, EmsInputs, EmsOutputs};
+use crate::ports::{EmsInputs, EmsOutputs};
 
 /// The half-width of the band around zero surplus within which the manager keeps the previous step's decision, in W.
 pub const SURPLUS_HYSTERESIS_BAND_IN_WATT: f64 = 0.01;
@@ -40,7 +54,12 @@ hisim_twin::state_record! {
     }
 }
 
-/// The four fields of Python's `EMSConfig` the step reads, as `__init__` copies them onto the component.
+/// The four realized fields of Python's `EMSConfig` that `__init__` copies onto the component for the step.
+///
+/// The configuration's reader has decoded, resolved and validated every field before the hand-over was written, so
+/// each field is read as the type the dataclass declares: `strategy` is a string, the three offsets are floats
+/// (strict JSON writes a NaN as `null`). The component's own `__init__` checks none of them; `i_prepare_simulation`
+/// is empty.
 #[derive(Debug, Clone)]
 pub struct EmsConfig {
     /// The control strategy; only `optimize_own_consumption` distributes anything.
@@ -54,20 +73,19 @@ pub struct EmsConfig {
 }
 
 impl EmsConfig {
-    /// The configuration from the attributes, which hold what the step computes with after `__init__`.
+    /// Read the realized configuration in the dataclass's field order, each field as its declared type.
     ///
     /// # Errors
-    /// A `ValueError` refusal if the hand-over lacks one of the four fields or holds it in another type.
-    fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
-        let attributes = &handover.attributes;
+    /// A `ValueError` refusal for a missing or mistyped field.
+    pub fn from_fields(fields: &Fields) -> Result<Self, Refusal> {
         Ok(Self {
-            strategy: attributes.str("strategy")?.to_owned(),
-            building_indoor_temperature_offset_in_kelvin: attributes
-                .f64("building_indoor_temperature_offset_in_kelvin")?,
-            domestic_hot_water_storage_temperature_offset_value: attributes
-                .f64("domestic_hot_water_storage_temperature_offset_value")?,
-            space_heating_water_storage_temperature_offset_value: attributes
-                .f64("space_heating_water_storage_temperature_offset_value")?,
+            strategy: fields.str("strategy")?.to_owned(),
+            building_indoor_temperature_offset_in_kelvin: fields
+                .f64_or_nan("building_indoor_temperature_offset_in_kelvin")?,
+            domestic_hot_water_storage_temperature_offset_value: fields
+                .f64_or_nan("domestic_hot_water_storage_temperature_offset_value")?,
+            space_heating_water_storage_temperature_offset_value: fields
+                .f64_or_nan("space_heating_water_storage_temperature_offset_value")?,
         })
     }
 }
@@ -338,68 +356,114 @@ pub(crate) fn control_electricity_component_iterative(
     available
 }
 
-/// What `sort_source_weights_and_components` and the two `pair_*` methods derive at the first step, carried by the
-/// hand-over's `ems_extra` as port names: the ranked participants and their three channels.
+/// The six lists `sort_source_weights_and_components` returns at timestep 0, with the tags and source names the
+/// two pairing methods read from the same ranked inputs.
+#[derive(Debug, Clone)]
+pub struct SortedWiring {
+    /// `inputs_sorted`: the ranked participants' measured inputs.
+    pub inputs: Vec<InputPort>,
+    /// `component_types_sorted`: each ranked input's first tag as the step's participant kind.
+    pub component_types: Vec<ComponentType>,
+    /// Each ranked input's first tag with its enum class prefix, for the dispatch-output lookup.
+    pub first_tags: Vec<String>,
+    /// `outputs_sorted`: the dispatch outputs found for every weight, deduplicated by port.
+    pub outputs: Vec<OutputPort>,
+    /// `src_object_name` of every ranked input; None for an input wired to nothing.
+    pub input_sources: Vec<Option<String>>,
+    /// `production_inputs`, in summation order.
+    pub production_inputs: Vec<InputPort>,
+    /// `consumption_uncontrolled_inputs`, in summation order.
+    pub consumption_uncontrolled_inputs: Vec<InputPort>,
+    /// `consumption_ems_controlled_inputs`, in summation order.
+    pub consumption_ems_controlled_inputs: Vec<InputPort>,
+}
+
+/// What `sort_source_weights_and_components` and the two `pair_*` methods derive from the grown ports at the first
+/// step: the ranked participants, their dispatch outputs, three channels and two pairings.
 #[derive(Debug, Clone)]
 pub struct EmsWiring {
     /// The component's name, which prefixes a port's full name in a wiring refusal.
-    component_name: String,
+    pub component_name: String,
     /// The ranked participants' consumption inputs.
-    inputs: Vec<InputPort>,
+    pub inputs: Vec<InputPort>,
     /// The ranked participants' component types, by position.
-    component_types: Vec<ComponentType>,
-    /// The ranked participants' dispatch outputs, by position; may be longer than `inputs`.
-    outputs: Vec<OutputPort>,
+    pub component_types: Vec<ComponentType>,
+    /// The ranked participants' dispatch outputs, by position; may be longer or shorter than `inputs`.
+    pub outputs: Vec<OutputPort>,
     /// The component each ranked input reads from, by position; None where Python has no source name.
-    input_sources: Vec<Option<String>>,
+    pub input_sources: Vec<Option<String>>,
     /// Each ranked battery's charging limits, by position; None for a participant that is no battery.
-    battery_limits: Vec<Option<BatteryChargingLimitInputs>>,
+    pub battery_limits: Vec<Option<BatteryChargingLimitInputs>>,
     /// The production channel's inputs, in sum order.
-    production_inputs: Vec<InputPort>,
+    pub production_inputs: Vec<InputPort>,
     /// The uncontrolled consumption channel's inputs, in sum order.
-    consumption_uncontrolled_inputs: Vec<InputPort>,
+    pub consumption_uncontrolled_inputs: Vec<InputPort>,
     /// The controlled consumption channel's inputs, in sum order.
-    consumption_ems_controlled_inputs: Vec<InputPort>,
+    pub consumption_ems_controlled_inputs: Vec<InputPort>,
     /// The space-heating heat pump's information inputs; None without such a ranked heat pump.
-    heat_pump_information: Option<HeatPumpInformationInputs>,
+    pub heat_pump_information: Option<HeatPumpInformationInputs>,
 }
 
 impl EmsWiring {
-    /// Resolve every named port of the hand-over once, at construction.
+    /// Derive the wiring from a whole hand-over's ports as wired, in the order Python's first step derives it.
+    ///
+    /// A refusal of the wiring belongs to the step, not to construction: the first of the three methods to refuse is
+    /// returned beside the partly derived wiring, as [`EmsTwin`] raises it at timestep 0. Python assigns the six
+    /// lists only after `sort_source_weights_and_components` returns, and pairs the batteries before the heat pump.
     ///
     /// # Errors
-    /// A `ValueError` refusal if a list or a name is missing, or if a name is not a port of the hand-over.
-    fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
-        let extra = &handover.extra;
-        let input_names = string_list(extra, "ranked_input_names")?;
-        let type_names = string_list(extra, "ranked_component_types")?;
-        let output_names = string_list(extra, "ranked_output_names")?;
-        let input_sources = optional_string_list(extra, "ranked_input_sources")?;
-        let component_types: Vec<ComponentType> =
-            type_names.iter().map(|name| ComponentType::from_name(name)).collect();
-        let limits_by_battery = battery_limits_by_name(handover, extra)?;
-        let battery_limits = input_sources
-            .iter()
-            .map(|source| source.as_deref().and_then(|name| limits_by_battery.get(name).copied()))
-            .collect();
-        Ok(Self {
-            component_name: handover.component_name.clone(),
-            inputs: bind_inputs(handover, &input_names)?,
-            component_types,
-            outputs: bind_outputs(handover, &output_names)?,
-            input_sources,
-            battery_limits,
-            production_inputs: bind_inputs(handover, &string_list(extra, "production_input_names")?)?,
-            consumption_uncontrolled_inputs: bind_inputs(
-                handover,
-                &string_list(extra, "consumption_uncontrolled_input_names")?,
-            )?,
-            consumption_ems_controlled_inputs: bind_inputs(
-                handover,
-                &string_list(extra, "consumption_ems_controlled_input_names")?,
-            )?,
-            heat_pump_information: heat_pump_information_from_handover(handover, extra)?,
-        })
+    /// A `ValueError` refusal for a hand-over whose grown ports are not inputs and outputs of the component.
+    pub fn from_handover(handover: &Handover) -> Result<(Self, Option<Refusal>), Refusal> {
+        let wired = WiredPorts::from_handover(handover)?;
+        let sorted = match sort_source_weights_and_components(&wired) {
+            Ok(sorted) => sorted,
+            Err(refusal) => return Ok((Self::empty(&handover.component_name), Some(refusal))),
+        };
+        let mut wiring = Self::from_sorted(&handover.component_name, &sorted);
+        let limits = match pair_battery_charging_limit_inputs(&wired, &sorted) {
+            Ok(limits) => limits,
+            Err(refusal) => return Ok((wiring, Some(refusal))),
+        };
+        wiring.battery_limits = limits;
+        match pair_heat_pump_information_inputs(&wired, &sorted) {
+            Ok(information) => {
+                wiring.heat_pump_information = information;
+                Ok((wiring, None))
+            }
+            Err(refusal) => Ok((wiring, Some(refusal))),
+        }
+    }
+
+    /// Python's `__init__`: all six lists start empty and the two pairings are empty.
+    fn empty(component_name: &str) -> Self {
+        Self {
+            component_name: component_name.to_owned(),
+            inputs: Vec::new(),
+            component_types: Vec::new(),
+            outputs: Vec::new(),
+            input_sources: Vec::new(),
+            battery_limits: Vec::new(),
+            production_inputs: Vec::new(),
+            consumption_uncontrolled_inputs: Vec::new(),
+            consumption_ems_controlled_inputs: Vec::new(),
+            heat_pump_information: None,
+        }
+    }
+
+    /// `i_simulate` at timestep 0: keep the six lists sorting returned, before either pairing runs.
+    fn from_sorted(component_name: &str, sorted: &SortedWiring) -> Self {
+        Self {
+            component_name: component_name.to_owned(),
+            inputs: sorted.inputs.clone(),
+            component_types: sorted.component_types.clone(),
+            outputs: sorted.outputs.clone(),
+            input_sources: sorted.input_sources.clone(),
+            battery_limits: vec![None; sorted.inputs.len()],
+            production_inputs: sorted.production_inputs.clone(),
+            consumption_uncontrolled_inputs: sorted.consumption_uncontrolled_inputs.clone(),
+            consumption_ems_controlled_inputs: sorted.consumption_ems_controlled_inputs.clone(),
+            heat_pump_information: None,
+        }
     }
 
     /// `read_heat_pump_own_need_in_watt`: the heat pump's own need in this pass, in W; 0 without such a heat pump.
@@ -506,9 +570,9 @@ impl EmsWiring {
     /// The refusal `distribute_available_surplus_electricity_iterative` raises for too few outputs or types.
     fn too_few_outputs_refusal(&self) -> Refusal {
         let inputs: Vec<String> =
-            self.inputs.iter().map(|port| component::full_name(&self.component_name, port.name)).collect();
+            self.inputs.iter().map(|port| ComponentInput::new(&self.component_name, port.name).fullname).collect();
         let outputs: Vec<String> =
-            self.outputs.iter().map(|port| component::full_name(&self.component_name, port.name)).collect();
+            self.outputs.iter().map(|port| ComponentInput::new(&self.component_name, port.name).fullname).collect();
         Refusal::value_error(format!(
             concat!(
                 "Lengths of inputs, component types, and outputs must match. Got {}, {}, and {}.",
@@ -526,13 +590,227 @@ impl EmsWiring {
     }
 }
 
+/// `L2GenericEnergyManagementSystem.sort_source_weights_and_components`: rank the participants and read the three
+/// channels, from the grown ports alone.
+///
+/// An input of the monitored-only weight is no participant. A participant's kind is its first tag; the dispatch
+/// outputs are looked up by that tag, `ELECTRICITY_TARGET` and the participant's weight, and deduplicated by port as
+/// `OrderedDict.fromkeys` does. The channels are the class's declared tag sets, queried in summation order.
+///
+/// # Errors
+/// An `IndexError` refusal for a grown input with no tags, where Python indexes `source_tags[0]`, and a
+/// `ChannelDeclarationError` for a channel the class declares none of.
+pub fn sort_source_weights_and_components(wired: &WiredPorts<'_>) -> Result<SortedWiring, Refusal> {
+    let ranked: Vec<DynamicInputPort<'_>> =
+        wired.inputs.iter().copied().filter(|element| element.entry.weight != MONITORED_ONLY_WEIGHT).collect();
+    let first_tags = ranked
+        .iter()
+        .map(|element| {
+            element.entry.tags.first().cloned().ok_or_else(|| Refusal::new("IndexError", "list index out of range"))
+        })
+        .collect::<Result<Vec<String>, Refusal>>()?;
+    let mut sortindex: Vec<usize> = (0..ranked.len()).collect();
+    sortindex.sort_by_key(|&index| ranked[index].entry.weight);
+    let inputs: Vec<InputPort> = sortindex.iter().map(|&index| ranked[index].port).collect();
+    let tags: Vec<String> = sortindex.iter().map(|&index| first_tags[index].clone()).collect();
+    let component_types: Vec<ComponentType> = tags.iter().map(|tag| ComponentType::from_tag(tag)).collect();
+    let input_sources: Vec<Option<String>> =
+        sortindex.iter().map(|&index| wired.source_name(&ranked[index]).map(str::to_owned)).collect();
+    let mut outputs: Vec<OutputPort> = Vec::new();
+    for (position, &index) in sortindex.iter().enumerate() {
+        let found = get_all_dynamic_outputs(
+            wired,
+            &[tags[position].as_str(), ELECTRICITY_TARGET_TAG],
+            ranked[index].entry.weight,
+        );
+        for element in found {
+            // Python's `if output is not None` cannot fail: the lookup returns ports, never None. Its dedup is by
+            // port identity, which a bound output's position in `output_names` gives here.
+            if !outputs.contains(&element.port) {
+                outputs.push(element.port);
+            }
+        }
+    }
+    Ok(SortedWiring {
+        inputs,
+        component_types,
+        first_tags: tags,
+        outputs,
+        input_sources,
+        production_inputs: channel_ports(wired, PRODUCTION_CHANNEL)?,
+        consumption_uncontrolled_inputs: channel_ports(wired, CONSUMPTION_UNCONTROLLED_CHANNEL)?,
+        consumption_ems_controlled_inputs: channel_ports(wired, CONSUMPTION_CONTROLLED_CHANNEL)?,
+    })
+}
+
+/// `get_channel_inputs`, reduced to the bound ports the step sums.
+///
+/// # Errors
+/// A `ChannelDeclarationError` refusal if the class declares no channel of that key.
+fn channel_ports(wired: &WiredPorts<'_>, key: &str) -> Result<Vec<InputPort>, Refusal> {
+    Ok(get_channel_inputs(wired, key)?.iter().map(|element| element.port).collect())
+}
+
+/// The inputs of one channel whose source component is the named battery.
+fn inputs_from_battery<'a>(
+    wired: &WiredPorts<'a>,
+    channel: &[DynamicInputPort<'a>],
+    battery_name: Option<&str>,
+) -> Vec<DynamicInputPort<'a>> {
+    channel.iter().copied().filter(|element| wired.source_name(element) == battery_name).collect()
+}
+
+/// `L2GenericEnergyManagementSystem.pair_battery_charging_limit_inputs`: each ranked battery's two limits.
+///
+/// A limit input belongs to a battery when it comes from the same component. Python requires exactly one input on
+/// each of its two channels per ranked battery and refuses a missing or doubled one, or a battery without a source
+/// name.
+///
+/// # Errors
+/// A `ValueError` refusal naming the battery, the channels that are missing or doubled and their counts.
+pub fn pair_battery_charging_limit_inputs(
+    wired: &WiredPorts<'_>,
+    sorted: &SortedWiring,
+) -> Result<Vec<Option<BatteryChargingLimitInputs>>, Refusal> {
+    let keys = [STORAGE_MAXIMUM_CHARGING_POWER_CHANNEL, STORAGE_MINIMUM_CHARGING_POWER_CHANNEL];
+    let channels = keys
+        .iter()
+        .map(|key| get_channel_inputs(wired, key))
+        .collect::<Result<Vec<Vec<DynamicInputPort<'_>>>, Refusal>>()?;
+    let mut limits = vec![None; sorted.inputs.len()];
+    for (index, component_type) in sorted.component_types.iter().enumerate() {
+        if !component_type.is_battery() {
+            continue;
+        }
+        let battery_name = sorted.input_sources[index].clone();
+        let found: Vec<Vec<DynamicInputPort<'_>>> =
+            channels.iter().map(|channel| inputs_from_battery(wired, channel, battery_name.as_deref())).collect();
+        let missing: Vec<usize> = (0..keys.len()).filter(|channel| found[*channel].len() != 1).collect();
+        if !missing.is_empty() || battery_name.is_none() {
+            let missing_keys: Vec<&str> = missing.iter().map(|&channel| keys[channel]).collect();
+            let counts: Vec<usize> = missing.iter().map(|&channel| found[channel].len()).collect();
+            return Err(battery_pairing_refusal(wired.component_name, battery_name.as_deref(), &missing_keys, &counts));
+        }
+        limits[index] = Some(BatteryChargingLimitInputs {
+            maximum_charging_power_in_watt: found[0][0].port,
+            minimum_charging_power_in_watt: found[1][0].port,
+        });
+    }
+    Ok(limits)
+}
+
+/// The `ValueError` of `pair_battery_charging_limit_inputs`, with Python's list and `None` spellings.
+fn battery_pairing_refusal(
+    component_name: &str,
+    battery_name: Option<&str>,
+    missing: &[&str],
+    counts: &[usize],
+) -> Refusal {
+    Refusal::value_error(format!(
+        "{component_name}: the battery '{}' needs exactly one input on each of the channels {}, got {}. Wire its \
+         MaximumChargingPowerInWatt and MinimumChargingPowerInWatt to the energy manager: the manager computes the \
+         battery's share of a surplus from them.",
+        battery_name.unwrap_or("None"),
+        component::python_names(missing.iter().copied()),
+        component::python_ints(counts),
+    ))
+}
+
+/// The ranked inputs of one component type, in rank order.
+fn ranked_of_type(sorted: &SortedWiring, component_type: ComponentType) -> Vec<InputPort> {
+    sorted
+        .inputs
+        .iter()
+        .zip(&sorted.component_types)
+        .filter(|(_, kind)| **kind == component_type)
+        .map(|(port, _)| *port)
+        .collect()
+}
+
+/// `L2GenericEnergyManagementSystem.pair_heat_pump_information_inputs`: PV mode's information inputs, or None
+/// without a ranked space-heating heat pump.
+///
+/// A ranked space-heating heat pump needs one input on each of its three information channels; a ranked hot-water
+/// heat pump beside it needs its controller's own-charge signal and gives the own need its hot-water draw.
+///
+/// # Errors
+/// A `ValueError` refusal for more than one space-heating or hot-water heat pump, for a missing or doubled
+/// information channel, or for an own-charge signal without a hot-water heat pump.
+pub fn pair_heat_pump_information_inputs(
+    wired: &WiredPorts<'_>,
+    sorted: &SortedWiring,
+) -> Result<Option<HeatPumpInformationInputs>, Refusal> {
+    let space_heating = ranked_of_type(sorted, ComponentType::HeatPumpBuilding);
+    let hot_water = ranked_of_type(sorted, ComponentType::HeatPumpDhw);
+    let own_charge = get_channel_inputs(wired, HOT_WATER_OWN_CHARGE_CHANNEL)?;
+    if space_heating.is_empty() {
+        return Ok(None);
+    }
+    let keys = [HEAT_PUMP_FULL_LOAD_CHANNEL, HEAT_PUMP_MINIMUM_LOAD_CHANNEL, HEAT_PUMP_OWN_NEED_CHANNEL];
+    let found = keys
+        .iter()
+        .map(|key| get_channel_inputs(wired, key))
+        .collect::<Result<Vec<Vec<DynamicInputPort<'_>>>, Refusal>>()?;
+    let missing: Vec<&str> = keys
+        .iter()
+        .enumerate()
+        .filter(|(channel, _)| found[*channel].len() != 1)
+        .map(|(channel, _)| keys[channel])
+        .collect();
+    let expected_own_charge_count = if hot_water.is_empty() { 0 } else { 1 };
+    if space_heating.len() > 1
+        || hot_water.len() > 1
+        || !missing.is_empty()
+        || own_charge.len() != expected_own_charge_count
+    {
+        return Err(heat_pump_information_refusal(
+            wired.component_name,
+            space_heating.len(),
+            hot_water.len(),
+            &missing,
+            expected_own_charge_count,
+            own_charge.len(),
+        ));
+    }
+    Ok(Some(HeatPumpInformationInputs {
+        full_load_electrical_power_in_watt: found[0][0].port,
+        minimum_load_electrical_power_in_watt: found[1][0].port,
+        own_need_electrical_power_in_watt: found[2][0].port,
+        hot_water_charge_is_own_need: own_charge.first().map(|element| element.port),
+        hot_water_draw_in_watt: hot_water.first().copied(),
+    }))
+}
+
+/// The `ValueError` of `pair_heat_pump_information_inputs`, with Python's spelling of the channel keys.
+fn heat_pump_information_refusal(
+    component_name: &str,
+    space_heating_count: usize,
+    hot_water_count: usize,
+    missing: &[&str],
+    expected_own_charge_count: usize,
+    own_charge_count: usize,
+) -> Refusal {
+    let keys = [HEAT_PUMP_FULL_LOAD_CHANNEL, HEAT_PUMP_MINIMUM_LOAD_CHANNEL, HEAT_PUMP_OWN_NEED_CHANNEL];
+    Refusal::value_error(format!(
+        "{component_name}: PV mode needs one ranked space-heating heat pump ({space_heating_count} found), at most \
+         one hot-water heat pump ({hot_water_count} found), exactly one input on each of the channels {} (missing or \
+         doubled: {}) and {expected_own_charge_count} on '{}' ({own_charge_count} found). Wire the heat pump's \
+         ElectricalPowerAtFullLoadSpaceHeatingInWatt and ElectricalPowerAtMinimumLoadSpaceHeatingInWatt, its \
+         space-heating controller's OwnNeedElectricalPowerInWatt and, with hot water, its hot-water controller's \
+         ChargesWithoutRaise to the energy manager: it decides the raise from them.",
+        component::python_names(keys),
+        component::python_names(missing.iter().copied()),
+        HOT_WATER_OWN_CHARGE_CHANNEL,
+    ))
+}
+
 /// The energy manager's step: what `i_simulate`, `i_save_state` and `i_restore_state` read and write.
 #[derive(Debug, Clone)]
 pub struct EmsTwin {
     /// The four configuration fields the step reads.
-    config: EmsConfig,
-    /// The ranked participants and channels, resolved from the hand-over by name.
-    wiring: EmsWiring,
+    pub config: EmsConfig,
+    /// The ranked participants and channels, derived from the ports as wired.
+    pub wiring: EmsWiring,
     /// The refusal the first step raises for a wiring the ranking or pairing rejects; None for a good wiring.
     wiring_refusal: Option<Refusal>,
     /// The decision at the end of the step and the one saved at its start; only the saved one is read.
@@ -541,9 +819,18 @@ pub struct EmsTwin {
     inputs: EmsInputs,
     /// The eight static outputs.
     outputs: EmsOutputs,
+    /// The run's simulation parameters `__init__` holds; the step reads none of them.
+    parameters: SimulationParameters,
 }
 
 impl EmsTwin {
+    /// The run's simulation parameters a whole component is built with.
+    pub fn simulation_parameters(&self) -> &SimulationParameters {
+        &self.parameters
+    }
+
+    /// `i_prepare_simulation`: Python's method is empty, so a whole component prepares nothing after construction.
+    fn i_prepare_simulation(&self) {}
     /// `decide_raise`: the decision of one unforced pass and the heat pump's power target, in W.
     ///
     /// # Errors
@@ -613,14 +900,20 @@ impl EmsTwin {
 
 impl Twin for EmsTwin {
     fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
-        Ok(Self {
-            config: EmsConfig::from_handover(handover)?,
-            wiring: EmsWiring::from_handover(handover)?,
-            wiring_refusal: wiring_refusal_from_handover(handover)?,
-            state: Memento::from_attributes(handover)?,
+        let parameters = handover.parameters()?.clone();
+        let config = EmsConfig::from_fields(&handover.config)?;
+        let (wiring, wiring_refusal) = EmsWiring::from_handover(handover)?;
+        let twin = Self {
+            config,
+            wiring,
+            wiring_refusal,
+            state: Memento::from_initial_state(EmsState { set_temperatures_are_raised: false }),
             inputs: EmsInputs::bind(handover)?,
             outputs: EmsOutputs::bind(handover)?,
-        })
+            parameters,
+        };
+        twin.i_prepare_simulation();
+        Ok(twin)
     }
 
     fn simulate(&mut self, step: Step, inputs: &[f64], outputs: &mut Outputs) -> Result<(), Refusal> {
@@ -682,149 +975,4 @@ impl Twin for EmsTwin {
         self.state.set(path, value)?;
         Ok(())
     }
-}
-
-/// The refusal of `sort_source_weights_and_components` or a `pair_*` method at timestep 0, by Python class and
-/// message.
-///
-/// # Errors
-/// A `ValueError` refusal if the hand-over's value is neither a string nor null, or names no exception class.
-fn wiring_refusal_from_handover(handover: &Handover) -> Result<Option<Refusal>, Refusal> {
-    let Some(text) = optional_string(&handover.extra, "wiring_refusal")? else {
-        return Ok(None);
-    };
-    let (class_name, message) = text.split_once(": ").ok_or_else(|| {
-        Refusal::value_error(format!("The hand-over's wiring_refusal names no Python exception class: {text}."))
-    })?;
-    Ok(Some(Refusal::new(class_name, message)))
-}
-
-/// A list of port names from the hand-over's extra.
-///
-/// # Errors
-/// A `ValueError` refusal if the key is missing, is not a list, or holds anything but strings.
-fn string_list(extra: &Fields, key: &str) -> Result<Vec<String>, Refusal> {
-    let value = extra.value(key)?;
-    let list = value.as_array().ok_or_else(|| wrong_type(key, "a list of names", value))?;
-    list.iter()
-        .map(|item| item.as_str().map(str::to_owned).ok_or_else(|| wrong_type(key, "a list of names", item)))
-        .collect()
-}
-
-/// A list of optional source names: Python's `src_object_name` may be None.
-///
-/// # Errors
-/// A `ValueError` refusal if the key is missing, is not a list, or holds anything but strings and nulls.
-fn optional_string_list(extra: &Fields, key: &str) -> Result<Vec<Option<String>>, Refusal> {
-    let value = extra.value(key)?;
-    let list = value.as_array().ok_or_else(|| wrong_type(key, "a list of names or nulls", value))?;
-    list.iter()
-        .map(|item| match item {
-            Value::Null => Ok(None),
-            item => item
-                .as_str()
-                .map(|name| Some(name.to_owned()))
-                .ok_or_else(|| wrong_type(key, "a list of names or nulls", item)),
-        })
-        .collect()
-}
-
-/// A string the hand-over may leave null, such as a refusal or an optional heat-pump input name.
-///
-/// # Errors
-/// A `ValueError` refusal if the key is missing or holds neither a string nor null.
-fn optional_string(fields: &Fields, key: &str) -> Result<Option<String>, Refusal> {
-    match fields.value(key)? {
-        Value::Null => Ok(None),
-        value => {
-            value.as_str().map(|name| Some(name.to_owned())).ok_or_else(|| wrong_type(key, "a name or null", value))
-        }
-    }
-}
-
-/// An object the hand-over may leave null, such as `heat_pump_information`.
-///
-/// # Errors
-/// A `ValueError` refusal if the key is missing or holds neither an object nor null.
-fn optional_fields(fields: &Fields, key: &str) -> Result<Option<Fields>, Refusal> {
-    if fields.value(key)?.is_null() {
-        Ok(None)
-    } else {
-        Ok(Some(fields.fields(key)?))
-    }
-}
-
-/// A port the hand-over may leave null, such as the hot-water charge's own-need flag.
-///
-/// # Errors
-/// A `ValueError` refusal if the key is missing, has the wrong type, or names no input of the hand-over.
-fn optional_input(handover: &Handover, fields: &Fields, key: &str) -> Result<Option<InputPort>, Refusal> {
-    match optional_string(fields, key)? {
-        Some(name) => Ok(Some(ports::input_by_name(handover, &name)?)),
-        None => Ok(None),
-    }
-}
-
-/// Every ranked battery's charging-limit inputs, by the battery's component name.
-///
-/// # Errors
-/// A `ValueError` refusal if the map or one of its names is missing, or a name is not an input of the hand-over.
-fn battery_limits_by_name(
-    handover: &Handover,
-    extra: &Fields,
-) -> Result<HashMap<String, BatteryChargingLimitInputs>, Refusal> {
-    let by_name = extra.fields("battery_charging_limit_input_names")?;
-    let mut limits = HashMap::new();
-    for (battery, _) in by_name.entries() {
-        let pair = by_name.fields(battery)?;
-        limits.insert(
-            battery.clone(),
-            BatteryChargingLimitInputs {
-                maximum_charging_power_in_watt: ports::input_by_name(handover, pair.str("maximum")?)?,
-                minimum_charging_power_in_watt: ports::input_by_name(handover, pair.str("minimum")?)?,
-            },
-        );
-    }
-    Ok(limits)
-}
-
-/// The space-heating heat pump's information inputs, or None without such a ranked heat pump.
-///
-/// # Errors
-/// A `ValueError` refusal if a name is missing or is not an input of the hand-over.
-fn heat_pump_information_from_handover(
-    handover: &Handover,
-    extra: &Fields,
-) -> Result<Option<HeatPumpInformationInputs>, Refusal> {
-    let Some(information) = optional_fields(extra, "heat_pump_information")? else {
-        return Ok(None);
-    };
-    Ok(Some(HeatPumpInformationInputs {
-        full_load_electrical_power_in_watt: ports::input_by_name(handover, information.str("full_load")?)?,
-        minimum_load_electrical_power_in_watt: ports::input_by_name(handover, information.str("minimum_load")?)?,
-        own_need_electrical_power_in_watt: ports::input_by_name(handover, information.str("own_need")?)?,
-        hot_water_charge_is_own_need: optional_input(handover, &information, "hot_water_charge_is_own_need")?,
-        hot_water_draw_in_watt: optional_input(handover, &information, "hot_water_draw")?,
-    }))
-}
-
-/// Bind a list of named inputs to their positions, once.
-///
-/// # Errors
-/// A `ValueError` refusal for the first name the hand-over does not declare as an input.
-fn bind_inputs(handover: &Handover, names: &[String]) -> Result<Vec<InputPort>, Refusal> {
-    names.iter().map(|name| ports::input_by_name(handover, name)).collect()
-}
-
-/// Bind a list of named outputs to their positions, once.
-///
-/// # Errors
-/// A `ValueError` refusal for the first name the hand-over does not declare as an output.
-fn bind_outputs(handover: &Handover, names: &[String]) -> Result<Vec<OutputPort>, Refusal> {
-    names.iter().map(|name| ports::output_by_name(handover, name)).collect()
-}
-
-/// The refusal for a hand-over value of the wrong JSON type.
-fn wrong_type(key: &str, expected: &str, value: &Value) -> Refusal {
-    Refusal::value_error(format!("The hand-over's {key} should be {expected}, got {value}."))
 }

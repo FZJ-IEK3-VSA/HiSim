@@ -48,7 +48,7 @@ class ControllerPass:
 
     @staticmethod
     def controller(seconds_per_timestep: int) -> Tuple[MoreAdvancedHeatPumpHPLibControllerDHW, object, Dict[str, object]]:
-        """Return the standard controller (40/60 °C, charge end 2 K, 15 / 15 min) at a step length, wired to fakes."""
+        """Return the standard hot-water controller at a step length, wired to fakes: 40/60 °C, charge end 2 K, 15 / 15 min."""
         controller = MoreAdvancedHeatPumpHPLibControllerDHW(
             my_simulation_parameters=Parameters.one_day(seconds_per_timestep),
             config=MoreAdvancedHeatPumpHPLibControllerDHWConfig.preset_standard("HeatPumpControllerDHW"),

@@ -70,13 +70,10 @@ class ResolutionRuns:
     #: Relative tolerance of the heat drawn at the tap, at every compared resolution.
     TAP_HEAT_RELATIVE_TOLERANCE: float = 0.01
 
-    #: Strict expected failures, by twin and resolution, each with its reason. With outlet control the heat pump's
-    #: twin draws 235.86 kWh at the tap at 3600 s against 238.42 kWh at 60 s (-1.08 %, measured 2026-11-28): the
-    #: hot-water charge still runs whole steps above 600 s. The part-load fraction of the hot-water charge (bead
-    #: hisim-heat-pump-model-rework-fpqz.9) brings it within 1 % and removes the entry.
-    EXPECTED_FAILURES: ClassVar[Dict[Tuple[str, int], str]] = {
-        ("household_heatpump_building_sizer", 3600): "tap heat -1.08 % at 3600 s: the hot-water charge runs whole steps (fpqz.9)",
-    }
+    #: Strict expected failures, by twin and resolution, each with its reason. The heat pump twin's 3600 s tap heat
+    #: missed the 1 % with outlet control while the hot-water charge ran whole steps above 600 s (-1.08 %, measured
+    #: 2026-11-28); the part-load fraction of the charge (bead hisim-heat-pump-model-rework-fpqz.9) brings it within.
+    EXPECTED_FAILURES: ClassVar[Dict[Tuple[str, int], str]] = {}
 
     #: The sums already computed in this test process, by twin and resolution.
     computed: ClassVar[Dict[Tuple[str, int], Dict[str, float]]] = {}

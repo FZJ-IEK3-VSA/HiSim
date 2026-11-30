@@ -9,18 +9,30 @@
 //! [`lpg_local_time`] (`hisim/components/lpg_local_time.py`). The occupancy's JSON reader is
 //! `minute_profile_json`, a private module of the reading the Python component does with `json.load`.
 //!
-//! The PyO3 wrapper `hisim_rust_cache` (`rust/python/hisim-rust-cache`) calls the four functions
+//! The crate also computes the keys a run without Python finds those entries by (D19 of the engine spec):
+//! [`keys`] (`hisim/caching/keys.py`), [`local`] (`hisim/caching/local.py`'s `hash_of`),
+//! [`producer_manifest`] (`hisim/rust_engine/producer_manifest.py`, embedded by `build.rs`),
+//! [`python_json`] (Python's `json` encoding) and the occupancy's key in
+//! [`loadprofilegenerator_utsp_connector`] (`hisim/components/loadprofilegenerator_utsp_connector.py`).
+//! The PyO3 wrapper `hisim_rust_cache` (`rust/python/hisim-rust-cache`) calls the nine functions
 //! re-exported here. A failure is a `hisim_twin::Refusal` named for the Python exception class.
 
 pub mod cache_readers;
 pub mod csv;
+pub mod keys;
 pub mod loadprofilegenerator_utsp_connector;
+pub mod local;
 pub mod lpg_local_time;
 mod minute_profile_json;
+pub mod producer_manifest;
+mod python_json;
 pub mod window_offset;
 
 pub use cache_readers::{pv_series, solar_gains, weather_series};
-pub use loadprofilegenerator_utsp_connector::occupancy_series;
+pub use keys::{canonical_json, producer_key};
+pub use loadprofilegenerator_utsp_connector::{lpg_minute_profile_key, occupancy_series};
+pub use producer_manifest::producer_manifest;
+pub use python_json::legacy_json;
 
 /// A unique file in the temporary directory for a unit test's CSV text.
 #[cfg(test)]

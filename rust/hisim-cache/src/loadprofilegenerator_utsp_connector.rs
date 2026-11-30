@@ -12,8 +12,11 @@ use std::collections::BTreeMap;
 
 use hisim_twin::Refusal;
 
+use crate::local::hash_of;
 use crate::lpg_local_time::{first_label_in_year, window_in_standard_time, SECONDS_PER_MINUTE};
 use crate::minute_profile_json::{read_cached_minute_profiles, MinuteProfile, NumberSeries};
+use crate::producer_manifest;
+use crate::python_json::legacy_json_text;
 use crate::window_offset::{parse_time, NaiveTimestamp, Window};
 
 /// `UtspLpgConnector.BODY_HEAT_PER_PERSON_IN_WATT`: awake and asleep, in W.
@@ -50,6 +53,14 @@ const OVERFLOW_ERROR: &str = "OverflowError";
 const I64_MIN_AS_FLOAT: f64 = -9_223_372_036_854_775_808.0;
 /// One past the largest `i64`, as a float: `i64::MAX as f64` rounds up to this power of two.
 const I64_MAX_PLUS_ONE_AS_FLOAT: f64 = 9_223_372_036_854_775_808.0;
+/// `UtspLpgConnector.MINUTE_PROFILE_CACHE_CONTENT`: what a minute-profile cache entry holds.
+const MINUTE_PROFILE_CACHE_CONTENT: &str = "lpg_minute_profiles";
+/// `UtspLpgConnector.MINUTE_PROFILE_CACHE_VERSION`: the version in a minute-profile entry's key.
+const MINUTE_PROFILE_CACHE_VERSION: i64 = 2;
+/// `datetime.MINYEAR`: the first year `SimulationParameters.full_year` can ask the generator for.
+const PYTHON_MIN_YEAR: i64 = 1;
+/// `datetime.MAX_YEAR`: the last year `lpg_request_days` can name as the next 1 January.
+const PYTHON_MAX_YEAR: i64 = 9999;
 
 /// One Python number, whose kind matters to `+`, `sum`, `/` and `int()`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -649,6 +660,51 @@ pub fn occupancy_series(
     Ok(value_dict.summed())
 }
 
+/// `tests/rust_references/cache_keys.py::lpg_minute_profile_key`: an occupancy's legacy key material and digest.
+///
+/// `UtspLpgConnector.minute_profile_key_material` puts the key view's `to_json` first, then what the
+/// entry holds, its version and the calendar year the LoadProfileGenerator is asked for;
+/// `CacheEntryMetadata.hash_of` names the entry's file. The view arrives as JSON text with its keys in
+/// the dataclass's order, as `UtspLpgConnectorConfig.cache_key_view().to_json()` writes them.
+///
+/// # Errors
+/// A `ValueError` naming `HISIM_PRODUCER_MANIFEST` when the module was built without one, for a view
+/// that is not exactly one JSON value, or for a year Python's `datetime.date` cannot name.
+pub fn lpg_minute_profile_key(view_text: &str, year: i64) -> Result<(String, String), Refusal> {
+    producer_manifest::manifest()?;
+    minute_profile_key_material(view_text, year)
+}
+
+/// `UtspLpgConnector.minute_profile_key_material` and the digest of `CacheEntryMetadata.hash_of`.
+fn minute_profile_key_material(view_text: &str, year: i64) -> Result<(String, String), Refusal> {
+    let legacy_json = legacy_json_text(view_text)?;
+    let (first_day, last_day) = lpg_request_days(year)?;
+    let material = format!(
+        "{legacy_json}:{MINUTE_PROFILE_CACHE_CONTENT}:version={MINUTE_PROFILE_CACHE_VERSION}:lpg_request={first_day}..{last_day}"
+    );
+    let digest = hash_of(&material);
+    Ok((material, digest))
+}
+
+/// `UtspLpgConnector.lpg_request_days`: 1 January of the run's year through 1 January of the next.
+///
+/// `datetime.date(...).strftime(cls.LPG_DATE_FORMAT)` does not zero-pad a year below 1000; a year
+/// without a valid following 1 January is refused, as Python's `datetime.date` would be.
+fn lpg_request_days(year: i64) -> Result<(String, String), Refusal> {
+    let next_year = year.checked_add(1).ok_or_else(|| year_refusal(year))?;
+    if year < PYTHON_MIN_YEAR || next_year > PYTHON_MAX_YEAR {
+        return Err(year_refusal(year));
+    }
+    Ok((format!("{year}-01-01"), format!("{next_year}-01-01")))
+}
+
+/// The `ValueError` of a year outside Python's `datetime.date` calendar.
+fn year_refusal(year: i64) -> Refusal {
+    Refusal::value_error(format!(
+        "The run's year {year} is not a Python calendar year whose next 1 January can be requested."
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -728,6 +784,57 @@ mod tests {
         assert_eq!(series.len(), OCCUPANCY_ATTRIBUTES.len());
         for name in OCCUPANCY_ATTRIBUTES {
             assert!(series[name].is_empty(), "{name} is empty");
+        }
+    }
+}
+
+#[cfg(test)]
+mod key_tests {
+    //! `UtspLpgConnector.minute_profile_key_material`, checked against Python for three run years.
+
+    use super::*;
+
+    /// The key view a Python run writes, re-indented as the harness gives it to the Rust module.
+    const VIEW: &str = "{\n  \"name\": \"UTSPConnector\",\n  \"guid\": \"\"\n}";
+
+    /// The material is the `to_json` view, the content, version and whole calendar year; its digest names the entry.
+    #[test]
+    fn an_occupancy_key_follows_the_run_year() {
+        let cases: [(i64, &str); 3] = [
+            (2019, "9d7e160c120e524fec655bacc2ed03b02a4c6f0b478e0777770886a16a2953f2"),
+            (2021, "f9b7ded53fb85c5a5b61806d444d200fb84e981510b8b77bf38ddd4c8b548733"),
+            (2024, "40aac908ab3727b5b0d1e9f3ff56c00bf514d0b5bbfadaf0f0f1c43cce9f5877"),
+        ];
+        for (year, digest) in cases {
+            let (material, found) = minute_profile_key_material(VIEW, year).expect("the view and year are valid");
+            assert_eq!(
+                material,
+                format!(
+                    "{{\"name\": \"UTSPConnector\", \"guid\": \"\"}}:lpg_minute_profiles:version=2:lpg_request={year}-01-01..{}-01-01",
+                    year + 1
+                )
+            );
+            assert_eq!(found, digest);
+        }
+    }
+
+    /// A year whose next 1 January is outside `datetime.date` is a `ValueError` naming the year.
+    #[test]
+    fn a_year_outside_python_calendar_is_refused() {
+        for year in [0, 9999, i64::MAX] {
+            let refusal = minute_profile_key_material(VIEW, year).expect_err("Python cannot name the next year");
+            assert_eq!(refusal.class_name, "ValueError");
+            assert!(refusal.message.contains(&year.to_string()), "{}", refusal.message);
+        }
+    }
+
+    /// A key view that is not exactly one JSON value is a `ValueError` before a digest is computed.
+    #[test]
+    fn a_key_view_without_one_json_value_is_refused() {
+        for view in ["{", "{} x"] {
+            let refusal = minute_profile_key_material(view, 2021).expect_err("the view is not one JSON value");
+            assert_eq!(refusal.class_name, "ValueError", "{view}");
+            assert!(refusal.message.contains("not one value"), "{}", refusal.message);
         }
     }
 }

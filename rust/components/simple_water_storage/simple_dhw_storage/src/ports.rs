@@ -112,26 +112,40 @@ mod tests {
     /// A recorded whole hand-over of this component, with an unheated-cellar tank.
     const EXAMPLE: &str = include_str!("../tests/handover_example.json");
 
-    /// Reading the wrong one of the three temperature inputs would change every standby loss of a run.
+    /// Catches a mapping that reads the wrong one of the three temperature inputs: each location's name must
+    /// pick its own port, at its own position, and no two names may pick the same port.
     #[test]
     fn the_named_surrounding_temperature_input_is_the_one_its_location_picks() {
         let handover = Handover::parse(EXAMPLE).expect("parses");
         let inputs = DhwStorageInputs::bind(&handover).expect("binds");
-        let picked =
-            inputs.surrounding_temperature_input("UnheatedCellarTemperatureInCelsius").expect("the cellar input");
-        assert_eq!(picked.name, "UnheatedCellarTemperatureInCelsius");
-        let mut values = vec![0.0; handover.input_names.len()];
-        values[handover.input_names.iter().position(|name| name == picked.name).expect("declared")] = 8.5;
-        assert_eq!(picked.value(&values), 8.5);
-        assert_ne!(picked.name, inputs.indoor_air_temperature_in_celsius.name);
+        let mut positions = Vec::new();
+        for (name, temperature) in [
+            ("IndoorAirTemperatureInCelsius", 22.0),
+            ("UnheatedCellarTemperatureInCelsius", 8.5),
+            ("OutsideAirTemperatureInCelsius", -3.5),
+        ] {
+            let picked = inputs.surrounding_temperature_input(name).expect("a declared input");
+            assert_eq!(picked.name, name);
+            let position = handover.input_names.iter().position(|candidate| candidate == name).expect("declared");
+            let mut values = vec![0.0; handover.input_names.len()];
+            values[position] = temperature;
+            assert_eq!(picked.value(&values), temperature, "{name}");
+            positions.push(position);
+        }
+        assert_eq!(positions.len(), 3);
+        assert_ne!(positions[0], positions[1]);
+        assert_ne!(positions[1], positions[2]);
+        assert_ne!(positions[0], positions[2]);
     }
 
-    /// An input name the tank does not declare must fail at construction, not stand in as 0.0.
+    /// Catches an input name the tank does not declare standing in as 0.0 instead of being refused at
+    /// construction with Python's class and the name a caller must correct.
     #[test]
     fn an_unknown_surrounding_temperature_input_is_refused() {
         let handover = Handover::parse(EXAMPLE).expect("parses");
         let inputs = DhwStorageInputs::bind(&handover).expect("binds");
         let error = inputs.surrounding_temperature_input("RoomTemperature").expect_err("not declared");
+        assert_eq!(error.class_name, "ValueError");
         assert!(error.message.contains("RoomTemperature"), "{error}");
     }
 }

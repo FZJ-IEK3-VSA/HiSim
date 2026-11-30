@@ -46,7 +46,9 @@ impl InstallationLocation {
 mod tests {
     use super::*;
 
-    /// A location read as another one would send the standby heat to the wrong output and read the wrong temperature.
+    /// Catches a location read as another one (the standby heat would go to the wrong output and the wrong
+    /// surrounding temperature would be read), a spelling Python's decoder accepts that the mirror does not, or
+    /// an unknown spelling silently accepted as one of the three.
     #[test]
     fn the_three_locations_keep_their_names_and_their_heat_destination() {
         for (name, want) in [
@@ -57,10 +59,15 @@ mod tests {
             ("outdoors", InstallationLocation::Outdoors),
             ("OUTDOORS", InstallationLocation::Outdoors),
         ] {
-            assert_eq!(InstallationLocation::from_wire(name).expect("a location"), want, "{name}");
+            let location = InstallationLocation::from_wire(name).expect("a location");
+            assert_eq!(location, want, "{name}");
+            assert_eq!(location.python_value(), name.to_lowercase(), "{name}");
         }
         assert!(InstallationLocation::HeatedZone.releases_into_heated_zone());
         assert!(!InstallationLocation::UnheatedSpace.releases_into_heated_zone());
         assert!(!InstallationLocation::Outdoors.releases_into_heated_zone());
+        for unknown in ["", "HEATED", "heated zone"] {
+            assert_eq!(InstallationLocation::from_wire(unknown), None, "{unknown:?} names no member");
+        }
     }
 }

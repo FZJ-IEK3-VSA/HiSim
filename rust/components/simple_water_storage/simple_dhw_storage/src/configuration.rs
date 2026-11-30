@@ -18,11 +18,13 @@ pub const TEMPERATURE_DIFFERENCE_HOT: f64 = 5.0;
 mod tests {
     use super::*;
 
-    /// `SimpleDHWStorage.build` writes the tap temperature as the demand minus the approach difference; the three
-    /// constants are the integers of `HouseholdWarmWaterDemandConfig`, not the tank's configuration.
+    /// Catches a constant that stops naming `HouseholdWarmWaterDemandConfig`: the tank's tap temperature is the
+    /// 45 °C warm-water demand less its 5 K approach difference, and the mains water is at 10 °C.
     #[test]
     fn the_tap_and_mains_temperatures_are_the_warm_water_demand_constants() {
+        assert_eq!(WW_TEMPERATURE_DEMAND, 45.0); // source: hisim/components/configuration.py, HouseholdWarmWaterDemandConfig.ww_temperature_demand
+        assert_eq!(TEMPERATURE_DIFFERENCE_HOT, 5.0); // source: hisim/components/configuration.py, HouseholdWarmWaterDemandConfig.temperature_difference_hot
+        assert_eq!(FRESHWATER_TEMPERATURE, 10.0); // source: hisim/components/configuration.py, HouseholdWarmWaterDemandConfig.freshwater_temperature
         assert_eq!(WW_TEMPERATURE_DEMAND - TEMPERATURE_DIFFERENCE_HOT, 40.0);
-        assert_eq!(FRESHWATER_TEMPERATURE, 10.0);
     }
 }

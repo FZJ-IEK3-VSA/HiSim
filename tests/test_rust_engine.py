@@ -19,6 +19,7 @@ import numpy as np
 
 import pytest
 
+from hisim import loadtypes as lt
 from hisim.energy_system.executor import SimulationParametersReader
 from hisim.energy_system.parameters_format import ParameterFileWriter, ParameterNormalisation
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
@@ -131,6 +132,35 @@ def write_trace(path: Path, calls: List[Dict[str, Any]]) -> Path:
                       "state_before": {"s": 0.0}, "state_after": {"s": 1.0}, "outputs": {"y": 2.0}, "set": ["y"], **call}
             file.write(json.dumps(record) + "\n")
     return path
+
+
+class WiredOrNot:
+    """A step that asks whether its input ``b`` is wired, as ``StartOfStepPartLoadControl.store_is_wired`` does: wired,
+    it outputs ``a + b``; unwired, -1."""
+
+    def __init__(self) -> None:
+        source = types.SimpleNamespace(load_type=lt.LoadTypes.ANY, unit=lt.Units.ANY, energy_port=None)
+        self.component_name = "WiredOrNot"
+        self.a = types.SimpleNamespace(field_name="a", source_output=source)
+        self.b = types.SimpleNamespace(field_name="b", source_output=source)
+        self.inputs = [self.a, self.b]
+        self.y = types.SimpleNamespace(field_name="y", global_index=-1)
+        self.outputs = [self.y]
+
+    def i_simulate(self, timestep: int, stsv: Any, force_convergence: bool) -> None:  # pylint: disable=unused-argument
+        """Output ``a + b`` when ``b`` is wired, else -1."""
+        wired = self.b.source_output is not None
+        stsv.set_output_value(self.y, stsv.get_input_value(self.a) + stsv.get_input_value(self.b) if wired else -1.0)
+
+
+def test_a_python_replay_leaves_the_inputs_the_run_left_unwired(tmp_path: Path) -> None:
+    """Bead 4fhq.47: a run that left ``b`` unwired took the unwired branch on every call. Replayed with the run's
+    connection flags, the Python component takes it too; fed on every input, it computes a step the run never took."""
+    path = write_trace(tmp_path / "w.jsonl.gz", [{"inputs": {"a": 1.0, "b": 0.0}, "outputs": {"y": -1.0}} for _ in range(3)])
+    assert trace.replay(path, trace.PythonReplayTarget(WiredOrNot(), [True, False]), keys=[]).passed
+    assert not trace.replay(path, trace.PythonReplayTarget(WiredOrNot()), keys=[]).passed
+    with pytest.raises(ValueError, match="1 connection flags for the 2 inputs"):
+        trace.PythonReplayTarget(WiredOrNot(), [True])
 
 
 def test_the_diff_names_the_first_call_where_two_traces_part(tmp_path: Path) -> None:

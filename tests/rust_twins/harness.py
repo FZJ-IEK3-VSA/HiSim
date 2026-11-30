@@ -204,7 +204,8 @@ def replay_recorded_trace(path: Path, implementation: str) -> trace.ReplayResult
     if spec.whole:
         return trace.replay_in_order(path, twins.TwinReplayTarget(module, header), *tolerances)
     if implementation == "python":
-        target: trace.ReplayTarget = trace.PythonReplayTarget(standin.component_from_handover(header["handover"]))
+        target: trace.ReplayTarget = trace.PythonReplayTarget(standin.component_from_handover(header["handover"]),
+                                                              header["handover"]["connected_inputs"])
     else:
         target = twins.TwinReplayTarget(module, header)
     return trace.replay(path, target, *tolerances)

@@ -170,10 +170,7 @@ class Twin:
         # Strict JSON carries a NaN as null: a float state value that is null was NaN.
         attributes = {key: math.nan if value is None and kinds.get(key) == "float" else value for key, value in self.handover["attributes"].items()}
         StateSnapshot.restore(self.component, attributes, TwinSpec.state_keys(attributes))
-        self.target = PythonReplayTarget(self.component)
-        for component_input, connected in zip(self.component.inputs, self.handover["connected_inputs"]):
-            if not connected:
-                component_input.source_output = None
+        self.target = PythonReplayTarget(self.component, self.handover["connected_inputs"])
         if is_whole(self.handover):
             # A whole component prepares itself from its configuration, as the run prepared the one it stands for. What
             # it publishes into the simulation repository (the weather's run-window series) is for the run's other

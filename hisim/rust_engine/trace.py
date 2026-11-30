@@ -333,7 +333,16 @@ class ReplayTarget:
 class PythonReplayTarget(ReplayTarget):
     """A Python component as a replay target, its inputs fed from fake outputs."""
 
-    def __init__(self, component: Any) -> None:
+    def __init__(self, component: Any, connected_inputs: Optional[Sequence[bool]] = None) -> None:
+        """Feed every input the recorded run had wired from a fake output of its own, and number the outputs after them.
+
+        An input the run left unwired (``connected_inputs``, as a hand-over states it; every input wired when None)
+        stays unwired here too: it reads 0.0, as the simulator's unconnected input does, and a step that asks whether
+        it is wired (``source_output is None``) takes the branch the run took.
+
+        Raises:
+            ValueError: If ``connected_inputs`` does not have one flag per input.
+        """
         from hisim import component as cp  # pylint: disable=import-outside-toplevel
         from hisim import loadtypes as lt  # pylint: disable=import-outside-toplevel
         from hisim.config import ComponentID  # pylint: disable=import-outside-toplevel
@@ -341,7 +350,13 @@ class PythonReplayTarget(ReplayTarget):
         self.component = component
         self.fakes: Dict[str, Any] = {}
         index = 0
-        for component_input in component.inputs:
+        wired = [True] * len(component.inputs) if connected_inputs is None else list(connected_inputs)
+        if len(wired) != len(component.inputs):
+            raise ValueError(f"{len(wired)} connection flags for the {len(component.inputs)} inputs of {component.component_name}.")
+        for component_input, connected in zip(component.inputs, wired):
+            if not connected:
+                component_input.source_output = None
+                continue
             # A fake keeps the load type, unit and energy port of the output the input reads, if any: a component may
             # derive something from them (the electricity meter's factor of each input).
             source = component_input.source_output

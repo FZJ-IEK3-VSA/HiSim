@@ -77,7 +77,7 @@ def main() -> int:
     if arguments.twin:
         target: trace.ReplayTarget = twins.TwinReplayTarget(importlib.import_module(arguments.twin), header)
     else:
-        target = trace.PythonReplayTarget(python_component_from(header))
+        target = trace.PythonReplayTarget(python_component_from(header), header["handover"]["connected_inputs"])
     result = trace.replay(arguments.trace, target, arguments.rel_tol, arguments.abs_tol)
     log.information(f"{result.calls} calls replayed, {result.mismatching_calls} disagree")
     for mismatch in result.mismatches:

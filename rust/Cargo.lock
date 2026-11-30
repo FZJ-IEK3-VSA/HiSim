@@ -104,6 +104,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "hisim-district-heating"
+version = "0.1.0"
+dependencies = [
+ "hisim-hydronics",
+ "hisim-twin",
+ "serde_json",
+]
+
+[[package]]
+name = "hisim-district-heating-controller"
+version = "0.1.0"
+dependencies = [
+ "hisim-twin",
+ "serde_json",
+]
+
+[[package]]
+name = "hisim-electric-heating"
+version = "0.1.0"
+dependencies = [
+ "hisim-hydronics",
+ "hisim-twin",
+ "serde_json",
+]
+
+[[package]]
+name = "hisim-electric-heating-controller"
+version = "0.1.0"
+dependencies = [
+ "hisim-twin",
+ "serde_json",
+]
+
+[[package]]
 name = "hisim-electricity-meter"
 version = "0.1.0"
 dependencies = [
@@ -281,6 +315,42 @@ name = "hisim-rust-dhw-storage"
 version = "0.1.0"
 dependencies = [
  "hisim-dhw-storage",
+ "hisim-twin-py",
+ "pyo3",
+]
+
+[[package]]
+name = "hisim-rust-district-heating"
+version = "0.1.0"
+dependencies = [
+ "hisim-district-heating",
+ "hisim-twin-py",
+ "pyo3",
+]
+
+[[package]]
+name = "hisim-rust-district-heating-controller"
+version = "0.1.0"
+dependencies = [
+ "hisim-district-heating-controller",
+ "hisim-twin-py",
+ "pyo3",
+]
+
+[[package]]
+name = "hisim-rust-electric-heating"
+version = "0.1.0"
+dependencies = [
+ "hisim-electric-heating",
+ "hisim-twin-py",
+ "pyo3",
+]
+
+[[package]]
+name = "hisim-rust-electric-heating-controller"
+version = "0.1.0"
+dependencies = [
+ "hisim-electric-heating-controller",
  "hisim-twin-py",
  "pyo3",
 ]

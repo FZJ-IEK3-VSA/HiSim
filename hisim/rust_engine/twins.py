@@ -1077,6 +1077,16 @@ TWINS: Dict[str, TwinSpec] = {
             whole=True,
         ),
         TwinSpec(
+            name="district_heating",
+            class_path="hisim.components.generic_district_heating.DistrictHeating",
+            module="hisim_rust_district_heating",
+            # Whole from the start: the substation keeps no state between steps (save and restore do nothing); its
+            # connected load and its hot-water pump follow from its configuration.
+            state_paths=(),
+            extra=no_extra,
+            whole=True,
+        ),
+        TwinSpec(
             name="generic_boiler_controller",
             class_path="hisim.components.generic_boiler.GenericBoilerController",
             module="hisim_rust_generic_boiler_controller",
@@ -1084,6 +1094,36 @@ TWINS: Dict[str, TwinSpec] = {
             # times in whole steps and its part-load rules follow from its configuration, the simulation parameters
             # and which store inputs are wired.
             state_paths=tuple(explicit_state_paths(GENERIC_BOILER_CONTROLLER_STATE_FIELDS)),
+            extra=no_extra,
+            whole=True,
+        ),
+        TwinSpec(
+            name="district_heating_controller",
+            class_path="hisim.components.generic_district_heating.DistrictHeatingController",
+            module="hisim_rust_district_heating_controller",
+            # Whole from the start: its one remembered value is the diverter valve's mode (``controller_mode``, saved
+            # into ``previous_controller_mode``), which a whole component carries itself.
+            state_paths=(),
+            extra=no_extra,
+            whole=True,
+        ),
+        TwinSpec(
+            name="electric_heating",
+            class_path="hisim.components.generic_electric_heating.ElectricHeating",
+            module="hisim_rust_electric_heating",
+            # Whole from the start: the heater keeps no state between steps (save and restore do nothing); its maximal
+            # power and its hot-water pump follow from its configuration.
+            state_paths=(),
+            extra=no_extra,
+            whole=True,
+        ),
+        TwinSpec(
+            name="electric_heating_controller",
+            class_path="hisim.components.generic_electric_heating.ElectricHeatingController",
+            module="hisim_rust_electric_heating_controller",
+            # Whole from the start: its one remembered value is the diverter valve's mode (``controller_mode``, saved
+            # into ``previous_controller_mode``), which a whole component carries itself.
+            state_paths=(),
             extra=no_extra,
             whole=True,
         ),

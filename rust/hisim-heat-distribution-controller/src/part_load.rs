@@ -9,8 +9,9 @@
 //! raising rule, the budget and the forced pass's held ratio belong to other controllers and are left alone.
 
 use hisim_twin::numbers::{py_float_repr, py_max, py_min};
-use hisim_twin::{Handover, InputPort, OutputPort, Outputs, Refusal};
+use hisim_twin::{Handover, InputPort, OutputPort, Outputs, Refusal, SimulationParameters};
 
+use crate::component::ComponentInput;
 use crate::ports::{PartLoadInputs, PartLoadOutputs};
 
 /// The requested ratio of a device that does not run: nothing of the step.
@@ -86,9 +87,9 @@ impl StartOfStepPartLoadRule {
 
 /// `StartOfStepPartLoadControl`: the part of an L1 controller that commands a circuit's requested ratio.
 ///
-/// It keeps no state. Whether the simulation runs part load at all, whether the buffer's two end-temperature inputs
-/// are connected and the full name of the actual-ratio input come from the hand-over; the Python control derives
-/// them from the simulation parameters and the wiring.
+/// It keeps no state. `runs_part_load` follows from the run's simulation parameters, whether the buffer's two
+/// end-temperature inputs are connected follows from the wiring, and the actual-ratio input's full name follows from
+/// the component's name and its port, exactly as Python's `__init__` derives them.
 #[derive(Debug, Clone)]
 pub struct StartOfStepPartLoadControl {
     /// `runs_part_load`: whether the simulation is above the part-load threshold.
@@ -101,27 +102,40 @@ pub struct StartOfStepPartLoadControl {
     pub actual_ratio: InputPort,
     /// `requested_ratio_channel`.
     pub requested_ratio: OutputPort,
-    /// The name `actual_ratio` gives the ratio in its refusal, built once from the hand-over's extra.
+    /// `actual_ratio_channel.fullname`: `"<component name> # <field name>"`.
+    pub actual_ratio_input_fullname: String,
+    /// The name `actual_ratio` gives the ratio in its refusal, derived once from that full name.
     actual_ratio_name: String,
 }
 
 impl StartOfStepPartLoadControl {
-    /// Build the control from the hand-over's attributes, ports and the class's extra.
+    /// `StartOfStepPartLoadControl.__init__`: hold the run's part-load switch and declare the four ports.
+    ///
+    /// `runs_part_load` is `controller.my_simulation_parameters.runs_part_load()`, the three inputs and the output
+    /// are added in Python's order, and `ComponentInput` names the actual-ratio input from the component's runtime
+    /// name and its field name. The refusal's name keeps Python's `f"{fullname} (actual ratio)"` spelling.
     ///
     /// # Errors
-    /// A `ValueError` refusal if a value or port is missing or of the wrong type.
-    pub fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
+    /// A `ValueError` refusal if a required port is missing from the hand-over.
+    pub fn from_handover(handover: &Handover, parameters: &SimulationParameters) -> Result<Self, Refusal> {
+        let runs_part_load = parameters.runs_part_load();
         let inputs = PartLoadInputs::bind(handover)?;
         let outputs = PartLoadOutputs::bind(handover)?;
-        let fullname = handover.extra.str("actual_ratio_input_fullname")?;
+        let fullname = ComponentInput::new(&handover.component_name, inputs.actual_ratio.name).fullname;
         Ok(Self {
-            runs_part_load: handover.attributes.bool("part_load.runs_part_load")?,
+            runs_part_load,
             end_temperature: inputs.end_temperature,
             end_temperature_without_circuit: inputs.end_temperature_without_circuit,
             actual_ratio: inputs.actual_ratio,
             requested_ratio: outputs.requested_ratio,
             actual_ratio_name: format!("{fullname} (actual ratio)"),
+            actual_ratio_input_fullname: fullname,
         })
+    }
+
+    /// The name `StartOfStepPartLoadControl.actual_ratio` gives the ratio in its refusal.
+    pub fn actual_ratio_name(&self) -> &str {
+        &self.actual_ratio_name
     }
 
     /// `store_is_wired`: return whether a store feeds both end-temperature inputs.

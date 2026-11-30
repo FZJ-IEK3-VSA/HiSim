@@ -12,8 +12,11 @@
 //! state a step starts from. A step forced from its first pass therefore republishes the state the step before
 //! committed. The heat distribution controller does not override `publish_forced`, so a forced pass uses `publish`
 //! and still reads this pass's inputs for the part-load ratio.
+//!
+//! `ExplicitStateController.__init__` sets both references to `initial_state()`, which the whole component derives
+//! itself; no prepared snapshot crosses the boundary. `get_state` and `set_state` stay for debugging.
 
-use hisim_twin::{Handover, Outputs, Refusal, StateRecord, StateValue, Step};
+use hisim_twin::{Outputs, Refusal, StateRecord, StateValue, Step};
 
 /// `ControllerStateT`: the interface a controller fills in under [`ExplicitStateController`].
 pub trait Controller {
@@ -59,19 +62,12 @@ impl<S: StateRecord> ExplicitStateController<S> {
     /// The snapshot prefix of the last free pass's state.
     pub const LAST_FREE_PREFIX: &'static str = "state_of_last_free_pass.";
 
-    /// Read both references from the hand-over, falling back to `initial_state` where a reference is absent.
+    /// `ExplicitStateController.__init__`: set both references to the controller's `initial_state()`.
     ///
-    /// Python's `StateSnapshot.take` walks an object once, so when both references point at the same record the
-    /// snapshot lists only `state_at_step_start.*`: the second reference is that same record. A record that is
-    /// present is either whole or refused, so a renamed state field fails at construction.
-    ///
-    /// # Errors
-    /// A `ValueError` refusal if the hand-over declares other kinds for the fields, or lists only part of a
-    /// reference.
-    pub fn from_handover(handover: &Handover, initial_state: S) -> Result<Self, Refusal> {
-        let state_at_step_start = Self::read_reference(handover, Self::START_PREFIX, &initial_state)?;
-        let state_of_last_free_pass = Self::read_reference(handover, Self::LAST_FREE_PREFIX, &state_at_step_start)?;
-        Ok(Self { state_at_step_start, state_of_last_free_pass })
+    /// Python assigns the same immutable record twice, so a snapshot lists it only under the first reference; the
+    /// Rust pair copies it, and each reference names its two fields under its own prefix when debugging asks.
+    pub fn from_initial_state(initial_state: S) -> Self {
+        Self { state_at_step_start: initial_state.clone(), state_of_last_free_pass: initial_state }
     }
 
     /// `i_simulate`: decide from the state at the step's start and publish, or republish the last free decision.
@@ -121,21 +117,5 @@ impl<S: StateRecord> ExplicitStateController<S> {
             self.state_of_last_free_pass.set_field(name, value, path)?;
         }
         Ok(())
-    }
-
-    /// Read one whole state reference, or fall back to the record it shares when the snapshot omits it.
-    fn read_reference(handover: &Handover, prefix: &str, shared: &S) -> Result<S, Refusal> {
-        handover.check_state_kinds(prefix, S::FIELDS)?;
-        let paths: Vec<String> = S::FIELDS.iter().map(|(name, _)| format!("{prefix}{name}")).collect();
-        let present = paths.iter().filter(|path| handover.attributes.contains(path)).count();
-        match present {
-            0 => Ok(shared.clone()),
-            count if count == paths.len() => S::from_attributes(handover, prefix),
-            count => Err(Refusal::value_error(format!(
-                "The hand-over of {} holds {count} of {} fields of {prefix}; a state reference is whole or absent.",
-                handover.component_name,
-                paths.len()
-            ))),
-        }
     }
 }

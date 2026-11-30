@@ -1,0 +1,2 @@
+# Nothing is hidden: the task writes the reading of a realized record into the placeholder rust/energy_system/src/record.rs,
+# beside the wiring planner the crate already holds; tests/rust_references/realized_record.py is the reference it ports.

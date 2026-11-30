@@ -26,6 +26,10 @@
 //! - [`dynamic_component`] grows the aggregators' ports;
 //! - [`names`] holds `NameSyntax.port_name_part`.
 //!
+//! A run without Python starts from a realized record (spec §4.10): [`record`] reads it and its parameters into the
+//! components' realized configurations, with the config manifest of `hisim/rust_engine/config_manifest.py` (bead
+//! 4fhq.71; a placeholder that refuses until its conversion is written).
+//!
 //! The wiring rules of the setup rules judge the plan: [`setup_rules_wiring`] (`hisim/setup_rules/wiring.py`),
 //! [`setup_rules_assemblies`] (the three selection rules of `hisim/setup_rules/assemblies.py`),
 //! [`setup_rules_rule`] (`hisim/setup_rules/rule.py`), [`setup_rules_registry`] (`hisim/setup_rules/registry.py`),
@@ -49,6 +53,7 @@ pub mod energy_system_errors;
 pub mod evaluation_order;
 pub mod feed_resolution;
 pub mod names;
+pub mod record;
 pub mod reference_loop;
 pub mod setup_rules_assemblies;
 pub mod setup_rules_registry;
@@ -62,6 +67,7 @@ pub use component::{Kind, CONVERGENCE_THRESHOLD};
 pub use constructed_system::ConstructedSystem;
 pub use energy_system_errors::{EnergySystemErrorId, WiringRefusal};
 pub use evaluation_order::EvaluationOrder;
+pub use record::realized_record_json;
 pub use reference_loop::{ComponentPlan, LoopPlan};
 pub use setup_rules_registry::{Findings, SetupRuleRegistry};
 pub use setup_rules_rule::{Fault, RuleStage, SetupKind, Skip};

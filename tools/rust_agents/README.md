@@ -380,6 +380,15 @@ over the proxies; its gate runs `tests/test_rust_wiring_rules.py` (the 23 golden
 files broken in one place, each against the real build's findings, and systems generated from the committed
 constructed systems), and the planner's and the loop plan's tests.
 
+`tasks/realized_record/` (bead 4fhq.71, spec §4.10) adds to `rust/energy_system` the reading of a realized record and
+its `realized.simulation.yaml`: the components with their realized configurations in the form a whole hand-over
+carries, their input items, and the run's parameters, the first step of a run without Python. Its reference,
+`tests/rust_references/realized_record.py`, runs Python's own stages up to configuring (and refuses a record that left a
+field to size, as its re-run would); the config manifest (`hisim/rust_engine/config_manifest.py`, committed as
+`rust/energy_system/config_manifest.json`) gives the reader each configuration class's fields, enum members and paths
+and each component class's spellings. Its gate runs `tests/test_rust_realized_record.py` (the 23 golden setups at 900 s
+and 60 s, six broken records, the manifest's freshness) and the crate's three wiring harnesses.
+
 **Unit-test conversions (`tasks/unit_tests_<crate>/`, bead 4fhq.68).** The crates converted before
 `system_docs/rust_coding_style.md` §7 changed carry unit tests with numbers pasted from Python's output. One task per
 crate rewrites them as properties a reader can check; `tasks/_unit_tests_template/` holds the brief, the gate and

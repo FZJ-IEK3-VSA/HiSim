@@ -2,7 +2,7 @@
 name = "hisim-battery"
 version = "0.1.0"
 edition = "2021"
-description = "HiSim's AC-coupled battery (Battery on bslib's ACBatMod) as a plain Rust twin of its Python step"
+description = "HiSim's AC-coupled battery (Battery on bslib's ACBatMod) as a whole plain Rust component"
 license = "BSD-3-Clause"
 
 [lib]

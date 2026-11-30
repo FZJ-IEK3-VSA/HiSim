@@ -1,20 +1,34 @@
-//! HiSim's AC-coupled battery `Battery` on bslib's `ACBatMod`, as a plain Rust twin of its Python step.
+//! HiSim's AC-coupled battery `Battery` on bslib's `ACBatMod`, as a whole plain Rust component built from its
+//! interface.
 //!
 //! [`BatteryTwin`] implements [`hisim_twin::Twin`]; the Python module `hisim_rust_battery`
-//! (`rust/python/hisim-rust-battery`) wraps it for mixed mode, and the Rust loop can call it directly. One module
-//! per Python module the step uses:
+//! (`rust/python/hisim-rust-battery`) wraps it for mixed mode, and the Rust loop can call it directly. A whole
+//! component's hand-over carries the realized configuration, the run's simulation parameters and its ports as
+//! wired, and nothing of Python's internals. The constructor does what `Battery.__init__`, `BatteryConfig`'s
+//! decoded fields, `BslibChargingParameters.of_battery` and `ACBatMod.__init__` do: it reads the configuration,
+//! refuses an impossible size, looks the system up in bslib 0.7's database, scales a generic system by the
+//! configured capacity and inverter power, derives the charging bounds, and sets the initial state. It calls
+//! `Battery.i_prepare_simulation`, which has nothing to prepare.
 //!
-//! - [`advanced_battery_bslib`]: `hisim/components/advanced_battery_bslib.py` — the component's step, its state
-//!   dataclass, its charging bounds, its losses and its released-heat outputs;
-//! - [`bslib`]: `bslib/bslib.py`'s `ACBatMod` — the conversion losses, the caps, the battery state and the state of
-//!   charge of one step, from the parameters the hand-over carries;
+//! One module per Python module the component uses:
+//!
+//! - [`advanced_battery_bslib`]: `hisim/components/advanced_battery_bslib.py` — the configuration, the checks of
+//!   `refuse_an_impossible_size` and `BslibChargingParameters`, the state dataclass, the step, the losses and the
+//!   released-heat outputs;
+//! - [`bslib`]: `bslib/bslib.py`'s `load_parameters` and `ACBatMod`, including the CSV database's row parsing, the
+//!   derivation of the model's numbers and the conversion losses, caps, battery state and state of charge of one
+//!   step;
+//! - [`loadtypes`]: `hisim/loadtypes.py`'s `InstallationLocation`, which decides where the losses go;
 //! - [`ports`]: the component's one input and twelve outputs, bound once from the hand-over.
 //!
-//! The twin refuses a hand-over from any bslib release but 0.7. It never calls into Python: no crate but the PyO3
-//! wrapper depends on pyo3.
+//! `data/bslib_database.csv` is bslib 0.7's database, byte for byte, read with `include_str!`; the copy fixes the
+//! release whose equations this crate mirrors. The state record states the float and bool kinds Python's dataclass
+//! declares, so `get_state` and `set_state` stay working for debugging. No crate but the PyO3 wrapper depends on
+//! pyo3.
 
 pub mod advanced_battery_bslib;
 pub mod bslib;
+pub mod loadtypes;
 pub mod ports;
 
 pub use advanced_battery_bslib::BatteryTwin;

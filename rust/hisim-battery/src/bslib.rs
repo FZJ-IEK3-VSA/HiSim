@@ -1,9 +1,10 @@
-//! bslib 0.7's `ACBatMod`, mirrored in plain Rust: the AC-coupled battery's conversion and state-of-charge step.
+//! bslib 0.7's `load_parameters` and `ACBatMod`, mirrored in plain Rust from the release's own database.
 //!
-//! This module mirrors `bslib/bslib.py`'s `ACBatMod`, method for method: `avoid_overcharging`,
-//! `adjust_to_stationary_deviations`, `get_battery_state`, `charge_battery`, `discharge_battery`, `standby_mode`,
-//! `change_battery_content` and `simulate`. `__init__` is not mirrored: the hand-over's `bslib_parameters` carry the
-//! numbers it computes, with a generic system's custom capacity and inverter power already applied.
+//! This module mirrors `bslib/bslib.py`: `load_parameters` reads `bslib_database.csv` as pandas does (the column
+//! names stripped of their units, an empty cell a NaN), `ACBatMod.__init__` derives the model's numbers in bslib's
+//! order, and the step's `avoid_overcharging`, `adjust_to_stationary_deviations`, `get_battery_state`,
+//! `charge_battery`, `discharge_battery`, `standby_mode`, `change_battery_content` and `simulate` use them. A generic
+//! system's capacity, inverter power and minimum powers are scaled by the configuration's two sizes.
 //!
 //! Every expression keeps Python's operand order: `p_bs * dt / 3600`, `(E_BAT - e_b0) * 3600 / dt`,
 //! `e_b0 + p_bat * sqrt(ETA_BAT) * dt / 3600`. Python's `min` and `max` come from [`hisim_twin::numbers`], and
@@ -11,22 +12,212 @@
 //! value, which Rust's `f64::sqrt` gives too.
 
 use hisim_twin::numbers::{py_max, py_min};
-use hisim_twin::{Fields, Refusal};
+use hisim_twin::Refusal;
 
-/// The bslib release whose equations and parameters this twin mirrors; any other release's hand-over is refused.
-pub const MIRRORED_BSLIB_VERSION: &str = "0.7";
+/// bslib 0.7's database, byte for byte; the copy fixes the release whose equations and rows this module mirrors.
+const DATABASE: &str = include_str!("../data/bslib_database.csv");
+
+/// The unit labels `load_parameters` removes from the header's column names, in bslib's order.
+const COLUMN_UNITS: [&str; 5] = ["[W]", "[V]", "[s]", "[kWh]", "[-coupled]"];
+
+/// `Manufacturer (PE)` says whether a system is generic, whose loss curves scale by the inverter power.
+const GENERIC_MANUFACTURER: &str = "Generic";
 
 /// The seconds in an hour: bslib's `3600` in `avoid_overcharging` and `change_battery_content`.
 const SECONDS_PER_HOUR: f64 = 3600.0;
 
-/// The watts in a kilowatt: bslib's `1000` in a generic system's scaled conversion losses.
+/// bslib's `1000`: W in a kW, Wh in a kWh, and the divisor of a generic inverter's power in its loss curves.
 const WATT_PER_KILOWATT: f64 = 1000.0;
+
+/// bslib's `100`, which turns the database's `eta_BAT` percentage into an efficiency from 0 to 1.
+const PERCENT: f64 = 100.0;
+
+/// bslib's `0.1` correction factor that avoids over-discharging the battery.
+const CORRECTION_FACTOR: f64 = 0.1;
 
 /// A full battery's state of charge: bslib's `1` in `get_battery_state` and the hysteresis update.
 const FULL_STATE_OF_CHARGE: f64 = 1.0;
 
 /// Python's integer `0`, the first argument of `max(0, x)` in `charge_battery` and `standby_mode`.
 const PYTHON_INT_ZERO: f64 = 0.0;
+
+/// One row of bslib's database, as `load_parameters` returns it for one system id.
+///
+/// Fields keep the stripped column names Python's `ACBatMod.__init__` reads; an empty cell is a NaN, as pandas gives.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SystemRow {
+    /// `Manufacturer (PE)`: `Generic` for a system sized by the configuration.
+    pub manufacturer: String,
+    /// `E_BAT`: mean usable capacity, in kWh.
+    pub e_bat: f64,
+    /// `P_AC2BAT_in`: nominal AC charging power, in W.
+    pub p_ac2bat_in: f64,
+    /// `P_BAT2AC_out`: nominal AC discharging power, in W.
+    pub p_bat2ac_out: f64,
+    /// `eta_BAT`: mean battery efficiency, in percent.
+    pub eta_bat: f64,
+    /// `AC2BAT_a_in`: the quadratic coefficient of the charging loss curve, in W.
+    pub ac2bat_a_in: f64,
+    /// `AC2BAT_b_in`: the linear coefficient of the charging loss curve, in W.
+    pub ac2bat_b_in: f64,
+    /// `AC2BAT_c_in`: the constant of the charging loss curve, in W.
+    pub ac2bat_c_in: f64,
+    /// `BAT2AC_a_out`: the quadratic coefficient of the discharging loss curve, in W.
+    pub bat2ac_a_out: f64,
+    /// `BAT2AC_b_out`: the linear coefficient of the discharging loss curve, in W.
+    pub bat2ac_b_out: f64,
+    /// `BAT2AC_c_out`: the constant of the discharging loss curve, in W.
+    pub bat2ac_c_out: f64,
+    /// `SOC_h`: the hysteresis threshold for recharging the battery.
+    pub soc_h: f64,
+    /// `P_AC2BAT_DEV`: mean stationary deviation of the charging power, in W.
+    pub p_ac2bat_dev: f64,
+    /// `P_BAT2AC_DEV`: mean stationary deviation of the discharging power, in W.
+    pub p_bat2ac_dev: f64,
+    /// `P_SYS_SOC0_DC`: standby DC consumption in the discharged state, in W.
+    pub p_sys_soc0_dc: f64,
+    /// `P_SYS_SOC0_AC`: standby AC consumption in the discharged state, in W.
+    pub p_sys_soc0_ac: f64,
+    /// `P_SYS_SOC1_DC`: standby DC consumption in the charged state, in W.
+    pub p_sys_soc1_dc: f64,
+    /// `P_SYS_SOC1_AC`: standby AC consumption in the charged state, in W.
+    pub p_sys_soc1_ac: f64,
+    /// `P_PERI_AC`: AC consumption of other system components, in W.
+    pub p_peri_ac: f64,
+}
+
+impl SystemRow {
+    /// Read the row's cells under the column names `load_parameters` leaves after stripping their units.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal if a column or cell is missing, or a number cell holds anything but a number or an
+    /// empty cell.
+    fn from_columns(columns: &Columns<'_>) -> Result<Self, Refusal> {
+        Ok(Self {
+            manufacturer: columns.text("Manufacturer (PE)")?.to_string(),
+            e_bat: columns.number("E_BAT")?,
+            p_ac2bat_in: columns.number("P_AC2BAT_in")?,
+            p_bat2ac_out: columns.number("P_BAT2AC_out")?,
+            eta_bat: columns.number("eta_BAT")?,
+            ac2bat_a_in: columns.number("AC2BAT_a_in")?,
+            ac2bat_b_in: columns.number("AC2BAT_b_in")?,
+            ac2bat_c_in: columns.number("AC2BAT_c_in")?,
+            bat2ac_a_out: columns.number("BAT2AC_a_out")?,
+            bat2ac_b_out: columns.number("BAT2AC_b_out")?,
+            bat2ac_c_out: columns.number("BAT2AC_c_out")?,
+            soc_h: columns.number("SOC_h")?,
+            p_ac2bat_dev: columns.number("P_AC2BAT_DEV")?,
+            p_bat2ac_dev: columns.number("P_BAT2AC_DEV")?,
+            p_sys_soc0_dc: columns.number("P_SYS_SOC0_DC")?,
+            p_sys_soc0_ac: columns.number("P_SYS_SOC0_AC")?,
+            p_sys_soc1_dc: columns.number("P_SYS_SOC1_DC")?,
+            p_sys_soc1_ac: columns.number("P_SYS_SOC1_AC")?,
+            p_peri_ac: columns.number("P_PERI_AC")?,
+        })
+    }
+}
+
+/// The keyword-only custom sizes of `ACBatMod.__init__`, resolved by the configuration's reader.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CustomSizes {
+    /// `p_inv_custom`: the custom PV inverter power, in W.
+    pub p_inv_custom: f64,
+    /// `e_bat_custom`: the custom battery capacity, in kWh.
+    pub e_bat_custom: f64,
+}
+
+/// The stripped header's names and one row's cells, with the readers `load_parameters` needs.
+struct Columns<'a> {
+    /// The column names, in the database's order.
+    names: &'a [String],
+    /// The row's cells, in the same order.
+    cells: &'a [String],
+}
+
+impl<'a> Columns<'a> {
+    /// The position of a column name after `load_parameters` stripped its unit and whitespace.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal if the database has no such column.
+    fn position(&self, name: &str) -> Result<usize, Refusal> {
+        self.names
+            .iter()
+            .position(|column| column == name)
+            .ok_or_else(|| Refusal::value_error(format!("bslib's database has no {name} column.")))
+    }
+
+    /// The text of one cell; an empty cell is pandas' NaN for a numeric column, read by [`Self::number`].
+    ///
+    /// # Errors
+    /// A `ValueError` refusal if the column is missing or its row has no cell there.
+    fn text(&self, name: &str) -> Result<&'a str, Refusal> {
+        let index = self.position(name)?;
+        self.cells
+            .get(index)
+            .map(String::as_str)
+            .ok_or_else(|| Refusal::value_error(format!("bslib's database row has no {name} cell.")))
+    }
+
+    /// A number cell, with an empty cell read as a NaN, as pandas' `read_csv` gives.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal if the cell is missing or is neither a number nor empty.
+    fn number(&self, name: &str) -> Result<f64, Refusal> {
+        let text = self.text(name)?.trim();
+        if text.is_empty() {
+            return Ok(f64::NAN);
+        }
+        text.parse::<f64>().map_err(|_| {
+            Refusal::value_error(format!("bslib's database holds {text:?} in {name}, which is not a number."))
+        })
+    }
+}
+
+/// `bslib.load_parameters`: the first row whose `ID` is `system_id`, read as pandas' `read_csv` does.
+///
+/// # Errors
+/// A `ValueError` refusal with bslib's own message if the database holds no such system, or if a needed column or
+/// cell is missing.
+pub fn load_parameters(system_id: &str) -> Result<SystemRow, Refusal> {
+    let mut lines = DATABASE.lines();
+    let header = lines.next().ok_or_else(|| Refusal::value_error("bslib's database has no header."))?;
+    let names: Vec<String> = csv_cells(header).iter().map(|raw| column_name(raw)).collect();
+    let cells =
+        lines.map(csv_cells).find(|cells| cells.first().is_some_and(|id| id == system_id)).ok_or_else(|| {
+            Refusal::value_error(format!("Parameters for model {system_id} could not be found in database."))
+        })?;
+    SystemRow::from_columns(&Columns { names: &names, cells: &cells })
+}
+
+/// Split one CSV line into its cells, honouring the double quotes around a model name that holds a comma.
+fn csv_cells(line: &str) -> Vec<String> {
+    let mut cells = Vec::new();
+    let mut cell = String::new();
+    let mut quoted = false;
+    let mut characters = line.chars().peekable();
+    while let Some(character) = characters.next() {
+        match character {
+            '"' if quoted && characters.peek() == Some(&'"') => {
+                cell.push('"');
+                characters.next();
+            }
+            '"' => quoted = !quoted,
+            ',' if !quoted => cells.push(std::mem::take(&mut cell)),
+            _ => cell.push(character),
+        }
+    }
+    cells.push(cell);
+    cells
+}
+
+/// `database.columns.str.replace(..., regex=True).str.strip()`: remove bslib's unit labels and trim the name.
+fn column_name(raw: &str) -> String {
+    let mut name = raw.to_string();
+    for unit in COLUMN_UNITS {
+        name = name.replace(unit, "");
+    }
+    name.trim().to_string()
+}
 
 /// `bslib.BatteryState`: whether one step charges or discharges the cells.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,10 +228,10 @@ pub enum BatteryState {
     Discharging,
 }
 
-/// The numbers `ACBatMod.__init__` leaves in its private attributes, by the hand-over's `bslib_parameters` keys.
+/// The numbers `ACBatMod.__init__` leaves in its private attributes, derived from the database's row.
 ///
-/// Rust's field names are the lower-case spelling of bslib's `_E_BAT`, `_P_AC2BAT_IN` and so on; the hand-over
-/// gives them as it reads them, so a generic system's custom capacity and inverter power are already applied.
+/// Rust's field names are the lower-case spelling of bslib's `_E_BAT`, `_P_AC2BAT_IN` and so on. A generic system's
+/// custom capacity and inverter power are applied by [`Self::from_row`], in the order bslib applies them.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ACBatModParameters {
     /// `_E_BAT`: mean usable battery capacity, in Wh.
@@ -88,37 +279,43 @@ pub struct ACBatModParameters {
 }
 
 impl ACBatModParameters {
-    /// Read bslib's parameters from the hand-over's `bslib_parameters` object, as its `__init__` left them.
+    /// `ACBatMod.__init__`: derive the model's numbers from one database row and the custom sizes.
     ///
-    /// A `null` stands for a NaN, strict JSON's spelling of it; a missing key or a value of another type fails
-    /// with its name instead of becoming a default.
-    ///
-    /// # Errors
-    /// A `ValueError` refusal for the first parameter the hand-over lacks or mistypes.
-    pub fn from_fields(fields: &Fields) -> Result<Self, Refusal> {
-        Ok(Self {
-            e_bat: fields.f64_or_nan("E_BAT")?,
-            p_ac2bat_in: fields.f64_or_nan("P_AC2BAT_IN")?,
-            p_bat2ac_out: fields.f64_or_nan("P_BAT2AC_OUT")?,
-            eta_bat: fields.f64_or_nan("ETA_BAT")?,
-            ac2bat_a_in: fields.f64_or_nan("AC2BAT_A_IN")?,
-            ac2bat_b_in: fields.f64_or_nan("AC2BAT_B_IN")?,
-            ac2bat_c_in: fields.f64_or_nan("AC2BAT_C_IN")?,
-            bat2ac_a_out: fields.f64_or_nan("BAT2AC_A_OUT")?,
-            bat2ac_b_out: fields.f64_or_nan("BAT2AC_B_OUT")?,
-            bat2ac_c_out: fields.f64_or_nan("BAT2AC_C_OUT")?,
-            soc_threshold: fields.f64_or_nan("SOC_THRESHOLD")?,
-            p_ac2bat_dev: fields.f64_or_nan("P_AC2BAT_DEV")?,
-            p_bat2ac_dev: fields.f64_or_nan("P_BAT2AC_DEV")?,
-            p_sys_soc0_dc: fields.f64_or_nan("P_SYS_SOC0_DC")?,
-            p_sys_soc0_ac: fields.f64_or_nan("P_SYS_SOC0_AC")?,
-            p_sys_soc1_dc: fields.f64_or_nan("P_SYS_SOC1_DC")?,
-            p_sys_soc1_ac: fields.f64_or_nan("P_SYS_SOC1_AC")?,
-            p_peri_ac: fields.f64_or_nan("P_PERI_AC")?,
-            p_ac2bat_min: fields.f64_or_nan("P_AC2BAT_MIN")?,
-            p_bat2ac_min: fields.f64_or_nan("P_BAT2AC_MIN")?,
-            corr_factor: fields.f64_or_nan("CORR_FACTOR")?,
-        })
+    /// The efficiency percentage becomes a fraction, the two minimum powers start as the loss curves' constants,
+    /// and a generic system then replaces the capacity, the two rated powers and the two minima with its custom
+    /// values. Every multiplication keeps bslib's operand order, in particular `C_IN * (p_inv_custom / 1000)`.
+    pub fn from_row(row: &SystemRow, sizes: &CustomSizes, generic: bool) -> Self {
+        let mut parameters = Self {
+            e_bat: row.e_bat * WATT_PER_KILOWATT,
+            p_ac2bat_in: row.p_ac2bat_in,
+            p_bat2ac_out: row.p_bat2ac_out,
+            eta_bat: row.eta_bat / PERCENT,
+            ac2bat_a_in: row.ac2bat_a_in,
+            ac2bat_b_in: row.ac2bat_b_in,
+            ac2bat_c_in: row.ac2bat_c_in,
+            bat2ac_a_out: row.bat2ac_a_out,
+            bat2ac_b_out: row.bat2ac_b_out,
+            bat2ac_c_out: row.bat2ac_c_out,
+            soc_threshold: row.soc_h,
+            p_ac2bat_dev: row.p_ac2bat_dev,
+            p_bat2ac_dev: row.p_bat2ac_dev,
+            p_sys_soc0_dc: row.p_sys_soc0_dc,
+            p_sys_soc0_ac: row.p_sys_soc0_ac,
+            p_sys_soc1_dc: row.p_sys_soc1_dc,
+            p_sys_soc1_ac: row.p_sys_soc1_ac,
+            p_peri_ac: row.p_peri_ac,
+            p_ac2bat_min: row.ac2bat_c_in,
+            p_bat2ac_min: row.bat2ac_c_out,
+            corr_factor: CORRECTION_FACTOR,
+        };
+        if generic {
+            parameters.p_ac2bat_in = sizes.p_inv_custom;
+            parameters.p_bat2ac_out = sizes.p_inv_custom;
+            parameters.e_bat = sizes.e_bat_custom * WATT_PER_KILOWATT;
+            parameters.p_ac2bat_min = row.ac2bat_c_in * (sizes.p_inv_custom / WATT_PER_KILOWATT);
+            parameters.p_bat2ac_min = row.bat2ac_c_out * (sizes.p_inv_custom / WATT_PER_KILOWATT);
+        }
+        parameters
     }
 }
 
@@ -160,8 +357,24 @@ pub struct ACBatMod {
 }
 
 impl ACBatMod {
-    /// Build the bslib object the step computes with, from the hand-over's parameters and flags.
-    pub fn new(parameters: ACBatModParameters, generic: bool, threshold: bool) -> Self {
+    /// `ACBatMod.__init__`: load the system's row, derive its parameters and start with the hysteresis unset.
+    ///
+    /// `load_parameters` runs before bslib looks at the custom sizes. The configuration's reader has resolved both
+    /// sizes, so bslib's `TypeError` for a missing custom size of a generic system cannot be reached here; the
+    /// component's own size check runs before this constructor. `p_bs_norm` is not created until the first charge
+    /// or discharge, as in Python.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal if the system id is not in bslib's database, or the database cannot be read.
+    pub fn from_system(system_id: &str, sizes: &CustomSizes) -> Result<Self, Refusal> {
+        let row = load_parameters(system_id)?;
+        let generic = row.manufacturer == GENERIC_MANUFACTURER;
+        let parameters = ACBatModParameters::from_row(&row, sizes, generic);
+        Ok(Self::from_parameters(parameters, generic, false))
+    }
+
+    /// Build the model from numbers its `__init__` has derived and its hysteresis flag as it stands.
+    pub fn from_parameters(parameters: ACBatModParameters, generic: bool, threshold: bool) -> Self {
         Self { parameters, generic, threshold, p_bs_norm: None }
     }
 
@@ -311,13 +524,31 @@ fn negative_of_int_zero_max(consumption_in_watt: f64) -> f64 {
 mod tests {
     use super::*;
 
-    /// bslib's generic `SG1` at 10 kWh and a 5 kW inverter, recorded from `ACBatMod.__init__`.
+    /// bslib's generic `SG1` at 10 kWh and a 5 kW inverter, built from the database as Python builds it.
     fn sg1() -> ACBatMod {
-        ACBatMod::new(
+        ACBatMod::from_system("SG1", &CustomSizes { p_inv_custom: 5000.0, e_bat_custom: 10.0 })
+            .expect("SG1 is a system")
+    }
+
+    /// bslib's other AC-coupled system, `S2`: no loss scaling, stationary deviations and standby consumption.
+    fn s2() -> ACBatMod {
+        ACBatMod::from_system("S2", &CustomSizes { p_inv_custom: 5000.0, e_bat_custom: 10.0 }).expect("S2 is a system")
+    }
+
+    /// The fleet's generic `SG1` at 22.27 kWh and 11,136.14 W: all 21 numbers Python's `ACBatMod.__init__`
+    /// derives, computed with `python -c 'from bslib.bslib import ACBatMod; ...'`.
+    #[test]
+    fn a_generic_system_derives_every_parameter_as_python_does() {
+        let battery = ACBatMod::from_system("SG1", &CustomSizes { p_inv_custom: 11136.14, e_bat_custom: 22.27 })
+            .expect("SG1 is a system");
+        assert!(battery.generic);
+        assert!(!battery.threshold);
+        assert_eq!(
+            battery.parameters,
             ACBatModParameters {
-                e_bat: 10000.0,
-                p_ac2bat_in: 5000.0,
-                p_bat2ac_out: 5000.0,
+                e_bat: 22270.0,
+                p_ac2bat_in: 11136.14,
+                p_bat2ac_out: 11136.14,
                 eta_bat: 0.95,
                 ac2bat_a_in: 35.52,
                 ac2bat_b_in: -3.09,
@@ -333,18 +564,22 @@ mod tests {
                 p_sys_soc1_dc: 0.0,
                 p_sys_soc1_ac: 0.0,
                 p_peri_ac: 0.0,
-                p_ac2bat_min: 91.15,
-                p_bat2ac_min: 96.55,
+                p_ac2bat_min: 203.0118322,
+                p_bat2ac_min: 215.03886339999997,
                 corr_factor: 0.1,
-            },
-            true,
-            false,
-        )
+            }
+        );
     }
 
-    /// bslib's other AC-coupled system, `S2`: no loss scaling, stationary deviations and standby consumption.
-    fn s2() -> ACBatMod {
-        ACBatMod::new(
+    /// Siemens' `S2`: the custom sizes are ignored, so the row's own capacity and powers and its standby,
+    /// deviation and peripheral numbers must match Python's `ACBatMod.__init__`.
+    #[test]
+    fn a_non_generic_system_derives_every_parameter_as_python_does() {
+        let battery = ACBatMod::from_system("S2", &CustomSizes { p_inv_custom: 5000.0, e_bat_custom: 10.0 })
+            .expect("S2 is a system");
+        assert!(!battery.generic);
+        assert_eq!(
+            battery.parameters,
             ACBatModParameters {
                 e_bat: 8990.0,
                 p_ac2bat_in: 3572.0,
@@ -367,10 +602,43 @@ mod tests {
                 p_ac2bat_min: 35.85,
                 p_bat2ac_min: 37.42,
                 corr_factor: 0.1,
-            },
-            false,
-            false,
-        )
+            }
+        );
+    }
+
+    /// A small generic inverter scales both minima by `C * (p_inv_custom / 1000)`, in bslib's order.
+    #[test]
+    fn the_generic_minimum_powers_keep_bslibs_operand_order() {
+        let battery =
+            ACBatMod::from_system("SG1", &CustomSizes { p_inv_custom: 480.0, e_bat_custom: 1.03 }).expect("a system");
+        assert_eq!(battery.parameters.p_ac2bat_min, 8.750399999999999);
+        assert_eq!(battery.parameters.p_bat2ac_min, 9.268799999999999);
+        let tiny =
+            ACBatMod::from_system("SG1", &CustomSizes { p_inv_custom: 2.5, e_bat_custom: 5.0 }).expect("a system");
+        assert_eq!(tiny.parameters.p_ac2bat_min, 0.045575000000000004);
+        assert_eq!(tiny.parameters.p_bat2ac_min, 0.048275);
+    }
+
+    /// pandas strips the unit labels, honours a quoted comma in a model name, and reads an empty cell as a NaN.
+    #[test]
+    fn load_parameters_reads_the_database_as_pandas_does() {
+        assert_eq!(column_name("P_AC2BAT_in [W]"), "P_AC2BAT_in");
+        assert_eq!(column_name("Type [-coupled]"), "Type");
+        let s2_line = DATABASE.lines().nth(2).expect("the S2 row");
+        assert_eq!(csv_cells(s2_line)[2], "Junelight Smart Battery 9,9");
+        let s2 = load_parameters("S2").expect("S2 is a system");
+        assert_eq!(s2.manufacturer, "Siemens");
+        assert_eq!(s2.e_bat, 8.99);
+        assert!(load_parameters("S3").expect("S3 is a system").p_ac2bat_in.is_nan());
+        assert!(load_parameters("INV1").expect("INV1 is a system").e_bat.is_nan());
+    }
+
+    /// `load_parameters` refuses an unknown system with bslib's own `ValueError` and message.
+    #[test]
+    fn an_unknown_system_id_is_refused_with_bslibs_message() {
+        let error = load_parameters("NO_SUCH_SYSTEM").expect_err("not a system");
+        assert_eq!(error.class_name, "ValueError");
+        assert_eq!(error.message, "Parameters for model NO_SUCH_SYSTEM could not be found in database.");
     }
 
     /// Both caps of `avoid_overcharging` keep bslib's operation order; a wrong order moves the last bits.

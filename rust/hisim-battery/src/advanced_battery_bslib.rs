@@ -1,4 +1,4 @@
-//! HiSim's AC-coupled battery `Battery` as a plain Rust twin of its Python step, mirroring
+//! HiSim's AC-coupled battery `Battery` as a whole plain Rust component, mirroring
 //! `hisim/components/advanced_battery_bslib.py`.
 //!
 //! [`BatteryTwin`] implements `i_save_state`, `i_restore_state` and `i_simulate`. It publishes the start-of-step
@@ -10,30 +10,105 @@
 //! component's once-only `negative_soa_warning` flag, which `i_restore_state` does not reset. The step ignores
 //! `force_convergence` and the timestep index.
 //!
-//! Configuration, `__init__`, `refuse_an_impossible_size`, the wiring and the KPI and cost code stay Python's;
-//! the hand-over carries everything the step reads of them.
+//! The constructor reads the realized configuration, the run's step length and the ports, then does what
+//! `Battery.__init__` does: refuse an impossible size, look the system up in bslib's database, derive the model's
+//! numbers and the charging bounds, and set the initial state. `Battery.i_prepare_simulation` prepares nothing.
+//! The KPI and cost code and the wiring stay Python's.
 
-use hisim_twin::numbers::py_min;
+use hisim_twin::numbers::{py_float_repr, py_min};
 use hisim_twin::state::StateField;
-use hisim_twin::{Fields, Handover, Kind, Memento, Outputs, Refusal, StateRecord, StateValue, Step, Twin};
+use hisim_twin::{Fields, Handover, Memento, Outputs, Refusal, StateRecord, StateValue, Step, Twin};
 
-use crate::bslib::{ACBatMod, ACBatModParameters, SimulateRequest, MIRRORED_BSLIB_VERSION};
+use crate::bslib::{ACBatMod, CustomSizes, SimulateRequest};
+use crate::loadtypes::InstallationLocation;
 use crate::ports::{BatteryInputs, BatteryOutputs};
 
 /// `Battery.SECONDS_PER_HOUR`: the seconds in an hour, which convert Wh to W over a step in s.
 pub const SECONDS_PER_HOUR: f64 = 3600.0;
 
+/// `Battery.INITIAL_STATE_OF_CHARGE`: a half-charged battery before the first step.
+pub const INITIAL_STATE_OF_CHARGE: f64 = 0.5;
+
+/// The configuration's capacity field, which `refuse_an_impossible_size` names in its refusal.
+const CAPACITY_FIELD: &str = "custom_battery_capacity_generic_in_kilowatt_hour";
+
+/// The configuration's inverter-power field, which `refuse_an_impossible_size` names in its refusal.
+const INVERTER_POWER_FIELD: &str = "custom_pv_inverter_power_generic_in_watt";
+
 /// The snapshot path of the once-only warning flag `self.negative_soa_warning`.
 pub const NEGATIVE_SOA_WARNING_PATH: &str = "negative_soa_warning";
 
 /// The snapshot path of bslib's public `p_bs_norm`, which `charge_battery` and `discharge_battery` create on the
-/// first conversion. The snapshot sees it from then on, although the hand-over's attributes do not hold it yet.
+/// first conversion. The snapshot sees it from then on.
 pub const P_BS_NORM_PATH: &str = "ac_coupled_battery_object.p_bs_norm";
+
+/// `BatteryConfig`: the four realized fields `Battery.__init__` reads.
+///
+/// The configuration's reader has decoded, resolved and validated every field before the hand-over is written, so
+/// this struct reads the sized numbers as their declared `float` type and the location as its enum's wire spelling.
+/// It does not check the component identity or repeat the reader's validation.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BatteryConfig {
+    /// `system_id`: the battery's identifier in bslib's database.
+    pub system_id: String,
+    /// `custom_battery_capacity_generic_in_kilowatt_hour`: the resolved capacity, in kWh.
+    pub custom_battery_capacity_generic_in_kilowatt_hour: f64,
+    /// `custom_pv_inverter_power_generic_in_watt`: the resolved inverter power, in W.
+    pub custom_pv_inverter_power_generic_in_watt: f64,
+    /// `installation_location`: where the battery stands, which decides where its losses go.
+    pub installation_location: InstallationLocation,
+}
+
+impl BatteryConfig {
+    /// Read the realized configuration's fields with their Python types.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal if a field is missing, is not of its declared type, or names no location.
+    pub fn from_fields(fields: &Fields) -> Result<Self, Refusal> {
+        Ok(Self {
+            system_id: fields.str("system_id")?.to_string(),
+            custom_battery_capacity_generic_in_kilowatt_hour: fields.f64_or_nan(CAPACITY_FIELD)?,
+            custom_pv_inverter_power_generic_in_watt: fields.f64_or_nan(INVERTER_POWER_FIELD)?,
+            installation_location: InstallationLocation::from_wire(fields.str("installation_location")?)?,
+        })
+    }
+}
+
+/// `Battery.refuse_an_impossible_size`: return the capacity in kWh and inverter power in W, refusing a size that
+/// is not finite or not above 0.
+///
+/// The check covers both fields of every bslib system, even a non-generic one whose power the model ignores. Python
+/// uses `config.component_id.name` in the message; a realized configuration's name is the hand-over's component
+/// name. There is no upper bound: bslib's generic systems scale linearly with both numbers.
+///
+/// # Errors
+/// A `ValueError` refusal naming the first field that is not a finite number above 0.
+pub fn refuse_an_impossible_size(config: &BatteryConfig, component_name: &str) -> Result<(f64, f64), Refusal> {
+    let capacity_in_kilowatt_hour = config.custom_battery_capacity_generic_in_kilowatt_hour;
+    let inverter_power_in_watt = config.custom_pv_inverter_power_generic_in_watt;
+    for (field_name, value, unit) in
+        [(CAPACITY_FIELD, capacity_in_kilowatt_hour, "kWh"), (INVERTER_POWER_FIELD, inverter_power_in_watt, "W")]
+    {
+        if !(value.is_finite() && value > 0.0) {
+            return Err(Refusal::value_error(format!(
+                "{component_name}: the bslib battery's {field_name} must be a finite number above 0 {unit}, got \
+                 {} {unit}: bslib sizes the battery from it.",
+                py_float_repr(value)
+            )));
+        }
+    }
+    Ok((capacity_in_kilowatt_hour, inverter_power_in_watt))
+}
+
+/// Python's `repr` of a plain string, as `of_battery` names a system id in its refusal.
+fn py_str_repr(text: &str) -> String {
+    format!("'{}'", text.replace('\\', "\\\\").replace('\'', "\\'"))
+}
 
 /// `BslibChargingParameters`: the bounds of one bslib battery that the component's step computes with.
 ///
-/// Its `of_battery` and `__post_init__` checks belong to `__init__`, not to the step, so the twin reads the record
-/// the hand-over's attributes hold after `__init__` instead of deriving the numbers again.
+/// `of_battery` reads four private attributes of bslib's model, which this crate derives from the configuration,
+/// and `__post_init__` refuses a bound a NaN, an infinity, a negative number or a threshold above 1 would give.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BslibChargingParameters {
     /// `capacity_in_watt_hour`: the usable capacity, in Wh.
@@ -47,18 +122,54 @@ pub struct BslibChargingParameters {
 }
 
 impl BslibChargingParameters {
-    /// Read the charging parameters from the hand-over's attributes, as Python's `__init__` left them.
+    /// `BslibChargingParameters.__post_init__`: refuse a bound that is not a finite number of at least 0, or a
+    /// recharge threshold above 1.
     ///
     /// # Errors
-    /// A `ValueError` refusal for the first field the hand-over lacks or mistypes (`null` is a NaN).
-    pub fn from_attributes(attributes: &Fields) -> Result<Self, Refusal> {
-        Ok(Self {
-            capacity_in_watt_hour: attributes.f64_or_nan("charging_parameters.capacity_in_watt_hour")?,
-            rated_charging_power_in_watt: attributes.f64_or_nan("charging_parameters.rated_charging_power_in_watt")?,
-            minimum_charging_power_in_watt: attributes
-                .f64_or_nan("charging_parameters.minimum_charging_power_in_watt")?,
-            recharge_threshold_state_of_charge: attributes
-                .f64_or_nan("charging_parameters.recharge_threshold_state_of_charge")?,
+    /// A `ValueError` refusal naming the first field that is wrong and the value Python would print.
+    fn checked(self) -> Result<Self, Refusal> {
+        for (field_name, value) in [
+            ("capacity_in_watt_hour", self.capacity_in_watt_hour),
+            ("rated_charging_power_in_watt", self.rated_charging_power_in_watt),
+            ("minimum_charging_power_in_watt", self.minimum_charging_power_in_watt),
+            ("recharge_threshold_state_of_charge", self.recharge_threshold_state_of_charge),
+        ] {
+            if !value.is_finite() || value < 0.0 {
+                return Err(Refusal::value_error(format!(
+                    "The bslib battery's {field_name} must be a finite number of at least 0, got {}: the battery's \
+                     charging limits are computed from it.",
+                    py_float_repr(value)
+                )));
+            }
+        }
+        if self.recharge_threshold_state_of_charge > 1.0 {
+            return Err(Refusal::value_error(format!(
+                "The bslib battery's recharge_threshold_state_of_charge must be a state of charge of at most 1, got \
+                 {}.",
+                py_float_repr(self.recharge_threshold_state_of_charge)
+            )));
+        }
+        Ok(self)
+    }
+
+    /// `BslibChargingParameters.of_battery`: the four bounds of a built bslib model, checked and named by system.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal wrapping `__post_init__`'s refusal with the system id, as Python does for the
+    /// DC-coupled and inverter-only rows whose numbers are NaN.
+    pub fn of_battery(battery: &ACBatMod, system_id: &str) -> Result<Self, Refusal> {
+        let parameters = Self {
+            capacity_in_watt_hour: battery.parameters.e_bat,
+            rated_charging_power_in_watt: battery.parameters.p_ac2bat_in,
+            minimum_charging_power_in_watt: battery.parameters.p_ac2bat_min,
+            recharge_threshold_state_of_charge: battery.parameters.soc_threshold,
+        };
+        let system = py_str_repr(system_id);
+        parameters.checked().map_err(|error| {
+            Refusal::new(
+                &error.class_name,
+                format!("The bslib system {system} cannot be simulated as an AC-coupled battery: {}", error.message),
+            )
         })
     }
 
@@ -76,6 +187,16 @@ hisim_twin::state_record! {
         /// `recharging_is_blocked`: a copy of bslib's recharge hysteresis flag after the step.
         recharging_is_blocked: bool,
     }
+}
+
+/// `Battery.__init__`'s `state` and `state.clone()` into `previous_state`, half charged and not blocked.
+///
+/// The shared crate has no initial-state constructor that does not read the hand-over's attributes, so a whole
+/// component builds the memento directly from the values Python's dataclass starts with.
+fn initial_memento() -> Memento<BatteryState> {
+    let current = BatteryState { state_of_charge: INITIAL_STATE_OF_CHARGE, recharging_is_blocked: false };
+    let saved = current.clone();
+    Memento { current, saved }
 }
 
 /// The keyword-only arguments of `Battery.maximum_charging_power_in_watt`.
@@ -144,17 +265,16 @@ pub fn losses_in_watt(request: &LossesRequest) -> (f64, f64) {
 
 /// `Battery.released_heat_in_watt`: the losses on the output of the location, the other output at 0.0, in W.
 ///
-/// `releases_into_heated_zone` is `InstallationLocation.releases_into_heated_zone`, which the hand-over's
-/// `releases_into_heated_zone` carries as a bool.
-pub fn released_heat_in_watt(releases_into_heated_zone: bool, losses_in_watt: f64) -> (f64, f64) {
-    if releases_into_heated_zone {
+/// `InstallationLocation.releases_into_heated_zone` decides which of the two fixed outputs carries the losses.
+pub fn released_heat_in_watt(installation_location: InstallationLocation, losses_in_watt: f64) -> (f64, f64) {
+    if installation_location.releases_into_heated_zone() {
         (losses_in_watt, 0.0)
     } else {
         (0.0, losses_in_watt)
     }
 }
 
-/// `Battery.i_simulate`, `i_save_state` and `i_restore_state` as a [`Twin`].
+/// `Battery.i_simulate`, `i_save_state` and `i_restore_state` as a [`Twin`], built as a whole component.
 #[derive(Debug, Clone)]
 pub struct BatteryTwin {
     /// `my_simulation_parameters.seconds_per_timestep`: the step length, in s.
@@ -163,8 +283,8 @@ pub struct BatteryTwin {
     charging_parameters: BslibChargingParameters,
     /// `self.ac_coupled_battery_object`: bslib's model, with its own unsaved hysteresis flag.
     ac_coupled_battery_object: ACBatMod,
-    /// `self.installation_location.releases_into_heated_zone`: where the losses go.
-    releases_into_heated_zone: bool,
+    /// `self.installation_location`: where the losses go.
+    installation_location: InstallationLocation,
     /// `self.negative_soa_warning`: once-only warning flag, outside the saved state.
     negative_soa_warning: bool,
     /// `self.state` and `self.previous_state`: the state and the copy saved at the start of the step.
@@ -175,34 +295,42 @@ pub struct BatteryTwin {
     outputs: BatteryOutputs,
 }
 
+impl BatteryTwin {
+    /// `Battery.i_prepare_simulation`: nothing to prepare.
+    fn i_prepare_simulation(&self) {}
+}
+
 impl Twin for BatteryTwin {
-    /// Build the twin from the hand-over, refusing a bslib release whose equations it does not mirror.
+    /// `Battery.__init__` and `i_prepare_simulation`: build the component from its configuration, the run's
+    /// simulation parameters and its ports.
+    ///
+    /// Python's order is kept: the configuration's sizes are checked first, then bslib's row is loaded and derived,
+    /// then the charging bounds are read from that model and checked, then the ports are bound. The state and the
+    /// once-only warning flag are the values `__init__` sets.
     ///
     /// # Errors
-    /// A `ValueError` refusal for a `bslib_version` other than "0.7", a missing or mistyped hand-over value, a
-    /// state field whose declared kind differs, or a port the component does not declare.
+    /// A `ValueError` refusal for an impossible size, an unknown location or system id, a system whose charging
+    /// bounds are not finite, a missing or mistyped configuration or simulation-parameter field, or a port the
+    /// component does not declare.
     fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
-        let version = handover.extra.str("bslib_version")?;
-        if version != MIRRORED_BSLIB_VERSION {
-            return Err(Refusal::value_error(format!(
-                "The battery's Rust twin mirrors bslib {MIRRORED_BSLIB_VERSION}, but the hand-over names bslib {version}."
-            )));
-        }
-        let parameters = ACBatModParameters::from_fields(&handover.extra.fields("bslib_parameters")?)?;
-        let generic = handover.extra.bool("bslib_generic")?;
-        let threshold = handover.extra.bool("bslib_recharge_hysteresis_set")?;
-        let charging_parameters = BslibChargingParameters::from_attributes(&handover.attributes)?;
-        handover.check_state_kinds("", &[(NEGATIVE_SOA_WARNING_PATH, Kind::Bool)])?;
-        Ok(Self {
-            seconds_per_timestep: handover.seconds_per_timestep as f64,
+        let simulation_parameters = handover.parameters()?;
+        let config = BatteryConfig::from_fields(&handover.config)?;
+        let (capacity, inverter_power) = refuse_an_impossible_size(&config, &handover.component_name)?;
+        let sizes = CustomSizes { p_inv_custom: inverter_power, e_bat_custom: capacity };
+        let ac_coupled_battery_object = ACBatMod::from_system(&config.system_id, &sizes)?;
+        let charging_parameters = BslibChargingParameters::of_battery(&ac_coupled_battery_object, &config.system_id)?;
+        let component = Self {
+            seconds_per_timestep: simulation_parameters.seconds_per_timestep as f64,
             charging_parameters,
-            ac_coupled_battery_object: ACBatMod::new(parameters, generic, threshold),
-            releases_into_heated_zone: handover.extra.bool("releases_into_heated_zone")?,
-            negative_soa_warning: handover.attributes.bool(NEGATIVE_SOA_WARNING_PATH)?,
-            state: Memento::from_attributes(handover)?,
+            ac_coupled_battery_object,
+            installation_location: config.installation_location,
+            negative_soa_warning: true,
+            state: initial_memento(),
             inputs: BatteryInputs::bind(handover)?,
             outputs: BatteryOutputs::bind(handover)?,
-        })
+        };
+        component.i_prepare_simulation();
+        Ok(component)
     }
 
     /// `Battery.i_simulate`: publish the start-of-step limits, then bslib's step as all twelve outputs.
@@ -259,7 +387,7 @@ impl Twin for BatteryTwin {
         outputs.set(ports.inverter_loss, inverter_loss_in_watt);
         outputs.set(ports.cell_loss, cell_loss_in_watt);
         let (heat_to_heated_zone_in_watt, heat_loss_in_watt) =
-            released_heat_in_watt(self.releases_into_heated_zone, inverter_loss_in_watt + cell_loss_in_watt);
+            released_heat_in_watt(self.installation_location, inverter_loss_in_watt + cell_loss_in_watt);
         outputs.set(ports.heat_to_heated_zone, heat_to_heated_zone_in_watt);
         outputs.set(ports.heat_loss, heat_loss_in_watt);
         outputs.set(ports.charging_power, charging_power_in_watt);
@@ -322,10 +450,10 @@ mod tests {
 
     use super::*;
 
-    /// A real hand-over of a 900 s generic battery (22.27 kWh, 11 136.14 W) in an unheated space.
+    /// A real whole hand-over of a 900 s generic battery (22.27 kWh, 11 136.14 W) in an unheated space.
     const EXAMPLE: &str = include_str!("../tests/handover_example.json");
 
-    /// SG1 at 10 kWh and a 5 kW inverter: the parameters of the harness's reference configuration.
+    /// SG1 at 10 kWh and a 5 kW inverter: the bounds of the harness's reference configuration.
     fn parameters() -> BslibChargingParameters {
         BslibChargingParameters {
             capacity_in_watt_hour: 10000.0,
@@ -333,6 +461,23 @@ mod tests {
             minimum_charging_power_in_watt: 91.15,
             recharge_threshold_state_of_charge: 0.98,
         }
+    }
+
+    /// The two sizes of a configuration, for the direct refusal tests.
+    fn config(capacity: f64, inverter_power: f64) -> BatteryConfig {
+        BatteryConfig {
+            system_id: "SG1".to_string(),
+            custom_battery_capacity_generic_in_kilowatt_hour: capacity,
+            custom_pv_inverter_power_generic_in_watt: inverter_power,
+            installation_location: InstallationLocation::UnheatedSpace,
+        }
+    }
+
+    /// A whole hand-over of the example's shape with some of its values changed.
+    fn edited_text(edits: impl FnOnce(&mut Value)) -> String {
+        let mut value: Value = serde_json::from_str(EXAMPLE).expect("the example is JSON");
+        edits(&mut value);
+        value.to_string()
     }
 
     /// Parse a hand-over and build its twin.
@@ -344,9 +489,13 @@ mod tests {
 
     /// Build a twin from the recorded hand-over with some of its values changed.
     fn twin_edited(edits: impl FnOnce(&mut Value)) -> (Handover, BatteryTwin) {
-        let mut value: Value = serde_json::from_str(EXAMPLE).expect("the example is JSON");
-        edits(&mut value);
-        twin_from(&value.to_string())
+        twin_from(&edited_text(edits))
+    }
+
+    /// Build the refusal of a changed hand-over's configuration.
+    fn error_edited(edits: impl FnOnce(&mut Value)) -> Refusal {
+        let handover = Handover::parse(&edited_text(edits)).expect("a readable hand-over");
+        BatteryTwin::from_handover(&handover).expect_err("a refused configuration")
     }
 
     /// One call of the twin, with all twelve outputs unset before it.
@@ -432,27 +581,169 @@ mod tests {
     /// The losses go to one of two fixed outputs; the other is Python's float `0.0`.
     #[test]
     fn released_heat_in_watt_follows_the_location() {
-        assert_eq!(released_heat_in_watt(true, 80.0), (80.0, 0.0));
-        assert_eq!(released_heat_in_watt(false, 80.0), (0.0, 80.0));
+        assert_eq!(released_heat_in_watt(InstallationLocation::HeatedZone, 80.0), (80.0, 0.0));
+        assert_eq!(released_heat_in_watt(InstallationLocation::UnheatedSpace, 80.0), (0.0, 80.0));
+        assert_eq!(released_heat_in_watt(InstallationLocation::Outdoors, 80.0), (0.0, 80.0));
     }
 
-    /// A twin of bslib 0.7's equations must not run another release's numbers.
+    /// The example's whole hand-over builds the fleet's generic model, charging bounds, location and initial state
+    /// as Python's `Battery.__init__` does. Values computed with `python -c` on `Battery` and `ACBatMod`.
     #[test]
-    fn another_bslib_version_is_refused_with_its_name() {
-        let handover = Handover::parse(&EXAMPLE.replace("\"bslib_version\": \"0.7\"", "\"bslib_version\": \"0.8\""))
-            .expect("parses");
-        let error = BatteryTwin::from_handover(&handover).expect_err("another release");
+    fn the_fleet_configuration_builds_the_derived_model_and_bounds() {
+        let (handover, twin) = twin_from(EXAMPLE);
+        assert_eq!(twin.seconds_per_timestep, 900.0);
+        assert_eq!(handover.parameters().expect("whole hand-over").year, 2021);
+        assert_eq!(
+            twin.charging_parameters,
+            BslibChargingParameters {
+                capacity_in_watt_hour: 22270.0,
+                rated_charging_power_in_watt: 11136.14,
+                minimum_charging_power_in_watt: 203.0118322,
+                recharge_threshold_state_of_charge: 0.98,
+            }
+        );
+        assert!(twin.ac_coupled_battery_object.generic);
+        assert!(!twin.ac_coupled_battery_object.threshold);
+        assert_eq!(twin.ac_coupled_battery_object.parameters.p_ac2bat_min, 203.0118322);
+        assert_eq!(twin.installation_location, InstallationLocation::UnheatedSpace);
+        assert_eq!(twin.state.current, BatteryState { state_of_charge: 0.5, recharging_is_blocked: false });
+        assert_eq!(twin.state.saved, twin.state.current);
+        assert!(twin.negative_soa_warning);
+    }
+
+    /// Siemens' `S2` ignores the two custom sizes and takes its model from its database row; the step length comes
+    /// from the run's simulation parameters, not the hand-over's own step-length field. Values from Python.
+    #[test]
+    fn a_siemens_configuration_builds_the_derived_model_and_bounds() {
+        let (_, twin) = twin_edited(|value| {
+            value["config"]["system_id"] = json!("S2");
+            value["config"]["installation_location"] = json!("HEATED_ZONE");
+            value["simulation_parameters"]["seconds_per_timestep"] = json!(60);
+            value["seconds_per_timestep"] = json!(900);
+        });
+        assert_eq!(twin.seconds_per_timestep, 60.0);
+        assert_eq!(
+            twin.charging_parameters,
+            BslibChargingParameters {
+                capacity_in_watt_hour: 8990.0,
+                rated_charging_power_in_watt: 3572.0,
+                minimum_charging_power_in_watt: 35.85,
+                recharge_threshold_state_of_charge: 0.98,
+            }
+        );
+        assert!(!twin.ac_coupled_battery_object.generic);
+        assert_eq!(twin.ac_coupled_battery_object.parameters.p_peri_ac, 1.0);
+        assert_eq!(twin.installation_location, InstallationLocation::HeatedZone);
+        assert_eq!(twin.state.current.state_of_charge, INITIAL_STATE_OF_CHARGE);
+    }
+
+    /// `refuse_an_impossible_size`: a zero, negative, NaN or infinite capacity or inverter power is refused with
+    /// Python's `ValueError` and the name of the first field that is wrong.
+    #[test]
+    fn impossible_sizes_are_refused_with_value_error() {
+        for (capacity, inverter_power, field) in [
+            (0.0, 5000.0, CAPACITY_FIELD),
+            (-1.0, 5000.0, CAPACITY_FIELD),
+            (f64::NAN, 5000.0, CAPACITY_FIELD),
+            (f64::INFINITY, 5000.0, CAPACITY_FIELD),
+            (f64::NEG_INFINITY, 5000.0, CAPACITY_FIELD),
+            (10.0, 0.0, INVERTER_POWER_FIELD),
+            (10.0, -1.0, INVERTER_POWER_FIELD),
+            (10.0, f64::NAN, INVERTER_POWER_FIELD),
+            (10.0, f64::INFINITY, INVERTER_POWER_FIELD),
+            (10.0, f64::NEG_INFINITY, INVERTER_POWER_FIELD),
+        ] {
+            let error =
+                refuse_an_impossible_size(&config(capacity, inverter_power), "Battery").expect_err("a bad size");
+            assert_eq!(error.class_name, "ValueError");
+            assert!(error.message.contains(field), "{error}");
+        }
+        assert_eq!(refuse_an_impossible_size(&config(10.0, 5000.0), "Battery").expect("a valid size"), (10.0, 5000.0));
+    }
+
+    /// A configuration field that is missing, of the wrong type, null (a NaN), or an unknown enum spelling is
+    /// refused as a `ValueError`; no generic decoding of strings into floats is repeated here.
+    #[test]
+    fn unrealized_or_missing_configuration_fields_are_refused() {
+        let nan = error_edited(|value| value["config"][CAPACITY_FIELD] = json!(null));
+        assert_eq!(nan.class_name, "ValueError");
+        assert!(nan.message.contains(CAPACITY_FIELD), "{nan}");
+        let text = error_edited(|value| value["config"][CAPACITY_FIELD] = json!("10.0"));
+        assert_eq!(text.class_name, "ValueError");
+        assert!(text.message.contains(CAPACITY_FIELD), "{text}");
+        let missing = error_edited(|value| {
+            value["config"].as_object_mut().expect("a config object").remove("system_id");
+        });
+        assert_eq!(missing.class_name, "ValueError");
+        assert!(missing.message.contains("system_id"), "{missing}");
+        let location = error_edited(|value| value["config"]["installation_location"] = json!("cellar"));
+        assert_eq!(location.class_name, "ValueError");
+        assert!(location.message.contains("cellar"), "{location}");
+        let system_type = error_edited(|value| value["config"]["system_id"] = json!(7));
+        assert_eq!(system_type.class_name, "ValueError");
+        assert!(system_type.message.contains("system_id"), "{system_type}");
+        let location_type = error_edited(|value| value["config"]["installation_location"] = json!(false));
+        assert_eq!(location_type.class_name, "ValueError");
+        let no_parameters = error_edited(|value| {
+            value.as_object_mut().expect("a hand-over object").remove("simulation_parameters");
+        });
+        assert_eq!(no_parameters.class_name, "ValueError");
+        assert!(no_parameters.message.contains("simulation_parameters"), "{no_parameters}");
+    }
+
+    /// `load_parameters` refuses an unknown system, and `of_battery` refuses every database row whose charging
+    /// bounds are NaN, wrapped with its system id and Python's `ValueError`.
+    #[test]
+    fn unknown_and_incomplete_bslib_systems_are_refused() {
+        let unknown = error_edited(|value| value["config"]["system_id"] = json!("NO_SUCH_SYSTEM"));
+        assert_eq!(unknown.class_name, "ValueError");
+        assert_eq!(unknown.message, "Parameters for model NO_SUCH_SYSTEM could not be found in database.");
+        for system_id in ["S3", "S4", "S5", "INV1", "INV2"] {
+            let error = error_edited(|value| value["config"]["system_id"] = json!(system_id));
+            assert_eq!(error.class_name, "ValueError", "{system_id}");
+            assert!(error.message.contains(system_id), "{error}");
+            assert!(error.message.contains("cannot be simulated as an AC-coupled battery"), "{error}");
+        }
+    }
+
+    /// `BslibChargingParameters.__post_init__` refuses a non-finite or negative value of every field and a
+    /// recharge threshold above 1, all as Python's `ValueError`.
+    #[test]
+    fn every_post_init_refusal_is_a_value_error() {
+        for (field, value) in [
+            ("capacity_in_watt_hour", f64::NAN),
+            ("capacity_in_watt_hour", -1.0),
+            ("capacity_in_watt_hour", f64::INFINITY),
+            ("rated_charging_power_in_watt", f64::NAN),
+            ("rated_charging_power_in_watt", -1.0),
+            ("rated_charging_power_in_watt", f64::INFINITY),
+            ("minimum_charging_power_in_watt", f64::NAN),
+            ("minimum_charging_power_in_watt", -1.0),
+            ("minimum_charging_power_in_watt", f64::INFINITY),
+            ("recharge_threshold_state_of_charge", f64::NAN),
+            ("recharge_threshold_state_of_charge", -1.0),
+            ("recharge_threshold_state_of_charge", f64::INFINITY),
+        ] {
+            let mut bounds = parameters();
+            if field == "capacity_in_watt_hour" {
+                bounds.capacity_in_watt_hour = value;
+            } else if field == "rated_charging_power_in_watt" {
+                bounds.rated_charging_power_in_watt = value;
+            } else if field == "minimum_charging_power_in_watt" {
+                bounds.minimum_charging_power_in_watt = value;
+            } else {
+                bounds.recharge_threshold_state_of_charge = value;
+            }
+            let error = bounds.checked().expect_err("a bad bound");
+            assert_eq!(error.class_name, "ValueError");
+            assert!(error.message.contains(field), "{error}");
+        }
+        let mut high = parameters();
+        high.recharge_threshold_state_of_charge = 1.5;
+        let error = high.checked().expect_err("a threshold above 1");
         assert_eq!(error.class_name, "ValueError");
-        assert!(error.message.contains("0.7") && error.message.contains("0.8"), "{error}");
-    }
-
-    /// A missing bslib parameter must fail at construction instead of defaulting to 0.
-    #[test]
-    fn a_missing_bslib_parameter_is_refused() {
-        let text = EXAMPLE.replace("\"E_BAT\":", "\"NO_SUCH_PARAMETER\":");
-        let handover = Handover::parse(&text).expect("parses");
-        let error = BatteryTwin::from_handover(&handover).expect_err("missing parameter");
-        assert!(error.message.contains("E_BAT"), "{error}");
+        assert!(error.message.contains("at most 1"), "{error}");
+        assert!(parameters().checked().is_ok());
     }
 
     /// The state snapshot uses Python's dotted paths and kinds, including the flag outside the state record.
@@ -536,15 +827,13 @@ mod tests {
     }
 
     /// The two hysteresis values are separate: bslib's own flag decides `get_battery_state`, the state field
-    /// decides the published maximum. A hand-over may start with them disagreeing.
+    /// decides the published maximum. The debug state setter can make them disagree on a whole component.
     #[test]
     fn bslibs_flag_and_the_component_state_are_separate() {
         let (handover, mut normal) = twin_from(EXAMPLE);
-        let (_, mut blocked) = twin_edited(|value| {
-            value["attributes"]["state.state_of_charge"] = json!(0.99);
-            value["attributes"]["state.recharging_is_blocked"] = json!(true);
-            value["bslib_recharge_hysteresis_set"] = json!(false);
-        });
+        let (_, mut blocked) = twin_from(EXAMPLE);
+        blocked.set_state("state.state_of_charge", &StateValue::Float(0.99)).expect("a float");
+        blocked.set_state("state.recharging_is_blocked", &StateValue::Bool(true)).expect("a bool");
         let normal_outputs = simulate(&mut normal, &handover, 1000.0);
         let blocked_outputs = simulate(&mut blocked, &handover, 1000.0);
         assert_eq!(output(&handover, &normal_outputs, "MaximumChargingPowerInWatt"), 11136.14);

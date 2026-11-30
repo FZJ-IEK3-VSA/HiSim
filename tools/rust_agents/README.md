@@ -373,3 +373,13 @@ crate rewrites them as properties a reader can check; `tasks/_unit_tests_templat
 crate's code byte-identical up to every `#[cfg(test)]`, no float literal with ten or more digits after the point in
 the test code unless its line says `// source:`, a clean build, and the component's harness green on Rust with the
 traces copied from the component's own task (`traces/`, not committed).
+
+**Weather producer (`tasks/weather_producer/`, bead 4fhq.62).** The first producer task of D19: Rust computes the
+weather's full-year frame from the data source's raw file on a cache miss, in the crate
+`rust/components/weather/calculation/` (beside the component's crate, as `calculation.py` lies beside `weather.py`),
+with Python's `produce_weather_series` as the oracle. Its harness, `tests/rust_producers/test_weather_series.py`
+(`HISIM_PRODUCER_IMPLEMENTATIONS`, `HISIM_PRODUCER_REQUIRED`), compares 17 full years over every shipped data source
+and a synthetic ERA5 year, the labels and every column exactly except those its `TOLERATED` table names with a reason
+(the sun position, which runs numpy's AVX512 `arctan2`, `arcsin` and `tan`, and the direct normal irradiance computed
+from it), which agree within D7's tolerance. The gate runs the committed harness, so the table is not the task's to
+widen. No traces: the cases are inputs, not runs.

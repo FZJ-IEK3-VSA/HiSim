@@ -1,0 +1,2 @@
+# Nothing is hidden: the crate is a placeholder that refuses every input, and the task writes the producer in it
+# against the harness tests/rust_producers/test_weather_series.py (bead 4fhq.62).

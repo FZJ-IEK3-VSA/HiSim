@@ -1,0 +1,14 @@
+[build-system]
+requires = ["maturin>=1.5,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "hisim_rust_weather_calculation"
+version = "0.1.0"
+description = "HiSim's weather producer in Rust: a data source's raw file to the full-year weather frame"
+requires-python = ">=3.9"
+license = { text = "BSD-3-Clause" }
+
+[tool.maturin]
+module-name = "hisim_rust_weather_calculation"
+features = ["extension-module"]

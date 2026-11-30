@@ -298,6 +298,7 @@ version = "0.1.0"
 dependencies = [
  "hisim-component",
  "pyo3",
+ "serde_json",
 ]
 
 [[package]]
@@ -535,6 +536,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hisim-rust-weather-calculation"
+version = "0.1.0"
+dependencies = [
+ "hisim-component",
+ "hisim-weather-calculation",
+ "pyo3",
+]
+
+[[package]]
 name = "hisim-rust-wiring"
 version = "0.1.0"
 dependencies = [
@@ -561,6 +571,15 @@ dependencies = [
  "hisim-component",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "hisim-weather-calculation"
+version = "0.1.0"
+dependencies = [
+ "hisim-component",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

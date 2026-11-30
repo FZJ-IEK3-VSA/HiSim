@@ -1,5 +1,5 @@
-//! HiSim's `MoreAdvancedHeatPumpHPLib` step in plain Rust, mirroring `heat_pump.py`: the twin of the Python component's `i_save_state`,
-//! `i_restore_state` and `i_simulate`, and of the hplib result cache they use.
+//! HiSim's `MoreAdvancedHeatPumpHPLib` as a whole Rust component, mirroring `heat_pump.py`: its construction from
+//! the realized configuration, its `i_save_state`, `i_restore_state` and `i_simulate`, and the hplib result cache.
 //!
 //! The step is a chain of pure functions over frozen values, as in `hisim.components.more_advanced_heat_pump`
 //! (`hplib_operation.py`, `backup_rod.py`, `carnot_cop.py`, `seasonal_cop.py`): the temperatures of the step, the run
@@ -17,16 +17,21 @@ use hisim_twin::numbers::{py_float_repr, py_floor, py_max, py_min, py_round};
 use hisim_twin::{
     Fields, Handover, InputPort, Memento, Outputs, PythonNumber, Refusal, StateRecord, StateValue, Step, Twin,
 };
+use serde_json::Value;
 
-use crate::backup_rod::{backup_heating_rod_heating, CircuitRequest, CompressorOffer, RodAssistedHeating};
-use crate::carnot_cop::{carnot_cop, HeatPump, SourceType};
-use crate::hplib::HplibParams;
+use crate::backup_rod::{
+    backup_heating_rod_heating, backup_heating_rod_rated_power_in_watt, CircuitRequest, CompressorOffer,
+    RodAssistedHeating,
+};
+use crate::carnot_cop::{carnot_cop, HeatPump};
+use crate::hplib::get_parameters;
 use crate::hplib_operation::{
     CoolingPoint, HeatPumpEnergyTotals, HeatPumpOperation, HeatPumpSwitchCounters, HplibResult, ModeTrack, RunTimers,
     SpaceHeatingPowerRange, StepConditions,
 };
 use crate::ports::{HeatPumpDhwInputs, HeatPumpDhwOutputs, HeatPumpInputs, HeatPumpOutputs, HeatPumpPrimaryOutputs};
-use crate::seasonal_cop::ScopCalibration;
+use crate::pumps::constant_flow_pump_design_flow;
+use crate::seasonal_cop::{ScopCalibration, StandardizedSeasonalCop};
 
 /// The time constant of the heat pump's start-up in the fixed-flow mode, in s.
 pub const START_UP_TIME_CONSTANT_IN_SECONDS: f64 = 360.0;
@@ -159,46 +164,58 @@ pub struct HeatPumpTwin {
     primary_outputs: Option<HeatPumpPrimaryOutputs>,
 }
 
-/// The path of hplib's heat pump object in the snapshot: `MoreAdvancedHeatPumpHPLib.heatpump.hplib_heat_pump`.
-const HPLIB_HEAT_PUMP_PREFIX: &str = "heatpump.hplib_heat_pump.";
-
 /// The path of hplib's lift in the snapshot, the one state value outside the state dataclass.
 const DELTA_T_PATH: &str = "heatpump.hplib_heat_pump.delta_t";
+
+/// The smallest thermal power hplib's generic fit accepts at the set point, in W.
+const MINIMAL_SET_THERMAL_OUTPUT_POWER_IN_WATT: f64 = 1.0;
+
+/// The largest standardised SCOP a configuration may state.
+const MAXIMUM_STANDARDIZED_SCOP: f64 = 10.0;
 
 /// The hplib groups whose machine has a source circuit of its own (brine or water), which publishes its outputs.
 const GROUPS_WITH_PRIMARY_CIRCUIT: [i64; 4] = [2, 3, 5, 6];
 
 impl Twin for HeatPumpTwin {
     fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
-        let config = &handover.config;
-        let attributes = &handover.attributes;
-        let group_id = config.i64("group_id")?;
-        let with_domestic_hot_water_preparation = config.bool("with_domestic_hot_water_preparation")?;
-        let passive_cooling_with_brine = config.bool("passive_cooling_with_brine")?;
-        let parallel_storage = config.str("position_hot_water_storage_in_system")? == "PARALLEL";
+        let config = Config::from_fields(&handover.config)?;
+        let parameters = handover.parameters()?;
+        let Construction {
+            passive_cooling_with_brine,
+            parallel_storage,
+            cycling_mode,
+            minimum_running_time_in_seconds,
+            minimum_idle_time_in_seconds,
+            minimum_thermal_output_power_in_watt,
+            maximal_dhw_supply_temperature_in_celsius,
+            m_dot_ref,
+            fixed_flow_design_flow,
+            electrical_input_power_brine_pump_in_watt,
+            specific_heat_capacity_of_primary_fluid,
+            rod_rated_electrical_power_in_watt,
+            heatpump,
+            scop_calibration,
+            group_id,
+        } = construct(&config, &handover.component_name)?;
+        let with_domestic_hot_water_preparation = config.with_domestic_hot_water_preparation;
+        let initial = initial_state();
         Ok(Self {
             passive_cooling_with_brine,
             parallel_storage,
-            cycling_mode: config.bool("cycling_mode")?,
-            minimum_running_time_in_seconds: config.optional_f64("minimum_running_time_in_seconds")?,
-            minimum_idle_time_in_seconds: config.optional_f64("minimum_idle_time_in_seconds")?,
-            minimum_thermal_output_power_in_watt: config.f64("minimum_thermal_output_power_in_watt")?,
-            maximal_dhw_supply_temperature_in_celsius: config.f64("maximal_dhw_supply_temperature_in_celsius")?,
-            m_dot_ref: attributes.optional_f64("m_dot_ref")?,
-            fixed_flow_design_flow: optional_object_value(
-                attributes,
-                "fixed_flow_pump",
-                "design_mass_flow_in_kg_per_second",
-            )?,
-            electrical_input_power_brine_pump_in_watt: attributes.f64("electrical_input_power_brine_pump_in_watt")?,
-            specific_heat_capacity_of_primary_fluid: config.optional_f64("specific_heat_capacity_of_primary_fluid")?,
-            rod_rated_electrical_power_in_watt: attributes.f64("backup_heating_rod.rated_electrical_power_in_watt")?,
-            heatpump: heat_pump_from_handover(handover)?,
-            scop_calibration: ScopCalibration::new(scop_calibration_factors(
-                &handover.extra.fields("scop_calibration_factors")?,
-            )?),
-            seconds_per_timestep: handover.seconds_per_timestep,
-            state: Memento::from_attributes(handover)?,
+            cycling_mode,
+            minimum_running_time_in_seconds,
+            minimum_idle_time_in_seconds,
+            minimum_thermal_output_power_in_watt,
+            maximal_dhw_supply_temperature_in_celsius,
+            m_dot_ref,
+            fixed_flow_design_flow,
+            electrical_input_power_brine_pump_in_watt,
+            specific_heat_capacity_of_primary_fluid,
+            rod_rated_electrical_power_in_watt,
+            heatpump,
+            scop_calibration,
+            seconds_per_timestep: parameters.seconds_per_timestep,
+            state: Memento { current: initial.clone(), saved: initial },
             calculation_cache: HashMap::new(),
             space_heating_power_range_memo: None,
             inputs: HeatPumpInputs::bind(handover)?,
@@ -209,7 +226,7 @@ impl Twin for HeatPumpTwin {
             outputs: HeatPumpOutputs::bind(handover)?,
             dhw_outputs: with_domestic_hot_water_preparation.then(|| HeatPumpDhwOutputs::bind(handover)).transpose()?,
             primary_outputs: GROUPS_WITH_PRIMARY_CIRCUIT
-                .contains(&group_id)
+                .contains(&(group_id as i64))
                 .then(|| HeatPumpPrimaryOutputs::bind(handover))
                 .transpose()?,
         })
@@ -293,57 +310,432 @@ impl Twin for HeatPumpTwin {
     }
 }
 
-/// The machine the hand-over describes: hplib's parameter row, the source type and the lift hplib starts with.
-fn heat_pump_from_handover(handover: &Handover) -> Result<HeatPump, Refusal> {
-    let attributes = &handover.attributes;
-    // hplib's coefficients as its HeatPump holds them after __init__; a column hplib leaves empty is a NaN (null).
-    let hplib = |field: &str| attributes.f64_or_nan(&format!("{HPLIB_HEAT_PUMP_PREFIX}{field}"));
-    let params = HplibParams {
-        group_id: attributes.f64(&format!("{HPLIB_HEAT_PUMP_PREFIX}group_id"))?,
-        p1_p_el_h: hplib("p1_p_el_h")?,
-        p2_p_el_h: hplib("p2_p_el_h")?,
-        p3_p_el_h: hplib("p3_p_el_h")?,
-        p4_p_el_h: hplib("p4_p_el_h")?,
-        p1_cop: hplib("p1_cop")?,
-        p2_cop: hplib("p2_cop")?,
-        p3_cop: hplib("p3_cop")?,
-        p4_cop: hplib("p4_cop")?,
-        p_el_ref: hplib("p_el_ref")?,
-        p_th_ref: hplib("p_th_ref")?,
-        p1_eer: hplib("p1_eer")?,
-        p2_eer: hplib("p2_eer")?,
-        p3_eer: hplib("p3_eer")?,
-        p4_eer: hplib("p4_eer")?,
-        p1_p_el_c: hplib("p1_p_el_c")?,
-        p2_p_el_c: hplib("p2_p_el_c")?,
-        p3_p_el_c: hplib("p3_p_el_c")?,
-        p4_p_el_c: hplib("p4_p_el_c")?,
-        p_el_col_ref: hplib("p_el_col_ref")?,
-        cp: attributes.f64(&format!("{HPLIB_HEAT_PUMP_PREFIX}cp"))?,
-    };
-    Ok(HeatPump {
-        params,
-        source_type: SourceType::of_name(attributes.str("heatpump.source_type")?)?,
-        delta_t: PythonNumber::from_attributes(handover, DELTA_T_PATH)?,
+/// `PositionHotWaterStorageInSystemSetup`, by the wire spelling the realized configuration writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PositionHotWaterStorageInSystemSetup {
+    /// The space-heating buffer sits parallel to the machine.
+    Parallel,
+    /// The space-heating buffer sits in series with the machine.
+    Series,
+    /// The setup has no space-heating buffer.
+    NoStorage,
+}
+
+impl PositionHotWaterStorageInSystemSetup {
+    /// The enum member of the configuration's wire spelling.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal for a spelling the Python enum does not define.
+    fn of_wire(name: &str) -> Result<Self, Refusal> {
+        match name {
+            "PARALLEL" => Ok(Self::Parallel),
+            "SERIES" => Ok(Self::Series),
+            "NO_STORAGE" => Ok(Self::NoStorage),
+            other => {
+                Err(Refusal::value_error(format!("'{other}' is not a valid PositionHotWaterStorageInSystemSetup")))
+            }
+        }
+    }
+
+    /// Whether the machine runs hplib's own flow, with the buffer parallel to it.
+    fn is_parallel(self) -> bool {
+        self == Self::Parallel
+    }
+
+    /// Whether the setup's constant water pump needs a nominal flow and a minimum thermal power.
+    fn requires_fixed_flow(self) -> bool {
+        matches!(self, Self::Series | Self::NoStorage)
+    }
+}
+
+/// The realized `MoreAdvancedHeatPumpHPLibConfig` fields its `__init__` reads, by the type the class declares.
+#[derive(Debug, Clone)]
+struct Config {
+    /// hplib's model name, or `"Generic"`.
+    model: String,
+    /// The primary-side fluid, compared lower-cased against the hplib group.
+    fluid_primary_side: String,
+    /// The hplib group of the generic fit, ignored for a named model.
+    group_id: i64,
+    /// The secondary-side flow temperature the fit is evaluated at, in degC.
+    flow_temperature_in_celsius: f64,
+    /// The highest supply temperature of the hot-water circuit, in degC.
+    maximal_dhw_supply_temperature_in_celsius: f64,
+    /// The stated W35 SCOP, or None.
+    standardized_scop_en14825_w35: Option<f64>,
+    /// The stated W55 SCOP, or None.
+    standardized_scop_en14825_w55: Option<f64>,
+    /// Whether the machine's minimum running and idle times take effect.
+    cycling_mode: bool,
+    /// The shortest run once switched on, in s, or None.
+    minimum_running_time_in_seconds: Option<i64>,
+    /// The shortest pause once switched off, in s, or None.
+    minimum_idle_time_in_seconds: Option<i64>,
+    /// The lowest thermal power the compressor modulates down to, in W.
+    minimum_thermal_output_power_in_watt: f64,
+    /// Where the space-heating buffer sits.
+    position_hot_water_storage_in_system: PositionHotWaterStorageInSystemSetup,
+    /// Whether the machine also heats domestic hot water.
+    with_domestic_hot_water_preparation: bool,
+    /// Whether the brine circuit may cool the building passively.
+    passive_cooling_with_brine: bool,
+    /// The brine or well pump's electricity, in W, or None for a machine without one.
+    electrical_input_power_brine_pump_in_watt: Option<f64>,
+    /// The nominal flow of the secondary side, in kg/s.
+    massflow_nominal_secondary_side_in_kg_per_s: f64,
+    /// The primary fluid's specific heat, in J/(kg K), or None.
+    specific_heat_capacity_of_primary_fluid: Option<f64>,
+    /// The primary-side temperature the fit is evaluated at, in degC.
+    heating_reference_temperature_in_celsius: f64,
+    /// The thermal power the fit is scaled to, in W.
+    set_thermal_output_power_in_watt: f64,
+    /// The backup heating rod's rated electrical power, in W.
+    heating_rod_rated_electrical_power_in_watt: f64,
+}
+
+impl Config {
+    /// Read the realized configuration's own fields with `Fields`, without the reader's generic validation.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal for a missing or mistyped field, or an unknown storage-position spelling.
+    fn from_fields(fields: &Fields) -> Result<Self, Refusal> {
+        Ok(Self {
+            model: fields.str("model")?.to_string(),
+            fluid_primary_side: fields.str("fluid_primary_side")?.to_string(),
+            group_id: fields.i64("group_id")?,
+            flow_temperature_in_celsius: fields.f64_or_nan("flow_temperature_in_celsius")?,
+            maximal_dhw_supply_temperature_in_celsius: fields
+                .f64_or_nan("maximal_dhw_supply_temperature_in_celsius")?,
+            standardized_scop_en14825_w35: fields.optional_f64("standardized_scop_en14825_w35")?,
+            standardized_scop_en14825_w55: fields.optional_f64("standardized_scop_en14825_w55")?,
+            cycling_mode: fields.bool("cycling_mode")?,
+            minimum_running_time_in_seconds: optional_i64(fields, "minimum_running_time_in_seconds")?,
+            minimum_idle_time_in_seconds: optional_i64(fields, "minimum_idle_time_in_seconds")?,
+            minimum_thermal_output_power_in_watt: fields.f64_or_nan("minimum_thermal_output_power_in_watt")?,
+            position_hot_water_storage_in_system: PositionHotWaterStorageInSystemSetup::of_wire(
+                fields.str("position_hot_water_storage_in_system")?,
+            )?,
+            with_domestic_hot_water_preparation: fields.bool("with_domestic_hot_water_preparation")?,
+            passive_cooling_with_brine: fields.bool("passive_cooling_with_brine")?,
+            electrical_input_power_brine_pump_in_watt: fields
+                .optional_f64("electrical_input_power_brine_pump_in_watt")?,
+            massflow_nominal_secondary_side_in_kg_per_s: fields
+                .f64_or_nan("massflow_nominal_secondary_side_in_kg_per_s")?,
+            specific_heat_capacity_of_primary_fluid: fields.optional_f64("specific_heat_capacity_of_primary_fluid")?,
+            heating_reference_temperature_in_celsius: fields.f64_or_nan("heating_reference_temperature_in_celsius")?,
+            set_thermal_output_power_in_watt: fields.f64_or_nan("set_thermal_output_power_in_watt")?,
+            heating_rod_rated_electrical_power_in_watt: fields
+                .f64_or_nan("heating_rod_rated_electrical_power_in_watt")?,
+        })
+    }
+}
+
+/// What `MoreAdvancedHeatPumpHPLib.__init__` derives from the configuration before its ports are declared.
+#[derive(Debug, Clone)]
+struct Construction {
+    /// Whether the brine circuit may cool the building passively.
+    passive_cooling_with_brine: bool,
+    /// Whether the space-heating buffer sits parallel to the machine.
+    parallel_storage: bool,
+    /// Whether the machine is allowed to cycle.
+    cycling_mode: bool,
+    /// The shortest run once switched on, in s, or None.
+    minimum_running_time_in_seconds: Option<f64>,
+    /// The shortest pause once switched off, in s, or None.
+    minimum_idle_time_in_seconds: Option<f64>,
+    /// The lowest thermal power the compressor modulates down to, in W.
+    minimum_thermal_output_power_in_watt: f64,
+    /// The highest supply temperature of the hot-water circuit, in degC.
+    maximal_dhw_supply_temperature_in_celsius: f64,
+    /// The nominal secondary flow passive cooling circulates, in kg/s.
+    m_dot_ref: Option<f64>,
+    /// The fixed-flow pump's design flow, in kg/s, when the machine has one.
+    fixed_flow_design_flow: Option<f64>,
+    /// The brine or well pump's electricity, in W; 0 without a pump.
+    electrical_input_power_brine_pump_in_watt: f64,
+    /// The primary fluid's specific heat, in J/(kg K), or None.
+    specific_heat_capacity_of_primary_fluid: Option<f64>,
+    /// The backup heating rod's rated electrical power, in W.
+    rod_rated_electrical_power_in_watt: f64,
+    /// The hplib machine with the Carnot-efficiency COP.
+    heatpump: HeatPump,
+    /// The SCOP calibration solved from the stated ratings.
+    scop_calibration: ScopCalibration,
+    /// The hplib group of the parameter row, 1 to 6.
+    group_id: f64,
+}
+
+/// An `Optional[int]` configuration field; `Fields` has no reader for a nullable integer.
+///
+/// # Errors
+/// A `ValueError` refusal if the value is neither `null` nor an integral number.
+fn optional_i64(fields: &Fields, key: &str) -> Result<Option<i64>, Refusal> {
+    match fields.value(key)? {
+        Value::Null => Ok(None),
+        _ => fields.i64(key).map(Some),
+    }
+}
+
+/// `MoreAdvancedHeatPumpHPLibState` as `__init__` initializes it: zeros, a 5 K secondary lift and no primary lift.
+fn initial_state() -> HeatPumpState {
+    HeatPumpState {
+        time_on_heating: 0,
+        time_off: 0,
+        time_on_cooling: 0,
+        on_off_previous: 0.0,
+        published_time_on_heating: 0,
+        published_time_off: 0,
+        published_on_off_previous: 0.0,
+        cumulative_thermal_energy_tot_in_watt_hour: 0.0,
+        cumulative_thermal_energy_space_heating_in_watt_hour: 0.0,
+        cumulative_thermal_energy_dhw_in_watt_hour: 0.0,
+        cumulative_electrical_energy_tot_in_watt_hour: 0.0,
+        cumulative_electrical_energy_space_heating_in_watt_hour: 0.0,
+        cumulative_electrical_energy_dhw_in_watt_hour: 0.0,
+        counter_switch_space_heating: 0,
+        counter_switch_dhw: 0,
+        counter_onoff: 0,
+        delta_t_secondary_side: 5.0,
+        delta_t_primary_side: 0.0,
+    }
+}
+
+/// `MoreAdvancedHeatPumpHPLib.__init__` and `i_prepare_simulation`: derive the step's constants and refuse a bad
+/// configuration, in Python's order. `i_prepare_simulation` itself does nothing.
+///
+/// # Errors
+/// A `ValueError`, `KeyError`, `ConfigurationRefusedError`, `IndexError` or `OverflowError` refusal where the
+/// Python constructor or hplib raises it.
+fn construct(config: &Config, component_name: &str) -> Result<Construction, Refusal> {
+    let t_in = python_int(config.heating_reference_temperature_in_celsius, "heating_reference_temperature_in_celsius")?;
+    let t_out = python_int(config.flow_temperature_in_celsius, "flow_temperature_in_celsius")?;
+    let thermal_power = refuse_an_impossible_thermal_power(config, component_name)?;
+    let p_th_set = python_int(thermal_power, "set_thermal_output_power_in_watt")?;
+    let brine_pump = config.electrical_input_power_brine_pump_in_watt.unwrap_or(0.0);
+    let mass_flow = config.massflow_nominal_secondary_side_in_kg_per_s;
+    validate_mass_flow(mass_flow)?;
+    if config.position_hot_water_storage_in_system.requires_fixed_flow() && mass_flow == 0.0 {
+        return Err(Refusal::value_error(
+            "If system setup is without parallel hot water storage, nominal massflow and minimum thermal power of \
+             the heat pump must be given an integer value due to constant massflow of water pump.",
+        ));
+    }
+    let fixed_flow_design_flow = if mass_flow != 0.0 { Some(constant_flow_pump_design_flow(mass_flow)?) } else { None };
+    validate_minimum_times(config)?;
+    let params = get_parameters(&config.model, config.group_id, t_in, t_out, p_th_set)?;
+    let heatpump = HeatPump::of_parameters(params)?;
+    let scop_calibration = calibration_of(config, &heatpump, component_name)?;
+    let rod_rated = backup_heating_rod_rated_power_in_watt(config.heating_rod_rated_electrical_power_in_watt)?;
+    check_heat_source(config, heatpump.group_id(), brine_pump)?;
+    Ok(Construction {
+        passive_cooling_with_brine: config.passive_cooling_with_brine,
+        parallel_storage: config.position_hot_water_storage_in_system.is_parallel(),
+        cycling_mode: config.cycling_mode,
+        minimum_running_time_in_seconds: config.minimum_running_time_in_seconds.map(|seconds| seconds as f64),
+        minimum_idle_time_in_seconds: config.minimum_idle_time_in_seconds.map(|seconds| seconds as f64),
+        minimum_thermal_output_power_in_watt: config.minimum_thermal_output_power_in_watt,
+        maximal_dhw_supply_temperature_in_celsius: config.maximal_dhw_supply_temperature_in_celsius,
+        m_dot_ref: Some(mass_flow),
+        fixed_flow_design_flow,
+        electrical_input_power_brine_pump_in_watt: brine_pump,
+        specific_heat_capacity_of_primary_fluid: config.specific_heat_capacity_of_primary_fluid,
+        rod_rated_electrical_power_in_watt: rod_rated,
+        heatpump,
+        scop_calibration,
+        group_id: params.group_id,
     })
 }
 
-/// The SCOP calibration factors by application (`W35`, `W55`); empty for a machine without a stated SCOP.
-fn scop_calibration_factors(factors: &Fields) -> Result<Vec<(String, f64)>, Refusal> {
-    factors.entries().map(|(application, _)| Ok((application.clone(), factors.f64(application)?))).collect()
+/// `MoreAdvancedHeatPumpHPLib.refuse_an_impossible_thermal_power`: the set power, finite and at least 1 W.
+///
+/// # Errors
+/// A `ValueError` refusal for a non-finite power or one below 1 W.
+fn refuse_an_impossible_thermal_power(config: &Config, component_name: &str) -> Result<f64, Refusal> {
+    let power = config.set_thermal_output_power_in_watt;
+    if !power.is_finite() || power < MINIMAL_SET_THERMAL_OUTPUT_POWER_IN_WATT {
+        return Err(Refusal::value_error(format!(
+            "{component_name}: the heat pump's set_thermal_output_power_in_watt must be a finite power of at \
+             least {} W, got {} W: hplib's fit takes it in whole watts, and the buffer beside the machine is \
+             sized from it.",
+            MINIMAL_SET_THERMAL_OUTPUT_POWER_IN_WATT,
+            py_float_repr(power)
+        )));
+    }
+    Ok(power)
 }
 
-/// A number on an optional sub-object of the component: `Some` under `object.field`, `None` where the snapshot
-/// holds the object itself as `null` (Python's `None`).
-fn optional_object_value(attributes: &Fields, object: &str, field: &str) -> Result<Option<f64>, Refusal> {
-    let path = format!("{object}.{field}");
-    if attributes.contains(&path) {
-        return attributes.f64(&path).map(Some);
+/// Python's `int(float)`: truncate toward zero, refusing the non-finite values Python cannot convert.
+///
+/// # Errors
+/// A `ValueError` for NaN and an `OverflowError` for an infinity or a value beyond the integer's range.
+fn python_int(value: f64, field_name: &str) -> Result<i64, Refusal> {
+    if value.is_nan() {
+        return Err(Refusal::value_error(format!("cannot convert float NaN to integer in {field_name}")));
     }
-    match attributes.value(object)? {
-        serde_json::Value::Null => Ok(None),
-        other => Err(Refusal::value_error(format!("The hand-over holds {object} as {other}, without {path}."))),
+    if !value.is_finite() || value > i64::MAX as f64 || value < i64::MIN as f64 {
+        return Err(Refusal::new("OverflowError", format!("cannot convert float infinity to integer in {field_name}")));
     }
+    Ok(value.trunc() as i64)
+}
+
+/// `__init__`'s check of the nominal secondary flow: finite and at least 0 kg/s.
+///
+/// # Errors
+/// A `ValueError` refusal for a negative or non-finite flow.
+fn validate_mass_flow(mass_flow: f64) -> Result<(), Refusal> {
+    if !mass_flow.is_finite() || mass_flow < 0.0 {
+        return Err(Refusal::value_error(format!(
+            "The heat pump's massflow_nominal_secondary_side_in_kg_per_s must be a finite mass flow of at least 0 \
+             kg/s, got {} kg/s: the water pump circulates this flow through the secondary side.",
+            py_float_repr(mass_flow)
+        )));
+    }
+    Ok(())
+}
+
+/// `__init__`'s check of the two optional integer minimum times: at least 0 s.
+///
+/// A realized hand-over writes a non-finite optional time as `null`, which Python reads as `None`.
+///
+/// # Errors
+/// A `ValueError` refusal naming the first negative time.
+fn validate_minimum_times(config: &Config) -> Result<(), Refusal> {
+    let times = [
+        ("minimum_running_time_in_seconds", config.minimum_running_time_in_seconds),
+        ("minimum_idle_time_in_seconds", config.minimum_idle_time_in_seconds),
+    ];
+    for (field_name, seconds) in times {
+        if let Some(seconds) = seconds {
+            if seconds < 0 {
+                return Err(Refusal::value_error(format!(
+                    "The heat pump's {field_name} must be a finite time of at least 0 s, got {seconds} s: 0 means no \
+                     minimum, and a negative time would silently mean no minimum as well."
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `MoreAdvancedHeatPumpHPLib.calibration_of`: check the stated SCOPs and solve their calibration.
+///
+/// # Errors
+/// A `ValueError` for an impossible SCOP, group or solve, a `ConfigurationRefusedError` for W55 above W35, and a
+/// `RuntimeError` if a bracketed solve does not converge.
+fn calibration_of(config: &Config, heatpump: &HeatPump, component_name: &str) -> Result<ScopCalibration, Refusal> {
+    let w35 = config.standardized_scop_en14825_w35;
+    let w55 = config.standardized_scop_en14825_w55;
+    if w35.is_none() && w55.is_none() {
+        return Ok(ScopCalibration::default());
+    }
+    if let Some(value) = w35 {
+        check_stated_scop(component_name, "standardized_scop_en14825_w35", value)?;
+    }
+    if let Some(value) = w55 {
+        check_stated_scop(component_name, "standardized_scop_en14825_w55", value)?;
+    }
+    if let (Some(w35), Some(w55)) = (w35, w55) {
+        if w55 > w35 {
+            return Err(Refusal::new(
+                "ConfigurationRefusedError",
+                format!(
+                    "{component_name}: the W55 SCOP {} is above the W35 SCOP {}; a unit rated for 55 °C water \
+                     cannot outperform its 35 °C rating.",
+                    py_float_repr(w55),
+                    py_float_repr(w35)
+                ),
+            ));
+        }
+    }
+    let group = heatpump.group_id();
+    let Some(group_name) = StandardizedSeasonalCop::rated_group_name(group) else {
+        return Err(Refusal::value_error(format!(
+            "{component_name}: a standardised SCOP calibrates air/water (group 1) and brine/water (group 2) \
+             machines only, and this one is hplib group {}.",
+            py_float_repr(group)
+        )));
+    };
+    let machine = format!("the {group_name} Carnot-efficiency COP");
+    match ScopCalibration::of(heatpump, w35, w55, &machine) {
+        Ok(calibration) => Ok(calibration),
+        Err(error) if error.class_name == "ValueError" => {
+            Err(Refusal::value_error(format!("{component_name}: {}", error.message)))
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// One stated SCOP's range check of `calibration_of`.
+///
+/// # Errors
+/// A `ValueError` refusal for a value not above 1 or above the maximum.
+fn check_stated_scop(component_name: &str, field_name: &str, value: f64) -> Result<(), Refusal> {
+    if !(1.0 < value && value <= MAXIMUM_STANDARDIZED_SCOP) {
+        return Err(Refusal::value_error(format!(
+            "{component_name}: {field_name} is {}; a standardised SCOP is above 1 and at most {}.",
+            py_float_repr(value),
+            py_float_repr(MAXIMUM_STANDARDIZED_SCOP)
+        )));
+    }
+    Ok(())
+}
+
+/// `__init__`'s checks that the primary fluid and its parameters fit the selected hplib group.
+///
+/// # Errors
+/// A `KeyError` refusal for the first mismatch the Python constructor names.
+fn check_heat_source(config: &Config, group: f64, brine_pump: f64) -> Result<(), Refusal> {
+    let fluid = config.fluid_primary_side.to_lowercase();
+    let mismatched_fluid = || Refusal::new("KeyError", "HP modell does not fit to heat source in config!");
+    if group == 1.0 || group == 4.0 {
+        if fluid != "air" {
+            return Err(mismatched_fluid());
+        }
+        if config.passive_cooling_with_brine {
+            return Err(Refusal::new(
+                "KeyError",
+                "HP modell with air as heat source does not support passive cooling with brine!",
+            ));
+        }
+        if brine_pump != 0.0 {
+            return Err(Refusal::new(
+                "KeyError",
+                "HP modell with air as heat source does not support electrical input power for brine pump!",
+            ));
+        }
+    }
+    if group == 2.0 || group == 5.0 {
+        if fluid != "brine" {
+            return Err(mismatched_fluid());
+        }
+        if matches!(config.specific_heat_capacity_of_primary_fluid, Some(value) if value == 0.0) {
+            return Err(Refusal::new(
+                "KeyError",
+                "HP modell with brine/water as heat source need config parameter \
+                 specific_heat_capacity_of_primary_fluid! --> connection with information class of heat source",
+            ));
+        }
+        if brine_pump == 0.0 {
+            return Err(Refusal::new(
+                "KeyError",
+                "HP modell with brine/water as heat source need config parameter \
+                 electrical_input_power_brine_pump_in_watt!",
+            ));
+        }
+    }
+    if group == 3.0 || group == 6.0 {
+        if fluid != "water" {
+            return Err(mismatched_fluid());
+        }
+        if brine_pump == 0.0 {
+            return Err(Refusal::new(
+                "KeyError",
+                "HP modell with brine/water as heat source need config parameter \
+                 electrical_input_power_brine_pump_in_watt!",
+            ));
+        }
+    }
+    Ok(())
 }
 
 impl HeatPumpTwin {
@@ -1178,11 +1570,139 @@ fn validated_ratio(value: f64, name: &str) -> Result<f64, Refusal> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::carnot_cop::SourceType;
+    use crate::seasonal_cop::{SCOP_ANCHOR_W35_IN_CELSIUS, SCOP_ANCHOR_W55_IN_CELSIUS};
+    use serde_json::{json, Value};
+
+    /// A whole hand-over of the example's Generic air/water machine.
+    const EXAMPLE: &str = include_str!("../tests/data/handover_example.json");
+
+    /// A whole hand-over of a Generic brine/water machine in series, calibrated to a stated SCOP pair.
+    const BRINE_SCOP: &str = include_str!("../tests/data/handover_brine_scop.json");
+
+    /// The first row of a named air/water model, as bits Python's `get_parameters(model)` reads.
+    const NAMED_AIR_PARAMETERS: &[(&str, Option<u64>)] = &[
+        ("Group", Some(0x3ff0000000000000)),
+        ("p1_P_el_h [1/°C]", Some(0x406fe5511de75ee8)),
+        ("p1_COP [-]", Some(0xc0442e2b6f821825)),
+        ("P_el_h_ref [W]", Some(0x40a6640000000000)),
+        ("P_th_h_ref [W]", Some(0x40b1940000000000)),
+        ("COP_ref", Some(0x3ff91eb851eb851f)),
+        ("P_th_c_ref [W]", Some(0x40b3ce0000000000)),
+        ("EER_ref", None),
+        ("P_el_c_ref [W]", Some(0x409b39127966ed86)),
+        ("p1_EER [-]", Some(0x4042b245f59e6e74)),
+    ];
+
+    /// The first row of a named on/off brine/water model, with the NaNs of its empty cooling cells.
+    const NAMED_ONOFF_PARAMETERS: &[(&str, Option<u64>)] = &[
+        ("Group", Some(0x4014000000000000)),
+        ("p1_P_el_h [1/°C]", Some(0xbf91cf6ff9ce1289)),
+        ("p1_COP [-]", Some(0x3fbb6654803ff9c9)),
+        ("P_el_h_ref [W]", Some(0x40a7840000000000)),
+        ("P_th_h_ref [W]", Some(0x40c22a0000000000)),
+        ("COP_ref", Some(0x4008b851eb851eb8)),
+        ("P_th_c_ref [W]", None),
+        ("EER_ref", None),
+        ("P_el_c_ref [W]", None),
+        ("p1_EER [-]", None),
+    ];
+
+    /// The example configuration's hplib fields, as bits Python computed from the same hand-over.
+    const EXAMPLE_PARAMETERS: &[(&str, Option<u64>)] = &[
+        ("Group", Some(0x3ff0000000000000)),
+        ("p1_P_el_h [1/°C]", Some(0x40504fffb8c761af)),
+        ("p2_P_el_h [1/°C]", Some(0x3f87467f02a921b3)),
+        ("p3_P_el_h [-]", Some(0x3fa81143a2e29ef4)),
+        ("p4_P_el_h [1/°C]", Some(0xc050532832e0ae88)),
+        ("p1_COP [-]", Some(0x40472ff3d7d64b33)),
+        ("p2_COP [-]", Some(0xbfb66ac5112b9199)),
+        ("p3_COP [-]", Some(0x401c2e86916b58e6)),
+        ("p4_COP [-]", Some(0xc0471c3bf1ffc2a1)),
+        ("P_el_h_ref [W]", Some(0x40b5dc7d943df9b7)),
+        ("P_th_h_ref [W]", Some(0x40bee7508cd1dadc)),
+        ("COP_ref", Some(0x3ff69e30b2284b00)),
+        ("P_th_c_ref [W]", Some(0x40c88d6b0c615804)),
+        ("EER_ref", Some(0x400a39af7f2dc500)),
+        ("p1_EER [-]", Some(0xc02a6b7182511cc2)),
+        ("p2_EER [-]", Some(0x3fb099584996f7e8)),
+        ("p3_EER [-]", Some(0x40270a43eb6010e8)),
+        ("p4_EER [-]", Some(0x4029ec3ca07fe320)),
+        ("p1_P_el_c [1/°C]", Some(0x405166705b5cda80)),
+        ("p2_P_el_c [1/°C]", Some(0xbf82db98393857d5)),
+        ("p3_P_el_c [-]", Some(0xbff5e5f0ecd4fb98)),
+        ("p4_P_el_c [1/°C]", Some(0xc05162186e1af3e7)),
+        ("P_el_c_ref [W]", Some(0x40adf56e3e740f8e)),
+    ];
+
+    /// The brine/water configuration's hplib fields, as bits Python computed from the same hand-over.
+    const BRINE_PARAMETERS: &[(&str, Option<u64>)] = &[
+        ("Group", Some(0x4000000000000000)),
+        ("p1_P_el_h [1/°C]", Some(0xbf8ab2d7f2205fb7)),
+        ("p2_P_el_h [1/°C]", Some(0x3f8ab2d7d61a350b)),
+        ("p3_P_el_h [-]", Some(0x3fb1dfcb242c785b)),
+        ("p4_P_el_h [1/°C]", Some(0xbfa17ca67dfc0994)),
+        ("p1_COP [-]", Some(0x3fb93b87ab452906)),
+        ("p2_COP [-]", Some(0xbfb93b87aee554c0)),
+        ("p3_COP [-]", Some(0x40203eace6a3a49e)),
+        ("p4_COP [-]", Some(0xbf1ca7f4a0bdf977)),
+        ("P_el_h_ref [W]", Some(0x40af669b0ec25e1a)),
+        ("P_th_h_ref [W]", Some(0x40c7889203309039)),
+        ("COP_ref", Some(0x4007fb884dbab324)),
+        ("P_th_c_ref [W]", None),
+        ("EER_ref", None),
+        ("p1_EER [-]", None),
+        ("p2_EER [-]", None),
+        ("p3_EER [-]", None),
+        ("p4_EER [-]", None),
+        ("p1_P_el_c [1/°C]", None),
+        ("p2_P_el_c [1/°C]", None),
+        ("p3_P_el_c [-]", None),
+        ("p4_P_el_c [1/°C]", None),
+        ("P_el_c_ref [W]", None),
+    ];
+
+    /// A hand-over with configuration fields replaced, otherwise of the recorded shape.
+    fn handover_with(base: &str, changes: Vec<(&'static str, Value)>) -> Handover {
+        let mut document: Value = serde_json::from_str(base).expect("the whole hand-over parses");
+        for (field, value) in changes {
+            document["config"][field] = value;
+        }
+        Handover::parse(&document.to_string()).expect("the changed hand-over parses")
+    }
+
+    /// A refusal of a changed configuration, checked against the Python exception's class.
+    fn refuse(base: &str, changes: Vec<(&'static str, Value)>, class_name: &str) -> Refusal {
+        let handover = handover_with(base, changes);
+        let error = HeatPumpTwin::from_handover(&handover).expect_err("the configuration is refused");
+        assert_eq!(error.class_name, class_name, "{error}");
+        error
+    }
+
+    /// Check every hplib field of a constructed machine against Python's bits; `None` stands for a NaN.
+    fn assert_parameters(twin: &HeatPumpTwin, expected: &[(&str, Option<u64>)]) {
+        for (field, bits) in expected {
+            let actual = twin.heatpump.params.field(field).unwrap_or_else(|| panic!("no field {field}"));
+            match bits {
+                Some(bits) => assert_eq!(actual.to_bits(), *bits, "{field}"),
+                None => assert!(actual.is_nan(), "{field} should be a NaN, got {actual}"),
+            }
+        }
+    }
+
+    /// Check one derived float against the bits Python computed for it.
+    fn assert_bits(actual: f64, expected: u64, label: &str) {
+        assert_eq!(actual.to_bits(), expected, "{label}");
+    }
 
     fn example_twin() -> HeatPumpTwin {
-        let handover = Handover::parse(include_str!("../../hisim-twin/tests/handover_example.json"))
-            .expect("the example hand-over parses");
+        let handover = Handover::parse(EXAMPLE).expect("the example hand-over parses");
         HeatPumpTwin::from_handover(&handover).expect("the example twin builds")
+    }
+
+    fn brine_scop_twin() -> HeatPumpTwin {
+        let handover = Handover::parse(BRINE_SCOP).expect("the brine hand-over parses");
+        HeatPumpTwin::from_handover(&handover).expect("the brine twin builds")
     }
 
     fn example_conditions() -> StepConditions {
@@ -1193,6 +1713,203 @@ mod tests {
             hot_water_return_temperature_in_celsius: 50.0,
             space_heating_set_temperature_in_celsius: None,
             hot_water_supply_set_temperature_in_celsius: Some(60.0),
+        }
+    }
+
+    /// The example's whole hand-over derives exactly the values Python's `__init__` computed for it.
+    #[test]
+    fn the_example_configuration_derives_python_values() {
+        let twin = example_twin();
+        assert_parameters(&twin, EXAMPLE_PARAMETERS);
+        assert_eq!(twin.heatpump.source_type, SourceType::Air);
+        assert_eq!(twin.heatpump.delta_t, PythonNumber::int(5));
+        assert_bits(twin.heatpump.params.cp, 0x40b0680000000000, "cp");
+        assert_bits(twin.m_dot_ref.expect("a nominal flow"), 0x3fd54fdf3b645a1d, "m_dot_ref");
+        assert_bits(twin.fixed_flow_design_flow.expect("a pump"), 0x3fd54fdf3b645a1d, "fixed flow");
+        assert_bits(twin.electrical_input_power_brine_pump_in_watt, 0x0, "brine pump");
+        assert_bits(twin.specific_heat_capacity_of_primary_fluid.expect("a heat capacity"), 0x0, "primary cp");
+        assert_bits(twin.rod_rated_electrical_power_in_watt, 0x40be64c0902de00e, "rod rating");
+        assert_bits(twin.scop_calibration.factor(35.0), 0x3ff0000000000000, "an uncalibrated factor");
+        assert_eq!(twin.seconds_per_timestep, 900);
+        assert_eq!(twin.state.current, initial_state());
+        assert!(twin.parallel_storage);
+        assert!(twin.primary_outputs.is_none());
+        assert!(twin.space_heating_set_temperature.is_none());
+    }
+
+    /// A second configuration exercises a brine fit, a series storage, primary ports and a solved SCOP pair.
+    #[test]
+    fn a_brine_machine_derives_its_fit_and_scop_factors() {
+        let twin = brine_scop_twin();
+        assert_parameters(&twin, BRINE_PARAMETERS);
+        assert_eq!(twin.heatpump.source_type, SourceType::Brine);
+        assert_eq!(twin.heatpump.delta_t, PythonNumber::int(5));
+        assert_bits(twin.heatpump.params.cp, 0x40b0680000000000, "cp");
+        assert_bits(twin.m_dot_ref.expect("a nominal flow"), 0x3fd54fdf3b645a1d, "m_dot_ref");
+        assert_bits(twin.fixed_flow_design_flow.expect("a pump"), 0x3fd54fdf3b645a1d, "fixed flow");
+        assert_bits(twin.electrical_input_power_brine_pump_in_watt, 0x4062c00000000000, "brine pump");
+        assert_bits(
+            twin.specific_heat_capacity_of_primary_fluid.expect("a heat capacity"),
+            0x40af11999999999a,
+            "primary cp",
+        );
+        assert_bits(twin.rod_rated_electrical_power_in_watt, 0x40c1940000000000, "rod rating");
+        assert_bits(twin.scop_calibration.factor(SCOP_ANCHOR_W35_IN_CELSIUS), 0x3feba6114037a079, "W35 factor");
+        assert_bits(twin.scop_calibration.factor(SCOP_ANCHOR_W55_IN_CELSIUS), 0x3fe7c0a29fd09505, "W55 factor");
+        assert_eq!(twin.seconds_per_timestep, 900);
+        assert_eq!(twin.state.current, initial_state());
+        assert!(!twin.parallel_storage);
+        assert!(twin.primary_outputs.is_some());
+        assert!(twin.space_heating_set_temperature.is_some());
+    }
+
+    /// A named model reads its database row instead of fitting a generic one, including its cooling NaNs.
+    #[test]
+    fn named_models_derive_their_database_rows() {
+        let air = handover_with(EXAMPLE, vec![("model", json!("i-SHWAK V4 06"))]);
+        let air_twin = HeatPumpTwin::from_handover(&air).expect("the named air machine builds");
+        assert_parameters(&air_twin, NAMED_AIR_PARAMETERS);
+        assert_eq!(air_twin.heatpump.source_type, SourceType::Air);
+        assert!(air_twin.primary_outputs.is_none());
+        let brine = handover_with(
+            BRINE_SCOP,
+            vec![
+                ("model", json!("Bosch Compress 6000 10 LW")),
+                ("standardized_scop_en14825_w35", Value::Null),
+                ("standardized_scop_en14825_w55", Value::Null),
+            ],
+        );
+        let brine_twin = HeatPumpTwin::from_handover(&brine).expect("the named brine machine builds");
+        assert_parameters(&brine_twin, NAMED_ONOFF_PARAMETERS);
+        assert_eq!(brine_twin.heatpump.source_type, SourceType::Brine);
+        assert!(brine_twin.primary_outputs.is_some());
+        assert_bits(brine_twin.scop_calibration.factor(35.0), 0x3ff0000000000000, "an uncalibrated factor");
+    }
+
+    /// Every check of `__init__` before the hplib group's source checks refuses with Python's exception class.
+    #[test]
+    fn the_constructors_configuration_checks_refuse_with_python_classes() {
+        for power in [json!(0.5), json!(0.0), json!(-1.0), Value::Null] {
+            refuse(EXAMPLE, vec![("set_thermal_output_power_in_watt", power)], "ValueError");
+        }
+        refuse(EXAMPLE, vec![("heating_reference_temperature_in_celsius", Value::Null)], "ValueError");
+        refuse(EXAMPLE, vec![("flow_temperature_in_celsius", Value::Null)], "ValueError");
+        refuse(EXAMPLE, vec![("massflow_nominal_secondary_side_in_kg_per_s", json!(-1.0))], "ValueError");
+        refuse(EXAMPLE, vec![("massflow_nominal_secondary_side_in_kg_per_s", Value::Null)], "ValueError");
+        for position in ["SERIES", "NO_STORAGE"] {
+            refuse(
+                EXAMPLE,
+                vec![
+                    ("position_hot_water_storage_in_system", json!(position)),
+                    ("massflow_nominal_secondary_side_in_kg_per_s", json!(0.0)),
+                ],
+                "ValueError",
+            );
+        }
+        refuse(EXAMPLE, vec![("minimum_running_time_in_seconds", json!(-1.0))], "ValueError");
+        refuse(EXAMPLE, vec![("minimum_idle_time_in_seconds", json!(-1.0))], "ValueError");
+        refuse(EXAMPLE, vec![("heating_rod_rated_electrical_power_in_watt", json!(-1.0))], "ValueError");
+        refuse(EXAMPLE, vec![("heating_rod_rated_electrical_power_in_watt", Value::Null)], "ValueError");
+        refuse(EXAMPLE, vec![("position_hot_water_storage_in_system", json!("UNKNOWN"))], "ValueError");
+        refuse(EXAMPLE, vec![("model", json!("NoSuchModel"))], "IndexError");
+        refuse(EXAMPLE, vec![("group_id", json!(7))], "IndexError");
+        let low_cop = refuse(
+            EXAMPLE,
+            vec![("heating_reference_temperature_in_celsius", json!(-30)), ("flow_temperature_in_celsius", json!(20))],
+            "ValueError",
+        );
+        assert_eq!(low_cop.message, "COP too low! Increase t_in or decrease t_out.");
+        assert_eq!(python_int(f64::NAN, "a temperature").expect_err("NaN").class_name, "ValueError");
+        assert_eq!(python_int(f64::INFINITY, "a temperature").expect_err("infinity").class_name, "OverflowError");
+    }
+
+    /// Every source mismatch the constructor names refuses with Python's `KeyError`, in all three group families.
+    #[test]
+    fn heat_source_mismatches_refuse_with_key_error() {
+        refuse(EXAMPLE, vec![("fluid_primary_side", json!("brine"))], "KeyError");
+        refuse(EXAMPLE, vec![("passive_cooling_with_brine", json!(true))], "KeyError");
+        refuse(EXAMPLE, vec![("electrical_input_power_brine_pump_in_watt", json!(150.0))], "KeyError");
+        refuse(BRINE_SCOP, vec![("fluid_primary_side", json!("air"))], "KeyError");
+        refuse(BRINE_SCOP, vec![("specific_heat_capacity_of_primary_fluid", json!(0.0))], "KeyError");
+        refuse(BRINE_SCOP, vec![("electrical_input_power_brine_pump_in_watt", Value::Null)], "KeyError");
+        let water = vec![
+            ("group_id", json!(3)),
+            ("fluid_primary_side", json!("water")),
+            ("electrical_input_power_brine_pump_in_watt", json!(150.0)),
+            ("specific_heat_capacity_of_primary_fluid", json!(3976.8)),
+        ];
+        let mismatched = water.clone();
+        refuse(
+            EXAMPLE,
+            mismatched
+                .into_iter()
+                .map(|(name, value)| (name, if name == "fluid_primary_side" { json!("air") } else { value }))
+                .collect(),
+            "KeyError",
+        );
+        let no_pump = water
+            .into_iter()
+            .map(|(name, value)| {
+                (name, if name == "electrical_input_power_brine_pump_in_watt" { Value::Null } else { value })
+            })
+            .collect();
+        refuse(EXAMPLE, no_pump, "KeyError");
+        refuse(EXAMPLE, vec![("group_id", json!(4)), ("fluid_primary_side", json!("brine"))], "KeyError");
+        refuse(
+            EXAMPLE,
+            vec![
+                ("group_id", json!(5)),
+                ("fluid_primary_side", json!("brine")),
+                ("specific_heat_capacity_of_primary_fluid", json!(0.0)),
+                ("electrical_input_power_brine_pump_in_watt", json!(150.0)),
+            ],
+            "KeyError",
+        );
+        refuse(EXAMPLE, vec![("group_id", json!(6)), ("fluid_primary_side", json!("water"))], "KeyError");
+    }
+
+    /// `calibration_of`'s checks and the wrapped `ScopCalibration.of` refusals carry Python's exception classes.
+    #[test]
+    fn scop_configurations_refuse_with_python_classes() {
+        refuse(EXAMPLE, vec![("standardized_scop_en14825_w35", json!(1.0))], "ValueError");
+        refuse(EXAMPLE, vec![("standardized_scop_en14825_w35", json!(10.1))], "ValueError");
+        refuse(
+            EXAMPLE,
+            vec![("standardized_scop_en14825_w35", json!(3.0)), ("standardized_scop_en14825_w55", json!(4.0))],
+            "ConfigurationRefusedError",
+        );
+        refuse(
+            EXAMPLE,
+            vec![
+                ("group_id", json!(3)),
+                ("fluid_primary_side", json!("water")),
+                ("electrical_input_power_brine_pump_in_watt", json!(150.0)),
+                ("standardized_scop_en14825_w35", json!(4.1)),
+            ],
+            "ValueError",
+        );
+        refuse(
+            EXAMPLE,
+            vec![("standardized_scop_en14825_w35", json!(4.1)), ("standardized_scop_en14825_w55", json!(1.01))],
+            "ValueError",
+        );
+    }
+
+    /// The solve's five unreachable branches, reached directly with targets outside a configuration's SCOP range.
+    #[test]
+    fn every_unreachable_scop_branch_refuses_with_value_error() {
+        let heatpump = example_twin().heatpump.clone();
+        let targets = [
+            (Some(0.5), None),
+            (Some(5000.0), None),
+            (Some(5000.0), Some(4000.0)),
+            (Some(2.0), Some(1000.0)),
+            (Some(1.01), Some(1.001)),
+        ];
+        for (w35, w55) in targets {
+            let error = ScopCalibration::of(&heatpump, w35, w55, "the Carnot-efficiency COP")
+                .expect_err("the stated SCOP cannot be met");
+            assert_eq!(error.class_name, "ValueError", "{error}");
         }
     }
 

@@ -2,7 +2,7 @@
 //! `HeatSourceType`, `CarnotEfficiencyCop.cop` and `CarnotCopHeatPump`. Every expression keeps Python's order of
 //! operations.
 
-use hisim_twin::numbers::{py_max, py_min};
+use hisim_twin::numbers::{py_float_repr, py_max, py_min};
 use hisim_twin::{PythonNumber, Refusal};
 
 use crate::hplib::{
@@ -33,15 +33,21 @@ pub enum SourceType {
 }
 
 impl SourceType {
-    /// The source type of `HeatSourceType`'s value, as the hand-over spells it (`"air"`, `"brine"`).
+    /// `CarnotEfficiencyCop.source_type_of`: the source type of hplib's group.
+    ///
+    /// A water source takes the brine parameters (`HeatSourceType.BRINE`), as the Keymark data hold no
+    /// water/water units; groups 1 and 4 are air/water.
     ///
     /// # Errors
-    /// A `ValueError` refusal for any other value.
-    pub fn of_name(name: &str) -> Result<Self, Refusal> {
-        match name {
-            "air" => Ok(SourceType::Air),
-            "brine" => Ok(SourceType::Brine),
-            other => Err(Refusal::value_error(format!("The heat source type should be air or brine, got {other}."))),
+    /// A `ValueError` refusal for a group hplib does not define.
+    pub fn of_group(hplib_group: f64) -> Result<Self, Refusal> {
+        match hplib_group as i64 {
+            1 | 4 => Ok(SourceType::Air),
+            2 | 3 | 5 | 6 => Ok(SourceType::Brine),
+            _ => Err(Refusal::value_error(format!(
+                "hplib defines groups 1 to 6, and this heat pump is hplib group {}.",
+                py_float_repr(hplib_group)
+            ))),
         }
     }
 
@@ -85,6 +91,15 @@ pub struct HeatPump {
 }
 
 impl HeatPump {
+    /// `CarnotCopHeatPump(hplib.HeatPump(parameters))`, with hplib's initial integer lift of 5 K.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal for a parameter row whose hplib group the COP law does not define.
+    pub fn of_parameters(params: HplibParams) -> Result<Self, Refusal> {
+        let source_type = SourceType::of_group(params.group_id)?;
+        Ok(Self { params, source_type, delta_t: PythonNumber::int(5) })
+    }
+
     /// hplib's group of the machine, 1 to 6.
     pub fn group_id(&self) -> f64 {
         self.params.group_id
@@ -180,5 +195,28 @@ impl HeatPump {
         results.electrical_power_in_watt = thermal_power_in_watt / cop;
         results.mass_flow_in_kg_per_second = (thermal_power_in_watt / (self.delta_t.value * self.params.cp)).abs();
         Ok(results)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `CarnotEfficiencyCop.source_type_of` maps every hplib group, with water sources taking the brine fit.
+    #[test]
+    fn every_hplib_group_has_a_cop_law() {
+        assert_eq!(SourceType::of_group(1.0).expect("air"), SourceType::Air);
+        assert_eq!(SourceType::of_group(4.0).expect("air"), SourceType::Air);
+        for group in [2.0, 3.0, 5.0, 6.0] {
+            assert_eq!(SourceType::of_group(group).expect("brine"), SourceType::Brine);
+        }
+    }
+
+    /// A parameter row outside hplib's groups is refused where Python's `source_type_of` refuses it.
+    #[test]
+    fn an_unknown_hplib_group_is_refused() {
+        let error = SourceType::of_group(7.0).expect_err("an unknown group");
+        assert_eq!(error.class_name, "ValueError");
+        assert!(SourceType::of_group(f64::NAN).is_err());
     }
 }

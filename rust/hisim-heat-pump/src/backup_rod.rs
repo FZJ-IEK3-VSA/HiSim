@@ -5,6 +5,20 @@ use hisim_hydronics::engine as hydronics;
 use hisim_twin::numbers::{py_float_repr, py_max, py_min};
 use hisim_twin::Refusal;
 
+/// `BackupHeatingRod.__post_init__`: check its rated electrical power, in W.
+///
+/// # Errors
+/// A `ValueError` refusal for a rating that is negative, infinite or not a number.
+pub fn backup_heating_rod_rated_power_in_watt(rated_electrical_power_in_watt: f64) -> Result<f64, Refusal> {
+    if !rated_electrical_power_in_watt.is_finite() || rated_electrical_power_in_watt < 0.0 {
+        return Err(Refusal::value_error(format!(
+            "The backup heating rod's rated electrical power must be a finite number of watts, 0 or more, got {}.",
+            py_float_repr(rated_electrical_power_in_watt)
+        )));
+    }
+    Ok(rated_electrical_power_in_watt)
+}
+
 /// One heating circuit's step shared between the compressor and the backup heating rod.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RodAssistedHeating {

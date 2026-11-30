@@ -14,9 +14,11 @@ directories ``HISIM_TWIN_TRACES`` names) are replayed as well.
 
 import os
 import random
+from importlib import metadata
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
+import hplib
 import pytest
 
 from hisim.components.more_advanced_heat_pump.heat_pump import (
@@ -193,3 +195,12 @@ def test_recorded_traces_replay(implementation: str, path: Path) -> None:
     """Every call of a recorded run gives the recorded outputs: a whole component replays the run in order, as built."""
     result = harness.replay_recorded_trace(path, implementation)
     assert result.passed, f"{result.mismatching_calls} of {result.calls} calls disagree: {result.mismatches[:3]}"
+
+
+def test_the_rust_heat_pump_carries_the_installed_hplib_database() -> None:
+    """The Rust heat pump reads hplib's database from its own copy (§4.9's rule for a library's data): an upgraded
+    hplib or a drifted copy would let Python and Rust fit their models from different tables."""
+    installed = Path(hplib.__file__).parent / "hplib_database.csv"
+    copy = Path(__file__).resolve().parents[2] / "rust" / "hisim-heat-pump" / "data" / "hplib_database.csv"
+    assert metadata.version("hplib") == "1.9", "the Rust heat pump mirrors hplib 1.9: update its copy and its recorded fits with hplib"
+    assert copy.read_bytes() == installed.read_bytes(), f"{copy} is not the installed hplib's {installed}"

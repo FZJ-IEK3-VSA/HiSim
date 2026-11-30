@@ -12,7 +12,7 @@ the class's order, each with the enum its value is a member of (member name to v
 the spellings a file may write under ``class`` for it (:func:`spellings_of`).
 
 It depends on the source alone, so it is committed (``rust/energy_system/config_manifest.json``) and a test keeps it
-current; regenerate it with ``python -m hisim.rust_engine.config_manifest > rust/energy_system/config_manifest.json``.
+current; regenerate it with ``python -m tests.rust_references.config_manifest > rust/energy_system/config_manifest.json``.
 For example ``{"hisim.components.generic_boiler.GenericBoiler": {"spellings":
 ["hisim.components.generic_boiler.GenericBoiler"], "config_class":
 "hisim.components.generic_boiler.GenericBoilerConfig", "fields": [{"name": "component_id", "enum": null, "path":

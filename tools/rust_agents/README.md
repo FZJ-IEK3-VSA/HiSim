@@ -384,7 +384,7 @@ constructed systems), and the planner's and the loop plan's tests.
 its `realized.simulation.yaml`: the components with their realized configurations in the form a whole hand-over
 carries, their input items, and the run's parameters, the first step of a run without Python. Its reference,
 `tests/rust_references/realized_record.py`, runs Python's own stages up to configuring (and refuses a record that left a
-field to size, as its re-run would); the config manifest (`hisim/rust_engine/config_manifest.py`, committed as
+field to size, as its re-run would); the config manifest (`tests/rust_references/config_manifest.py`, committed as
 `rust/energy_system/config_manifest.json`) gives the reader each configuration class's fields, enum members and paths
 and each component class's spellings. Its gate runs `tests/test_rust_realized_record.py` (the 23 golden setups at 900 s
 and 60 s, six broken records, the manifest's freshness) and the crate's three wiring harnesses.

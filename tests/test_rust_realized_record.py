@@ -34,8 +34,8 @@ import pytest
 
 from hisim.calculation_scope import CalculationScope
 from hisim.energy_system.executor import build_energy_system, write_records
-from hisim.rust_engine import config_manifest
 from hisim.simulationparameters import SimulationParameters
+from tests.rust_references import config_manifest
 from tests.rust_references.realized_record import path_roots, realized_record_of, refusal_of
 
 #: The implementations every case runs as.
@@ -177,6 +177,6 @@ def test_a_broken_record_is_refused_as_python_refuses_it(implementation: Impleme
 def test_the_committed_config_manifest_is_current() -> None:
     """The manifest the Rust reader embeds is what the configuration classes say today.
 
-    Regenerate it with ``python -m hisim.rust_engine.config_manifest > rust/energy_system/config_manifest.json``.
+    Regenerate it with ``python -m tests.rust_references.config_manifest > rust/energy_system/config_manifest.json``.
     """
     assert CONFIG_MANIFEST.read_text(encoding="utf-8") == config_manifest.render(), f"{CONFIG_MANIFEST} is stale"

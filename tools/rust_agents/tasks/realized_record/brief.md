@@ -49,7 +49,7 @@ What turns a record's `config` block into the hand-over's `config` (Python: `his
 
 Which field is an enum (and its member-to-value map), which is a path, the class's field order, its configuration
 class and the spellings a file may write under `class` for it are in the **config manifest**,
-`rust/energy_system/config_manifest.json` (`hisim/rust_engine/config_manifest.py`), embedded as
+`rust/energy_system/config_manifest.json` (`tests/rust_references/config_manifest.py`), embedded as
 `record::CONFIG_MANIFEST`. Read it; do not hard-code per-class knowledge, and do not edit the manifest (it is
 generated; the harness keeps it current). A `class` that is not a spelling of any class in the manifest is `EF-10`.
 

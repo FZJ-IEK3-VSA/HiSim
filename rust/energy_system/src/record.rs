@@ -9,13 +9,13 @@
 //!
 //! What a configuration class's fields are (their order, which enum a value is a member of, which field is a path,
 //! which spellings name a component class) is not knowable without Python: [`CONFIG_MANIFEST`] carries it, generated
-//! by `python -m hisim.rust_engine.config_manifest` and kept current by the harness.
+//! by `python -m tests.rust_references.config_manifest` and kept current by the harness.
 //!
 //! The crate's placeholder: [`realized_record_json`] refuses every record until the conversion is written.
 
 use hisim_component::Refusal;
 
-/// The config manifest (`hisim/rust_engine/config_manifest.py`): every component class a file may name, by its
+/// The config manifest (`tests/rust_references/config_manifest.py`): every component class a file may name, by its
 /// dotted path, with the spellings a file may write for it, its configuration class and every field in order with
 /// its enum (member name to value) and whether it is a path.
 pub const CONFIG_MANIFEST: &str = include_str!("../config_manifest.json");

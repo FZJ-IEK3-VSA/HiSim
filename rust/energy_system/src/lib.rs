@@ -27,7 +27,7 @@
 //! - [`names`] holds `NameSyntax.port_name_part`.
 //!
 //! A run without Python starts from a realized record (spec §4.10): [`record`] reads it and its parameters into the
-//! components' realized configurations, with the config manifest of `hisim/rust_engine/config_manifest.py` (bead
+//! components' realized configurations, with the config manifest of `tests/rust_references/config_manifest.py` (bead
 //! 4fhq.71; a placeholder that refuses until its conversion is written).
 //!
 //! The wiring rules of the setup rules judge the plan: [`setup_rules_wiring`] (`hisim/setup_rules/wiring.py`),

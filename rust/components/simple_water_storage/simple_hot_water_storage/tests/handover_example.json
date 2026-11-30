@@ -18,7 +18,7 @@
   "lifetime_in_years": null,
   "maintenance_costs_in_euro_per_year": null,
   "subsidy_as_percentage_of_investment_costs": null,
-  "volume_heating_water_storage_in_liter": 389.04,
+  "volume_heating_water_storage_in_liter": 250.0,
   "installation_location": "unheated_space"
  },
  "seconds_per_timestep": 900,

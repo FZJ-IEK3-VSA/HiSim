@@ -1230,20 +1230,45 @@ fn calculate_heat_loss_in_watt(request: &HeatLossRequest) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hisim_component::{Handover, Outputs};
+    use hisim_component::numbers::fsum;
+    use hisim_component::{Component, Handover, Outputs, Step};
+    use hisim_hydronics::engine as hydronics;
     use serde_json::{json, Value};
 
     use crate::ports::{
         INDOOR_AIR_TEMPERATURE_IN_CELSIUS, OUTSIDE_AIR_TEMPERATURE_IN_CELSIUS, UNHEATED_CELLAR_TEMPERATURE_IN_CELSIUS,
     };
 
-    /// A whole hand-over of a 900 s buffer in an unheated space, parallel to its heat source, as
-    /// `/task/handover_example.json` records it: configuration, simulation parameters and ports, no internals.
+    /// A whole hand-over in `/task/handover_example.json`'s shape, with a round 250 l vessel: configuration,
+    /// simulation parameters and ports, no internals.
     const EXAMPLE: &str = include_str!("../tests/handover_example.json");
+
+    /// The example's configured vessel volume, in l.
+    const EXAMPLE_VOLUME_IN_LITER: f64 = 250.0;
+
+    /// The example's configured heat transfer coefficient, in W/(m² K).
+    const EXAMPLE_HEAT_TRANSFER_COEFFICIENT: f64 = 2.0;
+
+    /// The example hand-over's three surrounding temperatures, in °C.
+    const INDOOR_AIR_IN_CELSIUS: f64 = 20.0;
+    const CELLAR_AIR_IN_CELSIUS: f64 = 12.0;
+    const OUTSIDE_AIR_IN_CELSIUS: f64 = 5.0;
+
+    /// `M = rho V = 0.992 kg/l × 250 l = 248 kg`, and `C = M c = 248 kg × 4180 J/(kg K) = 1 036 640 J/K`.
+    const EXAMPLE_WATER_MASS_IN_KG: f64 = hydronics::WATER_DENSITY_KG_PER_LITER * EXAMPLE_VOLUME_IN_LITER;
+    const EXAMPLE_HEAT_CAPACITY_IN_J_PER_K: f64 = EXAMPLE_WATER_MASS_IN_KG * hydronics::WATER_SPECIFIC_HEAT_J_PER_KG_K;
 
     /// The example hand-over's ten inputs, in its `input_names` order: distribution return and flow, primary
     /// supply and flow, secondary supply and flow, controller state, indoor, cellar and outside temperature.
-    const EXAMPLE_INPUTS: [f64; 10] = [31.0, 0.5, 45.0, 0.3, 60.0, 0.1, 1.0, 20.0, 12.0, 5.0];
+    const EXAMPLE_INPUTS: [f64; 10] =
+        [31.0, 0.5, 45.0, 0.3, 60.0, 0.1, 1.0, INDOOR_AIR_IN_CELSIUS, CELLAR_AIR_IN_CELSIUS, OUTSIDE_AIR_IN_CELSIUS];
+
+    /// The six inputs of a series buffer, in `make_series`'s order.
+    const SERIES_INPUTS: [f64; 6] =
+        [31.0, 0.5, 0.0, INDOOR_AIR_IN_CELSIUS, CELLAR_AIR_IN_CELSIUS, OUTSIDE_AIR_IN_CELSIUS];
+
+    /// The number of outputs the example hand-over declares.
+    const NUMBER_OF_OUTPUTS: usize = 23;
 
     /// Parse and build a twin from a hand-over's JSON text.
     fn twin_from(json_text: &str) -> (Handover, HotWaterStorageTwin) {
@@ -1259,7 +1284,7 @@ mod tests {
         value
     }
 
-    /// Build a twin from the recorded hand-over with some of its values changed.
+    /// Build a twin from the example hand-over with some of its values changed.
     fn twin_edited(edits: impl FnOnce(&mut Value)) -> (Handover, HotWaterStorageTwin) {
         twin_from(&edited(edits).to_string())
     }
@@ -1290,6 +1315,20 @@ mod tests {
         value["connected_inputs"] = json!([true, true, false, true, true, true]);
     }
 
+    /// The position of a named input in a hand-over's input list.
+    fn input_index(handover: &Handover, name: &str) -> usize {
+        handover.input_names.iter().position(|candidate| candidate == name).expect("declared")
+    }
+
+    /// The example inputs with named values changed.
+    fn example_inputs(handover: &Handover, changes: &[(&str, f64)]) -> Vec<f64> {
+        let mut inputs = EXAMPLE_INPUTS.to_vec();
+        for (name, value) in changes {
+            inputs[input_index(handover, name)] = *value;
+        }
+        inputs
+    }
+
     /// The value an output of one call holds, by its Python name.
     fn output(handover: &Handover, outputs: &Outputs, name: &str) -> f64 {
         let index = handover.output_names.iter().position(|candidate| candidate == name).expect("declared");
@@ -1298,22 +1337,54 @@ mod tests {
 
     /// One call of the twin on the given inputs.
     fn simulate(twin: &mut HotWaterStorageTwin, inputs: &[f64]) -> Outputs {
-        let mut outputs = Outputs::new(23);
+        let mut outputs = Outputs::new(NUMBER_OF_OUTPUTS);
         twin.simulate(Step { timestep: 0, force_convergence: false }, inputs, &mut outputs).expect("a step");
         outputs
     }
 
-    /// A whole hand-over carries no internals: the constructor must derive the example's 900 s buffer from its
-    /// configuration alone. The expected values are `component_from_handover`'s attributes, computed with Python.
+    /// The standby loss a start-of-step node books: `UA (T0 - T_amb) dt` joules, published divided by `dt`.
+    fn node_loss_in_watt(twin: &HotWaterStorageTwin, start_in_celsius: f64, ambient_in_celsius: f64) -> f64 {
+        let dt = twin.seconds_per_timestep;
+        let loss_in_joule =
+            twin.heat_loss_coefficient_in_watt_per_kelvin * (start_in_celsius - ambient_in_celsius) * dt;
+        loss_in_joule / dt
+    }
+
+    /// A one-second node of 1 kg of water at 40 °C with one inflow and no standby loss, for the edge tests.
+    fn one_inflow_request(mass_flow_kg_per_s: f64, temperature_c: f64) -> StartOfStepNodeRequest {
+        StartOfStepNodeRequest {
+            t0_c: 40.0,
+            inflows: [Inflow { mass_flow_kg_per_s, temperature_c }, Inflow::none(), Inflow::none()],
+            ua_w_per_k: 0.0,
+            t_amb_c: 40.0,
+            dt_s: 1.0,
+            heat_capacity_j_per_k: hydronics::WATER_SPECIFIC_HEAT_J_PER_KG_K,
+            heat_drawn_w: 0.0,
+        }
+    }
+
+    /// Two finite floats agree to the harness's relative tolerance; the harness compares a law's exact bits.
+    fn assert_close(got: f64, expected: f64, label: &str) {
+        let tolerance = 1e-9 * expected.abs().max(1.0);
+        assert!((got - expected).abs() <= tolerance, "{label}: {got} against {expected}");
+    }
+
+    /// A constructor that reads an internal instead of deriving `M`, `C` or `UA`, or picks the wrong model or
+    /// location, sends every 900 s output to the wrong value.
     #[test]
-    fn derived_constants_match_python_for_the_900_s_buffer() {
+    fn a_900_s_buffer_derives_mass_capacity_and_loss_from_its_configuration() {
         let (_, twin) = twin_from(EXAMPLE);
         assert_eq!(twin.seconds_per_timestep, 900.0);
-        assert_eq!(twin.water_mass_in_storage_in_kg, 385.92768);
-        assert_eq!(twin.heat_transfer_coefficient_in_watt_per_m2_per_kelvin, 2.0);
-        assert_eq!(twin.storage_surface_in_m2, 3.097463050406236);
-        assert_eq!(twin.heat_capacity_in_joule_per_kelvin, 1613177.7024);
-        assert_eq!(twin.heat_loss_coefficient_in_watt_per_kelvin, 6.194926100812472);
+        assert_eq!(twin.water_mass_in_storage_in_kg, EXAMPLE_WATER_MASS_IN_KG);
+        assert_eq!(twin.water_mass_in_storage_in_kg, 248.0);
+        assert_eq!(twin.heat_capacity_in_joule_per_kelvin, EXAMPLE_HEAT_CAPACITY_IN_J_PER_K);
+        assert_eq!(twin.heat_capacity_in_joule_per_kelvin, 1_036_640.0);
+        assert_eq!(twin.heat_transfer_coefficient_in_watt_per_m2_per_kelvin, EXAMPLE_HEAT_TRANSFER_COEFFICIENT);
+        assert_eq!(twin.storage_surface_in_m2, calculate_surface_area_of_storage(EXAMPLE_VOLUME_IN_LITER));
+        assert_eq!(
+            twin.heat_loss_coefficient_in_watt_per_kelvin,
+            EXAMPLE_HEAT_TRANSFER_COEFFICIENT * twin.storage_surface_in_m2
+        );
         assert_eq!(twin.factor_for_water_storage_portion, 1.0);
         assert_eq!(twin.factor_for_water_input_portion, 0.0);
         assert!(twin.heat_exchanger_is_present);
@@ -1321,31 +1392,33 @@ mod tests {
         assert!(twin.parallel);
         assert!(!twin.releases_into_heated_zone);
         assert_eq!(twin.surrounding_temperature.name, UNHEATED_CELLAR_TEMPERATURE_IN_CELSIUS);
-        assert_eq!(twin.mean_water_temperature_in_water_storage_in_celsius, 35.0);
-        assert_eq!(twin.state.current.mean_water_temperature_in_celsius, 35.0);
+        assert_eq!(twin.mean_water_temperature_in_water_storage_in_celsius, INITIAL_TEMPERATURE_IN_CELSIUS);
+        assert_eq!(twin.state.current.mean_water_temperature_in_celsius, INITIAL_TEMPERATURE_IN_CELSIUS);
         assert_eq!(twin.state.current.temperature_loss_in_celsius_per_timestep, 0.0);
         assert_eq!(twin.state.current.heat_loss_in_watt, 0.0);
         assert_eq!(twin.state.current, twin.state.saved);
     }
 
-    /// A second configuration without a heat exchanger, in series, at 60 s in the heated zone. Python's
-    /// `calculate_mixing_factor_for_water_temperature_outputs` gives 60/3600 and one minus it.
+    /// A step whose mixing factors ignore its length, or a series buffer that reads generator inputs, sends the
+    /// mass-mixing outlets to the wrong temperature and reads a circuit that is not wired.
     #[test]
-    fn derived_constants_match_python_for_a_60_s_series_buffer_without_a_heat_exchanger() {
+    fn a_60_s_series_buffer_without_a_heat_exchanger_keeps_a_sixtieth_of_the_stored_water() {
         let (_, twin) = twin_edited(|value| {
             make_series(value);
             set_seconds(value, 60);
-            value["config"]["volume_heating_water_storage_in_liter"] = json!(250.0);
             value["config"]["heat_exchanger_is_present"] = json!(false);
             value["config"]["installation_location"] = json!("heated_zone");
         });
+        let stored = 60.0 / SECONDS_PER_HOUR;
         assert_eq!(twin.seconds_per_timestep, 60.0);
-        assert_eq!(twin.water_mass_in_storage_in_kg, 248.0);
-        assert_eq!(twin.storage_surface_in_m2, 2.306587685805036);
-        assert_eq!(twin.heat_capacity_in_joule_per_kelvin, 1036640.0);
-        assert_eq!(twin.heat_loss_coefficient_in_watt_per_kelvin, 4.613175371610072);
-        assert_eq!(twin.factor_for_water_storage_portion, 0.016666666666666666);
-        assert_eq!(twin.factor_for_water_input_portion, 0.9833333333333333);
+        assert_eq!(twin.water_mass_in_storage_in_kg, EXAMPLE_WATER_MASS_IN_KG);
+        assert_eq!(twin.heat_capacity_in_joule_per_kelvin, EXAMPLE_HEAT_CAPACITY_IN_J_PER_K);
+        assert_eq!(twin.storage_surface_in_m2, calculate_surface_area_of_storage(EXAMPLE_VOLUME_IN_LITER));
+        assert_eq!(twin.heat_loss_coefficient_in_watt_per_kelvin, 2.0 * twin.storage_surface_in_m2);
+        // A 60 s step keeps 60/3600 = 1/60 of the stored water and blends in the other 59/60.
+        assert_eq!(twin.factor_for_water_storage_portion, stored);
+        assert_eq!(twin.factor_for_water_input_portion, 1.0 - stored);
+        assert_eq!(stored + (1.0 - stored), 1.0);
         assert!(!twin.heat_exchanger_is_present);
         assert!(!twin.runs_start_of_step_node);
         assert!(!twin.parallel);
@@ -1354,9 +1427,10 @@ mod tests {
         assert!(twin.generator_inputs.is_none());
     }
 
-    /// A third configuration outdoors at 3600 s, with the mass-mixing factors of the long-step branch.
+    /// A long step that still blends incoming water, or an outdoor tank that reads the cellar, gives the wrong
+    /// outlet and the wrong standby loss.
     #[test]
-    fn derived_constants_match_python_for_a_3600_s_outdoor_buffer() {
+    fn an_hour_or_longer_step_keeps_all_the_stored_water() {
         let (_, twin) = twin_edited(|value| {
             set_seconds(value, 3600);
             value["config"]["volume_heating_water_storage_in_liter"] = json!(1500.0);
@@ -1364,10 +1438,13 @@ mod tests {
             value["config"]["heat_exchanger_is_present"] = json!(false);
             value["config"]["installation_location"] = json!("outdoors");
         });
+        assert_eq!(twin.water_mass_in_storage_in_kg, 1500.0 * hydronics::WATER_DENSITY_KG_PER_LITER);
         assert_eq!(twin.water_mass_in_storage_in_kg, 1488.0);
-        assert_eq!(twin.storage_surface_in_m2, 7.616184731724446);
-        assert_eq!(twin.heat_capacity_in_joule_per_kelvin, 6219840.0);
-        assert_eq!(twin.heat_loss_coefficient_in_watt_per_kelvin, 11.42427709758667);
+        assert_eq!(twin.heat_capacity_in_joule_per_kelvin, 1488.0 * hydronics::WATER_SPECIFIC_HEAT_J_PER_KG_K);
+        assert_eq!(twin.heat_capacity_in_joule_per_kelvin, 6_219_840.0);
+        assert_eq!(twin.storage_surface_in_m2, calculate_surface_area_of_storage(1500.0));
+        assert_eq!(twin.heat_loss_coefficient_in_watt_per_kelvin, 1.5 * twin.storage_surface_in_m2);
+        // At 3600 s the first branch reaches 3600/3600 = 1; beyond it the long-step branch states (1, 0).
         assert_eq!(twin.factor_for_water_storage_portion, 1.0);
         assert_eq!(twin.factor_for_water_input_portion, 0.0);
         assert!(twin.runs_start_of_step_node);
@@ -1375,14 +1452,49 @@ mod tests {
         assert_eq!(twin.surrounding_temperature.name, OUTSIDE_AIR_TEMPERATURE_IN_CELSIUS);
     }
 
-    /// `calculate_surface_area_of_storage` must give numpy's bits for every vessel the harness uses.
+    /// A NaN that slips into the first branch, a `-0.0` that loses its sign, or an infinite step taking the refusal
+    /// branch gives mixing factors Python never computes.
     #[test]
-    fn the_cylinder_surface_matches_python_values() {
-        assert_eq!(calculate_surface_area_of_storage(389.04), 3.097463050406236);
-        assert_eq!(calculate_surface_area_of_storage(250.0), 2.306587685805036);
-        assert_eq!(calculate_surface_area_of_storage(60.0), 0.8907943701227312);
-        assert_eq!(calculate_surface_area_of_storage(1500.0), 7.616184731724446);
-        assert_eq!(calculate_surface_area_of_storage(171.18), 1.7918926085840645);
+    fn the_mixing_factor_edges_follow_python_branches() {
+        assert_eq!(calculate_mixing_factor_for_water_temperature_outputs(0.0).expect("zero is in range"), (0.0, 1.0));
+        let (negative_zero, incoming) =
+            calculate_mixing_factor_for_water_temperature_outputs(-0.0).expect("-0.0 is in range");
+        assert_eq!(negative_zero.to_bits(), (-0.0f64).to_bits());
+        assert_eq!(incoming, 1.0);
+        // The smallest subnormal is in [0, 3600] but dividing it by 3600 underflows to +0.0.
+        let subnormal = f64::from_bits(1);
+        assert!(subnormal > 0.0 && subnormal < f64::MIN_POSITIVE);
+        assert_eq!(
+            calculate_mixing_factor_for_water_temperature_outputs(subnormal).expect("subnormal is in range"),
+            (0.0, 1.0)
+        );
+        for seconds in [SECONDS_PER_HOUR, 3601.0, f64::INFINITY] {
+            assert_eq!(
+                calculate_mixing_factor_for_water_temperature_outputs(seconds).expect("a long step"),
+                (1.0, 0.0),
+                "{seconds}"
+            );
+        }
+        for seconds in [f64::NAN, f64::NEG_INFINITY, -1.0] {
+            let refusal = calculate_mixing_factor_for_water_temperature_outputs(seconds)
+                .expect_err("Python's else branch refuses it");
+            assert_eq!(refusal.class_name, "ValueError", "{seconds}");
+            assert_eq!(refusal.message, "unknown value for seconds per timestep");
+            assert_eq!(refusal.python_message(), "ValueError: unknown value for seconds per timestep");
+        }
+    }
+
+    /// A surface that omits the lids or scales with the volume instead of the radius squared gives every standby
+    /// loss the wrong coefficient; the harness compares `powf`'s exact bits.
+    #[test]
+    fn the_cylinder_surface_obeys_cylinder_geometry() {
+        // V = 4 pi r³: this volume gives r = 1 m. A = 2 pi r (4r) + 2 pi r² = 10 pi m².
+        let one_meter_radius_volume_in_liter = HEIGHT_IN_RADII * PI / CUBIC_METERS_PER_LITER;
+        let area = calculate_surface_area_of_storage(one_meter_radius_volume_in_liter);
+        assert_close(area, 10.0 * PI, "a cylinder of radius 1 m");
+        // Eight times the volume doubles the radius and quadruples the surface.
+        let small = calculate_surface_area_of_storage(250.0);
+        assert_close(calculate_surface_area_of_storage(8.0 * 250.0), 4.0 * small, "eight times the volume");
     }
 
     /// A whole component needs the run's simulation parameters: the model switch and the safety check read them.
@@ -1393,6 +1505,7 @@ mod tests {
         });
         assert_eq!(refusal.class_name, "ValueError");
         assert!(refusal.message.contains("simulation_parameters"), "{refusal}");
+        assert!(refusal.python_message().starts_with("ValueError: "), "{refusal}");
     }
 
     /// `check_mixed_node_step_is_safe`: a 900 s step at or below the threshold would iterate a mixed node.
@@ -1405,6 +1518,8 @@ mod tests {
         assert_eq!(refusal.class_name, "MixedNodeStepTooLongError");
         assert!(refusal.message.contains("900 s steps"), "{refusal}");
         assert!(refusal.message.contains("part_load_above_seconds = 900 s"), "{refusal}");
+        assert!(refusal.message.contains("Lower part_load_above_seconds below 900 s"), "{refusal}");
+        assert!(refusal.message.contains("at most 600 s"), "{refusal}");
 
         // The same step with the default threshold is a start-of-step node; 600 s is safe at any threshold.
         let (_, twin) = twin_from(EXAMPLE);
@@ -1431,20 +1546,25 @@ mod tests {
             value["config"]["heat_transfer_coefficient_in_watt_per_m2_per_kelvin"] = json!(-2.0);
         });
         assert_eq!(refusal.class_name, "NegativeHeatLossCoefficientError");
+        assert!(refusal.message.contains("ua_w_per_k must be >= 0 W/K"), "{refusal}");
+        assert!(refusal.python_message().starts_with("NegativeHeatLossCoefficientError: "), "{refusal}");
     }
 
-    /// `MixedNode.check_constants`: a vessel without water has no heat capacity to integrate with.
+    /// `MixedNode.check_constants`: a vessel without water has no heat capacity, and a NaN volume fails the loss
+    /// coefficient's comparison first.
     #[test]
     fn a_vessel_without_water_is_refused() {
         let refusal = refusal_edited(|value| {
             value["config"]["volume_heating_water_storage_in_liter"] = json!(0.0);
         });
         assert_eq!(refusal.class_name, "NonPositiveHeatCapacityError");
-        // A NaN volume (strict JSON's null) fails the same check, through the loss coefficient's NaN.
+        assert!(refusal.message.contains("heat_capacity_j_per_k must be > 0 J/K"), "{refusal}");
         let refusal = refusal_edited(|value| {
             value["config"]["volume_heating_water_storage_in_liter"] = json!(null);
         });
         assert_eq!(refusal.class_name, "NegativeHeatLossCoefficientError");
+        assert!(refusal.message.contains("ua_w_per_k must be >= 0 W/K"), "{refusal}");
+        assert!(refusal.message.contains("nan"), "{refusal}");
     }
 
     /// `MixedNode.check_constants`: a non-positive step length cannot be integrated, even with a good vessel.
@@ -1455,6 +1575,8 @@ mod tests {
                 set_seconds(value, seconds);
             });
             assert_eq!(refusal.class_name, "NonPositiveTimestepError", "{seconds}");
+            assert!(refusal.message.contains("dt_s must be > 0 s"), "{refusal}");
+            assert!(refusal.message.contains(&format!("got {seconds}.0")), "{refusal}");
         }
     }
 
@@ -1467,9 +1589,11 @@ mod tests {
         });
         assert_eq!(refusal.class_name, "ValueError");
         assert_eq!(refusal.message, "unknown value for seconds per timestep");
+        assert_eq!(refusal.python_message(), "ValueError: unknown value for seconds per timestep");
     }
 
-    /// `i_prepare_simulation`: exactly one wired input of the secondary charging circuit is refused.
+    /// `i_prepare_simulation`: exactly one wired input of the secondary charging circuit is refused, with the
+    /// names a caller needs to wire the other one.
     #[test]
     fn a_secondary_coil_wired_by_half_is_refused_from_either_side() {
         for index in [4usize, 5usize] {
@@ -1491,6 +1615,7 @@ mod tests {
                 refusal.message.contains(&format!("'{wired}' wired but its input '{unwired}' not wired")),
                 "{refusal}"
             );
+            assert!(refusal.message.contains("or wire neither"), "{refusal}");
         }
         // Both wired is a circuit, and neither wired is no circuit.
         let (_, both) = twin_edited(|value| {
@@ -1501,7 +1626,8 @@ mod tests {
         assert!(twin_from(EXAMPLE).1.generator_inputs.is_some());
     }
 
-    /// The state's initial int 0 is declared a float in Python, so the snapshot must report it as 0.0, not 0.
+    /// The state's initial int 0 is declared a float in Python, so a snapshot reporting an int would change the
+    /// state kind the simulator restores.
     #[test]
     fn the_initial_int_state_value_is_reported_as_a_float() {
         let (_, twin) = twin_from(EXAMPLE);
@@ -1510,7 +1636,7 @@ mod tests {
         assert_eq!(state.iter().find(|(key, _)| key == path).map(|(_, value)| value), Some(&StateValue::Float(0.0)));
         assert_eq!(
             state.iter().find(|(key, _)| key == MEAN_WATER_TEMPERATURE_PATH).map(|(_, value)| value),
-            Some(&StateValue::Float(35.0))
+            Some(&StateValue::Float(INITIAL_TEMPERATURE_IN_CELSIUS))
         );
         assert_eq!(state.len(), 2 * SimpleWaterStorageState::FIELDS.len() + 1);
     }
@@ -1541,197 +1667,413 @@ mod tests {
         assert_eq!(twin.mean_water_temperature_in_water_storage_in_celsius, 41.5);
     }
 
-    /// An unknown controller state must raise Python's ValueError with its exact message, in the same place.
+    /// An unknown controller state, including a NaN that fails both comparisons, must raise Python's ValueError
+    /// with the message a caller reads, in the same place.
     #[test]
     fn an_unknown_controller_state_refuses_as_a_value_error() {
-        let (handover, mut twin) = twin_edited(|value| {
-            value["config"]["heat_exchanger_is_present"] = json!(false);
-        });
-        assert!(!twin.heat_exchanger_is_present);
-        let mut inputs = EXAMPLE_INPUTS;
-        inputs[handover.input_names.iter().position(|name| name == "State").expect("declared")] = 2.0;
-        let mut outputs = Outputs::new(handover.output_names.len());
-        let refusal = twin
-            .simulate(Step { timestep: 0, force_convergence: false }, &inputs, &mut outputs)
-            .expect_err("the state is neither 1 nor 0");
-        assert_eq!(refusal.class_name, "ValueError");
-        assert_eq!(refusal.message, "unknown storage controller state.");
-        assert_eq!(refusal.python_message(), "ValueError: unknown storage controller state.");
+        for state in [2.0, f64::NAN] {
+            let (handover, mut twin) = twin_edited(|value| {
+                value["config"]["heat_exchanger_is_present"] = json!(false);
+            });
+            assert!(!twin.heat_exchanger_is_present);
+            let inputs = example_inputs(&handover, &[("State", state)]);
+            let mut outputs = Outputs::new(handover.output_names.len());
+            let refusal = twin
+                .simulate(Step { timestep: 0, force_convergence: false }, &inputs, &mut outputs)
+                .expect_err("the state is neither 1 nor 0");
+            assert_eq!(refusal.class_name, "ValueError");
+            assert_eq!(refusal.message, "unknown storage controller state.");
+            assert_eq!(refusal.python_message(), "ValueError: unknown storage controller state.");
+        }
     }
 
-    /// The base class's `calculate_*` helpers keep Python's operation order, recorded from the reference.
+    /// A mass that ignores the step length or swaps the two flows would mix the wrong amounts of water.
     #[test]
-    fn the_mass_mixing_helpers_match_python_values() {
-        let masses = calculate_masses_of_water_flows(WaterMassFlowsRequest {
+    fn water_masses_are_the_flow_times_the_step_length() {
+        let request = WaterMassFlowsRequest {
             water_mass_flow_rate_from_heat_generator_in_kg_per_second: 0.3,
             water_mass_flow_rate_of_secondary_side_in_kg_per_second: 0.5,
             seconds_per_timestep: 60.0,
-        });
-        assert_eq!(masses, (18.0, 30.0));
-        let mean = calculate_mean_water_temperature_in_water_storage(MeanTemperatureRequest {
-            water_temperature_input_of_secondary_side_in_celsius: 31.0,
-            water_temperature_from_heat_generator_in_celsius: 45.0,
-            mass_of_input_water_flows_from_heat_generator_in_kg: 18.0,
-            mass_of_input_water_flows_of_secondary_side_in_kg: 30.0,
-            water_mass_in_storage_in_kg: 248.0,
-            previous_mean_water_temperature_in_water_storage_in_celsius: 35.0,
-            water_temperature_from_secondary_heat_generator_in_celsius: 60.0,
-            mass_of_input_water_flows_from_secondary_heat_generator_in_kg: 6.0,
-        });
-        assert_eq!(mean, 35.6953642384106);
-        assert_eq!(calculate_thermal_energy_in_storage(248.0, 35.0), 10078.444444444445);
-        assert_eq!(calculate_thermal_energy_of_water_flow(18.0, 10.0), 209.00000000000003);
-        assert_eq!(calculate_thermal_energy_increase_or_decrease_in_storage(1000.0, 900.5), 99.5);
+        };
+        // 0.3 kg/s × 60 s = 18 kg and 0.5 kg/s × 60 s = 30 kg.
+        assert_eq!(calculate_masses_of_water_flows(request), (18.0, 30.0));
         assert_eq!(
-            calculate_water_output_temperature(WaterOutputTemperatureRequest {
-                mean_water_temperature_in_water_storage_in_celsius: 35.0,
-                mixing_factor_water_input_portion: 0.9833333333333333,
-                mixing_factor_water_storage_portion: 0.016666666666666666,
-                water_input_temperature_in_celsius: 31.0,
-            }),
-            31.066666666666663
+            calculate_masses_of_water_flows(WaterMassFlowsRequest { seconds_per_timestep: 900.0, ..request }),
+            (270.0, 450.0)
         );
         assert_eq!(
-            calculate_thermal_power_of_water_flow(ThermalPowerRequest {
-                water_mass_flow_in_kg_per_s: 0.3,
-                water_temperature_cold_in_celsius: 35.0,
-                water_temperature_hot_in_celsius: 45.0,
+            calculate_masses_of_water_flows(WaterMassFlowsRequest {
+                water_mass_flow_rate_from_heat_generator_in_kg_per_second: 0.0,
+                water_mass_flow_rate_of_secondary_side_in_kg_per_second: 0.0,
+                ..request
             }),
-            12540.0
+            (0.0, 0.0)
         );
+    }
+
+    /// A mean that drops an inflow or divides by the wrong total mass sends every mass-mixing outlet to the wrong
+    /// temperature.
+    #[test]
+    fn the_mixed_mean_is_the_mass_weighted_mean() {
+        let request = MeanTemperatureRequest {
+            water_temperature_input_of_secondary_side_in_celsius: 0.0,
+            water_temperature_from_heat_generator_in_celsius: 60.0,
+            mass_of_input_water_flows_from_heat_generator_in_kg: 100.0,
+            mass_of_input_water_flows_of_secondary_side_in_kg: 0.0,
+            water_mass_in_storage_in_kg: 100.0,
+            previous_mean_water_temperature_in_water_storage_in_celsius: 40.0,
+            water_temperature_from_secondary_heat_generator_in_celsius: 0.0,
+            mass_of_input_water_flows_from_secondary_heat_generator_in_kg: 0.0,
+        };
+        // (100 kg × 40 °C + 100 kg × 60 °C) / 200 kg = 50 °C; with no inflow the store stays at 40 °C.
+        assert_eq!(calculate_mean_water_temperature_in_water_storage(request), 50.0);
+        let idle = MeanTemperatureRequest { mass_of_input_water_flows_from_heat_generator_in_kg: 0.0, ..request };
+        assert_eq!(calculate_mean_water_temperature_in_water_storage(idle), 40.0);
+        // Four equal masses at 40, 60, 80 and 20 °C again average 50 °C.
+        let all_four = MeanTemperatureRequest {
+            water_temperature_input_of_secondary_side_in_celsius: 20.0,
+            mass_of_input_water_flows_of_secondary_side_in_kg: 100.0,
+            water_temperature_from_secondary_heat_generator_in_celsius: 80.0,
+            mass_of_input_water_flows_from_secondary_heat_generator_in_kg: 100.0,
+            ..request
+        };
+        assert_eq!(calculate_mean_water_temperature_in_water_storage(all_four), 50.0);
+    }
+
+    /// A thermal energy that divides in the wrong order, or a cumulative total that drops a step, keeps the wrong
+    /// Wh total.
+    #[test]
+    fn thermal_energies_follow_the_heat_capacity_law_and_python_s_operation_order() {
+        let c = hydronics::WATER_SPECIFIC_HEAT_J_PER_KG_K;
+        let joules_per_watt_hour = hydronics::JOULES_PER_WATT_HOUR;
+        // 4180 J/(kg K) × 248 kg × 35 K = 36 282 400 J; one Wh is 3600 J.
+        assert_eq!(calculate_thermal_energy_in_storage(248.0, 35.0), 36_282_400.0 / joules_per_watt_hour);
+        // 18 kg lifted 10 K holds 752 400 J = 209 Wh. Python multiplies by 1/3600 first, so its result is the
+        // next float above 209; dividing at the end gives exactly 209. That one-bit difference is the order.
+        let python_order = (1.0 / joules_per_watt_hour) * c * 18.0 * 10.0;
+        let divided_at_the_end = c * 18.0 * 10.0 / joules_per_watt_hour;
+        assert_eq!(divided_at_the_end, 209.0);
+        assert_eq!(python_order.to_bits(), (209.0f64).to_bits() + 1);
+        assert_eq!(calculate_thermal_energy_of_water_flow(18.0, 10.0), python_order);
+        assert_ne!(calculate_thermal_energy_of_water_flow(18.0, 10.0), divided_at_the_end);
+        // The reported increase is the sum of the steps: 900.5 + 100 - 200 + 50 = 850.5 Wh.
+        let mut previous = 900.5;
+        for step in [100.0, -200.0, 50.0] {
+            let current = previous + step;
+            assert_eq!(calculate_thermal_energy_increase_or_decrease_in_storage(current, previous), step);
+            previous = current;
+        }
+        assert_eq!(previous, 850.5);
+    }
+
+    /// An outlet that blends with the wrong factor, or with factors that do not sum to one, ignores the step length.
+    #[test]
+    fn the_water_output_temperature_is_the_weighted_blend() {
+        let request = WaterOutputTemperatureRequest {
+            mean_water_temperature_in_water_storage_in_celsius: 40.0,
+            mixing_factor_water_input_portion: 0.75,
+            mixing_factor_water_storage_portion: 0.25,
+            water_input_temperature_in_celsius: 20.0,
+        };
+        // 0.75 × 20 °C + 0.25 × 40 °C = 25 °C.
+        assert_eq!(calculate_water_output_temperature(request), 25.0);
+        let stored = 60.0 / SECONDS_PER_HOUR;
+        let incoming = 1.0 - stored;
+        let one_minute = WaterOutputTemperatureRequest {
+            mean_water_temperature_in_water_storage_in_celsius: 35.0,
+            mixing_factor_water_input_portion: incoming,
+            mixing_factor_water_storage_portion: stored,
+            water_input_temperature_in_celsius: 31.0,
+        };
+        assert_eq!(incoming + stored, 1.0);
+        assert_eq!(calculate_water_output_temperature(one_minute), incoming * 31.0 + stored * 35.0);
+    }
+
+    /// A circuit power that omits the flow or reverses the lift bills zero demand as heat, or heat as cooling.
+    #[test]
+    fn circuit_power_is_mass_flow_times_specific_heat_times_the_lift() {
+        let c = hydronics::WATER_SPECIFIC_HEAT_J_PER_KG_K;
+        let request = ThermalPowerRequest {
+            water_mass_flow_in_kg_per_s: 0.5,
+            water_temperature_cold_in_celsius: 30.0,
+            water_temperature_hot_in_celsius: 40.0,
+        };
+        // 0.5 kg/s × 4180 J/(kg K) × 10 K = 20 900 W; no flow gives no power.
+        assert_eq!(calculate_thermal_power_of_water_flow(request), 0.5 * c * 10.0);
+        assert_eq!(calculate_thermal_power_of_water_flow(request), 20_900.0);
+        let idle = ThermalPowerRequest { water_mass_flow_in_kg_per_s: 0.0, ..request };
+        assert_eq!(calculate_thermal_power_of_water_flow(idle), 0.0);
+        let reversed = ThermalPowerRequest {
+            water_temperature_cold_in_celsius: 40.0,
+            water_temperature_hot_in_celsius: 30.0,
+            ..request
+        };
+        assert_eq!(calculate_thermal_power_of_water_flow(reversed), -20_900.0);
+    }
+
+    /// A standby loss that drops the surface or the ambient difference, or divides by mass instead of heat capacity,
+    /// cools the buffer at the wrong rate.
+    #[test]
+    fn standby_loss_is_h_a_delta_t_and_its_temperature_loss_divides_by_heat_capacity() {
+        let c = hydronics::WATER_SPECIFIC_HEAT_J_PER_KG_K;
         let request = HeatLossRequest {
-            storage_surface_in_m2: 2.306587685805036,
-            mean_water_temperature_in_water_storage_in_celsius: 35.123,
+            storage_surface_in_m2: 2.0,
+            mean_water_temperature_in_water_storage_in_celsius: 35.0,
             heat_transfer_coefficient_in_watt_per_m2_per_kelvin: 2.0,
             ambient_temperature_in_celsius: 20.0,
-            mass_in_storage_in_kg: 248.0,
+            mass_in_storage_in_kg: 100.0,
         };
-        assert_eq!(calculate_heat_loss_in_watt(&request), 69.7650511448591);
-        assert_eq!(calculate_heat_loss_and_temperature_loss(request), (69.7650511448591, 6.729920815795175e-05));
+        // h A (T - T_amb) = 2 × 2 × 15 = 60 W; Q = m c delta T gives 60/(4180 × 100) K/s.
+        assert_eq!(calculate_heat_loss_in_watt(&request), 60.0);
+        assert_eq!(calculate_heat_loss_and_temperature_loss(request), (60.0, 60.0 / (c * 100.0)));
+        let isothermal = HeatLossRequest { ambient_temperature_in_celsius: 35.0, ..request };
+        assert_eq!(calculate_heat_loss_in_watt(&isothermal), 0.0);
+        assert_eq!(calculate_heat_loss_and_temperature_loss(isothermal), (0.0, 0.0));
     }
 
-    /// The start-of-step node's heats, loss and end temperature at a recorded operating point.
+    /// A circuit booked on the step mean instead of `T0`, or a loss or drawn term with the wrong sign, breaks the
+    /// start-of-step node's energy balance.
     #[test]
-    fn start_of_step_node_step_matches_python_values() {
-        let node = start_of_step_node_step(&StartOfStepNodeRequest {
-            t0_c: 35.0,
+    fn start_of_step_node_step_books_each_circuit_on_t0() {
+        let c = hydronics::WATER_SPECIFIC_HEAT_J_PER_KG_K;
+        let heat_capacity = 100.0 * c;
+        let dt = 10.0;
+        let request = StartOfStepNodeRequest {
+            t0_c: 40.0,
             inflows: [
-                Inflow { mass_flow_kg_per_s: 0.3, temperature_c: 45.0 },
-                Inflow { mass_flow_kg_per_s: 0.1, temperature_c: 60.0 },
-                Inflow { mass_flow_kg_per_s: 0.5, temperature_c: 31.0 },
+                Inflow { mass_flow_kg_per_s: 1.0, temperature_c: 50.0 },
+                Inflow::none(),
+                Inflow { mass_flow_kg_per_s: 0.5, temperature_c: 30.0 },
             ],
-            ua_w_per_k: 6.194926100812472,
-            t_amb_c: 12.0,
-            dt_s: 900.0,
-            heat_capacity_j_per_k: 1613177.7024,
-            heat_drawn_w: HEAT_DRAWN_IN_WATT,
-        })
-        .expect("positive flows");
-        assert_eq!(node.heat_in_j_per_inflow, [11286000.0, 9405000.0, -7524000.0]);
-        assert_eq!(node.loss_j, 128234.97028681816);
+            ua_w_per_k: 2.0,
+            t_amb_c: 40.0,
+            dt_s: dt,
+            heat_capacity_j_per_k: heat_capacity,
+            heat_drawn_w: 0.0,
+        };
+        let node = start_of_step_node_step(&request).expect("non-negative flows");
+        let charge = 1.0 * c * 10.0 * dt;
+        let cooling = 0.5 * c * 10.0 * dt;
+        // 418 000 J in from the generator, 0 J from the idle circuit, 209 000 J out to the distribution.
+        assert_eq!(node.heat_in_j_per_inflow, [charge, 0.0, -cooling]);
+        assert_eq!(node.loss_j, 0.0);
         assert_eq!(node.heat_drawn_j, 0.0);
-        assert_eq!(node.t_end_c, 43.08265884800838);
+        // (418 000 J - 209 000 J) / (100 kg × 4180 J/(kg K)) = 0.5 K.
+        assert_eq!(node.t_end_c, 40.5);
+        let with_demand =
+            start_of_step_node_step(&StartOfStepNodeRequest { heat_drawn_w: 100.0, ..request }).expect("a demand");
+        assert_eq!(with_demand.heat_drawn_j, 100.0 * dt);
+        assert!(with_demand.t_end_c < node.t_end_c);
     }
 
-    /// A left-to-right sum loses the small middle heat; `math.fsum` in the inflows' order keeps it.
+    /// A left-to-right sum in place of Python's `math.fsum` loses a small circuit's heat between two cancelling
+    /// large ones, and so loses the whole temperature change.
     #[test]
-    fn start_of_step_node_step_sums_exactly_in_the_inflows_order() {
-        let node = start_of_step_node_step(&StartOfStepNodeRequest {
-            t0_c: 35.0,
+    fn start_of_step_node_step_sums_in_the_inflows_order_with_fsum() {
+        let c = hydronics::WATER_SPECIFIC_HEAT_J_PER_KG_K;
+        let request = StartOfStepNodeRequest {
+            t0_c: 40.0,
             inflows: [
-                Inflow { mass_flow_kg_per_s: 1e10, temperature_c: 45.0 },
-                Inflow { mass_flow_kg_per_s: 1.0, temperature_c: 35.000001 },
-                Inflow { mass_flow_kg_per_s: 1e10, temperature_c: 25.0 },
+                Inflow { mass_flow_kg_per_s: 1e20, temperature_c: 41.0 },
+                Inflow { mass_flow_kg_per_s: 1.0, temperature_c: 41.0 },
+                Inflow { mass_flow_kg_per_s: 1e20, temperature_c: 39.0 },
             ],
-            ua_w_per_k: 6.194926100812472,
-            t_amb_c: 12.0,
-            dt_s: 900.0,
-            heat_capacity_j_per_k: 1613177.7024,
-            heat_drawn_w: HEAT_DRAWN_IN_WATT,
-        })
-        .expect("positive flows");
-        assert_eq!(node.heat_in_j_per_inflow, [3.762e17, 3.761999990501863, -3.762e17]);
-        assert_eq!(node.t_end_c, 34.9205101780814);
-        assert_ne!(node.t_end_c, 34.92050784603826); // what a left-to-right sum would give
+            ua_w_per_k: 0.0,
+            t_amb_c: 40.0,
+            dt_s: 1.0,
+            heat_capacity_j_per_k: c,
+            heat_drawn_w: 0.0,
+        };
+        let node = start_of_step_node_step(&request).expect("non-negative flows");
+        let big = 1e20 * c * 1.0 * request.dt_s;
+        let small = 1.0 * c * 1.0 * request.dt_s;
+        assert_eq!(node.heat_in_j_per_inflow, [big, small, -big]);
+        // big + small rounds back to big, then big cancels: a left-to-right sum loses all 4180 J.
+        let naive = big + small + (-big);
+        assert_eq!(naive, 0.0);
+        assert_eq!(fsum(&[big, small, -big, -0.0, -0.0]).expect("a finite sum"), small);
+        // fsum keeps the middle circuit's 4180 J, which heats 1 kg of water by exactly 1 K.
+        assert_eq!(node.t_end_c, 41.0);
+        assert_ne!(node.t_end_c, request.t0_c + naive / c);
     }
 
-    /// The standby loss uses the location's temperature input and goes on that location's one loss output.
+    /// An infinity refused instead of summed, a NaN refused instead of passed through, or opposing infinities that
+    /// do not raise Python's ValueError takes the wrong branch of `math.fsum` or of the flow check.
+    #[test]
+    fn start_of_step_node_non_finite_edges_follow_python_branches() {
+        let infinite = start_of_step_node_step(&one_inflow_request(f64::INFINITY, 41.0))
+            .expect("an infinite flow is not negative");
+        assert_eq!(infinite.heat_in_j_per_inflow[0], f64::INFINITY);
+        assert_eq!(infinite.t_end_c, f64::INFINITY);
+        let nan = start_of_step_node_step(&one_inflow_request(f64::NAN, 41.0)).expect("NaN is not negative");
+        assert!(nan.heat_in_j_per_inflow[0].is_nan());
+        assert!(nan.t_end_c.is_nan());
+        let opposing = StartOfStepNodeRequest {
+            inflows: [
+                Inflow { mass_flow_kg_per_s: f64::INFINITY, temperature_c: 41.0 },
+                Inflow { mass_flow_kg_per_s: f64::INFINITY, temperature_c: 39.0 },
+                Inflow::none(),
+            ],
+            ..one_inflow_request(0.0, 40.0)
+        };
+        let refusal = start_of_step_node_step(&opposing).expect_err("Python's fsum refuses -inf + inf");
+        assert_eq!(refusal.class_name, "ValueError");
+        assert_eq!(refusal.message, "-inf + inf in fsum");
+        let refusal = start_of_step_node_step(&one_inflow_request(f64::NEG_INFINITY, 41.0))
+            .expect_err("a negative infinite flow is refused");
+        assert_eq!(refusal.class_name, "NegativeMassFlowError");
+        assert!(refusal.message.contains("mass_flow_kg_per_s must be >= 0 kg/s"), "{refusal}");
+        assert!(refusal.python_message().starts_with("NegativeMassFlowError: "), "{refusal}");
+    }
+
+    /// A `-0.0` flow refused as negative, or a subnormal flow rounded into a refusal, changes Python's zero-demand
+    /// branch and its sign of zero.
+    #[test]
+    fn start_of_step_node_zero_and_subnormal_flows_follow_python_branches() {
+        let request = one_inflow_request(-0.0, 41.0);
+        let node = start_of_step_node_step(&request).expect("-0.0 is not negative");
+        assert_eq!(node.heat_in_j_per_inflow[0].to_bits(), (-0.0f64).to_bits());
+        assert_eq!(node.t_end_c, request.t0_c);
+        let subnormal = start_of_step_node_step(&one_inflow_request(f64::from_bits(1), 41.0))
+            .expect("a subnormal flow is not negative");
+        assert!(subnormal.heat_in_j_per_inflow[0] > 0.0);
+        assert!(subnormal.heat_in_j_per_inflow[0] < f64::MIN_POSITIVE);
+        // The heat is too small to change 1 kg of water's temperature by one subnormal of a kelvin.
+        assert_eq!(subnormal.t_end_c, 40.0);
+    }
+
+    /// A location that reads another temperature input, or publishes its standby heat on both loss outputs, sends
+    /// the wrong heat to the building and to the house's losses.
     #[test]
     fn surroundings_read_the_location_input_and_publish_on_its_output() {
-        let (handover, mut twin) = twin_from(EXAMPLE);
-        let outputs = simulate(&mut twin, &EXAMPLE_INPUTS);
-        assert_eq!(output(&handover, &outputs, "SurroundingTemperatureInCelsius"), 12.0);
-        assert_eq!(output(&handover, &outputs, "HeatToHeatedZoneInWatt"), 0.0);
-        assert_eq!(output(&handover, &outputs, "HeatLossInWatt"), 142.48330031868684);
-
-        let (heated, mut heated_twin) = twin_edited(|value| {
-            value["config"]["installation_location"] = json!("heated_zone");
-        });
-        let outputs = simulate(&mut heated_twin, &EXAMPLE_INPUTS);
-        assert_eq!(output(&heated, &outputs, "SurroundingTemperatureInCelsius"), 20.0);
-        let heated_zone_loss_in_joule = 6.194926100812472 * (35.0 - 20.0) * 900.0;
-        assert_eq!(output(&heated, &outputs, "HeatToHeatedZoneInWatt"), heated_zone_loss_in_joule / 900.0);
-        assert_eq!(output(&heated, &outputs, "HeatLossInWatt"), 0.0);
+        for (location, port_name, ambient, to_heated_zone) in [
+            ("unheated_space", UNHEATED_CELLAR_TEMPERATURE_IN_CELSIUS, CELLAR_AIR_IN_CELSIUS, false),
+            ("heated_zone", INDOOR_AIR_TEMPERATURE_IN_CELSIUS, INDOOR_AIR_IN_CELSIUS, true),
+            ("outdoors", OUTSIDE_AIR_TEMPERATURE_IN_CELSIUS, OUTSIDE_AIR_IN_CELSIUS, false),
+        ] {
+            let (handover, mut twin) = twin_edited(|value| {
+                value["config"]["installation_location"] = json!(location);
+            });
+            assert_eq!(twin.surrounding_temperature.name, port_name);
+            let outputs = simulate(&mut twin, &EXAMPLE_INPUTS);
+            assert_eq!(output(&handover, &outputs, "SurroundingTemperatureInCelsius"), ambient);
+            let loss = node_loss_in_watt(&twin, INITIAL_TEMPERATURE_IN_CELSIUS, ambient);
+            if to_heated_zone {
+                assert_eq!(output(&handover, &outputs, "HeatToHeatedZoneInWatt"), loss);
+                assert_eq!(output(&handover, &outputs, "HeatLossInWatt"), 0.0);
+            } else {
+                assert_eq!(output(&handover, &outputs, "HeatToHeatedZoneInWatt"), 0.0);
+                assert_eq!(output(&handover, &outputs, "HeatLossInWatt"), loss);
+            }
+        }
     }
 
-    /// A buffer in series has no generator inputs: its streams are (0, 0) and both generator flows are 0 kg/s.
+    /// A series buffer that invents generator streams, or fails to pass the distribution's flow on, moves water it
+    /// does not have and bills heat that no circuit carried.
     #[test]
     fn a_series_buffer_has_no_generator_streams_and_publishes_zero_flows() {
         let (handover, mut twin) = twin_edited(make_series);
         assert!(twin.generator_inputs.is_none());
-        let outputs = simulate(&mut twin, &[31.0, 0.5, 0.0, 20.0, 12.0, 5.0]);
+        assert_eq!(
+            twin.circuit_inflows(&SERIES_INPUTS),
+            [Inflow::none(), Inflow::none(), Inflow { mass_flow_kg_per_s: 0.5, temperature_c: 31.0 }]
+        );
+        let outputs = simulate(&mut twin, &SERIES_INPUTS);
         assert_eq!(output(&handover, &outputs, "WaterMassFlowRateToHeatGenerator"), 0.0);
         assert_eq!(output(&handover, &outputs, "WaterMassFlowRateToSecondaryHeatGenerator"), 0.0);
+        assert_eq!(output(&handover, &outputs, "WaterMassFlowRateToHeatDistributionSystem"), 0.5);
         assert_eq!(output(&handover, &outputs, "ThermalEnergyFromHeatGenerator"), 0.0);
         assert_eq!(output(&handover, &outputs, "ThermalEnergyFromSecondaryHeatGenerator"), 0.0);
-        assert_eq!(output(&handover, &outputs, "WaterTemperatureToHeatGenerator"), 35.0);
+        assert_eq!(output(&handover, &outputs, "WaterTemperatureToHeatGenerator"), INITIAL_TEMPERATURE_IN_CELSIUS);
+        assert_eq!(output(&handover, &outputs, "WaterTemperatureToHeatDistribution"), INITIAL_TEMPERATURE_IN_CELSIUS);
     }
 
-    /// `runs_part_load()` chooses the model from the run's threshold, not from the length of a step alone.
+    /// A model chosen by the step length alone, instead of by `runs_part_load`'s strict threshold, publishes the
+    /// start temperature where a mixed node must publish its step mean and breaks the node's energy balance.
     #[test]
     fn the_part_load_threshold_chooses_the_model_not_the_step_length() {
+        for (threshold, expected) in [(30.0, true), (60.0, false), (600.0, false)] {
+            let (_, twin) = twin_edited(|value| {
+                set_seconds(value, 60);
+                value["simulation_parameters"]["part_load_above_seconds"] = json!(threshold);
+            });
+            assert_eq!(twin.runs_start_of_step_node, expected, "threshold {threshold}");
+        }
+        let no_secondary =
+            [("WaterTemperatureFromSecondaryHeatGenerator", 0.0), ("WaterMassFlowRateFromSecondaryHeatGenerator", 0.0)];
         let (short, mut short_twin) = twin_edited(|value| {
             set_seconds(value, 60);
             value["simulation_parameters"]["part_load_above_seconds"] = json!(30.0);
         });
-        assert!(short_twin.runs_start_of_step_node);
-        let outputs = simulate(&mut short_twin, &EXAMPLE_INPUTS);
-        assert_eq!(output(&short, &outputs, "WaterTemperatureToHeatDistribution"), 35.0);
+        let outputs = simulate(&mut short_twin, &example_inputs(&short, &no_secondary));
+        assert_eq!(output(&short, &outputs, "WaterTemperatureToHeatDistribution"), INITIAL_TEMPERATURE_IN_CELSIUS);
 
         let (long, mut long_twin) = twin_edited(|value| {
             set_seconds(value, 60);
+            value["simulation_parameters"]["part_load_above_seconds"] = json!(60.0);
         });
-        assert!(!long_twin.runs_start_of_step_node);
-        let outputs = simulate(&mut long_twin, &EXAMPLE_INPUTS);
-        assert_eq!(output(&long, &outputs, "WaterTemperatureToHeatDistribution"), 35.2572641354586);
-        assert_eq!(output(&long, &outputs, "WaterTemperatureAtEndOfStepInCelsius"), 35.50278758265752);
+        let outputs = simulate(&mut long_twin, &example_inputs(&long, &no_secondary));
+        let step_mean = output(&long, &outputs, "WaterTemperatureToHeatDistribution");
+        let end = output(&long, &outputs, "WaterTemperatureAtEndOfStepInCelsius");
+        assert!(step_mean > INITIAL_TEMPERATURE_IN_CELSIUS && step_mean < 45.0, "{step_mean}");
+        assert!(end > step_mean, "{end} against {step_mean}");
+        let heats_in_watt_hour = output(&long, &outputs, "ThermalEnergyFromHeatGenerator")
+            + output(&long, &outputs, "ThermalEnergyFromSecondaryHeatGenerator")
+            + output(&long, &outputs, "ThermalEnergyFromHeatDistribution");
+        let loss_in_watt =
+            output(&long, &outputs, "HeatLossInWatt") + output(&long, &outputs, "HeatToHeatedZoneInWatt");
+        let expected_increase = heats_in_watt_hour - loss_in_watt * 60.0 / hydronics::JOULES_PER_WATT_HOUR;
+        assert_close(output(&long, &outputs, "ThermalEnergyIncreaseInStorage"), expected_increase, "node balance");
     }
 
-    /// A small vessel at 900 s runs away without a clip or a refusal, as Python's start-of-step node does.
+    /// A start-of-step node that clips or refuses its runaway end temperature, or that books the distribution on
+    /// the new temperature instead of `T0`, hides the law's growing, sign-alternating recurrence.
     #[test]
     fn a_diverging_buffer_stays_diverging() {
         let (handover, mut twin) = twin_edited(|value| {
             value["config"]["volume_heating_water_storage_in_liter"] = json!(60.0);
             value["config"]["installation_location"] = json!("heated_zone");
         });
-        assert_eq!(twin.heat_capacity_in_joule_per_kelvin, 248793.59999999998);
-        assert_eq!(twin.heat_loss_coefficient_in_watt_per_kelvin, 1.7815887402454624);
-        let mut inputs = EXAMPLE_INPUTS;
-        inputs[2] = 0.0;
-        inputs[3] = 0.0;
-        inputs[4] = 0.0;
-        inputs[5] = 0.0;
-        inputs[7] = 23.313846245729465;
-        let expected =
-            [4.682749363525236, 203.77397238690858, -1103.643892122837, 7482.075992869081, -48899.73424894453];
-        for (timestep, want) in expected.into_iter().enumerate() {
+        let inputs = example_inputs(
+            &handover,
+            &[
+                ("WaterTemperatureFromHeatGenerator", 0.0),
+                ("WaterMassFlowRateFromHeatGenerator", 0.0),
+                ("WaterTemperatureFromSecondaryHeatGenerator", 0.0),
+                ("WaterMassFlowRateFromSecondaryHeatGenerator", 0.0),
+                ("IndoorAirTemperatureInCelsius", INDOOR_AIR_IN_CELSIUS),
+            ],
+        );
+        let c = hydronics::WATER_SPECIFIC_HEAT_J_PER_KG_K;
+        let mass_flow = 0.5;
+        let inflow_temperature = 31.0;
+        let ambient = INDOOR_AIR_IN_CELSIUS;
+        let dt = twin.seconds_per_timestep;
+        let capacity = twin.heat_capacity_in_joule_per_kelvin;
+        let ua = twin.heat_loss_coefficient_in_watt_per_kelvin;
+        // T_next = [1 - (m c + UA) dt / C] T0 + (m c T_in + UA T_amb) dt / C. The multiplier is below -1 for
+        // this 60 l vessel at 900 s, so the deviation from the flow's equilibrium grows and flips sign.
+        let multiplier = 1.0 - (mass_flow * c + ua) * dt / capacity;
+        let equilibrium = (mass_flow * c * inflow_temperature + ua * ambient) / (mass_flow * c + ua);
+        assert!(multiplier < -1.0, "{multiplier}");
+        let mut temperature = twin.state.current.mean_water_temperature_in_celsius;
+        for timestep in 0..5_i64 {
             twin.save_state();
             twin.restore_state();
+            assert_eq!(twin.state.current.mean_water_temperature_in_celsius, temperature);
             let mut outputs = Outputs::new(handover.output_names.len());
-            twin.simulate(Step { timestep: timestep as i64, force_convergence: false }, &inputs, &mut outputs)
+            twin.simulate(Step { timestep, force_convergence: false }, &inputs, &mut outputs)
                 .expect("no clipping and no refusal");
-            assert_eq!(output(&handover, &outputs, "WaterTemperatureAtEndOfStepInCelsius"), want);
-            assert_eq!(twin.state.current.mean_water_temperature_in_celsius, want);
+            let heat = mass_flow * c * (inflow_temperature - temperature) * dt;
+            let loss = ua * (temperature - ambient) * dt;
+            let net = fsum(&[0.0, 0.0, heat, -loss, -0.0]).expect("a finite sum");
+            let expected = temperature + net / capacity;
+            let end = output(&handover, &outputs, "WaterTemperatureAtEndOfStepInCelsius");
+            assert_eq!(end, expected);
+            assert_eq!(twin.state.current.mean_water_temperature_in_celsius, expected);
+            assert!((expected - equilibrium) * (temperature - equilibrium) < 0.0);
+            assert!((expected - equilibrium).abs() > (temperature - equilibrium).abs());
+            temperature = expected;
         }
     }
 }

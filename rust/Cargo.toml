@@ -64,6 +64,10 @@ members = [
     "components/generic_district_heating/district_heating_controller/python",
     "components/generic_electric_heating/electric_heating/python",
     "components/generic_electric_heating/electric_heating_controller/python",
+    "components/solar_thermal_system/solar_thermal_system",
+    "components/solar_thermal_system/solar_thermal_system_controller",
+    "components/solar_thermal_system/solar_thermal_system/python",
+    "components/solar_thermal_system/solar_thermal_system_controller/python",
 ]
 
 [workspace.lints.rust]

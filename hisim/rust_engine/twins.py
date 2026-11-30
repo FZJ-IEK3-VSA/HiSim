@@ -1222,6 +1222,27 @@ TWINS: Dict[str, TwinSpec] = {
             extra=no_extra,
             whole=True,
         ),
+        TwinSpec(
+            name="solar_thermal_system",
+            class_path="hisim.components.solar_thermal_system.SolarThermalSystem",
+            module="hisim_rust_solar_thermal_system",
+            # Whole from the start: the weather's irradiance and sun position reach it through its ports, its state
+            # record is whether the pump ran, and the plane-of-array irradiance it keeps between passes is a cache of
+            # one step's inputs. It reads and publishes nothing in the simulation repository (D20).
+            state_paths=(),
+            extra=no_extra,
+            whole=True,
+        ),
+        TwinSpec(
+            name="solar_thermal_system_controller",
+            class_path="hisim.components.solar_thermal_system.SolarThermalSystemController",
+            module="hisim_rust_solar_thermal_system_controller",
+            # Whole from the start: its state record (whether the pump ran, whether the full-storage stop holds) is
+            # its whole memory, and its part-load rule follows from the step length and its configuration.
+            state_paths=(),
+            extra=no_extra,
+            whole=True,
+        ),
     ]
 }
 

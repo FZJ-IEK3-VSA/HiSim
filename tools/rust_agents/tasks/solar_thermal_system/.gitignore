@@ -1,0 +1,3 @@
+# Recorded traces are generated (make_traces.sh), several MB each, and not committed.
+traces/
+holdout/traces/

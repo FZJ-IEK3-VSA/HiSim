@@ -518,6 +518,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "hisim-rust-solar-thermal-system"
+version = "0.1.0"
+dependencies = [
+ "hisim-python-bridge",
+ "hisim-solar-thermal-system",
+ "pyo3",
+]
+
+[[package]]
+name = "hisim-rust-solar-thermal-system-controller"
+version = "0.1.0"
+dependencies = [
+ "hisim-python-bridge",
+ "hisim-solar-thermal-system-controller",
+ "pyo3",
+]
+
+[[package]]
 name = "hisim-rust-utsp-connector"
 version = "0.1.0"
 dependencies = [
@@ -551,6 +569,22 @@ dependencies = [
  "hisim-component",
  "hisim-wiring",
  "pyo3",
+]
+
+[[package]]
+name = "hisim-solar-thermal-system"
+version = "0.1.0"
+dependencies = [
+ "hisim-component",
+ "serde_json",
+]
+
+[[package]]
+name = "hisim-solar-thermal-system-controller"
+version = "0.1.0"
+dependencies = [
+ "hisim-component",
+ "serde_json",
 ]
 
 [[package]]

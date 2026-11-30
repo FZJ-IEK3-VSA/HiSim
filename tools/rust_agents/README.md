@@ -229,6 +229,20 @@ refusals included (the twin built from a valid hand-over carrying the refused co
 system's flow (`gas_boiler_household`) to the held-out set; each gate runs the harness with the visible and held-out
 traces and the five boiler setups for a full year at 900 s and 60 s in mixed mode.
 
+`tasks/solar_thermal_system/` and `tasks/solar_thermal_system_controller/` convert the last two components of the
+systems with a solar thermal collector, `SolarThermalSystem` and `SolarThermalSystemController`, whole from the start
+(twins `solar_thermal_system` and `solar_thermal_system_controller`, placeholder crates
+`rust/components/solar_thermal_system/solar_thermal_system` and
+`rust/components/solar_thermal_system/solar_thermal_system_controller`, nothing hidden). Neither reads the simulation
+repository or the cache (D19, D20): the weather's irradiance and sun position reach the collector through its ports.
+The collector computes the irradiance on its plane with pvlib's isotropic sky, whose numpy trigonometry Rust may not
+match in the last bit, so its harness and its trace replay accept Rust within D7's tolerance; everything after the
+irradiance is plain arithmetic. The controller switches the pump with two hysteresis bands and a full-storage stop and
+requests a part-load ratio above the threshold. Their harnesses (`tests/rust_twins/test_solar_thermal_system.py`,
+`test_solar_thermal_system_controller.py`) cover every line of both steps; each task's `make_traces.sh` records three
+visible and three held-out runs of the three setups with a solar thermal system (the gas and the heat-pump building
+sizers, the gas household), and each gate runs those three for a full year at 900 s and 60 s in mixed mode.
+
 `tasks/heat_pump_controller_sh/` and `tasks/heat_pump_controller_dhw/` convert the heat pump's two controllers,
 `MoreAdvancedHeatPumpHPLibControllerSpaceHeating` and `MoreAdvancedHeatPumpHPLibControllerDHW`, to the PyO3 modules
 `hisim_rust_heat_pump_controller_sh` and `hisim_rust_heat_pump_controller_dhw`, from the placeholder crates

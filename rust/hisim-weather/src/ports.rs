@@ -1,10 +1,10 @@
-//! The twelve outputs of `Weather` (`hisim/components/weather/weather.py`), bound to their positions in the
-//! hand-over's `output_names` once, at construction.
+//! The twelve outputs of `Weather` (`hisim/components/weather/weather.py`), bound to their positions in
+//! the hand-over's `output_names` once, at construction.
 //!
-//! Fields keep the Python channel attribute names without the `_output` suffix. The weather declares no inputs and
-//! no port that only some configurations declare, so every output is required. The `Weather_Temperature_Forecast_24h`
-//! class constant names a key in the simulation repository, not an output; a hand-over whose weather writes that key
-//! is refused before the ports are bound.
+//! Fields keep the Python channel attribute names without the `_output` suffix. The weather declares
+//! no inputs and no port that only some configurations declare, so every output is required. The
+//! `Weather_Temperature_Forecast_24h` class constant names a key in the simulation repository, not
+//! an output; a configuration that writes that key is refused by the component's constructor.
 
 hisim_twin::output_ports! {
     /// The outputs every `Weather` declares, in the order of `Weather.__init__`.

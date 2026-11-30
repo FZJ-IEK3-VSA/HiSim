@@ -554,8 +554,10 @@ dependencies = [
 name = "hisim-weather"
 version = "0.1.0"
 dependencies = [
+ "hisim-cache",
  "hisim-twin",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

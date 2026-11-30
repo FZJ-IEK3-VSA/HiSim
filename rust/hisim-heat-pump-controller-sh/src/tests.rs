@@ -1,29 +1,59 @@
-//! Unit tests of the space-heating twin beyond the component harness: the band's floor, every case of the part-load
-//! rule, PV mode's outcomes and refusals, the cooling condition, the state snapshot and a forced pass.
+//! Unit tests of the whole space-heating component beyond the component harness: the values Python derives from three
+//! configurations, every refusal of a configuration, the state's kinds, the band's floor, every case of the
+//! part-load rule, PV mode's outcomes and refusals, the cooling condition and a forced pass.
 
 use hisim_twin::numbers::{py_max, py_min};
-use hisim_twin::{Handover, Outputs, StateValue, Step, Twin};
+use hisim_twin::{Handover, Kind, Outputs, StateRecord, StateValue, Step, Twin};
 use serde_json::{json, Value};
 
 use crate::controller_space_heating::{
-    ConditionsHeatingCoolingOff, ConditionsOnOff, HeatPumpControllerShTwin, HeatPumpSpaceHeatingMode, HeatingBand,
-    HeatingDue, PvModeRatios, SpaceHeatingController, SummerMode, SwitchTemperatures,
+    ConditionsHeatingCoolingOff, ConditionsOnOff, HeatPumpControllerShTwin, HeatPumpSpaceHeatingControllerState,
+    HeatPumpSpaceHeatingMode, HeatingBand, HeatingDue, PvModeRatios, SpaceHeatingController,
+    SpaceHeatingControllerConfig, SummerMode, SwitchTemperatures,
 };
+use crate::explicit_state_controller::Controller;
+use crate::heating_curve::HeatDistributionSystemType;
 use crate::part_load::{PartLoadRule, RaisingRatio, StartOfStepPartLoadControl, StartOfStepPartLoadRule};
 
-/// A real hand-over of the controller, taken from a mixed-mode run.
+/// A real whole hand-over of the controller, in `/task/handover_example.json`'s shape.
 const HANDOVER: &str = include_str!("../tests/handover_example.json");
+
+/// The actual-ratio input's full name plus the suffix `part_load.py` adds in a refusal, for the example component.
+const DEFAULT_FULLNAME: &str = "MoreAdvancedHeatPumpHPLibControllerSH # ActualPartLoadRatioSh (actual ratio)";
 
 /// The example hand-over, parsed.
 fn example() -> Handover {
     Handover::parse(HANDOVER).expect("the example hand-over parses")
 }
 
-/// The example hand-over with one value changed, as a different configuration of the same component.
+/// The whole example hand-over with one value changed, as a different interface of the same component.
 fn changed_handover(change: impl FnOnce(&mut Value)) -> Handover {
     let mut value: Value = serde_json::from_str(HANDOVER).expect("the example is JSON");
     change(&mut value);
     Handover::parse(&value.to_string()).expect("the changed hand-over parses")
+}
+
+/// A whole hand-over of the example's shape with configuration overrides and the run's step length.
+fn whole_handover(changes: &[(&str, Value)], seconds_per_timestep: i64) -> Handover {
+    changed_handover(|value| {
+        for (name, replacement) in changes {
+            value["config"][*name] = replacement.clone();
+        }
+        value["seconds_per_timestep"] = json!(seconds_per_timestep);
+        value["simulation_parameters"]["seconds_per_timestep"] = json!(seconds_per_timestep);
+    })
+}
+
+/// The state `initial_state` sets before the first step, as Python's `component_from_handover` reports it.
+fn expected_initial_state() -> HeatPumpSpaceHeatingControllerState {
+    HeatPumpSpaceHeatingControllerState {
+        mode: HeatPumpSpaceHeatingMode::OFF,
+        requested_part_load_ratio_sh: 0.0,
+        target_temperature_sh_in_celsius: 0.0,
+        mode_without_raise: HeatPumpSpaceHeatingMode::OFF,
+        part_load_ratio_without_raise_sh: 1.0,
+        own_need_electrical_power_in_watt: 0.0,
+    }
 }
 
 /// Inputs in the hand-over's order, with the named values set and the rest 0.0.
@@ -269,7 +299,7 @@ fn the_actual_ratio_is_validated_twice_and_names_its_input() {
 #[test]
 fn a_forced_pass_republishes_the_last_free_decision() {
     let handover = changed_handover(|value| {
-        value["attributes"]["space_heating_part_load.runs_part_load"] = json!(false);
+        value["simulation_parameters"]["part_load_above_seconds"] = json!(900.0);
     });
     let mut twin = HeatPumpControllerShTwin::from_handover(&handover).expect("builds");
     let mut outputs = Outputs::new(handover.output_names.len());
@@ -385,4 +415,303 @@ fn a_forced_pass_holds_the_actual_ratio_without_changing_the_state() {
     assert!(twin
         .get_state()
         .contains(&("state_of_last_free_pass.requested_part_load_ratio_sh".to_string(), StateValue::Float(requested))));
+}
+
+/// One configuration and the derived values Python's `component_from_handover`, `i_prepare_simulation` and
+/// `standin.Twin` compute from it, with the example's 600 s part-load threshold and all inputs connected.
+#[derive(Debug)]
+struct DerivedValuesCase {
+    /// The harness's name for the configuration.
+    name: &'static str,
+    /// The realized configuration fields that replace the example's.
+    changes: Vec<(&'static str, Value)>,
+    /// The run's step length, in s.
+    seconds_per_timestep: i64,
+    /// The six fields the constructor derives from the configuration.
+    config: SpaceHeatingControllerConfig,
+    /// `space_heating_part_load.runs_part_load`, as the run's parameters decide it.
+    runs_part_load: bool,
+    /// `runs_fractions`: the part-load threshold and the wired store together.
+    runs_fractions: bool,
+    /// The name the actual-ratio input gives a bad ratio in its refusal.
+    fullname: &'static str,
+}
+
+/// Assert every value Python derives for one configuration, including both initial state references.
+fn assert_derived_values(case: &DerivedValuesCase) {
+    let handover = whole_handover(&case.changes, case.seconds_per_timestep);
+    let twin = HeatPumpControllerShTwin::from_handover(&handover).expect(case.name);
+    assert_eq!(twin.controller.config, case.config, "{}", case.name);
+    let part_load = &twin.controller.space_heating_part_load;
+    assert!(part_load.store_is_wired(), "{}", case.name);
+    assert_eq!(part_load.runs_part_load, case.runs_part_load, "{}", case.name);
+    assert_eq!(part_load.runs_fractions(), case.runs_fractions, "{}", case.name);
+    assert_eq!(part_load.actual_ratio_name.as_str(), case.fullname, "{}", case.name);
+    assert!(part_load.target.is_some(), "{}", case.name);
+    assert_eq!(twin.controller.initial_state(), expected_initial_state(), "{}", case.name);
+    assert_eq!(twin.lifecycle.state_at_step_start, expected_initial_state(), "{}", case.name);
+    assert_eq!(twin.lifecycle.state_of_last_free_pass, expected_initial_state(), "{}", case.name);
+}
+
+/// Three configurations' derived values, recorded from Python's `standin.component_from_handover` followed by
+/// `i_prepare_simulation` and from `standin.Twin` for the wired ports: mode, band, room setpoint, cooling threshold,
+/// emitter, part-load threshold, the actual-ratio input's full name, target output and both initial state records.
+#[test]
+fn the_constructor_derives_the_values_python_computes() {
+    let cases = [
+        DerivedValuesCase {
+            name: "floor_900s",
+            changes: vec![],
+            seconds_per_timestep: 900,
+            config: SpaceHeatingControllerConfig {
+                mode: 1,
+                upper_temperature_offset_for_state_conditions_in_celsius: 5.0,
+                lower_temperature_offset_for_state_conditions_in_celsius: 5.0,
+                set_heating_temperature_for_building_in_celsius: 20.0,
+                set_cooling_threshold_outside_temperature_in_celsius: Some(20.0),
+                heat_distribution_system_type: HeatDistributionSystemType::Floorheating,
+            },
+            runs_part_load: true,
+            runs_fractions: true,
+            fullname: DEFAULT_FULLNAME,
+        },
+        DerivedValuesCase {
+            name: "radiator_narrow_60s",
+            changes: vec![
+                ("heat_distribution_system_type", json!("RADIATOR")),
+                ("set_heating_temperature_for_building_in_celsius", json!(22.0)),
+                ("upper_temperature_offset_for_state_conditions_in_celsius", json!(3.0)),
+                ("lower_temperature_offset_for_state_conditions_in_celsius", json!(8.0)),
+                ("set_cooling_threshold_outside_temperature_in_celsius", Value::Null),
+            ],
+            seconds_per_timestep: 60,
+            config: SpaceHeatingControllerConfig {
+                mode: 1,
+                upper_temperature_offset_for_state_conditions_in_celsius: 3.0,
+                lower_temperature_offset_for_state_conditions_in_celsius: 8.0,
+                set_heating_temperature_for_building_in_celsius: 22.0,
+                set_cooling_threshold_outside_temperature_in_celsius: None,
+                heat_distribution_system_type: HeatDistributionSystemType::Radiator,
+            },
+            runs_part_load: false,
+            runs_fractions: false,
+            fullname: DEFAULT_FULLNAME,
+        },
+        DerivedValuesCase {
+            name: "cooling_floor_900s",
+            changes: vec![
+                ("mode", json!(2)),
+                ("set_heating_temperature_for_building_in_celsius", json!(21.0)),
+                ("upper_temperature_offset_for_state_conditions_in_celsius", json!(4.0)),
+                ("lower_temperature_offset_for_state_conditions_in_celsius", json!(6.0)),
+                ("set_cooling_threshold_outside_temperature_in_celsius", json!(18.5)),
+            ],
+            seconds_per_timestep: 900,
+            config: SpaceHeatingControllerConfig {
+                mode: 2,
+                upper_temperature_offset_for_state_conditions_in_celsius: 4.0,
+                lower_temperature_offset_for_state_conditions_in_celsius: 6.0,
+                set_heating_temperature_for_building_in_celsius: 21.0,
+                set_cooling_threshold_outside_temperature_in_celsius: Some(18.5),
+                heat_distribution_system_type: HeatDistributionSystemType::Floorheating,
+            },
+            runs_part_load: true,
+            runs_fractions: true,
+            fullname: DEFAULT_FULLNAME,
+        },
+    ];
+    for case in &cases {
+        assert_derived_values(case);
+    }
+}
+
+/// The full name Python's `ComponentInput.fullname` computes from a changed component identity and the port's field
+/// name: `"<component name> # <field name>"`, with `part_load.py`'s suffix. Python's stand-in gives
+/// `"WholeControllerSH # ActualPartLoadRatioSh (actual ratio): ..."` for a bad ratio.
+#[test]
+fn the_actual_ratio_name_follows_the_component_and_port_names() {
+    let handover = changed_handover(|value| {
+        value["component_name"] = json!("WholeControllerSH");
+        value["config"]["component_id"]["name"] = json!("WholeControllerSH");
+    });
+    let twin = HeatPumpControllerShTwin::from_handover(&handover).expect("the renamed component builds");
+    let invalid = inputs(&handover, &[("ActualPartLoadRatioSh", 1.5)]);
+    let error = twin
+        .controller
+        .space_heating_part_load
+        .next_requested_raising_ratio(&invalid, true, 35.0)
+        .expect_err("an invalid actual ratio");
+    assert_eq!(error.class_name, "ValueError");
+    assert_eq!(
+        error.message,
+        "WholeControllerSH # ActualPartLoadRatioSh (actual ratio): a part-load ratio is a fraction from 0 to 1, \
+         not 1.5."
+    );
+}
+
+/// `runs_part_load` reads the run's step length from `simulation_parameters`, not the common hand-over's field.
+#[test]
+fn the_part_load_threshold_uses_the_simulation_parameters() {
+    let handover = changed_handover(|value| {
+        value["seconds_per_timestep"] = json!(900);
+        value["simulation_parameters"]["seconds_per_timestep"] = json!(60);
+    });
+    let twin = HeatPumpControllerShTwin::from_handover(&handover).expect("the hand-over builds");
+    assert!(!twin.controller.space_heating_part_load.runs_part_load);
+    assert!(!twin.controller.space_heating_part_load.runs_fractions());
+}
+
+/// Every control law other than 1 or 2 fails `build()` with Python's message, before the emitter check.
+#[test]
+fn every_invalid_control_mode_is_refused_with_pythons_message() {
+    for mode in [0, 3, -1] {
+        let handover = whole_handover(&[("mode", json!(mode))], 900);
+        let refusal = HeatPumpControllerShTwin::from_handover(&handover).expect_err("an invalid mode");
+        assert_eq!(refusal.class_name, "ValueError", "{mode}");
+        assert_eq!(
+            refusal.message,
+            format!(
+                "MoreAdvancedHeatPumpHPLibControllerSH: the space-heating controller's mode must be 1 (on/off) or \
+                 2 (heating, cooling, off), got {mode}."
+            ),
+            "{mode}"
+        );
+    }
+    let both = whole_handover(&[("mode", json!(3)), ("heat_distribution_system_type", json!("RADIATOR"))], 900);
+    let refusal = HeatPumpControllerShTwin::from_handover(&both).expect_err("two invalid fields");
+    assert!(refusal.message.contains("mode must be 1 (on/off) or 2"), "{refusal}");
+}
+
+/// Control mode 2 with either emitter that cannot cool fails `build()` with Python's `repr` of the enum member.
+#[test]
+fn mode_two_refuses_every_emitter_but_floor_heating() {
+    let cases = [
+        ("RADIATOR", "<HeatDistributionSystemType.RADIATOR: 'RADIATOR'>"),
+        (
+            "LOW_TEMPERATURE_RADIATOR",
+            "<HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR: 'LOW_TEMPERATURE_RADIATOR'>",
+        ),
+    ];
+    for (emitter, python_repr) in cases {
+        let handover = whole_handover(&[("mode", json!(2)), ("heat_distribution_system_type", json!(emitter))], 900);
+        let refusal = HeatPumpControllerShTwin::from_handover(&handover).expect_err("an emitter that cannot cool");
+        assert_eq!(refusal.class_name, "ValueError", "{emitter}");
+        assert_eq!(
+            refusal.message,
+            format!(
+                "MoreAdvancedHeatPumpHPLibControllerSH: the space-heating controller's mode 2 cools through the \
+                 emitter, which only floor heating can do, but the emitter is {python_repr}."
+            ),
+            "{emitter}"
+        );
+    }
+}
+
+/// `build()` accepts mode 1 with any emitter, mode 2 with floor heating, and a cooling threshold of Python's `None`.
+#[test]
+fn the_build_checks_accept_their_boundaries() {
+    let radiator = whole_handover(&[("heat_distribution_system_type", json!("RADIATOR"))], 60);
+    assert!(HeatPumpControllerShTwin::from_handover(&radiator).is_ok());
+    let cooling = whole_handover(&[("mode", json!(2))], 900);
+    assert!(HeatPumpControllerShTwin::from_handover(&cooling).is_ok());
+    let any_weather = whole_handover(
+        &[("mode", json!(2)), ("set_cooling_threshold_outside_temperature_in_celsius", Value::Null)],
+        60,
+    );
+    assert!(HeatPumpControllerShTwin::from_handover(&any_weather).is_ok());
+}
+
+/// The three wire names map to the enum members, and any other name is refused with a `ValueError`.
+#[test]
+fn every_emitter_wire_name_maps_to_its_member_and_others_are_refused() {
+    let cases = [
+        ("RADIATOR", HeatDistributionSystemType::Radiator, "<HeatDistributionSystemType.RADIATOR: 'RADIATOR'>"),
+        (
+            "FLOORHEATING",
+            HeatDistributionSystemType::Floorheating,
+            "<HeatDistributionSystemType.FLOORHEATING: 'FLOORHEATING'>",
+        ),
+        (
+            "LOW_TEMPERATURE_RADIATOR",
+            HeatDistributionSystemType::LowTemperatureRadiator,
+            "<HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR: 'LOW_TEMPERATURE_RADIATOR'>",
+        ),
+    ];
+    for (name, member, python_repr) in cases {
+        let mapped = HeatDistributionSystemType::from_wire(name).expect("a member");
+        assert_eq!(mapped, member, "{name}");
+        assert_eq!(mapped.python_repr(), python_repr, "{name}");
+    }
+    for name in ["FLOOR", "AUTO", ""] {
+        let handover = whole_handover(&[("heat_distribution_system_type", json!(name))], 900);
+        let refusal = HeatPumpControllerShTwin::from_handover(&handover).expect_err("an unknown emitter");
+        assert_eq!(refusal.class_name, "ValueError", "{name}");
+        assert!(refusal.message.contains("names no member of HeatDistributionSystemType"), "{refusal}");
+    }
+}
+
+/// A missing field, a mistyped field, absent simulation parameters or a missing port fails at construction.
+#[test]
+fn missing_or_mistyped_interface_values_are_refused() {
+    let missing_field = changed_handover(|value| {
+        assert!(value["config"].as_object_mut().expect("a configuration object").remove("mode").is_some());
+    });
+    let refusal = HeatPumpControllerShTwin::from_handover(&missing_field).expect_err("a missing field");
+    assert_eq!(refusal.class_name, "ValueError");
+    assert!(refusal.message.contains("mode"), "{refusal}");
+
+    let mistyped = whole_handover(&[("upper_temperature_offset_for_state_conditions_in_celsius", json!("5.0"))], 900);
+    let refusal = HeatPumpControllerShTwin::from_handover(&mistyped).expect_err("a string for a float field");
+    assert_eq!(refusal.class_name, "ValueError");
+    assert!(refusal.message.contains("upper_temperature_offset_for_state_conditions_in_celsius"), "{refusal}");
+
+    let no_parameters = changed_handover(|value| {
+        assert!(value.as_object_mut().expect("an object").remove("simulation_parameters").is_some());
+    });
+    let refusal = HeatPumpControllerShTwin::from_handover(&no_parameters).expect_err("no run parameters");
+    assert_eq!(refusal.class_name, "ValueError");
+    assert!(refusal.message.contains("simulation_parameters"), "{refusal}");
+
+    let no_port = changed_handover(|value| {
+        value["input_names"].as_array_mut().expect("input names").remove(0);
+        value["connected_inputs"].as_array_mut().expect("connected inputs").remove(0);
+    });
+    let refusal = HeatPumpControllerShTwin::from_handover(&no_port).expect_err("a missing port");
+    assert_eq!(refusal.class_name, "ValueError");
+    assert!(refusal.message.contains("WaterTemperatureInput"), "{refusal}");
+}
+
+/// The Rust state record declares the int and float kinds of Python's `NamedTuple`, for both references.
+#[test]
+fn the_state_record_declares_pythons_kinds() {
+    let declared: &[(&str, Kind)] = &[
+        ("mode", Kind::Int),
+        ("requested_part_load_ratio_sh", Kind::Float),
+        ("target_temperature_sh_in_celsius", Kind::Float),
+        ("mode_without_raise", Kind::Int),
+        ("part_load_ratio_without_raise_sh", Kind::Float),
+        ("own_need_electrical_power_in_watt", Kind::Float),
+    ];
+    assert_eq!(HeatPumpSpaceHeatingControllerState::FIELDS, declared);
+    let twin = HeatPumpControllerShTwin::from_handover(&example()).expect("the example builds");
+    let entries = twin.get_state();
+    assert_eq!(entries.len(), 2 * declared.len());
+    for (path, value) in entries {
+        let name = path
+            .strip_prefix("state_at_step_start.")
+            .or_else(|| path.strip_prefix("state_of_last_free_pass."))
+            .expect("one of the two references");
+        let kind = declared.iter().find(|(field, _)| *field == name).map(|(_, kind)| *kind).expect("a declared field");
+        assert_eq!(value.kind(), kind, "{path}");
+    }
+}
+
+/// A whole component builds both state references from `initial_state`, never from a prepared snapshot.
+#[test]
+fn the_state_record_refuses_the_prepared_snapshot_reader() {
+    let refusal =
+        <HeatPumpSpaceHeatingControllerState as StateRecord>::from_attributes(&example(), "state_at_step_start.")
+            .expect_err("a whole component has no prepared state");
+    assert_eq!(refusal.class_name, "ValueError");
+    assert!(refusal.message.contains("configuration"), "{refusal}");
 }

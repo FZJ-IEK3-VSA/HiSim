@@ -1,4 +1,12 @@
-//! `hisim/components/more_advanced_heat_pump/controller_space_heating.py`: the space-heating controller's step.
+//! `hisim/components/more_advanced_heat_pump/controller_space_heating.py`: the whole space-heating controller,
+//! built from its realized configuration, the run's parameters and its ports as wired.
+//!
+//! `MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig` is read here, in its Python declaration order, from the
+//! configuration Python's reader has already decoded, resolved and validated. `__init__` calls `build()`, which
+//! refuses a control law other than 1 or 2 and control mode 2 with an emitter other than floor heating; the part of
+//! `StartOfStepPartLoadControl` that belongs to construction is in [`crate::part_load`]. `i_prepare_simulation` is
+//! Python's `pass`, and `initial_state` sets both lifecycle references to the record with off, a whole-step own-need
+//! ratio and no target. The step, save and restore stay as the accepted twin of the step had them.
 //!
 //! One unforced pass decides heating, off or (in control mode 2) cooling on the buffer's start-of-step
 //! temperature against a hysteresis band around the heating curve's flow temperature, then commands the fraction
@@ -11,10 +19,11 @@
 
 use hisim_twin::numbers::{py_float_repr, py_max, py_min};
 use hisim_twin::state::StateField;
-use hisim_twin::{Handover, Kind, Outputs, Refusal, StateValue, Step, Twin};
+use hisim_twin::{Handover, Kind, Outputs, Refusal, StateRecord, StateValue, Step, Twin};
 use serde_json::Value;
 
 use crate::explicit_state_controller::{Controller, ExplicitStateController};
+use crate::heating_curve::HeatDistributionSystemType;
 use crate::part_load::{PartLoadRule, StartOfStepPartLoadControl};
 use crate::ports::{ControllerInputs, ControllerOutputs};
 
@@ -99,21 +108,87 @@ impl StateField for HeatPumpSpaceHeatingMode {
     }
 }
 
-hisim_twin::state_record! {
-    /// `HeatPumpSpaceHeatingControllerState`: the controller's whole memory, a `NamedTuple` in Python.
-    pub struct HeatPumpSpaceHeatingControllerState {
-        /// The hysteresis decision; its int value is published as `State_SH`.
-        mode: HeatPumpSpaceHeatingMode,
-        /// The fraction of the step the charge is to run, from 0 to 1.
-        requested_part_load_ratio_sh: f64,
-        /// The buffer temperature the charge aims at, in °C.
-        target_temperature_sh_in_celsius: f64,
-        /// The hysteresis decision at the switch points without the energy manager's raise.
-        mode_without_raise: HeatPumpSpaceHeatingMode,
-        /// The ratio that would end the buffer at the target without the raise, from 0 to 1.
-        part_load_ratio_without_raise_sh: f64,
-        /// The space-heating electricity of the own need in this step, in W.
-        own_need_electrical_power_in_watt: f64,
+/// `HeatPumpSpaceHeatingControllerState`: the controller's whole memory, a `NamedTuple` in Python.
+///
+/// Its `StateRecord` implementation declares the int and float kinds Python's `NamedTuple` declares. The whole
+/// component builds both references from `initial_state`; it never reads a prepared snapshot.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HeatPumpSpaceHeatingControllerState {
+    /// The hysteresis decision; its int value is published as `State_SH`.
+    pub mode: HeatPumpSpaceHeatingMode,
+    /// The fraction of the step the charge is to run, from 0 to 1.
+    pub requested_part_load_ratio_sh: f64,
+    /// The buffer temperature the charge aims at, in °C.
+    pub target_temperature_sh_in_celsius: f64,
+    /// The hysteresis decision at the switch points without the energy manager's raise.
+    pub mode_without_raise: HeatPumpSpaceHeatingMode,
+    /// The ratio that would end the buffer at the target without the raise, from 0 to 1.
+    pub part_load_ratio_without_raise_sh: f64,
+    /// The space-heating electricity of the own need in this step, in W.
+    pub own_need_electrical_power_in_watt: f64,
+}
+
+impl StateRecord for HeatPumpSpaceHeatingControllerState {
+    const FIELDS: &'static [(&'static str, Kind)] = &[
+        ("mode", Kind::Int),
+        ("requested_part_load_ratio_sh", Kind::Float),
+        ("target_temperature_sh_in_celsius", Kind::Float),
+        ("mode_without_raise", Kind::Int),
+        ("part_load_ratio_without_raise_sh", Kind::Float),
+        ("own_need_electrical_power_in_watt", Kind::Float),
+    ];
+
+    /// The whole component derives its state from `__init__`; the trait's prepared-snapshot reader is a refusal.
+    ///
+    /// # Errors
+    /// Always a `ValueError` refusal: a whole component's hand-over carries no initial state values to read.
+    fn from_attributes(_handover: &Handover, _prefix: &str) -> Result<Self, Refusal> {
+        Err(Refusal::value_error(
+            "A whole space-heating controller derives its state from its configuration; it never reads a prepared \
+             snapshot.",
+        ))
+    }
+
+    fn push_entries(&self, prefix: &str, entries: &mut Vec<(String, StateValue)>) {
+        entries.push((format!("{prefix}mode"), self.mode.to_state_value()));
+        entries.push((
+            format!("{prefix}requested_part_load_ratio_sh"),
+            self.requested_part_load_ratio_sh.to_state_value(),
+        ));
+        entries.push((
+            format!("{prefix}target_temperature_sh_in_celsius"),
+            self.target_temperature_sh_in_celsius.to_state_value(),
+        ));
+        entries.push((format!("{prefix}mode_without_raise"), self.mode_without_raise.to_state_value()));
+        entries.push((
+            format!("{prefix}part_load_ratio_without_raise_sh"),
+            self.part_load_ratio_without_raise_sh.to_state_value(),
+        ));
+        entries.push((
+            format!("{prefix}own_need_electrical_power_in_watt"),
+            self.own_need_electrical_power_in_watt.to_state_value(),
+        ));
+    }
+
+    fn set_field(&mut self, name: &str, value: &StateValue, path: &str) -> Result<bool, Refusal> {
+        match name {
+            "mode" => self.mode = HeatPumpSpaceHeatingMode::from_state_value(value, path)?,
+            "requested_part_load_ratio_sh" => {
+                self.requested_part_load_ratio_sh = f64::from_state_value(value, path)?;
+            }
+            "target_temperature_sh_in_celsius" => {
+                self.target_temperature_sh_in_celsius = f64::from_state_value(value, path)?;
+            }
+            "mode_without_raise" => self.mode_without_raise = HeatPumpSpaceHeatingMode::from_state_value(value, path)?,
+            "part_load_ratio_without_raise_sh" => {
+                self.part_load_ratio_without_raise_sh = f64::from_state_value(value, path)?;
+            }
+            "own_need_electrical_power_in_watt" => {
+                self.own_need_electrical_power_in_watt = f64::from_state_value(value, path)?;
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
     }
 }
 
@@ -238,8 +313,92 @@ pub struct PvModeRatios {
     pub raised_part_load_ratio: f64,
 }
 
-/// The fields of the configuration and of `__init__` the step reads.
+/// `MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig`: the fields the realized configuration holds.
+///
+/// `component_id` belongs to the configuration's generic reader and is not read here. The remaining six fields are
+/// held in their Python declaration order; `heat_distribution_system_type` is already a resolved enum member.
 #[derive(Debug, Clone, Copy)]
+struct RealizedConfiguration {
+    /// Which control law runs: 1 is heating/off, 2 adds a cooling state.
+    mode: i64,
+    /// The daily outside temperature below which control mode 2 does not cool, in °C; `None` allows any weather.
+    set_cooling_threshold_outside_temperature_in_celsius: Option<f64>,
+    /// How far the water may rise above the flow temperature before heating ends, in K.
+    upper_temperature_offset_for_state_conditions_in_celsius: f64,
+    /// How far it may fall below that flow temperature before heating starts, in K.
+    lower_temperature_offset_for_state_conditions_in_celsius: f64,
+    /// The emitter the circuit this controller heats into feeds.
+    heat_distribution_system_type: HeatDistributionSystemType,
+    /// The room temperature the building is heated to, which floors the band, in °C.
+    set_heating_temperature_for_building_in_celsius: f64,
+}
+
+impl RealizedConfiguration {
+    /// Read the realized configuration, field by field as the Python dataclass declares it.
+    ///
+    /// A non-finite float is strict JSON's `null`; `optional_f64` reads the cooling threshold's Python `None` as
+    /// `None`. The enum's wire name is mapped to its member here, not decoded again from an unresolved sizable field.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal for a missing field, a field of another type, or an unknown emitter name.
+    pub fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
+        let config = &handover.config;
+        Ok(Self {
+            mode: config.i64("mode")?,
+            set_cooling_threshold_outside_temperature_in_celsius: config
+                .optional_f64("set_cooling_threshold_outside_temperature_in_celsius")?,
+            upper_temperature_offset_for_state_conditions_in_celsius: config
+                .f64_or_nan("upper_temperature_offset_for_state_conditions_in_celsius")?,
+            lower_temperature_offset_for_state_conditions_in_celsius: config
+                .f64_or_nan("lower_temperature_offset_for_state_conditions_in_celsius")?,
+            heat_distribution_system_type: HeatDistributionSystemType::from_wire(
+                config.str("heat_distribution_system_type")?,
+            )?,
+            set_heating_temperature_for_building_in_celsius: config
+                .f64_or_nan("set_heating_temperature_for_building_in_celsius")?,
+        })
+    }
+
+    /// `build`: set the control law and band, refusing the configurations Python refuses at construction.
+    ///
+    /// The mode check comes first, then control mode 2's floor-heating check. Python's `mode` is an `int` in the
+    /// configuration but `build` annotates it as a `float`; both produce the same comparisons and refusal.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal for a mode other than 1 or 2, or for mode 2 with an emitter that cannot cool.
+    pub fn build(self, component_name: &str) -> Result<SpaceHeatingControllerConfig, Refusal> {
+        if self.mode != ON_OFF_CONTROL_MODE && self.mode != HEATING_COOLING_OFF_CONTROL_MODE {
+            return Err(Refusal::value_error(format!(
+                "{component_name}: the space-heating controller's mode must be 1 (on/off) or 2 (heating, cooling, \
+                 off), got {}.",
+                self.mode
+            )));
+        }
+        if self.mode == HEATING_COOLING_OFF_CONTROL_MODE
+            && self.heat_distribution_system_type != HeatDistributionSystemType::Floorheating
+        {
+            return Err(Refusal::value_error(format!(
+                "{component_name}: the space-heating controller's mode 2 cools through the emitter, which only floor \
+                 heating can do, but the emitter is {}.",
+                self.heat_distribution_system_type.python_repr()
+            )));
+        }
+        Ok(SpaceHeatingControllerConfig {
+            mode: self.mode,
+            upper_temperature_offset_for_state_conditions_in_celsius: self
+                .upper_temperature_offset_for_state_conditions_in_celsius,
+            lower_temperature_offset_for_state_conditions_in_celsius: self
+                .lower_temperature_offset_for_state_conditions_in_celsius,
+            set_heating_temperature_for_building_in_celsius: self.set_heating_temperature_for_building_in_celsius,
+            set_cooling_threshold_outside_temperature_in_celsius: self
+                .set_cooling_threshold_outside_temperature_in_celsius,
+            heat_distribution_system_type: self.heat_distribution_system_type,
+        })
+    }
+}
+
+/// The fields `build()` sets on the component and its step reads, with the emitter that admitted the control law.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SpaceHeatingControllerConfig {
     /// Which control law runs: 1 is heating/off, 2 adds a cooling state.
     pub mode: i64,
@@ -251,40 +410,18 @@ pub struct SpaceHeatingControllerConfig {
     pub set_heating_temperature_for_building_in_celsius: f64,
     /// The daily outside temperature below which control mode 2 does not cool, in °C; `None` allows any weather.
     pub set_cooling_threshold_outside_temperature_in_celsius: Option<f64>,
+    /// The resolved emitter, held for debugging and for the unit tests of the derived configuration.
+    pub heat_distribution_system_type: HeatDistributionSystemType,
 }
 
 impl SpaceHeatingControllerConfig {
-    /// Read the step's parameters from the attributes, which hold what `build()` set on the component.
-    ///
-    /// The cooling threshold comes from the configuration: the step reads it on `heatpump_controller_config` and
-    /// the hand-over writes Python's `None` as `null`. `build()` refuses a control law other than 1 or 2 when the
-    /// component is built, so the twin refuses such a hand-over at construction.
+    /// `__init__`: read the realized configuration and run `build()`, as the Python constructor does.
     ///
     /// # Errors
-    /// A `ValueError` refusal if a value is missing, of the wrong kind, or describes another control law.
+    /// A `ValueError` refusal for a missing or mistyped field, an unknown emitter, or a configuration `build()`
+    /// refuses.
     pub fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
-        let mode = handover.attributes.i64("mode")?;
-        if mode != ON_OFF_CONTROL_MODE && mode != HEATING_COOLING_OFF_CONTROL_MODE {
-            return Err(Refusal::value_error(format!(
-                "{}: the space-heating controller's mode must be 1 (on/off) or 2 (heating, cooling, off), got {mode}.",
-                handover.component_name
-            )));
-        }
-        Ok(Self {
-            mode,
-            upper_temperature_offset_for_state_conditions_in_celsius: handover
-                .attributes
-                .f64("upper_temperature_offset_for_state_conditions_in_celsius")?,
-            lower_temperature_offset_for_state_conditions_in_celsius: handover
-                .attributes
-                .f64("lower_temperature_offset_for_state_conditions_in_celsius")?,
-            set_heating_temperature_for_building_in_celsius: handover
-                .attributes
-                .f64("set_heating_temperature_for_building_in_celsius")?,
-            set_cooling_threshold_outside_temperature_in_celsius: handover
-                .config
-                .optional_f64("set_cooling_threshold_outside_temperature_in_celsius")?,
-        })
+        RealizedConfiguration::from_handover(handover)?.build(&handover.component_name)
     }
 }
 
@@ -293,21 +430,25 @@ impl SpaceHeatingControllerConfig {
 pub struct SpaceHeatingController {
     /// The component's runtime name, which a refusal of control mode 1's cooling state names.
     component_name: String,
-    /// The step's parameters.
-    config: SpaceHeatingControllerConfig,
+    /// The step's parameters, derived from the realized configuration by `build()`.
+    pub(crate) config: SpaceHeatingControllerConfig,
     /// The controller's own inputs.
     inputs: ControllerInputs,
     /// The controller's own outputs.
     outputs: ControllerOutputs,
     /// `space_heating_part_load`: the part of the controller that commands and holds the requested ratio.
-    space_heating_part_load: StartOfStepPartLoadControl,
+    pub(crate) space_heating_part_load: StartOfStepPartLoadControl,
 }
 
 impl SpaceHeatingController {
-    /// Build the controller from the hand-over's attributes, ports and the class's extra.
+    /// `__init__`: derive the step's parameters from the realized configuration, then bind the ports as wired.
+    ///
+    /// Python's `add_default_connections` belongs to the wiring layer, which the hand-over has already run; the
+    /// run's part-load threshold and the actual-ratio input's full name are derived in [`StartOfStepPartLoadControl`].
     ///
     /// # Errors
-    /// A `ValueError` refusal if a value or port is missing or of the wrong type.
+    /// A `ValueError` refusal if a configuration field or a required port is missing or of the wrong type, if
+    /// `build()` refuses the configuration, or if the hand-over carries no simulation parameters.
     pub fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
         Ok(Self {
             component_name: handover.component_name.clone(),
@@ -317,6 +458,9 @@ impl SpaceHeatingController {
             space_heating_part_load: StartOfStepPartLoadControl::from_handover(handover)?,
         })
     }
+
+    /// `i_prepare_simulation`: Python's preparation is `pass`, so nothing follows the construction.
+    pub fn i_prepare_simulation(&self) {}
 
     /// `mode_after_decision`: return the mode after one decision of the configured control law.
     ///
@@ -619,18 +763,21 @@ impl Controller for SpaceHeatingController {
     }
 }
 
-/// HiSim's space-heating controller as a Rust twin of its Python step.
+/// HiSim's space-heating controller as a whole plain-Rust component, built from its configuration and ports.
+#[derive(Debug)]
 pub struct HeatPumpControllerShTwin {
     /// The controller's configuration, ports, part-load control and its `decide`/`publish` laws.
-    controller: SpaceHeatingController,
+    pub(crate) controller: SpaceHeatingController,
     /// The explicit-state lifecycle: the two references to the controller's one state record.
-    lifecycle: ExplicitStateController<HeatPumpSpaceHeatingControllerState>,
+    pub(crate) lifecycle: ExplicitStateController<HeatPumpSpaceHeatingControllerState>,
 }
 
 impl Twin for HeatPumpControllerShTwin {
     fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
         let controller = SpaceHeatingController::from_handover(handover)?;
-        let lifecycle = ExplicitStateController::from_handover(handover, controller.initial_state())?;
+        // `ExplicitStateController.__init__` points both references at `initial_state`; preparation changes neither.
+        let lifecycle = ExplicitStateController::new(controller.initial_state());
+        controller.i_prepare_simulation();
         Ok(Self { controller, lifecycle })
     }
 

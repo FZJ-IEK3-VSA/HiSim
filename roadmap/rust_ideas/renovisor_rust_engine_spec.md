@@ -1,6 +1,6 @@
 # Spec: A RenoVisor calculation runs in Rust alone, in under 5 s and 2 s as the target, with Python as the reference every Rust component is checked against
 
-Status: building, on the branch `renovisor-rust-engine-spec`; the code reaches `main` in the pull requests that follow this spec. The agent tooling, the Python half of the twins, the Rust loop (§4.7) and the twins of the heat pump and the building are built; the twins of the two storages and the energy manager are being converted. D13–D15 (2026-11-28) widen the goal from twins of the step to whole components and a run without Python (§4.8). D18 (2026-11-29) makes the whole component the unit of conversion and its configuration the interface (§4.9). Owner decisions D1–D18 taken. Owner: Noah Pflugradt.
+Status: building, on the branch `renovisor-rust-engine-spec`; the code reaches `main` in the pull requests that follow this spec. The agent tooling, the Python half of the twins, the Rust loop (§4.7) and the twins of the heat pump and the building are built; the twins of the two storages and the energy manager are being converted. D13–D15 (2026-11-28) widen the goal from twins of the step to whole components and a run without Python (§4.8). D18 (2026-11-29) makes the whole component the unit of conversion and its configuration the interface (§4.9). D19 (2026-11-30) settles how a run without Python finds and fills its prepared data. Owner decisions D1–D19 taken. Owner: Noah Pflugradt.
 Epic: hisim-renovisor-rust-engine-4fhq. Builds on: `roadmap/rust_ideas/rust_simulator_spec.md` (options O2–O7,
 O10 and the discarded ideas D1–D6 there), `roadmap/rust_ideas/hisim_rust_recommended_cleanup_steps.md`,
 `roadmap/rust_ideas/feasibility_rust_hisim.md`. How each component gets from Python to its twin, and what each conversion finds, is
@@ -172,6 +172,30 @@ replayed in order from the first timestep, the ports, and the goldens. The run g
 rust`, and one Python extension module; mixed mode, the per-component list of D11, the Python stand-ins and the
 reference loop retire once every component of D15's household is whole (§4.9). Python stays the reference and the
 oracle (D2, D14).
+
+**D19 — A run without Python finds its prepared data by the cache key, from fingerprints the build embeds, and
+computes a miss itself** (owner, 2026-11-30, from bead 4fhq.53). Python's key is sha256 of the producer's kind, the
+fingerprint of its Python import closure, its pinned library versions and the canonical JSON of its inputs; Rust
+cannot hash Python sources or installed packages at run time. Consequences:
+
+- *Lookup.* The build embeds each producer's code fingerprint and library pins in the binary as a manifest, beside
+  D16's; Rust computes the inputs' canonical JSON and the digest itself and opens exactly that entry. A binary matches
+  only the entries of the Python of its own commit and pins: binary and Python ship from one commit, and a producer
+  change re-keys its entries for Rust as it does for Python. No scan of `*.meta` files, no index written by Python.
+- *The LoadProfileGenerator* keeps its legacy key (a hash over `dataclasses_json` of the connector's configuration);
+  Rust mirrors it bit for bit, checked against Python's key for every golden setup. The connector module is not edited.
+- *A miss.* Rust computes it: the weather processing, the PV series and the building's solar gains are ported as
+  producers with Python's (pvlib's) results as their oracle, and Rust runs the LoadProfileGenerator binary itself, as
+  pylpg does around it. A ported producer must give Python's bits where it can; where numpy's transcendental functions
+  make that impossible, it must agree within D7's tolerance (relative 1e-9, absolute 1e-12) and the goldens must pass,
+  and every such case is stated.
+- *Who writes the shared cache.* Only a producer whose gate shows bit-identical results for every case writes its
+  entry under Python's key, so Python and Rust share one warm cache. A producer that reaches only the tolerance
+  computes in memory and writes nothing under Python's key: a Python run's results never depend on who filled the
+  cache first.
+- *The order.* Readers first: the manifest and the key, then the data sources and the building made whole, reading
+  Python's entries, with a miss stopping the run; then the producers, one task each (weather, PV, solar gains, the
+  LoadProfileGenerator runner).
 
 ## 3. Terms
 
@@ -524,8 +548,8 @@ connected), and empty attributes, state paths and state kinds and no extra. What
 and are part of the interface (`ports_as_wired`, `hisim_twin::Handover::dynamic_ports`): the grown inputs and outputs
 with their tags and weights in the order they were created, and for every input what it reads, the source's names and
 the output's load type, unit and energy port; the component derives its channels, its ranking and the meter's factors
-from them. Prepared data (weather, load profiles, PV) is read from the cache by the component itself (§4.8 step 3),
-first by the paths Python resolves and, after 4fhq.53, by the cache key.
+from them. Prepared data (weather, load profiles, PV) is read from the cache by the component itself (§4.8 step 3), by
+the cache key (D19).
 
 **The checks.** The harness cases, Python and Rust built from the same configuration; the traces of Python runs
 replayed in their recorded order from the run's first timestep, saves and restores included, on the component as built,
@@ -548,15 +572,16 @@ pinned, so upgrading the library fails until the Rust port follows; a fit or sol
 and checked against recorded answers of the library (hplib: 4000 generic fits by `scipy.optimize.leastsq`, bit for
 bit).
 
-**The order.** (1) The components whose construction needs nothing but their configuration and parameters, in
-parallel, three or four hy4 sessions at once: the four above first, then the two other controllers, the hot-water
-tank, the battery and the heat pump (its hplib parameters are a table read by model name). (2) The data sources and the
-building, which read prepared data, after the cache readers are wired to their keys (4fhq.53). (3) The meter and the
-energy manager, whose ports grow with the wiring. (4) Then, with every component of D15's household whole: one Python
-extension module `hisim_rust` for the engine, the components, the wiring and the cache readers instead of one wheel
-per crate; the switch `engine = python | rust`; the retirement of mixed mode, `rust_twins`/`HISIM_TWINS`, the Python
-stand-ins (`standin`, `engine_standin`), the reference loop and the hand-over's internals with the 15 extras and
-rebuilds. The trace recorder, the state snapshot and the census stay as diagnostics of Python runs.
+**The order.** (1) The components whose construction needs nothing but their configuration and parameters, in parallel,
+three or four hy4 sessions at once: the four above first, then the two other controllers, the hot-water tank, the
+battery and the heat pump (its hplib parameters are a table read by model name). (2) The data sources and the building,
+which read prepared data, by the cache key from the build's manifest (D19), a miss stopping the run until the producers
+are ported. (3) The meter and the energy manager, whose ports grow with the wiring. (4) Then, with every component of
+D15's household whole: one Python extension module `hisim_rust` for the engine, the components, the wiring and the cache
+readers instead of one wheel per crate; the switch `engine = python | rust`; the retirement of mixed mode,
+`rust_twins`/`HISIM_TWINS`, the Python stand-ins (`standin`, `engine_standin`), the reference loop and the hand-over's
+internals with the 15 extras and rebuilds. The trace recorder, the state snapshot and the census stay as diagnostics of
+Python runs.
 
 ## 5. What changes and what does not
 

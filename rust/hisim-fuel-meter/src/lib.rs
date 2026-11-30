@@ -1,33 +1,27 @@
-//! HiSim's fuel meter `FuelMeter` as a whole Rust component: not written yet.
+//! HiSim's `FuelMeter` as a whole plain Rust component, built from its configuration, the run's simulation parameters
+//! and its ports as wired.
 //!
-//! [`FuelMeterTwin`] refuses every hand-over until the conversion replaces this crate's source, so the workspace and the
-//! Python module `hisim_rust_fuel_meter` build, and a run that asks for the twin fails at construction instead of running
-//! a step nobody wrote.
+//! [`FuelMeterTwin`] implements [`hisim_twin::Twin`]; the PyO3 module `hisim_rust_fuel_meter`
+//! (`rust/python/hisim-rust-fuel-meter`) wraps it for mixed mode, and the Rust loop calls it directly. One module per
+//! Python module the component uses:
+//!
+//! - [`fuel_meter`]: `hisim/components/fuel_meter.py`, `FuelMeterConfig`, `__init__`, `i_simulate`, Python's `sum`,
+//!   `FuelMeterState` and `i_save_state` / `i_restore_state`;
+//! - [`dynamic_component`]: `hisim/dynamic_component.py` and `hisim/config/channels.py`, the grown ports, `CHANNELS`,
+//!   `get_channel`, `get_channel_inputs` and `get_dynamic_inputs`;
+//! - [`loadtypes`]: `hisim/loadtypes.py`, `LoadTypes`, the channel's watt-hour unit and its heat-consumption tag;
+//! - [`ports`]: the two fixed outputs and the wiring-grown inputs bound once.
+//!
+//! The channel and its summation order are derived here, as `FuelMeter`'s first step derives them; a wiring the step
+//! refuses is raised at every step. The hand-over's configuration, simulation parameters and ports are the whole
+//! interface: nothing of Python's prepared internals is read. The reports and the metered exchanges stay Python's.
 
-use hisim_twin::{Handover, Outputs, Refusal, StateValue, Step, Twin};
+pub mod dynamic_component;
+pub mod fuel_meter;
+pub mod loadtypes;
+pub mod ports;
 
-/// The fuel meter's twin, before the conversion: it refuses to be built.
-#[derive(Debug)]
-pub struct FuelMeterTwin;
+#[cfg(test)]
+mod tests;
 
-impl Twin for FuelMeterTwin {
-    fn from_handover(_handover: &Handover) -> Result<Self, Refusal> {
-        Err(Refusal::new("NotImplementedError", "the fuel meter's Rust twin is not written yet"))
-    }
-
-    fn simulate(&mut self, _step: Step, _inputs: &[f64], _outputs: &mut Outputs) -> Result<(), Refusal> {
-        Err(Refusal::new("NotImplementedError", "the fuel meter's Rust twin is not written yet"))
-    }
-
-    fn save_state(&mut self) {}
-
-    fn restore_state(&mut self) {}
-
-    fn get_state(&self) -> Vec<(String, StateValue)> {
-        Vec::new()
-    }
-
-    fn set_state(&mut self, _path: &str, _value: &StateValue) -> Result<(), Refusal> {
-        Ok(())
-    }
-}
+pub use fuel_meter::FuelMeterTwin;

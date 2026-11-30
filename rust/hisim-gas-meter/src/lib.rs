@@ -1,33 +1,39 @@
-//! HiSim's gas meter `GasMeter` as a whole Rust component: not written yet.
+//! HiSim's `GasMeter` as a whole plain Rust component, built from its realized configuration, the run's simulation
+//! parameters and its ports as wired (D18 of the engine spec).
 //!
-//! [`GasMeterTwin`] refuses every hand-over until the conversion replaces this crate's source, so the workspace and the
-//! Python module `hisim_rust_gas_meter` build, and a run that asks for the twin fails at construction instead of running
-//! a step nobody wrote.
+//! [`GasMeterTwin`] implements [`hisim_twin::Twin`]; the PyO3 module `hisim_rust_gas_meter`
+//! (`rust/python/hisim-rust-gas-meter`) wraps it for mixed mode, and the Rust loop calls it directly. The constructor
+//! does what Python's `GasMeter.__init__` and `i_prepare_simulation` (which is empty) do: read the configuration as
+//! the dataclass declares it, refuse a gas that is neither natural gas nor green hydrogen, hold the step length and
+//! the Wh one step of 1 kg/s of that gas carries, and start both references of the state at zero. The channels are
+//! derived from the grown inputs' tags, weights and own units at the first step: gas burned and gas produced, each
+//! as an energy per step in Wh or as a mass flow in kg/s. A wiring whose input unit disagrees with its channel's is
+//! refused where Python raises, at the step, with Python's class and message.
+//!
+//! One Rust module per Python module the component uses:
+//!
+//! - [`gas_meter`]: `hisim/components/gas_meter.py`, `GasMeterConfig`, `__init__`, `sort_inputs_by_channel`,
+//!   `i_simulate`, `GasMeterState` and `i_save_state` / `i_restore_state`;
+//! - [`dynamic_component`]: `hisim/dynamic_component.py` and `hisim/config/channels.py`, the grown ports,
+//!   `GasMeter.CHANNELS`, `get_channel`, `get_channel_inputs` and `get_dynamic_inputs`;
+//! - [`loadtypes`]: `hisim/loadtypes.py`, `LoadTypes`, `Units`, `EnergyBalanceCarrier` and the three wiring tags;
+//! - [`energy_port`]: `hisim/energy_port.py`, `carrier_of_fuel`, `lower_heating_value_in_joule_per_kg` and
+//!   `kilowatt_hours_per_step`;
+//! - [`configuration`]: `hisim/components/configuration.py`, `PhysicsConfig` of natural gas and green hydrogen;
+//! - [`ports`]: the seven fixed outputs and one grown input bound to its position once.
+//!
+//! Every channel sum is Python 3.11's built-in `sum`: the integer `0` plus each value left to right in plain
+//! floating point. Reports, costs and KPIs stay Python's. The hand-over's configuration, simulation parameters and
+//! ports are the whole interface: nothing of Python's prepared internals is read.
 
-use hisim_twin::{Handover, Outputs, Refusal, StateValue, Step, Twin};
+pub mod configuration;
+pub mod dynamic_component;
+pub mod energy_port;
+pub mod gas_meter;
+pub mod loadtypes;
+pub mod ports;
 
-/// The gas meter's twin, before the conversion: it refuses to be built.
-#[derive(Debug)]
-pub struct GasMeterTwin;
+#[cfg(test)]
+mod tests;
 
-impl Twin for GasMeterTwin {
-    fn from_handover(_handover: &Handover) -> Result<Self, Refusal> {
-        Err(Refusal::new("NotImplementedError", "the gas meter's Rust twin is not written yet"))
-    }
-
-    fn simulate(&mut self, _step: Step, _inputs: &[f64], _outputs: &mut Outputs) -> Result<(), Refusal> {
-        Err(Refusal::new("NotImplementedError", "the gas meter's Rust twin is not written yet"))
-    }
-
-    fn save_state(&mut self) {}
-
-    fn restore_state(&mut self) {}
-
-    fn get_state(&self) -> Vec<(String, StateValue)> {
-        Vec::new()
-    }
-
-    fn set_state(&mut self, _path: &str, _value: &StateValue) -> Result<(), Refusal> {
-        Ok(())
-    }
-}
+pub use gas_meter::GasMeterTwin;

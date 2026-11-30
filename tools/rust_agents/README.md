@@ -174,6 +174,16 @@ as their cache directory, so the component replaying one finds its entry. The ha
 repository ships; the gate adds full years of four golden setups (Seville's NSRDB house among them) at 900 s and 60 s
 and two July weeks.
 
+`tasks/utsp_connector/` does the same for the occupancy (bead 4fhq.61): in `USE_PREDEFINED_PROFILE` mode, the one every
+RenoVisor calculation runs, it reads the shipped CHR01 files below the run's inputs directory, which the whole
+hand-over now carries (`simulation_parameters.inputs_directory`); in the generator's modes it finds every request's
+entry by the legacy key, the key view written in the configuration's declared field order, and refuses missing entries
+naming their digests until Rust runs the generator itself (bead 4fhq.65). It may extend `hisim-cache`'s occupancy
+reader, so its gate reruns the cache key and reader harnesses. `basic_household` and `dynamic_components` run the
+shipped profile, and the recorder switches three runs of setups on the generator to it, so five of the nine traces and
+two of the gate's four golden setups read it; the harness's generator cases use the one cached household and year
+(CHR01, 2021) and never run the generator.
+
 `tasks/heat_pump_controller_sh/` and `tasks/heat_pump_controller_dhw/` convert the heat pump's two controllers,
 `MoreAdvancedHeatPumpHPLibControllerSpaceHeating` and `MoreAdvancedHeatPumpHPLibControllerDHW`, to the PyO3 modules
 `hisim_rust_heat_pump_controller_sh` and `hisim_rust_heat_pump_controller_dhw`, from the placeholder crates

@@ -770,12 +770,16 @@ def simulation_parameters_of(parameters: Any) -> Dict[str, Any]:
     """What a whole component's hand-over carries of the run's :class:`~hisim.simulationparameters.SimulationParameters`.
 
     The window (ISO dates, the end excluded), the step length, the year and the number of timesteps, the country, the
-    weather year (None for the window's own), the part-load threshold, the two switches a component may read, and the
+    weather year (None for the window's own), the part-load threshold, the two switches a component may read, the
     cache directories the run reads its prepared data from, in order (:meth:`SimulationParameters.cache_locations`:
     the parameters' own list, else ``HISIM_CACHE_DIRECTORIES``, else the single default), where a data source finds
-    its entry by key (D19). For example, ``{"start_date": "2021-01-01T00:00:00", "end_date": "2022-01-01T00:00:00",
-    "seconds_per_timestep": 900, "year": 2021, "timesteps": 35040, ..., "cache_directories": ["/cache"]}``.
+    its entry by key (D19), and the inputs directory the run's shipped data lies in (:func:`hisim.utils.get_input_directory`),
+    where the occupancy finds its predefined profile. For example, ``{"start_date": "2021-01-01T00:00:00", "end_date":
+    "2022-01-01T00:00:00", "seconds_per_timestep": 900, "year": 2021, "timesteps": 35040, ..., "cache_directories":
+    ["/cache"], "inputs_directory": "/hisim/inputs"}``.
     """
+    from hisim import utils  # pylint: disable=import-outside-toplevel  # this module imports nothing of a run at import
+
     return {
         "start_date": parameters.start_date.isoformat(),
         "end_date": parameters.end_date.isoformat(),
@@ -788,6 +792,7 @@ def simulation_parameters_of(parameters: Any) -> Dict[str, Any]:
         "surplus_control": bool(parameters.surplus_control),
         "multiple_buildings": bool(parameters.multiple_buildings),
         "cache_directories": [str(directory) for directory in parameters.cache_locations().directories],
+        "inputs_directory": utils.get_input_directory(),
     }
 
 
@@ -1004,6 +1009,9 @@ TWINS: Dict[str, TwinSpec] = {
             extra=utsp_connector_extra,
             rebuild=utsp_connector_rebuild,
             not_attributes=UTSP_CONNECTOR_SERIES,
+            # Whole, it reads its households' minute profiles itself: the shipped profile's files below the inputs
+            # directory, or the generator's cache entries by their legacy key (D19).
+            whole=True,
         ),
         TwinSpec(
             name="battery",

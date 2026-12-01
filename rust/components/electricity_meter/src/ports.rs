@@ -4,7 +4,8 @@
 //! wiring; [`crate::dynamic_component`] binds each one from the hand-over's typed `dynamic_inputs` and
 //! `input_sources`. [`NamedInput`] holds only the position the name has in `input_names`, resolved once, and a pass
 //! reads `inputs[position]`; [`Reading`] adds the factor the meter reads that input's value with. The fixed outputs
-//! use the shared crate's ports.
+//! use the shared crate's ports. Each port's Python field name is written once here, as `=> CONSTANT`: the declaration
+//! names the port by that constant and the step binds the same spelling, so the two cannot drift apart.
 
 use hisim_component::{Handover, Refusal};
 
@@ -12,29 +13,29 @@ hisim_component::output_ports! {
     /// The twelve outputs every electricity meter declares, by `ElectricityMeter`'s class-constant names.
     pub struct ElectricityMeterOutputs {
         /// `electricity_to_grid_in_watt_channel`: the export to the grid in this pass, in W.
-        electricity_to_grid_in_watt: required "ElectricityToGridInWatt",
+        electricity_to_grid_in_watt: required "ElectricityToGridInWatt" => ELECTRICITY_TO_GRID_IN_WATT,
         /// `electricity_from_grid_in_watt_channel`: the import from the grid in this pass, in W.
-        electricity_from_grid_in_watt: required "ElectricityFromGridInWatt",
+        electricity_from_grid_in_watt: required "ElectricityFromGridInWatt" => ELECTRICITY_FROM_GRID_IN_WATT,
         /// `electricity_production_in_watt_channel`: every production port's power, in W.
-        electricity_production_in_watt: required "ElectricityProductionInWatt",
+        electricity_production_in_watt: required "ElectricityProductionInWatt" => ELECTRICITY_PRODUCTION_IN_WATT,
         /// `electricity_consumption_uncontrolled_in_watt_channel`: every consumption port's power, in W.
-        electricity_consumption_uncontrolled_in_watt: required "ElectricityConsumptionInWatt",
+        electricity_consumption_uncontrolled_in_watt: required "ElectricityConsumptionInWatt" => ELECTRICITY_CONSUMPTION_IN_WATT,
         /// `electricity_available_channel`: production minus consumption, in W.
-        electricity_available: required "ElectricityAvailable",
+        electricity_available: required "ElectricityAvailable" => ELECTRICITY_AVAILABLE,
         /// `electricity_to_and_from_grid_channel`: production minus consumption over the step, in Wh.
-        electricity_to_and_from_grid: required "ElectricityToAndFromGrid",
+        electricity_to_and_from_grid: required "ElectricityToAndFromGrid" => ELECTRICITY_TO_AND_FROM_GRID,
         /// `electricity_to_grid_channel`: the export over the step, in Wh.
-        electricity_to_grid: required "ElectricityToGrid",
+        electricity_to_grid: required "ElectricityToGrid" => ELECTRICITY_TO_GRID,
         /// `electricity_from_grid_channel`: the import over the step, in Wh.
-        electricity_from_grid: required "ElectricityFromGrid",
+        electricity_from_grid: required "ElectricityFromGrid" => ELECTRICITY_FROM_GRID,
         /// `electricity_consumption_channel`: consumption over the step, in Wh.
-        electricity_consumption: required "ElectricityConsumption",
+        electricity_consumption: required "ElectricityConsumption" => ELECTRICITY_CONSUMPTION,
         /// `electricity_production_channel`: production over the step, in Wh.
-        electricity_production: required "ElectricityProduction",
+        electricity_production: required "ElectricityProduction" => ELECTRICITY_PRODUCTION,
         /// `cumulative_electricity_consumption_channel`: consumption since the run began, in Wh.
-        cumulative_electricity_consumption: required "CumulativeConsumption",
+        cumulative_electricity_consumption: required "CumulativeConsumption" => CUMULATIVE_ELECTRICITY_CONSUMPTION,
         /// `cumulative_electricity_production_channel`: production since the run began, in Wh.
-        cumulative_electricity_production: required "CumulativeProduction",
+        cumulative_electricity_production: required "CumulativeProduction" => CUMULATIVE_ELECTRICITY_PRODUCTION,
     }
 }
 
@@ -42,9 +43,9 @@ hisim_component::output_ports! {
     /// The two outputs a district meter declares in addition to [`ElectricityMeterOutputs`].
     pub struct DistrictOutputs {
         /// `surplus_electricity_unused_to_district_ems_from_building_ems_output`: its buildings' surplus, in W.
-        surplus_electricity_unused_to_district_ems_from_building_ems_output: required "SurplusUnusedFromBuildingEMSOutput",
+        surplus_electricity_unused_to_district_ems_from_building_ems_output: required "SurplusUnusedFromBuildingEMSOutput" => SURPLUS_UNUSED_FROM_BUILDING_EMS_OUTPUT,
         /// `electricity_consumption_building_uncontrolled_in_watt_channel`: its buildings' consumption, in W.
-        electricity_consumption_building_uncontrolled_in_watt: required "ElectricityConsumptionOfBuildingsInWatt",
+        electricity_consumption_building_uncontrolled_in_watt: required "ElectricityConsumptionOfBuildingsInWatt" => ELECTRICITY_CONSUMPTION_OF_BUILDINGS_IN_WATT,
     }
 }
 

@@ -8,8 +8,9 @@
 //! and the grid exchange is the positive or negative part of that balance. Fixed spellings and constants from
 //! Python's code carry `// source:` on their line.
 
+use hisim_component::loadtypes::{DistrictNames, EnergyBalanceCarrier, EnergyRole};
 use hisim_component::numbers::fsum;
-use hisim_component::{Component, Handover, Outputs, Refusal, StateValue, Step};
+use hisim_component::{Component, Handover, Outputs, Refusal, StateValue, Step, WireEnum};
 use serde_json::{json, Value};
 
 use crate::dynamic_component::{
@@ -19,8 +20,10 @@ use crate::dynamic_component::{
 use crate::electricity_meter::{
     building_total_in_watt, channel_total_in_watt, grid_exchange_in_watt_hour, GridExchangeInWattHour, MeterWiring,
 };
-use crate::loadtypes::DistrictNames;
-use crate::ports::NamedInput;
+use crate::ports::{
+    NamedInput, ELECTRICITY_CONSUMPTION_OF_BUILDINGS_IN_WATT as BUILDING_CONSUMPTION_OUTPUT,
+    SURPLUS_UNUSED_FROM_BUILDING_EMS_OUTPUT as SURPLUS_OUTPUT,
+};
 use crate::ElectricityMeterTwin;
 
 /// The checked-in whole hand-over of a 900 s household with a battery, a heat pump, PV and the occupants.
@@ -29,19 +32,14 @@ const EXAMPLE: &str = include_str!("handover_example.json"); // source: src/hand
 /// The seconds in one hour, the divisor of `ElectricityMeter.i_simulate`'s W-to-Wh conversion.
 const SECONDS_PER_HOUR: f64 = crate::electricity_meter::SECONDS_PER_HOUR; // source: hisim/components/electricity_meter.py, i_simulate
 
-/// One value of Python's `DistrictNames.DISTRICT`.
-const DISTRICT_NAME: &str = "District"; // source: hisim/loadtypes.py, DistrictNames.DISTRICT
+/// One value of Python's `DistrictNames.DISTRICT`, through the shared enum's one spelling.
+const DISTRICT_NAME: &str = DistrictNames::District.value();
 /// The wire spelling of `EnergyRole.LOSS`.
-const LOSS_ROLE: &str = "LOSS"; // source: hisim/loadtypes.py, EnergyRole.LOSS
+const LOSS_ROLE: &str = EnergyRole::Loss.name();
 /// The wire spelling of `EnergyRole.PRODUCTION`.
-const PRODUCTION_ROLE: &str = "PRODUCTION"; // source: hisim/loadtypes.py, EnergyRole.PRODUCTION
+const PRODUCTION_ROLE: &str = EnergyRole::Production.name();
 /// The wire spelling of `EnergyBalanceCarrier.VEHICLE_ELECTRICITY`.
-const VEHICLE_CARRIER: &str = "VEHICLE_ELECTRICITY"; // source: hisim/loadtypes.py, EnergyBalanceCarrier.VEHICLE_ELECTRICITY
-
-/// Python's first district output, declared after the first three W outputs.
-const SURPLUS_OUTPUT: &str = "SurplusUnusedFromBuildingEMSOutput"; // source: hisim/components/electricity_meter.py, __init__
-/// Python's second district output, declared after the first three W outputs.
-const BUILDING_CONSUMPTION_OUTPUT: &str = "ElectricityConsumptionOfBuildingsInWatt"; // source: hisim/components/electricity_meter.py, __init__
+const VEHICLE_CARRIER: &str = EnergyBalanceCarrier::VehicleElectricity.name();
 
 /// The current state's production total, in Wh.
 const PRODUCTION_STATE_PATH: &str = "state.cumulative_production_in_watt_hour"; // source: hisim/components/electricity_meter.py, ElectricityMeterState
@@ -336,8 +334,8 @@ fn district_buildings_declare_and_publish_the_two_extra_outputs() {
     assert_eq!(district.state.current.cumulative_production_in_watt_hour.to_bits(), 0.0_f64.to_bits());
     assert_eq!(district.state.current.cumulative_consumption_in_watt_hour.to_bits(), 0.0_f64.to_bits());
 
-    let district_names = DistrictNames::VALUES; // source: hisim/loadtypes.py, class DistrictNames
-    for name in district_names {
+    for district in DistrictNames::MEMBERS {
+        let name = district.value();
         let mut value = district_handover();
         value["config"]["component_id"]["building"] = json!(name);
         let (mut meter, parsed) = twin(&value);

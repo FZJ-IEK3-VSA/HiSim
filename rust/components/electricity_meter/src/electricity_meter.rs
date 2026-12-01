@@ -15,17 +15,18 @@
 //! and Python's `sum` of a district meter's building feeds. The step is a pure function of the state saved at the
 //! start of the timestep and of this pass's inputs; `force_convergence` changes nothing.
 
+use hisim_component::loadtypes::{DistrictNames, EnergyBalanceCarrier, EnergyRole};
 use hisim_component::numbers::fsum;
 use hisim_component::{
-    Component, DynamicPorts, Fields, Handover, Memento, Outputs, Refusal, StateValue, Step, WireEnum,
+    Component, Declaration, DynamicPorts, Fields, Handover, Memento, Outputs, Refusal, SimulationParameters,
+    StateValue, Step, WireEnum,
 };
 use serde_json::Value;
 
 use crate::dynamic_component::{
-    self, WiredInput, BUILDINGS_TAG, CONSUMPTION_UNCONTROLLED_CHANNEL, ELECTRICITY_CONSUMPTION_UNCONTROLLED_TAG,
-    ELECTRICITY_PRODUCTION_TAG, PRODUCTION_CHANNEL,
+    self, FlowTag, FlowTagOfRole, WiredInput, BUILDINGS_TAG, CONSUMPTION_UNCONTROLLED_CHANNEL,
+    ELECTRICITY_CONSUMPTION_UNCONTROLLED_TAG, ELECTRICITY_PRODUCTION_TAG, PRODUCTION_CHANNEL,
 };
-use crate::loadtypes::{DistrictNames, EnergyBalanceCarrier, EnergyRole, FlowTag};
 use crate::ports::{DistrictOutputs, ElectricityMeterOutputs, NamedInput, Reading};
 
 /// `3600` of `ElectricityMeter.i_simulate`: the seconds in one hour, for the W to Wh conversion.
@@ -348,6 +349,15 @@ impl ElectricityMeterTwin {
 impl hisim_postprocessing::ComponentKpis for ElectricityMeterTwin {}
 
 impl Component for ElectricityMeterTwin {
+    /// `ElectricityMeter.__init__`'s declaration, from the realized configuration and the run's parameters alone.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal for a configuration field the [`Fields`] reader cannot read, as Python's constructor
+    /// refuses an unreadable configuration.
+    fn declare(config: &Fields, parameters: &SimulationParameters) -> Result<Declaration, Refusal> {
+        crate::declaration::declare(config, parameters)
+    }
+
     fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
         let parameters = handover.parameters()?;
         let config = ElectricityMeterConfig::from_fields(&handover.config)?;

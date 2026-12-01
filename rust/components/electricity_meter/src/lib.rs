@@ -7,11 +7,13 @@
 //!
 //! - [`electricity_meter`]: `hisim/components/electricity_meter.py`, `ElectricityMeterConfig`, `__init__`,
 //!   `i_simulate`, both sums, the grid exchange, `ElectricityMeterState` and `i_save_state` / `i_restore_state`;
-//! - [`dynamic_component`]: `hisim/dynamic_component.py` and `hisim/config/channels.py`, the grown ports, `CHANNELS`,
-//!   `get_dynamic_inputs`, `get_channel_inputs` and `get_all_dynamic_outputs`;
-//! - [`loadtypes`]: `hisim/loadtypes.py`, `DistrictNames.is_district`, the energy roles and carriers and the two
-//!   flow tags a meter reads;
+//! - [`declaration`]: what that `__init__` declares from the configuration alone (`Component::declare`);
+//! - [`dynamic_component`]: `hisim/dynamic_component.py` and `hisim/config/channels.py`, the grown ports, the meter's
+//!   class constants and channels, `get_dynamic_inputs`, `get_channel_inputs` and `get_all_dynamic_outputs`;
 //! - [`ports`]: the twelve fixed outputs, the two district outputs and the wiring-grown inputs bound once.
+//!
+//! The enums of `hisim/loadtypes.py` and `hisim/config/channels.py` come from `hisim_component::loadtypes` and
+//! `hisim_component::channels`, the one mirror every crate reads.
 //!
 //! `math.fsum` comes from `hisim_component::numbers`; the inputs and outputs pass through `hisim_component::Outputs`. The
 //! channel readings, their factors, the building feeds and the district outputs are derived here, as
@@ -19,9 +21,9 @@
 //! step. The hand-over's configuration, simulation parameters and ports are the whole interface: nothing of Python's
 //! prepared internals is read.
 
+pub mod declaration;
 pub mod dynamic_component;
 pub mod electricity_meter;
-pub mod loadtypes;
 pub mod ports;
 
 #[cfg(test)]

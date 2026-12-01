@@ -1,5 +1,7 @@
-//! `hisim/dynamic_component.py`, `hisim/config/channels.py` and `ElectricityMeter.CHANNELS` as the electricity
-//! meter's whole hand-over carries them: the grown ports, what each input reads and the lookups that order them.
+//! `hisim/dynamic_component.py`, `hisim/config/channels.py` and `ElectricityMeter`'s class constants as the
+//! electricity meter's whole hand-over carries them: the grown ports, what each input reads and the lookups that order
+//! them. Every load type, unit, tag and dispatch rule is named by a member of the shared crate's generated enums,
+//! never spelled here; [`FLOW_TAG_OF_ROLE`] is the class's own mapping of a port's role to its flow tag.
 //!
 //! `DynamicComponent.get_dynamic_inputs` selects the grown inputs carrying every searched tag and sorts them by
 //! `(weight, source component name, source output name)`, stably, in that order. `get_channel_inputs` asks for the
@@ -11,31 +13,51 @@
 //! input's `ComponentInput.fullname` is built as `hisim/component.py` builds it; a refusal instead names the source
 //! component and output the wire came from.
 
+use hisim_component::channels::DispatchRule;
+use hisim_component::loadtypes::{ComponentType, EnergyRole, LoadTypes, Units};
 use hisim_component::{
     ComponentInput, DynamicInput, DynamicOutput, DynamicPorts, EnergyPort, Handover, InputSource, Refusal,
 };
+
+/// `ElectricityMeter.get_full_classname()`, in the refusal of an undeclared channel.
+pub use crate::declaration::FULL_CLASS_NAME as ELECTRICITY_METER_FULL_CLASSNAME;
+/// `DynamicConnectionChannel.MONITORED_ONLY_WEIGHT`, the shared crate's one spelling of it.
+pub use hisim_component::declaration::MONITORED_ONLY_WEIGHT;
+/// `InandOutputType`, the Python enum of the two flow tags `ElectricityMeter.FLOW_TAG_OF_ROLE` maps roles to.
+pub use hisim_component::loadtypes::InandOutputType as FlowTag;
 
 /// `ElectricityMeter.PRODUCTION_CHANNEL`: the stable key of the production channel.
 pub const PRODUCTION_CHANNEL: &str = "production";
 /// `ElectricityMeter.CONSUMPTION_UNCONTROLLED_CHANNEL`: the stable key of the consumption channel.
 pub const CONSUMPTION_UNCONTROLLED_CHANNEL: &str = "consumption_uncontrolled";
 /// `InandOutputType.ELECTRICITY_PRODUCTION`, spelled as a wiring tag.
-pub const ELECTRICITY_PRODUCTION_TAG: &str = "InandOutputType.ELECTRICITY_PRODUCTION";
+pub const ELECTRICITY_PRODUCTION_TAG: &str = FlowTag::ElectricityProduction.qualified_name();
 /// `InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED`, spelled as a wiring tag.
-pub const ELECTRICITY_CONSUMPTION_UNCONTROLLED_TAG: &str = "InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED";
+pub const ELECTRICITY_CONSUMPTION_UNCONTROLLED_TAG: &str = FlowTag::ElectricityConsumptionUncontrolled.qualified_name();
 /// `ComponentType.BUILDINGS`, spelled as a wiring tag.
-pub const BUILDINGS_TAG: &str = "ComponentType.BUILDINGS";
-/// `ElectricityMeter.get_full_classname()`, in the refusal of an undeclared channel.
-pub const ELECTRICITY_METER_FULL_CLASSNAME: &str = "hisim.components.electricity_meter.ElectricityMeter";
+pub const BUILDINGS_TAG: &str = ComponentType::Buildings.qualified_name();
 
-/// `DynamicConnectionChannel.MONITORED_ONLY_WEIGHT`: a feed that is read but never ranked.
-pub const MONITORED_ONLY_WEIGHT: i64 = 999;
+/// `ElectricityMeter.FLOW_TAG_OF_ROLE`: the flow tag of the two roles a meter reads, in the Python mapping's order.
+pub const FLOW_TAG_OF_ROLE: [(EnergyRole, FlowTag); 2] = [
+    (EnergyRole::Consumption, FlowTag::ElectricityConsumptionUncontrolled),
+    (EnergyRole::Production, FlowTag::ElectricityProduction),
+];
 
-/// `DispatchRule`: whether a channel sends a signal back to its participants.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DispatchRule {
-    /// `FORBIDDEN`: the meter only measures; every one of its channels uses this rule.
-    Forbidden,
+/// The flow tag [`FLOW_TAG_OF_ROLE`] gives a role, `None` for a loss or a stored change.
+pub fn flow_tag_of_role(role: EnergyRole) -> Option<FlowTag> {
+    FLOW_TAG_OF_ROLE.iter().find(|(known, _)| *known == role).map(|(_, tag)| *tag)
+}
+
+/// `EnergyRole.flow_tag()`: the meter's own lookup of a port's role through [`FLOW_TAG_OF_ROLE`].
+pub trait FlowTagOfRole {
+    /// The flow tag this role's electricity port is read with, or `None` if the meter never reads the role.
+    fn flow_tag(self) -> Option<FlowTag>;
+}
+
+impl FlowTagOfRole for EnergyRole {
+    fn flow_tag(self) -> Option<FlowTag> {
+        flow_tag_of_role(self)
+    }
 }
 
 /// `DynamicConnectionChannel`: one entry of an aggregator's declared vocabulary of flows.
@@ -45,12 +67,14 @@ pub struct DynamicConnectionChannel {
     pub key: &'static str,
     /// The tags a feed must all carry to belong to the channel, spelled as the hand-over spells them.
     pub tags: &'static [&'static str],
-    /// `LoadTypes` member name of the channel's inputs.
-    pub load_type: &'static str,
-    /// `Units` member name of the channel's inputs.
-    pub unit: &'static str,
+    /// `LoadTypes` member of the channel's inputs.
+    pub load_type: LoadTypes,
+    /// `Units` member of the channel's inputs.
+    pub unit: Units,
     /// Whether the channel dispatches a signal back to its participants.
     pub dispatch: DispatchRule,
+    /// The tags a dispatch signal carries; empty for a channel forbidden to dispatch.
+    pub dispatch_tags: &'static [&'static str],
 }
 
 /// `ElectricityMeter.CHANNELS`: production first, then uncontrolled consumption, both forbidden to dispatch.
@@ -58,16 +82,18 @@ pub const CHANNELS: [DynamicConnectionChannel; 2] = [
     DynamicConnectionChannel {
         key: PRODUCTION_CHANNEL,
         tags: &[ELECTRICITY_PRODUCTION_TAG],
-        load_type: "ELECTRICITY",
-        unit: "WATT",
+        load_type: LoadTypes::Electricity,
+        unit: Units::Watt,
         dispatch: DispatchRule::Forbidden,
+        dispatch_tags: &[],
     },
     DynamicConnectionChannel {
         key: CONSUMPTION_UNCONTROLLED_CHANNEL,
         tags: &[ELECTRICITY_CONSUMPTION_UNCONTROLLED_TAG],
-        load_type: "ELECTRICITY",
-        unit: "WATT",
+        load_type: LoadTypes::Electricity,
+        unit: Units::Watt,
         dispatch: DispatchRule::Forbidden,
+        dispatch_tags: &[],
     },
 ];
 

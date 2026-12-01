@@ -9,8 +9,9 @@ The decisions are D2, D3, D5 and D6 of ``roadmap/emitters_and_room_temperature_s
   renovation then leaves them oversized, and the heating curve derived from them runs cooler.
 * A package with the measure gets new emitters: the field stays ``AUTO`` and its rule sizes them at
   ``EmitterDesign.EMITTER_SIZING_MARGIN`` (1.1) times the package's own heating load (D3 amended).
-* The heat pump is rated at the supply its emitters need on the design day, ``T_dd`` (§4.3 of the spec), which
-  the translator writes as its ``flow_temperature_in_celsius`` (§4.6).
+* The heat pump is rated at the supply its emitters need on the design day, ``T_dd`` (§4.3 of the spec), but not
+  below the twins' 52 °C until hisim-heat-pump-model-rework-fpqz.5 (owner decision 2026-12-01): the translator
+  writes max(T_dd, 52 °C) as its ``flow_temperature_in_celsius`` (§4.6).
 * After the run, ``result.json`` compares ``T_dd`` with the hottest supply the generator can deliver on the
   design day and flags a generator that cannot reach it; the run is never refused for it (D6).
 
@@ -139,13 +140,24 @@ class DesignDay:
         emitters_kept: Whether the emitters are the base case's (no emitter measure).
     """
 
-    #: The mapping report's path for the design-day supply the heat pump is rated at: a derived value.
+    #: The mapping report's path for the design-day supply of the emitters: a derived value.
     REPORT_PATH: ClassVar[str] = "house.heating.design_day_supply_temperature_in_celsius"
 
-    #: The report's note for it; ``{emitter}``, ``{rating}`` and ``{load}`` name the emitters and the house.
+    #: The lowest flow temperature a heat pump is rated at, in °C: the rating point every recorded heat-pump twin
+    #: carries (``MoreAdvancedHeatPumpHPLibConfig.flow_temperature_in_celsius``, hplib's A-7/W52 point). Source: owner
+    #: decision 2026-12-01, an interim rule until hisim-heat-pump-model-rework-fpqz.5 replaces hplib's thermal
+    #: surface: rated at a lower design-day supply (W35 for floor heating) hplib's generic machine is 31 % smaller at
+    #: every operating point, and its capacity falling with the outdoor temperature left the mockup's floor-heating
+    #: house 160 h below its set temperature (emitter-pr2 measurement of 2026-12-01). Until then no heat pump is
+    #: rated smaller than today's twins.
+    HEAT_PUMP_MINIMAL_RATING_FLOW_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 52.0
+
+    #: The report's note; ``{emitter}``, ``{rating}``, ``{load}``, ``{supply}`` and ``{flow}`` are the emitters, the
+    #: house, T_dd and the heat pump's rating point.
     NOTE: ClassVar[str] = (
         "the supply the {emitter} emitters of {rating:.0f} W need on the design day in a house of {load:.0f} W, the "
-        "heating curve at the heating reference temperature (emitter spec §4.3, §4.6); the heat pump is rated there"
+        "heating curve at the heating reference temperature (emitter spec §4.3); a heat pump is rated at "
+        "max(T_dd, 52 °C) = {flow:.1f} °C until hisim-heat-pump-model-rework-fpqz.5 (owner decision 2026-12-01)"
     )
 
     building_heating_load_in_watt: float
@@ -167,10 +179,31 @@ class DesignDay:
             emitter_design=EmitterDesign.for_type(self.emitter_type),
         )
 
+    @classmethod
+    def heat_pump_rating_flow_temperature_in_celsius(cls, design_day_supply_temperature_in_celsius: float) -> float:
+        """Return the flow temperature a heat pump on these emitters is rated at, in °C: max(T_dd, 52 °C).
+
+        hplib rates the machine so that it delivers the house's heating load at this outlet and the design
+        temperature. Emitters that need more than 52 °C on the design day rate it there; emitters that need less keep
+        the twins' 52 °C (:attr:`HEAT_PUMP_MINIMAL_RATING_FLOW_TEMPERATURE_IN_CELSIUS`, until fpqz.5). For example,
+        kept 70/55 °C radiators needing 73.7 °C rate it at 73.7 °C; new floor heating needing 35 °C at 52 °C.
+
+        Args:
+            design_day_supply_temperature_in_celsius: T_dd of the emitters, in °C.
+
+        Returns:
+            The rating point, in °C.
+        """
+        return max(design_day_supply_temperature_in_celsius, cls.HEAT_PUMP_MINIMAL_RATING_FLOW_TEMPERATURE_IN_CELSIUS)
+
     def note(self) -> str:
         """Return the mapping report's sentence for the design-day supply, with this house's numbers."""
+        supply = self.supply_temperature_in_celsius()
         return self.NOTE.format(
-            emitter=self.emitter_type.name, rating=self.emitter_design_load_in_watt, load=self.building_heating_load_in_watt
+            emitter=self.emitter_type.name,
+            rating=self.emitter_design_load_in_watt,
+            load=self.building_heating_load_in_watt,
+            flow=self.heat_pump_rating_flow_temperature_in_celsius(supply),
         )
 
 

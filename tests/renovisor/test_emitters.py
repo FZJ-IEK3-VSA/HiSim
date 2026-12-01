@@ -213,6 +213,14 @@ class TestDesignDay:
 
         assert design_day.supply_temperature_in_celsius() == pytest.approx(supply)
 
+    @pytest.mark.parametrize("supply, rating", [(35.0, 52.0), (52.0, 52.0), (60.27, 60.27), (73.73, 73.73)])
+    def test_a_heat_pump_is_rated_at_the_design_day_supply_but_not_below_52_degrees(
+        self, supply: float, rating: float
+    ) -> None:
+        """max(T_dd, 52 °C): never smaller than the twins' machine until fpqz.5 (owner decision 2026-12-01)."""
+        assert DesignDay.HEAT_PUMP_MINIMAL_RATING_FLOW_TEMPERATURE_IN_CELSIUS == 52.0
+        assert DesignDay.heat_pump_rating_flow_temperature_in_celsius(supply) == rating
+
     def test_the_note_names_the_emitters_and_the_house(self) -> None:
         """The report's sentence carries the numbers it was computed from."""
         design_day = DesignDay(6030.0, 16270.0, 20.0, HeatDistributionSystemType.RADIATOR, True)
@@ -220,6 +228,7 @@ class TestDesignDay:
         assert "RADIATOR" in design_day.note()
         assert "16270 W" in design_day.note()
         assert "6030 W" in design_day.note()
+        assert "52.0 °C" in design_day.note()
 
 
 @pytest.mark.base
@@ -406,20 +415,28 @@ class TestTheTranslatorRatesTheEmitters:
 
     @pytest.mark.parametrize(
         "measures",
-        [[HEAT_PUMP_MEASURE], [HEAT_PUMP_MEASURE, {"id": "external_insulation"}], [HEAT_PUMP_MEASURE, {"id": "external_insulation"}, NEW_RADIATORS]],
-        ids=["unrenovated", "kept emitters", "new emitters"],
+        [
+            [HEAT_PUMP_MEASURE],
+            [HEAT_PUMP_MEASURE, {"id": "external_insulation"}],
+            [HEAT_PUMP_MEASURE, {"id": "external_insulation"}, NEW_RADIATORS],
+            [HEAT_PUMP_MEASURE, {"id": "heating_installation", "options": {"type_of_system": "surface_heating"}}],
+        ],
+        ids=["unrenovated", "kept emitters", "new emitters", "new floor heating"],
     )
-    def test_the_heat_pump_is_rated_at_the_design_day_supply_the_run_sets(self, measures: List[Dict[str, Any]]) -> None:
-        """The written flow temperature is the realized curve's own T_dd, and the report says so."""
+    def test_the_heat_pump_is_rated_at_the_design_day_supply_the_run_sets_but_not_below_52_degrees(
+        self, measures: List[Dict[str, Any]]
+    ) -> None:
+        """The written flow temperature is max(the realized curve's own T_dd, 52 °C), and the report says so."""
         packages = [insulation() if entry == {"id": "external_insulation"} else entry for entry in measures]
         system = translate(mockup(packages))
         configs = realized(system)
         supply = RealizedDesignDay.supply_temperature_in_celsius(dataclasses.asdict(configs["HeatingCurveController"]))
 
-        assert configs[HEAT_PUMP].flow_temperature_in_celsius == pytest.approx(supply)
+        assert configs[HEAT_PUMP].flow_temperature_in_celsius == pytest.approx(max(supply, 52.0))
         design_day = line(system, DesignDay.REPORT_PATH)
         assert design_day.value == pytest.approx(supply)
         assert design_day.target == Targets.describe(HEAT_PUMP, Targets.FLOW_TEMPERATURE)
+        assert f"{max(supply, 52.0):.1f} °C" in design_day.note
 
     def test_the_capability_probes_of_the_pair_translate_kept_and_new(self) -> None:
         """The two probes the capability document runs: the rating written once, left to the rule once."""

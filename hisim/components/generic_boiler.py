@@ -2752,8 +2752,14 @@ class GenericBoilerControllerConfig(ConfigBase):
     #: up to :attr:`maximum_hot_water_priority_time_in_seconds`, and the house lives on the buffer meanwhile; a buffer
     #: charged only to the curve falls below it at once, and the emitters deliver less from the colder water
     #: (hisim-component-physics-4g9.84). The heating curve, the hot-water charge and the distribution system are not
-    #: changed. 0 charges to the curve, as before; a negative or non-finite value is refused.
-    buffer_charge_offset_above_heating_curve_in_kelvin: float = field(default=0.0, metadata={"unit": lt.Units.KELVIN})
+    #: changed. 0 charges to the curve, as before; a negative or non-finite value is refused. The default is 5 K, the
+    #: owner's decision of 2026-12-01 from the measurement on household_gas_building_sizer (January week at 60 s and
+    #: 900 s, full year 2021 at 900 s; offsets 0 / 3 / 5 / 7 / 10 K) against the comfort target of
+    #: hisim-room-air-dhw-dip-a5by (the room's shortfall below its set point grows at most 0.5 K per 15 min and at most
+    #: 1 K per hot-water charge): 5 K meets the target at 60 s and leaves one 0.70 K quarter-hour in the year at 900 s
+    #: (quarter-hours below 19.5 °C 64 / 2 / 1 / 0 / 0), for 1.7 % more gas a year, about half of it the buffer's
+    #: standby loss and half the lower condensing efficiency.
+    buffer_charge_offset_above_heating_curve_in_kelvin: float = field(default=5.0, metadata={"unit": lt.Units.KELVIN})
     #: How long a hot-water charge has priority over space heating before it is interrupted for
     #: :attr:`space_heating_interval_after_hot_water_priority_in_seconds`, in s; 0 means absolute priority
     #: (:class:`~hisim.components.dual_circuit_system.HotWaterPriorityLimit`, which names the sources). Real

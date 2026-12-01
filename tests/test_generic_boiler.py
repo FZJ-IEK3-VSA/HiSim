@@ -868,6 +868,13 @@ def test_space_heating_asks_for_heat_below_the_curve_plus_the_offset_plus_the_hy
 
 
 @pytest.mark.base
+def test_the_boiler_controller_charges_the_buffer_5_k_above_the_curve_by_default() -> None:
+    """The owner's default of 2026-12-01: a 45 °C curve sets the buffer to 50 °C unless the configuration says otherwise."""
+    config = GenericBoilerControllerConfig.preset_modulating("BoilerController")
+    assert config.buffer_charge_offset_above_heating_curve_in_kelvin == 5.0
+
+
+@pytest.mark.base
 @pytest.mark.parametrize("offset_in_kelvin", [-1.0, float("nan"), float("inf")])
 def test_a_negative_or_non_finite_buffer_charge_offset_is_refused(offset_in_kelvin: float) -> None:
     """A negative offset would charge the buffer below the curve; NaN and infinity are no offset at all."""

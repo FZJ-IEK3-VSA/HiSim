@@ -25,10 +25,11 @@ def context(room_setpoint: float = ROOM_SETPOINT) -> SizingContext:
     )
 
 
-def controller(mode: int = 1) -> MoreAdvancedHeatPumpHPLibControllerSpaceHeating:
-    """A floor-heating controller of a house heated to 21 °C, in the given control mode."""
+def controller(mode: int = 1, buffer_charge_offset_in_kelvin: float = 0.0) -> MoreAdvancedHeatPumpHPLibControllerSpaceHeating:
+    """A floor-heating controller of a house heated to 21 °C, in the given control mode and with the given charge offset."""
     config = MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig.preset_standard("SH").resolve(context())
     config.mode = mode
+    config.buffer_charge_offset_above_heating_curve_in_kelvin = buffer_charge_offset_in_kelvin
     component = MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         config=config, my_simulation_parameters=SimulationParameters.one_day_only(2021, 900)
     )
@@ -112,6 +113,34 @@ def test_the_energy_manager_s_raise_moves_both_points_and_the_floor_too() -> Non
     )
     assert component.heating_switch_temperatures_in_celsius(35.0, OFFSET, OFFSET, 2.0) == pytest.approx((32.0, 42.0))
     assert component.heating_switch_temperatures_in_celsius(14.0, OFFSET, OFFSET, 2.0) == pytest.approx((23.0, 28.0))
+
+
+def test_the_buffer_charge_offset_moves_the_band_around_the_curve_plus_the_offset() -> None:
+    """A 5 K charge offset moves a 35 °C flow's band from 30..40 °C to 35..45 °C, the raise still on top.
+
+    The room setpoint floors the moved band as it floors the unmoved one: at a 14 °C flow the band around 19 °C
+    would switch on below 14 °C, so it switches on below 21 °C and off above 26 °C, as without the offset.
+    """
+    component = controller(buffer_charge_offset_in_kelvin=5.0)
+    assert component.heating_switch_temperatures_in_celsius(35.0, OFFSET, OFFSET, 0.0) == pytest.approx((35.0, 45.0))
+    assert component.heating_switch_temperatures_in_celsius(35.0, OFFSET, OFFSET, 2.0) == pytest.approx((37.0, 47.0))
+    assert component.heating_switch_temperatures_in_celsius(23.4, OFFSET, OFFSET, 0.0) == pytest.approx((23.4, 33.4))
+    assert component.heating_switch_temperatures_in_celsius(14.0, OFFSET, OFFSET, 0.0) == pytest.approx((21.0, 26.0))
+
+
+def test_mode_2_cools_around_the_curve_whatever_the_buffer_charge_offset() -> None:
+    """The offset moves heating only: idle out of the heating season, water at 41 °C over a 35 °C flow starts cooling."""
+    mode = controller(mode=2, buffer_charge_offset_in_kelvin=5.0).conditions_heating_cooling_off(
+        HeatPumpSpaceHeatingMode.OFF,
+        water_temperature_input_in_celsius=41.0,
+        set_heating_flow_temperature_in_celsius=35.0,
+        summer_heating_mode="off",
+        summer_cooling_mode="on",
+        storage_temperature_modifier=0.0,
+        upper_temperature_offset_for_state_conditions_in_celsius=OFFSET,
+        lower_temperature_offset_for_state_conditions_in_celsius=OFFSET,
+    )
+    assert mode == HeatPumpSpaceHeatingMode.COOLING
 
 
 def test_mode_2_starts_heating_below_the_room_setpoint() -> None:

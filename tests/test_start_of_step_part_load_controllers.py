@@ -66,11 +66,12 @@ class ControllerPass:
         return {output.field_name: stsv.values[output.global_index] for output in controller.outputs}
 
     @classmethod
-    def boiler_controller(cls, mode: HeatingMode) -> GenericBoilerController:
+    def boiler_controller(cls, mode: HeatingMode, buffer_charge_offset_in_kelvin: float = 0.0) -> GenericBoilerController:
         """A modulating 2-20 kW boiler controller with hot-water preparation, in ``mode`` since the step before.
 
         Args:
             mode: The controller's mode before the pass.
+            buffer_charge_offset_in_kelvin: The configuration's charge offset of the buffer above the heating curve.
 
         Returns:
             The controller.
@@ -79,6 +80,7 @@ class ControllerPass:
             SizingContext(maximal_thermal_power_in_watt=20000, minimal_thermal_power_in_watt=2000)
         )
         config.with_domestic_hot_water_preparation = True
+        config.buffer_charge_offset_above_heating_curve_in_kelvin = buffer_charge_offset_in_kelvin
         controller = GenericBoilerController(
             SimulationParameters.one_day_only(2021, cls.SECONDS_PER_TIMESTEP), config, DisplayConfig()
         )
@@ -126,6 +128,32 @@ def test_the_boiler_controller_commands_the_ratio_that_ends_the_buffer_at_the_ai
     assert outputs[Boiler.C.TemperatureDelta] == pytest.approx(5.0)
     assert outputs[Boiler.C.ControlSignalForSpaceHeatingRemainder] == 0.0
     assert outputs[Boiler.C.TemperatureDeltaForSpaceHeatingRemainderInKelvin] == 0.0
+
+
+def test_the_boiler_controller_aims_the_buffer_at_the_curve_plus_its_charge_offset() -> None:
+    """A 5 K charge offset over the 35 °C curve: target 40 °C, lift 10 K from 30 °C, ratio 14.025 / 18 = 0.779.
+
+    The same buffer as above, a whole step of which ends at 44 °C and at 26 °C without the boiler:
+    ``(40.025 − 26) / (44 − 26)``. It lies 10 K below the set temperature, beyond the 5 K of full power, so the signal
+    is 1.
+    """
+    outputs = ControllerPass.outputs(
+        ControllerPass.boiler_controller(HeatingMode.SPACE_HEATING, buffer_charge_offset_in_kelvin=5.0),
+        {
+            **Boiler.TANK_AT_ITS_AIM,
+            Boiler.C.WaterTemperatureInputFromWaterStorage: 30.0,
+            Boiler.C.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius: 44.0,
+            Boiler.C.WaterTemperatureAtEndOfStepWithoutBoilerFromWaterStorageInCelsius: 26.0,
+            Boiler.C.ActualPartLoadRatioSh: 1.0,
+            Boiler.C.SpaceHeatingSupplyTemperatureSetInCelsius: Boiler.SUPPLY_TEMPERATURE_IN_CELSIUS,
+            Boiler.C.HeatingSeason: 1.0,
+        },
+    )
+    assert outputs[Boiler.C.OperatingMode] == HeatingMode.SPACE_HEATING.value
+    assert outputs[Boiler.C.TargetTemperatureShInCelsius] == Boiler.SUPPLY_TEMPERATURE_IN_CELSIUS + 5.0
+    assert outputs[Boiler.C.RequestedPartLoadRatioSh] == pytest.approx(14.025 / 18.0)
+    assert outputs[Boiler.C.ControlSignalToGenericBoiler] == 1.0
+    assert outputs[Boiler.C.TemperatureDelta] == pytest.approx(10.0)
 
 
 def test_the_boiler_controller_keeps_a_steady_charge_inside_the_target_band() -> None:

@@ -17,12 +17,12 @@
 //! - [`irradiance`]: `pvlib/irradiance.py` -- `get_extra_radiation` (Spencer);
 //! - [`window_offset`]: `hisim/window_offset.py` -- `WindowOffset.standard_time_labels`;
 //! - [`simulation_day`]: `hisim/simulation_day.py` -- `SimulationDay.timesteps_per_day`;
-//! - [`resample`], [`pairwise_sum`], [`time_index`]: the pandas and numpy operations reproduced below the bits;
+//! - [`resample`], [`time_index`]: the pandas operations reproduced below the bits, numpy's sums coming from
+//!   `hisim_component::numpy_reductions`;
 //! - [`transcendentals`]: the libm and numpy scalar functions every other module calls, with their property tables.
 
 pub mod calculation;
 pub mod irradiance;
-pub mod pairwise_sum;
 pub mod resample;
 pub mod simulation_day;
 pub mod solarposition;

@@ -6,11 +6,11 @@
 //! - pandas 3.1.0's `Resampler.mean` takes `BaseGrouper._reduceat_aggregate` for a monotonic float64 grouper:
 //!   `np.add.reduceat(values, group_starts)` divided by the segment sizes as float64. `np.add.reduceat` copies the
 //!   first element of each segment into the output and adds numpy's `pairwise_sum` of the rest (see
-//!   [`crate::pairwise_sum`]); it is not `group_mean`'s Kahan summation, which the Cython fallback would use.
+//!   [`hisim_component::numpy_reductions`]); it is not `group_mean`'s Kahan summation, which the Cython fallback would use.
 
 use hisim_component::numbers::np_interp_two_points;
 
-use crate::pairwise_sum::reduceat_sum;
+use hisim_component::numpy_reductions::reduceat_sum;
 
 /// `np.interp` over the positions of the valid samples of a series, as pandas' `interpolate(method="linear")`.
 ///

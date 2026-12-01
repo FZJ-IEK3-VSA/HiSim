@@ -28,13 +28,13 @@ use hisim_component::Refusal;
 use serde::Deserialize;
 
 use crate::irradiance;
-use crate::pairwise_sum::mean as numpy_mean;
 use crate::resample::{bin_count, linear_interpolate, resample_mean};
 use crate::simulation_day::timesteps_per_day;
 use crate::solarposition;
 use crate::time_index::{local_to_unixtime, standard_offset, LocalTime, TimeIndex, Zone};
 use crate::transcendentals::{cos, PI};
 use crate::window_offset;
+use hisim_component::numpy_reductions::mean as numpy_mean;
 
 /// `WeatherSeriesInputs`: everything the producer depends on, as `dataclasses.asdict` writes it, the data source as
 /// its value (`DWD_TRY`, `NSRDB`, `NSRDB_15MIN`, `DWD_10MIN`, `DWD_15MIN`, `ERA5`, `EPW`).

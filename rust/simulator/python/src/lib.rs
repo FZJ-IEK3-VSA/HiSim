@@ -354,7 +354,8 @@ fn compute_capex_costs_and_emissions(
     let unreadable = |what: &str| PyValueError::new_err(format!("ValueError: {what} is not readable"));
     let parameters: hisim_component::SimulationParameters =
         serde_json::from_str(parameters_json).map_err(|_| unreadable("the simulation parameters"))?;
-    let config: hisim_component::Fields = serde_json::from_str(config_json).map_err(|_| unreadable("the configuration"))?;
+    let config: hisim_component::Fields =
+        serde_json::from_str(config_json).map_err(|_| unreadable("the configuration"))?;
     let component_type = ComponentType::from_wire(component_type).ok_or_else(|| unreadable(component_type))?;
     let unit = Units::from_wire(unit).ok_or_else(|| unreadable(unit))?;
     let kpi_tag = kpi_tag

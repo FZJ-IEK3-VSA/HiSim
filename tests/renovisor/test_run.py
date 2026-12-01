@@ -219,6 +219,27 @@ class TestTheResultPayload:
         assert payload["weather_basis"]["location"] == "IE"
         assert payload["period"]["start"].startswith("2019-01-01")
 
+    def test_a_heat_pump_on_the_unrenovated_houses_radiators_runs_and_is_flagged(self, tmp_path: Path) -> None:
+        """Emitter spec D6 and bead dwm9: the run never refuses, and flag (a) says the supply is out of reach."""
+        document = baseline_document()
+        document["measures"] = [{"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}}]
+        assert run(document, tmp_path, "flagged") == ExitCode.FINISHED
+
+        payload = json.loads((tmp_path / "flagged" / Outputs.RESULT).read_text(encoding="utf-8"))
+        reach = payload["kpis"]["generator_reach"]
+        assert reach["cannot_reach_design_day_supply"]["value"] is True
+        required = reach["design_day_supply_temperature_in_celsius"]["value"]
+        assert required > reach["maximal_supply_temperature_in_celsius"]["value"]
+        assert "-3 °C outside" in reach["design_day_supply_temperature_in_celsius"]["source"]
+        assert set(payload["kpis"]["underheating"]) == {
+            "hours_below_threshold_in_hours",
+            "degree_hours_below_threshold_in_kelvin_hours",
+            "minimal_air_temperature_in_celsius",
+            "fifth_percentile_air_temperature_in_celsius",
+        }
+        realized = (tmp_path / "flagged" / "realized.energy_system.yaml").read_text(encoding="utf-8")
+        assert f"flow_temperature_in_celsius: {required}" in realized
+
 
 @pytest.mark.base
 class TestTheLowTemperatureRadiatorBlocker:

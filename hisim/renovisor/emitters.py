@@ -1,0 +1,393 @@
+"""The emitters of a translated house on the design day, and whether its generator can heat them.
+
+The decisions are D2, D3, D5 and D6 of ``roadmap/emitters_and_room_temperature_spec.md`` (owner,
+2026-11-03, amended 2026-11-07, and the decisions of 2026-11-30 on flag (a)):
+
+* A package without the emitter measure (``heating_installation.type_of_system``) keeps the emitters of the
+  base case, the request's house before any measure: the translator writes the base case's heating load as
+  their rating, ``HeatDistributionController.config.emitter_design_load_in_watt`` (D2). An envelope
+  renovation then leaves them oversized, and the heating curve derived from them runs cooler.
+* A package with the measure gets new emitters: the field stays ``AUTO`` and its rule sizes them at
+  ``EmitterDesign.EMITTER_SIZING_MARGIN`` (1.1) times the package's own heating load (D3 amended).
+* The heat pump is rated at the supply its emitters need on the design day, ``T_dd`` (§4.3 of the spec), which
+  the translator writes as its ``flow_temperature_in_celsius`` (§4.6).
+* After the run, ``result.json`` compares ``T_dd`` with the hottest supply the generator can deliver on the
+  design day and flags a generator that cannot reach it; the run is never refused for it (D6).
+
+The translator half (:class:`HouseDesignCondition`, :class:`EmitterRating`, :class:`DesignDay`) computes before
+the run through the same ``BuildingInformation`` the building's sizing fact comes from; the result half
+(:class:`GeneratorReach`, :class:`RealizedDesignDay`) reads the realized record, the run's own account of what it
+built. A test holds the two to the same ``T_dd``.
+"""
+
+from dataclasses import dataclass
+from types import MappingProxyType
+from typing import Any, ClassVar, Mapping, NamedTuple, Optional
+
+from hisim.components.heat_distribution_system import HeatDistributionSystemType
+from hisim.components.heating_curve import EmitterDesign, HeatingCurveController
+from hisim.renovisor.layers import SimulatedEnvelope
+
+
+class HouseDesignCondition(NamedTuple):
+    """What a house needs on the design day: its heating load and the room temperature it is heated to.
+
+    Attributes:
+        heating_load_in_watt: The building's heat loss at the heating reference temperature, in W; the sizing
+            fact ``heating_load_in_watt`` the run's ``Building`` contributes.
+        room_set_temperature_in_celsius: The room temperature the building is heated to, in °C; the heating
+            curve's lowest supply and the room of its design point.
+    """
+
+    heating_load_in_watt: float
+    room_set_temperature_in_celsius: float
+
+    @staticmethod
+    def of(
+        building_config: Mapping[str, Any], heating_reference_temperature_in_celsius: float
+    ) -> "HouseDesignCondition":
+        """Return the design condition of the house a translated ``Building`` entry describes.
+
+        It is computed as the run's ``Building`` computes its sizing facts: one ``BuildingInformation`` over the
+        configuration rebuilt from the ``for_tabula_code`` arguments and the config block
+        (:class:`~hisim.renovisor.layers.SimulatedEnvelope`), with the outside design temperature the weather
+        hands to the building. For example, the mockup's Irish house of 1975 without measures, at -3 °C and
+        21 °C, has a heating load of about 9.6 kW.
+
+        Args:
+            building_config: The ``Building`` configuration fields, the config block merged with the constructor
+                arguments.
+            heating_reference_temperature_in_celsius: The outside design temperature the weather carries, in °C.
+
+        Returns:
+            The heating load and the room set temperature.
+
+        Raises:
+            ValueError: If the configuration names no TABULA archetype.
+        """
+        information = SimulatedEnvelope(building_config, heating_reference_temperature_in_celsius).information()
+        return HouseDesignCondition(
+            heating_load_in_watt=float(information.max_thermal_building_demand_in_watt),
+            room_set_temperature_in_celsius=float(information.buildingconfig.set_heating_temperature_in_celsius),
+        )
+
+
+class EmitterRating:
+    """The rating the emitters of a package get, Q_n: the base case's load when kept, 1.1 times the package's when new.
+
+    The rule is the owner's (D2, D3 amended 2026-11-07). Kept emitters were sized for the house before any measure
+    and are not resized by an envelope renovation, so the translator writes the base case's heating load as their
+    rating, without a margin, as the spec's examples take it. New emitters are left to the sized field's own rule,
+    ``EmitterDesign.EMITTER_SIZING_MARGIN`` times the package's heating load; :meth:`in_watt` states the value that
+    rule resolves to so the translator can derive the design-day supply before the run.
+    """
+
+    #: The configuration field of ``HeatDistributionController`` that carries the rating.
+    FIELD: ClassVar[str] = "emitter_design_load_in_watt"
+
+    #: The mapping report's path for the rating: a derived value, not a request leaf.
+    REPORT_PATH: ClassVar[str] = "house.heat_distribution.emitter_design_load_in_watt"
+
+    #: The report's note for kept emitters; ``{load}`` is the base case's heating load in W.
+    KEPT_NOTE: ClassVar[str] = (
+        "the package keeps the emitters of the house before any measure, so they are rated at its heating load, "
+        "{load:.0f} W, through the same building sizing as the package (emitter spec D2)"
+    )
+
+    #: The report's note for new emitters; ``{rating}``, ``{margin}`` and ``{load}`` are the resolved rating, the
+    #: margin and the package's heating load.
+    NEW_NOTE: ClassVar[str] = (
+        "the heating_installation measure installs new emitters: the field stays AUTO and its rule sizes them at "
+        "{margin:g} x the package's heating load, {rating:.0f} W for {load:.0f} W (EmitterDesign."
+        "EMITTER_SIZING_MARGIN, emitter spec D3 amended 2026-11-07)"
+    )
+
+    @staticmethod
+    def in_watt(
+        *,
+        package_heating_load_in_watt: float,
+        base_case_heating_load_in_watt: float,
+        emitters_replaced: bool,
+    ) -> float:
+        """Return the emitters' rating at their design point, in W.
+
+        For example, the mockup's house of 9.6 kW insulated down to 6.0 kW keeps radiators of 9.6 kW without the
+        emitter measure, and gets new emitters of 6.6 kW with it.
+
+        Args:
+            package_heating_load_in_watt: The heating load of the house after the package, in W.
+            base_case_heating_load_in_watt: The heating load of the house before any measure, in W.
+            emitters_replaced: Whether the package carries the emitter measure.
+
+        Returns:
+            The rating: the base case's load for kept emitters, the margin times the package's load for new ones.
+        """
+        if emitters_replaced:
+            return EmitterDesign.EMITTER_SIZING_MARGIN * package_heating_load_in_watt
+        return base_case_heating_load_in_watt
+
+
+@dataclass(frozen=True)
+class DesignDay:
+    """The emitters of one translated house on the design day, as the translator writes them.
+
+    Args:
+        building_heating_load_in_watt: The heating load of the house after the package, in W.
+        emitter_design_load_in_watt: The emitters' rating at their design point, Q_n, in W.
+        room_set_temperature_in_celsius: The room temperature the house is heated to, in °C.
+        emitter_type: The emitter type written into the file.
+        emitters_kept: Whether the emitters are the base case's (no emitter measure).
+    """
+
+    #: The mapping report's path for the design-day supply the heat pump is rated at: a derived value.
+    REPORT_PATH: ClassVar[str] = "house.heating.design_day_supply_temperature_in_celsius"
+
+    #: The report's note for it; ``{emitter}``, ``{rating}`` and ``{load}`` name the emitters and the house.
+    NOTE: ClassVar[str] = (
+        "the supply the {emitter} emitters of {rating:.0f} W need on the design day in a house of {load:.0f} W, the "
+        "heating curve at the heating reference temperature (emitter spec §4.3, §4.6); the heat pump is rated there"
+    )
+
+    building_heating_load_in_watt: float
+    emitter_design_load_in_watt: float
+    room_set_temperature_in_celsius: float
+    emitter_type: HeatDistributionSystemType
+    emitters_kept: bool
+
+    def supply_temperature_in_celsius(self) -> float:
+        """Return the supply the heating curve sets on the design day for these emitters, T_dd, in °C.
+
+        It is :meth:`HeatingCurveController.design_day_supply_temperature_in_celsius` with this house's numbers,
+        so the heat pump is rated at the supply the run's own curve asks for on the design day.
+        """
+        return HeatingCurveController.design_day_supply_temperature_in_celsius(
+            building_heating_load_in_watt=self.building_heating_load_in_watt,
+            emitter_design_load_in_watt=self.emitter_design_load_in_watt,
+            room_set_temperature_in_celsius=self.room_set_temperature_in_celsius,
+            emitter_design=EmitterDesign.for_type(self.emitter_type),
+        )
+
+    def note(self) -> str:
+        """Return the mapping report's sentence for the design-day supply, with this house's numbers."""
+        return self.NOTE.format(
+            emitter=self.emitter_type.name, rating=self.emitter_design_load_in_watt, load=self.building_heating_load_in_watt
+        )
+
+
+class GeneratorReach:
+    """The hottest supply a generator delivers on the design day, flag (a)'s reachable supply.
+
+    The heat pump: its compressor's maximal outlet from the machine's own law at the heating reference temperature
+    (``CarnotCopHeatPump.maximal_outlet_temperature_in_celsius``, hplib's COP-1 line; 56.72 °C at -7 °C for the
+    generic air/water machine, owner decision 2026-11-30). Above it the backup rod adds the lift at COP 1, so a
+    heat pump above the line still heats, with its rod; the flag marks that. The boiler: its configured
+    ``maximal_flow_temperature_in_celsius``. A generator HiSim gives no maximal supply (a district-heating
+    substation, electric heating) has none.
+    """
+
+    #: The class name of the heat pump the twins carry.
+    HEAT_PUMP_CLASS: ClassVar[str] = "MoreAdvancedHeatPumpHPLib"
+
+    #: The class name of every boiler the twins carry.
+    BOILER_CLASS: ClassVar[str] = "GenericBoiler"
+
+    #: The boiler's configured maximal flow temperature.
+    BOILER_MAXIMAL_FLOW_FIELD: ClassVar[str] = "maximal_flow_temperature_in_celsius"
+
+    #: What the reachable supply is, by generator class, for the payload's ``source``.
+    DESCRIPTIONS: ClassVar[Mapping[str, str]] = MappingProxyType(
+        {
+            HEAT_PUMP_CLASS: (
+                "the compressor's maximal outlet from its own law at that temperature, above which the backup rod "
+                "adds the lift"
+            ),
+            BOILER_CLASS: f"its {BOILER_MAXIMAL_FLOW_FIELD}",
+        }
+    )
+
+    #: The description of a generator HiSim gives no maximal supply.
+    NO_MAXIMAL_SUPPLY: ClassVar[str] = "no stated maximal supply"
+
+    @staticmethod
+    def heat_pump_maximal_supply_temperature_in_celsius(
+        *,
+        model: str,
+        group_id: int,
+        heating_reference_temperature_in_celsius: float,
+        flow_temperature_in_celsius: float,
+        thermal_power_in_watt: float,
+    ) -> float:
+        """Return the compressor's maximal outlet at the heating reference temperature, in °C.
+
+        The machine is built as ``MoreAdvancedHeatPumpHPLib`` builds it -- hplib's parameters at the whole-degree
+        reference temperature, flow temperature and power -- and asked for its maximal outlet with the outdoor air
+        at the reference temperature as source and ambient. For the generic air/water machine (group 1) it is
+        ``69.04 + 1.759 * T_ref``: 56.72 °C at -7 °C, 63.76 °C at -3 °C, independent of the size and the rating
+        point.
+
+        Args:
+            model: hplib's model name, ``"Generic"`` for the fleet's fit.
+            group_id: hplib's group, 1 air/water.
+            heating_reference_temperature_in_celsius: The outside design temperature, in °C.
+            flow_temperature_in_celsius: The flow temperature the machine is rated at, in °C.
+            thermal_power_in_watt: The machine's rated thermal power, in W.
+
+        Returns:
+            The maximal outlet, in °C; infinite for a machine whose COP plane does not fall with the outlet.
+
+        Raises:
+            ValueError: From hplib, when the machine cannot be rated at that point, as the run itself raises.
+        """
+        # Function-local: hplib reads its database when imported, and the translator half of this module needs
+        # none of it.
+        # pylint: disable=import-outside-toplevel
+        import hplib.hplib as hpl
+
+        from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotCopHeatPump
+
+        parameters = hpl.get_parameters(
+            model,
+            group_id,
+            int(heating_reference_temperature_in_celsius),
+            int(flow_temperature_in_celsius),
+            int(thermal_power_in_watt),
+        )
+        machine = CarnotCopHeatPump(hpl.HeatPump(parameters))
+        return machine.maximal_outlet_temperature_in_celsius(
+            heating_reference_temperature_in_celsius, heating_reference_temperature_in_celsius
+        )
+
+    @classmethod
+    def maximal_supply_temperature_in_celsius(
+        cls, class_name: str, config: Mapping[str, Any]
+    ) -> Optional[float]:
+        """Return the hottest supply one realized generator delivers on the design day, or ``None`` when it has none.
+
+        Args:
+            class_name: The generator's class name, e.g. ``"GenericBoiler"``.
+            config: Its realized configuration, every sized field resolved.
+
+        Returns:
+            The heat pump's compressor maximal outlet, the boiler's maximal flow temperature, or ``None`` for a
+            generator with no stated maximal supply.
+        """
+        if class_name == cls.HEAT_PUMP_CLASS:
+            return cls.heat_pump_maximal_supply_temperature_in_celsius(
+                model=str(config["model"]),
+                group_id=int(config["group_id"]),
+                heating_reference_temperature_in_celsius=float(config["heating_reference_temperature_in_celsius"]),
+                flow_temperature_in_celsius=float(config["flow_temperature_in_celsius"]),
+                thermal_power_in_watt=float(config["set_thermal_output_power_in_watt"]),
+            )
+        if class_name == cls.BOILER_CLASS:
+            return float(config[cls.BOILER_MAXIMAL_FLOW_FIELD])
+        return None
+
+
+class RealizedDesignDay:
+    """The design-day supply the run's heating curve sets, read from the realized record.
+
+    The realized ``HeatingCurveController`` carries every input of the curve on the design day, resolved: the
+    building's heating load, the emitters' rating, their type, the room set temperature. Its supply there is
+    ``T_dd``, the supply flag (a) compares with the generator's reach.
+    """
+
+    #: The component of every hydronic twin that carries the curve.
+    COMPONENT: ClassVar[str] = "HeatingCurveController"
+
+    @staticmethod
+    def supply_temperature_in_celsius(curve_config: Mapping[str, Any]) -> float:
+        """Return the supply the realized heating curve sets on the design day, in °C.
+
+        Args:
+            curve_config: The realized ``HeatingCurveController`` configuration: ``building_heating_load_in_watt``,
+                ``emitter_design_load_in_watt``, ``set_heating_temperature_for_building_in_celsius`` and
+                ``heat_distribution_system_type`` (a member or its name).
+
+        Returns:
+            T_dd, in °C. For example, 70/55 °C radiators rated at a house's own 9.6 kW need 73.8 °C.
+        """
+        emitter_type = curve_config["heat_distribution_system_type"]
+        if not isinstance(emitter_type, HeatDistributionSystemType):
+            emitter_type = HeatDistributionSystemType[str(emitter_type)]
+        return HeatingCurveController.design_day_supply_temperature_in_celsius(
+            building_heating_load_in_watt=float(curve_config["building_heating_load_in_watt"]),
+            emitter_design_load_in_watt=float(curve_config["emitter_design_load_in_watt"]),
+            room_set_temperature_in_celsius=float(curve_config["set_heating_temperature_for_building_in_celsius"]),
+            emitter_design=EmitterDesign.for_type(emitter_type),
+        )
+
+
+@dataclass(frozen=True)
+class DesignDaySupply:
+    """Flag (a) of one run: the supply its emitters need on the design day against the hottest its generator delivers.
+
+    Read from the realized record after the run (:meth:`of_realized`), so it states what the run built: the curve's
+    design-day supply from the realized ``HeatingCurveController`` (:class:`RealizedDesignDay`) and the generator's
+    reach from its realized configuration (:class:`GeneratorReach`). A generator that cannot reach the supply has
+    run anyway (D6); the flag says so.
+
+    Args:
+        required_supply_temperature_in_celsius: T_dd, the supply the emitters need on the design day, in °C.
+        maximal_supply_temperature_in_celsius: The hottest supply the generator delivers on the design day, in °C;
+            ``None`` for a generator with no stated maximal supply.
+        generator: The generator's component name in the record.
+        source: One sentence naming the inputs, for the payload's ``source``.
+    """
+
+    #: The component whose presence says the house has a water circuit; a house without one has no T_dd.
+    HEAT_DISTRIBUTION_CONTROLLER: ClassVar[str] = "HeatDistributionController"
+
+    required_supply_temperature_in_celsius: float
+    maximal_supply_temperature_in_celsius: Optional[float]
+    generator: str
+    source: str
+
+    def cannot_reach(self) -> Optional[bool]:
+        """Return whether the emitters need a hotter supply than the generator delivers, ``None`` when it states none."""
+        if self.maximal_supply_temperature_in_celsius is None:
+            return None
+        return self.required_supply_temperature_in_celsius > self.maximal_supply_temperature_in_celsius
+
+    @classmethod
+    def of_realized(cls, realized: Any, generator_component: str) -> Optional["DesignDaySupply"]:
+        """Return flag (a) of a run from its realized record, or ``None`` for a house without a water circuit.
+
+        For example, a heat pump on the 70/55 °C radiators of the mockup's unrenovated house at -3 °C needs 73.7 °C
+        on the design day and its compressor reaches 63.8 °C, so it cannot reach the supply.
+
+        Args:
+            realized: The realized record's model (``realized.energy_system.yaml``), every sized value resolved.
+            generator_component: The generator's component name, ``BaseFiles.generator_component`` of the twin.
+
+        Returns:
+            The design-day supply, the generator's reach and their inputs; ``None`` when the record has no heat
+            distribution controller (direct electric heating) or no heating curve.
+
+        Raises:
+            KeyError: When the record has no component of that generator name, which the twin always carries.
+        """
+        components = realized.components
+        curve = components.get(RealizedDesignDay.COMPONENT)
+        if curve is None or components.get(cls.HEAT_DISTRIBUTION_CONTROLLER) is None:
+            return None
+        curve_config = curve.config
+        generator = components[generator_component]
+        class_name = generator.class_path.rsplit(".", 1)[-1]
+        maximal = GeneratorReach.maximal_supply_temperature_in_celsius(class_name, generator.config)
+        source = (
+            f"realized.energy_system.yaml: the {RealizedDesignDay.COMPONENT}'s supply at "
+            f"{float(curve_config['heating_reference_temperature_in_celsius']):g} °C outside for "
+            f"{curve_config['heat_distribution_system_type']} emitters of "
+            f"{float(curve_config['emitter_design_load_in_watt']):.0f} W in a house of "
+            f"{float(curve_config['building_heating_load_in_watt']):.0f} W; the {generator_component}"
+            + ("" if generator_component == class_name else f" ({class_name})")
+            + ": "
+            + GeneratorReach.DESCRIPTIONS.get(class_name, GeneratorReach.NO_MAXIMAL_SUPPLY)
+        )
+        return cls(
+            required_supply_temperature_in_celsius=RealizedDesignDay.supply_temperature_in_celsius(curve_config),
+            maximal_supply_temperature_in_celsius=maximal,
+            generator=generator_component,
+            source=source,
+        )

@@ -40,7 +40,8 @@ from hisim.renovisor.costs import CostBuilder
 from hisim.renovisor.kpis import KpiBuilder, KpiDocument, LifecycleCo2
 from hisim.renovisor.layers import ElementAreas, EnvelopeLayers
 from hisim.renovisor.request import House, Request
-from hisim.renovisor.translate import TranslatedSystem
+from hisim.renovisor.emitters import DesignDaySupply
+from hisim.renovisor.translate import BaseFiles, TranslatedSystem
 from hisim.renovisor.provenance import MissingField, Period
 from hisim.simulationparameters import SimulationParameters
 
@@ -244,6 +245,14 @@ class ResultBuilder:
             layers=layers,
             lifecycle_co2=LifecycleCo2.load(results),
             country=country,
+            design_day_supply=(
+                DesignDaySupply.of_realized(
+                    realized, BaseFiles.generator_component(self._translated.base_file_name)
+                )
+                if realized is not None
+                else None
+            ),
+            realized_record_read=realized is not None,
         ).build()
         # No figures, only the reasons: the money moved to economics_result.json in step 10, and
         # `missing` is where the payload says so field by field.

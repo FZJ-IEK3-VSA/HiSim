@@ -392,14 +392,30 @@ class TestConditionalStatuses:
 
         assert (line.status, line.announced, line.conditions) == ("approximated", "approximated", ())
 
-    def test_a_condition_better_than_the_unconditional_status_is_as_expected(self, runner: VerificationRunner) -> None:
-        """The flow temperature is not_implemented_yet on a boiler and used on a heat pump: ● for the pair."""
-        name = "pair:flow_temperature_on_heat_pump"
-        verdict = _verdict(_run(runner, "field:heating.flow_temperature_in_celsius=20", name), name)
-        line = next(line for line in verdict.stage_two if line.path == "house.heating.flow_temperature_in_celsius")
+    def test_a_condition_better_than_the_unconditional_status_is_held_to_the_condition(
+        self, runner: VerificationRunner
+    ) -> None:
+        """A separate hot-water heat pump is not_implemented_yet on a boiler, approximated on a heat pump: ◐, no failure."""
+        name = "pair:dhw_heat_pump_on_heat_pump"
+        report = _run(runner, "field:hot_water.supply=separate_heat_pump", name)
+        verdict = _verdict(report, name)
+        line = next(line for line in verdict.stage_two if line.path == "house.hot_water.supply")
 
-        assert (line.status, line.announced) == ("used", "used")
-        assert verdict.cells[Stage.MAPPING] is CellState.AS_EXPECTED
+        assert (line.status, line.announced) == ("approximated", "approximated")
+        assert not line.below_announcement
+        assert verdict.cells[Stage.MAPPING] is CellState.AS_LISTED
+        assert not report.failures()
+
+    def test_a_stated_flow_temperature_is_not_used_on_a_heat_pump_either(self, runner: VerificationRunner) -> None:
+        """The heat pump is rated at its emitters' design-day supply (emitter spec §4.6), so the stated value is listed."""
+        name = "pair:flow_temperature_on_heat_pump"
+        report = _run(runner, "field:heating.flow_temperature_in_celsius=20", name)
+        line = next(
+            line for line in _verdict(report, name).stage_two if line.path == "house.heating.flow_temperature_in_celsius"
+        )
+
+        assert (line.status, line.announced) == ("not_implemented_yet", "not_implemented_yet")
+        assert not report.failures()
 
     def test_without_its_condition_the_same_pair_fails(
         self, runner: VerificationRunner, monkeypatch: pytest.MonkeyPatch

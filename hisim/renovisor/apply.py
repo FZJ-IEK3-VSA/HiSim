@@ -58,6 +58,9 @@ class HousePaths:
     OCCUPANCY: ClassVar[str] = "occupancy"
     HEATING: ClassVar[str] = "heating"
     HEAT_DISTRIBUTION: ClassVar[str] = "heat_distribution"
+    #: The emitters' type, which only the ``heating_installation`` measure writes: a package that
+    #: wrote it has new emitters (emitter spec D3), one that did not keeps the base case's (D2).
+    EMITTER_TYPE: ClassVar[str] = "heat_distribution.type_of_system"
     HOT_WATER: ClassVar[str] = "hot_water"
     VENTILATION: ClassVar[str] = "ventilation"
     TEMPERATURE_CONTROL: ClassVar[str] = "temperature_control"

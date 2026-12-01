@@ -151,6 +151,38 @@ Aachen -7 °C of the twin's config block is removed, so the building, the heatin
 generator size at the temperature the `house.building.heating_reference_temperature_in_celsius`
 line names.
 
+## The emitters and the heat pump's rating
+
+`roadmap/emitters_and_room_temperature_spec.md` D2, D3, D6, §4.5 and §4.6 (`hisim/renovisor/emitters.py`):
+
+- **A package without `heating_installation.type_of_system` keeps the emitters** of the house before
+  any measure. The translator computes that house's heating load through the same building sizing
+  as the package and writes it as `HeatDistributionController.config.emitter_design_load_in_watt`.
+  An envelope renovation then leaves the radiators oversized, and the heating curve derived from
+  them runs cooler. A request without measures is its own base case.
+- **A package with it gets new emitters**: the field stays `AUTO`, and its rule sizes them at 1.1 ×
+  the package's own heating load (`EmitterDesign.EMITTER_SIZING_MARGIN`).
+- The mapping report states the rating under the derived path
+  `house.heat_distribution.emitter_design_load_in_watt` (`defaulted`, with the rule that gave it).
+- **A heat pump is rated at the supply its emitters need on the design day**, T_dd, the heating
+  curve at the design temperature: the translator writes T_dd as its `flow_temperature_in_celsius`
+  and reports it under `house.heating.design_day_supply_temperature_in_celsius`. A stated
+  `house.heating.flow_temperature_in_celsius` is not used, for any generator.
+- `result.json` carries two nested KPI fields. `kpis.underheating` holds the Building's
+  heating-season KPIs: hours and degree-hours more than 0.5 K below the set temperature, the
+  minimum and the 5th percentile of the air temperature. `kpis.generator_reach` holds flag (a):
+  T_dd (`design_day_supply_temperature_in_celsius`) against the generator's reachable supply
+  (`maximal_supply_temperature_in_celsius`), which is the heat pump's compressor maximal outlet at
+  the design temperature or the boiler's `maximal_flow_temperature_in_celsius`, with
+  `cannot_reach_design_day_supply`. Both are read from the realized record. Beside them it holds
+  (b) the hours the supply stayed 2 K below the curve, (c) the hours and energy the emitters fell
+  short of the demand, and (d) the backup rod's electricity and its share of the heat pump's heat
+  (space heating and hot water together). A generator that cannot reach T_dd runs anyway (D6).
+- **A Dutch heat-pump request fails at the run** (exit 5): hplib cannot rate the generic
+  air/water machine below -7 °C ("COP too low!"), and NL sizes at -10 °C. The translation and the
+  capability document are unaffected; bead hisim-component-physics-4g9.127 tracks it. (Every NL
+  run also stops at exit 5 today for the missing NL cost data.)
+
 ## Path verification, tier 1
 
 `verify` answers, for every probe of the capability probe set, whether a setting reaches the right

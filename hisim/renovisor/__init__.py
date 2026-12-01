@@ -23,6 +23,8 @@ every semantic check), :mod:`~hisim.renovisor.apply` (one function per measure, 
 of the house), :mod:`~hisim.renovisor.envelope` (the insulation arithmetic),
 :mod:`~hisim.renovisor.tabula` (which archetype a dwelling is simulated as),
 :mod:`~hisim.renovisor.translate` (the house into one recorded twin),
+:mod:`~hisim.renovisor.emitters` (the emitters a package keeps or replaces, the heat pump's rating
+at their design-day supply, and the result's flag of a generator that cannot reach it),
 :mod:`~hisim.renovisor.report` (the account of every leaf) and
 :mod:`~hisim.renovisor.whitelist` (the one list of what is accepted and not acted on). Nothing
 here runs a simulation.

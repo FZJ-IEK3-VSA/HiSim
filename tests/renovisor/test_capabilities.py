@@ -599,11 +599,11 @@ class TestTheDocument:
         assert [item["note"] for item in efficiency["conditions"][:3]] == [hplib] * 3
         assert "no efficiency parameter" in efficiency["conditions"][3]["note"]
         assert "100 %" in efficiency["conditions"][4]["note"]
-        # Better than the unconditional status, too: the flow temperature is a heat pump's input.
+        # The flow temperature is listed for every generator: a heat pump is rated at its emitters'
+        # design-day supply (emitter spec §4.6), so its pair reports what the field probe reports.
         flow = fields["house.heating.flow_temperature_in_celsius"]
-        assert (flow["status"], [(item["when"], item["status"]) for item in flow["conditions"]]) == (
-            "not_implemented_yet", [(heat_pump, "used")]
-        )
+        assert (flow["status"], "conditions" in flow) == ("not_implemented_yet", False)
+        assert "design day" in flow["note"]
         solar = measures["solar_thermal_system"]
         assert [(item["when"], item["status"]) for item in solar["conditions"]] == [(oil, "not_implemented_yet")]
         supplies = next(option for option in solar["options"] if option["name"] == "supplies")
@@ -649,9 +649,10 @@ class TestTheDocument:
                     ]
                     assert any(name.startswith("pair:") for name in holding), condition
                     found.append(condition)
-        # Nine, plus the four generators besides the air-source heat pump whose seasonal efficiency
-        # is listed (renovisorissues #72).
-        assert len(found) == 13
+        # Eight, plus the four generators besides the air-source heat pump whose seasonal efficiency
+        # is listed (renovisorissues #72); the flow temperature on a heat pump is no condition since
+        # the heat pump is rated at its emitters' design-day supply (emitter spec §4.6).
+        assert len(found) == 12
 
     @pytest.mark.base
     def test_a_term_is_matched_as_the_request_states_it(self) -> None:

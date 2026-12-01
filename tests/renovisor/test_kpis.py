@@ -30,6 +30,7 @@ from hisim.renovisor.constants import ComfortGrades, GradeScale
 from hisim.renovisor.kpis import (
     LifecycleCo2,
     ComfortSources,
+    HeatingAdequacySources,
     KpiBuilder,
     KpiDocument,
     KpiField,
@@ -37,6 +38,7 @@ from hisim.renovisor.kpis import (
     KpiSources,
     MockedKpis,
 )
+from hisim.renovisor.emitters import DesignDaySupply
 from hisim.renovisor.layers import ElementAreas, EnvelopeLayers
 from hisim.renovisor.request import Material
 from hisim.renovisor.provenance import Period
@@ -558,3 +560,104 @@ class TestGradeScale:
         """Descending, repeated or negative limits, a grade without a limit, or no limit at all."""
         with pytest.raises(ValueError):
             GradeScale(limits=limits, grades=grades, worst=1)
+
+
+def _generator_reach_document() -> KpiDocument:
+    """Return a document with every KPI ``underheating`` and ``generator_reach`` read, as a heat-pump run writes them."""
+    names = list(HeatingAdequacySources.UNDERHEATING.values()) + list(
+        HeatingAdequacySources.GENERATOR_REACH_KPIS.values()
+    )
+    return document_of({name: float(index + 1) for index, name in enumerate(names)})
+
+
+def _flagged() -> DesignDaySupply:
+    """Return flag (a) of a heat pump on the mockup's unrenovated radiators at -3 °C."""
+    return DesignDaySupply(
+        required_supply_temperature_in_celsius=73.73,
+        maximal_supply_temperature_in_celsius=63.76,
+        generator="MoreAdvancedHeatPumpHPLib",
+        source="realized.energy_system.yaml: a test",
+    )
+
+
+def test_the_underheating_leaves_are_the_buildings_heating_season_kpis_over_the_period() -> None:
+    """Four leaves, each its KPI's value as the run computed it, never scaled to a year."""
+    block = KpiBuilder(
+        document=_generator_reach_document(), period=one_day(), layers=layers_of(), lifecycle_co2=None, country="IE"
+    ).build()
+
+    underheating = block.values[KpiField.UNDERHEATING.value]
+    assert list(underheating) == list(HeatingAdequacySources.UNDERHEATING)
+    assert underheating["hours_below_threshold_in_hours"]["value"] == 1.0
+    assert underheating["hours_below_threshold_in_hours"]["provenance"] == Provenance.SIMULATED.value
+    assert underheating["hours_below_threshold_in_hours"]["period"]["fraction_of_year"] < 0.01
+
+
+def test_a_flagged_heat_pump_publishes_its_supply_its_reach_and_the_flag() -> None:
+    """Flag (a) of the emitter spec, beside the KPIs (b), (c) and (d)."""
+    block = KpiBuilder(
+        document=_generator_reach_document(), period=a_full_year(), layers=layers_of(), lifecycle_co2=None,
+        country="IE", design_day_supply=_flagged(), realized_record_read=True,
+    ).build()
+
+    reach = block.values[KpiField.GENERATOR_REACH.value]
+    assert reach[HeatingAdequacySources.REQUIRED_SUPPLY]["value"] == 73.73
+    assert reach[HeatingAdequacySources.MAXIMAL_SUPPLY]["value"] == 63.76
+    assert reach[HeatingAdequacySources.CANNOT_REACH]["value"] is True
+    assert set(HeatingAdequacySources.GENERATOR_REACH_KPIS) <= set(reach)
+    assert not [entry for entry in block.missing if entry.field.startswith("kpis.generator_reach")]
+
+
+def test_a_house_without_a_water_circuit_lists_the_flag_as_missing() -> None:
+    """Direct electric heating: the three leaves of flag (a) are absent with the reason."""
+    block = KpiBuilder(
+        document=_generator_reach_document(), period=a_full_year(), layers=layers_of(), lifecycle_co2=None,
+        country="IE", design_day_supply=None, realized_record_read=True,
+    ).build()
+
+    reasons = {entry.field: entry.reason for entry in block.missing}
+    for leaf in (HeatingAdequacySources.REQUIRED_SUPPLY, HeatingAdequacySources.MAXIMAL_SUPPLY,
+                 HeatingAdequacySources.CANNOT_REACH):
+        assert reasons[f"kpis.generator_reach.{leaf}"] == HeatingAdequacySources.NO_WATER_CIRCUIT_REASON
+
+
+def test_a_run_without_a_realized_record_says_so() -> None:
+    """The reason names the missing record, not a missing water circuit."""
+    block = KpiBuilder(
+        document=_generator_reach_document(), period=a_full_year(), layers=layers_of(), lifecycle_co2=None,
+        country="IE",
+    ).build()
+
+    reasons = {entry.field: entry.reason for entry in block.missing}
+    assert reasons[f"kpis.generator_reach.{HeatingAdequacySources.REQUIRED_SUPPLY}"] == HeatingAdequacySources.NO_RECORD_REASON
+
+
+def test_a_generator_without_a_maximal_supply_publishes_the_required_supply_only() -> None:
+    """District heating: T_dd stands, the reach and the flag are missing with the substation's name."""
+    supply = DesignDaySupply(
+        required_supply_temperature_in_celsius=73.73, maximal_supply_temperature_in_celsius=None,
+        generator="DistrictHeating", source="a test",
+    )
+    block = KpiBuilder(
+        document=_generator_reach_document(), period=a_full_year(), layers=layers_of(), lifecycle_co2=None,
+        country="IE", design_day_supply=supply, realized_record_read=True,
+    ).build()
+
+    reach = block.values[KpiField.GENERATOR_REACH.value]
+    assert HeatingAdequacySources.REQUIRED_SUPPLY in reach
+    assert HeatingAdequacySources.CANNOT_REACH not in reach
+    reasons = {entry.field: entry.reason for entry in block.missing}
+    assert "DistrictHeating" in reasons[f"kpis.generator_reach.{HeatingAdequacySources.CANNOT_REACH}"]
+
+
+def test_a_boiler_run_lists_the_rod_leaves_as_missing() -> None:
+    """A leaf whose KPI the run does not carry is absent and named, not a zero."""
+    block = KpiBuilder(
+        document=document_of({}), period=a_full_year(), layers=layers_of(), lifecycle_co2=None, country="IE",
+        design_day_supply=_flagged(), realized_record_read=True,
+    ).build()
+
+    missing = {entry.field for entry in block.missing}
+    assert "kpis.generator_reach.backup_heating_rod_share_of_heat_in_percent" in missing
+    assert "kpis.underheating.hours_below_threshold_in_hours" in missing
+    assert KpiField.UNDERHEATING.value not in block.values

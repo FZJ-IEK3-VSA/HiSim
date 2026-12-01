@@ -13,11 +13,14 @@
 //!
 //! One module per Python module the component uses:
 //! - [`simple_water_storage`]: `hisim/components/simple_water_storage.py`, the configuration, the construction, the
-//!   value objects of the tank step, the mixing valve, the bracketed solve and the [`DhwStorageTwin`] lifecycle;
-//! - [`loadtypes`]: `hisim/loadtypes.py`, the `InstallationLocation` that decides where the standby loss goes;
+//!   value objects of the tank step, the mixing valve, the bracketed solve, the module's own `IllinoisSide` enum
+//!   (declared with `hisim_component::python_enum!`) and the [`DhwStorageTwin`] lifecycle;
 //! - [`configuration`]: `hisim/components/configuration.py`, the warm-water demand's temperature constants;
 //! - [`declaration`]: `SimpleDHWStorage.__init__` and `SimpleWaterStorage`'s port, default-connection and
 //!   energy-port declarations, from the realized configuration and the run's simulation parameters;
+//! - `hisim_component::loadtypes`: `hisim/loadtypes.py`'s `InstallationLocation`, load types, units and energy-port
+//!   members, generated once for every crate; `hisim_component::channels` holds `DispatchRule` for aggregators,
+//!   which this physics component declares no channels for;
 //! - `hisim_component::Fields`: the realized configuration's typed reader and its enum wire decoder;
 //! - `hisim_component::SimulationParameters`: `hisim/simulationparameters.py`'s run parameters, already validated;
 //! - [`ports`]: the tank's inputs and outputs, bound to their positions once.
@@ -27,7 +30,6 @@
 
 pub mod configuration;
 pub mod declaration;
-pub mod loadtypes;
 pub mod ports;
 pub mod simple_water_storage;
 

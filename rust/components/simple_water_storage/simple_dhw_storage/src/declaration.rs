@@ -18,10 +18,10 @@ use std::collections::BTreeMap;
 use hisim_component::declaration::{
     Declaration, DeclaredInput, DeclaredOutput, DefaultConnection, EnergyPortDeclaration, FeedRule,
 };
+use hisim_component::loadtypes::{EnergyBalanceCarrier, EnergyRole, EnvironmentNode, LoadTypes, Units};
 use hisim_component::{Fields, Refusal, SimulationParameters};
 use serde_json::Value;
 
-use crate::loadtypes::{EnergyCarrier, EnergyRole, EnvironmentNode, LoadType, Unit};
 use crate::ports;
 use crate::simple_water_storage::{build, SimpleDHWStorageConfig, LOCATION_FIELD, VOLUME_FIELD};
 
@@ -73,8 +73,8 @@ mod source {
 
     /// `UtspLpgConnector.get_classname()`.
     pub const UTSP_LPG_CONNECTOR: &str = "UtspLpgConnector";
-    /// `UtspLpgConnector.WaterConsumption`.
-    pub const UTSP_WATER_CONSUMPTION: &str = "WaterConsumption";
+    /// `UtspLpgConnector.WaterConsumption`: the source output has the tank input's Python field name.
+    pub const UTSP_WATER_CONSUMPTION: &str = crate::ports::WATER_CONSUMPTION;
 
     /// `SolarThermalSystem.get_classname()`.
     pub const SOLAR_THERMAL_SYSTEM: &str = "SolarThermalSystem";
@@ -130,199 +130,80 @@ const SOURCE_CLASSES: &[SourceClass] = &[
     },
 ];
 
-/// One of the tank's four `EnergyPort`s, before it is written with the declaration's member-name strings.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct EnergyPortSpec {
-    /// The `EnergyRole` of the port.
-    role: EnergyRole,
-    /// The `EnergyBalanceCarrier` of the port.
-    carrier: EnergyCarrier,
-    /// The boundary node of the port, or `None` for a component peer.
-    environment: Option<EnvironmentNode>,
+/// `SimpleDHWStorage.__init__`'s eight `add_input` calls, in Python's order.
+fn declared_inputs() -> Vec<DeclaredInput> {
+    vec![
+        DeclaredInput::new(ports::WATER_CONSUMPTION, LoadTypes::WarmWater, Units::Liter, true),
+        DeclaredInput::new(ports::INDOOR_AIR_TEMPERATURE_IN_CELSIUS, LoadTypes::Temperature, Units::Celsius, true),
+        DeclaredInput::new(ports::UNHEATED_CELLAR_TEMPERATURE_IN_CELSIUS, LoadTypes::Temperature, Units::Celsius, true),
+        DeclaredInput::new(ports::OUTSIDE_AIR_TEMPERATURE_IN_CELSIUS, LoadTypes::Temperature, Units::Celsius, true),
+        DeclaredInput::new(ports::WATER_TEMPERATURE_FROM_HEAT_GENERATOR, LoadTypes::Temperature, Units::Celsius, true)
+            .allowing_unconnected(),
+        DeclaredInput::new(
+            ports::WATER_MASS_FLOW_RATE_FROM_HEAT_GENERATOR,
+            LoadTypes::WarmWater,
+            Units::KgPerSec,
+            true,
+        )
+        .allowing_unconnected(),
+        DeclaredInput::new(
+            ports::WATER_TEMPERATURE_FROM_SECONDARY_HEAT_GENERATOR,
+            LoadTypes::Temperature,
+            Units::Celsius,
+            false,
+        ),
+        DeclaredInput::new(
+            ports::WATER_MASS_FLOW_RATE_FROM_SECONDARY_HEAT_GENERATOR,
+            LoadTypes::WarmWater,
+            Units::KgPerSec,
+            false,
+        ),
+    ]
 }
 
-impl EnergyPortSpec {
-    /// An energy port as Python constructs it: its role, carrier and optional boundary node, never negated.
-    const fn new(role: EnergyRole, carrier: EnergyCarrier, environment: Option<EnvironmentNode>) -> Self {
-        Self { role, carrier, environment }
-    }
-
-    /// `energy_port_entry`: the port as the declaration writes it.
-    fn declared(self) -> EnergyPortDeclaration {
-        EnergyPortDeclaration {
-            role: self.role.member_name().to_owned(),
-            carrier: self.carrier.member_name().to_owned(),
-            environment: self.environment.map(EnvironmentNode::member_name).map(str::to_owned),
-            negated: false,
-        }
-    }
+/// `SimpleDHWStorage.__init__`'s twenty-three `add_output` calls, in Python's order, with its four `EnergyPort`s.
+///
+/// A `DISPLAY_IN_WEBTOOL` postprocessing flag is not a `ComponentType`, so no output carries a component type;
+/// no static output stands for another component.
+fn declared_outputs() -> Vec<DeclaredOutput> {
+    let temperature = |name: &str| DeclaredOutput::new(name, LoadTypes::Temperature, Units::Celsius);
+    let flow = |name: &str| DeclaredOutput::new(name, LoadTypes::WarmWater, Units::KgPerSec);
+    let energy = |name: &str| DeclaredOutput::new(name, LoadTypes::Heating, Units::WattHour);
+    let power = |name: &str| DeclaredOutput::new(name, LoadTypes::Heating, Units::Watt);
+    vec![
+        temperature(ports::STEP_MEAN_WATER_TEMPERATURE_TO_HEAT_GENERATOR_IN_CELSIUS),
+        temperature(ports::STEP_MEAN_WATER_TEMPERATURE_TO_SECONDARY_HEAT_GENERATOR_IN_CELSIUS),
+        flow(ports::WATER_MASS_FLOW_RATE_TO_HEAT_GENERATOR),
+        flow(ports::WATER_MASS_FLOW_RATE_TO_SECONDARY_HEAT_GENERATOR),
+        temperature(ports::WATER_TEMPERATURE_FROM_HEAT_GENERATOR_OUTPUT),
+        temperature(ports::WATER_TEMPERATURE_FROM_SECONDARY_HEAT_GENERATOR_OUTPUT),
+        temperature(ports::WATER_TEMPERATURE_AT_START_OF_STEP_IN_CELSIUS),
+        temperature(ports::WATER_TEMPERATURE_AT_END_OF_STEP_IN_CELSIUS),
+        temperature(ports::STANDBY_TEMPERATURE_LOSS),
+        energy(ports::THERMAL_ENERGY_IN_STORAGE),
+        energy(ports::THERMAL_ENERGY_FROM_HEAT_GENERATOR),
+        energy(ports::THERMAL_ENERGY_FROM_SECONDARY_HEAT_GENERATOR),
+        energy(ports::THERMAL_ENERGY_CONSUMPTION_DHW),
+        energy(ports::THERMAL_ENERGY_UNMET_DHW_IN_WATT_HOUR),
+        energy(ports::THERMAL_ENERGY_INCREASE_IN_STORAGE).with_energy_port(EnergyPortDeclaration::new(
+            EnergyRole::StoredChange,
+            EnergyBalanceCarrier::DomesticHotWaterHeat,
+        )),
+        temperature(ports::SURROUNDING_TEMPERATURE_IN_CELSIUS),
+        power(ports::HEAT_TO_HEATED_ZONE_IN_WATT)
+            .with_energy_port(EnergyPortDeclaration::new(EnergyRole::Production, EnergyBalanceCarrier::RoomHeat)),
+        power(ports::HEAT_LOSS_IN_WATT)
+            .with_energy_port(EnergyPortDeclaration::new(EnergyRole::Loss, EnergyBalanceCarrier::DomesticHotWaterHeat)),
+        power(ports::THERMAL_POWER_CONSUMPTION_DHW).with_energy_port(
+            EnergyPortDeclaration::new(EnergyRole::Production, EnergyBalanceCarrier::DomesticHotWaterHeat)
+                .with_environment(EnvironmentNode::HotWaterUse),
+        ),
+        power(ports::THERMAL_POWER_FROM_HEAT_GENERATOR),
+        power(ports::THERMAL_POWER_FROM_SECONDARY_HEAT_GENERATOR),
+        flow(ports::WATER_MASS_FLOW_RATE_OF_DHW),
+        flow(ports::HOT_WATER_MASS_FLOW_RATE_FROM_STORAGE_IN_KG_PER_SECOND),
+    ]
 }
-
-/// `EnergyPort(STORED_CHANGE, DOMESTIC_HOT_WATER_HEAT)` on `ThermalEnergyIncreaseInStorage`.
-const STORED_CHANGE_PORT: EnergyPortSpec =
-    EnergyPortSpec::new(EnergyRole::StoredChange, EnergyCarrier::DomesticHotWaterHeat, None);
-/// `EnergyPort.HEAT_RELEASED_INTO_THE_HEATED_ZONE` on `HeatToHeatedZoneInWatt`.
-const HEAT_TO_ZONE_PORT: EnergyPortSpec = EnergyPortSpec::new(EnergyRole::Production, EnergyCarrier::RoomHeat, None);
-/// `EnergyPort(LOSS, DOMESTIC_HOT_WATER_HEAT)` on `HeatLossInWatt`.
-const HEAT_LOSS_PORT: EnergyPortSpec = EnergyPortSpec::new(EnergyRole::Loss, EnergyCarrier::DomesticHotWaterHeat, None);
-/// `EnergyPort(PRODUCTION, DOMESTIC_HOT_WATER_HEAT, HOT_WATER_USE)` on `ThermalPowerConsumptionDHW`.
-const TAP_HEAT_PORT: EnergyPortSpec = EnergyPortSpec::new(
-    EnergyRole::Production,
-    EnergyCarrier::DomesticHotWaterHeat,
-    Some(EnvironmentNode::HotWaterUse),
-);
-
-/// One `ComponentInput` of the tank, with the quantity and the two wiring flags Python gives it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct InputSpec {
-    /// The Python field name, shared with the step's port bindings.
-    field_name: &'static str,
-    /// The `LoadTypes` member of the input.
-    load_type: LoadType,
-    /// The `Units` member of the input.
-    unit: Unit,
-    /// Whether the input must be wired.
-    mandatory: bool,
-    /// Whether a mandatory input may stay unwired after all.
-    allow_unconnected_mandatory: bool,
-}
-
-impl InputSpec {
-    /// One input as `add_input` and `__init__`'s later mutation leave it.
-    const fn new(
-        field_name: &'static str,
-        load_type: LoadType,
-        unit: Unit,
-        mandatory: bool,
-        allow_unconnected_mandatory: bool,
-    ) -> Self {
-        Self { field_name, load_type, unit, mandatory, allow_unconnected_mandatory }
-    }
-
-    /// The input as `declaration_of` writes it.
-    fn declared(self) -> DeclaredInput {
-        DeclaredInput {
-            field_name: self.field_name.to_owned(),
-            load_type: self.load_type.member_name().to_owned(),
-            unit: self.unit.member_name().to_owned(),
-            unit_value: self.unit.symbol().to_owned(),
-            mandatory: self.mandatory,
-            allow_unconnected_mandatory: self.allow_unconnected_mandatory,
-        }
-    }
-}
-
-/// The inputs in `SimpleDHWStorage.__init__`'s creation order, after the base class's three temperature inputs.
-const INPUTS: &[InputSpec] = &[
-    InputSpec::new(ports::WATER_CONSUMPTION, LoadType::WarmWater, Unit::Liter, true, false),
-    InputSpec::new(ports::INDOOR_AIR_TEMPERATURE_IN_CELSIUS, LoadType::Temperature, Unit::Celsius, true, false),
-    InputSpec::new(ports::UNHEATED_CELLAR_TEMPERATURE_IN_CELSIUS, LoadType::Temperature, Unit::Celsius, true, false),
-    InputSpec::new(ports::OUTSIDE_AIR_TEMPERATURE_IN_CELSIUS, LoadType::Temperature, Unit::Celsius, true, false),
-    InputSpec::new(ports::WATER_TEMPERATURE_FROM_HEAT_GENERATOR, LoadType::Temperature, Unit::Celsius, true, true),
-    InputSpec::new(ports::WATER_MASS_FLOW_RATE_FROM_HEAT_GENERATOR, LoadType::WarmWater, Unit::KgPerSec, true, true),
-    InputSpec::new(
-        ports::WATER_TEMPERATURE_FROM_SECONDARY_HEAT_GENERATOR,
-        LoadType::Temperature,
-        Unit::Celsius,
-        false,
-        false,
-    ),
-    InputSpec::new(
-        ports::WATER_MASS_FLOW_RATE_FROM_SECONDARY_HEAT_GENERATOR,
-        LoadType::WarmWater,
-        Unit::KgPerSec,
-        false,
-        false,
-    ),
-];
-
-/// One `ComponentOutput` of the tank, with its quantity and its energy port where it declares one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct OutputSpec {
-    /// The Python field name, shared with the step's port bindings.
-    field_name: &'static str,
-    /// The `LoadTypes` member of the output.
-    load_type: LoadType,
-    /// The `Units` member of the output.
-    unit: Unit,
-    /// The output's `energy_port`, or `None`.
-    energy_port: Option<EnergyPortSpec>,
-}
-
-impl OutputSpec {
-    /// An output that declares no energy port.
-    const fn new(field_name: &'static str, load_type: LoadType, unit: Unit) -> Self {
-        Self { field_name, load_type, unit, energy_port: None }
-    }
-
-    /// An output that declares an energy port.
-    const fn with_energy_port(
-        field_name: &'static str,
-        load_type: LoadType,
-        unit: Unit,
-        energy_port: EnergyPortSpec,
-    ) -> Self {
-        Self { field_name, load_type, unit, energy_port: Some(energy_port) }
-    }
-
-    /// The output as `declaration_of` writes it. A `DISPLAY_IN_WEBTOOL` postprocessing flag is not a
-    /// `ComponentType`, so no output carries a component type; no static output stands for another component.
-    fn declared(self) -> DeclaredOutput {
-        DeclaredOutput {
-            field_name: self.field_name.to_owned(),
-            load_type: self.load_type.member_name().to_owned(),
-            unit: self.unit.member_name().to_owned(),
-            unit_value: self.unit.symbol().to_owned(),
-            source_component_class: None,
-            energy_port: self.energy_port.map(EnergyPortSpec::declared),
-            component_types: Vec::new(),
-        }
-    }
-}
-
-/// The outputs in `SimpleDHWStorage.__init__`'s creation order, including the base class's three surroundings ones.
-const OUTPUTS: &[OutputSpec] = &[
-    OutputSpec::new(
-        ports::STEP_MEAN_WATER_TEMPERATURE_TO_HEAT_GENERATOR_IN_CELSIUS,
-        LoadType::Temperature,
-        Unit::Celsius,
-    ),
-    OutputSpec::new(
-        ports::STEP_MEAN_WATER_TEMPERATURE_TO_SECONDARY_HEAT_GENERATOR_IN_CELSIUS,
-        LoadType::Temperature,
-        Unit::Celsius,
-    ),
-    OutputSpec::new(ports::WATER_MASS_FLOW_RATE_TO_HEAT_GENERATOR, LoadType::WarmWater, Unit::KgPerSec),
-    OutputSpec::new(ports::WATER_MASS_FLOW_RATE_TO_SECONDARY_HEAT_GENERATOR, LoadType::WarmWater, Unit::KgPerSec),
-    OutputSpec::new(ports::WATER_TEMPERATURE_FROM_HEAT_GENERATOR_OUTPUT, LoadType::Temperature, Unit::Celsius),
-    OutputSpec::new(
-        ports::WATER_TEMPERATURE_FROM_SECONDARY_HEAT_GENERATOR_OUTPUT,
-        LoadType::Temperature,
-        Unit::Celsius,
-    ),
-    OutputSpec::new(ports::WATER_TEMPERATURE_AT_START_OF_STEP_IN_CELSIUS, LoadType::Temperature, Unit::Celsius),
-    OutputSpec::new(ports::WATER_TEMPERATURE_AT_END_OF_STEP_IN_CELSIUS, LoadType::Temperature, Unit::Celsius),
-    OutputSpec::new(ports::STANDBY_TEMPERATURE_LOSS, LoadType::Temperature, Unit::Celsius),
-    OutputSpec::new(ports::THERMAL_ENERGY_IN_STORAGE, LoadType::Heating, Unit::WattHour),
-    OutputSpec::new(ports::THERMAL_ENERGY_FROM_HEAT_GENERATOR, LoadType::Heating, Unit::WattHour),
-    OutputSpec::new(ports::THERMAL_ENERGY_FROM_SECONDARY_HEAT_GENERATOR, LoadType::Heating, Unit::WattHour),
-    OutputSpec::new(ports::THERMAL_ENERGY_CONSUMPTION_DHW, LoadType::Heating, Unit::WattHour),
-    OutputSpec::new(ports::THERMAL_ENERGY_UNMET_DHW_IN_WATT_HOUR, LoadType::Heating, Unit::WattHour),
-    OutputSpec::with_energy_port(
-        ports::THERMAL_ENERGY_INCREASE_IN_STORAGE,
-        LoadType::Heating,
-        Unit::WattHour,
-        STORED_CHANGE_PORT,
-    ),
-    OutputSpec::new(ports::SURROUNDING_TEMPERATURE_IN_CELSIUS, LoadType::Temperature, Unit::Celsius),
-    OutputSpec::with_energy_port(ports::HEAT_TO_HEATED_ZONE_IN_WATT, LoadType::Heating, Unit::Watt, HEAT_TO_ZONE_PORT),
-    OutputSpec::with_energy_port(ports::HEAT_LOSS_IN_WATT, LoadType::Heating, Unit::Watt, HEAT_LOSS_PORT),
-    OutputSpec::with_energy_port(ports::THERMAL_POWER_CONSUMPTION_DHW, LoadType::Heating, Unit::Watt, TAP_HEAT_PORT),
-    OutputSpec::new(ports::THERMAL_POWER_FROM_HEAT_GENERATOR, LoadType::Heating, Unit::Watt),
-    OutputSpec::new(ports::THERMAL_POWER_FROM_SECONDARY_HEAT_GENERATOR, LoadType::Heating, Unit::Watt),
-    OutputSpec::new(ports::WATER_MASS_FLOW_RATE_OF_DHW, LoadType::WarmWater, Unit::KgPerSec),
-    OutputSpec::new(ports::HOT_WATER_MASS_FLOW_RATE_FROM_STORAGE_IN_KG_PER_SECOND, LoadType::WarmWater, Unit::KgPerSec),
-];
 
 /// One `add_default_connections` call, with its list in declaration order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -475,8 +356,8 @@ fn declared() -> Result<Declaration, Refusal> {
         class_name: CLASS_NAME.to_owned(),
         full_class_name: FULL_CLASS_NAME.to_owned(),
         kind: KIND.to_owned(),
-        inputs: INPUTS.iter().copied().map(InputSpec::declared).collect(),
-        outputs: OUTPUTS.iter().copied().map(OutputSpec::declared).collect(),
+        inputs: declared_inputs(),
+        outputs: declared_outputs(),
         default_connections: declared_default_connections()?,
         default_feeds: BTreeMap::new(),
         feed_rule: FeedRule::ByClass,
@@ -507,7 +388,8 @@ pub(crate) fn declare(config: &Fields, parameters: &SimulationParameters) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hisim_component::Component;
+    use hisim_component::loadtypes::InstallationLocation;
+    use hisim_component::{Component, WireEnum};
 
     use crate::DhwStorageTwin;
 
@@ -532,13 +414,9 @@ mod tests {
         declare_with(&example["config"], &example["simulation_parameters"]).expect("declares")
     }
 
-    /// The symbol of a declared unit's member name, from the one place this crate states units.
-    fn symbol_of(member_name: &str) -> &'static str {
-        [Unit::Celsius, Unit::Liter, Unit::KgPerSec, Unit::WattHour, Unit::Watt]
-            .into_iter()
-            .find(|unit| unit.member_name() == member_name)
-            .expect("a declared unit")
-            .symbol()
+    /// The symbol the shared `Units` enum gives a declared unit's member name.
+    fn symbol_of(member_name: &str) -> Option<&'static str> {
+        Units::from_wire(member_name).map(Units::value)
     }
 
     /// Catches a declaration whose port order or names drift from the step's bindings, a unit symbol that no longer
@@ -547,7 +425,11 @@ mod tests {
     fn the_ports_follow_the_bindings_and_no_configuration_changes_them() {
         let example = example_json();
         let mut declarations = Vec::new();
-        for location in ["HEATED_ZONE", "unheated_space", "OUTDOORS"] {
+        for location in [
+            InstallationLocation::HeatedZone.name(),
+            InstallationLocation::UnheatedSpace.value(),
+            InstallationLocation::Outdoors.name(),
+        ] {
             for seconds_per_timestep in [900, 60] {
                 let mut changed = example.clone();
                 changed["config"][LOCATION_FIELD] = serde_json::json!(location);
@@ -561,18 +443,16 @@ mod tests {
                 assert_eq!(input_names.as_slice(), ports::INPUT_PORT_NAMES);
                 assert_eq!(output_names.as_slice(), ports::OUTPUT_PORT_NAMES);
                 for input in &declaration.inputs {
-                    assert_eq!(input.unit_value, symbol_of(&input.unit));
+                    assert_eq!(Some(input.unit_value.as_str()), symbol_of(&input.unit));
                     assert!(
-                        (input.unit == Unit::Celsius.member_name()
-                            && input.load_type == LoadType::Temperature.member_name())
-                            || (input.unit != Unit::Celsius.member_name()
-                                && input.load_type == LoadType::WarmWater.member_name()),
+                        (input.unit == Units::Celsius.name() && input.load_type == LoadTypes::Temperature.name())
+                            || (input.unit != Units::Celsius.name() && input.load_type == LoadTypes::WarmWater.name()),
                         "{} is not declared with its quantity's load type",
                         input.field_name
                     );
                 }
                 for output in &declaration.outputs {
-                    assert_eq!(output.unit_value, symbol_of(&output.unit));
+                    assert_eq!(Some(output.unit_value.as_str()), symbol_of(&output.unit));
                 }
                 declarations.push(declaration);
             }
@@ -603,16 +483,29 @@ mod tests {
     #[test]
     fn the_four_energy_ports_name_the_quantity_of_their_output() {
         let expected = [
-            (ports::THERMAL_ENERGY_INCREASE_IN_STORAGE, STORED_CHANGE_PORT),
-            (ports::HEAT_TO_HEATED_ZONE_IN_WATT, HEAT_TO_ZONE_PORT),
-            (ports::HEAT_LOSS_IN_WATT, HEAT_LOSS_PORT),
-            (ports::THERMAL_POWER_CONSUMPTION_DHW, TAP_HEAT_PORT),
+            (
+                ports::THERMAL_ENERGY_INCREASE_IN_STORAGE,
+                EnergyPortDeclaration::new(EnergyRole::StoredChange, EnergyBalanceCarrier::DomesticHotWaterHeat),
+            ),
+            (
+                ports::HEAT_TO_HEATED_ZONE_IN_WATT,
+                EnergyPortDeclaration::new(EnergyRole::Production, EnergyBalanceCarrier::RoomHeat),
+            ),
+            (
+                ports::HEAT_LOSS_IN_WATT,
+                EnergyPortDeclaration::new(EnergyRole::Loss, EnergyBalanceCarrier::DomesticHotWaterHeat),
+            ),
+            (
+                ports::THERMAL_POWER_CONSUMPTION_DHW,
+                EnergyPortDeclaration::new(EnergyRole::Production, EnergyBalanceCarrier::DomesticHotWaterHeat)
+                    .with_environment(EnvironmentNode::HotWaterUse),
+            ),
         ];
         let declaration = example_declaration();
         for output in &declaration.outputs {
             let name = output.field_name.as_str();
             let port = expected.iter().find(|(port_name, _)| *port_name == name).map(|(_, port)| port);
-            assert_eq!(output.energy_port, port.copied().map(EnergyPortSpec::declared), "{name}");
+            assert_eq!(output.energy_port.as_ref(), port, "{name}");
             assert!(output.component_types.is_empty(), "{name}");
             assert!(output.source_component_class.is_none(), "{name}");
         }

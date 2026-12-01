@@ -15,6 +15,7 @@
 //! `force_convergence` and writes only to its state and outputs, so every pass of a timestep starts from the same
 //! saved temperature.
 
+use hisim_component::loadtypes::InstallationLocation;
 use hisim_component::numbers::{py_float_repr, py_max, py_min};
 use hisim_component::{
     Component, Declaration, Fields, Handover, InputPort, Memento, Outputs, Refusal, SimulationParameters, StateRecord,
@@ -24,7 +25,6 @@ use hisim_hydronics::engine as hydronics;
 use hisim_hydronics::engine::NodeStep;
 
 use crate::configuration;
-use crate::loadtypes::InstallationLocation;
 use crate::ports::{DhwStorageInputs, DhwStorageOutputs};
 
 /// `SimpleDHWStorage.TAP_SOLVE_TOLERANCE_IN_KELVIN`: the tap solve's largest accepted residual, in K.
@@ -120,15 +120,16 @@ impl TemperatureRange {
     }
 }
 
-/// Which end of the bracket the Illinois method moved last, or none yet (`IllinoisSide`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum IllinoisSide {
-    /// No end has moved yet.
-    None,
-    /// The low end moved last.
-    Low,
-    /// The high end moved last.
-    High,
+hisim_component::python_enum! {
+    /// Which end of the bracket the Illinois method moved last, or none yet (`IllinoisSide`).
+    ///
+    /// The Illinois variant of regula falsi halves the residual kept at one end of the bracket when the other end
+    /// moved twice in a row, which keeps a convex residual from stalling the method at one end.
+    pub enum IllinoisSide = "IllinoisSide" {
+        None = ("NONE", "none", ["NONE", "none"]),
+        Low = ("LOW", "low", ["LOW", "low"]),
+        High = ("HIGH", "high", ["HIGH", "high"]),
+    }
 }
 
 /// The keyword-only arguments of `solve_bracketed_fixed_point` that are not functions.
@@ -703,6 +704,16 @@ mod tests {
     use hisim_component::Outputs;
     use std::cell::RefCell;
 
+    use crate::ports::{
+        HEAT_LOSS_IN_WATT, HEAT_TO_HEATED_ZONE_IN_WATT, HOT_WATER_MASS_FLOW_RATE_FROM_STORAGE_IN_KG_PER_SECOND,
+        STEP_MEAN_WATER_TEMPERATURE_TO_HEAT_GENERATOR_IN_CELSIUS, SURROUNDING_TEMPERATURE_IN_CELSIUS,
+        THERMAL_ENERGY_CONSUMPTION_DHW, THERMAL_ENERGY_FROM_HEAT_GENERATOR,
+        THERMAL_ENERGY_FROM_SECONDARY_HEAT_GENERATOR, THERMAL_POWER_CONSUMPTION_DHW, THERMAL_POWER_FROM_HEAT_GENERATOR,
+        THERMAL_POWER_FROM_SECONDARY_HEAT_GENERATOR, WATER_CONSUMPTION, WATER_MASS_FLOW_RATE_FROM_HEAT_GENERATOR,
+        WATER_MASS_FLOW_RATE_FROM_SECONDARY_HEAT_GENERATOR, WATER_MASS_FLOW_RATE_OF_DHW,
+        WATER_TEMPERATURE_AT_END_OF_STEP_IN_CELSIUS, WATER_TEMPERATURE_FROM_SECONDARY_HEAT_GENERATOR,
+    };
+
     /// A recorded whole hand-over of this component: a 250 l tank in an unheated cellar at 900 s.
     const EXAMPLE: &str = include_str!("../tests/handover_example.json");
 
@@ -1176,10 +1187,10 @@ mod tests {
     #[test]
     fn the_constructor_derives_the_tank_constants_from_their_laws() {
         for (volume, coefficient, seconds, location, picked) in [
-            (250.0, 0.36, 900, "unheated_space", UNHEATED_CELLAR_TEMPERATURE_IN_CELSIUS),
-            (500.0, 0.9, 60, "heated_zone", INDOOR_AIR_TEMPERATURE_IN_CELSIUS),
-            (150.0, 2.0, 900, "outdoors", OUTSIDE_AIR_TEMPERATURE_IN_CELSIUS),
-            (1000.0, 2.0, 900, "HEATED_ZONE", INDOOR_AIR_TEMPERATURE_IN_CELSIUS),
+            (250.0, 0.36, 900, InstallationLocation::UnheatedSpace.value(), UNHEATED_CELLAR_TEMPERATURE_IN_CELSIUS),
+            (500.0, 0.9, 60, InstallationLocation::HeatedZone.value(), INDOOR_AIR_TEMPERATURE_IN_CELSIUS),
+            (150.0, 2.0, 900, InstallationLocation::Outdoors.value(), OUTSIDE_AIR_TEMPERATURE_IN_CELSIUS),
+            (1000.0, 2.0, 900, InstallationLocation::HeatedZone.name(), INDOOR_AIR_TEMPERATURE_IN_CELSIUS),
         ] {
             let handover = handover_of(&{
                 let mut json = example_json();
@@ -1257,46 +1268,49 @@ mod tests {
     /// the other output stays 0, and the loss on the picked output is `UA (T_mean - T_surroundings)` in W.
     #[test]
     fn the_surrounding_temperature_and_the_loss_follow_the_installation_location() {
-        let cases: &[(&str, &str, f64, bool)] = &[
-            ("heated_zone", "IndoorAirTemperatureInCelsius", 22.0, true),
-            ("unheated_space", "UnheatedCellarTemperatureInCelsius", 9.0, false),
-            ("outdoors", "OutsideAirTemperatureInCelsius", -3.5, false),
+        let cases: &[(InstallationLocation, &str, f64, bool)] = &[
+            (InstallationLocation::HeatedZone, INDOOR_AIR_TEMPERATURE_IN_CELSIUS, 22.0, true),
+            (InstallationLocation::UnheatedSpace, UNHEATED_CELLAR_TEMPERATURE_IN_CELSIUS, 9.0, false),
+            (InstallationLocation::Outdoors, OUTSIDE_AIR_TEMPERATURE_IN_CELSIUS, -3.5, false),
         ];
-        for (location, input_name, picked_temperature, into_heated_zone) in cases {
+        for &(location, input_name, picked_temperature, into_heated_zone) in cases {
             let mut json = example_json();
-            json["config"][LOCATION_FIELD] = serde_json::json!(location);
+            json["config"][LOCATION_FIELD] = serde_json::json!(location.value());
             let handover = handover_of(&json);
             let mut twin = DhwStorageTwin::from_handover(&handover).expect("builds");
-            assert_eq!(twin.surrounding_temperature_input.name, *input_name, "{location}");
+            assert_eq!(twin.surrounding_temperature_input.name, input_name, "{}", location.name());
             let inputs = inputs_with(
                 &handover,
                 &[
-                    ("IndoorAirTemperatureInCelsius", 22.0),
-                    ("UnheatedCellarTemperatureInCelsius", 9.0),
-                    ("OutsideAirTemperatureInCelsius", -3.5),
+                    (INDOOR_AIR_TEMPERATURE_IN_CELSIUS, 22.0),
+                    (UNHEATED_CELLAR_TEMPERATURE_IN_CELSIUS, 9.0),
+                    (OUTSIDE_AIR_TEMPERATURE_IN_CELSIUS, -3.5),
                 ],
             );
             let mut outputs = Outputs::new(handover.output_names.len());
             twin.simulate(Step { timestep: 0, force_convergence: false }, &inputs, &mut outputs).expect("a step");
             assert_eq!(
-                output_of(&handover, &outputs, "SurroundingTemperatureInCelsius"),
-                *picked_temperature,
-                "{location}"
+                output_of(&handover, &outputs, SURROUNDING_TEMPERATURE_IN_CELSIUS),
+                picked_temperature,
+                "{}",
+                location.name()
             );
-            let heat_to_heated_zone = output_of(&handover, &outputs, "HeatToHeatedZoneInWatt");
-            let heat_loss = output_of(&handover, &outputs, "HeatLossInWatt");
-            if *into_heated_zone {
-                assert!(heat_to_heated_zone > 0.0, "{location}");
-                assert_eq!(heat_loss, 0.0, "{location}");
+            let heat_to_heated_zone = output_of(&handover, &outputs, HEAT_TO_HEATED_ZONE_IN_WATT);
+            let heat_loss = output_of(&handover, &outputs, HEAT_LOSS_IN_WATT);
+            assert_eq!(into_heated_zone, location.releases_into_heated_zone(), "{}", location.name());
+            if into_heated_zone {
+                assert!(heat_to_heated_zone > 0.0, "{}", location.name());
+                assert_eq!(heat_loss, 0.0, "{}", location.name());
             } else {
-                assert_eq!(heat_to_heated_zone, 0.0, "{location}");
-                assert!(heat_loss > 0.0, "{location}");
+                assert_eq!(heat_to_heated_zone, 0.0, "{}", location.name());
+                assert!(heat_loss > 0.0, "{}", location.name());
             }
-            let step_mean = output_of(&handover, &outputs, "StepMeanWaterTemperatureToHeatGeneratorInCelsius");
-            let expected_in_watt = twin.tank.loss_coefficient_in_watt_per_kelvin * (step_mean - *picked_temperature);
+            let step_mean = output_of(&handover, &outputs, STEP_MEAN_WATER_TEMPERATURE_TO_HEAT_GENERATOR_IN_CELSIUS);
+            let expected_in_watt = twin.tank.loss_coefficient_in_watt_per_kelvin * (step_mean - picked_temperature);
             assert!(
                 (heat_to_heated_zone + heat_loss - expected_in_watt).abs() <= 1e-9 * expected_in_watt.abs(),
-                "{location}: {heat_to_heated_zone} + {heat_loss} W, law gives {expected_in_watt} W"
+                "{}: {heat_to_heated_zone} + {heat_loss} W, law gives {expected_in_watt} W",
+                location.name()
             );
         }
     }
@@ -1309,28 +1323,28 @@ mod tests {
         let handover = Handover::parse(EXAMPLE).expect("parses");
         let mut twin = DhwStorageTwin::from_handover(&handover).expect("builds");
         let litres = 30.0;
-        let inputs = inputs_with(&handover, &[("WaterConsumption", litres)]);
+        let inputs = inputs_with(&handover, &[(WATER_CONSUMPTION, litres)]);
         let mut outputs = Outputs::new(handover.output_names.len());
         twin.simulate(Step { timestep: 0, force_convergence: false }, &inputs, &mut outputs).expect("a step");
         let hours = 900.0 / 3600.0; // source: 1 h = 3600 s
         assert_eq!(hours, 0.25);
         for (energy_name, power_name) in [
-            ("ThermalEnergyConsumptionDHW", "ThermalPowerConsumptionDHW"),
-            ("ThermalEnergyFromHeatGenerator", "ThermalPowerFromHeatGenerator"),
-            ("ThermalEnergyFromSecondaryHeatGenerator", "ThermalPowerFromSecondaryHeatGenerator"),
+            (THERMAL_ENERGY_CONSUMPTION_DHW, THERMAL_POWER_CONSUMPTION_DHW),
+            (THERMAL_ENERGY_FROM_HEAT_GENERATOR, THERMAL_POWER_FROM_HEAT_GENERATOR),
+            (THERMAL_ENERGY_FROM_SECONDARY_HEAT_GENERATOR, THERMAL_POWER_FROM_SECONDARY_HEAT_GENERATOR),
         ] {
             let energy = output_of(&handover, &outputs, energy_name);
             let power = output_of(&handover, &outputs, power_name);
             assert!((energy - power * hours).abs() <= 1e-9 * (1.0 + energy.abs()), "{energy_name}");
         }
         let demand_in_kg_per_second = litres * WATER_DENSITY_KG_PER_LITER / 900.0;
-        assert_eq!(output_of(&handover, &outputs, "WaterMassFlowRateOfDHW"), demand_in_kg_per_second);
-        let hot_water = output_of(&handover, &outputs, "HotWaterMassFlowRateFromStorageInKgPerSecond");
+        assert_eq!(output_of(&handover, &outputs, WATER_MASS_FLOW_RATE_OF_DHW), demand_in_kg_per_second);
+        let hot_water = output_of(&handover, &outputs, HOT_WATER_MASS_FLOW_RATE_FROM_STORAGE_IN_KG_PER_SECOND);
         assert!(hot_water > 0.0 && hot_water <= demand_in_kg_per_second, "the valve blends tank water");
-        let step_mean = output_of(&handover, &outputs, "StepMeanWaterTemperatureToHeatGeneratorInCelsius");
+        let step_mean = output_of(&handover, &outputs, STEP_MEAN_WATER_TEMPERATURE_TO_HEAT_GENERATOR_IN_CELSIUS);
         let tap_heat_in_watt_hour =
             hot_water * WATER_SPECIFIC_HEAT_J_PER_KG_K * (step_mean - 10.0) * 900.0 / JOULES_PER_WATT_HOUR;
-        let published = output_of(&handover, &outputs, "ThermalEnergyConsumptionDHW");
+        let published = output_of(&handover, &outputs, THERMAL_ENERGY_CONSUMPTION_DHW);
         assert!((published - tap_heat_in_watt_hour).abs() <= 1e-9 * published.abs(), "{published} Wh");
     }
 
@@ -1351,14 +1365,14 @@ mod tests {
         let step = Step { timestep: 0, force_convergence: false };
         let outputs_of = |twin: &mut DhwStorageTwin, consumption: f64| {
             let mut outputs = Outputs::new(handover.output_names.len());
-            twin.simulate(step, &inputs_with(&handover, &[("WaterConsumption", consumption)]), &mut outputs)
+            twin.simulate(step, &inputs_with(&handover, &[(WATER_CONSUMPTION, consumption)]), &mut outputs)
                 .expect("a step");
             outputs
         };
         twin.save_state();
         twin.restore_state();
         let first = outputs_of(&mut twin, 30.0);
-        let end = output_of(&handover, &first, "WaterTemperatureAtEndOfStepInCelsius");
+        let end = output_of(&handover, &first, WATER_TEMPERATURE_AT_END_OF_STEP_IN_CELSIUS);
         assert_eq!(twin.get_state()[0].1, StateValue::Float(end), "the state holds the published end temperature");
         twin.restore_state();
         let _other = outputs_of(&mut twin, 120.0);
@@ -1397,7 +1411,7 @@ mod tests {
     #[test]
     fn the_twin_refuses_a_negative_coil_flow_and_a_negative_draw_where_python_does() {
         let handover = Handover::parse(EXAMPLE).expect("parses");
-        for (name, value) in [("WaterMassFlowRateFromHeatGenerator", -0.1), ("WaterConsumption", -5.0)] {
+        for (name, value) in [(WATER_MASS_FLOW_RATE_FROM_HEAT_GENERATOR, -0.1), (WATER_CONSUMPTION, -5.0)] {
             let mut twin = DhwStorageTwin::from_handover(&handover).expect("builds");
             let inputs = inputs_with(&handover, &[(name, value)]);
             let mut outputs = Outputs::new(handover.output_names.len());
@@ -1408,7 +1422,7 @@ mod tests {
             assert!(error.message.contains("must be >= 0 kg/s"), "{error}");
         }
         let mut twin = DhwStorageTwin::from_handover(&handover).expect("builds");
-        let inputs = inputs_with(&handover, &[("WaterConsumption", -0.0)]);
+        let inputs = inputs_with(&handover, &[(WATER_CONSUMPTION, -0.0)]);
         let mut outputs = Outputs::new(handover.output_names.len());
         twin.simulate(Step { timestep: 0, force_convergence: false }, &inputs, &mut outputs)
             .expect("negative zero is not a negative demand");
@@ -1479,8 +1493,8 @@ mod tests {
             .expect_err("a coil wired by half");
             assert_eq!(error.class_name, "CoilWiredByHalfError");
             assert!(error.message.contains("The storage 'DHWStorage'"), "{error}");
-            assert!(error.message.contains("WaterTemperatureFromSecondaryHeatGenerator"), "{error}");
-            assert!(error.message.contains("WaterMassFlowRateFromSecondaryHeatGenerator"), "{error}");
+            assert!(error.message.contains(WATER_TEMPERATURE_FROM_SECONDARY_HEAT_GENERATOR), "{error}");
+            assert!(error.message.contains(WATER_MASS_FLOW_RATE_FROM_SECONDARY_HEAT_GENERATOR), "{error}");
         }
         for both in [false, true] {
             let built = built_from(|json| {

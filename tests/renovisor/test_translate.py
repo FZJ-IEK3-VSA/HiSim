@@ -185,6 +185,26 @@ class TestEveryTargetReceivesItsValue:
         assert arguments is not None
         assert arguments["heating_reference_temperature_in_celsius"] == DesignTemperatures.BY_COUNTRY["IE"]
 
+    @pytest.mark.parametrize("country", sorted(DesignTemperatures.BY_COUNTRY))
+    def test_every_sized_reference_temperature_is_the_countrys(self, country: str) -> None:
+        """Bead hisim-renovisor-design-temperature-8e0f: the twin's recorded -7 °C no longer overrides the country's.
+
+        The weather, the building, the heating curve and the heat pump all size at the design temperature the
+        mapping report names.
+        """
+        document = baseline()
+        document["location"]["country"] = country
+        document["measures"] = [{"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}}]
+        system = translate(document)
+        configs = {name: config for name, _, config in RealizedTwin.of(system.model).components}
+        expected = DesignTemperatures.BY_COUNTRY[country]
+
+        assert "heating_reference_temperature_in_celsius" not in config_of(system, Targets.WEATHER)
+        for name in ("Weather", "Building", "HeatingCurveController", "MoreAdvancedHeatPumpHPLib"):
+            assert configs[name].heating_reference_temperature_in_celsius == expected, name
+        line = system.report.line("house.building.heating_reference_temperature_in_celsius")
+        assert line is not None and line.value == expected
+
     def test_the_recorded_weather_identity_is_removed(self) -> None:
         """Finding F1: a recorded value on a sized field pins it, and Aachen is not Dublin."""
         system = translate(baseline())

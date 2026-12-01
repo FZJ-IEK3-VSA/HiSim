@@ -145,6 +145,12 @@ arithmetic note says so; the written U-value then switches the adjustment factor
 infiltration and thermal-bridge surcharge, so `retrofit_status` changes the house even when every
 U-value is stated, and the `house.building.retrofit_status` line names both numbers.
 
+The house is sized at its country's outside design temperature, `DesignTemperatures.BY_COUNTRY`
+(IE -3 °C, NL -10 °C): the weather's `for_location` constructor carries it, and the recorded
+Aachen -7 °C of the twin's config block is removed, so the building, the heating curve and every
+generator size at the temperature the `house.building.heating_reference_temperature_in_celsius`
+line names.
+
 ## Path verification, tier 1
 
 `verify` answers, for every probe of the capability probe set, whether a setting reaches the right

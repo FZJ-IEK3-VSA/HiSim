@@ -1353,9 +1353,9 @@ class TestTheEquipmentTheHouseAlreadyHas:
         emitters = _registered(translated, ComponentType.HEAT_DISTRIBUTION_SYSTEM_RADIATOR)
         meter = _registered(translated, ComponentType.ELECTRICITY_METER)
 
-        # The oil twin sizes its boiler at 21,412.53 W and its buffer at 20 l/kW of it:
-        # round(21.41253 * 20, 2) = 428.25 l.
-        assert buffer.size == pytest.approx(428.25)
+        # The oil twin sizes its boiler at 18,459.08 W (the house's load at Ireland's -3 °C) and its
+        # buffer at 20 l/kW of it: round(18.45908 * 20, 2) = 369.18 l.
+        assert buffer.size == pytest.approx(369.18)
         assert buffer.size_unit is Units.LITER
         # The cylinder of a one-apartment twin is 250 l.
         assert cylinder.size == pytest.approx(250.0)
@@ -1372,10 +1372,11 @@ class TestTheEquipmentTheHouseAlreadyHas:
         boiler = _realized(translated.model, "ConventionalOilBoiler")
 
         buffer = _registered(translated, ComponentType.SPACE_HEATING_STORAGE)
-        # The design heat load of the mockup's IE.N.SFH.05 house sizes the boiler at 21,412.53 W.
-        assert boiler.maximal_thermal_power_in_watt == pytest.approx(21412.53, abs=0.01)
-        # 21.41253 kW * 20 l/kW, rounded to 0.01 l.
-        assert buffer.size == pytest.approx(428.25)
+        # The design heat load of the mockup's IE.N.SFH.05 house at Ireland's -3 °C sizes the boiler at
+        # 18,459.08 W.
+        assert boiler.maximal_thermal_power_in_watt == pytest.approx(18459.08, abs=0.01)
+        # 18.45908 kW * 20 l/kW, rounded to 0.01 l.
+        assert buffer.size == pytest.approx(369.18)
 
     def test_the_vessels_and_the_emitters_share_the_heatings_stated_year(self) -> None:
         """Owner decision 2026-09-26: the heating's stated year dates the parts that go with it."""

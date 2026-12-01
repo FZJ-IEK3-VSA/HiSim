@@ -45,7 +45,11 @@ Constants belong in one place, and every spelling has one:
   `field: required "Name" => CONSTANT`, and the declaration names the port by that constant;
 - a declared port is built with the shared constructors: `DeclaredInput::new(name, load_type, unit, mandatory)`,
   `DeclaredOutput::new(name, load_type, unit)` with `.with_energy_port(..)`, `.with_component_types(..)` and
-  `.standing_for(..)`, `EnergyPortDeclaration::new(role, carrier)` with `.negated()` and `.with_environment(..)`.
+  `.standing_for(..)`, `EnergyPortDeclaration::new(role, carrier)` with `.negated()` and `.with_environment(..)`;
+- `default_connections` is `hisim_component::default_connections(groups)` over `DefaultConnectionGroup { source_class,
+  connections: &[(source_output, target_input)] }` constants, one per `add_default_connections` call; a sizable field's
+  `ConfigSizingError` is `hisim_component::refuse_unresolved_sized_fields(config, name, config_class, &FIELDS)`. Do not
+  copy either, and do not add a table that checks the crate's own constants against each other.
 
 `/workspace/rust/components/advanced_battery_bslib/src/declaration.rs` is a finished example.
 

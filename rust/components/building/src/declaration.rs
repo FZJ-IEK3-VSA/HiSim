@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 
 use hisim_component::declaration::{
-    Declaration, DeclaredChannel, DeclaredInput, DeclaredOutput, DefaultConnection, FeedRule,
+    default_connections, Declaration, DeclaredChannel, DeclaredInput, DeclaredOutput, DefaultConnectionGroup, FeedRule,
 };
 use hisim_component::loadtypes::{LoadTypes, Units};
 use hisim_component::Refusal;
@@ -124,64 +124,51 @@ fn outputs() -> Vec<DeclaredOutput> {
     ]
 }
 
-/// One list of `ComponentConnection`s, in the order its `get_default_connections_from_*` builds them.
-fn connections(entries: &[(&str, &str)]) -> Vec<DefaultConnection> {
-    entries
-        .iter()
-        .map(|(source_output, target_input)| DefaultConnection {
-            source_output: (*source_output).to_string(),
-            target_input: (*target_input).to_string(),
-        })
-        .collect()
-}
-
-/// The five `add_default_connections` of `Building.__init__`, keyed by the source's class name.
-fn default_connections() -> BTreeMap<String, Vec<DefaultConnection>> {
-    BTreeMap::from([
-        (
-            WEATHER_CLASS.to_string(),
-            connections(&[
-                (ports::ALTITUDE, ports::ALTITUDE),
-                (ports::AZIMUTH, ports::AZIMUTH),
-                (ports::APPARENT_ZENITH, ports::APPARENT_ZENITH),
-                (ports::DIRECT_NORMAL_IRRADIANCE, ports::DIRECT_NORMAL_IRRADIANCE),
-                (ports::DIRECT_NORMAL_IRRADIANCE_EXTRA, ports::DIRECT_NORMAL_IRRADIANCE_EXTRA),
-                (ports::DIFFUSE_HORIZONTAL_IRRADIANCE, ports::DIFFUSE_HORIZONTAL_IRRADIANCE),
-                (ports::GLOBAL_HORIZONTAL_IRRADIANCE, ports::GLOBAL_HORIZONTAL_IRRADIANCE),
-                (ports::TEMPERATURE_OUTSIDE, ports::TEMPERATURE_OUTSIDE),
-            ]),
-        ),
-        (
-            UTSP_CLASS.to_string(),
-            connections(&[
-                (ports::HEATING_BY_RESIDENTS, ports::HEATING_BY_RESIDENTS),
-                (ports::HEATING_BY_DEVICES, ports::HEATING_BY_DEVICES),
-            ]),
-        ),
-        (
-            HEAT_DISTRIBUTION_CLASS.to_string(),
-            connections(&[
-                (ports::THERMAL_POWER_DELIVERED, ports::THERMAL_POWER_DELIVERED),
-                (HEAT_DELIVERED_IN_WATT, ports::HEAT_RECEIVED_IN_WATT),
-                (HEAT_DRAWN_FOR_COOLING_IN_WATT, ports::HEAT_REMOVED_BY_COOLING_IN_WATT),
-            ]),
-        ),
-        (
-            ELECTRIC_HEATING_CLASS.to_string(),
-            connections(&[
-                (THERMAL_OUTPUT_SH_POWER, ports::THERMAL_POWER_DELIVERED),
-                (THERMAL_OUTPUT_SH_POWER, ports::HEAT_RECEIVED_IN_WATT),
-            ]),
-        ),
-        (
-            EMS_CLASS.to_string(),
-            connections(&[(
-                ports::BUILDING_TEMPERATURE_MODIFIER_IN_KELVIN,
-                ports::BUILDING_TEMPERATURE_MODIFIER_IN_KELVIN,
-            )]),
-        ),
-    ])
-}
+/// The five `add_default_connections` of `Building.__init__`, in its order.
+const DEFAULT_CONNECTION_GROUPS: [DefaultConnectionGroup; 5] = [
+    DefaultConnectionGroup {
+        source_class: WEATHER_CLASS,
+        connections: &[
+            (ports::ALTITUDE, ports::ALTITUDE),
+            (ports::AZIMUTH, ports::AZIMUTH),
+            (ports::APPARENT_ZENITH, ports::APPARENT_ZENITH),
+            (ports::DIRECT_NORMAL_IRRADIANCE, ports::DIRECT_NORMAL_IRRADIANCE),
+            (ports::DIRECT_NORMAL_IRRADIANCE_EXTRA, ports::DIRECT_NORMAL_IRRADIANCE_EXTRA),
+            (ports::DIFFUSE_HORIZONTAL_IRRADIANCE, ports::DIFFUSE_HORIZONTAL_IRRADIANCE),
+            (ports::GLOBAL_HORIZONTAL_IRRADIANCE, ports::GLOBAL_HORIZONTAL_IRRADIANCE),
+            (ports::TEMPERATURE_OUTSIDE, ports::TEMPERATURE_OUTSIDE),
+        ],
+    },
+    DefaultConnectionGroup {
+        source_class: UTSP_CLASS,
+        connections: &[
+            (ports::HEATING_BY_RESIDENTS, ports::HEATING_BY_RESIDENTS),
+            (ports::HEATING_BY_DEVICES, ports::HEATING_BY_DEVICES),
+        ],
+    },
+    DefaultConnectionGroup {
+        source_class: HEAT_DISTRIBUTION_CLASS,
+        connections: &[
+            (ports::THERMAL_POWER_DELIVERED, ports::THERMAL_POWER_DELIVERED),
+            (HEAT_DELIVERED_IN_WATT, ports::HEAT_RECEIVED_IN_WATT),
+            (HEAT_DRAWN_FOR_COOLING_IN_WATT, ports::HEAT_REMOVED_BY_COOLING_IN_WATT),
+        ],
+    },
+    DefaultConnectionGroup {
+        source_class: ELECTRIC_HEATING_CLASS,
+        connections: &[
+            (THERMAL_OUTPUT_SH_POWER, ports::THERMAL_POWER_DELIVERED),
+            (THERMAL_OUTPUT_SH_POWER, ports::HEAT_RECEIVED_IN_WATT),
+        ],
+    },
+    DefaultConnectionGroup {
+        source_class: EMS_CLASS,
+        connections: &[(
+            ports::BUILDING_TEMPERATURE_MODIFIER_IN_KELVIN,
+            ports::BUILDING_TEMPERATURE_MODIFIER_IN_KELVIN,
+        )],
+    },
+];
 
 /// One `DynamicConnectionChannel`, as `tests/rust_references/constructed_system.py`'s `channel_entry` writes it.
 fn declared_channel(channel: &DynamicConnectionChannel) -> DeclaredChannel {
@@ -209,7 +196,7 @@ pub fn declaration() -> Result<Declaration, Refusal> {
         kind: KIND.to_string(),
         inputs: inputs(),
         outputs: outputs(),
-        default_connections: default_connections(),
+        default_connections: default_connections(DEFAULT_CONNECTION_GROUPS),
         default_feeds: BTreeMap::new(),
         feed_rule: FeedRule::HeatReleasedIntoTheHeatedZone {
             energy_port: HEAT_RELEASED_INTO_THE_HEATED_ZONE.declaration(),

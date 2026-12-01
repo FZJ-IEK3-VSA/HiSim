@@ -94,18 +94,24 @@ pub struct Reading {
 mod tests {
     use super::*;
 
-    /// A dynamic name is only bound once, and reads its own input, not the first one in the hand-over.
+    /// Catches a named input bound to the first position instead of its own, or an unknown name that binds
+    /// silently instead of refusing with Python's `ValueError` naming the name.
     #[test]
     fn a_named_input_reads_its_own_position() {
         let handover = crate::tests::example_handover();
         let parsed = Handover::parse(&handover.to_string()).expect("a hand-over");
-        let port = NamedInput::bind(&parsed, "ElectricityOutputFromPVSystem").expect("binds");
-        let position =
-            parsed.input_names.iter().position(|name| name == "ElectricityOutputFromPVSystem").expect("declared");
         let mut inputs = vec![0.0; parsed.input_names.len()];
-        inputs[position] = 1250.5;
-        assert_eq!(port.value(&inputs), 1250.5);
-        assert_eq!(NamedInput::at(position), port);
-        assert!(NamedInput::bind(&parsed, "NoSuchInput").is_err());
+        // Two distinct, round values in distinct positions.
+        let named_values = [("ElectricityOutputFromPVSystem", 1000.0), ("ChargingPowerFromBattery", 2000.0)]; // source: src/handover_example.json, input_names
+        for (name, value) in named_values {
+            let port = NamedInput::bind(&parsed, name).expect("binds");
+            let position = parsed.input_names.iter().position(|candidate| candidate == name).expect("declared");
+            inputs[position] = value;
+            assert_eq!(port.value(&inputs), value, "{name}");
+            assert_eq!(NamedInput::at(position), port, "{name}");
+        }
+        let refusal = NamedInput::bind(&parsed, "NoSuchInput").expect_err("an undeclared input");
+        assert_eq!(refusal.class_name, "ValueError");
+        assert!(refusal.message.contains("NoSuchInput"), "{}", refusal.message);
     }
 }

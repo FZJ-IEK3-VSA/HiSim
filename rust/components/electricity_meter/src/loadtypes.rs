@@ -227,29 +227,35 @@ mod tests {
 
     use super::*;
 
-    /// Every district value adds the two outputs; a plain building, a member's name or a missing one does not.
+    /// Catches a district check that accepts a missing building, an ordinary building name, or a member's name or
+    /// case instead of one of Python's five district values.
     #[test]
     fn every_district_value_is_recognised() {
-        for name in DistrictNames::VALUES {
+        let district_names = DistrictNames::VALUES; // source: hisim/loadtypes.py, class DistrictNames
+        for name in district_names {
             assert!(DistrictNames::is_district(Some(name)), "{name}");
         }
         assert!(!DistrictNames::is_district(None));
         assert!(!DistrictNames::is_district(Some("BUI1")));
-        assert!(!DistrictNames::is_district(Some("DISTRICT")));
-        assert!(!DistrictNames::is_district(Some("district")));
+        assert!(!DistrictNames::is_district(Some("DISTRICT"))); // a member's name, not its value
+        assert!(!DistrictNames::is_district(Some("district"))); // the value in another case
     }
 
-    /// `Fields::wire_enum` maps a value to its member, and a name that is not a value to a refusal.
+    /// Catches a wire spelling mapped to the wrong enum member, or a missing key defaulted instead of refused with
+    /// Python's `ValueError` naming the key.
     #[test]
     fn wire_spellings_follow_the_python_enums() {
-        let building: Fields = serde_json::from_value(json!({"building": "District"})).expect("fields");
+        let building: Fields = serde_json::from_value(json!({"building": "District"})).expect("fields"); // source: hisim/loadtypes.py, DistrictNames.DISTRICT
         assert_eq!(building.wire_enum::<DistrictName>("building").expect("a value"), DistrictName::District);
-        let role: Fields = serde_json::from_value(json!({"role": "PRODUCTION"})).expect("fields");
+        let role: Fields = serde_json::from_value(json!({"role": "PRODUCTION"})).expect("fields"); // source: hisim/loadtypes.py, EnergyRole.PRODUCTION
         assert_eq!(role.wire_enum::<EnergyRole>("role").expect("a member"), EnergyRole::Production);
-        assert!(building.wire_enum::<DistrictName>("missing").is_err());
+        let refusal = building.wire_enum::<DistrictName>("missing").expect_err("a missing key");
+        assert_eq!(refusal.class_name, "ValueError");
+        assert!(refusal.message.contains("missing"), "{}", refusal.message);
     }
 
-    /// The two roles a meter reads carry a flow tag; the other two roles and a wrong carrier do not.
+    /// Catches a loss or stored-change role gaining a meter flow tag, or a refusal message that spells a Python
+    /// enum's value or name wrong.
     #[test]
     fn only_consumption_and_production_carry_a_meter_flow_tag() {
         use hisim_component::WireEnum as _;
@@ -258,8 +264,11 @@ mod tests {
         assert_eq!(EnergyRole::Production.flow_tag(), Some(FlowTag::ElectricityProduction));
         assert_eq!(EnergyRole::Loss.flow_tag(), None);
         assert_eq!(EnergyRole::StoredChange.flow_tag(), None);
-        assert_eq!(EnergyRole::Production.python_value(), "production");
-        assert_eq!(EnergyBalanceCarrier::VehicleElectricity.python_value(), "vehicle_electricity");
-        assert_eq!(FlowTag::ElectricityProduction.python_name(), "ELECTRICITY_PRODUCTION");
+        assert_eq!(EnergyRole::Production.python_value(), "production"); // source: hisim/loadtypes.py, EnergyRole.PRODUCTION
+        assert_eq!(EnergyBalanceCarrier::VehicleElectricity.python_value(), "vehicle_electricity"); // source: hisim/loadtypes.py, EnergyBalanceCarrier.VEHICLE_ELECTRICITY
+        assert_eq!(
+            FlowTag::ElectricityProduction.python_name(),
+            "ELECTRICITY_PRODUCTION" // source: hisim/loadtypes.py, InandOutputType.ELECTRICITY_PRODUCTION
+        );
     }
 }

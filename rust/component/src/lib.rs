@@ -12,6 +12,7 @@
 //! - [`state`]: state records with Python's int and float kinds, and the memento that saves and restores them;
 //! - [`numbers`]: Python's and numpy's arithmetic where it differs from the obvious Rust (`round`, `min`, `max`,
 //!   `math.fsum`, `np.interp`, a float's `repr`);
+//! - [`numpy_reductions`]: numpy's sum, mean, maximum and minimum of a column in numpy's order of operations;
 //! - [`refusal`]: the error a step raises, named by the Python exception class it stands for.
 //! - [`simulation_parameters`]: the run's parameters a whole component is built with, `hisim/simulationparameters.py`;
 //! - [`enums`]: a Python `str` enum's wire spellings, member names and values in a realized configuration, and
@@ -36,6 +37,7 @@ pub mod explicit_state_controller;
 pub mod handover;
 pub mod loadtypes;
 pub mod numbers;
+pub mod numpy_reductions;
 pub mod ports;
 pub mod refusal;
 pub mod simulation_parameters;

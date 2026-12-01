@@ -395,6 +395,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hisim-postprocessing"
+version = "0.1.0"
+dependencies = [
+ "hisim-component",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "hisim-pv-system"
 version = "0.1.0"
 dependencies = [
@@ -510,6 +519,7 @@ dependencies = [
  "hisim-component",
  "hisim-engine",
  "hisim-executor",
+ "hisim-postprocessing",
  "hisim-python-bridge",
  "pyo3",
  "serde_json",

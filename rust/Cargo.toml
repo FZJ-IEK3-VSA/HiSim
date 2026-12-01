@@ -28,6 +28,7 @@ members = [
     "components/heat_distribution_system/heat_distribution_controller",
     "energy_system",
     "executor",
+    "postprocessing",
     "caching",
     "components/gas_meter",
     "components/fuel_meter",

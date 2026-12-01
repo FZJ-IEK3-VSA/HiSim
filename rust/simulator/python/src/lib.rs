@@ -1,5 +1,7 @@
 //! The Python module `hisim_rust_engine`: `native_twins()`, `Loop(plan_json, components, hooks).run()`, and the run of a
-//! realized record without Python, `plan_of_record(...)` and `run_plan(plan_json)` (bead 4fhq.73).
+//! realized record without Python, `plan_of_record(...)` and `run_plan(plan_json)` (bead 4fhq.73), and the column
+//! reductions and KPI helpers the post-processing computes with, which `tests/test_rust_kpi_helpers.py` checks against
+//! numpy and pandas (bead 4fhq.37.1).
 //!
 //! The plain Rust loop in [`hisim_engine`] does the fixed-point iteration. Here the callback components and hooks
 //! are Python objects. Their methods and each callback's `values` list are bound once, when the loop is built; every
@@ -290,12 +292,43 @@ fn run_plan(py: Python<'_>, plan_json: &str) -> PyResult<(Py<PyBytes>, Py<PyList
     Ok((PyBytes::new(py, &output.data).unbind(), PyList::new(py, output.pass_counts)?.unbind()))
 }
 
-/// The Python module's exports: `native_twins`, `Loop`, `plan_of_record` and `run_plan`.
+/// numpy's and pandas' reductions of one column (`hisim_component::numpy_reductions`):
+/// `[np.sum, np.mean, Series.sum, Series.mean, Series.max, Series.min]`.
+#[pyfunction]
+fn column_reductions(values: Vec<f64>) -> [f64; 6] {
+    use hisim_component::numpy_reductions as reductions;
+    [
+        reductions::sum(&values),
+        reductions::mean(&values),
+        reductions::nansum(&values),
+        reductions::nanmean(&values),
+        reductions::nanmax(&values),
+        reductions::nanmin(&values),
+    ]
+}
+
+/// `KpiHelperClass.compute_mean_max_min_values`: `(np.mean, np.max, np.min)`, numpy's `ValueError` for no values.
+#[pyfunction]
+fn compute_mean_max_min_values(values: Vec<f64>) -> PyResult<(f64, f64, f64)> {
+    hisim_postprocessing::KpiHelperClass::compute_mean_max_min_values(&values).map_err(to_py_error)
+}
+
+/// `KpiHelperClass.compute_total_energy_from_power_timeseries`: the energy in kWh of a power series in W.
+#[pyfunction]
+fn compute_total_energy_from_power_timeseries(values: Vec<f64>, time_resolution_in_seconds: f64) -> f64 {
+    hisim_postprocessing::KpiHelperClass::compute_total_energy_from_power_timeseries(&values, time_resolution_in_seconds)
+}
+
+/// The Python module's exports: `native_twins`, `Loop`, `plan_of_record`, `run_plan` and the post-processing's
+/// column reductions and KPI helpers.
 #[pymodule]
 fn hisim_rust_engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_twins, module)?)?;
     module.add_function(wrap_pyfunction!(plan_of_record, module)?)?;
     module.add_function(wrap_pyfunction!(run_plan, module)?)?;
+    module.add_function(wrap_pyfunction!(column_reductions, module)?)?;
+    module.add_function(wrap_pyfunction!(compute_mean_max_min_values, module)?)?;
+    module.add_function(wrap_pyfunction!(compute_total_energy_from_power_timeseries, module)?)?;
     module.add_class::<PyLoop>()?;
     Ok(())
 }

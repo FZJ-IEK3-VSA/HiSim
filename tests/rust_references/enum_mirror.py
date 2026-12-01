@@ -12,7 +12,8 @@ the Rust file each one becomes; each file is generated from the enums themselves
 A member's spellings follow the sizable decoder (:func:`hisim.config.sizing._sizable_decoder`): its name first, then
 its value where that is another word. Example: ``LoadTypes.GAS`` holds ``"Gas"``, so it is written
 ``Gas = ("GAS", "Gas", ["GAS", "Gas"])``. The enum methods (``InstallationLocation.releases_into_heated_zone``, ...)
-are ported by hand in ``rust/component/src/loadtypes/mod.rs``.
+are ported by hand in ``rust/component/src/loadtypes/mod.rs``. ``KpiTagEnumClass`` becomes the KPI tags of
+``hisim-postprocessing``, which names the macro by its crate.
 """
 
 import enum
@@ -27,11 +28,15 @@ from typing import Dict, List, Type
 
 ROOT = Path(__file__).resolve().parents[2]
 
-#: Each mirrored Python module and the file of ``rust/component/src/`` its enums become.
+#: Each mirrored Python module and the file of ``rust/`` its enums become.
 MIRRORS: Dict[str, str] = {
-    "hisim.loadtypes": "loadtypes/members.rs",
-    "hisim.config.channels": "channels.rs",
+    "hisim.loadtypes": "component/src/loadtypes/members.rs",
+    "hisim.config.channels": "component/src/channels.rs",
+    "hisim.postprocessing.kpi_computation.kpi_structure": "postprocessing/src/kpi_computation/kpi_structure/members.rs",
 }
+
+#: The crate that defines ``python_enum!``: its own files name the macro through ``crate``, every other crate by name.
+SHARED_CRATE_DIRECTORY = "component/"
 
 #: The header of a generated file: it names its generator and the Python, so nobody edits it by hand.
 HEADER = """\
@@ -78,13 +83,14 @@ def first_line_of_doc(enum_class: Type[enum.Enum]) -> str:
     return lines[0] if lines and lines[0] else f"`{enum_class.__name__}`."
 
 
-def render_enum(enum_class: Type[enum.Enum], source: str) -> str:
-    """One ``python_enum!`` invocation: the enum's doc line, its Python name and every member in Python's order."""
+def render_enum(enum_class: Type[enum.Enum], source: str, macro: str) -> str:
+    """One ``python_enum!`` invocation (``macro``, the macro's path): the enum's doc line, its Python name and every
+    member in Python's order."""
     variants = [rust_variant(name) for name in enum_class.__members__]
     if len(set(variants)) != len(variants):
         raise ValueError(f"{enum_class.__name__}'s members collide as Rust variants: {variants}")
     lines = [
-        "crate::python_enum! {",
+        f"{macro} {{",
         f"    /// `{source}`'s `{enum_class.__name__}`: {first_line_of_doc(enum_class)}",
         f"    pub enum {enum_class.__name__} = {rust_string(enum_class.__name__)} {{",
     ]
@@ -102,13 +108,14 @@ def render(module_name: str) -> str:
     """The whole generated file of one mirrored module."""
     module = importlib.import_module(module_name)
     source = source_file(module)
-    body = "\n\n".join(render_enum(enum_class, source) for enum_class in enums_of(module))
+    macro = "crate::python_enum!" if MIRRORS[module_name].startswith(SHARED_CRATE_DIRECTORY) else "hisim_component::python_enum!"
+    body = "\n\n".join(render_enum(enum_class, source, macro) for enum_class in enums_of(module))
     return f"{HEADER.format(source=source)}\n{body}\n"
 
 
 def target(module_name: str) -> Path:
     """The committed Rust file of one mirrored module."""
-    return ROOT / "rust" / "component" / "src" / MIRRORS[module_name]
+    return ROOT / "rust" / MIRRORS[module_name]
 
 
 if __name__ == "__main__":

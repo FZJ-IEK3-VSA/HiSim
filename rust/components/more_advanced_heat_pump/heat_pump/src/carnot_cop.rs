@@ -199,24 +199,5 @@ impl HeatPump {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// `CarnotEfficiencyCop.source_type_of` maps every hplib group, with water sources taking the brine fit.
-    #[test]
-    fn every_hplib_group_has_a_cop_law() {
-        assert_eq!(SourceType::of_group(1.0).expect("air"), SourceType::Air);
-        assert_eq!(SourceType::of_group(4.0).expect("air"), SourceType::Air);
-        for group in [2.0, 3.0, 5.0, 6.0] {
-            assert_eq!(SourceType::of_group(group).expect("brine"), SourceType::Brine);
-        }
-    }
-
-    /// A parameter row outside hplib's groups is refused where Python's `source_type_of` refuses it.
-    #[test]
-    fn an_unknown_hplib_group_is_refused() {
-        let error = SourceType::of_group(7.0).expect_err("an unknown group");
-        assert_eq!(error.class_name, "ValueError");
-        assert!(SourceType::of_group(f64::NAN).is_err());
-    }
-}
+#[path = "../tests/unit/carnot_cop.rs"]
+mod tests;

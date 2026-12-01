@@ -489,42 +489,5 @@ impl ScopCalibration {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The two anchors are the heat-weighted mean outlets of the W35 and W55 lines, computed as Python does.
-    #[test]
-    fn the_anchors_are_the_heat_weighted_mean_outlets() {
-        assert_eq!(StandardizedSeasonalCop::mean_outlet_temperature(ScopApplication::W35), SCOP_ANCHOR_W35_IN_CELSIUS);
-        assert_eq!(StandardizedSeasonalCop::mean_outlet_temperature(ScopApplication::W55), SCOP_ANCHOR_W55_IN_CELSIUS);
-    }
-
-    /// An empty calibration leaves every result alone; one factor divides the electricity and scales the COP.
-    #[test]
-    fn a_calibration_applies_only_in_heating() {
-        let mut results = HplibResult {
-            outlet_temperature_in_celsius: 35.0,
-            mass_flow_in_kg_per_second: 0.4,
-            thermal_power_in_watt: 6000.0,
-            electrical_power_in_watt: 2000.0,
-            cop: 3.0,
-            eer: 0.0,
-        };
-        ScopCalibration::default().apply(&mut results, 1);
-        assert_eq!(results.cop, 3.0);
-        let calibration = ScopCalibration::one(0.8);
-        calibration.apply(&mut results, 1);
-        assert_eq!(results.electrical_power_in_watt, 2500.0);
-        assert_eq!(results.cop, 2.4000000000000004);
-        calibration.apply(&mut results, 2);
-        assert_eq!(results.cop, 2.4000000000000004);
-    }
-
-    /// A discontinuous rating whose miss never falls below the tolerance uses the iteration limit and refuses.
-    #[test]
-    fn a_solve_that_never_converges_raises_runtime_error() {
-        let error = ScopCalibration::solve(|factor| Ok(if factor < 1.0 { 0.0 } else { 2.0 }), 1.0, TOLERANCE)
-            .expect_err("the rating never comes within the tolerance");
-        assert_eq!(error.class_name, "RuntimeError");
-    }
-}
+#[path = "../tests/unit/seasonal_cop.rs"]
+mod tests;

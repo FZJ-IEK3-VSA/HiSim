@@ -164,3 +164,7 @@ pub fn backup_heating_rod_heating(
         outlet_temperature_in_celsius: outlet_in_celsius,
     })
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/backup_rod.rs"]
+mod tests;

@@ -445,27 +445,5 @@ pub fn lmdif(residual: impl Fn(f64) -> f64) -> f64 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A linear residual: MINPACK's Gauss-Newton step reaches the root from the starting point.
-    #[test]
-    fn a_linear_residual_reaches_the_root() {
-        let fitted = lmdif(|x| 2.0 * x - 10000.0);
-        assert_eq!(fitted, 5000.0);
-    }
-
-    /// A NaN residual makes `fmax` report a zero gradient and leaves the starting point, as hplib's group 3 needs.
-    #[test]
-    fn a_nan_residual_leaves_the_starting_point() {
-        assert_eq!(lmdif(|_x| f64::NAN), 1000.0);
-    }
-
-    /// `enorm` of one number is MINPACK's scaled square root, not a plain absolute value.
-    #[test]
-    fn enorm_of_one_number_keeps_minpacks_scaling() {
-        assert_eq!(enorm(0.0), 0.0);
-        assert_eq!(enorm(-3.0), 3.0);
-        assert!(enorm(f64::NAN).is_nan());
-    }
-}
+#[path = "../tests/unit/minpack.rs"]
+mod tests;

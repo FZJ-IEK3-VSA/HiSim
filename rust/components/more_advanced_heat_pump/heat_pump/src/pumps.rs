@@ -18,14 +18,5 @@ pub fn constant_flow_pump_design_flow(design_mass_flow_in_kg_per_second: f64) ->
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A nominal flow of zero does not build a pump in the heat pump, but the pump itself refuses it.
-    #[test]
-    fn a_pump_needs_a_positive_finite_design_flow() {
-        assert_eq!(constant_flow_pump_design_flow(0.333).expect("a flow"), 0.333);
-        assert!(constant_flow_pump_design_flow(0.0).is_err());
-        assert!(constant_flow_pump_design_flow(f64::NAN).is_err());
-    }
-}
+#[path = "../tests/unit/pumps.rs"]
+mod tests;

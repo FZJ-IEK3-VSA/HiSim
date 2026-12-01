@@ -228,6 +228,10 @@ fn control_signal(pump_runs: bool) -> f64 {
     }
 }
 
+/// The post-processing methods, `Component`'s refusing defaults until the twin ports its class's own (bead
+/// 4fhq.37.3).
+impl hisim_postprocessing::ComponentKpis for SolarThermalSystemControllerTwin {}
+
 impl Component for SolarThermalSystemControllerTwin {
     /// Build the whole component from its configuration, the run's parameters and its ports as wired, then prepare.
     ///

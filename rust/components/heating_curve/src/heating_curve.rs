@@ -278,6 +278,11 @@ impl HeatingCurveTwin {
     }
 }
 
+/// `HeatingCurveController.MODELS_NO_DEVICE`: it stands for no device, so it reports no KPIs and costs nothing.
+impl hisim_postprocessing::ComponentKpis for HeatingCurveTwin {
+    const MODELS_NO_DEVICE: bool = true;
+}
+
 impl Component for HeatingCurveTwin {
     fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
         let my_simulation_parameters = handover.parameters()?.clone();

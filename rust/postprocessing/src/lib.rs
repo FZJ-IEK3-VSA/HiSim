@@ -2,6 +2,7 @@
 //! 4fhq.37).
 //!
 //! One module per Python module it mirrors:
+//! - [`component`]: `hisim/component.py`'s post-processing half, the KPI and cost methods every twin implements;
 //! - [`postprocessing_datatransfer`]: `hisim/postprocessing/postprocessing_datatransfer.py`, the run's result columns
 //!   with the output each one belongs to;
 //! - [`kpi_computation`]: `hisim/postprocessing/kpi_computation/`, the KPI entries, their tags and sources, and the
@@ -10,9 +11,13 @@
 //! A component crate depends on this one to report its KPIs; it depends on `hisim-component` alone otherwise. The
 //! oracle is Python: an entry serializes as `KpiEntry.to_dict` writes it, and a helper gives the bits Python's does.
 
+pub mod component;
 pub mod kpi_computation;
 pub mod postprocessing_datatransfer;
 
+pub use component::{
+    capital_cost_data, component_kpi_entries, CapexCostDataClass, ComponentKpis, ComponentRun, OpexCostDataClass,
+};
 pub use kpi_computation::kpi_structure::{
     KpiAddressStep, KpiEntry, KpiHelperClass, KpiSource, KpiTagEnumClass, KpiValue,
 };

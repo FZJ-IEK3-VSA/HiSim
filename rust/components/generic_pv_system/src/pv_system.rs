@@ -245,6 +245,10 @@ pub struct PvSystemTwin {
     outputs: PvSystemOutputs,
 }
 
+/// The post-processing methods, `Component`'s refusing defaults until the twin ports its class's own (bead
+/// 4fhq.37.3).
+impl hisim_postprocessing::ComponentKpis for PvSystemTwin {}
+
 impl Component for PvSystemTwin {
     /// Build the whole PV system from its configuration, the run's parameters and its ports.
     ///

@@ -11,12 +11,12 @@ mod members;
 
 use hisim_component::numbers::py_float_repr;
 use hisim_component::{numpy_reductions, Refusal};
-use serde::{Serialize, Serializer};
+use serde::{Deserialize, Serialize, Serializer};
 
 pub use members::KpiTagEnumClass;
 
 /// `KpiAddressStep`: one step of a component's address path, the import it came through and that import's instance.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KpiAddressStep {
     /// `import_key`, the import's key (JSON `import`); never empty.
     #[serde(rename = "import")]
@@ -26,7 +26,7 @@ pub struct KpiAddressStep {
 }
 
 /// `KpiSource`: the structured address of the component a KPI entry is reported for.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KpiSource {
     /// `import_key`: the key of the import the component came from (JSON `import`); `None` for a component written
     /// directly into the energy system.
@@ -123,7 +123,7 @@ pub struct KpiEntry {
 }
 
 /// The tag as `KpiEntry`'s encoder writes it: the member's value, or `null`.
-fn tag_as_value<S: Serializer>(tag: &Option<KpiTagEnumClass>, serializer: S) -> Result<S::Ok, S::Error> {
+pub(crate) fn tag_as_value<S: Serializer>(tag: &Option<KpiTagEnumClass>, serializer: S) -> Result<S::Ok, S::Error> {
     match tag {
         Some(tag) => serializer.serialize_str(tag.value()),
         None => serializer.serialize_none(),

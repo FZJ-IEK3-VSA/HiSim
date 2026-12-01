@@ -216,6 +216,10 @@ impl ElectricHeatingControllerTwin {
     }
 }
 
+/// The post-processing methods, `Component`'s refusing defaults until the twin ports its class's own (bead
+/// 4fhq.37.3).
+impl hisim_postprocessing::ComponentKpis for ElectricHeatingControllerTwin {}
+
 impl Component for ElectricHeatingControllerTwin {
     /// Build from the realized configuration, `handover.parameters()?` and the ports as wired, then prepare.
     ///

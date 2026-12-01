@@ -7,10 +7,11 @@
 
 use hisim_component::loadtypes::{LoadTypes, Units};
 use hisim_component::{Refusal, WireEnum};
+use serde::Deserialize;
 
 /// `ComponentOutput` as the post-processing reads it: whose output it is, its field, its load type and unit, and its
 /// postprocessing flags.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct OutputColumn {
     /// `component_name`: the runtime name of the component the output belongs to.
     pub component_name: String,
@@ -110,6 +111,35 @@ impl Results {
         Self::new(outputs, columns, seconds_per_timestep)
     }
 
+    /// The results of a run from its columns as one column-major block of little-endian float64 values, as
+    /// `numpy.asfortranarray(frame, dtype=float64).tobytes(order="F")` writes the results frame: `timesteps` values
+    /// of the first output, then of the second, and so on.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal when the block does not hold `timesteps` values for every output.
+    pub fn from_column_major_bytes(
+        outputs: Vec<OutputColumn>,
+        bytes: &[u8],
+        timesteps: usize,
+        seconds_per_timestep: i64,
+    ) -> Result<Self, Refusal> {
+        let (values, rest) = bytes.as_chunks::<8>();
+        if !rest.is_empty() || values.len() != outputs.len() * timesteps {
+            return Err(Refusal::value_error(format!(
+                "{} bytes are not {timesteps} float64 values for each of {} outputs.",
+                bytes.len(),
+                outputs.len()
+            )));
+        }
+        let values: Vec<f64> = values.iter().map(|value| f64::from_le_bytes(*value)).collect();
+        let columns = if timesteps == 0 {
+            vec![Vec::new(); outputs.len()]
+        } else {
+            values.chunks_exact(timesteps).map(<[f64]>::to_vec).collect()
+        };
+        Self::new(outputs, columns, seconds_per_timestep)
+    }
+
     /// `all_outputs`, in the columns' order.
     #[must_use]
     pub fn outputs(&self) -> &[OutputColumn] {
@@ -198,6 +228,18 @@ mod tests {
         assert!(!heat.is(LoadTypes::Electricity, Units::Watt));
         assert!(heat.has_flag(ComponentType::HeatPump));
         assert!(!heat.has_flag(ComponentType::Battery));
+    }
+
+    /// A column-major block gives each output its own run of values, and a block of the wrong size is refused.
+    #[test]
+    fn a_column_major_block_gives_each_output_its_run() {
+        let bytes: Vec<u8> = (0..6).flat_map(|value| f64::from(value).to_le_bytes()).collect();
+        let results =
+            Results::from_column_major_bytes(vec![output("A", "x"), output("B", "y")], &bytes, 3, 60).unwrap();
+        assert_eq!(results.column(0), [0.0, 1.0, 2.0]);
+        assert_eq!(results.column(1), [3.0, 4.0, 5.0]);
+        assert!(Results::from_column_major_bytes(vec![output("A", "x")], &bytes, 3, 60).is_err());
+        assert!(Results::from_column_major_bytes(vec![output("A", "x")], &bytes[..23], 3, 60).is_err());
     }
 
     /// Rows that do not make whole steps, a slot outside a row, and a count mismatch are refused.

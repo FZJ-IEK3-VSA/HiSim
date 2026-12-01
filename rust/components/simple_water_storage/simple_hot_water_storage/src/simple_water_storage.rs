@@ -620,6 +620,10 @@ pub struct HotWaterStorageTwin {
     end_of_step_without_circuit_outputs: EndOfStepWithoutCircuitOutputs,
 }
 
+/// The post-processing methods, `Component`'s refusing defaults until the twin ports its class's own (bead
+/// 4fhq.37.3).
+impl hisim_postprocessing::ComponentKpis for HotWaterStorageTwin {}
+
 impl Component for HotWaterStorageTwin {
     fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
         // `SimpleHotWaterStorage.__init__` reads the configuration, builds the constants and the state, then declares

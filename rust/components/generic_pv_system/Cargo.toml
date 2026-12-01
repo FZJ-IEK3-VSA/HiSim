@@ -10,6 +10,7 @@ name = "hisim_pv_system"
 
 [dependencies]
 hisim-component = { path = "../../component" }
+hisim-postprocessing = { path = "../../postprocessing" }
 # The producer's key, the DTO's canonical JSON and the reader of the three prepared series (D19).
 hisim-cache = { path = "../../caching" }
 # float_roundtrip: parse every hand-over float exactly; the feature unifies into hisim-component when this wheel is built alone.

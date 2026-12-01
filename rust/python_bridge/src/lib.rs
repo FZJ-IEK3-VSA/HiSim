@@ -3,7 +3,8 @@
 //!
 //! The module holds one class, `Twin`, with the contract of `hisim.rust_engine.twins`: `Twin(handover_json)`,
 //! `simulate(timestep, inputs, force_convergence) -> list[float | None]`, `save_state()`, `restore_state()`,
-//! `get_state() -> dict` and `set_state(dict)`. A [`hisim_component::Refusal`] becomes a Python `ValueError` whose message
+//! `get_state() -> dict` and `set_state(dict)`, and the post-processing methods `component_kpi_entries`, `get_cost_opex`
+//! and the static `capital_cost_data`, whose results go to Python as JSON text (bead 4fhq.37.2). A [`hisim_component::Refusal`] becomes a Python `ValueError` whose message
 //! starts with the Python exception class's name and a colon. Only the `python/` crates beside each component depend on this
 //! one, so a twin's own crate cannot call into Python.
 
@@ -14,6 +15,8 @@ use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyString};
 
 #[doc(hidden)]
 pub use hisim_component;
+#[doc(hidden)]
+pub use hisim_postprocessing;
 #[doc(hidden)]
 pub use pyo3;
 
@@ -44,6 +47,112 @@ pub fn declare_json<T: hisim_component::Component>(config_json: &str, parameters
     })?;
     let declaration = T::declare(&config, &parameters).map_err(to_py_error)?;
     serde_json::to_string(&declaration).map_err(|error| PyValueError::new_err(format!("ValueError: {error}")))
+}
+
+/// What a twin keeps of its hand-over for its post-processing methods: its runtime name, its realized configuration
+/// and the run's simulation parameters, which a whole component's hand-over carries.
+#[derive(Debug, Clone)]
+pub struct TwinIdentity {
+    /// `component_name`.
+    pub component_name: String,
+    /// The realized configuration.
+    pub config: hisim_component::Fields,
+    /// The simulation parameters; `None` in a hand-over that is not a whole component's.
+    pub simulation_parameters: Option<hisim_component::SimulationParameters>,
+}
+
+impl TwinIdentity {
+    /// The identity a hand-over gives.
+    #[must_use]
+    pub fn of(handover: &hisim_component::Handover) -> Self {
+        Self {
+            component_name: handover.component_name.clone(),
+            config: handover.config.clone(),
+            simulation_parameters: handover.simulation_parameters.clone(),
+        }
+    }
+
+    /// The simulation parameters.
+    ///
+    /// # Errors
+    /// A `ValueError` for a hand-over that is not a whole component's.
+    fn simulation_parameters(&self) -> PyResult<&hisim_component::SimulationParameters> {
+        self.simulation_parameters.as_ref().ok_or_else(|| {
+            PyValueError::new_err(format!(
+                "ValueError: the hand-over of {} carries no simulation parameters; only a whole component reports \
+                 KPIs.",
+                self.component_name
+            ))
+        })
+    }
+
+    /// The run's results from the oracle's JSON text of `all_outputs` and its column-major float64 block.
+    ///
+    /// # Errors
+    /// A `ValueError` for unreadable outputs or a block that does not hold `timesteps` values per output.
+    pub fn results(
+        &self,
+        outputs_json: &str,
+        columns: &[u8],
+        timesteps: usize,
+    ) -> PyResult<hisim_postprocessing::Results> {
+        let outputs: Vec<hisim_postprocessing::OutputColumn> = serde_json::from_str(outputs_json)
+            .map_err(|error| PyValueError::new_err(format!("ValueError: the outputs are not readable: {error}")))?;
+        let seconds_per_timestep = self.simulation_parameters()?.seconds_per_timestep;
+        hisim_postprocessing::Results::from_column_major_bytes(outputs, columns, timesteps, seconds_per_timestep)
+            .map_err(to_py_error)
+    }
+
+    /// `Component.component_kpi_entries` of the twin over the run's results, as the JSON list of `KpiEntry.to_dict`.
+    ///
+    /// # Errors
+    /// A `ValueError` naming the refusal's Python class for unreadable input or the component's refusal.
+    pub fn component_kpi_entries_json<T: hisim_postprocessing::ComponentKpis>(
+        &self,
+        component: &T,
+        source_json: &str,
+        results: &hisim_postprocessing::Results,
+    ) -> PyResult<String> {
+        let source: hisim_postprocessing::KpiSource = serde_json::from_str(source_json)
+            .map_err(|error| PyValueError::new_err(format!("ValueError: the KPI source is not readable: {error}")))?;
+        let run = hisim_postprocessing::ComponentRun::new(
+            &self.component_name,
+            &self.config,
+            self.simulation_parameters()?,
+            results,
+        );
+        let entries = hisim_postprocessing::component_kpi_entries(component, &run, &source).map_err(to_py_error)?;
+        serde_json::to_string(&entries).map_err(|error| PyValueError::new_err(format!("ValueError: {error}")))
+    }
+
+    /// `Component.get_cost_opex` of the twin over the run's results, as the JSON of `dataclasses.asdict`.
+    ///
+    /// # Errors
+    /// A `ValueError` naming the refusal's Python class for the component's refusal.
+    pub fn cost_opex_json<T: hisim_postprocessing::ComponentKpis>(
+        &self,
+        component: &T,
+        results: &hisim_postprocessing::Results,
+    ) -> PyResult<String> {
+        let run = hisim_postprocessing::ComponentRun::new(
+            &self.component_name,
+            &self.config,
+            self.simulation_parameters()?,
+            results,
+        );
+        let opex = component.get_cost_opex(&run).map_err(to_py_error)?;
+        serde_json::to_string(&opex).map_err(|error| PyValueError::new_err(format!("ValueError: {error}")))
+    }
+
+    /// `Component.capital_cost_data` of the twin type over its own configuration and parameters, as `asdict` JSON.
+    ///
+    /// # Errors
+    /// A `ValueError` naming the refusal's Python class for the component's refusal.
+    pub fn capital_cost_data_json<T: hisim_postprocessing::ComponentKpis>(&self) -> PyResult<String> {
+        let capex = hisim_postprocessing::capital_cost_data::<T>(&self.config, self.simulation_parameters()?)
+            .map_err(to_py_error)?;
+        serde_json::to_string(&capex).map_err(|error| PyValueError::new_err(format!("ValueError: {error}")))
+    }
 }
 
 /// `Declaration::feeds_from` over JSON texts: the default feeds a target declares from one participant.
@@ -119,6 +228,8 @@ macro_rules! python_twin {
             twin: $twin,
             /// The outputs of the last call, reused so that a call allocates nothing.
             outputs: hisim_component_glue::Outputs,
+            /// What the post-processing methods read of the hand-over.
+            identity: hisim_python_bridge_glue::TwinIdentity,
         }
 
         #[pymethods]
@@ -130,7 +241,11 @@ macro_rules! python_twin {
                     .map_err(hisim_python_bridge_glue::to_py_error)?;
                 let twin = <$twin as hisim_component_glue::Component>::from_handover(&handover)
                     .map_err(hisim_python_bridge_glue::to_py_error)?;
-                Ok(Self { twin, outputs: hisim_component_glue::Outputs::new(handover.output_names.len()) })
+                Ok(Self {
+                    twin,
+                    outputs: hisim_component_glue::Outputs::new(handover.output_names.len()),
+                    identity: hisim_python_bridge_glue::TwinIdentity::of(&handover),
+                })
             }
 
             /// `Component::declare`: what the component declares, from its realized configuration and the simulation
@@ -180,6 +295,31 @@ macro_rules! python_twin {
                 hisim_python_bridge_glue::published_json(<$twin as hisim_component_glue::Component>::published(
                     &self.twin,
                 ))
+            }
+
+            /// `component_kpi_entries`: the twin's KPI entries over the run's results (`all_outputs` as JSON, the
+            /// results frame as one column-major float64 block), stamped with the component's `KpiSource` JSON.
+            fn component_kpi_entries(
+                &self,
+                source_json: &str,
+                outputs_json: &str,
+                columns: &[u8],
+                timesteps: usize,
+            ) -> PyResult<String> {
+                let results = self.identity.results(outputs_json, columns, timesteps)?;
+                self.identity.component_kpi_entries_json(&self.twin, source_json, &results)
+            }
+
+            /// `get_cost_opex`: the twin's operational costs over the run's results, as `asdict` JSON.
+            fn get_cost_opex(&self, outputs_json: &str, columns: &[u8], timesteps: usize) -> PyResult<String> {
+                let results = self.identity.results(outputs_json, columns, timesteps)?;
+                self.identity.cost_opex_json(&self.twin, &results)
+            }
+
+            /// `capital_cost_data`: the twin's capital costs from its own configuration and parameters, as `asdict`
+            /// JSON.
+            fn capital_cost_data(&self) -> PyResult<String> {
+                self.identity.capital_cost_data_json::<$twin>()
             }
 
             /// Set the state from a snapshot's dotted paths; paths and values the twin does not model are ignored.

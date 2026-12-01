@@ -10,6 +10,7 @@ name = "hisim_building"
 
 [dependencies]
 hisim-component = { path = "../../component" }
+hisim-postprocessing = { path = "../../postprocessing" }
 hisim-cache = { path = "../../caching" }
 # The hand-over writes Python's repr(float) as JSON. serde_json's default fast parser can round a long decimal to
 # the neighbouring float (201.81934079999994 -> 201.8193407999999); float_roundtrip parses it exactly as Python does.

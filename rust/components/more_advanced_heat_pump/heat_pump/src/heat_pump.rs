@@ -180,6 +180,10 @@ const MAXIMUM_STANDARDIZED_SCOP: f64 = 10.0;
 /// The hplib groups whose machine has a source circuit of its own (brine or water), which publishes its outputs.
 pub(crate) const GROUPS_WITH_PRIMARY_CIRCUIT: [i64; 4] = [2, 3, 5, 6];
 
+/// The post-processing methods, `Component`'s refusing defaults until the twin ports its class's own (bead
+/// 4fhq.37.3).
+impl hisim_postprocessing::ComponentKpis for HeatPumpTwin {}
+
 impl Component for HeatPumpTwin {
     fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
         let config = Config::from_fields(&handover.config)?;

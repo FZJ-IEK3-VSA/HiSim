@@ -414,6 +414,10 @@ struct PublishedValues {
     thermal_mass_stored_energy_increase_in_watt_hour: f64,
 }
 
+/// The post-processing methods, `Component`'s refusing defaults until the twin ports its class's own (bead
+/// 4fhq.37.3).
+impl hisim_postprocessing::ComponentKpis for BuildingTwin {}
+
 impl Component for BuildingTwin {
     /// Build the whole building from its configuration, the run's parameters, its ports and the weather's digest.
     ///

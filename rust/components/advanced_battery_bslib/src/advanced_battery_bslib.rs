@@ -298,6 +298,10 @@ impl BatteryTwin {
     fn i_prepare_simulation(&self) {}
 }
 
+/// The post-processing methods, `Component`'s refusing defaults until the twin ports its class's own (bead
+/// 4fhq.37.3).
+impl hisim_postprocessing::ComponentKpis for BatteryTwin {}
+
 impl Component for BatteryTwin {
     /// `Battery.__init__` and `i_prepare_simulation`: build the component from its configuration, the run's
     /// simulation parameters and its ports.

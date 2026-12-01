@@ -811,6 +811,10 @@ pub struct GenericBoilerControllerTwin {
     pub(crate) state: ExplicitStateController<GenericBoilerControllerState>,
 }
 
+/// The post-processing methods, `Component`'s refusing defaults until the twin ports its class's own (bead
+/// 4fhq.37.3).
+impl hisim_postprocessing::ComponentKpis for GenericBoilerControllerTwin {}
+
 impl Component for GenericBoilerControllerTwin {
     /// Build from the component's interface alone, then set both state references to `initial_state`.
     ///

@@ -10,6 +10,7 @@ name = "hisim_weather"
 
 [dependencies]
 hisim-component = { path = "../../component" }
+hisim-postprocessing = { path = "../../postprocessing" }
 # The producer's key, the canonical JSON of its DTO, the cache CSV and the window's offset (D19).
 hisim-cache = { path = "../../caching" }
 # float_roundtrip: parse every hand-over float exactly; the feature unifies into hisim-component when this wheel is built alone.

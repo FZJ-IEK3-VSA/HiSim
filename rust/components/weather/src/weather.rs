@@ -403,6 +403,11 @@ impl WeatherTwin {
     }
 }
 
+/// `Weather.MODELS_NO_DEVICE`: it stands for no device, so it reports no KPIs and costs nothing.
+impl hisim_postprocessing::ComponentKpis for WeatherTwin {
+    const MODELS_NO_DEVICE: bool = true;
+}
+
 impl Component for WeatherTwin {
     /// Build the whole weather from its configuration, the run's parameters and its ports.
     ///

@@ -529,6 +529,10 @@ pub struct DhwStorageTwin {
     surrounding_temperature_input: InputPort,
 }
 
+/// The post-processing methods, `Component`'s refusing defaults until the twin ports its class's own (bead
+/// 4fhq.37.3).
+impl hisim_postprocessing::ComponentKpis for DhwStorageTwin {}
+
 impl Component for DhwStorageTwin {
     fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
         let config = SimpleDHWStorageConfig::from_fields(&handover.config)?;

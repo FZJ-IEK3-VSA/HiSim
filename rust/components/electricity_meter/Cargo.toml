@@ -10,6 +10,7 @@ name = "hisim_electricity_meter"
 
 [dependencies]
 hisim-component = { path = "../../component" }
+hisim-postprocessing = { path = "../../postprocessing" }
 # float_roundtrip: parse every hand-over float exactly; the feature unifies into hisim-component when this wheel is built alone.
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
 

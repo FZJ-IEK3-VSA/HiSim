@@ -350,6 +350,10 @@ pub struct HeatPumpControllerDhwTwin {
     state: ExplicitStateController<HeatPumpDhwControllerState>,
 }
 
+/// The post-processing methods, `Component`'s refusing defaults until the twin ports its class's own (bead
+/// 4fhq.37.3).
+impl hisim_postprocessing::ComponentKpis for HeatPumpControllerDhwTwin {}
+
 impl Component for HeatPumpControllerDhwTwin {
     fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
         let controller = HeatPumpDhwController::from_handover(handover)?;

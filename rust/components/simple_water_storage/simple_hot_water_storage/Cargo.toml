@@ -10,6 +10,7 @@ name = "hisim_hot_water_storage"
 
 [dependencies]
 hisim-component = { path = "../../../component" }
+hisim-postprocessing = { path = "../../../postprocessing" }
 hisim-hydronics = { path = "../../../hydronics" }
 # The hand-over writes Python's float repr; serde_json's default parser can round a 17-digit value one ULP away
 # (248793.59999999998 became 248793.6). Cargo unifies the feature for hisim-component's parsing of the same JSON.

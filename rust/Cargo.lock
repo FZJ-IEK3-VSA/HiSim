@@ -172,6 +172,7 @@ name = "hisim-battery"
 version = "0.1.0"
 dependencies = [
  "hisim-component",
+ "hisim-postprocessing",
  "serde_json",
 ]
 
@@ -181,6 +182,7 @@ version = "0.1.0"
 dependencies = [
  "hisim-cache",
  "hisim-component",
+ "hisim-postprocessing",
  "serde_json",
 ]
 
@@ -208,6 +210,7 @@ version = "0.1.0"
 dependencies = [
  "hisim-component",
  "hisim-hydronics",
+ "hisim-postprocessing",
  "serde_json",
 ]
 
@@ -217,6 +220,7 @@ version = "0.1.0"
 dependencies = [
  "hisim-component",
  "hisim-hydronics",
+ "hisim-postprocessing",
  "serde_json",
 ]
 
@@ -225,6 +229,7 @@ name = "hisim-district-heating-controller"
 version = "0.1.0"
 dependencies = [
  "hisim-component",
+ "hisim-postprocessing",
  "serde_json",
 ]
 
@@ -234,6 +239,7 @@ version = "0.1.0"
 dependencies = [
  "hisim-component",
  "hisim-hydronics",
+ "hisim-postprocessing",
  "serde_json",
 ]
 
@@ -242,6 +248,7 @@ name = "hisim-electric-heating-controller"
 version = "0.1.0"
 dependencies = [
  "hisim-component",
+ "hisim-postprocessing",
  "serde_json",
 ]
 
@@ -250,6 +257,7 @@ name = "hisim-electricity-meter"
 version = "0.1.0"
 dependencies = [
  "hisim-component",
+ "hisim-postprocessing",
  "serde_json",
 ]
 
@@ -258,6 +266,7 @@ name = "hisim-ems"
 version = "0.1.0"
 dependencies = [
  "hisim-component",
+ "hisim-postprocessing",
  "serde_json",
 ]
 
@@ -300,6 +309,7 @@ name = "hisim-fuel-meter"
 version = "0.1.0"
 dependencies = [
  "hisim-component",
+ "hisim-postprocessing",
  "serde_json",
 ]
 
@@ -308,6 +318,7 @@ name = "hisim-gas-meter"
 version = "0.1.0"
 dependencies = [
  "hisim-component",
+ "hisim-postprocessing",
  "serde_json",
 ]
 
@@ -317,6 +328,7 @@ version = "0.1.0"
 dependencies = [
  "hisim-component",
  "hisim-hydronics",
+ "hisim-postprocessing",
  "serde_json",
 ]
 
@@ -325,6 +337,7 @@ name = "hisim-generic-boiler-controller"
 version = "0.1.0"
 dependencies = [
  "hisim-component",
+ "hisim-postprocessing",
  "serde_json",
 ]
 
@@ -334,6 +347,7 @@ version = "0.1.0"
 dependencies = [
  "hisim-component",
  "hisim-hydronics",
+ "hisim-postprocessing",
  "serde_json",
 ]
 
@@ -342,6 +356,7 @@ name = "hisim-heat-distribution-controller"
 version = "0.1.0"
 dependencies = [
  "hisim-component",
+ "hisim-postprocessing",
  "serde_json",
 ]
 
@@ -351,6 +366,7 @@ version = "0.1.0"
 dependencies = [
  "hisim-component",
  "hisim-hydronics",
+ "hisim-postprocessing",
  "serde_json",
 ]
 
@@ -359,6 +375,7 @@ name = "hisim-heat-pump-controller-dhw"
 version = "0.1.0"
 dependencies = [
  "hisim-component",
+ "hisim-postprocessing",
  "serde_json",
 ]
 
@@ -367,6 +384,7 @@ name = "hisim-heat-pump-controller-sh"
 version = "0.1.0"
 dependencies = [
  "hisim-component",
+ "hisim-postprocessing",
  "serde_json",
 ]
 
@@ -375,6 +393,7 @@ name = "hisim-heating-curve"
 version = "0.1.0"
 dependencies = [
  "hisim-component",
+ "hisim-postprocessing",
  "serde_json",
 ]
 
@@ -384,6 +403,7 @@ version = "0.1.0"
 dependencies = [
  "hisim-component",
  "hisim-hydronics",
+ "hisim-postprocessing",
  "serde_json",
 ]
 
@@ -409,6 +429,7 @@ version = "0.1.0"
 dependencies = [
  "hisim-cache",
  "hisim-component",
+ "hisim-postprocessing",
  "serde_json",
  "sha2",
 ]
@@ -418,6 +439,7 @@ name = "hisim-python-bridge"
 version = "0.1.0"
 dependencies = [
  "hisim-component",
+ "hisim-postprocessing",
  "pyo3",
  "serde_json",
 ]
@@ -702,6 +724,7 @@ version = "0.1.0"
 dependencies = [
  "hisim-component",
  "hisim-hydronics",
+ "hisim-postprocessing",
  "serde_json",
 ]
 
@@ -710,6 +733,7 @@ name = "hisim-solar-thermal-system-controller"
 version = "0.1.0"
 dependencies = [
  "hisim-component",
+ "hisim-postprocessing",
  "serde_json",
 ]
 
@@ -719,6 +743,7 @@ version = "0.1.0"
 dependencies = [
  "hisim-cache",
  "hisim-component",
+ "hisim-postprocessing",
  "serde",
  "serde_json",
 ]
@@ -729,6 +754,7 @@ version = "0.1.0"
 dependencies = [
  "hisim-cache",
  "hisim-component",
+ "hisim-postprocessing",
  "serde_json",
  "sha2",
 ]

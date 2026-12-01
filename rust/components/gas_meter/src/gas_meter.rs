@@ -262,6 +262,10 @@ impl GasMeterTwin {
     fn i_prepare_simulation(&self) {}
 }
 
+/// The post-processing methods, `Component`'s refusing defaults until the twin ports its class's own (bead
+/// 4fhq.37.3).
+impl hisim_postprocessing::ComponentKpis for GasMeterTwin {}
+
 impl Component for GasMeterTwin {
     fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
         let parameters = handover.parameters()?;

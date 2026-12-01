@@ -518,6 +518,10 @@ pub struct HeatDistributionTwin {
     part_load_command: PartLoadCommand,
 }
 
+/// The post-processing methods, `Component`'s refusing defaults until the twin ports its class's own (bead
+/// 4fhq.37.3).
+impl hisim_postprocessing::ComponentKpis for HeatDistributionTwin {}
+
 impl Component for HeatDistributionTwin {
     fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
         let parameters = handover.parameters()?;

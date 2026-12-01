@@ -13,21 +13,26 @@
 //! - [`building`]: `hisim/components/building/building.py`, `build()`, `get_building_params`, `get_conductances`,
 //!   `get_windows`, the solar-gains lookup and every equation of the Crank-Nicolson solve and the theoretical demand;
 //! - [`config`]: `hisim/components/building/config.py`, the realized `BuildingConfig`'s fields;
+//! - [`declaration`]: `Building.__init__`'s ports, static default connections, channel and feed rule;
 //! - [`information`]: `hisim/components/building/information.py`, `BuildingInformation` and its derivation pipeline;
+//! - [`loadtypes`]: `hisim/loadtypes.py` and `hisim/energy_port.py`, the member names of what `__init__` declares;
 //! - [`solar_gains`]: `hisim/components/building/solar_gains.py`, the producer's DTO and window geometry;
 //! - [`caching`]: `hisim/caching/keys.py`, `client.py` and `local.py`, the key and the validated cache entry;
 //! - [`dynamic_component`]: `hisim/dynamic_component.py`, the device-heat channel's inputs in summation order;
 //! - [`ports`]: the input and output names of `Building.__init__`.
 //!
-//! The producer of the solar gains, the costs, the KPIs, the default connections and the reports stay Python's.
+//! The producer of the solar gains, the costs, the KPIs and the reports stay Python's. The ports and default
+//! connections come from the configuration alone ([`declaration`]), while the wiring grows the channel's inputs.
 //! Python is the master: every expression of the step keeps Python's order of operations and its `max` semantics
 //! ([`hisim_component::numbers`]), so the same inputs give the same bits.
 
 pub mod building;
 pub mod caching;
 pub mod config;
+pub mod declaration;
 pub mod dynamic_component;
 pub mod information;
+pub mod loadtypes;
 pub mod ports;
 pub mod solar_gains;
 

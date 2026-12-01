@@ -8,27 +8,60 @@
 
 use hisim_component::{DynamicInput, DynamicPorts, Handover, InputPort, Refusal};
 
+use crate::loadtypes::{DispatchRule, EnergyBalanceCarrier, EnergyPortSpec, EnergyRole, LoadTypes, Units};
+
 /// `Building.DEVICE_HEAT_CHANNEL`: the stable key of the heat devices' channel.
 pub const DEVICE_HEAT_CHANNEL: &str = "device_heat";
 /// `InandOutputType.HEAT_TO_BUILDING`, spelled as a wiring tag.
 pub const DEVICE_HEAT_TAG: &str = "InandOutputType.HEAT_TO_BUILDING";
 
-/// `DynamicConnectionChannel`: one entry of an aggregator's declared vocabulary of flows.
+/// `DynamicConnectionChannel`: one entry of an aggregator's declared vocabulary of flows, as `Building.CHANNELS`
+/// states it: what a feed is, what an input of it carries, and whether the aggregator sends anything back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DynamicConnectionChannel {
     /// The stable key `get_channel_inputs` looks the channel up by.
     pub key: &'static str,
     /// The tags an input must all carry to belong to the channel.
     pub tags: &'static [&'static str],
-    /// The channel's `LoadTypes` member name.
-    pub load_type: &'static str,
-    /// The channel's `Units` member name.
-    pub unit: &'static str,
+    /// The channel's `LoadTypes` member.
+    pub load_type: LoadTypes,
+    /// The channel's `Units` member.
+    pub unit: Units,
+    /// Whether the channel's participants receive a dispatch signal.
+    pub dispatch: DispatchRule,
+    /// The tags a dispatch signal of the channel carries.
+    pub dispatch_tags: &'static [&'static str],
+    /// The energy port every input the channel grows carries.
+    pub energy_port: Option<EnergyPortSpec>,
 }
 
-/// `Building.CHANNELS`: the one flow the building grows inputs for.
-pub const CHANNELS: [DynamicConnectionChannel; 1] =
-    [DynamicConnectionChannel { key: DEVICE_HEAT_CHANNEL, tags: &[DEVICE_HEAT_TAG], load_type: "ANY", unit: "WATT" }];
+/// `Building.CHANNELS`: the one flow the building grows inputs for; it reads heat and sends nothing back.
+pub const CHANNELS: [DynamicConnectionChannel; 1] = [DynamicConnectionChannel {
+    key: DEVICE_HEAT_CHANNEL,
+    tags: &[DEVICE_HEAT_TAG],
+    load_type: LoadTypes::Any,
+    unit: Units::Watt,
+    dispatch: DispatchRule::Forbidden,
+    dispatch_tags: &[],
+    energy_port: Some(EnergyPortSpec::new(EnergyRole::Consumption, EnergyBalanceCarrier::RoomHeat, None)),
+}];
+
+/// `sorted(channel.tags, key=lambda tag: tag.name)`, as a declaration writes a channel's tags.
+pub fn channel_tag_names(channel: &DynamicConnectionChannel) -> Vec<String> {
+    sorted_tag_names(channel.tags)
+}
+
+/// `sorted(channel.dispatch_tags, key=lambda tag: tag.name)`, as `channel_entry` writes them.
+pub fn dispatch_tag_names(channel: &DynamicConnectionChannel) -> Vec<String> {
+    sorted_tag_names(channel.dispatch_tags)
+}
+
+/// Wiring tags sorted by their Python enum member name, the part after `"<enum class>."`.
+fn sorted_tag_names(tags: &[&'static str]) -> Vec<String> {
+    let mut sorted = tags.to_vec();
+    sorted.sort_by(|left, right| python_tag_name(left).cmp(python_tag_name(right)));
+    sorted.into_iter().map(str::to_string).collect()
+}
 
 /// `tags_search_and_compare`: whether an input carries every tag a lookup searches for.
 pub fn tags_search_and_compare(tags_to_search: &[&str], input: &DynamicInput) -> bool {

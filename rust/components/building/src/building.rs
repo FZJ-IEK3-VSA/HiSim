@@ -13,7 +13,8 @@
 use hisim_component::numbers::{py_float_repr, py_max};
 use hisim_component::state::StateField;
 use hisim_component::{
-    Component, Handover, InputPort, Memento, Outputs, Refusal, SimulationParameters, StateRecord, StateValue, Step,
+    Component, Declaration, Fields, Handover, InputPort, Memento, Outputs, Refusal, SimulationParameters, StateRecord,
+    StateValue, Step,
 };
 
 use crate::caching::{lookup_producer, CacheKey};
@@ -465,6 +466,27 @@ impl Component for BuildingTwin {
             inputs: BuildingInputs::bind(handover)?,
             outputs: BuildingOutputs::bind(handover)?,
         })
+    }
+
+    /// `Building.__init__` from its realized configuration and the run's parameters: check everything Python's
+    /// constructor checks before it creates a port, then declare the ports, connections, channel and feed rule. The
+    /// envelope, the cellar's factor and `build()` can refuse a configuration; no prepared data or wired port is read.
+    ///
+    /// # Errors
+    /// The `ValueError` of `BuildingConfig.__post_init__`, the `IndexError`, `KeyError`, `ValueError`,
+    /// `ZeroReferenceWindowAreaError` and `UnboundLocalError` of `BuildingInformation` and `build()`, and the
+    /// `ValueError` of the cellar's adjustment factor, each with Python's exception class.
+    fn declare(config: &Fields, parameters: &SimulationParameters) -> Result<Declaration, Refusal> {
+        let building_config = BuildingConfig::from_fields(config)?;
+        let information = BuildingInformation::from_config(&building_config, parameters)?;
+        let initial_temperature = building_config.initial_internal_temperature_in_celsius;
+        Self::unheated_cellar_temperature_in_celsius(&CellarTemperatures {
+            indoor_air_temperature_in_celsius: initial_temperature,
+            outside_temperature_in_celsius: initial_temperature,
+            floor_adjustment_factor: information.floor_adjustment_factor,
+        })?;
+        build(&information)?;
+        crate::declaration::declaration()
     }
 
     fn simulate(&mut self, step: Step, inputs: &[f64], outputs: &mut Outputs) -> Result<(), Refusal> {

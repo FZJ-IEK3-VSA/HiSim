@@ -7,10 +7,12 @@
 //! uses a fresh temporary directory and runs only when the build embedded a producer manifest; the digests themselves
 //! are the harness's, which computes Python's and the component's side by side.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use hisim_component::{Component, Handover, Outputs, SimulationParameters, StateRecord, StateValue, Step};
+use hisim_component::declaration::{Declaration, DeclaredOutput, FeedRule, MONITORED_ONLY_WEIGHT};
+use hisim_component::{Component, Handover, Outputs, Refusal, SimulationParameters, StateRecord, StateValue, Step};
 use serde_json::{json, Value};
 
 use crate::building::{
@@ -19,8 +21,17 @@ use crate::building::{
 };
 use crate::caching::{describes, entry_filename, hash_in_filename, metadata_filepath, CacheKey};
 use crate::config::BuildingConfig;
+use crate::declaration::{
+    ELECTRIC_HEATING_CLASS, EMS_CLASS, HEAT_DELIVERED_IN_WATT, HEAT_DISTRIBUTION_CLASS, HEAT_DRAWN_FOR_COOLING_IN_WATT,
+    THERMAL_OUTPUT_SH_POWER, UTSP_CLASS, WEATHER_CLASS,
+};
 use crate::dynamic_component::{get_channel, get_channel_inputs, DEVICE_HEAT_CHANNEL, DEVICE_HEAT_TAG};
 use crate::information::{BuildingInformation, HousingTable, HOUSING_RELATIVE_PATH, WINDOWS_DIRECTIONS};
+use crate::loadtypes::{
+    EnergyBalanceCarrier, EnergyPortSpec, EnergyRole, LoadTypes, Units, HEAT_RELEASED_INTO_THE_HEATED_ZONE,
+    ROOM_HEAT_LOSS_PORT, SOLAR_GAIN_PORT, STORED_ROOM_HEAT_PORT,
+};
+use crate::ports;
 use crate::solar_gains::{
     SolarGainsInputs, WindowGeometry, ARTIFACT_KIND, KEY_MATERIAL_FIELDS, PAYLOAD_FIELDS, SERIES_COLUMN,
 };
@@ -540,4 +551,218 @@ fn a_validated_entry_feeds_the_step_and_the_state_keeps_its_kinds() {
     twin.set_state("state.indoor_air_temperature_in_celsius", &StateValue::Float(30.0)).expect("a float");
     twin.restore_state();
     assert_eq!(state_value(&twin, "state.indoor_air_temperature_in_celsius"), Some(StateValue::Float(19.5)));
+}
+
+/// Declare a building from the realized configuration and parameters of one hand-over, without any prepared data.
+fn declaration_of(handover: &Value) -> Result<Declaration, Refusal> {
+    let parsed = parse(handover);
+    let parameters = parsed.parameters().expect("simulation parameters");
+    BuildingTwin::declare(&parsed.config, parameters)
+}
+
+/// The outputs a source class's Python constants name, as far as the building's default connections read them.
+fn source_output_names(class_name: &str) -> &'static [&'static str] {
+    match class_name {
+        WEATHER_CLASS => &[
+            ports::ALTITUDE,
+            ports::AZIMUTH,
+            ports::APPARENT_ZENITH,
+            ports::DIRECT_NORMAL_IRRADIANCE,
+            ports::DIRECT_NORMAL_IRRADIANCE_EXTRA,
+            ports::DIFFUSE_HORIZONTAL_IRRADIANCE,
+            ports::GLOBAL_HORIZONTAL_IRRADIANCE,
+            ports::TEMPERATURE_OUTSIDE,
+        ],
+        UTSP_CLASS => &[ports::HEATING_BY_RESIDENTS, ports::HEATING_BY_DEVICES],
+        HEAT_DISTRIBUTION_CLASS => {
+            &[ports::THERMAL_POWER_DELIVERED, HEAT_DELIVERED_IN_WATT, HEAT_DRAWN_FOR_COOLING_IN_WATT]
+        }
+        ELECTRIC_HEATING_CLASS => &[THERMAL_OUTPUT_SH_POWER],
+        EMS_CLASS => &[ports::BUILDING_TEMPERATURE_MODIFIER_IN_KELVIN],
+        _ => &[],
+    }
+}
+
+/// One output of another component, with the port its quantity declares.
+fn source_output(field_name: &str, energy_port: Option<EnergyPortSpec>) -> DeclaredOutput {
+    DeclaredOutput {
+        field_name: field_name.to_string(),
+        load_type: LoadTypes::Heating.member_name().to_string(),
+        unit: Units::Watt.member_name().to_string(),
+        unit_value: Units::Watt.value().to_string(),
+        source_component_class: None,
+        energy_port: energy_port.map(EnergyPortSpec::declaration),
+        component_types: Vec::new(),
+    }
+}
+
+/// A participant's declaration, with nothing a building's feed rule reads besides its outputs and class name.
+fn source_declaration(class_name: &str, outputs: Vec<DeclaredOutput>) -> Declaration {
+    Declaration {
+        class_name: class_name.to_string(),
+        full_class_name: format!("hisim.components.{class_name}"),
+        kind: "PhysicsComponent".to_string(),
+        inputs: Vec::new(),
+        outputs,
+        default_connections: BTreeMap::new(),
+        default_feeds: BTreeMap::new(),
+        feed_rule: FeedRule::ByClass,
+        aggregator: false,
+        channels: Vec::new(),
+        published_signals: Vec::new(),
+        carrier_check: None,
+    }
+}
+
+/// A configuration's flags and envelope pick no named ports: two buildings of different flags declare the same, and
+/// the declaration needs neither the solar-gain cache nor a wired dynamic input.
+#[test]
+fn no_configuration_flag_changes_a_named_port() {
+    let handover = base_handover();
+    let declaration = declaration_of(&handover).expect("a declaration without prepared data");
+    let mut changed = handover.clone();
+    let windows = handover["config"]["enable_opening_windows"].as_bool().expect("a flag");
+    changed["config"]["enable_opening_windows"] = json!(!windows);
+    changed["config"]["technical_room_location"] = json!("heated_zone");
+    changed["config"]["building_heat_capacity_class"] = json!("heavy");
+    assert_eq!(declaration_of(&changed).expect("another declaration"), declaration);
+}
+
+/// The sun's gain, the four losses of the heated zone and its stored heat carry the ports their quantities are; every
+/// other output declares none, and no postprocessing flag names a `ComponentType`.
+#[test]
+fn every_output_carries_the_port_its_quantity_is() {
+    let declaration = declaration_of(&base_handover()).expect("a declaration");
+    let mut solar = 0;
+    let mut losses = 0;
+    let mut stored = 0;
+    for output in &declaration.outputs {
+        let expected = match output.field_name.as_str() {
+            ports::SOLAR_GAIN_THROUGH_WINDOWS => {
+                solar += 1;
+                Some(SOLAR_GAIN_PORT.declaration())
+            }
+            ports::VENTILATION_LOSS_IN_WATT
+            | ports::TRANSMISSION_LOSS_WINDOWS_AND_DOORS_IN_WATT
+            | ports::TRANSMISSION_LOSS_OPAQUE_IN_WATT
+            | ports::GAINS_LOST_THROUGH_WINDOWS_IN_WATT => {
+                losses += 1;
+                Some(ROOM_HEAT_LOSS_PORT.declaration())
+            }
+            ports::THERMAL_MASS_STORED_ENERGY_INCREASE_IN_WATT_HOUR => {
+                stored += 1;
+                Some(STORED_ROOM_HEAT_PORT.declaration())
+            }
+            _ => None,
+        };
+        assert_eq!(output.energy_port, expected, "the port of {}", output.field_name);
+        assert!(output.component_types.is_empty(), "a component type on {}", output.field_name);
+    }
+    assert_eq!((solar, losses, stored), (1, 4, 1), "every energy-port output was checked");
+}
+
+/// Every default connection names an output the source class declares and an input the building declares.
+#[test]
+fn every_default_connection_names_a_declared_output_and_input() {
+    let declaration = declaration_of(&base_handover()).expect("a declaration");
+    let input_names: Vec<&str> = declaration.inputs.iter().map(|input| input.field_name.as_str()).collect();
+    assert_eq!(declaration.default_connections.len(), 5, "one list per get_default_connections_from_*");
+    for (class_name, connections) in &declaration.default_connections {
+        let source_outputs = source_output_names(class_name);
+        assert!(!source_outputs.is_empty(), "an unexpected source class {class_name}");
+        for connection in connections {
+            assert!(
+                source_outputs.contains(&connection.source_output.as_str()),
+                "{class_name} declares no output {}",
+                connection.source_output
+            );
+            assert!(
+                input_names.contains(&connection.target_input.as_str()),
+                "the building declares no input {}",
+                connection.target_input
+            );
+        }
+    }
+}
+
+/// The building's rule reads another component's room-heat port once, skips an output a static connection already
+/// reads, carries the channel's port and tag, and never reads itself or a feed registered by class.
+#[test]
+fn the_feed_rule_reads_room_heat_of_other_components_only_once() {
+    let declaration = declaration_of(&base_handover()).expect("a declaration");
+    assert!(matches!(declaration.feed_rule, FeedRule::HeatReleasedIntoTheHeatedZone { .. }));
+    assert!(declaration.default_feeds.is_empty(), "the building registers no feed by class");
+    let source = source_declaration(
+        UTSP_CLASS,
+        vec![
+            source_output(ports::HEATING_BY_RESIDENTS, Some(HEAT_RELEASED_INTO_THE_HEATED_ZONE)),
+            source_output("HeatToHeatedZoneInWatt", Some(HEAT_RELEASED_INTO_THE_HEATED_ZONE)),
+            source_output("AnOrdinaryOutput", None),
+        ],
+    );
+    let feeds = declaration.feeds_from(&source, false);
+    assert_eq!(feeds.len(), 1, "the residents' heat is read by a static connection already");
+    assert_eq!(feeds[0].source_output, "HeatToHeatedZoneInWatt");
+    assert_eq!(feeds[0].tags, vec![DEVICE_HEAT_TAG.to_string()]);
+    assert_eq!(feeds[0].weight, MONITORED_ONLY_WEIGHT);
+    assert_eq!(
+        feeds[0].energy_port,
+        Some(EnergyPortSpec::new(EnergyRole::Consumption, EnergyBalanceCarrier::RoomHeat, None).declaration())
+    );
+    assert!(declaration.feeds_from(&source, true).is_empty(), "the building never reads itself");
+    assert_eq!(declaration.channels.len(), 1);
+    let channel = &declaration.channels[0];
+    assert_eq!(channel.key, DEVICE_HEAT_CHANNEL);
+    assert_eq!(channel.tags, vec![DEVICE_HEAT_TAG.to_string()]);
+    assert_eq!(channel.dispatch, "FORBIDDEN");
+    assert!(channel.dispatch_tags.is_empty());
+    assert!(declaration.published_signals.is_empty());
+    assert!(declaration.carrier_check.is_none());
+}
+
+/// A technical room outdoors and a location that names no enum member are refused as `BuildingConfig` refuses them;
+/// the latter is the shared enum reader's `ValueError`, not a spelling check of its own.
+#[test]
+fn a_refused_technical_room_location_is_refused_with_value_error() {
+    let mut outdoors = base_handover();
+    outdoors["config"]["technical_room_location"] = json!("outdoors");
+    outdoors["config"]["component_id"]["name"] = json!("it's BUI1");
+    let refusal = declaration_of(&outdoors).expect_err("an outdoors technical room");
+    assert_eq!(refusal.class_name, "ValueError", "{refusal}");
+    // The name is quoted as Python's `!r` quotes it: double quotes around a name that holds a single one.
+    assert!(
+        refusal.message.starts_with("The building \"it's BUI1\" has technical_room_location 'outdoors'"),
+        "{refusal}"
+    );
+
+    let mut unknown = base_handover();
+    unknown["config"]["technical_room_location"] = json!("cellar");
+    let refusal = declaration_of(&unknown).expect_err("an unknown location");
+    assert_eq!(refusal.class_name, "ValueError", "{refusal}");
+    assert!(refusal.message.contains("InstallationLocation"), "{refusal}");
+}
+
+/// An envelope Python cannot derive refuses with its exception class, before the declaration states any port.
+#[test]
+fn an_envelope_python_cannot_derive_is_refused_with_its_exception_class() {
+    let mut unknown_code = base_handover();
+    unknown_code["config"]["building_code"] = json!("NO.SUCH.CODE");
+    let refusal = declaration_of(&unknown_code).expect_err("an unknown TABULA code");
+    assert_eq!(refusal.class_name, "IndexError", "{refusal}");
+
+    let mut two_targets = base_handover();
+    two_targets["config"]["total_base_area_in_m2"] = json!(100.0);
+    let refusal = declaration_of(&two_targets).expect_err("two area targets");
+    assert_eq!(refusal.class_name, "ValueError", "{refusal}");
+    assert!(refusal.message.contains("Only one variable"), "{refusal}");
+}
+
+/// A missing configuration field is refused by `Fields`, naming the field rather than defaulting it.
+#[test]
+fn a_missing_configuration_field_is_refused_by_fields() {
+    let mut handover = base_handover();
+    handover["config"].as_object_mut().expect("a configuration object").remove("building_code");
+    let refusal = declaration_of(&handover).expect_err("a missing building code");
+    assert_eq!(refusal.class_name, "ValueError", "{refusal}");
+    assert!(refusal.message.contains("building_code"), "{refusal}");
 }

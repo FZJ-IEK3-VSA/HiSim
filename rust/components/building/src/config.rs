@@ -5,7 +5,9 @@
 //! `build()` and `i_simulate` need with [`Fields`], and refuses a missing or mistyped one rather than defaulting it.
 //! The cost, report and KPI fields stay Python's: no part of the step or of the solar-gains key reads them.
 
-use hisim_component::{Fields, Refusal};
+use hisim_component::{py_str_repr, Fields, Refusal};
+
+use crate::loadtypes::InstallationLocation;
 
 /// The realized configuration of `Building`.
 #[derive(Debug, Clone, PartialEq)]
@@ -55,13 +57,15 @@ pub struct BuildingConfig {
 }
 
 impl BuildingConfig {
-    /// Read the realized configuration's fields in the dataclass's order.
+    /// Read the realized configuration's fields in the dataclass's order, then check `technical_room_location` as
+    /// `BuildingConfig.__post_init__` does: the shared enum reader decodes its name or value, and outdoors is refused.
     ///
     /// # Errors
     /// A `ValueError` refusal naming the first field that is missing, is not of its declared kind or is not a number
-    /// where the pipeline multiplies with it.
+    /// where the pipeline multiplies with it; an unknown location names the `InstallationLocation` members; an
+    /// outdoors technical room is refused with Python's message.
     pub fn from_fields(fields: &Fields) -> Result<Self, Refusal> {
-        Ok(Self {
+        let config = Self {
             building_code: fields.str("building_code")?.to_string(),
             building_heat_capacity_class: fields.str("building_heat_capacity_class")?.to_string(),
             initial_internal_temperature_in_celsius: fields.f64("initial_internal_temperature_in_celsius")?,
@@ -85,7 +89,19 @@ impl BuildingConfig {
             set_cooling_temperature_in_celsius: fields.f64("set_cooling_temperature_in_celsius")?,
             enable_opening_windows: fields.bool("enable_opening_windows")?,
             heating_reference_temperature_in_celsius: fields.f64_or_nan("heating_reference_temperature_in_celsius")?,
-        })
+        };
+        let technical_room_location = fields.wire_enum::<InstallationLocation>("technical_room_location")?;
+        if technical_room_location == InstallationLocation::Outdoors {
+            let component_id = fields.fields("component_id")?;
+            let name = component_id.str("name")?;
+            return Err(Refusal::value_error(format!(
+                "The building {} has technical_room_location 'outdoors', but a technical room is under the \
+                 house's roof: pin 'heated_zone' or 'unheated_space', or name 'outdoors' on the device that stands \
+                 outside.",
+                py_str_repr(name)
+            )));
+        }
+        Ok(config)
     }
 
     /// `getattr(self.buildingconfig, name)` of one of the ten envelope fields Python's element descriptors name.

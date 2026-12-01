@@ -705,19 +705,16 @@ mod tests {
     use hisim_component::Outputs;
     use serde_json::{json, Value};
 
-    /// A recorded whole-component hand-over of this component: a January week at 900 s, behind a buffer.
+    /// The whole-component hand-over fixture: a January week at 900 s, behind a buffer.
     const EXAMPLE: &str = include_str!("../tests/handover_example.json");
 
-    /// One recorded free-convection case: its step length, floor area, previous state, room and three expected values.
-    struct FreeConvectionCase {
-        seconds_per_timestep: i64,
-        area_in_m2: f64,
-        previous: HeatDistributionSystemState,
-        residence_in_celsius: f64,
-        expected_input_in_celsius: f64,
-        expected_output_in_celsius: f64,
-        expected_power_in_watt: f64,
-    }
+    /// Water's specific heat capacity, J/(kg K): 0.5 kg/s carries 0.5 × 4180 = 2090 W/K, so 20 900 W cools it by
+    /// exactly 10 K.
+    const WATER_C: f64 = 4180.0; // source: hisim/hydronics.py, `Water.SPECIFIC_HEAT_J_PER_KG_K`
+    /// Water's density, kg/m³, the other property `build` reads for the free-convection time constant.
+    const WATER_RHO: f64 = 992.0; // source: hisim/hydronics.py, `Water.DENSITY_KG_PER_M3`
+    /// The heat capacity flow of the tests' round 0.5 kg/s circuit, W/K.
+    const HALF_KG_PER_SECOND_HEAT_CAPACITY_FLOW: f64 = 0.5 * WATER_C;
 
     /// The step constants of one circuit, as `HeatDistribution.build` derives them from `PhysicsConfig`.
     fn properties(seconds_per_timestep: i64, absolute_conditioned_floor_area_in_m2: f64) -> HeatDistributionProperties {
@@ -731,7 +728,46 @@ mod tests {
         }
     }
 
-    /// The recorded hand-over as a JSON value, for a test to change its configuration or parameters.
+    /// The free-convection decay factor `exp(-dt / tau)`, worked out from the law the method implements.
+    ///
+    /// The method forms `tau = (m c) (R / A)` with `m c = (pi/4) d_i² L rho c`, `A = pi d_o L` and
+    /// `R = h/lambda + 1/alpha`. Both `pi` and the pipe length `L = 8.8 area` cancel, so
+    /// `tau = d_i² rho c R / (4 d_o)`: the decay depends on the step length but not on the floor area.
+    fn free_convection_decay(seconds_per_timestep: i64) -> f64 {
+        let screed_thickness = 0.04; // source: the Python method's assumption 1, 40 / 1000 m
+        let screed_conductivity = 1.4; // source: the Python method's source 1, W/(m K)
+        let screed_to_air = 5.8; // source: the Python method's assumption 3, W/(m² K)
+        let inner_diameter = 0.016; // source: the Python method, IEA Annex 38 Task 44, 16 / 1000 m
+        let outer_diameter = 0.018; // source: the Python method, IEA Annex 38 Task 44, (16 + 2) / 1000 m
+        let resistance = screed_thickness / screed_conductivity + 1.0 / screed_to_air;
+        let time_constant = inner_diameter * inner_diameter * WATER_RHO * WATER_C * resistance / (4.0 * outer_diameter);
+        (-(seconds_per_timestep as f64) / time_constant).exp()
+    }
+
+    /// One heat-exchange call with the water constants the component reads, in W and °C.
+    fn exchange(demand: f64, input: f64, residence: f64, flow: f64) -> Result<HeatExchangeResult, Refusal> {
+        determine_water_temperature_output_after_heat_exchange_with_building_and_effective_thermal_power(
+            &HeatExchangeRequest {
+                water_mass_flow_in_kg_per_second: flow,
+                water_temperature_input_in_celsius: input,
+                theoretical_thermal_buiding_demand_in_watt: demand,
+                residence_temperature_in_celsius: residence,
+            },
+            &properties(900, 150.0),
+        )
+    }
+
+    /// One free-convection call with a positive pipe length, in °C and W.
+    fn free_convection(seconds: i64, area: f64, room: f64, previous: &HeatDistributionSystemState) -> CircuitStep {
+        determine_water_temperature_input_output_effective_thermal_power_without_mass_flow(
+            &NoMassFlowRequest { residence_temperature_in_celsius: room },
+            &properties(seconds, area),
+            previous,
+        )
+        .expect("a finite time constant")
+    }
+
+    /// The hand-over fixture as a JSON value, for a test to change its configuration or parameters.
     fn example_json() -> Value {
         serde_json::from_str(EXAMPLE).expect("a hand-over")
     }
@@ -767,7 +803,7 @@ mod tests {
         }
     }
 
-    /// Two floats agree bit for bit, or both are NaN, as the harness compares them.
+    /// Two floats agree bit for bit, or both are NaN: the operation-order tests need the exact bits.
     fn assert_same(got: f64, expected: f64, what: &str) {
         if expected.is_nan() || got.is_nan() {
             assert!(got.is_nan() && expected.is_nan(), "{what}: {got:?} against {expected:?}");
@@ -776,25 +812,26 @@ mod tests {
         }
     }
 
-    /// The free-convection values agree within the gate's tolerance: numpy's `exp` can differ from Rust's in the
-    /// last bit.
+    /// Two floats agree to the last few bits: an `exp` and a cancellation of `pi` and the pipe length can differ
+    /// from the method's explicit products in the last bit.
     fn assert_close(got: f64, expected: f64, what: &str) {
-        if expected.is_nan() || got.is_nan() {
-            assert!(got.is_nan() && expected.is_nan(), "{what}: {got:?} against {expected:?}");
-        } else if expected.is_infinite() {
-            assert_eq!(got, expected, "{what}: {got:?} against {expected:?}");
-        } else {
-            assert!((got - expected).abs() <= 1e-9 * expected.abs().max(1.0), "{what}: {got:?} against {expected:?}");
-        }
+        assert!((got - expected).abs() <= 1e-12 * expected.abs().max(1.0), "{what}: {got:?} against {expected:?}");
     }
 
-    /// A hand-over like the recorded one, with the configuration's position, pumping flag and cooling decision
+    /// A hand-over like the fixture, with the configuration's position, pumping flag and cooling decision
     /// changed. The flag must agree with the position, as Python's first configuration check requires.
     fn handover_with(position: &str, pumps_the_distribution_loop: bool, cooling_enabled: bool) -> Handover {
         let mut json = example_json();
         json["config"]["position_hot_water_storage_in_system"] = json!(position);
         json["config"]["pumps_the_distribution_loop"] = json!(pumps_the_distribution_loop);
         json["config"]["cooling_enabled"] = json!(cooling_enabled);
+        parse(&json)
+    }
+
+    /// A hand-over behind a buffer whose own pump moves exactly `flow` kg/s, for the part-load-ratio tests.
+    fn handover_with_design_flow(flow: f64) -> Handover {
+        let mut json = example_json();
+        json["config"]["water_mass_flow_rate_in_kg_per_second"] = json!(flow);
         parse(&json)
     }
 
@@ -833,63 +870,142 @@ mod tests {
         outputs.values()[index].expect("set in every step")
     }
 
-    /// Every branch of the heat exchange: heating with and without the clamp, cooling with and without the clamp,
-    /// either supply on the wrong side of the room, a demand of zero of either sign, and non-finite inputs. The
-    /// expected values were recorded from Python's method, bit for bit.
+    /// A positive demand cools the water by `Q / (m c)` and delivers `m c (T_in - T_out)`; a supply that is not
+    /// warmer than the room cannot heat it at all. A swapped sign, a missing subtraction or a missing zero-power
+    /// branch would fail here.
     #[test]
-    fn heat_exchange_follows_every_branch() {
-        let cases: &[(f64, f64, f64, f64, f64, f64)] = &[
-            (3000.0, 40.0, 20.0, 0.35, 37.94941900205058, 2999.9999999999977),
-            (1e6, 25.0, 20.0, 0.35, 20.0, 7315.0),
-            (3000.0, 20.0, 20.0, 0.35, 20.0, 0.0),
-            (3000.0, 16.0, 20.0, 0.35, 16.0, 0.0),
-            (-2000.0, 12.0, 20.0, 0.35, 13.367053998632946, -1999.9999999999993),
-            (-1e6, 12.0, 20.0, 0.35, 20.0, -11704.0),
-            (-2000.0, 20.0, 20.0, 0.35, 20.0, 0.0),
-            (0.0, 40.0, 20.0, 0.35, 40.0, 0.0),
-            (-0.0, 40.0, 20.0, 0.35, 40.0, 0.0),
-            (f64::INFINITY, 40.0, 20.0, 0.35, 20.0, 29260.0),
-            (f64::NEG_INFINITY, 12.0, 20.0, 0.35, 20.0, -11704.0),
-            (1.7e308, f64::INFINITY, 20.0, 0.35, f64::INFINITY, f64::NAN),
-            (f64::from_bits(1), 40.0, 20.0, f64::from_bits(1), 39.99976076555024, f64::from_bits(1)),
-        ];
-        let properties = properties(900, 150.0);
-        for (demand, input, residence, flow, expected_output, expected_power) in cases {
-            let result =
-                determine_water_temperature_output_after_heat_exchange_with_building_and_effective_thermal_power(
-                    &HeatExchangeRequest {
-                        water_mass_flow_in_kg_per_second: *flow,
-                        water_temperature_input_in_celsius: *input,
-                        theoretical_thermal_buiding_demand_in_watt: *demand,
-                        residence_temperature_in_celsius: *residence,
-                    },
-                    &properties,
-                )
-                .expect("a demand Python accepts");
-            assert_same(result.water_temperature_output_in_celsius, *expected_output, "return temperature");
-            assert_same(result.thermal_power_delivered_effective_in_watt, *expected_power, "delivered power");
+    fn heating_cools_the_water_by_the_demand_and_delivers_m_c_delta_t() {
+        assert_eq!(properties(900, 150.0).specific_heat_capacity_of_water_in_joule_per_kilogram_per_celsius, WATER_C);
+        // 0.5 kg/s of water (c_p 4180 J/(kg K)) cooled from 40 °C to 30 °C delivers 0.5 × 4180 × 10 = 20 900 W.
+        let demand = 10.0 * HALF_KG_PER_SECOND_HEAT_CAPACITY_FLOW;
+        let result = exchange(demand, 40.0, 20.0, 0.5).expect("a heating demand");
+        assert_eq!(result.water_temperature_output_in_celsius, 30.0);
+        assert_eq!(result.thermal_power_delivered_effective_in_watt, demand);
+        assert!(result.water_temperature_output_in_celsius >= 20.0, "the return never crosses the room");
+        for supply in [20.0, 16.0] {
+            let result = exchange(demand, supply, 20.0, 0.5).expect("a heating demand");
+            assert_eq!(result.water_temperature_output_in_celsius, supply, "supply {supply}");
+            assert_eq!(result.thermal_power_delivered_effective_in_watt, 0.0, "supply {supply}");
         }
     }
 
-    /// A NaN demand is none of `> 0`, `< 0` and `== 0`; the last `else` of the Python method refuses it.
+    /// A heating demand above what the flow carries, including an infinity and a huge finite one, is clamped at the
+    /// room: the return stays at 20 °C and the delivered power is `m c (40 - 20) = 41 800 W`. A missing `max`
+    /// would publish a return below the room and a power above the water's heat.
+    #[test]
+    fn a_heating_demand_above_what_the_flow_carries_is_clamped_at_the_room() {
+        let carried = HALF_KG_PER_SECOND_HEAT_CAPACITY_FLOW * (40.0 - 20.0);
+        for demand in [2.0 * carried, 1e6, 1.7e308, f64::INFINITY] {
+            let result = exchange(demand, 40.0, 20.0, 0.5).expect("a heating demand");
+            assert_eq!(result.water_temperature_output_in_celsius, 20.0, "demand {demand}");
+            assert_eq!(result.thermal_power_delivered_effective_in_watt, carried, "demand {demand}");
+        }
+    }
+
+    /// A negative demand warms the water by `|Q| / (m c)` and delivers the negative of `m c (T_out - T_in)`; a
+    /// supply that is not colder than the room cannot cool. A cooling branch that clamped with `max`, or one that
+    /// returned a positive power, would fail here.
+    #[test]
+    fn cooling_warms_the_water_and_draws_negative_power() {
+        let demand = -10.0 * HALF_KG_PER_SECOND_HEAT_CAPACITY_FLOW;
+        let result = exchange(demand, 0.0, 20.0, 0.5).expect("a cooling demand");
+        assert_eq!(result.water_temperature_output_in_celsius, 10.0);
+        assert_eq!(result.thermal_power_delivered_effective_in_watt, demand);
+        assert!(result.water_temperature_output_in_celsius <= 20.0, "the return never crosses the room");
+        for supply in [20.0, 25.0] {
+            let result = exchange(demand, supply, 20.0, 0.5).expect("a cooling demand");
+            assert_eq!(result.water_temperature_output_in_celsius, supply, "supply {supply}");
+            assert_eq!(result.thermal_power_delivered_effective_in_watt, 0.0, "supply {supply}");
+        }
+    }
+
+    /// A cooling demand above what the flow carries, including an infinity, is clamped at the room: from 10 °C the
+    /// water can take `m c (20 - 10) = 20 900 W`. A missing `min` would publish a return above the room.
+    #[test]
+    fn a_cooling_demand_above_what_the_flow_carries_is_clamped_at_the_room() {
+        let carried = HALF_KG_PER_SECOND_HEAT_CAPACITY_FLOW * (10.0 - 20.0);
+        for demand in [2.0 * carried, -1e6, -1.7e308, f64::NEG_INFINITY] {
+            let result = exchange(demand, 10.0, 20.0, 0.5).expect("a cooling demand");
+            assert_eq!(result.water_temperature_output_in_celsius, 20.0, "demand {demand}");
+            assert_eq!(result.thermal_power_delivered_effective_in_watt, carried, "demand {demand}");
+        }
+    }
+
+    /// Zero demand of either sign takes Python's `== 0` branch: the water keeps its supply temperature and the
+    /// delivered power is exactly zero, even though the division by `m c` was still performed.
+    #[test]
+    fn zero_demand_of_either_sign_gives_zero_power_and_no_temperature_change() {
+        for demand in [0.0, -0.0] {
+            let result = exchange(demand, 40.0, 20.0, 0.5).expect("a zero demand");
+            assert_eq!(result.water_temperature_output_in_celsius, 40.0);
+            assert_same(result.thermal_power_delivered_effective_in_watt, 0.0, "zero power");
+        }
+    }
+
+    /// Python divides `Q / (m c)` in that order and recomputes `c m (T_in - T_out)` from the rounded return; it
+    /// does not return the demand. With 2000 W and 0.35 kg/s the two division orders differ by one ulp, and the
+    /// recomputed power differs from 2000 W. A rearranged expression would publish other bits; the harness
+    /// compares those bits with Python live.
+    #[test]
+    fn the_exchange_keeps_pythons_operation_order() {
+        let (demand, flow, supply) = (2000.0, 0.35, 40.0);
+        let python_division = demand / (flow * WATER_C);
+        let one_factor_at_a_time = demand / WATER_C / flow;
+        assert_ne!(python_division.to_bits(), one_factor_at_a_time.to_bits(), "the order shows in the bits");
+        let expected_return = supply - python_division;
+        let expected_power = (WATER_C * flow) * (supply - expected_return);
+        let result = exchange(demand, supply, 20.0, flow).expect("a heating demand");
+        assert_same(result.water_temperature_output_in_celsius, expected_return, "return");
+        assert_same(result.thermal_power_delivered_effective_in_watt, expected_power, "power");
+        assert_ne!(result.thermal_power_delivered_effective_in_watt, demand, "the power is recomputed");
+    }
+
+    /// A subnormal demand is still `> 0`, so it takes the heating branch; with a subnormal flow Python divides
+    /// first (`Q / (m c) = 1 / 4180` K) and recomputes the power from the rounded return, which rounds back to
+    /// the same subnormal. A branch that treated a tiny value as zero, or a power taken straight from the demand,
+    /// would fail.
+    #[test]
+    fn a_subnormal_demand_takes_the_heating_branch() {
+        let subnormal = f64::from_bits(1);
+        let expected_return = 40.0 - subnormal / (subnormal * WATER_C);
+        let expected_power = (WATER_C * subnormal) * (40.0 - expected_return);
+        let result = exchange(subnormal, 40.0, 20.0, subnormal).expect("a subnormal demand");
+        assert_same(result.water_temperature_output_in_celsius, expected_return, "return");
+        assert_same(result.thermal_power_delivered_effective_in_watt, expected_power, "power");
+        assert!(result.thermal_power_delivered_effective_in_watt > 0.0, "the heating branch");
+        assert_eq!(result.thermal_power_delivered_effective_in_watt, subnormal, "4180 subnormal units of flow");
+    }
+
+    /// A NaN temperature fails every comparison, so both valve-side branches exchange nothing; an infinite supply
+    /// stays infinite, but `c m (inf - inf)` is NaN; an infinite room fails `input > room`, so heating stops.
+    /// A comparison rewritten with `<=`, or a power that skipped `inf - inf`, would publish a finite value here.
+    #[test]
+    fn non_finite_temperatures_take_the_branches_of_the_comparisons() {
+        for demand in [20_900.0, -20_900.0] {
+            let result = exchange(demand, f64::NAN, 20.0, 0.5).expect("a NaN supply");
+            assert!(result.water_temperature_output_in_celsius.is_nan(), "demand {demand}");
+            assert_eq!(result.thermal_power_delivered_effective_in_watt, 0.0, "demand {demand}");
+        }
+        let result = exchange(20_900.0, f64::INFINITY, 20.0, 0.5).expect("an infinite supply");
+        assert_eq!(result.water_temperature_output_in_celsius, f64::INFINITY);
+        assert!(result.thermal_power_delivered_effective_in_watt.is_nan(), "inf - inf");
+        let result = exchange(20_900.0, 40.0, f64::INFINITY, 0.5).expect("an infinite room");
+        assert_eq!(result.water_temperature_output_in_celsius, 40.0);
+        assert_eq!(result.thermal_power_delivered_effective_in_watt, 0.0);
+    }
+
+    /// A NaN demand is none of `> 0`, `< 0` and `== 0`; the last `else` of the Python method refuses it. A
+    /// NaN-special case that silently delivered zero power would hide a broken controller input.
     #[test]
     fn heat_exchange_refuses_a_nan_demand() {
-        let error = determine_water_temperature_output_after_heat_exchange_with_building_and_effective_thermal_power(
-            &HeatExchangeRequest {
-                water_mass_flow_in_kg_per_second: 0.35,
-                water_temperature_input_in_celsius: 40.0,
-                theoretical_thermal_buiding_demand_in_watt: f64::NAN,
-                residence_temperature_in_celsius: 20.0,
-            },
-            &properties(900, 150.0),
-        )
-        .expect_err("a NaN demand");
+        let error = exchange(f64::NAN, 40.0, 20.0, 0.5).expect_err("a NaN demand");
         assert_eq!(error.class_name, "ValueError");
         assert!(error.message.contains("unacceptable value here nan"), "{error}");
     }
 
-    /// Python's float division by zero raises where Rust's would give an infinity; both heat-exchange functions
-    /// must refuse with Python's exception class rather than publish a non-finite temperature.
+    /// Python's float division by zero raises where Rust's would give an infinity: a zero pipe surface, a zero
+    /// heat capacity flow and a zero mass flow all stop the step with `ZeroDivisionError` rather than publishing
+    /// a non-finite temperature.
     #[test]
     fn a_zero_denominator_refuses_as_python_does() {
         let mut properties = properties(900, 0.0);
@@ -900,6 +1016,8 @@ mod tests {
         )
         .expect_err("a floor area of zero gives no pipe surface");
         assert_eq!(error.class_name, "ZeroDivisionError");
+        assert!(error.message.contains("float division by zero"), "{error}");
+
         properties.specific_heat_capacity_of_water_in_joule_per_kilogram_per_celsius = 0.0;
         let error = determine_water_temperature_output_after_heat_exchange_with_building_and_effective_thermal_power(
             &HeatExchangeRequest {
@@ -912,57 +1030,103 @@ mod tests {
         )
         .expect_err("a zero heat capacity flow");
         assert_eq!(error.class_name, "ZeroDivisionError");
-    }
+        assert!(error.message.contains("float division by zero"), "{error}");
 
-    /// Free convection decays all three state values from the room with one time constant; the operand order of the
-    /// pipe volume, the surface and `exp(-dt / tau)` decides the last bits. Expected values recorded from Python.
-    #[test]
-    fn free_convection_relaxes_the_inlet_return_and_power_from_the_state() {
-        let cases = &[
-            FreeConvectionCase {
-                seconds_per_timestep: 900,
-                area_in_m2: 150.0,
-                previous: state(30.0, 35.0, 2500.0),
-                residence_in_celsius: 20.0,
-                expected_input_in_celsius: 31.070938348913042,
-                expected_output_in_celsius: 27.38062556594203,
-                expected_power_in_watt: 1845.1563914855071,
-            },
-            FreeConvectionCase {
-                seconds_per_timestep: 60,
-                area_in_m2: 40.0,
-                previous: state(21.0, 21.0, 0.0),
-                residence_in_celsius: 20.0,
-                expected_input_in_celsius: 20.979955176924097,
-                expected_output_in_celsius: 20.979955176924097,
-                expected_power_in_watt: 0.0,
-            },
-            FreeConvectionCase {
-                seconds_per_timestep: 3600,
-                area_in_m2: 400.0,
-                previous: state(-5.0, 80.0, -10000.0),
-                residence_in_celsius: 22.0,
-                expected_input_in_celsius: 39.210785285400206,
-                expected_output_in_celsius: 13.988082711968868,
-                expected_power_in_watt: -2967.3767733448635,
-            },
-        ];
-        for case in cases {
-            let result = determine_water_temperature_input_output_effective_thermal_power_without_mass_flow(
-                &NoMassFlowRequest { residence_temperature_in_celsius: case.residence_in_celsius },
-                &properties(case.seconds_per_timestep, case.area_in_m2),
-                &case.previous,
-            )
-            .expect("a finite time constant");
-            assert_close(result.water_temperature_input_in_celsius, case.expected_input_in_celsius, "relaxed inlet");
-            assert_close(result.water_temperature_output_in_celsius, case.expected_output_in_celsius, "relaxed return");
-            assert_close(result.thermal_power_delivered_in_watt, case.expected_power_in_watt, "decayed power");
+        for flow in [0.0, -0.0] {
+            let error = exchange(2000.0, 40.0, 20.0, flow).expect_err("a zero mass flow");
+            assert_eq!(error.class_name, "ZeroDivisionError");
+            assert!(error.message.contains("float division by zero"), "{error}");
         }
     }
 
-    /// Non-finite state values and room temperatures pass through the decay unchanged, as Python carries them.
+    /// Free convection relaxes all three state values towards the room by the same `exp(-dt / tau)` factor, where
+    /// `tau` is worked out in [`free_convection_decay`] from the pipe's geometry. A decay applied to only one
+    /// field, a decay away from the room, or a wrong power of the step length would fail here.
+    #[test]
+    fn free_convection_decays_all_three_state_values_towards_the_room() {
+        let (seconds, area, room) = (900, 150.0, 20.0);
+        let previous = state(30.0, 35.0, 2500.0);
+        let decay = free_convection_decay(seconds);
+        assert!(decay > 0.0 && decay < 1.0, "exp(-dt/tau) is a fraction, got {decay}");
+        let result = free_convection(seconds, area, room, &previous);
+        assert_close(result.water_temperature_input_in_celsius, room + (35.0 - room) * decay, "relaxed inlet");
+        assert_close(result.water_temperature_output_in_celsius, room + (30.0 - room) * decay, "relaxed return");
+        assert_close(result.thermal_power_delivered_in_watt, 2500.0 * decay, "decayed power");
+        assert_close((result.water_temperature_input_in_celsius - room) / (35.0 - room), decay, "inlet ratio");
+        assert_close((result.water_temperature_output_in_celsius - room) / (30.0 - room), decay, "return ratio");
+        assert_close(result.thermal_power_delivered_in_watt / 2500.0, decay, "power ratio");
+        assert!(result.water_temperature_input_in_celsius > room && result.water_temperature_input_in_celsius < 35.0);
+        assert!(result.water_temperature_output_in_celsius > room && result.water_temperature_output_in_celsius < 30.0);
+        assert!(result.thermal_power_delivered_in_watt > 0.0 && result.thermal_power_delivered_in_watt < 2500.0);
+
+        // The initial state of a 60 s step: one degree above the room, no heat. Both temperatures decay alike.
+        let initial = state(21.0, 21.0, 0.0);
+        let short_decay = free_convection_decay(60);
+        let result = free_convection(60, 40.0, 20.0, &initial);
+        assert_close(result.water_temperature_input_in_celsius, 20.0 + short_decay, "short inlet");
+        assert_close(result.water_temperature_output_in_celsius, 20.0 + short_decay, "short return");
+        assert_eq!(result.thermal_power_delivered_in_watt, 0.0, "zero power stays zero");
+
+        // A colder return and a negative (cooling) power decay towards the room and zero by the same factor.
+        let cold = state(-5.0, 80.0, -10_000.0);
+        let long_decay = free_convection_decay(3600);
+        let result = free_convection(3600, 400.0, 22.0, &cold);
+        assert_close(result.water_temperature_input_in_celsius, 22.0 + (80.0 - 22.0) * long_decay, "warm inlet");
+        assert_close(result.water_temperature_output_in_celsius, 22.0 + (-5.0 - 22.0) * long_decay, "cold return");
+        assert_close(result.thermal_power_delivered_in_watt, -10_000.0 * long_decay, "negative power");
+        assert!(result.thermal_power_delivered_in_watt < 0.0 && result.thermal_power_delivered_in_watt > -10_000.0);
+    }
+
+    /// `exp(-dt / tau)` squares when the step doubles and is exactly 1 at zero seconds, so a zero-length step
+    /// leaves every state value unchanged. A decay linear in the step length would fail the square.
+    #[test]
+    fn free_convection_decay_squares_with_a_doubled_step_and_is_one_at_zero_seconds() {
+        let previous = state(30.0, 35.0, 2500.0);
+        let room = 20.0;
+        let factor = |seconds: i64| {
+            let result = free_convection(seconds, 150.0, room, &previous);
+            (result.water_temperature_input_in_celsius - room) / (35.0 - room)
+        };
+        let one_step = factor(900);
+        let two_steps = factor(1800);
+        assert_close(two_steps, one_step * one_step, "exp(-2 dt/tau) = exp(-dt/tau)^2");
+        let zero = free_convection(0, 150.0, room, &previous);
+        assert_eq!(zero.water_temperature_input_in_celsius, 35.0);
+        assert_eq!(zero.water_temperature_output_in_celsius, 30.0);
+        assert_eq!(zero.thermal_power_delivered_in_watt, 2500.0);
+    }
+
+    /// The pipe length `8.8 area` multiplies both the water's heat capacity and the pipe surface, so it cancels
+    /// from `tau`: two floor areas give the same decay. A time constant that kept the area in only one of the
+    /// two products would give different results; an area of zero is refused in [`a_zero_denominator_refuses_as_python_does`].
+    #[test]
+    fn free_convection_decay_does_not_depend_on_the_floor_area() {
+        let previous = state(30.0, 35.0, 2500.0);
+        let small = free_convection(900, 40.0, 20.0, &previous);
+        let large = free_convection(900, 400.0, 20.0, &previous);
+        assert_close(small.water_temperature_input_in_celsius, large.water_temperature_input_in_celsius, "inlet");
+        assert_close(small.water_temperature_output_in_celsius, large.water_temperature_output_in_celsius, "return");
+        assert_close(small.thermal_power_delivered_in_watt, large.thermal_power_delivered_in_watt, "power");
+    }
+
+    /// A state already at the room with zero delivered power stays there at any step length: every difference the
+    /// decay multiplies is zero. A relaxation that added the room twice would move the water.
+    #[test]
+    fn free_convection_leaves_a_state_at_the_room_alone() {
+        let at_room = state(20.0, 20.0, 0.0);
+        let result = free_convection(3600, 150.0, 20.0, &at_room);
+        assert_eq!(result.water_temperature_input_in_celsius, 20.0);
+        assert_eq!(result.water_temperature_output_in_celsius, 20.0);
+        assert_eq!(result.thermal_power_delivered_in_watt, 0.0);
+    }
+
+    /// An infinite room with an infinite state value gives `inf + (inf - inf) * decay = NaN`, and a NaN power
+    /// times the same finite decay stays NaN. A form that dropped the difference from the room would publish an
+    /// infinity instead of Python's NaN.
     #[test]
     fn free_convection_carries_non_finite_values_as_python_does() {
+        let decay = free_convection_decay(900);
+        assert!(decay > 0.0 && decay < 1.0, "the decay multiplying the differences is finite");
         let result = determine_water_temperature_input_output_effective_thermal_power_without_mass_flow(
             &NoMassFlowRequest { residence_temperature_in_celsius: f64::INFINITY },
             &properties(900, 150.0),
@@ -971,47 +1135,56 @@ mod tests {
         .expect("no refusal for non-finite values");
         assert!(result.water_temperature_input_in_celsius.is_nan(), "inf + (inf - inf) * decay");
         assert!(result.water_temperature_output_in_celsius.is_nan(), "inf + (-inf - inf) * decay");
-        assert!(result.thermal_power_delivered_in_watt.is_nan());
+        assert!(result.thermal_power_delivered_in_watt.is_nan(), "nan * decay");
     }
 
-    /// A pump stops exactly at a zero valve state, of either sign, and not at a NaN.
+    /// A pump stops exactly at a zero valve state, of either sign; a subnormal, an infinity or a NaN state is not
+    /// zero and keeps it running. A range test around zero would stop the pump for the subnormal.
     #[test]
     fn the_pump_stops_only_at_a_zero_valve_state() {
-        assert!(pump_stopped_by_the_valve(0.0));
-        assert!(pump_stopped_by_the_valve(-0.0));
-        assert!(!pump_stopped_by_the_valve(1.0));
-        assert!(!pump_stopped_by_the_valve(-1.0));
-        assert!(!pump_stopped_by_the_valve(f64::NAN));
-    }
-
-    /// Every refusal of the step: cooling while it is disabled, an unknown or NaN valve state while water moves, a
-    /// NaN demand, and a requested ratio above 1, below 0 or NaN behind a buffer with water moving.
-    #[test]
-    fn the_step_refuses_where_python_refuses() {
-        let parallel = handover_with("PARALLEL", true, false);
-        for (name, overrides) in [
-            ("cooling", vec![("State", -1.0)]),
-            ("unknown valve", vec![("State", 0.5)]),
-            ("NaN valve", vec![("State", f64::NAN)]),
-            ("NaN demand", vec![("TheoreticalThermalBuildingDemand", f64::NAN)]),
-            ("ratio above one", vec![("RequestedPartLoadRatio", 1.2)]),
-            ("ratio below zero", vec![("RequestedPartLoadRatio", -1e-12)]),
-            ("NaN ratio", vec![("RequestedPartLoadRatio", f64::NAN)]),
-        ] {
-            let error = outputs_of(&parallel, &overrides).expect_err("a refusal");
-            assert_eq!(error.class_name, "ValueError", "{name}");
+        for valve in [0.0, -0.0] {
+            assert!(pump_stopped_by_the_valve(valve), "{valve}");
+        }
+        for valve in [1.0, -1.0, 0.5, f64::from_bits(1), f64::INFINITY, f64::NAN] {
+            assert!(!pump_stopped_by_the_valve(valve), "{valve}");
         }
     }
 
-    /// The requested ratio is read only behind a buffer and only while water moves; an unknown or NaN valve state is
-    /// not refused while no water moves. Both omissions are branch-order traps of `i_simulate`.
+    /// Every refusal of the step, with Python's exception class and the part of the message a caller reads:
+    /// cooling while it is disabled, an unknown or NaN valve state while water moves, a NaN demand, and a
+    /// requested ratio above 1, below 0 or NaN behind a buffer with water moving.
+    #[test]
+    fn the_step_refuses_where_python_refuses() {
+        let parallel = handover_with("PARALLEL", true, false);
+        for (name, overrides, message) in [
+            ("cooling", vec![("State", -1.0)], "cooling is not enabled"),
+            ("unknown valve", vec![("State", 0.5)], "unknown hds controller mode"),
+            ("NaN valve", vec![("State", f64::NAN)], "unknown hds controller mode"),
+            ("NaN demand", vec![("TheoreticalThermalBuildingDemand", f64::NAN)], "unacceptable value here nan"),
+            ("ratio above one", vec![("RequestedPartLoadRatio", 1.2)], "a part-load ratio is a fraction from 0 to 1"),
+            (
+                "ratio below zero",
+                vec![("RequestedPartLoadRatio", -1e-12)],
+                "a part-load ratio is a fraction from 0 to 1",
+            ),
+            ("NaN ratio", vec![("RequestedPartLoadRatio", f64::NAN)], "a part-load ratio is a fraction from 0 to 1"),
+        ] {
+            let error = outputs_of(&parallel, &overrides).expect_err("a refusal");
+            assert_eq!(error.class_name, "ValueError", "{name}");
+            assert!(error.message.contains(message), "{name}: {error}");
+        }
+    }
+
+    /// The requested ratio is read only behind a buffer and only while water moves; an unknown or NaN valve state,
+    /// and even a NaN demand, are not refused while no water moves. All three are branch-order traps of
+    /// `i_simulate`: the no-flow branch comes before the valve state and the demand are examined.
     #[test]
     fn no_water_or_no_buffer_leaves_the_ratio_and_the_valve_state_unchecked() {
         let series = handover_with("SERIES", false, true);
-        let no_water = &[("WaterMassFlowInput", 0.0)];
+        let no_water = [("WaterMassFlowInput", 0.0), ("TheoreticalThermalBuildingDemand", f64::NAN)];
         for state_controller in [0.5, f64::NAN] {
-            let outputs = outputs_of(&series, &[no_water.as_slice(), &[("State", state_controller)]].concat())
-                .expect("no refusal while no water moves");
+            let overrides = [no_water.as_slice(), &[("State", state_controller)]].concat();
+            let outputs = outputs_of(&series, &overrides).expect("no refusal while no water moves");
             assert_eq!(value_of(&series, &outputs, "WaterMassFlowHDS"), 0.0);
             assert_eq!(value_of(&series, &outputs, "ActualPartLoadRatio"), 0.0);
         }
@@ -1024,65 +1197,128 @@ mod tests {
         assert_eq!(value_of(&parallel, &outputs, "ActualPartLoadRatio"), 0.0);
     }
 
-    /// Behind a buffer the circuit publishes this pass's values and scales both the flow and the delivered heat by
-    /// the requested ratio; the state holds the same scaled power.
+    /// `-0.0` flow compares equal to zero and takes the free-convection branch; a subnormal positive flow is not
+    /// zero and takes the heat-exchange branch, where an enormous `Q / (m c)` clamps the return at the room. A
+    /// comparison that treated a tiny flow as zero, or rejected a negative zero, would take the wrong branch.
     #[test]
-    fn behind_a_buffer_the_step_publishes_this_pass_and_runs_the_requested_ratio() {
-        let handover = handover_with("PARALLEL", true, false);
-        let mut twin = HeatDistributionTwin::from_handover(&handover).expect("builds");
-        let mut outputs = Outputs::new(handover.output_names.len());
-        let inputs = inputs_with(&handover, &[("RequestedPartLoadRatio", 0.5)]);
-        twin.simulate(Step { timestep: 0, force_convergence: false }, &inputs, &mut outputs).expect("a step");
-        assert_eq!(value_of(&handover, &outputs, "WaterTemperatureInlet"), 40.0);
-        assert_same(value_of(&handover, &outputs, "WaterTemperatureOutput"), 38.22789296473507, "return");
-        assert_same(value_of(&handover, &outputs, "ThermalPowerDelivered"), 1000.0000000000005, "scaled power");
-        assert_eq!(value_of(&handover, &outputs, "WaterMassFlowHDS"), 0.135);
-        assert_eq!(value_of(&handover, &outputs, "ActualPartLoadRatio"), 0.5);
-        assert_same(twin.state.current.thermal_power_delivered_in_watt, 1000.0000000000005, "state power");
+    fn a_negative_zero_flow_relaxes_while_a_subnormal_flow_exchanges_heat() {
+        let handover = handover_with("SERIES", false, true);
+        for (flow, exchanges) in [(-0.0, false), (f64::from_bits(1), true)] {
+            let mut twin = HeatDistributionTwin::from_handover(&handover).expect("builds");
+            let mut outputs = Outputs::new(handover.output_names.len());
+            let inputs = inputs_with(&handover, &[("WaterMassFlowInput", flow)]);
+            twin.simulate(Step { timestep: 0, force_convergence: false }, &inputs, &mut outputs).expect("a step");
+            assert_same(value_of(&handover, &outputs, "WaterMassFlowHDS"), flow, "published flow");
+            let ratio = if exchanges { 1.0 } else { 0.0 };
+            assert_eq!(value_of(&handover, &outputs, "ActualPartLoadRatio"), ratio);
+            if exchanges {
+                assert_eq!(twin.state.current.water_output_temperature_in_celsius, 20.0, "return clamped at room");
+                assert!(twin.state.current.thermal_power_delivered_in_watt > 0.0, "heat was exchanged");
+            } else {
+                assert_eq!(twin.state.current.thermal_power_delivered_in_watt, 0.0, "free convection");
+            }
+        }
     }
 
-    /// Without a buffer the published temperatures and heat are the state as the pass found it, while the mass flow
-    /// is this pass's. A pass that published the state after writing it would lose the one-step lag.
+    /// Behind a buffer the circuit publishes this pass's values and scales both the flow and the delivered heat by
+    /// the requested ratio; the state holds the same scaled power. At half load the heat is half of the full load's
+    /// 20 900 W, and at full load it is that full-load value. Publishing the previous state, or scaling only one
+    /// of flow and heat, would break the buffer's energy balance.
+    #[test]
+    fn behind_a_buffer_the_step_publishes_this_pass_and_runs_the_requested_ratio() {
+        let handover = handover_with_design_flow(0.5);
+        let mut twin = HeatDistributionTwin::from_handover(&handover).expect("builds");
+        let step = Step { timestep: 0, force_convergence: false };
+        // 0.5 kg/s of water (c_p 4180 J/(kg K)) cooled from 40 °C to 30 °C delivers 20 900 W at full load.
+        let demand = 10.0 * HALF_KG_PER_SECOND_HEAT_CAPACITY_FLOW;
+        for (ratio, flow, power) in [(0.5, 0.25, 10_450.0), (1.0, 0.5, 20_900.0)] {
+            let mut outputs = Outputs::new(handover.output_names.len());
+            let inputs = inputs_with(
+                &handover,
+                &[("TheoreticalThermalBuildingDemand", demand), ("RequestedPartLoadRatio", ratio)],
+            );
+            twin.simulate(step, &inputs, &mut outputs).expect("a step");
+            assert_eq!(value_of(&handover, &outputs, "WaterTemperatureInlet"), 40.0);
+            assert_eq!(value_of(&handover, &outputs, "WaterTemperatureOutput"), 30.0);
+            assert_eq!(value_of(&handover, &outputs, "WaterTemperatureDifference"), 10.0);
+            assert_eq!(value_of(&handover, &outputs, "ThermalPowerDelivered"), power);
+            assert_eq!(value_of(&handover, &outputs, "HeatDeliveredInWatt"), power);
+            assert_eq!(value_of(&handover, &outputs, "HeatDrawnForCoolingInWatt"), 0.0);
+            assert_eq!(value_of(&handover, &outputs, "WaterMassFlowHDS"), flow);
+            assert_eq!(value_of(&handover, &outputs, "ActualPartLoadRatio"), ratio);
+            assert_eq!(twin.state.current.thermal_power_delivered_in_watt, power);
+        }
+    }
+
+    /// Without a buffer the published temperatures and heat are the state as the pass found it, one step behind,
+    /// while the mass flow is this pass's. A pass that published the state after writing it would lose the lag.
     #[test]
     fn without_a_buffer_the_values_lag_one_step_but_the_flow_does_not() {
         let handover = handover_with("SERIES", false, true);
         let mut twin = HeatDistributionTwin::from_handover(&handover).expect("builds");
         let step = Step { timestep: 0, force_convergence: false };
+        let demand = 10.0 * HALF_KG_PER_SECOND_HEAT_CAPACITY_FLOW;
+        let first_inputs =
+            inputs_with(&handover, &[("TheoreticalThermalBuildingDemand", demand), ("WaterMassFlowInput", 0.5)]);
         let mut first = Outputs::new(handover.output_names.len());
-        twin.simulate(step, &inputs_with(&handover, &[]), &mut first).expect("a step");
-        assert_eq!(value_of(&handover, &first, "WaterTemperatureInlet"), 21.0);
-        assert_eq!(value_of(&handover, &first, "WaterTemperatureOutput"), 21.0);
-        assert_eq!(value_of(&handover, &first, "ThermalPowerDelivered"), 0.0);
-        assert_eq!(value_of(&handover, &first, "WaterMassFlowHDS"), 0.3);
+        twin.simulate(step, &first_inputs, &mut first).expect("a step");
+        // Python's `__init__` starts both state records at 21 °C and 0 W: the first step publishes that state.
+        assert_eq!(value_of(&handover, &first, "WaterTemperatureInlet"), 21.0); // source: HeatDistribution.__init__
+        assert_eq!(value_of(&handover, &first, "WaterTemperatureOutput"), 21.0); // source: HeatDistribution.__init__
+        assert_eq!(value_of(&handover, &first, "WaterTemperatureDifference"), 0.0);
+        assert_eq!(value_of(&handover, &first, "ThermalPowerDelivered"), 0.0); // source: HeatDistribution.__init__
+        assert_eq!(value_of(&handover, &first, "WaterMassFlowHDS"), 0.5);
+        assert_eq!(value_of(&handover, &first, "ActualPartLoadRatio"), 1.0);
 
+        let second_inputs = inputs_with(
+            &handover,
+            &[
+                ("TheoreticalThermalBuildingDemand", demand),
+                ("WaterTemperatureInput", 45.0),
+                ("WaterMassFlowInput", 0.8),
+            ],
+        );
         let mut second = Outputs::new(handover.output_names.len());
-        twin.simulate(
-            step,
-            &inputs_with(&handover, &[("WaterTemperatureInput", 45.0), ("WaterMassFlowInput", 0.5)]),
-            &mut second,
-        )
-        .expect("a step");
+        twin.simulate(step, &second_inputs, &mut second).expect("a step");
+        // The first pass's circuit: 40 °C in, 30 °C out, 20 900 W delivered. The published flow is this pass's 0.8.
         assert_eq!(value_of(&handover, &second, "WaterTemperatureInlet"), 40.0);
-        assert_same(value_of(&handover, &second, "WaterTemperatureOutput"), 38.40510366826156, "lagged return");
-        assert_eq!(value_of(&handover, &second, "WaterMassFlowHDS"), 0.5);
+        assert_eq!(value_of(&handover, &second, "WaterTemperatureOutput"), 30.0);
+        assert_eq!(value_of(&handover, &second, "WaterTemperatureDifference"), 10.0);
+        assert_eq!(value_of(&handover, &second, "ThermalPowerDelivered"), demand);
+        assert_eq!(value_of(&handover, &second, "HeatDeliveredInWatt"), demand);
+        assert_eq!(value_of(&handover, &second, "WaterMassFlowHDS"), 0.8);
     }
 
-    /// The constructor initializes the state record; its snapshot uses Python's dotted paths and the float kind the
-    /// Python dataclass declares. An int in a float field is fine, and restoring after a pass brings back the values
-    /// save copied at the start of the timestep.
+    /// The snapshot uses Python's dotted paths and the float kind the dataclass declares; an int fits a float
+    /// field, a str does not, an unrelated path is ignored, and restore brings back what save copied. A snapshot
+    /// that dropped `previous_state`, or copied in the wrong direction, would break every iteration.
     #[test]
     fn the_memento_reads_saves_and_restores_the_state_paths() {
         let handover = Handover::parse(EXAMPLE).expect("parses");
         let mut twin = HeatDistributionTwin::from_handover(&handover).expect("builds");
         let entries = twin.get_state();
-        assert_eq!(entries.len(), 6);
-        assert_eq!(entries[0].0, "state.water_output_temperature_in_celsius");
-        assert_eq!(entries[1].0, "state.water_input_temperature_in_celsius");
-        assert_eq!(entries[2].0, "state.thermal_power_delivered_in_watt");
-        assert_eq!(entries[3].0, "previous_state.water_output_temperature_in_celsius");
+        let names = [
+            "state.water_output_temperature_in_celsius",
+            "state.water_input_temperature_in_celsius",
+            "state.thermal_power_delivered_in_watt",
+            "previous_state.water_output_temperature_in_celsius",
+            "previous_state.water_input_temperature_in_celsius",
+            "previous_state.thermal_power_delivered_in_watt",
+        ];
+        assert_eq!(entries.len(), names.len());
+        for (index, name) in names.iter().enumerate() {
+            assert_eq!(&entries[index].0, name);
+            assert!(matches!(entries[index].1, StateValue::Float(_)), "{name} is a float field");
+        }
+        assert_eq!(entries[0].1, StateValue::Float(21.0));
         assert_eq!(entries[2].1, StateValue::Float(0.0));
         twin.set_state("state.thermal_power_delivered_in_watt", &StateValue::Int(0))
             .expect("an int fits a float field");
+        let error = twin
+            .set_state("state.water_input_temperature_in_celsius", &StateValue::Str("warm".into()))
+            .expect_err("a str does not fit a float field");
+        assert_eq!(error.class_name, "ValueError");
+        assert!(error.message.contains("should be Float"), "{error}");
         assert!(twin.set_state("pump.design_mass_flow_in_kg_per_second", &StateValue::Float(0.2)).is_ok());
         twin.save_state();
         twin.state.current.water_input_temperature_in_celsius = 40.0;
@@ -1091,8 +1327,8 @@ mod tests {
         assert_eq!(twin.state.current.thermal_power_delivered_in_watt, 0.0);
     }
 
-    /// One configuration's values as Python's `HeatDistribution.__init__`, `build()` and `i_prepare_simulation`
-    /// leave them, to assert against the Rust construction and the built twin.
+    /// One configuration's values as the test writes them into the hand-over, and what `__init__` and `build`
+    /// must derive from them.
     struct DerivedCase {
         /// The configured position of the buffer.
         position: PositionHotWaterStorageInSystemSetup,
@@ -1112,8 +1348,12 @@ mod tests {
         seconds: i64,
     }
 
-    /// Assert the values Python computed for one configuration, both in the construction and in the built twin.
+    /// Assert that the construction and the built twin hold the configuration's own values, the run's step length,
+    /// water's two constants and the initial state of Python's `__init__`. A value derived from the hand-over's
+    /// top-level step length instead of `simulation_parameters`, or a pump created in a position that reads its
+    /// generator's flow, would fail here.
     fn assert_derived(value: &Value, expected: &DerivedCase) {
+        assert_eq!(value["seconds_per_timestep"], json!(900), "the top-level step length stays 900 s");
         let construction = construction_of(value);
         let twin = HeatDistributionTwin::from_handover(&parse(value)).expect("builds");
         assert_eq!(construction.design_mass_flow_in_kg_per_second, expected.flow);
@@ -1123,9 +1363,8 @@ mod tests {
         assert_eq!(construction.pump_design_mass_flow_in_kg_per_second, expected.pump_flow);
         assert_eq!(construction.declares_energy_ports, expected.declares);
         assert_eq!(construction.properties.absolute_conditioned_floor_area_in_m2, expected.area);
-        // Python's `PhysicsConfig.get_properties_for_energy_carrier(LoadTypes.WATER)` and `SimulationParameters`.
-        assert_eq!(construction.properties.specific_heat_capacity_of_water_in_joule_per_kilogram_per_celsius, 4180.0);
-        assert_eq!(construction.properties.density_of_water_in_kg_per_m3, 992.0);
+        assert_eq!(construction.properties.specific_heat_capacity_of_water_in_joule_per_kilogram_per_celsius, WATER_C);
+        assert_eq!(construction.properties.density_of_water_in_kg_per_m3, WATER_RHO);
         assert_eq!(construction.properties.seconds_per_timestep, expected.seconds);
         assert_eq!(construction.state.current, state(21.0, 21.0, 0.0));
         assert_eq!(construction.state.saved, state(21.0, 21.0, 0.0));
@@ -1140,12 +1379,11 @@ mod tests {
         assert_eq!(handover.component_name, "HeatDistributionSystem");
     }
 
-    /// The derived values of three configurations, recorded from Python with
-    /// `hisim.rust_engine.standin.component_from_handover`: the example's 900 s buffer, a 60 s circuit that reads its
-    /// generator's flow, and a 3600 s circuit that pumps its own fixed flow. `simulation_parameters`, not the
-    /// hand-over's top-level step length, decides the step length the free-convection branch integrates over.
+    /// The constructor reads three configurations: the example's 900 s buffer, a 60 s circuit that reads its
+    /// generator's flow, and a 3600 s circuit that pumps its own fixed flow. Only `simulation_parameters`'s
+    /// step length changes, so the derived step length must follow it and not the hand-over's top-level 900 s.
     #[test]
-    fn the_constructor_derives_python_values_of_three_configurations() {
+    fn the_constructor_reads_the_configuration_and_the_runs_parameters() {
         assert_derived(
             &example_json(),
             &DerivedCase {
@@ -1201,7 +1439,7 @@ mod tests {
     }
 
     /// `refuse_a_pumping_flag_the_position_contradicts`: all four positions refuse a flag that disagrees with the
-    /// flow behaviour `__init__` derives from the position.
+    /// flow behaviour `__init__` derives from the position, with Python's class and the flag to set.
     #[test]
     fn every_position_refuses_a_pumping_flag_it_contradicts() {
         for (position, pumps) in [
@@ -1217,11 +1455,13 @@ mod tests {
             assert_eq!(error.class_name, "ValueError", "{position}");
             assert!(error.message.contains("pumps_the_distribution_loop"), "{error}");
             assert!(error.message.contains(position), "{error}");
+            assert!(error.message.contains("set pumps_the_distribution_loop:"), "{error}");
         }
     }
 
     /// `refuse_a_design_flow_that_moves_no_water`: a pumping circuit's design flow must be above 0 kg/s; a circuit
-    /// that reads its generator's flow does not use the design flow and Python accepts zero there.
+    /// that reads its generator's flow does not use the design flow and Python accepts zero there. A NaN passes
+    /// Python's `<= 0` check, because a NaN fails every comparison.
     #[test]
     fn a_pumping_design_flow_that_moves_no_water_is_refused() {
         for position in ["PARALLEL", "NO_STORAGE_MASS_FLOW_FIX"] {
@@ -1231,6 +1471,7 @@ mod tests {
                 value["config"]["water_mass_flow_rate_in_kg_per_second"] = json!(flow);
                 let error = refusal_of(&value);
                 assert_eq!(error.class_name, "ValueError", "{position} at {flow}");
+                assert!(error.message.contains("water_mass_flow_rate_in_kg_per_second"), "{error}");
                 assert!(error.message.contains("must be above 0 kg/s"), "{error}");
             }
         }
@@ -1240,9 +1481,15 @@ mod tests {
         generator_flow["config"]["water_mass_flow_rate_in_kg_per_second"] = json!(0.0);
         let twin = HeatDistributionTwin::from_handover(&parse(&generator_flow)).expect("Python accepts this flow");
         assert_eq!(twin.pump_design_mass_flow_in_kg_per_second, None);
+
+        let mut nan_flow = example_json();
+        nan_flow["config"]["water_mass_flow_rate_in_kg_per_second"] = json!(null);
+        let twin = HeatDistributionTwin::from_handover(&parse(&nan_flow)).expect("a NaN fails the <= 0 comparison");
+        assert!(twin.pump_design_mass_flow_in_kg_per_second.expect("a design flow").is_nan());
     }
 
     /// A component's refusals name the runtime name the hand-over carries, not a name decoded from its identity.
+    /// A caller that read the configuration's `component_id` would report the wrong component.
     #[test]
     fn the_component_name_comes_from_the_handover() {
         let mut renamed = example_json();
@@ -1250,10 +1497,12 @@ mod tests {
         renamed["config"]["component_id"] = json!({"name": "IgnoredConfigurationName"});
         renamed["config"]["pumps_the_distribution_loop"] = json!(false);
         let error = refusal_of(&renamed);
+        assert_eq!(error.class_name, "ValueError");
         assert!(error.message.starts_with("BuildingA_HeatDistributionSystem:"), "{error}");
     }
 
     /// A whole component needs the run's parameters; a hand-over written for a twin of the step carries none.
+    /// A default step length in their place would quietly integrate free convection over the wrong time.
     #[test]
     fn a_handover_without_simulation_parameters_is_refused() {
         let mut value = example_json();

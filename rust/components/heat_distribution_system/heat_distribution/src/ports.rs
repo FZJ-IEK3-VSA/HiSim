@@ -52,10 +52,12 @@ mod tests {
     use super::*;
     use hisim_component::Handover;
 
-    /// A recorded hand-over of this component: a January week at 900 s, behind a buffer.
+    /// The whole-component hand-over fixture: a January week at 900 s, behind a buffer.
     const EXAMPLE: &str = include_str!("../tests/handover_example.json");
 
-    /// A port bound to another input's position would feed the step the wrong valve state or supply temperature.
+    /// Every input and output port binds to the position its own name has in the hand-over. A port bound to
+    /// another input's position would feed the step the wrong valve state or supply temperature, and one bound to
+    /// another output's position would publish the value under the wrong name.
     #[test]
     fn the_ports_bind_to_the_names_in_the_handover() {
         let handover = Handover::parse(EXAMPLE).expect("parses");
@@ -74,11 +76,27 @@ mod tests {
             values[handover.input_names.iter().position(|name| name == expected).expect("declared")] = 2.5;
             assert_eq!(port.value(&values), 2.5, "{expected}");
         }
-        assert_eq!(outputs.water_temperature_inlet.name, "WaterTemperatureInlet");
-        assert_eq!(outputs.actual_ratio.name, "ActualPartLoadRatio");
+        for (port, expected) in [
+            (outputs.water_temperature_inlet, "WaterTemperatureInlet"),
+            (outputs.water_temperature_outlet, "WaterTemperatureOutput"),
+            (outputs.water_temperature_difference, "WaterTemperatureDifference"),
+            (outputs.thermal_power_delivered, "ThermalPowerDelivered"),
+            (outputs.heat_delivered, "HeatDeliveredInWatt"),
+            (outputs.heat_drawn_for_cooling, "HeatDrawnForCoolingInWatt"),
+            (outputs.water_mass_flow, "WaterMassFlowHDS"),
+            (outputs.actual_ratio, "ActualPartLoadRatio"),
+        ] {
+            assert_eq!(port.name, expected);
+            let index = handover.output_names.iter().position(|name| name == expected).expect("declared");
+            let mut written = hisim_component::Outputs::new(handover.output_names.len());
+            written.set(port, 3.5);
+            assert_eq!(written.values()[index], Some(3.5), "{expected}");
+        }
     }
 
-    /// An unwired requested-ratio input is what makes `PartLoadCommand.requested_ratio` return 1.0.
+    /// An unwired requested-ratio input still binds, with its connected flag false: that flag is what makes
+    /// `PartLoadCommand.requested_ratio` return 1.0. A binding that read the flag from the port's name, or that
+    /// refused an unconnected port, would shut a circuit with no controller off.
     #[test]
     fn an_unwired_input_still_binds_with_its_connected_flag() {
         let handover = Handover::parse(EXAMPLE).expect("parses");
@@ -88,6 +106,8 @@ mod tests {
         let index = handover.input_names.iter().position(|name| name == "RequestedPartLoadRatio").expect("declared");
         json["connected_inputs"][index] = serde_json::json!(false);
         let handover = Handover::parse(&json.to_string()).expect("parses");
-        assert!(!HeatDistributionInputs::bind(&handover).expect("binds").requested_ratio.is_connected());
+        let inputs = HeatDistributionInputs::bind(&handover).expect("binds");
+        assert!(!inputs.requested_ratio.is_connected());
+        assert!(inputs.state.is_connected(), "only the one input was unwired");
     }
 }

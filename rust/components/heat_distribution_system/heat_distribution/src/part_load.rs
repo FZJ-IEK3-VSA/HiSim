@@ -77,35 +77,30 @@ mod tests {
     use crate::ports::{HeatDistributionInputs, HeatDistributionOutputs};
     use hisim_component::Handover;
 
-    /// A recorded hand-over of this component: a January week at 900 s, behind a buffer.
+    /// The whole-component hand-over fixture: a January week at 900 s, behind a buffer.
     const EXAMPLE: &str = include_str!("../tests/handover_example.json");
 
-    /// Python's `not 0.0 <= ratio <= 1.0` refuses a NaN and either side just outside the bounds; Rust's
-    /// `is_nan() || value < 0.0 || value > 1.0` would agree here, but a rewritten comparison with `>=`/`<=` would
-    /// let a NaN through and publish a non-finite ratio.
+    /// Python's `not 0.0 <= ratio <= 1.0` accepts both bounds and refuses a NaN, either infinity and one ulp
+    /// outside them. A rewritten comparison with `>=`/`<=` would let a NaN through and publish a non-finite
+    /// ratio; an accepted value must come back with its bits unchanged, `-0.0` included.
     #[test]
     fn validated_ratio_accepts_the_bounds_and_refuses_outside_them_and_nan() {
         for value in [0.0, -0.0, 1.0, 0.5, f64::from_bits(1)] {
             let ratio = validated_ratio(value, "x").expect("a ratio in [0, 1]");
             assert_eq!(ratio.to_bits(), value.to_bits(), "{value:?}");
         }
-        for value in [
-            -f64::from_bits(1),
-            -1e-12,
-            1.0 + f64::EPSILON,
-            1.0000000000000002,
-            1.2,
-            f64::INFINITY,
-            f64::NEG_INFINITY,
-            f64::NAN,
-        ] {
+        // 1.0 + EPSILON is the next float above 1, built here rather than recorded; a subnormal below 0 is the
+        // next float below -0.
+        for value in [-f64::from_bits(1), -1e-12, 1.0 + f64::EPSILON, 1.2, f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
             let error = validated_ratio(value, "x").expect_err("a ratio outside [0, 1]");
             assert_eq!(error.class_name, "ValueError", "{value:?}");
+            assert!(error.message.starts_with("x:"), "{error}");
             assert!(error.message.contains("a part-load ratio is a fraction from 0 to 1"), "{error}");
         }
     }
 
-    /// An unwired input reads 0.0 in the simulator but requests 1.0; a default borrowed from the input's value
+    /// An unwired input reads 0.0 in the simulator but requests 1.0, the whole step; wired ratios come back
+    /// unchanged, and an out-of-range or NaN wired ratio is refused. A default borrowed from the input's value
     /// would shut the circuit off behind a buffer.
     #[test]
     fn an_unwired_requested_ratio_requests_the_whole_step() {
@@ -130,14 +125,20 @@ mod tests {
             actual_ratio: OutputPort::bind(&handover, "ActualPartLoadRatio").expect("declared"),
         };
         let mut values = vec![0.0; handover.input_names.len()];
-        values[index] = 1.2;
-        assert_eq!(command.requested_ratio(&values).expect_err("out of range").class_name, "ValueError");
-        values[index] = f64::NAN;
-        assert_eq!(command.requested_ratio(&values).expect_err("NaN").class_name, "ValueError");
+        for value in [0.0, 0.4, 1.0] {
+            values[index] = value;
+            assert_eq!(command.requested_ratio(&values).expect("a wired ratio"), value);
+        }
+        for value in [1.2, -0.1, f64::NAN] {
+            values[index] = value;
+            let error = command.requested_ratio(&values).expect_err("an invalid wired ratio");
+            assert_eq!(error.class_name, "ValueError", "{value:?}");
+            assert!(error.message.contains("a part-load ratio is a fraction from 0 to 1"), "{error}");
+        }
     }
 
-    /// The published actual ratio is the checked value; a refusal leaves the output unset, as Python's
-    /// `set_output_value` is never reached.
+    /// The published actual ratio is the checked value at both bounds; a refusal leaves the output unset, as
+    /// Python's `set_output_value` is never reached. A check placed after the write would publish an invalid ratio.
     #[test]
     fn publish_actual_ratio_validates_before_it_sets_the_output() {
         let handover = Handover::parse(EXAMPLE).expect("parses");
@@ -146,14 +147,17 @@ mod tests {
             requested_ratio: InputPort::bind(&handover, "RequestedPartLoadRatio").expect("declared"),
             actual_ratio: ports.actual_ratio,
         };
-        let mut outputs = Outputs::new(handover.output_names.len());
-        command.publish_actual_ratio(&mut outputs, 0.4).expect("a valid ratio");
         let index = handover.output_names.iter().position(|name| name == "ActualPartLoadRatio").expect("declared");
-        assert_eq!(outputs.values()[index], Some(0.4));
+        for value in [0.0, 0.4, 1.0] {
+            let mut outputs = Outputs::new(handover.output_names.len());
+            command.publish_actual_ratio(&mut outputs, value).expect("a valid ratio");
+            assert_eq!(outputs.values()[index], Some(value));
+        }
 
         let mut outputs = Outputs::new(handover.output_names.len());
         let error = command.publish_actual_ratio(&mut outputs, -0.1).expect_err("out of range");
         assert_eq!(error.class_name, "ValueError");
+        assert!(error.message.contains("a part-load ratio is a fraction from 0 to 1"), "{error}");
         assert_eq!(outputs.values()[index], None);
     }
 }

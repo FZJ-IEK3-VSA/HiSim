@@ -1,24 +1,25 @@
 //! `Building.__init__`: the ports, static default connections, channel and feed rule it declares, from its realized
 //! configuration and the run's parameters alone (`tests/rust_references/declarations.py`'s `declaration_of`).
 //!
-//! Every port, load type, unit and tag is named by a constant of [`crate::ports`], [`crate::loadtypes`] or
-//! [`crate::dynamic_component`]. The declaration holds the *named* ports only: the inputs the wiring grows for the
-//! device-heat channel arrive through the channel and the [`FeedRule`], never through `inputs`. The building has no
-//! registered feed by participant class and publishes no dispatch signal; its one channel forbids dispatch.
+//! Every port name is a constant of [`crate::ports`]; every load type, unit, energy port and tag is named by a
+//! member or constructor of the shared crate. The declaration holds the *named* ports only: the inputs the wiring
+//! grows for the device-heat channel arrive through the channel and the [`FeedRule`], never through `inputs`.
+//! The building has no registered feed by participant class and publishes no dispatch signal; its one channel
+//! forbids dispatch.
 
 use std::collections::BTreeMap;
 
 use hisim_component::declaration::{
     Declaration, DeclaredChannel, DeclaredInput, DeclaredOutput, DefaultConnection, FeedRule,
 };
+use hisim_component::loadtypes::{LoadTypes, Units};
 use hisim_component::Refusal;
 
 use crate::dynamic_component::{
     channel_tag_names, dispatch_tag_names, get_channel, DynamicConnectionChannel, CHANNELS, DEVICE_HEAT_CHANNEL,
 };
-use crate::loadtypes::{
-    EnergyPortSpec, LoadTypes, Units, HEAT_RELEASED_INTO_THE_HEATED_ZONE, ROOM_HEAT_LOSS_PORT, SOLAR_GAIN_PORT,
-    STORED_ROOM_HEAT_PORT,
+use crate::energy_ports::{
+    EnergyPortSpec, HEAT_RELEASED_INTO_THE_HEATED_ZONE, ROOM_HEAT_LOSS_PORT, SOLAR_GAIN_PORT, STORED_ROOM_HEAT_PORT,
 };
 use crate::ports;
 
@@ -47,110 +48,79 @@ pub(crate) const HEAT_DRAWN_FOR_COOLING_IN_WATT: &str = "HeatDrawnForCoolingInWa
 /// `ElectricHeating.ThermalOutputShPower`, its one space-heating output.
 pub(crate) const THERMAL_OUTPUT_SH_POWER: &str = "ThermalOutputShPower";
 
-/// One `add_input`: every building input allows an unconnected mandatory input by Python's default of `False`.
-fn declared_input(field_name: &str, load_type: LoadTypes, unit: Units, mandatory: bool) -> DeclaredInput {
-    DeclaredInput {
-        field_name: field_name.to_string(),
-        load_type: load_type.member_name().to_string(),
-        unit: unit.member_name().to_string(),
-        unit_value: unit.value().to_string(),
-        mandatory,
-        allow_unconnected_mandatory: false,
-    }
-}
-
-/// One `add_output`: the building's postprocessing flags are `OutputPostprocessingRules`, never a `ComponentType`,
-/// and an output created by `add_output` stands for no dynamic participant's class.
-fn declared_output(
-    field_name: &str,
-    load_type: LoadTypes,
-    unit: Units,
-    energy_port: Option<EnergyPortSpec>,
-) -> DeclaredOutput {
-    DeclaredOutput {
-        field_name: field_name.to_string(),
-        load_type: load_type.member_name().to_string(),
-        unit: unit.member_name().to_string(),
-        unit_value: unit.value().to_string(),
-        source_component_class: None,
-        energy_port: energy_port.map(EnergyPortSpec::declaration),
-        component_types: Vec::new(),
-    }
-}
-
 /// The fifteen named inputs of `Building.__init__`, in the order its `add_input` calls create them.
 fn inputs() -> Vec<DeclaredInput> {
     vec![
-        declared_input(ports::THERMAL_POWER_DELIVERED, LoadTypes::Heating, Units::Watt, false),
-        declared_input(ports::THERMAL_POWER_CHP, LoadTypes::Heating, Units::Watt, false),
-        declared_input(ports::HEAT_RECEIVED_IN_WATT, LoadTypes::Heating, Units::Watt, false),
-        declared_input(ports::HEAT_REMOVED_BY_COOLING_IN_WATT, LoadTypes::Cooling, Units::Watt, false),
-        declared_input(ports::ALTITUDE, LoadTypes::Any, Units::Degrees, true),
-        declared_input(ports::AZIMUTH, LoadTypes::Any, Units::Degrees, true),
-        declared_input(ports::APPARENT_ZENITH, LoadTypes::Any, Units::Degrees, true),
-        declared_input(ports::DIRECT_NORMAL_IRRADIANCE, LoadTypes::Irradiance, Units::WattPerSquareMeter, true),
-        declared_input(ports::DIRECT_NORMAL_IRRADIANCE_EXTRA, LoadTypes::Irradiance, Units::WattPerSquareMeter, true),
-        declared_input(ports::DIFFUSE_HORIZONTAL_IRRADIANCE, LoadTypes::Irradiance, Units::WattPerSquareMeter, true),
-        declared_input(ports::GLOBAL_HORIZONTAL_IRRADIANCE, LoadTypes::Irradiance, Units::WattPerSquareMeter, true),
-        declared_input(ports::TEMPERATURE_OUTSIDE, LoadTypes::Temperature, Units::Celsius, true),
-        declared_input(ports::HEATING_BY_RESIDENTS, LoadTypes::Heating, Units::Watt, false),
-        declared_input(ports::HEATING_BY_DEVICES, LoadTypes::Heating, Units::Watt, false),
-        declared_input(ports::BUILDING_TEMPERATURE_MODIFIER_IN_KELVIN, LoadTypes::Temperature, Units::Kelvin, false),
+        DeclaredInput::new(ports::THERMAL_POWER_DELIVERED, LoadTypes::Heating, Units::Watt, false),
+        DeclaredInput::new(ports::THERMAL_POWER_CHP, LoadTypes::Heating, Units::Watt, false),
+        DeclaredInput::new(ports::HEAT_RECEIVED_IN_WATT, LoadTypes::Heating, Units::Watt, false),
+        DeclaredInput::new(ports::HEAT_REMOVED_BY_COOLING_IN_WATT, LoadTypes::Cooling, Units::Watt, false),
+        DeclaredInput::new(ports::ALTITUDE, LoadTypes::Any, Units::Degrees, true),
+        DeclaredInput::new(ports::AZIMUTH, LoadTypes::Any, Units::Degrees, true),
+        DeclaredInput::new(ports::APPARENT_ZENITH, LoadTypes::Any, Units::Degrees, true),
+        DeclaredInput::new(ports::DIRECT_NORMAL_IRRADIANCE, LoadTypes::Irradiance, Units::WattPerSquareMeter, true),
+        DeclaredInput::new(
+            ports::DIRECT_NORMAL_IRRADIANCE_EXTRA,
+            LoadTypes::Irradiance,
+            Units::WattPerSquareMeter,
+            true,
+        ),
+        DeclaredInput::new(
+            ports::DIFFUSE_HORIZONTAL_IRRADIANCE,
+            LoadTypes::Irradiance,
+            Units::WattPerSquareMeter,
+            true,
+        ),
+        DeclaredInput::new(ports::GLOBAL_HORIZONTAL_IRRADIANCE, LoadTypes::Irradiance, Units::WattPerSquareMeter, true),
+        DeclaredInput::new(ports::TEMPERATURE_OUTSIDE, LoadTypes::Temperature, Units::Celsius, true),
+        DeclaredInput::new(ports::HEATING_BY_RESIDENTS, LoadTypes::Heating, Units::Watt, false),
+        DeclaredInput::new(ports::HEATING_BY_DEVICES, LoadTypes::Heating, Units::Watt, false),
+        DeclaredInput::new(
+            ports::BUILDING_TEMPERATURE_MODIFIER_IN_KELVIN,
+            LoadTypes::Temperature,
+            Units::Kelvin,
+            false,
+        ),
     ]
 }
 
 /// The nineteen outputs of `Building.__init__` and the five of `add_energy_port_outputs`, in creation order.
+///
+/// The shared constructor gives every output no dynamic participant, no component type and no energy port; the six
+/// quantities of the balance add their port through [`crate::energy_ports`].
 fn outputs() -> Vec<DeclaredOutput> {
+    let output = |name: &str, load_type: LoadTypes, unit: Units| DeclaredOutput::new(name, load_type, unit);
     vec![
-        declared_output(ports::TEMPERATURE_MEAN_THERMAL_MASS, LoadTypes::Temperature, Units::Celsius, None),
-        declared_output(ports::TEMPERATURE_INTERNAL_SURFACE, LoadTypes::Temperature, Units::Celsius, None),
-        declared_output(ports::TEMPERATURE_INDOOR_AIR, LoadTypes::Temperature, Units::Celsius, None),
-        declared_output(
-            ports::TEMPERATURE_INDOOR_AIR_AT_START_OF_STEP_IN_CELSIUS,
-            LoadTypes::Temperature,
-            Units::Celsius,
-            None,
-        ),
-        declared_output(ports::TOTAL_THERMAL_POWER_TO_RESIDENCE, LoadTypes::Heating, Units::Watt, None),
-        declared_output(ports::SOLAR_GAIN_THROUGH_WINDOWS, LoadTypes::Heating, Units::Watt, Some(SOLAR_GAIN_PORT)),
-        declared_output(ports::INTERNAL_HEAT_GAINS_FROM_OCCUPANCY, LoadTypes::Heating, Units::Watt, None),
-        declared_output(ports::THEORETICAL_THERMAL_BUILDING_DEMAND, LoadTypes::Heating, Units::Watt, None),
-        declared_output(ports::THEORETICAL_THERMAL_ENERGY_BUILDING_DEMAND, LoadTypes::Heating, Units::WattHour, None),
-        declared_output(ports::THEORETICAL_HEATING_DEMAND, LoadTypes::Heating, Units::Watt, None),
-        declared_output(ports::THEORETICAL_HEATING_ENERGY_DEMAND, LoadTypes::Heating, Units::WattHour, None),
-        declared_output(ports::THEORETICAL_COOLING_DEMAND, LoadTypes::Cooling, Units::Watt, None),
-        declared_output(ports::THEORETICAL_COOLING_ENERGY_DEMAND, LoadTypes::Cooling, Units::WattHour, None),
-        declared_output(ports::HEAT_FLUX_TO_THERMAL_MASS, LoadTypes::Heating, Units::Watt, None),
-        declared_output(ports::HEAT_FLUX_TO_INTERNAL_SURFACE, LoadTypes::Heating, Units::Watt, None),
-        declared_output(ports::TOTAL_THERMAL_MASS_HEAT_FLUX, LoadTypes::Heating, Units::Watt, None),
-        declared_output(ports::OPEN_WINDOW, LoadTypes::Any, Units::Timesteps, None),
-        declared_output(ports::TEMPERATURE_UNHEATED_CELLAR_IN_CELSIUS, LoadTypes::Temperature, Units::Celsius, None),
-        declared_output(ports::HEAT_RELEASED_BY_DEVICES_IN_WATT, LoadTypes::Heating, Units::Watt, None),
-        declared_output(ports::VENTILATION_LOSS_IN_WATT, LoadTypes::Heating, Units::Watt, Some(ROOM_HEAT_LOSS_PORT)),
-        declared_output(
-            ports::TRANSMISSION_LOSS_WINDOWS_AND_DOORS_IN_WATT,
-            LoadTypes::Heating,
-            Units::Watt,
-            Some(ROOM_HEAT_LOSS_PORT),
-        ),
-        declared_output(
-            ports::TRANSMISSION_LOSS_OPAQUE_IN_WATT,
-            LoadTypes::Heating,
-            Units::Watt,
-            Some(ROOM_HEAT_LOSS_PORT),
-        ),
-        declared_output(
-            ports::GAINS_LOST_THROUGH_WINDOWS_IN_WATT,
-            LoadTypes::Heating,
-            Units::Watt,
-            Some(ROOM_HEAT_LOSS_PORT),
-        ),
-        declared_output(
-            ports::THERMAL_MASS_STORED_ENERGY_INCREASE_IN_WATT_HOUR,
-            LoadTypes::Heating,
-            Units::WattHour,
-            Some(STORED_ROOM_HEAT_PORT),
-        ),
+        output(ports::TEMPERATURE_MEAN_THERMAL_MASS, LoadTypes::Temperature, Units::Celsius),
+        output(ports::TEMPERATURE_INTERNAL_SURFACE, LoadTypes::Temperature, Units::Celsius),
+        output(ports::TEMPERATURE_INDOOR_AIR, LoadTypes::Temperature, Units::Celsius),
+        output(ports::TEMPERATURE_INDOOR_AIR_AT_START_OF_STEP_IN_CELSIUS, LoadTypes::Temperature, Units::Celsius),
+        output(ports::TOTAL_THERMAL_POWER_TO_RESIDENCE, LoadTypes::Heating, Units::Watt),
+        output(ports::SOLAR_GAIN_THROUGH_WINDOWS, LoadTypes::Heating, Units::Watt)
+            .with_energy_port(SOLAR_GAIN_PORT.declaration()),
+        output(ports::INTERNAL_HEAT_GAINS_FROM_OCCUPANCY, LoadTypes::Heating, Units::Watt),
+        output(ports::THEORETICAL_THERMAL_BUILDING_DEMAND, LoadTypes::Heating, Units::Watt),
+        output(ports::THEORETICAL_THERMAL_ENERGY_BUILDING_DEMAND, LoadTypes::Heating, Units::WattHour),
+        output(ports::THEORETICAL_HEATING_DEMAND, LoadTypes::Heating, Units::Watt),
+        output(ports::THEORETICAL_HEATING_ENERGY_DEMAND, LoadTypes::Heating, Units::WattHour),
+        output(ports::THEORETICAL_COOLING_DEMAND, LoadTypes::Cooling, Units::Watt),
+        output(ports::THEORETICAL_COOLING_ENERGY_DEMAND, LoadTypes::Cooling, Units::WattHour),
+        output(ports::HEAT_FLUX_TO_THERMAL_MASS, LoadTypes::Heating, Units::Watt),
+        output(ports::HEAT_FLUX_TO_INTERNAL_SURFACE, LoadTypes::Heating, Units::Watt),
+        output(ports::TOTAL_THERMAL_MASS_HEAT_FLUX, LoadTypes::Heating, Units::Watt),
+        output(ports::OPEN_WINDOW, LoadTypes::Any, Units::Timesteps),
+        output(ports::TEMPERATURE_UNHEATED_CELLAR_IN_CELSIUS, LoadTypes::Temperature, Units::Celsius),
+        output(ports::HEAT_RELEASED_BY_DEVICES_IN_WATT, LoadTypes::Heating, Units::Watt),
+        output(ports::VENTILATION_LOSS_IN_WATT, LoadTypes::Heating, Units::Watt)
+            .with_energy_port(ROOM_HEAT_LOSS_PORT.declaration()),
+        output(ports::TRANSMISSION_LOSS_WINDOWS_AND_DOORS_IN_WATT, LoadTypes::Heating, Units::Watt)
+            .with_energy_port(ROOM_HEAT_LOSS_PORT.declaration()),
+        output(ports::TRANSMISSION_LOSS_OPAQUE_IN_WATT, LoadTypes::Heating, Units::Watt)
+            .with_energy_port(ROOM_HEAT_LOSS_PORT.declaration()),
+        output(ports::GAINS_LOST_THROUGH_WINDOWS_IN_WATT, LoadTypes::Heating, Units::Watt)
+            .with_energy_port(ROOM_HEAT_LOSS_PORT.declaration()),
+        output(ports::THERMAL_MASS_STORED_ENERGY_INCREASE_IN_WATT_HOUR, LoadTypes::Heating, Units::WattHour)
+            .with_energy_port(STORED_ROOM_HEAT_PORT.declaration()),
     ]
 }
 
@@ -218,10 +188,10 @@ fn declared_channel(channel: &DynamicConnectionChannel) -> DeclaredChannel {
     DeclaredChannel {
         key: channel.key.to_string(),
         tags: channel_tag_names(channel),
-        load_type: channel.load_type.member_name().to_string(),
-        unit: channel.unit.member_name().to_string(),
+        load_type: channel.load_type.name().to_string(),
+        unit: channel.unit.name().to_string(),
         unit_value: channel.unit.value().to_string(),
-        dispatch: channel.dispatch.member_name().to_string(),
+        dispatch: channel.dispatch.name().to_string(),
         dispatch_tags: dispatch_tag_names(channel),
     }
 }

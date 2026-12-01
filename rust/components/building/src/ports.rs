@@ -1,46 +1,14 @@
 //! The building's ports, by the Python attribute names of `Building.__init__` (without the `_channel` suffix),
 //! bound to their positions in the hand-over once.
 //!
-//! Each port name is written once: `building_ports!` turns it into a constant the declaration
-//! reuses and into the field name `input_ports!` / `output_ports!` binds. The step reads six of the named inputs; the
-//! weather irradiances belong to the solar-gain producer, which stays in Python, and the two energy-port inputs only
-//! book the two directions of the delivered heat. The inputs a device grows on the building are dynamic:
-//! [`crate::dynamic_component`] derives them from the ports as wired, in the channel's summation order. Every output
-//! below is one the step sets in every pass.
+//! Each port name is written once: `field: required "Name" => CONSTANT` in the shared crate's `input_ports!` /
+//! `output_ports!` makes it both a constant the declaration reuses and the field the step binds. The step reads
+//! six of the named inputs; the weather irradiances belong to the solar-gain producer, which stays in Python, and
+//! the two energy-port inputs only book the two directions of the delivered heat. The inputs a device grows on the
+//! building are dynamic: [`crate::dynamic_component`] derives them from the ports as wired, in the channel's
+//! summation order. Every output below is one the step sets in every pass.
 
-/// Declare a struct of the building's ports and one constant per port name.
-///
-/// The shared crate's macro needs a literal for each port. This wrapper writes the literal once and gives the
-/// declaration the same spelling as a constant, so a renamed port cannot leave one of the two behind.
-macro_rules! building_ports {
-    (
-        $ports_macro:ident,
-        $(#[$struct_meta:meta])*
-        pub struct $name:ident {
-            $(
-                $(#[$field_meta:meta])*
-                $field:ident : required $port:literal => $constant:ident
-            ),* $(,)?
-        }
-    ) => {
-        $(
-            $(#[$field_meta])*
-            pub const $constant: &str = $port;
-        )*
-        hisim_component::$ports_macro! {
-            $(#[$struct_meta])*
-            pub struct $name {
-                $(
-                    $(#[$field_meta])*
-                    $field: required $port,
-                )*
-            }
-        }
-    };
-}
-
-building_ports! {
-    input_ports,
+hisim_component::input_ports! {
     /// The inputs `Building.__init__` declares in every configuration.
     pub struct BuildingInputs {
         /// `ThermalPowerDelivered`: the heating or cooling delivered to the zone, in W.
@@ -76,8 +44,7 @@ building_ports! {
     }
 }
 
-building_ports! {
-    output_ports,
+hisim_component::output_ports! {
     /// The outputs `Building.__init__` and `add_energy_port_outputs` declare, all set by `i_simulate`.
     pub struct BuildingOutputs {
         /// `TemperatureMeanThermalMass`: the step's mean thermal mass temperature, in °C.

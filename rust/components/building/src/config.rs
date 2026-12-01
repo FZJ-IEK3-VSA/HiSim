@@ -5,9 +5,8 @@
 //! `build()` and `i_simulate` need with [`Fields`], and refuses a missing or mistyped one rather than defaulting it.
 //! The cost, report and KPI fields stay Python's: no part of the step or of the solar-gains key reads them.
 
+use hisim_component::loadtypes::InstallationLocation;
 use hisim_component::{py_str_repr, Fields, Refusal};
-
-use crate::loadtypes::InstallationLocation;
 
 /// The realized configuration of `Building`.
 #[derive(Debug, Clone, PartialEq)]
@@ -95,10 +94,14 @@ impl BuildingConfig {
             let component_id = fields.fields("component_id")?;
             let name = component_id.str("name")?;
             return Err(Refusal::value_error(format!(
-                "The building {} has technical_room_location 'outdoors', but a technical room is under the \
-                 house's roof: pin 'heated_zone' or 'unheated_space', or name 'outdoors' on the device that stands \
+                "The building {} has technical_room_location '{}', but a technical room is under the \
+                 house's roof: pin '{}' or '{}', or name '{}' on the device that stands \
                  outside.",
-                py_str_repr(name)
+                py_str_repr(name),
+                InstallationLocation::Outdoors.value(),
+                InstallationLocation::HeatedZone.value(),
+                InstallationLocation::UnheatedSpace.value(),
+                InstallationLocation::Outdoors.value(),
             )));
         }
         Ok(config)

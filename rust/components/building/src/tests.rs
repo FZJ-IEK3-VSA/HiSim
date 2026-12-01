@@ -11,8 +11,12 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use hisim_component::channels::DispatchRule;
 use hisim_component::declaration::{Declaration, DeclaredOutput, FeedRule, MONITORED_ONLY_WEIGHT};
-use hisim_component::{Component, Handover, Outputs, Refusal, SimulationParameters, StateRecord, StateValue, Step};
+use hisim_component::loadtypes::{InandOutputType, InstallationLocation, LoadTypes, Units};
+use hisim_component::{
+    Component, Handover, Outputs, Refusal, SimulationParameters, StateRecord, StateValue, Step, WireEnum,
+};
 use serde_json::{json, Value};
 
 use crate::building::{
@@ -26,11 +30,11 @@ use crate::declaration::{
     THERMAL_OUTPUT_SH_POWER, UTSP_CLASS, WEATHER_CLASS,
 };
 use crate::dynamic_component::{get_channel, get_channel_inputs, DEVICE_HEAT_CHANNEL, DEVICE_HEAT_TAG};
-use crate::information::{BuildingInformation, HousingTable, HOUSING_RELATIVE_PATH, WINDOWS_DIRECTIONS};
-use crate::loadtypes::{
-    EnergyBalanceCarrier, EnergyPortSpec, EnergyRole, LoadTypes, Units, HEAT_RELEASED_INTO_THE_HEATED_ZONE,
-    ROOM_HEAT_LOSS_PORT, SOLAR_GAIN_PORT, STORED_ROOM_HEAT_PORT,
+use crate::energy_ports::{
+    EnergyPortSpec, CHANNEL_ENERGY_PORT, HEAT_RELEASED_INTO_THE_HEATED_ZONE, ROOM_HEAT_LOSS_PORT, SOLAR_GAIN_PORT,
+    STORED_ROOM_HEAT_PORT,
 };
+use crate::information::{BuildingInformation, HousingTable, HOUSING_RELATIVE_PATH, WINDOWS_DIRECTIONS};
 use crate::ports;
 use crate::solar_gains::{
     SolarGainsInputs, WindowGeometry, ARTIFACT_KIND, KEY_MATERIAL_FIELDS, PAYLOAD_FIELDS, SERIES_COLUMN,
@@ -429,12 +433,18 @@ fn a_non_finite_window_number_is_refused_with_cache_key_error() {
 fn the_device_heat_channel_sorts_by_weight_then_source() {
     let mut handover = base_handover();
     handover["dynamic_inputs"] = json!([
-        {"field_name": "HeatToHeatedZoneInWattFromBattery", "load_type": "ANY", "unit": "WATT",
-         "source_object_name": "Z", "source_field_name": "Output", "weight": 2, "tags": [DEVICE_HEAT_TAG]},
-        {"field_name": "HeatToHeatedZoneInWattFromDHWStorage", "load_type": "ANY", "unit": "WATT",
-         "source_object_name": "A", "source_field_name": "Output", "weight": 1, "tags": [DEVICE_HEAT_TAG]},
-        {"field_name": "HeatToHeatedZoneInWattFromPVSystem", "load_type": "ANY", "unit": "WATT",
-         "source_object_name": "B", "source_field_name": "Output", "weight": 1, "tags": ["InandOutputType.OTHER"]}
+        {"field_name": "HeatToHeatedZoneInWattFromBattery", "load_type": LoadTypes::Any.name(),
+         "unit": Units::Watt.name(),
+         "source_object_name": "Z", "source_field_name": "Output", "weight": 2,
+         "tags": [DEVICE_HEAT_TAG.qualified_name()]},
+        {"field_name": "HeatToHeatedZoneInWattFromDHWStorage", "load_type": LoadTypes::Any.name(),
+         "unit": Units::Watt.name(),
+         "source_object_name": "A", "source_field_name": "Output", "weight": 1,
+         "tags": [DEVICE_HEAT_TAG.qualified_name()]},
+        {"field_name": "HeatToHeatedZoneInWattFromPVSystem", "load_type": LoadTypes::Any.name(),
+         "unit": Units::Watt.name(),
+         "source_object_name": "B", "source_field_name": "Output", "weight": 1,
+         "tags": [InandOutputType::ElectricityTarget.qualified_name()]}
     ]);
     let parsed = parse(&handover);
     let ports = parsed.dynamic_ports().expect("ports as wired");
@@ -583,16 +593,15 @@ fn source_output_names(class_name: &str) -> &'static [&'static str] {
     }
 }
 
+/// A participant's declared output, through the shared constructor.
+type SourceOutput = DeclaredOutput;
+
 /// One output of another component, with the port its quantity declares.
-fn source_output(field_name: &str, energy_port: Option<EnergyPortSpec>) -> DeclaredOutput {
-    DeclaredOutput {
-        field_name: field_name.to_string(),
-        load_type: LoadTypes::Heating.member_name().to_string(),
-        unit: Units::Watt.member_name().to_string(),
-        unit_value: Units::Watt.value().to_string(),
-        source_component_class: None,
-        energy_port: energy_port.map(EnergyPortSpec::declaration),
-        component_types: Vec::new(),
+fn source_output(field_name: &str, energy_port: Option<EnergyPortSpec>) -> SourceOutput {
+    let output = DeclaredOutput::new(field_name, LoadTypes::Heating, Units::Watt);
+    match energy_port {
+        Some(port) => output.with_energy_port(port.declaration()),
+        None => output,
     }
 }
 
@@ -623,7 +632,7 @@ fn no_configuration_flag_changes_a_named_port() {
     let mut changed = handover.clone();
     let windows = handover["config"]["enable_opening_windows"].as_bool().expect("a flag");
     changed["config"]["enable_opening_windows"] = json!(!windows);
-    changed["config"]["technical_room_location"] = json!("heated_zone");
+    changed["config"]["technical_room_location"] = json!(InstallationLocation::HeatedZone.value());
     changed["config"]["building_heat_capacity_class"] = json!("heavy");
     assert_eq!(declaration_of(&changed).expect("another declaration"), declaration);
 }
@@ -703,18 +712,18 @@ fn the_feed_rule_reads_room_heat_of_other_components_only_once() {
     let feeds = declaration.feeds_from(&source, false);
     assert_eq!(feeds.len(), 1, "the residents' heat is read by a static connection already");
     assert_eq!(feeds[0].source_output, "HeatToHeatedZoneInWatt");
-    assert_eq!(feeds[0].tags, vec![DEVICE_HEAT_TAG.to_string()]);
+    assert_eq!(feeds[0].tags, vec![DEVICE_HEAT_TAG.qualified_name().to_string()]);
     assert_eq!(feeds[0].weight, MONITORED_ONLY_WEIGHT);
-    assert_eq!(
-        feeds[0].energy_port,
-        Some(EnergyPortSpec::new(EnergyRole::Consumption, EnergyBalanceCarrier::RoomHeat, None).declaration())
-    );
+    assert_eq!(feeds[0].energy_port, Some(CHANNEL_ENERGY_PORT.declaration()));
     assert!(declaration.feeds_from(&source, true).is_empty(), "the building never reads itself");
     assert_eq!(declaration.channels.len(), 1);
     let channel = &declaration.channels[0];
     assert_eq!(channel.key, DEVICE_HEAT_CHANNEL);
-    assert_eq!(channel.tags, vec![DEVICE_HEAT_TAG.to_string()]);
-    assert_eq!(channel.dispatch, "FORBIDDEN");
+    assert_eq!(channel.tags, vec![DEVICE_HEAT_TAG.qualified_name().to_string()]);
+    assert_eq!(channel.load_type, LoadTypes::Any.name());
+    assert_eq!(channel.unit, Units::Watt.name());
+    assert_eq!(channel.unit_value, Units::Watt.value());
+    assert_eq!(channel.dispatch, DispatchRule::Forbidden.name());
     assert!(channel.dispatch_tags.is_empty());
     assert!(declaration.published_signals.is_empty());
     assert!(declaration.carrier_check.is_none());
@@ -725,21 +734,20 @@ fn the_feed_rule_reads_room_heat_of_other_components_only_once() {
 #[test]
 fn a_refused_technical_room_location_is_refused_with_value_error() {
     let mut outdoors = base_handover();
-    outdoors["config"]["technical_room_location"] = json!("outdoors");
+    outdoors["config"]["technical_room_location"] = json!(InstallationLocation::Outdoors.value());
     outdoors["config"]["component_id"]["name"] = json!("it's BUI1");
     let refusal = declaration_of(&outdoors).expect_err("an outdoors technical room");
     assert_eq!(refusal.class_name, "ValueError", "{refusal}");
     // The name is quoted as Python's `!r` quotes it: double quotes around a name that holds a single one.
-    assert!(
-        refusal.message.starts_with("The building \"it's BUI1\" has technical_room_location 'outdoors'"),
-        "{refusal}"
-    );
+    let expected_start =
+        format!("The building \"it's BUI1\" has technical_room_location '{}'", InstallationLocation::Outdoors.value());
+    assert!(refusal.message.starts_with(&expected_start), "{refusal}");
 
     let mut unknown = base_handover();
     unknown["config"]["technical_room_location"] = json!("cellar");
     let refusal = declaration_of(&unknown).expect_err("an unknown location");
     assert_eq!(refusal.class_name, "ValueError", "{refusal}");
-    assert!(refusal.message.contains("InstallationLocation"), "{refusal}");
+    assert!(refusal.message.contains(<InstallationLocation as WireEnum>::PYTHON_NAME), "{refusal}");
 }
 
 /// An envelope Python cannot derive refuses with its exception class, before the declaration states any port.

@@ -6,14 +6,16 @@
 //! `dynamic_outputs` and `input_sources` (`hisim_component::Handover::dynamic_ports`) hold everything those lookups
 //! read; no name list of Python's internals travels with the hand-over.
 
+use hisim_component::channels::DispatchRule;
+use hisim_component::loadtypes::{InandOutputType, LoadTypes, Units};
 use hisim_component::{DynamicInput, DynamicPorts, Handover, InputPort, Refusal};
 
-use crate::loadtypes::{DispatchRule, EnergyBalanceCarrier, EnergyPortSpec, EnergyRole, LoadTypes, Units};
+use crate::energy_ports::{EnergyPortSpec, CHANNEL_ENERGY_PORT};
 
 /// `Building.DEVICE_HEAT_CHANNEL`: the stable key of the heat devices' channel.
 pub const DEVICE_HEAT_CHANNEL: &str = "device_heat";
-/// `InandOutputType.HEAT_TO_BUILDING`, spelled as a wiring tag.
-pub const DEVICE_HEAT_TAG: &str = "InandOutputType.HEAT_TO_BUILDING";
+/// `InandOutputType.HEAT_TO_BUILDING`: the one wiring tag of the channel, as the shared enum member.
+pub const DEVICE_HEAT_TAG: InandOutputType = InandOutputType::HeatToBuilding;
 
 /// `DynamicConnectionChannel`: one entry of an aggregator's declared vocabulary of flows, as `Building.CHANNELS`
 /// states it: what a feed is, what an input of it carries, and whether the aggregator sends anything back.
@@ -38,12 +40,12 @@ pub struct DynamicConnectionChannel {
 /// `Building.CHANNELS`: the one flow the building grows inputs for; it reads heat and sends nothing back.
 pub const CHANNELS: [DynamicConnectionChannel; 1] = [DynamicConnectionChannel {
     key: DEVICE_HEAT_CHANNEL,
-    tags: &[DEVICE_HEAT_TAG],
+    tags: &[DEVICE_HEAT_TAG.qualified_name()],
     load_type: LoadTypes::Any,
     unit: Units::Watt,
     dispatch: DispatchRule::Forbidden,
     dispatch_tags: &[],
-    energy_port: Some(EnergyPortSpec::new(EnergyRole::Consumption, EnergyBalanceCarrier::RoomHeat, None)),
+    energy_port: Some(CHANNEL_ENERGY_PORT),
 }];
 
 /// `sorted(channel.tags, key=lambda tag: tag.name)`, as a declaration writes a channel's tags.

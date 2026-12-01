@@ -648,11 +648,14 @@ class ConstructorSwaps:
 
     #: The weather: the recorded entry carries a complete configuration naming Aachen's files,
     #: and the station's own constructor knows where every catalogue station's data lives, so
-    #: the recorded location, path and reader all go.
+    #: the recorded location, path and reader all go. So does the recorded design temperature:
+    #: Aachen's -7 °C in the config block overrode the country's design temperature the
+    #: constructor is given, so every house was sized for -7 °C while the mapping report named
+    #: the country's (bead hisim-renovisor-design-temperature-8e0f).
     WEATHER: ClassVar[ConstructorSwap] = ConstructorSwap(
         component_key="Weather",
         constructor="for_location",
-        removed_config_keys=("location", "source_path", "data_source"),
+        removed_config_keys=("location", "source_path", "data_source", "heating_reference_temperature_in_celsius"),
     )
 
     #: The occupancy: the recorded preset is one fixed household read in the local-generator

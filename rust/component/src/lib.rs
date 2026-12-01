@@ -43,10 +43,10 @@ pub mod refusal;
 pub mod simulation_parameters;
 pub mod state;
 
-pub use component::ComponentInput;
+pub use component::{refuse_unresolved_sized_fields, ComponentInput};
 pub use declaration::{
-    CarrierCheck, Declaration, DeclaredChannel, DeclaredFeed, DeclaredInput, DeclaredOutput, DefaultConnection,
-    EnergyPortDeclaration, FeedRule, PublishedSignal,
+    default_connections, CarrierCheck, Declaration, DeclaredChannel, DeclaredFeed, DeclaredInput, DeclaredOutput,
+    DefaultConnection, DefaultConnectionGroup, EnergyPortDeclaration, FeedRule, PublishedSignal,
 };
 pub use dynamic_component::{DynamicInput, DynamicOutput, DynamicPorts, EnergyPort, InputSource};
 pub use enums::{WireEnum, WireEnumMember};

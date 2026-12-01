@@ -16,11 +16,11 @@
 use std::collections::BTreeMap;
 
 use hisim_component::declaration::{
-    Declaration, DeclaredInput, DeclaredOutput, DefaultConnection, EnergyPortDeclaration, FeedRule,
+    default_connections, Declaration, DeclaredInput, DeclaredOutput, DefaultConnectionGroup, EnergyPortDeclaration,
+    FeedRule,
 };
 use hisim_component::loadtypes::{EnergyBalanceCarrier, EnergyRole, EnvironmentNode, LoadTypes, Units};
-use hisim_component::{Fields, Refusal, SimulationParameters};
-use serde_json::Value;
+use hisim_component::{refuse_unresolved_sized_fields, Fields, Refusal, SimulationParameters};
 
 use crate::ports;
 use crate::simple_water_storage::{build, SimpleDHWStorageConfig, LOCATION_FIELD, VOLUME_FIELD};
@@ -33,8 +33,6 @@ const FULL_CLASS_NAME: &str = "hisim.components.simple_water_storage.SimpleDHWSt
 const CONFIG_CLASS_NAME: &str = "SimpleDHWStorageConfig";
 /// `ComponentKinds.of(SimpleDHWStorage).__name__`, from `SimpleWaterStorage(cp.PhysicsComponent)`.
 const KIND: &str = "PhysicsComponent";
-/// `_AutoSize.WIRE_SPELLING`: an unresolved sizable field's wire value.
-const AUTO_WIRE_SPELLING: &str = "AUTO";
 
 /// The source classes and output field names of `SimpleWaterStorage`'s and `SimpleDHWStorage`'s default connections.
 mod source {
@@ -90,45 +88,6 @@ mod source {
     /// `ElectricHeating.WaterOutputDhwMassFlowRate`.
     pub const ELECTRIC_HEATING_MASS_FLOW_DHW: &str = "WaterOutputDhwMassFlowRate";
 }
-
-/// One source class and the outputs its component declares, for a reader of a default connection.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct SourceClass {
-    /// `get_classname()` of the source component.
-    class_name: &'static str,
-    /// The source outputs its `__init__` declares.
-    outputs: &'static [&'static str],
-}
-
-/// The source classes whose outputs the tank's default connections read.
-const SOURCE_CLASSES: &[SourceClass] = &[
-    SourceClass {
-        class_name: source::BUILDING,
-        outputs: &[source::BUILDING_INDOOR_AIR_AT_START_OF_STEP, source::BUILDING_UNHEATED_CELLAR],
-    },
-    SourceClass { class_name: source::WEATHER, outputs: &[source::WEATHER_TEMPERATURE_OUTSIDE] },
-    SourceClass {
-        class_name: source::MORE_ADVANCED_HEAT_PUMP,
-        outputs: &[source::HEAT_PUMP_TEMPERATURE_DHW, source::HEAT_PUMP_MASS_FLOW_DHW],
-    },
-    SourceClass {
-        class_name: source::GENERIC_BOILER,
-        outputs: &[source::BOILER_TEMPERATURE_DHW, source::BOILER_MASS_FLOW_DHW],
-    },
-    SourceClass {
-        class_name: source::DISTRICT_HEATING,
-        outputs: &[source::DISTRICT_HEATING_TEMPERATURE_DHW, source::DISTRICT_HEATING_MASS_FLOW_DHW],
-    },
-    SourceClass { class_name: source::UTSP_LPG_CONNECTOR, outputs: &[source::UTSP_WATER_CONSUMPTION] },
-    SourceClass {
-        class_name: source::SOLAR_THERMAL_SYSTEM,
-        outputs: &[source::SOLAR_THERMAL_TEMPERATURE, source::SOLAR_THERMAL_MASS_FLOW],
-    },
-    SourceClass {
-        class_name: source::ELECTRIC_HEATING,
-        outputs: &[source::ELECTRIC_HEATING_TEMPERATURE_DHW, source::ELECTRIC_HEATING_MASS_FLOW_DHW],
-    },
-];
 
 /// `SimpleDHWStorage.__init__`'s eight `add_input` calls, in Python's order.
 fn declared_inputs() -> Vec<DeclaredInput> {
@@ -205,15 +164,6 @@ fn declared_outputs() -> Vec<DeclaredOutput> {
     ]
 }
 
-/// One `add_default_connections` call, with its list in declaration order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct DefaultConnectionGroup {
-    /// The source class Python keys `default_connections` by.
-    source_class: &'static str,
-    /// Each `(source_output, target_input)` of one `ComponentConnection` list.
-    connections: &'static [(&'static str, &'static str)],
-}
-
 /// `SimpleWaterStorage.add_surrounding_temperature_inputs`' two calls, then `SimpleDHWStorage.__init__`'s six.
 const DEFAULT_CONNECTION_GROUPS: &[DefaultConnectionGroup] = &[
     DefaultConnectionGroup {
@@ -281,91 +231,22 @@ fn component_name(config: &Fields) -> Result<String, Refusal> {
     Ok(identity.str("name")?.to_owned())
 }
 
-/// `Component.__init__`'s central sizing check: a sizable field that is missing, `AUTO`, `None` or blank has not
-/// been resolved. `Fields`' readers handle the types of concrete values; this is the sizing rule, not a reader.
-///
-/// # Errors
-/// A `ConfigSizingError` refusal naming the unresolved fields, where Python refuses to construct the component.
-fn refuse_unresolved_sized_fields(config: &Fields, component_name: &str) -> Result<(), Refusal> {
-    let mut unresolved = Vec::new();
-    for field_name in [VOLUME_FIELD, LOCATION_FIELD] {
-        let needs_sizing = if !config.contains(field_name) {
-            true
-        } else {
-            match config.value(field_name)? {
-                Value::Null => true,
-                Value::String(text) => text == AUTO_WIRE_SPELLING || text.trim().is_empty(),
-                _ => false,
-            }
-        };
-        if needs_sizing {
-            unresolved.push(field_name);
-        }
-    }
-    if unresolved.is_empty() {
-        return Ok(());
-    }
-    Err(Refusal::new(
-        "ConfigSizingError",
-        format!(
-            "The config of component '{component_name}' ({CONFIG_CLASS_NAME}) still requires sizing in {} \
-             field(s): {}. Call .resolve(ctx) with a SizingContext or set the fields explicitly.",
-            unresolved.len(),
-            unresolved.join(", ")
-        ),
-    ))
-}
-
-/// `component.default_connections`: one list per source class, each in declaration order.
-///
-/// # Errors
-/// A `ValueError` refusal if a group names a source class or output this crate does not describe, rather than a
-/// connection to a port no such Python class declares.
-fn declared_default_connections() -> Result<BTreeMap<String, Vec<DefaultConnection>>, Refusal> {
-    let mut by_class = BTreeMap::new();
-    for group in DEFAULT_CONNECTION_GROUPS {
-        let source_class = SOURCE_CLASSES
-            .iter()
-            .find(|candidate| candidate.class_name == group.source_class)
-            .ok_or_else(|| Refusal::value_error(format!("No described outputs of {}.", group.source_class)))?;
-        let mut connections = Vec::with_capacity(group.connections.len());
-        for &(source_output, target_input) in group.connections {
-            if !source_class.outputs.contains(&source_output) {
-                return Err(Refusal::value_error(format!(
-                    "{} declares no output {source_output}.",
-                    group.source_class
-                )));
-            }
-            connections.push(DefaultConnection {
-                source_output: source_output.to_owned(),
-                target_input: target_input.to_owned(),
-            });
-        }
-        // Python's `add_default_connections` assigns the whole list to its source class's key.
-        by_class.insert(group.source_class.to_owned(), connections);
-    }
-    Ok(by_class)
-}
-
 /// The declaration every realized configuration of this class gives.
-///
-/// # Errors
-/// A `ValueError` refusal if a default connection names a source class or output this crate does not describe.
-fn declared() -> Result<Declaration, Refusal> {
-    Ok(Declaration {
+fn declared() -> Declaration {
+    Declaration {
         class_name: CLASS_NAME.to_owned(),
         full_class_name: FULL_CLASS_NAME.to_owned(),
         kind: KIND.to_owned(),
         inputs: declared_inputs(),
         outputs: declared_outputs(),
-        default_connections: declared_default_connections()?,
+        default_connections: default_connections(DEFAULT_CONNECTION_GROUPS.iter().copied()),
         default_feeds: BTreeMap::new(),
         feed_rule: FeedRule::ByClass,
         aggregator: false,
         channels: Vec::new(),
         published_signals: Vec::new(),
         carrier_check: None,
-    })
+    }
 }
 
 /// `Component::declare`: reproduce the refusals of Python's `__init__`, then state its class-constant declaration.
@@ -379,10 +260,10 @@ fn declared() -> Result<Declaration, Refusal> {
 /// without water, and the hydronics refusals of constants the tank's node step cannot integrate with.
 pub(crate) fn declare(config: &Fields, parameters: &SimulationParameters) -> Result<Declaration, Refusal> {
     let name = component_name(config)?;
-    refuse_unresolved_sized_fields(config, &name)?;
+    refuse_unresolved_sized_fields(config, &name, CONFIG_CLASS_NAME, &[VOLUME_FIELD, LOCATION_FIELD])?;
     let tank_config = SimpleDHWStorageConfig::from_fields(config)?;
     build(&tank_config, parameters.seconds_per_timestep as f64, &name)?;
-    declared()
+    Ok(declared())
 }
 
 #[cfg(test)]
@@ -390,6 +271,7 @@ mod tests {
     use super::*;
     use hisim_component::loadtypes::InstallationLocation;
     use hisim_component::{Component, WireEnum};
+    use serde_json::Value;
 
     use crate::DhwStorageTwin;
 
@@ -512,31 +394,21 @@ mod tests {
         assert_eq!(declaration.outputs.iter().filter(|output| output.energy_port.is_some()).count(), expected.len());
     }
 
-    /// Catches a default connection that names an undeclared target input or an output its source class does not
-    /// declare, and a generator that stops supplying a whole coil in Python's creation order.
+    /// Catches a default connection whose target is no declared input, and a generator that stops supplying a whole
+    /// coil in Python's creation order.
     #[test]
-    fn every_default_connection_reads_a_declared_input_and_an_output_of_its_source_class() {
+    fn every_default_connection_fills_a_declared_input_in_its_group_s_order() {
         let declaration = example_declaration();
         let input_names: Vec<&str> = declaration.inputs.iter().map(|input| input.field_name.as_str()).collect();
         assert_eq!(declaration.default_connections.len(), DEFAULT_CONNECTION_GROUPS.len());
         for group in DEFAULT_CONNECTION_GROUPS {
-            let source_class = SOURCE_CLASSES
-                .iter()
-                .find(|candidate| candidate.class_name == group.source_class)
-                .expect("a described source class");
             let connections = declaration.default_connections.get(group.source_class).expect("a connection group");
-            assert_eq!(connections.len(), group.connections.len(), "{}", group.source_class);
-            for (declared, (source_output, target_input)) in connections.iter().zip(group.connections) {
-                assert_eq!(declared.source_output, *source_output);
-                assert_eq!(declared.target_input, *target_input);
-                assert!(input_names.contains(&declared.target_input.as_str()), "{}", declared.target_input);
-                assert!(
-                    source_class.outputs.contains(&declared.source_output.as_str()),
-                    "{} declares no {}",
-                    group.source_class,
-                    declared.source_output
-                );
-            }
+            let pairs: Vec<(&str, &str)> = connections
+                .iter()
+                .map(|connection| (connection.source_output.as_str(), connection.target_input.as_str()))
+                .collect();
+            assert_eq!(pairs, group.connections, "{}", group.source_class);
+            assert!(pairs.iter().all(|(_, target)| input_names.contains(target)), "{}", group.source_class);
         }
 
         let primary = [ports::WATER_TEMPERATURE_FROM_HEAT_GENERATOR, ports::WATER_MASS_FLOW_RATE_FROM_HEAT_GENERATOR];
@@ -585,7 +457,7 @@ mod tests {
         let mut cases: Vec<(&str, Value, Value, &str)> = Vec::new();
 
         let mut auto_volume = base_config.clone();
-        auto_volume[VOLUME_FIELD] = serde_json::json!(AUTO_WIRE_SPELLING);
+        auto_volume[VOLUME_FIELD] = serde_json::json!(hisim_component::component::AUTO_WIRE_SPELLING);
         cases.push(("an AUTO volume", auto_volume, parameters.clone(), "ConfigSizingError"));
 
         let mut none_volume = base_config.clone();
@@ -593,7 +465,7 @@ mod tests {
         cases.push(("a null volume", none_volume, parameters.clone(), "ConfigSizingError"));
 
         let mut auto_location = base_config.clone();
-        auto_location[LOCATION_FIELD] = serde_json::json!(AUTO_WIRE_SPELLING);
+        auto_location[LOCATION_FIELD] = serde_json::json!(hisim_component::component::AUTO_WIRE_SPELLING);
         cases.push(("an AUTO location", auto_location, parameters.clone(), "ConfigSizingError"));
 
         let mut blank_location = base_config.clone();

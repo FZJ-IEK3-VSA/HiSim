@@ -161,6 +161,37 @@ pub struct DefaultConnection {
     pub target_input: String,
 }
 
+/// One `Component.add_default_connections` call as a component's `__init__` writes it: the source class and each
+/// `ComponentConnection`'s `(source_output, target_input)`, in declaration order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DefaultConnectionGroup {
+    /// `get_classname()` of the source class, which keys `default_connections`.
+    pub source_class: &'static str,
+    /// Each connection's source output and target input.
+    pub connections: &'static [(&'static str, &'static str)],
+}
+
+/// `component.default_connections` after `__init__`'s `add_default_connections` calls, in their order: each call
+/// assigns its whole list to its source class, so a later call for the same class replaces the earlier one.
+pub fn default_connections(
+    groups: impl IntoIterator<Item = DefaultConnectionGroup>,
+) -> BTreeMap<String, Vec<DefaultConnection>> {
+    groups
+        .into_iter()
+        .map(|group| {
+            let connections = group
+                .connections
+                .iter()
+                .map(|&(source_output, target_input)| DefaultConnection {
+                    source_output: source_output.to_owned(),
+                    target_input: target_input.to_owned(),
+                })
+                .collect();
+            (group.source_class.to_owned(), connections)
+        })
+        .collect()
+}
+
 /// `DynamicComponentConnection`: one default feed the component declares from a participant.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeclaredFeed {

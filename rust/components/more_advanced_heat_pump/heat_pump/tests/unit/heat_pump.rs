@@ -249,7 +249,7 @@ fn the_constructors_configuration_checks_refuse_with_python_classes() {
         EXAMPLE,
         vec![("position_hot_water_storage_in_system", json!("UNKNOWN"))],
         "ValueError",
-        "is not a valid PositionHotWaterStorageInSystemSetup",
+        "names no member of PositionHotWaterStorageInSystemSetup",
     );
     refuse(EXAMPLE, vec![("model", json!("NoSuchModel"))], "IndexError", "index 0 is out of bounds");
     refuse(EXAMPLE, vec![("group_id", json!(7))], "IndexError", "index 0 is out of bounds");

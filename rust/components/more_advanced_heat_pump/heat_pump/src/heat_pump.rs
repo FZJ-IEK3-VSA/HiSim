@@ -14,7 +14,8 @@ use std::collections::HashMap;
 
 use hisim_component::numbers::{py_float_repr, py_floor, py_max, py_min, py_round};
 use hisim_component::{
-    Component, Fields, Handover, InputPort, Memento, Outputs, PythonNumber, Refusal, StateRecord, StateValue, Step,
+    Component, Declaration, Fields, Handover, InputPort, Memento, Outputs, PythonNumber, Refusal, SimulationParameters,
+    StateRecord, StateValue, Step,
 };
 use hisim_hydronics::engine as hydronics;
 use serde_json::Value;
@@ -29,7 +30,10 @@ use crate::hplib_operation::{
     CoolingPoint, HeatPumpEnergyTotals, HeatPumpOperation, HeatPumpSwitchCounters, HplibResult, ModeTrack, RunTimers,
     SpaceHeatingPowerRange, StepConditions,
 };
-use crate::ports::{HeatPumpDhwInputs, HeatPumpDhwOutputs, HeatPumpInputs, HeatPumpOutputs, HeatPumpPrimaryOutputs};
+use crate::ports::{
+    HeatPumpDhwInputs, HeatPumpDhwOutputs, HeatPumpInputs, HeatPumpOutputs, HeatPumpPrimaryOutputs,
+    HeatPumpSetTemperatureInput,
+};
 use crate::pumps::constant_flow_pump_design_flow;
 use crate::seasonal_cop::{ScopCalibration, StandardizedSeasonalCop};
 
@@ -174,7 +178,7 @@ const MINIMAL_SET_THERMAL_OUTPUT_POWER_IN_WATT: f64 = 1.0;
 const MAXIMUM_STANDARDIZED_SCOP: f64 = 10.0;
 
 /// The hplib groups whose machine has a source circuit of its own (brine or water), which publishes its outputs.
-const GROUPS_WITH_PRIMARY_CIRCUIT: [i64; 4] = [2, 3, 5, 6];
+pub(crate) const GROUPS_WITH_PRIMARY_CIRCUIT: [i64; 4] = [2, 3, 5, 6];
 
 impl Component for HeatPumpTwin {
     fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
@@ -221,8 +225,9 @@ impl Component for HeatPumpTwin {
             inputs: HeatPumpInputs::bind(handover)?,
             dhw_inputs: with_domestic_hot_water_preparation.then(|| HeatPumpDhwInputs::bind(handover)).transpose()?,
             space_heating_set_temperature: (!parallel_storage || passive_cooling_with_brine)
-                .then(|| InputPort::bind(handover, "SetHeatingTemperatureSH"))
-                .transpose()?,
+                .then(|| HeatPumpSetTemperatureInput::bind(handover))
+                .transpose()?
+                .map(|ports| ports.set_heating_temperature),
             outputs: HeatPumpOutputs::bind(handover)?,
             dhw_outputs: with_domestic_hot_water_preparation.then(|| HeatPumpDhwOutputs::bind(handover)).transpose()?,
             primary_outputs: GROUPS_WITH_PRIMARY_CIRCUIT
@@ -230,6 +235,16 @@ impl Component for HeatPumpTwin {
                 .then(|| HeatPumpPrimaryOutputs::bind(handover))
                 .transpose()?,
         })
+    }
+
+    /// `MoreAdvancedHeatPumpHPLib.__init__`'s declaration, from the realized configuration and the run's simulation
+    /// parameters alone.
+    ///
+    /// # Errors
+    /// A refusal of the same Python exception class as `__init__` for a configuration it refuses, and a `ValueError`
+    /// for a field the configuration reader cannot read.
+    fn declare(config: &Fields, parameters: &SimulationParameters) -> Result<Declaration, Refusal> {
+        crate::declaration::declare(config, parameters)
     }
 
     fn simulate(&mut self, _step: Step, inputs: &[f64], outputs: &mut Outputs) -> Result<(), Refusal> {
@@ -310,47 +325,30 @@ impl Component for HeatPumpTwin {
     }
 }
 
-/// `PositionHotWaterStorageInSystemSetup`, by the wire spelling the realized configuration writes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PositionHotWaterStorageInSystemSetup {
-    /// The space-heating buffer sits parallel to the machine.
-    Parallel,
-    /// The space-heating buffer sits in series with the machine.
-    Series,
-    /// The setup has no space-heating buffer.
-    NoStorage,
+hisim_component::python_enum! {
+    /// `heat_pump.py`'s `PositionHotWaterStorageInSystemSetup`: where the space-heating buffer sits in the system.
+    pub(crate) enum PositionHotWaterStorageInSystemSetup = "PositionHotWaterStorageInSystemSetup" {
+        Parallel = ("PARALLEL", "PARALLEL", ["PARALLEL"]),
+        Series = ("SERIES", "SERIES", ["SERIES"]),
+        NoStorage = ("NO_STORAGE", "NO_STORAGE", ["NO_STORAGE"]),
+    }
 }
 
 impl PositionHotWaterStorageInSystemSetup {
-    /// The enum member of the configuration's wire spelling.
-    ///
-    /// # Errors
-    /// A `ValueError` refusal for a spelling the Python enum does not define.
-    fn of_wire(name: &str) -> Result<Self, Refusal> {
-        match name {
-            "PARALLEL" => Ok(Self::Parallel),
-            "SERIES" => Ok(Self::Series),
-            "NO_STORAGE" => Ok(Self::NoStorage),
-            other => {
-                Err(Refusal::value_error(format!("'{other}' is not a valid PositionHotWaterStorageInSystemSetup")))
-            }
-        }
-    }
-
     /// Whether the machine runs hplib's own flow, with the buffer parallel to it.
-    fn is_parallel(self) -> bool {
+    pub(crate) fn is_parallel(self) -> bool {
         self == Self::Parallel
     }
 
     /// Whether the setup's constant water pump needs a nominal flow and a minimum thermal power.
-    fn requires_fixed_flow(self) -> bool {
+    pub(crate) fn requires_fixed_flow(self) -> bool {
         matches!(self, Self::Series | Self::NoStorage)
     }
 }
 
 /// The realized `MoreAdvancedHeatPumpHPLibConfig` fields its `__init__` reads, by the type the class declares.
 #[derive(Debug, Clone)]
-struct Config {
+pub(crate) struct Config {
     /// hplib's model name, or `"Generic"`.
     model: String,
     /// The primary-side fluid, compared lower-cased against the hplib group.
@@ -374,11 +372,11 @@ struct Config {
     /// The lowest thermal power the compressor modulates down to, in W.
     minimum_thermal_output_power_in_watt: f64,
     /// Where the space-heating buffer sits.
-    position_hot_water_storage_in_system: PositionHotWaterStorageInSystemSetup,
+    pub(crate) position_hot_water_storage_in_system: PositionHotWaterStorageInSystemSetup,
     /// Whether the machine also heats domestic hot water.
-    with_domestic_hot_water_preparation: bool,
+    pub(crate) with_domestic_hot_water_preparation: bool,
     /// Whether the brine circuit may cool the building passively.
-    passive_cooling_with_brine: bool,
+    pub(crate) passive_cooling_with_brine: bool,
     /// The brine or well pump's electricity, in W, or None for a machine without one.
     electrical_input_power_brine_pump_in_watt: Option<f64>,
     /// The nominal flow of the secondary side, in kg/s.
@@ -394,11 +392,12 @@ struct Config {
 }
 
 impl Config {
-    /// Read the realized configuration's own fields with `Fields`, without the reader's generic validation.
+    /// Read the realized configuration's own fields with `Fields` and its enum reader.
     ///
     /// # Errors
-    /// A `ValueError` refusal for a missing or mistyped field, or an unknown storage-position spelling.
-    fn from_fields(fields: &Fields) -> Result<Self, Refusal> {
+    /// A `ValueError` refusal for a missing or mistyped field, or a storage-position spelling the Python enum does
+    /// not define.
+    pub(crate) fn from_fields(fields: &Fields) -> Result<Self, Refusal> {
         Ok(Self {
             model: fields.str("model")?.to_string(),
             fluid_primary_side: fields.str("fluid_primary_side")?.to_string(),
@@ -412,9 +411,8 @@ impl Config {
             minimum_running_time_in_seconds: optional_i64(fields, "minimum_running_time_in_seconds")?,
             minimum_idle_time_in_seconds: optional_i64(fields, "minimum_idle_time_in_seconds")?,
             minimum_thermal_output_power_in_watt: fields.f64_or_nan("minimum_thermal_output_power_in_watt")?,
-            position_hot_water_storage_in_system: PositionHotWaterStorageInSystemSetup::of_wire(
-                fields.str("position_hot_water_storage_in_system")?,
-            )?,
+            position_hot_water_storage_in_system: fields
+                .wire_enum::<PositionHotWaterStorageInSystemSetup>("position_hot_water_storage_in_system")?,
             with_domestic_hot_water_preparation: fields.bool("with_domestic_hot_water_preparation")?,
             passive_cooling_with_brine: fields.bool("passive_cooling_with_brine")?,
             electrical_input_power_brine_pump_in_watt: fields
@@ -432,7 +430,7 @@ impl Config {
 
 /// What `MoreAdvancedHeatPumpHPLib.__init__` derives from the configuration before its ports are declared.
 #[derive(Debug, Clone)]
-struct Construction {
+pub(crate) struct Construction {
     /// Whether the brine circuit may cool the building passively.
     passive_cooling_with_brine: bool,
     /// Whether the space-heating buffer sits parallel to the machine.
@@ -462,7 +460,7 @@ struct Construction {
     /// The SCOP calibration solved from the stated ratings.
     scop_calibration: ScopCalibration,
     /// The hplib group of the parameter row, 1 to 6.
-    group_id: f64,
+    pub(crate) group_id: f64,
 }
 
 /// An `Optional[int]` configuration field; `Fields` has no reader for a nullable integer.
@@ -506,7 +504,7 @@ fn initial_state() -> HeatPumpState {
 /// # Errors
 /// A `ValueError`, `KeyError`, `ConfigurationRefusedError`, `IndexError` or `OverflowError` refusal where the
 /// Python constructor or hplib raises it.
-fn construct(config: &Config, component_name: &str) -> Result<Construction, Refusal> {
+pub(crate) fn construct(config: &Config, component_name: &str) -> Result<Construction, Refusal> {
     let t_in = python_int(config.heating_reference_temperature_in_celsius, "heating_reference_temperature_in_celsius")?;
     let t_out = python_int(config.flow_temperature_in_celsius, "flow_temperature_in_celsius")?;
     let thermal_power = refuse_an_impossible_thermal_power(config, component_name)?;

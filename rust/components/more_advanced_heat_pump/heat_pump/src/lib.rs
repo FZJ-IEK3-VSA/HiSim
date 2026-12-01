@@ -9,6 +9,7 @@
 //! - [`heat_pump`]: `heat_pump.py`, the construction, step, state and hplib result cache;
 //! - [`hplib_operation`]: `hplib_operation.py`, the values a step passes between its functions;
 //! - [`backup_rod`]: `backup_rod.py`, the backup heating rod;
+//! - [`declaration`]: what `MoreAdvancedHeatPumpHPLib.__init__` declares from its configuration alone;
 //! - [`carnot_cop`]: `carnot_cop.py`, the Carnot-efficiency COP and the heat pump that applies it;
 //! - [`seasonal_cop`]: `seasonal_cop.py`, EN 14825's rating and the SCOP calibration;
 //! - [`hplib`]: the hplib library's database, generic fit and heat pump;
@@ -18,6 +19,7 @@
 
 pub mod backup_rod;
 pub mod carnot_cop;
+pub mod declaration;
 pub mod heat_pump;
 pub mod hplib;
 pub mod hplib_operation;

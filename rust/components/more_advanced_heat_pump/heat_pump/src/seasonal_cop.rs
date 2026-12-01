@@ -80,22 +80,18 @@ const BRINE_TEMPERATURE_IN_CELSIUS: f64 = 0.0;
 /// hplib's secondary-side temperature rise: the outlet is the inlet plus this, in K.
 const SECONDARY_TEMPERATURE_RISE_IN_KELVIN: f64 = 5.0;
 
-/// The two EN 14825 applications a datasheet rates a heat pump's SCOP for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ScopApplication {
-    /// The low-temperature W35 application.
-    W35,
-    /// The medium-temperature W55 application.
-    W55,
+hisim_component::python_enum! {
+    /// `seasonal_cop.py`'s `ScopApplication`: The two EN 14825 applications a datasheet rates a heat pump's SCOP for.
+    pub enum ScopApplication = "ScopApplication" {
+        W35 = ("W35", "W35", ["W35"]),
+        W55 = ("W55", "W55", ["W55"]),
+    }
 }
 
 impl ScopApplication {
-    /// The application's wire spelling, as the calibration's factor names show it.
+    /// The application's wire spelling, as the calibration's factor names show it: the Python member's value.
     pub fn wire(self) -> &'static str {
-        match self {
-            ScopApplication::W35 => "W35",
-            ScopApplication::W55 => "W55",
-        }
+        self.value()
     }
 }
 

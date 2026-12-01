@@ -23,13 +23,12 @@ pub const TEMPERATURE_OFFSET_AIR: f64 = 4.45;
 /// The temperature differences of the condenser and the evaporator added to the lift, in K, for a brine source.
 pub const TEMPERATURE_OFFSET_BRINE: f64 = 4.50;
 
-/// The kind of heat source a heat pump draws from, which picks the parameters of its COP law.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SourceType {
-    /// Air, for an air/water machine.
-    Air,
-    /// Brine, for a brine/water (ground-source) machine; a water source takes it too.
-    Brine,
+hisim_component::python_enum! {
+    /// `carnot_cop.py`'s `HeatSourceType`: The kind of heat source a heat pump draws from, which picks the parameters of its COP law.
+    pub enum SourceType = "HeatSourceType" {
+        Air = ("AIR", "air", ["AIR", "air"]),
+        Brine = ("BRINE", "brine", ["BRINE", "brine"]),
+    }
 }
 
 impl SourceType {

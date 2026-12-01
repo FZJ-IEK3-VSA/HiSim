@@ -45,7 +45,7 @@ class Cycle:
 
     """The numbers of the twin's 389.04 l buffer, its 1945 W minimum output and the 600 s minimum times."""
 
-    #: The heat the buffer takes across the default 10 K band, in J.
+    #: The heat the buffer takes across a 10 K band (5 K either side of the flow temperature), in J.
     BAND_HEAT_IN_JOULE: ClassVar[float] = SimpleHotWaterStorageConfig.heat_capacity_in_joule_per_kelvin_of(389.04) * 10.0
     #: The heat pump's minimum output, in W.
     MINIMUM_THERMAL_POWER_IN_WATT: ClassVar[float] = 1945.0
@@ -215,12 +215,15 @@ class ControllerRun:
 
 
 def test_the_controller_publishes_a_whole_start_once_the_accumulated_cycles_reach_one() -> None:
-    """At 900 W of 1945 W on a 1 MJ/K buffer over its 10 K band, a step holds 0.0435 starts: one start in step 23.
+    """At 900 W of 1945 W on a 1 MJ/K buffer over the default 5 K band, a step holds 0.0870 starts: one start in step 12.
+
+    The default band runs from the 35 °C flow temperature (switch-on, lower offset 0 K) to 40 °C (switch-off, upper
+    offset 5 K), so the buffer takes 5 MJ across it.
 
     Catches a controller that publishes the fraction, that loses its accumulator between steps or never resets it.
     """
     run = ControllerRun()
-    per_step = Cycle.starts(900.0, band_heat_in_joule=1.0e7)
+    per_step = Cycle.starts(900.0, band_heat_in_joule=5.0e6)
     published = [run.step() for _ in range(46)]
     expected_first = math.ceil(1.0 / per_step)
     assert published[expected_first - 1] == 1
@@ -243,7 +246,7 @@ def test_the_accumulator_survives_the_passes_of_a_step_and_only_the_save_advance
     assert run.controller.state_at_step_start.cycle_starts_accumulated == 0.98
     run.controller.i_save_state()
     assert run.controller.state_at_step_start.cycle_starts_accumulated == pytest.approx(
-        0.98 + Cycle.starts(900.0, band_heat_in_joule=1.0e7) - 1.0
+        0.98 + Cycle.starts(900.0, band_heat_in_joule=5.0e6) - 1.0
     )
 
 

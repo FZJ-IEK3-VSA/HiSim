@@ -18,6 +18,7 @@
 //!   [`python_enum!`] that mirrors one;
 //! - [`loadtypes`]: `hisim/loadtypes.py`, every enum generated from the Python and its methods, the one spelling of a
 //!   load type, unit, energy role, carrier or tag for every crate;
+//! - [`channels`]: `hisim/config/channels.py`'s `DispatchRule`, generated likewise;
 //! - [`explicit_state_controller`]: `hisim/explicit_state_controller.py`, a controller's two references to one state;
 //! - [`component`]: `hisim/component.py`, an input's `ComponentInput.fullname`;
 //! - [`declaration`]: what a component's `__init__` declares, from its configuration alone, and the default feeds it
@@ -26,6 +27,7 @@
 //!
 //! No crate under `rust/` but the PyO3 ones depends on pyo3: a twin cannot call into Python.
 
+pub mod channels;
 pub mod component;
 pub mod declaration;
 pub mod dynamic_component;
@@ -49,7 +51,7 @@ pub use enums::{WireEnum, WireEnumMember};
 pub use explicit_state_controller::{Controller, ExplicitStateController};
 pub use handover::{Fields, Handover};
 pub use ports::{InputPort, OutputPort, Outputs};
-pub use refusal::Refusal;
+pub use refusal::{py_str_repr, Refusal};
 pub use simulation_parameters::SimulationParameters;
 pub use state::{Kind, Memento, PythonNumber, StateRecord, StateValue};
 

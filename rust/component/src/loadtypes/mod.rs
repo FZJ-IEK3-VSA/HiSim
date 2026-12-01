@@ -1,8 +1,8 @@
 //! `hisim/loadtypes.py`: the enums a component declares its ports, energy ports and tags with, one mirror for every
 //! crate (bead 4fhq.78).
 //!
-//! [`members`] is generated from the Python enums by `python -m tests.rust_references.loadtypes_mirror` and kept
-//! current by `tests/test_rust_loadtypes_mirror.py`: every enum, every member's name, value and the spellings a
+//! [`members`] is generated from the Python enums by `python -m tests.rust_references.enum_mirror --write` and kept
+//! current by `tests/test_rust_enum_mirror.py`: every enum, every member's name, value and the spellings a
 //! realized configuration may write it in, each through [`crate::python_enum!`], so `LoadTypes::Electricity.name()`
 //! is `"ELECTRICITY"`, `Units::Watt.value()` is `"W"` and `ComponentType::Battery.qualified_name()` is
 //! `"ComponentType.BATTERY"`. A crate names a member through these enums and never spells it itself.

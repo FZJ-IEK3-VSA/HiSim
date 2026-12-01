@@ -37,7 +37,8 @@ Constants belong in one place, and every spelling has one:
 - a member of an enum of `hisim/loadtypes.py` (`LoadTypes`, `Units`, `EnergyRole`, `EnergyBalanceCarrier`,
   `EnvironmentNode`, `ComponentType`, `InandOutputType`, `InstallationLocation`, ...) is named through
   `hisim_component::loadtypes`, generated from the Python: `LoadTypes::Electricity.name()`, `Units::Watt.value()`,
-  `ComponentType::Battery.qualified_name()`. Where the crate mirrors such an enum itself (a `loadtypes.rs`, an enum in
+  `ComponentType::Battery.qualified_name()`; a channel's dispatch rule is `hisim_component::channels::DispatchRule`.
+  Where the crate mirrors such an enum itself (a `loadtypes.rs`, an enum in
   another module), replace that mirror with the shared one; the step code changes only its imports. An enum of the
   component's own Python module stays in the crate, declared with `hisim_component::python_enum!`;
 - a port's Python field name is written once, in the crate's `input_ports!` / `output_ports!` as

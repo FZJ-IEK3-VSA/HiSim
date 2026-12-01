@@ -32,6 +32,34 @@ impl Refusal {
     }
 }
 
+/// Python's `repr` of a `str`, as an f-string's `{name!r}` writes it into a message.
+///
+/// Single quotes, unless the text holds a single quote and no double quote; a backslash, the chosen quote, `\t`,
+/// `\n` and `\r` are escaped, and every other ASCII control character as `\xNN`. Example: `BUI1` is written
+/// `'BUI1'`, `it's` is written `"it's"`. A printable character beyond ASCII stays as it is, as in Python 3.
+#[must_use]
+pub fn py_str_repr(text: &str) -> String {
+    let quote = if text.contains('\'') && !text.contains('"') { '"' } else { '\'' };
+    let mut repr = String::with_capacity(text.len() + 2);
+    repr.push(quote);
+    for character in text.chars() {
+        match character {
+            '\\' => repr.push_str("\\\\"),
+            '\t' => repr.push_str("\\t"),
+            '\n' => repr.push_str("\\n"),
+            '\r' => repr.push_str("\\r"),
+            _ if character == quote => {
+                repr.push('\\');
+                repr.push(character);
+            }
+            _ if character.is_ascii_control() => repr.push_str(&format!("\\x{:02x}", u32::from(character))),
+            _ => repr.push(character),
+        }
+    }
+    repr.push(quote);
+    repr
+}
+
 impl fmt::Display for Refusal {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.python_message())
@@ -50,5 +78,17 @@ mod tests {
         let refusal = Refusal::new("NegativeMassFlowError", "mass_flow_kg_per_s must be >= 0 kg/s, got -1.0.");
         assert_eq!(refusal.python_message(), "NegativeMassFlowError: mass_flow_kg_per_s must be >= 0 kg/s, got -1.0.");
         assert_eq!(Refusal::value_error("x").class_name, "ValueError");
+    }
+
+    /// Each case is what Python's `repr` of the same text prints: the quote it picks, and the escapes of a
+    /// backslash, its own quote and a control character.
+    #[test]
+    fn a_string_s_repr_follows_python() {
+        assert_eq!(py_str_repr("BUI1"), "'BUI1'");
+        assert_eq!(py_str_repr("it's"), "\"it's\"");
+        assert_eq!(py_str_repr("say \"it's\""), "'say \"it\\'s\"'");
+        assert_eq!(py_str_repr("a\\b\tc\nd"), "'a\\\\b\\tc\\nd'");
+        assert_eq!(py_str_repr("\u{1}"), "'\\x01'");
+        assert_eq!(py_str_repr("Wärme"), "'Wärme'");
     }
 }

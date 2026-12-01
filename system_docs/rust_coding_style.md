@@ -71,7 +71,8 @@ the state's fields.
 | A value the hand-over holds twice (an extra and the attributes) | the attributes: they hold what the Python step computes with after `__init__` | reading both, or the extra |
 | Python's `round`, `min`, `max`, `math.floor`, `math.fsum`, `np.interp`, float `repr` | `hisim_component::numbers` | `f64::round`, `f64::max`, a left-to-right sum |
 | Raising where Python raises | `Refusal::new("<Python exception class>", message)`, `Refusal::value_error(message)` | a `String` error, `panic!` |
-| A member of an enum of `hisim/loadtypes.py` (a load type, unit, energy role, carrier, environment node, tag, location) | `hisim_component::loadtypes`, generated from the Python (`python -m tests.rust_references.loadtypes_mirror`): `LoadTypes::Gas.name()`, `Units::Watt.value()`, `ComponentType::Battery.qualified_name()`, `Fields::wire_enum::<InstallationLocation>` | a crate's own mirror, a spelled `"ELECTRICITY"` |
+| A member of an enum of `hisim/loadtypes.py` (a load type, unit, energy role, carrier, environment node, tag, location) | `hisim_component::loadtypes`, generated from the Python (`python -m tests.rust_references.enum_mirror --write`): `LoadTypes::Gas.name()`, `Units::Watt.value()`, `ComponentType::Battery.qualified_name()`, `Fields::wire_enum::<InstallationLocation>` | a crate's own mirror, a spelled `"ELECTRICITY"` |
+| A channel's dispatch rule (`hisim/config/channels.py`) | `hisim_component::channels::DispatchRule`, generated likewise | a crate's own `DispatchRule` |
 | An enum of the component's own Python module | `hisim_component::python_enum!` | a hand-written `WireEnum` implementation |
 | A port's name in the declaration | `field: required "Name" => CONSTANT` in `input_ports!` / `output_ports!`, the declaration naming `CONSTANT`; `DeclaredInput::new`, `DeclaredOutput::new`, `EnergyPortDeclaration::new` | the name spelled a second time, a `DeclaredOutput { .. }` literal |
 

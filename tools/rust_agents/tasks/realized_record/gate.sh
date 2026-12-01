@@ -24,8 +24,12 @@ if grep -rn --include=*.rs 'allow(clippy::too_many_arguments' /workspace/rust/en
 fi
 echo "GATE ok: no unsafe, only the crate's source changed, size limits not silenced"
 # The reader takes what it knows of the configuration classes from the manifest, not from a table of its own.
-if grep -rnE '"(GenericBoiler|Weather|Building|GasMeter)Config"|"Gas" *=>|"GAS" *=>' /workspace/rust/energy_system/src \
-    --include=*.rs | grep -v '^\S*tests\.rs:' | grep -v '#\[cfg(test)\]'; then
+# Test code is exempt: tests.rs, and everything from a file's #[cfg(test)] on.
+hard_coded=$(find /workspace/rust/energy_system/src -name '*.rs' ! -name tests.rs | while read -r file; do
+    sed '/#\[cfg(test)\]/,$d' "$file" | grep -nE '"(GenericBoiler|Weather|Building|GasMeter)Config"|"Gas" *=>|"GAS" *=>' | sed "s|^|$file:|"
+done)
+if [ -n "$hard_coded" ]; then
+    echo "$hard_coded"
     fail "the reader hard-codes a configuration class's knowledge instead of reading the manifest"
 fi
 echo "GATE ok: the configuration classes' knowledge comes from the manifest"

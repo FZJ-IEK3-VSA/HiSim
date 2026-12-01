@@ -6,14 +6,51 @@
 
 use std::collections::BTreeSet;
 
+use hisim_component::Refusal;
+
 use crate::component::python_repr;
 use crate::difflib::get_close_matches;
+
+/// `EnergySystemFormatError`: the exception class for what the document alone decides.
+pub const ENERGY_SYSTEM_FORMAT_ERROR: &str = "EnergySystemFormatError";
+/// `EnergySystemClassBindingError`: the class the binding rules raise for what the classes decide.
+pub const ENERGY_SYSTEM_CLASS_BINDING_ERROR: &str = "EnergySystemClassBindingError";
+/// `EnergySystemRecordError`: the exception class for a record that is not a reproduction.
+pub const ENERGY_SYSTEM_RECORD_ERROR: &str = "EnergySystemRecordError";
 
 /// `EnergySystemErrorId`: one stable `EF-nn` identifier of the energy-system catalogue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct EnergySystemErrorId(&'static str);
 
 impl EnergySystemErrorId {
+    /// `UNSUPPORTED_FORMAT`: a file whose suffix the reader does not accept.
+    pub const UNSUPPORTED_FORMAT: Self = Self("EF-00");
+    /// `SCHEMA_VERSION`: a document that declares no supported schema version.
+    pub const SCHEMA_VERSION: Self = Self("EF-01");
+    /// `DUPLICATE_KEY`: one mapping writes the same key twice.
+    pub const DUPLICATE_KEY: Self = Self("EF-02");
+    /// `TOP_LEVEL_SHAPE`: invalid YAML, a document that is no mapping, or a wrong top-level shape.
+    pub const TOP_LEVEL_SHAPE: Self = Self("EF-03");
+    /// `UNRESOLVABLE_PATH_VARIABLE`: a `${var}` reference names no registered root.
+    pub const UNRESOLVABLE_PATH_VARIABLE: Self = Self("EF-04");
+    /// `WILDCARD_OR_RELATIVE_REFERENCE`: a written reference is not `<component>.<member>`.
+    pub const WILDCARD_OR_RELATIVE_REFERENCE: Self = Self("EF-06");
+    /// `MALFORMED_BLOCK`: a value of the wrong kind, or one a class cannot deserialize.
+    pub const MALFORMED_BLOCK: Self = Self("EF-07");
+    /// `INVALID_NAME`: a name that breaks the format's identifier rule.
+    pub const INVALID_NAME: Self = Self("EF-08");
+    /// `CLASS_NOT_IMPORTABLE`: a `class` spelling that names no configurable component.
+    pub const CLASS_NOT_IMPORTABLE: Self = Self("EF-10");
+    /// `UNKNOWN_ENTRY_KEY`: a component entry carries a key the format does not have.
+    pub const UNKNOWN_ENTRY_KEY: Self = Self("EF-18");
+    /// `UNDECODABLE_VALUE`: a value no enum of the field admits.
+    pub const UNDECODABLE_VALUE: Self = Self("EF-1A");
+    /// `UNKNOWN_CONFIG_FIELD`: a `config` block names a field the configuration class lacks.
+    pub const UNKNOWN_CONFIG_FIELD: Self = Self("EF-17");
+    /// `UNCLASSIFIABLE_INPUT_ITEM`: an input item fits none of the three written shapes.
+    pub const UNCLASSIFIABLE_INPUT_ITEM: Self = Self("EF-19");
+    /// `RERUN_NOT_REPRODUCED`: a record left a field to be sized again.
+    pub const RERUN_NOT_REPRODUCED: Self = Self("EF-61");
     /// `UNKNOWN_OUTPUT_PORT`: a wire or feed names an output the component does not declare.
     pub const UNKNOWN_OUTPUT_PORT: Self = Self("EF-21");
     /// `UNKNOWN_INPUT_PORT`: a wire names an input the component does not declare.
@@ -214,6 +251,35 @@ fn sorted_unique(alternatives: &[String]) -> Vec<String> {
 pub fn python_str_list(values: &[String]) -> String {
     let written: Vec<String> = values.iter().map(|value| python_repr(value)).collect();
     format!("[{}]", written.join(", "))
+}
+
+/// `EnergySystemCatalogueError`: one hard error of the reading stage, as a Python exception's class and message.
+///
+/// The message starts with the identifier and names the offending location, so the harness can read both without
+/// parsing prose: `EnergySystemClassBindingError: EF-10 at components.boiler.class: ...`.
+pub fn refusal(
+    class_name: &str,
+    error_id: EnergySystemErrorId,
+    location: impl Into<String>,
+    problem: impl Into<String>,
+) -> Refusal {
+    let message = CatalogueRefusal::new(error_id, location, problem).message();
+    Refusal::new(class_name, message)
+}
+
+/// An `EnergySystemFormatError` whose closed set of acceptable values Python lists after the problem.
+pub fn format_refusal_with_alternatives(
+    error_id: EnergySystemErrorId,
+    location: impl Into<String>,
+    problem: impl Into<String>,
+    alternatives: &[String],
+    alternatives_label: &str,
+    offending_value: Option<&str>,
+) -> Refusal {
+    let message = CatalogueRefusal::new(error_id, location, problem)
+        .with_alternatives(alternatives.iter().cloned(), alternatives_label, offending_value)
+        .message();
+    Refusal::new(ENERGY_SYSTEM_FORMAT_ERROR, message)
 }
 
 #[cfg(test)]

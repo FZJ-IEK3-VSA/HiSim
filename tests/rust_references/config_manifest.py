@@ -7,7 +7,9 @@ configuration as the configuration class serializes itself (``config.to_json()``
 (:meth:`hisim.energy_system.codec.ConfigValueCodec.to_deserializer_payload` for the enums,
 :meth:`hisim.energy_system.configure.EntryConfigurator.is_path_field` for the paths); a reader without Python reads
 the same knowledge from this manifest, which states, for every component class a file may name
-(:meth:`hisim.energy_system.schema_classes.ComponentClassScan.collect`), its configuration class and every field in
+(:func:`component_classes`: every component in :mod:`hisim.components` that takes a configuration class, with or
+without a preset, since a realized record writes every field and so names classes without presets too, like
+``RandomNumbers``), its configuration class and every field in
 the class's order, each with the enum its value is a member of (member name to value) and whether it is a path, and
 the spellings a file may write under ``class`` for it (:func:`spellings_of`).
 
@@ -21,9 +23,12 @@ false}, {"name": "energy_carrier", "enum": {"GAS": "Gas", ...}, "path": false}, 
 
 import dataclasses
 import importlib
+import inspect
 import json
+import pkgutil
 from typing import Any, Dict, List
 
+from hisim.component import Component
 from hisim.energy_system.codec import ConfigValueCodec
 from hisim.energy_system.configure import EntryConfigurator
 from hisim.energy_system.schema_classes import ComponentClassScan
@@ -62,13 +67,29 @@ def spellings_of(component_class: type) -> List[str]:
     return spellings
 
 
+def component_classes() -> List[type]:
+    """Return every component class of :mod:`hisim.components` that takes a configuration class, presets or not.
+
+    :meth:`ComponentClassScan.collect` keeps only the classes with a preset or a named constructor, which is what an
+    authored file may name; a realized record states every field, so it may also name a class without one.
+    """
+    package = importlib.import_module(ComponentClassScan.COMPONENTS_PACKAGE)
+    found: Dict[str, type] = {}
+    for info in pkgutil.walk_packages(package.__path__, package.__name__ + "."):
+        module = importlib.import_module(info.name)
+        for _name, candidate in inspect.getmembers(module, inspect.isclass):
+            if issubclass(candidate, Component) and candidate.__module__ == module.__name__:
+                if ComponentClassScan.config_class_of(candidate) is not None:
+                    found[f"{candidate.__module__}.{candidate.__qualname__}"] = candidate
+    return [found[path] for path in sorted(found)]
+
+
 def manifest() -> Dict[str, Dict[str, Any]]:
-    """Return every component class a file may name, by its dotted path, with its spellings and its fields."""
+    """Return every component class a record may name, by its dotted path, with its spellings and its fields."""
     entries = {}
-    for component_class in ComponentClassScan.collect():
+    for component_class in component_classes():
         config_class = ComponentClassScan.config_class_of(component_class)
-        if config_class is None:  # collect() returns only classes that have one
-            continue
+        assert config_class is not None  # component_classes() returns only classes that have one
         entries[f"{component_class.__module__}.{component_class.__qualname__}"] = {
             "spellings": spellings_of(component_class),
             "config_class": f"{config_class.__module__}.{config_class.__qualname__}",

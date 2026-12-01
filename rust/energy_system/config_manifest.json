@@ -3060,6 +3060,34 @@
    }
   ]
  },
+ "hisim.components.random_numbers.RandomNumbers": {
+  "spellings": [
+   "hisim.components.random_numbers.RandomNumbers"
+  ],
+  "config_class": "hisim.components.random_numbers.RandomNumbersConfig",
+  "fields": [
+   {
+    "name": "component_id",
+    "enum": null,
+    "path": false
+   },
+   {
+    "name": "minimum",
+    "enum": null,
+    "path": false
+   },
+   {
+    "name": "maximum",
+    "enum": null,
+    "path": false
+   },
+   {
+    "name": "seed",
+    "enum": null,
+    "path": false
+   }
+  ]
+ },
  "hisim.components.simple_air_conditioner.SimpleAirConditioner": {
   "spellings": [
    "hisim.components.simple_air_conditioner.SimpleAirConditioner"
@@ -3683,6 +3711,24 @@
      "EURO": "Euro",
      "BINARY": "binary"
     },
+    "path": false
+   }
+  ]
+ },
+ "hisim.components.tariff_provider.TariffProvider": {
+  "spellings": [
+   "hisim.components.tariff_provider.TariffProvider"
+  ],
+  "config_class": "hisim.components.tariff_provider.TariffProviderConfig",
+  "fields": [
+   {
+    "name": "component_id",
+    "enum": null,
+    "path": false
+   },
+   {
+    "name": "tariff_contract_id",
+    "enum": null,
     "path": false
    }
   ]

@@ -28,7 +28,9 @@
 //!
 //! A run without Python starts from a realized record (spec §4.10): [`record`] reads it and its parameters into the
 //! components' realized configurations, with the config manifest of `tests/rust_references/config_manifest.py` (bead
-//! 4fhq.71; a placeholder that refuses until its conversion is written).
+//! 4fhq.71). One module per Python module of the reading: [`document`] (the strict YAML reader), [`loader`] (the
+//! expanded file), [`entries`] (input items), [`classes`] (class bindings), [`codec`] (enum values), [`configure`]
+//! (identity and paths), [`path_resolver`] (`${var}` roots) and [`simulation_parameters`] (the run's parameters).
 //!
 //! The wiring rules of the setup rules judge the plan: [`setup_rules_wiring`] (`hisim/setup_rules/wiring.py`),
 //! [`setup_rules_assemblies`] (the three selection rules of `hisim/setup_rules/assemblies.py`),
@@ -42,23 +44,31 @@ use hisim_component::Refusal;
 pub mod aggregator_ports;
 pub mod channel_matching;
 pub mod channels;
+pub mod classes;
+pub mod codec;
 pub mod component;
 pub mod component_wrapper;
 pub mod config_channels;
+pub mod configure;
 pub mod constructed_system;
 pub mod difflib;
 pub mod dispatch_signals;
+pub mod document;
 pub mod dynamic_component;
 pub mod energy_system_errors;
+pub mod entries;
 pub mod evaluation_order;
 pub mod feed_resolution;
+pub mod loader;
 pub mod names;
+pub mod path_resolver;
 pub mod record;
 pub mod reference_loop;
 pub mod setup_rules_assemblies;
 pub mod setup_rules_registry;
 pub mod setup_rules_rule;
 pub mod setup_rules_wiring;
+pub mod simulation_parameters;
 pub mod simulator;
 pub mod wired_system;
 pub mod wiring;

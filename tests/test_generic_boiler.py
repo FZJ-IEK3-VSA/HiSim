@@ -1756,3 +1756,177 @@ def test_the_boiler_states_who_pumps_its_loops_and_reads_both_flows_back(pumps_s
         (generic_boiler.GenericBoiler.WaterInputMassFlowSh, "WaterMassFlowRateToHeatGenerator"),
         (generic_boiler.GenericBoiler.WaterInputMassFlowDhw, "WaterMassFlowRateToHeatGenerator"),
     ]
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("actual_signal", "actual_ratio", "end_in_celsius", "end_without_boiler_in_celsius", "minimal_signal", "expected"),
+    [
+        # the buffer ends above its 33.5 °C target without the boiler: no charge
+        (0.5, 1.0, 36.0, 34.0, 0.0, (0.0, 0.0)),
+        # inside the target band from 33.5 to 33.55 °C: the signal and ratio the boiler ran stay
+        (0.4, 0.8, 33.52, 30.0, 0.1, (0.4, 0.8)),
+        # the boiler ran nothing: a whole step at full power, which the next pass measures
+        (0.0, 0.0, 28.0, 28.0, 0.0, (1.0, 1.0)),
+        # it brought nothing: the same probe
+        (0.5, 1.0, 28.0, 28.0, 0.0, (1.0, 1.0)),
+        # the docstring's example: 0.5 (33.525 − 28) / (32 − 28) for the whole step
+        (0.5, 1.0, 32.0, 28.0, 0.0, (0.690625, 1.0)),
+        # a signal and ratio that ran 0.25 of a step: the signal-step is what counts, 0.25 (33.525 − 28) / (32 − 28)
+        (0.5, 0.5, 32.0, 28.0, 0.0, (0.3453125, 1.0)),
+        # more than full power can bring: full power for the whole step
+        (1.0, 1.0, 30.0, 28.0, 0.0, (1.0, 1.0)),
+        # below the minimal signal 0.1: 0.1 for the fraction, 0.1 (33.525 − 33) / (34 − 33) / 0.1 = 0.525
+        (0.1, 1.0, 34.0, 33.0, 0.1, (0.1, 0.525)),
+    ],
+)
+def test_the_landing_signal_ends_the_buffer_at_its_aim(
+    actual_signal: float,
+    actual_ratio: float,
+    end_in_celsius: float,
+    end_without_boiler_in_celsius: float,
+    minimal_signal: float,
+    expected: Tuple[float, float],
+) -> None:
+    """The control signal and ratio that end a start-of-step buffer at its 33.525 °C aim, case by case.
+
+    The buffer's rise is proportional to the signal times the ratio the boiler ran, so the landing signal-step is that
+    product scaled by the rise still needed over the rise the boiler gave.
+    """
+    signal, ratio = GenericBoilerController.landing_signal_and_ratio(
+        actual_signal=actual_signal,
+        actual_ratio=actual_ratio,
+        end_temperature_in_celsius=end_in_celsius,
+        end_temperature_without_boiler_in_celsius=end_without_boiler_in_celsius,
+        target_temperature_in_celsius=33.5,
+        minimal_signal=minimal_signal,
+    )
+    assert (signal, ratio) == pytest.approx(expected)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("commanded_signal", "actual_ratio", "expected_signal"),
+    [
+        (None, 0.0, 0.0),  # the circuit was not fired
+        (0.5, 0.0, 0.0),  # fired, but held out by the burner's minimum pause
+        (0.05, 1.0, 0.1),  # below the 2 kW minimal power: it burnt at the minimum
+        (0.0, 1.0, 0.1),  # a held burner whose controller sent 0 burns its minimal power
+        (0.5, 0.25, 0.5),  # the ratio does not change the signal it burnt at
+        (1.0, 1.0, 1.0),
+    ],
+)
+def test_the_actual_control_signal_is_the_burner_power_it_ran_over_its_maximal_power(
+    commanded_signal: Optional[float], actual_ratio: float, expected_signal: float
+) -> None:
+    """A 2-20 kW burner reports the share of its maximal power it burnt at, 0 for a circuit that did not run."""
+    burner = generic_boiler.BurnerModulation(
+        minimal_power_in_watt=2000.0,
+        maximal_power_in_watt=20000.0,
+        efficiency_curve=generic_boiler.CombustionEfficiencyCurve(0.877, 0.978, 0.0030),
+    )
+    assert generic_boiler.GenericBoiler.actual_control_signal(
+        burner, commanded_signal=commanded_signal, actual_ratio=actual_ratio
+    ) == pytest.approx(expected_signal)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("inputs", "expected_signal"),
+    [
+        # a space-heating charge at 0.05 for a quarter of the step burns at the 2 kW minimum, a tenth of 20 kW
+        (
+            {
+                "control_signal": 0.05,
+                "operating_mode": HeatingMode.SPACE_HEATING.value,
+                "lift": 10.0,
+                "space_heating_return": 35.0,
+                "requested_space_heating_ratio": 0.25,
+            },
+            0.1,
+        ),
+        # at ratio 0 it does not run
+        (
+            {
+                "control_signal": 0.5,
+                "operating_mode": HeatingMode.SPACE_HEATING.value,
+                "lift": 10.0,
+                "space_heating_return": 35.0,
+                "requested_space_heating_ratio": 0.0,
+            },
+            0.0,
+        ),
+        # a hot-water step without a remainder leaves the space-heating circuit idle
+        (
+            {
+                "control_signal": 1.0,
+                "operating_mode": HeatingMode.DOMESTIC_HOT_WATER.value,
+                "lift": 20.0,
+                "hot_water_return": 45.0,
+                "requested_space_heating_ratio": 0.0,
+            },
+            0.0,
+        ),
+        # the rest of a hot-water step runs the remainder's signal, not the hot-water charge's
+        (
+            {
+                "control_signal": 1.0,
+                "operating_mode": HeatingMode.DOMESTIC_HOT_WATER.value,
+                "lift": 20.0,
+                "hot_water_return": 45.0,
+                "space_heating_return": 35.0,
+                "requested_hot_water_ratio": 0.6,
+                "requested_space_heating_ratio": 0.4,
+                "remainder_signal": 0.7,
+                "remainder_lift": 10.0,
+            },
+            0.7,
+        ),
+    ],
+)
+def test_the_boiler_reports_the_control_signal_its_space_heating_charge_ran(
+    inputs: Dict[str, float], expected_signal: float
+) -> None:
+    """The boiler's ``ActualControlSignalShAsFraction`` is the space-heating circuit's burner power over 20 kW."""
+    boiler, output = BoilerStep.run(**inputs)
+    assert output(boiler.actual_control_signal_sh_channel) == pytest.approx(expected_signal)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("seconds_per_timestep", "is_modulating", "signal_is_wired", "is_refused"),
+    [
+        (900, True, False, True),
+        (900, True, True, False),
+        (900, False, False, False),  # an on/off controller sets the ratio at full power, without the signal
+        (60, True, False, False),  # at and below the threshold the controller runs whole steps
+    ],
+)
+def test_a_modulating_controller_above_the_threshold_needs_the_boilers_actual_control_signal(
+    seconds_per_timestep: int, is_modulating: bool, signal_is_wired: bool, is_refused: bool
+) -> None:
+    """Unwired, the actual signal reads 0 and every step would probe at full power, so the run is refused up front."""
+    from hisim import component as cp  # pylint: disable=import-outside-toplevel  # keeps the test module light
+
+    preset = GenericBoilerControllerConfig.preset_modulating if is_modulating else GenericBoilerControllerConfig.preset_on_off
+    config = preset("BoilerController").resolve(
+        SizingContext(maximal_thermal_power_in_watt=20000, minimal_thermal_power_in_watt=2000)
+    )
+    controller = GenericBoilerController(
+        SimulationParameters.one_day_only(2021, seconds_per_timestep), config, DisplayConfig()
+    )
+    wired = [
+        controller.space_heating_part_load.end_temperature_channel,
+        controller.space_heating_part_load.end_temperature_without_circuit_channel,
+    ]
+    if signal_is_wired:
+        wired.append(controller.actual_control_signal_sh_channel)
+    for component_input in wired:
+        component_input.source_output = cp.ComponentOutput(
+            "Fake", component_input.field_name, lt.LoadTypes.ANY, lt.Units.ANY, component_id=ComponentID("Fake")
+        )
+    if is_refused:
+        with pytest.raises(ValueError, match=GenericBoilerController.ActualControlSignalShAsFraction):
+            controller.i_prepare_simulation()
+    else:
+        controller.i_prepare_simulation()

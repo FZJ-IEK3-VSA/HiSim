@@ -25,8 +25,12 @@ if grep -rn --include=*.rs 'allow(clippy::too_many_arguments' /workspace/rust --
     fail "a crate silences the 6-argument limit instead of passing a struct"
 fi
 # The producer computes in memory: it reads the data file and writes nothing (only a bit-exact producer may write under
-# Python's key, D19; that is a later step). Unit tests that write a temporary file keep to src/tests.rs.
-if grep -rnE 'fs::write|File::create|OpenOptions|remove_file|fs::rename' "$CRATE/src" --exclude=tests.rs; then
+# Python's key, D19; that is a later step). Test code is exempt: src/tests.rs, and everything from a file's #[cfg(test)] on.
+writes=$(find "$CRATE/src" -name '*.rs' ! -name tests.rs | while read -r file; do
+    sed '/#\[cfg(test)\]/,$d' "$file" | grep -nE 'fs::write|File::create|OpenOptions|remove_file|fs::rename' | sed "s|^|$file:|"
+done)
+if [ -n "$writes" ]; then
+    echo "$writes"
     fail "the producer writes or deletes a file"
 fi
 echo "GATE ok: no unsafe, only the producer's crates changed, size limits not silenced, nothing written"

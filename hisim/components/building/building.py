@@ -290,6 +290,23 @@ class Building(DynamicComponent, cp.PhysicsComponent):
     HEATING_SEASON_UNDERHEATING_TOLERANCE_IN_KELVIN: ClassVar[float] = 0.5
     #: The percentile of the heating-season air temperature reported as its cold tail, in %.
     HEATING_SEASON_AIR_TEMPERATURE_PERCENTILE: ClassVar[float] = 5.0
+    #: The names of the four heating-season comfort KPIs (:meth:`heating_season_comfort_kpi_entries`), spelled from
+    #: their constants so a changed tolerance or percentile renames its KPI with it; RenoVisor's result reads them.
+    HEATING_SEASON_UNDERHEATING_HOURS_KPI: ClassVar[str] = (
+        "Hours of building indoor air temperature more than "
+        f"{HEATING_SEASON_UNDERHEATING_TOLERANCE_IN_KELVIN:.1f} K below its heating set temperature in the heating season"
+    )
+    HEATING_SEASON_UNDERHEATING_DEGREE_HOURS_KPI: ClassVar[str] = (
+        "Degree-hours of building indoor air temperature more than "
+        f"{HEATING_SEASON_UNDERHEATING_TOLERANCE_IN_KELVIN:.1f} K below its heating set temperature in the heating season"
+    )
+    HEATING_SEASON_MINIMAL_AIR_TEMPERATURE_KPI: ClassVar[str] = (
+        "Minimum building indoor air temperature in the heating season"
+    )
+    HEATING_SEASON_AIR_TEMPERATURE_PERCENTILE_KPI: ClassVar[str] = (
+        f"{HEATING_SEASON_AIR_TEMPERATURE_PERCENTILE:.0f}th percentile of building indoor air temperature in the "
+        "heating season"
+    )
 
     #: Stable key of the channel of the heat devices release into the heated zone.
     DEVICE_HEAT_CHANNEL: ClassVar[str] = "device_heat"
@@ -1741,34 +1758,30 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             threshold_in_celsius=threshold_in_celsius,
             seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
         )
-        below = f"more than {self.HEATING_SEASON_UNDERHEATING_TOLERANCE_IN_KELVIN:.1f} K below its heating set temperature"
         return [
             KpiEntry(
-                name=f"Hours of building indoor air temperature {below} in the heating season",
+                name=self.HEATING_SEASON_UNDERHEATING_HOURS_KPI,
                 unit="h",
                 value=comfort.hours_below_threshold_in_hours,
                 tag=KpiTagEnumClass.BUILDING,
                 description=self.component_name,
             ),
             KpiEntry(
-                name=f"Degree-hours of building indoor air temperature {below} in the heating season",
+                name=self.HEATING_SEASON_UNDERHEATING_DEGREE_HOURS_KPI,
                 unit=self.DEGREE_HOURS_UNIT,
                 value=comfort.degree_hours_below_threshold_in_kelvin_hours,
                 tag=KpiTagEnumClass.BUILDING,
                 description=self.component_name,
             ),
             KpiEntry(
-                name="Minimum building indoor air temperature in the heating season",
+                name=self.HEATING_SEASON_MINIMAL_AIR_TEMPERATURE_KPI,
                 unit="°C",
                 value=comfort.minimal_air_temperature_in_celsius,
                 tag=KpiTagEnumClass.BUILDING,
                 description=self.component_name,
             ),
             KpiEntry(
-                name=(
-                    f"{self.HEATING_SEASON_AIR_TEMPERATURE_PERCENTILE:.0f}th percentile of building indoor air "
-                    "temperature in the heating season"
-                ),
+                name=self.HEATING_SEASON_AIR_TEMPERATURE_PERCENTILE_KPI,
                 unit="°C",
                 value=comfort.fifth_percentile_air_temperature_in_celsius,
                 tag=KpiTagEnumClass.BUILDING,

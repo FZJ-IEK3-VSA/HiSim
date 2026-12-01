@@ -360,6 +360,14 @@ class HeatDistribution(cp.PhysicsComponent):
     #: hours below the curve, in K. Source: owner decision 2026-11-03; the boiler settles up to 3.4 K and the heat pump
     #: switches on 5 K below the curve, so the KPI marks a supply that stays well below it, not the control band.
     SUPPLY_BELOW_CURVE_TOLERANCE_IN_KELVIN: ClassVar[float] = 2.0
+    #: The names of the three emitter KPIs (:meth:`emitter_kpi_entries`), spelled from their constants so a changed
+    #: tolerance renames its KPI with it; RenoVisor's result reads them.
+    SUPPLY_BELOW_CURVE_HOURS_KPI: ClassVar[str] = (
+        f"Hours of heat distribution supply more than {SUPPLY_BELOW_CURVE_TOLERANCE_IN_KELVIN:.1f} K below the heating "
+        "curve in the heating season"
+    )
+    EMITTER_SHORTFALL_HOURS_KPI: ClassVar[str] = "Hours of emitter heat below the building's ideal heating demand"
+    EMITTER_SHORTFALL_ENERGY_KPI: ClassVar[str] = "Energy of emitter heat below the building's ideal heating demand"
 
     #: The positions in which the heat distribution system pumps its own design flow, because the component at the
     #: other end of its circuit (a buffer, or a district-heating substation without a pump) moves no water itself.
@@ -1318,10 +1326,7 @@ class HeatDistribution(cp.PhysicsComponent):
             )
             entries.append(
                 KpiEntry(
-                    name=(
-                        f"Hours of heat distribution supply more than {self.SUPPLY_BELOW_CURVE_TOLERANCE_IN_KELVIN:.1f} K "
-                        "below the heating curve in the heating season"
-                    ),
+                    name=self.SUPPLY_BELOW_CURVE_HOURS_KPI,
                     unit="h",
                     value=self.hours_of_supply_below_the_curve(
                         supply_temperatures_in_celsius=supply_temperatures_in_celsius.to_numpy(),
@@ -1335,7 +1340,7 @@ class HeatDistribution(cp.PhysicsComponent):
             )
         entries.append(
             KpiEntry(
-                name="Hours of emitter heat below the building's ideal heating demand",
+                name=self.EMITTER_SHORTFALL_HOURS_KPI,
                 unit="h",
                 value=float((emitter_shortfall_in_watt > 0.0).sum() * seconds_per_timestep / 3600),
                 tag=KpiTagEnumClass.HEAT_DISTRIBUTION_SYSTEM,
@@ -1344,7 +1349,7 @@ class HeatDistribution(cp.PhysicsComponent):
         )
         entries.append(
             KpiEntry(
-                name="Energy of emitter heat below the building's ideal heating demand",
+                name=self.EMITTER_SHORTFALL_ENERGY_KPI,
                 unit="kWh",
                 value=KpiHelperClass.compute_total_energy_from_power_timeseries(
                     power_timeseries_in_watt=emitter_shortfall_in_watt,

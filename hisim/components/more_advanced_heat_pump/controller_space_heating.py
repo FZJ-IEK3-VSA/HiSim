@@ -96,7 +96,7 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig(ConfigBase):
     #: How far it may fall below that flow temperature before the machine switches on, in
     #: kelvin. Together with the upper offset this is the hysteresis band. In control mode 2 cooling also ends this far
     #: below the flow temperature. The default is 0 K: the machine switches on as soon as the buffer falls below the
-    #: flow temperature the curve asks for, the owner's decision of 2026-12-01 (hisim-component-physics-4g9.85). Why:
+    #: flow temperature the curve asks for, the owner's decision of 2026-12-01 (hisim-component-physics-4g9.129). Why:
     #: with 5 K the buffer coasted to 5 K below the curve before the machine started again, and the emitters deliver
     #: less than the building needs from water below the curve; on household_heatpump_building_sizer (full year 2021,
     #: 900 s, with EN 442 emitters) the room spent 228 quarter-hours below 19.5 °C at 5 K and 3 at 0 K, for 0.1 % more

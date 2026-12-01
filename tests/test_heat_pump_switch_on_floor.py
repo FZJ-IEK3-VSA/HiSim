@@ -135,7 +135,7 @@ def test_the_heat_pump_keeps_its_band_around_the_curve_by_default() -> None:
 
 
 def test_the_heat_pump_switches_on_at_the_curve_by_default() -> None:
-    """The owner's decision of 2026-12-01 (hisim-component-physics-4g9.85): the band's lower offset is 0 K by default."""
+    """The owner's decision of 2026-12-01 (hisim-component-physics-4g9.129): the band's lower offset is 0 K by default."""
     config = MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig.preset_standard("SH")
     assert config.lower_temperature_offset_for_state_conditions_in_celsius == 0.0
     assert config.upper_temperature_offset_for_state_conditions_in_celsius == 5.0

@@ -22,7 +22,8 @@ the state's fields.
   | `rust/hydronics/`, `rust/caching/` | `hisim/hydronics.py`, `hisim/caching/` |
   | `rust/simulator/`: the timestep loop | `hisim/simulator.py` |
   | `rust/energy_system/`: the wiring and the loop plan | `hisim/energy_system/` |
-  | `rust/postprocessing/` (`hisim-postprocessing`): the run's result columns, KPI entries, tags and helpers | `hisim/postprocessing/` |
+  | `rust/postprocessing/` (`hisim-postprocessing`): the run's result columns, KPI entries, tags and helpers, the KPI and cost half of `Component`, the capex helpers | `hisim/postprocessing/`, the post-processing methods of `hisim/component.py` |
+  | `rust/components/configuration/` (`hisim-configuration`): the fuel price and device cost tables, generated | `hisim/components/configuration.py` |
   | `rust/components/<module>/` | `hisim/components/<module>.py` or the package `hisim/components/<module>/` |
 
   A Python module that holds several components (`generic_boiler.py`: the boiler and its controller) or a package of
@@ -70,9 +71,10 @@ the state's fields.
 | The state dataclass | `state_record!` with the Python fields in their order and kinds, kept in a `Memento` (`state` and `previous_state`) | listing fields by hand in `get_state` and `set_state` |
 | A state value outside the dataclass whose Python kind can change (hplib's lift, the int 5 until a step stores a float) | `PythonNumber`: `from_attributes`, `from_state_value`, `to_state_value`, its path handled in the twin's `get_state` / `set_state` | parsing its JSON by hand, dropping it from the snapshot |
 | A value the hand-over holds twice (an extra and the attributes) | the attributes: they hold what the Python step computes with after `__init__` | reading both, or the extra |
-| Python's `round`, `min`, `max`, `math.floor`, `math.fsum`, `np.interp`, float `repr` | `hisim_component::numbers` | `f64::round`, `f64::max`, a left-to-right sum |
+| Python's `round`, `min`, `max`, `math.floor`, `math.fsum`, builtin `sum`, `np.interp`, float `repr` | `hisim_component::numbers` (`py_sum` is the builtin `sum`, left to right; `Series.sum` is `numpy_reductions`) | `f64::round`, `f64::max`, `iter().sum()` |
 | A sum, mean, maximum or minimum of a result column (`np.sum`, `np.mean`, `Series.sum`, `.mean`, `.max`, `.min`) | `hisim_component::numpy_reductions`: numpy's pairwise order, pandas' NaN skipping | a left-to-right sum, `iter().sum()`, `f64::max` folds |
 | A component's KPIs, opex and capex | `impl hisim_postprocessing::ComponentKpis` beside `Component`, reading the `ComponentRun` (`run.own_outputs()`, `run.config()`, `run.simulation_parameters()`); `KpiEntry`, `KpiHelperClass`, `KpiTagEnumClass`, `OpexCostDataClass`, `CapexCostDataClass`, `Self::calc_maintenance_cost(run)`; `output.is(LoadTypes::Heating, Units::Watt)` | a crate's own entry or cost struct, a spelled tag |
+| A component's capex, a fuel price or emission factor | `CapexComputationHelperFunctions::compute_capex_costs_and_emissions` and `overwrite_config_values_with_new_capex_values` (on `get_cost_capex`'s `&mut Fields`); `hisim_configuration::EmissionFactorsAndCostsForFuelsConfig::get_values_for_year` | a price or lifetime copied into the crate |
 | Raising where Python raises | `Refusal::new("<Python exception class>", message)`, `Refusal::value_error(message)` | a `String` error, `panic!` |
 | A member of an enum of `hisim/loadtypes.py` (a load type, unit, energy role, carrier, environment node, tag, location) | `hisim_component::loadtypes`, generated from the Python (`python -m tests.rust_references.enum_mirror --write`): `LoadTypes::Gas.name()`, `Units::Watt.value()`, `ComponentType::Battery.qualified_name()`, `Fields::wire_enum::<InstallationLocation>` | a crate's own mirror, a spelled `"ELECTRICITY"` |
 | A channel's dispatch rule (`hisim/config/channels.py`) | `hisim_component::channels::DispatchRule`, generated likewise | a crate's own `DispatchRule` |

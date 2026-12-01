@@ -197,6 +197,11 @@ impl Fields {
         self.0.get(key).ok_or_else(|| Refusal::value_error(format!("The hand-over has no value for {key}.")))
     }
 
+    /// Set the value under a key, as Python assigns a configuration attribute (`config.lifetime_in_years = ...`).
+    pub fn set(&mut self, key: &str, value: Value) {
+        self.0.insert(key.to_owned(), value);
+    }
+
     /// Whether the object holds a key.
     pub fn contains(&self, key: &str) -> bool {
         self.0.contains_key(key)

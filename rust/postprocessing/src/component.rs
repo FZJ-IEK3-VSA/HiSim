@@ -13,6 +13,8 @@
 //! `capital_cost_data`, which stamp the component's source on its entries and zero a deviceless component's capex.
 
 use hisim_component::loadtypes::LoadTypes;
+use std::cell::{Ref, RefCell};
+
 use hisim_component::{Fields, Refusal, SimulationParameters};
 use serde::{Serialize, Serializer};
 
@@ -109,10 +111,14 @@ fn load_type_as_value<S: Serializer>(load_type: &LoadTypes, serializer: S) -> Re
 /// What a component's post-processing methods read of the component and its finished run: `self.component_name`,
 /// `self.config`, `self.my_simulation_parameters`, and `all_outputs` with `postprocessing_results`, every component's
 /// columns among them.
+///
+/// The configuration is a `RefCell` because Python's is one mutable object: a component's `get_cost_capex` writes its
+/// rounded capex into it, and every later capex of the component, `calc_maintenance_cost`'s inside the opex among
+/// them, reads it from there.
 #[derive(Debug, Clone, Copy)]
 pub struct ComponentRun<'a> {
     component_name: &'a str,
-    config: &'a Fields,
+    config: &'a RefCell<Fields>,
     simulation_parameters: &'a SimulationParameters,
     results: &'a Results,
 }
@@ -122,7 +128,7 @@ impl<'a> ComponentRun<'a> {
     #[must_use]
     pub fn new(
         component_name: &'a str,
-        config: &'a Fields,
+        config: &'a RefCell<Fields>,
         simulation_parameters: &'a SimulationParameters,
         results: &'a Results,
     ) -> Self {
@@ -135,10 +141,24 @@ impl<'a> ComponentRun<'a> {
         self.component_name
     }
 
-    /// `self.config`: the realized configuration, as the hand-over writes it.
+    /// `self.config`: the realized configuration, as the hand-over writes it and capex has overwritten it since.
+    ///
+    /// # Panics
+    /// While a capex of the same component writes it, which no caller holds across a read.
     #[must_use]
-    pub fn config(&self) -> &'a Fields {
-        self.config
+    pub fn config(&self) -> Ref<'a, Fields> {
+        self.config.borrow()
+    }
+
+    /// `self.capital_cost_data()`: the component's capex, written back into its configuration as Python's is.
+    ///
+    /// # Errors
+    /// The refusal of [`capital_cost_data`].
+    ///
+    /// # Panics
+    /// While a [`ComponentRun::config`] of the same component is held.
+    pub fn capital_cost_data<T: ComponentKpis>(&self) -> Result<CapexCostDataClass, Refusal> {
+        capital_cost_data::<T>(&mut self.config.borrow_mut(), self.simulation_parameters)
     }
 
     /// `self.my_simulation_parameters`.
@@ -197,17 +217,18 @@ pub trait ComponentKpis {
     where
         Self: Sized,
     {
-        Ok(capital_cost_data::<Self>(run.config(), run.simulation_parameters())?
-            .maintenance_cost_per_simulated_period_in_euro)
+        Ok(run.capital_cost_data::<Self>()?.maintenance_cost_per_simulated_period_in_euro)
     }
 
     /// The static `get_cost_capex`: the device's capital cost, from its realized configuration and the run's
-    /// simulation parameters. Callers go through [`capital_cost_data`].
+    /// simulation parameters. A component that costs itself through `CapexComputationHelperFunctions` writes the
+    /// result back with `overwrite_config_values_with_new_capex_values`, as its Python does. Callers go through
+    /// [`capital_cost_data`].
     ///
     /// # Errors
     /// `NotImplementedError` by default. Python names the configuration's main class; the default names the Rust
     /// type, the one thing it knows.
-    fn get_cost_capex(config: &Fields, parameters: &SimulationParameters) -> Result<CapexCostDataClass, Refusal>
+    fn get_cost_capex(config: &mut Fields, parameters: &SimulationParameters) -> Result<CapexCostDataClass, Refusal>
     where
         Self: Sized,
     {
@@ -253,7 +274,7 @@ pub fn component_kpi_entries<T: ComponentKpis + ?Sized>(
 /// # Errors
 /// The component's own refusal of the configuration.
 pub fn capital_cost_data<T: ComponentKpis>(
-    config: &Fields,
+    config: &mut Fields,
     parameters: &SimulationParameters,
 ) -> Result<CapexCostDataClass, Refusal> {
     if T::MODELS_NO_DEVICE {
@@ -328,12 +349,12 @@ mod tests {
     /// refuses, naming itself.
     #[test]
     fn the_defaults_are_python_s() {
-        let (results, config, parameters) = (results(), Fields::default(), parameters());
+        let (results, config, parameters) = (results(), RefCell::new(Fields::default()), parameters());
         let run = ComponentRun::new("A", &config, &parameters, &results);
         assert!(component_kpi_entries(&Deviceless, &run, &source("A")).unwrap().is_empty());
         assert_eq!(Deviceless.get_cost_opex(&run).unwrap(), OpexCostDataClass::get_default_opex_cost_data_class());
         assert_eq!(
-            capital_cost_data::<Deviceless>(&config, &parameters).unwrap(),
+            run.capital_cost_data::<Deviceless>().unwrap(),
             CapexCostDataClass::get_default_capex_cost_data_class()
         );
         assert_eq!(Deviceless::calc_maintenance_cost(&run).unwrap(), 0.0);
@@ -343,7 +364,7 @@ mod tests {
             ("NotImplementedError", "A has no kpis implemented.")
         );
         assert_eq!(Unwritten.get_cost_opex(&run).unwrap_err().class_name, "NotImplementedError");
-        assert_eq!(capital_cost_data::<Unwritten>(&config, &parameters).unwrap_err().class_name, "NotImplementedError");
+        assert_eq!(run.capital_cost_data::<Unwritten>().unwrap_err().class_name, "NotImplementedError");
         assert_eq!(Unwritten::calc_maintenance_cost(&run).unwrap_err().class_name, "NotImplementedError");
     }
 
@@ -351,7 +372,7 @@ mod tests {
     /// component by name alone is refused.
     #[test]
     fn an_entry_carries_its_component_s_source() {
-        let (results, config, parameters) = (results(), Fields::default(), parameters());
+        let (results, config, parameters) = (results(), RefCell::new(Fields::default()), parameters());
         let run = ComponentRun::new("A", &config, &parameters, &results);
         let entries = component_kpi_entries(&Reporter(None), &run, &source("A")).unwrap();
         assert_eq!(entries[0].source, Some(source("A")));

@@ -55,8 +55,8 @@ pub fn declare_json<T: hisim_component::Component>(config_json: &str, parameters
 pub struct TwinIdentity {
     /// `component_name`.
     pub component_name: String,
-    /// The realized configuration.
-    pub config: hisim_component::Fields,
+    /// The realized configuration, which capex writes into as Python's does.
+    pub config: std::cell::RefCell<hisim_component::Fields>,
     /// The simulation parameters; `None` in a hand-over that is not a whole component's.
     pub simulation_parameters: Option<hisim_component::SimulationParameters>,
 }
@@ -67,7 +67,7 @@ impl TwinIdentity {
     pub fn of(handover: &hisim_component::Handover) -> Self {
         Self {
             component_name: handover.component_name.clone(),
-            config: handover.config.clone(),
+            config: std::cell::RefCell::new(handover.config.clone()),
             simulation_parameters: handover.simulation_parameters.clone(),
         }
     }
@@ -149,8 +149,9 @@ impl TwinIdentity {
     /// # Errors
     /// A `ValueError` naming the refusal's Python class for the component's refusal.
     pub fn capital_cost_data_json<T: hisim_postprocessing::ComponentKpis>(&self) -> PyResult<String> {
-        let capex = hisim_postprocessing::capital_cost_data::<T>(&self.config, self.simulation_parameters()?)
-            .map_err(to_py_error)?;
+        let capex =
+            hisim_postprocessing::capital_cost_data::<T>(&mut self.config.borrow_mut(), self.simulation_parameters()?)
+                .map_err(to_py_error)?;
         serde_json::to_string(&capex).map_err(|error| PyValueError::new_err(format!("ValueError: {error}")))
     }
 }

@@ -16,6 +16,7 @@ hisim-engine = { path = ".." }
 hisim-executor = { path = "../../executor" }
 hisim-component = { path = "../../component" }
 hisim-postprocessing = { path = "../../postprocessing" }
+hisim-configuration = { path = "../../components/configuration" }
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
 
 [features]

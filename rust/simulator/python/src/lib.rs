@@ -322,8 +322,58 @@ fn compute_total_energy_from_power_timeseries(values: Vec<f64>, time_resolution_
     )
 }
 
+/// Python's builtin `sum` of floats (`hisim_component::numbers::py_sum`), left to right from the int 0.
+#[pyfunction]
+fn builtin_sum(values: Vec<f64>) -> f64 {
+    hisim_component::numbers::py_sum(&values)
+}
+
+/// `EmissionFactorsAndCostsForFuelsConfig.get_values_for_year`, as the JSON of `dataclasses.asdict`.
+#[pyfunction]
+fn fuel_factors_for_year(year: i64, country: &str) -> PyResult<String> {
+    let factors = hisim_configuration::EmissionFactorsAndCostsForFuelsConfig::get_values_for_year(year, country)
+        .map_err(to_py_error)?;
+    serde_json::to_string(&factors).map_err(|error| PyValueError::new_err(format!("ValueError: {error}")))
+}
+
+/// `CapexComputationHelperFunctions.compute_capex_costs_and_emissions` over JSON texts: the simulation parameters
+/// (`hisim.rust_engine.twins.simulation_parameters_of`), the component type and unit by member name, the size, the
+/// configuration's capex fields and the KPI tag by member name; the result as `asdict` JSON, members as values.
+#[pyfunction]
+#[pyo3(signature = (parameters_json, component_type, unit, size_of_energy_system, config_json, kpi_tag=None))]
+fn compute_capex_costs_and_emissions(
+    parameters_json: &str,
+    component_type: &str,
+    unit: &str,
+    size_of_energy_system: f64,
+    config_json: &str,
+    kpi_tag: Option<&str>,
+) -> PyResult<String> {
+    use hisim_component::loadtypes::{ComponentType, Units};
+    use hisim_component::WireEnum;
+    let unreadable = |what: &str| PyValueError::new_err(format!("ValueError: {what} is not readable"));
+    let parameters: hisim_component::SimulationParameters =
+        serde_json::from_str(parameters_json).map_err(|_| unreadable("the simulation parameters"))?;
+    let config: hisim_component::Fields = serde_json::from_str(config_json).map_err(|_| unreadable("the configuration"))?;
+    let component_type = ComponentType::from_wire(component_type).ok_or_else(|| unreadable(component_type))?;
+    let unit = Units::from_wire(unit).ok_or_else(|| unreadable(unit))?;
+    let kpi_tag = kpi_tag
+        .map(|tag| hisim_postprocessing::KpiTagEnumClass::from_wire(tag).ok_or_else(|| unreadable(tag)))
+        .transpose()?;
+    let capex = hisim_postprocessing::CapexComputationHelperFunctions::compute_capex_costs_and_emissions(
+        &parameters,
+        component_type,
+        unit,
+        size_of_energy_system,
+        &config,
+        kpi_tag,
+    )
+    .map_err(to_py_error)?;
+    serde_json::to_string(&capex).map_err(|error| PyValueError::new_err(format!("ValueError: {error}")))
+}
+
 /// The Python module's exports: `native_twins`, `Loop`, `plan_of_record`, `run_plan` and the post-processing's
-/// column reductions and KPI helpers.
+/// column reductions, KPI helpers and cost helpers.
 #[pymodule]
 fn hisim_rust_engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_twins, module)?)?;
@@ -332,6 +382,9 @@ fn hisim_rust_engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(column_reductions, module)?)?;
     module.add_function(wrap_pyfunction!(compute_mean_max_min_values, module)?)?;
     module.add_function(wrap_pyfunction!(compute_total_energy_from_power_timeseries, module)?)?;
+    module.add_function(wrap_pyfunction!(builtin_sum, module)?)?;
+    module.add_function(wrap_pyfunction!(fuel_factors_for_year, module)?)?;
+    module.add_function(wrap_pyfunction!(compute_capex_costs_and_emissions, module)?)?;
     module.add_class::<PyLoop>()?;
     Ok(())
 }

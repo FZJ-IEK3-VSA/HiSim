@@ -52,6 +52,14 @@ impl SimulationParameters {
         seconds > self.part_load_above_seconds
     }
 
+    /// `duration.total_seconds()`: the window's length, in s. The window contract
+    /// (`SimulationParameters.validated_window`) makes the duration a whole number of steps, so it is the steps times
+    /// the step length.
+    #[must_use]
+    pub fn duration_in_seconds(&self) -> f64 {
+        (self.timesteps * self.seconds_per_timestep) as f64
+    }
+
     /// The start date's year, month and day.
     ///
     /// # Errors

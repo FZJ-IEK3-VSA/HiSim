@@ -102,6 +102,14 @@ pub fn py_float_repr(value: f64) -> String {
     }
 }
 
+/// Python's builtin `sum` of floats: the int `0` plus each value, left to right. Not `Series.sum` or `np.sum`, which
+/// sum pairwise (`crate::numpy_reductions`): a component that writes `sum(postprocessing_results.iloc[:, index])`
+/// iterates the column one value at a time. `0 + x` is `x`, except that a negative zero becomes a positive one.
+#[must_use]
+pub fn py_sum(values: &[f64]) -> f64 {
+    values.iter().fold(0.0, |total, value| total + value)
+}
+
 /// An exactly rounded sum of the values, IEEE-754 half-even, as CPython's `math.fsum`.
 ///
 /// Shewchuk's algorithm with CPython's partials table and its final half-even fix-up, so the bits agree with
@@ -193,6 +201,16 @@ pub fn fsum(values: &[f64]) -> Result<f64, Refusal> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The builtin sum adds in the list's order, so a small value before a cancelling pair is lost and after it is
+    /// kept; it starts from the int 0, so a lone negative zero sums to a positive one.
+    #[test]
+    fn the_builtin_sum_adds_left_to_right_from_zero() {
+        assert_eq!(py_sum(&[1.0, 1e16, -1e16]), 0.0);
+        assert_eq!(py_sum(&[1e16, -1e16, 1.0]), 1.0);
+        assert!(py_sum(&[-0.0]).is_sign_positive());
+        assert_eq!(py_sum(&[]), 0.0);
+    }
 
     #[test]
     fn round_matches_python() {

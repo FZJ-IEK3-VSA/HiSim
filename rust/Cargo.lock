@@ -205,6 +205,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hisim-configuration"
+version = "0.1.0"
+dependencies = [
+ "hisim-component",
+ "serde",
+]
+
+[[package]]
 name = "hisim-dhw-storage"
 version = "0.1.0"
 dependencies = [
@@ -419,6 +427,7 @@ name = "hisim-postprocessing"
 version = "0.1.0"
 dependencies = [
  "hisim-component",
+ "hisim-configuration",
  "serde",
  "serde_json",
 ]
@@ -539,6 +548,7 @@ name = "hisim-rust-engine"
 version = "0.1.0"
 dependencies = [
  "hisim-component",
+ "hisim-configuration",
  "hisim-engine",
  "hisim-executor",
  "hisim-postprocessing",

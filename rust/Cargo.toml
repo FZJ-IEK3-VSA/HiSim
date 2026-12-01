@@ -29,6 +29,7 @@ members = [
     "energy_system",
     "executor",
     "postprocessing",
+    "components/configuration",
     "caching",
     "components/gas_meter",
     "components/fuel_meter",

@@ -39,8 +39,11 @@ from types import MappingProxyType
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 
 from hisim.components.building.building import Building
+from hisim.components.heat_distribution_system import HeatDistribution
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME, KpiFinder
 from hisim.renovisor.constants import ComfortGrades, GradeScale
+from hisim.renovisor.emitters import DesignDaySupply
 from hisim.renovisor.layers import EnvelopeLayers
 from hisim.renovisor.provenance import MissingField, Period, ProvenancedValue
 from hisim.renovisor.vocabulary import Provenance
@@ -66,6 +69,8 @@ class KpiField(str, Enum):
     THERMAL_INSULATION_EFFECT = "thermal_insulation_effect"
     SUMMER_HEAT_PROTECTION = "summer_heat_protection"
     COMFORT = "comfort"
+    UNDERHEATING = "underheating"
+    GENERATOR_REACH = "generator_reach"
 
 
 class KpiDocument:
@@ -305,6 +310,58 @@ class ComfortSources:
             The rounded degree-hours, which is both what the ``source`` shows and what is graded.
         """
         return round(degree_hours, cls.DECIMALS)
+
+
+class HeatingAdequacySources:
+    """The KPIs of the two nested fields the emitter spec adds to the payload, and what each leaf reads.
+
+    ``underheating`` is how cold the room air got in the heating season, the Building's four KPIs of
+    ``roadmap/emitters_and_room_temperature_spec.md`` §4.5. ``generator_reach`` is whether the generator could heat the
+    emitters: flag (a), the design-day supply the emitters need against the hottest the generator delivers, read
+    from the realized record (:class:`~hisim.renovisor.emitters.DesignDaySupply`); (b) the hours the circuit's
+    supply stayed below the heating curve and (c) the hours and energy the emitters fell short of the building's
+    demand, both heat-distribution KPIs; and (d) the heat pump's backup heating rod, its electricity and its share
+    of the heat pump's heat, both over space heating and hot water together (the space-heating share alone is no
+    KPI of the heat pump yet). The KPI names are the components' own constants, so a renamed KPI renames the lookup
+    with it.
+    """
+
+    #: The ``underheating`` leaves -> the Building KPI each reads.
+    UNDERHEATING: ClassVar[Mapping[str, str]] = MappingProxyType(
+        {
+            "hours_below_threshold_in_hours": Building.HEATING_SEASON_UNDERHEATING_HOURS_KPI,
+            "degree_hours_below_threshold_in_kelvin_hours": Building.HEATING_SEASON_UNDERHEATING_DEGREE_HOURS_KPI,
+            "minimal_air_temperature_in_celsius": Building.HEATING_SEASON_MINIMAL_AIR_TEMPERATURE_KPI,
+            "fifth_percentile_air_temperature_in_celsius": Building.HEATING_SEASON_AIR_TEMPERATURE_PERCENTILE_KPI,
+        }
+    )
+
+    #: The ``generator_reach`` leaves of flag (a), which the realized record answers.
+    REQUIRED_SUPPLY: ClassVar[str] = "design_day_supply_temperature_in_celsius"
+    MAXIMAL_SUPPLY: ClassVar[str] = "maximal_supply_temperature_in_celsius"
+    CANNOT_REACH: ClassVar[str] = "cannot_reach_design_day_supply"
+
+    #: The ``generator_reach`` leaves of (b), (c) and (d) -> the KPI each reads.
+    GENERATOR_REACH_KPIS: ClassVar[Mapping[str, str]] = MappingProxyType(
+        {
+            "supply_below_heating_curve_in_hours": HeatDistribution.SUPPLY_BELOW_CURVE_HOURS_KPI,
+            "emitter_shortfall_in_hours": HeatDistribution.EMITTER_SHORTFALL_HOURS_KPI,
+            "emitter_shortfall_in_kilowatt_hour": HeatDistribution.EMITTER_SHORTFALL_ENERGY_KPI,
+            "backup_heating_rod_electricity_in_kilowatt_hour": MoreAdvancedHeatPumpHPLib.HEATING_ROD_ELECTRICITY_KPI,
+            "backup_heating_rod_share_of_heat_in_percent": MoreAdvancedHeatPumpHPLib.HEATING_ROD_SHARE_OF_HEAT_KPI,
+        }
+    )
+
+    #: Why flag (a) is absent from a house heated without a water circuit.
+    NO_WATER_CIRCUIT_REASON: ClassVar[str] = (
+        "the house has no water circuit (direct electric heating), so its emitters need no supply temperature"
+    )
+
+    #: Why flag (a) is absent when the run left no realized record to read it from.
+    NO_RECORD_REASON: ClassVar[str] = "the run wrote no readable realized.energy_system.yaml"
+
+    #: Why the reachable supply and the flag are absent for a generator HiSim gives no maximal supply.
+    NO_MAXIMAL_SUPPLY_REASON: ClassVar[str] = "the {generator} states no maximal supply temperature"
 
 
 class MockedKpis:
@@ -563,6 +620,10 @@ class KpiBuilder:
             field is absent with the reason.
         country: The country the dwelling is in, which the economic parameters named and whose
             emission factors the engine therefore used. It appears in the field's ``source``.
+        design_day_supply: Flag (a) of the run, read from its realized record; ``None`` when the house
+            has no water circuit.
+        realized_record_read: Whether the run's realized record could be read, which decides the
+            reason flag (a) is absent for.
     """
 
     #: The prefix every missing KPI field carries in ``result.json["missing"]``.
@@ -593,8 +654,12 @@ class KpiBuilder:
         layers: EnvelopeLayers,
         lifecycle_co2: Optional["LifecycleCo2"],
         country: str,
+        design_day_supply: Optional[DesignDaySupply] = None,
+        realized_record_read: bool = False,
     ) -> None:
         """Store the inputs; nothing is read until :meth:`build`."""
+        self._design_day_supply = design_day_supply
+        self._realized_record_read = realized_record_read
         self._document = document
         self._period = period
         self._layers = layers
@@ -633,6 +698,8 @@ class KpiBuilder:
             ),
         )
         self._put(values, KpiField.COMFORT, self._comfort())
+        self._put(values, KpiField.UNDERHEATING, self._kpi_leaves(KpiField.UNDERHEATING, HeatingAdequacySources.UNDERHEATING))
+        self._put(values, KpiField.GENERATOR_REACH, self._generator_reach())
         return KpiBlock(values=values, missing=tuple(self._missing))
 
     def _put(self, values: Dict[str, Any], field: KpiField, value: Optional[Dict[str, Any]]) -> None:
@@ -891,6 +958,97 @@ class KpiBuilder:
                 leaves[leaf] = value
         return leaves or None
 
+    def _kpi_leaves(self, field: KpiField, sources: Mapping[str, str]) -> Optional[Dict[str, Any]]:
+        """Return the leaves of one nested field, each a KPI of the run published as it stands, over the period.
+
+        A leaf whose KPI the run's ``all_kpis.json`` does not carry, or carries without a number, is left out and
+        listed under ``missing`` as ``kpis.<field>.<leaf>``. The values are the period's own (hours, energies, the
+        lowest temperature), never scaled to a year.
+
+        Args:
+            field: The nested field.
+            sources: Its leaves -> the KPI each reads.
+
+        Returns:
+            The leaves that could be read, or ``None`` when none could.
+        """
+        leaves: Dict[str, Any] = {}
+        for leaf, name in sources.items():
+            value = self._document.number(name) if self._document is not None else None
+            if value is None:
+                self._missing.append(
+                    MissingField(
+                        field=f"{self.MISSING_PREFIX}.{field.value}.{leaf}",
+                        reason=f"the run's {KpiDocument.FILE_NAME} has no KPI '{name}'",
+                    )
+                )
+                continue
+            leaves[leaf] = ProvenancedValue(
+                value=value,
+                provenance=Provenance.SIMULATED,
+                source=f"{KpiDocument.FILE_NAME}: '{name}', over the simulated period",
+                period=self._period,
+            ).to_json()
+        return leaves or None
+
+    def _generator_reach(self) -> Optional[Dict[str, Any]]:
+        """Return the nested ``generator_reach`` object: flag (a) and the KPIs (b), (c) and (d) of the emitter spec.
+
+        Flag (a) compares the supply the emitters need on the design day with the hottest supply the generator
+        delivers there (:class:`~hisim.renovisor.emitters.DesignDaySupply`); the run has gone ahead either way
+        (owner decision D6). Its three leaves are absent, with the reason, for a house without a water circuit or
+        a run without a readable realized record, and the reach and the flag for a generator with no stated
+        maximal supply.
+
+        Returns:
+            The leaves that could be filled, or ``None`` when none could.
+        """
+        field = KpiField.GENERATOR_REACH
+        leaves: Dict[str, Any] = {}
+        flag_leaves = (
+            HeatingAdequacySources.REQUIRED_SUPPLY,
+            HeatingAdequacySources.MAXIMAL_SUPPLY,
+            HeatingAdequacySources.CANNOT_REACH,
+        )
+        supply = self._design_day_supply
+        if supply is None:
+            reason = (
+                HeatingAdequacySources.NO_WATER_CIRCUIT_REASON
+                if self._realized_record_read
+                else HeatingAdequacySources.NO_RECORD_REASON
+            )
+            for leaf in flag_leaves:
+                self._missing.append(MissingField(field=f"{self.MISSING_PREFIX}.{field.value}.{leaf}", reason=reason))
+        else:
+            leaves[HeatingAdequacySources.REQUIRED_SUPPLY] = ProvenancedValue(
+                value=supply.required_supply_temperature_in_celsius,
+                provenance=Provenance.SIMULATED,
+                source=supply.source,
+            ).to_json()
+            cannot_reach = supply.cannot_reach()
+            if supply.maximal_supply_temperature_in_celsius is None or cannot_reach is None:
+                reason = HeatingAdequacySources.NO_MAXIMAL_SUPPLY_REASON.format(generator=supply.generator)
+                for leaf in flag_leaves[1:]:
+                    self._missing.append(
+                        MissingField(field=f"{self.MISSING_PREFIX}.{field.value}.{leaf}", reason=reason)
+                    )
+            else:
+                leaves[HeatingAdequacySources.MAXIMAL_SUPPLY] = ProvenancedValue(
+                    value=supply.maximal_supply_temperature_in_celsius,
+                    provenance=Provenance.SIMULATED,
+                    source=supply.source,
+                ).to_json()
+                leaves[HeatingAdequacySources.CANNOT_REACH] = ProvenancedValue(
+                    value=cannot_reach,
+                    provenance=Provenance.SIMULATED,
+                    source=(
+                        f"{HeatingAdequacySources.REQUIRED_SUPPLY} > {HeatingAdequacySources.MAXIMAL_SUPPLY}; the run "
+                        "went ahead either way (emitter spec D6)"
+                    ),
+                ).to_json()
+        leaves.update(self._kpi_leaves(field, HeatingAdequacySources.GENERATOR_REACH_KPIS) or {})
+        return leaves or None
+
 
 @dataclass(frozen=True)
 class PayloadFieldRow:
@@ -1011,6 +1169,15 @@ class KpiSchema:
         "the degree-hours KPI or carries a non-finite value for it"
     )
 
+    #: When a leaf of a nested KPI field is absent: its KPI is not in the run's document.
+    KPI_LEAF_WHEN: ClassVar[str] = "a leaf is absent when the run's all_kpis.json lacks its KPI"
+
+    #: When the leaves of ``generator_reach`` are absent.
+    GENERATOR_REACH_WHEN: ClassVar[str] = (
+        "flag (a) is absent for a house without a water circuit, its reach and flag for a generator with no stated "
+        "maximal supply (district heating); the backup rod's leaves for a generator that is not a heat pump"
+    )
+
     #: The energy label's one condition: the field exists and its value is always null.
     ENERGY_LABEL_CONDITION: ClassVar[str] = "the value is always null; no letter is invented"
 
@@ -1093,5 +1260,31 @@ class KpiSchema:
                 Provenance.SIMULATED,
                 reason=ComfortSources.SHORT_RUN_REASON,
                 when=cls.COMFORT_WHEN,
+            ),
+            PayloadFieldRow(
+                cls.BLOCK,
+                KpiField.UNDERHEATING.value,
+                "; ".join(
+                    f"{leaf}: all_kpis.json '{name}'" for leaf, name in HeatingAdequacySources.UNDERHEATING.items()
+                )
+                + "; over the simulated period's heating season",
+                Provenance.SIMULATED,
+                reason="the run's all_kpis.json has no KPI of that leaf",
+                when=cls.KPI_LEAF_WHEN,
+            ),
+            PayloadFieldRow(
+                cls.BLOCK,
+                KpiField.GENERATOR_REACH.value,
+                f"{HeatingAdequacySources.REQUIRED_SUPPLY}, {HeatingAdequacySources.MAXIMAL_SUPPLY} and "
+                f"{HeatingAdequacySources.CANNOT_REACH}: realized.energy_system.yaml, the heating curve's supply on the "
+                "design day against the heat pump's compressor maximal outlet at the design temperature or the "
+                "boiler's maximal_flow_temperature_in_celsius (flag (a) of the emitter spec); "
+                + "; ".join(
+                    f"{leaf}: all_kpis.json '{name}'"
+                    for leaf, name in HeatingAdequacySources.GENERATOR_REACH_KPIS.items()
+                ),
+                Provenance.SIMULATED,
+                reason=HeatingAdequacySources.NO_WATER_CIRCUIT_REASON,
+                when=cls.GENERATOR_REACH_WHEN,
             ),
         )

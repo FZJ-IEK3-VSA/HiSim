@@ -994,6 +994,22 @@ class ProbeSet:
             {"building.facade.u_value_in_watt_per_m2_per_kelvin": None},
             [{"id": "external_insulation"}],
         ),
+        # The emitter spec's pair (roadmap/emitters_and_room_temperature_spec.md D2, D3): a heat pump
+        # and an envelope package keep the emitters of the house before the package, rated at its
+        # heating load; with the emitter measure the new emitters are sized to the package's own load.
+        # The heat pump is rated at the design-day supply of either (§4.6). measure:heating_system
+        # is the heat pump on the unrenovated house's own 70/55 °C radiators, the case flag (a) marks.
+        "pair:heat_pump_and_external_insulation_keeping_the_emitters": (
+            {},
+            [{"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}},
+             {"id": "external_insulation"}],
+        ),
+        "pair:heat_pump_and_external_insulation_with_new_emitters": (
+            {},
+            [{"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}},
+             {"id": "external_insulation"},
+             {"id": "heating_installation", "options": {"type_of_system": "conventional_radiator"}}],
+        ),
         # A cost block on a measure HiSim prices from its own cost database, which is read on an
         # envelope measure only; the band is the mockup's own.
         "pair:cost_on_heating_system": (

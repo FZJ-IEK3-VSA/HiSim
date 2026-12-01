@@ -114,9 +114,13 @@
   note: No HiSim component for a secondary heater.
   tracked: hisim-zrsv
 
+# A heat pump is rated at the supply its emitters need on the design day, which follows from their
+# type and their rating (emitter spec roadmap/emitters_and_room_temperature_spec.md §4.3, §4.6,
+# translate.py `_flow_temperature`); a stated flow temperature describes how the old circuit was run.
+# Boilers follow the heating curve and have no flow-temperature field. One entry for every generator,
+# so the capability document publishes one sentence that is true for each of them.
 - path: house.heating.flow_temperature_in_celsius
-  when: heating.type_of_system != air_source_heat_pump
-  note: Boilers have no flow-temperature field.
+  note: "Not used: a heat pump is rated at the supply its emitters need on the design day, which follows from their type and size, and boilers have no flow-temperature field."
   tracked: hisim-component-physics-4g9.4
 
 # A seasonal efficiency is written onto a boiler's `seasonal_efficiency`, which scales its sourced

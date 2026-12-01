@@ -1,33 +1,29 @@
-//! HiSim's the solar thermal system `SolarThermalSystem` as a whole Rust component: not written yet.
+//! HiSim's solar thermal system collector circuit, `SolarThermalSystem`, as a whole plain Rust component.
 //!
-//! [`SolarThermalSystemTwin`] refuses every hand-over until the conversion replaces this crate's source, so the workspace and the
-//! Python module `hisim_rust_solar_thermal_system` build, and a run that asks for the twin fails at construction instead of running a step
-//! nobody wrote.
+//! [`SolarThermalSystemTwin`] implements [`hisim_component::Component`] from the component's interface alone: the
+//! realized configuration, the run's simulation parameters and its ports as wired. It derives what Python's
+//! `__init__` and `i_prepare_simulation` derive -- the state, the collector's area, curve and pump, the part-load
+//! command and the empty plane-of-array key -- and then steps, saves and restores as Python's `i_simulate`,
+//! `i_save_state` and `i_restore_state` do. It reads no attributes, state kinds, state paths, extra, sim repository
+//! entry or prepared cache data of the hand-over.
+//!
+//! One module per Python module the component uses:
+//! - [`solar_thermal_system`]: `hisim/components/solar_thermal_system.py`, the configuration, the efficiency curve,
+//!   the state, the constructor and the step;
+//! - [`pvlib_irradiance`]: `pvlib/irradiance.py` and `pvlib/tools.py`, the two calls the collector makes;
+//! - [`pumps`]: `hisim/subcomponents/pumps.py`, `FixedLiftPump` and `PumpedWater`;
+//! - [`part_load`]: `hisim/part_load.py`, `PartLoadCommand` and `PartLoadRule.validated_ratio`;
+//! - [`ports`]: the input and output positions of `SolarThermalSystem.__init__`.
+//!
+//! The water's heat capacity and `FluidStream` come from `hisim-hydronics`, the twin of `hisim/hydronics.py`.
 
-use hisim_component::{Component, Handover, Outputs, Refusal, StateValue, Step};
+pub mod part_load;
+pub mod ports;
+pub mod pumps;
+pub mod pvlib_irradiance;
+pub mod solar_thermal_system;
 
-/// The solar thermal system's Rust component, before the conversion: it refuses to be built.
-#[derive(Debug)]
-pub struct SolarThermalSystemTwin;
+#[cfg(test)]
+mod tests;
 
-impl Component for SolarThermalSystemTwin {
-    fn from_handover(_handover: &Handover) -> Result<Self, Refusal> {
-        Err(Refusal::new("NotImplementedError", "the solar thermal system's Rust component is not written yet"))
-    }
-
-    fn simulate(&mut self, _step: Step, _inputs: &[f64], _outputs: &mut Outputs) -> Result<(), Refusal> {
-        Err(Refusal::new("NotImplementedError", "the solar thermal system's Rust component is not written yet"))
-    }
-
-    fn save_state(&mut self) {}
-
-    fn restore_state(&mut self) {}
-
-    fn get_state(&self) -> Vec<(String, StateValue)> {
-        Vec::new()
-    }
-
-    fn set_state(&mut self, _path: &str, _value: &StateValue) -> Result<(), Refusal> {
-        Ok(())
-    }
-}
+pub use solar_thermal_system::SolarThermalSystemTwin;

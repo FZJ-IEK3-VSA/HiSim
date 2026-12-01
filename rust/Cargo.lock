@@ -578,6 +578,7 @@ name = "hisim-solar-thermal-system"
 version = "0.1.0"
 dependencies = [
  "hisim-component",
+ "hisim-hydronics",
  "serde_json",
 ]
 

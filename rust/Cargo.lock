@@ -286,6 +286,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "hisim-executor"
+version = "0.1.0"
+dependencies = [
+ "hisim-component",
+ "hisim-engine",
+ "hisim-wiring",
+ "serde_json",
+]
+
+[[package]]
 name = "hisim-fuel-meter"
 version = "0.1.0"
 dependencies = [
@@ -497,9 +507,12 @@ dependencies = [
 name = "hisim-rust-engine"
 version = "0.1.0"
 dependencies = [
+ "hisim-component",
  "hisim-engine",
+ "hisim-executor",
  "hisim-python-bridge",
  "pyo3",
+ "serde_json",
 ]
 
 [[package]]

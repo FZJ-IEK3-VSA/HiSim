@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use hisim_battery::BatteryTwin;
 use hisim_building::BuildingTwin;
-use hisim_component::{Component, Handover, Outputs, Refusal, Step};
+use hisim_component::{Component, Declaration, Fields, Handover, Outputs, Refusal, SimulationParameters, Step};
 use hisim_dhw_storage::DhwStorageTwin;
 use hisim_electricity_meter::ElectricityMeterTwin;
 use hisim_ems::EmsTwin;
@@ -34,6 +34,9 @@ pub(crate) trait TwinObject {
 
     /// `i_restore_state`.
     fn restore_state(&mut self);
+
+    /// The sim repository entries the twin publishes once built (D20).
+    fn published(&self) -> Vec<(String, serde_json::Value)>;
 }
 
 impl<T: Component> TwinObject for T {
@@ -48,53 +51,175 @@ impl<T: Component> TwinObject for T {
     fn restore_state(&mut self) {
         T::restore_state(self);
     }
+
+    fn published(&self) -> Vec<(String, serde_json::Value)> {
+        T::published(self)
+    }
 }
 
 /// A constructor of an erased twin from the hand-over Python wrote for it.
 type TwinConstructor = fn(&Handover) -> Result<Box<dyn TwinObject>, Refusal>;
 
-/// The names of the twins the loop can construct natively, mapped to their constructors.
+/// `Component::declare` of a twin type: its ports from its realized configuration and the run's parameters.
+type TwinDeclare = fn(&Fields, &SimulationParameters) -> Result<Declaration, Refusal>;
+
+/// One registered twin: what `hisim.rust_engine.twins.TWINS` says of it, and its constructor and declaration.
+#[derive(Debug, Clone, Copy)]
+pub struct TwinSpec {
+    /// The registered name, such as `heat_pump`.
+    pub name: &'static str,
+    /// `TwinSpec.class_path`: the mirrored Python class, `module.ClassName`.
+    pub class_path: &'static str,
+    /// `TwinSpec.publishes`: the sim repository keys the component publishes while it prepares (D20).
+    pub publishes: &'static [&'static str],
+    /// `TwinSpec.reads`: the sim repository keys its hand-over carries (D20).
+    pub reads: &'static [&'static str],
+    /// Whether the Python class is a `DynamicComponent`, whose hand-over carries its ports as wired.
+    pub dynamic: bool,
+    /// The twin's constructor from its hand-over.
+    construct: TwinConstructor,
+    /// The twin's `Component::declare`.
+    declare: TwinDeclare,
+}
+
+impl TwinSpec {
+    /// One twin of type `T` under its Python name and class, publishing and reading no repository entry.
+    fn of<T: Component + 'static>(name: &'static str, class_path: &'static str) -> Self {
+        Self {
+            name,
+            class_path,
+            publishes: &[],
+            reads: &[],
+            dynamic: false,
+            construct: construct::<T>,
+            declare: T::declare,
+        }
+    }
+
+    /// The same twin, a `DynamicComponent` in Python.
+    const fn dynamic(mut self) -> Self {
+        self.dynamic = true;
+        self
+    }
+
+    /// The same twin, publishing these repository keys.
+    const fn publishing(mut self, keys: &'static [&'static str]) -> Self {
+        self.publishes = keys;
+        self
+    }
+
+    /// The same twin, reading these repository keys.
+    const fn reading(mut self, keys: &'static [&'static str]) -> Self {
+        self.reads = keys;
+        self
+    }
+
+    /// `Component::declare` of the twin's type.
+    ///
+    /// # Errors
+    /// The twin's refusal of the configuration, or `NotImplementedError` for a twin that does not declare yet.
+    pub fn declare(&self, config: &Fields, parameters: &SimulationParameters) -> Result<Declaration, Refusal> {
+        (self.declare)(config, parameters)
+    }
+
+    /// Build the twin from its hand-over and return the repository entries it publishes (D20).
+    ///
+    /// # Errors
+    /// The twin's own first refusal from the hand-over.
+    pub fn published_after_construction(
+        &self,
+        handover: &Handover,
+    ) -> Result<Vec<(String, serde_json::Value)>, Refusal> {
+        Ok((self.construct)(handover)?.published())
+    }
+}
+
+/// `Weather.SERIES_ARTIFACT_KEY`: the weather's key digest, which the building and the PV put into their keys (D20).
+const WEATHER_SERIES_ARTIFACT_KEY: &str = "weather_series_artifact_key";
+
+/// The twins the loop can construct natively, by registered name.
 ///
 /// A registry is built per loop, not held in a static: it holds no state between simulations.
 #[derive(Debug, Clone)]
 pub struct TwinRegistry {
-    /// The constructors, by registered name; a `BTreeMap` makes the reported names stable.
-    constructors: BTreeMap<&'static str, TwinConstructor>,
+    /// The twins, by registered name; a `BTreeMap` makes the reported names stable.
+    twins: BTreeMap<&'static str, TwinSpec>,
 }
 
 impl TwinRegistry {
-    /// The registry of every twin this loop runs natively, under the names `hisim.rust_engine.twins.TWINS` gives
-    /// them: the weather, the occupancy, the heat pump and its two controllers, the heating curve, the heat
-    /// distribution system and its controller, the building, the hot-water tank, the space-heating buffer, the energy manager, the
-    /// electricity meter, the battery and the PV system.
+    /// The registry of every twin this loop runs natively, under the names and classes
+    /// `hisim.rust_engine.twins.TWINS` gives them: the weather, the occupancy, the heat pump and its two controllers,
+    /// the heating curve, the heat distribution system and its controller, the building, the hot-water tank, the
+    /// space-heating buffer, the energy manager, the electricity meter, the battery and the PV system.
     pub fn standard() -> Self {
-        let mut constructors: BTreeMap<&'static str, TwinConstructor> = BTreeMap::new();
-        constructors.insert("battery", construct::<BatteryTwin>);
-        constructors.insert("building", construct::<BuildingTwin>);
-        constructors.insert("dhw_storage", construct::<DhwStorageTwin>);
-        constructors.insert("electricity_meter", construct::<ElectricityMeterTwin>);
-        constructors.insert("ems", construct::<EmsTwin>);
-        constructors.insert("heat_distribution", construct::<HeatDistributionTwin>);
-        constructors.insert("heat_distribution_controller", construct::<HeatDistributionControllerTwin>);
-        constructors.insert("heat_pump", construct::<HeatPumpTwin>);
-        constructors.insert("heat_pump_controller_dhw", construct::<HeatPumpControllerDhwTwin>);
-        constructors.insert("heat_pump_controller_sh", construct::<HeatPumpControllerShTwin>);
-        constructors.insert("heating_curve", construct::<HeatingCurveTwin>);
-        constructors.insert("hot_water_storage", construct::<HotWaterStorageTwin>);
-        constructors.insert("pv_system", construct::<PvSystemTwin>);
-        constructors.insert("utsp_connector", construct::<UtspConnectorTwin>);
-        constructors.insert("weather", construct::<WeatherTwin>);
-        Self { constructors }
+        let specs = [
+            TwinSpec::of::<BatteryTwin>("battery", "hisim.components.advanced_battery_bslib.Battery"),
+            TwinSpec::of::<BuildingTwin>("building", "hisim.components.building.building.Building")
+                .dynamic()
+                .reading(&[WEATHER_SERIES_ARTIFACT_KEY]),
+            TwinSpec::of::<DhwStorageTwin>("dhw_storage", "hisim.components.simple_water_storage.SimpleDHWStorage"),
+            TwinSpec::of::<ElectricityMeterTwin>("electricity_meter", "hisim.components.electricity_meter.ElectricityMeter")
+                .dynamic(),
+            TwinSpec::of::<EmsTwin>(
+                "ems",
+                "hisim.components.controller_l2_energy_management_system.L2GenericEnergyManagementSystem",
+            )
+            .dynamic(),
+            TwinSpec::of::<HeatDistributionTwin>(
+                "heat_distribution",
+                "hisim.components.heat_distribution_system.HeatDistribution",
+            ),
+            TwinSpec::of::<HeatDistributionControllerTwin>(
+                "heat_distribution_controller",
+                "hisim.components.heat_distribution_system.HeatDistributionController",
+            ),
+            TwinSpec::of::<HeatPumpTwin>(
+                "heat_pump",
+                "hisim.components.more_advanced_heat_pump.heat_pump.MoreAdvancedHeatPumpHPLib",
+            ),
+            TwinSpec::of::<HeatPumpControllerDhwTwin>(
+                "heat_pump_controller_dhw",
+                "hisim.components.more_advanced_heat_pump.controller_dhw.MoreAdvancedHeatPumpHPLibControllerDHW",
+            ),
+            TwinSpec::of::<HeatPumpControllerShTwin>(
+                "heat_pump_controller_sh",
+                "hisim.components.more_advanced_heat_pump.controller_space_heating.MoreAdvancedHeatPumpHPLibControllerSpaceHeating",
+            ),
+            TwinSpec::of::<HeatingCurveTwin>("heating_curve", "hisim.components.heating_curve.HeatingCurveController"),
+            TwinSpec::of::<HotWaterStorageTwin>(
+                "hot_water_storage",
+                "hisim.components.simple_water_storage.SimpleHotWaterStorage",
+            ),
+            TwinSpec::of::<PvSystemTwin>("pv_system", "hisim.components.generic_pv_system.PVSystem")
+                .reading(&[WEATHER_SERIES_ARTIFACT_KEY]),
+            TwinSpec::of::<UtspConnectorTwin>(
+                "utsp_connector",
+                "hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector",
+            ),
+            TwinSpec::of::<WeatherTwin>("weather", "hisim.components.weather.Weather")
+                .publishing(&[WEATHER_SERIES_ARTIFACT_KEY]),
+        ];
+        Self { twins: specs.into_iter().map(|spec| (spec.name, spec)).collect() }
     }
 
     /// The registered names, in alphabetical order.
     pub fn names(&self) -> impl Iterator<Item = &'static str> + '_ {
-        self.constructors.keys().copied()
+        self.twins.keys().copied()
     }
 
     /// Whether a plan may name this twin.
     pub fn contains(&self, name: &str) -> bool {
-        self.constructors.contains_key(name)
+        self.twins.contains_key(name)
+    }
+
+    /// Every registered twin, by name.
+    pub fn specs(&self) -> impl Iterator<Item = &TwinSpec> + '_ {
+        self.twins.values()
+    }
+
+    /// The twin mirroring a Python class, by its dotted path (`TwinSpec.mirrors`), or `None`.
+    pub fn for_class(&self, class_path: &str) -> Option<&TwinSpec> {
+        self.twins.values().find(|spec| spec.class_path == class_path)
     }
 
     /// Build a twin from its registered name and hand-over.
@@ -102,13 +227,13 @@ impl TwinRegistry {
     /// # Errors
     /// A `ValueError` refusal if the name is not registered, or the twin's own first refusal from the hand-over.
     pub(crate) fn construct(&self, name: &str, handover: &Handover) -> Result<Box<dyn TwinObject>, Refusal> {
-        let constructor = self.constructors.get(name).ok_or_else(|| {
+        let spec = self.twins.get(name).ok_or_else(|| {
             Refusal::value_error(format!(
                 "The native twin {name} is not registered; registered: {:?}.",
                 self.names().collect::<Vec<_>>()
             ))
         })?;
-        constructor(handover)
+        (spec.construct)(handover)
     }
 }
 

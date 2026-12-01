@@ -27,6 +27,7 @@ members = [
     "components/loadprofilegenerator_utsp_connector",
     "components/heat_distribution_system/heat_distribution_controller",
     "energy_system",
+    "executor",
     "caching",
     "components/gas_meter",
     "components/fuel_meter",

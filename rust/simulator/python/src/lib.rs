@@ -1,4 +1,5 @@
-//! The Python module `hisim_rust_engine`: `native_twins()` and `Loop(plan_json, components, hooks).run()`.
+//! The Python module `hisim_rust_engine`: `native_twins()`, `Loop(plan_json, components, hooks).run()`, and the run of a
+//! realized record without Python, `plan_of_record(...)` and `run_plan(plan_json)` (bead 4fhq.73).
 //!
 //! The plain Rust loop in [`hisim_engine`] does the fixed-point iteration. Here the callback components and hooks
 //! are Python objects. Their methods and each callback's `values` list are bound once, when the loop is built; every
@@ -256,10 +257,45 @@ fn native_twins() -> Vec<&'static str> {
     hisim_engine::native_twins()
 }
 
-/// The Python module's two exports: `native_twins` and `Loop`.
+/// `hisim_executor::plan_of_record`: the loop plan of a realized record with every component native, as JSON text.
+///
+/// `cache_directories` and `inputs_directory` are the machine's (`simulation_parameters_of`); `declarations_json` maps
+/// a component's name in the file to a declaration used only where its Rust type does not declare yet.
+#[pyfunction]
+fn plan_of_record(
+    record_text: &str,
+    parameters_text: &str,
+    path_roots_json: &str,
+    cache_directories: Vec<String>,
+    inputs_directory: String,
+    declarations_json: &str,
+) -> PyResult<String> {
+    let declared_elsewhere: std::collections::BTreeMap<String, hisim_component::Declaration> =
+        serde_json::from_str(declarations_json)
+            .map_err(|error| PyValueError::new_err(format!("The declarations are not readable: {error}.")))?;
+    let machine = hisim_executor::Machine { cache_directories, inputs_directory };
+    let plan =
+        hisim_executor::plan_of_record(record_text, parameters_text, path_roots_json, &machine, &declared_elsewhere)
+            .map_err(to_py_error)?;
+    Ok(plan.to_string())
+}
+
+/// `hisim_executor::run_plan`: run a plan of native components; the rows as native-endian `f64` bytes and the pass
+/// counts, as `Loop.run` gives them.
+#[pyfunction]
+fn run_plan(py: Python<'_>, plan_json: &str) -> PyResult<(Py<PyBytes>, Py<PyList>)> {
+    let plan: serde_json::Value = serde_json::from_str(plan_json)
+        .map_err(|error| PyValueError::new_err(format!("The plan is not JSON: {error}.")))?;
+    let output = hisim_executor::run_plan(&plan).map_err(to_py_error)?;
+    Ok((PyBytes::new(py, &output.data).unbind(), PyList::new(py, output.pass_counts)?.unbind()))
+}
+
+/// The Python module's exports: `native_twins`, `Loop`, `plan_of_record` and `run_plan`.
 #[pymodule]
 fn hisim_rust_engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_twins, module)?)?;
+    module.add_function(wrap_pyfunction!(plan_of_record, module)?)?;
+    module.add_function(wrap_pyfunction!(run_plan, module)?)?;
     module.add_class::<PyLoop>()?;
     Ok(())
 }

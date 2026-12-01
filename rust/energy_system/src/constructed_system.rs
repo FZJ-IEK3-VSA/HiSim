@@ -113,7 +113,7 @@ pub struct ComponentEntry {
 impl ComponentEntry {
     /// One component's entry of the constructed system from its declaration (`hisim_component::Declaration`, bead
     /// 4fhq.72), its names, the default feeds its rule gives from each participant (`Declaration::feeds_from`, by the
-    /// participant's name in the file) and its items.
+    /// participant's name in the file) and its input items as the realized record writes them (`item_kind`, ...).
     ///
     /// The entry is written in the constructed system's JSON and read back through the same strict reader as
     /// Python's export, so an entry built from a declaration and one exported by Python are read alike: what a
@@ -125,7 +125,7 @@ impl ComponentEntry {
         names: (&str, &str),
         declaration: &hisim_component::Declaration,
         default_feeds: &BTreeMap<String, Vec<hisim_component::DeclaredFeed>>,
-        items: &[InputItem],
+        items: &[Value],
     ) -> Result<Self, Refusal> {
         let (name, runtime_name) = names;
         let feeds: Map<String, Value> = default_feeds
@@ -356,6 +356,20 @@ impl PublishedSignalEntry {
     }
 }
 
+/// `DynamicConnectionInput`: one input feed resolution grew, with what a whole component's hand-over carries of it
+/// (`hisim.rust_engine.twins.dynamic_inputs`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GrownInput {
+    /// The created input's field name, which is also its label.
+    pub field_name: String,
+    /// `source_component_field_name`: the participant's output the input reads.
+    pub source_output: String,
+    /// `source_tags`: the feed's tags, its component type first.
+    pub tags: Vec<ConnectionTag>,
+    /// `source_weight`: the feed's rank, or the monitored-only weight.
+    pub weight: i64,
+}
+
 /// `DispatchSpec`: the optional back-channel an aggregator feed asks its aggregator to create.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DispatchSpec {
@@ -461,6 +475,8 @@ pub struct ComponentProxy {
     pub declared_feeds: BTreeMap<String, Vec<DeclaredFeed>>,
     /// `my_component_outputs`: the published signals, then every grown dispatch output.
     pub my_component_outputs: Vec<PublishedSignalEntry>,
+    /// `my_component_inputs`: every input feed resolution grew, in the order it grew them.
+    pub my_component_inputs: Vec<GrownInput>,
     /// `CHANNELS`: the declared channels; empty for a component accepting no feeds.
     pub channels: Vec<DynamicConnectionChannel>,
     /// `carrier_check`: what the meter's resolution hook checks before growing a port.
@@ -489,6 +505,7 @@ impl ComponentProxy {
             default_connections: entry.default_connections.clone(),
             declared_feeds: entry.default_feeds.clone(),
             my_component_outputs: entry.published_signals.clone(),
+            my_component_inputs: Vec::new(),
             channels,
             carrier_check: entry.carrier_check.clone(),
         })
@@ -944,7 +961,7 @@ mod tests {
             energy_port: None,
         };
         let feeds = BTreeMap::from([("PV".to_string(), vec![feed]), ("Building".to_string(), Vec::new())]);
-        let items = [InputItem::DefaultInputs { source: "PV".into() }];
+        let items = [serde_json::json!({"item_kind": "default_inputs", "source": "PV"})];
         let built = ComponentEntry::from_declaration(("Meter", "ElectricityMeter"), &declaration, &feeds, &items)
             .expect("an entry");
         assert_eq!(built, expected);

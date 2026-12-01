@@ -8,7 +8,7 @@
 use hisim_component::Refusal;
 
 use crate::config_channels::ResolvedDynamicConnection;
-use crate::constructed_system::{ComponentProxy, InputPort, OutputPort, PublishedSignalEntry};
+use crate::constructed_system::{ComponentProxy, GrownInput, InputPort, OutputPort, PublishedSignalEntry};
 
 /// `DynamicComponent.resolve_dynamic_connections`: check the carriers, then grow the ports of a resolved batch.
 ///
@@ -29,9 +29,16 @@ pub fn resolve_dynamic_connections(
     Ok(())
 }
 
-/// `DynamicComponent.add_resolved_dynamic_input`: append the mandatory input of one feed, typed by its channel.
+/// `DynamicComponent.add_resolved_dynamic_input`: append the mandatory input of one feed, typed by its channel, and
+/// record it as `my_component_inputs` does.
 pub fn add_resolved_dynamic_input(target: &mut ComponentProxy, connection: &ResolvedDynamicConnection) {
     let label = connection.aggregator_input_name();
+    target.my_component_inputs.push(GrownInput {
+        field_name: label.clone(),
+        source_output: connection.source_output.clone(),
+        tags: connection.tags(),
+        weight: connection.weight,
+    });
     target.inputs.push(InputPort {
         field_name: label,
         load_type: connection.channel.load_type.clone(),
@@ -127,6 +134,7 @@ mod tests {
             default_connections: BTreeMap::new(),
             declared_feeds: BTreeMap::new(),
             my_component_outputs: vec![],
+            my_component_inputs: Vec::new(),
             channels: vec![],
             carrier_check,
         }

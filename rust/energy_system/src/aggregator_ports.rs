@@ -187,6 +187,7 @@ mod tests {
             default_connections: BTreeMap::new(),
             declared_feeds: BTreeMap::new(),
             my_component_outputs: vec![],
+            my_component_inputs: Vec::new(),
             channels: vec![],
             carrier_check: None,
         };

@@ -327,14 +327,15 @@ def test_the_controller_aims_the_buffer_at_the_curve_plus_its_charge_offset() ->
 
 
 def test_a_controller_off_starts_heating_below_the_band_around_the_curve_plus_its_offset() -> None:
-    """At a 35 °C curve and a 5 K offset an idle controller starts below 35 °C: 34 °C starts it, 36 °C does not.
+    """At a 35 °C curve and a 5 K offset an idle controller starts below 40 °C: 39 °C starts it, 41 °C does not.
 
-    Without the offset the band lies around 35 °C and 34 °C would leave it off (switch-on below 30 °C).
+    The default band switches on at the buffer's set temperature (lower offset 0 K). Without the offset it switches
+    on below 35 °C, so 39 °C leaves it off.
     """
     state_sh = MoreAdvancedHeatPumpHPLibControllerSpaceHeating.State_SH
-    assert ControllerStep.outputs(state="off", buffer_charge_offset_in_kelvin=5.0, WaterTemperatureInput=34.0)[state_sh] == 1
-    assert ControllerStep.outputs(state="off", buffer_charge_offset_in_kelvin=5.0, WaterTemperatureInput=36.0)[state_sh] == 0
-    assert ControllerStep.outputs(state="off", WaterTemperatureInput=34.0)[state_sh] == 0
+    assert ControllerStep.outputs(state="off", buffer_charge_offset_in_kelvin=5.0, WaterTemperatureInput=39.0)[state_sh] == 1
+    assert ControllerStep.outputs(state="off", buffer_charge_offset_in_kelvin=5.0, WaterTemperatureInput=41.0)[state_sh] == 0
+    assert ControllerStep.outputs(state="off", WaterTemperatureInput=39.0)[state_sh] == 0
 
 
 @pytest.mark.parametrize("offset_in_kelvin", [-1.0, float("nan"), float("inf")])

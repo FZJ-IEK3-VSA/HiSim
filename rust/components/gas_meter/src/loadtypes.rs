@@ -360,30 +360,34 @@ impl EnergyBalanceCarrier {
 mod tests {
     use super::*;
 
-    /// The two gases decode by value and by name, and their Python spellings are the ones the refusals use.
+    /// The two gases decode by both their Python value and their member name, and a refusal prints Python 3.11's
+    /// `str` and `repr` of a str enum, not the value alone. Catches a decoder that accepts only one spelling, a
+    /// spelling that names no member but is silently accepted, or a message that drops the class name.
     #[test]
     fn the_two_gases_keep_their_wire_spellings() {
-        assert_eq!(LoadTypes::from_wire("Gas"), Some(LoadTypes::Gas));
-        assert_eq!(LoadTypes::from_wire("GAS"), Some(LoadTypes::Gas));
-        assert_eq!(LoadTypes::from_wire("Green Hydrogen"), Some(LoadTypes::GreenHydrogen));
-        assert_eq!(LoadTypes::from_wire("GREEN_HYDROGEN"), Some(LoadTypes::GreenHydrogen));
-        assert_eq!(LoadTypes::Gas.python_str(), "LoadTypes.GAS");
-        assert_eq!(LoadTypes::GreenHydrogen.python_str(), "LoadTypes.GREEN_HYDROGEN");
-        assert_eq!(LoadTypes::Electricity.python_repr(), "<LoadTypes.ELECTRICITY: 'Electricity'>");
+        assert_eq!(LoadTypes::from_wire("Gas"), Some(LoadTypes::Gas)); // source: hisim/loadtypes.py, LoadTypes.GAS
+        assert_eq!(LoadTypes::from_wire("GAS"), Some(LoadTypes::Gas)); // source: hisim/loadtypes.py, LoadTypes.GAS
+        assert_eq!(LoadTypes::from_wire("Green Hydrogen"), Some(LoadTypes::GreenHydrogen)); // source: hisim/loadtypes.py, LoadTypes.GREEN_HYDROGEN
+        assert_eq!(LoadTypes::from_wire("GREEN_HYDROGEN"), Some(LoadTypes::GreenHydrogen)); // source: hisim/loadtypes.py, LoadTypes.GREEN_HYDROGEN
+        assert_eq!(LoadTypes::Gas.python_str(), "LoadTypes.GAS"); // source: Python 3.11's str of a str enum
+        assert_eq!(LoadTypes::GreenHydrogen.python_str(), "LoadTypes.GREEN_HYDROGEN"); // source: Python 3.11's str of a str enum
+        assert_eq!(LoadTypes::Electricity.python_repr(), "<LoadTypes.ELECTRICITY: 'Electricity'>"); // source: Python 3.11's repr of a str enum
         assert_eq!(LoadTypes::from_wire("no such gas"), None);
     }
 
-    /// The two units of the meter's channels keep the names and values a wiring refusal prints.
+    /// The two units of the meter's channels keep the names and values a wiring refusal prints; only an energy or
+    /// a power takes the energy-port branch, a mass flow does not. Catches a refusal that prints the hand-over's
+    /// member name where Python prints the value, or a unit classified as an energy when it is a mass flow.
     #[test]
     fn the_channel_units_keep_their_names_and_values() {
-        assert_eq!(Units::from_wire("WATT_HOUR"), Some(Units::WattHour));
-        assert_eq!(Units::from_wire("KG_PER_SEC"), Some(Units::KgPerSec));
-        assert_eq!(Units::WattHour.python_value(), "Wh");
-        assert_eq!(Units::KgPerSec.python_value(), "kg/s");
-        assert_eq!(Units::WattHour.python_repr(), "<Units.WATT_HOUR: 'Wh'>");
+        assert_eq!(Units::from_wire("WATT_HOUR"), Some(Units::WattHour)); // source: hisim/loadtypes.py, Units.WATT_HOUR
+        assert_eq!(Units::from_wire("KG_PER_SEC"), Some(Units::KgPerSec)); // source: hisim/loadtypes.py, Units.KG_PER_SEC
+        assert_eq!(Units::WattHour.python_value(), "Wh"); // source: hisim/loadtypes.py, Units.WATT_HOUR
+        assert_eq!(Units::KgPerSec.python_value(), "kg/s"); // source: hisim/loadtypes.py, Units.KG_PER_SEC
+        assert_eq!(Units::WattHour.python_repr(), "<Units.WATT_HOUR: 'Wh'>"); // source: Python 3.11's repr of a str enum
         assert!(Units::WattHour.is_energy_in_kilowatt_hour());
         assert!(Units::Watt.is_power_in_kilowatt());
         assert!(!Units::KgPerSec.is_energy_in_kilowatt_hour());
-        assert_eq!(EnergyBalanceCarrier::Hydrogen.python_value(), "hydrogen");
+        assert_eq!(EnergyBalanceCarrier::Hydrogen.python_value(), "hydrogen"); // source: hisim/loadtypes.py, EnergyBalanceCarrier.HYDROGEN
     }
 }

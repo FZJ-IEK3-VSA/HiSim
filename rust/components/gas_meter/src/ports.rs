@@ -63,20 +63,34 @@ impl NamedInput {
 mod tests {
     use super::*;
 
-    /// A channel input reads its own position, not the first input of the hand-over.
+    /// A channel input reads its own position, not the first input of the hand-over: giving the other input a
+    /// different round value shows which of the two the port reads. Catches a port that always reads index 0, or
+    /// an undeclared name that binds silently instead of refusing.
     #[test]
     fn a_named_input_reads_its_own_position() {
         let handover = crate::tests::example_handover();
         let parsed = Handover::parse(&handover.to_string()).expect("a hand-over");
         let port = NamedInput::bind(&parsed, "EnergyDemandShFromCondensingGasBoiler").expect("binds");
+        let other = NamedInput::bind(&parsed, "EnergyDemandDhwFromCondensingGasBoiler").expect("binds");
         let position = parsed
             .input_names
             .iter()
             .position(|name| name == "EnergyDemandShFromCondensingGasBoiler")
             .expect("declared");
+        let other_position = parsed
+            .input_names
+            .iter()
+            .position(|name| name == "EnergyDemandDhwFromCondensingGasBoiler")
+            .expect("declared");
+        assert_ne!(position, other_position);
         let mut inputs = vec![0.0; parsed.input_names.len()];
         inputs[position] = 1250.5;
         assert_eq!(port.value(&inputs), 1250.5);
+        assert_eq!(other.value(&inputs), 0.0);
+        let mut swapped = vec![0.0; parsed.input_names.len()];
+        swapped[other_position] = 250.0;
+        assert_eq!(other.value(&swapped), 250.0);
+        assert_eq!(port.value(&swapped), 0.0);
         assert_eq!(NamedInput::at(position), port);
         assert!(NamedInput::bind(&parsed, "NoSuchInput").is_err());
     }

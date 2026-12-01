@@ -148,25 +148,27 @@ pub fn watt_hours_per_step_of_one_kilogram_per_second(
 mod tests {
     use super::*;
 
-    /// Python's `GasMeter.__init__` derives six factors, recorded with `python -c` from `PhysicsConfig` and
-    /// `EnergyPort.kilowatt_hours_per_step`: two gases at 900 s, 60 s and 3600 s.
+    /// `kilowatt_hours_per_step` converts one step's reading to kWh by the unit's own law: a Wh is 1e-3 kWh, a
+    /// kWh is one, a joule is 1 / 3.6e6 kWh, a watt over a 3600 s step is 1e-3 kWh (1 W × 1 h) and a kilowatt
+    /// over that step is 1 kWh. Catches a branch that mistakes Wh for kWh, drops a power's step length or uses
+    /// the wrong joules-per-kWh constant. The kg/s branch the gas meter uses is the law that
+    /// `crate::tests::the_mass_flow_factor_follows_the_stated_heating_value_and_the_step_length` checks.
     #[test]
-    fn the_two_gases_factors_are_pythons_at_three_step_lengths() {
-        let expected = [
-            (LoadTypes::Gas, 900.0, 12506968.641114982),
-            (LoadTypes::GreenHydrogen, 900.0, 29989431.527422406),
-            (LoadTypes::Gas, 60.0, 833797.9094076655),
-            (LoadTypes::GreenHydrogen, 60.0, 1999295.4351614935),
-            (LoadTypes::Gas, 3600.0, 50027874.56445993),
-            (LoadTypes::GreenHydrogen, 3600.0, 119957726.10968962),
-        ];
-        for (gas, seconds, want) in expected {
-            let have = watt_hours_per_step_of_one_kilogram_per_second(seconds, gas).expect("a fuel");
-            assert_eq!(have, want, "{gas:?} at {seconds} s");
-        }
+    fn a_units_factor_is_the_kilowatt_hours_one_step_of_it_carries() {
+        let carrier = EnergyBalanceCarrier::Hydrogen;
+        let watt_hour = 1e-3; // source: EnergyPort.kilowatt_hours_per_step, WATT_HOUR branch: 1 Wh = 0.001 kWh
+        let joules_per_kilowatt_hour = 3.6e6; // source: EnergyPort.JOULES_PER_KILOWATT_HOUR = 3.6e6 J per kWh
+        let seconds_per_hour = 3600.0; // source: EnergyPort.kilowatt_hours_per_step, seconds in one hour
+        assert_eq!(kilowatt_hours_per_step(Units::WattHour, 900.0, carrier).expect("Wh"), watt_hour);
+        assert_eq!(kilowatt_hours_per_step(Units::Kwh, 900.0, carrier).expect("kWh"), 1.0);
+        assert_eq!(kilowatt_hours_per_step(Units::Joule, 900.0, carrier).expect("J"), 1.0 / joules_per_kilowatt_hour);
+        assert_eq!(kilowatt_hours_per_step(Units::Watt, seconds_per_hour, carrier).expect("W"), watt_hour);
+        assert_eq!(kilowatt_hours_per_step(Units::Kilowatt, seconds_per_hour, carrier).expect("kW"), 1.0);
     }
 
-    /// The carrier mapping, the heating-value refusal and `validate_unit` keep Python's classes and messages.
+    /// The carrier mapping, the heating-value refusals and `validate_unit` keep Python's classes and messages.
+    /// Catches a refusal that names another class, a message that names the wrong unit or carrier, or a carrier
+    /// accepted as a fuel although `PhysicsConfig` states no heating value for it.
     #[test]
     fn carriers_and_units_refuse_as_python_does() {
         assert_eq!(carrier_of_fuel(LoadTypes::Gas).expect("gas"), EnergyBalanceCarrier::NaturalGas);
@@ -187,5 +189,10 @@ mod tests {
         assert!(unit.message.contains("not <Units.CELSIUS: '°C'> for hydrogen."), "{unit}");
         assert!(validate_unit(Units::KgPerSec, EnergyBalanceCarrier::NaturalGas).is_ok());
         assert!(validate_unit(Units::WattHour, EnergyBalanceCarrier::Hydrogen).is_ok());
+        // A kg/s of electricity is refused by `validate_unit` before the heating-value lookup is reached.
+        let no_fuel = kilowatt_hours_per_step(Units::KgPerSec, 900.0, EnergyBalanceCarrier::Electricity)
+            .expect_err("electricity is no mass-flow fuel");
+        assert_eq!(no_fuel.class_name, "ValueError");
+        assert!(no_fuel.message.contains("not <Units.KG_PER_SEC: 'kg/s'> for electricity."), "{no_fuel}");
     }
 }

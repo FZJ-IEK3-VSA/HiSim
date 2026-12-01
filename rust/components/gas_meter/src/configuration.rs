@@ -85,13 +85,27 @@ impl PhysicsConfig {
 mod tests {
     use super::*;
 
-    /// The two heating values per kg are Python's `PhysicsConfig.__post_init__` divisions, bit for bit.
+    /// `PhysicsConfig.__post_init__` divides a fuel's stated lower heating value per cubic metre by its stated
+    /// density: 35.895 MJ/m³ ÷ 0.7175 kg/m³ for natural gas, 10.783 MJ/m³ ÷ 0.08989 kg/m³ for hydrogen. A fuel's
+    /// gross heating value is the larger of its two stated values, and a carrier with no row is refused with
+    /// Python's class and message. Catches a property set that skips the density division, uses the gross value,
+    /// swaps the two fuels' rows, or silently returns properties for a carrier with no stated row.
     #[test]
-    fn the_two_fuels_lower_heating_values_are_pythons() {
-        let gas = PhysicsConfig::get_properties_for_energy_carrier(LoadTypes::Gas).expect("natural gas");
-        assert_eq!(gas.lower_heating_value_in_joule_per_kg, 50027874.56445993);
-        let hydrogen = PhysicsConfig::get_properties_for_energy_carrier(LoadTypes::GreenHydrogen).expect("hydrogen");
-        assert_eq!(hydrogen.lower_heating_value_in_joule_per_kg, 119957726.10968962);
+    fn a_fuels_joules_per_kilogram_are_its_stated_joules_per_cubic_metre_over_its_density() {
+        for (gas, density, joule_per_cubic_metre) in [
+            (LoadTypes::Gas, 0.71750, 35.895 * 1e6), // source: hisim/components/configuration.py, PhysicsConfig GAS
+            (LoadTypes::GreenHydrogen, 0.08989, 10.783 * 1e6), // source: hisim/components/configuration.py, PhysicsConfig GREEN_HYDROGEN
+        ] {
+            let properties = PhysicsConfig::get_properties_for_energy_carrier(gas).expect("a fuel");
+            assert_eq!(properties.density_in_kg_per_m3, density, "{gas:?}");
+            assert_eq!(properties.lower_heating_value_in_joule_per_m3, joule_per_cubic_metre, "{gas:?}");
+            assert_eq!(
+                properties.lower_heating_value_in_joule_per_kg,
+                joule_per_cubic_metre / density,
+                "{gas:?}: J/m³ ÷ kg/m³ is J/kg"
+            );
+            assert!(properties.higher_heating_value_in_joule_per_m3 > joule_per_cubic_metre, "{gas:?}");
+        }
         let refusal = PhysicsConfig::get_properties_for_energy_carrier(LoadTypes::Water).expect_err("no water branch");
         assert_eq!(refusal.class_name, "ValueError");
         assert_eq!(refusal.message, "Energy carrier LoadTypes.WATER not implemented in PhysicsConfig yet.");

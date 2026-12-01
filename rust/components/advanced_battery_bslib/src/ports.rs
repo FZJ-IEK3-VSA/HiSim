@@ -3,43 +3,13 @@
 //!
 //! Fields keep the Python channel attribute names without the `_channel` suffix. The battery always declares one input
 //! and twelve outputs, and `Battery.i_simulate` sets every one of the outputs in every step. Each port's Python field
-//! name is written once, in the declarations below: the macros make both a constant the declaration of ports uses
-//! and the field the step binds, so `Component::declare` and `BatteryOutputs::bind` cannot drift apart.
+//! name is written once, in the declarations below: `=> CONSTANT` makes it both a constant the declaration of
+//! ports uses and the field the step binds, so `Component::declare` and `BatteryOutputs::bind` cannot drift apart.
 //!
 //! An input or output the configuration declares only sometimes would be `optional` here and bound exactly when
 //! Python's `__init__` declares it; `Battery.__init__` declares all of these in every configuration.
 
-/// Declare the battery's input ports and the constants of their Python field names from one spelling of each name.
-macro_rules! battery_input_ports {
-    ($(#[$meta:meta])* pub struct $name:ident {
-        $($(#[$field_meta:meta])* $field:ident: $presence:ident $port:literal => $constant:ident),* $(,)?
-    }) => {
-        $($(#[$field_meta])* pub const $constant: &str = $port;)*
-        hisim_component::input_ports! {
-            $(#[$meta])*
-            pub struct $name {
-                $($(#[$field_meta])* $field: $presence $port,)*
-            }
-        }
-    };
-}
-
-/// Declare the battery's output ports and the constants of their Python field names from one spelling of each name.
-macro_rules! battery_output_ports {
-    ($(#[$meta:meta])* pub struct $name:ident {
-        $($(#[$field_meta:meta])* $field:ident: $presence:ident $port:literal => $constant:ident),* $(,)?
-    }) => {
-        $($(#[$field_meta])* pub const $constant: &str = $port;)*
-        hisim_component::output_ports! {
-            $(#[$meta])*
-            pub struct $name {
-                $($(#[$field_meta])* $field: $presence $port,)*
-            }
-        }
-    };
-}
-
-battery_input_ports! {
+hisim_component::input_ports! {
     /// The one input `Battery.__init__` declares.
     pub struct BatteryInputs {
         /// `loading_power_input_channel`: the energy manager's set point, in W; positive to charge, negative to
@@ -48,7 +18,7 @@ battery_input_ports! {
     }
 }
 
-battery_output_ports! {
+hisim_component::output_ports! {
     /// The twelve outputs `Battery.__init__` declares, every one set in every step.
     pub struct BatteryOutputs {
         /// `ac_battery_power_channel`: the AC power bslib used, in W.

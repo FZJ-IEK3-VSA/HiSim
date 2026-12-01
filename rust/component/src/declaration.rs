@@ -13,11 +13,13 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::loadtypes::{ComponentType, EnergyBalanceCarrier, EnergyRole, EnvironmentNode, LoadTypes, Units};
+
 /// `DynamicConnectionChannel.MONITORED_ONLY_WEIGHT`: a feed that is read but never dispatched to.
 pub const MONITORED_ONLY_WEIGHT: i64 = 999;
 
 /// `lt.EnergyBalanceCarrier.ELECTRICITY`, by its member name.
-const ELECTRICITY: &str = "ELECTRICITY";
+const ELECTRICITY: &str = EnergyBalanceCarrier::Electricity.name();
 
 /// `EnergyPort`: what an output's quantity is in the energy balance, as a whole hand-over's `input_sources` writes it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,6 +68,88 @@ pub struct DeclaredOutput {
     pub energy_port: Option<EnergyPortDeclaration>,
     /// The `ComponentType` members of the output's postprocessing flags, written `ComponentType.<NAME>`.
     pub component_types: Vec<String>,
+}
+
+impl EnergyPortDeclaration {
+    /// `EnergyPort(role, carrier)`: a port with no environment peer that publishes with its role's sign.
+    #[must_use]
+    pub fn new(role: EnergyRole, carrier: EnergyBalanceCarrier) -> Self {
+        Self { role: role.name().to_string(), carrier: carrier.name().to_string(), environment: None, negated: false }
+    }
+
+    /// The same port linked to an environment node (`environment=`).
+    #[must_use]
+    pub fn with_environment(mut self, environment: EnvironmentNode) -> Self {
+        self.environment = Some(environment.name().to_string());
+        self
+    }
+
+    /// The same port publishing with the opposite sign of its role (`negated=True`).
+    #[must_use]
+    pub fn negated(mut self) -> Self {
+        self.negated = true;
+        self
+    }
+}
+
+impl DeclaredInput {
+    /// `add_input(field_name, load_type, unit, mandatory)`: an input a missing wire leaves unconnected only when it
+    /// is not mandatory.
+    #[must_use]
+    pub fn new(field_name: &str, load_type: LoadTypes, unit: Units, mandatory: bool) -> Self {
+        Self {
+            field_name: field_name.to_string(),
+            load_type: load_type.name().to_string(),
+            unit: unit.name().to_string(),
+            unit_value: unit.value().to_string(),
+            mandatory,
+            allow_unconnected_mandatory: false,
+        }
+    }
+
+    /// The same mandatory input allowed to stay unwired all the same (`allow_unconnected_mandatory=True`).
+    #[must_use]
+    pub fn allowing_unconnected(mut self) -> Self {
+        self.allow_unconnected_mandatory = true;
+        self
+    }
+}
+
+impl DeclaredOutput {
+    /// `add_output(field_name, load_type, unit)`: an output with no energy port and no component types.
+    #[must_use]
+    pub fn new(field_name: &str, load_type: LoadTypes, unit: Units) -> Self {
+        Self {
+            field_name: field_name.to_string(),
+            load_type: load_type.name().to_string(),
+            unit: unit.name().to_string(),
+            unit_value: unit.value().to_string(),
+            source_component_class: None,
+            energy_port: None,
+            component_types: Vec::new(),
+        }
+    }
+
+    /// The same output with its energy port (`energy_port=`).
+    #[must_use]
+    pub fn with_energy_port(mut self, energy_port: EnergyPortDeclaration) -> Self {
+        self.energy_port = Some(energy_port);
+        self
+    }
+
+    /// The same output with the `ComponentType` members among its `postprocessing_flag`, in Python's order.
+    #[must_use]
+    pub fn with_component_types(mut self, component_types: &[ComponentType]) -> Self {
+        self.component_types = component_types.iter().map(|tag| tag.qualified_name().to_string()).collect();
+        self
+    }
+
+    /// The same output standing for a dynamic participant of class `class_name` (`source_component_class`).
+    #[must_use]
+    pub fn standing_for(mut self, class_name: &str) -> Self {
+        self.source_component_class = Some(class_name.to_string());
+        self
+    }
 }
 
 /// `ComponentConnection`: one static default connection of the component from a source class.

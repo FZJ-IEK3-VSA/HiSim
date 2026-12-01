@@ -15,6 +15,7 @@
 //! numbers and the charging bounds, and set the initial state. `Battery.i_prepare_simulation` prepares nothing.
 //! The KPI and cost code and the wiring stay Python's.
 
+use hisim_component::loadtypes::InstallationLocation;
 use hisim_component::numbers::{py_float_repr, py_min};
 use hisim_component::state::StateField;
 use hisim_component::{
@@ -23,7 +24,6 @@ use hisim_component::{
 };
 
 use crate::bslib::{ACBatMod, CustomSizes, SimulateRequest};
-use crate::loadtypes::InstallationLocation;
 use crate::ports::{BatteryInputs, BatteryOutputs};
 
 /// `Battery.SECONDS_PER_HOUR`: the seconds in an hour, which convert Wh to W over a step in s.

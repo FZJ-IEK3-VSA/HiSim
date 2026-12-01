@@ -83,6 +83,84 @@ pub trait WireEnum: Sized + Copy + 'static {
     }
 }
 
+/// Declare a Rust mirror of one Python `str` enum: the enum, its [`WireEnum`] implementation and Python's `.name`,
+/// `.value` and qualified name as `const fn`s.
+///
+/// Each member is written `Variant = ("PYTHON_NAME", "python value", ["spelling", ...])`, in the Python class's
+/// member order; the spellings are the words a realized configuration may write the member in. The mirror of
+/// `hisim/loadtypes.py` ([`crate::loadtypes`]) is generated with this macro; a component crate uses it for an enum of
+/// its own module.
+///
+/// ```
+/// hisim_component::python_enum! {
+///     /// `hisim/loadtypes.py`'s `InstallationLocation`.
+///     pub enum Location = "InstallationLocation" {
+///         HeatedZone = ("HEATED_ZONE", "heated_zone", ["HEATED_ZONE", "heated_zone"]),
+///         Outdoors = ("OUTDOORS", "outdoors", ["OUTDOORS", "outdoors"]),
+///     }
+/// }
+/// use hisim_component::WireEnum;
+/// assert_eq!(Location::from_wire("heated_zone"), Some(Location::HeatedZone));
+/// assert_eq!(Location::Outdoors.name(), "OUTDOORS");
+/// assert_eq!(Location::Outdoors.value(), "outdoors");
+/// assert_eq!(Location::Outdoors.qualified_name(), "InstallationLocation.OUTDOORS");
+/// ```
+#[macro_export]
+macro_rules! python_enum {
+    (
+        $(#[$meta:meta])*
+        $vis:vis enum $name:ident = $python:literal {
+            $($variant:ident = ($member:literal, $value:literal, [$($spelling:literal),+ $(,)?])),+ $(,)?
+        }
+    ) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+        $vis enum $name {
+            $(
+                #[doc = concat!("`", $python, ".", $member, " = \"", $value, "\"`.")]
+                $variant,
+            )+
+        }
+
+        impl $crate::WireEnum for $name {
+            const PYTHON_NAME: &'static str = $python;
+            const MEMBERS: &'static [Self] = &[$(Self::$variant),+];
+
+            fn wire_member(self) -> $crate::WireEnumMember<Self> {
+                match self {
+                    $(Self::$variant => $crate::WireEnumMember::new($member, $value, &[$($spelling),+], self),)+
+                }
+            }
+        }
+
+        impl $name {
+            /// The Python member's name, as `Enum.name` gives it.
+            #[must_use]
+            pub const fn name(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $member,)+
+                }
+            }
+
+            /// The Python member's value, as `Enum.value` gives it (a unit's symbol, a load type's word).
+            #[must_use]
+            pub const fn value(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $value,)+
+                }
+            }
+
+            /// The member's qualified name, `<Class>.<NAME>`, as a feed's tags and a declaration write it.
+            #[must_use]
+            pub const fn qualified_name(self) -> &'static str {
+                match self {
+                    $(Self::$variant => concat!($python, ".", $member),)+
+                }
+            }
+        }
+    };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

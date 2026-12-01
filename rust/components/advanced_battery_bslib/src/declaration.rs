@@ -14,12 +14,13 @@
 
 use std::collections::BTreeMap;
 
-use hisim_component::declaration::{DeclaredInput, DeclaredOutput, EnergyPortDeclaration};
-use hisim_component::{Declaration, FeedRule, Fields, Refusal, SimulationParameters};
+use hisim_component::loadtypes::{ComponentType, EnergyBalanceCarrier, EnergyRole, LoadTypes, Units};
+use hisim_component::{
+    Declaration, DeclaredInput, DeclaredOutput, EnergyPortDeclaration, FeedRule, Fields, Refusal, SimulationParameters,
+};
 
 use crate::advanced_battery_bslib::{refuse_an_impossible_size, BatteryConfig, BslibChargingParameters};
 use crate::bslib::{ACBatMod, CustomSizes};
-use crate::loadtypes::{ComponentType, EnergyBalanceCarrier, EnergyRole, LoadType, Unit};
 use crate::ports::{
     AC_BATTERY_POWER_USED, CELL_LOSS_IN_WATT, CHARGING_POWER, DC_BATTERY_POWER_USED, DISCHARGING_POWER,
     HEAT_LOSS_IN_WATT, HEAT_TO_HEATED_ZONE_IN_WATT, INVERTER_LOSS_IN_WATT, LOADING_POWER_INPUT,
@@ -36,77 +37,28 @@ const FULL_CLASS_NAME: &str = "hisim.components.advanced_battery_bslib.Battery";
 /// `ComponentKinds.of(Battery).__name__`: `Battery` inherits `PhysicsComponent` and no other kind base.
 const KIND: &str = "PhysicsComponent";
 
-/// One `add_input` of `Battery.__init__`.
-fn declared_input(name: &str, load_type: LoadType, unit: Unit) -> DeclaredInput {
-    DeclaredInput {
-        field_name: name.to_string(),
-        load_type: load_type.member_name().to_string(),
-        unit: unit.member_name().to_string(),
-        unit_value: unit.symbol().to_string(),
-        mandatory: true,
-        allow_unconnected_mandatory: false,
-    }
-}
-
-/// One `add_output` of `Battery.__init__`, with the port and the `ComponentType` tags it declares.
-fn declared_output(
-    name: &str,
-    load_type: LoadType,
-    unit: Unit,
-    energy_port: Option<EnergyPortDeclaration>,
-    component_types: &[ComponentType],
-) -> DeclaredOutput {
-    DeclaredOutput {
-        field_name: name.to_string(),
-        load_type: load_type.member_name().to_string(),
-        unit: unit.member_name().to_string(),
-        unit_value: unit.symbol().to_string(),
-        source_component_class: None,
-        energy_port,
-        component_types: component_types.iter().map(|tag| tag.qualified_name().to_string()).collect(),
-    }
-}
-
-/// One `EnergyPort` of `Battery.__init__`: an output's role and carrier, with no environment peer.
-fn energy_port(role: EnergyRole, carrier: EnergyBalanceCarrier, negated: bool) -> Option<EnergyPortDeclaration> {
-    Some(EnergyPortDeclaration {
-        role: role.member_name().to_string(),
-        carrier: carrier.member_name().to_string(),
-        environment: None,
-        negated,
-    })
-}
-
 /// `Battery.__init__`'s twelve `add_output` calls, in Python's order.
 fn declared_outputs() -> Vec<DeclaredOutput> {
-    let electricity = LoadType::Electricity;
-    let watt = Unit::Watt;
-    let carrier = EnergyBalanceCarrier::Electricity;
+    let electricity = EnergyBalanceCarrier::Electricity;
+    let power = |name: &str| DeclaredOutput::new(name, LoadTypes::Electricity, Units::Watt);
     vec![
-        declared_output(AC_BATTERY_POWER_USED, electricity, watt, None, &[ComponentType::Battery]),
-        declared_output(DC_BATTERY_POWER_USED, electricity, watt, None, &[]),
-        declared_output(STATE_OF_CHARGE, LoadType::Any, Unit::Any, None, &[]),
-        declared_output(CHARGING_POWER, electricity, watt, energy_port(EnergyRole::Consumption, carrier, false), &[]),
-        declared_output(DISCHARGING_POWER, electricity, watt, energy_port(EnergyRole::Production, carrier, true), &[]),
-        declared_output(MAXIMUM_CHARGING_POWER_IN_WATT, electricity, watt, None, &[]),
-        declared_output(MINIMUM_CHARGING_POWER_IN_WATT, electricity, watt, None, &[]),
-        declared_output(
-            STORED_ENERGY_INCREASE_IN_WATT_HOUR,
-            electricity,
-            Unit::WattHour,
-            energy_port(EnergyRole::StoredChange, carrier, false),
-            &[ComponentType::Battery],
-        ),
-        declared_output(INVERTER_LOSS_IN_WATT, electricity, watt, None, &[]),
-        declared_output(CELL_LOSS_IN_WATT, electricity, watt, None, &[]),
-        declared_output(
-            HEAT_TO_HEATED_ZONE_IN_WATT,
-            LoadType::Heating,
-            watt,
-            energy_port(EnergyRole::Production, EnergyBalanceCarrier::RoomHeat, false),
-            &[],
-        ),
-        declared_output(HEAT_LOSS_IN_WATT, LoadType::Heating, watt, energy_port(EnergyRole::Loss, carrier, false), &[]),
+        power(AC_BATTERY_POWER_USED).with_component_types(&[ComponentType::Battery]),
+        power(DC_BATTERY_POWER_USED),
+        DeclaredOutput::new(STATE_OF_CHARGE, LoadTypes::Any, Units::Any),
+        power(CHARGING_POWER).with_energy_port(EnergyPortDeclaration::new(EnergyRole::Consumption, electricity)),
+        power(DISCHARGING_POWER)
+            .with_energy_port(EnergyPortDeclaration::new(EnergyRole::Production, electricity).negated()),
+        power(MAXIMUM_CHARGING_POWER_IN_WATT),
+        power(MINIMUM_CHARGING_POWER_IN_WATT),
+        DeclaredOutput::new(STORED_ENERGY_INCREASE_IN_WATT_HOUR, LoadTypes::Electricity, Units::WattHour)
+            .with_energy_port(EnergyPortDeclaration::new(EnergyRole::StoredChange, electricity))
+            .with_component_types(&[ComponentType::Battery]),
+        power(INVERTER_LOSS_IN_WATT),
+        power(CELL_LOSS_IN_WATT),
+        DeclaredOutput::new(HEAT_TO_HEATED_ZONE_IN_WATT, LoadTypes::Heating, Units::Watt)
+            .with_energy_port(EnergyPortDeclaration::new(EnergyRole::Production, EnergyBalanceCarrier::RoomHeat)),
+        DeclaredOutput::new(HEAT_LOSS_IN_WATT, LoadTypes::Heating, Units::Watt)
+            .with_energy_port(EnergyPortDeclaration::new(EnergyRole::Loss, electricity)),
     ]
 }
 
@@ -132,7 +84,7 @@ pub fn declare(config: &Fields, _parameters: &SimulationParameters) -> Result<De
         class_name: CLASS_NAME.to_string(),
         full_class_name: FULL_CLASS_NAME.to_string(),
         kind: KIND.to_string(),
-        inputs: vec![declared_input(LOADING_POWER_INPUT, LoadType::Electricity, Unit::Watt)],
+        inputs: vec![DeclaredInput::new(LOADING_POWER_INPUT, LoadTypes::Electricity, Units::Watt, true)],
         outputs: declared_outputs(),
         default_connections: BTreeMap::new(),
         default_feeds: BTreeMap::new(),
@@ -146,7 +98,7 @@ pub fn declare(config: &Fields, _parameters: &SimulationParameters) -> Result<De
 
 #[cfg(test)]
 mod tests {
-    use hisim_component::Handover;
+    use hisim_component::{Handover, WireEnum};
     use serde_json::{json, Value};
 
     use super::*;
@@ -213,19 +165,16 @@ mod tests {
         assert_eq!(declaration.inputs.len(), 1, "the energy manager's set point is the only input");
         let set_point = &declaration.inputs[0];
         assert_eq!(set_point.field_name, LOADING_POWER_INPUT);
-        assert_eq!(set_point.load_type, LoadType::Electricity.member_name());
-        assert_eq!(set_point.unit, Unit::Watt.member_name());
-        assert_eq!(set_point.unit_value, Unit::Watt.symbol());
+        assert_eq!(set_point.load_type, LoadTypes::Electricity.name());
+        assert_eq!(set_point.unit, Units::Watt.name());
+        assert_eq!(set_point.unit_value, Units::Watt.value());
         assert!(set_point.mandatory);
         assert!(!set_point.allow_unconnected_mandatory);
 
         let names: Vec<&str> = declaration.outputs.iter().map(|output| output.field_name.as_str()).collect();
         assert_eq!(names, STEP_OUTPUTS, "the declaration keeps Python's order");
         for port in &declaration.outputs {
-            let symbol = [Unit::Watt, Unit::WattHour, Unit::Any]
-                .into_iter()
-                .find(|unit| unit.member_name() == port.unit)
-                .map(Unit::symbol);
+            let symbol = Units::from_wire(&port.unit).map(Units::value);
             assert_eq!(Some(port.unit_value.as_str()), symbol, "{} names its unit's symbol", port.field_name);
             assert!(port.source_component_class.is_none(), "no output stands for a dynamic participant");
         }
@@ -238,8 +187,9 @@ mod tests {
         let (config, parameters) = example();
         let declaration = declared(&config, &parameters);
         let port = |name: &str, role: EnergyRole, carrier: EnergyBalanceCarrier, negated: bool| {
-            let expected = energy_port(role, carrier, negated);
-            assert_eq!(output(&declaration, name).energy_port, expected, "{name} declares its quantity's port");
+            let expected = EnergyPortDeclaration::new(role, carrier);
+            let expected = if negated { expected.negated() } else { expected };
+            assert_eq!(output(&declaration, name).energy_port, Some(expected), "{name} declares its quantity's port");
         };
         port(CHARGING_POWER, EnergyRole::Consumption, EnergyBalanceCarrier::Electricity, false);
         port(DISCHARGING_POWER, EnergyRole::Production, EnergyBalanceCarrier::Electricity, true);

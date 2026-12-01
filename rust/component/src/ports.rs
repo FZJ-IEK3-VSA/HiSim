@@ -126,21 +126,30 @@ impl Outputs {
 
 /// Declare a struct of a component's input ports and its `bind` function.
 ///
+/// A port written `... "Name" => CONSTANT` also gets a module constant `CONSTANT = "Name"`, so the component's
+/// declaration (`Component::declare`) names the port with the same spelling the step binds.
+///
 /// ```
 /// use hisim_component::{input_ports, Handover};
 /// input_ports! {
 ///     /// The heat pump's inputs.
 ///     pub struct HeatPumpInputs {
 ///         /// The space-heating controller's mode.
-///         on_off_space_heating: required "OnOffSwitchSH",
+///         on_off_space_heating: required "OnOffSwitchSH" => ON_OFF_SWITCH_SH,
 ///         /// The hot-water controller's mode, declared only with hot-water preparation.
 ///         on_off_dhw: optional "OnOffSwitchDHW",
 ///     }
 /// }
+/// assert_eq!(ON_OFF_SWITCH_SH, "OnOffSwitchSH");
 /// ```
 #[macro_export]
 macro_rules! input_ports {
-    ($(#[$meta:meta])* $vis:vis struct $name:ident { $($(#[$field_meta:meta])* $field:ident : $presence:ident $port:literal),* $(,)? }) => {
+    ($(#[$meta:meta])* $vis:vis struct $name:ident { $($(#[$field_meta:meta])* $field:ident : $presence:ident $port:literal $(=> $constant:ident)?),* $(,)? }) => {
+        $($(
+            #[doc = concat!("The port name `", $port, "`, for the component's declaration.")]
+            pub const $constant: &str = $port;
+        )?)*
+
         $(#[$meta])*
         #[derive(Debug, Clone, Copy)]
         $vis struct $name {
@@ -162,7 +171,12 @@ macro_rules! input_ports {
 /// Declare a struct of a component's output ports and its `bind` function, as [`input_ports!`](crate::input_ports).
 #[macro_export]
 macro_rules! output_ports {
-    ($(#[$meta:meta])* $vis:vis struct $name:ident { $($(#[$field_meta:meta])* $field:ident : $presence:ident $port:literal),* $(,)? }) => {
+    ($(#[$meta:meta])* $vis:vis struct $name:ident { $($(#[$field_meta:meta])* $field:ident : $presence:ident $port:literal $(=> $constant:ident)?),* $(,)? }) => {
+        $($(
+            #[doc = concat!("The port name `", $port, "`, for the component's declaration.")]
+            pub const $constant: &str = $port;
+        )?)*
+
         $(#[$meta])*
         #[derive(Debug, Clone, Copy)]
         $vis struct $name {

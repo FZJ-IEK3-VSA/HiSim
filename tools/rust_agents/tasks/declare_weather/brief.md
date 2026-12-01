@@ -32,7 +32,21 @@ module and the classes it inherits, in Python's order:
 
 A configuration Python's `__init__` refuses is refused with Python's exception class. Read the configuration with
 `hisim_component::Fields`, the enum readers; never re-implement the reader's generic validation.
-Constants belong in one place: the crate's existing port names, load types and units are reused, not respelled.
+Constants belong in one place, and every spelling has one:
+
+- a member of an enum of `hisim/loadtypes.py` (`LoadTypes`, `Units`, `EnergyRole`, `EnergyBalanceCarrier`,
+  `EnvironmentNode`, `ComponentType`, `InandOutputType`, `InstallationLocation`, ...) is named through
+  `hisim_component::loadtypes`, generated from the Python: `LoadTypes::Electricity.name()`, `Units::Watt.value()`,
+  `ComponentType::Battery.qualified_name()`. Where the crate mirrors such an enum itself (a `loadtypes.rs`, an enum in
+  another module), replace that mirror with the shared one; the step code changes only its imports. An enum of the
+  component's own Python module stays in the crate, declared with `hisim_component::python_enum!`;
+- a port's Python field name is written once, in the crate's `input_ports!` / `output_ports!` as
+  `field: required "Name" => CONSTANT`, and the declaration names the port by that constant;
+- a declared port is built with the shared constructors: `DeclaredInput::new(name, load_type, unit, mandatory)`,
+  `DeclaredOutput::new(name, load_type, unit)` with `.with_energy_port(..)`, `.with_component_types(..)` and
+  `.standing_for(..)`, `EnergyPortDeclaration::new(role, carrier)` with `.negated()` and `.with_environment(..)`.
+
+`/workspace/rust/components/advanced_battery_bslib/src/declaration.rs` is a finished example.
 
 ## Tests
 

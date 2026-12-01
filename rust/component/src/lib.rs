@@ -14,7 +14,10 @@
 //!   `math.fsum`, `np.interp`, a float's `repr`);
 //! - [`refusal`]: the error a step raises, named by the Python exception class it stands for.
 //! - [`simulation_parameters`]: the run's parameters a whole component is built with, `hisim/simulationparameters.py`;
-//! - [`enums`]: a Python `str` enum's wire spellings, member names and values in a realized configuration;
+//! - [`enums`]: a Python `str` enum's wire spellings, member names and values in a realized configuration, and
+//!   [`python_enum!`] that mirrors one;
+//! - [`loadtypes`]: `hisim/loadtypes.py`, every enum generated from the Python and its methods, the one spelling of a
+//!   load type, unit, energy role, carrier or tag for every crate;
 //! - [`explicit_state_controller`]: `hisim/explicit_state_controller.py`, a controller's two references to one state;
 //! - [`component`]: `hisim/component.py`, an input's `ComponentInput.fullname`;
 //! - [`declaration`]: what a component's `__init__` declares, from its configuration alone, and the default feeds it
@@ -29,6 +32,7 @@ pub mod dynamic_component;
 pub mod enums;
 pub mod explicit_state_controller;
 pub mod handover;
+pub mod loadtypes;
 pub mod numbers;
 pub mod ports;
 pub mod refusal;
@@ -36,7 +40,10 @@ pub mod simulation_parameters;
 pub mod state;
 
 pub use component::ComponentInput;
-pub use declaration::{Declaration, DeclaredFeed, FeedRule};
+pub use declaration::{
+    CarrierCheck, Declaration, DeclaredChannel, DeclaredFeed, DeclaredInput, DeclaredOutput, DefaultConnection,
+    EnergyPortDeclaration, FeedRule, PublishedSignal,
+};
 pub use dynamic_component::{DynamicInput, DynamicOutput, DynamicPorts, EnergyPort, InputSource};
 pub use enums::{WireEnum, WireEnumMember};
 pub use explicit_state_controller::{Controller, ExplicitStateController};

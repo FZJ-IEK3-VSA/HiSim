@@ -148,82 +148,202 @@ fn python_divide(numerator: f64, denominator: f64) -> Result<f64, Refusal> {
 
 #[cfg(test)]
 mod tests {
+    //! Unit tests of the pump's law `m = Q / (c lift)`, the lift its bounds allow, and the branch Python's
+    //! non-finite and signed-zero inputs take. The harness compares the whole component with Python live; these
+    //! tests work flows out from round heats and lifts and name each refusal's class and message.
+
     use super::*;
 
-    /// Values recorded from Python's `ControllerLiftPump().operating_point`: an unbounded pump never clamps.
-    #[test]
-    fn the_unbounded_pumps_flow_and_supply_match_python() {
-        let pump = ControllerLiftPump::new().expect("the default bounds are valid");
-        assert_eq!(pump.minimal_mass_flow_in_kg_per_second, 0.0);
-        assert!(pump.maximal_mass_flow_in_kg_per_second.is_infinite());
-        assert_eq!(PumpedWater::SPECIFIC_HEAT_IN_JOULE_PER_KG_PER_KELVIN, 4180.0);
-        for (heat, return_temperature, lift, flow, supply) in [
-            (1500.0, 50.0, 25.0, 0.014354066985645933, 75.0),
-            (1945.1880500000002, 50.811114569185534, 25.0, 0.018614239712918663, 75.81111456918553),
-            (-1000.0, 50.0, 25.0, -0.009569377990430622, 75.0),
-        ] {
-            let point = pump
-                .operating_point(&ControllerLiftPumpRequest {
-                    heat_power_in_watt: heat,
-                    return_temperature_in_celsius: return_temperature,
-                    lift_to_supply_set_temperature_in_kelvin: lift,
-                })
-                .expect("a positive lift divides");
-            assert_eq!(point.mass_flow_in_kg_per_second, flow, "flow at {heat} W");
-            assert_eq!(point.supply_temperature_in_celsius, supply, "supply at {heat} W");
-            assert!(!point.flow_is_clamped, "clamp at {heat} W");
+    /// Water's specific heat, in J/(kg K).
+    const WATER_C: f64 = 4180.0; // source: hisim/hydronics.py, Water.SPECIFIC_HEAT_J_PER_KG_K
+
+    /// Two floats agree bit for bit, or both are NaN: for a property of Python's order of operations.
+    fn assert_same_bits(got: f64, expected: f64, what: &str) {
+        if expected.is_nan() || got.is_nan() {
+            assert!(got.is_nan() && expected.is_nan(), "{what}: {got:?} against {expected:?}");
+        } else {
+            assert_eq!(got.to_bits(), expected.to_bits(), "{what}: {got:?} against {expected:?}");
         }
     }
 
-    /// Python's bounded pump clamps the lift at the rises its smallest and largest flows allow.
+    /// Two floats agree to a last-bit tolerance, or both are NaN: a law that divides may round.
+    fn assert_near(got: f64, expected: f64, what: &str) {
+        if expected.is_nan() || got.is_nan() {
+            assert!(got.is_nan() && expected.is_nan(), "{what}: {got:?} against {expected:?}");
+        } else {
+            assert!((got - expected).abs() <= 1e-9 * expected.abs().max(1.0), "{what}: {got:?} against {expected:?}");
+        }
+    }
+
+    /// The electric heater's pump, unbounded as `__init__` builds it.
+    fn unbounded_pump() -> ControllerLiftPump {
+        ControllerLiftPump::new().expect("the default bounds are valid")
+    }
+
+    /// One successful call of the pump's law on round inputs.
+    fn point(heat: f64, return_c: f64, lift: f64, pump: &ControllerLiftPump) -> PumpOperatingPoint {
+        pump.operating_point(&ControllerLiftPumpRequest {
+            heat_power_in_watt: heat,
+            return_temperature_in_celsius: return_c,
+            lift_to_supply_set_temperature_in_kelvin: lift,
+        })
+        .expect("a positive lift divides")
+    }
+
+    /// A pump that multiplied or divided in another order, clamped an ordinary flow, or forgot the lift in its
+    /// supply would break the heat balance: 0.5 kg/s of water over 10 K carries 0.5 * 4180 * 10 = 20 900 W.
     #[test]
-    fn a_bounded_pump_clamps_the_lift_and_the_flow() {
-        let pump = ControllerLiftPump::with_bounds(0.005, 0.5).expect("valid bounds");
-        for (heat, lift, flow, supply) in
-            [(100.0, 5.0, 0.005000000000000001, 44.78468899521531), (100000.0, 20.0, 0.5, 87.8468899521531)]
+    fn the_unbounded_pump_runs_the_flow_that_carries_the_heat_over_the_lift() {
+        let pump = unbounded_pump();
+        assert_eq!(pump.minimal_mass_flow_in_kg_per_second, 0.0);
+        assert_eq!(pump.maximal_mass_flow_in_kg_per_second, f64::INFINITY);
+        assert_eq!(PumpedWater::SPECIFIC_HEAT_IN_JOULE_PER_KG_PER_KELVIN, WATER_C);
+        for (heat, return_c, lift, flow) in [
+            (20_900.0, 40.0, 10.0, 0.5),
+            (4180.0, 50.0, 10.0, 0.1),
+            (0.0, 50.0, 25.0, 0.0),
+            (-1000.0, 50.0, 25.0, -1000.0 / (WATER_C * 25.0)),
+        ] {
+            let result = point(heat, return_c, lift, &pump);
+            assert_same_bits(result.mass_flow_in_kg_per_second, heat / (WATER_C * lift), "flow");
+            assert_eq!(result.mass_flow_in_kg_per_second, flow, "flow at {heat} W");
+            assert_eq!(result.supply_temperature_in_celsius, return_c + lift, "supply at {heat} W");
+            assert!(!result.flow_is_clamped, "an unbounded pump has no bound to clamp at {heat} W");
+            assert_near(result.mass_flow_in_kg_per_second * WATER_C * lift, heat, "heat carried");
+        }
+    }
+
+    /// Python divides by `c * lift` in one step: at 1500 W and 25 K that flow is one ULP above `1500 / c / 25`.
+    /// A pump that split the division into two would give Python's other bits, which the harness compares live.
+    #[test]
+    fn the_pumps_flow_division_keeps_pythons_operation_order() {
+        let one_division = 1500.0 / (WATER_C * 25.0);
+        let two_divisions = 1500.0 / WATER_C / 25.0;
+        assert_ne!(one_division, two_divisions, "the two orders must give different bits");
+        assert_same_bits(point(1500.0, 50.0, 25.0, &unbounded_pump()).mass_flow_in_kg_per_second, one_division, "flow");
+    }
+
+    /// A bounded pump clamps the lift, not the flow: the lift stops at the rise the heat gives at the bound's flow,
+    /// `Q / (c m_bound)`, so `Q / (c lift)` is that bound to rounding and the supply is the return plus the clamped
+    /// lift. A pump that clamped the flow directly, or kept the controller's lift, would overstate the heat carried.
+    #[test]
+    fn a_bounded_pump_clamps_the_lift_to_the_rise_its_bounds_allow() {
+        let smallest = 0.005;
+        let largest = 0.5;
+        let pump = ControllerLiftPump::with_bounds(smallest, largest).expect("valid bounds");
+        // 100 W at 0.005 kg/s gives 100 / (4180 * 0.005) = 4.7847 K; the asked 5 K is above it.
+        let at_smallest = 100.0 / (WATER_C * smallest);
+        let low = point(100.0, 40.0, 5.0, &pump);
+        assert_same_bits(low.mass_flow_in_kg_per_second, 100.0 / (WATER_C * at_smallest), "flow at the smallest bound");
+        assert_near(low.mass_flow_in_kg_per_second, smallest, "flow at the smallest bound");
+        assert_eq!(low.supply_temperature_in_celsius, 40.0 + at_smallest);
+        assert!(low.flow_is_clamped);
+        // 100 000 W at 0.5 kg/s gives 100 000 / (4180 * 0.5) = 47.8469 K; the asked 20 K is below it.
+        let at_largest = 100_000.0 / (WATER_C * largest);
+        let high = point(100_000.0, 40.0, 20.0, &pump);
+        assert_same_bits(
+            high.mass_flow_in_kg_per_second,
+            100_000.0 / (WATER_C * at_largest),
+            "flow at the largest bound",
+        );
+        assert_near(high.mass_flow_in_kg_per_second, largest, "flow at the largest bound");
+        assert_eq!(high.supply_temperature_in_celsius, 40.0 + at_largest);
+        assert!(high.flow_is_clamped);
+        // 4180 W over 10 K is 0.1 kg/s, between the bounds: no clamp, and the water carries exactly the heat.
+        let ordinary = point(4180.0, 40.0, 10.0, &pump);
+        assert_eq!(ordinary.mass_flow_in_kg_per_second, 0.1);
+        assert_eq!(ordinary.supply_temperature_in_celsius, 50.0);
+        assert!(!ordinary.flow_is_clamped);
+        assert_near(ordinary.mass_flow_in_kg_per_second * WATER_C * 10.0, 4180.0, "heat carried");
+    }
+
+    /// Python's `max`/`min` keep the first argument on a tie and do no NaN handling: an infinite, NaN, `-0.0` and
+    /// subnormal heat or lift take the branch Python's comparisons name. A NaN guard, a saturated infinity or a
+    /// zero-heat shortcut would move water (or refuse) on the wrong branch.
+    #[test]
+    fn non_finite_and_boundary_heats_and_lifts_take_pythons_branch() {
+        let pump = unbounded_pump();
+        let return_c = 50.0;
+        // An infinite heat gives an infinite flow, a NaN heat a NaN flow, -0.0 a signed zero flow and a subnormal
+        // heat a flow that underflows to zero; all keep the asked 25 K lift and its supply.
+        for (heat, expected) in
+            [(f64::INFINITY, f64::INFINITY), (f64::NAN, f64::NAN), (-0.0, -0.0), (f64::from_bits(1), 0.0)]
         {
-            let point = pump
+            let result = point(heat, return_c, 25.0, &pump);
+            assert_same_bits(result.mass_flow_in_kg_per_second, heat / (WATER_C * 25.0), "flow at heat {heat}");
+            assert_same_bits(result.mass_flow_in_kg_per_second, expected, "flow at heat {heat}");
+            assert_eq!(result.supply_temperature_in_celsius, return_c + 25.0);
+            assert!(!result.flow_is_clamped, "heat {heat}");
+        }
+        // A NaN lift fails every comparison: NaN reaches the flow and supply, and `NaN != NaN` is true.
+        let nan_lift = point(1500.0, return_c, f64::NAN, &pump);
+        assert!(nan_lift.mass_flow_in_kg_per_second.is_nan());
+        assert!(nan_lift.supply_temperature_in_celsius.is_nan());
+        assert!(nan_lift.flow_is_clamped);
+        // An infinite lift gives zero flow at an infinite supply; a subnormal lift gives an infinite flow at the
+        // return itself, because the lift is too small to change a round temperature.
+        let infinite_lift = point(1500.0, return_c, f64::INFINITY, &pump);
+        assert_eq!(infinite_lift.mass_flow_in_kg_per_second, 0.0);
+        assert_eq!(infinite_lift.supply_temperature_in_celsius, f64::INFINITY);
+        assert!(!infinite_lift.flow_is_clamped);
+        let subnormal = f64::from_bits(1);
+        assert!(subnormal > 0.0 && subnormal < f64::MIN_POSITIVE, "the test needs a subnormal lift");
+        let subnormal_lift = point(1500.0, return_c, subnormal, &pump);
+        assert!(subnormal_lift.mass_flow_in_kg_per_second.is_infinite(), "a finite heat over a subnormal lift");
+        assert_eq!(subnormal_lift.supply_temperature_in_celsius, return_c);
+        assert!(!subnormal_lift.flow_is_clamped);
+    }
+
+    /// `check_mass_flow_bounds` refuses a smallest flow that is not finite or is negative, a largest flow that is
+    /// NaN or not above zero, and a smallest above its largest, with Python's class and message. A signed zero, a
+    /// subnormal and an infinite largest flow take the branch Python's checks name. A pump built on bad bounds would
+    /// silently run outside its design.
+    #[test]
+    fn bounds_refusals_keep_pythons_class_and_message() {
+        let cases: &[(f64, f64, &str)] = &[
+            (-0.1, 1.0, "A ControllerLiftPump needs a finite smallest flow of at least 0 kg/s, got -0.1."),
+            (f64::INFINITY, 1.0, "A ControllerLiftPump needs a finite smallest flow of at least 0 kg/s, got inf."),
+            (f64::NAN, 1.0, "A ControllerLiftPump needs a finite smallest flow of at least 0 kg/s, got nan."),
+            (0.0, 0.0, "A ControllerLiftPump needs a largest flow above 0 kg/s (infinity for none), got 0.0."),
+            (0.0, -0.0, "A ControllerLiftPump needs a largest flow above 0 kg/s (infinity for none), got -0.0."),
+            (
+                0.0,
+                f64::NEG_INFINITY,
+                "A ControllerLiftPump needs a largest flow above 0 kg/s (infinity for none), got -inf.",
+            ),
+            (0.1, f64::NAN, "A ControllerLiftPump needs a largest flow above 0 kg/s (infinity for none), got nan."),
+            (0.2, 0.1, "A ControllerLiftPump's smallest flow 0.2 kg/s exceeds its largest flow 0.1 kg/s."),
+        ]; // source: hisim/subcomponents/pumps.py, PumpedWater.check_mass_flow_bounds
+        for (smallest, largest, message) in cases {
+            let refusal = PumpedWater::check_mass_flow_bounds(*smallest, *largest, "ControllerLiftPump")
+                .expect_err("invalid bounds");
+            assert_eq!(refusal.class_name, "ValueError", "{smallest} / {largest}");
+            assert_eq!(refusal.message, *message, "{smallest} / {largest}");
+        }
+        // -0.0 is a finite smallest flow of 0, a subnormal is above 0, and an infinite largest is no upper bound.
+        for (smallest, largest) in [(-0.0, 1.0), (0.0, f64::INFINITY), (0.0, f64::from_bits(1))] {
+            PumpedWater::check_mass_flow_bounds(smallest, largest, "ControllerLiftPump").expect("valid bounds");
+        }
+    }
+
+    /// Python's plain-float division refuses a zero divisor where Rust's `/` would give an infinity or NaN: a zero
+    /// or `-0.0` lift, and a bounded pump whose clamped lift is zero because its heat is zero, all take that branch.
+    /// A step that used Rust's division would publish a NaN flow instead of Python's `ZeroDivisionError`.
+    #[test]
+    fn a_zero_lift_refuses_with_pythons_zero_division_error() {
+        let pump = unbounded_pump();
+        for (heat, lift, bounded) in [(0.0, 0.0, false), (1500.0, 0.0, false), (1500.0, -0.0, false), (0.0, 25.0, true)]
+        {
+            let pump = if bounded { ControllerLiftPump::with_bounds(0.005, 0.5).expect("valid bounds") } else { pump };
+            let refusal = pump
                 .operating_point(&ControllerLiftPumpRequest {
                     heat_power_in_watt: heat,
                     return_temperature_in_celsius: 40.0,
                     lift_to_supply_set_temperature_in_kelvin: lift,
                 })
-                .expect("bounded operating point");
-            assert_eq!(point.mass_flow_in_kg_per_second, flow, "flow at {heat} W");
-            assert_eq!(point.supply_temperature_in_celsius, supply, "supply at {heat} W");
-            assert!(point.flow_is_clamped, "clamp at {heat} W");
+                .expect_err("zero divisor");
+            assert_eq!(refusal.class_name, "ZeroDivisionError", "{heat} W, {lift} K");
+            assert_eq!(refusal.message, "float division by zero", "{heat} W, {lift} K");
         }
-    }
-
-    /// The bounds' refusals name the same class, value and Python `repr` as `PumpedWater` does.
-    #[test]
-    fn bounds_refusals_match_pythons_messages() {
-        for (smallest, largest, message) in [
-            (-0.1, 1.0, "A ControllerLiftPump needs a finite smallest flow of at least 0 kg/s, got -0.1."),
-            (f64::INFINITY, 1.0, "A ControllerLiftPump needs a finite smallest flow of at least 0 kg/s, got inf."),
-            (0.0, 0.0, "A ControllerLiftPump needs a largest flow above 0 kg/s (infinity for none), got 0.0."),
-            (0.1, f64::NAN, "A ControllerLiftPump needs a largest flow above 0 kg/s (infinity for none), got nan."),
-            (0.2, 0.1, "A ControllerLiftPump's smallest flow 0.2 kg/s exceeds its largest flow 0.1 kg/s."),
-        ] {
-            let refusal = PumpedWater::check_mass_flow_bounds(smallest, largest, "ControllerLiftPump")
-                .expect_err("invalid bounds");
-            assert_eq!(refusal.class_name, "ValueError", "{smallest} / {largest}");
-            assert_eq!(refusal.message, message, "{smallest} / {largest}");
-        }
-    }
-
-    /// Python's plain-float division refuses a zero divisor where Rust would give an infinity or a NaN.
-    #[test]
-    fn a_zero_lift_refuses_with_pythons_zero_division_error() {
-        let pump = ControllerLiftPump::new().expect("the default bounds are valid");
-        let refusal = pump
-            .operating_point(&ControllerLiftPumpRequest {
-                heat_power_in_watt: 0.0,
-                return_temperature_in_celsius: 40.0,
-                lift_to_supply_set_temperature_in_kelvin: 0.0,
-            })
-            .expect_err("zero divisor");
-        assert_eq!(refusal.class_name, "ZeroDivisionError");
-        assert_eq!(refusal.message, "float division by zero");
     }
 }

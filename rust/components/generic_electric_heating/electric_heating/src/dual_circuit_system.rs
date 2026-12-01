@@ -75,52 +75,77 @@ impl DualCircuitHotWater {
 
 #[cfg(test)]
 mod tests {
+    //! Unit tests of the heater's hot-water rules: which mode a value names, which modes charge the tank, and where
+    //! the hot-water return comes from. `tests/rust_twins/test_electric_heating.py` compares the crate with Python
+    //! live; these tests name the laws, the branch an edge takes and the refusals a caller reads.
+
     use super::*;
     use crate::ports::ElectricHeatingHotWaterInputs;
+    use hisim_component::numbers::py_float_repr;
     use hisim_component::Handover;
+
+    /// Python's enum `ValueError` names the value it refuses as Python's `repr` spells it.
+    const NOT_A_MODE: &str = "is not a valid HeatingMode"; // source: Python's enum.Enum __new__, values spelled by hisim_component::numbers::py_float_repr
 
     /// A recorded whole hand-over whose hot-water return input is wired.
     const EXAMPLE: &str = include_str!("../tests/handover_example.json");
 
-    /// A mode the enum does not name would otherwise silently pick a heating branch.
+    /// The four integer values and `-0.0` name the four members; a mode the enum does not name would otherwise
+    /// silently pick a heating branch and heat water the controller never asked for.
     #[test]
-    fn heating_modes_and_their_refusals_match_python() {
-        assert_eq!(HeatingMode::from_value(-0.0).expect("minus zero is off"), HeatingMode::Off);
-        assert_eq!(HeatingMode::from_value(1.0).expect("one"), HeatingMode::SpaceHeating);
-        assert_eq!(HeatingMode::from_value(2.0).expect("two"), HeatingMode::DomesticHotWater);
-        assert_eq!(
-            HeatingMode::from_value(3.0).expect("three"),
-            HeatingMode::SpaceHeatingAndDomesticHotWaterInParallel
-        );
-        for (value, message) in [
-            (4.0, "4.0 is not a valid HeatingMode"),
-            (2.5, "2.5 is not a valid HeatingMode"),
-            (-1.0, "-1.0 is not a valid HeatingMode"),
-            (f64::NAN, "nan is not a valid HeatingMode"),
-            (f64::INFINITY, "inf is not a valid HeatingMode"),
-            (f64::NEG_INFINITY, "-inf is not a valid HeatingMode"),
-            (1e300, "1e+300 is not a valid HeatingMode"),
+    fn only_the_four_named_modes_and_minus_zero_are_accepted() {
+        for (value, mode) in [
+            (0.0, HeatingMode::Off),
+            (-0.0, HeatingMode::Off),
+            (1.0, HeatingMode::SpaceHeating),
+            (2.0, HeatingMode::DomesticHotWater),
+            (3.0, HeatingMode::SpaceHeatingAndDomesticHotWaterInParallel),
         ] {
+            assert_eq!(HeatingMode::from_value(value).expect("a member"), mode, "mode {value}");
+        }
+    }
+
+    /// An unnamed mode is refused with Python's class and the value in Python's spelling: a swallowed invalid mode
+    /// would let a broken controller run a charge, and a renamed class would reach a caller as the wrong exception.
+    #[test]
+    fn an_unnamed_mode_is_refused_with_pythons_class_and_message() {
+        for value in [4.0, 2.5, -1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1e300, f64::from_bits(1)] {
             let refusal = HeatingMode::from_value(value).expect_err("not a member");
             assert_eq!(refusal.class_name, "ValueError", "{value}");
-            assert_eq!(refusal.message, message, "{value}");
+            assert_eq!(refusal.message, format!("{} {NOT_A_MODE}", py_float_repr(value)), "{value}");
         }
+    }
+
+    /// Only the two hot-water modes charge the tank; adding space heating to `CHARGING_MODES` would start a charge
+    /// while the controller asks for the rooms only.
+    #[test]
+    fn charging_modes_are_exactly_the_two_hot_water_modes() {
+        assert_eq!(
+            DiverterValve::CHARGING_MODES,
+            [HeatingMode::DomesticHotWater, HeatingMode::SpaceHeatingAndDomesticHotWaterInParallel]
+        );
         assert!(DiverterValve::CHARGING_MODES.contains(&HeatingMode::DomesticHotWater));
         assert!(DiverterValve::CHARGING_MODES.contains(&HeatingMode::SpaceHeatingAndDomesticHotWaterInParallel));
         assert!(!DiverterValve::CHARGING_MODES.contains(&HeatingMode::SpaceHeating));
         assert!(!DiverterValve::CHARGING_MODES.contains(&HeatingMode::Off));
     }
 
-    /// A heater without a tank idles its hot-water circuit at 0 °C; one with a tank reads its step mean.
+    /// A heater without a tank idles its hot-water circuit at Python's 0 °C; one with a tank reads that tank's step
+    /// mean. A return read from another port, or a tank temperature used without a tank, would heat an absent circuit.
     #[test]
     fn the_return_temperature_comes_from_the_tank_or_zero() {
         let handover = Handover::parse(EXAMPLE).expect("parses");
         let hot_water = ElectricHeatingHotWaterInputs::bind(&handover).expect("binds");
-        let values = vec![52.3; handover.input_names.len()];
+        let values = vec![50.0; handover.input_names.len()];
         assert_eq!(
             DualCircuitHotWater::return_temperature_in_celsius(&values, Some(hot_water.water_input_temperature_dhw)),
-            52.3
+            50.0
         );
-        assert_eq!(DualCircuitHotWater::return_temperature_in_celsius(&values, None), 0.0);
+        assert_eq!(
+            DualCircuitHotWater::return_temperature_in_celsius(&values, None),
+            DualCircuitHotWater::RETURN_TEMPERATURE_WITHOUT_TANK_IN_CELSIUS
+        );
+        let without_a_tank_in_celsius = 0.0; // source: hisim/components/dual_circuit_system.py, DualCircuitHotWater.RETURN_TEMPERATURE_WITHOUT_TANK_IN_CELSIUS
+        assert_eq!(DualCircuitHotWater::RETURN_TEMPERATURE_WITHOUT_TANK_IN_CELSIUS, without_a_tank_in_celsius);
     }
 }

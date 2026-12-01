@@ -100,6 +100,10 @@ pub fn read(port: InputPort, inputs: &[f64]) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    //! Unit tests of the component's wiring: each port reads its own name's value, an unwired input reads Python's
+    //! 0.0, and the three hot-water inputs exist only when the configuration declares them. The harness compares the
+    //! wired step's outputs with Python live; these tests name the wiring a reader can check from the hand-over.
+
     use super::*;
     use hisim_component::Outputs;
     use serde_json::{json, Value};
@@ -107,7 +111,9 @@ mod tests {
     /// A recorded whole hand-over of the electric heater, with hot-water preparation.
     const EXAMPLE: &str = include_str!("../tests/handover_example.json");
 
-    /// Every port bound to another name's position would feed the step another value.
+    /// Every port bound to another name's position would feed the step another value: the mode as a demand, or a
+    /// tank temperature as a supply aim. Writing a distinct round value at each name and reading it back catches a
+    /// swapped or missing binding, for inputs and outputs alike.
     #[test]
     fn the_ports_bind_to_their_names_in_the_handover() {
         let handover = Handover::parse(EXAMPLE).expect("parses");
@@ -156,7 +162,8 @@ mod tests {
         }
     }
 
-    /// Python's `get_input_value` returns 0.0 for a port with no source, whatever its place in the value vector.
+    /// An unwired input that read its place in the value vector anyway would run a mode the controller never asked
+    /// for: Python's `get_input_value` gives 0.0 for a port with no source, whatever the value beside it.
     #[test]
     fn an_unwired_input_reads_zero() {
         let mut value: Value = serde_json::from_str(EXAMPLE).expect("example");
@@ -168,7 +175,8 @@ mod tests {
         assert_eq!(read(ports.inputs.heating_mode, &inputs), 0.0);
     }
 
-    /// A heater without hot-water preparation declares none of the three DHW inputs.
+    /// A heater without hot-water preparation that still bound the three DHW inputs would read a set temperature the
+    /// Python class never declared, and would give an idle hot-water circuit the tank's return instead of 0 °C.
     #[test]
     fn hot_water_ports_are_bound_only_when_the_configuration_declares_them() {
         let mut value: Value = serde_json::from_str(EXAMPLE).expect("example");

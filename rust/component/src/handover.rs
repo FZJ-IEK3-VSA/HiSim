@@ -435,4 +435,15 @@ mod tests {
         assert!(handover.check_state_kinds("state.", &[("time_on_heating", Kind::Float)]).is_err());
         assert!(handover.check_state_kinds("state.", &[("no_such_field", Kind::Int)]).is_err());
     }
+
+    /// A long decimal Python's `repr` wrote reads back as the same binary64: serde_json's fast parser is off by one ULP
+    /// on such numbers unless `float_roundtrip` is on, which a twin's arithmetic would carry into its bits.
+    #[test]
+    fn a_long_decimal_reads_back_as_the_float_python_wrote() {
+        for written in ["201.81934079999994", "248793.59999999998", "0.30000000000000004"] {
+            let fields: Fields = serde_json::from_str(&format!("{{\"value\": {written}}}")).expect("fields");
+            let expected: f64 = written.parse().expect("Rust's own exact parser");
+            assert_eq!(fields.f64("value").expect("a float").to_bits(), expected.to_bits(), "{written}");
+        }
+    }
 }

@@ -51,6 +51,9 @@ def write_pi_configuration(home: Path) -> None:
         "defaultThinkingLevel": os.environ.get("HISIM_AGENT_THINKING", "high"),
         "enableInstallTelemetry": False,
         "quietStartup": True,
+        # Pi's default of 5 min kills a request while the local server composes a long tool call, which it streams
+        # only once complete: every retry of a large edit then dies the same way and the session ends.
+        "httpIdleTimeoutMs": int(os.environ.get("HISIM_AGENT_HTTP_IDLE_TIMEOUT_MS", str(30 * 60 * 1000))),
     }
     (agent_dir / "models.json").write_text(json.dumps(models, indent=2) + "\n", encoding="utf-8")
     (agent_dir / "settings.json").write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")

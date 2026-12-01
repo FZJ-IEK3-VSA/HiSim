@@ -2,7 +2,10 @@
 
 Status: decided (owner, 2026-11-03), amended 2026-11-07 (D3 and D5: the 1.1 margin sits on the new emitters' size as
 well as on the curve; D10: Q1 of §9 decided, the energy manager's raise is decided with information about its own
-effect), nothing is built. The step-length dependence of case B (§7, Appendix A.7) is understood and does not
+effect), amended 2026-11-30 and 2026-12-01 with PR 2 (flag (a) compares against the compressor's maximal outlet, there
+is no rod-only switch any more; the heat pump is rated at max(T_dd, 52 °C); the country's design temperature reaches
+the sizing; KPI (d) as built; the result.json names; §4.5, §4.6, §6). PR 1 (#1310) and PR 2 (#1315) are built and
+open. The step-length dependence of case B (§7, Appendix A.7) is understood and does not
 block this spec (owner, 2026-11-07). Owner: Noah. Epics: hisim-hydronics-fxix (bead hisim-s9h7),
 hisim-renovisor-translator-epc (hisim-renovisor-base-emitters-dwm9, hisim-renovisor-translator-epc.1),
 hisim-component-physics-4g9 (hisim-component-physics-4g9.37, hisim-airing-books-no-heat-uws3,
@@ -77,7 +80,9 @@ default of the sized field itself, so it reaches every emitter sized to its hous
 measure (the field stays `AUTO`), the sizer twins and every setup that leaves the field `AUTO`. Kept emitters are not
 sized by the rule: the translator writes the base-case heating load as Q_n (D2), unchanged. Reason: with the margin on
 the curve alone (D5 as decided on 2026-11-03) new 55/45 °C radiators sized to the house needed 57.9 °C on the design
-day, above the heat pump's rod-only switch of 56.8 °C at −7 °C (Appendix A.4), so flag (a) of §4.5 would have fired for
+day, above the heat pump's compressor maximal outlet of 56.72 °C at −7 °C (Appendix A.4; called hplib's rod-only
+switch of 56.8 °C on 2026-11-07, the compressor's maximal outlet since 2026-11-30, §4.5 (a)), so flag (a) of §4.5
+would have fired for
 every heat pump on newly sized low-temperature radiators and the heat pump would have run hotter than the emitters were
 designed for; and installer practice puts the margin on the emitter size, not on the curve. Consequence: the example
 above reads 55 °C for the new 55/45 °C radiators against 45 °C for the kept ones.
@@ -99,7 +104,7 @@ emitter (D3 amended: Q_n = 1.1 · L). For a new emitter the two cancel on the de
 so the curve reaches exactly the type's design supply there: 55 °C for 55/45 °C, 35 °C for floor heating, 70 °C for
 70/55 °C, with 10 % emitter surface in reserve. Kept old radiators (D2) keep the curve part's reserve as decided on
 2026-11-03: 45.1 °C instead of 43.3 °C in the owner's example. Reason: the curve-only margin pushed new 55/45 °C
-radiators to 57.9 °C on the design day, above the heat pump's rod-only switch of 56.8 °C at −7 °C, and contradicted
+radiators to 57.9 °C on the design day, above the heat pump's compressor maximal outlet of 56.72 °C at −7 °C, and contradicted
 installer practice, where the margin sits on the emitter size; the question of 2026-11-03 had mislabelled the curve
 margin as "the usual installer safety factor". Consequence: a new emitter runs at its design point on the design day,
 not 1.4–3.8 K above it; the owner's three variants and their reasons are in §8.
@@ -193,7 +198,8 @@ retyped from a question to the feature (§10).
 - **Building heating load, L** (W): the building's heat loss on the design day, the fact `heating_load_in_watt` the
   building sizer contributes.
 - **Design day**: the day at the heating reference temperature T_ref (°C), the outside temperature the emitter is
-  designed for (−7 °C in the sizer twins).
+  designed for (−7 °C in the sizer twins; in RenoVisor the country's design temperature, −3 °C for Ireland, since
+  bead hisim-renovisor-design-temperature-8e0f, §4.6).
 - **Design flow, m_d** (kg/s): Q_n / (c · (T_sup,d − T_ret,d)), with c = 4180 J/(kg K) water's specific heat
   (`hydronics.Water`). Example: 16,270 W radiators at 70/55 °C: 0.259 kg/s.
 - **Excess, θ** (K): T_sup − T_room, the supply above the room.
@@ -213,8 +219,14 @@ retyped from a question to the feature (§10).
 - **Generator**: the heat pump, the boiler or the substation that heats the circuit's water.
 - **Underheating**: the air temperature below 19.5 °C (the 20 °C set point − 0.5 K, without the energy manager's
   raise) in the heating season.
-- **Heating rod**: hplib's electric backup in the heat pump; it runs alone at COP 1 above hplib's switch (56.8 °C
-  outlet at −7 °C, Appendix A.4).
+- **Heating rod**: the heat pump's electric backup (`BackupHeatingRod`). The compressor heats up to its maximal
+  outlet, hplib's COP-1 line (`CarnotCopHeatPump.maximal_outlet_temperature_in_celsius`; 56.72 °C at −7 °C,
+  Appendix A.4), and the rod adds the lift above that line at COP 1, up to min(9 kW, rated power); it heats alone
+  only when the circuit's return is already at or above the line. There is no rod-only switch (amended 2026-11-30,
+  measured on main; §4.5 (a)).
+- **Compressor maximal outlet, T_max** (°C): the outlet at which hplib's fitted COP plane reaches 1, from the
+  machine's own law at the design temperature, `maximal_outlet_temperature_in_celsius(T_ref, T_ref)`; for the
+  generic air/water machine 69.04 + 1.759 · T_ref, independent of the size and the rating point.
 - **SCOP**: the heat pump's space-heating heat over its space-heating electricity for the year.
 - **Air node**: the node of the building's 5R1C model (ISO 13790) that holds the room air; it has no heat capacity.
 - **TABULA house**: a German residential archetype `DE.N.SFH.<class>.Gen.ReEx.001.<variant>`; `.001` existing,
@@ -355,22 +367,44 @@ Building KPIs, every run, in the heating season:
 
 | ID | What | Where | Unit |
 |---|---|---|---|
-| (a) | static: T_dd of §4.3 against the generator's maximal supply: the boiler's `maximal_flow_temperature_in_celsius` (80 °C default, `generic_boiler.py`); for the heat pump hplib's rod-only switch, 56.8 °C at −7 °C (Appendix A.4), until hisim-heat-pump-outlet-limit-2vq7 gives a configured limit | result.json of RenoVisor: required supply, reachable supply, flag | °C, bool |
+| (a) | static: T_dd of §4.3 against the generator's maximal supply: the boiler's `maximal_flow_temperature_in_celsius` (80 °C default, `generic_boiler.py`); for the heat pump the compressor's maximal outlet from the machine's own law at the design temperature, `CarnotCopHeatPump.maximal_outlet_temperature_in_celsius(T_ref, T_ref)` (hplib's COP-1 line; 69.04 + 1.759 · T_ref for the generic air/water machine: 56.72 °C at −7 °C, 63.76 °C at −3 °C, independent of the size and the rating point), until hisim-heat-pump-outlet-limit-2vq7 gives a configured limit (owner decision 2026-11-30; before: "hplib's rod-only switch, 56.8 °C at −7 °C"). Above the line the compressor still heats up to it and the backup rod adds the lift above it at COP 1, up to min(9 kW, rated power); there is no rod-only switch any more (measured 2026-11-30 on main 569e2f018, Appendix A.4) | result.json of RenoVisor: required supply, reachable supply, flag | °C, bool |
 | (b) | heating-season hours with the circuit's supply below the curve − 2 K | heat-distribution KPI | h |
 | (c) | hours and energy where the law at full flow, the actual supply and the room's start-of-step temperature give less than the ideal demand | heat-distribution KPI | h, kWh |
-| (d) | heat pumps: the heating rod's share of the space-heating electricity, its hours, the maximal outlet temperature | heat-pump KPI | %, h, °C |
+| (d) | heat pumps: the heating rod's share of the space-heating electricity, its hours, the maximal outlet temperature. *As built (2026-12-01):* the rod's electricity in kWh and its share of the heat pump's heat in %, over space heating and hot water together (the heat pump's two existing rod KPIs); the space-heating-only share, hours and maximal space-heating outlet go to bead hisim-component-physics-4g9.130 | heat-pump KPI | kWh, % (as built); %, h, °C (4g9.130) |
 
-RenoVisor writes the underheating KPIs, (a) to (d) and the flag into result.json (names final in the PR of bead
-hisim-renovisor-base-emitters-dwm9). The run never refuses: a heat pump on 70/55 °C radiators in an unrenovated house
-runs with its rod and is flagged (Appendix A.6: SCOP 2.3–2.4, rod share 16 %, 40–60 % in January; the room is no
-colder than with gas, because the heat-pump model has no space-heating outlet limit and the rod gives the full
-rated power, bead 2vq7).
+RenoVisor writes the underheating KPIs, (a) to (d) and the flag into result.json. The names, final with PR 2 (bead
+hisim-renovisor-base-emitters-dwm9, `hisim/renovisor/kpis.py`): `kpis.underheating` holds
+`hours_below_threshold_in_hours`, `degree_hours_below_threshold_in_kelvin_hours`, `minimal_air_temperature_in_celsius`
+and `fifth_percentile_air_temperature_in_celsius`; `kpis.generator_reach` holds
+`design_day_supply_temperature_in_celsius` (T_dd), `maximal_supply_temperature_in_celsius`,
+`cannot_reach_design_day_supply` (bool), `supply_below_heating_curve_in_hours` (b), `emitter_shortfall_in_hours` and
+`emitter_shortfall_in_kilowatt_hour` (c), `backup_heating_rod_electricity_in_kilowatt_hour` and
+`backup_heating_rod_share_of_heat_in_percent` (d). Every leaf is a provenance object (value, provenance, source); an
+absent leaf (a house without a water circuit, a generator with no stated maximal supply, a KPI the run did not
+produce) is listed under `missing` with its reason. The run never refuses: a heat pump on 70/55 °C radiators in an
+unrenovated house runs with its rod and is flagged (Appendix A.6, measured on the code of 2026-11-03: SCOP 2.3–2.4, rod
+share 16 %, 40–60 % in January; the room is no colder than with gas, because the heat-pump model has no configured
+space-heating outlet limit, bead 2vq7). On main since 2026-11-30 the compressor heats up to its maximal outlet and the
+rod adds the lift above it at COP 1, up to min(9 kW, rated power): a machine of at most 9 kW still delivers its rated
+power at any supply, a larger one up to T_max + 5 K · 9 kW / P_rated (59.5 °C at −7 °C for 16.27 kW); the capacity
+shortfall between the rating point and the line is not filled by the rod (owner decision 2026-11-26).
 
 *Amendment (owner, 2026-11-07), flag (a):* with the new emitters sized at 1.1 L (D3 amended) T_dd is the type's design
-supply: a heat pump on new 55/45 °C radiators has T_dd = 55.0 °C < 56.8 °C and is not flagged, and on new floor heating
+supply: a heat pump on new 55/45 °C radiators has T_dd = 55.0 °C < 56.72 °C and is not flagged, and on new floor heating
 35.0 °C. The flag still fires where it should: a heat pump on kept 70/55 °C radiators of an unrenovated house
-(Q_n = L written by the translator, T_dd = 73.8 °C) and on new 70/55 °C radiators (T_dd = 70.0 °C), both above 56.8 °C.
+(Q_n = L written by the translator, T_dd = 73.8 °C) and on new 70/55 °C radiators (T_dd = 70.0 °C), both above 56.72 °C.
 Before the amendment, T_dd = 57.9 °C would have flagged every heat pump on newly sized low-temperature radiators.
+
+*Amendment (owner, 2026-11-30 and 2026-12-01), flag (a) as built:* the reachable supply is the compressor's maximal
+outlet at the house's own design temperature (row (a)), and RenoVisor sizes at the country's design temperature
+(§4.6), so the Irish cases of the mockup's house at −3 °C compare against 63.76 °C (measured 2026-12-01 on PR 2,
+`/home/noah/hisim/agent-tmp/emitter-pr2/RESULTS.md`, not committed; 2019 Dublin weather, 900 s): new 55/45 °C
+radiators need 55 °C (not flagged); kept 70/55 °C radiators in the unrenovated house, 16,781 W at L, need 73.7 °C
+(flagged); new 70/55 °C radiators need 70 °C (flagged); kept 70/55 °C radiators after an envelope package, the
+16,781 W of the base case in a house of 11,439 W, need about 60–61 °C (60.3 °C, not flagged; before PR 2 the same
+package ran new radiators at 70 °C and was flagged). The flag is a design-day statement: in the Dublin year the
+flagged machine's rod never ran, since the line lies above every supply the curve asked for on the days that
+occurred.
 
 ### 4.6 RenoVisor (D2, D3, D9)
 
@@ -381,15 +415,47 @@ Before the amendment, T_dd = 57.9 °C would have flagged every heat pump on newl
   package's load (§4.1); the mapping report states the rating Q_n it resolved to, the margin 1.1 and its source (D3
   amended), beside the "base-case load kept" note of the other case.
 - `_flow_temperature` (`hisim/renovisor/translate.py`) writes T_dd of §4.3 as the heat pump's
-  `flow_temperature_in_celsius`, instead of the request's old generator's flow temperature.
+  `flow_temperature_in_celsius`, instead of the request's old generator's flow temperature. *Amended (owner,
+  2026-12-01):* it writes max(T_dd, 52 °C): T_dd of §4.3, but not below the recorded twins' 52 °C rating point
+  (`DesignDay.HEAT_PUMP_MINIMAL_RATING_FLOW_TEMPERATURE_IN_CELSIUS`, `hisim/renovisor/emitters.py`), an interim rule
+  until hisim-heat-pump-model-rework-fpqz.5 replaces hplib's thermal-power surface. Reason, measured 2026-12-01
+  (`/home/noah/hisim/agent-tmp/emitter-pr2/RESULTS.md`): rated at W35, hplib's generic machine is 31 % smaller at
+  every operating point than rated at W52 (11,439 W against 14,954 W at −3 °C for the same house), and its capacity
+  falls with the outdoor temperature, so the mockup's floor-heating package rated at T_dd = 35 °C underheated 160 h
+  (11.75 h with the 52 °C floor; 1 h before PR 2, the rest from the −3 °C sizing below). Emitters that need more than
+  52 °C rate the machine there (kept 70/55 °C radiators needing 73.7 °C rate it at W73.7). A stated
+  `house.heating.flow_temperature_in_celsius` is listed `not_implemented_yet` for every generator: it describes how the
+  old circuit was run, and the curve now follows from the emitters.
+- The mapping report carries two derived lines: `house.heat_distribution.emitter_design_load_in_watt` (Q_n, with the
+  rule or the base-case load that gave it) and `house.heating.design_day_supply_temperature_in_celsius` (T_dd, its note
+  naming the rating and the heat pump's rating point).
 - result.json gets the fields of §4.5. The capability probes get the pair "envelope package with and without the
-  emitter measure"; the translation map is regenerated (`python -m hisim.renovisor map`).
+  emitter measure", `pair:heat_pump_and_external_insulation_keeping_the_emitters` and
+  `pair:heat_pump_and_external_insulation_with_new_emitters` (`hisim/renovisor/capabilities.py`); the translation map
+  is regenerated (`python -m hisim.renovisor map`).
+- *Added with PR 2 (owner decision 2026-11-30, against one fix per PR):* the country's design temperature reaches the
+  sizing (bead hisim-renovisor-design-temperature-8e0f, P1). Before, the recorded twin's `Weather` config block carried
+  Aachen's −7 °C and overrode the `for_location` constructor's country value, so every RenoVisor house was sized at
+  −7 °C while the mapping report named the country's; the translator now drops the recorded design temperature with the
+  recorded location (`ConstructorSwap.WEATHER`, `translate.py`). Measured on the mockup's house: the unrenovated
+  heating load 19,466 W at −7 °C → 16,781 W at −3 °C. Every heating load, Q_n, T_dd and T_max of a RenoVisor run is
+  at the country's temperature since.
+- An NL heat-pump request fails at the heat pump's build: hplib cannot rate the generic air/water machine below −7 °C
+  (`get_parameters` raises "COP too low!" at −8 °C and colder; NL sizes at −10 °C). Fail loudly, exit 5; bead
+  hisim-component-physics-4g9.127 (P2, components). NL is not live: every NL run already stops at exit 5 for the missing
+  NL cost data.
+- The translator version becomes 2.2.0 (`TRANSLATOR_VERSION`, `hisim/renovisor/__init__.py`): the design temperature,
+  the kept emitters, the heat pump's rating point and the two result.json fields.
 - Afterwards (D9): the cost database gets the low-temperature radiator's row, `EmitterSubstitution` and the
   `not_implemented_yet.yaml` line go, and `LOW_TEMPERATURE_RADIATOR` is written as itself.
 
 Heads-up on renovisorissues (`system_docs/results_and_interfaces.md` §5): every heat-pump and gas package without the
 emitter measure changes its electricity or gas (Appendix A.5: SCOP 2.2 → 3.5–4.4; 7–12 % less gas through
-condensing), and result.json gains fields.
+condensing), and result.json gains fields. *Added 2026-12-01:* every house sized at a country temperature other than
+−7 °C changes its heating load, its emitters and its generators too (the mockup's house: −14 %); a heat pump on the
+kept 70/55 °C radiators of an unrenovated house needs 10 % more space-heating electricity (SCOP 3.22 → 2.93), with
+either rating point: the kept emitters are rated at L without the margin (D2), so the curve asks for 73.7 °C instead
+of 70 °C, and a curve designed for −3 °C asks for a hotter supply on every day than one designed for −7 °C.
 
 ### 4.7 The room thermostat, later (D8, D0)
 
@@ -461,11 +527,13 @@ Pull requests on main, in this order, one bead each (AGENTS.md):
 
 | PR | Bead | Content | Tests | Results |
 |---|---|---|---|---|
-| 1 | hisim-s9h7 (components, P1) | the emitter design load sized field and its fact (§4.1), its rule `EMITTER_SIZING_MARGIN * Size.HEATING_LOAD_IN_WATT` on `EmitterDesign` (amended 2026-11-07); the EN 442 capped delivery in `HeatDistribution` (§4.2); the derived heating curve with the 1.1 margin (§4.3); the underheating KPIs and KPIs (b), (c) (§4.5) | an undersized emitter gives a colder room; the oversized case gives the derived supply; the law against a bracketed reference root (error < 1e-12, the dead zone, the return between room and supply, the design point reproduces Q_n); the table-generated tests of the curve's scale; an emitter left `AUTO` is sized at 1.1 · L and its curve gives exactly the type's design supply on the design day (amended 2026-11-07) | goldens re-blessed once |
-| 2 | hisim-renovisor-base-emitters-dwm9 (renovisor, P1) | the base-case heating load in the translator; `_flow_temperature` writes T_dd; result.json fields, flag (a) and KPI (d); probes and the translation map (§4.6) | the probe pair with and without the emitter measure; the flag set for a heat pump on base-case 70/55 °C radiators in an unrenovated house; T-CAP, the mapping report and the map agree | RenoVisor results change; heads-up |
+| 1 | hisim-s9h7 (components, P1) | the emitter design load sized field and its fact (§4.1), its rule `EMITTER_SIZING_MARGIN * Size.HEATING_LOAD_IN_WATT` on `EmitterDesign` (amended 2026-11-07); the EN 442 capped delivery in `HeatDistribution` (§4.2); the derived heating curve with the 1.1 margin (§4.3); the underheating KPIs and KPIs (b), (c) (§4.5) | an undersized emitter gives a colder room; the oversized case gives the derived supply; the law against a bracketed reference root (error < 1e-12, the dead zone, the return between room and supply, the design point reproduces Q_n); the table-generated tests of the curve's scale; an emitter left `AUTO` is sized at 1.1 · L and its curve gives exactly the type's design supply on the design day (amended 2026-11-07) | goldens re-blessed once. *Added 2026-12-01:* PR 1 is #1310 and merges after three fixes the cap brought out, each its own PR below it in the stack: the buffer charged a stated offset above the heating curve (hisim-component-physics-4g9.128, #1311), the 900 s landing law of the modulating boiler's buffer control (hisim-6ehm, #1314) and the heat pump switching on at the curve instead of 5 K below it (hisim-component-physics-4g9.129, #1312) |
+| 2 | hisim-renovisor-base-emitters-dwm9 (renovisor, P1) | the base-case heating load in the translator; `_flow_temperature` writes T_dd; result.json fields, flag (a) and KPI (d); probes and the translation map (§4.6). *As built (#1315, owner decisions 2026-11-30 and 2026-12-01):* the heat pump rated at max(T_dd, 52 °C); flag (a) against the compressor's maximal outlet; KPI (d) over space heating and hot water together; the design-temperature fix (hisim-renovisor-design-temperature-8e0f); translator 2.2.0 | the probe pair with and without the emitter measure; the flag set for a heat pump on base-case 70/55 °C radiators in an unrenovated house; T-CAP, the mapping report and the map agree; the translator's T_dd and the realized record's agree | RenoVisor results change; heads-up |
 | independent | hisim-ems-raise-within-step-er89 (components, P2) | D10 in one PR, all three steps (owner decision), independent of PR 1 and 2, built on main: the heat pump publishes its electrical power in W at full and at minimum load from the step's start temperatures; the space-heating controller publishes its own need in W and the hot-water controller whether its charge would run without the raise; the energy manager's budget, the PV-mode enable with the 100 W margin and hysteresis, and the electrical power target; the L1 space-heating controller combines the target with its own ratio | a surplus smaller than the raise's extra draw gives one converged decision (the limit cycle is gone); the own need is the same with and without the raise; PV mode stays off below P_min + 100 W and holds with hysteresis across steps; the target is clamped to [P_min, P_max] and the ratio to the raised buffer limit; a PV run cut short continues until the heat pump's minimum run time ends | the heat-pump twins with PV and the energy manager move; goldens re-blessed |
 | later | hisim-renovisor-translator-epc.1 (P2) | the low-temperature radiator's cost row; the substitution goes (D9) | the blocker test turns into the positive case | |
 | later | hisim-heat-pump-outlet-limit-2vq7 (P2) | a maximal space-heating supply and a rated rod power; flag (a) reads the limit | a heat pump on undersized emitters delivers less and the room falls | |
+| later | hisim-component-physics-4g9.130 (P3, components) | KPI (d) as decided: the rod's share of the space-heating electricity, its space-heating hours and its maximal space-heating outlet as KPIs of their own; result.json reads them | | |
+| later | hisim-component-physics-4g9.127 (P2, components) | the air/water heat pump built below −7 °C, so an NL request runs | | |
 | later | hisim-component-physics-4g9.37 (P1) | the room thermostat (§4.7), after uws3 and er89 | | every hydronic twin moves again |
 
 ## 7. Verification
@@ -476,7 +544,8 @@ Pull requests on main, in this order, one bead each (AGENTS.md):
 - **The sizing margin (amended 2026-11-07)**: a heat-distribution controller with the field `AUTO` resolves Q_n to
   1.1 · L (`describe` prints `1.1 * heating_load_in_watt`); its design flow is 1.1 × the flow of Q_n = L; the curve at
   T_out,day = T_ref gives exactly the type's design supply for each of the three types (55.0 °C for 55/45 °C, 35.0 °C,
-  70.0 °C), and T_dd of a new 55/45 °C radiator stays below hplib's 56.8 °C, so flag (a) is off; a written Q_n = L
+  70.0 °C), and T_dd of a new 55/45 °C radiator stays below the compressor's maximal outlet of 56.72 °C at −7 °C, so
+  flag (a) is off; a written Q_n = L
   keeps the 73.8 / 57.9 / 36.4 °C rows.
 - **Component tests**: an emitter half the building's load at the design supply leaves the room below 19.5 °C on the
   design day; an emitter at 2.7 × the load (02.002 on 02.001's radiators) gets 45.1 °C from the curve on the design
@@ -515,7 +584,7 @@ Pull requests on main, in this order, one bead each (AGENTS.md):
   (D6).
 - Clamping the heat-pump outlet in this spec: its own bead, 2vq7, with a sourced limit and a rod power.
 - The 1.1 margin on the curve only, variant A, the D5 of 2026-11-03 (owner, 2026-11-07): new 55/45 °C radiators sized
-  to the house need 57.9 °C on the design day, above hplib's rod-only switch of 56.8 °C at −7 °C, so flag (a) fires
+  to the house need 57.9 °C on the design day, above the compressor's maximal outlet of 56.72 °C at −7 °C, so flag (a) fires
   for every heat pump on newly sized low-temperature radiators and the heat pump runs hotter than the emitters were
   designed for; and the margin an installer applies sits on the emitter size, not on the curve.
 - The 1.1 margin on the emitter size only, variant B (owner, 2026-11-07): the curve then reaches the design supply
@@ -553,21 +622,30 @@ Pull requests on main, in this order, one bead each (AGENTS.md):
 **Known limitation, recorded 2026-11-07 (no decision open here).** The heat pump runs about 2 K above the curve: its
 charge target lies above the supply set point (#1083; measured on new 55/45 °C radiators, Appendix A.5: reached
 53.1–53.9 °C against the curve's 51.7 °C on the run's coldest day, −4.0 °C daily mean). On a day at −7 °C the curve of a
-new 55/45 °C radiator is 55 °C and the heat pump reaches about 57 °C, at hplib's rod-only switch of 56.8 °C; below −7 °C
-the switch falls (51.5 °C at −10 °C, Appendix A.4) while the curve rises (58.2 °C at −10 °C), so the rod takes over on
-the coldest days although flag (a) is off. The 2021 measurement did not reach −7 °C. The cause is hplib's generic fit,
-whose COP is at or below 1 at W55/A−10; bead hisim-heat-pump-outlet-limit-2vq7 (a configured outlet limit and a rod
-power of its own) and the Carnot COP shape of hisim-heat-pump-model-rework-fpqz.2 address it.
+new 55/45 °C radiator is 55 °C and the heat pump reaches about 57 °C, at the compressor's maximal outlet of 56.72 °C;
+below −7 °C the line falls (51.45 °C at −10 °C, Appendix A.4) while the curve rises (58.2 °C at −10 °C), so the rod
+runs on the coldest days although flag (a) is off. The 2021 measurement did not reach −7 °C. The line is hplib's
+generic fit, whose fitted COP is at or below 1 at W55/A−10. *Updated 2026-11-30 (measured on main 569e2f018,
+`/home/noah/hisim/agent-tmp/hp-reachable-supply/RESULTS.md`, not committed):* with the Carnot COP shape of
+hisim-heat-pump-model-rework-fpqz.2 on main the compressor's COP at the line is about 2.2, not 1, so the line is a fit
+artefact kept as the interim limit; the compressor still heats up to it and the rod adds only the lift above it at
+COP 1, up to min(9 kW, rated power) (the rod alone only when the return is at or above the line). So on a day at
+−10 °C a heat pump on new 55/45 °C radiators heats with its compressor to 51.45 °C and with the rod for the rest. Bead
+hisim-heat-pump-outlet-limit-2vq7 (a configured outlet limit and a rod power of its own) replaces the line.
 
 ## 10. Beads
 
 | Bead | Content | PR |
 |---|---|---|
-| hisim-s9h7 (P1, components) | PR 1 of §6: sizing, capped delivery, derived curve, KPIs | – |
-| hisim-renovisor-base-emitters-dwm9 (P1, renovisor) | PR 2 of §6: base-case load, T_dd, result fields, flag, probes | – |
+| hisim-s9h7 (P1, components) | PR 1 of §6: sizing, capped delivery, derived curve, KPIs | #1310 |
+| hisim-renovisor-base-emitters-dwm9 (P1, renovisor) | PR 2 of §6: base-case load, T_dd, result fields, flag, probes | #1315 |
+| hisim-renovisor-design-temperature-8e0f (P1, renovisor) | the country's design temperature reaches the sizing (§4.6); folded into PR 2 | #1315 |
+| hisim-component-physics-4g9.130 (P3, components) | KPI (d) for space heating alone (§4.5) | – |
+| hisim-component-physics-4g9.127 (P2, components) | the air/water heat pump cannot be built below −7 °C, so an NL heat-pump request fails at its build (§4.6) | – |
 | hisim-renovisor-translator-epc.1 (P2, renovisor) | D9: the low-temperature radiator's cost row, the substitution goes | – |
-| hisim-heat-pump-outlet-limit-2vq7 (P2, components) | the heat pump's maximal space-heating supply and rod power | – |
-| hisim-heat-pump-model-rework-fpqz.2 (P1, components) | the Carnot COP shape; with 2vq7 it answers the limitation of §9 (the rod switch below −7 °C) | – |
+| hisim-heat-pump-outlet-limit-2vq7 (P2, components) | the heat pump's maximal space-heating supply and rod power; replaces the compressor's maximal outlet in flag (a) | – |
+| hisim-heat-pump-model-rework-fpqz.2 (P1, components) | the Carnot COP shape, on main; with 2vq7 it answers the limitation of §9 (the line below −7 °C) | – |
+| hisim-heat-pump-model-rework-fpqz.5 (P1, components) | hplib's thermal-power surface replaced by a sourced capacity law; ends the 52 °C floor on the heat pump's rating point (§4.6) | – |
 | hisim-component-physics-4g9.37 (P1, components) | the room thermostat (§4.7) | – |
 | hisim-airing-books-no-heat-uws3 (P2, components) | airing booked as a heat flow; prerequisite of 4g9.37 | – |
 | hisim-ems-raise-within-step-er89 (P2, components) | D10, the er89 row of §6: the raise decided with information about its own effect (Q1 of §9, decided); prerequisite of 4g9.37 | – |
@@ -642,9 +720,23 @@ design-day supply 43.51 °C; the law at the design flow gives 6,262 W for a 6,00
 inputs, 16,270 W radiators and the 6,030 W house of 02.002, it is 43.3 °C and 6,296 W for 6,030 W, the same 4 %
 (stated 2026-11-07; §4.3 quotes the table's pair).
 
-hplib, the machine sized at A−7/W52 (16,270 W): rod-only switch (fitted COP ≤ 1) at the outlet 51.5 °C (−10 °C),
-56.8 °C (−7 °C), 62.1 °C (−4 °C), 69.1 °C (0 °C), 72.6 °C (2 °C), 81.4 °C (7 °C); above it the rod gives the full
-rated heat (16.5 kW) at COP 1.
+hplib, the machine sized at A−7/W52 (16,270 W): the outlet line of fitted COP ≤ 1 at 51.45 °C (−10 °C), 56.72 °C
+(−7 °C), 62.00 °C (−4 °C), 69.04 °C (0 °C), 72.56 °C (2 °C), 81.35 °C (7 °C), T_max = 69.04 + 1.759 · T_out (the
+0.1 K grid scan of 2026-11-03 read 51.5, 56.8, 62.1, 69.1, 72.6 and 81.4 °C; the exact values are from the
+re-measurement of 2026-11-30). On the code of 2026-11-03, above the line the rod alone gave the full rated heat
+(16.5 kW) at COP 1, the "rod-only switch" of the earlier text.
+
+*Re-measured 2026-11-30 on main 569e2f018 (`/home/noah/hisim/agent-tmp/hp-reachable-supply/`, `RESULTS.md` and
+`reachable_supply.txt`, not committed; from the component's own functions, no simulation):* the line is the same and
+is the compressor's maximal outlet (`CarnotCopHeatPump.maximal_outlet_temperature_in_celsius`), independent of the
+machine's size (6.03, 9 and 16.27 kW), of its rating temperature (−7, −5, 0 °C) and of a stated SCOP. The compressor's
+Carnot COP at the line is 2.18 at −7 °C (fpqz.2), so the line is hplib's fit artefact kept as the interim limit. Above
+it the compressor heats up to the line and the rod adds the lift above it at COP 1, up to min(9 kW, rated power)
+(`BackupHeatingRod`); the rod heats alone only when the return is at or above the line; there is no rod-only switch.
+The compressor alone delivers the rated power up to the rating point, 52.0 °C at −7 °C; between 52.0 °C and the
+line it runs short (75 % of the rated power at the line) and the rod does not fill that gap (owner decision
+2026-11-26); just above the line the full power is back, for a machine of at most 9 kW at any outlet, for 16.27 kW
+up to 59.48 °C at −7 °C.
 
 ### A.5 Case A: refurbished houses, full year at 900 s
 

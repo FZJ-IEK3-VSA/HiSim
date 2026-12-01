@@ -1,81 +1,109 @@
-//! The device-heat channel's inputs, mirroring `DynamicComponent.get_channel_inputs` of `hisim/dynamic_component.py`.
+//! `hisim/dynamic_component.py` and `hisim/config/channels.py`: the device-heat channel of a whole building.
 //!
-//! The building grows one input per output a device releases into the heated zone. `get_dynamic_inputs` sorts them
-//! by (weight, source component, source output) and `get_channel_inputs` returns the ports in that summation order;
-//! `building_extra` records their names in that same order under `device_heat_input_names`. The twin binds each name
-//! to its position once, at construction, and adds them one by one in that order in `i_simulate`.
+//! `DynamicComponent.get_dynamic_inputs` selects the grown inputs carrying every searched tag and sorts them by
+//! `(weight, source component name, source output name)`, stably. `get_channel_inputs` asks for the tags of one
+//! declared channel, sorted by their Python member names. The hand-over's typed `dynamic_inputs`,
+//! `dynamic_outputs` and `input_sources` (`hisim_component::Handover::dynamic_ports`) hold everything those lookups
+//! read; no name list of Python's internals travels with the hand-over.
 
-use hisim_component::{Handover, InputPort, Refusal};
+use hisim_component::{DynamicInput, DynamicPorts, Handover, InputPort, Refusal};
 
-/// The hand-over extra that names the channel's inputs in summation order.
-const DEVICE_HEAT_INPUT_NAMES: &str = "device_heat_input_names";
+/// `Building.DEVICE_HEAT_CHANNEL`: the stable key of the heat devices' channel.
+pub const DEVICE_HEAT_CHANNEL: &str = "device_heat";
+/// `InandOutputType.HEAT_TO_BUILDING`, spelled as a wiring tag.
+pub const DEVICE_HEAT_TAG: &str = "InandOutputType.HEAT_TO_BUILDING";
 
-/// Read the device-heat channel's input names from the hand-over's extra.
+/// `DynamicConnectionChannel`: one entry of an aggregator's declared vocabulary of flows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DynamicConnectionChannel {
+    /// The stable key `get_channel_inputs` looks the channel up by.
+    pub key: &'static str,
+    /// The tags an input must all carry to belong to the channel.
+    pub tags: &'static [&'static str],
+    /// The channel's `LoadTypes` member name.
+    pub load_type: &'static str,
+    /// The channel's `Units` member name.
+    pub unit: &'static str,
+}
+
+/// `Building.CHANNELS`: the one flow the building grows inputs for.
+pub const CHANNELS: [DynamicConnectionChannel; 1] =
+    [DynamicConnectionChannel { key: DEVICE_HEAT_CHANNEL, tags: &[DEVICE_HEAT_TAG], load_type: "ANY", unit: "WATT" }];
+
+/// `tags_search_and_compare`: whether an input carries every tag a lookup searches for.
+pub fn tags_search_and_compare(tags_to_search: &[&str], input: &DynamicInput) -> bool {
+    tags_to_search.iter().all(|tag| input.has_tag(tag))
+}
+
+/// `DynamicComponent.get_dynamic_inputs`: the grown inputs carrying all the tags, in their summation order.
 ///
-/// `Fields` has no reader for an array of strings, so this one deserializes the array after looking its key up
-/// through `Fields::value`. A hand-over without the extra is a refusal, not an empty channel: an empty channel and
-/// a missing one look the same in the sum but mean different wirings.
+/// Python's `list.sort` is stable, and so is Rust's `sort_by`. `ResolvedDynamicConnection.order_key` is weight,
+/// the runtime source component name, then the source output name; a missing name sorts as the empty string, as
+/// Python's `src_object_name or ""` does.
+pub fn get_dynamic_inputs<'a>(inputs: &'a [DynamicInput], tags: &[&str]) -> Vec<&'a DynamicInput> {
+    let mut matches: Vec<&DynamicInput> = inputs.iter().filter(|input| tags_search_and_compare(tags, input)).collect();
+    matches.sort_by(|left, right| summation_sort_key(left).cmp(&summation_sort_key(right)));
+    matches
+}
+
+/// `ResolvedDynamicConnection.order_key` through `DynamicComponent._summation_sort_key`.
+fn summation_sort_key(input: &DynamicInput) -> (i64, &str, &str) {
+    (input.weight, input.source_object_name.as_deref().unwrap_or(""), input.source_field_name.as_deref().unwrap_or(""))
+}
+
+/// `DynamicComponent.get_channel`: one of `Building.CHANNELS`, by its stable key.
 ///
 /// # Errors
-/// A `ValueError` refusal if the extra is missing or is not an array of strings.
-pub fn device_heat_input_names(handover: &Handover) -> Result<Vec<String>, Refusal> {
-    let value = handover.extra.value(DEVICE_HEAT_INPUT_NAMES)?;
-    serde_json::from_value(value.clone()).map_err(|error| {
-        Refusal::value_error(format!(
-            "The hand-over's {DEVICE_HEAT_INPUT_NAMES} should be an array of strings: {error}."
-        ))
+/// A `ChannelDeclarationError` refusal, with Python's message, for a key the class does not declare.
+pub fn get_channel(key: &str) -> Result<&'static DynamicConnectionChannel, Refusal> {
+    CHANNELS.iter().find(|channel| channel.key == key).ok_or_else(|| {
+        let declared: Vec<String> = CHANNELS.iter().map(|channel| format!("'{}'", channel.key)).collect();
+        Refusal::new(
+            "ChannelDeclarationError",
+            format!(
+                "hisim.components.building.building.Building declares no dynamic-connection channel '{key}'; its \
+                 channels are [{}].",
+                declared.join(", ")
+            ),
+        )
     })
+}
+
+/// `DynamicComponent.get_channel_inputs`: the inputs of one channel, in `get_dynamic_inputs`' summation order.
+///
+/// `get_channel_inputs` sorts the channel's tags by each Python enum member's name before asking for them. The
+/// building's channel declares one tag, so that sort leaves the one query unchanged.
+///
+/// # Errors
+/// A `ChannelDeclarationError` refusal for a key the class does not declare.
+pub fn get_channel_inputs<'a>(ports: &DynamicPorts<'a>, key: &str) -> Result<Vec<&'a DynamicInput>, Refusal> {
+    let channel = get_channel(key)?;
+    let mut tags: Vec<&str> = channel.tags.to_vec();
+    tags.sort_by_key(|tag| python_tag_name(tag));
+    Ok(get_dynamic_inputs(ports.inputs, &tags))
+}
+
+/// A wiring tag's Python enum member name, the part after `"<enum class>."`.
+fn python_tag_name(tag: &str) -> &str {
+    tag.rsplit_once('.').map_or(tag, |(_, member)| member)
 }
 
 /// Bind the device-heat channel's inputs to their positions, in the channel's summation order.
 ///
-/// `InputPort::bind` takes a `'static` name, while a dynamic input's name reaches the twin only in the hand-over;
-/// the handful of names is therefore held for the lifetime of the run, as Python holds the ports themselves.
+/// `InputPort::bind` takes a `'static` name, while a dynamic input's name reaches the component only in the
+/// hand-over; the handful of names is therefore held for the lifetime of the run, as Python holds the ports
+/// themselves.
 ///
 /// # Errors
-/// A `ValueError` refusal if the hand-over declares no input of one of the names.
-pub fn channel_inputs(handover: &Handover, names: &[String]) -> Result<Vec<InputPort>, Refusal> {
-    names
+/// A `ChannelDeclarationError` refusal for an undeclared key, or a `ValueError` if the hand-over declares no input
+/// of one of the channel's names.
+pub fn channel_inputs(handover: &Handover, ports: &DynamicPorts<'_>) -> Result<Vec<InputPort>, Refusal> {
+    let inputs = get_channel_inputs(ports, DEVICE_HEAT_CHANNEL)?;
+    inputs
         .iter()
-        .map(|name| {
-            let held: &'static str = Box::leak(name.clone().into_boxed_str());
+        .map(|input| {
+            let held: &'static str = Box::leak(input.field_name.clone().into_boxed_str());
             InputPort::bind(handover, held)
         })
         .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn example() -> Handover {
-        Handover::parse(include_str!("../tests/handover_example.json")).expect("parses")
-    }
-
-    /// The device-heat sum follows the hand-over's order, not the order of the component's inputs.
-    #[test]
-    fn the_channel_binds_its_names_in_summation_order() {
-        let handover = example();
-        let names = device_heat_input_names(&handover).expect("four names");
-        assert_eq!(names.len(), 4);
-        let ports = channel_inputs(&handover, &names).expect("binds");
-        let mut inputs = vec![0.0; handover.input_names.len()];
-        for (port, value) in ports.iter().zip([1.0, 10.0, 100.0, 1000.0]) {
-            let index = handover.input_names.iter().position(|name| name == port.name).expect("declared");
-            inputs[index] = value;
-        }
-        let mut sum = 0.0;
-        for port in ports {
-            sum += port.value(&inputs);
-        }
-        assert_eq!(sum, 1111.0);
-    }
-
-    /// A name the hand-over does not declare fails with that name, instead of being read as zero.
-    #[test]
-    fn an_undeclared_channel_input_fails_with_its_name() {
-        let handover = example();
-        let error = channel_inputs(&handover, &["NoSuchDeviceHeatInput".to_string()]).expect_err("missing");
-        assert!(error.message.contains("NoSuchDeviceHeatInput"), "{error}");
-    }
 }

@@ -3,8 +3,8 @@
 //!
 //! The step reads six of the named inputs; the weather irradiances belong to the solar-gain producer, which stays in
 //! Python, and the two energy-port inputs only book the two directions of the delivered heat. The inputs a device
-//! grows on the building are dynamic: [`crate::dynamic_component`] binds them by name, in the channel's summation
-//! order. Every output below is one the step sets in every pass.
+//! grows on the building are dynamic: [`crate::dynamic_component`] derives them from the ports as wired, in the
+//! channel's summation order. Every output below is one the step sets in every pass.
 
 hisim_component::input_ports! {
     /// The inputs `Building.__init__` declares in every configuration.
@@ -93,20 +93,5 @@ hisim_component::output_ports! {
         gains_lost_through_windows: required "GainsLostThroughWindowsInWatt",
         /// `ThermalMassStoredEnergyIncreaseInWattHour`: the mass's change of stored heat, in Wh.
         thermal_mass_stored_energy_increase: required "ThermalMassStoredEnergyIncreaseInWattHour",
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use hisim_component::Handover;
-
-    use super::*;
-
-    /// A real hand-over's port names must all bind; a renamed one fails at construction, not in a step.
-    #[test]
-    fn the_example_handover_binds_every_named_port() {
-        let handover = Handover::parse(include_str!("../tests/handover_example.json")).expect("parses");
-        BuildingInputs::bind(&handover).expect("the inputs bind");
-        BuildingOutputs::bind(&handover).expect("the outputs bind");
     }
 }

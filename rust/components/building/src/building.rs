@@ -1,26 +1,27 @@
-//! HiSim's `Building` step in plain Rust, mirroring `hisim/components/building/building.py`: `i_simulate`,
-//! `i_save_state`, `i_restore_state`, the state it carries and every equation of the ISO 13790 5R1C solve.
+//! HiSim's `Building` as a whole Rust component, mirroring `hisim/components/building/building.py`: `build()`,
+//! `i_simulate`, `i_save_state`, `i_restore_state`, the state it carries and every equation of the ISO 13790 5R1C
+//! solve.
 //!
-//! [`BuildingTwin`] holds what lives between calls: the `state`/`previous_state` pair, whether the first step checked
-//! its internal-heat-gain inputs, whether the windows are open, the solar-gain series and the ports of the device-heat
-//! channel. The conductances, areas, capacities and setpoints are frozen values the hand-over carries from `__init__`
-//! and `build()`; the step itself solves the three nodes, computes the losses and the theoretical demand and
-//! publishes every output.
-//!
-//! Python is the master: the operations below are written in Python's order, down to the three additions of the
-//! gains, the connected-only delivered heat, the solved node temperatures the losses use before airing, and Python's
-//! `max` (`hisim_component::numbers::py_max`). `float(...)` in the Python formulas is the identity on an already-float
-//! expression, as is `stsv.set_output_value`'s `float(value)` on the values published here.
+//! [`BuildingTwin`] derives its envelope, conductances, window geometries, initial state and solar-gain series from
+//! the realized configuration, the run's simulation parameters, the ports as wired and the weather's key digest
+//! before its first step. It then solves the three nodes, computes the losses and the theoretical demand and
+//! publishes every output, with Python's order of operations down to the three additions of the gains, the
+//! connected-only delivered heat and the solved node temperatures the losses use before airing. `float(...)` in the
+//! Python formulas is the identity on an already-float expression, as is `stsv.set_output_value`'s `float(value)` on
+//! the values published here.
 
 use hisim_component::numbers::{py_float_repr, py_max};
 use hisim_component::state::StateField;
 use hisim_component::{
-    Component, Fields, Handover, InputPort, Kind, Memento, Outputs, Refusal, StateRecord, StateValue, Step,
+    Component, Handover, InputPort, Memento, Outputs, Refusal, SimulationParameters, StateRecord, StateValue, Step,
 };
 
-use crate::dynamic_component::{channel_inputs, device_heat_input_names};
+use crate::caching::{lookup_producer, CacheKey};
+use crate::config::BuildingConfig;
+use crate::dynamic_component::channel_inputs;
 use crate::information::BuildingInformation;
 use crate::ports::{BuildingInputs, BuildingOutputs};
+use crate::solar_gains::{SolarGainsInputs, WindowGeometry, ARTIFACT_KIND};
 
 /// Seconds in an hour: `SECONDS_PER_HOUR` in `building.py`, and the `3.6e3` that turns a step's watts into Wh.
 pub const SECONDS_PER_HOUR: f64 = 3600.0;
@@ -44,8 +45,8 @@ pub const TOTAL_GAINS_SHARE: f64 = 1.0;
 const INTERNAL_HEAT_GAIN_INPUTS_CHECKED_PATH: &str = "internal_heat_gain_inputs_checked";
 /// The snapshot path of the window flag the step sets outside the state record.
 const WINDOW_OPEN_PATH: &str = "window_open";
-/// The hand-over extra that carries the solar-gain series, one value per timestep.
-const SOLAR_GAINS_KEY: &str = "solar_heat_gain_through_windows_in_watt";
+/// `Weather.SERIES_ARTIFACT_KEY`: the sim repository entry the building declares it reads (D20).
+const WEATHER_SERIES_ARTIFACT_KEY: &str = "weather_series_artifact_key";
 
 hisim_component::state_record! {
     /// The three values `BuildingState` carries between steps, a plain class rather than a dataclass: the two
@@ -75,44 +76,26 @@ pub struct BuildingHeatLossesInWatt {
     pub gains_lost_through_windows_in_watt: f64,
 }
 
-/// The conductances `Building.build()` computes once, in W/K, and the share of the gains lost through the windows.
+/// The conductances `Building.build()` derives once, in W/K, and the share of the gains lost through the windows.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Conductances {
+pub struct Conductances {
     /// `H_ve`, the ventilation conductance, in W/K.
-    thermal_conductance_by_ventilation_in_watt_per_kelvin: f64,
+    pub thermal_conductance_by_ventilation_in_watt_per_kelvin: f64,
     /// `H_tr_is`, the conductance between the indoor air and the internal surface, in W/K.
-    heat_transfer_coeff_indoor_air_and_internal_surface_in_watt_per_kelvin: f64,
+    pub heat_transfer_coeff_indoor_air_and_internal_surface_in_watt_per_kelvin: f64,
     /// `H_tr_w`, the conductance through windows and doors, in W/K.
-    transmission_heat_transfer_coeff_windows_and_door_in_watt_per_kelvin: f64,
+    pub transmission_heat_transfer_coeff_windows_and_door_in_watt_per_kelvin: f64,
     /// `H_tr_ms`, the internal part of the opaque elements' conductance, in W/K.
-    internal_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin: f64,
+    pub internal_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin: f64,
+    /// `H_tr_op`, the opaque elements' conductance before the mass-to-surface split, in W/K.
+    pub transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin: f64,
     /// `H_tr_em`, the external part of the opaque elements' conductance, in W/K.
-    external_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin: f64,
+    pub external_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin: f64,
     /// `H_tr_w / (h_ms A_t)`, dimensionless: the gains on the window surfaces.
-    share_of_gains_lost_through_windows: f64,
+    pub share_of_gains_lost_through_windows: f64,
 }
 
 impl Conductances {
-    /// Read the six results of `build()` from the hand-over's attributes.
-    ///
-    /// # Errors
-    /// A `ValueError` refusal for a value the hand-over lacks or does not hold as a number.
-    fn from_attributes(attributes: &Fields) -> Result<Self, Refusal> {
-        Ok(Self {
-            thermal_conductance_by_ventilation_in_watt_per_kelvin: attributes
-                .f64("thermal_conductance_by_ventilation_in_watt_per_kelvin")?,
-            heat_transfer_coeff_indoor_air_and_internal_surface_in_watt_per_kelvin: attributes
-                .f64("heat_transfer_coeff_indoor_air_and_internal_surface_in_watt_per_kelvin")?,
-            transmission_heat_transfer_coeff_windows_and_door_in_watt_per_kelvin: attributes
-                .f64("transmission_heat_transfer_coeff_windows_and_door_in_watt_per_kelvin")?,
-            internal_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin: attributes
-                .f64("internal_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin")?,
-            external_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin: attributes
-                .f64("external_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin")?,
-            share_of_gains_lost_through_windows: attributes.f64("share_of_gains_lost_through_windows")?,
-        })
-    }
-
     /// `H_tr_1` of C.6, in W/K: the conductance of the ventilation and the air-to-surface path in series.
     fn transmission_heat_transfer_coeff_1_in_watt_per_kelvin(&self) -> f64 {
         1.0 / (1.0 / self.thermal_conductance_by_ventilation_in_watt_per_kelvin
@@ -431,37 +414,54 @@ struct PublishedValues {
 }
 
 impl Component for BuildingTwin {
+    /// Build the whole building from its configuration, the run's parameters, its ports and the weather's digest.
+    ///
+    /// `BuildingInformation` comes first, then `__init__`'s one check of the cellar's adjustment factor, then
+    /// `build()`, the initial state pair, the solar gains by their producer key and the device-heat channel derived
+    /// from the ports as wired. Python fetches the gains at its first timestep; the hand-over is written once every
+    /// component has prepared, so this constructor can fetch them here.
+    ///
+    /// # Errors
+    /// Every refusal of the configuration, TABULA table, heat-capacity class, cellar factor, cache key, cache
+    /// entry, solar-gain CSV or port binding, with Python's exception class.
     fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
-        handover.check_state_kinds(
-            "",
-            &[(INTERNAL_HEAT_GAIN_INPUTS_CHECKED_PATH, Kind::Bool), (WINDOW_OPEN_PATH, Kind::Int)],
-        )?;
-        let attributes = &handover.attributes;
-        let initial_internal_temperature_in_celsius =
-            attributes.f64("buildingconfig.initial_internal_temperature_in_celsius")?;
-        let floor_adjustment_factor = attributes.f64("floor_adjustment_factor")?;
+        let parameters = handover.parameters()?;
+        let config = BuildingConfig::from_fields(&handover.config)?;
+        let weather_artifact_key = weather_artifact_key(handover)?;
+        let information = BuildingInformation::from_config(&config, parameters)?;
+        let initial_internal_temperature_in_celsius = config.initial_internal_temperature_in_celsius;
+        let floor_adjustment_factor = information.floor_adjustment_factor;
         // As in `Building.__init__`, a factor outside [0, 1] refuses when the building is built, not only in a step.
         Self::unheated_cellar_temperature_in_celsius(&CellarTemperatures {
             indoor_air_temperature_in_celsius: initial_internal_temperature_in_celsius,
             outside_temperature_in_celsius: initial_internal_temperature_in_celsius,
             floor_adjustment_factor,
         })?;
-        let names = device_heat_input_names(handover)?;
+        let (conductances, windows) = build(&information)?;
+        let state = Memento::from_initial_state(BuildingState {
+            thermal_mass_temperature_in_celsius: initial_internal_temperature_in_celsius,
+            indoor_air_temperature_in_celsius: initial_internal_temperature_in_celsius,
+            thermal_capacitance_in_joule_per_kelvin: information
+                .thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin,
+        });
+        let solar_heat_gain_through_windows =
+            fetch_solar_heat_gains_through_windows(&windows, parameters, weather_artifact_key)?;
+        let ports = handover.dynamic_ports()?;
         Ok(Self {
-            enable_opening_windows: attributes.bool("buildingconfig.enable_opening_windows")?,
+            enable_opening_windows: config.enable_opening_windows,
             initial_internal_temperature_in_celsius,
-            set_heating_temperature_in_celsius: attributes.f64("set_heating_temperature_in_celsius")?,
-            set_cooling_temperature_in_celsius: attributes.f64("set_cooling_temperature_in_celsius")?,
+            set_heating_temperature_in_celsius: config.set_heating_temperature_in_celsius,
+            set_cooling_temperature_in_celsius: config.set_cooling_temperature_in_celsius,
             floor_adjustment_factor,
-            seconds_per_timestep: attributes.i64("seconds_per_timestep")?,
-            simulation_seconds_per_timestep: handover.seconds_per_timestep,
-            my_building_information: BuildingInformation::from_attributes(attributes)?,
-            conductances: Conductances::from_attributes(attributes)?,
-            solar_heat_gain_through_windows: solar_gains(handover)?,
-            device_heat_inputs: channel_inputs(handover, &names)?,
-            state: Memento::from_attributes(handover)?,
-            internal_heat_gain_inputs_checked: attributes.bool(INTERNAL_HEAT_GAIN_INPUTS_CHECKED_PATH)?,
-            window_open: attributes.i64(WINDOW_OPEN_PATH)?,
+            seconds_per_timestep: parameters.seconds_per_timestep,
+            simulation_seconds_per_timestep: parameters.seconds_per_timestep,
+            my_building_information: information,
+            conductances,
+            solar_heat_gain_through_windows,
+            device_heat_inputs: channel_inputs(handover, &ports)?,
+            state,
+            internal_heat_gain_inputs_checked: false,
+            window_open: 0,
             inputs: BuildingInputs::bind(handover)?,
             outputs: BuildingOutputs::bind(handover)?,
         })
@@ -469,8 +469,8 @@ impl Component for BuildingTwin {
 
     fn simulate(&mut self, step: Step, inputs: &[f64], outputs: &mut Outputs) -> Result<(), Refusal> {
         let read = self.read_inputs(step, inputs)?;
-        // The first step checks its inputs once; the wiring has grown every dynamic input by now, and the hand-over's
-        // names are that channel's summation order. The twin needs no warning, only the flag a trace sees change.
+        // Python's first step checks its optional gains once and gathers the dynamic ports; this component derived
+        // the channel at construction and logs nothing, so only the flag a trace sees changes here.
         self.internal_heat_gain_inputs_checked = true;
         let published = self.solve_step(&read)?;
         self.publish(outputs, &published);
@@ -510,12 +510,212 @@ impl Component for BuildingTwin {
     }
 }
 
+/// `Building.get_building_params`: the ten areas and U-values Python returns, in its return order.
+///
+/// `build()` unpacks this tuple into attributes only the reports read; the conductances below multiply the values
+/// `BuildingInformation` derived itself. The function stays here so a change to the Python tuple has one mirror.
+pub fn get_building_params(information: &BuildingInformation) -> [f64; 10] {
+    [
+        information.floor_area_in_m2,
+        information.floor_u_value_in_watt_per_m2_per_kelvin,
+        information.facade_area_in_m2,
+        information.facade_u_value_in_watt_per_m2_per_kelvin,
+        information.roof_area_in_m2,
+        information.roof_u_value_in_watt_per_m2_per_kelvin,
+        information.window_area_in_m2,
+        information.window_u_value_in_watt_per_m2_per_kelvin,
+        information.door_area_in_m2,
+        information.door_u_value_in_watt_per_m2_per_kelvin,
+    ]
+}
+
+/// `Building.build`: params, conductances, the share of the gains lost through windows, then the window geometries.
+///
+/// # Errors
+/// An `UnboundLocalError` refusal where Python's opaque-conductance function leaves its external part unbound, or a
+/// `KeyError` for a window direction TABULA's geometry table does not name.
+pub(crate) fn build(information: &BuildingInformation) -> Result<(Conductances, Vec<WindowGeometry>), Refusal> {
+    // Python assigns these ten values to attributes only the reports read, so the whole component does not keep them.
+    let _ = get_building_params(information);
+    let conductances = get_conductances(information)?;
+    let (windows, _total_scaled_windows_area) = get_windows(information)?;
+    Ok((conductances, windows))
+}
+
+/// `Building.get_thermal_conductance_between_exterior_and_windows_and_door_in_watt_per_kelvin`: `H_tr_w`, W/K.
+fn thermal_conductance_between_exterior_and_windows_and_door_in_watt_per_kelvin(
+    information: &BuildingInformation,
+) -> f64 {
+    information.heat_conductance_window_in_watt_per_kelvin + information.heat_conductance_door_in_watt_per_kelvin
+}
+
+/// `Building.get_thermal_conductance_thermal_mass_and_internal_surface_in_watt_per_kelvin`: `H_tr_ms`, W/K.
+fn thermal_conductance_thermal_mass_and_internal_surface_in_watt_per_kelvin(information: &BuildingInformation) -> f64 {
+    information.effective_mass_area_in_m2
+        * information.heat_transfer_coeff_thermal_mass_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin
+}
+
+/// `Building.get_thermal_conductance_of_opaque_surfaces_in_watt_per_kelvin`: `H_tr_op` and `H_tr_em`, W/K.
+fn thermal_conductance_of_opaque_surfaces_in_watt_per_kelvin(
+    information: &BuildingInformation,
+    internal_part: f64,
+) -> Result<(f64, f64), Refusal> {
+    let total = information.heat_conductance_facade_in_watt_per_kelvin
+        + information.heat_conductance_roof_in_watt_per_kelvin
+        + information.heat_conductance_floor_in_watt_per_kelvin;
+    if total != 0.0 && internal_part != 0.0 {
+        let external_part = 1.0 / ((1.0 / total) - (1.0 / internal_part));
+        Ok((total, external_part))
+    } else {
+        Err(Refusal::new(
+            "UnboundLocalError",
+            "local variable 'external_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin' referenced before assignment",
+        ))
+    }
+}
+
+/// `Building.get_thermal_conductance_indoor_air_and_internal_surface_in_watt_per_kelvin`: `H_tr_is`, W/K.
+fn thermal_conductance_indoor_air_and_internal_surface_in_watt_per_kelvin(information: &BuildingInformation) -> f64 {
+    information.total_internal_surface_area_in_m2
+        * information.heat_transfer_coeff_indoor_air_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin
+}
+
+/// `Building.build`'s `share_of_gains_lost_through_windows`: `H_tr_w / (h_ms A_t)`, dimensionless.
+pub fn share_of_gains_lost_through_windows(
+    information: &BuildingInformation,
+    windows_and_doors_conductance: f64,
+) -> f64 {
+    windows_and_doors_conductance
+        / (information.heat_transfer_coeff_thermal_mass_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin
+            * information.total_internal_surface_area_in_m2)
+}
+
+/// `Building.get_conductances`: the six conductances of EN ISO 13790 C.6-C.8 and the window-surface gain share.
+///
+/// # Errors
+/// An `UnboundLocalError` refusal where Python's opaque-conductance function leaves its external part unbound.
+pub fn get_conductances(information: &BuildingInformation) -> Result<Conductances, Refusal> {
+    let windows_and_doors = thermal_conductance_between_exterior_and_windows_and_door_in_watt_per_kelvin(information);
+    let internal_part = thermal_conductance_thermal_mass_and_internal_surface_in_watt_per_kelvin(information);
+    let (opaque_total, external_part) =
+        thermal_conductance_of_opaque_surfaces_in_watt_per_kelvin(information, internal_part)?;
+    let indoor_air_and_surface = thermal_conductance_indoor_air_and_internal_surface_in_watt_per_kelvin(information);
+    let ventilation = information.heat_conductance_ventilation_in_watt_per_kelvin;
+    let share_denominator = information
+        .heat_transfer_coeff_thermal_mass_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin
+        * information.total_internal_surface_area_in_m2;
+    if share_denominator == 0.0 {
+        return Err(Refusal::new("ZeroDivisionError", "float division by zero"));
+    }
+    let share = share_of_gains_lost_through_windows(information, windows_and_doors);
+    Ok(Conductances {
+        thermal_conductance_by_ventilation_in_watt_per_kelvin: ventilation,
+        heat_transfer_coeff_indoor_air_and_internal_surface_in_watt_per_kelvin: indoor_air_and_surface,
+        transmission_heat_transfer_coeff_windows_and_door_in_watt_per_kelvin: windows_and_doors,
+        internal_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin: internal_part,
+        transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin: opaque_total,
+        external_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin: external_part,
+        share_of_gains_lost_through_windows: share,
+    })
+}
+
+/// `Building.get_windows`: one `WindowGeometry` per TABULA direction and their total scaled area, in m².
+///
+/// # Errors
+/// A `KeyError` refusal for a direction the azimuth table does not name, as Python's dictionary lookup raises.
+pub fn get_windows(information: &BuildingInformation) -> Result<(Vec<WindowGeometry>, f64), Refusal> {
+    let mut windows = Vec::with_capacity(information.windows_directions.len());
+    let mut total_windows_area = 0.0;
+    for (index, direction) in information.windows_directions.iter().enumerate() {
+        let area =
+            information.scaled_window_areas_in_m2.get(index).copied().ok_or_else(|| {
+                Refusal::new("IndexError", format!("The scaled window areas have no direction {index}."))
+            })?;
+        let tilt = if *direction == "Horizontal" { HORIZONTAL_TILT_IN_DEGREES } else { FACADE_TILT_IN_DEGREES };
+        windows.push(WindowGeometry {
+            tilt_angle_in_degrees: tilt,
+            azimuth_angle_in_degrees: azimuth_of(direction)?,
+            area_in_m2: area,
+            frame_area_fraction_reduction_factor: information.reduction_factor_for_frame_area_fraction_of_window,
+            glass_solar_transmittance: information.total_solar_energy_transmittance_for_perpedicular_radiation,
+            nonperpendicular_reduction_factor: information.reduction_factor_for_non_perpedicular_radiation,
+            external_shading_vertical_reduction_factor: information.reduction_factor_for_external_vertical_shading,
+        });
+        total_windows_area += area;
+    }
+    Ok((windows, total_windows_area))
+}
+
+/// `Building.get_windows`' azimuth table: south 180°, east 90°, north 0°, west 270°, horizontal without azimuth.
+fn azimuth_of(direction: &str) -> Result<Option<f64>, Refusal> {
+    let angle = match direction {
+        "South" => Some(SOUTH_ANGLE_IN_DEGREES),
+        "East" => Some(SOUTH_ANGLE_IN_DEGREES - RIGHT_ANGLE_IN_DEGREES),
+        "North" => Some(SOUTH_ANGLE_IN_DEGREES - 2.0 * RIGHT_ANGLE_IN_DEGREES),
+        "West" => Some(SOUTH_ANGLE_IN_DEGREES + RIGHT_ANGLE_IN_DEGREES),
+        "Horizontal" => None,
+        _ => return Err(Refusal::new("KeyError", format!("No window azimuth is defined for {direction:?}."))),
+    };
+    Ok(angle)
+}
+
+/// `Building.build_solar_gains_inputs`: the producer's DTO, with only its key-material fields.
+pub(crate) fn build_solar_gains_inputs(
+    windows: &[WindowGeometry],
+    parameters: &SimulationParameters,
+    weather_artifact_key: &str,
+) -> SolarGainsInputs {
+    SolarGainsInputs {
+        weather_artifact_key: weather_artifact_key.to_string(),
+        year: parameters.year,
+        seconds_per_timestep: parameters.seconds_per_timestep,
+        timesteps: parameters.timesteps,
+        window_start: parameters.start_date.clone(),
+        windows: windows.to_vec(),
+    }
+}
+
+/// `Building.weather_artifact_key`: the weather's digest the hand-over's sim repository entry carries (D20).
+fn weather_artifact_key(handover: &Handover) -> Result<&str, Refusal> {
+    handover.repository_text(WEATHER_SERIES_ARTIFACT_KEY)
+}
+
+/// `Building.cache_entry`: the producer's key from the DTO's canonical JSON and the embedded manifest (D19).
+pub(crate) fn cache_entry(calculation_inputs: &SolarGainsInputs) -> Result<CacheKey, Refusal> {
+    CacheKey::for_producer(ARTIFACT_KIND, &calculation_inputs.key_json()?)
+}
+
+/// `Building.fetch_solar_heat_gains_through_windows`: find the keyed entry and read its one column, in W.
+///
+/// # Errors
+/// A `ValueError` naming the artifact kind, digest and directories when no validated entry exists; a `KeyError` for a
+/// cache file without the gains column; a `ValueError` for a field that is not a number.
+fn fetch_solar_heat_gains_through_windows(
+    windows: &[WindowGeometry],
+    parameters: &SimulationParameters,
+    weather_artifact_key: &str,
+) -> Result<Vec<f64>, Refusal> {
+    let inputs = build_solar_gains_inputs(windows, parameters, weather_artifact_key);
+    let key = cache_entry(&inputs)?;
+    let path = lookup_producer(&key, &parameters.cache_directories)?;
+    hisim_cache::cache_readers::solar_gains(&path)
+}
+
+/// `Building.get_windows`' angles, in degrees.
+const SOUTH_ANGLE_IN_DEGREES: f64 = 180.0;
+/// A right angle, in degrees: a facade window's tilt and the east/west offset from south.
+const RIGHT_ANGLE_IN_DEGREES: f64 = 90.0;
+/// The tilt of a facade window, in degrees.
+const FACADE_TILT_IN_DEGREES: f64 = 90.0;
+/// The tilt of a horizontal roof light, in degrees.
+const HORIZONTAL_TILT_IN_DEGREES: f64 = 0.0;
+
 impl BuildingTwin {
     /// Gather `i_simulate`'s inputs in Python's order: occupancy, occupancy's devices, then the device-heat channel
     /// one port at a time, and only connected delivered-heat inputs.
     ///
     /// # Errors
-    /// An `IndexError` refusal if the timestep has no solar gain in the hand-over's series, where Python's list
+    /// An `IndexError` refusal if the timestep has no solar gain in the cache entry's series, where Python's list
     /// indexing raises.
     fn read_inputs(&self, step: Step, inputs: &[f64]) -> Result<StepInputs, Refusal> {
         let internal_heat_gains_through_occupancy_in_watt = self.inputs.occupancy_heat_gain.value(inputs);
@@ -1009,247 +1209,5 @@ impl BuildingTwin {
         Ok(temperatures.indoor_air_temperature_in_celsius
             - temperatures.floor_adjustment_factor
                 * (temperatures.indoor_air_temperature_in_celsius - temperatures.outside_temperature_in_celsius))
-    }
-}
-
-/// Read the solar-gain series from the hand-over's `building_extra`, in W, one value per timestep.
-///
-/// `Fields` has no reader for an array, so this one looks the key up through `Fields::value` and deserializes it.
-/// Strict JSON writes a non-finite float as `null`, which `Option<f64>` reads and this turns back into a NaN, as
-/// `handover_json` writes it and as `Fields::f64_or_nan` reads a scalar.
-///
-/// # Errors
-/// A `ValueError` refusal if the series is missing or is not an array of numbers and nulls.
-fn solar_gains(handover: &Handover) -> Result<Vec<f64>, Refusal> {
-    let value = handover.extra.value(SOLAR_GAINS_KEY)?;
-    let entries: Vec<Option<f64>> = serde_json::from_value(value.clone()).map_err(|error| {
-        Refusal::value_error(format!("The hand-over's {SOLAR_GAINS_KEY} should be an array of numbers: {error}."))
-    })?;
-    // `None` is strict JSON's `null`, the spelling of a NaN; it is not a missing value with a default.
-    Ok(entries.into_iter().map(|entry| entry.unwrap_or(f64::NAN)).collect())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn example() -> BuildingTwin {
-        let handover = Handover::parse(include_str!("../tests/handover_example.json")).expect("parses");
-        BuildingTwin::from_handover(&handover).expect("builds")
-    }
-
-    /// An inputs vector addressed by field name, as the mixed-mode shim passes it.
-    fn by_name(handover: &Handover, values: &[(&str, f64)]) -> Vec<f64> {
-        let mut inputs = vec![0.0; handover.input_names.len()];
-        for (name, value) in values {
-            let index = handover.input_names.iter().position(|candidate| candidate == name).expect("declared");
-            inputs[index] = *value;
-        }
-        inputs
-    }
-
-    /// A hand-over with the real attributes but a cellar factor outside [0, 1] refuses at construction, as Python's
-    /// `__init__` raises ValueError before its first step.
-    #[test]
-    fn an_invalid_cellar_factor_refuses_with_value_error() {
-        let text = include_str!("../tests/handover_example.json")
-            .replace("\"floor_adjustment_factor\": 0.5", "\"floor_adjustment_factor\": 1.5");
-        let handover = Handover::parse(&text).expect("parses");
-        let refusal = BuildingTwin::from_handover(&handover).expect_err("refuses");
-        assert_eq!(refusal.class_name, "ValueError");
-        assert!(refusal.message.contains("adjustment factor b is 1.5"), "{refusal}");
-    }
-
-    /// The cellar's temperature follows `T_in - b (T_in - T_out)` in that operation order, and a NaN factor is
-    /// outside [0, 1] just as it is for Python's chained comparison.
-    #[test]
-    fn the_cellar_temperature_and_its_bounds() {
-        let temperatures = CellarTemperatures {
-            indoor_air_temperature_in_celsius: 20.0,
-            outside_temperature_in_celsius: -7.0,
-            floor_adjustment_factor: 0.5,
-        };
-        let value = BuildingTwin::unheated_cellar_temperature_in_celsius(&temperatures).expect("a fraction");
-        assert_eq!(value, 20.0 - 0.5 * (20.0 - -7.0));
-        for factor in [-0.1, 1.1, f64::NAN] {
-            let beyond = CellarTemperatures { floor_adjustment_factor: factor, ..temperatures };
-            let refusal = BuildingTwin::unheated_cellar_temperature_in_celsius(&beyond).expect_err("refuses");
-            assert_eq!(refusal.class_name, "ValueError");
-        }
-    }
-
-    /// The margin keeps a room exactly at the cooling setpoint from being aired; above it, Python's `max` picks the
-    /// first argument on a tie and the window flag is the int 1.
-    #[test]
-    fn airing_needs_a_margin_and_uses_pythons_max() {
-        let twin = example();
-        let solved = CrankNicolsonResult {
-            thermal_mass_average_bulk_temperature_in_celsius: 22.0,
-            internal_room_surface_temperature_in_celsius: 22.0,
-            indoor_air_temperature_in_celsius: 30.0,
-            heat_flux_to_thermal_mass_in_watt: 0.0,
-            heat_flux_to_internal_room_surface_in_watt: 0.0,
-            next_thermal_mass_temperature_in_celsius: 22.0,
-            heat_flux_to_indoor_air_in_watt: 0.0,
-            total_thermal_mass_heat_flux_in_watt: 0.0,
-        };
-        let read = StepInputs {
-            internal_heat_gains_through_occupancy_in_watt: 0.0,
-            internal_heat_gains_through_devices_in_watt: 0.0,
-            heat_released_by_devices_in_watt: 0.0,
-            internal_heat_gains_in_watt: 0.0,
-            temperature_outside_in_celsius: 18.0,
-            building_temperature_modifier_in_kelvin: 0.0,
-            thermal_power_delivered_in_watt: 0.0,
-            solar_heat_gain_through_windows_in_watt: 0.0,
-        };
-        let (temperature, window) = twin.aired_temperature(&solved, &read);
-        assert_eq!((temperature, window), (22.0, 1));
-        let exactly_at_setpoint = CrankNicolsonResult {
-            indoor_air_temperature_in_celsius: twin.set_cooling_temperature_in_celsius,
-            ..solved
-        };
-        let (temperature, window) = twin.aired_temperature(&exactly_at_setpoint, &read);
-        assert_eq!((temperature, window), (twin.set_cooling_temperature_in_celsius, 0));
-        let tied = AiringTemperatures {
-            initial_temperature_in_celsius: 0.0,
-            set_cooling_temperature_in_celsius: 20.0,
-            indoor_air_temperature_in_celsius: 30.0,
-            outside_temperature_in_celsius: 0.0,
-        };
-        assert!(BuildingTwin::occupants_open_the_windows(&tied));
-        assert_eq!(
-            py_max(tied.initial_temperature_in_celsius, tied.outside_temperature_in_celsius).to_bits(),
-            0.0_f64.to_bits()
-        );
-    }
-
-    /// The two state paths outside `state`/`previous_state` keep Python's kinds in the snapshot: a bool and an int.
-    #[test]
-    fn the_state_paths_outside_the_record_keep_their_kinds() {
-        let mut twin = example();
-        let entries = twin.get_state();
-        let entry = |path: &str| entries.iter().find(|(key, _)| key == path).map(|(_, value)| value.clone());
-        assert_eq!(entry("internal_heat_gain_inputs_checked"), Some(StateValue::Bool(false)));
-        assert_eq!(entry("window_open"), Some(StateValue::Int(0)));
-        twin.set_state("internal_heat_gain_inputs_checked", &StateValue::Bool(true)).expect("a bool");
-        twin.set_state("window_open", &StateValue::Int(1)).expect("an int");
-        twin.set_state("state.indoor_air_temperature_in_celsius", &StateValue::Float(19.5)).expect("a float");
-        twin.save_state();
-        twin.set_state("state.indoor_air_temperature_in_celsius", &StateValue::Float(30.0)).expect("a float");
-        twin.restore_state();
-        assert_eq!(twin.state.current.indoor_air_temperature_in_celsius, 19.5);
-        assert_eq!(twin.window_open, 1);
-        assert!(twin.internal_heat_gain_inputs_checked);
-        assert_eq!(
-            twin.set_state("window_open", &StateValue::Float(0.5)).expect_err("not an int").class_name,
-            "ValueError"
-        );
-    }
-
-    /// The solar gains are indexed by timestep, with Python's negative indices; an out-of-range timestep refuses
-    /// with IndexError rather than reading a plausible zero.
-    #[test]
-    fn the_solar_series_is_indexed_by_timestep() {
-        let twin = example();
-        assert_eq!(twin.solar_gain_at_timestep(0).expect("first"), twin.solar_heat_gain_through_windows[0]);
-        assert_eq!(
-            twin.solar_gain_at_timestep(-1).expect("last"),
-            twin.solar_heat_gain_through_windows[twin.solar_heat_gain_through_windows.len() - 1]
-        );
-        let refusal = twin.solar_gain_at_timestep(10_000).expect_err("out of range");
-        assert_eq!(refusal.class_name, "IndexError");
-    }
-
-    /// The gains are summed occupancy, occupancy's devices, then the device-heat channel one input at a time; with
-    /// values of very different sizes any other order gives another float. Only connected delivered inputs are added.
-    #[test]
-    fn the_gains_are_summed_in_pythons_order_and_only_connected_power_is_delivered() {
-        let handover = Handover::parse(include_str!("../tests/handover_example.json")).expect("parses");
-        let twin = BuildingTwin::from_handover(&handover).expect("builds");
-        let inputs = by_name(
-            &handover,
-            &[
-                ("HeatingByResidents", 1e16),
-                ("HeatingByDevices", 1.0),
-                ("HeatToHeatedZoneInWattFromBattery", 1.0),
-                ("HeatToHeatedZoneInWattFromDHWStorage", -1e16),
-                ("ThermalPowerDelivered", 3000.0),
-                ("ThermalPowerCHP", 1500.0),
-            ],
-        );
-        let read = twin.read_inputs(Step { timestep: 0, force_convergence: false }, &inputs).expect("reads");
-        assert_eq!(read.heat_released_by_devices_in_watt, (0.0 + 1.0) + -1e16);
-        assert_eq!(read.internal_heat_gains_in_watt, (1e16 + 1.0) + read.heat_released_by_devices_in_watt);
-        // The hand-over leaves ThermalPowerCHP unconnected; its 1500 W does not enter the solve.
-        assert_eq!(read.thermal_power_delivered_in_watt, 0.0 + 3000.0);
-
-        let mut connected: serde_json::Value =
-            serde_json::from_str(include_str!("../tests/handover_example.json")).expect("an object");
-        connected["connected_inputs"][1] = serde_json::Value::Bool(true);
-        let handover = Handover::parse(&connected.to_string()).expect("parses");
-        let twin = BuildingTwin::from_handover(&handover).expect("builds");
-        let read = twin.read_inputs(Step { timestep: 0, force_convergence: false }, &inputs).expect("reads");
-        assert_eq!(read.thermal_power_delivered_in_watt, (0.0 + 3000.0) + 1500.0);
-    }
-
-    /// The losses are taken from the solved node temperatures before airing replaces the published air temperature,
-    /// and the window flag becomes the int 1 while the demand's split and energies are all published as floats.
-    #[test]
-    fn airing_keeps_the_solved_temperature_in_the_losses() {
-        let handover = Handover::parse(include_str!("../tests/handover_example.json")).expect("parses");
-        let mut twin = BuildingTwin::from_handover(&handover).expect("builds");
-        let inputs = by_name(&handover, &[("ThermalPowerDelivered", 100_000.0), ("TemperatureOutside", 10.0)]);
-        let read = twin.read_inputs(Step { timestep: 0, force_convergence: false }, &inputs).expect("reads");
-        let solved = twin.calc_crank_nicolson(&CrankNicolsonRequest {
-            internal_heat_gains_in_watt: read.internal_heat_gains_in_watt,
-            solar_heat_gains_in_watt: read.solar_heat_gain_through_windows_in_watt,
-            outside_temperature_in_celsius: read.temperature_outside_in_celsius,
-            thermal_mass_temperature_prev_in_celsius: twin.state.current.thermal_mass_temperature_in_celsius,
-            thermal_power_delivered_in_watt: read.thermal_power_delivered_in_watt,
-        });
-        assert!(solved.indoor_air_temperature_in_celsius > 25.01, "the room must be too warm");
-        let published = twin.solve_step(&read).expect("solves");
-        assert_eq!(published.indoor_air_temperature_in_celsius, 22.0);
-        assert_eq!(published.window_open, 1);
-        assert_eq!(
-            published.heat_losses.ventilation_in_watt,
-            twin.conductances.thermal_conductance_by_ventilation_in_watt_per_kelvin
-                * (solved.indoor_air_temperature_in_celsius - read.temperature_outside_in_celsius)
-        );
-        assert_eq!(published.theoretical_cooling_demand_in_watt, published.theoretical_thermal_building_demand_in_watt);
-        assert_eq!(published.theoretical_heating_demand_in_watt, 0.0);
-        assert_eq!(
-            published.theoretical_cooling_energy_demand_in_watt_hour,
-            published.theoretical_cooling_demand_in_watt * 900.0 / 3600.0
-        );
-    }
-
-    /// Every one of the component's outputs is set in a call, and the state pair and the two extra paths are there.
-    #[test]
-    fn a_call_sets_every_output() {
-        let handover = Handover::parse(include_str!("../tests/handover_example.json")).expect("parses");
-        let mut twin = BuildingTwin::from_handover(&handover).expect("builds");
-        let inputs = by_name(&handover, &[("TemperatureOutside", 3.0)]);
-        let mut outputs = Outputs::new(handover.output_names.len());
-        twin.simulate(Step { timestep: 0, force_convergence: false }, &inputs, &mut outputs).expect("simulates");
-        assert_eq!(outputs.values().len(), 24);
-        assert!(outputs.values().iter().all(Option::is_some));
-        assert_eq!(twin.get_state().len(), 2 * BuildingState::FIELDS.len() + 2);
-    }
-
-    /// A null in the strict-JSON solar series stays a NaN, as `handover_json` writes a non-finite float.
-    #[test]
-    fn a_null_solar_gain_is_a_nan() {
-        let text = include_str!("../tests/handover_example.json");
-        let handover = Handover::parse(text).expect("parses");
-        assert_eq!(solar_gains(&handover).expect("reads").len(), 672);
-        let with_null = text.replacen(
-            "\"solar_heat_gain_through_windows_in_watt\": [",
-            "\"solar_heat_gain_through_windows_in_watt\": [null, ",
-            1,
-        );
-        let handover = Handover::parse(&with_null).expect("parses");
-        assert!(solar_gains(&handover).expect("reads")[0].is_nan());
     }
 }

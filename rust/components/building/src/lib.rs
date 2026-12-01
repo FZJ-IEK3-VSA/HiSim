@@ -1,23 +1,37 @@
-//! HiSim's `Building` as a Rust twin of its Python step, in plain Rust: the 5R1C thermal zone of EN ISO 13790.
+//! HiSim's `Building` as a whole Rust component, in plain Rust: the 5R1C thermal zone of EN ISO 13790.
 //!
 //! [`BuildingTwin`] implements [`hisim_component::Component`]. The Python module `hisim_rust_building`
-//! (`rust/components/building/python`) wraps it for mixed mode, and the Rust loop calls the trait directly. One
-//! module per Python module the step reads, so a change in Python points at its Rust mirror:
+//! (`rust/components/building/python`) wraps it for mixed mode, and the Rust loop calls the trait directly. It is
+//! built from the component's interface alone: the realized configuration, the run's simulation parameters, its
+//! ports as wired and the one sim repository entry it declares it reads (D18–D20 of the engine spec). Before its
+//! first step it derives the whole envelope from the TABULA row the configuration names, checks the floor's
+//! adjustment factor, computes the conductances and window geometries, builds its initial state, finds its solar
+//! gains by the producer's key in the run's cache directories and derives its device-heat channel.
 //!
-//! - [`building`]: `hisim/components/building/building.py`, the component's step, its state, the heat losses and
-//!   every equation of the Crank-Nicolson solve and the theoretical demand;
-//! - [`information`]: `hisim/components/building/information.py`, the four `BuildingInformation` values the step
-//!   reads (the configuration and `build()` compute them, the hand-over carries their results);
+//! One Rust module per Python module the component reads, so a change in Python points at its Rust mirror:
+//!
+//! - [`building`]: `hisim/components/building/building.py`, `build()`, `get_building_params`, `get_conductances`,
+//!   `get_windows`, the solar-gains lookup and every equation of the Crank-Nicolson solve and the theoretical demand;
+//! - [`config`]: `hisim/components/building/config.py`, the realized `BuildingConfig`'s fields;
+//! - [`information`]: `hisim/components/building/information.py`, `BuildingInformation` and its derivation pipeline;
+//! - [`solar_gains`]: `hisim/components/building/solar_gains.py`, the producer's DTO and window geometry;
+//! - [`caching`]: `hisim/caching/keys.py`, `client.py` and `local.py`, the key and the validated cache entry;
 //! - [`dynamic_component`]: `hisim/dynamic_component.py`, the device-heat channel's inputs in summation order;
 //! - [`ports`]: the input and output names of `Building.__init__`.
 //!
-//! The solar-gain series and the names of the dynamic inputs come from the hand-over's `building_extra`; the twin
-//! never computes solar gains, wiring, conductances, KPIs or costs. Every expression keeps Python's order of
-//! operations and its `max` semantics ([`hisim_component::numbers`]), so the same inputs give the same bits.
+//! The producer of the solar gains, the costs, the KPIs, the default connections and the reports stay Python's.
+//! Python is the master: every expression of the step keeps Python's order of operations and its `max` semantics
+//! ([`hisim_component::numbers`]), so the same inputs give the same bits.
 
 pub mod building;
+pub mod caching;
+pub mod config;
 pub mod dynamic_component;
 pub mod information;
 pub mod ports;
+pub mod solar_gains;
+
+#[cfg(test)]
+mod tests;
 
 pub use building::BuildingTwin;

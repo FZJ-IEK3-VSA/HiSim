@@ -2751,7 +2751,7 @@ class GenericBoilerControllerConfig(ConfigBase):
     #: a 45 °C curve and a 5 K offset charge the buffer to 50 °C. Why: a hot-water charge has the boiler to itself for
     #: up to :attr:`maximum_hot_water_priority_time_in_seconds`, and the house lives on the buffer meanwhile; a buffer
     #: charged only to the curve falls below it at once, and the emitters deliver less from the colder water
-    #: (hisim-component-physics-4g9.84). The heating curve, the hot-water charge and the distribution system are not
+    #: (hisim-component-physics-4g9.128). The heating curve, the hot-water charge and the distribution system are not
     #: changed. 0 charges to the curve, as before; a negative or non-finite value is refused. The default is 5 K, the
     #: owner's decision of 2026-12-01 from the measurement on household_gas_building_sizer (January week at 60 s and
     #: 900 s, full year 2021 at 900 s; offsets 0 / 3 / 5 / 7 / 10 K) against the comfort target of

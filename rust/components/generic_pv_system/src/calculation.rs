@@ -12,7 +12,7 @@
 
 use std::path::Path;
 
-use hisim_component::{Refusal, WireEnum, WireEnumMember};
+use hisim_component::{Refusal, WireEnum};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
@@ -26,43 +26,21 @@ pub const DATA_PROCESSED_DIRECTORY: &str = "data_processed";
 /// The extension of every bundled module and inverter database file.
 pub const DATABASE_FILE_SUFFIX: &str = ".csv";
 
-/// `PVLibModuleAndInverterEnum`: which pvlib module or inverter database the configuration names.
-///
-/// Each member carries its own name as its value, so a realized configuration spells the database explicitly. The
-/// pvlib database keys themselves are hard-coded at the producer's call sites; no ordinal is needed here.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PVLibModuleAndInverterEnum {
-    /// `SANDIA_MODULE_DATABASE`: the Sandia module table.
-    SandiaModuleDatabase,
-    /// `SANDIA_INVERTER_DATABASE`: the Sandia inverter table.
-    SandiaInverterDatabase,
-    /// `CEC_MODULE_DATABASE`: the CEC module table.
-    CecModuleDatabase,
-    /// `CEC_INVERTER_DATABASE`: the CEC inverter table.
-    CecInverterDatabase,
-    /// `ANTON_DRIESSE_INVERTER_DATABASE`: an online-only inverter database.
-    AntonDriesseInverterDatabase,
-}
-
-impl WireEnum for PVLibModuleAndInverterEnum {
-    const PYTHON_NAME: &'static str = "PVLibModuleAndInverterEnum";
-    const MEMBERS: &'static [Self] = &[
-        Self::SandiaModuleDatabase,
-        Self::SandiaInverterDatabase,
-        Self::CecModuleDatabase,
-        Self::CecInverterDatabase,
-        Self::AntonDriesseInverterDatabase,
-    ];
-
-    fn wire_member(self) -> WireEnumMember<Self> {
-        let value = match self {
-            Self::SandiaModuleDatabase => "SANDIA_MODULE_DATABASE",
-            Self::SandiaInverterDatabase => "SANDIA_INVERTER_DATABASE",
-            Self::CecModuleDatabase => "CEC_MODULE_DATABASE",
-            Self::CecInverterDatabase => "CEC_INVERTER_DATABASE",
-            Self::AntonDriesseInverterDatabase => "ANTON_DRIESSE_INVERTER_DATABASE",
-        };
-        WireEnumMember::new(value, value, Self::wire_spellings(self), self)
+hisim_component::python_enum! {
+    /// `PVLibModuleAndInverterEnum`: which pvlib module or inverter database the configuration names.
+    ///
+    /// An enum of the component's own Python module (`calculation.py`), so it stays in this crate, declared with
+    /// [`hisim_component::python_enum!`] like the generated mirrors of `hisim/loadtypes.py`. Each member carries its
+    /// own name as its value, so a realized configuration spells the database explicitly. The pvlib database keys
+    /// themselves are hard-coded at the producer's call sites; no ordinal is needed here.
+    pub enum PVLibModuleAndInverterEnum = "PVLibModuleAndInverterEnum" {
+        SandiaModuleDatabase = ("SANDIA_MODULE_DATABASE", "SANDIA_MODULE_DATABASE", ["SANDIA_MODULE_DATABASE"]),
+        SandiaInverterDatabase = ("SANDIA_INVERTER_DATABASE", "SANDIA_INVERTER_DATABASE", ["SANDIA_INVERTER_DATABASE"]),
+        CecModuleDatabase = ("CEC_MODULE_DATABASE", "CEC_MODULE_DATABASE", ["CEC_MODULE_DATABASE"]),
+        CecInverterDatabase = ("CEC_INVERTER_DATABASE", "CEC_INVERTER_DATABASE", ["CEC_INVERTER_DATABASE"]),
+        AntonDriesseInverterDatabase = (
+            "ANTON_DRIESSE_INVERTER_DATABASE", "ANTON_DRIESSE_INVERTER_DATABASE", ["ANTON_DRIESSE_INVERTER_DATABASE"]
+        ),
     }
 }
 
@@ -78,46 +56,28 @@ pub const DATABASE_FILE_KEYS: [(PVLibModuleAndInverterEnum, &str); 4] = [
 ];
 
 impl PVLibModuleAndInverterEnum {
-    /// The one accepted wire spelling of a member: Python writes an enum's value, which is its name.
-    fn wire_spellings(self) -> &'static [&'static str] {
-        match self {
-            Self::SandiaModuleDatabase => &["SANDIA_MODULE_DATABASE"],
-            Self::SandiaInverterDatabase => &["SANDIA_INVERTER_DATABASE"],
-            Self::CecModuleDatabase => &["CEC_MODULE_DATABASE"],
-            Self::CecInverterDatabase => &["CEC_INVERTER_DATABASE"],
-            Self::AntonDriesseInverterDatabase => &["ANTON_DRIESSE_INVERTER_DATABASE"],
-        }
-    }
-
     /// `DATABASE_FILE_KEYS.get(database)`: the key of the database's bundled file, or `None` for an online-only one.
     pub fn bundled_file_key(self) -> Option<&'static str> {
         DATABASE_FILE_KEYS.iter().find(|(database, _)| *database == self).map(|(_, key)| *key)
     }
 }
 
-/// `PvSeriesColumn`: the three columns of the frame the producer writes, in its order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PvSeriesColumn {
-    /// `AC_POWER_RATIO = "output_power"`: AC power divided by the array's peak power.
-    AcPowerRatio,
-    /// `DC_POWER_RATIO = "dc_power_ratio"`: DC power divided by the same peak power.
-    DcPowerRatio,
-    /// `SOLAR_POWER_ON_MODULES_RATIO`: the sunlight on the modules divided by the same peak power.
-    SolarPowerOnModulesRatio,
+hisim_component::python_enum! {
+    /// `PvSeriesColumn`: the three columns of the frame the producer writes, in its order. Also an enum of
+    /// `calculation.py`, declared with the shared macro so its Python names and values have one spelling.
+    pub enum PvSeriesColumn = "PvSeriesColumn" {
+        AcPowerRatio = ("AC_POWER_RATIO", "output_power", ["AC_POWER_RATIO", "output_power"]),
+        DcPowerRatio = ("DC_POWER_RATIO", "dc_power_ratio", ["DC_POWER_RATIO", "dc_power_ratio"]),
+        SolarPowerOnModulesRatio = (
+            "SOLAR_POWER_ON_MODULES_RATIO", "solar_power_on_modules_ratio",
+            ["SOLAR_POWER_ON_MODULES_RATIO", "solar_power_on_modules_ratio"]
+        ),
+    }
 }
 
 impl PvSeriesColumn {
     /// Every column, in the order the producer writes the frame.
     pub const ALL: [Self; 3] = [Self::AcPowerRatio, Self::DcPowerRatio, Self::SolarPowerOnModulesRatio];
-
-    /// The column's name in the cached CSV, as `Enum.value` gives it.
-    pub fn python_value(self) -> &'static str {
-        match self {
-            Self::AcPowerRatio => "output_power",
-            Self::DcPowerRatio => "dc_power_ratio",
-            Self::SolarPowerOnModulesRatio => "solar_power_on_modules_ratio",
-        }
-    }
 
     /// The PV component's attribute `hisim_cache::cache_readers::pv_series` files this column under.
     pub fn attribute(self) -> &'static str {

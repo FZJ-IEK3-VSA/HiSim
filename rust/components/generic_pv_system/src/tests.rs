@@ -12,6 +12,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use hisim_component::loadtypes::InstallationLocation;
 use hisim_component::{Component, Handover, Outputs, Refusal, StateValue, Step, WireEnum};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -22,7 +23,6 @@ use crate::calculation::{
     DATABASE_FILE_KEYS, DATABASE_FILE_SUFFIX, DATA_PROCESSED_DIRECTORY, KEY_MATERIAL_FIELDS, PAYLOAD_FIELDS,
     PHOTOVOLTAIC_DIRECTORY,
 };
-use crate::loadtypes::InstallationLocation;
 use crate::pv_system::{
     build_calculation_inputs, preparation_key, released_heat_in_watt, PvSystemConfig, PvSystemTwin,
     AC_POWER_RATIOS_KEY, DC_POWER_RATIOS_KEY, SOLAR_POWER_RATIOS_KEY, WEATHER_SERIES_ARTIFACT_KEY,

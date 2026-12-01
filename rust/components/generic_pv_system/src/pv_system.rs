@@ -20,13 +20,15 @@
 
 use std::collections::BTreeMap;
 
-use hisim_component::{Component, Fields, Handover, Outputs, Refusal, SimulationParameters, StateValue, Step};
+use hisim_component::loadtypes::InstallationLocation;
+use hisim_component::{
+    Component, Declaration, Fields, Handover, Outputs, Refusal, SimulationParameters, StateValue, Step, WireEnum,
+};
 
 use crate::caching::{lookup_producer, CacheKey};
 use crate::calculation::{
     content_hash, database_path, PVLibModuleAndInverterEnum, PvSeriesColumn, PvSeriesInputs, ARTIFACT_KIND,
 };
-use crate::loadtypes::InstallationLocation;
 use crate::ports::{PvSystemInputs, PvSystemOutputs};
 
 /// The sim repository key of the weather's series digest, which the PV system declares it reads (D20).
@@ -282,6 +284,16 @@ impl Component for PvSystemTwin {
             releases_into_heated_zone: config.installation_location.releases_into_heated_zone(),
             outputs,
         })
+    }
+
+    /// `PVSystem.__init__`'s declaration, from the realized configuration and the run's simulation parameters.
+    ///
+    /// # Errors
+    /// A `ConfigSizingError` refusal for a configuration with unresolved sized fields, and the `ValueError`,
+    /// `TypeError` and `KeyError` refusals of the configuration's constructor, its enum readers and the component
+    /// name's syntax.
+    fn declare(config: &Fields, parameters: &SimulationParameters) -> Result<Declaration, Refusal> {
+        crate::declaration::declare(config, parameters)
     }
 
     /// `PVSystem.i_simulate`: publish the seven outputs from the timestep's three ratios.

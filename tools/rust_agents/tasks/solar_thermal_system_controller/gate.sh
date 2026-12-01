@@ -62,6 +62,9 @@ for manifest in $(find . -name Cargo.toml -not -path ./Cargo.toml -not -path '*/
     if cargo tree --quiet -p "$crate" -e normal | grep -q pyo3; then fail "$crate depends on pyo3"; fi
 done
 echo "GATE ok: only the PyO3 crates depend on pyo3"
+# Crates that key cache entries test their keys against this image's Python's producer manifest (D19).
+(cd /workspace && python -m hisim.rust_engine.producer_manifest) > /tmp/producer_manifest.json || fail "cannot write the manifest"
+export HISIM_PRODUCER_MANIFEST=/tmp/producer_manifest.json
 cargo clippy --workspace --all-targets --quiet -- -D warnings || fail "clippy"
 echo "GATE ok: clippy -D warnings"
 cargo test --workspace --quiet || fail "cargo test"

@@ -36,6 +36,9 @@ export CARGO_TARGET_DIR=/tmp/gate-target
 if cargo tree --quiet -p hisim-wiring -e normal | grep -q pyo3; then fail "hisim-wiring depends on pyo3"; fi
 echo "GATE ok: hisim-wiring does not depend on pyo3"
 cargo fmt --all -- --check || fail "cargo fmt"
+# Crates that key cache entries test their keys against this image's Python's producer manifest (D19).
+(cd /workspace && python -m hisim.rust_engine.producer_manifest) > /tmp/producer_manifest.json || fail "cannot write the manifest"
+export HISIM_PRODUCER_MANIFEST=/tmp/producer_manifest.json
 cargo clippy --workspace --all-targets --quiet -- -D warnings || fail "clippy"
 echo "GATE ok: fmt, clippy -D warnings"
 cargo test --workspace --quiet > /logs/gate_cargo_test.txt 2>&1 || { tail -30 /logs/gate_cargo_test.txt; fail "cargo test"; }

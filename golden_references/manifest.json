@@ -1,6 +1,6 @@
 {
   "config_sha256": "dbf504af35d4396f526d907386ec11e0f2659c1b744d54248f684b3185cdfb35",
-  "generated_at": "2026-11-30T08:02:16.502555+00:00",
+  "generated_at": "2026-12-01T16:41:12.816600+00:00",
   "golden_files": [
     "air_conditioned_house__full_year_60s.json",
     "air_conditioned_house__full_year_900s.json",
@@ -118,7 +118,7 @@
     "simple_system_setup_two__one_week_60s.json",
     "simple_system_setup_two__one_week_900s.json"
   ],
-  "hisim_commit": "14aa552e45ec0c477c2057b873176573cde97fbd",
-  "platform": "Linux-6.8.0-139-generic-x86_64-with-glibc2.36",
+  "hisim_commit": "24e8a87f6ef39a6e37e9e1627f359429d3308e96",
+  "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.36",
   "python_version": "3.11.18"
 }

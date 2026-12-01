@@ -14,7 +14,8 @@
 //!   the raise decision and its state;
 //! - [`dynamic_component`]: `hisim/dynamic_component.py`, the grown ports and the three lookups that rank, channel
 //!   and dispatch them, with the class's `CHANNELS` declaration;
-//! - [`loadtypes`]: `hisim/loadtypes.py`, the `ComponentType` names the participant branches compare;
+//! - [`declaration`]: what the constructor declares from the configuration alone, for a run without Python;
+//! - [`loadtypes`]: `hisim/loadtypes.py`'s shared `ComponentType` and the participant branches that compare it;
 //! - [`component`]: `hisim/component.py`, Python's `repr` of the names and counts a wiring refusal prints;
 //! - [`ports`]: the two static inputs and the eight static outputs, and a grown port bound by name once.
 //!
@@ -23,6 +24,7 @@
 
 pub mod component;
 pub mod controller_l2_energy_management_system;
+pub mod declaration;
 pub mod dynamic_component;
 pub mod loadtypes;
 pub mod ports;

@@ -21,7 +21,7 @@
 
 use hisim_component::numbers::{py_float_repr, py_max, py_min};
 use hisim_component::{
-    Component, ComponentInput, Fields, Handover, InputPort, Memento, OutputPort, Outputs, Refusal,
+    Component, ComponentInput, Declaration, Fields, Handover, InputPort, Memento, OutputPort, Outputs, Refusal,
     SimulationParameters, StateValue, Step,
 };
 
@@ -33,7 +33,7 @@ use crate::dynamic_component::{
     STORAGE_MINIMUM_CHARGING_POWER_CHANNEL,
 };
 use crate::dynamic_component::{DynamicInputPort, WiredPorts};
-use crate::loadtypes::ComponentType;
+use crate::loadtypes::{participant_of_tag, ComponentType, ParticipantBranches};
 use crate::ports::{EmsInputs, EmsOutputs};
 
 /// The half-width of the band around zero surplus within which the manager keeps the previous step's decision, in W.
@@ -151,7 +151,7 @@ pub struct RaiseBudgetAfterParticipant {
     /// The budget before the participant, in W.
     pub budget_in_watt: f64,
     /// The participant's component type.
-    pub component_type: ComponentType,
+    pub component_type: Option<ComponentType>,
     /// The change of the surplus this participant's realized power makes, in W.
     pub realized_change_in_watt: f64,
     /// The heat pump's own need, in W.
@@ -210,7 +210,7 @@ pub struct ParticipantStep {
     /// The surplus left before this participant, in W.
     pub available_surplus_electricity_in_watt: f64,
     /// The participant's component type.
-    pub component_type: ComponentType,
+    pub component_type: Option<ComponentType>,
     /// The input measuring the participant's consumption.
     pub current_input: InputPort,
     /// The output carrying the participant's signal.
@@ -363,7 +363,7 @@ pub struct SortedWiring {
     /// `inputs_sorted`: the ranked participants' measured inputs.
     pub inputs: Vec<InputPort>,
     /// `component_types_sorted`: each ranked input's first tag as the step's participant kind.
-    pub component_types: Vec<ComponentType>,
+    pub component_types: Vec<Option<ComponentType>>,
     /// Each ranked input's first tag with its enum class prefix, for the dispatch-output lookup.
     pub first_tags: Vec<String>,
     /// `outputs_sorted`: the dispatch outputs found for every weight, deduplicated by port.
@@ -387,7 +387,7 @@ pub struct EmsWiring {
     /// The ranked participants' consumption inputs.
     pub inputs: Vec<InputPort>,
     /// The ranked participants' component types, by position.
-    pub component_types: Vec<ComponentType>,
+    pub component_types: Vec<Option<ComponentType>>,
     /// The ranked participants' dispatch outputs, by position; may be longer or shorter than `inputs`.
     pub outputs: Vec<OutputPort>,
     /// The component each ranked input reads from, by position; None where Python has no source name.
@@ -613,7 +613,7 @@ pub fn sort_source_weights_and_components(wired: &WiredPorts<'_>) -> Result<Sort
     sortindex.sort_by_key(|&index| ranked[index].entry.weight);
     let inputs: Vec<InputPort> = sortindex.iter().map(|&index| ranked[index].port).collect();
     let tags: Vec<String> = sortindex.iter().map(|&index| first_tags[index].clone()).collect();
-    let component_types: Vec<ComponentType> = tags.iter().map(|tag| ComponentType::from_tag(tag)).collect();
+    let component_types: Vec<Option<ComponentType>> = tags.iter().map(|tag| participant_of_tag(tag)).collect();
     let input_sources: Vec<Option<String>> =
         sortindex.iter().map(|&index| wired.source_name(&ranked[index]).map(str::to_owned)).collect();
     let mut outputs: Vec<OutputPort> = Vec::new();
@@ -722,7 +722,7 @@ fn ranked_of_type(sorted: &SortedWiring, component_type: ComponentType) -> Vec<I
         .inputs
         .iter()
         .zip(&sorted.component_types)
-        .filter(|(_, kind)| **kind == component_type)
+        .filter(|(_, kind)| **kind == Some(component_type))
         .map(|(port, _)| *port)
         .collect()
 }
@@ -978,5 +978,14 @@ impl Component for EmsTwin {
     fn set_state(&mut self, path: &str, value: &StateValue) -> Result<(), Refusal> {
         self.state.set(path, value)?;
         Ok(())
+    }
+
+    /// `L2GenericEnergyManagementSystem.__init__` declares its ports, feeds and channels from the realized
+    /// configuration and the run's parameters alone; [`crate::declaration`] states them.
+    ///
+    /// # Errors
+    /// The refusals of reading a configuration Python's `__init__` refuses.
+    fn declare(config: &Fields, parameters: &SimulationParameters) -> Result<Declaration, Refusal> {
+        crate::declaration::declare(config, parameters)
     }
 }

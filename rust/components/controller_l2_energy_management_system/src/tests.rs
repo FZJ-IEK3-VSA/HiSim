@@ -436,7 +436,8 @@ fn assert_construction(value: &Value, expected: &Expected) {
     assert_eq!(built.simulation_parameters().seconds_per_timestep, expected.seconds_per_timestep, "{}", expected.name);
     assert_eq!(built.wiring.component_name, expected.component_name, "{}", expected.name);
     assert_eq!(names(&built.wiring.inputs), expected.ranked, "{}", expected.name);
-    assert_eq!(built.wiring.component_types, expected.types, "{}", expected.name);
+    let types: Vec<Option<ComponentType>> = expected.types.iter().copied().map(Some).collect();
+    assert_eq!(built.wiring.component_types, types, "{}", expected.name);
     let sources: Vec<Option<&str>> = built.wiring.input_sources.iter().map(Option::as_deref).collect();
     assert_eq!(sources, expected.sources, "{}", expected.name);
     assert_eq!(output_names(&built.wiring.outputs), expected.outputs, "{}", expected.name);

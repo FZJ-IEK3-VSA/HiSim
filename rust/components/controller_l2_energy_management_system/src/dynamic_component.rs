@@ -8,17 +8,18 @@
 //! manager: [`get_dynamic_inputs`] (membership, then the shared summation order), [`get_channel_inputs`] (one of the
 //! class's declared channels) and [`get_all_dynamic_outputs`] (a tag-and-weight search in creation order).
 //!
-//! [`CHANNELS`] is the mirror of `L2GenericEnergyManagementSystem.CHANNELS`: the tag sets the class declares, with
-//! their stable keys. The declaration lives in the component's Python module, but it is the vocabulary of these
-//! grown ports, so its mirror belongs with the lookups that read it. The load types, units, dispatch rules and energy
-//! ports of a channel belong to the wiring layer, which already created the ports; a step's lookup reads tags alone.
+//! [`CHANNELS`] is the mirror of `L2GenericEnergyManagementSystem.CHANNELS`, the single place the ten channels are
+//! stated: their stable keys, tag sets, load types, units and dispatch rules, each through a member of the shared
+//! crate's enums. A step's lookup reads only the tags, while [`crate::declaration`] states all of a channel's fields,
+//! so the wiring layer and the runtime lookup cannot drift from one another.
 
+use hisim_component::channels::DispatchRule;
+use hisim_component::loadtypes::{ComponentType, InandOutputType, LoadTypes, Units};
 use hisim_component::{DynamicInput, DynamicOutput, Handover, InputPort, InputSource, OutputPort, Refusal};
 
-use crate::ports;
+pub use hisim_component::declaration::MONITORED_ONLY_WEIGHT;
 
-/// `DynamicConnectionChannel.MONITORED_ONLY_WEIGHT`: the weight of a feed that is only measured, never ranked.
-pub const MONITORED_ONLY_WEIGHT: i64 = 999;
+use crate::ports;
 
 /// `L2GenericEnergyManagementSystem.PRODUCTION_CHANNEL`.
 pub const PRODUCTION_CHANNEL: &str = "production";
@@ -42,22 +43,24 @@ pub const HEAT_PUMP_OWN_NEED_CHANNEL: &str = "heat_pump_own_need_electricity";
 pub const HOT_WATER_OWN_CHARGE_CHANNEL: &str = "hot_water_own_need_charge";
 
 /// `lt.InandOutputType.ELECTRICITY_TARGET`, the tag of a dispatch output.
-pub const ELECTRICITY_TARGET_TAG: &str = "InandOutputType.ELECTRICITY_TARGET";
+pub const ELECTRICITY_TARGET_TAG: &str = InandOutputType::ElectricityTarget.qualified_name();
 
-const BATTERY_TAG: &str = "ComponentType.BATTERY";
-const HEAT_PUMP_BUILDING_TAG: &str = "ComponentType.HEAT_PUMP_BUILDING";
-const HEAT_PUMP_DHW_TAG: &str = "ComponentType.HEAT_PUMP_DHW";
-const ELECTRICITY_PRODUCTION_TAG: &str = "InandOutputType.ELECTRICITY_PRODUCTION";
-const ELECTRICITY_CONSUMPTION_UNCONTROLLED_TAG: &str = "InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED";
-const ELECTRICITY_CONSUMPTION_EMS_CONTROLLED_TAG: &str = "InandOutputType.ELECTRICITY_CONSUMPTION_EMS_CONTROLLED";
-const MAXIMUM_CHARGING_POWER_TAG: &str = "InandOutputType.MAXIMUM_CHARGING_POWER";
-const MINIMUM_CHARGING_POWER_TAG: &str = "InandOutputType.MINIMUM_CHARGING_POWER";
-const FULL_LOAD_ELECTRICITY_TAG: &str = "InandOutputType.FULL_LOAD_ELECTRICITY";
-const MINIMUM_LOAD_ELECTRICITY_TAG: &str = "InandOutputType.MINIMUM_LOAD_ELECTRICITY";
-const OWN_NEED_ELECTRICITY_TAG: &str = "InandOutputType.OWN_NEED_ELECTRICITY";
-const OWN_NEED_CHARGE_TAG: &str = "InandOutputType.OWN_NEED_CHARGE";
+const BATTERY_TAG: &str = ComponentType::Battery.qualified_name();
+const HEAT_PUMP_BUILDING_TAG: &str = ComponentType::HeatPumpBuilding.qualified_name();
+const HEAT_PUMP_DHW_TAG: &str = ComponentType::HeatPumpDhw.qualified_name();
+const ELECTRICITY_PRODUCTION_TAG: &str = InandOutputType::ElectricityProduction.qualified_name();
+const ELECTRICITY_CONSUMPTION_UNCONTROLLED_TAG: &str =
+    InandOutputType::ElectricityConsumptionUncontrolled.qualified_name();
+const ELECTRICITY_CONSUMPTION_EMS_CONTROLLED_TAG: &str =
+    InandOutputType::ElectricityConsumptionEmsControlled.qualified_name();
+const MAXIMUM_CHARGING_POWER_TAG: &str = InandOutputType::MaximumChargingPower.qualified_name();
+const MINIMUM_CHARGING_POWER_TAG: &str = InandOutputType::MinimumChargingPower.qualified_name();
+const FULL_LOAD_ELECTRICITY_TAG: &str = InandOutputType::FullLoadElectricity.qualified_name();
+const MINIMUM_LOAD_ELECTRICITY_TAG: &str = InandOutputType::MinimumLoadElectricity.qualified_name();
+const OWN_NEED_ELECTRICITY_TAG: &str = InandOutputType::OwnNeedElectricity.qualified_name();
+const OWN_NEED_CHARGE_TAG: &str = InandOutputType::OwnNeedCharge.qualified_name();
 
-/// `DynamicConnectionChannel`: one entry of an aggregator's declared vocabulary, as far as a lookup reads it.
+/// `DynamicConnectionChannel`: one entry of an aggregator's declared vocabulary of flows.
 ///
 /// `get_channel_inputs` looks a channel up by key and searches its tags; the declaration's load type, unit and
 /// dispatch rule were consumed by the wiring layer, which grew the ports the hand-over carries.
@@ -65,27 +68,129 @@ const OWN_NEED_CHARGE_TAG: &str = "InandOutputType.OWN_NEED_CHARGE";
 pub struct Channel {
     /// The stable key, as the component's class attribute spells it.
     pub key: &'static str,
-    /// `tags`, sorted by member name as `get_channel_inputs` passes them to `get_dynamic_inputs`.
+    /// `tags`: a feed must carry every one of them to belong to this channel.
     pub tags: &'static [&'static str],
+    /// The channel's `LoadTypes` member.
+    pub load_type: LoadTypes,
+    /// The channel's `Units` member.
+    pub unit: Units,
+    /// Whether the channel's participants receive a dispatch signal.
+    pub dispatch: DispatchRule,
+    /// The tags a dispatch signal of the channel carries.
+    pub dispatch_tags: &'static [&'static str],
 }
 
-/// `L2GenericEnergyManagementSystem.CHANNELS`: the tag sets of the ten channels the class declares, in its order.
+/// `L2GenericEnergyManagementSystem.CHANNELS`: the ten flows the class declares, in its order.
 ///
 /// The four consumption channels are nested on purpose: an input of a battery also carries the controlled-consumption
 /// tag, so both channels' lookups return it. The runtime queries are subset queries, not the most-specific matching
-/// the wiring layer does, and this order matters nowhere but in the refusal messages that name the keys.
+/// the wiring layer does, and the tags' order matters nowhere but in a declaration, which sorts them by name.
 pub const CHANNELS: &[Channel] = &[
-    Channel { key: PRODUCTION_CHANNEL, tags: &[ELECTRICITY_PRODUCTION_TAG] },
-    Channel { key: CONSUMPTION_UNCONTROLLED_CHANNEL, tags: &[ELECTRICITY_CONSUMPTION_UNCONTROLLED_TAG] },
-    Channel { key: CONSUMPTION_CONTROLLED_CHANNEL, tags: &[ELECTRICITY_CONSUMPTION_EMS_CONTROLLED_TAG] },
-    Channel { key: STORAGE_CHANNEL, tags: &[BATTERY_TAG, ELECTRICITY_CONSUMPTION_EMS_CONTROLLED_TAG] },
-    Channel { key: STORAGE_MAXIMUM_CHARGING_POWER_CHANNEL, tags: &[BATTERY_TAG, MAXIMUM_CHARGING_POWER_TAG] },
-    Channel { key: STORAGE_MINIMUM_CHARGING_POWER_CHANNEL, tags: &[BATTERY_TAG, MINIMUM_CHARGING_POWER_TAG] },
-    Channel { key: HEAT_PUMP_FULL_LOAD_CHANNEL, tags: &[HEAT_PUMP_BUILDING_TAG, FULL_LOAD_ELECTRICITY_TAG] },
-    Channel { key: HEAT_PUMP_MINIMUM_LOAD_CHANNEL, tags: &[HEAT_PUMP_BUILDING_TAG, MINIMUM_LOAD_ELECTRICITY_TAG] },
-    Channel { key: HEAT_PUMP_OWN_NEED_CHANNEL, tags: &[HEAT_PUMP_BUILDING_TAG, OWN_NEED_ELECTRICITY_TAG] },
-    Channel { key: HOT_WATER_OWN_CHARGE_CHANNEL, tags: &[HEAT_PUMP_DHW_TAG, OWN_NEED_CHARGE_TAG] },
+    Channel {
+        key: PRODUCTION_CHANNEL,
+        tags: &[ELECTRICITY_PRODUCTION_TAG],
+        load_type: LoadTypes::Electricity,
+        unit: Units::Watt,
+        dispatch: DispatchRule::Forbidden,
+        dispatch_tags: &[],
+    },
+    Channel {
+        key: CONSUMPTION_UNCONTROLLED_CHANNEL,
+        tags: &[ELECTRICITY_CONSUMPTION_UNCONTROLLED_TAG],
+        load_type: LoadTypes::Electricity,
+        unit: Units::Watt,
+        dispatch: DispatchRule::Forbidden,
+        dispatch_tags: &[],
+    },
+    Channel {
+        key: CONSUMPTION_CONTROLLED_CHANNEL,
+        tags: &[ELECTRICITY_CONSUMPTION_EMS_CONTROLLED_TAG],
+        load_type: LoadTypes::Electricity,
+        unit: Units::Watt,
+        dispatch: DispatchRule::Required,
+        dispatch_tags: &[ELECTRICITY_TARGET_TAG],
+    },
+    Channel {
+        key: STORAGE_CHANNEL,
+        tags: &[BATTERY_TAG, ELECTRICITY_CONSUMPTION_EMS_CONTROLLED_TAG],
+        load_type: LoadTypes::Electricity,
+        unit: Units::Watt,
+        dispatch: DispatchRule::Required,
+        dispatch_tags: &[ELECTRICITY_TARGET_TAG],
+    },
+    Channel {
+        key: STORAGE_MAXIMUM_CHARGING_POWER_CHANNEL,
+        tags: &[BATTERY_TAG, MAXIMUM_CHARGING_POWER_TAG],
+        load_type: LoadTypes::Electricity,
+        unit: Units::Watt,
+        dispatch: DispatchRule::Forbidden,
+        dispatch_tags: &[],
+    },
+    Channel {
+        key: STORAGE_MINIMUM_CHARGING_POWER_CHANNEL,
+        tags: &[BATTERY_TAG, MINIMUM_CHARGING_POWER_TAG],
+        load_type: LoadTypes::Electricity,
+        unit: Units::Watt,
+        dispatch: DispatchRule::Forbidden,
+        dispatch_tags: &[],
+    },
+    Channel {
+        key: HEAT_PUMP_FULL_LOAD_CHANNEL,
+        tags: &[HEAT_PUMP_BUILDING_TAG, FULL_LOAD_ELECTRICITY_TAG],
+        load_type: LoadTypes::Electricity,
+        unit: Units::Watt,
+        dispatch: DispatchRule::Forbidden,
+        dispatch_tags: &[],
+    },
+    Channel {
+        key: HEAT_PUMP_MINIMUM_LOAD_CHANNEL,
+        tags: &[HEAT_PUMP_BUILDING_TAG, MINIMUM_LOAD_ELECTRICITY_TAG],
+        load_type: LoadTypes::Electricity,
+        unit: Units::Watt,
+        dispatch: DispatchRule::Forbidden,
+        dispatch_tags: &[],
+    },
+    Channel {
+        key: HEAT_PUMP_OWN_NEED_CHANNEL,
+        tags: &[HEAT_PUMP_BUILDING_TAG, OWN_NEED_ELECTRICITY_TAG],
+        load_type: LoadTypes::Electricity,
+        unit: Units::Watt,
+        dispatch: DispatchRule::Forbidden,
+        dispatch_tags: &[],
+    },
+    Channel {
+        key: HOT_WATER_OWN_CHARGE_CHANNEL,
+        tags: &[HEAT_PUMP_DHW_TAG, OWN_NEED_CHARGE_TAG],
+        load_type: LoadTypes::Any,
+        unit: Units::Binary,
+        dispatch: DispatchRule::Forbidden,
+        dispatch_tags: &[],
+    },
 ];
+
+/// `sorted(tag_name(tag) for tag in channel.tags)`, as `channel_entry` writes a channel's tags.
+pub fn channel_tag_names(channel: &Channel) -> Vec<String> {
+    sorted_qualified_names(channel.tags)
+}
+
+/// `sorted(tag_name(tag) for tag in channel.dispatch_tags)`, as `channel_entry` writes them.
+pub fn dispatch_tag_names(channel: &Channel) -> Vec<String> {
+    sorted_qualified_names(channel.dispatch_tags)
+}
+
+/// A declaration sorts a channel's tag names by their full qualified spelling.
+fn sorted_qualified_names(tags: &[&'static str]) -> Vec<String> {
+    let mut names: Vec<String> = tags.iter().map(|tag| (*tag).to_string()).collect();
+    names.sort();
+    names
+}
+
+/// `sorted(channel.tags, key=lambda tag: tag.name)`: the tags a runtime channel lookup passes, by member name.
+fn runtime_tags(channel: &Channel) -> Vec<&'static str> {
+    let mut tags = channel.tags.to_vec();
+    tags.sort_by_key(|tag| tag.rsplit_once('.').map_or(*tag, |(_, member)| member));
+    tags
+}
 
 /// `DynamicConnectionInput` together with the `ComponentInput` it created, bound to its position.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -221,7 +326,7 @@ fn summation_sort_key<'a>(wired: &WiredPorts<'a>, element: &DynamicInputPort<'a>
 /// # Errors
 /// A `ChannelDeclarationError` refusal if the class declares no channel of that key.
 pub fn get_channel_inputs<'a>(wired: &WiredPorts<'a>, key: &str) -> Result<Vec<DynamicInputPort<'a>>, Refusal> {
-    Ok(get_dynamic_inputs(wired, get_channel(key)?.tags))
+    Ok(get_dynamic_inputs(wired, &runtime_tags(get_channel(key)?)))
 }
 
 /// `DynamicComponent.get_all_dynamic_outputs`: every grown output of one weight carrying all of the tags, in
@@ -248,9 +353,13 @@ mod tests {
     /// Build a hand-over of two controlled inputs and two production feeds, all wired by hand.
     fn wired_value() -> Value {
         let input = |name: &str, source: &str, field: &str, weight: i64, tags: &[&str]| {
-            json!({"field_name": name, "load_type": "ELECTRICITY", "unit": "WATT", "source_object_name": source,
-                   "source_field_name": field,
+            json!({"field_name": name, "load_type": LoadTypes::Electricity.name(), "unit": Units::Watt.name(),
+                   "source_object_name": source, "source_field_name": field,
                    "weight": weight, "tags": tags})
+        };
+        let port = |name: &str| {
+            json!({"load_type": LoadTypes::Electricity.name(), "unit": Units::Watt.name(), "source_object_name": name,
+                   "source_field_name": "Power", "energy_port": null})
         };
         json!({
             "twin": "ems", "class": "C", "component_name": "EMS", "config_class": "CC",
@@ -258,29 +367,24 @@ mod tests {
             "input_names": ["A", "B", "PV2", "PV1"], "connected_inputs": [true, true, true, true],
             "output_names": ["T1", "T2"],
             "dynamic_inputs": [
-                input("A", "ZComponent", "Power", 2, &["ComponentType.BATTERY", ELECTRICITY_CONSUMPTION_EMS_CONTROLLED_TAG]),
+                input("A", "ZComponent", "Power", 2, &[BATTERY_TAG, ELECTRICITY_CONSUMPTION_EMS_CONTROLLED_TAG]),
                 input("B", "AComponent", "Power", 1, &[ELECTRICITY_CONSUMPTION_EMS_CONTROLLED_TAG]),
                 input("PV2", "ZPV", "ElectricityOutput", 999, &[ELECTRICITY_PRODUCTION_TAG]),
                 input("PV1", "APV", "ElectricityOutput", 999, &[ELECTRICITY_PRODUCTION_TAG])
             ],
             "dynamic_outputs": [
-                {"field_name": "T1", "load_type": "ELECTRICITY", "unit": "WATT", "weight": 1,
-                 "tags": [ELECTRICITY_TARGET_TAG], "source_component_class": null, "name_prefix": null,
-                 "grown_by_a_default_connection": false},
-                {"field_name": "T2", "load_type": "ELECTRICITY", "unit": "WATT", "weight": 2,
-                 "tags": [BATTERY_TAG, ELECTRICITY_TARGET_TAG], "source_component_class": null,
+                {"field_name": "T1", "load_type": LoadTypes::Electricity.name(), "unit": Units::Watt.name(),
+                 "weight": 1, "tags": [ELECTRICITY_TARGET_TAG], "source_component_class": null,
+                 "name_prefix": null, "grown_by_a_default_connection": false},
+                {"field_name": "T2", "load_type": LoadTypes::Electricity.name(), "unit": Units::Watt.name(),
+                 "weight": 2, "tags": [BATTERY_TAG, ELECTRICITY_TARGET_TAG], "source_component_class": null,
                  "name_prefix": null, "grown_by_a_default_connection": false}
             ],
-            "input_sources": [
-                {"source_object_name": "ZComponent", "source_field_name": "Power", "load_type": "ELECTRICITY",
-                 "unit": "WATT", "energy_port": null},
-                {"source_object_name": "AComponent", "source_field_name": "Power", "load_type": "ELECTRICITY",
-                 "unit": "WATT", "energy_port": null},
-                {"source_object_name": "ZPV", "source_field_name": "ElectricityOutput", "load_type": "ELECTRICITY",
-                 "unit": "WATT", "energy_port": null},
-                {"source_object_name": "APV", "source_field_name": "ElectricityOutput", "load_type": "ELECTRICITY",
-                 "unit": "WATT", "energy_port": null}
-            ],
+            "input_sources": [port("ZComponent"), port("AComponent"),
+                {"source_object_name": "ZPV", "source_field_name": "ElectricityOutput",
+                 "load_type": LoadTypes::Electricity.name(), "unit": Units::Watt.name(), "energy_port": null},
+                {"source_object_name": "APV", "source_field_name": "ElectricityOutput",
+                 "load_type": LoadTypes::Electricity.name(), "unit": Units::Watt.name(), "energy_port": null}],
             "simulation_parameters": {
                 "start_date": "2021-01-01T00:00:00", "end_date": "2021-01-02T00:00:00",
                 "seconds_per_timestep": 900, "year": 2021, "timesteps": 96, "country": "DE",

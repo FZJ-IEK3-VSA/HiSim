@@ -103,7 +103,7 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig(ConfigBase):
     #: part-load threshold ends the buffer at 42.5 °C. Why: a hot-water charge has the heat pump to itself for up to
     #: the hot-water controller's maximum priority time, and the house lives on the buffer meanwhile; a buffer near the
     #: curve falls below it at once, and the emitters deliver less from the colder water
-    #: (hisim-component-physics-4g9.84). Cooling (``mode`` 2), the energy manager's raise and the hot-water charge
+    #: (hisim-component-physics-4g9.128). Cooling (``mode`` 2), the energy manager's raise and the hot-water charge
     #: are not moved. 0 keeps the band around the curve, as before; a negative or non-finite value is refused. The
     #: default stays 0 K, the owner's decision of 2026-12-01: on household_heatpump_building_sizer the hot-water charge
     #: never cooled the room (largest drop per charge 0.06 K at 60 s and 900 s), while each kelvin of offset cost about

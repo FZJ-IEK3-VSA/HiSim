@@ -780,6 +780,104 @@ def test_a_fired_circuit_books_the_heat_its_pump_s_water_carries_and_the_fuel_fo
     assert firing.fuel_power_in_watt == pytest.approx(expected_fuel_power_in_watt, rel=1e-12, abs=1e-9)
 
 
+class WholeStepControllerPass:
+    """One unforced pass of a modulating 2-20 kW boiler controller at 60 s whose every input is a fake output."""
+
+    @staticmethod
+    def outputs(*, buffer_charge_offset_in_kelvin: float, values: Dict[str, float]) -> Dict[str, float]:
+        """Run one pass of a controller with the given charge offset, its inputs set from ``values`` by field name.
+
+        Args:
+            buffer_charge_offset_in_kelvin: The configuration's charge offset of the buffer above the heating curve.
+            values: The value of every input, by field name; an input left out reads 0.
+
+        Returns:
+            Every output of the controller by field name.
+        """
+        from hisim import component as cp  # pylint: disable=import-outside-toplevel  # keeps the test module light
+        from tests import functions_for_testing as fft  # pylint: disable=import-outside-toplevel  # as above
+
+        config = GenericBoilerControllerConfig.preset_modulating("BoilerController").resolve(
+            SizingContext(maximal_thermal_power_in_watt=20000, minimal_thermal_power_in_watt=2000)
+        )
+        config.with_domestic_hot_water_preparation = True
+        config.buffer_charge_offset_above_heating_curve_in_kelvin = buffer_charge_offset_in_kelvin
+        controller = GenericBoilerController(SimulationParameters.one_day_only(2021, 60), config, DisplayConfig())
+        fakes = []
+        for component_input in controller.inputs:
+            fake = cp.ComponentOutput(
+                "Fake", component_input.field_name, lt.LoadTypes.ANY, lt.Units.ANY, component_id=ComponentID("Fake")
+            )
+            component_input.source_output = fake
+            fakes.append(fake)
+        fft.add_global_index_of_components([*fakes, controller])
+        stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*fakes, controller]))
+        for fake in fakes:
+            stsv.values[fake.global_index] = values.get(fake.field_name, 0.0)
+        controller.i_simulate(50, stsv, False)
+        return {output.field_name: stsv.values[output.global_index] for output in controller.outputs}
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("buffer_charge_offset_in_kelvin", "expected_lift_in_kelvin", "expected_control_signal"),
+    [
+        (0.0, 3.0, 0.6),  # 3 K below the 45 °C curve: 3 / 5 of the way to full power
+        (5.0, 8.0, 1.0),  # 8 K below the 50 °C set temperature, beyond the 5 K of full power
+    ],
+)
+def test_the_controller_lifts_and_modulates_the_buffer_against_the_curve_plus_its_charge_offset(
+    buffer_charge_offset_in_kelvin: float, expected_lift_in_kelvin: float, expected_control_signal: float
+) -> None:
+    """At 60 s a buffer at 42 °C under a 45 °C curve is lifted to the curve plus the offset, and modulated against it."""
+    outputs = WholeStepControllerPass.outputs(
+        buffer_charge_offset_in_kelvin=buffer_charge_offset_in_kelvin,
+        values={
+            GenericBoilerController.WaterTemperatureInputFromDHWStorage: 60.0,
+            GenericBoilerController.WaterTemperatureInputFromWaterStorage: 42.0,
+            GenericBoilerController.SpaceHeatingSupplyTemperatureSetInCelsius: 45.0,
+            GenericBoilerController.HeatingSeason: 1.0,
+        },
+    )
+    assert outputs[GenericBoilerController.OperatingMode] == HeatingMode.SPACE_HEATING.value
+    assert outputs[GenericBoilerController.TemperatureDelta] == pytest.approx(expected_lift_in_kelvin)
+    assert outputs[GenericBoilerController.ControlSignalToGenericBoiler] == pytest.approx(expected_control_signal)
+    assert outputs[GenericBoilerController.TargetTemperatureShInCelsius] == 45.0 + buffer_charge_offset_in_kelvin
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(("buffer_charge_offset_in_kelvin", "expected_mode"), [(0.0, HeatingMode.OFF), (5.0, HeatingMode.SPACE_HEATING)])
+def test_space_heating_asks_for_heat_below_the_curve_plus_the_offset_plus_the_hysteresis(
+    buffer_charge_offset_in_kelvin: float, expected_mode: HeatingMode
+) -> None:
+    """A buffer at 57 °C under a 45 °C curve and the 10 K hysteresis: off without an offset, heating with 5 K.
+
+    The space-heating request moves with the set temperature, from below 55 °C to below 60 °C, so the band above the
+    set temperature in which space heating keeps the boiler stays 10 K wide.
+    """
+    outputs = WholeStepControllerPass.outputs(
+        buffer_charge_offset_in_kelvin=buffer_charge_offset_in_kelvin,
+        values={
+            GenericBoilerController.WaterTemperatureInputFromDHWStorage: 60.0,
+            GenericBoilerController.WaterTemperatureInputFromWaterStorage: 57.0,
+            GenericBoilerController.SpaceHeatingSupplyTemperatureSetInCelsius: 45.0,
+            GenericBoilerController.HeatingSeason: 1.0,
+        },
+    )
+    assert outputs[GenericBoilerController.OperatingMode] == expected_mode.value
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("offset_in_kelvin", [-1.0, float("nan"), float("inf")])
+def test_a_negative_or_non_finite_buffer_charge_offset_is_refused(offset_in_kelvin: float) -> None:
+    """A negative offset would charge the buffer below the curve; NaN and infinity are no offset at all."""
+    with pytest.raises(ValueError, match="buffer_charge_offset_above_heating_curve_in_kelvin"):
+        GenericBoilerControllerConfig(
+            component_id=ComponentID(name="BoilerController"),
+            buffer_charge_offset_above_heating_curve_in_kelvin=offset_in_kelvin,
+        )
+
+
 @pytest.mark.base
 def test_the_controller_states_its_hot_water_set_temperature() -> None:
     """A controller that published another set temperature than it charges to would cap the boiler elsewhere.

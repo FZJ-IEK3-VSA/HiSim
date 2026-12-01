@@ -12,11 +12,14 @@
 //! One module per Python module the component uses:
 //!
 //! - [`simple_water_storage`]: `hisim/components/simple_water_storage.py`, the configuration, the construction, the
-//!   component's step, its base class's surroundings and calculation helpers, its state dataclass and
-//!   `StartOfStepNodeStep`;
-//! - [`loadtypes`]: `hisim/loadtypes.py`, the `InstallationLocation` that picks the surroundings and the loss's
-//!   destination;
-//! - [`ports`]: the component's inputs and outputs, bound once from the hand-over;
+//!   component's step, its base class's surroundings and calculation helpers, its state dataclass, its own
+//!   `PositionHotWaterStorageInSystemSetup` enum and `StartOfStepNodeStep`;
+//! - [`declaration`]: `SimpleHotWaterStorage.__init__` and the parts of `SimpleWaterStorage` it calls, stated from
+//!   the realized configuration and the run's simulation parameters alone;
+//! - [`ports`]: the component's inputs and outputs, bound once from the hand-over, whose Python field names are also
+//!   the constants the declaration names;
+//! - `hisim/loadtypes.py`: the shared `hisim_component::loadtypes` mirror, generated from the Python, names
+//!   `InstallationLocation`, every load type, unit and energy-port member, and the tags a declaration writes;
 //! - `hisim/hydronics.py`: the shared crate `hisim-hydronics` (`hisim_hydronics::engine`), which holds
 //!   `MixedNode.step`, `MixedNode.check_constants`, `circuit_power_w`, `UnitConversion.JOULES_PER_WATT_HOUR` and
 //!   `Water`'s specific heat and density. `hisim/components/configuration.py`'s `PhysicsConfig` serves the same
@@ -28,7 +31,7 @@
 //! `heat_exchanger_is_present` and `runs_part_load()` select one of the three steps, and
 //! `position_hot_water_storage_in_system` decides whether the four generator inputs exist.
 
-pub mod loadtypes;
+pub mod declaration;
 pub mod ports;
 pub mod simple_water_storage;
 

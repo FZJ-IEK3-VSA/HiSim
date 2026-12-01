@@ -19,23 +19,17 @@
 //! Every expression keeps Python's order of operations, in the constructor as in the step: floating point is not
 //! associative, and a different derivation of a constant shows in every output of the run.
 
+use hisim_component::loadtypes::InstallationLocation;
 use hisim_component::numbers::{fsum, py_float_repr};
 use hisim_component::state::StateField;
 use hisim_component::{
-    Component, Fields, Handover, InputPort, Memento, Outputs, Refusal, StateRecord, StateValue, Step, WireEnum,
-    WireEnumMember,
+    Component, Declaration, Fields, Handover, InputPort, Memento, Outputs, Refusal, SimulationParameters, StateRecord,
+    StateValue, Step,
 };
 use hisim_hydronics::engine as hydronics;
 
-use crate::loadtypes::InstallationLocation;
 use crate::ports::{EndOfStepWithoutCircuitOutputs, GeneratorInputs, StorageInputs, StorageOutputs};
 use crate::NUMBER_OF_CIRCUITS;
-
-/// `PositionHotWaterStorageInSystemSetup.PARALLEL_TO_HEAT_SOURCE`: the buffer has four generator inputs.
-pub const PARALLEL_TO_HEAT_SOURCE: &str = "PARALLEL_TO_HEAT_SOURCE";
-
-/// `PositionHotWaterStorageInSystemSetup.SERIES_TO_HEAT_SOURCE`: the buffer has no generator inputs.
-pub const SERIES_TO_HEAT_SOURCE: &str = "SERIES_TO_HEAT_SOURCE";
 
 /// `start_of_step_node_step`'s default `heat_drawn_w`, in W: this buffer draws heat through circuits only.
 pub const HEAT_DRAWN_IN_WATT: f64 = 0.0;
@@ -82,31 +76,15 @@ hisim_component::state_record! {
     }
 }
 
-/// `PositionHotWaterStorageInSystemSetup`: whether the buffer stands parallel to or in series with its heat source.
-///
-/// Every member carries its own name as its value, so a realized configuration's wire spelling is the member's name.
-/// Only the parallel position declares the four generator inputs and checks the secondary charging circuit's wiring.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PositionHotWaterStorageInSystemSetup {
-    /// `PARALLEL_TO_HEAT_SOURCE`: the buffer has four generator inputs.
-    ParallelToHeatSource,
-    /// `SERIES_TO_HEAT_SOURCE`: the buffer has no generator inputs.
-    SeriesToHeatSource,
-}
-
-impl WireEnum for PositionHotWaterStorageInSystemSetup {
-    const PYTHON_NAME: &'static str = "PositionHotWaterStorageInSystemSetup";
-    const MEMBERS: &'static [Self] = &[Self::ParallelToHeatSource, Self::SeriesToHeatSource];
-
-    fn wire_member(self) -> WireEnumMember<Self> {
-        match self {
-            Self::ParallelToHeatSource => {
-                WireEnumMember::new(PARALLEL_TO_HEAT_SOURCE, PARALLEL_TO_HEAT_SOURCE, &[PARALLEL_TO_HEAT_SOURCE], self)
-            }
-            Self::SeriesToHeatSource => {
-                WireEnumMember::new(SERIES_TO_HEAT_SOURCE, SERIES_TO_HEAT_SOURCE, &[SERIES_TO_HEAT_SOURCE], self)
-            }
-        }
+hisim_component::python_enum! {
+    /// `PositionHotWaterStorageInSystemSetup`: whether the buffer stands parallel to or in series with its heat source.
+    ///
+    /// Every member carries its own name as its value, so a realized configuration's wire spelling is the member's
+    /// name. Only the parallel position declares the four generator inputs and checks the secondary charging
+    /// circuit's wiring.
+    pub enum PositionHotWaterStorageInSystemSetup = "PositionHotWaterStorageInSystemSetup" {
+        ParallelToHeatSource = ("PARALLEL_TO_HEAT_SOURCE", "PARALLEL_TO_HEAT_SOURCE", ["PARALLEL_TO_HEAT_SOURCE"]),
+        SeriesToHeatSource = ("SERIES_TO_HEAT_SOURCE", "SERIES_TO_HEAT_SOURCE", ["SERIES_TO_HEAT_SOURCE"]),
     }
 }
 
@@ -116,6 +94,12 @@ impl PositionHotWaterStorageInSystemSetup {
         matches!(self, Self::ParallelToHeatSource)
     }
 }
+
+/// `SimpleHotWaterStorageConfig.volume_heating_water_storage_in_liter`: a sizable field `build()` reads.
+pub(crate) const VOLUME_FIELD: &str = "volume_heating_water_storage_in_liter";
+
+/// `SimpleHotWaterStorageConfig.installation_location`: a sizable field `__init__` reads.
+pub(crate) const LOCATION_FIELD: &str = "installation_location";
 
 /// `SimpleHotWaterStorageConfig`: the realized fields `SimpleHotWaterStorage.__init__` and `build()` read.
 ///
@@ -151,8 +135,8 @@ impl SimpleHotWaterStorageConfig {
             heat_exchanger_is_present: fields.bool("heat_exchanger_is_present")?,
             position_hot_water_storage_in_system: fields
                 .wire_enum::<PositionHotWaterStorageInSystemSetup>("position_hot_water_storage_in_system")?,
-            volume_heating_water_storage_in_liter: fields.f64_or_nan("volume_heating_water_storage_in_liter")?,
-            installation_location: fields.wire_enum::<InstallationLocation>("installation_location")?,
+            volume_heating_water_storage_in_liter: fields.f64_or_nan(VOLUME_FIELD)?,
+            installation_location: fields.wire_enum::<InstallationLocation>(LOCATION_FIELD)?,
         })
     }
 }
@@ -218,6 +202,37 @@ fn build(config: &SimpleHotWaterStorageConfig, seconds_per_timestep: f64) -> Res
         factor_for_water_input_portion,
         heat_exchanger_is_present,
     })
+}
+
+/// The derived constants and refusals of `SimpleHotWaterStorage.__init__` before it declares a port.
+///
+/// `Component::declare` runs the same checks as `from_handover`, so a configuration Python's constructor refuses
+/// cannot declare a system. `build()` refuses a negative step for a buffer without a heat exchanger; with one, the
+/// mixed-node safety check and hydronics' check of the node's constants follow it.
+///
+/// # Errors
+/// A `ValueError` for a step the mixing factors cannot take, a `MixedNodeStepTooLongError` for coarse steps the
+/// buffer would iterate as a mixed node, or one of hydronics' refusals of the node's constants.
+pub(crate) fn constructor_checks(
+    config: &SimpleHotWaterStorageConfig,
+    parameters: &SimulationParameters,
+    component_name: &str,
+) -> Result<StorageConstants, Refusal> {
+    let seconds_per_timestep = parameters.seconds_per_timestep as f64;
+    let constants = build(config, seconds_per_timestep)?;
+    if constants.heat_exchanger_is_present {
+        check_mixed_node_step_is_safe(&MixedNodeStepRequest {
+            buffer_name: component_name,
+            seconds_per_timestep,
+            part_load_above_seconds: parameters.part_load_above_seconds,
+        })?;
+        hydronics::check_constants(
+            constants.heat_loss_coefficient_in_watt_per_kelvin,
+            seconds_per_timestep,
+            constants.heat_capacity_in_joule_per_kelvin,
+        )?;
+    }
+    Ok(constants)
 }
 
 /// `SimpleWaterStorage.calculate_surface_area_of_storage`: the surface of a cylinder four radii high, in m².
@@ -630,21 +645,8 @@ impl Component for HotWaterStorageTwin {
         // its ports; `i_prepare_simulation` checks the secondary circuit once the component has been wired.
         let config = SimpleHotWaterStorageConfig::from_fields(&handover.config)?;
         let parameters = handover.parameters()?;
-        let seconds_per_timestep = parameters.seconds_per_timestep as f64;
-        let constants = build(&config, seconds_per_timestep)?;
+        let constants = constructor_checks(&config, parameters, &handover.component_name)?;
         let runs_start_of_step_node = parameters.runs_part_load();
-        if constants.heat_exchanger_is_present {
-            check_mixed_node_step_is_safe(&MixedNodeStepRequest {
-                buffer_name: &handover.component_name,
-                seconds_per_timestep,
-                part_load_above_seconds: parameters.part_load_above_seconds,
-            })?;
-            hydronics::check_constants(
-                constants.heat_loss_coefficient_in_watt_per_kelvin,
-                seconds_per_timestep,
-                constants.heat_capacity_in_joule_per_kelvin,
-            )?;
-        }
         let parallel = config.position_hot_water_storage_in_system.is_parallel();
         let inputs = StorageInputs::bind(handover)?;
         let generator_inputs = parallel.then(|| GeneratorInputs::bind(handover)).transpose()?;
@@ -720,6 +722,15 @@ impl Component for HotWaterStorageTwin {
         }
         self.state.set(path, value)?;
         Ok(())
+    }
+
+    /// `SimpleHotWaterStorage.__init__`'s declaration, from the realized configuration and the run's parameters alone.
+    ///
+    /// # Errors
+    /// The refusals of Python's `__init__`: an unresolved sized field, an unknown configuration spelling or a
+    /// missing field, a step the mixing factors cannot take, and the mixed-node and hydronics checks.
+    fn declare(config: &Fields, parameters: &SimulationParameters) -> Result<Declaration, Refusal> {
+        crate::declaration::declare(config, parameters)
     }
 }
 
@@ -1307,7 +1318,8 @@ mod tests {
 
     /// Make the hand-over describe a buffer in series with its heat source: six inputs, no generator inputs.
     fn make_series(value: &mut Value) {
-        value["config"]["position_hot_water_storage_in_system"] = json!(SERIES_TO_HEAT_SOURCE);
+        value["config"]["position_hot_water_storage_in_system"] =
+            json!(PositionHotWaterStorageInSystemSetup::SeriesToHeatSource.name());
         value["input_names"] = json!([
             "WaterTemperatureFromHeatDistribution",
             "WaterMassFlowRateFromHeatDistributionSystem",

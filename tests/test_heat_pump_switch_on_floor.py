@@ -128,6 +128,12 @@ def test_the_buffer_charge_offset_moves_the_band_around_the_curve_plus_the_offse
     assert component.heating_switch_temperatures_in_celsius(14.0, OFFSET, OFFSET, 0.0) == pytest.approx((21.0, 26.0))
 
 
+def test_the_heat_pump_keeps_its_band_around_the_curve_by_default() -> None:
+    """The owner's decision of 2026-12-01: the heat pump's charge offset stays 0 K unless the configuration says otherwise."""
+    config = MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig.preset_standard("SH")
+    assert config.buffer_charge_offset_above_heating_curve_in_kelvin == 0.0
+
+
 def test_mode_2_cools_around_the_curve_whatever_the_buffer_charge_offset() -> None:
     """The offset moves heating only: idle out of the heating season, water at 41 °C over a 35 °C flow starts cooling."""
     mode = controller(mode=2, buffer_charge_offset_in_kelvin=5.0).conditions_heating_cooling_off(

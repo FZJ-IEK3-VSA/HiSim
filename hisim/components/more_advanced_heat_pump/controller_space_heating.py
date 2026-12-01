@@ -104,7 +104,10 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig(ConfigBase):
     #: the hot-water controller's maximum priority time, and the house lives on the buffer meanwhile; a buffer near the
     #: curve falls below it at once, and the emitters deliver less from the colder water
     #: (hisim-component-physics-4g9.84). Cooling (``mode`` 2), the energy manager's raise and the hot-water charge
-    #: are not moved. 0 keeps the band around the curve, as before; a negative or non-finite value is refused.
+    #: are not moved. 0 keeps the band around the curve, as before; a negative or non-finite value is refused. The
+    #: default stays 0 K, the owner's decision of 2026-12-01: on household_heatpump_building_sizer the hot-water charge
+    #: never cooled the room (largest drop per charge 0.06 K at 60 s and 900 s), while each kelvin of offset cost about
+    #: 2 % of the heat pump's electricity (5 K: +10.9 % a year, space-heating SPF 4.23 to 3.75).
     buffer_charge_offset_above_heating_curve_in_kelvin: float = field(default=0.0, metadata={"unit": Units.KELVIN})
     #: Which emitter the circuit this controller heats into feeds, copied from the emitter
     #: circuit. Sizable: left ``AUTO`` it is the heat distribution controller's own emitter

@@ -10,7 +10,7 @@
    "unit": null
   },
   "heating_system": "FLOORHEATING",
-  "heating_load_of_building_in_watt": 7780.75,
+  "heating_load_of_building_in_watt": 8000.0,
   "cooling_enabled": false
  },
  "seconds_per_timestep": 900,

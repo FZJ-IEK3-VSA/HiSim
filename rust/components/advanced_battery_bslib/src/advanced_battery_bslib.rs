@@ -445,17 +445,46 @@ mod tests {
 
     use super::*;
 
-    /// A real whole hand-over of a 900 s generic battery (22.27 kWh, 11 136.14 W) in an unheated space.
+    /// A real whole hand-over of a 900 s generic battery in an unheated space, as Python writes it.
     const EXAMPLE: &str = include_str!("../tests/handover_example.json");
 
-    /// SG1 at 10 kWh and a 5 kW inverter: the bounds of the harness's reference configuration.
+    // The bslib 0.7 database is a fixed external table, shipped as `data/bslib_database.csv`; the harness checks
+    // the crate's copy against the installed bslib. Each cell a test uses names its source on its own line.
+    const SG1_C_IN: f64 = 18.23; // source: data/bslib_database.csv, row SG1, AC2BAT_c_in (W)
+    const SOC_H: f64 = 0.98; // source: data/bslib_database.csv, rows SG1 and S2, SOC_h
+    const S2_E_BAT: f64 = 8.99; // source: data/bslib_database.csv, row S2, E_BAT (kWh)
+    const S2_P_AC2BAT_IN: f64 = 3572.0; // source: data/bslib_database.csv, row S2, P_AC2BAT_in (W)
+    const S2_C_IN: f64 = 35.85; // source: data/bslib_database.csv, row S2, AC2BAT_c_in (W)
+    const S2_P_PERI_AC: f64 = 1.0; // source: data/bslib_database.csv, row S2, P_PERI_AC (W)
+
+    /// Round bounds for the tests: 10 kWh, a 5 kW rated power, a 100 W minimum and a recharge limit of 0.9.
+    /// They are no system's numbers; every expected power below follows from the law alone.
     fn parameters() -> BslibChargingParameters {
         BslibChargingParameters {
             capacity_in_watt_hour: 10000.0,
             rated_charging_power_in_watt: 5000.0,
-            minimum_charging_power_in_watt: 91.15,
-            recharge_threshold_state_of_charge: 0.98,
+            minimum_charging_power_in_watt: 100.0,
+            recharge_threshold_state_of_charge: 0.9,
         }
+    }
+
+    /// The same bounds with a 1 000 W minimum, so a nearly full battery's filling power falls below it.
+    fn high_minimum_parameters() -> BslibChargingParameters {
+        BslibChargingParameters { minimum_charging_power_in_watt: 1000.0, ..parameters() }
+    }
+
+    /// One call of `maximum_charging_power_in_watt` with a positive step length.
+    fn maximum(
+        parameters: &BslibChargingParameters,
+        state_of_charge: f64,
+        recharging_is_blocked: bool,
+        seconds_per_timestep: f64,
+    ) -> f64 {
+        maximum_charging_power_in_watt(
+            parameters,
+            &MaximumChargingPowerRequest { state_of_charge, recharging_is_blocked, seconds_per_timestep },
+        )
+        .expect("a positive step length")
     }
 
     /// The two sizes of a configuration, for the direct refusal tests.
@@ -487,6 +516,14 @@ mod tests {
         twin_from(&edited_text(edits))
     }
 
+    /// The example hand-over with round sizes (10 kWh, 5 kW), so every derived number is readable.
+    fn round_handover() -> (Handover, BatteryTwin) {
+        twin_edited(|value| {
+            value["config"]["custom_battery_capacity_generic_in_kilowatt_hour"] = json!(10.0);
+            value["config"]["custom_pv_inverter_power_generic_in_watt"] = json!(5000.0);
+        })
+    }
+
     /// Build the refusal of a changed hand-over's configuration.
     fn error_edited(edits: impl FnOnce(&mut Value)) -> Refusal {
         let handover = Handover::parse(&edited_text(edits)).expect("a readable hand-over");
@@ -506,38 +543,33 @@ mod tests {
         outputs.values()[index].expect("the step sets it")
     }
 
-    /// `maximum_charging_power_in_watt`: the rated bound, the filling bound, the minimum's floor, the two charging
-    /// limits, a NaN state of charge and the refusal of a non-positive step length.
+    /// A published maximum above the rated power, above what fills the cells in one step, or below the converter's
+    /// minimum would make the energy manager offer a power bslib refuses. A NaN start state must keep the rated
+    /// bound (it fails every comparison and Python's `min` keeps its first argument), and a step length that is not
+    /// positive must raise Python's `ValueError`.
     #[test]
     fn maximum_charging_power_in_watt_follows_all_its_branches() {
-        let cases: &[(f64, bool, f64, f64)] = &[
-            (0.5, false, 900.0, 5000.0),
-            (0.999, false, 900.0, 0.0),
-            (1.0, false, 900.0, 0.0),
-            (0.99, true, 900.0, 0.0),
-            (0.99, false, 900.0, 400.00000000000034),
-            (0.98, true, 900.0, 0.0),
-            (0.5, false, 60.0, 5000.0),
-            (f64::NAN, false, 900.0, 5000.0),
-        ];
-        for (state_of_charge, recharging_is_blocked, seconds_per_timestep, expected) in cases {
-            let got = maximum_charging_power_in_watt(
-                &parameters(),
-                &MaximumChargingPowerRequest {
-                    state_of_charge: *state_of_charge,
-                    recharging_is_blocked: *recharging_is_blocked,
-                    seconds_per_timestep: *seconds_per_timestep,
-                },
-            )
-            .expect("a positive step length");
-            assert_eq!(got, *expected, "at SOC {state_of_charge}, blocked {recharging_is_blocked}");
-        }
-        for (seconds_per_timestep, expected) in [
-            (0.0, "The step length must be positive, got 0 s."),
-            (-60.0, "The step length must be positive, got -60 s."),
-        ] {
+        let bounds = parameters();
+        // 10 000 Wh at SOC 0.5 leaves 5 000 Wh, which fills in 900 s at 20 000 W: the 5 000 W rated power binds.
+        assert_eq!(maximum(&bounds, 0.5, false, 900.0), 5000.0);
+        // SOC 15/16 leaves 10 000/16 = 625 Wh, which fills in 900 s at 625 × 4 = 2 500 W: the filling power binds.
+        assert_eq!(maximum(&bounds, 0.9375, false, 900.0), 2500.0);
+        // The same 625 Wh fills in 60 s at 37 500 W, so the rated power binds again.
+        assert_eq!(maximum(&bounds, 0.9375, false, 60.0), 5000.0);
+        // SOC 63/64 leaves 10 000/64 = 156.25 Wh, which fills at 625 W; below the 1 000 W minimum that is 0 W.
+        assert_eq!(maximum(&high_minimum_parameters(), 0.984375, false, 900.0), 0.0);
+        // At or above the charging limit of 1, or 0.9 while blocked, the battery takes nothing. The blocked
+        // branch is the difference between 2 500 W and 0 W at one and the same SOC of 15/16.
+        assert_eq!(maximum(&bounds, 1.0, false, 900.0), 0.0);
+        assert_eq!(maximum(&bounds, f64::INFINITY, false, 900.0), 0.0);
+        assert_eq!(maximum(&bounds, 0.9, true, 900.0), 0.0);
+        assert_eq!(maximum(&bounds, 0.9375, true, 900.0), 0.0);
+        assert_eq!(maximum(&bounds, 0.9375, false, 900.0), 2500.0);
+        // A NaN SOC fails `>=`, `1 - NaN` is NaN, and `min(5000, NaN)` keeps 5000: the rated power is published.
+        assert_eq!(maximum(&bounds, f64::NAN, false, 900.0), 5000.0);
+        for seconds_per_timestep in [0.0, -0.0, -60.0, f64::NEG_INFINITY] {
             let error = maximum_charging_power_in_watt(
-                &parameters(),
+                &bounds,
                 &MaximumChargingPowerRequest {
                     state_of_charge: 0.5,
                     recharging_is_blocked: false,
@@ -545,95 +577,118 @@ mod tests {
                 },
             )
             .expect_err("a non-positive step length");
-            assert_eq!(error.class_name, "ValueError");
-            assert_eq!(error.message, expected);
+            assert_eq!(error.class_name, "ValueError", "{error}");
+            assert!(error.message.contains("The step length must be positive"), "{error}");
         }
     }
 
-    /// The two losses are differences of bslib's numbers, with the stored Wh converted to W in Python's order.
+    /// Losses that are not the differences of the three published numbers would break the step's energy balance:
+    /// the AC power is the stored increase in W plus the inverter's and the cells' loss.
     #[test]
     fn losses_in_watt_are_the_differences_of_the_three_published_numbers() {
+        // One-hour step with 1 000 W AC, 950 W DC and 930 Wh stored: 1 000 − 950 = 50 W at the inverter,
+        // 950 − 930 Wh/1 h = 20 W at the cells.
+        let charge = losses_in_watt(&LossesRequest {
+            ac_power_in_watt: 1000.0,
+            dc_power_in_watt: 950.0,
+            stored_energy_increase_in_watt_hour: 930.0,
+            seconds_per_timestep: 3600.0,
+        });
+        assert_eq!(charge, (50.0, 20.0));
+        assert_eq!(1000.0, 930.0 * SECONDS_PER_HOUR / 3600.0 + charge.0 + charge.1);
+        // Discharging: −1 000 W AC, −1 060 W DC and −1 080 Wh stored give 60 W and 20 W of losses.
+        let discharge = losses_in_watt(&LossesRequest {
+            ac_power_in_watt: -1000.0,
+            dc_power_in_watt: -1060.0,
+            stored_energy_increase_in_watt_hour: -1080.0,
+            seconds_per_timestep: 3600.0,
+        });
+        assert_eq!(discharge, (60.0, 20.0));
+        assert_eq!(-1000.0, -1080.0 * SECONDS_PER_HOUR / 3600.0 + discharge.0 + discharge.1);
+        // A 900 s step turns 250 Wh into 250 × 3600 / 900 = 1 000 W: 1 200 W AC, 1 100 W DC loses 100 W twice.
         assert_eq!(
             losses_in_watt(&LossesRequest {
-                ac_power_in_watt: 1000.0,
-                dc_power_in_watt: 950.0,
-                stored_energy_increase_in_watt_hour: 930.0,
-                seconds_per_timestep: 3600.0,
+                ac_power_in_watt: 1200.0,
+                dc_power_in_watt: 1100.0,
+                stored_energy_increase_in_watt_hour: 250.0,
+                seconds_per_timestep: 900.0,
             }),
-            (50.0, 20.0)
-        );
-        assert_eq!(
-            losses_in_watt(&LossesRequest {
-                ac_power_in_watt: -1000.0,
-                dc_power_in_watt: -1060.0,
-                stored_energy_increase_in_watt_hour: -1080.0,
-                seconds_per_timestep: 3600.0,
-            }),
-            (60.0, 20.0)
+            (100.0, 100.0)
         );
     }
 
-    /// The losses go to one of two fixed outputs; the other is Python's float `0.0`.
+    /// Losses sent to the wrong output, or to both, would double the heat in the building or lose it from the
+    /// balance: only the heated zone's output carries them, and the pair always sums to the losses.
     #[test]
     fn released_heat_in_watt_follows_the_location() {
-        assert_eq!(released_heat_in_watt(InstallationLocation::HeatedZone, 80.0), (80.0, 0.0));
-        assert_eq!(released_heat_in_watt(InstallationLocation::UnheatedSpace, 80.0), (0.0, 80.0));
-        assert_eq!(released_heat_in_watt(InstallationLocation::Outdoors, 80.0), (0.0, 80.0));
+        for (location, expected) in [
+            (InstallationLocation::HeatedZone, (80.0, 0.0)),
+            (InstallationLocation::UnheatedSpace, (0.0, 80.0)),
+            (InstallationLocation::Outdoors, (0.0, 80.0)),
+        ] {
+            let (in_zone, out_of_house) = released_heat_in_watt(location, 80.0);
+            assert_eq!((in_zone, out_of_house), expected, "{location:?}");
+            assert_eq!(in_zone + out_of_house, 80.0);
+            assert_eq!(in_zone > 0.0, location.releases_into_heated_zone());
+        }
     }
 
-    /// The example's whole hand-over builds the fleet's generic model, charging bounds, location and initial state
-    /// as Python's `Battery.__init__` does. Values computed with `python -c` on `Battery` and `ACBatMod`.
+    /// A generic battery sized with the wrong configured number would publish charging limits the energy manager
+    /// acts on but bslib refuses. From a 10 kWh / 5 kW hand-over: capacity 10 000 Wh, rated power 5 000 W,
+    /// minimum power the row's `AC2BAT_c_in` times the inverter power in kW, threshold the row's `SOC_h`.
     #[test]
-    fn the_fleet_configuration_builds_the_derived_model_and_bounds() {
-        let (handover, twin) = twin_from(EXAMPLE);
-        assert_eq!(twin.seconds_per_timestep, 900.0);
-        assert_eq!(handover.parameters().expect("whole hand-over").year, 2021);
-        assert_eq!(
-            twin.charging_parameters,
-            BslibChargingParameters {
-                capacity_in_watt_hour: 22270.0,
-                rated_charging_power_in_watt: 11136.14,
-                minimum_charging_power_in_watt: 203.0118322,
-                recharge_threshold_state_of_charge: 0.98,
-            }
-        );
+    fn a_generic_handover_derives_its_bounds_from_the_configured_sizes() {
+        let (handover, twin) = round_handover();
+        assert_eq!(twin.seconds_per_timestep, 900.0); // source: tests/handover_example.json, simulation_parameters
+        assert_eq!(handover.parameters().expect("whole hand-over").year, 2021); // source: tests/handover_example.json
+        assert_eq!(twin.charging_parameters.capacity_in_watt_hour, 10.0 * 1000.0);
+        assert_eq!(twin.charging_parameters.rated_charging_power_in_watt, 5000.0);
+        assert_eq!(twin.charging_parameters.minimum_charging_power_in_watt, SG1_C_IN * (5000.0 / 1000.0));
+        assert_eq!(twin.charging_parameters.recharge_threshold_state_of_charge, SOC_H);
+        assert_eq!(twin.ac_coupled_battery_object.parameters.e_bat, 10.0 * 1000.0);
+        assert_eq!(twin.ac_coupled_battery_object.parameters.p_ac2bat_in, 5000.0);
+        assert_eq!(twin.ac_coupled_battery_object.parameters.p_ac2bat_min, SG1_C_IN * (5000.0 / 1000.0));
         assert!(twin.ac_coupled_battery_object.generic);
         assert!(!twin.ac_coupled_battery_object.threshold);
-        assert_eq!(twin.ac_coupled_battery_object.parameters.p_ac2bat_min, 203.0118322);
         assert_eq!(twin.installation_location, InstallationLocation::UnheatedSpace);
-        assert_eq!(twin.state.current, BatteryState { state_of_charge: 0.5, recharging_is_blocked: false });
+        assert_eq!(
+            twin.state.current,
+            BatteryState { state_of_charge: INITIAL_STATE_OF_CHARGE, recharging_is_blocked: false }
+        );
         assert_eq!(twin.state.saved, twin.state.current);
         assert!(twin.negative_soa_warning);
     }
 
-    /// Siemens' `S2` ignores the two custom sizes and takes its model from its database row; the step length comes
-    /// from the run's simulation parameters, not the hand-over's own step-length field. Values from Python.
+    /// A non-generic system that took the configured sizes, or a step length read from the hand-over's own field
+    /// instead of the run's simulation parameters, would compute with the wrong battery and the wrong step.
     #[test]
-    fn a_siemens_configuration_builds_the_derived_model_and_bounds() {
+    fn a_siemens_handover_ignores_the_configured_sizes_and_reads_the_run_parameters() {
         let (_, twin) = twin_edited(|value| {
             value["config"]["system_id"] = json!("S2");
             value["config"]["installation_location"] = json!("HEATED_ZONE");
+            value["config"]["custom_battery_capacity_generic_in_kilowatt_hour"] = json!(10.0);
+            value["config"]["custom_pv_inverter_power_generic_in_watt"] = json!(5000.0);
             value["simulation_parameters"]["seconds_per_timestep"] = json!(60);
             value["seconds_per_timestep"] = json!(900);
         });
+        // The run's 60 s step wins over the hand-over's own 900 s field.
         assert_eq!(twin.seconds_per_timestep, 60.0);
-        assert_eq!(
-            twin.charging_parameters,
-            BslibChargingParameters {
-                capacity_in_watt_hour: 8990.0,
-                rated_charging_power_in_watt: 3572.0,
-                minimum_charging_power_in_watt: 35.85,
-                recharge_threshold_state_of_charge: 0.98,
-            }
-        );
+        // S2's own 8.99 kWh is 8 990 Wh, its rated charging power 3 572 W and its minimum the curve's 35.85 W
+        // with no generic scaling, whatever the configured 10 kWh / 5 kW say.
+        assert_eq!(twin.charging_parameters.capacity_in_watt_hour, S2_E_BAT * 1000.0);
+        assert_eq!(twin.charging_parameters.rated_charging_power_in_watt, S2_P_AC2BAT_IN);
+        assert_eq!(twin.charging_parameters.minimum_charging_power_in_watt, S2_C_IN);
+        assert_eq!(twin.charging_parameters.recharge_threshold_state_of_charge, SOC_H);
         assert!(!twin.ac_coupled_battery_object.generic);
-        assert_eq!(twin.ac_coupled_battery_object.parameters.p_peri_ac, 1.0);
+        assert_eq!(twin.ac_coupled_battery_object.parameters.e_bat, S2_E_BAT * 1000.0);
+        assert_eq!(twin.ac_coupled_battery_object.parameters.p_peri_ac, S2_P_PERI_AC);
         assert_eq!(twin.installation_location, InstallationLocation::HeatedZone);
         assert_eq!(twin.state.current.state_of_charge, INITIAL_STATE_OF_CHARGE);
     }
 
-    /// `refuse_an_impossible_size`: a zero, negative, NaN or infinite capacity or inverter power is refused with
-    /// Python's `ValueError` and the name of the first field that is wrong.
+    /// `refuse_an_impossible_size`: a size that is not a finite number above 0 would divide by zero, idle the
+    /// battery or reverse a charge. Every such size must be refused with Python's class, the first bad field and
+    /// the part of the message a caller reads; a valid pair must come back unchanged.
     #[test]
     fn impossible_sizes_are_refused_with_value_error() {
         for (capacity, inverter_power, field) in [
@@ -650,13 +705,21 @@ mod tests {
         ] {
             let error =
                 refuse_an_impossible_size(&config(capacity, inverter_power), "Battery").expect_err("a bad size");
-            assert_eq!(error.class_name, "ValueError");
+            assert_eq!(error.class_name, "ValueError", "{error}");
             assert!(error.message.contains(field), "{error}");
+            assert!(error.message.contains("must be a finite number above 0"), "{error}");
+            assert!(error.message.contains("Battery:"), "{error}");
         }
+        // A NaN is spelled Python's way in the message, so a caller sees which value was refused.
+        let nan = refuse_an_impossible_size(&config(f64::NAN, 5000.0), "Battery").expect_err("a NaN size");
+        assert!(nan.message.contains("got nan kWh"), "{nan}");
+        let inf = refuse_an_impossible_size(&config(10.0, f64::INFINITY), "Battery").expect_err("an infinite size");
+        assert!(inf.message.contains("got inf W"), "{inf}");
         assert_eq!(refuse_an_impossible_size(&config(10.0, 5000.0), "Battery").expect("a valid size"), (10.0, 5000.0));
     }
 
-    /// A whole component needs the run's parameters; that is part of its interface, not a prepared internal.
+    /// A whole component needs the run's parameters; a hand-over without them must be refused at construction,
+    /// not silently built with a default step length.
     #[test]
     fn a_handover_without_simulation_parameters_is_refused() {
         let refusal = error_edited(|value| {
@@ -666,8 +729,8 @@ mod tests {
         assert!(refusal.message.contains("simulation_parameters"), "{refusal}");
     }
 
-    /// `load_parameters` refuses an unknown system, and `of_battery` refuses every database row whose charging
-    /// bounds are NaN, wrapped with its system id and Python's `ValueError`.
+    /// An unknown system id, or a database row whose charging bounds are NaN, must fail at construction with
+    /// Python's `ValueError`: an unknown one with bslib's own message, an incomplete one wrapped with its system id.
     #[test]
     fn unknown_and_incomplete_bslib_systems_are_refused() {
         let unknown = error_edited(|value| value["config"]["system_id"] = json!("NO_SUCH_SYSTEM"));
@@ -675,14 +738,15 @@ mod tests {
         assert_eq!(unknown.message, "Parameters for model NO_SUCH_SYSTEM could not be found in database.");
         for system_id in ["S3", "S4", "S5", "INV1", "INV2"] {
             let error = error_edited(|value| value["config"]["system_id"] = json!(system_id));
-            assert_eq!(error.class_name, "ValueError", "{system_id}");
+            assert_eq!(error.class_name, "ValueError", "{system_id}: {error}");
             assert!(error.message.contains(system_id), "{error}");
             assert!(error.message.contains("cannot be simulated as an AC-coupled battery"), "{error}");
+            assert!(error.message.contains("must be a finite number of at least 0"), "{error}");
         }
     }
 
-    /// `BslibChargingParameters.__post_init__` refuses a non-finite or negative value of every field and a
-    /// recharge threshold above 1, all as Python's `ValueError`.
+    /// `BslibChargingParameters.__post_init__` must refuse a non-finite or negative value of every field and a
+    /// recharge threshold above 1, all as Python's `ValueError` naming the field a caller can correct.
     #[test]
     fn every_post_init_refusal_is_a_value_error() {
         for (field, value) in [
@@ -710,8 +774,9 @@ mod tests {
                 bounds.recharge_threshold_state_of_charge = value;
             }
             let error = bounds.checked().expect_err("a bad bound");
-            assert_eq!(error.class_name, "ValueError");
+            assert_eq!(error.class_name, "ValueError", "{error}");
             assert!(error.message.contains(field), "{error}");
+            assert!(error.message.contains("must be a finite number of at least 0"), "{error}");
         }
         let mut high = parameters();
         high.recharge_threshold_state_of_charge = 1.5;
@@ -719,9 +784,19 @@ mod tests {
         assert_eq!(error.class_name, "ValueError");
         assert!(error.message.contains("at most 1"), "{error}");
         assert!(parameters().checked().is_ok());
+        // Zero is allowed by "at least 0", so only a negative or non-finite bound is refused.
+        assert!(BslibChargingParameters {
+            capacity_in_watt_hour: 0.0,
+            rated_charging_power_in_watt: 0.0,
+            minimum_charging_power_in_watt: 0.0,
+            recharge_threshold_state_of_charge: 0.0,
+        }
+        .checked()
+        .is_ok());
     }
 
-    /// The state snapshot uses Python's dotted paths and kinds, including the flag outside the state record.
+    /// A snapshot with a wrong dotted path or a wrong state kind would restore a run onto the wrong field. The
+    /// two state records are float and bool as Python's dataclass declares, and the warning flag is a bool too.
     #[test]
     fn get_state_names_every_path_with_python_kinds() {
         let (_, twin) = twin_from(EXAMPLE);
@@ -734,22 +809,30 @@ mod tests {
         assert_eq!(state[4], (NEGATIVE_SOA_WARNING_PATH.to_string(), StateValue::Bool(true)));
     }
 
-    /// bslib's `p_bs_norm` is a snapshot path only after a conversion; the twin reports and restores it.
+    /// bslib creates `p_bs_norm` on the first conversion only; the snapshot must then hold its normalized AC
+    /// power (the AC power divided by the rated charging power) under Python's dotted path, restore a float to it
+    /// and refuse a bool with Python's class.
     #[test]
     fn the_bslib_p_bs_norm_path_appears_after_a_conversion() {
-        let (handover, mut twin) = twin_from(EXAMPLE);
+        let (handover, mut twin) = round_handover();
         assert!(twin.get_state().iter().all(|(path, _)| path != P_BS_NORM_PATH));
-        let outputs = simulate(&mut twin, &handover, 4000.0);
-        assert!(output(&handover, &outputs, "AcBatteryPowerUsed") > 0.0);
+        // 2 500 W is above the 91.15 W minimum and below the 5 000 W rating, so it passes unchanged:
+        // p_bs_norm = 2 500 / 5 000 = 0.5.
+        let outputs = simulate(&mut twin, &handover, 2500.0);
+        assert_eq!(output(&handover, &outputs, "AcBatteryPowerUsed"), 2500.0);
+        assert_eq!(twin.ac_coupled_battery_object.p_bs_norm, Some(0.5));
         let state = twin.get_state();
         assert_eq!(state.len(), 6);
-        assert_eq!(state[5], (P_BS_NORM_PATH.to_string(), StateValue::Float(0.359190886608825)));
+        assert_eq!(state[5], (P_BS_NORM_PATH.to_string(), StateValue::Float(0.5)));
         twin.set_state(P_BS_NORM_PATH, &StateValue::Float(0.25)).expect("a float");
         assert_eq!(twin.ac_coupled_battery_object.p_bs_norm, Some(0.25));
-        assert!(twin.set_state(P_BS_NORM_PATH, &StateValue::Bool(true)).is_err());
+        let error = twin.set_state(P_BS_NORM_PATH, &StateValue::Bool(true)).expect_err("a bool");
+        assert_eq!(error.class_name, "ValueError");
+        assert!(error.message.contains(P_BS_NORM_PATH), "{error}");
     }
 
-    /// `set_state` accepts the flag and both state records, and a restore does not bring the flag back.
+    /// The once-only warning flag lives outside the state record, so a save/restore of a step's state must not
+    /// bring it back; a value of the wrong kind must be refused with Python's class and the path a caller reads.
     #[test]
     fn the_once_only_warning_flag_is_outside_the_saved_state() {
         let (_, mut twin) = twin_from(EXAMPLE);
@@ -764,16 +847,20 @@ mod tests {
         assert_eq!(twin.state.current.state_of_charge, 0.25);
         // An unknown path is ignored, and a value of the wrong kind is refused.
         assert!(twin.set_state("unknown.path", &StateValue::Float(1.0)).is_ok());
-        assert!(twin.set_state(NEGATIVE_SOA_WARNING_PATH, &StateValue::Float(1.0)).is_err());
+        let error = twin.set_state(NEGATIVE_SOA_WARNING_PATH, &StateValue::Float(1.0)).expect_err("a float");
+        assert_eq!(error.class_name, "ValueError");
+        assert!(error.message.contains(NEGATIVE_SOA_WARNING_PATH), "{error}");
     }
 
-    /// A step that takes the state of charge below 0 clears the once-only warning flag, which no restore resets.
+    /// A step whose cells end below empty must clear the once-only warning flag; a restore of the state must not
+    /// set it again. bslib caps a draw at 90 % of the cells' content but then adds the converter's loss at the
+    /// cells, so a nearly empty battery ends below 0: at SOC 0.005 the fleet's 22.27 kWh hold 111.35 Wh, the cap
+    /// is 111.35 × 3600 / 900 × 0.9 = 400.86 W, and the loss makes the cells give more than they hold.
     #[test]
     fn a_negative_state_of_charge_clears_the_warning_flag_outside_the_state() {
         let (handover, mut twin) = twin_from(EXAMPLE);
-        // Recorded from Python on this hand-over: a draw just above the minimum leaves the cells below empty.
-        twin.set_state("state.state_of_charge", &StateValue::Float(0.0028507254305812865)).expect("a float");
-        let outputs = simulate(&mut twin, &handover, -452.29511678633736);
+        twin.set_state("state.state_of_charge", &StateValue::Float(0.005)).expect("a float");
+        let outputs = simulate(&mut twin, &handover, -1000.0);
         assert!(output(&handover, &outputs, "StateOfCharge") < 0.0);
         assert_eq!(twin.get_state()[4], (NEGATIVE_SOA_WARNING_PATH.to_string(), StateValue::Bool(false)));
         twin.save_state();
@@ -783,7 +870,9 @@ mod tests {
         assert_eq!(twin.get_state()[4], (NEGATIVE_SOA_WARNING_PATH.to_string(), StateValue::Bool(true)));
     }
 
-    /// Every output is set in every step; a step is a pure function of the saved state and this pass's set point.
+    /// Every output must be set in every step, the published flows must close the balance, and a step must be a
+    /// pure function of the saved state and this pass's set point: a pass that leaves a value behind would make a
+    /// repeated timestep depend on the pass that came before it.
     #[test]
     fn the_step_sets_twelve_outputs_and_repeats_from_the_saved_state() {
         let (handover, mut twin) = twin_from(EXAMPLE);
@@ -791,7 +880,16 @@ mod tests {
         twin.restore_state();
         let first = simulate(&mut twin, &handover, 4000.0);
         assert_eq!(first.values().iter().filter(|value| value.is_some()).count(), 12);
-        assert!(output(&handover, &first, "AcBatteryPowerUsed") > 0.0);
+        let ac = output(&handover, &first, "AcBatteryPowerUsed");
+        assert!(ac > 0.0);
+        let stored = output(&handover, &first, "StoredEnergyIncreaseInWattHour");
+        let inverter = output(&handover, &first, "InverterLossInWatt");
+        let cell = output(&handover, &first, "CellLossInWatt");
+        assert!((ac - (stored * SECONDS_PER_HOUR / 900.0 + inverter + cell)).abs() < 1e-9, "the balance closes");
+        assert_eq!(output(&handover, &first, "ChargingPower") + output(&handover, &first, "DischargingPower"), ac);
+        // The example's battery stands in an unheated space, so the losses leave the house.
+        assert_eq!(output(&handover, &first, "HeatToHeatedZoneInWatt"), 0.0);
+        assert_eq!(output(&handover, &first, "HeatLossInWatt"), inverter + cell);
         twin.restore_state();
         let _other = simulate(&mut twin, &handover, -4000.0);
         twin.restore_state();
@@ -801,19 +899,21 @@ mod tests {
         }
     }
 
-    /// The two hysteresis values are separate: bslib's own flag decides `get_battery_state`, the state field
-    /// decides the published maximum. The debug state setter can make them disagree on a whole component.
+    /// Reading bslib's own flag for the published maximum, or the component's state field for the charging
+    /// branch, would charge a battery the energy manager was told cannot charge. The two are separate: a debug
+    /// state setter can make them disagree on a whole component, and the step must follow each one where Python does.
     #[test]
     fn bslibs_flag_and_the_component_state_are_separate() {
-        let (handover, mut normal) = twin_from(EXAMPLE);
-        let (_, mut blocked) = twin_from(EXAMPLE);
+        let (handover, mut normal) = round_handover();
+        let (_, mut blocked) = round_handover();
         blocked.set_state("state.state_of_charge", &StateValue::Float(0.99)).expect("a float");
         blocked.set_state("state.recharging_is_blocked", &StateValue::Bool(true)).expect("a bool");
         let normal_outputs = simulate(&mut normal, &handover, 1000.0);
         let blocked_outputs = simulate(&mut blocked, &handover, 1000.0);
-        assert_eq!(output(&handover, &normal_outputs, "MaximumChargingPowerInWatt"), 11136.14);
-        // The component's blocked state publishes 0 W, while bslib's own unset flag still lets it charge.
+        // Half charged, the 5 kW rating binds; at 0.99 the blocked state is above the row's 0.98 threshold.
+        assert_eq!(output(&handover, &normal_outputs, "MaximumChargingPowerInWatt"), 5000.0);
         assert_eq!(output(&handover, &blocked_outputs, "MaximumChargingPowerInWatt"), 0.0);
+        // bslib's own unset flag still lets the blocked component charge.
         assert!(output(&handover, &blocked_outputs, "AcBatteryPowerUsed") > 0.0);
         assert!(!blocked.ac_coupled_battery_object.threshold);
         assert!(!blocked.state.current.recharging_is_blocked);

@@ -316,7 +316,10 @@ fn compute_mean_max_min_values(values: Vec<f64>) -> PyResult<(f64, f64, f64)> {
 /// `KpiHelperClass.compute_total_energy_from_power_timeseries`: the energy in kWh of a power series in W.
 #[pyfunction]
 fn compute_total_energy_from_power_timeseries(values: Vec<f64>, time_resolution_in_seconds: f64) -> f64 {
-    hisim_postprocessing::KpiHelperClass::compute_total_energy_from_power_timeseries(&values, time_resolution_in_seconds)
+    hisim_postprocessing::KpiHelperClass::compute_total_energy_from_power_timeseries(
+        &values,
+        time_resolution_in_seconds,
+    )
 }
 
 /// The Python module's exports: `native_twins`, `Loop`, `plan_of_record`, `run_plan` and the post-processing's

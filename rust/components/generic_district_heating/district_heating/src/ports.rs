@@ -65,19 +65,21 @@ hisim_component::output_ports! {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hisim_component::Handover;
+    use hisim_component::{Handover, Outputs};
 
     /// A recorded whole-component hand-over of this component, with hot-water preparation.
     const EXAMPLE: &str = include_str!("../tests/handover_example.json");
 
-    /// A port bound to another input's position would feed the step another circuit's lift or temperature.
+    /// A port bound to another input's position would feed the step another circuit's lift or temperature; a
+    /// misnamed output would publish a circuit's heat into another channel. Distinct values at every position make
+    /// either mistake visible.
     #[test]
     fn every_port_binds_to_its_name_in_the_handover() {
         let handover = Handover::parse(EXAMPLE).expect("parses");
         let inputs = DistrictHeatingInputs::bind(&handover).expect("binds");
         let hot_water = HotWaterInputs::bind(&handover).expect("binds");
         let outputs = DistrictHeatingOutputs::bind(&handover).expect("binds");
-        let mut values = vec![0.0; handover.input_names.len()];
+        let values: Vec<f64> = (0..handover.input_names.len()).map(|position| 10.0 + position as f64).collect();
         for (port, name) in [
             (inputs.heating_mode, "HeatingMode"),
             (inputs.delta_temperature_for_dhw, "DeltaTemperatureNeededForDHW"),
@@ -90,15 +92,31 @@ mod tests {
         ] {
             assert_eq!(port.name, name);
             let index = handover.input_names.iter().position(|candidate| candidate == name).expect("declared");
-            values[index] = 2.5;
-            assert_eq!(port.value(&values), 2.5, "{name}");
+            assert_eq!(port.value(&values), 10.0 + index as f64, "{name}");
         }
-        assert_eq!(outputs.water_mass_flow_sh_output.name, "WaterOutputShMassFlowRate");
-        assert_eq!(outputs.district_heat_drawn.name, "DistrictHeatDrawn");
-        assert_eq!(outputs.thermal_output_energy_dhw.name, "ThermalOutputDhwEnergy");
+        let mut written = Outputs::new(handover.output_names.len());
+        for (port, name) in [
+            (outputs.water_mass_flow_sh_output, "WaterOutputShMassFlowRate"),
+            (outputs.water_output_temperature_sh, "WaterOutputShTemperature"),
+            (outputs.thermal_output_power_sh, "ThermalOutputShPower"),
+            (outputs.thermal_output_energy_sh, "ThermalOutputShEnergy"),
+            (outputs.water_mass_flow_dhw_output, "WaterOutputDhwMassFlowRate"),
+            (outputs.water_output_temperature_dhw, "WaterOutputDhwTemperature"),
+            (outputs.thermal_output_power_dhw, "ThermalOutputDhwPower"),
+            (outputs.district_heat_drawn, "DistrictHeatDrawn"),
+            (outputs.thermal_output_energy_dhw, "ThermalOutputDhwEnergy"),
+        ] {
+            assert_eq!(port.name, name);
+            let index = handover.output_names.iter().position(|candidate| candidate == name).expect("declared");
+            written.set(port, 10.0 + index as f64);
+        }
+        for (index, value) in written.values().iter().enumerate() {
+            assert_eq!(*value, Some(10.0 + index as f64), "output {index}");
+        }
     }
 
-    /// A required input the hand-over lacks must fail at construction, naming the port.
+    /// A required input the hand-over lacks must fail at construction with Python's class and the port's name, not
+    /// read a plausible default value for the controller's lift.
     #[test]
     fn a_missing_required_input_is_refused() {
         let one_input = serde_json::json!({
@@ -111,5 +129,6 @@ mod tests {
         let error = DistrictHeatingInputs::bind(&handover).expect_err("the four other inputs are missing");
         assert_eq!(error.class_name, "ValueError");
         assert!(error.message.contains("DeltaTemperatureNeededForDHW"), "{error}");
+        assert!(error.message.contains("DistrictHeating"), "{error}");
     }
 }

@@ -201,13 +201,18 @@ impl FixedLiftPump {
 mod tests {
     use super::*;
 
+    /// Water's specific heat, in J/(kg K).
+    const WATER_C: f64 = 4180.0; // source: hisim/hydronics.py, Water.SPECIFIC_HEAT_J_PER_KG_K
+    /// The substation's hot-water design lift, in K.
+    const DESIGN_LIFT_IN_KELVIN: f64 = 100.0; // source: hisim/components/generic_district_heating.py, DistrictHeating.DHW_PUMP_DESIGN_LIFT_IN_KELVIN
+
     /// The substation's pump, built as `DistrictHeating.__init__` builds it.
     fn pump() -> FixedLiftPump {
-        FixedLiftPump::new(100.0, 0.0, f64::INFINITY).expect("the design lift and no bounds")
+        FixedLiftPump::new(DESIGN_LIFT_IN_KELVIN, 0.0, f64::INFINITY).expect("the design lift and no bounds")
     }
 
     /// Two floats agree bit for bit, or both are NaN.
-    fn assert_same(got: f64, expected: f64, what: &str) {
+    fn assert_same_bits(got: f64, expected: f64, what: &str) {
         if expected.is_nan() || got.is_nan() {
             assert!(got.is_nan() && expected.is_nan(), "{what}: {got:?} against {expected:?}");
         } else {
@@ -215,62 +220,110 @@ mod tests {
         }
     }
 
-    /// The pump's flow and supply at five operating points, recorded from
-    /// `FixedLiftPump(target_lift_in_kelvin=100.0).operating_point(...)` in Python. A negative heat asks for a
-    /// negative flow and is clamped to the smallest one; a NaN heat keeps its NaN at the nearer bound.
+    /// The pump runs the flow `Q / (c * 100 K)` that carries the heat over its 100 K lift, and supplies the return
+    /// plus that lift. With no heat it still states the lift at zero flow. A pump that multiplied in another order,
+    /// clamped an ordinary flow, or let a positive flow change the lift would break the substation's heat balance.
     #[test]
-    fn fixed_lift_pump_operating_points_match_python() {
-        let cases: &[(f64, f64, f64, f64, bool)] = &[
-            (9123.4, 45.0, 0.021826315789473683, 145.0, false),
-            (15000.0, 50.0, 0.03588516746411483, 150.0, false),
-            (0.0, 52.3, 0.0, 152.3, false),
-            (-100.0, 40.0, 0.0, 40.0, true),
-            (f64::NAN, 40.0, f64::NAN, f64::NAN, true),
-        ];
-        for (heat, return_c, flow, supply, clamped) in cases {
-            let point = pump().operating_point(*heat, *return_c).expect("a finite lift");
-            assert_same(point.mass_flow_in_kg_per_second, *flow, "flow");
-            assert_same(point.supply_temperature_in_celsius, *supply, "supply");
-            assert_eq!(point.flow_is_clamped, *clamped, "clamped at {heat} W");
+    fn the_fixed_lift_pump_runs_the_flow_that_carries_the_heat_over_its_lift() {
+        for (heat, return_c, flow) in [(8360.0, 45.0, 0.02), (20900.0, 50.0, 0.05), (0.0, 40.0, 0.0)] {
+            // 8360 / (4180 * 100) = 0.02 kg/s; 20 900 W at the same lift give 0.05 kg/s.
+            let point = pump().operating_point(heat, return_c).expect("a finite lift");
+            assert_same_bits(point.mass_flow_in_kg_per_second, heat / (WATER_C * DESIGN_LIFT_IN_KELVIN), "flow");
+            assert_eq!(point.mass_flow_in_kg_per_second, flow);
+            assert_eq!(point.supply_temperature_in_celsius, return_c + DESIGN_LIFT_IN_KELVIN);
+            assert!(!point.flow_is_clamped, "{heat} W");
         }
     }
 
-    /// `PumpedWater.operating_point_at_nearer_bound` at a lower and an upper bound, recorded from Python: 200 W from
-    /// 40 °C asking for 0.0024 and 0.2 kg/s at bounds of 0.005 and 0.05 kg/s.
+    /// Python divides by `c * dT` in one step: for 70 W that flow is one ULP below `70 / c / dT`. A pump that split
+    /// the division into two would give Python's other bits, which the harness compares live.
+    #[test]
+    fn the_pumps_flow_division_keeps_pythons_operation_order() {
+        let point = pump().operating_point(70.0, 40.0).expect("a finite lift");
+        let one_division = 70.0 / (WATER_C * DESIGN_LIFT_IN_KELVIN);
+        let two_divisions = 70.0 / WATER_C / DESIGN_LIFT_IN_KELVIN;
+        assert_ne!(one_division, two_divisions, "the two orders must give different bits");
+        assert_same_bits(point.mass_flow_in_kg_per_second, one_division, "flow");
+    }
+
+    /// A negative heat asks for a flow below the smallest one, so Python's chained bound comparison takes the
+    /// nearer-bound branch: 0 kg/s, no lift, clamped. A NaN heat fails both comparisons and carries NaN into the
+    /// flow and supply; an infinite heat is an unclamped infinite flow within the infinite upper bound; a subnormal
+    /// heat underflows to zero flow but is still within the bounds. Each is a branch's law, not a recorded number.
+    /// A NaN guard, a saturated infinity or a zero-heat shortcut would take another branch than Python's pump.
+    #[test]
+    fn non_finite_and_boundary_heats_take_the_branch_python_takes() {
+        let negative = pump().operating_point(-100.0, 40.0).expect("a clamped flow");
+        assert_eq!(negative.mass_flow_in_kg_per_second, 0.0);
+        assert_eq!(negative.supply_temperature_in_celsius, 40.0);
+        assert!(negative.flow_is_clamped);
+
+        let nan = pump().operating_point(f64::NAN, 40.0).expect("a clamped NaN flow");
+        assert!(nan.mass_flow_in_kg_per_second.is_nan());
+        assert!(nan.supply_temperature_in_celsius.is_nan());
+        assert!(nan.flow_is_clamped);
+
+        let infinite = pump().operating_point(f64::INFINITY, 40.0).expect("an infinite flow");
+        assert_eq!(infinite.mass_flow_in_kg_per_second, f64::INFINITY);
+        assert_eq!(infinite.supply_temperature_in_celsius, 40.0 + DESIGN_LIFT_IN_KELVIN);
+        assert!(!infinite.flow_is_clamped);
+
+        let subnormal = f64::from_bits(1);
+        assert!(subnormal > 0.0 && subnormal < f64::MIN_POSITIVE, "the test needs a subnormal heat");
+        let tiny = pump().operating_point(subnormal, 40.0).expect("an underflowed flow");
+        assert_eq!(tiny.mass_flow_in_kg_per_second, 0.0);
+        assert_eq!(tiny.supply_temperature_in_celsius, 40.0 + DESIGN_LIFT_IN_KELVIN);
+        assert!(!tiny.flow_is_clamped);
+    }
+
+    /// Python's `min(max(m, m_min), m_max)` runs the bound nearer the asked flow, and the supply is the return plus
+    /// the heat that bound's water carries: 4180 W at 0.1 kg/s from 40 °C is a 10 K rise, at 1 kg/s a 1 K rise. A
+    /// pump that used the asked flow or kept the target lift would overstate the heat it puts into the water.
     #[test]
     fn the_nearer_bound_gives_the_supply_the_heat_carries_at_that_flow() {
-        for (asked, expected_bound, expected_supply) in
-            [(0.0024, 0.005, 49.569377990430624), (0.2, 0.05, 40.95693779904306)]
-        {
+        for (asked, bound, supply) in [(0.05, 0.1, 50.0), (2.0, 1.0, 41.0)] {
             let point = PumpedWater::operating_point_at_nearer_bound(&NearerBoundRequest {
                 mass_flow_in_kg_per_second: asked,
-                heat_power_in_watt: 200.0,
+                heat_power_in_watt: WATER_C,
                 return_temperature_in_celsius: 40.0,
-                minimal_mass_flow_in_kg_per_second: 0.005,
-                maximal_mass_flow_in_kg_per_second: 0.05,
+                minimal_mass_flow_in_kg_per_second: 0.1,
+                maximal_mass_flow_in_kg_per_second: 1.0,
             })
             .expect("a positive bound");
-            assert_same(point.mass_flow_in_kg_per_second, expected_bound, "bound");
-            assert_same(point.supply_temperature_in_celsius, expected_supply, "supply");
+            assert_eq!(point.mass_flow_in_kg_per_second, bound, "asked {asked} kg/s");
+            assert_eq!(point.supply_temperature_in_celsius, supply, "asked {asked} kg/s");
             assert!(point.flow_is_clamped);
         }
+        let no_heat = PumpedWater::operating_point_at_nearer_bound(&NearerBoundRequest {
+            mass_flow_in_kg_per_second: 2.0,
+            heat_power_in_watt: 0.0,
+            return_temperature_in_celsius: 40.0,
+            minimal_mass_flow_in_kg_per_second: 0.1,
+            maximal_mass_flow_in_kg_per_second: 1.0,
+        })
+        .expect("a positive bound");
+        assert_eq!(no_heat.supply_temperature_in_celsius, 40.0);
     }
 
-    /// `__post_init__` and `check_mass_flow_bounds` refuse a lift, a smallest flow and a largest flow with the exact
-    /// messages Python writes, so a bad pump fails when its device is built.
+    /// `__post_init__` and `check_mass_flow_bounds` refuse a lift, a smallest flow and a largest flow with Python's
+    /// class and message, so a bad pump fails when its device is built. A non-finite lift, a signed zero lift and
+    /// NaN bounds take the branches those checks name. Messages are Python's wording.
     #[test]
     fn a_broken_pump_is_refused_with_pythons_message() {
-        let lift = FixedLiftPump::new(0.0, 0.0, f64::INFINITY).expect_err("a zero lift");
-        assert_eq!(lift.class_name, "ValueError");
-        assert_eq!(
-            lift.message,
-            "A FixedLiftPump needs a finite target lift above 0 K, got 0.0: its flow is the heat over c times that lift."
-        );
+        const LIFT_MESSAGE: &str = "A FixedLiftPump needs a finite target lift above 0 K, got {}: its flow is the heat over c times that lift."; // source: hisim/subcomponents/pumps.py, FixedLiftPump.__post_init__
+        for (lift, spelling) in [(0.0, "0.0"), (-0.0, "-0.0"), (f64::NAN, "nan"), (f64::INFINITY, "inf")] {
+            let error =
+                FixedLiftPump::new(lift, 0.0, f64::INFINITY).expect_err("a lift that is not finite and above 0");
+            assert_eq!(error.class_name, "ValueError", "{lift}");
+            assert_eq!(error.message, LIFT_MESSAGE.replace("{}", spelling), "{lift}");
+        }
         let cases: &[(f64, f64, &str)] = &[
             (-0.1, 0.05, "A FixedLiftPump needs a finite smallest flow of at least 0 kg/s, got -0.1."),
+            (f64::NAN, 1.0, "A FixedLiftPump needs a finite smallest flow of at least 0 kg/s, got nan."),
             (0.0, 0.0, "A FixedLiftPump needs a largest flow above 0 kg/s (infinity for none), got 0.0."),
+            (0.0, f64::NAN, "A FixedLiftPump needs a largest flow above 0 kg/s (infinity for none), got nan."),
             (0.1, 0.05, "A FixedLiftPump's smallest flow 0.1 kg/s exceeds its largest flow 0.05 kg/s."),
-        ];
+        ]; // source: hisim/subcomponents/pumps.py, PumpedWater.check_mass_flow_bounds
         for (smallest, largest, message) in cases {
             let error =
                 PumpedWater::check_mass_flow_bounds(*smallest, *largest, "FixedLiftPump").expect_err("invalid bounds");

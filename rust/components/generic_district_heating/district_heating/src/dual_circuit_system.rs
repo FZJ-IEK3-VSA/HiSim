@@ -77,7 +77,9 @@ mod tests {
     /// A recorded whole-component hand-over of this component, with hot-water preparation.
     const EXAMPLE: &str = include_str!("../tests/handover_example.json");
 
-    /// Python's enum accepts every integer value written as a float, and `-0.0`, and refuses the rest with its repr.
+    /// Python's enum accepts every integer value written as a float, and `-0.0`, and refuses the rest with Python's
+    /// class and `repr`; a subnormal or a negative infinity names no member either. A twin that accepted a fraction,
+    /// a NaN or an infinity, or refused `-0.0`, would take another branch than the controller's valve.
     #[test]
     fn heating_mode_accepts_only_the_four_members() {
         assert_eq!(HeatingMode::from_value(0.0).expect("off"), HeatingMode::Off);
@@ -88,29 +90,48 @@ mod tests {
             HeatingMode::from_value(3.0).expect("parallel"),
             HeatingMode::SpaceHeatingAndDomesticHotWaterInParallel
         );
-        for (value, spelling) in [(0.5, "0.5"), (4.0, "4.0"), (-1.0, "-1.0"), (f64::NAN, "nan"), (f64::INFINITY, "inf")]
-        {
+        for (value, spelling) in [
+            (0.5, "0.5"),
+            (4.0, "4.0"),
+            (-1.0, "-1.0"),
+            (f64::NAN, "nan"),
+            (f64::INFINITY, "inf"),
+            (f64::NEG_INFINITY, "-inf"),
+        ] {
             let error = HeatingMode::from_value(value).expect_err("not a member");
             assert_eq!(error.class_name, "ValueError", "{value}");
             assert_eq!(error.message, format!("{spelling} is not a valid HeatingMode"), "{value}");
         }
+        let subnormal = f64::from_bits(1);
+        assert!(subnormal > 0.0 && subnormal < f64::MIN_POSITIVE, "the test needs a subnormal mode");
+        let error = HeatingMode::from_value(subnormal).expect_err("a subnormal is no member");
+        assert_eq!(error.class_name, "ValueError");
+        assert!(error.message.ends_with("is not a valid HeatingMode"), "{error}");
     }
 
-    /// A generator without a tank gets 0 °C; one with a tank reads the step mean at its bound position.
+    /// A generator without a tank gets Python's fixed 0 °C whatever its inputs; one with a tank reads the step mean
+    /// at the position its port was bound to. A twin that read another position, or defaulted the tank's value,
+    /// would charge the hot-water circuit from the wrong return temperature.
     #[test]
     fn the_hot_water_return_is_the_tank_input_or_zero() {
-        assert_eq!(DualCircuitHotWater::return_temperature_in_celsius(&[], None), 0.0);
+        assert_eq!(DualCircuitHotWater::return_temperature_in_celsius(&[], None), 0.0); // source: hisim/components/dual_circuit_system.py, DualCircuitHotWater.RETURN_TEMPERATURE_WITHOUT_TANK_IN_CELSIUS
+        assert_eq!(DualCircuitHotWater::return_temperature_in_celsius(&[50.0, 60.0], None), 0.0);
         let handover = Handover::parse(EXAMPLE).expect("parses");
         let channel = InputPort::bind(&handover, "WaterInputTemperatureDhw").expect("declared");
         let index = handover.input_names.iter().position(|name| name == "WaterInputTemperatureDhw").expect("declared");
-        let mut inputs = vec![0.0; handover.input_names.len()];
-        inputs[index] = 52.3;
-        assert_eq!(DualCircuitHotWater::return_temperature_in_celsius(&inputs, Some(channel)), 52.3);
+        let mut inputs: Vec<f64> = (0..handover.input_names.len()).map(|position| 10.0 + position as f64).collect();
+        inputs[index] = 50.0;
+        assert_eq!(DualCircuitHotWater::return_temperature_in_celsius(&inputs, Some(channel)), 50.0);
+        inputs[index] = 55.0;
+        assert_eq!(DualCircuitHotWater::return_temperature_in_celsius(&inputs, Some(channel)), 55.0);
     }
 
-    /// The two charging modes are hot water alone and hot water beside space heating.
+    /// The charging modes are exactly hot water alone and hot water beside space heating: a valve that also charged
+    /// in off or space-heating mode would draw heat from the network when the controller asked for none.
     #[test]
     fn the_charging_modes_are_the_two_modes_with_hot_water() {
+        assert_eq!(CHARGING_MODES.len(), 2);
+        assert_ne!(CHARGING_MODES[0], CHARGING_MODES[1]);
         assert!(CHARGING_MODES.contains(&HeatingMode::DomesticHotWater));
         assert!(CHARGING_MODES.contains(&HeatingMode::SpaceHeatingAndDomesticHotWaterInParallel));
         assert!(!CHARGING_MODES.contains(&HeatingMode::Off));

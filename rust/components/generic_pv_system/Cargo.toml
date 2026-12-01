@@ -2,7 +2,7 @@
 name = "hisim-pv-system"
 version = "0.1.0"
 edition = "2021"
-description = "HiSim's PV system (PVSystem) as a plain Rust twin of its Python step"
+description = "HiSim's PV system (PVSystem) as a plain Rust whole component that finds its prepared series by key"
 license = "BSD-3-Clause"
 
 [lib]
@@ -10,8 +10,12 @@ name = "hisim_pv_system"
 
 [dependencies]
 hisim-component = { path = "../../component" }
+# The producer's key, the DTO's canonical JSON and the reader of the three prepared series (D19).
+hisim-cache = { path = "../../caching" }
 # float_roundtrip: parse every hand-over float exactly; the feature unifies into hisim-component when this wheel is built alone.
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
+# `hashlib.sha256` of the bundled module and inverter database files.
+sha2 = "0.10"
 
 [lints]
 workspace = true

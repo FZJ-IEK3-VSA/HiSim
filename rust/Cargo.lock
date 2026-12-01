@@ -288,8 +288,10 @@ dependencies = [
 name = "hisim-pv-system"
 version = "0.1.0"
 dependencies = [
+ "hisim-cache",
  "hisim-component",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

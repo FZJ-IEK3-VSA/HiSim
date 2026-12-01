@@ -2,8 +2,9 @@
 //! hand-over's input and output lists once, at construction.
 //!
 //! Fields keep the Python channel attribute names without the `_channel` suffix. The eight weather inputs are wired
-//! to document the dependency on the weather component, but `i_simulate` reads none of them: the twin binds them to
-//! check that the hand-over declares them, and never asks for a value. All seven outputs are set in every step.
+//! to document the dependency on the weather component, but `i_simulate` reads none of them: the component binds
+//! them to check that the hand-over declares them, and never asks for a value. All seven outputs are set in every
+//! step. A whole component's ports come from the same declarations the Python class makes.
 
 hisim_component::input_ports! {
     /// The eight weather inputs `PVSystem.__init__` declares, in its order.

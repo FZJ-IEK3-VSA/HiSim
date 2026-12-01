@@ -1,20 +1,33 @@
-//! HiSim's `PVSystem` as a plain Rust twin of its Python step, in `hisim/components/generic_pv_system/`.
+//! HiSim's `PVSystem` as a plain Rust whole component (D18, D19 and D20 of the engine spec).
 //!
 //! [`PvSystemTwin`] implements [`hisim_component::Component`]; the Python module `hisim_rust_pv_system`
-//! (`rust/components/generic_pv_system/python`) wraps it for mixed mode, and the Rust loop calls it directly. One module per
-//! Python module the step uses, so a change there points at its Rust mirror:
+//! (`rust/components/generic_pv_system/python`) wraps it for mixed mode, and the Rust loop calls it directly. It is
+//! built from the component's interface alone: the realized `PVSystemConfig`, the run's
+//! [`hisim_component::SimulationParameters`], its ports and the one sim repository entry it declares it reads, the
+//! weather's series key digest. Before its first step it resolves the peak power and where the inverter's loss goes,
+//! hashes the two bundled databases, builds the key of the produced series from the producer manifest the build
+//! embedded, finds Python's cache entry by that key in the run's cache directories, in order, and reads the three
+//! ratio columns. A miss is refused, not computed; the producer (`produce_pv_series`, pvlib) stays Python's
+//! (bead 4fhq.63). The component writes and deletes no file.
 //!
-//! - [`pv_system`]: `hisim/components/generic_pv_system/pv_system.py`, `PVSystem.i_simulate` up to the forecast,
-//!   `PVSystem.released_heat_in_watt`, `i_save_state` and `i_restore_state`;
-//! - [`ports`]: the eight weather inputs and the seven outputs of `PVSystem.__init__`, bound once from the hand-over.
+//! One Rust module per Python module it mirrors:
 //!
-//! The configuration, the wiring, the cost and KPI hooks and `i_prepare_simulation` with pvlib stay Python. The
-//! hand-over carries what that preparation resolved: three series of ratios to the array's peak power, one value per
-//! timestep (`pv_system_extra`), the peak power itself (`attributes.peak_power_in_watt`) and where the inverter's
-//! loss goes (`releases_into_heated_zone`). The step reads no input, holds no state and ignores `force_convergence`:
-//! every pass publishes all seven outputs from the timestep alone. A hand-over whose predictive control publishes a
-//! rolling forecast into the simulation repository is refused, since a twin cannot reach that repository.
+//! - [`pv_system`]: `hisim/components/generic_pv_system/pv_system.py`, `__init__`, `i_prepare_simulation` on a cache
+//!   hit, `build_calculation_inputs`, `cache_entry`, `i_simulate`, `released_heat_in_watt`, `i_save_state` and
+//!   `i_restore_state`;
+//! - [`calculation`]: `hisim/components/generic_pv_system/calculation.py`, the databases, `content_hash`,
+//!   `PvSeriesInputs`, `PvSeriesColumn` and `PVLibModuleAndInverterEnum`;
+//! - [`loadtypes`]: `hisim/loadtypes.py`, `InstallationLocation.releases_into_heated_zone`;
+//! - [`caching`]: `hisim/caching/keys.py`, `client.py` and `local.py`, the key, the entry's name and its validation;
+//! - [`ports`]: the eight weather inputs and the seven outputs `PVSystem.__init__` declares, bound once by name.
+//!
+//! The eight weather inputs are wired but no step reads them: the prepared series is keyed by the weather's own digest
+//! and carries everything the step needs. The configuration's sizing, the costs, the KPIs, the reports and the
+//! rolling forecast of a predictive controller stay Python's.
 
+pub mod caching;
+pub mod calculation;
+pub mod loadtypes;
 pub mod ports;
 pub mod pv_system;
 

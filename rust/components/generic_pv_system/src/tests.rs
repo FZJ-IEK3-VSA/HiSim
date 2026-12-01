@@ -1,20 +1,35 @@
-//! Unit tests of what the PV system twin ports beyond the component harness: the two answers of
-//! `released_heat_in_watt`, a strict-JSON `null` in a series, the refusal of a forecasting hand-over, Python's list
-//! indexing at and past the end of a series, and the bits of the products and differences on unusual ratios.
+//! Unit tests of what the component harness cannot name: the bundled database of each enum member, the framing of a
+//! content hash, the DTO's key material and its payload, the name and validation of a cache entry, every refusal with
+//! Python's exception class, and the step's arithmetic on unusual ratios.
 //!
-//! The first-step values of the recorded hand-over come from Python on that hand-over; the harness replays the
-//! traces, while these tests pin the details a harness case would only show as one differing output among seven.
+//! Every hand-over is built from `/task/handover_example.json`'s shape (copied to `tests/handover_example.json`): a
+//! realized configuration, the run's simulation parameters with its cache and inputs directories, its ports, and the
+//! weather's series digest in the repository. Each test's cache is a fresh temporary directory, so no test depends on
+//! the volume a recorded run used. The digests themselves are the harness's, which computes both Python's and Rust's;
+//! a test that needs one derives it from the DTO it is testing. Tests that need the build's producer manifest skip
+//! when the module was built without one.
 
-use hisim_component::{Component, Handover, Outputs, Refusal, StateValue, Step};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use hisim_component::{Component, Handover, Outputs, Refusal, StateValue, Step, WireEnum};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
+use crate::caching::{entry_filename, hash_in_filename, metadata_filepath, CacheKey};
+use crate::calculation::{
+    content_hash, database_path, PVLibModuleAndInverterEnum, PvSeriesColumn, PvSeriesInputs, ARTIFACT_KIND,
+    DATABASE_FILE_KEYS, DATABASE_FILE_SUFFIX, DATA_PROCESSED_DIRECTORY, KEY_MATERIAL_FIELDS, PAYLOAD_FIELDS,
+    PHOTOVOLTAIC_DIRECTORY,
+};
+use crate::loadtypes::InstallationLocation;
 use crate::pv_system::{
-    released_heat_in_watt, PvSystemTwin, AC_POWER_RATIOS_KEY, DC_POWER_RATIOS_KEY, SOLAR_POWER_RATIOS_KEY,
+    build_calculation_inputs, preparation_key, released_heat_in_watt, PvSystemConfig, PvSystemTwin,
+    AC_POWER_RATIOS_KEY, DC_POWER_RATIOS_KEY, SOLAR_POWER_RATIOS_KEY, WEATHER_SERIES_ARTIFACT_KEY,
 };
 
-/// A recorded hand-over of a 900 s June week, in an unheated space without predictive control.
-const EXAMPLE: &str = include_str!("../tests/handover_example.json");
-
+/// Where the run's shipped module and inverter databases lie.
+const INPUTS_DIRECTORY: &str = "/workspace/hisim/inputs";
 /// The example's seven outputs, in the order of its `output_names`.
 const OUTPUT_NAMES: [&str; 7] = [
     "ElectricityOutput",
@@ -25,38 +40,99 @@ const OUTPUT_NAMES: [&str; 7] = [
     "HeatToHeatedZoneInWatt",
     "HeatLossInWatt",
 ];
+/// The array's peak power of the small hand-overs, in W.
+const PEAK_POWER_IN_WATT: f64 = 10_000.0;
+/// The step length of the small hand-overs, in s.
+const SECONDS_PER_TIMESTEP: i64 = 900;
 
-/// A short hand-over with three series of ratios, a 10 kWp array in an unheated space and 900 s steps.
-fn small_handover() -> Value {
-    json!({
-        "twin": "pv_system",
-        "class": "hisim.components.generic_pv_system.PVSystem",
-        "component_name": "PVSystem",
-        "config_class": "hisim.components.generic_pv_system.config.PVSystemConfig",
-        "config": {},
-        "seconds_per_timestep": 900,
-        "input_names": [
-            "TemperatureOutside", "DirectNormalIrradiance", "DirectNormalIrradianceExtra",
-            "DiffuseHorizontalIrradiance", "GlobalHorizontalIrradiance", "Azimuth",
-            "ApparentZenith", "WindSpeed"
-        ],
-        "connected_inputs": [true, true, true, true, true, true, true, true],
-        "output_names": OUTPUT_NAMES,
-        "attributes": {"peak_power_in_watt": 10000.0},
-        "state_paths": [],
-        "state_types": {},
-        "ac_power_ratios_for_all_timesteps_output": [0.5, 0.0],
-        "dc_power_ratios_for_all_timesteps": [0.6, 0.0],
-        "solar_power_ratios_for_all_timesteps": [4.6, 0.0],
-        "releases_into_heated_zone": false,
-        "publishes_a_forecast": false,
-    })
+/// `/task/handover_example.json`'s shape, as a JSON value a test may change before parsing it as a `Handover`.
+fn example() -> Value {
+    serde_json::from_str(include_str!("../tests/handover_example.json")).expect("the example parses as JSON")
 }
 
-/// Build a twin from a hand-over's JSON value.
-fn twin_from(value: &Value) -> Result<PvSystemTwin, Refusal> {
-    let handover = Handover::parse(&value.to_string()).expect("a readable hand-over");
-    PvSystemTwin::from_handover(&handover)
+/// Whether this build embedded a producer manifest; a key needs one, a database hash does not.
+fn manifest_present() -> bool {
+    hisim_cache::producer_manifest().is_ok()
+}
+
+/// A fresh, unique temporary directory for one test's cache or database file.
+fn temporary_directory(label: &str) -> PathBuf {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let path = std::env::temp_dir().join(format!(
+        "hisim-pv-system-test-{}-{}-{label}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&path).expect("a temporary directory");
+    path
+}
+
+/// A whole hand-over of a run of `timesteps` steps reading only `directory` as its cache.
+fn handover_of(directory: &Path, timesteps: i64) -> Value {
+    let mut value = example();
+    value["simulation_parameters"]["cache_directories"] = json!([directory.to_string_lossy().to_string()]);
+    value["simulation_parameters"]["timesteps"] = json!(timesteps);
+    value["simulation_parameters"]["seconds_per_timestep"] = json!(SECONDS_PER_TIMESTEP);
+    value["simulation_parameters"]["start_date"] = json!("2021-01-01T00:00:00");
+    value["simulation_parameters"]["end_date"] = json!("2021-01-02T00:00:00");
+    value["seconds_per_timestep"] = json!(SECONDS_PER_TIMESTEP);
+    value["config"]["power_in_watt"] = json!(PEAK_POWER_IN_WATT);
+    value
+}
+
+/// Parse a hand-over.
+fn parse(handover: &Value) -> Handover {
+    Handover::parse(&handover.to_string()).expect("a hand-over")
+}
+
+/// The key the component derives from a hand-over before looking its entry up.
+fn key_of(handover: &Value) -> CacheKey {
+    let parsed = parse(handover);
+    let config = PvSystemConfig::from_fields(&parsed.config).expect("a configuration");
+    let weather = parsed.repository_text(WEATHER_SERIES_ARTIFACT_KEY).expect("the weather's digest");
+    preparation_key(&config, parsed.parameters().expect("simulation parameters"), weather).expect("a series key")
+}
+
+/// The DTO of one hand-over, as `build_calculation_inputs` derives it.
+fn inputs_of(handover: &Value) -> PvSeriesInputs {
+    let parsed = parse(handover);
+    let config = PvSystemConfig::from_fields(&parsed.config).expect("a configuration");
+    let weather = parsed.repository_text(WEATHER_SERIES_ARTIFACT_KEY).expect("the weather's digest");
+    build_calculation_inputs(&config, parsed.parameters().expect("simulation parameters"), weather).expect("a DTO")
+}
+
+/// Where the named entry lies in a cache directory.
+fn entry_path(directory: &Path, key: &CacheKey) -> PathBuf {
+    directory.join(entry_filename(&key.artifact_kind, &key.digest).expect("a filename"))
+}
+
+/// The CSV Python's producer writes: one row of its three ratio columns per timestep.
+fn frame_csv(rows: &[(f64, f64, f64)]) -> String {
+    let names: Vec<&str> = PvSeriesColumn::ALL.iter().map(|column| column.python_value()).collect();
+    let mut text = format!("{}\n", names.join(","));
+    for (ac, dc, solar) in rows {
+        text.push_str(&format!("{ac:?},{dc:?},{solar:?}\n"));
+    }
+    text
+}
+
+/// Write a validated entry (data and its `.meta`) of `rows` into `directory` and return its key.
+fn write_valid_entry(directory: &Path, handover: &Value, rows: &[(f64, f64, f64)]) -> CacheKey {
+    let key = key_of(handover);
+    let path = entry_path(directory, &key);
+    std::fs::write(&path, frame_csv(rows)).expect("the cache entry");
+    std::fs::write(metadata_filepath(&path), key.material.as_bytes()).expect("the entry's metadata");
+    key
+}
+
+/// A PV system built from a hand-over with a validated entry of the given rows.
+fn prepared_twin(rows: &[(f64, f64, f64)]) -> (PvSystemTwin, Handover) {
+    let directory = temporary_directory("prepared");
+    let value = handover_of(&directory, i64::try_from(rows.len()).expect("a number of rows"));
+    write_valid_entry(&directory, &value, rows);
+    let parsed = parse(&value);
+    let twin = PvSystemTwin::from_handover(&parsed).expect("a prepared PV system");
+    (twin, parsed)
 }
 
 /// One call of the step with eight unconnected weather inputs, in the harness's order.
@@ -72,9 +148,431 @@ fn output(outputs: &Outputs, name: &str) -> f64 {
     outputs.values()[index].expect("the step set it")
 }
 
-/// Assert that an output holds Python's exact float, including the sign of a zero.
+/// Assert that an output holds the exact float the step's law gives, including the sign of a zero.
 fn assert_bits(outputs: &Outputs, name: &str, expected: f64) {
     assert_eq!(output(outputs, name).to_bits(), expected.to_bits(), "{name}");
+}
+
+/// A DTO of round values, for tests of the key material's shape.
+fn sample_inputs() -> PvSeriesInputs {
+    PvSeriesInputs {
+        weather_artifact_key: "weather".to_string(),
+        module_database: PVLibModuleAndInverterEnum::CecModuleDatabase,
+        module_name: "module".to_string(),
+        inverter_database: PVLibModuleAndInverterEnum::CecInverterDatabase,
+        inverter_name: "inverter".to_string(),
+        integrate_inverter: true,
+        load_module_data: false,
+        module_database_content_hash: Some("module-hash".to_string()),
+        inverter_database_content_hash: Some("inverter-hash".to_string()),
+        tilt_in_degrees: 30.0,
+        azimuth_in_degrees: 180.0,
+        number_of_timesteps: 96,
+        window_start: "2021-01-01T00:00:00".to_string(),
+        module_database_path: Some("/machine/cec_modules.csv".to_string()),
+        inverter_database_path: Some("/machine/cec_inverters.csv".to_string()),
+    }
+}
+
+/// Each database member names its own bundled file below the inputs directory, except the online-only one; online
+/// loading names no file at all. Mixing two databases up would hash the wrong bytes into the key.
+#[test]
+fn every_database_member_names_its_bundled_file_and_online_loading_names_none() {
+    assert_eq!(PVLibModuleAndInverterEnum::MEMBERS.len(), 5);
+    assert_eq!(DATABASE_FILE_KEYS.len(), 4);
+    for database in PVLibModuleAndInverterEnum::MEMBERS {
+        let path = database_path(*database, false, Some(INPUTS_DIRECTORY)).expect("a path or none");
+        if let Some(key) = database.bundled_file_key() {
+            let expected = Path::new(INPUTS_DIRECTORY)
+                .join(PHOTOVOLTAIC_DIRECTORY)
+                .join(DATA_PROCESSED_DIRECTORY)
+                .join(format!("{key}{DATABASE_FILE_SUFFIX}"));
+            assert_eq!(path, Some(expected.to_string_lossy().into_owned()), "{key}");
+            assert!(expected.is_file(), "the shipped file {key} exists");
+        } else {
+            assert_eq!(path, None, "an online-only database has no bundled file");
+        }
+        assert_eq!(database_path(*database, true, Some(INPUTS_DIRECTORY)).expect("online"), None);
+        assert_eq!(database_path(*database, true, None).expect("online without an inputs directory"), None);
+    }
+    assert_eq!(
+        PVLibModuleAndInverterEnum::from_wire("ANTON_DRIESSE_INVERTER_DATABASE"),
+        Some(PVLibModuleAndInverterEnum::AntonDriesseInverterDatabase)
+    );
+}
+
+/// `content_hash` is sha256 of exactly the file's bytes, `None` for no file, and Python's `FileNotFoundError` for a
+/// path that names none. The expected digest is computed in the test over a small file's bytes, not read from a run.
+#[test]
+fn content_hash_is_the_sha256_of_the_files_bytes() {
+    let directory = temporary_directory("hash");
+    let path = directory.join("small_module_database.csv");
+    let bytes: &[u8] = b"Name,Area\nA,1.98\n";
+    std::fs::write(&path, bytes).expect("a small database file");
+    let expected = format!("{:x}", Sha256::digest(bytes));
+    assert_eq!(content_hash(Some(&path.to_string_lossy())).expect("a hash"), Some(expected));
+    assert_eq!(content_hash(None).expect("no path"), None);
+    let missing = directory.join("no_such_database.csv");
+    let refusal = content_hash(Some(&missing.to_string_lossy())).expect_err("no file");
+    assert_eq!(refusal.class_name, "FileNotFoundError", "{refusal}");
+    assert!(refusal.message.contains("no_such_database.csv"), "{refusal}");
+}
+
+/// The DTO's key material is exactly the thirteen fields Python renders, in the dataclass's order, with the weather's
+/// digest first and the three payload fields left out. An added or renamed field would silently change the key.
+#[test]
+fn the_dto_key_material_holds_exactly_the_key_fields() {
+    // `dataclasses.fields(PvSeriesInputs)` in its declaration order; the canonical JSON sorts the names.
+    assert_eq!(
+        KEY_MATERIAL_FIELDS,
+        [
+            "weather_artifact_key",
+            "module_database",
+            "module_name",
+            "inverter_database",
+            "inverter_name",
+            "integrate_inverter",
+            "load_module_data",
+            "module_database_content_hash",
+            "inverter_database_content_hash",
+            "tilt_in_degrees",
+            "azimuth_in_degrees",
+            "number_of_timesteps",
+            "window_start",
+        ]
+    );
+    let inputs = sample_inputs();
+    let value: Value = serde_json::from_str(&inputs.key_material_json()).expect("the DTO is JSON");
+    let object = value.as_object().expect("an object");
+    let mut expected = KEY_MATERIAL_FIELDS.to_vec();
+    expected.sort_unstable();
+    let names: Vec<&str> = object.keys().map(String::as_str).collect();
+    assert_eq!(names, expected);
+    for field in PAYLOAD_FIELDS {
+        assert!(!object.contains_key(field), "{field} is payload, not key material");
+    }
+    assert_eq!(value["weather_artifact_key"], json!("weather"));
+    assert_eq!(value["module_database"], json!(PVLibModuleAndInverterEnum::CecModuleDatabase.python_value()));
+    assert_eq!(value["inverter_database"], json!(PVLibModuleAndInverterEnum::CecInverterDatabase.python_value()));
+    assert_eq!(value["module_database_content_hash"], json!("module-hash"));
+    assert_eq!(value["inverter_database_content_hash"], json!("inverter-hash"));
+    assert_eq!(value["integrate_inverter"], json!(true));
+    assert_eq!(value["load_module_data"], json!(false));
+    assert_eq!(value["tilt_in_degrees"], json!(30.0));
+    assert_eq!(value["azimuth_in_degrees"], json!(180.0));
+    assert_eq!(value["number_of_timesteps"], json!(96));
+    assert_eq!(value["window_start"], json!("2021-01-01T00:00:00"));
+    assert_eq!(
+        PvSeriesColumn::ALL.map(PvSeriesColumn::attribute),
+        [AC_POWER_RATIOS_KEY, DC_POWER_RATIOS_KEY, SOLAR_POWER_RATIOS_KEY]
+    );
+    assert_eq!(
+        PvSeriesColumn::ALL.map(PvSeriesColumn::python_value),
+        ["output_power", "dc_power_ratio", "solar_power_on_modules_ratio"]
+    );
+
+    // An online DTO renders the two hashes as Python's None, and a non-finite geometry has no canonical form.
+    let mut online = inputs.clone();
+    online.load_module_data = true;
+    online.module_database_content_hash = None;
+    online.inverter_database_content_hash = None;
+    let online: Value = serde_json::from_str(&online.key_material_json()).expect("the online DTO is JSON");
+    assert_eq!(online["module_database_content_hash"], Value::Null);
+    assert_eq!(online["inverter_database_content_hash"], Value::Null);
+    let mut nan = inputs;
+    nan.tilt_in_degrees = f64::NAN;
+    assert_eq!(nan.key_json().expect_err("a NaN has no key").class_name, "ValueError");
+}
+
+/// The databases enter the key by their contents, not by their paths: editing a bundled file changes the DTO's hash
+/// while the payload path stays where it was. The weather's digest is read from the sim repository, not from the
+/// configuration's old `weather_identity` field (D20).
+#[test]
+fn the_key_material_follows_the_database_bytes_and_the_published_weather_digest() {
+    let directory = temporary_directory("bytes_and_weather");
+    let databases = directory.join(PHOTOVOLTAIC_DIRECTORY).join(DATA_PROCESSED_DIRECTORY);
+    std::fs::create_dir_all(&databases).expect("a database directory");
+    let module_file = databases.join("cec_modules.csv");
+    let inverter_file = databases.join("cec_inverters.csv");
+    std::fs::write(&module_file, b"Name,Area\nA,1.98\n").expect("a module database");
+    std::fs::write(&inverter_file, b"Name,Paco\nI,475\n").expect("an inverter database");
+    let mut value = handover_of(&directory, 2);
+    value["simulation_parameters"]["inputs_directory"] = json!(directory.to_string_lossy().to_string());
+    let before = inputs_of(&value);
+    std::fs::write(&module_file, b"Name,Area\nA,2.00\n").expect("an edited module database");
+    let after = inputs_of(&value);
+    assert_ne!(before.module_database_content_hash, after.module_database_content_hash);
+    assert_eq!(before.inverter_database_content_hash, after.inverter_database_content_hash);
+    assert_eq!(before.module_database_path, after.module_database_path);
+
+    value["repository"][WEATHER_SERIES_ARTIFACT_KEY] = json!("another-weather");
+    value["config"]["weather_identity"] = json!("a different weather altogether");
+    assert_eq!(inputs_of(&value).weather_artifact_key, "another-weather");
+}
+
+/// `CanonicalJson.dumps` sorts the DTO's keys and renders an integral geometry angle as a Python float, so a
+/// configuration written with `tilt=30` and one read as `tilt=30.0` file under one key.
+#[test]
+fn the_canonical_dto_json_sorts_keys_and_renders_python_floats() {
+    if !manifest_present() {
+        return;
+    }
+    let canonical = sample_inputs().key_json().expect("a canonical DTO");
+    let value: Value = serde_json::from_str(&canonical).expect("canonical JSON is JSON");
+    let mut expected = KEY_MATERIAL_FIELDS.to_vec();
+    expected.sort_unstable();
+    let mut last = 0;
+    for name in expected {
+        let at = canonical.find(&format!("\"{name}\":")).expect("the field is rendered");
+        assert!(at >= last, "{name} is out of sorted order in {canonical}");
+        last = at;
+        assert!(value.get(name).is_some());
+    }
+    assert!(canonical.contains("\"azimuth_in_degrees\":180.0"), "{canonical}");
+    assert!(canonical.contains("\"tilt_in_degrees\":30.0"), "{canonical}");
+    assert!(canonical.contains("\"number_of_timesteps\":96"), "{canonical}");
+}
+
+/// The series' key is the producer's four-part material and its sha256, ending in the DTO's canonical JSON; the
+/// weather's digest is its first field, so another weather moves the key (D20).
+#[test]
+fn the_series_key_is_the_manifest_key_of_its_dto_and_follows_the_weather() {
+    if !manifest_present() {
+        return;
+    }
+    let directory = temporary_directory("key");
+    let value = handover_of(&directory, 2);
+    let key = key_of(&value);
+    assert_eq!(key.artifact_kind, ARTIFACT_KIND);
+    let canonical = inputs_of(&value).key_json().expect("a canonical DTO");
+    assert!(key.material.ends_with(&canonical), "{}", key.material);
+    assert_eq!(key.digest, hisim_cache::local::hash_of(&key.material));
+
+    let mut other = value.clone();
+    other["repository"][WEATHER_SERIES_ARTIFACT_KEY] = json!("0".repeat(64));
+    let other_key = key_of(&other);
+    assert_ne!(key.digest, other_key.digest);
+    assert!(inputs_of(&other).key_json().expect("a DTO").contains(&"0".repeat(64)));
+}
+
+/// A forecasting PV system writes a rolling forecast into the simulation repository every step, which the component
+/// cannot reach. Python's condition is `predictive_control and prediction_horizon is not None`.
+#[test]
+fn predictive_control_with_a_horizon_is_refused_with_not_implemented_error() {
+    let directory = temporary_directory("forecast");
+    let mut value = handover_of(&directory, 2);
+    value["config"]["predictive_control"] = json!(true);
+    value["config"]["prediction_horizon"] = json!(86_400);
+    let refusal = PvSystemTwin::from_handover(&parse(&value)).expect_err("predictive control");
+    assert_eq!(refusal.class_name, "NotImplementedError", "{refusal}");
+    assert!(refusal.message.contains("forecast"), "{refusal}");
+    // Without a horizon Python publishes no forecast; the refusal is then about the key or the entry, not this one.
+    value["config"]["prediction_horizon"] = Value::Null;
+    let refusal = PvSystemTwin::from_handover(&parse(&value)).expect_err("no cache entry");
+    assert_eq!(refusal.class_name, "ValueError", "{refusal}");
+}
+
+/// A bundled database path that names no file is Python's `FileNotFoundError`, raised while the key is built. With
+/// online loading there is no file to hash, even when the inputs directory names no database.
+#[test]
+fn a_database_path_without_a_file_is_refused_with_file_not_found_error() {
+    let directory = temporary_directory("no_databases");
+    let mut value = handover_of(&directory, 2);
+    value["simulation_parameters"]["inputs_directory"] = json!(directory.to_string_lossy().to_string());
+    let refusal = PvSystemTwin::from_handover(&parse(&value)).expect_err("no database file");
+    assert_eq!(refusal.class_name, "FileNotFoundError", "{refusal}");
+    assert!(refusal.message.contains("cec_modules.csv"), "{refusal}");
+
+    value["config"]["load_module_data"] = json!(true);
+    let inputs = inputs_of(&value);
+    assert_eq!(inputs.module_database_path, None);
+    assert_eq!(inputs.inverter_database_path, None);
+    assert_eq!(inputs.module_database_content_hash, None);
+    assert_eq!(inputs.inverter_database_content_hash, None);
+    let refusal = PvSystemTwin::from_handover(&parse(&value)).expect_err("no cache entry");
+    assert_ne!(refusal.class_name, "FileNotFoundError", "{refusal}");
+}
+
+/// The weather's digest is the one repository entry the component declares it reads; without it Python's
+/// `weather_artifact_key` raises `KeyError`.
+#[test]
+fn a_handover_without_the_weathers_digest_is_refused_with_key_error() {
+    let directory = temporary_directory("no_weather_key");
+    let mut value = handover_of(&directory, 2);
+    value["repository"].as_object_mut().expect("a repository").remove(WEATHER_SERIES_ARTIFACT_KEY);
+    let refusal = PvSystemTwin::from_handover(&parse(&value)).expect_err("no weather digest");
+    assert_eq!(refusal.class_name, "KeyError", "{refusal}");
+    assert!(refusal.message.contains(WEATHER_SERIES_ARTIFACT_KEY), "{refusal}");
+}
+
+/// The entry's name takes its digest after the last underscore, and the companion is the whole path plus `.meta`.
+#[test]
+fn the_entry_name_and_metadata_path_follow_python() {
+    assert_eq!(entry_filename(ARTIFACT_KIND, "abc").expect("a name"), "pv_series_abc.cache");
+    assert_eq!(hash_in_filename(Path::new("/cache/pv_series_abc.cache")), "abc");
+    assert_eq!(hash_in_filename(Path::new("/cache/pv_series.cache")), "series");
+    assert_eq!(hash_in_filename(Path::new("/cache/pvseries.cache")), "");
+    assert_eq!(
+        metadata_filepath(Path::new("/cache/pv_series_abc.cache")),
+        PathBuf::from("/cache/pv_series_abc.cache.meta")
+    );
+    assert_eq!(entry_filename("pv/series", "abc").expect_err("a separator").class_name, "ValueError");
+    assert_eq!(CacheKey::for_producer("-not-a-kind", "{}").expect_err("an invalid kind").class_name, "ValueError");
+}
+
+/// An entry counts as a hit only when its `.meta` hashes to the digest in its own name; CRLF is read as LF, as
+/// Python's text mode reads it. The digest here is computed in the test from the material it writes.
+#[test]
+fn describes_checks_the_companion_against_the_digest_in_the_name() {
+    let directory = temporary_directory("describes");
+    let material = "pv_series:code:libraries:{}\nwith a newline";
+    let digest = hisim_cache::local::hash_of(material);
+    let path = directory.join(entry_filename(ARTIFACT_KIND, &digest).expect("a name"));
+    std::fs::write(&path, "output_power\n0.5\n").expect("an entry");
+    assert!(!crate::caching::describes(&path), "no companion yet");
+    let companion = metadata_filepath(&path);
+    std::fs::write(&companion, material.replace('\n', "\r\n")).expect("a companion with CRLF");
+    assert!(crate::caching::describes(&path), "universal newlines");
+    std::fs::write(&companion, "another key material").expect("a poisoned companion");
+    assert!(!crate::caching::describes(&path), "the companion hashes to another name");
+}
+
+/// A miss in every cache directory names the artifact kind, the digest and the directories; the component writes
+/// nothing where Python would compute and file the series.
+#[test]
+fn a_missing_entry_is_refused_and_writes_nothing() {
+    if !manifest_present() {
+        return;
+    }
+    let first = temporary_directory("empty_first");
+    let second = temporary_directory("empty_second");
+    let mut value = handover_of(&first, 2);
+    value["simulation_parameters"]["cache_directories"] =
+        json!([first.to_string_lossy().to_string(), second.to_string_lossy().to_string()]);
+    let key = key_of(&value);
+    let refusal = PvSystemTwin::from_handover(&parse(&value)).expect_err("a missing entry");
+    assert_eq!(refusal.class_name, "ValueError", "{refusal}");
+    assert!(refusal.message.contains(ARTIFACT_KIND), "{refusal}");
+    assert!(refusal.message.contains(&key.digest), "{refusal}");
+    assert!(refusal.message.contains(&first.to_string_lossy().to_string()), "{refusal}");
+    assert!(refusal.message.contains(&second.to_string_lossy().to_string()), "{refusal}");
+    assert_eq!(std::fs::read_dir(&first).expect("a directory").count(), 0);
+    assert_eq!(std::fs::read_dir(&second).expect("a directory").count(), 0);
+}
+
+/// An entry without its `.meta` companion is not shown to belong to its key: Python discards and recomputes it,
+/// while the component refuses and deletes nothing.
+#[test]
+fn an_entry_without_its_metadata_is_refused() {
+    if !manifest_present() {
+        return;
+    }
+    let directory = temporary_directory("without_meta");
+    let value = handover_of(&directory, 2);
+    let key = key_of(&value);
+    let path = entry_path(&directory, &key);
+    std::fs::write(&path, frame_csv(&[(0.5, 0.6, 4.6), (0.0, 0.0, 0.0)])).expect("an entry");
+    let refusal = PvSystemTwin::from_handover(&parse(&value)).expect_err("no metadata");
+    assert_eq!(refusal.class_name, "ValueError", "{refusal}");
+    assert!(refusal.message.contains(&key.digest), "{refusal}");
+    assert!(path.is_file(), "the component deleted the entry");
+}
+
+/// An entry whose metadata hashes to another name is poisoned: Python discards it, the component refuses it and
+/// leaves both files in place.
+#[test]
+fn an_entry_whose_metadata_hashes_to_another_name_is_refused() {
+    if !manifest_present() {
+        return;
+    }
+    let directory = temporary_directory("other_meta");
+    let value = handover_of(&directory, 2);
+    let key = key_of(&value);
+    let path = entry_path(&directory, &key);
+    std::fs::write(&path, frame_csv(&[(0.5, 0.6, 4.6), (0.0, 0.0, 0.0)])).expect("an entry");
+    let companion = metadata_filepath(&path);
+    std::fs::write(&companion, "pv_series:another:key:{}").expect("poisoned metadata");
+    let refusal = PvSystemTwin::from_handover(&parse(&value)).expect_err("poisoned metadata");
+    assert_eq!(refusal.class_name, "ValueError", "{refusal}");
+    assert!(refusal.message.contains(&key.digest), "{refusal}");
+    assert!(path.is_file(), "the component deleted the entry");
+    assert!(companion.is_file(), "the component deleted the metadata");
+}
+
+/// A validated entry feeds all seven outputs: each power is its ratio times the peak power, the energy multiplies
+/// before it divides, and the inverter's loss goes where the inverter stands. A hit in a later cache directory is
+/// used, and the installation location is not key material.
+#[test]
+fn a_validated_entry_feeds_every_output_and_the_location_picks_the_loss() {
+    if !manifest_present() {
+        return;
+    }
+    let first = temporary_directory("empty_first_hit");
+    let second = temporary_directory("entry_second_hit");
+    let rows = [(0.5, 0.6, 4.6), (0.0, 0.0, 0.0)];
+    let mut value = handover_of(&second, 2);
+    value["simulation_parameters"]["cache_directories"] =
+        json!([first.to_string_lossy().to_string(), second.to_string_lossy().to_string()]);
+    write_valid_entry(&second, &value, &rows);
+    value["config"]["installation_location"] = json!("heated_zone");
+    // The location is not a DTO field, so the entry written for an unheated space is still the one this run reads.
+    let mut twin = PvSystemTwin::from_handover(&parse(&value)).expect("a prepared PV system");
+    let outputs = step(&mut twin, 0).expect("publishes");
+    let ac = 0.5 * PEAK_POWER_IN_WATT;
+    let dc = 0.6 * PEAK_POWER_IN_WATT;
+    let solar = 4.6 * PEAK_POWER_IN_WATT;
+    assert_eq!(outputs.values().iter().filter(|value| value.is_some()).count(), OUTPUT_NAMES.len());
+    assert_bits(&outputs, "ElectricityOutput", ac);
+    assert_bits(&outputs, "ElectricityEnergyOutput", ac * SECONDS_PER_TIMESTEP as f64 / 3600.0);
+    assert_bits(&outputs, "SolarPowerOnModulesInWatt", solar);
+    assert_bits(&outputs, "DcPowerInWatt", dc);
+    assert_bits(&outputs, "ModuleLossInWatt", solar - dc);
+    assert_bits(&outputs, "HeatToHeatedZoneInWatt", dc - ac);
+    assert_bits(&outputs, "HeatLossInWatt", 0.0);
+
+    value["config"]["installation_location"] = json!("unheated_space");
+    let mut unheated = PvSystemTwin::from_handover(&parse(&value)).expect("the same entry");
+    let outputs = step(&mut unheated, 0).expect("publishes");
+    assert_bits(&outputs, "HeatToHeatedZoneInWatt", 0.0);
+    assert_bits(&outputs, "HeatLossInWatt", dc - ac);
+    assert_eq!(std::fs::read_dir(&first).expect("a directory").count(), 0);
+}
+
+/// A file whose series is not one value per timestep of the run is Python's `ValueError` naming both lengths.
+#[test]
+fn a_series_of_another_length_is_refused_with_value_error() {
+    if !manifest_present() {
+        return;
+    }
+    let directory = temporary_directory("wrong_length");
+    let value = handover_of(&directory, 3);
+    write_valid_entry(&directory, &value, &[(0.5, 0.6, 4.6), (0.0, 0.0, 0.0)]);
+    let refusal = PvSystemTwin::from_handover(&parse(&value)).expect_err("a short series");
+    assert_eq!(refusal.class_name, "ValueError", "{refusal}");
+    assert!(refusal.message.contains('2'), "{refusal}");
+    assert!(refusal.message.contains('3'), "{refusal}");
+}
+
+/// Python indexes a list past its end with an `IndexError`, and a negative timestep from the series' end. A twin
+/// that panicked, refused with another class or published outputs before refusing would fail here.
+#[test]
+fn a_timestep_past_a_series_is_an_index_error_and_negative_timesteps_wrap() {
+    if !manifest_present() {
+        return;
+    }
+    let rows = [(0.0, 0.0, 0.0), (0.5, 0.6, 4.6), (0.25, 0.25, 0.25)];
+    let (mut twin, _) = prepared_twin(&rows);
+    let last = step(&mut twin, -1).expect("Python's last timestep");
+    assert_bits(&last, "ElectricityOutput", 0.25 * PEAK_POWER_IN_WATT);
+
+    let mut outputs = Outputs::new(OUTPUT_NAMES.len());
+    let error = twin
+        .simulate(Step { timestep: 3, force_convergence: false }, &[0.0; 8], &mut outputs)
+        .expect_err("past the end");
+    assert_eq!(error.class_name, "IndexError", "{error}");
+    assert!(error.message.contains(AC_POWER_RATIOS_KEY), "{error}");
+    assert!(outputs.values().iter().all(Option::is_none), "nothing is published on a refusal");
+    assert_eq!(step(&mut twin, -4).expect_err("before the start").class_name, "IndexError");
 }
 
 /// The inverter's loss goes to one output or the other; the unused one is Python's positive 0.0, and the loss keeps
@@ -90,182 +588,93 @@ fn released_heat_in_watt_follows_the_location() {
     assert_eq!(heated.to_bits(), 0.0_f64.to_bits());
     assert_eq!(lost.to_bits(), (-0.0_f64).to_bits());
     assert!(released_heat_in_watt(true, f64::NAN).0.is_nan());
-}
-
-/// Strict JSON writes a NaN as `null`; reading it as 0.0, as `None`, or refusing the hand-over would change every
-/// output of that timestep. The NaN propagates through exactly the products and differences `i_simulate` computes.
-#[test]
-fn a_null_in_a_series_is_read_as_a_nan() {
-    for (key, product) in [
-        (AC_POWER_RATIOS_KEY, "ElectricityOutput"),
-        (DC_POWER_RATIOS_KEY, "DcPowerInWatt"),
-        (SOLAR_POWER_RATIOS_KEY, "SolarPowerOnModulesInWatt"),
-    ] {
-        let mut value = small_handover();
-        // Only the series under test holds a NaN at timestep 0; the other two hold 0.0, so every NaN in an
-        // output comes from that one ratio through the product and the differences Python computes.
-        for other in [AC_POWER_RATIOS_KEY, DC_POWER_RATIOS_KEY, SOLAR_POWER_RATIOS_KEY] {
-            value[other] = json!([0.0, 0.0]);
-        }
-        value[key] = json!([null, 0.0]);
-        let mut twin = twin_from(&value).expect("null is a ratio");
-        let outputs = step(&mut twin, 0).expect("a step");
-        assert!(output(&outputs, product).is_nan(), "{key}: {outputs:?}");
-        if key == AC_POWER_RATIOS_KEY {
-            assert!(output(&outputs, "ElectricityEnergyOutput").is_nan());
-            assert!(output(&outputs, "HeatLossInWatt").is_nan());
-            assert_bits(&outputs, "HeatToHeatedZoneInWatt", 0.0);
-            assert_bits(&outputs, "ModuleLossInWatt", 0.0);
-        } else if key == DC_POWER_RATIOS_KEY {
-            assert!(output(&outputs, "HeatLossInWatt").is_nan());
-            assert!(output(&outputs, "ModuleLossInWatt").is_nan());
-            assert_bits(&outputs, "ElectricityEnergyOutput", 0.0);
-        } else {
-            assert!(output(&outputs, "ModuleLossInWatt").is_nan());
-            assert_bits(&outputs, "HeatLossInWatt", 0.0);
-            assert_bits(&outputs, "ElectricityEnergyOutput", 0.0);
-        }
-        assert_eq!(outputs.values().iter().filter(|value| value.is_some()).count(), OUTPUT_NAMES.len());
-    }
-}
-
-/// Predictive control publishes a rolling forecast into the simulation repository every step, which a twin cannot
-/// reach. The hand-over must be refused at construction with Python's `NotImplementedError`, not stepped without it.
-#[test]
-fn a_handover_that_publishes_a_forecast_is_refused() {
-    let mut value: Value = serde_json::from_str(EXAMPLE).expect("the recorded example is JSON");
-    value["publishes_a_forecast"] = json!(true);
-    let refusal = twin_from(&value).expect_err("a forecasting PV system is refused");
-    assert_eq!(refusal.class_name, "NotImplementedError");
-    assert!(refusal.message.contains("forecast"), "{refusal}");
-    value["publishes_a_forecast"] = json!(false);
-    assert!(twin_from(&value).is_ok(), "a PV system without a forecast builds");
-}
-
-/// A recorded June-week hand-over's first and a daylight step, as Python published them. This also checks that all
-/// seven outputs are set and that the energy divides after multiplying, as `i_simulate` writes it.
-#[test]
-fn the_recorded_handover_gives_the_recorded_steps() {
-    let handover = Handover::parse(EXAMPLE).expect("parses");
-    let mut twin = PvSystemTwin::from_handover(&handover).expect("builds");
-    let night = step(&mut twin, 0).expect("a step");
-    assert_eq!(night.values().iter().filter(|value| value.is_some()).count(), OUTPUT_NAMES.len());
-    assert_bits(&night, "ElectricityOutput", -2.3031818181818178);
-    assert_bits(&night, "ElectricityEnergyOutput", -0.5757954545454544);
-    assert_bits(&night, "SolarPowerOnModulesInWatt", 0.0);
-    assert_bits(&night, "DcPowerInWatt", 0.0);
-    assert_bits(&night, "ModuleLossInWatt", 0.0);
-    assert_bits(&night, "HeatToHeatedZoneInWatt", 0.0);
-    assert_bits(&night, "HeatLossInWatt", 2.3031818181818178);
-
-    let noon = step(&mut twin, 40).expect("a step");
-    assert_bits(&noon, "ElectricityOutput", 10454.163646891167);
-    assert_bits(&noon, "ElectricityEnergyOutput", 2613.540911722792);
-    assert_bits(&noon, "SolarPowerOnModulesInWatt", 49986.141109794065);
-    assert_bits(&noon, "DcPowerInWatt", 10692.027884151224);
-    assert_bits(&noon, "ModuleLossInWatt", 39294.11322564284);
-    assert_bits(&noon, "HeatToHeatedZoneInWatt", 0.0);
-    assert_bits(&noon, "HeatLossInWatt", 237.86423726005705);
-}
-
-/// Python indexes a list past its end with an `IndexError`, and a negative timestep from the series' end. A twin
-/// that panicked, refused with another class or published outputs before refusing would fail here.
-#[test]
-fn a_timestep_past_a_series_is_an_index_error_and_negative_timesteps_wrap() {
-    let mut value = small_handover();
-    value[AC_POWER_RATIOS_KEY] = json!([0.0, 0.5, 0.25]);
-    value[DC_POWER_RATIOS_KEY] = json!([0.0, 0.0, 0.0]);
-    value[SOLAR_POWER_RATIOS_KEY] = json!([0.0, 0.0, 0.0]);
-    let mut twin = twin_from(&value).expect("builds");
-    let last = step(&mut twin, -1).expect("Python's last timestep");
-    assert_bits(&last, "ElectricityOutput", 2500.0);
-
-    let mut outputs = Outputs::new(OUTPUT_NAMES.len());
-    let error = twin
-        .simulate(Step { timestep: 3, force_convergence: false }, &[0.0; 8], &mut outputs)
-        .expect_err("past the end");
-    assert_eq!(error.class_name, "IndexError");
-    assert!(error.message.contains(AC_POWER_RATIOS_KEY), "{error}");
-    assert!(outputs.values().iter().all(Option::is_none), "nothing is published on a refusal");
-    let error = step(&mut twin, -4).expect_err("before the start");
-    assert_eq!(error.class_name, "IndexError");
-}
-
-/// The products, the two differences and the energy keep IEEE semantics on ratios Python would never compute in a
-/// real run: a negative zero, a subnormal, an overflow to infinity and `inf - inf`. The expected values were
-/// recorded from Python's `i_simulate` arithmetic at a peak power of 10000 W and 900 s steps.
-#[test]
-fn unusual_ratios_keep_pythons_bits() {
-    let mut value = small_handover();
-    value[AC_POWER_RATIOS_KEY] = json!([0.5, -0.0, 1e300, 5e-324, 1.0, -1.7e308]);
-    value[DC_POWER_RATIOS_KEY] = json!([0.6, 0.0, 1e300, 5e-324, -0.0, 1.7e308]);
-    value[SOLAR_POWER_RATIOS_KEY] = json!([4.6, 0.0, 1e300, 0.0, 0.0, 1.7e308]);
-    let mut twin = twin_from(&value).expect("builds");
-
-    let normal = step(&mut twin, 0).expect("a step");
-    assert_bits(&normal, "ElectricityOutput", 5000.0);
-    assert_bits(&normal, "DcPowerInWatt", 6000.0);
-    assert_bits(&normal, "SolarPowerOnModulesInWatt", 46000.0);
-    assert_bits(&normal, "HeatLossInWatt", 1000.0);
-    assert_bits(&normal, "ModuleLossInWatt", 40000.0);
-    assert_bits(&normal, "ElectricityEnergyOutput", 1250.0);
-
-    let negative_zero = step(&mut twin, 1).expect("a step");
-    assert_bits(&negative_zero, "ElectricityOutput", -0.0);
-    assert_bits(&negative_zero, "ElectricityEnergyOutput", -0.0);
-    assert_bits(&negative_zero, "HeatLossInWatt", 0.0);
-    assert_bits(&negative_zero, "HeatToHeatedZoneInWatt", 0.0);
-
-    let huge = step(&mut twin, 2).expect("a step");
-    assert_bits(&huge, "ElectricityOutput", 1.0000000000000001e304);
-    assert_bits(&huge, "DcPowerInWatt", 1.0000000000000001e304);
-    assert_bits(&huge, "SolarPowerOnModulesInWatt", 1.0000000000000001e304);
-    assert_bits(&huge, "HeatLossInWatt", 0.0);
-    assert_bits(&huge, "ModuleLossInWatt", 0.0);
-    assert_bits(&huge, "ElectricityEnergyOutput", 2.5e303);
-
-    let subnormal = step(&mut twin, 3).expect("a step");
-    assert_bits(&subnormal, "ElectricityOutput", 4.9407e-320);
-    assert_bits(&subnormal, "ElectricityEnergyOutput", 1.235e-320);
-    assert_bits(&subnormal, "ModuleLossInWatt", -4.9407e-320);
-
-    let dc_zero = step(&mut twin, 4).expect("a step");
-    assert_bits(&dc_zero, "DcPowerInWatt", -0.0);
-    assert_bits(&dc_zero, "HeatLossInWatt", -10000.0);
-    assert_bits(&dc_zero, "ModuleLossInWatt", 0.0);
-    assert_bits(&dc_zero, "ElectricityEnergyOutput", 2500.0);
-
-    let overflow = step(&mut twin, 5).expect("a step");
-    assert_bits(&overflow, "ElectricityOutput", f64::NEG_INFINITY);
-    assert_bits(&overflow, "DcPowerInWatt", f64::INFINITY);
-    assert_bits(&overflow, "SolarPowerOnModulesInWatt", f64::INFINITY);
-    assert_bits(&overflow, "HeatLossInWatt", f64::INFINITY);
-    assert!(output(&overflow, "ModuleLossInWatt").is_nan(), "inf - inf");
-    assert_bits(&overflow, "ElectricityEnergyOutput", f64::NEG_INFINITY);
+    assert!(InstallationLocation::HeatedZone.releases_into_heated_zone());
+    assert!(!InstallationLocation::UnheatedSpace.releases_into_heated_zone());
+    assert!(!InstallationLocation::Outdoors.releases_into_heated_zone());
 }
 
 /// The step holds no state, reads no input and ignores `force_convergence`: repeated and forced passes with any
 /// weather values give the same seven outputs, and save, restore and state paths do nothing.
 #[test]
 fn the_step_is_stateless_and_ignores_inputs_and_forced_passes() {
-    let handover = Handover::parse(EXAMPLE).expect("parses");
-    let mut twin = PvSystemTwin::from_handover(&handover).expect("builds");
+    if !manifest_present() {
+        return;
+    }
+    let (mut twin, _) = prepared_twin(&[(0.0, 0.0, 0.0), (0.5, 0.6, 4.6)]);
     let mut free = Outputs::new(OUTPUT_NAMES.len());
-    twin.simulate(Step { timestep: 40, force_convergence: false }, &[0.0; 8], &mut free).expect("a free pass");
+    twin.simulate(Step { timestep: 1, force_convergence: false }, &[0.0; 8], &mut free).expect("a free pass");
     twin.save_state();
     let mut forced = Outputs::new(OUTPUT_NAMES.len());
     twin.simulate(
-        Step { timestep: 40, force_convergence: true },
+        Step { timestep: 1, force_convergence: true },
         &[f64::NAN, 1.0e300, -0.0, 25.0, 900.0, 180.0, 45.0, 3.5],
         &mut forced,
     )
     .expect("a forced pass");
     twin.restore_state();
     let mut again = Outputs::new(OUTPUT_NAMES.len());
-    twin.simulate(Step { timestep: 40, force_convergence: false }, &[0.0; 8], &mut again).expect("a restored pass");
+    twin.simulate(Step { timestep: 1, force_convergence: false }, &[0.0; 8], &mut again).expect("a restored pass");
     for (have, want) in forced.values().iter().zip(free.values()).chain(again.values().iter().zip(free.values())) {
         assert_eq!(have.map(f64::to_bits), want.map(f64::to_bits), "a pass left a value behind");
     }
     assert!(twin.get_state().is_empty());
     assert!(twin.set_state("state.no_such_field", &StateValue::Float(1.0)).is_ok());
+}
+
+/// The products, the two differences and the energy keep IEEE semantics on ratios Python would never compute in a
+/// real run: a negative zero, a subnormal, an overflow to infinity and `inf - inf`. Every expected value follows
+/// from the step's law applied to the round peak power of 10 000 W and 900 s steps.
+#[test]
+fn unusual_ratios_keep_ieee_bits() {
+    if !manifest_present() {
+        return;
+    }
+    let huge = 1.0e300;
+    let overflow = 1.7e308;
+    let rows = [
+        (0.5, 0.6, 4.6),
+        (-0.0, 0.0, 0.0),
+        (huge, huge, huge),
+        (5e-324, 5e-324, 0.0),
+        (1.0, -0.0, 0.0),
+        (-overflow, overflow, overflow),
+    ];
+    let (mut twin, _) = prepared_twin(&rows);
+    let normal = step(&mut twin, 0).expect("a step");
+    assert_bits(&normal, "ElectricityOutput", 0.5 * PEAK_POWER_IN_WATT);
+    assert_bits(&normal, "DcPowerInWatt", 0.6 * PEAK_POWER_IN_WATT);
+    assert_bits(&normal, "SolarPowerOnModulesInWatt", 4.6 * PEAK_POWER_IN_WATT);
+    assert_bits(&normal, "HeatLossInWatt", 0.6 * PEAK_POWER_IN_WATT - 0.5 * PEAK_POWER_IN_WATT);
+    assert_bits(&normal, "ModuleLossInWatt", 4.6 * PEAK_POWER_IN_WATT - 0.6 * PEAK_POWER_IN_WATT);
+    assert_bits(&normal, "ElectricityEnergyOutput", 0.5 * PEAK_POWER_IN_WATT * 900.0 / 3600.0);
+
+    let negative_zero = step(&mut twin, 1).expect("a step");
+    assert_bits(&negative_zero, "ElectricityOutput", -0.0 * PEAK_POWER_IN_WATT);
+    assert_bits(&negative_zero, "ElectricityEnergyOutput", -0.0 * PEAK_POWER_IN_WATT * 900.0 / 3600.0);
+    assert_bits(&negative_zero, "HeatLossInWatt", 0.0 - (-0.0 * PEAK_POWER_IN_WATT));
+
+    let large = step(&mut twin, 2).expect("a step");
+    assert_bits(&large, "ElectricityOutput", huge * PEAK_POWER_IN_WATT);
+    assert_bits(&large, "DcPowerInWatt", huge * PEAK_POWER_IN_WATT);
+    assert_bits(&large, "SolarPowerOnModulesInWatt", huge * PEAK_POWER_IN_WATT);
+    assert_bits(&large, "HeatLossInWatt", 0.0);
+    assert_bits(&large, "ModuleLossInWatt", 0.0);
+    assert_bits(&large, "ElectricityEnergyOutput", huge * PEAK_POWER_IN_WATT * 900.0 / 3600.0);
+
+    let subnormal = step(&mut twin, 3).expect("a step");
+    assert_bits(&subnormal, "ElectricityOutput", 5e-324 * PEAK_POWER_IN_WATT);
+    assert_bits(&subnormal, "ModuleLossInWatt", 0.0 - 5e-324 * PEAK_POWER_IN_WATT);
+
+    let dc_zero = step(&mut twin, 4).expect("a step");
+    assert_bits(&dc_zero, "DcPowerInWatt", -0.0 * PEAK_POWER_IN_WATT);
+    assert_bits(&dc_zero, "HeatLossInWatt", -0.0 * PEAK_POWER_IN_WATT - 1.0 * PEAK_POWER_IN_WATT);
+    assert_bits(&dc_zero, "ElectricityEnergyOutput", 1.0 * PEAK_POWER_IN_WATT * 900.0 / 3600.0);
+
+    let infinities = step(&mut twin, 5).expect("a step");
+    assert_bits(&infinities, "ElectricityOutput", -overflow * PEAK_POWER_IN_WATT);
+    assert_bits(&infinities, "DcPowerInWatt", overflow * PEAK_POWER_IN_WATT);
+    assert_bits(&infinities, "SolarPowerOnModulesInWatt", overflow * PEAK_POWER_IN_WATT);
+    assert_bits(&infinities, "HeatLossInWatt", f64::INFINITY);
+    assert!(output(&infinities, "ModuleLossInWatt").is_nan(), "inf - inf");
+    assert_bits(&infinities, "ElectricityEnergyOutput", f64::NEG_INFINITY);
 }

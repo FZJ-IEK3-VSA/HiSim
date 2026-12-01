@@ -17,7 +17,10 @@
 
 use hisim_component::numbers::{py_float_repr, py_min};
 use hisim_component::state::StateField;
-use hisim_component::{Component, Fields, Handover, Memento, Outputs, Refusal, StateRecord, StateValue, Step};
+use hisim_component::{
+    Component, Declaration, Fields, Handover, Memento, Outputs, Refusal, SimulationParameters, StateRecord, StateValue,
+    Step,
+};
 
 use crate::bslib::{ACBatMod, CustomSizes, SimulateRequest};
 use crate::loadtypes::InstallationLocation;
@@ -326,6 +329,15 @@ impl Component for BatteryTwin {
         };
         component.i_prepare_simulation();
         Ok(component)
+    }
+
+    /// `Battery.__init__`'s declaration, from the realized configuration and the run's simulation parameters.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal for every configuration `Battery.__init__` refuses, and for a field the configuration
+    /// reader cannot read.
+    fn declare(config: &Fields, parameters: &SimulationParameters) -> Result<Declaration, Refusal> {
+        crate::declaration::declare(config, parameters)
     }
 
     /// `Battery.i_simulate`: publish the start-of-step limits, then bslib's step as all twelve outputs.

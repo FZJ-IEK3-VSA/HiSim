@@ -18,7 +18,10 @@
 //! - [`bslib`]: `bslib/bslib.py`'s `load_parameters` and `ACBatMod`, including the CSV database's row parsing, the
 //!   derivation of the model's numbers and the conversion losses, caps, battery state and state of charge of one
 //!   step;
-//! - [`loadtypes`]: `hisim/loadtypes.py`'s `InstallationLocation`, which decides where the losses go;
+//! - [`declaration`]: `Battery.__init__`'s ports, energy ports, component types, feed rule and the absence of default
+//!   wiring, as a run without Python reads them from the configuration alone;
+//! - [`loadtypes`]: `hisim/loadtypes.py`'s `InstallationLocation`, which decides where the losses go, and the enum
+//!   members a declared port names;
 //! - [`ports`]: the component's one input and twelve outputs, bound once from the hand-over.
 //!
 //! `data/bslib_database.csv` is bslib 0.7's database, byte for byte, read with `include_str!`; the copy fixes the
@@ -28,6 +31,7 @@
 
 pub mod advanced_battery_bslib;
 pub mod bslib;
+pub mod declaration;
 pub mod loadtypes;
 pub mod ports;
 

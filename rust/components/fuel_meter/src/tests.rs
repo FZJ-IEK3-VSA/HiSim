@@ -1,11 +1,12 @@
-//! Unit tests of what the component harness does not name: the values the constructor derives from two configurations
-//! against Python, every refusal of a configuration or wiring, the shared summation order, Python 3.11's `sum` and the
-//! state's memento.
+//! Unit tests of the fuel meter's laws, not of its agreement with Python: the constructor copies the configuration and
+//! the run's window, the channel's order follows weight / source / output, the step's two outputs are the channel's
+//! plain left-to-right sum and the running total of those sums, the state is a memento of two floats, and every
+//! refusal keeps Python's class and the part of its message a caller reads.
 //!
-//! The hand-overs have `/task/handover_example.json`'s shape and are built from the checked-in copy of that example;
-//! the district and refused wirings edit its configuration, simulation parameters and ports. The expected values and
-//! messages were computed with `hisim.rust_engine.standin.component_from_handover` in Python and are written into the
-//! tests below.
+//! Agreement with Python's bits is the harness's job (`tests/rust_twins/test_fuel_meter.py`): it steps the same
+//! configurations, non-finite inputs, unconnected feeds and recorded traces against both implementations live. The
+//! hand-overs below are built from the checked-in example; the district and refused wirings edit its configuration,
+//! simulation parameters and ports with round values.
 
 use hisim_component::{Component, Handover, Outputs, Refusal, StateValue, Step};
 use serde_json::{json, Value};
@@ -18,10 +19,17 @@ use crate::ports::NamedInput;
 /// The recorded whole hand-over of a 900 s oil-heated household, in the task's example shape.
 pub(crate) const EXAMPLE: &str = include_str!("handover_example.json");
 
+/// The lower heating value of heating oil, in kWh/l: 35.358e9 J/m3 / (3.6e6 J/kWh * 1e3 l/m3) = 9.821666... .
+///
+/// An external physics constant Python's `PhysicsConfig` states, copied into the checked-in example's configuration;
+/// it is not a value this component computes.
+pub(crate) const OIL_KWH_PER_LITER: f64 = 9.821666666666667; // source: hisim/components/configuration.py, PhysicsConfig oil
+
 /// The Python message `FuelMeter.__init__` raises for a carrier this meter does not measure.
 ///
 /// Python 3.11 renders a `str, enum.Enum` member as `LoadTypes.<name>`, so both the configured and the four accepted
-/// carriers carry that prefix. The text below is Python's, computed with `standin.component_from_handover`.
+/// carriers carry that prefix. The wording is the `ValueError` Python's `FuelMeter.__init__` raises.
+// source: hisim/components/fuel_meter.py, `FuelMeter.__init__`'s ValueError
 fn python_invalid_fuel(component_name: &str, member: &str) -> String {
     format!(
         "FuelMeter {component_name} has invalid fuel loadtype: LoadTypes.{member}. Either use LoadTypes.OIL, \
@@ -37,8 +45,9 @@ pub(crate) fn example_handover() -> Value {
 
 /// A district-heated 60 s meter of a building, fed out of summation order, with one foreign and one unconnected feed.
 ///
-/// Python derives the channel's order as `MBoiler` (weight 1), `BBoiler`, `CBoiler`, `ABoiler` (twice), `ZBoiler`;
-/// the PV feed carries another channel's tag and is grown but never read.
+/// Creation order and summation order disagree: the feeds carry weights 999, 999, 999, 1, 2, 2, 999 in that order,
+/// so the law (weight, source component name, source output name) must rearrange them. Feed 2 has no source and is
+/// marked unconnected; feed 6 is a PV output carrying another channel's tag.
 fn district_handover() -> Value {
     let mut value = example_handover();
     value["config"]["fuel_loadtype"] = json!("DistrictHeating");
@@ -90,7 +99,7 @@ fn twin(handover: &Value) -> (FuelMeterTwin, Handover) {
     (twin, parsed)
 }
 
-/// The channel inputs of a hand-over, in Python's summation order, with their full names.
+/// The channel inputs of a hand-over, in the shared summation order, with their full names.
 fn channel_fullnames(handover: &Handover) -> Vec<String> {
     let ports = handover.dynamic_ports().expect("dynamic ports");
     let wired = wired_inputs(handover, ports).expect("wired inputs");
@@ -114,44 +123,93 @@ fn call(twin: &mut FuelMeterTwin, handover: &Handover, values: &[f64]) -> Result
     Ok(outputs)
 }
 
-/// The constructor derives the configuration, the run's parameters, the initial state and the channel of a 900 s oil
-/// meter and a 60 s district-heated meter as Python computes them for the same two hand-overs.
+/// Catches a constructor that derives, defaults or drops a configuration field, ignores the run's window or starts
+/// the cumulative total anywhere but zero: every field is a copy of the hand-over, in both state references.
 #[test]
-fn the_constructor_derives_two_configurations_as_python_does() {
-    let (oil, parsed_oil) = twin(&example_handover());
-    assert_eq!(oil.config.component_id.name, "FuelMeter");
-    assert_eq!(oil.config.component_id.building, None);
-    assert_eq!(oil.config.component_id.unit, None);
-    assert_eq!(oil.config.fuel_loadtype, LoadTypes::Oil);
-    assert_eq!(oil.config.heating_value_of_fuel_in_kwh_per_liter, Some(9.821666666666667));
-    assert_eq!(oil.config.fuel_density_in_kg_per_m3, Some(830.0));
-    assert_eq!(oil.my_simulation_parameters.year, 2021);
-    assert_eq!(oil.my_simulation_parameters.timesteps, 672);
-    assert_eq!(oil.seconds_per_timestep, 900);
+fn the_constructor_copies_the_handover_and_starts_at_zero() {
+    let handover = example_handover();
+    let (oil, parsed) = twin(&handover);
+    let config = &handover["config"];
+    assert_eq!(oil.config.component_id.name, config["component_id"]["name"].as_str().expect("a name"));
+    assert_eq!(oil.config.component_id.building, None, "the example's building is null");
+    assert_eq!(oil.config.component_id.unit, None, "the example's unit is null");
+    assert_eq!(oil.config.fuel_loadtype, LoadTypes::Oil, "the example wires the value 'Oil'");
+    // 35.358e9 J/m3 of oil / (3.6e6 J/kWh * 1e3 l/m3) is the stated physics constant, not a step result.
+    assert_eq!(OIL_KWH_PER_LITER, 35.358e9 / (3.6e6 * 1e3));
+    assert_eq!(oil.config.heating_value_of_fuel_in_kwh_per_liter, Some(OIL_KWH_PER_LITER));
+    assert_eq!(
+        oil.config.heating_value_of_fuel_in_kwh_per_liter,
+        config["heating_value_of_fuel_in_kwh_per_liter"].as_f64()
+    );
+    assert_eq!(oil.config.fuel_density_in_kg_per_m3, config["fuel_density_in_kg_per_m3"].as_f64());
+    assert_eq!(oil.my_simulation_parameters.year, handover["simulation_parameters"]["year"].as_i64().expect("a year"));
+    // A week of 900 s steps: 4 steps per hour * 24 hours * 7 days = 672 steps.
+    assert_eq!(oil.my_simulation_parameters.timesteps, 4 * 24 * 7);
+    assert_eq!(
+        oil.my_simulation_parameters.seconds_per_timestep,
+        handover["simulation_parameters"]["seconds_per_timestep"].as_i64().expect("a step length")
+    );
+    assert_eq!(oil.seconds_per_timestep, oil.my_simulation_parameters.seconds_per_timestep);
     assert_eq!(oil.state.current.cumulative_consumption_in_watt_hour, 0.0);
     assert_eq!(oil.state.saved.cumulative_consumption_in_watt_hour, 0.0);
+    // Both feeds have weight 999 and the same source, so the output name breaks the tie: 'Dhw' before 'Sh'.
     assert_eq!(
-        channel_fullnames(&parsed_oil),
+        channel_fullnames(&parsed),
         [
             "FuelMeter # EnergyDemandDhwFromConventionalOilBoiler".to_string(),
             "FuelMeter # EnergyDemandShFromConventionalOilBoiler".to_string(),
         ]
     );
 
-    let (district, parsed_district) = twin(&district_handover());
+    // Round constants and labels of a different build: a copy law holds for these as well, with no derivation.
+    let mut edited = example_handover();
+    edited["config"]["fuel_loadtype"] = json!("Pellets");
+    edited["config"]["heating_value_of_fuel_in_kwh_per_liter"] = json!(5.0);
+    edited["config"]["fuel_density_in_kg_per_m3"] = json!(650.0);
+    edited["config"]["component_id"]["building"] = json!("BUI1");
+    edited["config"]["component_id"]["unit"] = json!("W1");
+    edited["seconds_per_timestep"] = json!(3600);
+    edited["simulation_parameters"]["seconds_per_timestep"] = json!(3600);
+    edited["simulation_parameters"]["timesteps"] = json!(24);
+    let (pellets, _) = twin(&edited);
+    assert_eq!(pellets.config.fuel_loadtype, LoadTypes::Pellets);
+    assert_eq!(pellets.config.heating_value_of_fuel_in_kwh_per_liter, Some(5.0));
+    assert_eq!(pellets.config.fuel_density_in_kg_per_m3, Some(650.0));
+    assert_eq!(pellets.config.component_id.building.as_deref(), Some("BUI1"));
+    assert_eq!(pellets.config.component_id.unit.as_deref(), Some("W1"));
+    assert_eq!(pellets.seconds_per_timestep, 3600);
+    assert_eq!(pellets.my_simulation_parameters.timesteps, 24);
+    assert_eq!(pellets.state.current.cumulative_consumption_in_watt_hour, 0.0);
+    assert_eq!(pellets.state.saved.cumulative_consumption_in_watt_hour, 0.0);
+}
+
+/// Catches a district-heating meter that turns the two absent fuel constants into stand-in numbers, or that reads a
+/// step length other than the run's: `null` is Python's `None` because district heat burns nothing.
+#[test]
+fn a_district_heated_meter_has_neither_fuel_constant() {
+    let (district, _) = twin(&district_handover());
     assert_eq!(district.config.component_id.name, "FuelMeter");
     assert_eq!(district.config.component_id.building.as_deref(), Some("BUI1"));
     assert_eq!(district.config.fuel_loadtype, LoadTypes::DistrictHeating);
     assert_eq!(district.config.heating_value_of_fuel_in_kwh_per_liter, None);
     assert_eq!(district.config.fuel_density_in_kg_per_m3, None);
     assert_eq!(district.my_simulation_parameters.year, 2021);
-    assert_eq!(district.my_simulation_parameters.timesteps, 10080);
+    // A week of 60 s steps: 60 steps per hour * 24 hours * 7 days = 10080 steps.
+    assert_eq!(district.my_simulation_parameters.timesteps, 60 * 24 * 7);
     assert_eq!(district.seconds_per_timestep, 60);
     assert_eq!(district.state.current.cumulative_consumption_in_watt_hour, 0.0);
     assert_eq!(district.state.saved.cumulative_consumption_in_watt_hour, 0.0);
-    let fullnames = channel_fullnames(&parsed_district);
+}
+
+/// Catches a channel that keeps the wiring's creation order, ranks source names before weights, drops an unconnected
+/// feed or reads a feed of another channel: the shared law is (weight, source name, output name).
+#[test]
+fn the_channel_follows_the_shared_summation_order() {
+    let (district, parsed) = twin(&district_handover());
+    // MBoiler (weight 1) first; BBoiler.Dhw and CBoiler.Dhw (weight 2, by source name); then the weight-999
+    // feeds ABoiler.Dhw, ABoiler.Sh (by output name) and ZBoiler.Sh. The PV feed is grown but has another tag.
     assert_eq!(
-        fullnames,
+        channel_fullnames(&parsed),
         [
             "BUI1_FuelMeter # Input_MBoiler_EnergyDemandSh_3".to_string(),
             "BUI1_FuelMeter # Input_BBoiler_EnergyDemandDhw_5".to_string(),
@@ -173,10 +231,12 @@ fn the_constructor_derives_two_configurations_as_python_does() {
             NamedInput::at(0, true),
         ]
     );
+    assert_eq!(derived.inputs[3], NamedInput::at(2, false), "the unconnected feed stays, reading 0.0");
+    assert_eq!(derived.inputs.len(), 6, "six heat-consumption feeds, not the PV feed at position 6");
 }
 
-/// Every refusal of a configuration is raised at construction with Python's `ValueError` and, for the check the
-/// component itself makes, Python's exact message.
+/// Catches a refusal that loses Python's `ValueError` or any part of the message a caller reads when the configured
+/// carrier is not one of the four fuels, and a configuration or interface field that is silently defaulted.
 #[test]
 fn every_configuration_refusal_keeps_pythons_class_and_message() {
     for (wire, member) in [("Gas", "GAS"), ("ELECTRICITY", "ELECTRICITY"), ("Any", "ANY")] {
@@ -202,57 +262,69 @@ fn every_configuration_refusal_keeps_pythons_class_and_message() {
         name: &'static str,
         /// The edit of the example hand-over.
         edit: fn(&mut Value),
+        /// The part of Python's message that names the field a caller has to fix.
+        message_part: &'static str,
     }
     let cases = [
         RefusedInterface {
             name: "a carrier that names no enum member",
             edit: |value| value["config"]["fuel_loadtype"] = json!("Coal"),
+            message_part: "fuel_loadtype",
         },
         RefusedInterface {
             name: "a missing carrier",
             edit: |value| {
                 let _ = value["config"].as_object_mut().expect("config").remove("fuel_loadtype");
             },
+            message_part: "fuel_loadtype",
         },
         RefusedInterface {
             name: "a heating value that is not a number",
             edit: |value| value["config"]["heating_value_of_fuel_in_kwh_per_liter"] = json!("9.8"),
+            message_part: "heating_value_of_fuel_in_kwh_per_liter",
         },
         RefusedInterface {
             name: "a missing density",
             edit: |value| {
                 let _ = value["config"].as_object_mut().expect("config").remove("fuel_density_in_kg_per_m3");
             },
+            message_part: "fuel_density_in_kg_per_m3",
         },
         RefusedInterface {
             name: "a missing identity",
             edit: |value| {
                 let _ = value["config"].as_object_mut().expect("config").remove("component_id");
             },
+            message_part: "component_id",
         },
         RefusedInterface {
             name: "a mistyped identity name",
             edit: |value| value["config"]["component_id"]["name"] = json!(7),
+            message_part: "name",
         },
         RefusedInterface {
             name: "a mistyped building label",
             edit: |value| value["config"]["component_id"]["building"] = json!(7),
+            message_part: "component_id.building",
         },
         RefusedInterface {
             name: "no simulation parameters",
             edit: |value| {
                 let _ = value.as_object_mut().expect("hand-over").remove("simulation_parameters");
             },
+            message_part: "simulation_parameters",
         },
         RefusedInterface {
             name: "no ports as wired",
             edit: |value| {
                 let _ = value.as_object_mut().expect("hand-over").remove("dynamic_inputs");
             },
+            message_part: "dynamic_inputs",
         },
         RefusedInterface {
             name: "an output the class declares is missing",
             edit: |value| value["output_names"] = json!(["HeatConsumption"]),
+            message_part: "CumulativeConsumption",
         },
     ];
     for case in cases {
@@ -261,11 +333,12 @@ fn every_configuration_refusal_keeps_pythons_class_and_message() {
         let parsed = Handover::parse(&value.to_string()).expect("a readable hand-over");
         let refusal = FuelMeterTwin::from_handover(&parsed).expect_err("a refused interface");
         assert_eq!(refusal.class_name, "ValueError", "{}", case.name);
+        assert!(refusal.message.contains(case.message_part), "{}: {}", case.name, refusal.message);
     }
 }
 
-/// A wiring refusal is held by the constructor and raised at the step; an undeclared channel keeps Python's class and
-/// message, and a grown port the hand-over does not name keeps its own `ValueError`.
+/// Catches a wiring refusal raised at construction (Python raises it at the step), a step that publishes outputs
+/// despite a refused wiring, or a refusal that loses Python's class, message or the name of the grown port.
 #[test]
 fn every_wiring_refusal_is_raised_at_the_step() {
     let parsed = Handover::parse(&example_handover().to_string()).expect("a hand-over");
@@ -303,76 +376,161 @@ fn every_wiring_refusal_is_raised_at_the_step() {
     too_few_sources["input_sources"] = json!([]);
     let parse_refusal = Handover::parse(&too_few_sources.to_string()).expect_err("too few sources");
     assert_eq!(parse_refusal.class_name, "ValueError");
+    assert!(parse_refusal.message.contains("sources of"), "{}", parse_refusal.message);
 }
 
-/// Python 3.11's `sum` starts from the integer 0 and adds left to right: `1.0` disappears between `1e16` and
-/// `-1e16`, a lone `-0.0` becomes `+0.0`, and an empty channel gives 0.
+/// Catches a compensated sum (`math.fsum`, Python 3.12's `sum`), one that reorders its feeds or flushes a subnormal,
+/// or one that loses an infinity or a NaN: Python 3.11's `sum` starts at the integer 0 and adds left to right.
 #[test]
 fn python_sum_is_plain_left_to_right_addition() {
     let ports = [NamedInput::at(0, true), NamedInput::at(1, true), NamedInput::at(2, true)];
-    let values = [1e16, 1.0, -1e16];
-    assert_eq!(python_sum(&ports, &values), 0.0);
+    // (0 + 1e16) + 1.0 is 1e16 again: 1.0 is half an ulp there. Then -1e16 leaves 0.0.
+    assert_eq!(python_sum(&ports, &[1e16, 1.0, -1e16]), 0.0);
+    // The same three feeds in another order give 1.0, so the bits name the order the channel passes them in.
+    assert_eq!(python_sum(&ports, &[1e16, -1e16, 1.0]), 1.0);
     assert_eq!(python_sum(&[], &[]), 0.0);
+    // Python's integer start makes a lone -0.0 positive; an unconnected feed reads 0.0, too.
     assert_eq!(python_sum(&ports[..1], &[-0.0]).to_bits(), 0.0_f64.to_bits());
+    assert_eq!(python_sum(&[NamedInput::at(0, false)], &[-0.0]).to_bits(), 0.0_f64.to_bits());
+    // inf passes through, inf + -inf is NaN, and a NaN poisons the total: Python's sum has no special branch.
+    assert_eq!(python_sum(&ports[..1], &[f64::INFINITY]), f64::INFINITY);
     assert!(python_sum(&ports[..2], &[f64::INFINITY, f64::NEG_INFINITY]).is_nan());
     assert!(python_sum(&ports[..1], &[f64::NAN]).is_nan());
+    // A subnormal is not flushed to zero: 0 + x = x and x + x = 2x exactly, in subnormals too.
+    let least_subnormal = f64::from_bits(1);
+    assert_eq!(python_sum(&ports[..1], &[least_subnormal]).to_bits(), 1);
+    assert_eq!(python_sum(&ports[..2], &[least_subnormal, least_subnormal]).to_bits(), 2);
 }
 
-/// Every step writes the channel's sum and the cumulative total in Python's order, over a sequence with an
-/// unconnected and a foreign feed. The values below are Python's own outputs for this hand-over.
+/// Catches a step that sums a feed of another channel or an unconnected feed, leaves an output unset, double-counts a
+/// repeated or forced pass, or publishes a cumulative total that is not the sum of its steps.
 #[test]
-fn the_step_writes_the_step_and_cumulative_totals_as_python_does() {
+fn the_step_publishes_the_channel_sum_and_the_running_total() {
     let (mut meter, parsed) = twin(&district_handover());
+    // The channel reads positions 3, 5, 4, 2, 1, 0 in that order; position 2 is unconnected (so reads 0.0 Wh)
+    // and position 6 is a PV feed of another channel, so neither contributes the value it carries.
+    // Step 1: 30 + 50 + 40 + 0 + 20 + 10 = 150 Wh, with 777 Wh and 1e9 Wh on those two feeds.
+    // Step 2: zero demand gives zero consumption, so the total stays 150 Wh. Step 3: 3 + 5 + 4 + 0 + 2 + 1 = 15 Wh.
     let steps = [
-        [100.0, 0.5, -1e16, 2.5, 1e16, -3.0, 1e9],
-        [0.0, 0.0, 777.0, 0.0, 0.0, 0.0, 555.0],
+        [10.0, 20.0, 777.0, 30.0, 40.0, 50.0, 1e9],
+        [0.0, 0.0, 777.0, 0.0, 0.0, 0.0, 1e9],
         [1.0, 2.0, 0.0, 3.0, 4.0, 5.0, 0.0],
     ];
-    let expected =
-        [(1.00000000000001e16_f64, 1.00000000000001e16_f64), (0.0, 1.00000000000001e16), (15.0, 1.0000000000000116e16)];
-    for (timestep, (values, (step_total, cumulative))) in steps.iter().zip(expected).enumerate() {
+    let step_totals = [150.0, 0.0, 15.0];
+    let cumulative_totals = [150.0, 150.0, 165.0]; // 150 + 0 + 15 = 165 Wh.
+    for (timestep, ((values, step_total), cumulative)) in
+        steps.iter().zip(step_totals).zip(cumulative_totals).enumerate()
+    {
         meter.save_state();
-        let mut outputs = Outputs::new(parsed.output_names.len());
+        // Three passes of each timestep, forced and unforced: restoring before each pass must not add a step twice.
         for _ in 0..3 {
-            meter.restore_state();
-            meter
-                .simulate(Step { timestep: timestep as i64, force_convergence: timestep == 1 }, values, &mut outputs)
-                .expect("a pass");
+            for force_convergence in [false, true] {
+                meter.restore_state();
+                let mut outputs = Outputs::new(parsed.output_names.len());
+                meter
+                    .simulate(Step { timestep: timestep as i64, force_convergence }, values, &mut outputs)
+                    .expect("a pass");
+                assert_eq!(output(&parsed, &outputs, "HeatConsumption"), Some(step_total));
+                assert_eq!(output(&parsed, &outputs, "CumulativeConsumption"), Some(cumulative));
+                assert!(outputs.values().iter().all(Option::is_some));
+            }
         }
-        assert_eq!(output(&parsed, &outputs, "HeatConsumption").expect("published").to_bits(), step_total.to_bits());
-        assert_eq!(
-            output(&parsed, &outputs, "CumulativeConsumption").expect("published").to_bits(),
-            cumulative.to_bits()
-        );
-        assert!(outputs.values().iter().all(Option::is_some));
+        assert_eq!(meter.state.current.cumulative_consumption_in_watt_hour, cumulative);
     }
-    assert_eq!(meter.state.current.cumulative_consumption_in_watt_hour.to_bits(), expected[2].1.to_bits());
+}
+
+/// Catches a sum that reorders its feeds, a compensated sum, or a cumulative total built with `math.fsum` instead of
+/// one plain `+` per step: a case where the two orders give different bits, built from round numbers.
+#[test]
+fn the_sums_follow_pythons_left_to_right_order() {
+    let (mut meter, parsed) = twin(&district_handover());
+    // Channel order is MBoiler(3), BBoiler(5), CBoiler(4), ABoiler.Dhw(2, 0.0), ABoiler.Sh(1), ZBoiler(0).
+    let values = [0.0, 0.0, 0.0, 1e16, -1e16, 1.0, 0.0];
+    // 0 + 1e16 + 1.0 = 1e16 (1.0 is half an ulp there), then -1e16 gives 0.0.
+    let outputs = call(&mut meter, &parsed, &values).expect("a step");
+    assert_eq!(output(&parsed, &outputs, "HeatConsumption"), Some(0.0));
+    assert_eq!(output(&parsed, &outputs, "CumulativeConsumption"), Some(0.0));
+    // The very same feeds in creation order give 0 + 1e16 - 1e16 + 1.0 = 1.0; a compensated sum would too.
+    let creation_order = [
+        NamedInput::at(0, true),
+        NamedInput::at(1, true),
+        NamedInput::at(2, false),
+        NamedInput::at(3, true),
+        NamedInput::at(4, true),
+        NamedInput::at(5, true),
+    ];
+    assert_eq!(python_sum(&creation_order, &values), 1.0);
+
+    // The cumulative total is one plain addition per step, not a compensated sum over the run: 1.0 Wh is below the
+    // ulp of 1e16 Wh, so three 1.0 Wh steps leave the 1e16 Wh total unchanged (fsum would keep all three).
+    let (mut meter, parsed) = twin(&district_handover());
+    for path in ["state.cumulative_consumption_in_watt_hour", "previous_state.cumulative_consumption_in_watt_hour"] {
+        meter.set_state(path, &StateValue::Float(1e16)).expect("a float field");
+    }
+    for _ in 0..3 {
+        let outputs = call(&mut meter, &parsed, &[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]).expect("a step");
+        assert_eq!(output(&parsed, &outputs, "HeatConsumption"), Some(1.0));
+        assert_eq!(output(&parsed, &outputs, "CumulativeConsumption"), Some(1e16));
+    }
+    assert_eq!(meter.state.current.cumulative_consumption_in_watt_hour, 1e16);
+}
+
+/// Catches a state that is not the memento of two float fields, a repeated pass that double-counts a step, or a
+/// snapshot that accepts a boolean for Python's float field: `save_state` / `restore_state` copy the total.
+#[test]
+fn the_state_is_a_memento_of_two_floats() {
+    let (mut meter, parsed) = twin(&district_handover());
+    let first_step = [10.0, 20.0, 0.0, 30.0, 40.0, 50.0, 0.0]; // 150 Wh
+    let second_step = [1.0, 2.0, 0.0, 3.0, 4.0, 5.0, 0.0]; // 15 Wh
+    meter.save_state();
+    call(&mut meter, &parsed, &first_step).expect("a step");
+    meter.save_state(); // the memento now holds 150 Wh
+    call(&mut meter, &parsed, &second_step).expect("a step"); // current = 150 + 15 = 165 Wh
 
     let state = meter.get_state();
     assert_eq!(state.len(), 2);
     assert_eq!(state[0].0, "state.cumulative_consumption_in_watt_hour");
-    assert_eq!(state[0].1, StateValue::Float(expected[2].1));
+    assert_eq!(state[0].1, StateValue::Float(165.0));
     assert_eq!(state[1].0, "previous_state.cumulative_consumption_in_watt_hour");
-    assert_eq!(state[1].1, StateValue::Float(1.00000000000001e16));
+    assert_eq!(state[1].1, StateValue::Float(150.0));
+
+    meter.restore_state();
+    assert_eq!(meter.state.current.cumulative_consumption_in_watt_hour, 150.0);
+    let repeated = call(&mut meter, &parsed, &second_step).expect("a repeated pass");
+    assert_eq!(output(&parsed, &repeated, "CumulativeConsumption"), Some(165.0), "no double counting");
+
     meter.set_state("state.cumulative_consumption_in_watt_hour", &StateValue::Float(7.5)).expect("fits");
     assert_eq!(meter.state.current.cumulative_consumption_in_watt_hour, 7.5);
-    assert!(meter.set_state("previous_state.cumulative_consumption_in_watt_hour", &StateValue::Int(2)).is_ok());
+    // Python's __init__ puts the int 0 into this float field, so an int snapshot value is accepted as 2.0.
+    meter.set_state("previous_state.cumulative_consumption_in_watt_hour", &StateValue::Int(2)).expect("an int fits");
     assert_eq!(meter.state.saved.cumulative_consumption_in_watt_hour, 2.0);
-    assert!(meter.set_state("state.no_such_field", &StateValue::Int(2)).is_ok());
-    assert!(meter.set_state("state.cumulative_consumption_in_watt_hour", &StateValue::Bool(true)).is_err());
+    meter.set_state("state.no_such_field", &StateValue::Int(2)).expect("an unknown path is ignored");
+    let refusal = meter
+        .set_state("state.cumulative_consumption_in_watt_hour", &StateValue::Bool(true))
+        .expect_err("a bool is not a float");
+    assert_eq!(refusal.class_name, "ValueError");
+    assert!(refusal.message.contains("state.cumulative_consumption_in_watt_hour"), "{}", refusal.message);
+    assert!(refusal.message.contains("Float"), "{}", refusal.message);
 }
 
-/// A feed of another channel and a feed left without a source contribute nothing, whatever their values.
+/// Catches a channel that reads a foreign or an unconnected feed: a NaN or an infinity there must not reach either
+/// output, while the same non-finite value on a connected channel feed takes Python's IEEE branch and propagates.
 #[test]
 fn an_unconnected_and_a_foreign_input_are_not_read() {
     let (mut meter, parsed) = twin(&district_handover());
-    let outputs =
-        call(&mut meter, &parsed, &[f64::NAN, f64::NAN, 777.0, f64::NAN, f64::NAN, f64::NAN, 555.0]).expect("a step");
-    // All four connected channel feeds read NaN (the unconnected one reads 0.0), so the sum stays NaN; only the
-    // foreign PV feed and the unconnected input carry plain numbers, neither of which the channel reads.
+    // Only the unconnected feed 2 and the PV feed 6 are non-finite; neither is read, so the sum stays +0.0.
+    let outputs = call(&mut meter, &parsed, &[0.0, 0.0, f64::NAN, 0.0, 0.0, 0.0, f64::INFINITY]).expect("a step");
+    assert_eq!(output(&parsed, &outputs, "HeatConsumption"), Some(0.0));
+    assert_eq!(output(&parsed, &outputs, "CumulativeConsumption").map(f64::to_bits), Some(0.0_f64.to_bits()));
+    assert!(outputs.values().iter().all(Option::is_some));
+
+    // A connected feed of +inf passes through both totals; a NaN there poisons both.
+    let (mut infinite, _) = twin(&district_handover());
+    let outputs = call(&mut infinite, &parsed, &[f64::INFINITY, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]).expect("a step");
+    assert_eq!(output(&parsed, &outputs, "HeatConsumption"), Some(f64::INFINITY));
+    assert_eq!(output(&parsed, &outputs, "CumulativeConsumption"), Some(f64::INFINITY));
+    let (mut poisoned, _) = twin(&district_handover());
+    let outputs = call(&mut poisoned, &parsed, &[f64::NAN, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]).expect("a step");
     assert!(output(&parsed, &outputs, "HeatConsumption").expect("published").is_nan());
-    let (mut fresh, _) = twin(&district_handover());
-    let only_others = call(&mut fresh, &parsed, &[0.0, 0.0, 777.0, 0.0, 0.0, 0.0, 555.0]).expect("a step");
-    assert_eq!(output(&parsed, &only_others, "HeatConsumption"), Some(0.0));
-    assert_eq!(output(&parsed, &only_others, "CumulativeConsumption").map(f64::to_bits), Some(0.0_f64.to_bits()));
+    assert!(output(&parsed, &outputs, "CumulativeConsumption").expect("published").is_nan());
 }

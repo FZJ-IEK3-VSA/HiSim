@@ -155,7 +155,8 @@ mod tests {
 
     use super::*;
 
-    /// Every member decodes from both its name and its value, and renders as Python's 3.11 f-string does.
+    /// Catches a member missing from the wire table under either of its two spellings, or a rendering that drops
+    /// Python 3.11's `LoadTypes.` prefix in the fuel meter's own refusal message.
     #[test]
     fn both_wire_spellings_of_every_member_decode() {
         for member in LoadTypes::MEMBERS {
@@ -163,6 +164,7 @@ mod tests {
             let value: Fields = serde_json::from_value(json!({"fuel": member.python_value()})).expect("fields");
             assert_eq!(name.wire_enum::<LoadTypes>("fuel").expect("a name"), *member);
             assert_eq!(value.wire_enum::<LoadTypes>("fuel").expect("a value"), *member);
+            assert_eq!(member.python_display(), format!("LoadTypes.{}", member.python_name()));
         }
         assert_eq!(LoadTypes::Gas.python_display(), "LoadTypes.GAS");
         assert_eq!(LoadTypes::WoodChips.python_value(), "WoodChips");
@@ -171,14 +173,13 @@ mod tests {
         assert_eq!(LoadTypes::from_wire("Coal"), None);
     }
 
-    /// Only the four fuels of `FuelMeter.__init__`'s list pass its check.
+    /// Catches a carrier added to or dropped from `FuelMeter.__init__`'s list of the four fuels this meter measures,
+    /// checked over every member of the enum rather than a few examples.
     #[test]
     fn only_the_four_fuels_are_metered() {
-        for fuel in [LoadTypes::Oil, LoadTypes::Pellets, LoadTypes::WoodChips, LoadTypes::DistrictHeating] {
-            assert!(fuel.is_metered_fuel(), "{}", fuel.python_name());
-        }
-        for other in [LoadTypes::Gas, LoadTypes::Electricity, LoadTypes::Any, LoadTypes::Heating] {
-            assert!(!other.is_metered_fuel(), "{}", other.python_name());
+        let metered = [LoadTypes::Oil, LoadTypes::Pellets, LoadTypes::WoodChips, LoadTypes::DistrictHeating];
+        for fuel in LoadTypes::MEMBERS {
+            assert_eq!(fuel.is_metered_fuel(), metered.contains(fuel), "{}", fuel.python_name());
         }
     }
 }

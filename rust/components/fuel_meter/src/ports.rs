@@ -46,31 +46,43 @@ impl NamedInput {
 #[cfg(test)]
 mod tests {
     use hisim_component::{Handover, Outputs};
-    use serde_json::Value;
+    use serde_json::{json, Value};
 
     use super::*;
 
-    /// A hand-over of the example's shape, for the two ports to bind by name.
-    fn example() -> Handover {
-        let value: Value = serde_json::from_str(crate::tests::EXAMPLE).expect("the example is JSON");
+    /// A hand-over of the example's shape, with its two output names in the given order.
+    fn example_with_outputs(names: &[&str]) -> Handover {
+        let mut value: Value = serde_json::from_str(crate::tests::EXAMPLE).expect("the example is JSON");
+        value["output_names"] = json!(names);
         Handover::parse(&value.to_string()).expect("a hand-over")
     }
 
-    /// A grown input reads its own position, and an unconnected one reads zero whatever the call carries.
+    /// Catches a grown input that reads another position, reads a value for an unconnected feed, or normalises a
+    /// connected feed's `-0.0` or subnormal: `get_input_value` passes a connected value through unchanged.
     #[test]
     fn a_named_input_reads_its_own_position_or_zero() {
         assert_eq!(NamedInput::at(1, true).value(&[10.0, 20.0]), 20.0);
         assert_eq!(NamedInput::at(1, false).value(&[10.0, 20.0]), 0.0);
+        assert_eq!(NamedInput::at(1, true).value(&[0.0, -0.0]).to_bits(), (-0.0_f64).to_bits());
+        assert_eq!(NamedInput::at(1, false).value(&[0.0, -0.0]).to_bits(), 0.0_f64.to_bits());
+        let least_subnormal = f64::from_bits(1);
+        assert_eq!(NamedInput::at(1, true).value(&[0.0, least_subnormal]).to_bits(), 1);
     }
 
-    /// The two outputs are bound to their positions in `output_names`, not to the first two slots.
+    /// Catches two outputs bound to the first two slots instead of to their names: reversing `output_names` must
+    /// reverse where 12.5 Wh (the step's sum) and 25.0 Wh (the cumulative total) land.
     #[test]
     fn the_outputs_are_bound_by_name() {
-        let handover = example();
-        let ports = FuelMeterOutputs::bind(&handover).expect("binds");
-        let mut outputs = Outputs::new(handover.output_names.len());
-        outputs.set(ports.heat_consumption, 12.5);
-        outputs.set(ports.cumulative_consumption, 25.0);
-        assert_eq!(outputs.values(), &[Some(12.5), Some(25.0)]);
+        for (names, expected) in [
+            (vec!["HeatConsumption", "CumulativeConsumption"], vec![Some(12.5), Some(25.0)]),
+            (vec!["CumulativeConsumption", "HeatConsumption"], vec![Some(25.0), Some(12.5)]),
+        ] {
+            let handover = example_with_outputs(&names);
+            let ports = FuelMeterOutputs::bind(&handover).expect("binds");
+            let mut outputs = Outputs::new(handover.output_names.len());
+            outputs.set(ports.heat_consumption, 12.5);
+            outputs.set(ports.cumulative_consumption, 25.0);
+            assert_eq!(outputs.values(), expected.as_slice());
+        }
     }
 }

@@ -189,7 +189,7 @@ mod tests {
 
     use super::*;
 
-    /// Three grown inputs whose creation order differs from the shared summation order.
+    /// Four grown inputs whose creation order differs from the shared summation order; one carries a foreign tag.
     fn entries() -> Vec<DynamicInput> {
         let input = |field_name: &str, source: &str, field: &str, weight: i64, tags: &[&str]| DynamicInput {
             field_name: field_name.to_string(),
@@ -209,8 +209,8 @@ mod tests {
     }
 
     /// A source record every input reads, standing in for the hand-over's `input_sources`.
-    fn sources() -> Vec<InputSource> {
-        (0..4)
+    fn sources_of(count: usize) -> Vec<InputSource> {
+        (0..count)
             .map(|_| InputSource {
                 source_object_name: None,
                 source_field_name: None,
@@ -221,12 +221,9 @@ mod tests {
             .collect()
     }
 
-    /// The channel is a subset query: weight ranks before the source name, and a foreign tag is left out.
-    #[test]
-    fn channel_inputs_follow_the_shared_summation_order() {
-        let entries = entries();
-        let sources = sources();
-        let wired: Vec<WiredInput<'_>> = entries
+    /// Bind grown inputs to their positions and sources, as a hand-over's wiring does.
+    fn wired<'a>(entries: &'a [DynamicInput], sources: &'a [InputSource]) -> Vec<WiredInput<'a>> {
+        entries
             .iter()
             .enumerate()
             .map(|(position, input)| WiredInput {
@@ -235,8 +232,18 @@ mod tests {
                 port: NamedInput::at(position, true),
                 source: &sources[position],
             })
-            .collect();
-        let channel = get_channel_inputs(&wired, CONSUMPTION_UNCONTROLLED_CHANNEL).expect("the declared channel");
+            .collect()
+    }
+
+    /// Catches a channel that ranks source names before weights, keeps the wiring's creation order, or reads a feed
+    /// carrying another channel's tag: the shared summation key is (weight, source name, output name).
+    #[test]
+    fn channel_inputs_follow_the_shared_summation_order() {
+        let entries = entries();
+        let sources = sources_of(entries.len());
+        let wired_inputs = wired(&entries, &sources);
+        let channel =
+            get_channel_inputs(&wired_inputs, CONSUMPTION_UNCONTROLLED_CHANNEL).expect("the declared channel");
         let names: Vec<&str> = channel.iter().map(|element| element.input.field_name.as_str()).collect();
         assert_eq!(names, ["A", "B", "Z"], "weight, then source name; a foreign tag is never read");
         assert_eq!(channel[0].fullname.fullname, "FuelMeter # A");
@@ -246,11 +253,13 @@ mod tests {
         assert_eq!(CHANNELS[0].load_type, "ANY");
     }
 
-    /// A key the class does not declare is refused with Python's class and message.
+    /// Catches a lookup that accepts an undeclared channel, or refuses it without Python's class and the declared
+    /// channels a caller can use instead.
     #[test]
     fn an_undeclared_channel_is_refused_with_python_class() {
         let refusal = get_channel("unknown").expect_err("an undeclared channel");
         assert_eq!(refusal.class_name, "ChannelDeclarationError");
+        assert!(refusal.python_message().starts_with("ChannelDeclarationError: "));
         assert_eq!(
             refusal.message,
             "hisim.components.fuel_meter.FuelMeter declares no dynamic-connection channel 'unknown'; its channels \
@@ -263,9 +272,10 @@ mod tests {
         );
     }
 
-    /// `tags_search_and_compare` asks for every tag, and an unconnected source sorts as the empty string.
+    /// Catches a tag lookup that accepts a feed missing one of the searched tags, or that gives the order of the
+    /// searched tags a meaning: a channel query requires every tag, in any order.
     #[test]
-    fn a_tag_subset_and_an_unnamed_source_follow_python() {
+    fn a_tag_subset_requires_every_tag() {
         let mut entry = DynamicInput {
             field_name: "A".to_string(),
             load_type: "ANY".to_string(),
@@ -280,5 +290,39 @@ mod tests {
         assert!(!tags_search_and_compare(&["ComponentType.PV"], &entry));
         entry.tags = vec!["InandOutputType.ELECTRICITY_PRODUCTION".to_string()];
         assert!(!tags_search_and_compare(&[HEAT_CONSUMPTION_TAG], &entry));
+    }
+
+    /// Catches a summation key that ignores the source output name, keeps creation order on a tie, or treats a
+    /// missing source name as anything but Python's empty string: the key is (weight, source, output).
+    #[test]
+    fn ties_break_by_source_then_output_and_an_unnamed_source_sorts_first() {
+        let input = |field_name: &str, source: Option<&str>, field: &str, weight: i64| DynamicInput {
+            field_name: field_name.to_string(),
+            load_type: "ANY".to_string(),
+            unit: WATT_HOUR_UNIT.to_string(),
+            source_object_name: source.map(str::to_string),
+            source_field_name: Some(field.to_string()),
+            weight,
+            tags: vec![HEAT_CONSUMPTION_TAG.to_string()],
+        };
+        let mut unnamed = input("Unnamed", None, "Sh", 2);
+        unnamed.source_field_name = None;
+        // Creation order: the weight-999 feed first, then three weight-2 feeds out of order, then BBoiler.
+        // The key must give weight 2 to the front, with "" < "ABoiler" < "BBoiler" and "Dhw" < "Sh".
+        let entries = vec![
+            input("Z", Some("ZBoiler"), "Sh", 999),
+            input("A_Sh", Some("ABoiler"), "Sh", 2),
+            unnamed,
+            input("A_Dhw", Some("ABoiler"), "Dhw", 2),
+            input("B", Some("BBoiler"), "Dhw", 2),
+        ];
+        let sources = sources_of(entries.len());
+        let wired_inputs = wired(&entries, &sources);
+        let channel =
+            get_channel_inputs(&wired_inputs, CONSUMPTION_UNCONTROLLED_CHANNEL).expect("the declared channel");
+        let names: Vec<&str> = channel.iter().map(|element| element.input.field_name.as_str()).collect();
+        assert_eq!(names, ["Unnamed", "A_Dhw", "A_Sh", "B", "Z"]);
+        // A source with neither name is Python's `src_object_name or ""`, and describes itself as "None.None".
+        assert_eq!(channel[0].source_description(), "None.None");
     }
 }

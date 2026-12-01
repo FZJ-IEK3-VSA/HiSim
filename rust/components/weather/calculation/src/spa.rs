@@ -840,21 +840,23 @@ mod tests {
     use super::*;
     use crate::time_index::{local_to_unixtime, LocalTime, Zone};
 
-    /// A station's options are pvlib's defaults: 0 m, 1013.25 mbar, 12 C, delta_t 67 s and 0.5667 degrees.
+    /// A station's options must equal pvlib's stated defaults; a twin that defaulted another pressure
+    /// or refraction would bend the sun's apparent zenith at every horizon crossing.
     #[test]
     fn the_default_options_are_get_solarpositions() {
         let options = SpaOptions::defaults(50.77, 6.08);
-        assert_eq!(options.elevation, 0.0);
-        assert_eq!(options.pressure, 1013.25);
-        assert_eq!(options.temperature, 12.0);
-        assert_eq!(options.delta_t, 67.0);
-        assert_eq!(options.atmos_refract, 0.5667);
+        assert_eq!(options.elevation, 0.0); // source: pvlib.solarposition.get_solarposition(method='nrel_numpy') defaults
+        assert_eq!(options.pressure, 1013.25); // source: pvlib's nrel_numpy defaults, 101325 Pa / 100
+        assert_eq!(options.temperature, 12.0); // source: pvlib's nrel_numpy defaults
+        assert_eq!(options.delta_t, 67.0); // source: pvlib's nrel_numpy defaults
+        assert_eq!(options.atmos_refract, 0.5667); // source: pvlib's nrel_numpy defaults
     }
 
-    /// The Julian day of the Unix epoch is the astronomical constant, and a day advances it by one.
+    /// The Julian day of the Unix epoch is the astronomical constant, and a day advances it by one;
+    /// an epoch off by half a day would shift every SPA angle by half a turn.
     #[test]
     fn the_julian_day_of_the_epoch_is_its_constant() {
-        assert_eq!(julian_day(0.0), 2_440_587.5);
+        assert_eq!(julian_day(0.0), 2_440_587.5); // source: Meeus, Astronomical Algorithms: JD of 1970-01-01 00:00 UT
         assert_eq!(julian_day(86_400.0) - julian_day(0.0), 1.0);
         assert_eq!(julian_century(2_451_545.0), 0.0);
         assert_eq!(julian_ephemeris_day(0.0, 0.0), 0.0);
@@ -871,7 +873,8 @@ mod tests {
     /// Below the horizon the refraction switch is off and the correction is zero.
     #[test]
     fn the_refraction_switch_is_off_when_the_sun_is_far_below_the_horizon() {
-        assert_eq!(atmospheric_refraction_correction(1013.25, 12.0, -10.0, 0.5667), 0.0 * 1.0);
+        // The station's arguments are pvlib's defaults; -10 degrees is far below the switch's floor.
+        assert_eq!(atmospheric_refraction_correction(1013.25, 12.0, -10.0, 0.5667), 0.0 * 1.0); // source: pvlib's nrel_numpy defaults
         assert_eq!(topocentric_zenith_angle(10.0), 80.0);
         assert_eq!(topocentric_azimuth_angle(180.0), 0.0);
         assert_eq!(topocentric_azimuth_angle(179.0), 359.0);
@@ -880,12 +883,13 @@ mod tests {
     /// The equation of time is folded into +/- 20 minutes after its reduction to [0, 1440).
     #[test]
     fn the_equation_of_time_is_folded_into_twenty_minutes() {
-        // The four terms cancel when the mean longitude is the right ascension plus the constant.
+        // The four terms cancel when the mean longitude is the right ascension plus this constant.
+        const EOT_CONSTANT: f64 = 0.0057183; // source: pvlib's SPA equation_of_time
         for right_ascension in [0.0, 12.0, 359.0] {
-            assert_eq!(equation_of_time(0.0057183 + right_ascension, right_ascension, 0.0, 23.0), 0.0);
+            assert_eq!(equation_of_time(EOT_CONSTANT + right_ascension, right_ascension, 0.0, 23.0), 0.0);
         }
         // A negative argument is first reduced to [0, 360), then folded back below 20 minutes.
-        let folded = py_mod(-0.0057183, 360.0) * 4.0 - 1_440.0;
+        let folded = py_mod(-EOT_CONSTANT, 360.0) * 4.0 - 1_440.0;
         assert_eq!(equation_of_time(0.0, 0.0, 0.0, 0.0), folded);
         assert!(folded.abs() < 20.0);
     }
@@ -912,7 +916,7 @@ mod tests {
     fn the_heliocentric_radius_is_about_one_astronomical_unit() {
         let jme = julian_ephemeris_millennium(julian_ephemeris_century(julian_ephemeris_day(
             julian_day(local_to_unixtime(Zone::Utc, LocalTime::new(2021, 6, 1, 12, 0, 0)).expect("a valid date") as f64),
-            67.0,
+            67.0, // source: pvlib's nrel_numpy delta_t default, 67 s
         )));
         let radius = heliocentric_radius_vector(jme);
         assert!((radius - 1.0).abs() < 0.02, "radius {radius}");

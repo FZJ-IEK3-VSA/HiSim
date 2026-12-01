@@ -472,12 +472,22 @@ mod tests {
         assert_eq!(csv_rows("", 2), Vec::<Vec<String>>::new());
     }
 
-    /// Python's `float()` strips whitespace and accepts underscores between digits.
+    /// Python's `float()` strips whitespace, accepts underscores between digits, parses a decimal
+    /// correctly rounded to the nearest double and keeps a NaN's bits: a header reader that split the
+    /// text at its decimal point, or added an integer part to a fractional one, would key the series
+    /// under coordinates whose last bits differ from the station's.
     #[test]
     fn a_coordinate_text_is_read_as_python_reads_it() {
         assert_eq!(python_float("  51.25\t", "weather.dat", "Breitengrad").expect("a float"), 51.25);
         assert_eq!(python_float("-1_0.5", "weather.dat", "Breitengrad").expect("a float"), -10.5);
         assert_eq!(python_float("nan", "weather.dat", "Breitengrad").expect("a float").to_bits(), f64::NAN.to_bits());
-        assert_eq!(not_a_float("1__0", "weather.dat", "Breitengrad").class_name, "ValueError");
+        // 2^53 + 1 lies halfway between two doubles; round-to-even gives 2^53, not 2^53 + 2.
+        assert_eq!(
+            python_float("9007199254740993", "weather.dat", "Breitengrad").expect("a float"),
+            (2.0_f64).powi(53)
+        );
+        let refusal = not_a_float("1__0", "weather.dat", "Breitengrad");
+        assert_eq!(refusal.class_name, "ValueError", "{refusal}");
+        assert!(refusal.message.contains("1__0"), "{refusal}");
     }
 }

@@ -884,7 +884,9 @@ mod tests {
         assert_eq!(parse_float("9007199254740993").expect("a float"), 9_007_199_254_740_992.0);
         assert!(parse_float("").expect("a missing value").is_nan());
         assert!(parse_float(" NA ").expect("a missing value").is_nan());
-        assert_eq!(parse_float("not a number").expect_err("a refusal").class_name, "ValueError");
+        let refusal = parse_float("not a number").expect_err("a refusal");
+        assert_eq!(refusal.class_name, "ValueError", "{refusal}");
+        assert!(refusal.message.contains("not a number"), "{refusal}");
     }
 
     /// An unsupported data source is a ValueError that names it, raised before any file is opened.
@@ -898,13 +900,17 @@ mod tests {
         assert!(error.message.contains("GRIB"));
     }
 
-    /// A reader whose file is absent raises Python's FileNotFoundError, not a ValueError.
+    /// A reader whose file is absent raises Python's FileNotFoundError, not a ValueError, and names
+    /// the path it could not open: a caller could not otherwise tell a misspelled source path from a
+    /// broken reader.
     #[test]
     fn a_missing_file_is_a_file_not_found_error() {
         let error = produce_weather_series(&inputs("NSRDB", "/no/such/weather_stem")).expect_err("a refusal");
-        assert_eq!(error.class_name, "FileNotFoundError");
+        assert_eq!(error.class_name, "FileNotFoundError", "{error}");
+        assert!(error.message.contains("weather_stem"), "{error}");
         let error = produce_weather_series(&inputs("ERA5", "/no/such/weather.csv")).expect_err("a refusal");
-        assert_eq!(error.class_name, "FileNotFoundError");
+        assert_eq!(error.class_name, "FileNotFoundError", "{error}");
+        assert!(error.message.contains("weather.csv"), "{error}");
     }
 
     /// A humidity outside 0 to 100 % is a ValueError naming the file column and the number of offending rows.
@@ -921,7 +927,8 @@ mod tests {
         let mut without = RawFrame { index: frame.index.clone(), columns: Columns::new() };
         without.columns.remove(RELATIVE_HUMIDITY_COLUMN);
         let error = checked_humidity(&without, &inputs("ERA5", "a.csv"), DataSource::Era5).expect_err("a refusal");
-        assert_eq!(error.class_name, "ValueError");
+        assert_eq!(error.class_name, "ValueError", "{error}");
+        assert!(error.message.contains("relative humidity column"), "{error}");
     }
 
     /// An EPW with fewer than 8760 records is a ValueError naming the record count, before its stamps are read.
@@ -944,11 +951,13 @@ mod tests {
         assert!(error.message.contains("8736"), "{}", error.message);
     }
 
-    /// An input JSON that is not a WeatherSeriesInputs is a ValueError, with the producer's public entry point.
+    /// An input JSON that is not a WeatherSeriesInputs is a ValueError naming the inputs as unreadable,
+    /// with the producer's public entry point; a caller whose JSON lacks a field needs that message.
     #[test]
     fn unreadable_inputs_are_a_value_error() {
         let error = produce_weather_series_json("{}").expect_err("a refusal");
-        assert_eq!(error.class_name, "ValueError");
+        assert_eq!(error.class_name, "ValueError", "{error}");
+        assert!(error.message.contains("inputs are not readable"), "{error}");
     }
 
     /// The daily average holds a day's mean over its timesteps, with the loop's off-by-one at a block boundary and
@@ -968,7 +977,9 @@ mod tests {
         let averages = calculate_daily_average_outside_temperature(&temperatures, 900).expect("averages");
         assert_eq!(averages.len(), 193);
         assert_eq!(averages[192], 2.0, "the last timestep still reads the complete block's mean");
-        assert!(calculate_daily_average_outside_temperature(&temperatures, 700).is_err());
+        let refusal = calculate_daily_average_outside_temperature(&temperatures, 700).expect_err("a refusal");
+        assert_eq!(refusal.class_name, "ValueError", "{refusal}");
+        assert!(refusal.message.contains("700"), "{refusal}");
     }
 
     /// The hourly padding puts a zero at midnight, the samples at :30 of each hour, and the last sample at the end
@@ -999,7 +1010,9 @@ mod tests {
         let quarter_hourly = aggregate_to_timestep(&columns, 900).expect("a frame");
         assert_eq!(quarter_hourly["T"], vec![3.0, 3.0]);
         assert_eq!(quarter_hourly["Wspd"], vec![5.0, 5.0]);
-        assert_eq!(aggregate_to_timestep(&columns, 0).expect_err("a refusal").class_name, "ValueError");
+        let refusal = aggregate_to_timestep(&columns, 0).expect_err("a refusal");
+        assert_eq!(refusal.class_name, "ValueError", "{refusal}");
+        assert!(refusal.message.contains("0 s"), "{refusal}");
     }
 
     /// A resampled frame's labels are one per bin, evenly spaced in the source's standard time.

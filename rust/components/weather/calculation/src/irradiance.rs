@@ -52,8 +52,9 @@ mod tests {
         let radiation = get_extra_radiation(&year).expect("366 values");
         assert_eq!(radiation.len(), 366);
         for (day, &value) in radiation.iter().enumerate() {
-            // Spencer's leading coefficient is 0.034221, with a 0.000719 second harmonic and a 0.00011 offset.
-            assert!((value / SOLAR_CONSTANT - 1.0).abs() < 0.036, "day {}: {value}", day + 1);
+            // The 3.6 % bound is Spencer's leading 0.034221 plus its 0.000719 harmonic and 0.00011 offset.
+            let relative = (value / SOLAR_CONSTANT - 1.0).abs();
+            assert!(relative < 0.036, "day {}: {value}", day + 1); // source: pvlib's Spencer series (1971)
         }
     }
 

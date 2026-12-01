@@ -34,11 +34,14 @@ mod tests {
         assert_eq!(timesteps_per_day(SECONDS_PER_DAY).expect("a whole number"), 1);
     }
 
-    /// A step that leaves a remainder, a step longer than a day and a non-positive step are refused as ValueError.
+    /// A step that leaves a remainder, a step longer than a day and a non-positive step are refused as
+    /// ValueError naming the step, so a caller can correct its run's resolution rather than guess.
     #[test]
     fn a_step_that_does_not_divide_a_day_is_refused() {
         for step in [0, -60, 7, 57_600, 2 * SECONDS_PER_DAY] {
-            assert_eq!(timesteps_per_day(step).expect_err("a refusal").class_name, "ValueError", "step {step}");
+            let refusal = timesteps_per_day(step).expect_err("a refusal");
+            assert_eq!(refusal.class_name, "ValueError", "step {step}: {refusal}");
+            assert!(refusal.message.contains(&format!("{step} s")), "step {step}: {refusal}");
         }
     }
 }

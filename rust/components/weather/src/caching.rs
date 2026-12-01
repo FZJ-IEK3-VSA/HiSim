@@ -152,17 +152,22 @@ mod tests {
         assert_eq!(hash_in_filename(Path::new("/cache/weather_series_abc.cache")), "abc");
         assert_eq!(hash_in_filename(Path::new("/cache/weather_series.cache")), "series");
         assert_eq!(hash_in_filename(Path::new("/cache/weatherseries.cache")), "");
-        assert_eq!(entry_filename("weather/series", "abc").expect_err("a separator").class_name, "ValueError");
+        let refusal = entry_filename("weather/series", "abc").expect_err("a separator");
+        assert_eq!(refusal.class_name, "ValueError", "{refusal}");
+        assert!(refusal.message.contains("weather/series"), "{refusal}");
         assert_eq!(
             metadata_filepath(Path::new("/cache/weather_series_abc.cache")),
             PathBuf::from("/cache/weather_series_abc.cache.meta")
         );
     }
 
-    /// An artifact kind Python's `CacheKey` refuses is refused before the manifest is read.
+    /// An artifact kind Python's `CacheKey` refuses is refused before the manifest is read, with the
+    /// kind in the message: a caller whose configuration named a kind with a leading hyphen or a path
+    /// separator would otherwise not know which field to correct.
     #[test]
     fn an_unknown_kind_is_refused_before_the_key() {
         let refusal = CacheKey::for_producer("-not-a-kind", "{}").expect_err("an invalid kind");
-        assert_eq!(refusal.class_name, "ValueError");
+        assert_eq!(refusal.class_name, "ValueError", "{refusal}");
+        assert!(refusal.message.contains("-not-a-kind"), "{refusal}");
     }
 }

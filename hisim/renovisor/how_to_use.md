@@ -165,8 +165,11 @@ line names.
 - The mapping report states the rating under the derived path
   `house.heat_distribution.emitter_design_load_in_watt` (`defaulted`, with the rule that gave it).
 - **A heat pump is rated at the supply its emitters need on the design day**, T_dd, the heating
-  curve at the design temperature: the translator writes T_dd as its `flow_temperature_in_celsius`
-  and reports it under `house.heating.design_day_supply_temperature_in_celsius`. A stated
+  curve at the design temperature, but not below the twins' 52 °C: the translator writes
+  max(T_dd, 52 °C) as its `flow_temperature_in_celsius` (owner decision 2026-12-01, interim until
+  hplib's capacity surface is replaced, hisim-heat-pump-model-rework-fpqz.5; rated at W35 hplib's
+  machine is 31 % smaller and left floor-heating houses underheated). T_dd is reported under
+  `house.heating.design_day_supply_temperature_in_celsius`, its note naming the rating. A stated
   `house.heating.flow_temperature_in_celsius` is not used, for any generator.
 - `result.json` carries two nested KPI fields. `kpis.underheating` holds the Building's
   heating-season KPIs: hours and degree-hours more than 0.5 K below the set temperature, the

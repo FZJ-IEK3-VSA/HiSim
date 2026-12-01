@@ -1907,9 +1907,11 @@ def _flow_temperature(state: _TranslationState, generator: HeatGenerator, heatin
     """Rate a heat pump at the supply its emitters need on the design day, and report the stated flow temperature.
 
     The heat pump's ``flow_temperature_in_celsius`` is the outlet hplib rates the machine at: the
-    translator writes the design-day supply of the emitters, T_dd (emitter spec §4.3, §4.6), so
-    the machine delivers the house's heating load at the supply the run's heating curve asks for on
-    the design day. A flow temperature the request states describes how the old circuit was run;
+    translator writes the design-day supply of the emitters, T_dd (emitter spec §4.3, §4.6), but
+    not below the twins' 52 °C until hisim-heat-pump-model-rework-fpqz.5
+    (:meth:`~hisim.renovisor.emitters.DesignDay.heat_pump_rating_flow_temperature_in_celsius`), so
+    the machine delivers the house's heating load at least at the supply the run's heating curve
+    asks for on the design day. A flow temperature the request states describes how the old circuit was run;
     the curve now follows from the emitters, so the stated value is reported as
     ``not_implemented_yet.yaml`` says, for a heat pump and for every other generator alike.
 
@@ -1930,9 +1932,9 @@ def _flow_temperature(state: _TranslationState, generator: HeatGenerator, heatin
         state.write(
             component,
             Targets.FLOW_TEMPERATURE,
-            supply,
-            source="the emitters' design-day supply",
-            note="the heat pump is rated at the supply its emitters need on the design day",
+            design_day.heat_pump_rating_flow_temperature_in_celsius(supply),
+            source="the emitters' design-day supply, not below 52 °C",
+            note="the heat pump is rated at max(the supply its emitters need on the design day, 52 °C)",
         )
         state.report.defaulted(
             DesignDay.REPORT_PATH,
@@ -1946,7 +1948,8 @@ def _flow_temperature(state: _TranslationState, generator: HeatGenerator, heatin
         state.report.approximated(
             path,
             "the heating_system measure replaced the generator this value described; a new heat pump is "
-            "rated at its emitters' design-day supply, and no other generator has a flow-temperature field",
+            "rated at its emitters' design-day supply (at least 52 °C), and no other generator has a flow-temperature "
+            "field",
         )
         return
     state.listed(path, heating.flow_temperature_in_celsius)

@@ -20,7 +20,8 @@
 //! - [`utils`][]: `hisim/utils.py`'s `HISIMPATH["occupancy"]`, `get_input_directory` and `get_cache_entry`;
 //! - [`client`][] and [`local`][]: `hisim/caching/client.py` and `hisim/caching/local.py`, the read walk and
 //!   the `.cache.meta` validation of a legacy entry;
-//! - [`ports`][]: the two warm-water inputs and the eight outputs of `UtspLpgConnector.__init__`.
+//! - [`ports`][]: the two warm-water inputs and the eight outputs of `UtspLpgConnector.__init__`;
+//! - [`declaration`][]: what `UtspLpgConnector.__init__` declares, from the configuration alone (bead 4fhq.72).
 //!
 //! The car profiles, the flexibility and the reports stay Python's; the step holds no state and ignores
 //! `force_convergence`. A configuration whose predictive control writes a 24 h forecast into Python's
@@ -29,6 +30,7 @@
 pub mod base;
 pub mod client;
 pub mod configuration;
+pub mod declaration;
 pub mod loadprofilegenerator_utsp_connector;
 pub mod local;
 pub mod ports;

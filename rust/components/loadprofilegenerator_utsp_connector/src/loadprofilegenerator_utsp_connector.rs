@@ -19,7 +19,9 @@ use std::path::Path;
 
 use hisim_cache::{LpgResultFiles, MinuteProfile, OccupancySeries, Run};
 use hisim_component::numbers::py_float_repr;
-use hisim_component::{Component, Fields, Handover, Outputs, Refusal, SimulationParameters, StateValue, Step};
+use hisim_component::{
+    Component, Declaration, Fields, Handover, Outputs, Refusal, SimulationParameters, StateValue, Step,
+};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
@@ -28,6 +30,21 @@ use crate::client::CacheEntry;
 use crate::configuration::WarmWaterConfig;
 use crate::ports::{UtspConnectorInputs, UtspConnectorOutputs};
 use crate::utils;
+
+hisim_component::python_enum! {
+    /// `LpgDataAcquisitionMode` of this Python module: where the occupancy's profile comes from.
+    ///
+    /// The energy-system codec accepts a member's name as well as its value (`hisim/config/presets.py`), while a
+    /// configuration `dataclasses_json` serialized carries the value; both spellings reach a realized configuration,
+    /// so the reader accepts both.
+    pub enum LpgDataAcquisitionMode = "LpgDataAcquisitionMode" {
+        UsePredefinedProfile = (
+            "USE_PREDEFINED_PROFILE", "use_predefined_profile", ["USE_PREDEFINED_PROFILE", "use_predefined_profile"]
+        ),
+        UseUtsp = ("USE_UTSP", "use_utsp", ["USE_UTSP", "use_utsp"]),
+        UseLocalLpg = ("USE_LOCAL_LPG", "use_local_lpg", ["USE_LOCAL_LPG", "use_local_lpg"]),
+    }
+}
 
 /// `utsp_connector_extra`'s key of the series of how many residents are at home, one per timestep.
 pub const NUMBER_OF_RESIDENTS_KEY: &str = "number_of_residents";
@@ -40,12 +57,12 @@ pub const ELECTRICITY_CONSUMPTION_KEY: &str = "electricity_consumption";
 /// `utsp_connector_extra`'s key of the series of warm water drawn, in l, one per timestep.
 pub const WATER_CONSUMPTION_KEY: &str = "water_consumption";
 
-/// `LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE`'s wire spelling.
-pub const USE_PREDEFINED_PROFILE: &str = "use_predefined_profile";
-/// `LpgDataAcquisitionMode.USE_LOCAL_LPG`'s wire spelling.
-pub const USE_LOCAL_LPG: &str = "use_local_lpg";
-/// `LpgDataAcquisitionMode.USE_UTSP`'s wire spelling.
-pub const USE_UTSP: &str = "use_utsp";
+/// `LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE`'s value, `build`'s predefined-mode spelling.
+pub const USE_PREDEFINED_PROFILE: &str = LpgDataAcquisitionMode::UsePredefinedProfile.value();
+/// `LpgDataAcquisitionMode.USE_LOCAL_LPG`'s value, one of `build`'s two generator modes.
+pub const USE_LOCAL_LPG: &str = LpgDataAcquisitionMode::UseLocalLpg.value();
+/// `LpgDataAcquisitionMode.USE_UTSP`'s value, the other of `build`'s two generator modes.
+pub const USE_UTSP: &str = LpgDataAcquisitionMode::UseUtsp.value();
 /// `__init__`'s default when `name_of_predefined_loadprofile` is `None`, in `get_profiles_from_predefined_profile`.
 pub const DEFAULT_PREDEFINED_PROFILE: &str = "CHR01 Couple both at Work";
 
@@ -713,6 +730,16 @@ impl Component for UtspConnectorTwin {
             inputs: UtspConnectorInputs::bind(handover)?,
             outputs: UtspConnectorOutputs::bind(handover)?,
         })
+    }
+
+    /// `UtspLpgConnector.__init__`'s declaration, from the realized configuration and the run's simulation
+    /// parameters.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal for a field the configuration reader cannot read or an unknown acquisition mode, and
+    /// the `KeyError` of a predefined profile whose name the shipped inputs do not carry.
+    fn declare(config: &Fields, parameters: &SimulationParameters) -> Result<Declaration, Refusal> {
+        crate::declaration::declare(config, parameters)
     }
 
     fn simulate(&mut self, step: Step, inputs: &[f64], outputs: &mut Outputs) -> Result<(), Refusal> {

@@ -17,7 +17,9 @@
 //!   `WeatherSourceFiles`, `StationHeader`, `get_coordinates` and `WeatherSeriesInputs`;
 //! - [`caching`]: `hisim/caching/keys.py`, `client.py` and `local.py`, the key, the entry's name
 //!   and its metadata check, over [`hisim_cache`]'s canonical JSON, key and CSV readers;
-//! - [`ports`]: the twelve outputs `Weather.__init__` declares, bound by name once.
+//! - [`ports`]: the twelve outputs `Weather.__init__` declares, bound by name once;
+//! - [`declaration`]: the ports, class, kind and absence of default wiring that a run without Python reads from the
+//!   realized configuration and the simulation parameters alone.
 //!
 //! The producer, the raw data readers, the sun position and the reports stay Python's (bead
 //! 4fhq.62). The repository entries Python publishes during preparation are for the run's other
@@ -25,6 +27,7 @@
 
 pub mod caching;
 pub mod calculation;
+pub mod declaration;
 pub mod ports;
 pub mod weather;
 

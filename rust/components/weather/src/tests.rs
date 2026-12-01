@@ -32,6 +32,11 @@ use crate::caching::{entry_filename, CacheKey};
 use crate::calculation::{
     get_coordinates, WeatherDataSourceEnum, WeatherSeriesInputs, WeatherSourceFiles, ARTIFACT_KIND,
 };
+use crate::ports::{
+    ALTITUDE, APPARENT_ZENITH, AZIMUTH, DAILY_AVERAGE_OUTSIDE_TEMPERATURES, DIFFUSE_HORIZONTAL_IRRADIANCE,
+    DIRECT_NORMAL_IRRADIANCE, DIRECT_NORMAL_IRRADIANCE_EXTRA, GLOBAL_HORIZONTAL_IRRADIANCE, OUTPUT_NAMES, PRESSURE,
+    RELATIVE_HUMIDITY, TEMPERATURE_OUTSIDE, WIND_SPEED,
+};
 use crate::weather::{preparation_key, WeatherConfig, LAST_TIMESTEP_WITH_UPDATE, PASCAL_PER_HECTOPASCAL};
 use crate::WeatherTwin;
 
@@ -178,12 +183,7 @@ fn base_handover() -> Value {
         "seconds_per_timestep": 900,
         "input_names": [],
         "connected_inputs": [],
-        "output_names": [
-            "TemperatureOutside", "DirectNormalIrradiance", "DirectNormalIrradianceExtra",
-            "DiffuseHorizontalIrradiance", "GlobalHorizontalIrradiance", "Altitude", "Azimuth",
-            "ApparentZenith", "WindSpeed", "Pressure", "RelativeHumidity",
-            "DailyAverageOutsideTemperatures"
-        ],
+        "output_names": OUTPUT_NAMES,
         "simulation_parameters": {
             "start_date": "2021-06-14T00:00:00",
             "end_date": "2021-06-21T00:00:00",
@@ -614,18 +614,18 @@ fn a_validated_entry_feeds_every_output_and_only_pressure_is_scaled() {
     let (mut weather, handover) = prepared_twin(&rows);
     let first = call(&mut weather, &handover, 0, false).expect("publishes");
     let expected = [
-        ("TemperatureOutside", 1.0),
-        ("DirectNormalIrradiance", 2.0),
-        ("DirectNormalIrradianceExtra", 3.0),
-        ("DiffuseHorizontalIrradiance", 4.0),
-        ("GlobalHorizontalIrradiance", 5.0),
-        ("Altitude", 6.0),
-        ("Azimuth", 7.0),
-        ("ApparentZenith", 9.0),
-        ("WindSpeed", 8.0),
-        ("Pressure", 10.0 * PASCAL_PER_HECTOPASCAL),
-        ("RelativeHumidity", 12.0),
-        ("DailyAverageOutsideTemperatures", 11.0),
+        (TEMPERATURE_OUTSIDE, 1.0),
+        (DIRECT_NORMAL_IRRADIANCE, 2.0),
+        (DIRECT_NORMAL_IRRADIANCE_EXTRA, 3.0),
+        (DIFFUSE_HORIZONTAL_IRRADIANCE, 4.0),
+        (GLOBAL_HORIZONTAL_IRRADIANCE, 5.0),
+        (ALTITUDE, 6.0),
+        (AZIMUTH, 7.0),
+        (APPARENT_ZENITH, 9.0),
+        (WIND_SPEED, 8.0),
+        (PRESSURE, 10.0 * PASCAL_PER_HECTOPASCAL),
+        (RELATIVE_HUMIDITY, 12.0),
+        (DAILY_AVERAGE_OUTSIDE_TEMPERATURES, 11.0),
     ];
     for (name, value) in expected {
         assert_eq!(output(&handover, &first, name), Some(value), "{name}");
@@ -644,9 +644,9 @@ fn timesteps_past_the_window_read_the_whole_series() {
     let rows = [csv_row(1.0), csv_row(21.0), csv_row(41.0), csv_row(61.0)];
     let (mut weather, handover) = prepared_twin(&rows);
     let third = call(&mut weather, &handover, 2, false).expect("the next row");
-    assert_eq!(output(&handover, &third, "TemperatureOutside"), Some(41.0));
+    assert_eq!(output(&handover, &third, TEMPERATURE_OUTSIDE), Some(41.0));
     let fourth = call(&mut weather, &handover, 3, false).expect("the next row");
-    assert_eq!(output(&handover, &fourth, "TemperatureOutside"), Some(61.0));
+    assert_eq!(output(&handover, &fourth, TEMPERATURE_OUTSIDE), Some(61.0));
     let mut outputs = Outputs::new(handover.output_names.len());
     let refusal = weather
         .simulate(Step { timestep: 4, force_convergence: false }, &[], &mut outputs)
@@ -671,9 +671,9 @@ fn a_window_later_in_the_year_keeps_its_offset() {
     let parsed = parse(&handover);
     let mut weather = WeatherTwin::from_handover(&parsed).expect("a prepared weather");
     let first = call(&mut weather, &parsed, 0, false).expect("row 2");
-    assert_eq!(output(&parsed, &first, "TemperatureOutside"), Some(41.0));
+    assert_eq!(output(&parsed, &first, TEMPERATURE_OUTSIDE), Some(41.0));
     let second = call(&mut weather, &parsed, 1, false).expect("row 3");
-    assert_eq!(output(&parsed, &second, "Pressure"), Some(70.0 * PASCAL_PER_HECTOPASCAL));
+    assert_eq!(output(&parsed, &second, PRESSURE), Some(70.0 * PASCAL_PER_HECTOPASCAL));
     let refusal = call(&mut weather, &parsed, 2, false).expect_err("row 4 is past the series");
     assert_eq!(refusal.class_name, "IndexError", "{refusal}");
 }
@@ -693,7 +693,7 @@ fn repeated_and_forced_passes_set_nothing_and_save_and_restore_do_nothing() {
     assert!(forced.values().iter().all(Option::is_none), "a forced pass published {forced:?}");
     assert_eq!(weather.get_state(), vec![(LAST_TIMESTEP_WITH_UPDATE.to_string(), StateValue::Int(-1))]);
     let first = call(&mut weather, &handover, 0, false).expect("publishes");
-    assert_eq!(output(&handover, &first, "Pressure"), Some(10.0 * PASCAL_PER_HECTOPASCAL));
+    assert_eq!(output(&handover, &first, PRESSURE), Some(10.0 * PASCAL_PER_HECTOPASCAL));
     weather.save_state();
     weather.restore_state();
     let repeated = call(&mut weather, &handover, 0, false).expect("a second pass");
@@ -728,12 +728,12 @@ fn unusual_values_keep_their_bits_and_the_pressure_overflows() {
     let (mut weather, handover) = prepared_twin(&rows);
 
     let first = call(&mut weather, &handover, 0, false).expect("publishes");
-    assert!(output(&handover, &first, "DirectNormalIrradiance").expect("published").is_nan());
-    assert_eq!(output(&handover, &first, "TemperatureOutside").expect("published").to_bits(), (5e-324_f64).to_bits());
-    assert_eq!(output(&handover, &first, "Pressure"), Some(f64::INFINITY));
-    assert_eq!(output(&handover, &first, "RelativeHumidity").expect("published").to_bits(), (-0.0_f64).to_bits());
+    assert!(output(&handover, &first, DIRECT_NORMAL_IRRADIANCE).expect("published").is_nan());
+    assert_eq!(output(&handover, &first, TEMPERATURE_OUTSIDE).expect("published").to_bits(), (5e-324_f64).to_bits());
+    assert_eq!(output(&handover, &first, PRESSURE), Some(f64::INFINITY));
+    assert_eq!(output(&handover, &first, RELATIVE_HUMIDITY).expect("published").to_bits(), (-0.0_f64).to_bits());
 
     let second = call(&mut weather, &handover, 1, false).expect("publishes the next row");
-    assert_eq!(output(&handover, &second, "DiffuseHorizontalIrradiance"), Some(f64::INFINITY));
-    assert!(output(&handover, &second, "Pressure").expect("published").is_nan());
+    assert_eq!(output(&handover, &second, DIFFUSE_HORIZONTAL_IRRADIANCE), Some(f64::INFINITY));
+    assert!(output(&handover, &second, PRESSURE).expect("published").is_nan());
 }

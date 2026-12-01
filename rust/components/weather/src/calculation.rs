@@ -14,7 +14,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use hisim_component::{Refusal, WireEnum, WireEnumMember};
+use hisim_component::Refusal;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
@@ -24,69 +24,31 @@ pub const ARTIFACT_KIND: &str = "weather_series";
 /// `ProducedFrame.INDEX_NAME`: the produced frame's index, its first column in the cache file.
 pub const INDEX_NAME: &str = "standard_time";
 
-/// `WeatherDataSourceEnum`: which reader understands the configured weather file.
-///
-/// Every member carries its own name as its serialized value; only member identity matters. The
-/// mapping of a data source to its files and its header labels lives beside the enum, as Python's
-/// `WeatherSourceFiles.SUFFIXES` and `StationHeader.CSV_COLUMNS` live beside theirs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WeatherDataSourceEnum {
-    /// `DWD_TRY`: a DWD test reference year, a `.dat` file and an optional `.csv` beside it.
-    DwdTry,
-    /// `NSRDB`: an hourly NSRDB export, a `.dat` file.
-    Nsrdb,
-    /// `NSRDB_15MIN`: a 15-minute NSRDB CSV export.
-    Nsrdb15Min,
-    /// `DWD_10MIN`: a 10-minute DWD CSV export.
-    Dwd10Min,
-    /// `DWD_15MIN`: a 15-minute DWD CSV export.
-    Dwd15Min,
-    /// `ERA5`: an ERA5 CSV export, whose header the DWD exports share.
-    Era5,
-    /// `EPW`: an EnergyPlus weather file, whose `LOCATION` line states the station.
-    Epw,
-}
-
-impl WireEnum for WeatherDataSourceEnum {
-    const PYTHON_NAME: &'static str = "WeatherDataSourceEnum";
-    const MEMBERS: &'static [Self] =
-        &[Self::DwdTry, Self::Nsrdb, Self::Nsrdb15Min, Self::Dwd10Min, Self::Dwd15Min, Self::Era5, Self::Epw];
-
-    fn wire_member(self) -> WireEnumMember<Self> {
-        let value = match self {
-            Self::DwdTry => "DWD_TRY",
-            Self::Nsrdb => "NSRDB",
-            Self::Nsrdb15Min => "NSRDB_15MIN",
-            Self::Dwd10Min => "DWD_10MIN",
-            Self::Dwd15Min => "DWD_15MIN",
-            Self::Era5 => "ERA5",
-            Self::Epw => "EPW",
-        };
-        WireEnumMember::new(value, value, Self::wire_spellings(self), self)
+hisim_component::python_enum! {
+    /// `calculation.py`'s `WeatherDataSourceEnum`: which reader understands the configured weather file.
+    ///
+    /// Every member carries its own name as its serialized value; only member identity matters. The
+    /// mapping of a data source to its files and its header labels lives beside the enum, as Python's
+    /// `WeatherSourceFiles.SUFFIXES` and `StationHeader.CSV_COLUMNS` live beside theirs.
+    pub enum WeatherDataSourceEnum = "WeatherDataSourceEnum" {
+        DwdTry = ("DWD_TRY", "DWD_TRY", ["DWD_TRY"]),
+        Nsrdb = ("NSRDB", "NSRDB", ["NSRDB"]),
+        Nsrdb15Min = ("NSRDB_15MIN", "NSRDB_15MIN", ["NSRDB_15MIN"]),
+        Dwd10Min = ("DWD_10MIN", "DWD_10MIN", ["DWD_10MIN"]),
+        Era5 = ("ERA5", "ERA5", ["ERA5"]),
+        Dwd15Min = ("DWD_15MIN", "DWD_15MIN", ["DWD_15MIN"]),
+        Epw = ("EPW", "EPW", ["EPW"]),
     }
 }
 
 impl WeatherDataSourceEnum {
-    /// The one accepted wire spelling of a member: Python writes an enum's value, which is its name.
-    fn wire_spellings(self) -> &'static [&'static str] {
-        match self {
-            Self::DwdTry => &["DWD_TRY"],
-            Self::Nsrdb => &["NSRDB"],
-            Self::Nsrdb15Min => &["NSRDB_15MIN"],
-            Self::Dwd10Min => &["DWD_10MIN"],
-            Self::Dwd15Min => &["DWD_15MIN"],
-            Self::Era5 => &["ERA5"],
-            Self::Epw => &["EPW"],
-        }
-    }
-
     /// `WeatherSourceFiles.SUFFIXES`: the suffixes appended to the configured path, in hashing order.
     /// The empty string means the path is the file itself.
     pub fn suffixes(self) -> &'static [&'static str] {
         match self {
             Self::DwdTry => &[".dat", ".csv"],
             Self::Nsrdb => &[".dat"],
-            Self::Nsrdb15Min | Self::Dwd10Min | Self::Dwd15Min | Self::Era5 | Self::Epw => &[""],
+            Self::Nsrdb15Min | Self::Dwd10Min | Self::Era5 | Self::Dwd15Min | Self::Epw => &[""],
         }
     }
 
@@ -95,7 +57,7 @@ impl WeatherDataSourceEnum {
     pub fn csv_columns(self) -> Option<(&'static str, &'static str, &'static str)> {
         match self {
             Self::Nsrdb15Min => Some(("Location ID", "Latitude", "Longitude")),
-            Self::Dwd10Min | Self::Dwd15Min | Self::Era5 => Some(("location", "latitude", "longitude")),
+            Self::Dwd10Min | Self::Era5 | Self::Dwd15Min => Some(("location", "latitude", "longitude")),
             Self::DwdTry | Self::Nsrdb | Self::Epw => None,
         }
     }
@@ -169,7 +131,7 @@ impl StationHeader {
                 let found: Vec<&str> = header.keys().map(String::as_str).collect();
                 return Err(Refusal::value_error(format!(
                     "The weather file {path} ({}) states no '{label}' in its header; it has {found:?}.",
-                    source_enum.python_value()
+                    source_enum.value()
                 )));
             }
         }
@@ -306,7 +268,7 @@ impl WeatherSourceFiles {
                 "FileNotFoundError",
                 format!(
                     "The weather source {source_path:?} for data source {} names no file that exists; looked for: {}.",
-                    data_source.python_value(),
+                    data_source.value(),
                     looked_for.join(", ")
                 ),
             ));
@@ -356,7 +318,7 @@ impl WeatherSeriesInputs {
             }
         }
         let dto = json!({
-            "data_source": self.data_source.python_value(),
+            "data_source": self.data_source.value(),
             "source_content_hash": self.source_content_hash,
             "year": self.year,
             "seconds_per_timestep": self.seconds_per_timestep,

@@ -24,7 +24,7 @@
 use hisim_cache::window_offset::{resolve, Window};
 use hisim_component::state::StateField;
 use hisim_component::{
-    Component, Fields, Handover, Outputs, Refusal, SimulationParameters, StateValue, Step, WireEnum,
+    Component, Declaration, Fields, Handover, Outputs, Refusal, SimulationParameters, StateValue, Step,
 };
 
 use crate::caching::{lookup_producer, CacheKey};
@@ -84,6 +84,24 @@ impl WeatherConfig {
             predictive_control: fields.bool(PREDICTIVE_CONTROL_FIELD)?,
         })
     }
+}
+
+/// `Weather.__init__`'s own check of the run's `weather_year`, shared by the constructor of the step and by the
+/// declaration: Python has not implemented selecting a year from the weather file yet.
+///
+/// # Errors
+/// A `WeatherYearNotImplementedError` refusal naming the selected year and the run's calendar year.
+pub(crate) fn refuse_a_set_weather_year(parameters: &SimulationParameters) -> Result<(), Refusal> {
+    if let Some(weather_year) = parameters.weather_year {
+        return Err(Refusal::new(
+            "WeatherYearNotImplementedError",
+            format!(
+                "The simulation parameters set weather_year={weather_year}, but selecting a weather year from the data file and remapping it onto the calendar year {} is not implemented yet (hisim-weather-year-wps1.3, roadmap/weather_year.md). Leave weather_year unset to lay the file onto the calendar year by position, as every run so far has.",
+                parameters.year
+            ),
+        ));
+    }
+    Ok(())
 }
 
 /// One of `Weather`'s twelve series over the source's whole year, one value per row.
@@ -172,7 +190,7 @@ impl WeatherSeries {
             ))
         })?;
         let window = Window::new(path, &parameters.start_date, timesteps, parameters.seconds_per_timestep)?;
-        let source = format!("The weather series of {} ({})", config.source_path, config.data_source.python_value());
+        let source = format!("The weather series of {} ({})", config.source_path, config.data_source.value());
         let offset = resolve(&frame.labels, frame.labels_have_time_zone, &window, &source)?;
         let offset = i64::try_from(offset).map_err(|_| {
             Refusal::value_error(format!(
@@ -400,15 +418,7 @@ impl Component for WeatherTwin {
     fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
         let parameters = handover.parameters()?;
         let config = WeatherConfig::from_fields(&handover.config)?;
-        if let Some(weather_year) = parameters.weather_year {
-            return Err(Refusal::new(
-                "WeatherYearNotImplementedError",
-                format!(
-                    "The simulation parameters set weather_year={weather_year}, but selecting a weather year from the data file and remapping it onto the calendar year {} is not implemented yet (hisim-weather-year-wps1.3, roadmap/weather_year.md). Leave weather_year unset to lay the file onto the calendar year by position, as every run so far has.",
-                    parameters.year
-                ),
-            ));
-        }
+        refuse_a_set_weather_year(parameters)?;
         if config.predictive_control {
             return Err(Refusal::new(
                 "NotImplementedError",
@@ -421,6 +431,16 @@ impl Component for WeatherTwin {
         let outputs = WeatherOutputs::bind(handover)?;
         let (series, series_artifact_key) = i_prepare_simulation(&config, parameters)?;
         Ok(Self { series, series_artifact_key, last_timestep_with_update: -1, outputs })
+    }
+
+    /// `Weather.__init__` declares the same twelve outputs in every configuration; the declaration reads the realized
+    /// configuration and the run's parameters, including Python's own check of a set `weather_year`.
+    ///
+    /// # Errors
+    /// A `WeatherYearNotImplementedError` refusal for a set weather year; a `ValueError` refusal for a missing or
+    /// mistyped configuration field or an unknown data source.
+    fn declare(config: &Fields, parameters: &SimulationParameters) -> Result<Declaration, Refusal> {
+        crate::declaration::declare(config, parameters)
     }
 
     /// `Weather.i_simulate`: publish one row of the source's year on the first free pass of a new

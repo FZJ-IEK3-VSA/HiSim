@@ -17,7 +17,8 @@
 
 use hisim_component::numbers::{py_float_repr, py_max, py_min};
 use hisim_component::{
-    Component, Fields, Handover, InputPort, Memento, Outputs, Refusal, StateRecord, StateValue, Step,
+    Component, Declaration, Fields, Handover, InputPort, Memento, Outputs, Refusal, SimulationParameters, StateRecord,
+    StateValue, Step,
 };
 use hisim_hydronics::engine as hydronics;
 use hisim_hydronics::engine::NodeStep;
@@ -36,13 +37,11 @@ pub const TAP_SOLVE_MAXIMUM_ITERATIONS: usize = 200;
 pub const INITIAL_TEMPERATURE_IN_CELSIUS: f64 = 50.0;
 
 /// `SimpleWaterStorage.IndoorAirTemperatureInCelsius`: the building's air temperature at the start of the step.
-pub const INDOOR_AIR_TEMPERATURE_IN_CELSIUS: &str = "IndoorAirTemperatureInCelsius";
-
-/// `SimpleWaterStorage.UnheatedCellarTemperatureInCelsius`: the temperature of the building's unheated cellar.
-pub const UNHEATED_CELLAR_TEMPERATURE_IN_CELSIUS: &str = "UnheatedCellarTemperatureInCelsius";
-
+pub use crate::ports::INDOOR_AIR_TEMPERATURE_IN_CELSIUS;
 /// `SimpleWaterStorage.OutsideAirTemperatureInCelsius`: the weather's outside temperature.
-pub const OUTSIDE_AIR_TEMPERATURE_IN_CELSIUS: &str = "OutsideAirTemperatureInCelsius";
+pub use crate::ports::OUTSIDE_AIR_TEMPERATURE_IN_CELSIUS;
+/// `SimpleWaterStorage.UnheatedCellarTemperatureInCelsius`: the temperature of the building's unheated cellar.
+pub use crate::ports::UNHEATED_CELLAR_TEMPERATURE_IN_CELSIUS;
 
 /// `SimpleWaterStorage.calculate_surface_area_of_storage`: cubic metres in one litre.
 const CUBIC_METERS_PER_LITER: f64 = 1e-3;
@@ -57,10 +56,10 @@ const CUBE_ROOT_EXPONENT: f64 = 1.0 / 3.0;
 const PI: f64 = std::f64::consts::PI;
 
 /// `SimpleDHWStorageConfig.volume_heating_water_storage_in_liter`: the field `build()` reads.
-const VOLUME_FIELD: &str = "volume_heating_water_storage_in_liter";
+pub(crate) const VOLUME_FIELD: &str = "volume_heating_water_storage_in_liter";
 
 /// `SimpleDHWStorageConfig.installation_location`: the field `__init__` reads.
-const LOCATION_FIELD: &str = "installation_location";
+pub(crate) const LOCATION_FIELD: &str = "installation_location";
 
 /// `SimpleDHWStorageConfig.heat_transfer_coefficient_in_watt_per_m2_per_kelvin`: the field `build()` reads.
 const HEAT_TRANSFER_FIELD: &str = "heat_transfer_coefficient_in_watt_per_m2_per_kelvin";
@@ -412,11 +411,13 @@ impl SimpleDHWStorageConfig {
 /// The water mass is the volume times water's density; the surface is that of a cylinder four radii high; the tap
 /// temperature is the warm-water demand minus its approach difference; the loss coefficient is the configured heat
 /// transfer coefficient times that surface. Python checks the constants once, in `DhwTankProperties.__post_init__`.
+/// `Component::declare` calls this construction too, so a configuration Python's `__init__` refuses is refused
+/// before any port is declared.
 ///
 /// # Errors
 /// A `ValueError` refusal for a tank that holds no water, or the hydronics refusal of a loss coefficient, step
 /// length or heat capacity the node step cannot integrate with.
-fn build(
+pub(crate) fn build(
     config: &SimpleDHWStorageConfig,
     seconds_per_timestep: f64,
     component_name: &str,
@@ -591,6 +592,15 @@ impl Component for DhwStorageTwin {
     fn set_state(&mut self, path: &str, value: &StateValue) -> Result<(), Refusal> {
         self.state.set(path, value)?;
         Ok(())
+    }
+
+    /// `SimpleDHWStorage.__init__`'s declaration, from the realized configuration and the run's parameters alone.
+    ///
+    /// # Errors
+    /// The refusals of Python's `__init__`: an unresolved sized field, an unknown location spelling, a tank without
+    /// water, or a loss coefficient, step length or heat capacity the tank's node step cannot integrate with.
+    fn declare(config: &Fields, parameters: &SimulationParameters) -> Result<Declaration, Refusal> {
+        crate::declaration::declare(config, parameters)
     }
 }
 

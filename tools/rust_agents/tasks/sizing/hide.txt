@@ -1,0 +1,2 @@
+# Nothing is hidden: the task writes the sizing kernel into the new crate rust/config and the heat-pump household's sizing
+# code into its component crates; tests/rust_references/configured_system.py is the oracle.

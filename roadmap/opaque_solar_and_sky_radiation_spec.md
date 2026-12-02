@@ -1,10 +1,9 @@
 # Spec: the building absorbs solar radiation on its walls and roof and radiates heat to the sky
 
-Status: draft (2026-11-26, revised 2026-11-27 after review); nothing is built. D5, D11 and the values of R_se and h_r
-in D2 (Q2) are decided (owner, 2026-11-27); every other decision is a proposal with a recommendation until the owner
-confirms it. The work starts now, in parallel to the building description spec (Q4). Owner: Nicolai Gölz. Epic: none
-yet. Builds on: nothing on `main` for the TABULA rules; `roadmap/building_description_spec.md` (branch
-`building/explicit-description`) for the field of D4.
+Status: draft (2026-11-26, revised 2026-11-27 after review); nothing is built. The decisions D1 to D12 are all decided
+(owner, 2026-11-27 and 2026-12-02; each carries its date). The work starts now, in parallel to the building description
+spec (Q4). Owner: Nicolai Gölz. Epic: none yet. Builds on: nothing on `main` for the TABULA rules;
+`roadmap/building_description_spec.md` (branch `building/explicit-description`) for the field of D4.
 
 Clause and equation numbers are those of ISO/FDIS 13790:2007; those of ISO 6946:2017, the standard 11.3.4 and 11.3.5
 name for R_se and U_c, carry its number. ISO 52016-1:2017, which supersedes ISO 13790, and ASHRAE 140-2023 are cited
@@ -55,7 +54,7 @@ decision interprets.
 | D11 | Δθ_er is a constant, not the weather's sky temperature | 11.4.6 |
 | D12 | which TABULA roof areas face the sky | TABULA data |
 
-**D1 — Both terms are added in the form the standard states them** (proposed, 2026-11-26). Eq. 44 gives the heat
+**D1 — Both terms are added in the form the standard states them** (owner, 2026-12-02). Eq. 44 gives the heat
 flow of every element k as F_sh,ob,k · A_sol,k · I_sol,k − F_r,k · Φ_r,k; A_sol of an opaque element is Eq. 46 and
 Φ_r is Eq. 47; the sum over the elements is Φ_sol of Eq. 42, which C.2 and C.3 split onto the surface node and the
 mass node. ISO 52016-1 keeps this form in its monthly method (Eq. 123 to 125); its hourly method puts the sky loss as
@@ -64,8 +63,8 @@ its conductances, the thermal mass and the window optics stay as they are; the s
 gain on the inner nodes, which 11.3.2 NOTE 2 calls a convenience. Not taken: the alternative of 11.3.5, an external
 operative temperature on H_tr,em, because it would change the network.
 
-**D2 — The parameter values are those ISO 13790 and ISO 6946 print; h_r keeps the rounding of ISO 13790** (proposed,
-2026-11-26; R_se and h_r decided, owner, 2026-11-27, Q2).
+**D2 — The parameter values are those ISO 13790 and ISO 6946 print; h_r keeps the rounding of ISO 13790** (owner,
+2026-12-02; R_se and h_r with Q2 on 2026-11-27).
 
 | Symbol | Value | Where it stands in ISO 13790 | Source of the number |
 |---|---|---|---|
@@ -73,7 +72,7 @@ operative temperature on H_tr,em, because it would change the network.
 | Δθ_er | 11 K, configurable | normative text, 11.4.6: intermediate zones (9 K sub-polar, 13 K tropics); ISO 52016-1 Table B.19 the same | the standard |
 | F_r | (1 + cos β) / 2 for a tilt β | normative text, 11.4.6: 1 for an unshaded horizontal roof, 0.5 for an unshaded vertical wall; no value for a tilted plane | the standard at 0° and 90°; the formula is the isotropic sky view factor that yields both values and the one the window optics use for the diffuse share; 0.854 at 45° is our value (D5) |
 | R_se | 0.04 m²K/W | by reference: 11.3.4 and 11.3.5 take R_se and U_c from ISO 6946; 0.04 also stands in the informative worked example J.1.4 | ISO 6946 6.8 Table 7: 0.04 for every direction of heat flow, one value for walls and roof; its NOTE 2 and Annex C derive it as 1 / (h_ce + ε · h_r0) with h_ce = 4 + 4 v at v = 4 m/s, ε = 0.9 and h_r0 = 5.1 at 10 °C (Table 5): 1 / 24.59 = 0.0407; the TABULA U-values are ISO 6946 values and carry the same R_se |
-| α | 0.6, configurable | not in the normative text: 11.3.4 refers to national sources; 0.6 is printed in the informative worked example J.1.4 only | the example; ISO 52016-1 Table B.29 makes 0.6, its middle colour category, the default of 0.3 / 0.6 / 0.9; ASHRAE 140-2023 Table 7-5 (7.2.1.8.1) gives case 600 the same 0.6 |
+| α | 0.6, configurable; one value for the walls and the roof (owner, 2026-12-02) | not in the normative text: 11.3.4 refers to national sources; 0.6 is printed in the informative worked example J.1.4 only | the example; ISO 52016-1 Table B.29 states three colour categories, 0.3 / 0.6 / 0.9, and as its default no differentiation by colour, the middle one for every surface; ASHRAE 140-2023 Table 7-5 (7.2.1.8.1) gives the walls and the roof of case 600 the same 0.6; TABULA states no colour: the absorbed radiation of a light wall is overstated, that of a dark roof understated |
 | ε | 0.9 | not in ISO 13790, which leaves ε a symbol in Eq. 52 and in 5 ε; by reference the ε of ISO 6946 | ISO 6946 Table 5 (standard value), Table 7 NOTE 2 (the ε behind R_se = 0.04) and Annex C.1 (usual for inner and outer surfaces); another ε beside R_se 0.04 would be inconsistent; the same 0.9 is the exterior emittance of case 600 in ASHRAE 140-2023 Table 7-5 and sits in the h_lr;e = 4.14 W/(m²K) of ISO 52016-1 Table 25 (0.9 times the black-body coefficient near 0 °C) |
 
 So ISO 13790 fixes h_r = 5 ε, Δθ_er and the two F_r values in its normative text, and R_se and ε through its reference
@@ -83,13 +82,13 @@ constant. J.1.4 confirms the reading of Eq. 46: its opaque facade has α 0.6, R_
 their product, as the facade's g-value.
 
 **D3 — A TABULA building spreads its exposed wall area in four equal quarters over south, east, north and west**
-(proposed, 2026-11-26). I_sol,k of Eq. 44 needs an orientation per element, and TABULA states wall areas without one;
+(owner, 2026-12-02). I_sol,k of Eq. 44 needs an orientation per element, and TABULA states wall areas without one;
 the windows are the only oriented elements of a row, and their four vertical planes are the planes the walls get.
 Consequence: no irradiance of a new plane is needed; a terraced house with two free facades is approximated as if it
 had four, which the building's report states.
 
 **D4 — The sky-facing surfaces are a quantity of the building description: the TABULA interpretation derives them,
-a described building states them** (proposed, 2026-11-26). `roadmap/building_description_spec.md` (owner,
+a described building states them** (owner, 2026-12-02). `roadmap/building_description_spec.md` (owner,
 2026-11-26) states every quantity the physics needs in final form, with TABULA as one source of it. The list of
 surfaces with area, U-value, tilt, azimuth, shading factor and solar absorptance is such a quantity: for a TABULA row
 stage 1 derives it by D3, D5, D7, D8 and D12; a described building, first the verification cases, writes it directly,
@@ -109,27 +108,29 @@ go the same way. The four quarters are D3's rule, so the two unknown orientation
 walls' do. Consequence: four more planes for the producer; F_r = 0.854 is a value neither standard prints (ISO 52016-1
 Tables B.18 and B.30 stop at horizontal and vertical) and is stated as ours; §4.7 shows the horizontal alternative.
 
-**D6 — Windows and doors radiate to the sky as well; a door absorbs no solar radiation** (proposed, 2026-11-26).
+**D6 — Windows and doors radiate to the sky as well; a door absorbs no solar radiation** (owner, 2026-12-02).
 Eq. 44 subtracts F_r,k · Φ_r,k for every element k, and Φ_r of 11.3.5 is written for a building envelope element,
 not for opaque ones; the NOTE of 7.2.2.1 counts doors in the window part of the network; ISO 52016-1 writes the sky
 term into its window equation (Eq. 123) and treats doors with the windows (6.5.7.4). A window's solar part stays
 Eq. 45 as computed today; ISO 52016-1 6.5.7.4 sets the solar absorption coefficient of a window, door or curtain
-wall to 0, the absorption being part of g: that is α_k = 0 of §4.2. Consequence: each window radiates at its own
-tilt (F_r 0.5 vertical, 1 horizontal) with the window U-value; the door is vertical with the door U-value.
+wall to 0, the absorption being part of g: that is α_k = 0 of §4.2. For an opaque door this is a simplification, a
+door having no g in HiSim: by Eq. 46 the door of the default house would absorb 16 to 33 kWh a year, facing north to
+south (α 0.6, F_sh 0.6), beside the 1549 kWh of §4.7. Consequence: each window radiates at its own tilt (F_r 0.5
+vertical, 1 horizontal) with the window U-value; the door is vertical with the door U-value.
 
 **D7 — An opaque surface is shaded by TABULA's factor for its plane, the walls by `F_sh_vert` and the roof by
-`F_sh_hor`, applied to the total irradiance; F_r keeps the unshaded value** (proposed, 2026-11-26). 11.4.4 defines
+`F_sh_hor`, applied to the total irradiance; F_r keeps the unshaded value** (owner, 2026-12-02). 11.4.4 defines
 F_sh,O for the surface concerned and lets a national body prescribe tabulated values; TABULA prescribes 0.6 for
 vertical and 0.8 for horizontal surfaces in every German row, and the windows apply their factor to the total plane
 irradiance today. 11.4.6 states its F_r for unshaded surfaces; applying 0.5 to a wall whose F_sh of 0.6 says it has
-obstacles is our choice, like the 0.854 of D5, and overstates the walls' sky term rather than understating it;
-neither standard gives a shaded value. A described surface states its own shading factor. Consequence: one more
+obstacles is our choice, like the 0.854 of D5: obstacles would lower the sky term of the walls, and neither standard
+gives a value for it. A described surface states its own shading factor. Consequence: one more
 column of the row is read, `F_sh_hor` (`BuildingInformation.get_constants` reads `F_sh_vert` only today); no new
 configuration field. Observation, not changed here: the TABULA windows apply `F_sh_vert` to a horizontal window too
 (`Building.get_windows`), where `F_sh_hor` is the row's value; 48 German rows have such a window.
 
 **D8 — An element whose adjustment factor b is below 1, and every element of an unconditioned space, is excluded from
-both terms** (proposed, 2026-11-26). Eq. 42 sums Φ_sol,k over the elements of the conditioned zone and adds (1 − b_tr,l)
+both terms** (owner, 2026-12-02). Eq. 42 sums Φ_sol,k over the elements of the conditioned zone and adds (1 − b_tr,l)
 · Φ_sol,u,l for solar sources inside unconditioned spaces: an element between the zone and such a space (b < 1) sees
 neither sun nor sky, and the sun that warms the space behind it is the second sum, which 11.4.1 NOTE allows to be
 ignored (except sunspaces). The floor never counts (ground or cellar). In the German rows the rule removes the second
@@ -140,7 +141,7 @@ here; the two uses of the row differ there on purpose. A configured wall or roof
 b = 1, as the transmission treats it; the roof's share stays D12's.
 
 **D9 — U_c is the element's U-value without the thermal-bridging surcharge and without a correction for a ventilated
-layer** (proposed, 2026-11-26). Eq. 46 and 47 take the transmittance of the opaque part in accordance with ISO 6946;
+layer** (owner, 2026-12-02). Eq. 46 and 47 take the transmittance of the opaque part in accordance with ISO 6946;
 thermal bridges enter ISO 13790 through H_tr alone (8.3.1 Eq. 18, 8.3.2.7), as HiSim adds them
 (`BuildingInformation._thermal_bridging_conductance_in_watt_per_kelvin`, ΔU times the envelope area). 11.3.4 also asks
 for a corrected U-value in Eq. 46 for an element with a ventilated layer, its example a tiled roof, because the air
@@ -151,7 +152,7 @@ of a tiled roof is an upper bound. That is a named deviation. Consequence: the t
 `element_values()`; for the default house the surcharge is 46 W/K beside 140 W/K of exposed element conductance, so
 spreading it over the elements would raise both terms by a third, without a basis in the standard.
 
-**D10 — h_r is the constant 5 ε of 11.4.6, not Eq. 52 evaluated per timestep** (proposed, 2026-11-26). Eq. 52 needs
+**D10 — h_r is the constant 5 ε of 11.4.6, not Eq. 52 evaluated per timestep** (owner, 2026-12-02). Eq. 52 needs
 the mean of the outer surface temperature and the sky temperature; the 5R1C network has no outer surface temperature
 and HiSim's weather no sky temperature (D11); 11.4.6 states the constant as the first approximation, and its NOTE 2
 notes that even detailed methods may need time-averaged values to keep the surface coefficients at the standard
@@ -170,18 +171,20 @@ the constant is within 15 % of the reference year's mean and every weather sourc
 stays a candidate for a later spec (Q1).
 
 **D12 — A TABULA roof faces the sky with the share A_Estim_Roof / (A_Estim_Roof + A_Estim_UpperCeiling) of its area**
-(proposed, 2026-11-26). TABULA's roof element is the construction that closes the heated zone at the top: the roof
-itself where the attic is heated or absent, the upper ceiling under an unheated attic otherwise, and the row says which
-only through its two area estimates (`b_Transmission_Roof_*` is 1 in both cases in every German row; `Code_RoofType`
-names the ceiling in 400 of the 779 ceiling-only rows of the catalogue). Of the 2853 rows with a roof area (`A_Roof_1` +
-`A_Roof_2`), 1994 estimate a roof only (share 1), 779 a ceiling only (share 0) and 80 both; in the German rows the share
-is 1 for every FR row and for every TR row with a roof area but three, and 0 for every UC and unknown row. Consequence:
-a ceiling under an unheated attic has no sky term and no absorbed radiation (the attic's roof is D8's second sum); the
-80 mixed rows are approximated by the share; a configured `roof_area_in_m2` or `roof_u_value_in_watt_per_m2_per_kelvin`
-replaces the row's areas or U-value only, the share, the type and the tilt stay the row's, so a configured roof on a UC
-row faces the sky with share 0 like the row's own. The derivation refuses, by row name, a roof with a share above 0
-whose `Code_RoofType` is neither TR nor FR (21 rows: France 12, Hungary 6, Serbia 3, all coded UC beside a roof
-estimate) and a roof area with neither estimate (none today), instead of guessing a tilt or dividing 0 by 0.
+(owner, 2026-12-02). TABULA's roof element is the construction that closes the heated zone at the top: the roof
+itself where the attic is heated or absent, the upper ceiling under an unheated attic otherwise. The row says which
+through its attic code `Code_AtticCond` and through its two area estimates, and the two agree on every row: of the
+2853 rows with a roof area (`A_Roof_1` + `A_Roof_2`), 1994 estimate a roof only (share 1; codes -, C, NI, PI), 779 a
+ceiling only (share 0; codes N, 0) and 80 both (code P). The estimates are taken because they also state the share of
+the 80. `b_Transmission_Roof_*` is 1 in both cases in every German row, and `Code_RoofType` names the ceiling in 400 of
+the 779 ceiling-only rows only. In the German rows the share is 1 for every FR row and for every TR row with a roof
+area but three, and 0 for every UC and unknown row. Consequence: a ceiling under an unheated attic has no sky term and
+no absorbed radiation (the attic's roof is D8's second sum); the 80 mixed rows are approximated by the share; a
+configured `roof_area_in_m2` or `roof_u_value_in_watt_per_m2_per_kelvin` replaces the row's areas or U-value only, the
+share, the type and the tilt stay the row's, so a configured roof on a UC row faces the sky with share 0 like the
+row's own. The derivation refuses, by row name, a roof with a share above 0 whose `Code_RoofType` is neither TR nor FR
+(21 rows: France 12, Hungary 6, Serbia 3, all coded UC beside a roof estimate) and a roof area with neither estimate
+(none today), instead of guessing a tilt or dividing 0 by 0.
 
 ## 3. Terms
 

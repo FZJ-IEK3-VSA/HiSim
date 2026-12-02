@@ -8,7 +8,8 @@
 //! mass flow — the constructor derives. One module per Python module it uses, so a change there points at its mirror:
 //!
 //! - [`heat_distribution_system`]: `hisim/components/heat_distribution_system.py`, the configuration, the sizing
-//!   fact, the valve's mode, the state record, the decision, `State` and the requested ratio;
+//!   fact, the valve's mode, the state record, the decision, `State` and the requested ratio, and the three
+//!   post-processing methods: no KPI entries and the two zero cost defaults;
 //! - `hisim_component::explicit_state_controller`: `hisim/explicit_state_controller.py`, the lifecycle of a controller
 //!   whose whole memory is one immutable record held by two references;
 //! - [`part_load`]: `hisim/part_load.py`, `PartLoadRule`, `StartOfStepPartLoadRule` and

@@ -6,9 +6,15 @@
 //! parameters and the ports as wired, with none of Python's internals. Fixed values Python's code states carry a
 //! `// source:` on their line; every other number is a round input or follows from a law worked out in the test.
 
-use hisim_component::loadtypes::LoadTypes;
-use hisim_component::numbers::{py_max, py_min};
-use hisim_component::{Component, Handover, Outputs, Refusal, StateValue, Step};
+use std::cell::RefCell;
+
+use hisim_component::loadtypes::{LoadTypes, Units};
+use hisim_component::numbers::{py_max, py_min, py_sum};
+use hisim_component::{Component, Fields, Handover, Outputs, Refusal, SimulationParameters, StateValue, Step};
+use hisim_postprocessing::{
+    capital_cost_data, component_kpi_entries, CapexCostDataClass, ComponentKpis, ComponentRun, KpiSource,
+    OpexCostDataClass, OutputColumn, Results,
+};
 use serde_json::{json, Value};
 
 use crate::configuration::PhysicsConfig;
@@ -808,4 +814,152 @@ fn an_unwired_buffer_runs_whole_steps() {
         let point = heating(&handover, 1.5);
         assert_eq!(published(&handover, &mut twin, pass(0, false), &point), (1.0, 1.0));
     }
+}
+
+/// The length of a step in the KPI tests' day, in s.
+const KPI_SECONDS_PER_TIMESTEP: i64 = 900; // source: tests/handover_example.json, seconds_per_timestep
+/// The number of seconds in an hour.
+const KPI_SECONDS_PER_HOUR: i64 = 3600; // source: Python's `3600` in the energy-from-power helpers
+/// The number of hours in a day.
+const KPI_HOURS_PER_DAY: i64 = 24; // source: a day has 24 hours
+/// The number of 900 s steps in a day.
+const KPI_TIMESTEPS_PER_DAY: i64 = KPI_HOURS_PER_DAY * KPI_SECONDS_PER_HOUR / KPI_SECONDS_PER_TIMESTEP;
+/// A round constant heating power in the KPI tests' results, in kW.
+const KPI_CONSTANT_POWER_IN_KILOWATT: f64 = 2.0;
+/// The controller's configured and runtime name in the example hand-over.
+const KPI_NAME: &str = "HeatDistributionController";
+
+/// One day's simulation parameters, as a whole hand-over writes them.
+fn kpi_parameters() -> SimulationParameters {
+    serde_json::from_value(json!({
+        "start_date": "2021-01-04T00:00:00", "end_date": "2021-01-05T00:00:00",
+        "seconds_per_timestep": KPI_SECONDS_PER_TIMESTEP, "year": 2021, "timesteps": KPI_TIMESTEPS_PER_DAY,
+        "country": "DE", "weather_year": null, "part_load_above_seconds": 600.0,
+        "surplus_control": true, "multiple_buildings": false
+    }))
+    .expect("simulation parameters")
+}
+
+/// The realized configuration of the example hand-over, which a capex might write figures back into.
+fn kpi_config() -> Fields {
+    serde_json::from_value(example_value()["config"].clone()).expect("a configuration")
+}
+
+/// The configuration's fields, so a test can see whether a capex changed any of them.
+fn fields_entries(fields: &Fields) -> Vec<(String, Value)> {
+    fields.entries().map(|(key, value)| (key.clone(), value.clone())).collect()
+}
+
+/// One result column, described as the oracle describes `all_outputs`.
+fn kpi_output(component_name: &str, field_name: &str, load_type: LoadTypes, unit: Units) -> OutputColumn {
+    OutputColumn {
+        component_name: component_name.into(),
+        field_name: field_name.into(),
+        load_type: load_type.name().into(),
+        unit: unit.name().into(),
+        postprocessing_flags: Vec::new(),
+    }
+}
+
+/// A constant 2 kW over a day, as one energy value in kWh per 900 s step.
+fn constant_day_energy_in_kilowatt_hour() -> Vec<f64> {
+    let hours_per_step = KPI_SECONDS_PER_TIMESTEP as f64 / KPI_SECONDS_PER_HOUR as f64;
+    let timesteps = usize::try_from(KPI_TIMESTEPS_PER_DAY).expect("a whole number of steps per day");
+    vec![KPI_CONSTANT_POWER_IN_KILOWATT * hours_per_step; timesteps]
+}
+
+/// A run's results with a foreign heating-energy column and, when asked, the controller's own outputs.
+fn kpi_results(with_own_outputs: bool) -> Results {
+    let energy = constant_day_energy_in_kilowatt_hour();
+    let mut columns = vec![(
+        kpi_output("Building", "TheoreticalThermalBuildingDemand", LoadTypes::Heating, Units::Kwh),
+        energy.clone(),
+    )];
+    if with_own_outputs {
+        columns.push((kpi_output(KPI_NAME, STATE, LoadTypes::Any, Units::Any), vec![1.0; energy.len()]));
+        columns.push((kpi_output(KPI_NAME, REQUESTED, LoadTypes::Any, Units::Any), energy));
+    }
+    let (outputs, values): (Vec<_>, Vec<_>) = columns.into_iter().unzip();
+    Results::new(outputs, values, KPI_SECONDS_PER_TIMESTEP).expect("a result set")
+}
+
+/// Catches an implementation that reports an entry from the run's columns, or takes the deviceless defaults instead
+/// of the controller's own overrides. Python's `get_component_kpi_entries` returns `[]` without walking
+/// `all_outputs`, so even a day's constant power in its own outputs gives no entry: its builtin sum is the power
+/// times 24 h, which shows the test's results are not accidentally empty. The class does not declare
+/// `MODELS_NO_DEVICE`; its opex and capex are the two zero defaults.
+#[test]
+fn the_controller_reports_nothing_from_a_days_results() {
+    const { assert!(!<HeatDistributionControllerTwin as ComponentKpis>::MODELS_NO_DEVICE) };
+    let energy = constant_day_energy_in_kilowatt_hour();
+    assert_eq!(
+        py_sum(&energy),
+        KPI_CONSTANT_POWER_IN_KILOWATT * KPI_HOURS_PER_DAY as f64,
+        "a constant power over a day is the power times 24 h"
+    );
+
+    let twin = twin_from(&example_value()).expect("a twin");
+    let config = RefCell::new(kpi_config());
+    let parameters = kpi_parameters();
+    let source = KpiSource::for_component(KPI_NAME, KPI_NAME, Vec::new(), None, None, None);
+    for results in [kpi_results(true), kpi_results(false)] {
+        let run = ComponentRun::new(KPI_NAME, &config, &parameters, &results);
+        assert!(component_kpi_entries(&twin, &run, &source).expect("no entries").is_empty());
+        assert_eq!(twin.get_cost_opex(&run).expect("zero opex"), OpexCostDataClass::get_default_opex_cost_data_class());
+        assert_eq!(
+            run.capital_cost_data::<HeatDistributionControllerTwin>().expect("zero capex"),
+            CapexCostDataClass::get_default_capex_cost_data_class()
+        );
+    }
+}
+
+/// Catches a capex that prices the controller through the device table or writes its figures back into the
+/// configuration: Python's static method only returns the zero default. A deviceless component costs nothing too, but
+/// by the trait's short-circuit, not by its own capex (which refuses here), so the controller's zeros must come from
+/// its own override.
+#[test]
+fn the_capex_writes_nothing_back_and_a_deviceless_component_costs_nothing() {
+    /// A component that models no device, and whose own capex is not implemented.
+    struct Deviceless;
+    impl ComponentKpis for Deviceless {
+        const MODELS_NO_DEVICE: bool = true;
+
+        fn get_cost_capex(_: &mut Fields, _: &SimulationParameters) -> Result<CapexCostDataClass, Refusal> {
+            Err(Refusal::new("NotImplementedError", "a deviceless component has no capex"))
+        }
+    }
+
+    let original = kpi_config();
+    let config = RefCell::new(original.clone());
+    let parameters = kpi_parameters();
+    let results = kpi_results(false);
+    let run = ComponentRun::new(KPI_NAME, &config, &parameters, &results);
+    let zero_capex = CapexCostDataClass::get_default_capex_cost_data_class();
+
+    let mut direct = original.clone();
+    assert_eq!(
+        HeatDistributionControllerTwin::get_cost_capex(&mut direct, &parameters).expect("the controller's capex"),
+        zero_capex,
+        "the controller's own capex answers rather than refusing"
+    );
+    assert_eq!(fields_entries(&direct), fields_entries(&original), "Python's static method changes no field");
+    assert_eq!(run.capital_cost_data::<HeatDistributionControllerTwin>().expect("the controller's capex"), zero_capex);
+    assert_eq!(fields_entries(&config.borrow()), fields_entries(&original), "no capex figure was written back");
+
+    assert!(Deviceless.get_component_kpi_entries(&run).expect("no entries").is_empty());
+    assert_eq!(
+        Deviceless.get_cost_opex(&run).expect("zero opex"),
+        OpexCostDataClass::get_default_opex_cost_data_class()
+    );
+    assert_eq!(
+        capital_cost_data::<Deviceless>(&mut original.clone(), &parameters).expect("zero capex"),
+        zero_capex,
+        "the deviceless short-circuit never calls its refusing capex"
+    );
+    assert_eq!(
+        Deviceless::get_cost_capex(&mut original.clone(), &parameters)
+            .expect_err("the deviceless capex refuses")
+            .class_name,
+        "NotImplementedError"
+    );
 }

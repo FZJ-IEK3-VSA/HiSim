@@ -24,6 +24,7 @@ use hisim_component::{
     Component, Controller, Declaration, ExplicitStateController, Fields, Handover, Kind, Outputs, Refusal,
     SimulationParameters, StateValue, Step, WireEnum,
 };
+use hisim_postprocessing::{CapexCostDataClass, ComponentKpis, ComponentRun, KpiEntry, OpexCostDataClass};
 use serde_json::Value;
 
 use crate::configuration::PhysicsConfig;
@@ -339,9 +340,29 @@ impl HeatDistributionControllerTwin {
     fn i_prepare_simulation(&self) {}
 }
 
-/// The post-processing methods, `Component`'s refusing defaults until the twin ports its class's own (bead
-/// 4fhq.37.3).
-impl hisim_postprocessing::ComponentKpis for HeatDistributionControllerTwin {}
+/// `HeatDistributionController`'s post-processing methods (bead 4fhq.37.3). The Python class overrides all three:
+/// `get_component_kpi_entries` answers `[]` without walking `all_outputs`, `get_cost_opex` answers
+/// `OpexCostDataClass.get_default_opex_cost_data_class()` without calling `calc_maintenance_cost`, and the static
+/// `get_cost_capex` answers `CapexCostDataClass.get_default_capex_cost_data_class()` without writing anything back
+/// into the configuration. It does not declare `MODELS_NO_DEVICE`, so the trait's `false` stays and these three
+/// overrides, rather than the deviceless defaults, answer.
+impl ComponentKpis for HeatDistributionControllerTwin {
+    /// `get_component_kpi_entries`: no entries of its own, whatever the run's outputs hold.
+    fn get_component_kpi_entries(&self, _run: &ComponentRun<'_>) -> Result<Vec<KpiEntry>, Refusal> {
+        Ok(Vec::new())
+    }
+
+    /// `get_cost_opex`: the zero default, with no load type but `ANY` and no KPI tag.
+    fn get_cost_opex(&self, _run: &ComponentRun<'_>) -> Result<OpexCostDataClass, Refusal> {
+        Ok(OpexCostDataClass::get_default_opex_cost_data_class())
+    }
+
+    /// `get_cost_capex`: the zero default, whose lifetime is one year. Python's method takes the configuration and
+    /// the simulation parameters but reads neither, so the configuration is left as it was.
+    fn get_cost_capex(_config: &mut Fields, _parameters: &SimulationParameters) -> Result<CapexCostDataClass, Refusal> {
+        Ok(CapexCostDataClass::get_default_capex_cost_data_class())
+    }
+}
 
 impl Component for HeatDistributionControllerTwin {
     fn from_handover(handover: &Handover) -> Result<Self, Refusal> {

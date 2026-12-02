@@ -529,9 +529,43 @@ pub struct DhwStorageTwin {
     surrounding_temperature_input: InputPort,
 }
 
-/// The post-processing methods, `Component`'s refusing defaults until the twin ports its class's own (bead
-/// 4fhq.37.3).
-impl hisim_postprocessing::ComponentKpis for DhwStorageTwin {}
+/// `SimpleDHWStorage`'s post-processing methods (bead 4fhq.37.3). The Python class does not declare
+/// `MODELS_NO_DEVICE`, so the tank reports its entries and its costs rather than taking the deviceless defaults;
+/// [`crate::kpis`] holds the port of each method and of the two base-class functions its KPI method calls.
+impl hisim_postprocessing::ComponentKpis for DhwStorageTwin {
+    /// `get_component_kpi_entries`: the unmet-heat entries of every own column, then the standby-loss entry.
+    ///
+    /// # Errors
+    /// None of Python's reads in this method refuses for a run's own columns.
+    fn get_component_kpi_entries(
+        &self,
+        run: &hisim_postprocessing::ComponentRun<'_>,
+    ) -> Result<Vec<hisim_postprocessing::KpiEntry>, Refusal> {
+        crate::kpis::component_kpi_entries(run)
+    }
+
+    /// `get_cost_opex`: no energy cost, footprint or consumption of its own; maintenance from its CAPEX.
+    ///
+    /// # Errors
+    /// The refusal of the capital costs, with Python's exception class.
+    fn get_cost_opex(
+        &self,
+        run: &hisim_postprocessing::ComponentRun<'_>,
+    ) -> Result<hisim_postprocessing::OpexCostDataClass, Refusal> {
+        crate::kpis::cost_opex::<Self>(run)
+    }
+
+    /// `get_cost_capex`: the cylinder priced per litre through the shared CAPEX helper.
+    ///
+    /// # Errors
+    /// The `ValueError` or `KeyError` refusal of the shared CAPEX helper, or of an unreadable volume field.
+    fn get_cost_capex(
+        config: &mut Fields,
+        parameters: &SimulationParameters,
+    ) -> Result<hisim_postprocessing::CapexCostDataClass, Refusal> {
+        crate::kpis::cost_capex(config, parameters)
+    }
+}
 
 impl Component for DhwStorageTwin {
     fn from_handover(handover: &Handover) -> Result<Self, Refusal> {

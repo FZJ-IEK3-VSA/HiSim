@@ -18,6 +18,8 @@
 //! - [`configuration`]: `hisim/components/configuration.py`, the warm-water demand's temperature constants;
 //! - [`declaration`]: `SimpleDHWStorage.__init__` and `SimpleWaterStorage`'s port, default-connection and
 //!   energy-port declarations, from the realized configuration and the run's simulation parameters;
+//! - [`kpis`]: `SimpleDHWStorage`'s KPI entries, opex and capex, and the two `SimpleWaterStorage` methods its KPI
+//!   method calls (bead 4fhq.37.3);
 //! - `hisim_component::loadtypes`: `hisim/loadtypes.py`'s `InstallationLocation`, load types, units and energy-port
 //!   members, generated once for every crate; `hisim_component::channels` holds `DispatchRule` for aggregators,
 //!   which this physics component declares no channels for;
@@ -30,6 +32,7 @@
 
 pub mod configuration;
 pub mod declaration;
+pub mod kpis;
 pub mod ports;
 pub mod simple_water_storage;
 

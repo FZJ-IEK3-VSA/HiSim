@@ -15,6 +15,7 @@
 //!   `i_simulate`, `i_save_state`, `i_restore_state` and the publishing of a forced pass;
 //! - [`dual_circuit_system`]: `hisim/components/dual_circuit_system.py`, `HotWaterPriorityTimer`,
 //!   `HotWaterPriorityLimit.decide` and `HotWaterPriorityLimit.require_valid_times`;
+//! - [`declaration`]: what `__init__` declares from the realized configuration and the run's parameters alone;
 //! - [`ports`]: the component's inputs and outputs, bound once from the hand-over.
 //!
 //! The state records declare the int, float and bool kinds Python's dataclasses and `NamedTuple` declare, so
@@ -22,6 +23,7 @@
 //! operations, in particular `maximum + raise - charge_end` and `max(interval_left - seconds_per_timestep, 0.0)`.
 
 pub mod controller_dhw;
+pub mod declaration;
 pub mod dual_circuit_system;
 pub mod ports;
 

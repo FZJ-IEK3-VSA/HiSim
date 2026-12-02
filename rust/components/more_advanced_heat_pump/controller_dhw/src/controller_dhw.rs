@@ -16,7 +16,8 @@
 use hisim_component::numbers::py_float_repr;
 use hisim_component::state::StateField;
 use hisim_component::{
-    Component, Controller, ExplicitStateController, Handover, Kind, Outputs, Refusal, StateRecord, StateValue, Step,
+    Component, Controller, Declaration, ExplicitStateController, Fields, Handover, Kind, Outputs, Refusal,
+    SimulationParameters, StateRecord, StateValue, Step,
 };
 use serde_json::Value;
 
@@ -30,6 +31,21 @@ const TIMER_PREFIX: &str = "hot_water_priority_timer.";
 
 /// The `controller_description` the DHW configuration's `__post_init__` passes to `require_valid_times`.
 const HOT_WATER_CONTROLLER_DESCRIPTION: &str = "The heat pump's hot-water controller";
+
+/// `MoreAdvancedHeatPumpHPLibControllerDHWConfig.component_id`: the identity `get_component_name` reads.
+pub const COMPONENT_ID_FIELD: &str = "component_id";
+/// `MoreAdvancedHeatPumpHPLibControllerDHWConfig.t_min_dhw_storage_in_celsius`.
+pub const T_MIN_FIELD: &str = "t_min_dhw_storage_in_celsius";
+/// `MoreAdvancedHeatPumpHPLibControllerDHWConfig.t_max_dhw_storage_in_celsius`.
+pub const T_MAX_FIELD: &str = "t_max_dhw_storage_in_celsius";
+/// `MoreAdvancedHeatPumpHPLibControllerDHWConfig.charge_end_below_target_in_kelvin`.
+pub const CHARGE_END_FIELD: &str = "charge_end_below_target_in_kelvin";
+/// `MoreAdvancedHeatPumpHPLibControllerDHWConfig.maximum_hot_water_priority_time_in_seconds`.
+pub const MAXIMUM_PRIORITY_TIME_FIELD: &str = "maximum_hot_water_priority_time_in_seconds";
+/// `MoreAdvancedHeatPumpHPLibControllerDHWConfig.space_heating_interval_after_hot_water_priority_in_seconds`.
+pub const SPACE_HEATING_INTERVAL_FIELD: &str = "space_heating_interval_after_hot_water_priority_in_seconds";
+/// `ComponentID.name`, the identity's plain name.
+pub const NAME_FIELD: &str = "name";
 
 /// `MoreAdvancedHeatPumpHPLibControllerDHWConfig`: the five fields the component reads.
 #[derive(Debug, Clone, Copy)]
@@ -47,24 +63,32 @@ pub struct DhwControllerConfig {
 }
 
 impl DhwControllerConfig {
-    /// `__post_init__`: read the realized configuration, then check the charge end and the two priority times.
+    /// `__post_init__`: read the realized configuration from a whole hand-over, then check it.
     ///
-    /// Strict JSON writes a non-finite float as `null`; [`hisim_component::Fields::f64_or_nan`] reads it as a NaN, which
-    /// Python's `math.isfinite` checks then refuse. The band is `t_max - t_min`, in Python's order of operations.
+    /// # Errors
+    /// The refusals of [`Self::from_fields`].
+    pub fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
+        Self::from_fields(&handover.config)
+    }
+
+    /// `__post_init__`: read the realized configuration with [`Fields`], then check the charge end and the two
+    /// priority times. [`crate::declaration`] reads the same configuration from the same reader.
+    ///
+    /// Strict JSON writes a non-finite float as `null`; [`Fields::f64_or_nan`](hisim_component::Fields::f64_or_nan)
+    /// reads it as a NaN, which Python's `math.isfinite` checks then refuse. The band is `t_max - t_min`, in Python's
+    /// order of operations.
     ///
     /// # Errors
     /// A `ValueError` refusal for the first field that is missing or holds no number, for a charge end outside
     /// `0 < end < band`, or for the priority times [`HotWaterPriorityLimit::require_valid_times`] refuses.
-    pub fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
-        let config = &handover.config;
+    pub fn from_fields(config: &Fields) -> Result<Self, Refusal> {
         let realized = Self {
-            t_min_dhw_storage_in_celsius: config.f64_or_nan("t_min_dhw_storage_in_celsius")?,
-            t_max_dhw_storage_in_celsius: config.f64_or_nan("t_max_dhw_storage_in_celsius")?,
-            charge_end_below_target_in_kelvin: config.f64_or_nan("charge_end_below_target_in_kelvin")?,
-            maximum_hot_water_priority_time_in_seconds: config
-                .f64_or_nan("maximum_hot_water_priority_time_in_seconds")?,
+            t_min_dhw_storage_in_celsius: config.f64_or_nan(T_MIN_FIELD)?,
+            t_max_dhw_storage_in_celsius: config.f64_or_nan(T_MAX_FIELD)?,
+            charge_end_below_target_in_kelvin: config.f64_or_nan(CHARGE_END_FIELD)?,
+            maximum_hot_water_priority_time_in_seconds: config.f64_or_nan(MAXIMUM_PRIORITY_TIME_FIELD)?,
             space_heating_interval_after_hot_water_priority_in_seconds: config
-                .f64_or_nan("space_heating_interval_after_hot_water_priority_in_seconds")?,
+                .f64_or_nan(SPACE_HEATING_INTERVAL_FIELD)?,
         };
         realized.post_init()
     }
@@ -362,6 +386,10 @@ impl Component for HeatPumpControllerDhwTwin {
         // `t_max`; `i_prepare_simulation` changes neither.
         let state = ExplicitStateController::from_initial_state(controller.initial_state());
         Ok(Self { controller, state })
+    }
+
+    fn declare(config: &Fields, parameters: &SimulationParameters) -> Result<Declaration, Refusal> {
+        crate::declaration::declare(config, parameters)
     }
 
     fn simulate(&mut self, step: Step, inputs: &[f64], outputs: &mut Outputs) -> Result<(), Refusal> {

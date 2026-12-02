@@ -172,6 +172,7 @@ name = "hisim-battery"
 version = "0.1.0"
 dependencies = [
  "hisim-component",
+ "hisim-configuration",
  "hisim-postprocessing",
  "serde_json",
 ]

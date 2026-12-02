@@ -13,7 +13,7 @@
 //! `capital_cost_data`, which stamp the component's source on its entries and zero a deviceless component's capex.
 
 use hisim_component::loadtypes::LoadTypes;
-use std::cell::{Ref, RefCell};
+use std::cell::{Ref, RefCell, RefMut};
 
 use hisim_component::{Fields, Refusal, SimulationParameters};
 use serde::{Serialize, Serializer};
@@ -169,6 +169,16 @@ impl<'a> ComponentRun<'a> {
     #[must_use]
     pub fn config(&self) -> Ref<'a, Fields> {
         self.config.borrow()
+    }
+
+    /// `self.config` written to: a method that stores a figure in its configuration, as the battery's opex stores its
+    /// charge cycles for its capex to read, writes through this.
+    ///
+    /// # Panics
+    /// While the configuration is read or written elsewhere, which no caller holds across this write.
+    #[must_use]
+    pub fn config_mut(&self) -> RefMut<'a, Fields> {
+        self.config.borrow_mut()
     }
 
     /// `self.capital_cost_data()`: the component's capex, written back into its configuration as Python's is.

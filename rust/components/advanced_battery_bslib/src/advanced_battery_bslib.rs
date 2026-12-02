@@ -22,6 +22,7 @@ use hisim_component::{
     Component, Declaration, Fields, Handover, Memento, Outputs, Refusal, SimulationParameters, StateRecord, StateValue,
     Step,
 };
+use hisim_postprocessing::{CapexCostDataClass, ComponentRun, KpiEntry, OpexCostDataClass};
 
 use crate::bslib::{ACBatMod, CustomSizes, SimulateRequest};
 use crate::ports::{BatteryInputs, BatteryOutputs};
@@ -298,9 +299,33 @@ impl BatteryTwin {
     fn i_prepare_simulation(&self) {}
 }
 
-/// The post-processing methods, `Component`'s refusing defaults until the twin ports its class's own (bead
-/// 4fhq.37.3).
-impl hisim_postprocessing::ComponentKpis for BatteryTwin {}
+/// `Battery`'s post-processing methods (bead 4fhq.37.3). The Python class does not declare `MODELS_NO_DEVICE`, so
+/// the battery answers all three itself rather than taking a deviceless component's zero-cost defaults;
+/// [`crate::kpis`] holds the port of each method and of `get_battery_aging_information`.
+impl hisim_postprocessing::ComponentKpis for BatteryTwin {
+    /// `get_component_kpi_entries`: the class reports no entries of its own.
+    fn get_component_kpi_entries(&self, run: &ComponentRun<'_>) -> Result<Vec<KpiEntry>, Refusal> {
+        Ok(crate::kpis::component_kpi_entries(run))
+    }
+
+    /// `get_cost_opex`: the priced storage losses and the capital costs' maintenance under the BATTERY tag.
+    ///
+    /// # Errors
+    /// Python's `ValueError` for a run without a stored-energy output of this battery, the `KeyError` of the fuel
+    /// table, or the refusal of the capital costs.
+    fn get_cost_opex(&self, run: &ComponentRun<'_>) -> Result<OpexCostDataClass, Refusal> {
+        crate::kpis::cost_opex::<Self>(run)
+    }
+
+    /// `get_cost_capex`: the shared helper's costs, cut down to the run's charge cycles and written back into the
+    /// configuration.
+    ///
+    /// # Errors
+    /// The `ValueError` or `KeyError` refusal of the shared helper, or a `ZeroDivisionError` for a zero capacity.
+    fn get_cost_capex(config: &mut Fields, parameters: &SimulationParameters) -> Result<CapexCostDataClass, Refusal> {
+        crate::kpis::cost_capex(config, parameters)
+    }
+}
 
 impl Component for BatteryTwin {
     /// `Battery.__init__` and `i_prepare_simulation`: build the component from its configuration, the run's

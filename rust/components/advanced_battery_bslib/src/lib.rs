@@ -20,6 +20,7 @@
 //!   step;
 //! - [`declaration`]: `Battery.__init__`'s ports, energy ports, component types, feed rule and the absence of default
 //!   wiring, as a run without Python reads them from the configuration alone;
+//! - [`kpis`]: the post-processing half of the Python module: its KPI entries, opex and capex (bead 4fhq.37.3);
 //! - [`ports`]: the component's one input and twelve outputs, bound once from the hand-over.
 //!
 //! `data/bslib_database.csv` is bslib 0.7's database, byte for byte, read with `include_str!`; the copy fixes the
@@ -30,6 +31,7 @@
 pub mod advanced_battery_bslib;
 pub mod bslib;
 pub mod declaration;
+pub mod kpis;
 pub mod ports;
 
 pub use advanced_battery_bslib::BatteryTwin;

@@ -82,6 +82,7 @@ the state's fields.
 | A declaration's default connections and sizing check | `hisim_component::default_connections` over `DefaultConnectionGroup` constants; `refuse_unresolved_sized_fields` | a crate's own copy, a table checking the crate's constants against each other |
 | `concrete(config.<field>)` of a sized float field | `hisim_component::concrete_f64` | a crate's own copy of the assertion |
 | `self.config.component_id.name` in a KPI or cost method | `ComponentRun::configured_component_id_name` | a crate's own reader of the configuration's identity |
+| A KPI or cost method that assigns to `self.config` | `ComponentRun::config_mut` | a hand-off through a thread-local or a capex call |
 | A port's name in the declaration | `field: required "Name" => CONSTANT` in `input_ports!` / `output_ports!`, the declaration naming `CONSTANT`; `DeclaredInput::new`, `DeclaredOutput::new`, `EnergyPortDeclaration::new` | the name spelled a second time, a `DeclaredOutput { .. }` literal |
 
 Why a missing value fails and is not defaulted: a renamed Python configuration field would otherwise give the twin a

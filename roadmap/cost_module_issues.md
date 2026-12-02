@@ -144,6 +144,8 @@ were resolved with a documented default to keep the implementation moving; they 
     kWh size, so the parity report will show a deliberate, explained discrepancy for batteries
     (spec §9.7: legacy bugs are documented, not silently reproduced). Decision needed at
     cutover whether the legacy KPI keeps the bug until Phase 7. (Referenced in code as issue #21.)
+    **Decided 2026-12-02 (owner):** the legacy KPI keeps the bug until Phase 7; the cutover
+    (hisim-legacy-cost-cutover-7300) fixes it as a signed-off delta.
 
 21. **Energy-price field names vs native units — RESOLVED** (2026-08-18, PR-2 review): all
     shipped liter/ton quotes were converted to true €/kWh using the engine's own

@@ -267,8 +267,7 @@ class MandatoryInputConnected(SetupRule[BuiltSystem]):
     ComponentOutput. ... Likely, no match was found between Boiler and [...]``
 
     How to fix: connect the input (``connect_input`` or a default connection) to an output the run has, check the
-    spelling of the source's name and field, or add the source component. An input that states its own remedy
-    (``ComponentInput.remedy_if_unconnected``) has it appended to the fault.
+    spelling of the source's name and field, or add the source component.
     """
 
     CODE = "CB-06"
@@ -290,8 +289,7 @@ class MandatoryInputConnected(SetupRule[BuiltSystem]):
                         "You could run debug mode (logging_level=4) to check all inputs, outputs and connections. "
                         f"Likely, no match was found between {component_input.src_object_name} and "
                         f"{[output.component_name for output in subject.outputs]} & "
-                        f"and between {component_input.src_field_name} and {[output.field_name for output in subject.outputs]}."
-                        + (f" How to fix: {component_input.remedy_if_unconnected}" if component_input.remedy_if_unconnected else ""),
+                        f"and between {component_input.src_field_name} and {[output.field_name for output in subject.outputs]}.",
                         component=component_input.component_name,
                         port=component_input.field_name,
                     )

@@ -482,12 +482,6 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             lt.LoadTypes.ANY,
             lt.Units.BINARY,
             mandatory=self.buildingconfig.enable_opening_windows,
-            remedy_if_unconnected=(
-                f"The building {self.component_name} enables opening windows, and its occupants open them only outside "
-                f"the heating season, so it reads {self.HeatingSeason}. Add a {HeatingCurveController.get_classname()} "
-                f"and let the building read it (the item {HeatingCurveController.get_classname()} in the building's "
-                "inputs, or connect_automatically in a Python setup), or set enable_opening_windows to false."
-            ),
         )
 
         # Output channels

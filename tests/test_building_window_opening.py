@@ -254,9 +254,8 @@ def test_the_heating_season_is_mandatory_only_for_a_building_that_opens_its_wind
     """A building that opens its windows refuses to be built without the heating season; one that keeps them shut needs none.
 
     The setup rules refuse an unconnected mandatory input when the system is built (``CB-06`` for a Python setup,
-    ``EF-31`` for an energy-system file) and append the remedy the input states. Catches: a building that airs on a
-    heating season of 0 read from no source, which reopens the window flip, and a building with shut windows refused
-    for a signal it never reads.
+    ``EF-31`` for an energy-system file). Catches: a building that airs on a heating season of 0 read from no source,
+    which reopens the window flip, and a building with shut windows refused for a signal it never reads.
     """
     del redirected_solar_gain_cache
     config = dataclasses.replace(
@@ -265,9 +264,6 @@ def test_the_heating_season_is_mandatory_only_for_a_building_that_opens_its_wind
     building = Building(config=config, my_simulation_parameters=OneDaySnapshot.simulation_parameters())
 
     assert building.heating_season_channel.is_mandatory is enable_opening_windows
-    remedy = building.heating_season_channel.remedy_if_unconnected
-    assert remedy is not None and building.component_name in remedy
-    assert HeatingCurveController.get_classname() in remedy and "enable_opening_windows to false" in remedy
 
 
 @pytest.mark.base

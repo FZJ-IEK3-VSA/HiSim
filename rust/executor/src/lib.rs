@@ -6,15 +6,27 @@
 //!   realized record would give the planner;
 //! - [`executor`]: `hisim/energy_system/executor.py` after sizing, the shared later steps, the plan and the run;
 //! - [`twins`]: `hisim/rust_engine/twins.py`, a whole component's hand-over written from the wired system;
-//! - [`rust_loop`]: `hisim/rust_engine/rust_loop.py`'s `plan_of`, the engine's plan with every component native.
+//! - [`rust_loop`]: `hisim/rust_engine/rust_loop.py`'s `plan_of`, the engine's plan with every component native;
+//! - [`postprocessing_options`]: `hisim/postprocessingoptions.py`, the four options a pure Rust run mirrors;
+//! - [`postprocessing`]: `hisim/postprocessing/postprocessing_main.py`'s `PostProcessor.run`, the components' KPIs,
+//!   the two cost tables, `KpiGenerator` and the text of `all_kpis.json`.
 //!
-//! The oracle is Python: both plans equal the one `plan_of` writes for the same system built by Python, and the run's
-//! series equal Python's run of the record (`tests/test_rust_executor.py`, `tests/test_rust_pure_run.py`).
+//! The oracle is Python: both plans equal the one `plan_of` writes for the same system built by Python, the run's
+//! series equal Python's run of the record (`tests/test_rust_executor.py`), and the whole run writes Python's
+//! `all_kpis.json` (`tests/test_rust_pure_run.py`).
 
 pub mod authored;
 pub mod executor;
+pub mod postprocessing;
+pub mod postprocessing_options;
 pub mod rust_loop;
 pub mod twins;
 
 pub use authored::build_energy_system;
-pub use executor::{plan_of_authored, plan_of_record, run_plan, Machine};
+pub use executor::{
+    plan_of_authored, plan_of_record, planned_authored_of, planned_record_of, run_plan, run_plan_with_components,
+    Machine, PlannedRun,
+};
+pub use postprocessing::{
+    all_kpis_of_authored, all_kpis_of_planned, all_kpis_of_record, postprocess_finished_run, PostProcessedRun,
+};

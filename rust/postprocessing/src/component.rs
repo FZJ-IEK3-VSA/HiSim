@@ -17,9 +17,105 @@ use std::cell::{Ref, RefCell, RefMut};
 
 use hisim_component::{Fields, Refusal, SimulationParameters, WireEnum};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde_json::Value;
 
 use crate::kpi_computation::kpi_structure::tag_as_value;
-use crate::{KpiEntry, KpiSource, KpiTagEnumClass, OutputColumn, Results};
+use crate::{KpiAddressStep, KpiEntry, KpiSource, KpiTagEnumClass, OutputColumn, Results};
+
+/// `ComponentID.DEFAULT_BUILDING_LABEL`: the building a component with no building of its own is grouped under.
+const DEFAULT_BUILDING_LABEL: &str = "BUI1";
+
+/// `Component.component_id` and `Component.kpi_source` as the post-processing reads them from a whole component's
+/// realized configuration: the building its outputs and KPIs are grouped under, and the source its KPI entries carry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ComponentIdentity {
+    /// `component_id.building_label`.
+    pub building_label: String,
+    /// `kpi_source().to_dict()`'s fields, with `component_name` as its `name`.
+    pub source: KpiSource,
+}
+
+impl ComponentIdentity {
+    /// Read one component's identity from the hand-over's configuration and its runtime name.
+    ///
+    /// An assembly member carries a path, an assembly and perhaps a rendered display name; a component written
+    /// directly into the energy system carries none. `display_config.pretty_name` is the display configuration's
+    /// alternative to `component_id.name`, when the configuration carries one.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal for a missing or mistyped `component_id`, an unreadable address path, or a display
+    /// configuration that is neither an object nor `None`.
+    pub fn from_configuration(config: &Fields, component_name: &str) -> Result<Self, Refusal> {
+        let identity = config.fields("component_id")?;
+        let member = identity.str("name")?.to_owned();
+        let building_label = optional_text(&identity, "building")?.unwrap_or_else(|| DEFAULT_BUILDING_LABEL.to_owned());
+        let path = address_path(&identity)?;
+        let assembly = optional_text(&identity, "assembly")?;
+        let rendered_display_name = optional_text(&identity, "display_name")?;
+        let pretty_name = display_pretty_name(config)?;
+        let source = KpiSource::for_component(
+            component_name,
+            &member,
+            path,
+            assembly.as_deref(),
+            rendered_display_name.as_deref(),
+            pretty_name.as_deref(),
+        );
+        Ok(Self { building_label, source })
+    }
+}
+
+/// A configuration field Python may leave `None` or out of the hand-over altogether.
+///
+/// # Errors
+/// A `TypeError` refusal when the field is present and is neither a string nor `None`.
+fn optional_text(fields: &Fields, key: &str) -> Result<Option<String>, Refusal> {
+    if !fields.contains(key) {
+        return Ok(None);
+    }
+    match fields.value(key)? {
+        Value::Null => Ok(None),
+        Value::String(text) => Ok(Some(text.clone())),
+        other => Err(Refusal::new(
+            "TypeError",
+            format!("The configuration's {key} should be a string or None, got {other}."),
+        )),
+    }
+}
+
+/// `component_id.path`: one address step per import, outermost first; an absent or `None` path has no steps.
+///
+/// # Errors
+/// A `ValueError` refusal for a path that does not deserialize as address steps.
+fn address_path(identity: &Fields) -> Result<Vec<KpiAddressStep>, Refusal> {
+    if !identity.contains("path") {
+        return Ok(Vec::new());
+    }
+    match identity.value("path")? {
+        Value::Null => Ok(Vec::new()),
+        value => serde_json::from_value(value.clone()).map_err(|error| {
+            Refusal::value_error(format!("The configuration's component_id.path is not an address: {error}."))
+        }),
+    }
+}
+
+/// `my_display_config.pretty_name`, when a realized configuration carries a display configuration.
+///
+/// # Errors
+/// A `TypeError` refusal when `display_config` is present and is neither an object nor `None`.
+fn display_pretty_name(config: &Fields) -> Result<Option<String>, Refusal> {
+    if !config.contains("display_config") {
+        return Ok(None);
+    }
+    match config.value("display_config")? {
+        Value::Null => Ok(None),
+        Value::Object(_) => optional_text(&config.fields("display_config")?, "pretty_name"),
+        other => Err(Refusal::new(
+            "TypeError",
+            format!("The configuration's display_config should be an object or None, got {other}."),
+        )),
+    }
+}
 
 /// `OpexCostDataClass`: what a component's operation cost, emitted and consumed over the simulated period.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -463,6 +559,64 @@ mod tests {
         );
         let untagged: CapexCostDataClass = serde_json::from_value(json_with_null_tag(json)).unwrap();
         assert_eq!(untagged.kpi_tag, None);
+    }
+
+    /// A component with no building is grouped under the default label, and its source is its runtime name and
+    /// plain member name; an explicit building is kept.
+    #[test]
+    fn a_configuration_s_building_and_member_name_reach_its_identity() {
+        let plain: Fields = serde_json::from_value(serde_json::json!({
+            "component_id": {"name": "Weather", "building": null, "unit": null}
+        }))
+        .expect("a configuration");
+        let identity = ComponentIdentity::from_configuration(&plain, "Weather").expect("a site component");
+        assert_eq!(identity.building_label, "BUI1");
+        assert_eq!(identity.source.name, "Weather");
+        assert_eq!(identity.source.member.as_deref(), Some("Weather"));
+        assert!(identity.source.path.is_empty());
+        assert_eq!(identity.source.display_name.as_deref(), Some("Weather"));
+
+        let named: Fields = serde_json::from_value(serde_json::json!({
+            "component_id": {"name": "Weather", "building": "BUI2", "unit": null}
+        }))
+        .expect("a configuration");
+        let identity = ComponentIdentity::from_configuration(&named, "BUI2_Weather").expect("a building member");
+        assert_eq!(identity.building_label, "BUI2");
+        assert_eq!(identity.source.name, "BUI2_Weather");
+    }
+
+    /// An assembly member's path gives the source its import, instance and assembly; its display name falls back to
+    /// the display configuration's pretty name before the member name.
+    #[test]
+    fn an_assembly_address_and_display_name_reach_the_source() {
+        let config: Fields = serde_json::from_value(serde_json::json!({
+            "component_id": {
+                "name": "PVSystem", "building": null, "unit": null,
+                "path": [{"import": "pv", "instance": "east"}],
+                "assembly": "lib/pv", "display_name": null
+            },
+            "display_config": {"pretty_name": "East roof"}
+        }))
+        .expect("a configuration");
+        let identity = ComponentIdentity::from_configuration(&config, "pv-east-PVSystem").expect("an assembly member");
+        assert_eq!(identity.source.import_key.as_deref(), Some("pv"));
+        assert_eq!(identity.source.instance.as_deref(), Some("east"));
+        assert_eq!(identity.source.path.len(), 1);
+        assert_eq!(identity.source.assembly.as_deref(), Some("lib/pv"));
+        assert_eq!(identity.source.display_name.as_deref(), Some("East roof"));
+    }
+
+    /// A configuration without an identity or with a malformed one is refused rather than defaulted.
+    #[test]
+    fn a_missing_or_malformed_identity_is_refused() {
+        let missing: Fields = serde_json::from_value(serde_json::json!({})).expect("a configuration");
+        assert!(ComponentIdentity::from_configuration(&missing, "Weather").is_err());
+        let wrong: Fields = serde_json::from_value(serde_json::json!({
+            "component_id": {"name": "Weather", "building": 1, "unit": null}
+        }))
+        .expect("a configuration");
+        let refusal = ComponentIdentity::from_configuration(&wrong, "Weather").expect_err("a mistyped building");
+        assert_eq!(refusal.class_name, "TypeError");
     }
 
     /// One cost answer's JSON with the tag taken away again, as a component without a tag reports it.

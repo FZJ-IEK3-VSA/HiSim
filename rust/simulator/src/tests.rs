@@ -10,6 +10,7 @@ use std::mem::size_of;
 use std::rc::Rc;
 
 use hisim_component::{Component, Handover, OutputPort, Outputs, Refusal, StateValue, Step};
+use hisim_postprocessing::ComponentKpis;
 use serde_json::{json, Value};
 
 use crate::native::{NativeComponent, TwinObject};
@@ -503,7 +504,9 @@ fn a_native_twins_unset_outputs_keep_their_slot_values() {
     let twin: FakeNativeTwin = Component::from_handover(&handover).expect("the fake twin binds its output");
     let log = twin.log.clone();
     let boxed: Box<dyn TwinObject> = Box::new(twin);
-    let mut native = NativeComponent::new(boxed, &handover, vec![Some(2), None], vec![0, 1]);
+    let spec = TwinRegistry::standard().spec("weather").expect("a registered specification");
+    let mut native = NativeComponent::new(spec, boxed, &handover, vec![Some(2), None], vec![0, 1])
+        .expect("a whole hand-over carries parameters and an identity");
     native.save_state();
     let mut values = [3.0, 4.0, 5.0];
     native.call(Step { timestep: 0, force_convergence: false }, &mut values).expect("the twin's call");
@@ -573,8 +576,15 @@ fn every_twin_is_registered_under_its_python_name() {
 /// A minimal hand-over with two inputs and two outputs, for a fake native twin's ports.
 const MINIMAL_HANDOVER: &str = r#"{
     "twin": "fake", "class": "Fake", "component_name": "fake", "config_class": "FakeConfig",
-    "config": {}, "seconds_per_timestep": 900, "input_names": ["First", "Second"],
+    "config": {"component_id": {"name": "fake", "building": null, "unit": null}},
+    "seconds_per_timestep": 900, "input_names": ["First", "Second"],
     "connected_inputs": [true, false], "output_names": ["First", "Second"],
+    "simulation_parameters": {
+        "start_date": "2021-01-01T00:00:00", "end_date": "2021-01-02T00:00:00",
+        "seconds_per_timestep": 900, "year": 2021, "timesteps": 96, "country": "DE",
+        "weather_year": null, "part_load_above_seconds": 600.0, "surplus_control": true,
+        "multiple_buildings": false
+    },
     "attributes": {}, "state_paths": [], "state_types": {}
 }"#;
 
@@ -623,6 +633,11 @@ impl Component for FakeNativeTwin {
     fn set_state(&mut self, _path: &str, _value: &StateValue) -> Result<(), Refusal> {
         Ok(())
     }
+}
+
+/// The native loop's test twin reports no KPIs and costs nothing, as a component that models no device does.
+impl ComponentKpis for FakeNativeTwin {
+    const MODELS_NO_DEVICE: bool = true;
 }
 
 /// Build callbacks for components that all have one output slot and no inputs, with the given behaviours.

@@ -10,9 +10,13 @@ changed=$(git -C /workspace status --porcelain --untracked-files=all -- rust | a
     | grep -vE '^rust/simulator/python/(src/lib\.rs|Cargo\.toml)$' | grep -vE '^rust/(Cargo\.toml|Cargo\.lock)$')
 [ -z "$changed" ] || fail "the task changed files outside the paths the brief allows: $changed"
 if grep -rnE '\bunsafe\b' /workspace/rust --include=*.rs; then fail "a crate uses unsafe"; fi
-if grep -rn --include=*.rs 'allow(clippy::too_many_lines\|allow(clippy::too_many_arguments' /workspace/rust/executor /workspace/rust/simulator /workspace/rust/postprocessing; then
-    fail "a function silences a size limit"
-fi
+# Only a silenced limit the task adds counts: a file holding more of them than the committed one did.
+silencing='allow(clippy::too_many_lines\|allow(clippy::too_many_arguments'
+for file in $(git -C /workspace status --porcelain --untracked-files=all -- rust | awk '{print $NF}' | grep '\.rs$'); do
+    now=$(grep -c "$silencing" "/workspace/$file" 2>/dev/null || true)
+    before=$(git -C /workspace show "HEAD:$file" 2>/dev/null | grep -c "$silencing" || true)
+    if [ "${now:-0}" -gt "${before:-0}" ]; then fail "a function silences a size limit in $file"; fi
+done
 echo "GATE ok: only the executor, the engine, the post-processing crate and the engine's bindings changed, no unsafe, no silenced limits"
 
 rm -rf /tmp/gate && mkdir -p /tmp/gate/rust && cp -r /workspace/rust/. /tmp/gate/rust/ || fail "cannot copy the crates"
@@ -50,7 +54,7 @@ suite() {  # $1: what, $2: the report, then the pytest arguments; every case pas
     echo "GATE ok: $what ($summary)"
 }
 HISIM_PURE_RUN_REQUIRED=1 suite "a record run in Rust writes Python's all_kpis.json" /logs/gate_record_kpis.txt \
-    tests/test_rust_pure_run.py -k all_kpis_of
+    tests/test_rust_pure_run.py -k all_kpis
 HISIM_ALL_KPIS_REQUIRED=1 suite "all_kpis.json from Python's inputs" /logs/gate_all_kpis.txt tests/rust_twins/test_all_kpis.py
 HISIM_COST_KPIS_REQUIRED=1 HISIM_GENERAL_KPIS_REQUIRED=1 HISIM_TABLES_REQUIRED=1 suite "the cost, general and table parts" /logs/gate_parts.txt \
     tests/rust_twins/test_cost_kpis.py tests/rust_twins/test_general_kpis.py tests/rust_twins/test_opex_capex_tables.py

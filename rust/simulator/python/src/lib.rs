@@ -10,6 +10,9 @@
 //! are Python objects. Their methods and each callback's `values` list are bound once, when the loop is built; every
 //! pass writes the precomputed gathered slots with `PyList` set-item and reads the output slots back as `f64`. The
 //! GIL is held for the whole run, and a Python exception travels back through the loop as the same `PyErr`.
+//! `all_kpis_of_record` and `all_kpis_of_authored` are the whole pure Rust path beside `plan_of_record` and `run_plan`:
+//! (configure and size an authored file,) plan, run, post-process and answer the text of `all_kpis.json` (bead
+//! 4fhq.38).
 
 use hisim_config::sizing_bridge::{failure_json, sized_system_json};
 use hisim_config::RunPaths;
@@ -336,6 +339,45 @@ fn run_plan(py: Python<'_>, plan_json: &str) -> PyResult<(Py<PyBytes>, Py<PyList
     Ok((PyBytes::new(py, &output.data).unbind(), PyList::new(py, output.pass_counts)?.unbind()))
 }
 
+/// `hisim_executor::all_kpis_of_record`: plan, run and post-process a realized record with every component native.
+///
+/// Every component declares in Rust; no declaration is handed in. The answer is the text of `all_kpis.json`, or an
+/// empty text when the run's options do not write the file. A refusal is this module's `ValueError` with the Python
+/// exception class and message, as `plan_of_record` and `run_plan` raise it.
+///
+/// # Errors
+/// A `ValueError` for the planning, run, results, a component's KPI or cost, a cost table, the KPI generator or the
+/// file writer's refusal.
+#[pyfunction]
+fn all_kpis_of_record(
+    record_text: &str,
+    parameters_text: &str,
+    path_roots_json: &str,
+    cache_directories: Vec<String>,
+    inputs_directory: &str,
+) -> PyResult<String> {
+    let machine = hisim_executor::Machine { cache_directories, inputs_directory: inputs_directory.to_owned() };
+    hisim_executor::all_kpis_of_record(record_text, parameters_text, path_roots_json, &machine).map_err(to_py_error)
+}
+
+/// `hisim_executor::all_kpis_of_authored`: the run without Python from the two files a user writes — configure, size,
+/// plan, run and post-process an authored file with every component native; the text of `all_kpis.json`.
+///
+/// # Errors
+/// A `ValueError` for the reader's, configurator's, sizing kernel's or planner's refusal, or the run's and
+/// post-processing's as `all_kpis_of_record` raises them.
+#[pyfunction]
+fn all_kpis_of_authored(
+    file_text: &str,
+    parameters_text: &str,
+    path_roots_json: &str,
+    cache_directories: Vec<String>,
+    inputs_directory: &str,
+) -> PyResult<String> {
+    let machine = hisim_executor::Machine { cache_directories, inputs_directory: inputs_directory.to_owned() };
+    hisim_executor::all_kpis_of_authored(file_text, parameters_text, path_roots_json, &machine).map_err(to_py_error)
+}
+
 /// numpy's and pandas' reductions of one column (`hisim_component::numpy_reductions`):
 /// `[np.sum, np.mean, Series.sum, Series.mean, Series.max, Series.min]`.
 #[pyfunction]
@@ -593,9 +635,10 @@ fn all_kpis_json(
     hisim_postprocessing::write_kpis_to_json_file(Some(&generator.kpi_collection_dict_sorted)).map_err(to_py_error)
 }
 
-/// The Python module's exports: `native_twins`, `Loop`, `plan_of_record`, `plan_of_authored`, `run_plan` and the
-/// post-processing's column reductions, KPI helpers, general KPIs, cost helpers, the two cost tables, the cost KPI entries and the
-/// whole `all_kpis.json` text.
+/// The Python module's exports: `native_twins`, `Loop`, `plan_of_record`, `plan_of_authored`, `run_plan`,
+/// `all_kpis_of_record`, `all_kpis_of_authored` and the post-processing's column reductions, KPI helpers, general
+/// KPIs, cost helpers, the two cost tables, the cost KPI entries and the whole `all_kpis.json` text over inputs handed
+/// in by Python.
 #[pymodule]
 fn hisim_rust_engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_twins, module)?)?;
@@ -603,6 +646,8 @@ fn hisim_rust_engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(plan_of_record, module)?)?;
     module.add_function(wrap_pyfunction!(plan_of_authored, module)?)?;
     module.add_function(wrap_pyfunction!(run_plan, module)?)?;
+    module.add_function(wrap_pyfunction!(all_kpis_of_record, module)?)?;
+    module.add_function(wrap_pyfunction!(all_kpis_of_authored, module)?)?;
     module.add_function(wrap_pyfunction!(column_reductions, module)?)?;
     module.add_function(wrap_pyfunction!(compute_mean_max_min_values, module)?)?;
     module.add_function(wrap_pyfunction!(compute_total_energy_from_power_timeseries, module)?)?;

@@ -22,6 +22,8 @@
 //! - [`loadtypes`]: `hisim/loadtypes.py`, every enum generated from the Python and its methods, the one spelling of a
 //!   load type, unit, energy role, carrier or tag for every crate;
 //! - [`channels`]: `hisim/config/channels.py`'s `DispatchRule`, generated likewise;
+//! - [`postprocessingoptions`]: `hisim/postprocessingoptions.py`'s `PostProcessingOptions`, generated likewise, the
+//!   one list of option names a parameters file is read and written with;
 //! - [`explicit_state_controller`]: `hisim/explicit_state_controller.py`, a controller's two references to one state;
 //! - [`component`]: `hisim/component.py`, an input's `ComponentInput.fullname`;
 //! - [`declaration`]: what a component's `__init__` declares, from its configuration alone, and the default feeds it
@@ -41,6 +43,7 @@ pub mod loadtypes;
 pub mod numbers;
 pub mod numpy_reductions;
 pub mod ports;
+pub mod postprocessingoptions;
 pub mod python_json;
 pub mod refusal;
 pub mod simulation_parameters;
@@ -56,6 +59,7 @@ pub use enums::{WireEnum, WireEnumMember};
 pub use explicit_state_controller::{Controller, ExplicitStateController};
 pub use handover::{Fields, Handover};
 pub use ports::{InputPort, OutputPort, Outputs};
+pub use postprocessingoptions::PostProcessingOptions;
 pub use refusal::{py_str_repr, Refusal};
 pub use simulation_parameters::SimulationParameters;
 pub use state::{Kind, Memento, PythonNumber, StateRecord, StateValue};

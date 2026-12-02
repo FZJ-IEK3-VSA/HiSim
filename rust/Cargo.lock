@@ -309,6 +309,7 @@ dependencies = [
  "hisim-heat-pump-controller-sh",
  "hisim-heating-curve",
  "hisim-hot-water-storage",
+ "hisim-postprocessing",
  "hisim-pv-system",
  "hisim-utsp-connector",
  "hisim-weather",
@@ -323,6 +324,7 @@ dependencies = [
  "hisim-component",
  "hisim-config",
  "hisim-engine",
+ "hisim-postprocessing",
  "hisim-wiring",
  "serde_json",
 ]

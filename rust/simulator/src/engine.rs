@@ -149,8 +149,8 @@ pub trait LoopHooks<X, E> {
 enum Runner<C> {
     /// A component called back once per pass.
     Callback(C),
-    /// A twin the loop calls without crossing into Python.
-    Native(NativeComponent),
+    /// A twin the loop calls without crossing into Python, boxed so a callback's runner stays small.
+    Native(Box<NativeComponent>),
 }
 
 /// The loop over every time step of a validated plan.
@@ -196,13 +196,15 @@ impl<C, H> Loop<C, H> {
             let runner = match (&entry.native, callback) {
                 (None, Some(callback)) => Runner::Callback(callback),
                 (Some(native), None) => {
+                    let spec = registry.spec(&native.twin)?;
                     let twin = registry.construct(&native.twin, &native.handover)?;
-                    Runner::Native(NativeComponent::new(
+                    Runner::Native(Box::new(NativeComponent::new(
+                        spec,
                         twin,
                         &native.handover,
                         entry.input_sources.clone(),
                         entry.output_slots.clone(),
-                    ))
+                    )?))
                 }
                 _ => {
                     return Err(Refusal::value_error(format!(
@@ -214,6 +216,21 @@ impl<C, H> Loop<C, H> {
             runners.push(runner);
         }
         Ok(Self { plan, runners, hooks })
+    }
+
+    /// Hand the loop's native components back after a run, in the order they were added.
+    ///
+    /// Python's post-processing reads the very components the simulator stepped: their state is the last converged
+    /// state and their configuration is the object the cost methods write to. Callbacks are not handed back.
+    #[must_use]
+    pub fn native_components_after_run(self) -> Vec<NativeComponent> {
+        self.runners
+            .into_iter()
+            .filter_map(|runner| match runner {
+                Runner::Native(component) => Some(*component),
+                Runner::Callback(_) => None,
+            })
+            .collect()
     }
 
     /// Run every time step and return the rows as bytes and the pass counts as integers.

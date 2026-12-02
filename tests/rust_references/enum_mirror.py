@@ -14,6 +14,9 @@ its value where that is another word. Example: ``LoadTypes.GAS`` holds ``"Gas"``
 ``Gas = ("GAS", "Gas", ["GAS", "Gas"])``. The enum methods (``InstallationLocation.releases_into_heated_zone``, ...)
 are ported by hand in ``rust/component/src/loadtypes/mod.rs``. ``KpiTagEnumClass`` becomes the KPI tags of
 ``hisim-postprocessing``, which names the macro by its crate.
+
+An ``IntEnum`` (``PostProcessingOptions``) is mirrored with its integer as the value's text and its name as its only
+spelling: a parameters file names an option, and ``SimulationParametersReader`` looks it up by name.
 """
 
 import enum
@@ -33,6 +36,7 @@ MIRRORS: Dict[str, str] = {
     "hisim.loadtypes": "component/src/loadtypes/members.rs",
     "hisim.config.channels": "component/src/channels.rs",
     "hisim.postprocessing.kpi_computation.kpi_structure": "postprocessing/src/kpi_computation/kpi_structure/members.rs",
+    "hisim.postprocessingoptions": "component/src/postprocessingoptions.rs",
 }
 
 #: The crate that defines ``python_enum!``: its own files name the macro through ``crate``, every other crate by name.
@@ -95,11 +99,15 @@ def render_enum(enum_class: Type[enum.Enum], source: str, macro: str) -> str:
         f"    pub enum {enum_class.__name__} = {rust_string(enum_class.__name__)} {{",
     ]
     for (name, member), variant in zip(enum_class.__members__.items(), variants):
-        if not isinstance(member.value, str):
-            raise ValueError(f"{enum_class.__name__}.{name} holds a {type(member.value).__name__}; only str enums are mirrored.")
-        spellings = [name] if member.value == name else [name, member.value]
+        if isinstance(member, enum.IntEnum):
+            value, spellings = str(int(member)), [name]
+        elif isinstance(member.value, str):
+            value = member.value
+            spellings = [name] if value == name else [name, value]
+        else:
+            raise ValueError(f"{enum_class.__name__}.{name} holds a {type(member.value).__name__}; only str and int enums are mirrored.")
         rendered = ", ".join(rust_string(spelling) for spelling in spellings)
-        lines.append(f"        {variant} = ({rust_string(name)}, {rust_string(member.value)}, [{rendered}]),")
+        lines.append(f"        {variant} = ({rust_string(name)}, {rust_string(value)}, [{rendered}]),")
     lines.extend(["    }", "}"])
     return "\n".join(lines)
 

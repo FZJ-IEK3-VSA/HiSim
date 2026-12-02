@@ -17,7 +17,7 @@ pub mod plan;
 
 pub use engine::{CallbackComponent, Loop, LoopError, LoopHooks, LoopOutput, Progress, PROGRESS_INTERVAL_IN_SECONDS};
 pub use hisim_component::{Refusal, Step};
-pub use native::{TwinRegistry, TwinSpec};
+pub use native::{NativeComponent, PostprocessingCode, TwinObject, TwinRegistry, TwinSpec};
 pub use plan::{parse_plan, ComponentPlan, LoopPlan, NativePlan};
 
 /// The names of the twins this loop runs natively, for the engine module's `native_twins()`.

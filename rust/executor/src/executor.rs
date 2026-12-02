@@ -1,25 +1,31 @@
 //! `hisim/energy_system/executor.py`: the plan of a run in Rust alone (spec §4.10, beads 4fhq.73 and 4fhq.38).
 //!
-//! [`plan_of_record`] reads a realized record and its parameters (bead 4fhq.71); [`plan_of_authored`] starts one
-//! stage earlier, configuring and sizing the authored file (beads 4fhq.36.2–.36.4). Both give [`plan_of_reading`]
-//! the same components — names, classes, sized configurations in the hand-over form, and input items — and it asks
-//! every component for its declaration (`Component::declare`, bead 4fhq.72), builds the constructed system from the
+//! [`planned_record_of`] reads a realized record and its parameters (bead 4fhq.71); [`planned_authored_of`] starts one
+//! stage earlier, configuring and sizing the authored file (beads 4fhq.36.2–.36.4). Both give [`plan_of_reading`] the
+//! same components — names, classes, sized configurations in the hand-over form, and input items — and it asks every
+//! component for its declaration (`Component::declare`, bead 4fhq.72), builds the constructed system from the
 //! declarations and input items, plans the wiring with the planner the Python harness checks, computes the loop plan
 //! and writes every component's whole hand-over, publishers first so a reader's hand-over carries what they published
-//! (D20). The result is the plan `hisim.rust_engine.rust_loop.plan_of` writes for the same system with every
-//! component native. [`run_plan`] runs it on the engine and gives every output's series in slot order.
+//! (D20). Besides the plan `hisim.rust_engine.rust_loop.plan_of` writes, the [`PlannedRun`] keeps the declarations,
+//! grown proxies and loop plan a run's post-processing needs to describe `all_outputs`. [`run_plan`] runs the plan on
+//! the engine and gives every output's series in slot order; [`run_plan_with_components`] also hands the run's native
+//! components back for KPIs and costs.
 
 use std::collections::BTreeMap;
 
 use hisim_component::{Declaration, Fields, Handover, Refusal, SimulationParameters};
 use hisim_engine::{
-    parse_plan, CallbackComponent, Loop, LoopError, LoopHooks, LoopOutput, Step, TwinRegistry, TwinSpec,
+    parse_plan, CallbackComponent, Loop, LoopError, LoopHooks, LoopOutput, NativeComponent, Step, TwinRegistry,
+    TwinSpec,
 };
-use hisim_wiring::constructed_system::{ComponentEntry, ConstructedSystem};
+use hisim_postprocessing::{ComponentIdentity, OutputColumn, Results};
+use hisim_wiring::constructed_system::{ComponentEntry, ComponentProxy, ConstructedSystem};
 use hisim_wiring::realized_record_json;
+use hisim_wiring::reference_loop::LoopPlan as WiringLoopPlan;
 use hisim_wiring::wiring::WiringPlanner;
 use serde_json::{json, Value};
 
+use crate::postprocessing_options::RunOptions;
 use crate::rust_loop::{plan_of, Native};
 use crate::twins::{whole_handover, PlannedSystem, SystemComponent};
 
@@ -62,6 +68,158 @@ pub fn plan_of_record(
     machine: &Machine,
     declared_elsewhere: &BTreeMap<String, Declaration>,
 ) -> Result<Value, Refusal> {
+    Ok(planned_record_of(record_text, parameters_text, path_roots_json, machine, declared_elsewhere)?.plan)
+}
+
+/// A system planned for a pure Rust run, from a realized record or an authored file, with what the loop plan itself
+/// does not carry: the output descriptions and the run's post-processing options.
+///
+/// The JSON plan the Python harness compares has exactly Python's keys, so it cannot hold `all_outputs`' descriptions.
+/// [`PlannedRun::output_columns`] computes them from the declarations and the grown proxies beside the plan.
+#[derive(Debug)]
+pub struct PlannedRun {
+    /// The loop plan with every component native, in `rust_loop.plan_of`'s spelling.
+    pub(crate) plan: Value,
+    /// The system's components, in file order.
+    pub(crate) components: Vec<SystemComponent>,
+    /// Every component's declaration, by its name in the file.
+    pub(crate) declarations: BTreeMap<String, Declaration>,
+    /// Every component's proxy after feed resolution grew its ports, in file order.
+    pub(crate) proxies: Vec<ComponentProxy>,
+    /// The wiring crate's loop plan, whose output slots are in each proxy's output order.
+    pub(crate) loop_plan: WiringLoopPlan,
+    /// The run's parameters, with the machine's cache and inputs directories.
+    pub(crate) parameters: SimulationParameters,
+    /// The four post-processing options a pure Rust run mirrors, plus `PLOT_SANKEY`'s implication.
+    pub(crate) options: RunOptions,
+}
+
+impl PlannedRun {
+    /// `Simulator.all_outputs` as `KpiGenerator` reads it: one output column per registered slot, in slot order.
+    ///
+    /// A constructed output's flags come from its declaration; a grown dispatch output carries none, as Python's
+    /// `DynamicComponent.add_component_output` declares none. Every output's building label comes from its owning
+    /// component's structured identity. A slot named twice or a gap in the slots is refused, so no output reaches the
+    /// results twice and none is dropped.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal for a missing declaration or identity, mismatched plan lists, a skipped or repeated
+    /// slot, or slots that are not exactly `0..number_of_values`.
+    pub fn output_columns(&self) -> Result<Vec<OutputColumn>, Refusal> {
+        if self.components.len() != self.proxies.len() || self.proxies.len() != self.loop_plan.components.len() {
+            return Err(Refusal::value_error(format!(
+                "The planned record holds {} components, {} grown proxies and {} loop components.",
+                self.components.len(),
+                self.proxies.len(),
+                self.loop_plan.components.len()
+            )));
+        }
+        let mut by_slot = BTreeMap::new();
+        for ((component, proxy), plan_component) in
+            self.components.iter().zip(&self.proxies).zip(&self.loop_plan.components)
+        {
+            let config: Fields = serde_json::from_value(component.config.clone()).map_err(|error| {
+                Refusal::value_error(format!("The configuration of {} is not an object: {error}.", component.name))
+            })?;
+            let identity = ComponentIdentity::from_configuration(&config, &proxy.component_name)?;
+            let declaration = self.declarations.get(&component.name).ok_or_else(|| {
+                Refusal::value_error(format!("The planned record holds no declaration of {}.", component.name))
+            })?;
+            if proxy.outputs.len() != plan_component.output_slots.len() {
+                return Err(Refusal::value_error(format!(
+                    "{} holds {} outputs, its loop plan names {} slots.",
+                    component.name,
+                    proxy.outputs.len(),
+                    plan_component.output_slots.len()
+                )));
+            }
+            for (output, slot) in proxy.outputs.iter().zip(&plan_component.output_slots) {
+                let slot = usize::try_from(*slot).map_err(|_| {
+                    Refusal::value_error(format!(
+                        "The output {}.{} has the skipped slot {slot}.",
+                        component.name, output.field_name
+                    ))
+                })?;
+                let flags = declaration
+                    .outputs
+                    .iter()
+                    .find(|declared| declared.field_name == output.field_name)
+                    .map_or_else(Vec::new, |declared| declared.postprocessing_flags.clone());
+                let column = OutputColumn {
+                    component_name: proxy.component_name.clone(),
+                    building_label: identity.building_label.clone(),
+                    field_name: output.field_name.clone(),
+                    load_type: output.load_type.clone(),
+                    unit: output.unit.clone(),
+                    postprocessing_flags: flags,
+                };
+                if by_slot.insert(slot, column).is_some() {
+                    return Err(Refusal::value_error(format!("Two outputs of the plan share slot {slot}.")));
+                }
+            }
+        }
+        for (expected, &slot) in by_slot.keys().enumerate() {
+            if slot != expected {
+                return Err(Refusal::value_error(format!(
+                    "The plan's slots skip {expected}: the next output is in slot {slot}."
+                )));
+            }
+        }
+        if by_slot.len() != self.loop_plan.number_of_values {
+            return Err(Refusal::value_error(format!(
+                "The plan has {} values, its outputs describe {} slots.",
+                self.loop_plan.number_of_values,
+                by_slot.len()
+            )));
+        }
+        Ok(by_slot.into_values().collect())
+    }
+
+    /// `Simulator.prepare_post_processing`: the engine's row-major results as one `Results` frame in slot order.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal if the run's bytes do not hold one row of `number_of_values` float64 values per step,
+    /// the step count does not fit a `usize`, or the output descriptions disagree with the plan.
+    pub fn results_of(&self, output: &LoopOutput) -> Result<Results, Refusal> {
+        let timesteps = usize::try_from(self.parameters.timesteps).map_err(|_| {
+            Refusal::value_error(format!("The run's {} steps do not fit this machine.", self.parameters.timesteps))
+        })?;
+        let expected = timesteps.checked_mul(self.loop_plan.number_of_values).ok_or_else(|| {
+            Refusal::value_error("The plan's steps and values overflow the result's length.".to_string())
+        })?;
+        let (chunks, rest) = output.data.as_chunks::<8>();
+        if !rest.is_empty() || chunks.len() != expected {
+            return Err(Refusal::value_error(format!(
+                "The run holds {} float64 values, the plan asks for {expected}.",
+                chunks.len()
+            )));
+        }
+        let rows: Vec<f64> = chunks.iter().map(|chunk| f64::from_ne_bytes(*chunk)).collect();
+        let slots: Vec<usize> = (0..self.loop_plan.number_of_values).collect();
+        Results::from_rows(
+            self.output_columns()?,
+            &slots,
+            &rows,
+            self.loop_plan.number_of_values,
+            self.parameters.seconds_per_timestep,
+        )
+    }
+}
+
+/// A realized record planned for a pure Rust run: its parameters, declarations, wiring and whole hand-overs.
+///
+/// # Errors
+/// The record reader's refusals; a `NotImplementedError` refusal for a class no Rust component mirrors or one that
+/// does not declare and has no declaration given; a component's refusal of its configuration; the planner's first
+/// refusal; a `KeyError` refusal for a repository entry nobody publishes; the post-processing options' refusal.
+pub fn planned_record_of(
+    record_text: &str,
+    parameters_text: &str,
+    path_roots_json: &str,
+    machine: &Machine,
+    declared_elsewhere: &BTreeMap<String, Declaration>,
+) -> Result<PlannedRun, Refusal> {
+    let options = RunOptions::of_parameters(parameters_text)?;
     let reading: Value = serde_json::from_str(&realized_record_json(record_text, parameters_text, path_roots_json)?)
         .map_err(|error| Refusal::value_error(format!("The record's reading is not JSON: {error}.")))?;
     let text = |key: &str| reading[key].as_str().unwrap_or_default().to_string();
@@ -71,7 +229,7 @@ pub fn plan_of_record(
         parameters: reading["simulation_parameters"].clone(),
         components: record_components(&reading)?,
     };
-    plan_of_reading(&system, machine, declared_elsewhere)
+    plan_of_reading(system, options, machine, declared_elsewhere)
 }
 
 /// `build_energy_system` of an authored file: configure, size and plan it, with every component native.
@@ -87,16 +245,32 @@ pub fn plan_of_authored(
     path_roots_json: &str,
     machine: &Machine,
 ) -> Result<Value, Refusal> {
+    Ok(planned_authored_of(file_text, parameters_text, path_roots_json, machine)?.plan)
+}
+
+/// An authored file configured, sized and planned for a pure Rust run, with what post-processing needs beside the plan.
+///
+/// # Errors
+/// The reader's, configurator's, sizing kernel's, declaration's or planner's refusal; a `KeyError` refusal for a
+/// repository entry nobody publishes; the post-processing options' refusal.
+pub fn planned_authored_of(
+    file_text: &str,
+    parameters_text: &str,
+    path_roots_json: &str,
+    machine: &Machine,
+) -> Result<PlannedRun, Refusal> {
+    let options = RunOptions::of_parameters(parameters_text)?;
     let reading = crate::authored::build_energy_system(file_text, parameters_text, path_roots_json)?;
-    plan_of_reading(&reading, machine, &BTreeMap::new())
+    plan_of_reading(reading, options, machine, &BTreeMap::new())
 }
 
 /// The later steps of `wire_energy_system` and `rust_loop.plan_of`, shared by the record and authored paths.
 fn plan_of_reading(
-    reading: &SystemReading,
+    reading: SystemReading,
+    options: RunOptions,
     machine: &Machine,
     declared_elsewhere: &BTreeMap<String, Declaration>,
-) -> Result<Value, Refusal> {
+) -> Result<PlannedRun, Refusal> {
     let simulation_parameters = with_machine(&reading.parameters, machine)?;
     let parameters: SimulationParameters = serde_json::from_value(simulation_parameters.clone())
         .map_err(|error| Refusal::value_error(format!("The run's parameters are not readable: {error}.")))?;
@@ -107,17 +281,18 @@ fn plan_of_reading(
     for (component, spec) in reading.components.iter().zip(&specs) {
         declarations.insert(component.name.clone(), declare(spec, component, &parameters, declared_elsewhere)?);
     }
-    let system = constructed_system(reading, &declarations, parameters.seconds_per_timestep)?;
+    let system = constructed_system(&reading, &declarations, parameters.seconds_per_timestep)?;
     let mut planner = WiringPlanner::new(&system)?;
     let wiring = planner.plan(&system)?;
     if let Some(first) = planner.refusals.first() {
         return Err(Refusal::value_error(first.message()));
     }
     let loop_plan = wiring.wired_system.loop_plan()?;
-    let planned =
-        PlannedSystem { proxies: planner.components.proxies(), wires: &wiring.wires, declarations: &declarations };
+    let proxies = planner.components.proxies().to_vec();
+    let planned = PlannedSystem { proxies: &proxies, wires: &wiring.wires, declarations: &declarations };
     let natives = handovers_in_publisher_order(&reading.components, &specs, &planned, &simulation_parameters)?;
-    plan_of(&loop_plan, parameters.timesteps, parameters.seconds_per_timestep, natives)
+    let plan = plan_of(&loop_plan, parameters.timesteps, parameters.seconds_per_timestep, natives)?;
+    Ok(PlannedRun { plan, components: reading.components, declarations, proxies, loop_plan, parameters, options })
 }
 
 /// The realized record's components, in file order.
@@ -313,11 +488,24 @@ impl LoopHooks<(), Refusal> for Quiet {}
 /// # Errors
 /// The plan's refusal, a component's refusal, or the loop's pass-limit error.
 pub fn run_plan(plan: &Value) -> Result<LoopOutput, Refusal> {
-    let plan = parse_plan(&plan.to_string())?;
-    let callbacks: Vec<Option<NoCallback>> = plan.components.iter().map(|_| None).collect();
-    let mut engine = Loop::new(plan, callbacks, Quiet)?;
-    engine.run(&()).map_err(|error| match error {
+    Ok(run_plan_with_components(plan)?.0)
+}
+
+/// The engine's run of a plan with its native components handed back afterwards, in the order added.
+///
+/// `PostProcessor.run` reads the components the simulator stepped, so this entry point consumes the loop after its
+/// run instead of dropping the twins or rebuilding them from their hand-overs.
+///
+/// # Errors
+/// The plan's refusal, a component's refusal, or the loop's pass-limit error.
+pub fn run_plan_with_components(plan: &Value) -> Result<(LoopOutput, Vec<NativeComponent>), Refusal> {
+    let parsed = parse_plan(&plan.to_string())?;
+    let callbacks: Vec<Option<NoCallback>> = parsed.components.iter().map(|_| None).collect();
+    let mut engine = Loop::new(parsed, callbacks, Quiet)?;
+    let output = engine.run(&()).map_err(|error| match error {
         LoopError::Refusal(refusal) => refusal,
         other => Refusal::new("RuntimeError", other.to_string()),
-    })
+    })?;
+    let components = engine.native_components_after_run();
+    Ok((output, components))
 }

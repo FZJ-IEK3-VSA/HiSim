@@ -11,6 +11,7 @@ name = "hisim_engine"
 [dependencies]
 hisim-config = { path = "../config" }
 hisim-component = { path = "../component" }
+hisim-postprocessing = { path = "../postprocessing" }
 hisim-battery = { path = "../components/advanced_battery_bslib" }
 hisim-building = { path = "../components/building" }
 hisim-dhw-storage = { path = "../components/simple_water_storage/simple_dhw_storage" }

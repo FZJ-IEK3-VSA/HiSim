@@ -81,8 +81,8 @@ pip install --user --force-reinstall --no-deps /tmp/wheels/*.whl
 # a writable copy whose default cache is the warm cache volume.
 rm -rf /tmp/ws && cp -a /workspace/. /tmp/ws/ && rm -rf /tmp/ws/hisim/inputs/cache && ln -sfn /home/agent/hisim-cache /tmp/ws/hisim/inputs/cache
 cd /tmp/ws
-HISIM_PURE_RUN_REQUIRED=1 python -m pytest -p no:cacheprovider -q -rfE tests/test_rust_pure_run.py -k "all_kpis_of and one_week"
-HISIM_PURE_RUN_REQUIRED=1 python -m pytest -p no:cacheprovider -q -n 2 -rfE tests/test_rust_pure_run.py -k all_kpis_of
+HISIM_PURE_RUN_REQUIRED=1 python -m pytest -p no:cacheprovider -q -rfE tests/test_rust_pure_run.py -k "realized_record_run and one_week"
+HISIM_PURE_RUN_REQUIRED=1 python -m pytest -p no:cacheprovider -q -n 2 -rfE tests/test_rust_pure_run.py -k all_kpis
 HISIM_ALL_KPIS_REQUIRED=1 python -m pytest -p no:cacheprovider -q -n 8 tests/rust_twins/test_all_kpis.py
 HISIM_EXECUTOR_REQUIRED=1 HISIM_EXECUTOR_DECLARATIONS=rust python -m pytest -p no:cacheprovider -q -n 8 tests/test_rust_executor.py
 ```

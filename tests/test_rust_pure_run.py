@@ -1,7 +1,7 @@
 """The heat-pump household runs in Rust alone from its two files: the plan of the authored file is Python's, and a run's
 ``all_kpis.json`` is Python's (spec §4.10, bead 4fhq.38).
 
-Two steps of the run without Python are compared here, each against Python's own run of the same setup:
+Three steps of the run without Python are compared here, each against Python's own run of the same setup:
 
 - ``hisim_rust_engine.plan_of_authored(file_text, parameters_text, path_roots_json, cache_directories,
   inputs_directory)`` configures the authored energy-system file (bead 4fhq.36.2), sizes it (4fhq.36.3, .36.4) and
@@ -15,6 +15,10 @@ Two steps of the run without Python are compared here, each against Python's own
   :func:`tests.rust_twins.test_all_kpis.assert_same_all_kpis` compares: everything but the numbers byte for byte, every
   number within the golden tolerance. The run is the household's week and its full year at 900 s with the goldens'
   post-processing options.
+- ``hisim_rust_engine.all_kpis_of_authored(file_text, parameters_text, path_roots_json, cache_directories,
+  inputs_directory)`` is the whole run without Python: it configures and sizes the authored file as
+  ``plan_of_authored`` does, then runs and post-processes it as ``all_kpis_of_record`` does. Its text must equal the
+  same file Python writes, for the same two windows. ``rust/executor/src/bin/hisim_main.rs`` is this run as a program.
 
 The realized record and its parameters come from Python building the setup with the goldens' options; the cache entries
 Python computes lazily are filed first (:func:`tests.test_rust_executor.fill_the_cache`). The module is skipped when the
@@ -132,3 +136,14 @@ def test_a_realized_record_run_in_rust_writes_python_s_all_kpis(window: str) -> 
     record_text, parameters_text, cache_directories, inputs_directory = realized_side(RUN_SETUP, window)
     text = function(record_text, parameters_text, json.dumps(path_roots()), cache_directories, inputs_directory)
     assert_same_all_kpis(text, python_all_kpis(RUN_SETUP, window), f"{RUN_SETUP} ({window})")
+
+
+@pytest.mark.parametrize("window", WINDOWS)
+def test_an_authored_file_run_in_rust_writes_python_s_all_kpis(window: str) -> None:
+    """The household's authored file, configured, sized, planned, run and post-processed in Rust, writes Python's
+    ``all_kpis.json``."""
+    function = port("all_kpis_of_authored")
+    _, parameters_text, cache_directories, inputs_directory = realized_side(RUN_SETUP, window)
+    file_text = Path(f"energy_systems/{RUN_SETUP}.energy_system.yaml").read_text(encoding="utf-8")
+    text = function(file_text, parameters_text, json.dumps(path_roots()), cache_directories, inputs_directory)
+    assert_same_all_kpis(text, python_all_kpis(RUN_SETUP, window), f"{RUN_SETUP} authored ({window})")

@@ -21,9 +21,13 @@ pub mod postprocessing_datatransfer;
 pub mod postprocessing_main;
 
 pub use component::{
-    capital_cost_data, component_kpi_entries, CapexCostDataClass, ComponentKpis, ComponentRun, OpexCostDataClass,
+    capital_cost_data, component_kpi_entries, CapexCostDataClass, ComponentIdentity, ComponentKpis, ComponentRun,
+    OpexCostDataClass,
 };
 pub use cost_and_emission_computation::capex_computation::CapexComputationHelperFunctions;
+pub use cost_and_emission_computation::opex_and_capex_cost_calculation::{
+    capex_calculation, opex_calculation, ComponentRole, CostTable, CostedComponent, TableInputs,
+};
 pub use kpi_computation::compute_kpis::{KpiGenerator, KpiGeneratorInputs, SortedKpiCollection};
 pub use kpi_computation::kpi_address::{KpiAddress, ALL_KPIS_FILE_NAME};
 pub use kpi_computation::kpi_preparation::{ComponentKpiEntries, KpiPreparation, UnsortedKpiCollection};

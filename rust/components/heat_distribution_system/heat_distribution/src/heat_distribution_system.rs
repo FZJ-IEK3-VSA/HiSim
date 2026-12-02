@@ -23,6 +23,7 @@ use hisim_component::{
     Component, Declaration, Fields, Handover, Memento, Outputs, Refusal, SimulationParameters, StateRecord, StateValue,
     Step,
 };
+use hisim_postprocessing::{CapexCostDataClass, ComponentKpis, ComponentRun, KpiEntry, OpexCostDataClass};
 
 use crate::configuration::PhysicsConfig;
 use crate::heating_curve::HeatDistributionSystemType;
@@ -489,9 +490,37 @@ pub struct HeatDistributionTwin {
     part_load_command: PartLoadCommand,
 }
 
-/// The post-processing methods, `Component`'s refusing defaults until the twin ports its class's own (bead
-/// 4fhq.37.3).
-impl hisim_postprocessing::ComponentKpis for HeatDistributionTwin {}
+/// `HeatDistribution`'s post-processing methods (bead 4fhq.37.3). The Python class does not declare
+/// `MODELS_NO_DEVICE`, so the circuit reports its entries and its costs rather than taking the deviceless defaults;
+/// [`crate::kpis`] holds the port of each method.
+impl ComponentKpis for HeatDistributionTwin {
+    /// `get_component_kpi_entries`: the delivered heat's energy entry, then the nine flow, return and difference
+    /// temperature entries, in Python's order.
+    ///
+    /// # Errors
+    /// Python's `ValueError` of `np.max` for a missing temperature series.
+    fn get_component_kpi_entries(&self, run: &ComponentRun<'_>) -> Result<Vec<KpiEntry>, Refusal> {
+        crate::kpis::component_kpi_entries(run)
+    }
+
+    /// `get_cost_opex`: zero energy costs and the capital costs' maintenance over the simulated period.
+    ///
+    /// # Errors
+    /// The refusal of the capital costs that `self.calc_maintenance_cost()` reads.
+    fn get_cost_opex(&self, run: &ComponentRun<'_>) -> Result<OpexCostDataClass, Refusal> {
+        crate::kpis::cost_opex::<Self>(run)
+    }
+
+    /// `get_cost_capex`: the emitter's device costs per square metre of conditioned floor area, written back into the
+    /// configuration.
+    ///
+    /// # Errors
+    /// Python's `ConfigSizingError` for an unresolved floor area, `ValueError` for an unknown emitter, or the shared
+    /// capex helper's refusal of the configuration or the device cost table.
+    fn get_cost_capex(config: &mut Fields, parameters: &SimulationParameters) -> Result<CapexCostDataClass, Refusal> {
+        crate::kpis::cost_capex(config, parameters)
+    }
+}
 
 impl Component for HeatDistributionTwin {
     fn from_handover(handover: &Handover) -> Result<Self, Refusal> {

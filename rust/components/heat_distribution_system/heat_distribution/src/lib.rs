@@ -14,6 +14,8 @@
 //!   `__init__`, `build`, the step, the state record, the position enum and the two heat-exchange functions;
 //! - [`configuration`]: `hisim/components/configuration.py`, `PhysicsConfig` for water's properties;
 //! - [`heating_curve`]: `hisim/components/heating_curve.py`, `HeatDistributionSystemType`;
+//! - [`kpis`]: `heat_distribution_system.py`'s post-processing half, the energy and temperature KPIs, the
+//!   maintenance opex and the per-square-metre capex;
 //! - `hisim_component::Fields`: the realized configuration's typed reader and its enum wire decoder;
 //! - [`part_load`]: `hisim/part_load.py`, `PartLoadCommand.requested_ratio`, `publish_actual_ratio` and
 //!   `PartLoadRule.validated_ratio`;
@@ -24,6 +26,7 @@ pub mod configuration;
 pub mod declaration;
 pub mod heat_distribution_system;
 pub mod heating_curve;
+pub mod kpis;
 pub mod part_load;
 pub mod ports;
 

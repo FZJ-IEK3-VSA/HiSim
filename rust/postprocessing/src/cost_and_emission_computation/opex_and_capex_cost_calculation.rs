@@ -16,7 +16,7 @@
 //! figure lands on a half (bead o6a.37 makes Python round them one way).
 
 use hisim_component::numbers::{np_around, py_float_repr, py_round};
-use hisim_component::Refusal;
+use hisim_component::{py_str_repr, Refusal};
 use serde::ser::{SerializeSeq, Serializer};
 use serde::{Deserialize, Serialize};
 
@@ -556,6 +556,44 @@ pub fn capex_calculation(
 }
 
 impl CostTable {
+    /// `pd.read_csv(path, index_col=0, sep=";")[column_name].loc[row_name]` of the text [`CostTable::to_csv`]
+    /// writes: the value in the column whose headline cell is `column_name`, of the first row whose first cell is
+    /// `row_name`.
+    ///
+    /// pandas reads the first column as the index, so the row's first cell is its index and a headline cell names a
+    /// column. A float cell is written as Python's `repr` and reads back as the same `f64`; a whole-number cell
+    /// reads back as its number; an empty cell reads back as `NaN`. A row written more than once is read at its
+    /// first occurrence, as `value.iloc[0]` of `_read_cost_table_value` gives. A missing row or column is pandas'
+    /// `KeyError` (`df[column]` first, then `.loc[row]`); a text cell that is no number is refused as `float(value)`
+    /// would be.
+    ///
+    /// # Errors
+    /// `KeyError` for a column the headline does not name or a row that is not in the index, and `ValueError` for a
+    /// cell pandas would keep as a string where the KPI reader asks for a number.
+    pub fn read_csv_loc_value(&self, column_name: &str, row_name: &str) -> Result<f64, Refusal> {
+        let column = self
+            .headline
+            .iter()
+            .position(|cell| matches!(cell, TableCell::Text(text) if text.as_str() == column_name))
+            .ok_or_else(|| {
+                Refusal::new("KeyError", format!("the cost table has no column {}", py_str_repr(column_name)))
+            })?;
+        let row = self
+            .rows
+            .iter()
+            .find(|row| matches!(row.first(), Some(TableCell::Text(text)) if text.as_str() == row_name))
+            .ok_or_else(|| Refusal::new("KeyError", py_str_repr(row_name)))?;
+        match row.get(column).unwrap_or(&MISSING_CELL) {
+            TableCell::Float(value) => Ok(*value),
+            TableCell::Integer(value) => Ok(*value as f64),
+            TableCell::Missing => Ok(f64::NAN),
+            TableCell::Text(text) if text.is_empty() => Ok(f64::NAN),
+            TableCell::Text(text) => text
+                .parse::<f64>()
+                .map_err(|_| Refusal::value_error(format!("could not convert string to float: {}", py_str_repr(text)))),
+        }
+    }
+
     /// The text of `pd.DataFrame(rows, columns=headline).to_csv(index=False, header=True, sep=";")`, byte for byte.
     ///
     /// pandas infers one dtype per column from the data rows: a column holding a string is `object`/`str`, a
@@ -994,6 +1032,65 @@ mod tests {
             rows: vec![Vec::new(), vec![TableCell::Text("A".to_owned()), TableCell::Float(25.0)]],
         };
         assert_eq!(serde_json::to_string(&table).unwrap(), "[[\"Component\",\"Value\"],[],[\"A\",25.0]]");
+    }
+
+    /// `.loc[row]` of a duplicate index gives a Series, whose first value `_read_cost_table_value` takes.
+    #[test]
+    fn a_duplicate_row_is_read_at_its_first_occurrence() {
+        let headline = vec![TableCell::Text("Component".to_owned()), TableCell::Text("Value".to_owned())];
+        let table = CostTable {
+            headline,
+            rows: vec![
+                vec![TableCell::Text("Total".to_owned()), TableCell::Float(1.25)],
+                vec![TableCell::Text("Total".to_owned()), TableCell::Float(9.75)],
+            ],
+        };
+        assert_eq!(table.read_csv_loc_value("Value", "Total").unwrap(), 1.25);
+    }
+
+    /// A float cell is written as Python's `repr`, so reading it back gives the same `f64`; an empty cell is NaN.
+    #[test]
+    fn a_written_float_cell_reads_back_as_the_same_value() {
+        let headline = vec![TableCell::Text("Component".to_owned()), TableCell::Text("Value".to_owned())];
+        let value = 13.57;
+        let filled = CostTable {
+            headline: headline.clone(),
+            rows: vec![vec![TableCell::Text("Total".to_owned()), TableCell::Float(value)]],
+        };
+        assert!(filled.to_csv().lines().nth(1).unwrap().ends_with(&py_float_repr(value)));
+        assert_eq!(filled.read_csv_loc_value("Value", "Total").unwrap(), value);
+        let empty = CostTable { headline, rows: vec![vec![TableCell::Text("Total".to_owned()), TableCell::Missing]] };
+        assert!(empty.read_csv_loc_value("Value", "Total").unwrap().is_nan());
+    }
+
+    /// An integer cell of an `int64` column keeps its value, and an empty row's index is not a named row.
+    #[test]
+    fn an_integer_cell_reads_back_as_its_number() {
+        let headline = vec![TableCell::Text("Component".to_owned()), TableCell::Text("Value".to_owned())];
+        let table = CostTable {
+            headline: headline.clone(),
+            rows: vec![vec![TableCell::Text("Total".to_owned()), TableCell::Integer(25)]],
+        };
+        assert_eq!(table.to_csv().lines().nth(1), Some("Total;25"));
+        assert_eq!(table.read_csv_loc_value("Value", "Total").unwrap(), 25.0);
+        let with_empty_row = CostTable { headline, rows: vec![Vec::new(), table.rows[0].clone()] };
+        assert_eq!(with_empty_row.to_csv().lines().nth(2), Some("Total;25.0"));
+        assert_eq!(with_empty_row.read_csv_loc_value("Value", "").unwrap_err().class_name, "KeyError");
+    }
+
+    /// `df[column]` and `.loc[row]` raise `KeyError` for a name the table's headline or index does not hold.
+    #[test]
+    fn a_missing_row_or_column_refuses_as_pandas_key_error() {
+        let table = CostTable {
+            headline: vec![TableCell::Text("Component".to_owned()), TableCell::Text("Value".to_owned())],
+            rows: vec![vec![TableCell::Text("Total".to_owned()), TableCell::Float(1.0)]],
+        };
+        let row = table.read_csv_loc_value("Value", "Missing").unwrap_err();
+        assert_eq!(row.class_name, "KeyError");
+        assert_eq!(row.message, py_str_repr("Missing"));
+        let column = table.read_csv_loc_value("Missing", "Total").unwrap_err();
+        assert_eq!(column.class_name, "KeyError");
+        assert!(column.message.contains("no column"), "{}", column.message);
     }
 
     /// The oracle's inputs decode the role's snake-case spelling and the cost data class's member values.

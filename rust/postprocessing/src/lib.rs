@@ -7,7 +7,7 @@
 //!   with the output each one belongs to;
 //! - [`cost_and_emission_computation`]: `hisim/postprocessing/cost_and_emission_computation/`, the capex helpers;
 //! - [`kpi_computation`]: `hisim/postprocessing/kpi_computation/`, the KPI entries, their tags and sources, the
-//!   helpers a component's KPIs are computed with, and a building's general KPIs.
+//!   helpers a component's KPIs are computed with, and a building's general and cost KPIs.
 //!
 //! A component crate depends on this one to report its KPIs; it depends on `hisim-component` alone otherwise. The
 //! oracle is Python: an entry serializes as `KpiEntry.to_dict` writes it, and a helper gives the bits Python's does.

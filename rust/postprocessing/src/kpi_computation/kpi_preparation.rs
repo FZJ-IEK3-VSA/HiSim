@@ -3,13 +3,17 @@
 //! `KpiGenerator.create_kpi_collection` calls [`KpiPreparation::create_kpi_collection`] for every building. Its
 //! general part filters the run's result columns by `postprocessing_flag` and `building_label`, sums the electricity
 //! flows, reports the ratios, self-consumption, injection, self-sufficiency and the two HTW Berlin rates, and stops
-//! before `read_opex_and_capex_costs_from_results`. The Python object's `kpi_collection_dict_unsorted[building]` is an
-//! insertion-ordered map of `KpiEntry.to_dict()`; [`KpiPreparation`] holds that one building's map as a vector and
-//! replaces an existing key without moving it, as Python's `dict.update` does.
+//! before `read_opex_and_capex_costs_from_results`. [`KpiPreparation::read_opex_and_capex_costs_from_results`] then
+//! sums the meters' entries of that building's collection, computes the total energy self-sufficiency, reads the two
+//! cost tables back as `pd.read_csv` reads their CSV text and adds the 28 cost and emission entries. The Python
+//! object's `kpi_collection_dict_unsorted[building]` is an insertion-ordered map of `KpiEntry.to_dict()`;
+//! [`KpiPreparation`] holds that one building's map as a vector and replaces an existing key without moving it, as
+//! Python's `dict.update` does.
 //!
 //! A frame's row sum (`DataFrame.sum(axis=1)`) and a column's sum (`Series.sum()`) are both NaN-skipping numpy
 //! reductions, but over different values: the former over one step's selected columns, the latter over one column's
-//! steps. Both use `hisim_component::numpy_reductions::nansum` over the values in their order.
+//! steps. Both use `hisim_component::numpy_reductions::nansum` over the values in their order. The cost part's sums
+//! are Python's `+` and `+=` in their written order, so [`CostNumber`] keeps an `int` an `int` until a float enters.
 
 use std::collections::BTreeSet;
 
@@ -17,6 +21,7 @@ use hisim_component::loadtypes::{ComponentType, DistrictNames, InandOutputType, 
 use hisim_component::numbers::{py_float_repr, py_max, py_min, py_round};
 use hisim_component::{numpy_reductions, py_str_repr, Refusal, WireEnum};
 
+use crate::cost_and_emission_computation::opex_and_capex_cost_calculation::CostTable;
 use crate::{KpiEntry, KpiHelperClass, KpiTagEnumClass, KpiValue, OutputColumn, Results};
 
 /// `WATT_PER_POWER_UNIT`: the factor from each accepted power unit into W, in Python's mapping order.
@@ -35,6 +40,23 @@ const ENERGY_DECIMALS: usize = 1;
 const WATT_HOUR_PER_KILOWATT_HOUR: f64 = 1e3;
 /// The number of percent in a whole, the factor of every rate this module writes.
 const PERCENT_IN_A_WHOLE: f64 = 100.0;
+/// The number of decimal places `round(total_energy_self_sufficiency_in_percent, 2)` leaves.
+const SELF_SUFFICIENCY_DECIMALS: usize = 2;
+/// The key of the HTW Berlin self-sufficiency rate, indexed before the cost tables are read.
+const HTW_SUFFICIENCY_KEY: &str = "Self-sufficiency rate according to solar htw berlin";
+/// The key of the building's total electricity consumption, indexed beside the rate.
+const ELECTRICITY_CONSUMPTION_KEY: &str = "Total electricity consumption";
+/// The three total rows of a cost table, which the single-building branch reads with `.loc`.
+const TOTAL_ROW: &str = "Total";
+const WITHOUT_HEATPUMP_ROW: &str = "Total_without_heatpump";
+const ONLY_HEATPUMP_ROW: &str = "Total_only_heatpump";
+/// The opex column `read_opex_and_capex_costs_from_results` reads.
+const MAINTENANCE_COLUMN: &str = "Maintenance costs for simulated period [EUR]";
+/// The four capex columns `read_opex_and_capex_costs_from_results` reads.
+const INVESTMENT_PERIOD_COLUMN: &str = "Investment for simulated period [EUR]";
+const REST_INVESTMENT_PERIOD_COLUMN: &str = "Rest-Investment for simulated period [EUR]";
+const REST_INVESTMENT_UPFRONT_COLUMN: &str = "Rest-Investment [EUR]";
+const DEVICE_CO2_PERIOD_COLUMN: &str = "Device CO2-footprint for simulated period [kg]";
 
 /// `KpiPreparation.filter_results_according_to_postprocessing_flags`'s result frame: one series per step.
 #[derive(Debug, Clone, PartialEq)]
@@ -213,6 +235,574 @@ fn python_unit(output: &OutputColumn) -> String {
 fn python_list_of_strings<'a>(values: impl IntoIterator<Item = &'a str>) -> String {
     let quoted: Vec<String> = values.into_iter().map(py_str_repr).collect();
     format!("[{}]", quoted.join(", "))
+}
+
+/// The ten meter totals of `read_opex_and_capex_costs_from_results`, in Python's declaration order, all starting
+/// as the float `0.0`.
+#[derive(Debug, Clone, Copy, Default)]
+struct MeterTotals {
+    /// `electricity_costs_in_euro`.
+    electricity_costs_in_euro: f64,
+    /// `electricity_co2_in_kg`.
+    electricity_co2_in_kg: f64,
+    /// `electricity_from_grid_in_kwh`.
+    electricity_from_grid_in_kwh: f64,
+    /// `gas_costs_in_euro`.
+    gas_costs_in_euro: f64,
+    /// `gas_co2_in_kg`.
+    gas_co2_in_kg: f64,
+    /// `gas_from_grid_in_kwh`.
+    gas_from_grid_in_kwh: f64,
+    /// `total_gas_consumption_in_kwh`.
+    total_gas_consumption_in_kwh: f64,
+    /// `other_fuel_costs_in_euro`.
+    other_fuel_costs_in_euro: f64,
+    /// `other_fuel_co2_in_kg`.
+    other_fuel_co2_in_kg: f64,
+    /// `other_fuel_energy_consumption_kwh`.
+    other_fuel_energy_consumption_kwh: f64,
+}
+
+/// A number the cost part puts into a `KpiEntry`: the int `0` of a missing table file, or a float read from one (a
+/// `numpy.float64` of `df[column].loc[row]`, or the Python `float` of `_read_cost_table_value`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum CostNumber {
+    /// Python's `int`, which a KPI entry writes as an integer.
+    Integer(i64),
+    /// Python's `float`, which a KPI entry writes as a number.
+    Float(f64),
+}
+
+impl CostNumber {
+    /// Python's `int` `0` of a table file that does not exist.
+    const MISSING_TABLE_ZERO: Self = Self::Integer(0);
+
+    /// Python's `+`: an `int` stays an `int` only while both operands are `int`s.
+    fn add(self, other: Self) -> Result<Self, Refusal> {
+        match (self, other) {
+            (Self::Integer(left), Self::Integer(right)) => {
+                left.checked_add(right).map(Self::Integer).ok_or_else(|| {
+                    Refusal::new("OverflowError", "a cost total exceeds the 64-bit integer of a KPI entry".to_owned())
+                })
+            }
+            (left, right) => Ok(Self::Float(left.as_f64() + right.as_f64())),
+        }
+    }
+
+    /// The number as a float, for an operand Python promotes to a float.
+    fn as_f64(self) -> f64 {
+        match self {
+            Self::Integer(value) => value as f64,
+            Self::Float(value) => value,
+        }
+    }
+
+    /// The number as `KpiEntry.value`, keeping Python's `int` kind.
+    fn value(self) -> Option<KpiValue> {
+        match self {
+            Self::Integer(value) => Some(KpiValue::Integer(value)),
+            Self::Float(value) => Some(KpiValue::Number(value)),
+        }
+    }
+}
+
+/// The three maintenance totals of the `Total`, `Total_without_heatpump` and `Total_only_heatpump` rows.
+#[derive(Debug, Clone, Copy)]
+struct MaintenanceTotals {
+    /// `total_maintenance_cost_per_simulated_period`.
+    total_maintenance_cost_per_simulated_period: CostNumber,
+    /// `total_maintenance_cost_per_simulated_period_without_hp`.
+    total_maintenance_cost_per_simulated_period_without_hp: CostNumber,
+    /// `total_maintenance_cost_per_simulated_period_only_hp`.
+    total_maintenance_cost_per_simulated_period_only_hp: CostNumber,
+}
+
+impl MaintenanceTotals {
+    /// Python's `else` branch of a missing `operational_costs_co2_footprint.csv`: the int `0` three times.
+    fn zero() -> Self {
+        Self {
+            total_maintenance_cost_per_simulated_period: CostNumber::MISSING_TABLE_ZERO,
+            total_maintenance_cost_per_simulated_period_without_hp: CostNumber::MISSING_TABLE_ZERO,
+            total_maintenance_cost_per_simulated_period_only_hp: CostNumber::MISSING_TABLE_ZERO,
+        }
+    }
+}
+
+/// The ten investment totals of `read_opex_and_capex_costs_from_results`, in Python's read order.
+#[derive(Debug, Clone, Copy)]
+struct InvestmentTotals {
+    /// `total_investment_cost_per_simulated_period`.
+    total_investment_cost_per_simulated_period: CostNumber,
+    /// `total_rest_investment_cost_per_simulated_period`.
+    total_rest_investment_cost_per_simulated_period: CostNumber,
+    /// `total_rest_investment_cost_upfront`.
+    total_rest_investment_cost_upfront: CostNumber,
+    /// `total_device_co2_footprint_per_simulated_period`.
+    total_device_co2_footprint_per_simulated_period: CostNumber,
+    /// `total_investment_cost_per_simulated_period_without_hp`.
+    total_investment_cost_per_simulated_period_without_hp: CostNumber,
+    /// `total_rest_investment_cost_per_simulated_period_without_hp`.
+    total_rest_investment_cost_per_simulated_period_without_hp: CostNumber,
+    /// `total_device_co2_footprint_per_simulated_period_without_hp`.
+    total_device_co2_footprint_per_simulated_period_without_hp: CostNumber,
+    /// `total_investment_cost_per_simulated_period_only_hp`.
+    total_investment_cost_per_simulated_period_only_hp: CostNumber,
+    /// `total_rest_investment_cost_per_simulated_period_only_hp`.
+    total_rest_investment_cost_per_simulated_period_only_hp: CostNumber,
+    /// `total_device_co2_footprint_per_simulated_period_only_hp`.
+    total_device_co2_footprint_per_simulated_period_only_hp: CostNumber,
+}
+
+impl InvestmentTotals {
+    /// Python's `else` branch of a missing `investment_cost_co2_footprint.csv`: the int `0` ten times.
+    fn zero() -> Self {
+        Self {
+            total_investment_cost_per_simulated_period: CostNumber::MISSING_TABLE_ZERO,
+            total_rest_investment_cost_per_simulated_period: CostNumber::MISSING_TABLE_ZERO,
+            total_rest_investment_cost_upfront: CostNumber::MISSING_TABLE_ZERO,
+            total_device_co2_footprint_per_simulated_period: CostNumber::MISSING_TABLE_ZERO,
+            total_investment_cost_per_simulated_period_without_hp: CostNumber::MISSING_TABLE_ZERO,
+            total_rest_investment_cost_per_simulated_period_without_hp: CostNumber::MISSING_TABLE_ZERO,
+            total_device_co2_footprint_per_simulated_period_without_hp: CostNumber::MISSING_TABLE_ZERO,
+            total_investment_cost_per_simulated_period_only_hp: CostNumber::MISSING_TABLE_ZERO,
+            total_rest_investment_cost_per_simulated_period_only_hp: CostNumber::MISSING_TABLE_ZERO,
+            total_device_co2_footprint_per_simulated_period_only_hp: CostNumber::MISSING_TABLE_ZERO,
+        }
+    }
+}
+
+/// Everything the 28 `KpiEntry` constructions of `read_opex_and_capex_costs_from_results` read.
+struct CostEntryInputs {
+    /// The meters' ten sums.
+    meters: MeterTotals,
+    /// The three opex totals.
+    maintenance: MaintenanceTotals,
+    /// The ten capex totals.
+    investment: InvestmentTotals,
+    /// `total_energy_self_sufficiency_in_percent`, `None` where Python reports no value.
+    total_energy_self_sufficiency_in_percent: Option<f64>,
+    /// `KpiTagEnumClass.COSTS`, or `COSTS_DISTRICT_GRID` for a district.
+    cost_tag: KpiTagEnumClass,
+    /// `KpiTagEnumClass.EMISSIONS`, or `EMISSIONS_DISTRICT_GRID` for a district.
+    emissions_tag: KpiTagEnumClass,
+    /// `gas_costs_in_euro` as a float, an operand of the three total-cost chains.
+    gas_costs: CostNumber,
+    /// `electricity_costs_in_euro` as a float, an operand of the same chains.
+    electricity_costs: CostNumber,
+    /// `other_fuel_costs_in_euro` as a float, an operand of the same chains.
+    other_fuel_costs: CostNumber,
+    /// `gas_co2_in_kg` as a float, an operand of the total-emission chains.
+    gas_co2: CostNumber,
+    /// `electricity_co2_in_kg` as a float, an operand of the same chains.
+    electricity_co2: CostNumber,
+    /// `other_fuel_co2_in_kg` as a float, an operand of the same chains.
+    other_fuel_co2: CostNumber,
+}
+
+/// `kpi_entry["tag"] == KpiTagEnumClass.<member>.value`.
+fn tag_value_is(entry: &KpiEntry, tag: KpiTagEnumClass) -> bool {
+    entry.tag.is_some_and(|written| written.value() == tag.value())
+}
+
+/// `kpi_entry["value"]` as Python's optional number; a descriptive string is Python's `TypeError`.
+fn optional_kpi_number(entry: &KpiEntry) -> Result<Option<f64>, Refusal> {
+    match entry.value.as_ref() {
+        None => Ok(None),
+        Some(KpiValue::Number(value)) => Ok(Some(*value)),
+        Some(KpiValue::Integer(value)) => Ok(Some(*value as f64)),
+        Some(KpiValue::Text(text)) => {
+            Err(Refusal::new("TypeError", format!("a KPI value is the string {}, not a number", py_str_repr(text))))
+        }
+    }
+}
+
+/// `kpi_entry["value"]` as a number Python can add; `None` and a string are Python's `TypeError`.
+fn required_kpi_number(entry: &KpiEntry) -> Result<f64, Refusal> {
+    optional_kpi_number(entry)?.ok_or_else(|| {
+        Refusal::new(
+            "TypeError",
+            format!("unsupported operand type(s) for +: 'NoneType' and 'float' in {}", entry.name),
+        )
+    })
+}
+
+/// `total += kpi_entry["value"]`, where `total` began as the float `0.0`.
+fn add_meter_value(total: &mut f64, entry: &KpiEntry) -> Result<(), Refusal> {
+    match entry.value.as_ref() {
+        Some(KpiValue::Number(value)) => *total += *value,
+        Some(KpiValue::Integer(value)) => *total += *value as f64,
+        Some(KpiValue::Text(_)) => {
+            return Err(Refusal::new("TypeError", "unsupported operand type(s) for +=: 'float' and 'str'"))
+        }
+        None => return Err(Refusal::new("TypeError", "unsupported operand type(s) for +=: 'float' and 'NoneType'")),
+    }
+    Ok(())
+}
+
+/// `self.kpi_collection_dict_unsorted[building_object][key]`: a missing key is Python's `KeyError`.
+fn keyed_entry<'a>(collection: &'a [(String, KpiEntry)], key: &str) -> Result<&'a KpiEntry, Refusal> {
+    collection
+        .iter()
+        .find(|(known, _)| known == key)
+        .map(|(_, entry)| entry)
+        .ok_or_else(|| Refusal::new("KeyError", py_str_repr(key)))
+}
+
+/// The loop over the collection's values: each meter's named entries are summed in the collection's order.
+fn sum_meter_entries(collection: &[(String, KpiEntry)]) -> Result<MeterTotals, Refusal> {
+    let mut meters = MeterTotals::default();
+    for (_, entry) in collection {
+        let add = |total: &mut f64| add_meter_value(total, entry);
+        if tag_value_is(entry, KpiTagEnumClass::ElectricityMeter) {
+            match entry.name.as_str() {
+                "Opex costs of electricity consumption from grid" => add(&mut meters.electricity_costs_in_euro)?,
+                "CO2 footprint of electricity consumption from grid" => add(&mut meters.electricity_co2_in_kg)?,
+                "Total energy from grid" => add(&mut meters.electricity_from_grid_in_kwh)?,
+                _ => {}
+            }
+        } else if tag_value_is(entry, KpiTagEnumClass::GasMeter) {
+            match entry.name.as_str() {
+                "Opex costs of gas consumption from grid" => add(&mut meters.gas_costs_in_euro)?,
+                "CO2 footprint of gas consumption from grid" => add(&mut meters.gas_co2_in_kg)?,
+                "Total gas demand from grid" => add(&mut meters.gas_from_grid_in_kwh)?,
+                "Total gas consumption" => add(&mut meters.total_gas_consumption_in_kwh)?,
+                _ => {}
+            }
+        } else if tag_value_is(entry, KpiTagEnumClass::FuelMeter) {
+            match entry.name.as_str() {
+                "OPEX - Energy costs" => add(&mut meters.other_fuel_costs_in_euro)?,
+                "OPEX - CO2 Footprint" => add(&mut meters.other_fuel_co2_in_kg)?,
+                "Total energy consumption" => add(&mut meters.other_fuel_energy_consumption_kwh)?,
+                _ => {}
+            }
+        }
+    }
+    Ok(meters)
+}
+
+/// Python's `a + b + c + ...`, left to right from its first operand, keeping an `int` only while every operand is
+/// one. A chain starts at its first value, never at a default zero.
+fn add_cost_numbers(first: CostNumber, rest: &[CostNumber]) -> Result<CostNumber, Refusal> {
+    let mut total = first;
+    for value in rest {
+        total = total.add(*value)?;
+    }
+    Ok(total)
+}
+
+/// `row_name in cost_series.index`: pandas' `.loc` writes exactly the label as its `KeyError` message.
+fn is_missing_row(refusal: &Refusal, row_name: &str) -> bool {
+    refusal.class_name == "KeyError" && refusal.message == py_str_repr(row_name)
+}
+
+/// `Path(opex_results_path).exists()` branch: the three maintenance totals, or the int `0` for a missing file.
+fn read_maintenance_totals(
+    opex_table: Option<&CostTable>,
+    building_object: &str,
+    multiple_buildings: bool,
+) -> Result<MaintenanceTotals, Refusal> {
+    let Some(cost_df) = opex_table else {
+        return Ok(MaintenanceTotals::zero());
+    };
+    let read = |row: &str| -> Result<CostNumber, Refusal> {
+        let value = if multiple_buildings {
+            KpiPreparation::_read_cost_table_value(
+                cost_df,
+                MAINTENANCE_COLUMN,
+                &format!("{building_object}_{row}"),
+                row,
+            )?
+        } else {
+            cost_df.read_csv_loc_value(MAINTENANCE_COLUMN, row)?
+        };
+        Ok(CostNumber::Float(value))
+    };
+    Ok(MaintenanceTotals {
+        total_maintenance_cost_per_simulated_period: read(TOTAL_ROW)?,
+        total_maintenance_cost_per_simulated_period_without_hp: read(WITHOUT_HEATPUMP_ROW)?,
+        total_maintenance_cost_per_simulated_period_only_hp: read(ONLY_HEATPUMP_ROW)?,
+    })
+}
+
+/// `Path(capex_results_path).exists()` branch: the ten investment totals, in Python's read order, or the int `0`
+/// for a missing file.
+fn read_investment_totals(
+    capex_table: Option<&CostTable>,
+    building_object: &str,
+    multiple_buildings: bool,
+) -> Result<InvestmentTotals, Refusal> {
+    let Some(cost_df) = capex_table else {
+        return Ok(InvestmentTotals::zero());
+    };
+    let read = |column: &str, row: &str| -> Result<CostNumber, Refusal> {
+        let value = if multiple_buildings {
+            KpiPreparation::_read_cost_table_value(cost_df, column, &format!("{building_object}_{row}"), row)?
+        } else {
+            cost_df.read_csv_loc_value(column, row)?
+        };
+        Ok(CostNumber::Float(value))
+    };
+    Ok(InvestmentTotals {
+        total_investment_cost_per_simulated_period: read(INVESTMENT_PERIOD_COLUMN, TOTAL_ROW)?,
+        total_rest_investment_cost_per_simulated_period: read(REST_INVESTMENT_PERIOD_COLUMN, TOTAL_ROW)?,
+        total_rest_investment_cost_upfront: read(REST_INVESTMENT_UPFRONT_COLUMN, TOTAL_ROW)?,
+        total_device_co2_footprint_per_simulated_period: read(DEVICE_CO2_PERIOD_COLUMN, TOTAL_ROW)?,
+        total_investment_cost_per_simulated_period_without_hp: read(INVESTMENT_PERIOD_COLUMN, WITHOUT_HEATPUMP_ROW)?,
+        total_rest_investment_cost_per_simulated_period_without_hp: read(
+            REST_INVESTMENT_PERIOD_COLUMN,
+            WITHOUT_HEATPUMP_ROW,
+        )?,
+        total_device_co2_footprint_per_simulated_period_without_hp: read(
+            DEVICE_CO2_PERIOD_COLUMN,
+            WITHOUT_HEATPUMP_ROW,
+        )?,
+        total_investment_cost_per_simulated_period_only_hp: read(INVESTMENT_PERIOD_COLUMN, ONLY_HEATPUMP_ROW)?,
+        total_rest_investment_cost_per_simulated_period_only_hp: read(
+            REST_INVESTMENT_PERIOD_COLUMN,
+            ONLY_HEATPUMP_ROW,
+        )?,
+        total_device_co2_footprint_per_simulated_period_only_hp: read(DEVICE_CO2_PERIOD_COLUMN, ONLY_HEATPUMP_ROW)?,
+    })
+}
+
+/// The 28 `KpiEntry(name=..., unit=..., value=..., tag=...)` of `read_opex_and_capex_costs_from_results`, in the
+/// order its `dict.update` writes them. Python constructs the entries in another order; the update's dict literal
+/// decides the collection's order.
+fn cost_entries(inputs: &CostEntryInputs) -> Result<Vec<(String, KpiEntry)>, Refusal> {
+    let mut entries = cost_entries_of_meters_and_equipment(inputs);
+    entries.extend(cost_entries_of_run_totals(inputs)?);
+    entries.extend(cost_entries_without_heatpump(inputs)?);
+    entries.extend(cost_entries_only_heatpump(inputs)?);
+    Ok(entries)
+}
+
+/// The first ten entries of the update: the three meters' costs and emissions and the four equipment totals.
+fn cost_entries_of_meters_and_equipment(inputs: &CostEntryInputs) -> Vec<(String, KpiEntry)> {
+    let meters = inputs.meters;
+    let investment = inputs.investment;
+    let costs = inputs.cost_tag;
+    let emissions = inputs.emissions_tag;
+    vec![
+        entry("Costs of grid electricity for simulated period", "EUR", number(meters.electricity_costs_in_euro), costs),
+        entry(
+            "CO2 footprint of grid electricity for simulated period",
+            "kg",
+            number(meters.electricity_co2_in_kg),
+            emissions,
+        ),
+        entry("Costs of grid gas for simulated period", "EUR", number(meters.gas_costs_in_euro), costs),
+        entry("CO2 footprint of grid gas for simulated period", "kg", number(meters.gas_co2_in_kg), emissions),
+        entry(
+            "Costs of other heating fuels for simulated period",
+            "EUR",
+            number(meters.other_fuel_costs_in_euro),
+            costs,
+        ),
+        entry(
+            "CO2 footprint of other heating fuels for simulated period",
+            "kg",
+            number(meters.other_fuel_co2_in_kg),
+            emissions,
+        ),
+        entry(
+            "Investment costs for equipment per simulated period",
+            "EUR",
+            investment.total_investment_cost_per_simulated_period.value(),
+            costs,
+        ),
+        entry(
+            "Investment costs for equipment per simulated period minus subsidies",
+            "EUR",
+            investment.total_rest_investment_cost_per_simulated_period.value(),
+            costs,
+        ),
+        entry(
+            "Investment costs upfront for equipment period minus subsidies",
+            "EUR",
+            investment.total_rest_investment_cost_upfront.value(),
+            costs,
+        ),
+        entry(
+            "CO2 footprint for equipment per simulated period",
+            "kg",
+            investment.total_device_co2_footprint_per_simulated_period.value(),
+            emissions,
+        ),
+    ]
+}
+
+/// The next six entries: purchased energy, the self-sufficiency rate, maintenance, total costs and total emissions.
+fn cost_entries_of_run_totals(inputs: &CostEntryInputs) -> Result<Vec<(String, KpiEntry)>, Refusal> {
+    let meters = inputs.meters;
+    let maintenance = inputs.maintenance;
+    let investment = inputs.investment;
+    let costs = inputs.cost_tag;
+    let emissions = inputs.emissions_tag;
+    let general = KpiTagEnumClass::General;
+    Ok(vec![
+        entry(
+            "Energy grid costs for simulated period",
+            "EUR",
+            number(meters.gas_costs_in_euro + meters.electricity_costs_in_euro + meters.other_fuel_costs_in_euro),
+            costs,
+        ),
+        entry(
+            "Purchased energy consumption for simulated period",
+            "kWh",
+            number(
+                meters.gas_from_grid_in_kwh
+                    + meters.electricity_from_grid_in_kwh
+                    + meters.other_fuel_energy_consumption_kwh,
+            ),
+            general,
+        ),
+        entry(
+            "Total energy self-suffiency rate",
+            "%",
+            optional_number(inputs.total_energy_self_sufficiency_in_percent),
+            general,
+        ),
+        entry(
+            "Maintenance costs for simulated period",
+            "EUR",
+            maintenance.total_maintenance_cost_per_simulated_period.value(),
+            costs,
+        ),
+        entry(
+            "Total costs for simulated period",
+            "EUR",
+            add_cost_numbers(
+                maintenance.total_maintenance_cost_per_simulated_period,
+                &[
+                    investment.total_rest_investment_cost_per_simulated_period,
+                    inputs.gas_costs,
+                    inputs.electricity_costs,
+                    inputs.other_fuel_costs,
+                ],
+            )?
+            .value(),
+            costs,
+        ),
+        entry(
+            "Total CO2 emissions for simulated period",
+            "kg",
+            add_cost_numbers(
+                investment.total_device_co2_footprint_per_simulated_period,
+                &[inputs.gas_co2, inputs.electricity_co2, inputs.other_fuel_co2],
+            )?
+            .value(),
+            emissions,
+        ),
+    ])
+}
+
+/// The six `without heatpump` entries, whose totals come from `Total_without_heatpump` rows.
+fn cost_entries_without_heatpump(inputs: &CostEntryInputs) -> Result<Vec<(String, KpiEntry)>, Refusal> {
+    let maintenance = inputs.maintenance;
+    let investment = inputs.investment;
+    let costs = inputs.cost_tag;
+    let emissions = inputs.emissions_tag;
+    Ok(vec![
+        entry(
+            "Investment costs for equipment without heatpump per simulated period",
+            "EUR",
+            investment.total_investment_cost_per_simulated_period_without_hp.value(),
+            costs,
+        ),
+        entry(
+            "Investment costs for equipment without heatpump per simulated period minus subsidies",
+            "EUR",
+            investment.total_rest_investment_cost_per_simulated_period_without_hp.value(),
+            costs,
+        ),
+        entry(
+            "CO2 footprint for equipment without heatpump per simulated period",
+            "kg",
+            investment.total_device_co2_footprint_per_simulated_period_without_hp.value(),
+            emissions,
+        ),
+        entry(
+            "Maintenance costs without heatpump for simulated period",
+            "EUR",
+            maintenance.total_maintenance_cost_per_simulated_period_without_hp.value(),
+            costs,
+        ),
+        entry(
+            "Total costs without heatpump for simulated period",
+            "EUR",
+            add_cost_numbers(
+                maintenance.total_maintenance_cost_per_simulated_period_without_hp,
+                &[
+                    investment.total_rest_investment_cost_per_simulated_period_without_hp,
+                    inputs.gas_costs,
+                    inputs.electricity_costs,
+                    inputs.other_fuel_costs,
+                ],
+            )?
+            .value(),
+            costs,
+        ),
+        entry(
+            "Total CO2 emissions without heatpump for simulated period",
+            "kg",
+            add_cost_numbers(
+                investment.total_device_co2_footprint_per_simulated_period_without_hp,
+                &[inputs.gas_co2, inputs.electricity_co2, inputs.other_fuel_co2],
+            )?
+            .value(),
+            emissions,
+        ),
+    ])
+}
+
+/// The last six `only heatpump` entries, whose totals come from `Total_only_heatpump` rows.
+fn cost_entries_only_heatpump(inputs: &CostEntryInputs) -> Result<Vec<(String, KpiEntry)>, Refusal> {
+    let maintenance = inputs.maintenance;
+    let investment = inputs.investment;
+    let costs = inputs.cost_tag;
+    let emissions = inputs.emissions_tag;
+    Ok(vec![
+        entry(
+            "Investment costs for equipment only heatpump per simulated period",
+            "EUR",
+            investment.total_investment_cost_per_simulated_period_only_hp.value(),
+            costs,
+        ),
+        entry(
+            "Investment costs for equipment only heatpump per simulated period minus subsidies",
+            "EUR",
+            investment.total_rest_investment_cost_per_simulated_period_only_hp.value(),
+            costs,
+        ),
+        entry(
+            "CO2 footprint for equipment only heatpump per simulated period",
+            "kg",
+            investment.total_device_co2_footprint_per_simulated_period_only_hp.value(),
+            emissions,
+        ),
+        entry(
+            "Maintenance costs only heatpump for simulated period",
+            "EUR",
+            maintenance.total_maintenance_cost_per_simulated_period_only_hp.value(),
+            costs,
+        ),
+        entry(
+            "Total costs only heatpump for simulated period",
+            "EUR",
+            add_cost_numbers(
+                maintenance.total_maintenance_cost_per_simulated_period_only_hp,
+                &[investment.total_rest_investment_cost_per_simulated_period_only_hp],
+            )?
+            .value(),
+            costs,
+        ),
+        entry(
+            "Total CO2 emissions only heatpump for simulated period",
+            "kg",
+            investment.total_device_co2_footprint_per_simulated_period_only_hp.value(),
+            emissions,
+        ),
+    ])
 }
 
 /// The KPIs of one building's general part, with the ordered collection its methods add to.
@@ -806,6 +1396,117 @@ impl KpiPreparation {
         self.update(vec![entry(name, "%", optional_number(rate), kpi_tag)]);
         Ok(())
     }
+
+    /// `get_total_energy_self_sufficiency`: the electricity, gas and other-fuel weighted self-sufficiency, or no
+    /// value when the electricity rate is unknown or the building consumes no energy at all.
+    ///
+    /// The gas rate is `(1 - gas demand / gas consumption) * 100` and zero when there is no gas consumption; the
+    /// other fuels' rate is the int zero. The rate is rounded with Python's `round(x, 2)` at the end.
+    pub fn get_total_energy_self_sufficiency(
+        &self,
+        self_sufficency_rate_for_electricity_in_percent: Option<f64>,
+        total_electricity_consumption_in_kwh: f64,
+        gas_demand_from_grid_in_kwh: f64,
+        total_gas_consumption_in_kwh: f64,
+        other_fuel_consumption_in_kwh: f64,
+    ) -> Option<f64> {
+        let self_sufficency_rate_for_electricity_in_percent = self_sufficency_rate_for_electricity_in_percent?;
+        let total_energy_consumption_in_kwh =
+            total_electricity_consumption_in_kwh + total_gas_consumption_in_kwh + other_fuel_consumption_in_kwh;
+        let self_sufficiency_gas_in_percent = if total_gas_consumption_in_kwh != 0.0 {
+            (1.0 - gas_demand_from_grid_in_kwh / total_gas_consumption_in_kwh) * PERCENT_IN_A_WHOLE
+        } else {
+            0.0
+        };
+        let self_suffciency_other_fuels_in_percent = 0.0;
+        let total_self_sufficient_energy_consumption_in_kwh = self_sufficency_rate_for_electricity_in_percent
+            * total_electricity_consumption_in_kwh
+            + self_sufficiency_gas_in_percent * total_gas_consumption_in_kwh
+            + self_suffciency_other_fuels_in_percent * other_fuel_consumption_in_kwh;
+        if total_energy_consumption_in_kwh == 0.0 {
+            return None;
+        }
+        let total_energy_self_sufficiency_in_percent =
+            total_self_sufficient_energy_consumption_in_kwh / total_energy_consumption_in_kwh;
+        Some(py_round(total_energy_self_sufficiency_in_percent, SELF_SUFFICIENCY_DECIMALS))
+    }
+
+    /// `_read_cost_table_value`: the value of the building's own total row, or the run's total row where the
+    /// per-building row is missing, or the float `0.0` where both are missing.
+    ///
+    /// `cost_df[column_name]` is read first, as Python's helper does, so a column the table lacks is a `KeyError`
+    /// even when neither row exists. A row written more than once is read at its first occurrence.
+    ///
+    /// # Errors
+    /// Python's `KeyError` for a missing column, and `ValueError` for a cell that is no number.
+    pub fn _read_cost_table_value(
+        cost_df: &CostTable,
+        column_name: &str,
+        preferred_row_name: &str,
+        fallback_row_name: &str,
+    ) -> Result<f64, Refusal> {
+        let read_row = |row_name: &str| -> Result<Option<f64>, Refusal> {
+            match cost_df.read_csv_loc_value(column_name, row_name) {
+                Ok(value) => Ok(Some(value)),
+                Err(refusal) if is_missing_row(&refusal, row_name) => Ok(None),
+                Err(refusal) => Err(refusal),
+            }
+        };
+        if let Some(value) = read_row(preferred_row_name)? {
+            return Ok(value);
+        }
+        // Python's `log.warning(...)` branch: `return 0.0`, a float, not the int of a missing file.
+        Ok(read_row(fallback_row_name)?.unwrap_or(0.0))
+    }
+
+    /// `read_opex_and_capex_costs_from_results`: the 28 cost and emission entries of one building.
+    ///
+    /// The tables are the ones `opex_calculation` and `capex_calculation` wrote; `None` stands for a CSV file that
+    /// does not exist, whose branch assigns the int `0` to every total. `multiple_buildings` selects the
+    /// per-building rows with their global fallbacks; otherwise the three run totals are indexed with `.loc`.
+    ///
+    /// # Errors
+    /// Python's `TypeError` for a meter entry whose value is not a number, `KeyError` for a missing collection key,
+    /// cost-table row or column, and `ValueError` for a cell pandas parses as a string.
+    pub fn read_opex_and_capex_costs_from_results(
+        &mut self,
+        building_object: &str,
+        multiple_buildings: bool,
+        opex_table: Option<&CostTable>,
+        capex_table: Option<&CostTable>,
+    ) -> Result<(), Refusal> {
+        let meters = sum_meter_entries(&self.collection)?;
+        let total_energy_self_sufficiency_in_percent = self.get_total_energy_self_sufficiency(
+            optional_kpi_number(keyed_entry(&self.collection, HTW_SUFFICIENCY_KEY)?)?,
+            required_kpi_number(keyed_entry(&self.collection, ELECTRICITY_CONSUMPTION_KEY)?)?,
+            meters.gas_from_grid_in_kwh,
+            meters.total_gas_consumption_in_kwh,
+            meters.other_fuel_energy_consumption_kwh,
+        );
+        let maintenance = read_maintenance_totals(opex_table, building_object, multiple_buildings)?;
+        let investment = read_investment_totals(capex_table, building_object, multiple_buildings)?;
+        let (cost_tag, emissions_tag) = if DistrictNames::is_district(Some(building_object)) {
+            (KpiTagEnumClass::CostsDistrictGrid, KpiTagEnumClass::EmissionsDistrictGrid)
+        } else {
+            (KpiTagEnumClass::Costs, KpiTagEnumClass::Emissions)
+        };
+        let entries = cost_entries(&CostEntryInputs {
+            meters,
+            maintenance,
+            investment,
+            total_energy_self_sufficiency_in_percent,
+            cost_tag,
+            emissions_tag,
+            gas_costs: CostNumber::Float(meters.gas_costs_in_euro),
+            electricity_costs: CostNumber::Float(meters.electricity_costs_in_euro),
+            other_fuel_costs: CostNumber::Float(meters.other_fuel_costs_in_euro),
+            gas_co2: CostNumber::Float(meters.gas_co2_in_kg),
+            electricity_co2: CostNumber::Float(meters.electricity_co2_in_kg),
+            other_fuel_co2: CostNumber::Float(meters.other_fuel_co2_in_kg),
+        })?;
+        self.update(entries);
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -813,9 +1514,82 @@ mod tests {
     use hisim_component::loadtypes::LoadTypes;
 
     use super::*;
+    use crate::cost_and_emission_computation::opex_and_capex_cost_calculation::TableCell;
 
     /// One second per step would make the numbers awkward; one hour makes W times one step one Wh.
     const SECONDS_PER_TIMESTEP: i64 = 3600;
+
+    /// A building's collection when the cost part begins: the two keys it indexes and any meter entries.
+    fn cost_collection(
+        meters: Vec<(String, KpiEntry)>,
+        electricity_rate: Option<f64>,
+        consumption: f64,
+    ) -> Vec<(String, KpiEntry)> {
+        let mut collection = vec![
+            (
+                HTW_SUFFICIENCY_KEY.to_owned(),
+                KpiEntry::derived(
+                    HTW_SUFFICIENCY_KEY,
+                    "%",
+                    optional_number(electricity_rate),
+                    KpiTagEnumClass::General,
+                ),
+            ),
+            (
+                ELECTRICITY_CONSUMPTION_KEY.to_owned(),
+                KpiEntry::derived(ELECTRICITY_CONSUMPTION_KEY, "kWh", number(consumption), KpiTagEnumClass::General),
+            ),
+        ];
+        collection.extend(meters);
+        collection
+    }
+
+    /// One meter's named entry, under a key qualified with that meter as a component KPI is.
+    fn meter(key: &str, name: &str, tag: KpiTagEnumClass, value: f64) -> (String, KpiEntry) {
+        (key.to_owned(), KpiEntry::derived(name, "EUR", number(value), tag))
+    }
+
+    /// The value of one added entry, with Python's `int` or `float` kind.
+    fn added_value(preparation: &KpiPreparation, name: &str) -> Option<KpiValue> {
+        preparation
+            .added_entries()
+            .into_iter()
+            .find(|(key, _)| key.as_str() == name)
+            .and_then(|(_, entry)| entry.value.clone())
+    }
+
+    /// An opex table with one column and its three run total rows.
+    fn one_column_table(column: &str, total: f64, without_hp: f64, only_hp: f64) -> CostTable {
+        let headline = vec![TableCell::Text("Component".to_owned()), TableCell::Text(column.to_owned())];
+        let row = |name: &str, value: f64| vec![TableCell::Text(name.to_owned()), TableCell::Float(value)];
+        CostTable {
+            headline,
+            rows: vec![row(TOTAL_ROW, total), row(WITHOUT_HEATPUMP_ROW, without_hp), row(ONLY_HEATPUMP_ROW, only_hp)],
+        }
+    }
+
+    /// A capex table's four read columns; the `Total` row starts at 1, the other two at 10 and 100.
+    fn capex_table() -> CostTable {
+        let columns = [
+            "Component",
+            INVESTMENT_PERIOD_COLUMN,
+            REST_INVESTMENT_PERIOD_COLUMN,
+            REST_INVESTMENT_UPFRONT_COLUMN,
+            DEVICE_CO2_PERIOD_COLUMN,
+        ];
+        let headline = columns.iter().map(|text| TableCell::Text((*text).to_owned())).collect();
+        let row = |name: &str, offset: f64| {
+            let mut cells = vec![TableCell::Text(name.to_owned())];
+            for index in 0..4 {
+                cells.push(TableCell::Float(offset + f64::from(index)));
+            }
+            cells
+        };
+        CostTable {
+            headline,
+            rows: vec![row(TOTAL_ROW, 1.0), row(WITHOUT_HEATPUMP_ROW, 10.0), row(ONLY_HEATPUMP_ROW, 100.0)],
+        }
+    }
 
     /// A result column with its Python-qualified flags and its building label.
     fn output(component_name: &str, field_name: &str, unit: Units, flags: &[&str], building: &str) -> OutputColumn {
@@ -1052,5 +1826,172 @@ mod tests {
         assert_eq!(within, 100.0);
         let refusal = KpiPreparation::self_sufficiency_within_rounding(101.0, 10.06, 10.0).unwrap_err();
         assert_eq!(refusal.class_name, "ValueError");
+    }
+
+    /// Two electricity meters of one building contribute to the same total, in the collection's order; the method
+    /// adds 28 entries, with the self-sufficiency rate at the position of the update's dict literal.
+    #[test]
+    fn two_electricity_meters_costs_are_summed() {
+        let first = 20.0;
+        let second = 30.0;
+        let meters = vec![
+            meter(
+                "A (Meter1)",
+                "Opex costs of electricity consumption from grid",
+                KpiTagEnumClass::ElectricityMeter,
+                first,
+            ),
+            meter(
+                "B (Meter2)",
+                "Opex costs of electricity consumption from grid",
+                KpiTagEnumClass::ElectricityMeter,
+                second,
+            ),
+        ];
+        let mut preparation = KpiPreparation::new(cost_collection(meters, None, 0.0), SECONDS_PER_TIMESTEP);
+        preparation.read_opex_and_capex_costs_from_results("BUI1", false, None, None).unwrap();
+        assert_eq!(
+            added_value(&preparation, "Costs of grid electricity for simulated period"),
+            Some(KpiValue::Number(first + second))
+        );
+        let added = preparation.added_entries();
+        assert_eq!(added.len(), 28);
+        assert_eq!(added[12].0, "Total energy self-suffiency rate");
+        assert_eq!(added[13].0, "Maintenance costs for simulated period");
+    }
+
+    /// The total costs are the maintenance, the rest-investment and the three grid-energy costs, in Python's order.
+    #[test]
+    fn total_costs_is_maintenance_plus_rest_investment_plus_the_three_energy_costs() {
+        let maintenance = 4.0;
+        let rest_investment = 2.0; // the `Total` row of `capex_table` starts at 1 and this is its second column
+        let electricity = 1.0;
+        let gas = 2.0;
+        let other = 3.0;
+        let meters = vec![
+            meter(
+                "A (ElectricityMeter)",
+                "Opex costs of electricity consumption from grid",
+                KpiTagEnumClass::ElectricityMeter,
+                electricity,
+            ),
+            meter("B (GasMeter)", "Opex costs of gas consumption from grid", KpiTagEnumClass::GasMeter, gas),
+            meter("C (FuelMeter)", "OPEX - Energy costs", KpiTagEnumClass::FuelMeter, other),
+        ];
+        let opex = one_column_table(MAINTENANCE_COLUMN, maintenance, 0.5, 0.25);
+        let capex = capex_table();
+        let mut preparation = KpiPreparation::new(cost_collection(meters, None, 0.0), SECONDS_PER_TIMESTEP);
+        preparation.read_opex_and_capex_costs_from_results("BUI1", false, Some(&opex), Some(&capex)).unwrap();
+        assert_eq!(
+            added_value(&preparation, "Total costs for simulated period"),
+            Some(KpiValue::Number(maintenance + rest_investment + gas + electricity + other))
+        );
+        assert_eq!(
+            added_value(&preparation, "Energy grid costs for simulated period"),
+            Some(KpiValue::Number(gas + electricity + other))
+        );
+    }
+
+    /// A file that does not exist gives the int `0`; adding two of them keeps an int, adding the meters' float `0.0`
+    /// gives a float, as Python's `0 + 0` and `0 + 0 + 0.0` do.
+    #[test]
+    fn a_missing_table_gives_integer_zeros() {
+        let mut preparation = KpiPreparation::new(cost_collection(Vec::new(), Some(50.0), 10.0), SECONDS_PER_TIMESTEP);
+        preparation.read_opex_and_capex_costs_from_results("BUI1", false, None, None).unwrap();
+        for name in [
+            "Maintenance costs for simulated period",
+            "Investment costs for equipment per simulated period",
+            "Total CO2 emissions only heatpump for simulated period",
+            "Total costs only heatpump for simulated period",
+        ] {
+            assert_eq!(added_value(&preparation, name), Some(KpiValue::Integer(0)), "{name}");
+        }
+        assert_eq!(added_value(&preparation, "Total costs for simulated period"), Some(KpiValue::Number(0.0)));
+    }
+
+    /// The multi-building branch prefers the building's own total row, falls back to the run's row, and answers the
+    /// float `0.0` when neither row exists; a single building's `.loc` refuses a missing row as `KeyError`.
+    #[test]
+    fn a_missing_per_building_row_falls_back_to_total() {
+        let total = 7.0;
+        let fallback = one_column_table(MAINTENANCE_COLUMN, total, total, total);
+        let capex = capex_table();
+        let mut preparation = KpiPreparation::new(cost_collection(Vec::new(), None, 0.0), SECONDS_PER_TIMESTEP);
+        preparation.read_opex_and_capex_costs_from_results("BUI1", true, Some(&fallback), Some(&capex)).unwrap();
+        assert_eq!(added_value(&preparation, "Maintenance costs for simulated period"), Some(KpiValue::Number(total)));
+        // The capex table has no `BUI1_Total` row either, so its global `Total` is read.
+        assert_eq!(
+            added_value(&preparation, "Investment costs for equipment per simulated period"),
+            Some(KpiValue::Number(1.0))
+        );
+
+        let preferred = one_column_table(MAINTENANCE_COLUMN, 1.0, 1.0, 1.0);
+        let mut named = CostTable { headline: preferred.headline.clone(), rows: preferred.rows.clone() };
+        named.rows.push(vec![TableCell::Text("BUI1_Total".to_owned()), TableCell::Float(9.0)]);
+        let value =
+            KpiPreparation::_read_cost_table_value(&named, MAINTENANCE_COLUMN, "BUI1_Total", TOTAL_ROW).unwrap();
+        assert_eq!(value, 9.0);
+
+        let no_opex_rows = CostTable { headline: preferred.headline.clone(), rows: Vec::new() };
+        let no_capex_rows = CostTable { headline: capex.headline.clone(), rows: Vec::new() };
+        let mut empty = KpiPreparation::new(cost_collection(Vec::new(), None, 0.0), SECONDS_PER_TIMESTEP);
+        empty.read_opex_and_capex_costs_from_results("BUI1", true, Some(&no_opex_rows), Some(&no_capex_rows)).unwrap();
+        assert_eq!(added_value(&empty, "Maintenance costs for simulated period"), Some(KpiValue::Number(0.0)));
+
+        let short = one_column_table(MAINTENANCE_COLUMN, total, total, total);
+        let without_rows = CostTable { headline: short.headline.clone(), rows: vec![short.rows[0].clone()] };
+        let refusal = KpiPreparation::new(cost_collection(Vec::new(), None, 0.0), SECONDS_PER_TIMESTEP)
+            .read_opex_and_capex_costs_from_results("BUI1", false, Some(&without_rows), None)
+            .unwrap_err();
+        assert_eq!(refusal.class_name, "KeyError");
+        assert_eq!(refusal.message, py_str_repr(WITHOUT_HEATPUMP_ROW));
+    }
+
+    /// No electricity meter means no self-sufficiency rate; a building that consumes nothing has no rate either.
+    #[test]
+    fn a_system_without_an_electricity_rate_has_no_total_self_sufficiency() {
+        let mut unknown = KpiPreparation::new(cost_collection(Vec::new(), None, 10.0), SECONDS_PER_TIMESTEP);
+        unknown.read_opex_and_capex_costs_from_results("BUI1", false, None, None).unwrap();
+        assert_eq!(added_value(&unknown, "Total energy self-suffiency rate"), None);
+        let mut idle = KpiPreparation::new(cost_collection(Vec::new(), Some(50.0), 0.0), SECONDS_PER_TIMESTEP);
+        idle.read_opex_and_capex_costs_from_results("BUI1", false, None, None).unwrap();
+        assert_eq!(added_value(&idle, "Total energy self-suffiency rate"), None);
+
+        // 10 kWh of electricity at 50 % and 10 kWh of gas, half of it from the grid, both give 50 %:
+        // (50 * 10 + 50 * 10) / (10 + 10) = 50 %.
+        let preparation = KpiPreparation::new(Vec::new(), SECONDS_PER_TIMESTEP);
+        assert_eq!(preparation.get_total_energy_self_sufficiency(Some(50.0), 10.0, 5.0, 10.0, 0.0), Some(50.0));
+    }
+
+    /// The two keys the method indexes are looked up by key, not by an entry's name, and a missing one is KeyError.
+    #[test]
+    fn a_missing_indexed_key_refuses_with_python_s_key_error() {
+        let only_rate = vec![(
+            HTW_SUFFICIENCY_KEY.to_owned(),
+            KpiEntry::derived(HTW_SUFFICIENCY_KEY, "%", number(50.0), KpiTagEnumClass::General),
+        )];
+        let mut preparation = KpiPreparation::new(only_rate, SECONDS_PER_TIMESTEP);
+        let refusal = preparation.read_opex_and_capex_costs_from_results("BUI1", false, None, None).unwrap_err();
+        assert_eq!(refusal.class_name, "KeyError");
+        assert_eq!(refusal.message, py_str_repr(ELECTRICITY_CONSUMPTION_KEY));
+
+        let mut preparation = KpiPreparation::new(Vec::new(), SECONDS_PER_TIMESTEP);
+        let refusal = preparation.read_opex_and_capex_costs_from_results("BUI1", false, None, None).unwrap_err();
+        assert_eq!(refusal.message, py_str_repr(HTW_SUFFICIENCY_KEY));
+    }
+
+    /// A district's cost and emission entries carry the district-grid tags, its two general entries `GENERAL`.
+    #[test]
+    fn a_district_uses_the_district_grid_tags() {
+        let mut preparation = KpiPreparation::new(cost_collection(Vec::new(), None, 0.0), SECONDS_PER_TIMESTEP);
+        preparation.read_opex_and_capex_costs_from_results("District", false, None, None).unwrap();
+        let tag_of =
+            |name: &str| preparation.added_entries().into_iter().find(|(key, _)| key.as_str() == name).unwrap().1.tag;
+        assert_eq!(tag_of("Costs of grid electricity for simulated period"), Some(KpiTagEnumClass::CostsDistrictGrid));
+        assert_eq!(
+            tag_of("CO2 footprint of grid electricity for simulated period"),
+            Some(KpiTagEnumClass::EmissionsDistrictGrid)
+        );
+        assert_eq!(tag_of("Total energy self-suffiency rate"), Some(KpiTagEnumClass::General));
     }
 }

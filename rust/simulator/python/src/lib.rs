@@ -2,7 +2,8 @@
 //! realized record without Python, `plan_of_record(...)` and `run_plan(plan_json)` (bead 4fhq.73), the column
 //! reductions, KPI helpers and a building's general KPIs the post-processing computes with, which
 //! `tests/test_rust_kpi_helpers.py` and `tests/rust_twins/test_general_kpis.py` check against numpy, pandas and Python
-//! (bead 4fhq.37), and the two cost tables of a run without Python (bead 4fhq.37.5).
+//! (bead 4fhq.37), the two cost tables of a run without Python (bead 4fhq.37.5), and the cost and emission entries a
+//! building reads from those tables (bead 4fhq.37.9).
 //!
 //! The plain Rust loop in [`hisim_engine`] does the fixed-point iteration. Here the callback components and hooks
 //! are Python objects. Their methods and each callback's `values` list are bound once, when the loop is built; every
@@ -445,8 +446,56 @@ fn general_kpi_entries(
         .map_err(|error| PyValueError::new_err(format!("ValueError: {error}")))
 }
 
+/// `seconds_per_timestep` of a `KpiPreparation` built for the cost part only, which reads no power series.
+const COST_KPI_TIMESTEP_UNUSED: i64 = 0;
+
+/// `KpiGenerator.create_kpi_collection`'s cost part: the 28 cost and emission entries one building adds.
+///
+/// `collection_json` is that building's ordered `[[key, KpiEntry.to_dict()], ...]` collection when the method began.
+/// Each `*_inputs_json` is the `TableInputs` the table function read, or `None` where its CSV file did not exist;
+/// the tables are rebuilt with `opex_calculation` / `capex_calculation` and read back as `pd.read_csv` reads the
+/// text `CostTable::to_csv` writes. The answer is the added `[[key, entry], ...]` pairs in Python's order, a NaN or
+/// `None` written as `null`.
+///
+/// # Errors
+/// A `ValueError` naming the Python class of a refusal, as `to_py_error` writes it, for an unreadable collection or
+/// table input, a missing key, row or column, and a value that is no number.
+#[pyfunction]
+#[pyo3(signature = (collection_json, building, multiple_buildings, opex_inputs_json=None, capex_inputs_json=None))]
+fn cost_kpi_entries(
+    collection_json: &str,
+    building: &str,
+    multiple_buildings: bool,
+    opex_inputs_json: Option<&str>,
+    capex_inputs_json: Option<&str>,
+) -> PyResult<String> {
+    let collection: Vec<(String, hisim_postprocessing::KpiEntry)> =
+        serde_json::from_str(collection_json).map_err(|error| {
+            PyValueError::new_err(format!("ValueError: the prior KPI entries are not readable: {error}"))
+        })?;
+    let opex_table = opex_inputs_json
+        .map(|json| -> PyResult<CostTable> {
+            let inputs: TableInputs<OpexCostDataClass> = table_inputs(json)?;
+            rust_opex_calculation(&inputs.components, inputs.multiple_buildings, &inputs.buildings).map_err(to_py_error)
+        })
+        .transpose()?;
+    let capex_table = capex_inputs_json
+        .map(|json| -> PyResult<CostTable> {
+            let inputs: TableInputs<CapexCostDataClass> = table_inputs(json)?;
+            rust_capex_calculation(&inputs.components, inputs.multiple_buildings, &inputs.buildings)
+                .map_err(to_py_error)
+        })
+        .transpose()?;
+    let mut preparation = hisim_postprocessing::KpiPreparation::new(collection, COST_KPI_TIMESTEP_UNUSED);
+    preparation
+        .read_opex_and_capex_costs_from_results(building, multiple_buildings, opex_table.as_ref(), capex_table.as_ref())
+        .map_err(to_py_error)?;
+    serde_json::to_string(&preparation.added_entries())
+        .map_err(|error| PyValueError::new_err(format!("ValueError: {error}")))
+}
+
 /// The Python module's exports: `native_twins`, `Loop`, `plan_of_record`, `run_plan` and the post-processing's
-/// column reductions, KPI helpers, general KPIs, cost helpers and the two cost tables.
+/// column reductions, KPI helpers, general KPIs, cost helpers, the two cost tables and the cost KPI entries.
 #[pymodule]
 fn hisim_rust_engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_twins, module)?)?;
@@ -461,6 +510,7 @@ fn hisim_rust_engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(opex_calculation, module)?)?;
     module.add_function(wrap_pyfunction!(capex_calculation, module)?)?;
     module.add_function(wrap_pyfunction!(general_kpi_entries, module)?)?;
+    module.add_function(wrap_pyfunction!(cost_kpi_entries, module)?)?;
     module.add_class::<PyLoop>()?;
     Ok(())
 }

@@ -1169,7 +1169,7 @@ class Inventory:
             rule_id="house.heating_season_input", nature=RuleNature.BUILDING, when="build", enforcement="E",
             checks=(
                 "heating-season input: boiler, district heating, electric heating, heat-pump space heating and HDS controllers read HeatingSeason from the heating "
-                "curve, whose laws read the building's load per m²; a building that opens its windows reads it too, mandatory then (CB-06, EF-31 with its remedy)"
+                "curve, whose laws read the building's load per m²; a building that opens its windows reads it too, mandatory then (CB-06, EF-31)"
             ),
             lives=(
                 "hisim/components/generic_boiler.py, generic_district_heating.py, generic_electric_heating.py, more_advanced_heat_pump/controller_space_heating.py, "

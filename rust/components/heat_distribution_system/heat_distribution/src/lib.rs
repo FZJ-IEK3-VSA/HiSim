@@ -17,9 +17,11 @@
 //! - `hisim_component::Fields`: the realized configuration's typed reader and its enum wire decoder;
 //! - [`part_load`]: `hisim/part_load.py`, `PartLoadCommand.requested_ratio`, `publish_actual_ratio` and
 //!   `PartLoadRule.validated_ratio`;
-//! - [`ports`]: the component's inputs and outputs, bound to their positions once.
+//! - [`ports`]: the component's inputs and outputs, bound to their positions once;
+//! - [`declaration`]: what `HeatDistribution.__init__` declares from its configuration alone.
 
 pub mod configuration;
+pub mod declaration;
 pub mod heat_distribution_system;
 pub mod heating_curve;
 pub mod part_load;

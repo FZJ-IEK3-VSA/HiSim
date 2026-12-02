@@ -17,13 +17,14 @@
 
 use std::f64::consts::PI;
 
+use hisim_component::loadtypes::LoadTypes;
 use hisim_component::numbers::{py_float_repr, py_max, py_min};
 use hisim_component::{
-    Component, Fields, Handover, Memento, Outputs, Refusal, SimulationParameters, StateRecord, StateValue, Step,
-    WireEnum, WireEnumMember,
+    Component, Declaration, Fields, Handover, Memento, Outputs, Refusal, SimulationParameters, StateRecord, StateValue,
+    Step,
 };
 
-use crate::configuration::{LoadTypes, PhysicsConfig};
+use crate::configuration::PhysicsConfig;
 use crate::heating_curve::HeatDistributionSystemType;
 use crate::part_load::PartLoadCommand;
 use crate::ports::{HeatDistributionInputs, HeatDistributionOutputs};
@@ -49,53 +50,20 @@ const INITIAL_WATER_TEMPERATURE_IN_CELSIUS: f64 = 21.0;
 /// `HeatDistribution.__init__`'s initial signed delivered power, in W (Python writes the int `0`).
 const INITIAL_THERMAL_POWER_DELIVERED_IN_WATT: f64 = 0.0;
 
-/// `PositionHotWaterStorageInSystemSetup`: where the space-heating buffer stands, by the member's name.
-///
-/// Only `PARALLEL` changes what the step publishes and whether it reads a requested part-load ratio; `__init__` also
-/// derives `pumps_its_design_flow` from the position, as `POSITIONS_PUMPING_THE_DESIGN_FLOW` states.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PositionHotWaterStorageInSystemSetup {
-    /// Behind a buffer: the circuit pumps its design flow and publishes this pass's values.
-    Parallel,
-    /// The buffer is in series with the generator: the circuit runs on the generator's flow.
-    Series,
-    /// No buffer: the circuit runs on the flow its heat generator pumps.
-    NoStorageMassFlowFromHeatGenerator,
-    /// No buffer: the circuit pumps its own design flow.
-    NoStorageMassFlowFix,
-}
-
-impl WireEnum for PositionHotWaterStorageInSystemSetup {
-    const PYTHON_NAME: &'static str = "PositionHotWaterStorageInSystemSetup";
-    const MEMBERS: &'static [Self] =
-        &[Self::Parallel, Self::Series, Self::NoStorageMassFlowFromHeatGenerator, Self::NoStorageMassFlowFix];
-
-    fn wire_member(self) -> WireEnumMember<Self> {
-        match self {
-            Self::Parallel => WireEnumMember::new("PARALLEL", "PARALLEL", &["PARALLEL"], self),
-            Self::Series => WireEnumMember::new("SERIES", "SERIES", &["SERIES"], self),
-            Self::NoStorageMassFlowFromHeatGenerator => WireEnumMember::new(
-                "NO_STORAGE_MASS_FLOW_FROM_HEAT_GENERATOR",
-                "NO_STORAGE_MASS_FLOW_FROM_HEAT_GENERATOR",
-                &["NO_STORAGE_MASS_FLOW_FROM_HEAT_GENERATOR"],
-                self,
-            ),
-            Self::NoStorageMassFlowFix => WireEnumMember::new(
-                "NO_STORAGE_MASS_FLOW_FIX",
-                "NO_STORAGE_MASS_FLOW_FIX",
-                &["NO_STORAGE_MASS_FLOW_FIX"],
-                self,
-            ),
-        }
+hisim_component::python_enum! {
+    /// `PositionHotWaterStorageInSystemSetup`: where the space-heating buffer stands, by the member's name.
+    ///
+    /// Only `PARALLEL` changes what the step publishes and whether it reads a requested part-load ratio; `__init__`
+    /// also derives `pumps_its_design_flow` from the position, as `POSITIONS_PUMPING_THE_DESIGN_FLOW` states.
+    pub enum PositionHotWaterStorageInSystemSetup = "PositionHotWaterStorageInSystemSetup" {
+        Parallel = ("PARALLEL", "PARALLEL", ["PARALLEL"]),
+        Series = ("SERIES", "SERIES", ["SERIES"]),
+        NoStorageMassFlowFromHeatGenerator = ("NO_STORAGE_MASS_FLOW_FROM_HEAT_GENERATOR", "NO_STORAGE_MASS_FLOW_FROM_HEAT_GENERATOR", ["NO_STORAGE_MASS_FLOW_FROM_HEAT_GENERATOR"]),
+        NoStorageMassFlowFix = ("NO_STORAGE_MASS_FLOW_FIX", "NO_STORAGE_MASS_FLOW_FIX", ["NO_STORAGE_MASS_FLOW_FIX"]),
     }
 }
 
 impl PositionHotWaterStorageInSystemSetup {
-    /// `PositionHotWaterStorageInSystemSetup.value`: the member's name, as Python's refusals spell it.
-    pub fn name(self) -> &'static str {
-        self.python_value()
-    }
-
     /// Whether the position is `PARALLEL`, the one behind a buffer.
     pub fn is_parallel(self) -> bool {
         self == Self::Parallel
@@ -125,15 +93,18 @@ pub struct HeatDistributionProperties {
 impl HeatDistributionProperties {
     /// `HeatDistribution.__init__`'s configuration reads and `build`: the area from the configuration, water's two
     /// constants from `PhysicsConfig` and the step length from the run's simulation parameters.
-    pub fn from_config(config: &HeatDistributionConfig, parameters: &SimulationParameters) -> Self {
-        let water = PhysicsConfig::get_properties_for_energy_carrier(LoadTypes::Water);
-        Self {
+    ///
+    /// # Errors
+    /// A `ValueError` refusal if water is not a carrier `PhysicsConfig` holds a row for.
+    pub fn from_config(config: &HeatDistributionConfig, parameters: &SimulationParameters) -> Result<Self, Refusal> {
+        let water = PhysicsConfig::get_properties_for_energy_carrier(LoadTypes::Water)?;
+        Ok(Self {
             absolute_conditioned_floor_area_in_m2: config.absolute_conditioned_floor_area_in_m2,
             specific_heat_capacity_of_water_in_joule_per_kilogram_per_celsius: water
                 .specific_heat_capacity_in_joule_per_kg_per_kelvin,
             density_of_water_in_kg_per_m3: water.density_in_kg_per_m3,
             seconds_per_timestep: parameters.seconds_per_timestep,
-        }
+        })
     }
 }
 
@@ -253,7 +224,7 @@ impl HeatDistributionConstruction {
             pumps_its_design_flow,
             pump_design_mass_flow_in_kg_per_second,
             declares_energy_ports,
-            properties: HeatDistributionProperties::from_config(config, parameters),
+            properties: HeatDistributionProperties::from_config(config, parameters)?,
             state: initial_memento(),
         })
     }
@@ -546,6 +517,16 @@ impl Component for HeatDistributionTwin {
         })
     }
 
+    /// `HeatDistribution.__init__`'s declaration, from the realized configuration and the run's simulation
+    /// parameters alone.
+    ///
+    /// # Errors
+    /// A refusal of the same Python exception class as `__init__` for a configuration it refuses, and a `ValueError`
+    /// for a field the configuration reader cannot read.
+    fn declare(config: &Fields, parameters: &SimulationParameters) -> Result<Declaration, Refusal> {
+        crate::declaration::declare(config, parameters)
+    }
+
     fn simulate(&mut self, step: Step, inputs: &[f64], outputs: &mut Outputs) -> Result<(), Refusal> {
         let state_controller = self.inputs.state.value(inputs);
         if state_controller == -1.0 && !self.cooling_enabled {
@@ -722,7 +703,7 @@ mod tests {
 
     /// The step constants of one circuit, as `HeatDistribution.build` derives them from `PhysicsConfig`.
     fn properties(seconds_per_timestep: i64, absolute_conditioned_floor_area_in_m2: f64) -> HeatDistributionProperties {
-        let water = PhysicsConfig::get_properties_for_energy_carrier(LoadTypes::Water);
+        let water = PhysicsConfig::get_properties_for_energy_carrier(LoadTypes::Water).expect("water's properties");
         HeatDistributionProperties {
             absolute_conditioned_floor_area_in_m2,
             specific_heat_capacity_of_water_in_joule_per_kilogram_per_celsius: water

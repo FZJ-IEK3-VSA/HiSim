@@ -3,7 +3,7 @@
 Status: draft, design agreed (owner, 2026-11-26); nothing built. Owner: Nicolai Gölz. Epic:
 hisim-building-description-eylt. Builds on: `roadmap/hisim_verification_agent_spec.md` (branch `verification_spec`,
 revision 6: FR2; D16 of revision 14 on branch `verification/step6-suite`), branch `verification/step2-building-overrides`
-(PR #1253, superseded by this spec), PR #954 (`building.expanded.yaml`), the EPC tool (#897).
+(PR #1253, superseded by this spec).
 
 ## 1. Problem
 
@@ -101,6 +101,13 @@ from numbers to a refusal, three codes in the pre-measurement (§7), and the swe
 included, is presented and discussed in the HiSim Developer Dialogue. Consequence: PR 2 does not wait for a reviewer
 to be named.
 
+**D15 — One record per run** (owner, 2026-12-02). The realized twin is the record of the building: a described
+building in full (D1), a TABULA building by its code, from which stage 1 derives its numbers. A file beside the twin
+that states the description of every run would be a second record of one building. Consequence: this spec plans no
+such file and gives `building.expanded.yaml` (PR #954, open) no task. Its writer reads `building_code`,
+`scaled_window_areas_in_m2` and `WINDOWS_DIRECTIONS`, which a described building lacks, so PR #954 cannot merge
+unchanged beside PR 2.
+
 ## 3. Terms
 
 - **Description**: a `BuildingDescription`, every quantity stage 2 needs, in final form, with units in the field names.
@@ -138,8 +145,7 @@ BuildingConfig ──description────▶ the description as written ─�
 - The switch is one line in `BuildingInformation.__init__`: the configuration's description, or stage 1. The constructor
   signature `BuildingInformation(config)` stays, so the five constructions in the package (`building.py`, `config.py`
   `sizing_facts`, `config/context.py`, `renovisor/layers.py`, `renovisor/tabula.py`) and the tests are untouched.
-- `BuildingInformation.description` is a public attribute, the one object `building.expanded.yaml` and the verification
-  suite read.
+- `BuildingInformation.description` is a public attribute, the one object the verification suite reads.
 
 ### 4.2 The description
 
@@ -195,7 +201,7 @@ Mapping to `BuildingInformation` (both paths set these attributes):
 | Description | `BuildingInformation` |
 |---|---|
 | `conditioned_floor_area_in_m2` | `scaled_conditioned_floor_area_in_m2` ("scaled" is the TABULA path's history) |
-| `wall.*` | `facade_area_in_m2`, `facade_u_value_in_watt_per_m2_per_kelvin`, `heat_conductance_facade_in_watt_per_kelvin`; `element_values()["wall"]` already uses this key, as does `building.expanded.yaml` |
+| `wall.*` | `facade_area_in_m2`, `facade_u_value_in_watt_per_m2_per_kelvin`, `heat_conductance_facade_in_watt_per_kelvin`; `element_values()["wall"]` already uses this key |
 | `floor.*`, `roof.*`, `door.*` | `<element>_area_in_m2`, `<element>_u_value_in_watt_per_m2_per_kelvin`, `heat_conductance_<element>_in_watt_per_kelvin` |
 | `window.*`, `windows` | `window_area_in_m2`, `window_u_value_in_watt_per_m2_per_kelvin`, `heat_conductance_window_in_watt_per_kelvin`; `window_geometries()` |
 | `use_air_change_rate_per_hour`, `infiltration_air_change_rate_per_hour`, `conditioned_air_volume_in_m3` | `use_air_change_rate_per_hour`, `air_infiltration_rate_per_hour`, `conditioned_air_volume_in_m3` (new) |
@@ -330,7 +336,6 @@ Every rule names the field and the offending value and, where a closed set exist
 | `Building` report (`__str__`) | from the description | from the description |
 | `technical_room_location` law | the row's cellar code | R6 |
 | RenoVisor (`layers.py`, `tabula.py`), building sizer (`ArchetypeConfig`) | unchanged | not reached (R8) |
-| `building.expanded.yaml` (#954) | writes the description, plus `hisim_building_code` | writes the description, `hisim_building_code: null`; bead hisim-declarative-systems-b3b.38 |
 | verification suite `system_builder` | – | builds a `BuildingDescription`; the verification epic's own work (hisim-x6c7), outside this spec |
 
 ## 5. What changes and what does not
@@ -400,7 +405,6 @@ Epic hisim-building-description-eylt.
 | hisim-building-description-eylt.6 (P2, the owner's question) | Q3, decided as D14 | – |
 | hisim-declarative-systems-b3b.36 (P3) | every nested config block refuses unknown keys (the general rule behind R5) | – |
 | hisim-declarative-systems-b3b.37 (P2) | the schema export renders nested dataclasses; PR 2 depends on it | – |
-| hisim-declarative-systems-b3b.38 (P3) | `building.expanded.yaml` writes the description (after #954); depends on PR 2 | – |
 
 hisim-building-description-eylt.2 was a duplicate of .1 and is deleted; the number stays unused.
 

@@ -9,6 +9,7 @@ license = "BSD-3-Clause"
 name = "hisim_pv_system"
 
 [dependencies]
+hisim-config = { path = "../../config" }
 hisim-component = { path = "../../component" }
 hisim-postprocessing = { path = "../../postprocessing" }
 # The producer's key, the DTO's canonical JSON and the reader of the three prepared series (D19).

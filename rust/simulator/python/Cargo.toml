@@ -10,6 +10,7 @@ name = "hisim_rust_engine"
 crate-type = ["cdylib"]
 
 [dependencies]
+hisim-config = { path = "../../config" }
 pyo3 = { version = "0.23" }
 hisim-python-bridge = { path = "../../python_bridge" }
 hisim-engine = { path = ".." }

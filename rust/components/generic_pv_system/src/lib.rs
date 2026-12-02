@@ -17,6 +17,8 @@
 //!   `i_restore_state`, and the three post-processing methods that report its KPIs and costs;
 //! - [`calculation`]: `hisim/components/generic_pv_system/calculation.py`, the databases, `content_hash`,
 //!   `PvSeriesInputs`, `PvSeriesColumn` and `PVLibModuleAndInverterEnum`;
+//! - [`config`]: `hisim/components/generic_pv_system/config.py`, the rooftop power law, module table and
+//!   peak-power contribution;
 //! - [`caching`]: `hisim/caching/keys.py`, `client.py` and `local.py`, the key, the entry's name and its validation;
 //! - [`ports`]: the eight weather inputs and the seven outputs `PVSystem.__init__` declares, bound once by name;
 //! - [`declaration`]: what `PVSystem.__init__` declares, from the configuration and the run's parameters alone.
@@ -32,6 +34,7 @@
 
 pub mod caching;
 pub mod calculation;
+pub mod config;
 pub mod declaration;
 pub mod ports;
 pub mod pv_system;

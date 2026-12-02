@@ -26,6 +26,8 @@ use hisim_component::numbers::{py_float_repr, py_round, py_sum};
 use hisim_component::{
     Component, Declaration, Fields, Handover, Outputs, Refusal, SimulationParameters, StateValue, Step,
 };
+use hisim_config::laws::py_repr;
+use hisim_config::{FactValues, RunPaths, SizingContext};
 use hisim_configuration::EmissionFactorsAndCostsForFuelsConfig;
 use hisim_postprocessing::{
     CapexCostDataClass, ComponentKpis, ComponentRun, KpiEntry, KpiHelperClass, KpiTagEnumClass, KpiValue,
@@ -973,6 +975,90 @@ fn series_at_timestep(series: &[f64], key: &str, timestep: i64) -> Result<f64, R
     Ok(series[index as usize])
 }
 
+/// The sizing half of `UtspLpgConnectorConfig`: the occupancy identity this configuration contributes.
+impl UtspLpgConnectorConfig {
+    /// `identity`: the acquisition mode, households, sets, appliance flag, profile and request guid, joined by `/`.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal for a missing or mistyped identity field.
+    pub fn identity(fields: &Fields) -> Result<String, Refusal> {
+        let mode = fields.str("data_acquisition_mode")?;
+        let households = fields.value("household")?;
+        let households = match households {
+            Value::Array(entries) => entries.iter().map(reference_name).collect::<Vec<_>>().join("+"),
+            other => reference_name(other),
+        };
+        let parts = [
+            mode.to_string(),
+            households,
+            fields.str("energy_intensity")?.to_string(),
+            reference_name(fields.value("travel_route_set")?),
+            reference_name(fields.value("transportation_device_set")?),
+            reference_name(fields.value("charging_station_set")?),
+            String::from(if fields.bool("profile_with_washing_machine_and_dishwasher")? {
+                "with-appliances"
+            } else {
+                "no-appliances"
+            }),
+            truthy_text(fields.value("name_of_predefined_loadprofile")?),
+            basename_of_value(fields.value("predefined_loadprofile_filepaths")?),
+            truthy_text(fields.value("guid")?),
+        ];
+        Ok(parts.join("/"))
+    }
+
+    /// `UtspLpgConnectorConfig.identity_facts`: provide `identity` as the `occupancy_identity` fact.
+    ///
+    /// # Errors
+    /// The refusals of [`UtspLpgConnectorConfig::identity`].
+    pub fn identity_facts(fields: &Fields, _ctx: &SizingContext, _paths: &RunPaths) -> Result<FactValues, Refusal> {
+        Ok(vec![(String::from("occupancy_identity"), Value::String(Self::identity(fields)?))])
+    }
+}
+
+/// `_reference_name`: a catalogue reference's `Name`, or `-` for `None`.
+fn reference_name(reference: &Value) -> String {
+    match reference {
+        Value::Null => String::from("-"),
+        Value::String(text) => text.clone(),
+        Value::Object(entries) => {
+            entries.get("Name").and_then(Value::as_str).map_or_else(|| py_repr(reference), str::to_string)
+        }
+        other => py_repr(other),
+    }
+}
+
+/// `str(value) if value else "-"`, for the profile name and the request guid.
+fn truthy_text(value: &Value) -> String {
+    let truthy = match value {
+        Value::Null => false,
+        Value::Bool(flag) => *flag,
+        Value::Number(number) => number.as_f64().is_some_and(|number| number != 0.0),
+        Value::String(text) => !text.is_empty(),
+        Value::Array(entries) => !entries.is_empty(),
+        Value::Object(entries) => !entries.is_empty(),
+    };
+    if !truthy {
+        return String::from("-");
+    }
+    match value {
+        Value::String(text) => text.clone(),
+        other => py_repr(other),
+    }
+}
+
+/// `os.path.basename(str(value)) if value else "-"`, for the predefined profile's file paths.
+fn basename_of_value(value: &Value) -> String {
+    if let Value::Null = value {
+        return String::from("-");
+    }
+    let text = truthy_text(value);
+    if text == "-" {
+        return text;
+    }
+    text.rsplit('/').next().map_or_else(|| text.clone(), str::to_string)
+}
+
 #[cfg(test)]
 mod kpi_tests {
     use std::cell::RefCell;
@@ -1177,5 +1263,44 @@ mod kpi_tests {
         let malformed = RefCell::new(Fields::default());
         let refusal = twin.get_cost_opex(&run(&malformed, &german_parameters, &day)).unwrap_err();
         assert_eq!(refusal.class_name, "AttributeError");
+    }
+}
+
+#[cfg(test)]
+mod sizing_tests {
+    use super::*;
+    use hisim_component::Fields;
+
+    /// The identity joins its ten parts with `/`; a list of households joins their names with `+`, and empty
+    /// catalogue references and fields are written as `-`.
+    #[test]
+    fn the_occupancy_identity_names_every_part_of_the_profile() {
+        let fields: Fields = serde_json::from_value(serde_json::json!({
+            "data_acquisition_mode": "use_local_lpg",
+            "household": [{"Name": "A"}, {"Name": "B"}],
+            "energy_intensity": "EnergySaving",
+            "travel_route_set": null,
+            "transportation_device_set": null,
+            "charging_station_set": null,
+            "profile_with_washing_machine_and_dishwasher": true,
+            "name_of_predefined_loadprofile": null,
+            "predefined_loadprofile_filepaths": null,
+            "guid": "",
+        }))
+        .expect("a configuration");
+        let facts = UtspLpgConnectorConfig::identity_facts(
+            &fields,
+            &SizingContext::default(),
+            &RunPaths::new("/inputs", "/results", "/inputs/cache", "/work"),
+        )
+        .expect("an identity fact");
+        let identity = facts[0].1.as_str().expect("text");
+        let parts: Vec<&str> = identity.split('/').collect();
+        assert_eq!(parts.len(), 10);
+        assert_eq!(parts[0], "use_local_lpg");
+        assert_eq!(parts[1], "A+B");
+        assert_eq!(parts[3], "-");
+        assert_eq!(parts[6], "with-appliances");
+        assert_eq!(parts[9], "-");
     }
 }

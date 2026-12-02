@@ -9,6 +9,7 @@ license = "BSD-3-Clause"
 name = "hisim_weather"
 
 [dependencies]
+hisim-config = { path = "../../config" }
 hisim-component = { path = "../../component" }
 hisim-postprocessing = { path = "../../postprocessing" }
 # The producer's key, the canonical JSON of its DTO, the cache CSV and the window's offset (D19).

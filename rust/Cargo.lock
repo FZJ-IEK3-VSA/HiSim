@@ -183,6 +183,7 @@ version = "0.1.0"
 dependencies = [
  "hisim-cache",
  "hisim-component",
+ "hisim-config",
  "hisim-postprocessing",
  "serde_json",
 ]
@@ -201,6 +202,16 @@ name = "hisim-component"
 version = "0.1.0"
 dependencies = [
  "ryu",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "hisim-config"
+version = "0.1.0"
+dependencies = [
+ "hisim-component",
+ "hisim-wiring",
  "serde",
  "serde_json",
 ]
@@ -287,6 +298,7 @@ dependencies = [
  "hisim-battery",
  "hisim-building",
  "hisim-component",
+ "hisim-config",
  "hisim-dhw-storage",
  "hisim-electricity-meter",
  "hisim-ems",
@@ -366,6 +378,7 @@ name = "hisim-heat-distribution-controller"
 version = "0.1.0"
 dependencies = [
  "hisim-component",
+ "hisim-config",
  "hisim-postprocessing",
  "serde_json",
 ]
@@ -375,6 +388,7 @@ name = "hisim-heat-pump"
 version = "0.1.0"
 dependencies = [
  "hisim-component",
+ "hisim-config",
  "hisim-configuration",
  "hisim-hydronics",
  "hisim-postprocessing",
@@ -404,6 +418,7 @@ name = "hisim-heating-curve"
 version = "0.1.0"
 dependencies = [
  "hisim-component",
+ "hisim-config",
  "hisim-postprocessing",
  "serde_json",
 ]
@@ -413,6 +428,7 @@ name = "hisim-hot-water-storage"
 version = "0.1.0"
 dependencies = [
  "hisim-component",
+ "hisim-config",
  "hisim-hydronics",
  "hisim-postprocessing",
  "serde_json",
@@ -441,6 +457,7 @@ version = "0.1.0"
 dependencies = [
  "hisim-cache",
  "hisim-component",
+ "hisim-config",
  "hisim-postprocessing",
  "serde_json",
  "sha2",
@@ -551,6 +568,7 @@ name = "hisim-rust-engine"
 version = "0.1.0"
 dependencies = [
  "hisim-component",
+ "hisim-config",
  "hisim-configuration",
  "hisim-engine",
  "hisim-executor",
@@ -757,6 +775,7 @@ version = "0.1.0"
 dependencies = [
  "hisim-cache",
  "hisim-component",
+ "hisim-config",
  "hisim-configuration",
  "hisim-postprocessing",
  "serde",
@@ -769,6 +788,7 @@ version = "0.1.0"
 dependencies = [
  "hisim-cache",
  "hisim-component",
+ "hisim-config",
  "hisim-postprocessing",
  "serde_json",
  "sha2",

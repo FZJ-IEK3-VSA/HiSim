@@ -9,6 +9,8 @@
 //! [`crate::heating_curve`], not here.
 
 use hisim_component::{Fields, Refusal};
+use hisim_config::{OwnFieldsView, RunPaths, SizingContext};
+use serde_json::Value;
 
 /// `HeatingCurveControllerConfig.component_id`: the configuration's structured identity.
 pub const COMPONENT_ID_FIELD: &str = "component_id";
@@ -55,6 +57,18 @@ pub struct HeatingCurveControllerConfig {
 }
 
 impl HeatingCurveControllerConfig {
+    /// `heating_threshold_for`: the heating threshold rises with the building's specific heating load, in W/m².
+    #[must_use]
+    pub fn heating_threshold_for(specific_heating_load_of_building_in_watt_per_m2: f64) -> f64 {
+        if specific_heating_load_of_building_in_watt_per_m2 > 80.0 {
+            20.0
+        } else if specific_heating_load_of_building_in_watt_per_m2 > 50.0 {
+            18.0
+        } else {
+            16.0
+        }
+    }
+
     /// Read the realized configuration from a hand-over's `config`, in the dataclass's field order.
     ///
     /// # Errors
@@ -66,5 +80,55 @@ impl HeatingCurveControllerConfig {
             heating_reference_temperature_in_celsius: fields.f64_or_nan(DESIGN_DAY_FIELD)?,
             set_heating_temperature_for_building_in_celsius: fields.f64_or_nan(ROOM_FIELD)?,
         })
+    }
+}
+
+/// `HEATING_THRESHOLD_LAW`: `heating_threshold_for(Size.HEATING_LOAD_IN_WATT / Size.CONDITIONED_FLOOR_AREA_IN_M2)`.
+///
+/// # Errors
+/// A `TypeError` for a missing fact, or a `ZeroDivisionError` where Python's float division by zero raises.
+pub fn heating_threshold_law(
+    ctx: &SizingContext,
+    _own: Option<&dyn OwnFieldsView>,
+    _paths: &RunPaths,
+) -> Result<Value, Refusal> {
+    let heating_load_in_watt = ctx.number("heating_load_in_watt")?;
+    let conditioned_floor_area_in_m2 = ctx.number("conditioned_floor_area_in_m2")?;
+    if conditioned_floor_area_in_m2 == 0.0 {
+        return Err(Refusal::new("ZeroDivisionError", "float division by zero"));
+    }
+    let threshold =
+        HeatingCurveControllerConfig::heating_threshold_for(heating_load_in_watt / conditioned_floor_area_in_m2);
+    Ok(Value::from(threshold))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The threshold's three steps meet at 50 and 80 W/m², and the law divides the load by the area.
+    #[test]
+    fn the_threshold_steps_at_the_specific_heating_load() {
+        let mut ctx = SizingContext::default();
+        ctx.set("conditioned_floor_area_in_m2", Value::from(2.0)).expect("an area");
+        for (load, expected) in [(100.0, 16.0), (160.0, 18.0), (200.0, 20.0)] {
+            ctx.set("heating_load_in_watt", Value::from(load)).expect("a load");
+            let value = heating_threshold_law(&ctx, None, &test_paths()).expect("a threshold");
+            assert_eq!(value.as_f64(), Some(expected));
+        }
+    }
+
+    /// A zero floor area is Python's float division by zero, not an infinite threshold.
+    #[test]
+    fn a_zero_floor_area_is_a_zero_division_error() {
+        let mut ctx = SizingContext::default();
+        ctx.set("heating_load_in_watt", Value::from(1.0)).expect("a load");
+        ctx.set("conditioned_floor_area_in_m2", Value::from(0.0)).expect("an area");
+        let refusal = heating_threshold_law(&ctx, None, &test_paths()).expect_err("a division by zero");
+        assert_eq!(refusal.class_name, "ZeroDivisionError");
+    }
+
+    fn test_paths() -> RunPaths {
+        RunPaths::new("/inputs", "/results", "/inputs/cache", "/work")
     }
 }

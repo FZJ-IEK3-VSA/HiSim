@@ -9,6 +9,7 @@ license = "BSD-3-Clause"
 name = "hisim_engine"
 
 [dependencies]
+hisim-config = { path = "../config" }
 hisim-component = { path = "../component" }
 hisim-battery = { path = "../components/advanced_battery_bslib" }
 hisim-building = { path = "../components/building" }

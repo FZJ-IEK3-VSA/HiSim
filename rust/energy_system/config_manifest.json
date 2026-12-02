@@ -187,6 +187,12 @@
     "installation_location": "AUTO"
    }
   },
+  "sized_together": [
+   [
+    "custom_battery_capacity_generic_in_kilowatt_hour",
+    "custom_pv_inverter_power_generic_in_watt"
+   ]
+  ],
   "sized_fields": [
    {
     "name": "custom_pv_inverter_power_generic_in_watt",
@@ -320,6 +326,7 @@
     "total_discharged_energy_in_kilowatthour": 0.0
    }
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -598,6 +605,7 @@
     "subsidy_as_percentage_of_investment_costs": null
    }
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -816,6 +824,7 @@
     "maintenance_costs_in_euro_per_year": 340.0
    }
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -914,6 +923,7 @@
     "ramp_time_to_full_power_at_one_kelvin_s": 1800.0
    }
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -1287,6 +1297,7 @@
     "technical_room_location": "AUTO"
    }
   },
+  "sized_together": [],
   "sized_fields": [
    {
     "name": "heating_reference_temperature_in_celsius",
@@ -1423,6 +1434,7 @@
     "cold_start_time": 1800.0
    }
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -1448,6 +1460,7 @@
   "presets": {
    "standard": {}
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -1546,6 +1559,7 @@
     "cold_start_time": 1800.0
    }
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -1668,6 +1682,7 @@
    }
   ],
   "presets": {},
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -1814,6 +1829,7 @@
     "subsidy_as_percentage_of_investment_costs": null
    }
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -1897,6 +1913,7 @@
    }
   ],
   "presets": {},
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -1986,6 +2003,7 @@
     "operation_mode": "STANDBY_LOAD"
    }
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -2179,6 +2197,7 @@
    }
   ],
   "presets": {},
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -2265,6 +2284,7 @@
     "subsidy_as_percentage_of_investment_costs": null
    }
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -2413,6 +2433,7 @@
     "capacity": "AUTO"
    }
   },
+  "sized_together": [],
   "sized_fields": [
    {
     "name": "capacity",
@@ -2545,6 +2566,7 @@
     "capacity_in_kwh": 50.0
    }
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -2669,6 +2691,7 @@
     "rated_power_in_watt": "AUTO"
    }
   },
+  "sized_together": [],
   "sized_fields": [
    {
     "name": "rated_power_in_watt",
@@ -2789,6 +2812,7 @@
     "unit": "ANY"
    }
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -2882,6 +2906,7 @@
     "fuel_density_in_kg_per_m3": "AUTO"
    }
   },
+  "sized_together": [],
   "sized_fields": [
    {
     "name": "fuel_loadtype",
@@ -3029,6 +3054,7 @@
     "gas_loadtype": "AUTO"
    }
   },
+  "sized_together": [],
   "sized_fields": [
    {
     "name": "gas_loadtype",
@@ -3408,6 +3434,7 @@
     "consumption_in_kilowatt_hour": 0.0
    }
   },
+  "sized_together": [],
   "sized_fields": [
    {
     "name": "minimal_thermal_power_in_watt",
@@ -3620,6 +3647,7 @@
     "space_heating_interval_after_hot_water_priority_in_seconds": 900.0
    }
   },
+  "sized_together": [],
   "sized_fields": [
    {
     "name": "minimal_thermal_power_in_watt",
@@ -3804,6 +3832,7 @@
    }
   ],
   "presets": {},
+  "sized_together": [],
   "sized_fields": [
    {
     "name": "occupancy_identity",
@@ -4048,6 +4077,7 @@
     "min_idle_time_in_seconds": 7200
    }
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -4184,6 +4214,7 @@
     }
    }
   },
+  "sized_together": [],
   "sized_fields": [
    {
     "name": "p_el",
@@ -4327,6 +4358,7 @@
     "connected_load_in_w": "AUTO"
    }
   },
+  "sized_together": [],
   "sized_fields": [
    {
     "name": "connected_load_in_w",
@@ -4407,6 +4439,7 @@
     "parallel_space_heating_and_dhw_option": false
    }
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -4531,6 +4564,7 @@
     "maximal_dhw_supply_temperature_in_celsius": 80.0
    }
   },
+  "sized_together": [],
   "sized_fields": [
    {
     "name": "maximum_electric_power_w",
@@ -4608,6 +4642,7 @@
     "parallel_space_heating_and_dhw_option": false
    }
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -4730,6 +4765,7 @@
     "pressure_hydrogen_output": 30.0
    }
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -4840,6 +4876,7 @@
     "loss_factor_per_day": 0.0
    }
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -5022,6 +5059,7 @@
     "subsidy_as_percentage_of_investment_costs": null
    }
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -5156,6 +5194,7 @@
     "ramp_down_rate_in_percent_per_s": 0.2
    }
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -5230,6 +5269,7 @@
     "min_idle_time_in_seconds": 900.0
    }
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -5304,6 +5344,7 @@
     "mode": 2
    }
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -5616,6 +5657,7 @@
     "weather_identity": "AUTO"
    }
   },
+  "sized_together": [],
   "sized_fields": [
    {
     "name": "power_in_watt",
@@ -5830,6 +5872,7 @@
     "subsidy_as_percentage_of_investment_costs": null
    }
   },
+  "sized_together": [],
   "sized_fields": [
    {
     "name": "heating_system",
@@ -5926,6 +5969,7 @@
     "cooling_enabled": false
    }
   },
+  "sized_together": [],
   "sized_fields": [
    {
     "name": "heating_load_of_building_in_watt",
@@ -6038,6 +6082,7 @@
     "set_heating_temperature_for_building_in_celsius": "AUTO"
    }
   },
+  "sized_together": [],
   "sized_fields": [
    {
     "name": "set_heating_threshold_outside_temperature_in_celsius",
@@ -6100,6 +6145,7 @@
   "presets": {
    "standard": {}
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -6150,6 +6196,7 @@
     "set_cooling_temperature_for_building_in_celsius": 23.5
    }
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -6175,6 +6222,7 @@
   "presets": {
    "standard": {}
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -6417,6 +6465,7 @@
     "cars": null
    }
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": [
@@ -6511,6 +6560,7 @@
     "space_heating_interval_after_hot_water_priority_in_seconds": 900.0
    }
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -6617,6 +6667,7 @@
     "set_heating_temperature_for_building_in_celsius": "AUTO"
    }
   },
+  "sized_together": [],
   "sized_fields": [
    {
     "name": "heat_distribution_system_type",
@@ -6966,6 +7017,7 @@
     "heating_rod_rated_electrical_power_in_watt": "AUTO"
    }
   },
+  "sized_together": [],
   "sized_fields": [
    {
     "name": "heating_reference_temperature_in_celsius",
@@ -7061,6 +7113,7 @@
     "night_end_time_in_hours": 6
    }
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -7117,6 +7170,7 @@
    }
   ],
   "presets": {},
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -7179,6 +7233,7 @@
     "temperature_epsilon_k": 0.01
    }
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -7229,6 +7284,7 @@
     "deadband_k": 0.5
    }
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -7437,6 +7493,7 @@
     "maintenance_costs_in_euro_per_year": 10.0
    }
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -7567,6 +7624,7 @@
     "installation_location": "AUTO"
    }
   },
+  "sized_together": [],
   "sized_fields": [
    {
     "name": "volume_heating_water_storage_in_liter",
@@ -7764,6 +7822,7 @@
     "installation_location": "AUTO"
    }
   },
+  "sized_together": [],
   "sized_fields": [
    {
     "name": "volume_heating_water_storage_in_liter",
@@ -8007,6 +8066,7 @@
     "pump_maximum_mass_flow_in_kg_per_hour_per_m2": 40.0
    }
   },
+  "sized_together": [],
   "sized_fields": [
    {
     "name": "area_m2",
@@ -8042,6 +8102,7 @@
   "presets": {
    "standard": {}
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -8152,6 +8213,7 @@
     "unit": "ANY"
    }
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -8262,6 +8324,7 @@
     "unit": "ANY"
    }
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -8372,6 +8435,7 @@
     "unit": "ANY"
    }
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -8406,6 +8470,7 @@
    }
   ],
   "presets": {},
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -8546,6 +8611,7 @@
     "subsidy_as_percentage_of_investment_costs": null
    }
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": []
@@ -8640,6 +8706,7 @@
     "predictive_control": false
    }
   },
+  "sized_together": [],
   "sized_fields": [],
   "optional_sized_fields": [],
   "contributions": [

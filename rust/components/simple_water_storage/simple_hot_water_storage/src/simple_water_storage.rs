@@ -20,14 +20,17 @@
 //! associative, and a different derivation of a constant shows in every output of the run.
 
 use hisim_component::loadtypes::InstallationLocation;
-use hisim_component::numbers::{fsum, py_float_repr};
+use hisim_component::numbers::{fsum, py_float_repr, py_round};
 use hisim_component::state::StateField;
 use hisim_component::{
     Component, Declaration, Fields, Handover, InputPort, Memento, Outputs, Refusal, SimulationParameters, StateRecord,
     StateValue, Step,
 };
+use hisim_config::laws::{as_f64, ConfigSizingError};
+use hisim_config::{OwnFieldsView, RunPaths, SizingContext};
 use hisim_hydronics::engine as hydronics;
 use hisim_postprocessing::{CapexCostDataClass, ComponentKpis, ComponentRun, KpiEntry, OpexCostDataClass};
+use serde_json::Value;
 
 use crate::ports::{EndOfStepWithoutCircuitOutputs, GeneratorInputs, StorageInputs, StorageOutputs};
 use crate::NUMBER_OF_CIRCUITS;
@@ -122,6 +125,18 @@ pub struct SimpleHotWaterStorageConfig {
 }
 
 impl SimpleHotWaterStorageConfig {
+    /// `LITRES_PER_KILOWATT_BY_SIZING_OPTION`: the buffer volume per installed generator kilowatt, in l/kW.
+    pub const LITRES_PER_KILOWATT_BY_SIZING_OPTION: [(&'static str, f64); 5] = [
+        ("SIZE_ACCORDING_TO_HEAT_PUMP", 50.0),
+        ("SIZE_ACCORDING_TO_GENERAL_HEATING_SYSTEM", 20.0),
+        ("SIZE_ACCORDING_TO_PELLET_HEATING", 40.0),
+        ("SIZE_ACCORDING_TO_WOOD_CHIP_HEATING", 50.0),
+        ("SIZE_ACCORDING_TO_GAS_HEATER", 20.0),
+    ];
+
+    /// `1e3` of `_buffer_volume_in_liter`: watt per kilowatt.
+    pub const WATT_PER_KILOWATT: f64 = 1e3;
+
     /// Read the realized configuration's fields, in the order the dataclass declares them.
     ///
     /// A float field is read with [`Fields::f64_or_nan`] because strict JSON writes a NaN as `null`; an enum's wire
@@ -2117,6 +2132,113 @@ mod tests {
             assert!((expected - equilibrium) * (temperature - equilibrium) < 0.0);
             assert!((expected - equilibrium).abs() > (temperature - equilibrium).abs());
             temperature = expected;
+        }
+    }
+}
+
+/// `_buffer_volume_in_liter`: the generator's maximal power in kW times the litres per kW of `Self("sizing_option")`.
+///
+/// # Errors
+/// A `ConfigSizingError` for an absent maximal power or own-fields view, a `TypeError` for a non-numeric power, or
+/// a `ValueError` for a sizing option the table does not cover.
+pub fn _buffer_volume_in_liter(
+    ctx: &SizingContext,
+    own: Option<&dyn OwnFieldsView>,
+    _paths: &RunPaths,
+) -> Result<Value, Refusal> {
+    let power = ctx.one("maximal_thermal_power_in_watt")?;
+    if power.is_null() {
+        return Err(ConfigSizingError::new(
+            "a buffer vessel is sized from 'maximal_thermal_power_in_watt', which this context does not carry. \
+             Resolve the storage configuration against a context the heat generator contributed to, or pin \
+             'volume_heating_water_storage_in_liter' to the vessel's volume.",
+        ));
+    }
+    let maximal_thermal_power_in_watt = as_f64(&power)?;
+    let sizing_option = own_str(own, "sizing_option")?;
+    let litres_per_kilowatt = SimpleHotWaterStorageConfig::LITRES_PER_KILOWATT_BY_SIZING_OPTION
+        .iter()
+        .find(|(option, _)| *option == sizing_option)
+        .map(|(_, litres)| *litres);
+    let Some(litres_per_kilowatt) = litres_per_kilowatt else {
+        let known = SimpleHotWaterStorageConfig::LITRES_PER_KILOWATT_BY_SIZING_OPTION
+            .iter()
+            .map(|(option, _)| *option)
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(Refusal::value_error(format!(
+            "No litres-per-kilowatt figure is known for the sizing option {sizing_option}, so a buffer vessel for it \
+             cannot be sized. The kinds of generator this table covers are: {known}."
+        )));
+    };
+    let volume = maximal_thermal_power_in_watt / SimpleHotWaterStorageConfig::WATT_PER_KILOWATT * litres_per_kilowatt;
+    Ok(Value::from(py_round(volume, 2)))
+}
+
+/// One sibling value a function law reads through the resolver's own-fields view.
+fn own_value<'a>(own: Option<&'a dyn OwnFieldsView>, field_name: &str) -> Result<&'a Value, Refusal> {
+    let view = own.ok_or_else(|| {
+        ConfigSizingError::new(format!(
+            "the law reads the sibling field '{field_name}', which is only available while a config is being \
+             resolved; use resolve_config."
+        ))
+    })?;
+    view.value_of(field_name)
+}
+
+/// One string sibling a function law reads through the resolver's own-fields view.
+fn own_str<'a>(own: Option<&'a dyn OwnFieldsView>, field_name: &str) -> Result<&'a str, Refusal> {
+    let value = own_value(own, field_name)?;
+    value.as_str().ok_or_else(|| {
+        Refusal::new("TypeError", format!("the sibling field '{field_name}' is not a string, got {value}."))
+    })
+}
+
+#[cfg(test)]
+mod sizing_tests {
+    use super::*;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    /// The volume is the generator's power in kW times the table's litres per kW, rounded to two decimals.
+    #[test]
+    fn the_buffer_volume_scales_with_the_generator_s_power_and_the_option_s_factor() {
+        let mut ctx = SizingContext::default();
+        let power = 2.0 * SimpleHotWaterStorageConfig::WATT_PER_KILOWATT;
+        ctx.set("maximal_thermal_power_in_watt", Value::from(power)).expect("a power");
+        let own = TestOwn(BTreeMap::from([(
+            String::from("sizing_option"),
+            Value::String(String::from("SIZE_ACCORDING_TO_HEAT_PUMP")),
+        )]));
+        let volume = _buffer_volume_in_liter(&ctx, Some(&own), &test_paths()).expect("a volume");
+        let factor = SimpleHotWaterStorageConfig::LITRES_PER_KILOWATT_BY_SIZING_OPTION[0].1;
+        assert_eq!(volume.as_f64(), Some(py_round(power / SimpleHotWaterStorageConfig::WATT_PER_KILOWATT * factor, 2)));
+    }
+
+    /// An option the table does not cover is refused naming the options it does cover.
+    #[test]
+    fn an_unknown_sizing_option_is_refused() {
+        let mut ctx = SizingContext::default();
+        ctx.set("maximal_thermal_power_in_watt", Value::from(1.0)).expect("a power");
+        let own = TestOwn(BTreeMap::from([(String::from("sizing_option"), Value::String(String::from("UNKNOWN")))]));
+        let refusal = _buffer_volume_in_liter(&ctx, Some(&own), &test_paths()).expect_err("an unknown option");
+        assert_eq!(refusal.class_name, "ValueError");
+        assert!(refusal.message.contains("SIZE_ACCORDING_TO_HEAT_PUMP"), "{}", refusal.message);
+    }
+
+    fn test_paths() -> RunPaths {
+        RunPaths::new("/inputs", "/results", "/inputs/cache", "/work")
+    }
+
+    /// A small own-fields view for the function law's test.
+    struct TestOwn(BTreeMap<String, Value>);
+
+    impl OwnFieldsView for TestOwn {
+        fn value_of(&self, field_name: &str) -> Result<&Value, Refusal> {
+            self.0.get(field_name).ok_or_else(|| Refusal::new("KeyError", format!("no {field_name}")))
+        }
+
+        fn known_fields(&self) -> BTreeSet<String> {
+            self.0.keys().cloned().collect()
         }
     }
 }

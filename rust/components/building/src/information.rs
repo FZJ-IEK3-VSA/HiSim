@@ -14,8 +14,9 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use hisim_component::loadtypes::InstallationLocation;
 use hisim_component::numbers::py_max;
-use hisim_component::{Refusal, SimulationParameters};
+use hisim_component::{py_str_repr, Refusal, SimulationParameters};
 
 use crate::config::BuildingConfig;
 
@@ -47,6 +48,10 @@ pub const DEFAULT_ESTIMATED_DOOR_U_VALUE_IN_WATT_PER_M2_PER_KELVIN: f64 = 3.0;
 
 /// The TABULA column that names a row.
 const CODE_COLUMN: &str = "Code_BuildingVariant";
+/// `BuildingInformation.CELLAR_CONDITION_COLUMN`: the row's cellar condition code.
+const CELLAR_CONDITION_COLUMN: &str = "Code_CellarCond";
+/// `BuildingInformation.TECHNICAL_ROOM_LOCATION_BY_CELLAR_CONDITION`'s known codes, in Python's order.
+const KNOWN_CELLAR_CODES: [&str; 6] = ["N", "C", "P", "-", "NI", "0"];
 /// The per-direction window-area columns, parallel to [`WINDOWS_DIRECTIONS`].
 const WINDOW_AREA_COLUMNS: [&str; 5] =
     ["A_Window_South", "A_Window_East", "A_Window_North", "A_Window_West", "A_Window_Horizontal"];
@@ -196,6 +201,8 @@ pub struct ElementValues {
 pub(crate) struct HousingRow {
     /// `Code_BuildingVariant`, as the file spells it.
     code: Vec<u8>,
+    /// `Code_CellarCond`, as the file spells it.
+    cellar_code: Vec<u8>,
     /// The row's numeric fields, by TABULA column name.
     values: BTreeMap<&'static str, f64>,
 }
@@ -232,6 +239,8 @@ impl HousingTable {
         let header_line = strip_line_ending(lines.next().unwrap_or(&[]));
         let header = split_fields(header_line, &path, 1)?;
         let code_position = column_position(&header, CODE_COLUMN, &path)?;
+        // Synthetic tables of the physics tests state no cellar code; only a sizing lookup reads that column.
+        let cellar_position = column_position(&header, CELLAR_CONDITION_COLUMN, &path).ok();
         let mut positions = Vec::with_capacity(NUMERIC_COLUMNS.len());
         for column in NUMERIC_COLUMNS {
             positions.push((*column, column_position(&header, column, &path)?));
@@ -248,6 +257,13 @@ impl HousingTable {
                 .get(code_position)
                 .cloned()
                 .ok_or_else(|| malformed_row(&path, line_number, "the row has no Code_BuildingVariant field"))?;
+            let cellar_code = match cellar_position {
+                Some(position) => fields
+                    .get(position)
+                    .map(|field| trimmed(field).to_vec())
+                    .ok_or_else(|| malformed_row(&path, line_number, "the row has no Code_CellarCond field"))?,
+                None => Vec::new(),
+            };
             let mut values = BTreeMap::new();
             for (column, position) in &positions {
                 let field = fields
@@ -255,7 +271,7 @@ impl HousingTable {
                     .ok_or_else(|| malformed_row(&path, line_number, &format!("the row has no {column} field")))?;
                 values.insert(*column, parse_number(field, column, &path, line_number)?);
             }
-            rows.push(HousingRow { code, values });
+            rows.push(HousingRow { code, cellar_code, values });
         }
         Ok(Self { rows })
     }
@@ -882,9 +898,17 @@ impl BuildingInformation {
             Refusal::value_error("The simulation parameters carry no inputs_directory for the TABULA table.")
         })?;
         let table = HousingTable::read(inputs_directory)?;
+        Self::from_config_with_table(config, &table)
+    }
+
+    /// `BuildingInformation.__init__` over a table the caller already read, as a sizing contribution needs.
+    ///
+    /// # Errors
+    /// The refusals of the TABULA row lookup, the envelope pipeline and the thermal constants.
+    pub fn from_config_with_table(config: &BuildingConfig, table: &HousingTable) -> Result<Self, Refusal> {
         let row = table.row_for_code(&config.building_code)?;
         let areas = AreaParameters::derive(config, row)?;
-        let heat_transfer = HeatTransferParameters::derive(config, &table, row, &areas)?;
+        let heat_transfer = HeatTransferParameters::derive(config, table, row, &areas)?;
         let constants = Constants::derive(config, row, &areas)?;
         let max_demand = max_thermal_building_demand(config, &heat_transfer);
         Ok(Self {
@@ -939,6 +963,40 @@ impl BuildingInformation {
             tabula_ref_energy_need_for_heating_reference_in_kilowatthour_per_m2_per_year: row.number("q_h_nd")?,
             element_values: heat_transfer.element_values,
         })
+    }
+
+    /// `BuildingInformation.cellar_code_of`: the `Code_CellarCond` of the first row a building code names.
+    ///
+    /// # Errors
+    /// A `ValueError` naming a building code no row of the shipped table carries.
+    pub fn cellar_code_of(table: &HousingTable, building_code: &str) -> Result<String, Refusal> {
+        let row = table.rows.iter().find(|row| row.code == building_code.as_bytes()).ok_or_else(|| {
+            Refusal::value_error(format!(
+                "No TABULA row has the building code {}, so it states no cellar code.",
+                py_str_repr(building_code)
+            ))
+        })?;
+        Ok(String::from_utf8_lossy(&row.cellar_code).to_string())
+    }
+
+    /// `BuildingInformation.technical_room_location_of_cellar_code`: an unheated cellar alone gives an unheated space.
+    ///
+    /// # Errors
+    /// A `ValueError` listing the known cellar codes for a code the table does not know.
+    pub fn technical_room_location_of_cellar_code(cellar_code: &str) -> Result<InstallationLocation, Refusal> {
+        let location = match cellar_code {
+            "N" => InstallationLocation::UnheatedSpace,
+            "C" | "P" | "-" | "NI" | "0" => InstallationLocation::HeatedZone,
+            _ => {
+                let known = KNOWN_CELLAR_CODES.iter().map(|code| py_str_repr(code)).collect::<Vec<_>>().join(", ");
+                return Err(Refusal::value_error(format!(
+                    "The TABULA cellar code {} is unknown, so the technical room's location cannot be derived from \
+                     it. The known codes are {known}; pin the building's technical_room_location instead.",
+                    py_str_repr(cellar_code)
+                )));
+            }
+        };
+        Ok(location)
     }
 }
 
@@ -1055,4 +1113,25 @@ fn malformed_row(path: &Path, line_number: usize, reason: &str) -> Refusal {
 /// The absolute path of the shipped TABULA table below a run's inputs directory.
 pub fn housing_path(inputs_directory: &str) -> PathBuf {
     Path::new(inputs_directory).join(HOUSING_RELATIVE_PATH)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The cellar-code table gives an unheated space only to an unheated cellar, and refuses a foreign code.
+    #[test]
+    fn cellar_codes_decide_the_technical_room_location() {
+        assert_eq!(
+            BuildingInformation::technical_room_location_of_cellar_code("N").expect("an unheated cellar"),
+            InstallationLocation::UnheatedSpace
+        );
+        assert_eq!(
+            BuildingInformation::technical_room_location_of_cellar_code("-").expect("no cellar"),
+            InstallationLocation::HeatedZone
+        );
+        let refusal = BuildingInformation::technical_room_location_of_cellar_code("?").expect_err("an unknown code");
+        assert_eq!(refusal.class_name, "ValueError");
+        assert!(refusal.message.contains("known codes"), "{}", refusal.message);
+    }
 }

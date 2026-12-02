@@ -7,6 +7,7 @@
 resolver = "2"
 members = [
     "component",
+    "config",
     "python_bridge",
     "hydronics",
     "components/more_advanced_heat_pump/heat_pump",

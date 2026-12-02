@@ -1,4 +1,5 @@
-//! The Python module `hisim_rust_engine`: `native_twins()`, `Loop(plan_json, components, hooks).run()`, and the run of a
+//! The Python module `hisim_rust_engine`: `native_twins()`, `Loop(plan_json, components, hooks).run()`, `sized_system(...)`
+//! over the plain-Rust sizing kernel, and the run of a
 //! realized record without Python, `plan_of_record(...)` and `run_plan(plan_json)` (bead 4fhq.73), the column
 //! reductions, KPI helpers and a building's general KPIs the post-processing computes with, which
 //! `tests/test_rust_kpi_helpers.py` and `tests/rust_twins/test_general_kpis.py` check against numpy, pandas and Python
@@ -10,7 +11,11 @@
 //! pass writes the precomputed gathered slots with `PyList` set-item and reads the output slots back as `f64`. The
 //! GIL is held for the whole run, and a Python exception travels back through the loop as the same `PyErr`.
 
-use hisim_engine::{parse_plan, CallbackComponent, Loop as EngineLoop, LoopError, LoopHooks, Progress, Step};
+use hisim_config::sizing_bridge::{failure_json, sized_system_json};
+use hisim_config::RunPaths;
+use hisim_engine::{
+    parse_plan, CallbackComponent, Loop as EngineLoop, LoopError, LoopHooks, Progress, Step, TwinRegistry,
+};
 use hisim_postprocessing::cost_and_emission_computation::opex_and_capex_cost_calculation::{
     capex_calculation as rust_capex_calculation, opex_calculation as rust_opex_calculation, CostTable, TableInputs,
 };
@@ -265,6 +270,20 @@ fn native_twins() -> Vec<&'static str> {
     hisim_engine::native_twins()
 }
 
+/// `sized_system(configured_json, sources_json)`: size a configured energy system with the plain-Rust kernel.
+///
+/// The answer is `{"entries": [{"name", "config"}, ...], "lookups": [...], "failure": null}`, or an empty
+/// entries list and `"<class>: <message>"` where Python's kernel would have failed.
+#[pyfunction]
+fn sized_system(configured_json: &str, sources_json: &str) -> String {
+    let paths = match RunPaths::discover() {
+        Ok(paths) => paths,
+        Err(error) => return failure_json(&error),
+    };
+    let registry = TwinRegistry::standard();
+    sized_system_json(configured_json, sources_json, &paths, &registry)
+}
+
 /// `hisim_executor::plan_of_record`: the loop plan of a realized record with every component native, as JSON text.
 ///
 /// `cache_directories` and `inputs_directory` are the machine's (`simulation_parameters_of`); `declarations_json` maps
@@ -499,6 +518,7 @@ fn cost_kpi_entries(
 #[pymodule]
 fn hisim_rust_engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_twins, module)?)?;
+    module.add_function(wrap_pyfunction!(sized_system, module)?)?;
     module.add_function(wrap_pyfunction!(plan_of_record, module)?)?;
     module.add_function(wrap_pyfunction!(run_plan, module)?)?;
     module.add_function(wrap_pyfunction!(column_reductions, module)?)?;

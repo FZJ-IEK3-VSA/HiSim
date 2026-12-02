@@ -24,6 +24,7 @@ use hisim_component::{
     Component, Controller, Declaration, ExplicitStateController, Fields, Handover, Kind, Outputs, Refusal,
     SimulationParameters, StateValue, Step, WireEnum,
 };
+use hisim_config::{FactValues, RunPaths, SizingContext};
 use hisim_postprocessing::{CapexCostDataClass, ComponentKpis, ComponentRun, KpiEntry, OpexCostDataClass};
 use serde_json::Value;
 
@@ -127,6 +128,26 @@ pub struct HeatDistributionControllerConfig {
 }
 
 impl HeatDistributionControllerConfig {
+    /// `HeatDistributionControllerConfig.sizing_facts`: the emitter circuit's mass flow, emitter and cooling flag.
+    ///
+    /// Reuses [`HeatDistributionControllerInformation`], the same derivation the component's step uses.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal for a missing or mistyped field, or a `ZeroDivisionError` for an emitter whose
+    /// design lift is zero.
+    pub fn sizing_facts(fields: &Fields, _ctx: &SizingContext, _paths: &RunPaths) -> Result<FactValues, Refusal> {
+        let config = Self::from_fields(fields)?;
+        let information = HeatDistributionControllerInformation::new(&config)?;
+        Ok(vec![
+            (
+                String::from("water_mass_flow_rate_in_kg_per_second"),
+                Value::from(information.water_mass_flow_rate_in_kg_per_second),
+            ),
+            (String::from("heat_distribution_system_type"), Value::String(String::from(config.heating_system.value()))),
+            (String::from("heat_distribution_cooling_enabled"), Value::Bool(config.cooling_enabled)),
+        ])
+    }
+
     /// Read the realized configuration in the dataclass's field order, each field as the type it declares.
     ///
     /// # Errors
@@ -402,5 +423,35 @@ impl Component for HeatDistributionControllerTwin {
 
     fn set_state(&mut self, path: &str, value: &StateValue) -> Result<(), Refusal> {
         self.lifecycle.set_state(path, value)
+    }
+}
+
+#[cfg(test)]
+mod sizing_tests {
+    use super::*;
+    use crate::heating_curve::{EmitterDesign, HeatDistributionSystemType};
+
+    /// The mass-flow fact is the same derivation the component's step uses, and the other two are the author's choices.
+    #[test]
+    fn sizing_facts_reuse_the_circuit_s_mass_flow_and_carry_the_author_s_choices() {
+        let fields: Fields = serde_json::from_value(serde_json::json!({
+            "heating_system": "FLOORHEATING",
+            "heating_load_of_building_in_watt": 7000.0,
+            "cooling_enabled": false,
+        }))
+        .expect("a configuration");
+        let facts = HeatDistributionControllerConfig::sizing_facts(
+            &fields,
+            &SizingContext::default(),
+            &RunPaths::new("/inputs", "/results", "/inputs/cache", "/work"),
+        )
+        .expect("three facts");
+        let design = EmitterDesign::for_type(HeatDistributionSystemType::Floorheating);
+        let expected =
+            HeatDistributionControllerInformation::water_mass_flow_rate_for(7000.0, &design).expect("a flow");
+        assert_eq!(facts[0].0, "water_mass_flow_rate_in_kg_per_second");
+        assert_eq!(facts[0].1.as_f64(), Some(expected));
+        assert_eq!(facts[1].1, Value::String(String::from("FLOORHEATING")));
+        assert_eq!(facts[2].1, Value::Bool(false));
     }
 }

@@ -9,6 +9,7 @@ license = "BSD-3-Clause"
 name = "hisim_building"
 
 [dependencies]
+hisim-config = { path = "../../config" }
 hisim-component = { path = "../../component" }
 hisim-postprocessing = { path = "../../postprocessing" }
 hisim-cache = { path = "../../caching" }

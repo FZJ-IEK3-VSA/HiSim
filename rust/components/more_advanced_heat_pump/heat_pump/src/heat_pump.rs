@@ -15,9 +15,10 @@ use std::collections::HashMap;
 
 use hisim_component::numbers::{py_float_repr, py_floor, py_max, py_min, py_round};
 use hisim_component::{
-    Component, Declaration, Fields, Handover, InputPort, Memento, Outputs, PythonNumber, Refusal, SimulationParameters,
-    StateRecord, StateValue, Step,
+    concrete_f64, Component, Declaration, Fields, Handover, InputPort, Memento, Outputs, PythonNumber, Refusal,
+    SimulationParameters, StateRecord, StateValue, Step,
 };
+use hisim_config::{FactValues, RunPaths, SizingContext};
 use hisim_hydronics::engine as hydronics;
 use serde_json::Value;
 
@@ -550,7 +551,14 @@ pub(crate) fn construct(config: &Config, component_name: &str) -> Result<Constru
 /// # Errors
 /// A `ValueError` refusal for a non-finite power or one below 1 W.
 fn refuse_an_impossible_thermal_power(config: &Config, component_name: &str) -> Result<f64, Refusal> {
-    let power = config.set_thermal_output_power_in_watt;
+    refuse_impossible_power_value(config.set_thermal_output_power_in_watt, component_name)
+}
+
+/// The set power's finite-and-at-least-1-W rule, shared by the component and its sizing contribution.
+///
+/// # Errors
+/// A `ValueError` refusal for a non-finite power or one below 1 W.
+pub fn refuse_impossible_power_value(power: f64, component_name: &str) -> Result<f64, Refusal> {
     if !power.is_finite() || power < MINIMAL_SET_THERMAL_OUTPUT_POWER_IN_WATT {
         return Err(Refusal::value_error(format!(
             "{component_name}: the heat pump's set_thermal_output_power_in_watt must be a finite power of at \
@@ -561,6 +569,24 @@ fn refuse_an_impossible_thermal_power(config: &Config, component_name: &str) -> 
         )));
     }
     Ok(power)
+}
+
+/// `MoreAdvancedHeatPumpHPLibConfig`: the heat pump's sizing contribution to the components around it.
+pub struct MoreAdvancedHeatPumpHPLibConfig;
+
+impl MoreAdvancedHeatPumpHPLibConfig {
+    /// `sizing_facts`: the resolved thermal output power under the generator family's shared fact name.
+    ///
+    /// # Errors
+    /// A `ValueError` for a missing identity or an impossible power, or a `ConfigSizingError` for an unresolved
+    /// `AUTO` field.
+    pub fn sizing_facts(fields: &Fields, _ctx: &SizingContext, _paths: &RunPaths) -> Result<FactValues, Refusal> {
+        let identity = fields.fields("component_id")?;
+        let name = identity.str("name")?;
+        let power = concrete_f64(fields, "set_thermal_output_power_in_watt")?;
+        let power = refuse_impossible_power_value(power, name)?;
+        Ok(vec![(String::from("maximal_thermal_power_in_watt"), Value::from(power))])
+    }
 }
 
 /// Python's `int(float)`: truncate toward zero, refusing the non-finite values Python cannot convert.
@@ -1569,3 +1595,44 @@ fn validated_ratio(value: f64, name: &str) -> Result<f64, Refusal> {
 #[cfg(test)]
 #[path = "../tests/unit/heat_pump.rs"]
 mod tests;
+
+#[cfg(test)]
+mod sizing_tests {
+    use super::*;
+
+    /// The contribution reports the resolved power under the generator family's shared fact name.
+    #[test]
+    fn the_sizing_fact_is_the_concrete_thermal_output_power() {
+        let fields: Fields = serde_json::from_value(serde_json::json!({
+            "component_id": {"name": "HeatPump"},
+            "set_thermal_output_power_in_watt": 2.0,
+        }))
+        .expect("a configuration");
+        let facts = MoreAdvancedHeatPumpHPLibConfig::sizing_facts(
+            &fields,
+            &SizingContext::default(),
+            &RunPaths::new("/inputs", "/results", "/inputs/cache", "/work"),
+        )
+        .expect("a fact");
+        assert_eq!(facts[0].0, "maximal_thermal_power_in_watt");
+        assert_eq!(facts[0].1, Value::from(2.0));
+    }
+
+    /// A power below the smallest whole watt hplib accepts is refused before a buffer can be sized from it.
+    #[test]
+    fn an_impossible_power_is_refused_before_it_becomes_a_fact() {
+        let fields: Fields = serde_json::from_value(serde_json::json!({
+            "component_id": {"name": "HeatPump"},
+            "set_thermal_output_power_in_watt": 0.5,
+        }))
+        .expect("a configuration");
+        let refusal = MoreAdvancedHeatPumpHPLibConfig::sizing_facts(
+            &fields,
+            &SizingContext::default(),
+            &RunPaths::new("/inputs", "/results", "/inputs/cache", "/work"),
+        )
+        .expect_err("a tiny power");
+        assert_eq!(refusal.class_name, "ValueError");
+        assert!(refusal.message.contains("HeatPump"), "{}", refusal.message);
+    }
+}

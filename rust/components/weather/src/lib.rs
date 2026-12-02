@@ -15,6 +15,7 @@
 //!   `i_simulate`, `i_save_state` and `i_restore_state`;
 //! - [`calculation`]: `hisim/components/weather/calculation.py`, `WeatherDataSourceEnum`,
 //!   `WeatherSourceFiles`, `StationHeader`, `get_coordinates` and `WeatherSeriesInputs`;
+//! - [`config`]: `hisim/components/weather/config.py`, `WeatherConfig.identity` and its sizing contributions;
 //! - [`caching`]: `hisim/caching/keys.py`, `client.py` and `local.py`, the key, the entry's name
 //!   and its metadata check, over [`hisim_cache`]'s canonical JSON, key and CSV readers;
 //! - [`ports`]: the twelve outputs `Weather.__init__` declares, bound by name once;
@@ -27,6 +28,7 @@
 
 pub mod caching;
 pub mod calculation;
+pub mod config;
 pub mod declaration;
 pub mod ports;
 pub mod weather;

@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use hisim_battery::BatteryTwin;
 use hisim_building::BuildingTwin;
 use hisim_component::{Component, Declaration, Fields, Handover, Outputs, Refusal, SimulationParameters, Step};
+use hisim_config::{ClassCode, Contribution, FunctionLaw};
 use hisim_dhw_storage::DhwStorageTwin;
 use hisim_electricity_meter::ElectricityMeterTwin;
 use hisim_ems::EmsTwin;
@@ -242,6 +243,68 @@ impl Default for TwinRegistry {
     fn default() -> Self {
         Self::standard()
     }
+}
+
+impl ClassCode for TwinRegistry {
+    /// One field's function law, by the manifest's field and dotted Python name.
+    fn function_law(&self, config_class: &str, field: &str, function_name: &str) -> Result<FunctionLaw, Refusal> {
+        match (field, function_name) {
+            (
+                "technical_room_location",
+                "hisim.components.building.config._technical_room_location_of_the_tabula_row",
+            ) => Ok(hisim_building::config::_technical_room_location_of_the_tabula_row),
+            ("power_in_watt", "hisim.components.generic_pv_system.config._rooftop_power_in_watt") => {
+                Ok(hisim_pv_system::config::_rooftop_power_in_watt)
+            }
+            (
+                "set_heating_threshold_outside_temperature_in_celsius",
+                "hisim.components.heating_curve.HeatingCurveControllerConfig.<lambda>",
+            ) => Ok(hisim_heating_curve::config::heating_threshold_law),
+            (
+                "volume_heating_water_storage_in_liter",
+                "hisim.components.simple_water_storage._buffer_volume_in_liter",
+            ) => Ok(hisim_hot_water_storage::simple_water_storage::_buffer_volume_in_liter),
+            _ => Err(not_ported("function law", function_name, config_class)),
+        }
+    }
+
+    /// One contribution, by its position in `SIZING_CONTRIBUTIONS` and its dotted Python name.
+    fn contribution(&self, config_class: &str, position: usize, function_name: &str) -> Result<Contribution, Refusal> {
+        match (position, function_name) {
+            (0, "hisim.components.building.config.BuildingConfig.sizing_facts") => {
+                Ok(hisim_building::config::BuildingConfig::sizing_facts)
+            }
+            (0, "hisim.components.weather.config.WeatherConfig.identity_facts") => {
+                Ok(hisim_weather::config::WeatherConfig::identity_facts)
+            }
+            (1, "hisim.components.weather.config.WeatherConfig.design_temperature_facts") => {
+                Ok(hisim_weather::config::WeatherConfig::design_temperature_facts)
+            }
+            (
+                0,
+                "hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.identity_facts",
+            ) => Ok(hisim_utsp_connector::loadprofilegenerator_utsp_connector::UtspLpgConnectorConfig::identity_facts),
+            (0, "hisim.components.generic_pv_system.config.PVSystemConfig.<lambda>") => {
+                Ok(hisim_pv_system::config::PVSystemConfig::peak_power_contribution)
+            }
+            (
+                0,
+                "hisim.components.heat_distribution_system.HeatDistributionControllerConfig.sizing_facts",
+            ) => Ok(
+                hisim_heat_distribution_controller::heat_distribution_system::HeatDistributionControllerConfig::sizing_facts,
+            ),
+            (
+                0,
+                "hisim.components.more_advanced_heat_pump.heat_pump.MoreAdvancedHeatPumpHPLibConfig.sizing_facts",
+            ) => Ok(hisim_heat_pump::heat_pump::MoreAdvancedHeatPumpHPLibConfig::sizing_facts),
+            _ => Err(not_ported("contribution", function_name, config_class)),
+        }
+    }
+}
+
+/// The refusal of a class whose sizing code a system needs but the Rust twins do not carry yet.
+fn not_ported(what: &str, name: &str, config_class: &str) -> Refusal {
+    Refusal::new("NotImplementedError", format!("the sizing {what} {name} of {config_class} is not ported to Rust."))
 }
 
 /// Build a twin of type `T` from its hand-over, erased behind [`TwinObject`].

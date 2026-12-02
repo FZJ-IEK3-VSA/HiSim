@@ -9,6 +9,7 @@ license = "BSD-3-Clause"
 name = "hisim_hot_water_storage"
 
 [dependencies]
+hisim-config = { path = "../../../config" }
 hisim-component = { path = "../../../component" }
 hisim-postprocessing = { path = "../../../postprocessing" }
 hisim-hydronics = { path = "../../../hydronics" }

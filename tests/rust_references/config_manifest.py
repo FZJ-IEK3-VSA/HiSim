@@ -18,8 +18,8 @@ Each field also carries the kinds its annotation admits (``admits``, and ``items
 as a complete block writes it (``has_default``, ``default``), and each class its presets in declaration order
 (``presets``), each as the block a record writes for it, an inline law as its tree (:func:`law_tree`): a run without
 Python configures an authored file from them (bead 4fhq.36.2). For sizing (beads 4fhq.36.3, .36.4) each class carries
-its sized fields' laws, its optional sized fields and its fact contributions (:func:`sizing_entries`); a function law
-and a contribution are code and appear by name.
+its sized fields' laws, its optional sized fields, the groups it sizes together and its fact contributions
+(:func:`sizing_entries`); a function law and a contribution are code and appear by name.
 
 It depends on the source alone, so it is committed (``rust/energy_system/config_manifest.json``) and a test keeps it
 current; regenerate it with ``python -m tests.rust_references.config_manifest > rust/energy_system/config_manifest.json``.
@@ -40,7 +40,7 @@ from hisim.component import Component
 from hisim.config import laws
 from hisim.config.contributions import FactContribution
 from hisim.config.presets import presets_of
-from hisim.config.sizing import AUTO, optional_sized_fields, sizable_fields
+from hisim.config.sizing import AUTO, SizedTogether, optional_sized_fields, sizable_fields
 from hisim.energy_system.codec import ConfigValueCodec
 from hisim.energy_system.configure import EntryConfigurator
 from hisim.energy_system.path_resolver import PathFieldCodec, PathResolver
@@ -161,11 +161,13 @@ def declared_law(law: laws.SizingLaw) -> Dict[str, Any]:
 
 
 def sizing_entries(config_class: type) -> Dict[str, Any]:
-    """What sizing knows of a configuration class: every sized field's law, the optional ones, and the facts it
-    contributes, each contribution with its facts, the fields it reads and its function's dotted name (code, which a
-    reader implements under the class and the contribution's position)."""
+    """What sizing knows of a configuration class: every sized field's law, the optional ones, the groups it sizes
+    together (``SIZED_TOGETHER`` as written, which the kernel checks itself), and the facts it contributes, each
+    contribution with its facts, the fields it reads and its function's dotted name (code, which a reader implements
+    under the class and the contribution's position)."""
     contributions = getattr(config_class, FactContribution.CLASS_ATTRIBUTE, ())
     return {
+        "sized_together": [list(group) for group in getattr(config_class, SizedTogether.CLASS_ATTRIBUTE, ())],
         "sized_fields": [{"name": name, "law": declared_law(law)} for name, law in sizable_fields(config_class).items()],
         "optional_sized_fields": sorted(optional_sized_fields(config_class)),
         "contributions": [

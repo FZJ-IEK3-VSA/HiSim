@@ -7,6 +7,10 @@
 
 use hisim_component::loadtypes::InstallationLocation;
 use hisim_component::{py_str_repr, Fields, Refusal};
+use hisim_config::{FactValues, OwnFieldsView, RunPaths, SizingContext};
+use serde_json::Value;
+
+use crate::information::{BuildingInformation, HousingTable};
 
 /// The realized configuration of `Building`.
 #[derive(Debug, Clone, PartialEq)]
@@ -107,6 +111,37 @@ impl BuildingConfig {
         Ok(config)
     }
 
+    /// `BuildingConfig.sizing_facts`: the seven facts the building contributes to its siblings.
+    ///
+    /// Reuses [`BuildingInformation`] over the TABULA table, as `SizingContext.for_building` does in Python. The
+    /// resolved design temperature is already a field of the configuration, so the same demand comes out here.
+    ///
+    /// # Errors
+    /// A refusal of the realized configuration or of the shipped TABULA table.
+    pub fn sizing_facts(fields: &Fields, _ctx: &SizingContext, paths: &RunPaths) -> Result<FactValues, Refusal> {
+        let config = Self::from_fields(fields)?;
+        let table = HousingTable::read(paths.inputs_directory())?;
+        let information = BuildingInformation::from_config_with_table(&config, &table)?;
+        Ok(vec![
+            (String::from("heating_load_in_watt"), Value::from(information.max_thermal_building_demand_in_watt)),
+            (String::from("number_of_apartments"), Value::from(information.number_of_apartments)),
+            (
+                String::from("conditioned_floor_area_in_m2"),
+                Value::from(information.scaled_conditioned_floor_area_in_m2),
+            ),
+            (String::from("roof_area_in_m2"), Value::from(information.roof_area_in_m2)),
+            (
+                String::from("set_heating_temperature_in_celsius"),
+                Value::from(config.set_heating_temperature_in_celsius),
+            ),
+            (
+                String::from("set_cooling_temperature_in_celsius"),
+                Value::from(config.set_cooling_temperature_in_celsius),
+            ),
+            (String::from("technical_room_location"), fields.value("technical_room_location")?.clone()),
+        ])
+    }
+
     /// `getattr(self.buildingconfig, name)` of one of the ten envelope fields Python's element descriptors name.
     ///
     /// # Errors
@@ -127,4 +162,35 @@ impl BuildingConfig {
         };
         Ok(value)
     }
+}
+
+/// `_technical_room_location_of_the_tabula_row`: the cellar code of `Self("building_code")` decides the room.
+///
+/// # Errors
+/// A `ConfigSizingError` when no own-fields view was supplied, a `ValueError` for an unknown building or cellar
+/// code, or a refusal of the shipped TABULA table.
+pub fn _technical_room_location_of_the_tabula_row(
+    _ctx: &SizingContext,
+    own: Option<&dyn OwnFieldsView>,
+    paths: &RunPaths,
+) -> Result<Value, Refusal> {
+    let building_code = own_str(own, "building_code")?;
+    let table = HousingTable::read(paths.inputs_directory())?;
+    let cellar_code = BuildingInformation::cellar_code_of(&table, building_code)?;
+    let location = BuildingInformation::technical_room_location_of_cellar_code(&cellar_code)?;
+    Ok(Value::String(location.value().to_string()))
+}
+
+/// The string a function law reads from a sibling field of the configuration under resolution.
+fn own_str<'a>(own: Option<&'a dyn OwnFieldsView>, field_name: &str) -> Result<&'a str, Refusal> {
+    let view = own.ok_or_else(|| {
+        Refusal::new(
+            "ConfigSizingError",
+            format!("the law reads the sibling field '{field_name}', which is only available while a config is being resolved; use resolve_config."),
+        )
+    })?;
+    let value = view.value_of(field_name)?;
+    value.as_str().ok_or_else(|| {
+        Refusal::new("TypeError", format!("the sibling field '{field_name}' is not a string, got {value}."))
+    })
 }

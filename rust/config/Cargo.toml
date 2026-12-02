@@ -1,0 +1,19 @@
+[package]
+name = "hisim-config"
+version = "0.1.0"
+edition = "2021"
+description = "HiSim's declarative sizing kernel in plain Rust: laws, facts, fixed-point binding and the resolution report"
+license = "BSD-3-Clause"
+
+[lib]
+name = "hisim_config"
+
+[dependencies]
+hisim-component = { path = "../component" }
+# The record reader's manifest enum map and the ${var} path resolver, used between the written and hand-over forms.
+hisim-wiring = { path = "../energy_system" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
+
+[lints]
+workspace = true

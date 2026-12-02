@@ -99,6 +99,27 @@ def same_number(got: str, expected: str) -> bool:
     return math.isclose(got_value, expected_value, rel_tol=REL_TOL, abs_tol=ABS_TOL)
 
 
+def assert_same_all_kpis(text: str, expected_text: str, place: str) -> None:
+    """Two ``all_kpis.json`` texts are the same file: everything but the numbers byte for byte, every number within the
+    tolerance, and a number that is the same float written the same."""
+    got_skeleton, got_numbers = split(text)
+    expected_skeleton, expected_numbers = split(expected_text)
+    if got_skeleton != expected_skeleton:
+        got_lines, expected_lines = got_skeleton.splitlines(), expected_skeleton.splitlines()
+        first = next(
+            (index for index, pair in enumerate(zip(got_lines, expected_lines)) if pair[0] != pair[1]),
+            min(len(got_lines), len(expected_lines)),
+        )
+        got_line = got_lines[first] if first < len(got_lines) else "<end>"
+        expected_line = expected_lines[first] if first < len(expected_lines) else "<end>"
+        pytest.fail(f"{place}, line {first + 1}: {got_line!r} != {expected_line!r}")
+    for index, (got, expected) in enumerate(zip(got_numbers, expected_numbers)):
+        where = f"{place}, {line_of(expected_skeleton, index)}"
+        assert same_number(got, expected), f"{where}: {got} != {expected}"
+        if float(got) == float(expected) or (math.isnan(float(got)) and math.isnan(float(expected))):
+            assert got == expected, f"{where}: the same number written {got} instead of {expected}"
+
+
 @pytest.mark.parametrize("setup,window", cases())
 def test_the_rust_all_kpis_json_is_python_s(setup: str, window: str) -> None:
     """The file's text equals Python's but for numbers within the tolerance."""
@@ -115,19 +136,4 @@ def test_the_rust_all_kpis_json_is_python_s(setup: str, window: str) -> None:
         run.opex_inputs_json,
         run.capex_inputs_json,
     )
-    got_skeleton, got_numbers = split(text)
-    expected_skeleton, expected_numbers = split(run.all_kpis_text)
-    if got_skeleton != expected_skeleton:
-        got_lines, expected_lines = got_skeleton.splitlines(), expected_skeleton.splitlines()
-        first = next(
-            (index for index, pair in enumerate(zip(got_lines, expected_lines)) if pair[0] != pair[1]),
-            min(len(got_lines), len(expected_lines)),
-        )
-        got_line = got_lines[first] if first < len(got_lines) else "<end>"
-        expected_line = expected_lines[first] if first < len(expected_lines) else "<end>"
-        pytest.fail(f"{setup} ({window}), line {first + 1}: {got_line!r} != {expected_line!r}")
-    for index, (got, expected) in enumerate(zip(got_numbers, expected_numbers)):
-        place = f"{setup} ({window}), {line_of(expected_skeleton, index)}"
-        assert same_number(got, expected), f"{place}: {got} != {expected}"
-        if float(got) == float(expected) or (math.isnan(float(got)) and math.isnan(float(expected))):
-            assert got == expected, f"{place}: the same number written {got} instead of {expected}"
+    assert_same_all_kpis(text, run.all_kpis_text, f"{setup} ({window})")

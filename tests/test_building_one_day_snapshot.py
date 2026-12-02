@@ -307,6 +307,9 @@ class OneDaySnapshot:
     #: the cooling setpoint of the (larger, therefore cooler) building.
     SCALED_VARIANT_INITIAL_INTERNAL_TEMPERATURE_IN_CELSIUS: float = 19.0
     SCALED_VARIANT_SET_COOLING_TEMPERATURE_IN_CELSIUS: float = 20.0
+    #: Heating set temperature of the scaled variant, half a kelvin below its cooling set temperature: a building
+    #: refuses heating at or above cooling, and the default 20 °C would equal the lowered cooling set temperature.
+    SCALED_VARIANT_SET_HEATING_TEMPERATURE_IN_CELSIUS: float = 19.5
     #: Name given to the synthetic source outputs feeding the component's inputs.
     SYNTHETIC_SOURCE_NAME: str = "SyntheticInputs"
     #: What this harness publishes instead of a weather series digest. It identifies the synthetic
@@ -330,8 +333,8 @@ class OneDaySnapshot:
         The default variant is the factory default single-family home, which is what every
         household system setup uses. The scaled variant enlarges the absolute conditioned
         floor area -- reaching the scaling branches of the area and conductance derivation.
-        It additionally enables window opening and lowers the initial and cooling set
-        temperatures, because the branches guarded by them (the indoor-air override on an
+        It additionally enables window opening and lowers the initial, heating and cooling set
+        temperatures (heating stays below cooling, as a building requires), because the branches guarded by them (the indoor-air override on an
         open window, and the cooling side of the theoretical thermal demand) are unreachable
         at the default setpoints on any synthetic winter day: the default building simply
         never gets to 25 degrees. Lowering the setpoints buys both branches without adding a
@@ -351,6 +354,7 @@ class OneDaySnapshot:
                 enable_opening_windows=True,
                 initial_internal_temperature_in_celsius=cls.SCALED_VARIANT_INITIAL_INTERNAL_TEMPERATURE_IN_CELSIUS,
                 set_cooling_temperature_in_celsius=cls.SCALED_VARIANT_SET_COOLING_TEMPERATURE_IN_CELSIUS,
+                set_heating_temperature_in_celsius=cls.SCALED_VARIANT_SET_HEATING_TEMPERATURE_IN_CELSIUS,
             )
         # The technical room's location follows from the TABULA row; resolving sizes it, the only field left AUTO.
         return config.resolve(SizingContext())

@@ -66,6 +66,29 @@ impl PathResolver {
         Ok(normpath(&expanded))
     }
 
+    /// `PathResolver.symbolize`: turn an absolute path below a registered root into a `${var}` reference.
+    ///
+    /// A path that already carries a reference or is relative is returned unchanged; the longest matching root wins,
+    /// ties are broken by the variable's name. Symbolization is total and never raises, unlike [`Self::resolve`].
+    /// An authored file's paths are already portable, so this is the identity for every field it writes.
+    pub fn symbolize(&self, path: &str) -> String {
+        if self.references.is_match(path) || !path.starts_with('/') {
+            return path.to_string();
+        }
+        let candidate = normpath(path);
+        let mut roots: Vec<(&String, &String)> = self.roots.iter().collect();
+        roots.sort_by(|left, right| right.1.len().cmp(&left.1.len()).then_with(|| left.0.cmp(right.0)));
+        for (name, root) in roots {
+            if candidate == *root {
+                return format!("${{{name}}}");
+            }
+            if let Some(relative) = candidate.strip_prefix(&format!("{root}/")) {
+                return format!("${{{name}}}/{relative}");
+            }
+        }
+        path.to_string()
+    }
+
     /// One registered root, or the catalogue refusal that lists every variable the run registered.
     fn root<'a>(&'a self, name: &str, stored_path: &str) -> Result<&'a str, Refusal> {
         if let Some(root) = self.roots.get(name) {
@@ -93,6 +116,14 @@ pub fn resolve_path_field(value: &YamlValue, location: &str, resolver: &PathReso
     match value {
         YamlValue::String(path) if !path.is_empty() => Ok(Value::String(resolver.resolve(path)?)),
         _ => value.to_json(location),
+    }
+}
+
+/// `PathFieldCodec.symbolize`: a non-empty string path field as the portable spelling a record writes.
+pub fn symbolize_path_field(value: &Value, resolver: &PathResolver) -> Value {
+    match value {
+        Value::String(path) if !path.is_empty() => Value::String(resolver.symbolize(path)),
+        _ => value.clone(),
     }
 }
 
@@ -158,6 +189,20 @@ mod tests {
         assert!(error.message.starts_with("EF-04 at ${nowhere}/weather:"), "{}", error.message);
         assert!(error.message.contains("Valid path variables: inputs."), "{}", error.message);
         assert!(error.message.contains("Register the variable"), "{}", error.message);
+    }
+
+    /// A portable reference is already the record writer's spelling; a concrete path below a root gains one.
+    #[test]
+    fn symbolize_leaves_references_and_replaces_a_registered_root() {
+        let resolver = PathResolver::parse(r#"{"inputs": "/data/inputs"}"#).expect("roots");
+        assert_eq!(resolver.symbolize("${inputs}/weather/aachen"), "${inputs}/weather/aachen");
+        assert_eq!(resolver.symbolize("/data/inputs/weather/aachen"), "${inputs}/weather/aachen");
+        assert_eq!(resolver.symbolize("/elsewhere/aachen"), "/elsewhere/aachen");
+        assert_eq!(resolver.symbolize("relative/aachen"), "relative/aachen");
+        assert_eq!(
+            symbolize_path_field(&Value::String(String::from("/data/inputs")), &resolver),
+            Value::String(String::from("${inputs}"))
+        );
     }
 
     /// A path field that is null or a number is not a string to resolve and stays that kind in JSON.

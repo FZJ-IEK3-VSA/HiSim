@@ -13,11 +13,13 @@ without a preset, since a realized record writes every field and so names classe
 the class's order, each with the enum its value is a member of (member name to value) and whether it is a path, and
 the spellings a file may write under ``class`` for it (:func:`spellings_of`).
 
-Each field also carries its default as a complete block writes it (``has_default``, ``default``), and each class its
-presets in declaration order (``presets``), each as the block a record writes for it, an inline law as its tree
-(:func:`law_tree`): a run without Python configures an authored file from them (bead 4fhq.36.2). For sizing (beads
-4fhq.36.3, .36.4) each class carries its sized fields' laws, its optional sized fields and its fact contributions
-(:func:`sizing_entries`); a function law and a contribution are code and appear by name.
+Each field also carries the kinds its annotation admits (``admits``, and ``items`` for a list's items: ``bool``,
+``int``, ``float``, ``str`` or ``other``), from which the codec widens a written integer to a float, and its default
+as a complete block writes it (``has_default``, ``default``), and each class its presets in declaration order
+(``presets``), each as the block a record writes for it, an inline law as its tree (:func:`law_tree`): a run without
+Python configures an authored file from them (bead 4fhq.36.2). For sizing (beads 4fhq.36.3, .36.4) each class carries
+its sized fields' laws, its optional sized fields and its fact contributions (:func:`sizing_entries`); a function law
+and a contribution are code and appear by name.
 
 It depends on the source alone, so it is committed (``rust/energy_system/config_manifest.json``) and a test keeps it
 current; regenerate it with ``python -m tests.rust_references.config_manifest > rust/energy_system/config_manifest.json``.
@@ -32,7 +34,7 @@ import importlib
 import inspect
 import json
 import pkgutil
-from typing import Any, Callable, Dict, List, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from hisim.component import Component
 from hisim.config import laws
@@ -71,9 +73,33 @@ def written_default(config_class: type, field: Any) -> Dict[str, Any]:
     return {"has_default": True, "default": block[field.name]}
 
 
+#: The kinds a field's annotation admits that the codec tells apart; anything else (an enum, a dataclass, a list, a
+#: mapping) is ``other``.
+SCALAR_KINDS = {bool: "bool", int: "int", float: "float", str: "str"}
+
+
+def admitted_kinds(annotation: Any) -> Optional[List[str]]:
+    """The kinds :meth:`ConfigValueCodec._candidate_types` flattens an annotation into, by name, or ``None`` for a field
+    whose annotation the codec could not resolve (it then converts nothing)."""
+    if annotation is None:
+        return None
+    # pylint: disable-next=protected-access  # the codec's own flattening, stated once
+    return [SCALAR_KINDS.get(candidate, "other") for candidate in ConfigValueCodec._candidate_types(annotation)]
+
+
+def annotation_entries(codec: ConfigValueCodec, field_name: str) -> Dict[str, Any]:
+    """What the codec reads off a field's annotation to widen an integer: the kinds the field admits (``admits``: an
+    integer becomes a float where ``float`` is admitted and ``int`` is not) and, for a field that admits a list, the
+    kinds its items admit (``items``, likewise for each item; ``None`` where no list is admitted)."""
+    annotation = codec.hints.get(field_name)
+    # pylint: disable-next=protected-access  # the codec's own reading of a list's item type, stated once
+    item = None if annotation is None else ConfigValueCodec._list_item_annotation(annotation)
+    return {"admits": admitted_kinds(annotation), "items": admitted_kinds(item)}
+
+
 def field_entries(config_class: type) -> List[Dict[str, Any]]:
-    """Every field of a configuration class in its order: its name, its enum's members by name, whether it is a path, and
-    its default as a block writes it."""
+    """Every field of a configuration class in its order: its name, its enum's members by name, whether it is a path,
+    the kinds its annotation admits, and its default as a block writes it."""
     codec = ConfigValueCodec(config_class)
     entries = []
     for field in dataclasses.fields(config_class):
@@ -83,6 +109,7 @@ def field_entries(config_class: type) -> List[Dict[str, Any]]:
                 "name": field.name,
                 "enum": None if enum_class is None else {member.name: member.value for member in enum_class},
                 "path": EntryConfigurator.is_path_field(field.name),
+                **annotation_entries(codec, field.name),
                 **written_default(config_class, field),
             }
         )

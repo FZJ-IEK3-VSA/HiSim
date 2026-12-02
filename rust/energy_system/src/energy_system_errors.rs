@@ -39,8 +39,18 @@ impl EnergySystemErrorId {
     pub const MALFORMED_BLOCK: Self = Self("EF-07");
     /// `INVALID_NAME`: a name that breaks the format's identifier rule.
     pub const INVALID_NAME: Self = Self("EF-08");
+    /// `METADATA_ON_A_PLAIN_RUN`: an authored file carries a generated record's metadata.
+    pub const METADATA_ON_A_PLAIN_RUN: Self = Self("EF-09");
     /// `CLASS_NOT_IMPORTABLE`: a `class` spelling that names no configurable component.
     pub const CLASS_NOT_IMPORTABLE: Self = Self("EF-10");
+    /// `NO_CONFIGURATION_SOURCE`: an entry states neither a preset, a constructor nor a `config` block.
+    pub const NO_CONFIGURATION_SOURCE: Self = Self("EF-12");
+    /// `UNKNOWN_PRESET`: an entry names a preset its configuration class does not declare.
+    pub const UNKNOWN_PRESET: Self = Self("EF-13");
+    /// `NESTED_GROUP`: a component entry carries a group's keys.
+    pub const NESTED_GROUP: Self = Self("EF-50");
+    /// `NOT_IN_V1`: a cut construct of the assembly design, refused by name.
+    pub const NOT_IN_V1: Self = Self("EF-73");
     /// `UNKNOWN_ENTRY_KEY`: a component entry carries a key the format does not have.
     pub const UNKNOWN_ENTRY_KEY: Self = Self("EF-18");
     /// `UNDECODABLE_VALUE`: a value no enum of the field admits.

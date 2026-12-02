@@ -29,8 +29,15 @@
 //! A run without Python starts from a realized record (spec §4.10): [`record`] reads it and its parameters into the
 //! components' realized configurations, with the config manifest of `tests/rust_references/config_manifest.py` (bead
 //! 4fhq.71). One module per Python module of the reading: [`document`] (the strict YAML reader), [`loader`] (the
-//! expanded file), [`entries`] (input items), [`classes`] (class bindings), [`codec`] (enum values), [`configure`]
-//! (identity and paths), [`path_resolver`] (`${var}` roots) and [`simulation_parameters`] (the run's parameters).
+//! expanded file), [`entries`] (component entries and input items), [`classes`] (class bindings), [`codec`] (enum
+//! values and overrides), [`configure`] (identity and paths), [`path_resolver`] (`${var}` roots) and
+//! [`simulation_parameters`] (the run's parameters).
+//!
+//! One step earlier, [`configured_system`] reads an *authored* file (bead 4fhq.36.2): an entry names a `preset` and
+//! overrides a few fields under `config`. The manifest holds each class's presets and field defaults in the written
+//! form a record uses, so [`presets`] (`hisim/config/presets.py`) applies the overrides, [`configure`] realizes the
+//! origins and [`record`] writes the block in the class's field order. The JSON of [`configured_system`] is what
+//! `resolve_sizing` was handed; sizing the `AUTO` fields is a later bead.
 //!
 //! The wiring rules of the setup rules judge the plan: [`setup_rules_wiring`] (`hisim/setup_rules/wiring.py`),
 //! [`setup_rules_assemblies`] (the three selection rules of `hisim/setup_rules/assemblies.py`),
@@ -50,6 +57,7 @@ pub mod component;
 pub mod component_wrapper;
 pub mod config_channels;
 pub mod configure;
+pub mod configured_system;
 pub mod constructed_system;
 pub mod difflib;
 pub mod dispatch_signals;
@@ -62,6 +70,7 @@ pub mod feed_resolution;
 pub mod loader;
 pub mod names;
 pub mod path_resolver;
+pub mod presets;
 pub mod record;
 pub mod reference_loop;
 pub mod setup_rules_assemblies;
@@ -74,6 +83,7 @@ pub mod wired_system;
 pub mod wiring;
 
 pub use component::{Kind, CONVERGENCE_THRESHOLD};
+pub use configured_system::configured_system_json;
 pub use constructed_system::ConstructedSystem;
 pub use energy_system_errors::{EnergySystemErrorId, WiringRefusal};
 pub use evaluation_order::EvaluationOrder;

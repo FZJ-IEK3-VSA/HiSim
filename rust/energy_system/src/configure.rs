@@ -1,21 +1,136 @@
-//! `hisim/energy_system/configure.py`: `EntryConfigurator._realize_origin` and `_expand_paths`.
+//! `hisim/energy_system/configure.py`: `EntryConfigurator.build` and `configure_energy_system`.
+//!
+//! An authored entry's configuration has an *origin* — the manifest's preset block, or the class's defaults read by
+//! `from_dict` when the entry's own complete `config` block is the origin — and then, only where a builder produced
+//! the origin, the entry's sparse overrides decoded by `ConfigValueCodec` and written by `replace_config`. Paths are
+//! expanded and symbolized back into their portable `${var}` spelling. The result is the written `config` block a
+//! record uses, which the realized-record reader already turns into a configuration.
 //!
 //! A complete `config` block is identity-free: `_realize_origin` injects `{"name": <the file's key>}` under
-//! `component_id`, then the class's deserializer gives every field its declared place. `_expand_paths` resolves the
-//! fields the manifest marks as paths. The result is `json.loads(config.to_json())`: the same object a whole
-//! component's hand-over carries. `ComponentID.key` joins building, unit and address, so with neither building nor
-//! unit the runtime name is the file's key. The record's `AUTO` check is `record.verify_rerun`'s re-run refusal.
+//! `component_id`, then the class's deserializer gives every field its declared place. The result of the record's
+//! reading is `json.loads(config.to_json())`: the same object a whole component's hand-over carries. `ComponentID.key`
+//! joins building, unit and address, so with neither building nor unit the runtime name is the file's key. The
+//! record's `AUTO` check is `record.verify_rerun`'s re-run refusal.
+
+use std::collections::BTreeMap;
 
 use hisim_component::Refusal;
+use serde::Serialize;
 use serde_json::{Map, Value};
 
-use crate::classes::ClassSpec;
+use crate::classes::{self, ClassSpec};
 use crate::codec::ConfigValueCodec;
 use crate::energy_system_errors::{
     refusal, EnergySystemErrorId, ENERGY_SYSTEM_CLASS_BINDING_ERROR, ENERGY_SYSTEM_RECORD_ERROR,
 };
-use crate::loader::ComponentEntry;
-use crate::path_resolver::PathResolver;
+use crate::loader::{ComponentEntry, EnergySystemFile};
+use crate::path_resolver::{symbolize_path_field, PathResolver};
+use crate::presets;
+use crate::record::WrittenBlock;
+
+/// `ConfigBase.component_id`: the identity field every configuration class declares.
+pub const IDENTITY_FIELD: &str = "component_id";
+
+/// `ConfiguredSystem`: one component's configuration as the sizing kernel was handed it, before sizing.
+#[derive(Debug, Clone, Serialize)]
+pub struct ConfiguredEntry {
+    /// The component's name, the entry's key in the file.
+    pub name: String,
+    /// The dotted path of the configuration class the manifest binds the entry to.
+    pub config_class: String,
+    /// The complete written `config` block, in the class's field order.
+    pub config: WrittenBlock,
+}
+
+/// `EntryConfigurator`: one entry's class binding, path registry and the three steps of its configuration.
+pub struct EntryConfigurator<'a> {
+    /// The entry as the reader read it.
+    entry: &'a ComponentEntry,
+    /// The entry's configuration class, its fields, defaults and presets from the manifest.
+    class: &'a ClassSpec,
+    /// The registry that expands and symbolizes the file's `${var}` references.
+    resolver: &'a PathResolver,
+}
+
+impl<'a> EntryConfigurator<'a> {
+    /// `EntryConfigurator.build`: the written configuration before the sizing kernel sees it.
+    ///
+    /// # Errors
+    /// An `EnergySystemClassBindingError: EF-13` for a preset the class does not declare, `EF-17` for a foreign
+    /// `config` key, `EF-1A` for an undecodable or missing value, or `EF-04` for an unregistered path variable.
+    pub fn build(&self) -> Result<ConfiguredEntry, Refusal> {
+        let mut values = self.realize_origin()?;
+        if !self.origin_is_the_entrys_own_block() {
+            values = self.apply_overrides(values)?;
+        }
+        self.expand_paths(&mut values);
+        let config = WrittenBlock::block(&self.class.fields, &values, &self.entry.name)?;
+        Ok(ConfiguredEntry { name: self.entry.name.clone(), config_class: self.class.config_class.clone(), config })
+    }
+
+    /// `_realize_origin`: the preset's written block, or the class's defaults read from the complete block.
+    fn realize_origin(&self) -> Result<BTreeMap<String, Value>, Refusal> {
+        let Some(preset) = &self.entry.preset else {
+            return ConfigValueCodec::from_dict(&self.entry.config, &self.class.fields, &self.entry.name);
+        };
+        self.class
+            .presets
+            .get(preset)
+            .cloned()
+            .ok_or_else(|| classes::unknown_preset(preset, &self.entry.name, self.class))
+    }
+
+    /// `origin_is_the_entrys_own_block`: an entry naming no builder is configured by its complete block alone.
+    fn origin_is_the_entrys_own_block(&self) -> bool {
+        self.entry.preset.is_none()
+    }
+
+    /// `_apply_overrides`: decode the sparse block and write it onto the origin in one `replace_config`.
+    fn apply_overrides(&self, values: BTreeMap<String, Value>) -> Result<BTreeMap<String, Value>, Refusal> {
+        let mut changes = BTreeMap::new();
+        for (key, written) in &self.entry.config {
+            let field = ConfigValueCodec::field(&self.class.fields, key, &self.entry.name)?;
+            let location = format!("components.{}.config.{key}", self.entry.name);
+            let decoded = ConfigValueCodec::decode(field, written, &location, &self.entry.name)?;
+            changes.insert(key.clone(), decoded);
+        }
+        Ok(presets::replace_config(values, changes))
+    }
+
+    /// `_expand_paths`: resolving a `${var}` path on this machine and symbolizing it back is the identity.
+    ///
+    /// `configured_system` is given no path roots, so a portable reference is already the spelling the record writer
+    /// emits; `PathResolver.symbolize` leaves it alone and turns a concrete path below a root into one.
+    fn expand_paths(&self, values: &mut BTreeMap<String, Value>) {
+        for field in &self.class.fields {
+            if !field.path {
+                continue;
+            }
+            if let Some(value) = values.get_mut(&field.name) {
+                *value = symbolize_path_field(value, self.resolver);
+            }
+        }
+    }
+}
+
+/// `configure_energy_system`: build every component's written configuration, in file order, before sizing.
+///
+/// # Errors
+/// A `ValueError` refusal if the bindings and the entries differ in number, or any entry's configuration refuses.
+pub fn configure_energy_system(
+    model: &EnergySystemFile,
+    bindings: &[&ClassSpec],
+    resolver: &PathResolver,
+) -> Result<Vec<ConfiguredEntry>, Refusal> {
+    if model.components.len() != bindings.len() {
+        return Err(Refusal::value_error("one class binding is needed for every component of the file."));
+    }
+    let mut configured = Vec::with_capacity(model.components.len());
+    for (entry, class) in model.components.iter().zip(bindings) {
+        configured.push(EntryConfigurator { entry, class, resolver }.build()?);
+    }
+    Ok(configured)
+}
 
 /// `ConfigBase.component_id`: the identity a complete block lacks, with the two optional parts absent.
 pub fn component_id(name: &str) -> Value {
@@ -31,7 +146,7 @@ pub fn runtime_name(name: &str) -> String {
     name.to_string()
 }
 
-/// `EntryConfigurator.build`: the configuration a component is handed, in its class's field order.
+/// `EntryConfigurator.build` of a realized record: the configuration a component is handed, in its class's order.
 ///
 /// # Errors
 /// An `EnergySystemClassBindingError: EF-17` or `EF-1A` refusal for a key that is no field, an enum name the field
@@ -41,7 +156,7 @@ pub fn realized_config(entry: &ComponentEntry, class: &ClassSpec, resolver: &Pat
     let mut written = Map::new();
     for field in &class.fields {
         let location = format!("components.{}.config.{}", entry.name, field.name);
-        let value = if field.name == "component_id" {
+        let value = if field.name == IDENTITY_FIELD {
             component_id(&entry.name)
         } else {
             let Some(value) = payload.get(&field.name) else {
@@ -102,6 +217,53 @@ mod tests {
     use super::*;
     use crate::classes::FieldSpec;
     use crate::document::YamlValue;
+    use serde_json::json;
+
+    /// A field of a synthetic manifest, with the parts the configurator reads.
+    fn field(name: &str, path: bool, has_default: bool, default: Value) -> FieldSpec {
+        FieldSpec {
+            name: String::from(name),
+            enum_members: None,
+            path,
+            admits: None,
+            items: None,
+            has_default,
+            default,
+        }
+    }
+
+    /// One entry of a synthetic authored file.
+    fn entry(name: &str, preset: Option<&str>, config: Vec<(String, YamlValue)>) -> ComponentEntry {
+        ComponentEntry {
+            name: String::from(name),
+            class_path: String::from("example.Component"),
+            preset: preset.map(String::from),
+            config,
+            items: Vec::new(),
+        }
+    }
+
+    /// A synthetic class: three fields and one preset whose second field holds an inline law.
+    fn class() -> ClassSpec {
+        ClassSpec {
+            class_path: String::from("example.Component"),
+            config_class: String::from("example.ComponentConfig"),
+            fields: vec![
+                field(IDENTITY_FIELD, false, false, Value::Null),
+                field("first", false, true, json!(1)),
+                field("second", false, true, json!(2)),
+                field("third", true, true, json!("${inputs}/data")),
+            ],
+            presets: BTreeMap::from([(
+                String::from("law"),
+                BTreeMap::from([
+                    (String::from("first"), json!(10)),
+                    (String::from("second"), json!({"law": {"fact": "load"}})),
+                    (String::from("third"), json!("${inputs}/preset")),
+                ]),
+            )]),
+        }
+    }
 
     /// With no building or unit, the identity holds the file's key and the runtime name is that key alone.
     #[test]
@@ -116,26 +278,28 @@ mod tests {
     /// The manifest's field order puts the injected identity first; an enum value and an expanded path follow it.
     #[test]
     fn a_complete_block_gets_its_identity_enums_and_paths() {
-        let entry = ComponentEntry {
+        let record_entry = ComponentEntry {
             name: String::from("weather"),
             class_path: String::from("hisim.components.weather.Weather"),
+            preset: None,
             config: vec![
                 (String::from("location"), YamlValue::String(String::from("Aachen"))),
                 (String::from("source_path"), YamlValue::String(String::from("${inputs}/weather/aachen"))),
             ],
             items: Vec::new(),
         };
-        let class = ClassSpec {
-            class_path: entry.class_path.clone(),
+        let spec = ClassSpec {
+            class_path: record_entry.class_path.clone(),
             config_class: String::from("WeatherConfig"),
             fields: vec![
-                FieldSpec { name: String::from("component_id"), enum_members: None, path: false },
-                FieldSpec { name: String::from("location"), enum_members: None, path: false },
-                FieldSpec { name: String::from("source_path"), enum_members: None, path: true },
+                field("component_id", false, false, Value::Null),
+                field("location", false, false, Value::Null),
+                field("source_path", true, false, Value::Null),
             ],
+            presets: BTreeMap::new(),
         };
         let resolver = PathResolver::parse(r#"{"inputs": "/data/inputs"}"#).expect("roots");
-        let config = realized_config(&entry, &class, &resolver).expect("a configuration");
+        let config = realized_config(&record_entry, &spec, &resolver).expect("a configuration");
         assert_eq!(config.get("component_id"), Some(&component_id("weather")));
         assert_eq!(config.get("source_path"), Some(&Value::String(String::from("/data/inputs/weather/aachen"))));
     }
@@ -143,15 +307,83 @@ mod tests {
     /// A record that still carries `AUTO` is refused with the re-run's class and identifier.
     #[test]
     fn a_field_left_to_size_is_ef_61() {
-        let entries = vec![ComponentEntry {
-            name: String::from("boiler"),
-            class_path: String::from("GenericBoiler"),
-            config: vec![(String::from("maximal_thermal_power_in_watt"), YamlValue::String(String::from("AUTO")))],
-            items: Vec::new(),
-        }];
+        let entries = vec![entry(
+            "boiler",
+            None,
+            vec![(String::from("power"), YamlValue::String(String::from(crate::codec::AUTO)))],
+        )];
         let error = refuse_what_was_sized(&entries).expect_err("a sized field");
         assert_eq!(error.class_name, ENERGY_SYSTEM_RECORD_ERROR);
         assert!(error.message.starts_with("EF-61 at components.boiler.config:"), "{}", error.message);
-        assert!(error.message.contains("maximal_thermal_power_in_watt"), "{}", error.message);
+        assert!(error.message.contains("power"), "{}", error.message);
+    }
+
+    /// An override replaces exactly its field: the preset's other fields and its inline law survive untouched.
+    #[test]
+    fn an_override_replaces_exactly_its_field() {
+        let spec = class();
+        let authored = entry("unit", Some("law"), vec![(String::from("first"), YamlValue::Integer(7))]);
+        let resolver = PathResolver::parse("{}").expect("no roots");
+        let configured =
+            EntryConfigurator { entry: &authored, class: &spec, resolver: &resolver }.build().expect("a configuration");
+        assert_eq!(configured.config.fields(), vec!["first", "second", "third"]);
+        assert_eq!(configured.config.get("first"), Some(&json!(7)));
+        assert_eq!(configured.config.get("second"), Some(&json!({"law": {"fact": "load"}})));
+        assert_eq!(configured.config.get("third"), Some(&json!("${inputs}/preset")));
+    }
+
+    /// An entry without a preset gets every default, and its complete block replaces one of them.
+    #[test]
+    fn an_entry_without_a_preset_gets_every_default() {
+        let spec = class();
+        let authored = entry("unit", None, vec![(String::from("second"), YamlValue::Integer(9))]);
+        let resolver = PathResolver::parse("{}").expect("no roots");
+        let configured =
+            EntryConfigurator { entry: &authored, class: &spec, resolver: &resolver }.build().expect("a configuration");
+        assert_eq!(configured.config.get("first"), Some(&json!(1)));
+        assert_eq!(configured.config.get("second"), Some(&json!(9)));
+        assert_eq!(configured.config.get("third"), Some(&json!("${inputs}/data")));
+    }
+
+    /// An enum override, written by its member's value, comes back in the block by its member's name.
+    #[test]
+    fn an_enum_override_is_written_by_its_member_name() {
+        let mut spec = class();
+        spec.fields[1].enum_members =
+            Some(BTreeMap::from([(String::from("FIRST"), json!("first")), (String::from("SECOND"), json!("second"))]));
+        let authored =
+            entry("unit", Some("law"), vec![(String::from("first"), YamlValue::String(String::from("second")))]);
+        let resolver = PathResolver::parse("{}").expect("no roots");
+        let configured =
+            EntryConfigurator { entry: &authored, class: &spec, resolver: &resolver }.build().expect("a configuration");
+        assert_eq!(configured.config.get("first"), Some(&json!("SECOND")));
+    }
+
+    /// An unknown preset cannot produce an origin and is refused with `EF-13`.
+    #[test]
+    fn an_unknown_preset_is_refused_by_the_configurator() {
+        let spec = class();
+        let authored = entry("unit", Some("missing"), Vec::new());
+        let resolver = PathResolver::parse("{}").expect("no roots");
+        let error = EntryConfigurator { entry: &authored, class: &spec, resolver: &resolver }
+            .build()
+            .expect_err("an unknown preset");
+        assert_eq!(error.class_name, ENERGY_SYSTEM_CLASS_BINDING_ERROR);
+        assert!(error.message.starts_with("EF-13 at components.unit.preset"), "{}", error.message);
+    }
+
+    /// A path field keeps its portable reference, and a concrete path below a root gains one.
+    #[test]
+    fn path_fields_are_written_in_their_portable_spelling() {
+        let spec = class();
+        let authored = entry(
+            "unit",
+            Some("law"),
+            vec![(String::from("third"), YamlValue::String(String::from("/data/inputs/other")))],
+        );
+        let resolver = PathResolver::parse(r#"{"inputs": "/data/inputs"}"#).expect("roots");
+        let configured =
+            EntryConfigurator { entry: &authored, class: &spec, resolver: &resolver }.build().expect("a configuration");
+        assert_eq!(configured.config.get("third"), Some(&json!("${inputs}/other")));
     }
 }

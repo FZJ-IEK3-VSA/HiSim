@@ -9,6 +9,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -16,6 +20,10 @@
     "name": "source_weight",
     "enum": null,
     "path": false,
+    "admits": [
+     "int"
+    ],
+    "items": null,
     "has_default": true,
     "default": 1
    },
@@ -23,6 +31,10 @@
     "name": "system_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "str"
+    ],
+    "items": null,
     "has_default": true,
     "default": "SG1"
    },
@@ -30,6 +42,10 @@
     "name": "charge_in_kwh",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.0
    },
@@ -37,6 +53,10 @@
     "name": "discharge_in_kwh",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.0
    },
@@ -44,6 +64,10 @@
     "name": "device_co2_footprint_in_kg",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -51,6 +75,10 @@
     "name": "investment_costs_in_euro",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -58,6 +86,10 @@
     "name": "lifetime_in_years",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -65,6 +97,10 @@
     "name": "maintenance_costs_in_euro_per_year",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -72,6 +108,10 @@
     "name": "subsidy_as_percentage_of_investment_costs",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -79,6 +119,10 @@
     "name": "lifetime_in_cycles",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 5000.0
    },
@@ -86,6 +130,12 @@
     "name": "custom_pv_inverter_power_generic_in_watt",
     "enum": null,
     "path": false,
+    "admits": [
+     "float",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    },
@@ -93,6 +143,12 @@
     "name": "custom_battery_capacity_generic_in_kilowatt_hour",
     "enum": null,
     "path": false,
+    "admits": [
+     "float",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    },
@@ -104,6 +160,12 @@
      "OUTDOORS": "outdoors"
     },
     "path": false,
+    "admits": [
+     "other",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    }
@@ -174,6 +236,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -181,6 +247,10 @@
     "name": "source_weight",
     "enum": null,
     "path": false,
+    "admits": [
+     "int"
+    ],
+    "items": null,
     "has_default": true,
     "default": 1
    },
@@ -188,6 +258,10 @@
     "name": "system_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "str"
+    ],
+    "items": null,
     "has_default": true,
     "default": "SG1"
    },
@@ -195,6 +269,10 @@
     "name": "p_inv_custom",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 10000.0
    },
@@ -202,6 +280,10 @@
     "name": "e_bat_custom",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 30.0
    },
@@ -209,6 +291,10 @@
     "name": "total_charged_energy_in_kilowatthour",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.0
    },
@@ -216,6 +302,10 @@
     "name": "total_discharged_energy_in_kilowatthour",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.0
    }
@@ -244,6 +334,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -251,6 +345,10 @@
     "name": "min_operation_time",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 60.0
    },
@@ -258,6 +356,10 @@
     "name": "min_idle_time",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 15.0
    },
@@ -265,6 +367,10 @@
     "name": "gas_type",
     "enum": null,
     "path": false,
+    "admits": [
+     "str"
+    ],
+    "items": null,
     "has_default": true,
     "default": "Hydrogen"
    },
@@ -272,6 +378,10 @@
     "name": "operating_mode",
     "enum": null,
     "path": false,
+    "admits": [
+     "str"
+    ],
+    "items": null,
     "has_default": true,
     "default": "both"
    },
@@ -279,6 +389,10 @@
     "name": "is_modulating",
     "enum": null,
     "path": false,
+    "admits": [
+     "bool"
+    ],
+    "items": null,
     "has_default": true,
     "default": true
    },
@@ -286,6 +400,10 @@
     "name": "p_el_min",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 2000.0
    },
@@ -293,6 +411,10 @@
     "name": "p_th_min",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 3000.0
    },
@@ -300,6 +422,10 @@
     "name": "eff_el_min",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.2
    },
@@ -307,6 +433,10 @@
     "name": "eff_th_min",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.5
    },
@@ -314,6 +444,10 @@
     "name": "mass_flow_max",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.011
    },
@@ -321,6 +455,10 @@
     "name": "p_el_max",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 3000.0
    },
@@ -328,6 +466,10 @@
     "name": "p_th_max",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 4000.0
    },
@@ -335,6 +477,10 @@
     "name": "eff_el_max",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.4
    },
@@ -342,6 +488,10 @@
     "name": "eff_th_max",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.55
    },
@@ -349,6 +499,10 @@
     "name": "temperature_max",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 80.0
    },
@@ -356,6 +510,10 @@
     "name": "delta_temperature",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 10.0
    },
@@ -363,6 +521,10 @@
     "name": "device_co2_footprint_in_kg",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -370,6 +532,10 @@
     "name": "investment_costs_in_euro",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -377,6 +543,10 @@
     "name": "lifetime_in_years",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -384,6 +554,10 @@
     "name": "maintenance_costs_in_euro_per_year",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -391,6 +565,10 @@
     "name": "subsidy_as_percentage_of_investment_costs",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    }
@@ -434,6 +612,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -441,6 +623,10 @@
     "name": "manufacturer",
     "enum": null,
     "path": false,
+    "admits": [
+     "str"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -448,6 +634,10 @@
     "name": "model_name",
     "enum": null,
     "path": false,
+    "admits": [
+     "str"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -455,6 +645,10 @@
     "name": "scale_factor",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -462,6 +656,12 @@
     "name": "t_out_cooling_ref",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": [
+     "float"
+    ],
     "has_default": false,
     "default": null
    },
@@ -469,6 +669,12 @@
     "name": "t_out_heating_ref",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": [
+     "float"
+    ],
     "has_default": false,
     "default": null
    },
@@ -476,6 +682,12 @@
     "name": "eer_ref",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": [
+     "float"
+    ],
     "has_default": false,
     "default": null
    },
@@ -483,6 +695,12 @@
     "name": "cop_ref",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": [
+     "float"
+    ],
     "has_default": false,
     "default": null
    },
@@ -490,6 +708,12 @@
     "name": "cooling_capacity_ref",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": [
+     "float"
+    ],
     "has_default": false,
     "default": null
    },
@@ -497,6 +721,12 @@
     "name": "heating_capacity_ref",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": [
+     "float"
+    ],
     "has_default": false,
     "default": null
    },
@@ -504,6 +734,10 @@
     "name": "investment_costs_in_euro",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -511,6 +745,10 @@
     "name": "lifetime_in_years",
     "enum": null,
     "path": false,
+    "admits": [
+     "int"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -518,6 +756,10 @@
     "name": "co2_emissions_kg_co2_eq",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -525,6 +767,10 @@
     "name": "maintenance_costs_in_euro_per_year",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    }
@@ -584,6 +830,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -591,6 +841,10 @@
     "name": "heating_set_temperature_deg_c",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 20.0
    },
@@ -598,6 +852,10 @@
     "name": "cooling_set_temperature_deg_c",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 24.0
    },
@@ -605,6 +863,10 @@
     "name": "minimum_runtime_s",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 1800.0
    },
@@ -612,6 +874,10 @@
     "name": "minimum_idle_time_s",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 900.0
    },
@@ -619,6 +885,10 @@
     "name": "hysteresis_in_kelvin",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 1.0
    },
@@ -626,6 +896,10 @@
     "name": "ramp_time_to_full_power_at_one_kelvin_s",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 1800.0
    }
@@ -655,6 +929,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -662,6 +940,10 @@
     "name": "building_code",
     "enum": null,
     "path": false,
+    "admits": [
+     "str"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -669,6 +951,10 @@
     "name": "building_heat_capacity_class",
     "enum": null,
     "path": false,
+    "admits": [
+     "str"
+    ],
+    "items": null,
     "has_default": true,
     "default": "medium"
    },
@@ -676,6 +962,10 @@
     "name": "initial_internal_temperature_in_celsius",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 22.0
    },
@@ -683,6 +973,10 @@
     "name": "absolute_conditioned_floor_area_in_m2",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -690,6 +984,10 @@
     "name": "total_base_area_in_m2",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -697,6 +995,10 @@
     "name": "number_of_apartments",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -704,6 +1006,10 @@
     "name": "max_thermal_building_demand_in_watt",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -711,6 +1017,10 @@
     "name": "floor_u_value_in_watt_per_m2_per_kelvin",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -718,6 +1028,10 @@
     "name": "floor_area_in_m2",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -725,6 +1039,10 @@
     "name": "facade_u_value_in_watt_per_m2_per_kelvin",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -732,6 +1050,10 @@
     "name": "facade_area_in_m2",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -739,6 +1061,10 @@
     "name": "roof_u_value_in_watt_per_m2_per_kelvin",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -746,6 +1072,10 @@
     "name": "roof_area_in_m2",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -753,6 +1083,10 @@
     "name": "window_u_value_in_watt_per_m2_per_kelvin",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -760,6 +1094,10 @@
     "name": "window_area_in_m2",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -767,6 +1105,10 @@
     "name": "door_u_value_in_watt_per_m2_per_kelvin",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -774,6 +1116,10 @@
     "name": "door_area_in_m2",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -781,6 +1127,10 @@
     "name": "set_heating_temperature_in_celsius",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 20.0
    },
@@ -788,6 +1138,10 @@
     "name": "set_cooling_temperature_in_celsius",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 25.0
    },
@@ -795,6 +1149,10 @@
     "name": "enable_opening_windows",
     "enum": null,
     "path": false,
+    "admits": [
+     "bool"
+    ],
+    "items": null,
     "has_default": true,
     "default": false
    },
@@ -802,6 +1160,10 @@
     "name": "device_co2_footprint_in_kg",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -809,6 +1171,10 @@
     "name": "investment_costs_in_euro",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -816,6 +1182,10 @@
     "name": "lifetime_in_years",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -823,6 +1193,10 @@
     "name": "maintenance_costs_in_euro_per_year",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -830,6 +1204,10 @@
     "name": "subsidy_as_percentage_of_investment_costs",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -837,6 +1215,12 @@
     "name": "heating_reference_temperature_in_celsius",
     "enum": null,
     "path": false,
+    "admits": [
+     "float",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    },
@@ -844,6 +1228,12 @@
     "name": "weather_identity",
     "enum": null,
     "path": false,
+    "admits": [
+     "str",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    },
@@ -855,6 +1245,12 @@
      "OUTDOORS": "outdoors"
     },
     "path": false,
+    "admits": [
+     "other",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    }
@@ -943,6 +1339,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -950,6 +1350,10 @@
     "name": "nom_load",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 100.0
    },
@@ -957,6 +1361,10 @@
     "name": "min_load",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 10.0
    },
@@ -964,6 +1372,10 @@
     "name": "max_load",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 110.0
    },
@@ -971,6 +1383,10 @@
     "name": "standby_load",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 5.0
    },
@@ -978,6 +1394,10 @@
     "name": "warm_start_time",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 70.0
    },
@@ -985,6 +1405,10 @@
     "name": "cold_start_time",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 1800.0
    }
@@ -1013,6 +1437,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    }
@@ -1034,6 +1462,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -1041,6 +1473,10 @@
     "name": "nom_output",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 100.0
    },
@@ -1048,6 +1484,10 @@
     "name": "min_output",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 10.0
    },
@@ -1055,6 +1495,10 @@
     "name": "max_output",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 110.0
    },
@@ -1062,6 +1506,10 @@
     "name": "standby_load",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 10.0
    },
@@ -1069,6 +1517,10 @@
     "name": "warm_start_time",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 70.0
    },
@@ -1076,6 +1528,10 @@
     "name": "cold_start_time",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 1800.0
    }
@@ -1104,6 +1560,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -1111,6 +1571,10 @@
     "name": "charging_station_set",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -1118,6 +1582,10 @@
     "name": "lower_threshold_charging_power_in_watt",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -1125,6 +1593,10 @@
     "name": "source_weight",
     "enum": null,
     "path": false,
+    "admits": [
+     "int"
+    ],
+    "items": null,
     "has_default": true,
     "default": 1
    },
@@ -1132,6 +1604,10 @@
     "name": "battery_set_soc",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.8
    },
@@ -1139,6 +1615,10 @@
     "name": "device_co2_footprint_in_kg",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 100.0
    },
@@ -1146,6 +1626,10 @@
     "name": "investment_costs_in_euro",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 1000.0
    },
@@ -1153,6 +1637,10 @@
     "name": "lifetime_in_years",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 10.0
    },
@@ -1160,6 +1648,10 @@
     "name": "maintenance_costs_in_euro_per_year",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 50.0
    },
@@ -1167,6 +1659,10 @@
     "name": "subsidy_as_percentage_of_investment_costs",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.0
    }
@@ -1186,6 +1682,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -1193,6 +1693,10 @@
     "name": "strategy",
     "enum": null,
     "path": false,
+    "admits": [
+     "str"
+    ],
+    "items": null,
     "has_default": true,
     "default": "optimize_own_consumption"
    },
@@ -1200,6 +1704,10 @@
     "name": "limit_to_shave",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.0
    },
@@ -1207,6 +1715,10 @@
     "name": "building_indoor_temperature_offset_in_kelvin",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 2.0
    },
@@ -1214,6 +1726,10 @@
     "name": "domestic_hot_water_storage_temperature_offset_value",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 10.0
    },
@@ -1221,6 +1737,10 @@
     "name": "space_heating_water_storage_temperature_offset_value",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 10.0
    },
@@ -1228,6 +1748,10 @@
     "name": "device_co2_footprint_in_kg",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -1235,6 +1759,10 @@
     "name": "investment_costs_in_euro",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -1242,6 +1770,10 @@
     "name": "lifetime_in_years",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -1249,6 +1781,10 @@
     "name": "maintenance_costs_in_euro_per_year",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -1256,6 +1792,10 @@
     "name": "subsidy_as_percentage_of_investment_costs",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    }
@@ -1288,6 +1828,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -1295,6 +1839,10 @@
     "name": "nom_load",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -1302,6 +1850,10 @@
     "name": "min_load",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -1309,6 +1861,10 @@
     "name": "max_load",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -1316,6 +1872,10 @@
     "name": "standby_load",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -1328,6 +1888,10 @@
      "STANDBY_AND_OFF_LOAD": "StandbyandOffLoad"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    }
@@ -1347,6 +1911,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -1354,6 +1922,10 @@
     "name": "nom_output",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 10.0
    },
@@ -1361,6 +1933,10 @@
     "name": "min_output",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 2.0
    },
@@ -1368,6 +1944,10 @@
     "name": "max_output",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 10.0
    },
@@ -1375,6 +1955,10 @@
     "name": "standby_load",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 1.0
    },
@@ -1385,6 +1969,10 @@
      "STANDBY_AND_OFF_LOAD": "StandbyandOffLoad"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "STANDBY_LOAD"
    }
@@ -1412,6 +2000,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -1419,6 +2011,10 @@
     "name": "csv_filename",
     "enum": null,
     "path": true,
+    "admits": [
+     "str"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -1426,6 +2022,10 @@
     "name": "column",
     "enum": null,
     "path": false,
+    "admits": [
+     "int"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -1458,6 +2058,10 @@
      "ACTIVATION": "Activation"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -1500,6 +2104,10 @@
      "BINARY": "binary"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -1507,6 +2115,10 @@
     "name": "column_name",
     "enum": null,
     "path": false,
+    "admits": [
+     "str"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -1514,6 +2126,10 @@
     "name": "sep",
     "enum": null,
     "path": false,
+    "admits": [
+     "str"
+    ],
+    "items": null,
     "has_default": true,
     "default": ","
    },
@@ -1521,6 +2137,10 @@
     "name": "decimal",
     "enum": null,
     "path": false,
+    "admits": [
+     "str"
+    ],
+    "items": null,
     "has_default": true,
     "default": "."
    },
@@ -1528,6 +2148,10 @@
     "name": "multiplier",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 1.0
    },
@@ -1535,6 +2159,10 @@
     "name": "output_description",
     "enum": null,
     "path": false,
+    "admits": [
+     "str"
+    ],
+    "items": null,
     "has_default": true,
     "default": "Values from CSV"
    },
@@ -1542,6 +2170,10 @@
     "name": "time_column",
     "enum": null,
     "path": false,
+    "admits": [
+     "int"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    }
@@ -1561,6 +2193,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -1568,6 +2204,10 @@
     "name": "device_co2_footprint_in_kg",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -1575,6 +2215,10 @@
     "name": "investment_costs_in_euro",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -1582,6 +2226,10 @@
     "name": "lifetime_in_years",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -1589,6 +2237,10 @@
     "name": "maintenance_costs_in_euro_per_year",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -1596,6 +2248,10 @@
     "name": "subsidy_as_percentage_of_investment_costs",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    }
@@ -1623,6 +2279,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -1655,6 +2315,10 @@
      "ACTIVATION": "Activation"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "HEATING"
    },
@@ -1697,6 +2361,10 @@
      "BINARY": "binary"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "WATT"
    },
@@ -1704,6 +2372,10 @@
     "name": "electricity",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": -1000.0
    },
@@ -1711,6 +2383,10 @@
     "name": "initial_temperature",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 25.0
    },
@@ -1718,6 +2394,12 @@
     "name": "capacity",
     "enum": null,
     "path": false,
+    "admits": [
+     "float",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    }
@@ -1755,6 +2437,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -1787,6 +2473,10 @@
      "ACTIVATION": "Activation"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "WARM_WATER"
    },
@@ -1829,6 +2519,10 @@
      "BINARY": "binary"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "KWH"
    },
@@ -1836,6 +2530,10 @@
     "name": "capacity_in_kwh",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 50.0
    }
@@ -1861,6 +2559,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -1893,6 +2595,10 @@
      "ACTIVATION": "Activation"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "ELECTRICITY"
    },
@@ -1935,6 +2641,10 @@
      "BINARY": "binary"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "WATT"
    },
@@ -1942,6 +2652,12 @@
     "name": "rated_power_in_watt",
     "enum": null,
     "path": false,
+    "admits": [
+     "float",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    }
@@ -1977,6 +2693,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -2009,6 +2729,10 @@
      "ACTIVATION": "Activation"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "ANY"
    },
@@ -2051,6 +2775,10 @@
      "BINARY": "binary"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "ANY"
    }
@@ -2075,6 +2803,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -2107,6 +2839,12 @@
      "ACTIVATION": "Activation"
     },
     "path": false,
+    "admits": [
+     "other",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    },
@@ -2114,6 +2852,12 @@
     "name": "heating_value_of_fuel_in_kwh_per_liter",
     "enum": null,
     "path": false,
+    "admits": [
+     "float",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    },
@@ -2121,6 +2865,12 @@
     "name": "fuel_density_in_kg_per_m3",
     "enum": null,
     "path": false,
+    "admits": [
+     "float",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    }
@@ -2168,6 +2918,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -2175,6 +2929,10 @@
     "name": "device_co2_footprint_in_kg",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -2182,6 +2940,10 @@
     "name": "investment_costs_in_euro",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -2189,6 +2951,10 @@
     "name": "lifetime_in_years",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -2196,6 +2962,10 @@
     "name": "maintenance_costs_in_euro_per_year",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -2203,6 +2973,10 @@
     "name": "subsidy_as_percentage_of_investment_costs",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -2235,6 +3009,12 @@
      "ACTIVATION": "Activation"
     },
     "path": false,
+    "admits": [
+     "other",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    }
@@ -2270,6 +3050,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -2302,6 +3086,10 @@
      "ACTIVATION": "Activation"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -2312,6 +3100,10 @@
      "CONDENSING": "CONDENSING"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -2319,6 +3111,12 @@
     "name": "minimal_thermal_power_in_watt",
     "enum": null,
     "path": false,
+    "admits": [
+     "float",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    },
@@ -2326,6 +3124,12 @@
     "name": "maximal_thermal_power_in_watt",
     "enum": null,
     "path": false,
+    "admits": [
+     "float",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    },
@@ -2333,6 +3137,10 @@
     "name": "seasonal_efficiency",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -2340,6 +3148,10 @@
     "name": "installation_year",
     "enum": null,
     "path": false,
+    "admits": [
+     "int"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -2347,6 +3159,10 @@
     "name": "temperature_delta_in_celsius",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 20.0
    },
@@ -2354,6 +3170,10 @@
     "name": "maximal_flow_temperature_in_celsius",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 80.0
    },
@@ -2361,6 +3181,10 @@
     "name": "minimal_lift_at_maximal_power_in_kelvin",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 5.0
    },
@@ -2368,6 +3192,10 @@
     "name": "pumps_space_heating_loop",
     "enum": null,
     "path": false,
+    "admits": [
+     "bool"
+    ],
+    "items": null,
     "has_default": true,
     "default": true
    },
@@ -2375,6 +3203,10 @@
     "name": "device_co2_footprint_in_kg",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -2382,6 +3214,10 @@
     "name": "investment_costs_in_euro",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -2389,6 +3225,10 @@
     "name": "lifetime_in_years",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -2396,6 +3236,10 @@
     "name": "maintenance_costs_in_euro_per_year",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -2403,6 +3247,10 @@
     "name": "subsidy_as_percentage_of_investment_costs",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -2410,6 +3258,10 @@
     "name": "consumption_in_kilowatt_hour",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.0
    }
@@ -2607,6 +3459,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -2614,6 +3470,10 @@
     "name": "is_modulating",
     "enum": null,
     "path": false,
+    "admits": [
+     "bool"
+    ],
+    "items": null,
     "has_default": true,
     "default": true
    },
@@ -2621,6 +3481,12 @@
     "name": "minimal_thermal_power_in_watt",
     "enum": null,
     "path": false,
+    "admits": [
+     "float",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    },
@@ -2628,6 +3494,12 @@
     "name": "maximal_thermal_power_in_watt",
     "enum": null,
     "path": false,
+    "admits": [
+     "float",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    },
@@ -2635,6 +3507,10 @@
     "name": "set_temperature_difference_for_full_power",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 5.0
    },
@@ -2642,6 +3518,10 @@
     "name": "minimum_runtime_in_seconds",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 1800.0
    },
@@ -2649,6 +3529,10 @@
     "name": "minimum_resting_time_in_seconds",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 1800.0
    },
@@ -2656,6 +3540,10 @@
     "name": "with_domestic_hot_water_preparation",
     "enum": null,
     "path": false,
+    "admits": [
+     "bool"
+    ],
+    "items": null,
     "has_default": true,
     "default": false
    },
@@ -2663,6 +3551,10 @@
     "name": "secondary_mode",
     "enum": null,
     "path": false,
+    "admits": [
+     "bool"
+    ],
+    "items": null,
     "has_default": true,
     "default": false
    },
@@ -2670,6 +3562,10 @@
     "name": "hysteresis_water_temperature_offset",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 10.0
    },
@@ -2677,6 +3573,10 @@
     "name": "maximum_hot_water_priority_time_in_seconds",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 900.0
    },
@@ -2684,6 +3584,10 @@
     "name": "space_heating_interval_after_hot_water_priority_in_seconds",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 900.0
    }
@@ -2743,6 +3647,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -2750,6 +3658,10 @@
     "name": "household_name",
     "enum": null,
     "path": false,
+    "admits": [
+     "str"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -2757,6 +3669,10 @@
     "name": "car_name",
     "enum": null,
     "path": false,
+    "admits": [
+     "str"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -2764,6 +3680,10 @@
     "name": "source_weight",
     "enum": null,
     "path": false,
+    "admits": [
+     "int"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -2796,6 +3716,10 @@
      "ACTIVATION": "Activation"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -2803,6 +3727,10 @@
     "name": "consumption_per_km",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -2810,6 +3738,10 @@
     "name": "device_co2_footprint_in_kg",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -2817,6 +3749,10 @@
     "name": "investment_costs_in_euro",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -2824,6 +3760,10 @@
     "name": "lifetime_in_years",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -2831,6 +3771,10 @@
     "name": "maintenance_costs_in_euro_per_year",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -2838,6 +3782,10 @@
     "name": "subsidy_as_percentage_of_investment_costs",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -2845,6 +3793,12 @@
     "name": "occupancy_identity",
     "enum": null,
     "path": false,
+    "admits": [
+     "str",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    }
@@ -2871,6 +3825,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -2903,6 +3861,10 @@
      "ACTIVATION": "Activation"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -2910,6 +3872,10 @@
     "name": "h2_soc_threshold",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -2917,6 +3883,10 @@
     "name": "t_min_dhw_in_celsius",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -2924,6 +3894,10 @@
     "name": "source_weight",
     "enum": null,
     "path": false,
+    "admits": [
+     "int"
+    ],
+    "items": null,
     "has_default": true,
     "default": 1
    },
@@ -2931,6 +3905,10 @@
     "name": "electricity_threshold",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 300.0
    },
@@ -2938,6 +3916,10 @@
     "name": "t_min_heating_in_celsius",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 20.0
    },
@@ -2945,6 +3927,10 @@
     "name": "t_max_heating_in_celsius",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 20.5
    },
@@ -2952,6 +3938,10 @@
     "name": "t_max_dhw_in_celsius",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 60.0
    },
@@ -2959,6 +3949,10 @@
     "name": "day_of_heating_season_begin",
     "enum": null,
     "path": false,
+    "admits": [
+     "int"
+    ],
+    "items": null,
     "has_default": true,
     "default": 270
    },
@@ -2966,6 +3960,10 @@
     "name": "day_of_heating_season_end",
     "enum": null,
     "path": false,
+    "admits": [
+     "int"
+    ],
+    "items": null,
     "has_default": true,
     "default": 150
    },
@@ -2973,6 +3971,10 @@
     "name": "min_operation_time_in_seconds",
     "enum": null,
     "path": false,
+    "admits": [
+     "int"
+    ],
+    "items": null,
     "has_default": true,
     "default": 14400
    },
@@ -2980,6 +3982,10 @@
     "name": "min_idle_time_in_seconds",
     "enum": null,
     "path": false,
+    "admits": [
+     "int"
+    ],
+    "items": null,
     "has_default": true,
     "default": 7200
    }
@@ -3056,6 +4062,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -3088,6 +4098,10 @@
      "ACTIVATION": "Activation"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -3095,6 +4109,10 @@
     "name": "p_th",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 500.0
    },
@@ -3102,6 +4120,10 @@
     "name": "source_weight",
     "enum": null,
     "path": false,
+    "admits": [
+     "int"
+    ],
+    "items": null,
     "has_default": true,
     "default": 1
    },
@@ -3109,6 +4131,12 @@
     "name": "p_el",
     "enum": null,
     "path": false,
+    "admits": [
+     "float",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    },
@@ -3116,6 +4144,12 @@
     "name": "p_fuel",
     "enum": null,
     "path": false,
+    "admits": [
+     "float",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    }
@@ -3183,6 +4217,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -3190,6 +4228,10 @@
     "name": "with_domestic_hot_water_preparation",
     "enum": null,
     "path": false,
+    "admits": [
+     "bool"
+    ],
+    "items": null,
     "has_default": true,
     "default": false
    },
@@ -3197,6 +4239,10 @@
     "name": "pumps_space_heating_loop",
     "enum": null,
     "path": false,
+    "admits": [
+     "bool"
+    ],
+    "items": null,
     "has_default": true,
     "default": false
    },
@@ -3204,6 +4250,10 @@
     "name": "device_co2_footprint_in_kg",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -3211,6 +4261,10 @@
     "name": "investment_costs_in_euro",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -3218,6 +4272,10 @@
     "name": "lifetime_in_years",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -3225,6 +4283,10 @@
     "name": "maintenance_costs_in_euro_per_year",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -3232,6 +4294,10 @@
     "name": "subsidy_as_percentage_of_investment_costs",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -3239,6 +4305,12 @@
     "name": "connected_load_in_w",
     "enum": null,
     "path": false,
+    "admits": [
+     "float",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    }
@@ -3287,6 +4359,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -3294,6 +4370,10 @@
     "name": "with_domestic_hot_water_preparation",
     "enum": null,
     "path": false,
+    "admits": [
+     "bool"
+    ],
+    "items": null,
     "has_default": true,
     "default": false
    },
@@ -3301,6 +4381,10 @@
     "name": "hysteresis_water_temperature_offset_in_celsius",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 15.0
    },
@@ -3308,6 +4392,10 @@
     "name": "parallel_space_heating_and_dhw_option",
     "enum": null,
     "path": false,
+    "admits": [
+     "bool"
+    ],
+    "items": null,
     "has_default": true,
     "default": false
    }
@@ -3333,6 +4421,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -3340,6 +4432,10 @@
     "name": "with_domestic_hot_water_preparation",
     "enum": null,
     "path": false,
+    "admits": [
+     "bool"
+    ],
+    "items": null,
     "has_default": true,
     "default": false
    },
@@ -3347,6 +4443,10 @@
     "name": "device_co2_footprint_in_kg",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -3354,6 +4454,10 @@
     "name": "investment_costs_in_euro",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -3361,6 +4465,10 @@
     "name": "lifetime_in_years",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -3368,6 +4476,10 @@
     "name": "maintenance_costs_in_euro_per_year",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -3375,6 +4487,10 @@
     "name": "subsidy_as_percentage_of_investment_costs",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -3382,6 +4498,12 @@
     "name": "maximum_electric_power_w",
     "enum": null,
     "path": false,
+    "admits": [
+     "float",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    },
@@ -3389,6 +4511,10 @@
     "name": "maximal_dhw_supply_temperature_in_celsius",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 80.0
    }
@@ -3434,6 +4560,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -3441,6 +4571,10 @@
     "name": "with_domestic_hot_water_preparation",
     "enum": null,
     "path": false,
+    "admits": [
+     "bool"
+    ],
+    "items": null,
     "has_default": true,
     "default": false
    },
@@ -3448,6 +4582,10 @@
     "name": "hysteresis_water_temperature_offset",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 15.0
    },
@@ -3455,6 +4593,10 @@
     "name": "parallel_space_heating_and_dhw_option",
     "enum": null,
     "path": false,
+    "admits": [
+     "bool"
+    ],
+    "items": null,
     "has_default": true,
     "default": false
    }
@@ -3480,6 +4622,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -3487,6 +4633,10 @@
     "name": "waste_energy",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 400.0
    },
@@ -3494,6 +4644,10 @@
     "name": "min_power",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 1200.0
    },
@@ -3501,6 +4655,10 @@
     "name": "max_power",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 2400.0
    },
@@ -3508,6 +4666,10 @@
     "name": "min_power_percent",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 60.0
    },
@@ -3515,6 +4677,10 @@
     "name": "max_power_percent",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 100.0
    },
@@ -3522,6 +4688,10 @@
     "name": "min_hydrogen_production_rate_hour",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 300.0
    },
@@ -3529,6 +4699,10 @@
     "name": "max_hydrogen_production_rate_hour",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 5000.0
    },
@@ -3536,6 +4710,10 @@
     "name": "pressure_hydrogen_output",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 30.0
    }
@@ -3566,6 +4744,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -3573,6 +4755,10 @@
     "name": "min_capacity",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.0
    },
@@ -3580,6 +4766,10 @@
     "name": "max_capacity",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 500.0
    },
@@ -3587,6 +4777,10 @@
     "name": "max_charging_rate_hour",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 2.0
    },
@@ -3594,6 +4788,10 @@
     "name": "max_discharging_rate_hour",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 2.0
    },
@@ -3601,6 +4799,10 @@
     "name": "energy_for_charge",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.0
    },
@@ -3608,6 +4810,10 @@
     "name": "energy_for_discharge",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.0
    },
@@ -3615,6 +4821,10 @@
     "name": "loss_factor_per_day",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.0
    }
@@ -3644,6 +4854,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -3651,6 +4865,10 @@
     "name": "electrolyzer_type",
     "enum": null,
     "path": false,
+    "admits": [
+     "str"
+    ],
+    "items": null,
     "has_default": true,
     "default": "Alkaline"
    },
@@ -3658,6 +4876,10 @@
     "name": "nom_load",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 100.0
    },
@@ -3665,6 +4887,10 @@
     "name": "max_load",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 110.0
    },
@@ -3672,6 +4898,10 @@
     "name": "nom_h2_flow_rate",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 100.0
    },
@@ -3679,6 +4909,10 @@
     "name": "faraday_eff",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 1.0
    },
@@ -3686,6 +4920,10 @@
     "name": "i_cell_nom",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.3
    },
@@ -3693,6 +4931,10 @@
     "name": "ramp_up_rate",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.1
    },
@@ -3700,6 +4942,10 @@
     "name": "ramp_down_rate",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.2
    },
@@ -3707,6 +4953,10 @@
     "name": "device_co2_footprint_in_kg",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -3714,6 +4964,10 @@
     "name": "investment_costs_in_euro",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -3721,6 +4975,10 @@
     "name": "lifetime_in_years",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -3728,6 +4986,10 @@
     "name": "maintenance_costs_in_euro_per_year",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -3735,6 +4997,10 @@
     "name": "subsidy_as_percentage_of_investment_costs",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    }
@@ -3770,6 +5036,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -3777,6 +5047,10 @@
     "name": "type",
     "enum": null,
     "path": false,
+    "admits": [
+     "str"
+    ],
+    "items": null,
     "has_default": true,
     "default": "PEM"
    },
@@ -3784,6 +5058,10 @@
     "name": "nom_output_in_kilowatt",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 100.0
    },
@@ -3791,6 +5069,10 @@
     "name": "max_output_in_kilowatt",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 110.0
    },
@@ -3798,6 +5080,10 @@
     "name": "min_output_in_kilowatt",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 10.0
    },
@@ -3805,6 +5091,10 @@
     "name": "nom_h2_flow_rate_in_m3_per_h",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 65.64
    },
@@ -3812,6 +5102,10 @@
     "name": "faraday_eff",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.9
    },
@@ -3819,6 +5113,10 @@
     "name": "i_cell_nom_in_ampere_per_cm2",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.52
    },
@@ -3826,6 +5124,10 @@
     "name": "ramp_up_rate_in_percent_per_s",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.1
    },
@@ -3833,6 +5135,10 @@
     "name": "ramp_down_rate_in_percent_per_s",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.2
    }
@@ -3864,6 +5170,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -3871,6 +5181,10 @@
     "name": "manufacturer",
     "enum": null,
     "path": false,
+    "admits": [
+     "str"
+    ],
+    "items": null,
     "has_default": true,
     "default": "Viessmann Werke GmbH & Co KG"
    },
@@ -3878,6 +5192,10 @@
     "name": "heat_pump_name",
     "enum": null,
     "path": false,
+    "admits": [
+     "str"
+    ],
+    "items": null,
     "has_default": true,
     "default": "Vitocal 300-A AWO-AC 301.B07"
    },
@@ -3885,6 +5203,10 @@
     "name": "min_operation_time_in_seconds",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 3600.0
    },
@@ -3892,6 +5214,10 @@
     "name": "min_idle_time_in_seconds",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 900.0
    }
@@ -3918,6 +5244,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -3925,6 +5255,10 @@
     "name": "temperature_air_heating_in_celsius",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 19.0
    },
@@ -3932,6 +5266,10 @@
     "name": "temperature_air_cooling_in_celsius",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 24.0
    },
@@ -3939,6 +5277,10 @@
     "name": "offset_in_celsius",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.5
    },
@@ -3946,6 +5288,10 @@
     "name": "mode",
     "enum": null,
     "path": false,
+    "admits": [
+     "int"
+    ],
+    "items": null,
     "has_default": true,
     "default": 2
    }
@@ -3972,6 +5318,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -3979,6 +5329,10 @@
     "name": "time",
     "enum": null,
     "path": false,
+    "admits": [
+     "int"
+    ],
+    "items": null,
     "has_default": true,
     "default": 2019
    },
@@ -3986,6 +5340,10 @@
     "name": "location",
     "enum": null,
     "path": false,
+    "admits": [
+     "str"
+    ],
+    "items": null,
     "has_default": true,
     "default": "Aachen"
    },
@@ -3993,6 +5351,10 @@
     "name": "module_name",
     "enum": null,
     "path": false,
+    "admits": [
+     "str"
+    ],
+    "items": null,
     "has_default": true,
     "default": "Trina Solar TSM-435NE09RC.05"
    },
@@ -4000,6 +5362,10 @@
     "name": "integrate_inverter",
     "enum": null,
     "path": false,
+    "admits": [
+     "bool"
+    ],
+    "items": null,
     "has_default": true,
     "default": true
    },
@@ -4007,6 +5373,10 @@
     "name": "inverter_name",
     "enum": null,
     "path": false,
+    "admits": [
+     "str"
+    ],
+    "items": null,
     "has_default": true,
     "default": "Enphase Energy Inc : IQ8P-3P-72-E-DOM-US [208V]"
    },
@@ -4020,6 +5390,10 @@
      "ANTON_DRIESSE_INVERTER_DATABASE": "ANTON_DRIESSE_INVERTER_DATABASE"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "CEC_MODULE_DATABASE"
    },
@@ -4033,6 +5407,10 @@
      "ANTON_DRIESSE_INVERTER_DATABASE": "ANTON_DRIESSE_INVERTER_DATABASE"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "CEC_INVERTER_DATABASE"
    },
@@ -4040,6 +5418,10 @@
     "name": "azimuth",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 180.0
    },
@@ -4047,6 +5429,10 @@
     "name": "tilt",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 30.0
    },
@@ -4054,6 +5440,10 @@
     "name": "share_of_maximum_pv_potential",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 1.0
    },
@@ -4061,6 +5451,10 @@
     "name": "load_module_data",
     "enum": null,
     "path": false,
+    "admits": [
+     "bool"
+    ],
+    "items": null,
     "has_default": true,
     "default": false
    },
@@ -4068,6 +5462,10 @@
     "name": "source_weight",
     "enum": null,
     "path": false,
+    "admits": [
+     "int"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0
    },
@@ -4075,6 +5473,10 @@
     "name": "device_co2_footprint_in_kg",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -4082,6 +5484,10 @@
     "name": "investment_costs_in_euro",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -4089,6 +5495,10 @@
     "name": "lifetime_in_years",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -4096,6 +5506,10 @@
     "name": "maintenance_costs_in_euro_per_year",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -4103,6 +5517,10 @@
     "name": "subsidy_as_percentage_of_investment_costs",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -4110,6 +5528,10 @@
     "name": "predictive_control",
     "enum": null,
     "path": false,
+    "admits": [
+     "bool"
+    ],
+    "items": null,
     "has_default": true,
     "default": false
    },
@@ -4117,6 +5539,10 @@
     "name": "prediction_horizon",
     "enum": null,
     "path": false,
+    "admits": [
+     "int"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -4124,6 +5550,12 @@
     "name": "power_in_watt",
     "enum": null,
     "path": false,
+    "admits": [
+     "float",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    },
@@ -4135,6 +5567,12 @@
      "OUTDOORS": "outdoors"
     },
     "path": false,
+    "admits": [
+     "other",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    },
@@ -4142,6 +5580,12 @@
     "name": "weather_identity",
     "enum": null,
     "path": false,
+    "admits": [
+     "str",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    }
@@ -4225,6 +5669,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -4236,6 +5684,12 @@
      "LOW_TEMPERATURE_RADIATOR": "LOW_TEMPERATURE_RADIATOR"
     },
     "path": false,
+    "admits": [
+     "other",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    },
@@ -4243,6 +5697,12 @@
     "name": "water_mass_flow_rate_in_kg_per_second",
     "enum": null,
     "path": false,
+    "admits": [
+     "float",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    },
@@ -4250,6 +5710,12 @@
     "name": "absolute_conditioned_floor_area_in_m2",
     "enum": null,
     "path": false,
+    "admits": [
+     "float",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    },
@@ -4257,6 +5723,12 @@
     "name": "cooling_enabled",
     "enum": null,
     "path": false,
+    "admits": [
+     "bool",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    },
@@ -4269,6 +5741,10 @@
      "NO_STORAGE_MASS_FLOW_FIX": "NO_STORAGE_MASS_FLOW_FIX"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "PARALLEL"
    },
@@ -4276,6 +5752,10 @@
     "name": "pumps_the_distribution_loop",
     "enum": null,
     "path": false,
+    "admits": [
+     "bool"
+    ],
+    "items": null,
     "has_default": true,
     "default": true
    },
@@ -4283,6 +5763,10 @@
     "name": "device_co2_footprint_in_kg",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -4290,6 +5774,10 @@
     "name": "investment_costs_in_euro",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -4297,6 +5785,10 @@
     "name": "lifetime_in_years",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -4304,6 +5796,10 @@
     "name": "maintenance_costs_in_euro_per_year",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -4311,6 +5807,10 @@
     "name": "subsidy_as_percentage_of_investment_costs",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    }
@@ -4372,6 +5872,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -4383,6 +5887,10 @@
      "LOW_TEMPERATURE_RADIATOR": "LOW_TEMPERATURE_RADIATOR"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "FLOORHEATING"
    },
@@ -4390,6 +5898,12 @@
     "name": "heating_load_of_building_in_watt",
     "enum": null,
     "path": false,
+    "admits": [
+     "float",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    },
@@ -4397,6 +5911,10 @@
     "name": "cooling_enabled",
     "enum": null,
     "path": false,
+    "admits": [
+     "bool"
+    ],
+    "items": null,
     "has_default": true,
     "default": false
    }
@@ -4442,6 +5960,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -4449,6 +5971,12 @@
     "name": "set_heating_threshold_outside_temperature_in_celsius",
     "enum": null,
     "path": false,
+    "admits": [
+     "float",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    },
@@ -4460,6 +5988,12 @@
      "LOW_TEMPERATURE_RADIATOR": "LOW_TEMPERATURE_RADIATOR"
     },
     "path": false,
+    "admits": [
+     "other",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    },
@@ -4467,6 +6001,12 @@
     "name": "heating_reference_temperature_in_celsius",
     "enum": null,
     "path": false,
+    "admits": [
+     "float",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    },
@@ -4474,6 +6014,12 @@
     "name": "set_heating_temperature_for_building_in_celsius",
     "enum": null,
     "path": false,
+    "admits": [
+     "float",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    }
@@ -4543,6 +6089,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    }
@@ -4564,6 +6114,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -4571,6 +6125,10 @@
     "name": "set_heating_temperature_for_building_in_celsius",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 19.5
    },
@@ -4578,6 +6136,10 @@
     "name": "set_cooling_temperature_for_building_in_celsius",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 23.5
    }
@@ -4602,6 +6164,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    }
@@ -4623,6 +6189,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -4634,6 +6204,10 @@
      "USE_LOCAL_LPG": "use_local_lpg"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -4641,6 +6215,13 @@
     "name": "household",
     "enum": null,
     "path": false,
+    "admits": [
+     "other",
+     "other"
+    ],
+    "items": [
+     "other"
+    ],
     "has_default": false,
     "default": null
    },
@@ -4655,6 +6236,10 @@
      "EnergyIntensivePreferMeasured": "EnergyIntensivePreferMeasured"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -4662,6 +6247,10 @@
     "name": "travel_route_set",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -4669,6 +6258,10 @@
     "name": "transportation_device_set",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -4676,6 +6269,10 @@
     "name": "charging_station_set",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -4683,6 +6280,10 @@
     "name": "profile_with_washing_machine_and_dishwasher",
     "enum": null,
     "path": false,
+    "admits": [
+     "bool"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -4690,6 +6291,10 @@
     "name": "predictive_control",
     "enum": null,
     "path": false,
+    "admits": [
+     "bool"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -4697,6 +6302,10 @@
     "name": "result_dir_path",
     "enum": null,
     "path": true,
+    "admits": [
+     "str"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -4704,6 +6313,10 @@
     "name": "cache_dir_path",
     "enum": null,
     "path": true,
+    "admits": [
+     "str"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -4711,6 +6324,10 @@
     "name": "name_of_predefined_loadprofile",
     "enum": null,
     "path": false,
+    "admits": [
+     "str"
+    ],
+    "items": null,
     "has_default": true,
     "default": "CHR01 Couple both at Work"
    },
@@ -4718,6 +6335,10 @@
     "name": "predefined_loadprofile_filepaths",
     "enum": null,
     "path": false,
+    "admits": [
+     "str"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -4725,6 +6346,10 @@
     "name": "guid",
     "enum": null,
     "path": false,
+    "admits": [
+     "str"
+    ],
+    "items": null,
     "has_default": true,
     "default": ""
    },
@@ -4732,6 +6357,10 @@
     "name": "calculation_index_for_local_lpg",
     "enum": null,
     "path": false,
+    "admits": [
+     "int"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -4739,6 +6368,12 @@
     "name": "cars",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": [
+     "str"
+    ],
     "has_default": true,
     "default": null
    }
@@ -4804,6 +6439,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -4811,6 +6450,10 @@
     "name": "t_min_dhw_storage_in_celsius",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 40.0
    },
@@ -4818,6 +6461,10 @@
     "name": "t_max_dhw_storage_in_celsius",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 60.0
    },
@@ -4825,6 +6472,10 @@
     "name": "charge_end_below_target_in_kelvin",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 2.0
    },
@@ -4832,6 +6483,10 @@
     "name": "maximum_hot_water_priority_time_in_seconds",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 900.0
    },
@@ -4839,6 +6494,10 @@
     "name": "space_heating_interval_after_hot_water_priority_in_seconds",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 900.0
    }
@@ -4866,6 +6525,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -4873,6 +6536,10 @@
     "name": "mode",
     "enum": null,
     "path": false,
+    "admits": [
+     "int"
+    ],
+    "items": null,
     "has_default": true,
     "default": 1
    },
@@ -4880,6 +6547,10 @@
     "name": "set_cooling_threshold_outside_temperature_in_celsius",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 20.0
    },
@@ -4887,6 +6558,10 @@
     "name": "upper_temperature_offset_for_state_conditions_in_celsius",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 5.0
    },
@@ -4894,6 +6569,10 @@
     "name": "lower_temperature_offset_for_state_conditions_in_celsius",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 5.0
    },
@@ -4905,6 +6584,12 @@
      "LOW_TEMPERATURE_RADIATOR": "LOW_TEMPERATURE_RADIATOR"
     },
     "path": false,
+    "admits": [
+     "other",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    },
@@ -4912,6 +6597,12 @@
     "name": "set_heating_temperature_for_building_in_celsius",
     "enum": null,
     "path": false,
+    "admits": [
+     "float",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    }
@@ -4953,6 +6644,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -4960,6 +6655,10 @@
     "name": "model",
     "enum": null,
     "path": false,
+    "admits": [
+     "str"
+    ],
+    "items": null,
     "has_default": true,
     "default": "Generic"
    },
@@ -4967,6 +6666,10 @@
     "name": "fluid_primary_side",
     "enum": null,
     "path": false,
+    "admits": [
+     "str"
+    ],
+    "items": null,
     "has_default": true,
     "default": "air"
    },
@@ -4974,6 +6677,10 @@
     "name": "group_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "int"
+    ],
+    "items": null,
     "has_default": true,
     "default": 1
    },
@@ -4981,6 +6688,10 @@
     "name": "flow_temperature_in_celsius",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 52.0
    },
@@ -4988,6 +6699,10 @@
     "name": "maximal_dhw_supply_temperature_in_celsius",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 75.0
    },
@@ -4995,6 +6710,10 @@
     "name": "standardized_scop_en14825_w35",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -5002,6 +6721,10 @@
     "name": "standardized_scop_en14825_w55",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -5009,6 +6732,10 @@
     "name": "cycling_mode",
     "enum": null,
     "path": false,
+    "admits": [
+     "bool"
+    ],
+    "items": null,
     "has_default": true,
     "default": true
    },
@@ -5016,6 +6743,10 @@
     "name": "minimum_running_time_in_seconds",
     "enum": null,
     "path": false,
+    "admits": [
+     "int"
+    ],
+    "items": null,
     "has_default": true,
     "default": 3600
    },
@@ -5023,6 +6754,10 @@
     "name": "minimum_idle_time_in_seconds",
     "enum": null,
     "path": false,
+    "admits": [
+     "int"
+    ],
+    "items": null,
     "has_default": true,
     "default": 3600
    },
@@ -5030,6 +6765,10 @@
     "name": "minimum_thermal_output_power_in_watt",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 1800.0
    },
@@ -5041,6 +6780,10 @@
      "NO_STORAGE": "NO_STORAGE"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "PARALLEL"
    },
@@ -5048,6 +6791,10 @@
     "name": "with_domestic_hot_water_preparation",
     "enum": null,
     "path": false,
+    "admits": [
+     "bool"
+    ],
+    "items": null,
     "has_default": true,
     "default": false
    },
@@ -5055,6 +6802,10 @@
     "name": "passive_cooling_with_brine",
     "enum": null,
     "path": false,
+    "admits": [
+     "bool"
+    ],
+    "items": null,
     "has_default": true,
     "default": false
    },
@@ -5062,6 +6813,10 @@
     "name": "electrical_input_power_brine_pump_in_watt",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -5069,6 +6824,10 @@
     "name": "massflow_nominal_secondary_side_in_kg_per_s",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.333
    },
@@ -5076,6 +6835,10 @@
     "name": "specific_heat_capacity_of_primary_fluid",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.0
    },
@@ -5083,6 +6846,10 @@
     "name": "device_co2_footprint_in_kg",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -5090,6 +6857,10 @@
     "name": "investment_costs_in_euro",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -5097,6 +6868,10 @@
     "name": "lifetime_in_years",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -5104,6 +6879,10 @@
     "name": "maintenance_costs_in_euro_per_year",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -5111,6 +6890,10 @@
     "name": "subsidy_as_percentage_of_investment_costs",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -5118,6 +6901,12 @@
     "name": "heating_reference_temperature_in_celsius",
     "enum": null,
     "path": false,
+    "admits": [
+     "float",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    },
@@ -5125,6 +6914,12 @@
     "name": "set_thermal_output_power_in_watt",
     "enum": null,
     "path": false,
+    "admits": [
+     "float",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    },
@@ -5132,6 +6927,12 @@
     "name": "heating_rod_rated_electrical_power_in_watt",
     "enum": null,
     "path": false,
+    "admits": [
+     "float",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    }
@@ -5212,6 +7013,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -5219,6 +7024,10 @@
     "name": "setback_delta_in_kelvin",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": -4.0
    },
@@ -5226,6 +7035,10 @@
     "name": "night_start_time_in_hours",
     "enum": null,
     "path": false,
+    "admits": [
+     "int"
+    ],
+    "items": null,
     "has_default": true,
     "default": 22
    },
@@ -5233,6 +7046,10 @@
     "name": "night_end_time_in_hours",
     "enum": null,
     "path": false,
+    "admits": [
+     "int"
+    ],
+    "items": null,
     "has_default": true,
     "default": 6
    }
@@ -5258,6 +7075,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -5265,6 +7086,10 @@
     "name": "minimum",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -5272,6 +7097,10 @@
     "name": "maximum",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -5279,6 +7108,10 @@
     "name": "seed",
     "enum": null,
     "path": false,
+    "admits": [
+     "int"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    }
@@ -5298,6 +7131,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -5305,6 +7142,10 @@
     "name": "nominal_cooling_power_w",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 2000.0
    },
@@ -5312,6 +7153,10 @@
     "name": "eta_carnot",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.3
    },
@@ -5319,6 +7164,10 @@
     "name": "temperature_epsilon_k",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.01
    }
@@ -5344,6 +7193,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -5351,6 +7204,10 @@
     "name": "setpoint_temperature_c",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 24.0
    },
@@ -5358,6 +7215,10 @@
     "name": "deadband_k",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.5
    }
@@ -5382,6 +7243,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -5393,6 +7258,10 @@
      "NEAR_SURFACE_BRINE_TEMPERATURE": "NEAR_SURFACE_BRINE_TEMPERATURE"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -5400,6 +7269,10 @@
     "name": "power_th_in_watt",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -5407,6 +7280,10 @@
     "name": "temperature_output_in_celsius",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -5420,6 +7297,10 @@
      "METHANOL": "MethylAlcohol"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "PROPYLEN_GLYCOL"
    },
@@ -5427,6 +7308,10 @@
     "name": "mass_fraction_of_fluid_mixed_in_water",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.2
    },
@@ -5434,6 +7319,10 @@
     "name": "massflow_nominal_in_kg_per_s",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.5
    },
@@ -5441,6 +7330,10 @@
     "name": "use_external_massflow_as_signal_input_for_nominal_massflow",
     "enum": null,
     "path": false,
+    "admits": [
+     "bool"
+    ],
+    "items": null,
     "has_default": true,
     "default": false
    },
@@ -5448,6 +7341,10 @@
     "name": "pumps_the_brine_loop",
     "enum": null,
     "path": false,
+    "admits": [
+     "bool"
+    ],
+    "items": null,
     "has_default": true,
     "default": true
    },
@@ -5455,6 +7352,10 @@
     "name": "device_co2_footprint_in_kg",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 100.0
    },
@@ -5462,6 +7363,10 @@
     "name": "investment_costs_in_euro",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 2000.0
    },
@@ -5469,6 +7374,10 @@
     "name": "lifetime_in_years",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 25.0
    },
@@ -5476,6 +7385,10 @@
     "name": "maintenance_costs_in_euro_per_year",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 10.0
    }
@@ -5538,6 +7451,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -5545,6 +7462,10 @@
     "name": "heat_transfer_coefficient_in_watt_per_m2_per_kelvin",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.36
    },
@@ -5552,6 +7473,10 @@
     "name": "device_co2_footprint_in_kg",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -5559,6 +7484,10 @@
     "name": "investment_costs_in_euro",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -5566,6 +7495,10 @@
     "name": "lifetime_in_years",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -5573,6 +7506,10 @@
     "name": "maintenance_costs_in_euro_per_year",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -5580,6 +7517,10 @@
     "name": "subsidy_as_percentage_of_investment_costs",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -5587,6 +7528,12 @@
     "name": "volume_heating_water_storage_in_liter",
     "enum": null,
     "path": false,
+    "admits": [
+     "float",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    },
@@ -5598,6 +7545,12 @@
      "OUTDOORS": "outdoors"
     },
     "path": false,
+    "admits": [
+     "other",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    }
@@ -5650,6 +7603,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -5657,6 +7614,10 @@
     "name": "heat_transfer_coefficient_in_watt_per_m2_per_kelvin",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 2.0
    },
@@ -5664,6 +7625,10 @@
     "name": "heat_exchanger_is_present",
     "enum": null,
     "path": false,
+    "admits": [
+     "bool"
+    ],
+    "items": null,
     "has_default": true,
     "default": true
    },
@@ -5674,6 +7639,10 @@
      "SERIES_TO_HEAT_SOURCE": "SERIES_TO_HEAT_SOURCE"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "PARALLEL_TO_HEAT_SOURCE"
    },
@@ -5687,6 +7656,10 @@
      "SIZE_ACCORDING_TO_WOOD_CHIP_HEATING": "SIZE_ACCORDING_TO_WOOD_CHIP_HEATING"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "SIZE_ACCORDING_TO_GENERAL_HEATING_SYSTEM"
    },
@@ -5694,6 +7667,10 @@
     "name": "device_co2_footprint_in_kg",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -5701,6 +7678,10 @@
     "name": "investment_costs_in_euro",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -5708,6 +7689,10 @@
     "name": "lifetime_in_years",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -5715,6 +7700,10 @@
     "name": "maintenance_costs_in_euro_per_year",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -5722,6 +7711,10 @@
     "name": "subsidy_as_percentage_of_investment_costs",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -5729,6 +7722,12 @@
     "name": "volume_heating_water_storage_in_liter",
     "enum": null,
     "path": false,
+    "admits": [
+     "float",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    },
@@ -5740,6 +7739,12 @@
      "OUTDOORS": "outdoors"
     },
     "path": false,
+    "admits": [
+     "other",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    }
@@ -5796,6 +7801,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -5803,6 +7812,10 @@
     "name": "azimuth",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 180.0
    },
@@ -5810,6 +7823,10 @@
     "name": "tilt",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 30.0
    },
@@ -5817,6 +7834,10 @@
     "name": "eta_0",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.78
    },
@@ -5824,6 +7845,10 @@
     "name": "a_1_w_m2_k",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 3.2
    },
@@ -5831,6 +7856,10 @@
     "name": "a_2_w_m2_k",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.015
    },
@@ -5838,6 +7867,10 @@
     "name": "old_solar_pump",
     "enum": null,
     "path": false,
+    "admits": [
+     "bool"
+    ],
+    "items": null,
     "has_default": true,
     "default": false
    },
@@ -5845,6 +7878,10 @@
     "name": "device_co2_footprint_in_kg",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -5852,6 +7889,10 @@
     "name": "investment_costs_in_euro",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -5859,6 +7900,10 @@
     "name": "lifetime_in_years",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -5866,6 +7911,10 @@
     "name": "maintenance_costs_in_euro_per_year",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -5873,6 +7922,10 @@
     "name": "subsidy_as_percentage_of_investment_costs",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -5880,6 +7933,10 @@
     "name": "source_weight",
     "enum": null,
     "path": false,
+    "admits": [
+     "int"
+    ],
+    "items": null,
     "has_default": true,
     "default": 1
    },
@@ -5887,6 +7944,12 @@
     "name": "area_m2",
     "enum": null,
     "path": false,
+    "admits": [
+     "float",
+     "other",
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "AUTO"
    },
@@ -5894,6 +7957,10 @@
     "name": "pump_target_lift_in_kelvin",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 20.0
    },
@@ -5901,6 +7968,10 @@
     "name": "pump_minimum_mass_flow_in_kg_per_hour_per_m2",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 5.0
    },
@@ -5908,6 +7979,10 @@
     "name": "pump_maximum_mass_flow_in_kg_per_hour_per_m2",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 40.0
    }
@@ -5956,6 +8031,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    }
@@ -5977,6 +8056,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -6009,6 +8092,10 @@
      "ACTIVATION": "Activation"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "ANY"
    },
@@ -6051,6 +8138,10 @@
      "BINARY": "binary"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "ANY"
    }
@@ -6075,6 +8166,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -6107,6 +8202,10 @@
      "ACTIVATION": "Activation"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "ANY"
    },
@@ -6149,6 +8248,10 @@
      "BINARY": "binary"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "ANY"
    }
@@ -6173,6 +8276,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -6205,6 +8312,10 @@
      "ACTIVATION": "Activation"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "ANY"
    },
@@ -6247,6 +8358,10 @@
      "BINARY": "binary"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "ANY"
    }
@@ -6271,6 +8386,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -6278,6 +8397,10 @@
     "name": "tariff_contract_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "str"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    }
@@ -6297,6 +8420,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -6304,6 +8431,10 @@
     "name": "efficiency",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 0.95
    },
@@ -6311,6 +8442,10 @@
     "name": "rated_power_in_kilowatt",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": 1000.0
    },
@@ -6336,6 +8471,10 @@
      "WIND_ELECTRICITY": "wind_electricity"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": true,
     "default": "ELECTRICITY"
    },
@@ -6343,6 +8482,10 @@
     "name": "device_co2_footprint_in_kg",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -6350,6 +8493,10 @@
     "name": "investment_costs_in_euro",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -6357,6 +8504,10 @@
     "name": "lifetime_in_years",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -6364,6 +8515,10 @@
     "name": "maintenance_costs_in_euro_per_year",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    },
@@ -6371,6 +8526,10 @@
     "name": "subsidy_as_percentage_of_investment_costs",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": true,
     "default": null
    }
@@ -6401,6 +8560,10 @@
     "name": "component_id",
     "enum": null,
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -6408,6 +8571,10 @@
     "name": "location",
     "enum": null,
     "path": false,
+    "admits": [
+     "str"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -6415,6 +8582,10 @@
     "name": "source_path",
     "enum": null,
     "path": true,
+    "admits": [
+     "str"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -6430,6 +8601,10 @@
      "EPW": "EPW"
     },
     "path": false,
+    "admits": [
+     "other"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -6437,6 +8612,10 @@
     "name": "heating_reference_temperature_in_celsius",
     "enum": null,
     "path": false,
+    "admits": [
+     "float"
+    ],
+    "items": null,
     "has_default": false,
     "default": null
    },
@@ -6444,6 +8623,10 @@
     "name": "predictive_control",
     "enum": null,
     "path": false,
+    "admits": [
+     "bool"
+    ],
+    "items": null,
     "has_default": true,
     "default": false
    }

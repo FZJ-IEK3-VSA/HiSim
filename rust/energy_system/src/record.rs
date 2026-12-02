@@ -11,17 +11,78 @@
 //! which spellings name a component class) is not knowable without Python: [`CONFIG_MANIFEST`] carries it, generated
 //! by `python -m tests.rust_references.config_manifest` and kept current by the harness.
 
+use std::collections::BTreeMap;
+
 use hisim_component::Refusal;
+use serde::ser::SerializeMap;
+use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 
-use crate::classes::{ClassCatalogue, ClassSpec};
+use crate::classes::{ClassCatalogue, ClassSpec, FieldSpec};
 use crate::configure;
+use crate::energy_system_errors::{refusal, EnergySystemErrorId, ENERGY_SYSTEM_CLASS_BINDING_ERROR};
 use crate::loader::{ComponentEntry, EnergySystemFile};
 use crate::path_resolver::PathResolver;
 use crate::simulation_parameters;
 
 /// The name of the realized record in a refusal's location, as `RawDocument.read` names a file by its basename.
 const RECORD_ORIGIN: &str = "realized.energy_system.yaml";
+
+/// `ConfigBlockWriter.block`: a complete `config` block in the class's field order, identity left out.
+///
+/// `serde_json::Map` sorts its keys, so the written block owns its order and serializes it with `serialize_map`.
+/// The values it writes are already in the form a record uses; `EntryConfigurator.expand_paths` symbolizes the paths.
+#[derive(Debug, Clone)]
+pub struct WrittenBlock(Vec<(String, Value)>);
+
+impl Serialize for WrittenBlock {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(Some(self.0.len()))?;
+        for (key, value) in &self.0 {
+            map.serialize_entry(key, value)?;
+        }
+        map.end()
+    }
+}
+
+impl WrittenBlock {
+    /// `ConfigBlockWriter.block`: every field of the configuration except its identity, in declaration order.
+    ///
+    /// # Errors
+    /// An `EnergySystemClassBindingError: EF-1A` refusal when a field with no default is missing from the values.
+    pub fn block(fields: &[FieldSpec], values: &BTreeMap<String, Value>, name: &str) -> Result<Self, Refusal> {
+        let mut written = Vec::with_capacity(fields.len());
+        for field in fields {
+            if field.name == configure::IDENTITY_FIELD {
+                continue;
+            }
+            let value = match values.get(&field.name) {
+                Some(value) => value.clone(),
+                None if field.has_default => field.default.clone(),
+                None => {
+                    return Err(refusal(
+                        ENERGY_SYSTEM_CLASS_BINDING_ERROR,
+                        EnergySystemErrorId::UNDECODABLE_VALUE,
+                        format!("components.{name}.config.{}", field.name),
+                        format!("the configuration of '{name}' leaves '{}' out.", field.name),
+                    ));
+                }
+            };
+            written.push((field.name.clone(), value));
+        }
+        Ok(Self(written))
+    }
+
+    /// The written value of one field, for a reader that checks what a configuration holds.
+    pub fn get(&self, field: &str) -> Option<&Value> {
+        self.0.iter().find(|(name, _)| name == field).map(|(_, value)| value)
+    }
+
+    /// The field names in the order they are written.
+    pub fn fields(&self) -> Vec<&str> {
+        self.0.iter().map(|(name, _)| name.as_str()).collect()
+    }
+}
 
 /// The config manifest (`tests/rust_references/config_manifest.py`): every component class a file may name, by its
 /// dotted path, with the spellings a file may write for it, its configuration class and every field in order with
@@ -136,6 +197,48 @@ mod tests {
         assert_eq!(error.class_name, "EnergySystemRecordError");
         assert!(error.message.starts_with("EF-61 at components.numbers.config"), "{}", error.message);
         assert!(error.message.contains("maximum"), "{}", error.message);
+    }
+
+    /// The written block keeps the class's field order rather than a JSON map's sorted order.
+    #[test]
+    fn a_written_block_serializes_fields_in_the_class_s_order() {
+        let fields = vec![
+            FieldSpec {
+                name: String::from("component_id"),
+                enum_members: None,
+                path: false,
+                admits: None,
+                items: None,
+                has_default: false,
+                default: Value::Null,
+            },
+            FieldSpec {
+                name: String::from("zulu"),
+                enum_members: None,
+                path: false,
+                admits: None,
+                items: None,
+                has_default: true,
+                default: Value::Null,
+            },
+            FieldSpec {
+                name: String::from("alpha"),
+                enum_members: None,
+                path: false,
+                admits: None,
+                items: None,
+                has_default: true,
+                default: Value::Null,
+            },
+        ];
+        let values = BTreeMap::from([
+            (String::from("zulu"), Value::Number(1.into())),
+            (String::from("alpha"), Value::Number(2.into())),
+        ]);
+        let block = WrittenBlock::block(&fields, &values, "unit").expect("a block");
+        assert_eq!(block.fields(), vec!["zulu", "alpha"]);
+        let text = serde_json::to_string(&block).expect("JSON");
+        assert!(text.find("\"zulu\"") < text.find("\"alpha\""), "{text}");
     }
 
     /// A record with no components still hands over the run's derived parameters and the file's own two names.

@@ -1,14 +1,16 @@
-//! `hisim/energy_system/codec.py`: `ConfigValueCodec.to_deserializer_payload` and `_decode_enum`.
+//! `hisim/energy_system/codec.py`: `ConfigValueCodec.to_deserializer_payload`, `_decode_enum`, `decode`,
+//! `decode_argument`'s numeric item coercion and `ConfigBase.from_dict`.
 //!
 //! A complete `config` block writes an enum by its member's *name*, while a configuration class's deserializer reads
-//! its member's *value*; the manifest carries that name-to-value map. Nothing else is decoded: numbers, booleans,
-//! nulls, strings, nested mappings and lists are handed on as the YAML parser typed them. The bare word `AUTO` is
-//! passed through here too — a record's refusal of a field left to size belongs to the record's re-run check.
+//! its member's *value*; the manifest carries that name-to-value map. A sparse override names a member too, and the
+//! written block a record emits names it again, so [`ConfigValueCodec::decode`] returns the *written* spelling:
+//! `ConfigValueCodec.decode` followed by `ConfigBlockWriter.plain`. The bare word `AUTO` re-opens a sizable field in
+//! both paths, and a numeric sequence is decoded item-wise as `from_dict` decodes a `List[float]` field.
 
 use std::collections::BTreeMap;
 
 use hisim_component::Refusal;
-use serde_json::Value;
+use serde_json::{Number, Value};
 
 use crate::classes::FieldSpec;
 use crate::document::{Mapping, YamlValue};
@@ -17,10 +19,45 @@ use crate::energy_system_errors::{CatalogueRefusal, EnergySystemErrorId, ENERGY_
 /// `_AutoSize.WIRE_SPELLING`: a field a law would fill in, which a realized record must not carry.
 pub const AUTO: &str = "AUTO";
 
-/// `ConfigValueCodec` for a complete configuration block, built from one class's manifest fields.
+/// `ConfigBlockWriter.IDENTITY_FIELD`: the one field a written `config` block leaves out.
+const IDENTITY_FIELD: &str = "component_id";
+
+/// `ConfigValueCodec`: the wire spellings of one configuration class's fields, read from the manifest.
 pub struct ConfigValueCodec;
 
 impl ConfigValueCodec {
+    /// `KnownConfigField`: the field a `config` key names, or `EF-17` when the class declares no such field.
+    ///
+    /// # Errors
+    /// An `EnergySystemClassBindingError: EF-17` refusal listing the class's fields.
+    pub fn field<'a>(fields: &'a [FieldSpec], key: &str, name: &str) -> Result<&'a FieldSpec, Refusal> {
+        let alternatives: Vec<String> = fields.iter().map(|field| field.name.clone()).collect();
+        let field = fields.iter().find(|field| field.name == key).ok_or_else(|| {
+            binding_refusal(
+                EnergySystemErrorId::UNKNOWN_CONFIG_FIELD,
+                format!("components.{name}.config.{key}"),
+                format!("'{name}' sets '{key}', which is no field of its configuration class."),
+                &alternatives,
+                "configuration fields",
+                Some(key),
+            )
+        })?;
+        if field.name == IDENTITY_FIELD {
+            return Err(binding_refusal(
+                EnergySystemErrorId::UNKNOWN_CONFIG_FIELD,
+                format!("components.{name}.config.{IDENTITY_FIELD}"),
+                format!(
+                    "'{name}' sets '{IDENTITY_FIELD}' in its config block; the entry's key is \
+                     the component's identity and the only place it is written."
+                ),
+                &[],
+                "configuration fields",
+                None,
+            ));
+        }
+        Ok(field)
+    }
+
     /// `to_deserializer_payload`: rewrite the block's enum names into values, field by field, in written order.
     ///
     /// # Errors
@@ -31,20 +68,9 @@ impl ConfigValueCodec {
         fields: &[FieldSpec],
         name: &str,
     ) -> Result<BTreeMap<String, Value>, Refusal> {
-        let declared: BTreeMap<&str, &FieldSpec> = fields.iter().map(|field| (field.name.as_str(), field)).collect();
-        let alternatives: Vec<String> = fields.iter().map(|field| field.name.clone()).collect();
         let mut payload = BTreeMap::new();
         for (key, value) in block {
-            let Some(field) = declared.get(key.as_str()) else {
-                return Err(binding_refusal(
-                    EnergySystemErrorId::UNKNOWN_CONFIG_FIELD,
-                    format!("components.{name}.config.{key}"),
-                    format!("'{name}' sets '{key}', which is no field of its configuration class."),
-                    &alternatives,
-                    "configuration fields",
-                    Some(key),
-                ));
-            };
+            let field = Self::field(fields, key, name)?;
             let location = format!("components.{name}.config.{key}");
             let written = match (value, &field.enum_members) {
                 (YamlValue::String(text), Some(members)) if text != AUTO => {
@@ -55,6 +81,80 @@ impl ConfigValueCodec {
             payload.insert(key.clone(), written);
         }
         Ok(payload)
+    }
+
+    /// `ConfigValueCodec.decode`: one written value as the record's `config` block writes it.
+    ///
+    /// `AUTO` is the sentinel a law fills in; an enum arrives as a member (by name or by value) and is written back
+    /// by its name; a path keeps its portable `${var}` spelling; an integer is widened to a float where the field's
+    /// annotation admits a float and no integer (`wire_value`), a list's integers where its items do.
+    ///
+    /// # Errors
+    /// An `EnergySystemClassBindingError: EF-1A` refusal for a name no enum member admits, or an
+    /// `EnergySystemFormatError` refusal for a float JSON cannot carry.
+    pub fn decode(field: &FieldSpec, value: &YamlValue, location: &str, name: &str) -> Result<Value, Refusal> {
+        if matches!(value, YamlValue::String(text) if text == AUTO) {
+            return Ok(Value::String(String::from(AUTO)));
+        }
+        if let (YamlValue::String(text), Some(members)) = (value, &field.enum_members) {
+            let member = Self::enum_member_name(members, text).ok_or_else(|| {
+                let alternatives: Vec<String> = members.keys().cloned().collect();
+                binding_refusal(
+                    EnergySystemErrorId::UNDECODABLE_VALUE,
+                    location,
+                    format!("'{name}' sets '{}' to '{text}', which is no member of its enum.", field.name),
+                    &alternatives,
+                    "members of the enum",
+                    Some(text),
+                )
+            })?;
+            return Ok(Value::String(member));
+        }
+        let written = value.to_json(location)?;
+        Ok(wire_value(written, field))
+    }
+
+    /// `ConfigBase.from_dict`: a complete `config` block over the class's defaults, in the written form.
+    ///
+    /// The identity is injected by the caller, not written here; every other field is either a default of the
+    /// manifest or the written value decoded by [`ConfigValueCodec::decode`]. A field with no default that the
+    /// block leaves out is `EF-1A`, the refusal of a `from_dict` that cannot construct the class.
+    ///
+    /// # Errors
+    /// An `EnergySystemClassBindingError: EF-17` for a foreign key, `EF-1A` for an undecodable or missing value.
+    pub fn from_dict(
+        block: &[(String, YamlValue)],
+        fields: &[FieldSpec],
+        name: &str,
+    ) -> Result<BTreeMap<String, Value>, Refusal> {
+        let mut values: BTreeMap<String, Value> = fields
+            .iter()
+            .filter(|field| field.has_default && field.name != IDENTITY_FIELD)
+            .map(|field| (field.name.clone(), field.default.clone()))
+            .collect();
+        for (key, written) in block {
+            let field = Self::field(fields, key, name)?;
+            let location = format!("components.{name}.config.{key}");
+            let decoded = Self::decode(field, written, &location, name)?;
+            values.insert(key.clone(), decoded);
+        }
+        for field in fields {
+            if field.name != IDENTITY_FIELD && !field.has_default && !values.contains_key(&field.name) {
+                return Err(binding_refusal(
+                    EnergySystemErrorId::UNDECODABLE_VALUE,
+                    format!("components.{name}.config"),
+                    format!(
+                        "the config block of '{name}' could not be read by its configuration class: \
+                         the field '{}' has no default and the block leaves it out.",
+                        field.name
+                    ),
+                    &[],
+                    "configuration fields",
+                    None,
+                ));
+            }
+        }
+        Ok(values)
     }
 
     /// `_decode_enum`: look a written string up by member name first, then by member value.
@@ -85,9 +185,49 @@ impl ConfigValueCodec {
         ))
     }
 
+    /// `_enum_member`: the name of the member a written string names, by name first and then by value.
+    pub fn enum_member_name(members: &BTreeMap<String, Value>, text: &str) -> Option<String> {
+        if members.contains_key(text) {
+            return Some(text.to_string());
+        }
+        members.iter().find(|(_, value)| value.as_str() == Some(text)).map(|(name, _)| name.clone())
+    }
+
     /// The first field of a block whose value tree still says `AUTO`, as `assert_no_sentinels` walks it.
     pub fn first_auto_field(block: &Mapping) -> Option<String> {
         block.iter().find(|(_, value)| contains_auto(value)).map(|(key, _)| key.clone())
+    }
+}
+
+/// `ConfigValueCodec.wire_value`, and `decode_argument`'s decoding of a list item by item: an integer is widened to a
+/// float where the field's annotation admits a float and no integer, a list's integers where its item annotation does.
+/// Nothing else is converted, and a field whose annotation the codec could not resolve is left alone.
+fn wire_value(value: Value, field: &FieldSpec) -> Value {
+    match value {
+        Value::Number(number) if !number.is_f64() && only_float(field.admits.as_deref()) => number_as_float(number),
+        Value::Array(items) if only_float(field.items.as_deref()) => Value::Array(
+            items
+                .into_iter()
+                .map(|item| match item {
+                    Value::Number(number) if !number.is_f64() => number_as_float(number),
+                    other => other,
+                })
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
+/// `float in candidates and int not in candidates`: the one numeric kind admitted is the float.
+fn only_float(kinds: Option<&[String]>) -> bool {
+    kinds.is_some_and(|kinds| kinds.iter().any(|kind| kind == "float") && !kinds.iter().any(|kind| kind == "int"))
+}
+
+/// A written integer as the float `wire_value` gives it.
+fn number_as_float(number: Number) -> Value {
+    match number.as_f64() {
+        Some(value) => Number::from_f64(value).map(Value::Number).unwrap_or(Value::Number(number)),
+        None => Value::Number(number),
     }
 }
 
@@ -120,6 +260,24 @@ fn contains_auto(value: &YamlValue) -> bool {
 mod tests {
     use super::*;
 
+    /// A field of a synthetic manifest, with the parts a decoder reads.
+    fn field(
+        name: &str,
+        enum_members: Option<BTreeMap<String, Value>>,
+        has_default: bool,
+        default: Value,
+    ) -> FieldSpec {
+        FieldSpec {
+            name: String::from(name),
+            enum_members,
+            path: false,
+            admits: None,
+            items: None,
+            has_default,
+            default,
+        }
+    }
+
     /// A member's name becomes its value, a value is accepted as written, and an unknown name is `EF-1A`.
     #[test]
     fn enum_names_and_values_decode_but_a_foreign_name_is_refused() {
@@ -127,12 +285,12 @@ mod tests {
             (String::from("GAS"), Value::String(String::from("Gas"))),
             (String::from("OIL"), Value::String(String::from("Oil"))),
         ]);
-        let field = FieldSpec { name: String::from("energy_carrier"), enum_members: Some(members), path: false };
+        let energy = field("energy_carrier", Some(members), false, Value::Null);
         let decode = |text: &str| {
             ConfigValueCodec::decode_enum(
-                field.enum_members.as_ref().expect("an enum"),
+                energy.enum_members.as_ref().expect("an enum"),
                 text,
-                &field,
+                &energy,
                 "components.boiler.config.energy_carrier",
                 "boiler",
             )
@@ -149,13 +307,14 @@ mod tests {
     #[test]
     fn everything_but_top_level_enums_passes_through_as_written() {
         let fields = vec![
-            FieldSpec { name: String::from("component_id"), enum_members: None, path: false },
-            FieldSpec {
-                name: String::from("mode"),
-                enum_members: Some(BTreeMap::from([(String::from("HEATING"), Value::String(String::from("Heating")))])),
-                path: false,
-            },
-            FieldSpec { name: String::from("nested"), enum_members: None, path: false },
+            field("component_id", None, false, Value::Null),
+            field(
+                "mode",
+                Some(BTreeMap::from([(String::from("HEATING"), Value::String(String::from("Heating")))])),
+                false,
+                Value::Null,
+            ),
+            field("nested", None, false, Value::Null),
         ];
         let block = vec![
             (String::from("mode"), YamlValue::String(String::from("HEATING"))),
@@ -178,5 +337,74 @@ mod tests {
             (String::from("open"), YamlValue::Sequence(vec![YamlValue::String(String::from(AUTO))])),
         ];
         assert_eq!(ConfigValueCodec::first_auto_field(&block), Some(String::from("open")));
+    }
+
+    /// An override naming an enum by its value is written by the member's name, and `AUTO` stays the sentinel.
+    #[test]
+    fn an_enum_override_is_written_by_its_member_name() {
+        let members = BTreeMap::from([(String::from("GAS"), Value::String(String::from("Gas")))]);
+        let energy = field("energy_carrier", Some(members), true, Value::String(String::from("OIL")));
+        let decode = |text: &str| {
+            ConfigValueCodec::decode(
+                &energy,
+                &YamlValue::String(String::from(text)),
+                "components.boiler.config.energy_carrier",
+                "boiler",
+            )
+        };
+        assert_eq!(decode("Gas").expect("a value"), Value::String(String::from("GAS")));
+        assert_eq!(decode("GAS").expect("a name"), Value::String(String::from("GAS")));
+        assert_eq!(decode(AUTO).expect("a sentinel"), Value::String(String::from(AUTO)));
+    }
+
+    /// The kinds an annotation admits, as the manifest writes them.
+    fn kinds(names: &[&str]) -> Option<Vec<String>> {
+        Some(names.iter().map(|name| String::from(*name)).collect())
+    }
+
+    /// An integer becomes a float only where the annotation admits a float and no integer, a list's integers only
+    /// where its items do; an integer field, a string field and an unresolved annotation keep what was written.
+    #[test]
+    fn a_complete_block_widens_an_integer_only_where_the_annotation_admits_float_alone() {
+        let annotated = |name: &str, admits: Option<Vec<String>>, items: Option<Vec<String>>| FieldSpec {
+            admits,
+            items,
+            ..field(name, None, true, Value::Null)
+        };
+        let fields = vec![
+            field("component_id", None, false, Value::Null),
+            annotated("power", kinds(&["float"]), None),
+            annotated("optional_power", kinds(&["float", "other"]), None),
+            annotated("count", kinds(&["int"]), None),
+            annotated("curve", kinds(&["float"]), kinds(&["float"])),
+            annotated("labels", kinds(&["other"]), kinds(&["str"])),
+            annotated("unresolved", None, None),
+        ];
+        let block = vec![
+            (String::from("power"), YamlValue::Integer(4)),
+            (String::from("optional_power"), YamlValue::Integer(5)),
+            (String::from("count"), YamlValue::Integer(6)),
+            (String::from("curve"), YamlValue::Sequence(vec![YamlValue::Integer(1), YamlValue::Real(2.5)])),
+            (String::from("labels"), YamlValue::Sequence(vec![YamlValue::Integer(1)])),
+            (String::from("unresolved"), YamlValue::Integer(7)),
+        ];
+        let values = ConfigValueCodec::from_dict(&block, &fields, "unit").expect("a block");
+        let float = |value: f64| Value::Number(Number::from_f64(value).expect("a float"));
+        assert_eq!(values["power"], float(4.0));
+        assert_eq!(values["optional_power"], float(5.0));
+        assert_eq!(values["count"], Value::Number(6.into()));
+        assert_eq!(values["curve"], Value::Array(vec![float(1.0), float(2.5)]));
+        assert_eq!(values["labels"], Value::Array(vec![Value::Number(1.into())]));
+        assert_eq!(values["unresolved"], Value::Number(7.into()));
+    }
+
+    /// A required field a complete block leaves out cannot construct the class and is `EF-1A`.
+    #[test]
+    fn a_complete_block_without_a_required_field_is_ef_1a() {
+        let fields = vec![field("component_id", None, false, Value::Null), field("required", None, false, Value::Null)];
+        let error = ConfigValueCodec::from_dict(&[], &fields, "unit").expect_err("a missing field");
+        assert_eq!(error.class_name, ENERGY_SYSTEM_CLASS_BINDING_ERROR);
+        assert!(error.message.starts_with("EF-1A at components.unit.config"), "{}", error.message);
+        assert!(error.message.contains("required"), "{}", error.message);
     }
 }

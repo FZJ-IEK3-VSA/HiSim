@@ -1,8 +1,10 @@
-//! `hisim/energy_system/entries.py` and `model.py`: `EntryReader` input items and `model_dump(mode="json")`.
+//! `hisim/energy_system/entries.py` and `model.py`: `EntryReader.entry`, input items and `model_dump(mode="json")`.
 //!
-//! The three written shapes — a bare source name, an explicit wire and an aggregator feed — become Pydantic models
-//! whose JSON carries a discriminant and every declared field, including the optional ones as `null` or `[]`. Item
-//! classification depends only on the keys an item carries; references obey `NameRules.split_reference`.
+//! One component entry carries its class, its optional preset, its `config` block and its input items; an authored
+//! entry's block is a sparse set of overrides, a record's is a complete configuration. The three written input
+//! shapes — a bare source name, an explicit wire and an aggregator feed — become Pydantic models whose JSON carries a
+//! discriminant and every declared field, including the optional ones as `null` or `[]`. Item classification depends
+//! only on the keys an item carries; references obey `NameRules.split_reference`.
 
 use hisim_component::Refusal;
 use serde_json::{json, Value};
@@ -11,7 +13,14 @@ use crate::document::{self, YamlValue};
 use crate::energy_system_errors::{
     format_refusal_with_alternatives, refusal, EnergySystemErrorId, ENERGY_SYSTEM_FORMAT_ERROR,
 };
+use crate::loader::{self, ComponentEntry, DocumentKind};
 
+/// `ComponentEntry.ENTRY_KEYS`: the keys a component entry may carry, in canonical order.
+const ENTRY_KEYS: &[&str] = &["class", "preset", "constructor", "config", "inputs", "sizing_sources"];
+/// `ComponentEntry.SITE_KEYS`: the keys only a version-4 assembly site may carry; expansion consumes them.
+const SITE_KEYS: &[&str] = &["ports", "bind", "optional-bind", "none", "observes", "order"];
+/// `Group.GROUP_KEYS`: a component entry carrying one of these is an attempted nested group.
+const GROUP_KEYS: &[&str] = &["enabled", "components"];
 /// `EntryReader.WIRE_KEYS`: the two keys an explicit wire may carry.
 const WIRE_KEYS: &[&str] = &["input", "from"];
 /// `EntryReader.FEED_KEYS`: any one of these keys classifies a mapping as an aggregator feed.
@@ -20,6 +29,94 @@ const FEED_KEYS: &[&str] = &["tags", "weight", "dispatch", "component_type"];
 const FEED_ITEM_KEYS: &[&str] = &["from", "component_type", "tags", "weight", "dispatch"];
 /// `EntryReader.DISPATCH_KEYS`: the keys of a feed's optional dispatch back-channel.
 const DISPATCH_KEYS: &[&str] = &["target_input", "tags"];
+
+/// `EntryReader.entry`: one component's class, preset, `config` block and input items as the file wrote them.
+///
+/// # Errors
+/// An `EnergySystemFormatError: EF-07` for a wrong-kind value, `EF-18` for an unknown key, `EF-50` for a nested
+/// group, `EF-73` for a cut construct, or a `NotImplementedError` naming bead 4fhq.36.1 for an out-of-scope
+/// construct that Python's reader accepts.
+pub fn entry(name: &str, raw: &YamlValue, location: &str, kind: DocumentKind) -> Result<ComponentEntry, Refusal> {
+    let body = document::mapping(Some(raw), location)?;
+    check_entry_keys(body, location, name, kind)?;
+    let class_path =
+        loader::required_string(document::get(body, "class"), &format!("{location}.class"), "a non-empty string")?;
+    let preset = document::string(document::get(body, "preset"), &format!("{location}.preset"), false)?;
+    let config = document::mapping(document::get(body, "config"), &format!("{location}.config"))?.to_vec();
+    if kind == DocumentKind::RealizedRecord && document::get(&config, "component_id").is_some() {
+        return Err(document::not_implemented(
+            format!("{location}.config.component_id"),
+            "a realized record's config block carries no identity; imported assemblies' identities are not implemented",
+        ));
+    }
+    let items = input_items(document::get(body, "inputs"), &format!("{location}.inputs"))?;
+    Ok(ComponentEntry { name: name.to_string(), class_path, preset, config, items })
+}
+
+/// `EntryReader.entry`'s closed set of keys, with the cut constructs a version-3 file refuses by name.
+fn check_entry_keys(
+    body: &[(String, YamlValue)],
+    location: &str,
+    name: &str,
+    kind: DocumentKind,
+) -> Result<(), Refusal> {
+    let alternatives: Vec<String> = ENTRY_KEYS.iter().map(|key| (*key).to_string()).collect();
+    if let Some(key) = body.iter().map(|(key, _)| key).find(|key| GROUP_KEYS.contains(&key.as_str())) {
+        return Err(format_refusal_with_alternatives(
+            EnergySystemErrorId::NESTED_GROUP,
+            format!("{location}.{key}"),
+            format!("'{name}' carries group keys, but groups do not nest and a component is not a group."),
+            &alternatives,
+            "entry keys",
+            Some(key),
+        ));
+    }
+    for (key, _) in body {
+        if kind == DocumentKind::Authored && (key == "constructor" || key == "sizing_sources") {
+            return Err(loader::authored_not_implemented(
+                format!("{location}.{key}"),
+                format!("the '{key}' construct"),
+            ));
+        }
+        if ENTRY_KEYS.contains(&key.as_str()) {
+            continue;
+        }
+        if kind == DocumentKind::Authored {
+            if key == "order" {
+                return Err(refusal(
+                    ENERGY_SYSTEM_FORMAT_ERROR,
+                    EnergySystemErrorId::NOT_IN_V1,
+                    format!("{location}.{key}"),
+                    "'order': a flat evaluation order on a component is not in v1 (assemblies_spec.md §13.1, D26).",
+                ));
+            }
+            if SITE_KEYS.contains(&key.as_str()) {
+                return Err(format_refusal_with_alternatives(
+                    EnergySystemErrorId::UNKNOWN_ENTRY_KEY,
+                    format!("{location}.{key}"),
+                    format!("'{key}' is not a key of a component entry."),
+                    &alternatives,
+                    "entry keys",
+                    Some(key),
+                ));
+            }
+        } else if SITE_KEYS.contains(&key.as_str()) {
+            return Err(document::not_implemented(
+                format!("{location}.{key}"),
+                "assembly-site keys and their structured identities are not implemented",
+            ));
+        }
+        return Err(format_refusal_with_alternatives(
+            EnergySystemErrorId::UNKNOWN_ENTRY_KEY,
+            format!("{location}.{key}"),
+            format!("'{key}' is not a key of a component entry."),
+            &alternatives,
+            "entry keys",
+            Some(key),
+        ));
+    }
+    Ok(())
+}
 
 /// `EntryReader._inputs`: the entry's input items as the constructed system's `item.model_dump(mode="json")`.
 ///
@@ -222,6 +319,39 @@ mod tests {
         );
         assert_eq!(items[2].get("dispatch"), Some(&json!({"target_input": null, "tags": []})));
         assert_eq!(items[2].get("component_type"), Some(&Value::Null));
+    }
+
+    /// An authored entry carries its preset and sparse block; a record's complete block carries no identity.
+    #[test]
+    fn an_authored_entry_keeps_its_preset_and_overrides() {
+        let text = "class: example.Component\npreset: small\nconfig:\n  power: 2.0\ninputs: [source]\n";
+        let document =
+            document::parse_text(text, "authored", crate::document::ScalarVocabulary::Strict).expect("valid YAML");
+        let body = document.as_mapping().expect("a mapping");
+        let entry = entry("unit", &YamlValue::Mapping(body.to_vec()), "components.unit", DocumentKind::Authored)
+            .expect("an entry");
+        assert_eq!(entry.preset.as_deref(), Some("small"));
+        assert_eq!(entry.config.len(), 1);
+        assert_eq!(entry.items.len(), 1);
+    }
+
+    /// A named constructor Python's reader accepts is refused naming the bead that has not converted it.
+    #[test]
+    fn a_named_constructor_is_refused_naming_the_expansion_bead() {
+        let body = vec![(String::from("constructor"), YamlValue::Mapping(Vec::new()))];
+        let error = check_entry_keys(&body, "components.unit", "unit", DocumentKind::Authored)
+            .expect_err("a named constructor");
+        assert_eq!(error.class_name, "NotImplementedError");
+        assert!(error.message.contains("4fhq.36.1"), "{}", error.message);
+    }
+
+    /// A version-3 site key is refused with the reader's unknown-entry-key identifier.
+    #[test]
+    fn an_assembly_site_key_is_ef_18() {
+        let body = vec![(String::from("ports"), YamlValue::Mapping(Vec::new()))];
+        let error = check_entry_keys(&body, "components.unit", "unit", DocumentKind::Authored).expect_err("a site key");
+        assert_eq!(error.class_name, "EnergySystemFormatError");
+        assert!(error.message.starts_with("EF-18 at components.unit.ports"), "{}", error.message);
     }
 
     /// A dotted bare item is unclassifiable, and a wire without its output is a malformed reference.

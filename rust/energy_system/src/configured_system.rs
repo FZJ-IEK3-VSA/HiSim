@@ -10,15 +10,33 @@
 //! [`crate::record`] writes the block in the class's field order, and [`crate::path_resolver`] symbolizes paths.
 
 use hisim_component::Refusal;
+use serde_json::{Map, Value};
 
-use crate::classes::{self, ClassCatalogue};
+use crate::classes::{self, ClassCatalogue, ClassSpec};
 use crate::configure::{self, ConfiguredEntry};
-use crate::loader;
+use crate::loader::{self, EnergySystemFile};
 use crate::path_resolver::PathResolver;
 use crate::record::CONFIG_MANIFEST;
 
 /// The name of an authored file in a refusal's location, as `RawDocument.read` names a file by its basename.
 const AUTHORED_ORIGIN: &str = "authored.energy_system.yaml";
+
+/// `ConfiguredSystem`: the authored file's expanded model, its class bindings and its written configurations.
+///
+/// The model carries each entry's input items and sizing sources; the resolver is the one the sizing kernel and the
+/// hand-over conversion use. No sizing has taken place yet: `configure_energy_system` stops at `resolve_sizing`'s
+/// input, as its Python counterpart's recorded call does.
+#[derive(Debug, Clone)]
+pub struct ConfiguredSystem {
+    /// `EnergySystemReader.build` and `EnergySystemExecutor.expand`: the flat authored file, in file order.
+    pub model: EnergySystemFile,
+    /// `validate_classes`: the canonical class, configuration class, fields and presets of every entry.
+    pub bindings: Vec<ClassSpec>,
+    /// `configure_energy_system`: every entry's name, configuration class and complete written block.
+    pub entries: Vec<ConfiguredEntry>,
+    /// `PathResolver` built from the run's `${var}` roots.
+    pub resolver: PathResolver,
+}
 
 /// `configured_system(file_text)`: the configured entries of one authored file, as JSON.
 ///
@@ -29,16 +47,60 @@ pub fn configured_system_json(file_text: &str) -> Result<String, Refusal> {
     configured_with_catalogue(file_text, &catalogue)
 }
 
+/// `build_energy_system`'s read, expand, validate and configure steps, with the run's `${var}` roots.
+///
+/// This is the configured system the sizing kernel is handed; a run without Python continues from here without
+/// writing a realized record. Its bindings are cloned from the catalogue so the caller can outlive the catalogue.
+///
+/// # Errors
+/// A refusal Python's reader, class binder or configurator would give the same file, with its class and identifier;
+/// a `ValueError` for unreadable path roots.
+pub fn configured_system_with_roots(file_text: &str, path_roots_json: &str) -> Result<ConfiguredSystem, Refusal> {
+    let catalogue = ClassCatalogue::parse(CONFIG_MANIFEST)?;
+    configure_with_catalogue(file_text, &catalogue, path_roots_json)
+}
+
 /// `configured_system` over a caller's catalogue, so a unit test can state a property without Python's classes.
 ///
 /// The PyO3 module is given no path roots: an authored file writes its paths in the portable `${var}` spelling the
 /// record writer emits, so resolving and symbolizing them is the identity.
 pub fn configured_with_catalogue(file_text: &str, catalogue: &ClassCatalogue) -> Result<String, Refusal> {
+    let configured = configure_with_catalogue(file_text, catalogue, "{}")?;
+    configured_json(&configured.entries)
+}
+
+/// The four authored-file stages shared by the two callers of `configure_energy_system`.
+fn configure_with_catalogue(
+    file_text: &str,
+    catalogue: &ClassCatalogue,
+    path_roots_json: &str,
+) -> Result<ConfiguredSystem, Refusal> {
     let model = loader::load_authored(file_text, AUTHORED_ORIGIN)?;
     let bindings = classes::validate_classes(&model, catalogue)?;
-    let resolver = PathResolver::parse("{}")?;
+    let resolver = PathResolver::parse(path_roots_json)?;
     let entries = configure::configure_energy_system(&model, &bindings, &resolver)?;
-    configured_json(&entries)
+    let owned_bindings = bindings.into_iter().cloned().collect();
+    Ok(ConfiguredSystem { model, bindings: owned_bindings, entries, resolver })
+}
+
+/// `sizing_sources_bridge`: the authored file's per-consumer sources as the sizing kernel reads them.
+///
+/// A consumer with no `sizing_sources` is absent. A scalar reference stays a string and a many read stays a list,
+/// so the kernel's shape check sees exactly what the file wrote.
+///
+/// # Errors
+/// A `ValueError` refusal if the bridged mapping cannot be written as JSON.
+pub fn sizing_sources_json(model: &EnergySystemFile) -> Result<String, Refusal> {
+    let mut bridge = Map::new();
+    for entry in &model.components {
+        if entry.sizing_sources.is_empty() {
+            continue;
+        }
+        let facts: Map<String, Value> = entry.sizing_sources.iter().cloned().collect();
+        bridge.insert(entry.name.clone(), Value::Object(facts));
+    }
+    serde_json::to_string(&Value::Object(bridge))
+        .map_err(|problem| Refusal::value_error(format!("the sizing sources cannot be written as JSON: {problem}")))
 }
 
 /// `configured_json`: `[{"name": ..., "config_class": ..., "config": {...}}, ...]`, fields in the class's order.
@@ -71,6 +133,9 @@ mod tests {
     /// The two entries of a synthetic authored file: one preset with an override, one complete block.
     const FILE: &str = "schema_version: 3\nname: Example\nsetup_kind: demo\ncomponents:\n  first:\n    class: example.Component\n    preset: small\n    config:\n      mode: first\n  second:\n    class: example.Component\n    config:\n      power: 2.0\n";
 
+    /// One entry with the two facts the later stages need: an input item and both shapes of a sizing source.
+    const WITH_ITEMS: &str = "schema_version: 3\nname: Example\nsetup_kind: demo\ncomponents:\n  meter:\n    class: example.Component\n    config:\n      power: 2.0\n    inputs: [source]\n    sizing_sources:\n      one: source.load\n      many: [source.load, other.load]\n";
+
     /// Every entry reaches the hand-over in the file's order, with its fields in the class's order.
     #[test]
     fn every_entry_and_field_keeps_its_written_order() {
@@ -98,6 +163,30 @@ mod tests {
         assert_eq!(entries[1]["config"]["mode"], json!("FIRST"));
         assert_eq!(entries[1]["config"]["power"], json!(2.0));
         assert_eq!(entries[1]["config"]["source_path"], json!("${inputs}/default"));
+    }
+
+    /// Input items and both spellings of `sizing_sources` reach the two stages after configuring.
+    #[test]
+    fn an_entrys_inputs_and_sizing_sources_survive_configuring() {
+        let catalogue = ClassCatalogue::parse(MANIFEST).expect("a manifest");
+        let configured = configure_with_catalogue(WITH_ITEMS, &catalogue, "{}").expect("a configured system");
+        assert_eq!(configured.model.components[0].items[0]["source"], json!("source"));
+        let sources: Value =
+            serde_json::from_str(&sizing_sources_json(&configured.model).expect("sources")).expect("JSON");
+        assert_eq!(sources["meter"]["one"], json!("source.load"));
+        assert_eq!(sources["meter"]["many"], json!(["source.load", "other.load"]));
+    }
+
+    /// An authored concrete path below a registered root is configured in the record's portable spelling.
+    #[test]
+    fn a_registered_root_symbolizes_an_authored_path() {
+        let catalogue = ClassCatalogue::parse(MANIFEST).expect("a manifest");
+        let file = FILE.replace("power: 2.0", "source_path: /data/inputs/custom");
+        let configured =
+            configure_with_catalogue(&file, &catalogue, r#"{"inputs": "/data/inputs"}"#).expect("a configured system");
+        let text = configured_json(&configured.entries).expect("JSON");
+        let entries: Vec<Value> = serde_json::from_str(&text).expect("entries");
+        assert_eq!(entries[1]["config"]["source_path"], json!("${inputs}/custom"));
     }
 
     /// An unknown preset is refused with the class and identifier of Python's binding rule.

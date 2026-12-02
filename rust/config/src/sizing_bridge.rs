@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use hisim_component::Refusal;
+use hisim_wiring::path_resolver::PathResolver;
 use serde::de::{MapAccess, Visitor};
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -40,6 +41,19 @@ pub fn sizing_sources_bridge(
     sources_json: &str,
 ) -> Result<BTreeMap<String, BTreeMap<String, SourceReference>>, Refusal> {
     parse_sources(sources_json)
+}
+
+/// `sized_handover`: one resolved configuration in the hand-over `Fields` shape the planner reads.
+///
+/// `sized_system_json` writes the *written* `config` block a record carries; a component is instead declared from
+/// `config.to_json()`, with its identity, enum values and expanded `${var}` paths. The record reader's codec is the
+/// one conversion, applied here to the block `resolve_sizing` gave back, so no realized record is needed in between.
+///
+/// # Errors
+/// An `EnergySystemClassBindingError` for a foreign field, an unknown enum member or a missing field, and `EF-04`
+/// for a path variable the roots do not register.
+pub fn sized_handover(config: &WrittenConfig, resolver: &PathResolver) -> Result<Value, Refusal> {
+    hisim_wiring::realized_config_of_written(&config.written, &config.class.fields, &config.name, resolver)
 }
 
 /// `SizingOutcome`: the sized configurations, the report, the component names and the kernel's failure, if any.
@@ -233,6 +247,47 @@ mod tests {
             SourceReference::One(String::from("Weather.weather_identity"))
         );
         assert!(matches!(sources["battery"]["pv_peak_power_in_watt"], SourceReference::Many(_)));
+    }
+
+    /// A field the authored file left `AUTO` reaches the planner as its resolved value, not as the sentinel.
+    #[test]
+    fn a_sized_field_reaches_the_hand_over_concrete() {
+        let resolver = PathResolver::parse("{}").expect("no roots");
+        let field = |name: &str, default: Value| hisim_wiring::classes::FieldSpec {
+            name: String::from(name),
+            enum_members: None,
+            path: false,
+            admits: None,
+            items: None,
+            has_default: true,
+            default,
+        };
+        let config_class = String::from("example.Config");
+        let class = ClassSpec {
+            config_class: config_class.clone(),
+            fields: vec![field("component_id", Value::Null), field("power", Value::String(String::from("AUTO")))],
+            laws: Vec::new(),
+            optional: std::collections::BTreeSet::new(),
+            contributions: Vec::new(),
+            declared: Vec::new(),
+            sized_together: Vec::new(),
+        };
+        let written = vec![(String::from("power"), Value::String(String::from("AUTO")))];
+        let config = WrittenConfig::from_written("unit", &config_class, &written, class, &resolver)
+            .expect("a written configuration");
+        let resolved = 5;
+        let sized = config
+            .with_resolved(
+                &BTreeMap::from([(String::from("power"), serde_json::json!(resolved))]),
+                &BTreeMap::new(),
+                Vec::new(),
+                &test_paths(),
+            )
+            .expect("a sized configuration");
+        let handover = sized_handover(&sized, &resolver).expect("a hand-over");
+        assert_eq!(handover["power"], serde_json::json!(resolved));
+        assert_ne!(handover["power"], Value::String(String::from("AUTO")));
+        assert_eq!(handover["component_id"]["name"], Value::String(String::from("unit")));
     }
 
     /// A class with no sized fields or contributions passes through with its written fields in the class's order.

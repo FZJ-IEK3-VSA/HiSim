@@ -1,6 +1,6 @@
 //! The Python module `hisim_rust_engine`: `native_twins()`, `Loop(plan_json, components, hooks).run()`, `sized_system(...)`
-//! over the plain-Rust sizing kernel, and the run of a
-//! realized record without Python, `plan_of_record(...)` and `run_plan(plan_json)` (bead 4fhq.73), the column
+//! over the plain-Rust sizing kernel, the run of a realized record without Python, `plan_of_record(...)` and
+//! `run_plan(plan_json)` (bead 4fhq.73), the plan of an authored file `plan_of_authored(...)` (bead 4fhq.38), the column
 //! reductions, KPI helpers and a building's general KPIs the post-processing computes with, which
 //! `tests/test_rust_kpi_helpers.py` and `tests/rust_twins/test_general_kpis.py` check against numpy, pandas and Python
 //! (bead 4fhq.37), the two cost tables of a run without Python (bead 4fhq.37.5), the cost and emission entries a
@@ -307,6 +307,25 @@ fn plan_of_record(
     Ok(plan.to_string())
 }
 
+/// `hisim_executor::plan_of_authored`: configure, size and plan an authored file with every component native.
+///
+/// `parameters_text` is the run's simulation parameters, `path_roots_json` the `${var}` roots, and the last two
+/// arguments the machine's cache and inputs directories. No declarations are handed in: every component declares in
+/// Rust from its sized configuration. A refusal is a `ValueError("<Python class>: <message>")`.
+#[pyfunction]
+fn plan_of_authored(
+    file_text: &str,
+    parameters_text: &str,
+    path_roots_json: &str,
+    cache_directories: Vec<String>,
+    inputs_directory: &str,
+) -> PyResult<String> {
+    let machine = hisim_executor::Machine { cache_directories, inputs_directory: String::from(inputs_directory) };
+    let plan =
+        hisim_executor::plan_of_authored(file_text, parameters_text, path_roots_json, &machine).map_err(to_py_error)?;
+    Ok(plan.to_string())
+}
+
 /// `hisim_executor::run_plan`: run a plan of native components; the rows as native-endian `f64` bytes and the pass
 /// counts, as `Loop.run` gives them.
 #[pyfunction]
@@ -574,14 +593,15 @@ fn all_kpis_json(
     hisim_postprocessing::write_kpis_to_json_file(Some(&generator.kpi_collection_dict_sorted)).map_err(to_py_error)
 }
 
-/// The Python module's exports: `native_twins`, `Loop`, `plan_of_record`, `run_plan` and the post-processing's
-/// column reductions, KPI helpers, general KPIs, cost helpers, the two cost tables, the cost KPI entries and the
+/// The Python module's exports: `native_twins`, `Loop`, `plan_of_record`, `plan_of_authored`, `run_plan` and the
+/// post-processing's column reductions, KPI helpers, general KPIs, cost helpers, the two cost tables, the cost KPI entries and the
 /// whole `all_kpis.json` text.
 #[pymodule]
 fn hisim_rust_engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_twins, module)?)?;
     module.add_function(wrap_pyfunction!(sized_system, module)?)?;
     module.add_function(wrap_pyfunction!(plan_of_record, module)?)?;
+    module.add_function(wrap_pyfunction!(plan_of_authored, module)?)?;
     module.add_function(wrap_pyfunction!(run_plan, module)?)?;
     module.add_function(wrap_pyfunction!(column_reductions, module)?)?;
     module.add_function(wrap_pyfunction!(compute_mean_max_min_values, module)?)?;

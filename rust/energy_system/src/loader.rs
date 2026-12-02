@@ -6,9 +6,9 @@
 //! version is 3. It checks the schema version, the top-level keys, the mandatory name and setup kind, and each entry's
 //! shape, without resolving a class. A record of a file that imported assemblies carries structured identities (an
 //! `imports` address table, schema version 4, expanded names or an identity inside a `config` block); those are out
-//! of scope and refused with a message that says so. Groups, variants, imports, assemblies, named constructors and
-//! `sizing_sources` of an authored file are refused: with Python's reader's refusal where Python refuses the same
-//! construct, otherwise with a `NotImplementedError` naming bead 4fhq.36.1.
+//! of scope and refused with a message that says so. Groups, variants, imports, assemblies and named constructors of
+//! an authored file are refused: with Python's reader's refusal where Python refuses the same construct, otherwise
+//! with a `NotImplementedError` naming bead 4fhq.36.1. Its `sizing_sources` are kept for the sizing bridge.
 
 use hisim_component::Refusal;
 use serde_json::Value;
@@ -44,6 +44,8 @@ pub struct ComponentEntry {
     pub config: Mapping,
     /// The entry's input items as `model_dump(mode="json")` gives them.
     pub items: Vec<Value>,
+    /// `sizing_sources_bridge`: every fact's reference or list of references, in the written form the kernel reads.
+    pub sizing_sources: Vec<(String, Value)>,
 }
 
 /// Which direction of the file boundary one reading serves: an authored file or a realized record.

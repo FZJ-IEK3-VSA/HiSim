@@ -1,5 +1,5 @@
-//! `hisim/energy_system/codec.py`: `ConfigValueCodec.to_deserializer_payload`, `_decode_enum`, `decode`,
-//! `decode_argument`'s numeric item coercion and `ConfigBase.from_dict`.
+//! `hisim/energy_system/codec.py`: `ConfigValueCodec.to_deserializer_payload`, its JSON entry point for a sized written
+//! block, `_decode_enum`, `decode`, `decode_argument`'s numeric item coercion and `ConfigBase.from_dict`.
 //!
 //! A complete `config` block writes an enum by its member's *name*, while a configuration class's deserializer reads
 //! its member's *value*; the manifest carries that name-to-value map. A sparse override names a member too, and the
@@ -77,6 +77,34 @@ impl ConfigValueCodec {
                     Self::decode_enum(members, text, field, &location, name)?
                 }
                 _ => value.to_json(&location)?,
+            };
+            payload.insert(key.clone(), written);
+        }
+        Ok(payload)
+    }
+
+    /// `to_deserializer_payload` of a written block already held as JSON, as sizing writes it back.
+    ///
+    /// The class's enum map turns member names into member values; every other value is already plain JSON. Paths
+    /// stay in their portable `${var}` spelling until the configurator expands them.
+    ///
+    /// # Errors
+    /// An `EnergySystemClassBindingError: EF-17` refusal for a key that is no field of the class, or `EF-1A` for
+    /// a name no enum member admits.
+    pub fn to_deserializer_payload_of_json(
+        block: &[(String, Value)],
+        fields: &[FieldSpec],
+        name: &str,
+    ) -> Result<BTreeMap<String, Value>, Refusal> {
+        let mut payload = BTreeMap::new();
+        for (key, value) in block {
+            let field = Self::field(fields, key, name)?;
+            let location = format!("components.{name}.config.{key}");
+            let written = match (value, &field.enum_members) {
+                (Value::String(text), Some(members)) if text != AUTO => {
+                    Self::decode_enum(members, text, field, &location, name)?
+                }
+                _ => value.clone(),
             };
             payload.insert(key.clone(), written);
         }

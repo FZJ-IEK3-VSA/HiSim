@@ -15,10 +15,11 @@ use hisim_wiring::constructed_system::ComponentProxy;
 use hisim_wiring::wiring::PlannedWire;
 use serde_json::{json, Map, Value};
 
-/// One component of the realized record (`tests/rust_references/realized_record.py`): the names, the classes, the
-/// realized configuration in the hand-over's spelling and the input items.
+/// One component of a run's reading, as `tests/rust_references/realized_record.py` writes it: the names, the
+/// classes, the realized configuration in the hand-over's spelling and the input items. A realized record gives these
+/// directly; an authored file gives the same after configuring and sizing.
 #[derive(Debug, Clone, PartialEq)]
-pub struct RecordComponent {
+pub struct SystemComponent {
     /// The component's key in the file.
     pub name: String,
     /// `component_name`: the runtime name its outputs and wires carry.
@@ -70,7 +71,7 @@ impl PlannedSystem<'_> {
 /// published before it; a `ValueError` refusal for a planner whose proxy of the component is missing.
 pub fn whole_handover(
     spec: &TwinSpec,
-    component: &RecordComponent,
+    component: &SystemComponent,
     planned: &PlannedSystem<'_>,
     simulation_parameters: &Value,
     repository: &BTreeMap<String, Value>,
@@ -111,7 +112,7 @@ pub fn whole_handover(
 /// A `KeyError` refusal naming the component and the key, in Python's words, for an entry nobody published yet.
 fn repository_reads(
     spec: &TwinSpec,
-    component: &RecordComponent,
+    component: &SystemComponent,
     repository: &BTreeMap<String, Value>,
 ) -> Result<Value, Refusal> {
     let mut entries = Map::new();
@@ -134,7 +135,7 @@ fn repository_reads(
 /// `ports_as_wired`: a `DynamicComponent`'s grown inputs and outputs in the order they grew, and what every input
 /// reads.
 fn ports_as_wired(
-    component: &RecordComponent,
+    component: &SystemComponent,
     proxy: &ComponentProxy,
     planned: &PlannedSystem<'_>,
 ) -> Map<String, Value> {
@@ -146,7 +147,7 @@ fn ports_as_wired(
 }
 
 /// `dynamic_inputs`: each grown input's name, its own load type and unit, the source it reads, its weight and tags.
-fn dynamic_inputs(component: &RecordComponent, proxy: &ComponentProxy, planned: &PlannedSystem<'_>) -> Vec<Value> {
+fn dynamic_inputs(component: &SystemComponent, proxy: &ComponentProxy, planned: &PlannedSystem<'_>) -> Vec<Value> {
     proxy
         .my_component_inputs
         .iter()
@@ -190,7 +191,7 @@ fn dynamic_outputs(proxy: &ComponentProxy) -> Vec<Value> {
 
 /// `input_sources`: for every input, the source component and output it was wired to, that output's load type and
 /// unit, and its energy port; all `None` for an open input.
-fn input_sources(component: &RecordComponent, proxy: &ComponentProxy, planned: &PlannedSystem<'_>) -> Vec<Value> {
+fn input_sources(component: &SystemComponent, proxy: &ComponentProxy, planned: &PlannedSystem<'_>) -> Vec<Value> {
     proxy
         .inputs
         .iter()

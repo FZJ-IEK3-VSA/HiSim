@@ -1,10 +1,11 @@
 //! `hisim/energy_system/entries.py` and `model.py`: `EntryReader.entry`, input items and `model_dump(mode="json")`.
 //!
-//! One component entry carries its class, its optional preset, its `config` block and its input items; an authored
-//! entry's block is a sparse set of overrides, a record's is a complete configuration. The three written input
-//! shapes — a bare source name, an explicit wire and an aggregator feed — become Pydantic models whose JSON carries a
-//! discriminant and every declared field, including the optional ones as `null` or `[]`. Item classification depends
-//! only on the keys an item carries; references obey `NameRules.split_reference`.
+//! One component entry carries its class, its optional preset, its `config` block, its input items and its sizing
+//! sources; an authored entry's block is a sparse set of overrides, a record's is a complete configuration. The three
+//! written input shapes — a bare source name, an explicit wire and an aggregator feed — become Pydantic models whose
+//! JSON carries a discriminant and every declared field, including the optional ones as `null` or `[]`. Item
+//! classification depends only on the keys an item carries; references obey `NameRules.split_reference`. A sizing
+//! source keeps the scalar and the many spelling apart, as `sizing_sources_bridge` hands it to the sizing kernel.
 
 use hisim_component::Refusal;
 use serde_json::{json, Value};
@@ -50,7 +51,12 @@ pub fn entry(name: &str, raw: &YamlValue, location: &str, kind: DocumentKind) ->
         ));
     }
     let items = input_items(document::get(body, "inputs"), &format!("{location}.inputs"))?;
-    Ok(ComponentEntry { name: name.to_string(), class_path, preset, config, items })
+    let sizing_sources = if kind == DocumentKind::Authored {
+        sizing_sources(document::get(body, "sizing_sources"), &format!("{location}.sizing_sources"))?
+    } else {
+        Vec::new()
+    };
+    Ok(ComponentEntry { name: name.to_string(), class_path, preset, config, items, sizing_sources })
 }
 
 /// `EntryReader.entry`'s closed set of keys, with the cut constructs a version-3 file refuses by name.
@@ -72,10 +78,10 @@ fn check_entry_keys(
         ));
     }
     for (key, _) in body {
-        if kind == DocumentKind::Authored && (key == "constructor" || key == "sizing_sources") {
+        if kind == DocumentKind::Authored && key == "constructor" {
             return Err(loader::authored_not_implemented(
-                format!("{location}.{key}"),
-                format!("the '{key}' construct"),
+                format!("{location}.constructor"),
+                "the 'constructor' construct",
             ));
         }
         if ENTRY_KEYS.contains(&key.as_str()) {
@@ -116,6 +122,50 @@ fn check_entry_keys(
         ));
     }
     Ok(())
+}
+
+/// `EntryReader._sizing_sources`: every fact's scalar reference or list of references, in written order.
+///
+/// # Errors
+/// An `EnergySystemFormatError` refusal for a block that is no mapping, a wrong-kind source, or a malformed
+/// `<component>.<fact>` reference.
+pub fn sizing_sources(value: Option<&YamlValue>, location: &str) -> Result<Vec<(String, Value)>, Refusal> {
+    let Some(value) = value else {
+        return Ok(Vec::new());
+    };
+    if matches!(value, YamlValue::Null) {
+        return Ok(Vec::new());
+    }
+    let YamlValue::Mapping(entries) = value else {
+        return Err(document::malformed(location, value, "a mapping of facts to sizing sources"));
+    };
+    let mut sources = Vec::with_capacity(entries.len());
+    for (fact, raw) in entries {
+        sources.push((fact.clone(), sizing_source(raw, &format!("{location}.{fact}"))?));
+    }
+    Ok(sources)
+}
+
+/// `SourceReference.parse`: one `<component>.<fact>` reference, or the list of them a many read writes.
+fn sizing_source(value: &YamlValue, location: &str) -> Result<Value, Refusal> {
+    match value {
+        YamlValue::String(_) => Ok(Value::String(reference_text(value, location)?)),
+        YamlValue::Sequence(references) => {
+            let mut written = Vec::with_capacity(references.len());
+            for (index, reference) in references.iter().enumerate() {
+                written.push(Value::String(reference_text(reference, &format!("{location}[{index}]"))?));
+            }
+            Ok(Value::Array(written))
+        }
+        other => Err(document::malformed(location, other, "a dotted reference or a list of them")),
+    }
+}
+
+/// `SourceReference.text`: the canonical dotted spelling of one parsed sizing-source reference.
+fn reference_text(value: &YamlValue, location: &str) -> Result<String, Refusal> {
+    let (component, fact) = split_reference(Some(value), location, true)?;
+    let fact = fact.ok_or_else(|| reference_error(location, "a sizing source names a component and a fact"))?;
+    Ok(format!("{component}.{fact}"))
 }
 
 /// `EntryReader._inputs`: the entry's input items as the constructed system's `item.model_dump(mode="json")`.
@@ -319,6 +369,27 @@ mod tests {
         );
         assert_eq!(items[2].get("dispatch"), Some(&json!({"target_input": null, "tags": []})));
         assert_eq!(items[2].get("component_type"), Some(&Value::Null));
+    }
+
+    /// A sizing source keeps the scalar and the many spelling apart; a reference with no fact is refused.
+    #[test]
+    fn sizing_sources_keep_both_shapes_and_require_a_dotted_reference() {
+        let block = YamlValue::Mapping(vec![
+            (String::from("one"), YamlValue::String(String::from("source.load"))),
+            (
+                String::from("many"),
+                YamlValue::Sequence(vec![
+                    YamlValue::String(String::from("source.load")),
+                    YamlValue::String(String::from("other.load")),
+                ]),
+            ),
+        ]);
+        let sources = sizing_sources(Some(&block), "components.meter.sizing_sources").expect("sources");
+        assert_eq!(sources[0], (String::from("one"), json!("source.load")));
+        assert_eq!(sources[1], (String::from("many"), json!(["source.load", "other.load"])));
+        let bare = YamlValue::Mapping(vec![(String::from("one"), YamlValue::String(String::from("source")))]);
+        let error = sizing_sources(Some(&bare), "components.meter.sizing_sources").expect_err("a bare source");
+        assert!(error.message.starts_with("EF-06 at components.meter.sizing_sources.one"), "{}", error.message);
     }
 
     /// An authored entry carries its preset and sparse block; a record's complete block carries no identity.

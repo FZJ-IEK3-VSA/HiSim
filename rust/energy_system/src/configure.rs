@@ -18,7 +18,7 @@ use hisim_component::Refusal;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use crate::classes::{self, ClassSpec};
+use crate::classes::{self, ClassSpec, FieldSpec};
 use crate::codec::ConfigValueCodec;
 use crate::energy_system_errors::{
     refusal, EnergySystemErrorId, ENERGY_SYSTEM_CLASS_BINDING_ERROR, ENERGY_SYSTEM_RECORD_ERROR,
@@ -31,7 +31,7 @@ use crate::record::WrittenBlock;
 /// `ConfigBase.component_id`: the identity field every configuration class declares.
 pub const IDENTITY_FIELD: &str = "component_id";
 
-/// `ConfiguredSystem`: one component's configuration as the sizing kernel was handed it, before sizing.
+/// `ConfiguredEntry`: one component's configuration as the sizing kernel was handed it, before sizing.
 #[derive(Debug, Clone, Serialize)]
 pub struct ConfiguredEntry {
     /// The component's name, the entry's key in the file.
@@ -153,11 +153,39 @@ pub fn runtime_name(name: &str) -> String {
 /// lacks, or a field a complete record omitted; `EF-04` for a path variable nobody registered.
 pub fn realized_config(entry: &ComponentEntry, class: &ClassSpec, resolver: &PathResolver) -> Result<Value, Refusal> {
     let payload = ConfigValueCodec::to_deserializer_payload(&entry.config, &class.fields, &entry.name)?;
+    handover_config(&payload, &class.fields, &entry.name, resolver)
+}
+
+/// `EntryConfigurator.build` of a sized written `config` block: the hand-over form the planner declares from.
+///
+/// Sizing writes back the same complete block a realized record carries, but as JSON and without a round trip
+/// through YAML. The record reader's own codec, identity and `${var}` expansion give the component its `Fields`.
+///
+/// # Errors
+/// An `EnergySystemClassBindingError: EF-17` or `EF-1A` refusal for a key that is no field, an enum name the field
+/// lacks, or a field the sized block omitted; `EF-04` for a path variable nobody registered.
+pub fn realized_config_of_written(
+    block: &[(String, Value)],
+    fields: &[FieldSpec],
+    name: &str,
+    resolver: &PathResolver,
+) -> Result<Value, Refusal> {
+    let payload = ConfigValueCodec::to_deserializer_payload_of_json(block, fields, name)?;
+    handover_config(&payload, fields, name, resolver)
+}
+
+/// The hand-over configuration of a complete block, in the class's field order, with the entry's identity injected.
+fn handover_config(
+    payload: &BTreeMap<String, Value>,
+    fields: &[FieldSpec],
+    name: &str,
+    resolver: &PathResolver,
+) -> Result<Value, Refusal> {
     let mut written = Map::new();
-    for field in &class.fields {
-        let location = format!("components.{}.config.{}", entry.name, field.name);
+    for field in fields {
+        let location = format!("components.{name}.config.{}", field.name);
         let value = if field.name == IDENTITY_FIELD {
-            component_id(&entry.name)
+            component_id(name)
         } else {
             let Some(value) = payload.get(&field.name) else {
                 return Err(refusal(
@@ -165,8 +193,8 @@ pub fn realized_config(entry: &ComponentEntry, class: &ClassSpec, resolver: &Pat
                     EnergySystemErrorId::UNDECODABLE_VALUE,
                     location,
                     format!(
-                        "the config block of '{}' leaves '{}' out, but a record states every field.",
-                        entry.name, field.name
+                        "the config block of '{name}' leaves '{}' out, but a record states every field.",
+                        field.name
                     ),
                 ));
             };
@@ -240,6 +268,7 @@ mod tests {
             preset: preset.map(String::from),
             config,
             items: Vec::new(),
+            sizing_sources: Vec::new(),
         }
     }
 
@@ -287,6 +316,7 @@ mod tests {
                 (String::from("source_path"), YamlValue::String(String::from("${inputs}/weather/aachen"))),
             ],
             items: Vec::new(),
+            sizing_sources: Vec::new(),
         };
         let spec = ClassSpec {
             class_path: record_entry.class_path.clone(),
@@ -302,6 +332,33 @@ mod tests {
         let config = realized_config(&record_entry, &spec, &resolver).expect("a configuration");
         assert_eq!(config.get("component_id"), Some(&component_id("weather")));
         assert_eq!(config.get("source_path"), Some(&Value::String(String::from("/data/inputs/weather/aachen"))));
+    }
+
+    /// A sized JSON block reaches the same hand-over form as a realized record: identity, enum values and paths.
+    #[test]
+    fn a_sized_written_block_gets_the_record_handovers_form() {
+        let mut fields = vec![
+            field(IDENTITY_FIELD, false, false, Value::Null),
+            field("mode", false, true, json!("FIRST")),
+            field("source_path", true, true, json!("${inputs}/default")),
+            field("power", false, true, json!("AUTO")),
+        ];
+        fields[1].enum_members = Some(std::collections::BTreeMap::from([
+            (String::from("FIRST"), json!("first")),
+            (String::from("SECOND"), json!("second")),
+        ]));
+        let resolved = 5;
+        let block = vec![
+            (String::from("mode"), json!("SECOND")),
+            (String::from("source_path"), json!("${inputs}/sized")),
+            (String::from("power"), json!(resolved)),
+        ];
+        let resolver = PathResolver::parse(r#"{"inputs": "/data/inputs"}"#).expect("roots");
+        let config = realized_config_of_written(&block, &fields, "unit", &resolver).expect("a hand-over");
+        assert_eq!(config.get("component_id"), Some(&component_id("unit")));
+        assert_eq!(config.get("mode"), Some(&json!("second")));
+        assert_eq!(config.get("source_path"), Some(&json!("/data/inputs/sized")));
+        assert_eq!(config.get("power"), Some(&json!(resolved)));
     }
 
     /// A record that still carries `AUTO` is refused with the re-run's class and identifier.

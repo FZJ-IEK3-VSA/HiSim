@@ -4,6 +4,7 @@
 //! many read is an array, which [`SizingContext::one`] refuses. [`RunPaths`] is not a fact: it carries the roots a
 //! contribution needs to find the shipped TABULA table and to turn a written `${var}` path into a hand-over path.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use hisim_component::{Fields, Refusal};
@@ -35,6 +36,25 @@ impl RunPaths {
         cwd: impl Into<String>,
     ) -> Self {
         Self { inputs: inputs.into(), utsp_results: utsp_results.into(), cache: cache.into(), cwd: cwd.into() }
+    }
+
+    /// `HISIMPATH` from the `${var}` roots a run without Python is given.
+    ///
+    /// The authored path sizes and resolves paths against the roots the caller supplies, rather than discovering the
+    /// installation's defaults a second time. The four keys are the ones `PathResolver.get_default_roots` writes.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal when the roots are not a JSON object of strings or one of the four keys is absent.
+    pub fn from_roots_json(roots_json: &str) -> Result<Self, Refusal> {
+        let roots: BTreeMap<String, String> = serde_json::from_str(roots_json).map_err(|problem| {
+            Refusal::value_error(format!("the path roots are not a JSON object of strings: {problem}"))
+        })?;
+        let root = |name: &str| {
+            roots.get(name).cloned().ok_or_else(|| {
+                Refusal::value_error(format!("the path roots hold no '{name}' directory; got {roots:?}."))
+            })
+        };
+        Ok(Self::new(root("inputs")?, root("utsp_results")?, root("cache")?, root("cwd")?))
     }
 
     /// `PathResolver.get_default_roots`: find this installation's roots without calling into Python.
@@ -434,5 +454,18 @@ mod tests {
             paths.roots_json().expect("roots"),
             r#"{"cache":"/in/cache","cwd":"/work","inputs":"/in","utsp_results":"/out"}"#
         );
+    }
+
+    /// The roots a run supplies reach every directory a contribution or a `${var}` path reads.
+    #[test]
+    fn roots_of_a_run_are_read_back_by_their_python_names() {
+        let paths =
+            RunPaths::from_roots_json(r#"{"inputs":"/in","utsp_results":"/out","cache":"/in/cache","cwd":"/work"}"#)
+                .expect("roots");
+        assert_eq!(paths.inputs_directory(), "/in");
+        assert_eq!(paths.utsp_results_directory(), "/out");
+        assert_eq!(paths.cache_directory(), "/in/cache");
+        assert_eq!(paths.working_directory(), "/work");
+        assert!(RunPaths::from_roots_json(r#"{"inputs":"/in"}"#).is_err());
     }
 }

@@ -1,11 +1,13 @@
-//! `hisim/energy_system/executor.py` after sizing: a realized record run in Rust alone (spec §4.10, bead 4fhq.73).
+//! `hisim/energy_system/executor.py`: the plan of a run in Rust alone (spec §4.10, beads 4fhq.73 and 4fhq.38).
 //!
-//! [`plan_of_record`] reads the record and its parameters (bead 4fhq.71), asks every component for its declaration
-//! (`Component::declare`, bead 4fhq.72), builds the constructed system from the declarations and the record's input
-//! items, plans the wiring with the planner the Python harness checks, computes the loop plan and writes every
-//! component's whole hand-over, publishers first so a reader's hand-over carries what they published (D20). The result
-//! is the plan `hisim.rust_engine.rust_loop.plan_of` writes for the same system with every component native. [`run_plan`]
-//! runs it on the engine and gives every output's series in slot order.
+//! [`plan_of_record`] reads a realized record and its parameters (bead 4fhq.71); [`plan_of_authored`] starts one
+//! stage earlier, configuring and sizing the authored file (beads 4fhq.36.2–.36.4). Both give [`plan_of_reading`]
+//! the same components — names, classes, sized configurations in the hand-over form, and input items — and it asks
+//! every component for its declaration (`Component::declare`, bead 4fhq.72), builds the constructed system from the
+//! declarations and input items, plans the wiring with the planner the Python harness checks, computes the loop plan
+//! and writes every component's whole hand-over, publishers first so a reader's hand-over carries what they published
+//! (D20). The result is the plan `hisim.rust_engine.rust_loop.plan_of` writes for the same system with every
+//! component native. [`run_plan`] runs it on the engine and gives every output's series in slot order.
 
 use std::collections::BTreeMap;
 
@@ -19,7 +21,7 @@ use hisim_wiring::wiring::WiringPlanner;
 use serde_json::{json, Value};
 
 use crate::rust_loop::{plan_of, Native};
-use crate::twins::{whole_handover, PlannedSystem, RecordComponent};
+use crate::twins::{whole_handover, PlannedSystem, SystemComponent};
 
 /// What a run's parameters leave to the machine it runs on: where the prepared data lies and where the shipped
 /// inputs are (`simulation_parameters_of`'s `cache_directories` and `inputs_directory`).
@@ -29,6 +31,19 @@ pub struct Machine {
     pub cache_directories: Vec<String>,
     /// `hisim.utils.get_input_directory()`: the directory of the shipped inputs.
     pub inputs_directory: String,
+}
+
+/// The reading the two paths hand the planner: the file's own names, the run's parameters and every component.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SystemReading {
+    /// The energy-system file's `name`.
+    pub name: String,
+    /// The energy-system file's `setup_kind` value.
+    pub setup_kind: String,
+    /// `SimulationParametersReader.read`, without the two entries the [`Machine`] supplies.
+    pub parameters: Value,
+    /// Every component in file order, as a realized record's reading would give it.
+    pub components: Vec<SystemComponent>,
 }
 
 /// The loop plan of a realized record with every component native, as `rust_loop.plan_of` writes it.
@@ -49,17 +64,50 @@ pub fn plan_of_record(
 ) -> Result<Value, Refusal> {
     let reading: Value = serde_json::from_str(&realized_record_json(record_text, parameters_text, path_roots_json)?)
         .map_err(|error| Refusal::value_error(format!("The record's reading is not JSON: {error}.")))?;
-    let components = record_components(&reading)?;
-    let simulation_parameters = with_machine(&reading["simulation_parameters"], machine)?;
+    let text = |key: &str| reading[key].as_str().unwrap_or_default().to_string();
+    let system = SystemReading {
+        name: text("name"),
+        setup_kind: text("setup_kind"),
+        parameters: reading["simulation_parameters"].clone(),
+        components: record_components(&reading)?,
+    };
+    plan_of_reading(&system, machine, declared_elsewhere)
+}
+
+/// `build_energy_system` of an authored file: configure, size and plan it, with every component native.
+///
+/// No declaration is handed in: every component's Rust type declares its own ports from its sized configuration.
+///
+/// # Errors
+/// The reader's, configurator's, sizing kernel's, declaration's or planner's refusal; a `KeyError` refusal for a
+/// repository entry nobody publishes.
+pub fn plan_of_authored(
+    file_text: &str,
+    parameters_text: &str,
+    path_roots_json: &str,
+    machine: &Machine,
+) -> Result<Value, Refusal> {
+    let reading = crate::authored::build_energy_system(file_text, parameters_text, path_roots_json)?;
+    plan_of_reading(&reading, machine, &BTreeMap::new())
+}
+
+/// The later steps of `wire_energy_system` and `rust_loop.plan_of`, shared by the record and authored paths.
+fn plan_of_reading(
+    reading: &SystemReading,
+    machine: &Machine,
+    declared_elsewhere: &BTreeMap<String, Declaration>,
+) -> Result<Value, Refusal> {
+    let simulation_parameters = with_machine(&reading.parameters, machine)?;
     let parameters: SimulationParameters = serde_json::from_value(simulation_parameters.clone())
         .map_err(|error| Refusal::value_error(format!("The run's parameters are not readable: {error}.")))?;
     let registry = TwinRegistry::standard();
-    let specs = components.iter().map(|component| spec_of(&registry, component)).collect::<Result<Vec<_>, _>>()?;
+    let specs =
+        reading.components.iter().map(|component| spec_of(&registry, component)).collect::<Result<Vec<_>, _>>()?;
     let mut declarations = BTreeMap::new();
-    for (component, spec) in components.iter().zip(&specs) {
+    for (component, spec) in reading.components.iter().zip(&specs) {
         declarations.insert(component.name.clone(), declare(spec, component, &parameters, declared_elsewhere)?);
     }
-    let system = constructed_system(&reading, &components, &declarations, parameters.seconds_per_timestep)?;
+    let system = constructed_system(reading, &declarations, parameters.seconds_per_timestep)?;
     let mut planner = WiringPlanner::new(&system)?;
     let wiring = planner.plan(&system)?;
     if let Some(first) = planner.refusals.first() {
@@ -68,7 +116,7 @@ pub fn plan_of_record(
     let loop_plan = wiring.wired_system.loop_plan()?;
     let planned =
         PlannedSystem { proxies: planner.components.proxies(), wires: &wiring.wires, declarations: &declarations };
-    let natives = handovers_in_publisher_order(&components, &specs, &planned, &simulation_parameters)?;
+    let natives = handovers_in_publisher_order(&reading.components, &specs, &planned, &simulation_parameters)?;
     plan_of(&loop_plan, parameters.timesteps, parameters.seconds_per_timestep, natives)
 }
 
@@ -76,7 +124,7 @@ pub fn plan_of_record(
 ///
 /// # Errors
 /// A `ValueError` refusal for a reading without its components or with a component lacking a field.
-fn record_components(reading: &Value) -> Result<Vec<RecordComponent>, Refusal> {
+fn record_components(reading: &Value) -> Result<Vec<SystemComponent>, Refusal> {
     let entries = reading["components"]
         .as_array()
         .ok_or_else(|| Refusal::value_error("The record's reading holds no components."))?;
@@ -88,7 +136,7 @@ fn record_components(reading: &Value) -> Result<Vec<RecordComponent>, Refusal> {
                     Refusal::value_error(format!("A component of the record's reading has no {key}: {entry}."))
                 })
             };
-            Ok(RecordComponent {
+            Ok(SystemComponent {
                 name: text("name")?,
                 runtime_name: text("runtime_name")?,
                 class_path: text("class")?,
@@ -100,7 +148,7 @@ fn record_components(reading: &Value) -> Result<Vec<RecordComponent>, Refusal> {
         .collect()
 }
 
-/// `simulation_parameters_of`: the record's parameters with the machine's two entries.
+/// `simulation_parameters_of`: the run's parameters with the machine's two entries.
 ///
 /// # Errors
 /// A `ValueError` refusal if the reading's parameters are not an object.
@@ -108,17 +156,17 @@ fn with_machine(parameters: &Value, machine: &Machine) -> Result<Value, Refusal>
     let mut parameters = parameters
         .as_object()
         .cloned()
-        .ok_or_else(|| Refusal::value_error("The record's reading holds no simulation parameters."))?;
+        .ok_or_else(|| Refusal::value_error("The system's reading holds no simulation parameters."))?;
     parameters.insert("cache_directories".into(), json!(machine.cache_directories));
     parameters.insert("inputs_directory".into(), json!(machine.inputs_directory));
     Ok(Value::Object(parameters))
 }
 
-/// The registered twin that mirrors a record component's class.
+/// The registered twin that mirrors one component's class.
 ///
 /// # Errors
 /// A `NotImplementedError` refusal for a class no Rust component mirrors: the run cannot fall back to Python.
-fn spec_of<'a>(registry: &'a TwinRegistry, component: &RecordComponent) -> Result<&'a TwinSpec, Refusal> {
+fn spec_of<'a>(registry: &'a TwinRegistry, component: &SystemComponent) -> Result<&'a TwinSpec, Refusal> {
     registry.for_class(&component.class_path).ok_or_else(|| {
         Refusal::new(
             "NotImplementedError",
@@ -136,7 +184,7 @@ fn spec_of<'a>(registry: &'a TwinRegistry, component: &RecordComponent) -> Resul
 /// The component's refusal of its configuration, or its `NotImplementedError` when no declaration is given instead.
 fn declare(
     spec: &TwinSpec,
-    component: &RecordComponent,
+    component: &SystemComponent,
     parameters: &SimulationParameters,
     declared_elsewhere: &BTreeMap<String, Declaration>,
 ) -> Result<Declaration, Refusal> {
@@ -157,15 +205,15 @@ fn declare(
 /// # Errors
 /// A `ValueError` refusal if an entry does not read back through the constructed system's strict reader.
 fn constructed_system(
-    reading: &Value,
-    components: &[RecordComponent],
+    reading: &SystemReading,
     declarations: &BTreeMap<String, Declaration>,
     seconds_per_timestep: i64,
 ) -> Result<ConstructedSystem, Refusal> {
-    let mut entries = Vec::with_capacity(components.len());
-    for component in components {
+    let mut entries = Vec::with_capacity(reading.components.len());
+    for component in &reading.components {
         let declaration = &declarations[&component.name];
-        let default_feeds = components
+        let default_feeds = reading
+            .components
             .iter()
             .map(|participant| {
                 let feeds =
@@ -176,10 +224,9 @@ fn constructed_system(
         let names = (component.name.as_str(), component.runtime_name.as_str());
         entries.push(ComponentEntry::from_declaration(names, declaration, &default_feeds, &component.items)?);
     }
-    let text = |key: &str| reading[key].as_str().unwrap_or_default().to_string();
     Ok(ConstructedSystem {
-        name: text("name"),
-        setup_kind: text("setup_kind"),
+        name: reading.name.clone(),
+        setup_kind: reading.setup_kind.clone(),
         seconds_per_timestep,
         components: entries,
     })
@@ -191,7 +238,7 @@ fn constructed_system(
 /// # Errors
 /// A `KeyError` refusal for the first component whose read nobody publishes, or a publisher's own refusal.
 fn handovers_in_publisher_order(
-    components: &[RecordComponent],
+    components: &[SystemComponent],
     specs: &[&TwinSpec],
     planned: &PlannedSystem<'_>,
     simulation_parameters: &Value,

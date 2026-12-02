@@ -267,6 +267,7 @@ mod tests {
                 preset: Some(String::from("tiny")),
                 config: Vec::new(),
                 items: Vec::new(),
+                sizing_sources: Vec::new(),
             }],
         };
         let error = validate_classes(&model, &catalogue).expect_err("an unknown preset");

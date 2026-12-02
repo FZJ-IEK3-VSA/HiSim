@@ -36,8 +36,10 @@
 //! One step earlier, [`configured_system`] reads an *authored* file (bead 4fhq.36.2): an entry names a `preset` and
 //! overrides a few fields under `config`. The manifest holds each class's presets and field defaults in the written
 //! form a record uses, so [`presets`] (`hisim/config/presets.py`) applies the overrides, [`configure`] realizes the
-//! origins and [`record`] writes the block in the class's field order. The JSON of [`configured_system`] is what
-//! `resolve_sizing` was handed; sizing the `AUTO` fields is a later bead.
+//! origins and [`record`] writes the block in the class's field order. `configured_system_with_roots` also keeps the
+//! model's input items, its bridged `sizing_sources` and the path resolver, so a run without Python can size those
+//! blocks and hand the result straight to the planner. `configured_json` is what `resolve_sizing` was handed; the
+//! sizing kernel (`rust/config`, beads 4fhq.36.3 and .36.4) fills the `AUTO` fields.
 //!
 //! The wiring rules of the setup rules judge the plan: [`setup_rules_wiring`] (`hisim/setup_rules/wiring.py`),
 //! [`setup_rules_assemblies`] (the three selection rules of `hisim/setup_rules/assemblies.py`),
@@ -83,7 +85,10 @@ pub mod wired_system;
 pub mod wiring;
 
 pub use component::{Kind, CONVERGENCE_THRESHOLD};
-pub use configured_system::configured_system_json;
+pub use configure::realized_config_of_written;
+pub use configured_system::{
+    configured_system_json, configured_system_with_roots, sizing_sources_json, ConfiguredSystem,
+};
 pub use constructed_system::ConstructedSystem;
 pub use energy_system_errors::{EnergySystemErrorId, WiringRefusal};
 pub use evaluation_order::EvaluationOrder;

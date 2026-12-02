@@ -13,6 +13,10 @@ without a preset, since a realized record writes every field and so names classe
 the class's order, each with the enum its value is a member of (member name to value) and whether it is a path, and
 the spellings a file may write under ``class`` for it (:func:`spellings_of`).
 
+Each field also carries its default as a complete block writes it (``has_default``, ``default``), and each class its
+presets in declaration order (``presets``), each as the block a record writes for it, an inline law as its tree
+(:func:`law_tree`): a run without Python configures an authored file from them (bead 4fhq.36.2).
+
 It depends on the source alone, so it is committed (``rust/energy_system/config_manifest.json``) and a test keeps it
 current; regenerate it with ``python -m tests.rust_references.config_manifest > rust/energy_system/config_manifest.json``.
 For example ``{"hisim.components.generic_boiler.GenericBoiler": {"spellings":
@@ -26,16 +30,47 @@ import importlib
 import inspect
 import json
 import pkgutil
-from typing import Any, Dict, List
+from typing import Any, Callable, Dict, List, Tuple
 
 from hisim.component import Component
+from hisim.config import laws
+from hisim.config.presets import presets_of
+from hisim.config.sizing import AUTO
 from hisim.energy_system.codec import ConfigValueCodec
 from hisim.energy_system.configure import EntryConfigurator
+from hisim.energy_system.path_resolver import PathFieldCodec, PathResolver
+from hisim.energy_system.record import ConfigBlockWriter
 from hisim.energy_system.schema_classes import ComponentClassScan
+
+#: The two instance names a preset is built with to show its block does not depend on the name.
+PROBE_NAMES = ("ManifestProbeA", "ManifestProbeB")
+
+
+def written_default(config_class: type, field: Any) -> Dict[str, Any]:
+    """A field's default as a complete ``config`` block writes it, or ``has_default: false`` for a required field.
+
+    The value is the one ``from_dict`` gives a field a block leaves out: ``field.default``, or a fresh
+    ``field.default_factory()``, rendered as :class:`ConfigBlockWriter` renders a field (an enum by its member's name, a
+    path in its ``${var}`` spelling, ``AUTO`` for a field left to size).
+    """
+    if field.default is not dataclasses.MISSING:
+        value = field.default
+    elif field.default_factory is not dataclasses.MISSING:
+        value = field.default_factory()
+    else:
+        return {"has_default": False, "default": None}
+    if value is AUTO:
+        return {"has_default": True, "default": "AUTO"}
+    codec = ConfigValueCodec(config_class)
+    block = {field.name: codec.wire_value(field.name, ConfigBlockWriter.plain(value, config_class.__name__, field.name))}
+    if EntryConfigurator.is_path_field(field.name):
+        block = PathFieldCodec.symbolize(block, [field.name], PathResolver.default())
+    return {"has_default": True, "default": block[field.name]}
 
 
 def field_entries(config_class: type) -> List[Dict[str, Any]]:
-    """Every field of a configuration class in its order: its name, its enum's members by name and whether it is a path."""
+    """Every field of a configuration class in its order: its name, its enum's members by name, whether it is a path, and
+    its default as a block writes it."""
     codec = ConfigValueCodec(config_class)
     entries = []
     for field in dataclasses.fields(config_class):
@@ -45,9 +80,59 @@ def field_entries(config_class: type) -> List[Dict[str, Any]]:
                 "name": field.name,
                 "enum": None if enum_class is None else {member.name: member.value for member in enum_class},
                 "path": EntryConfigurator.is_path_field(field.name),
+                **written_default(config_class, field),
             }
         )
     return entries
+
+
+def law_tree(law: laws.SizingLaw) -> Dict[str, Any]:
+    """An expression law as data: ``{"fact": name}``, ``{"many": name}``, ``{"self": field}``, ``{"constant": value}``,
+    or an operator with its ``inner`` law: ``{"sum": ...}``, ``{"scaled": factor, ...}``, ``{"clamped": [minimum,
+    maximum], ...}``, ``{"rounded": digits, ...}``. A function law is code and has no data form, so it is refused."""
+    for law_class, shape in LAW_SHAPES:
+        if isinstance(law, law_class):
+            return shape(law)
+    raise TypeError(f"the law {law.describe()} is not an expression law and has no data form")
+
+
+#: Each expression law's data form, the many term before the fact term it specializes.
+# pylint: disable=protected-access  # the law classes are private to the algebra; this states their shape once
+LAW_SHAPES: List[Tuple[type, Callable[[Any], Dict[str, Any]]]] = [
+    (laws._ManyTerm, lambda law: {"many": law.field_name}),
+    (laws._FactTerm, lambda law: {"fact": law.field_name}),
+    (laws._SelfTerm, lambda law: {"self": law.field_name}),
+    (laws._ConstantLaw, lambda law: {"constant": law.value}),
+    (laws._SumLaw, lambda law: {"sum": law_tree(law.inner)}),
+    (laws._ScaledLaw, lambda law: {"scaled": law.factor, "inner": law_tree(law.inner)}),
+    (laws._ClampedLaw, lambda law: {"clamped": [law.minimum, law.maximum], "inner": law_tree(law.inner)}),
+    (laws._RoundedLaw, lambda law: {"rounded": law.digits, "inner": law_tree(law.inner)}),
+]
+# pylint: enable=protected-access
+
+
+def written_preset(config_class: type, config: Any, name: str) -> Dict[str, Any]:
+    """A preset's configuration as the ``config`` block a record writes, an inline law as ``{"law": law_tree}``."""
+    inline = {field.name: getattr(config, field.name) for field in dataclasses.fields(config_class)}
+    inline = {key: value for key, value in inline.items() if isinstance(value, laws.SizingLaw)}
+    concrete = dataclasses.replace(config, **{key: AUTO for key in inline}) if inline else config
+    block = ConfigBlockWriter(PathResolver.default()).block(name, concrete)
+    return {key: ({"law": law_tree(inline[key])} if key in inline else value) for key, value in block.items()}
+
+
+def preset_blocks(config_class: type) -> Dict[str, Dict[str, Any]]:
+    """Every preset of a configuration class, in declaration order, as the ``config`` block a record writes for it.
+
+    A preset takes the instance name alone and the block leaves the identity out, so the block is the same for every
+    name; building it under two names shows that it is. A field the preset sets to a law (``0.08 * Self("...")``) is
+    written as that law's tree (:func:`law_tree`).
+    """
+    blocks = {}
+    for wire_name, builder in presets_of(config_class).items():
+        first, second = (written_preset(config_class, builder.build(name), name) for name in PROBE_NAMES)
+        assert first == second, f"{config_class.__name__}.{builder.method_name} writes a block that depends on the name"
+        blocks[wire_name] = first
+    return blocks
 
 
 def spellings_of(component_class: type) -> List[str]:
@@ -94,6 +179,7 @@ def manifest() -> Dict[str, Dict[str, Any]]:
             "spellings": spellings_of(component_class),
             "config_class": f"{config_class.__module__}.{config_class.__qualname__}",
             "fields": field_entries(config_class),
+            "presets": preset_blocks(config_class),
         }
     return dict(sorted(entries.items()))
 

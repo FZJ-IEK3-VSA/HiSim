@@ -15,7 +15,9 @@ the spellings a file may write under ``class`` for it (:func:`spellings_of`).
 
 Each field also carries its default as a complete block writes it (``has_default``, ``default``), and each class its
 presets in declaration order (``presets``), each as the block a record writes for it, an inline law as its tree
-(:func:`law_tree`): a run without Python configures an authored file from them (bead 4fhq.36.2).
+(:func:`law_tree`): a run without Python configures an authored file from them (bead 4fhq.36.2). For sizing (beads
+4fhq.36.3, .36.4) each class carries its sized fields' laws, its optional sized fields and its fact contributions
+(:func:`sizing_entries`); a function law and a contribution are code and appear by name.
 
 It depends on the source alone, so it is committed (``rust/energy_system/config_manifest.json``) and a test keeps it
 current; regenerate it with ``python -m tests.rust_references.config_manifest > rust/energy_system/config_manifest.json``.
@@ -34,8 +36,9 @@ from typing import Any, Callable, Dict, List, Tuple
 
 from hisim.component import Component
 from hisim.config import laws
+from hisim.config.contributions import FactContribution
 from hisim.config.presets import presets_of
-from hisim.config.sizing import AUTO
+from hisim.config.sizing import AUTO, optional_sized_fields, sizable_fields
 from hisim.energy_system.codec import ConfigValueCodec
 from hisim.energy_system.configure import EntryConfigurator
 from hisim.energy_system.path_resolver import PathFieldCodec, PathResolver
@@ -111,6 +114,40 @@ LAW_SHAPES: List[Tuple[type, Callable[[Any], Dict[str, Any]]]] = [
 # pylint: enable=protected-access
 
 
+def callable_name(function: Any) -> str:
+    """A callable's dotted name, for a reader to find the Python it stands for."""
+    return f"{function.__module__}.{function.__qualname__}"
+
+
+def declared_law(law: laws.SizingLaw) -> Dict[str, Any]:
+    """A field's declared law: its tree, or, for a function law, ``{"function": <dotted name>, "reads": [[fact,
+    cardinality], ...], "fields": [...], "description": ...}``. A function law is code: a reader implements it under
+    its class and field."""
+    if isinstance(law, laws._FunctionLaw):  # pylint: disable=protected-access  # the one law that is code
+        return {
+            "function": callable_name(law.function),
+            "reads": [[fact, cardinality.value] for fact, cardinality in law.reads],
+            "fields": list(law.fields),
+            "description": law.describe(),
+        }
+    return law_tree(law)
+
+
+def sizing_entries(config_class: type) -> Dict[str, Any]:
+    """What sizing knows of a configuration class: every sized field's law, the optional ones, and the facts it
+    contributes, each contribution with its facts, the fields it reads and its function's dotted name (code, which a
+    reader implements under the class and the contribution's position)."""
+    contributions = getattr(config_class, FactContribution.CLASS_ATTRIBUTE, ())
+    return {
+        "sized_fields": [{"name": name, "law": declared_law(law)} for name, law in sizable_fields(config_class).items()],
+        "optional_sized_fields": sorted(optional_sized_fields(config_class)),
+        "contributions": [
+            {"facts": list(contribution.facts), "reads": list(contribution.reads), "function": callable_name(contribution.compute)}
+            for contribution in contributions
+        ],
+    }
+
+
 def written_preset(config_class: type, config: Any, name: str) -> Dict[str, Any]:
     """A preset's configuration as the ``config`` block a record writes, an inline law as ``{"law": law_tree}``."""
     inline = {field.name: getattr(config, field.name) for field in dataclasses.fields(config_class)}
@@ -180,6 +217,7 @@ def manifest() -> Dict[str, Dict[str, Any]]:
             "config_class": f"{config_class.__module__}.{config_class.__qualname__}",
             "fields": field_entries(config_class),
             "presets": preset_blocks(config_class),
+            **sizing_entries(config_class),
         }
     return dict(sorted(entries.items()))
 

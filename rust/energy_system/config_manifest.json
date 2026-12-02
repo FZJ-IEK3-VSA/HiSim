@@ -124,7 +124,45 @@
     "custom_battery_capacity_generic_in_kilowatt_hour": "AUTO",
     "installation_location": "AUTO"
    }
-  }
+  },
+  "sized_fields": [
+   {
+    "name": "custom_pv_inverter_power_generic_in_watt",
+    "law": {
+     "rounded": 2,
+     "inner": {
+      "scaled": 0.5,
+      "inner": {
+       "sum": {
+        "many": "pv_peak_power_in_watt"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "custom_battery_capacity_generic_in_kilowatt_hour",
+    "law": {
+     "rounded": 2,
+     "inner": {
+      "scaled": 0.001,
+      "inner": {
+       "sum": {
+        "many": "pv_peak_power_in_watt"
+       }
+      }
+     }
+    }
+   },
+   {
+    "name": "installation_location",
+    "law": {
+     "fact": "technical_room_location"
+    }
+   }
+  ],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.advanced_ev_battery_bslib.CarBattery": {
   "spellings": [
@@ -191,7 +229,10 @@
     "total_charged_energy_in_kilowatthour": 0.0,
     "total_discharged_energy_in_kilowatthour": 0.0
    }
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.advanced_fuel_cell.CHP": {
   "spellings": [
@@ -378,7 +419,10 @@
     "maintenance_costs_in_euro_per_year": null,
     "subsidy_as_percentage_of_investment_costs": null
    }
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.air_conditioner.AirConditioner": {
   "spellings": [
@@ -525,7 +569,10 @@
     "co2_emissions_kg_co2_eq": 165.84,
     "maintenance_costs_in_euro_per_year": 340.0
    }
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.air_conditioner.AirConditionerController": {
   "spellings": [
@@ -592,7 +639,10 @@
     "hysteresis_in_kelvin": 1.0,
     "ramp_time_to_full_power_at_one_kelvin_s": 1800.0
    }
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.building.building.Building": {
   "spellings": [
@@ -840,7 +890,48 @@
     "weather_identity": "AUTO",
     "technical_room_location": "AUTO"
    }
-  }
+  },
+  "sized_fields": [
+   {
+    "name": "heating_reference_temperature_in_celsius",
+    "law": {
+     "fact": "heating_reference_temperature_in_celsius"
+    }
+   },
+   {
+    "name": "weather_identity",
+    "law": {
+     "fact": "weather_identity"
+    }
+   },
+   {
+    "name": "technical_room_location",
+    "law": {
+     "function": "hisim.components.building.config._technical_room_location_of_the_tabula_row",
+     "reads": [],
+     "fields": [
+      "building_code"
+     ],
+     "description": "the cellar code (Code_CellarCond) of the TABULA row Self(\"building_code\") names: N (an unheated cellar) gives unheated_space, C, P, -, NI and 0 give heated_zone"
+    }
+   }
+  ],
+  "optional_sized_fields": [],
+  "contributions": [
+   {
+    "facts": [
+     "heating_load_in_watt",
+     "number_of_apartments",
+     "conditioned_floor_area_in_m2",
+     "roof_area_in_m2",
+     "set_heating_temperature_in_celsius",
+     "set_cooling_temperature_in_celsius",
+     "technical_room_location"
+    ],
+    "reads": [],
+    "function": "hisim.components.building.config.BuildingConfig.sizing_facts"
+   }
+  ]
  },
  "hisim.components.controller_l1_electrolyzer_h2.ElectrolyzerController": {
   "spellings": [
@@ -907,7 +998,10 @@
     "warm_start_time": 70.0,
     "cold_start_time": 1800.0
    }
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.controller_l1_example_controller.SimpleController": {
   "spellings": [
@@ -925,7 +1019,10 @@
   ],
   "presets": {
    "standard": {}
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.controller_l1_fuel_cell.FuelCellController": {
   "spellings": [
@@ -992,7 +1089,10 @@
     "warm_start_time": 70.0,
     "cold_start_time": 1800.0
    }
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.controller_l1_generic_ev_charge.L1Controller": {
   "spellings": [
@@ -1071,7 +1171,10 @@
     "default": 0.0
    }
   ],
-  "presets": {}
+  "presets": {},
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.controller_l2_energy_management_system.L2GenericEnergyManagementSystem": {
   "spellings": [
@@ -1170,7 +1273,10 @@
     "maintenance_costs_in_euro_per_year": null,
     "subsidy_as_percentage_of_investment_costs": null
    }
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.controller_l2_ptx_energy_management_system.PTXController": {
   "spellings": [
@@ -1226,7 +1332,10 @@
     "default": null
    }
   ],
-  "presets": {}
+  "presets": {},
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.controller_l2_xtp_fuel_cell_ems.XTPController": {
   "spellings": [
@@ -1288,7 +1397,10 @@
     "standby_load": 1.0,
     "operation_mode": "STANDBY_LOAD"
    }
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.csvloader.CSVLoader": {
   "spellings": [
@@ -1434,7 +1546,10 @@
     "default": null
    }
   ],
-  "presets": {}
+  "presets": {},
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.electricity_meter.ElectricityMeter": {
   "spellings": [
@@ -1493,7 +1608,10 @@
     "maintenance_costs_in_euro_per_year": null,
     "subsidy_as_percentage_of_investment_costs": null
    }
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.example_component.ExampleComponent": {
   "spellings": [
@@ -1612,7 +1730,20 @@
     "initial_temperature": 25.0,
     "capacity": "AUTO"
    }
-  }
+  },
+  "sized_fields": [
+   {
+    "name": "capacity",
+    "law": {
+     "scaled": 45.0,
+     "inner": {
+      "fact": "conditioned_floor_area_in_m2"
+     }
+    }
+   }
+  ],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.example_storage.SimpleStorage": {
   "spellings": [
@@ -1715,7 +1846,10 @@
     "unit": "KWH",
     "capacity_in_kwh": 50.0
    }
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.example_template.ComponentName": {
   "spellings": [
@@ -1818,7 +1952,20 @@
     "unit": "WATT",
     "rated_power_in_watt": "AUTO"
    }
-  }
+  },
+  "sized_fields": [
+   {
+    "name": "rated_power_in_watt",
+    "law": {
+     "scaled": 2.0,
+     "inner": {
+      "fact": "conditioned_floor_area_in_m2"
+     }
+    }
+   }
+  ],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.example_transformer.ExampleTransformer": {
   "spellings": [
@@ -1913,7 +2060,10 @@
     "loadtype": "ANY",
     "unit": "ANY"
    }
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.fuel_meter.FuelMeter": {
   "spellings": [
@@ -1981,7 +2131,32 @@
     "heating_value_of_fuel_in_kwh_per_liter": "AUTO",
     "fuel_density_in_kg_per_m3": "AUTO"
    }
-  }
+  },
+  "sized_fields": [
+   {
+    "name": "fuel_loadtype",
+    "law": {
+     "fact": "energy_carrier"
+    }
+   },
+   {
+    "name": "heating_value_of_fuel_in_kwh_per_liter",
+    "law": {
+     "fact": "heating_value_of_fuel_in_kwh_per_liter"
+    }
+   },
+   {
+    "name": "fuel_density_in_kg_per_m3",
+    "law": {
+     "fact": "fuel_density_in_kg_per_m3"
+    }
+   }
+  ],
+  "optional_sized_fields": [
+   "fuel_density_in_kg_per_m3",
+   "heating_value_of_fuel_in_kwh_per_liter"
+  ],
+  "contributions": []
  },
  "hisim.components.gas_meter.GasMeter": {
   "spellings": [
@@ -2073,7 +2248,17 @@
     "subsidy_as_percentage_of_investment_costs": null,
     "gas_loadtype": "AUTO"
    }
-  }
+  },
+  "sized_fields": [
+   {
+    "name": "gas_loadtype",
+    "law": {
+     "fact": "energy_carrier"
+    }
+   }
+  ],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.generic_boiler.GenericBoiler": {
   "spellings": [
@@ -2370,7 +2555,47 @@
     "subsidy_as_percentage_of_investment_costs": null,
     "consumption_in_kilowatt_hour": 0.0
    }
-  }
+  },
+  "sized_fields": [
+   {
+    "name": "minimal_thermal_power_in_watt",
+    "law": {
+     "constant": 0.0
+    }
+   },
+   {
+    "name": "maximal_thermal_power_in_watt",
+    "law": {
+     "function": "hisim.components.generic_boiler.GenericBoilerConfig.<lambda>",
+     "reads": [
+      [
+       "heating_load_in_watt",
+       "one"
+      ],
+      [
+       "number_of_apartments",
+       "one"
+      ]
+     ],
+     "fields": [],
+     "description": "max(Size.HEATING_LOAD_IN_WATT, 2500 * Size.NUMBER_OF_APARTMENTS), times 1.1 when both are above zero"
+    }
+   }
+  ],
+  "optional_sized_fields": [],
+  "contributions": [
+   {
+    "facts": [
+     "maximal_thermal_power_in_watt",
+     "minimal_thermal_power_in_watt",
+     "energy_carrier",
+     "heating_value_of_fuel_in_kwh_per_liter",
+     "fuel_density_in_kg_per_m3"
+    ],
+    "reads": [],
+    "function": "hisim.components.generic_boiler.GenericBoilerConfig.sizing_facts"
+   }
+  ]
  },
  "hisim.components.generic_boiler.GenericBoilerController": {
   "spellings": [
@@ -2490,7 +2715,23 @@
     "maximum_hot_water_priority_time_in_seconds": 900.0,
     "space_heating_interval_after_hot_water_priority_in_seconds": 900.0
    }
-  }
+  },
+  "sized_fields": [
+   {
+    "name": "minimal_thermal_power_in_watt",
+    "law": {
+     "fact": "minimal_thermal_power_in_watt"
+    }
+   },
+   {
+    "name": "maximal_thermal_power_in_watt",
+    "law": {
+     "fact": "maximal_thermal_power_in_watt"
+    }
+   }
+  ],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.generic_car.Car": {
   "spellings": [
@@ -2608,7 +2849,17 @@
     "default": "AUTO"
    }
   ],
-  "presets": {}
+  "presets": {},
+  "sized_fields": [
+   {
+    "name": "occupancy_identity",
+    "law": {
+     "fact": "occupancy_identity"
+    }
+   }
+  ],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.generic_chp.L1CHPController": {
   "spellings": [
@@ -2790,7 +3041,10 @@
     "min_operation_time_in_seconds": 14400,
     "min_idle_time_in_seconds": 7200
    }
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.generic_chp.SimpleCHP": {
   "spellings": [
@@ -2895,7 +3149,29 @@
      }
     }
    }
-  }
+  },
+  "sized_fields": [
+   {
+    "name": "p_el",
+    "law": {
+     "scaled": 0.66,
+     "inner": {
+      "self": "p_th"
+     }
+    }
+   },
+   {
+    "name": "p_fuel",
+    "law": {
+     "scaled": 2.0,
+     "inner": {
+      "self": "p_th"
+     }
+    }
+   }
+  ],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.generic_district_heating.DistrictHeating": {
   "spellings": [
@@ -2978,7 +3254,28 @@
     "subsidy_as_percentage_of_investment_costs": null,
     "connected_load_in_w": "AUTO"
    }
-  }
+  },
+  "sized_fields": [
+   {
+    "name": "connected_load_in_w",
+    "law": {
+     "fact": "heating_load_in_watt"
+    }
+   }
+  ],
+  "optional_sized_fields": [],
+  "contributions": [
+   {
+    "facts": [
+     "maximal_thermal_power_in_watt",
+     "energy_carrier",
+     "heating_value_of_fuel_in_kwh_per_liter",
+     "fuel_density_in_kg_per_m3"
+    ],
+    "reads": [],
+    "function": "hisim.components.generic_district_heating.DistrictHeatingConfig.sizing_facts"
+   }
+  ]
  },
  "hisim.components.generic_district_heating.DistrictHeatingController": {
   "spellings": [
@@ -3021,7 +3318,10 @@
     "hysteresis_water_temperature_offset_in_celsius": 15.0,
     "parallel_space_heating_and_dhw_option": false
    }
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.generic_electric_heating.ElectricHeating": {
   "spellings": [
@@ -3104,7 +3404,25 @@
     "maximum_electric_power_w": "AUTO",
     "maximal_dhw_supply_temperature_in_celsius": 80.0
    }
-  }
+  },
+  "sized_fields": [
+   {
+    "name": "maximum_electric_power_w",
+    "law": {
+     "fact": "heating_load_in_watt"
+    }
+   }
+  ],
+  "optional_sized_fields": [],
+  "contributions": [
+   {
+    "facts": [
+     "maximal_thermal_power_in_watt"
+    ],
+    "reads": [],
+    "function": "hisim.components.generic_electric_heating.ElectricHeatingConfig.sizing_facts"
+   }
+  ]
  },
  "hisim.components.generic_electric_heating.ElectricHeatingController": {
   "spellings": [
@@ -3147,7 +3465,10 @@
     "hysteresis_water_temperature_offset": 15.0,
     "parallel_space_heating_and_dhw_option": false
    }
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.generic_electrolyzer_and_h2_storage.AdvancedElectrolyzer": {
   "spellings": [
@@ -3230,7 +3551,10 @@
     "max_hydrogen_production_rate_hour": 5000.0,
     "pressure_hydrogen_output": 30.0
    }
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.generic_electrolyzer_and_h2_storage.HydrogenStorage": {
   "spellings": [
@@ -3305,7 +3629,10 @@
     "energy_for_discharge": 0.0,
     "loss_factor_per_day": 0.0
    }
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.generic_electrolyzer_h2.Electrolyzer": {
   "spellings": [
@@ -3428,7 +3755,10 @@
     "maintenance_costs_in_euro_per_year": null,
     "subsidy_as_percentage_of_investment_costs": null
    }
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.generic_fuel_cell.FuelCell": {
   "spellings": [
@@ -3519,7 +3849,10 @@
     "ramp_up_rate_in_percent_per_s": 0.1,
     "ramp_down_rate_in_percent_per_s": 0.2
    }
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.generic_heat_pump.GenericHeatPump": {
   "spellings": [
@@ -3570,7 +3903,10 @@
     "min_operation_time_in_seconds": 3600.0,
     "min_idle_time_in_seconds": 900.0
    }
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.generic_heat_pump.GenericHeatPumpController": {
   "spellings": [
@@ -3621,7 +3957,10 @@
     "offset_in_celsius": 0.5,
     "mode": 2
    }
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.generic_pv_system.PVSystem": {
   "spellings": [
@@ -3832,7 +4171,49 @@
     "installation_location": "AUTO",
     "weather_identity": "AUTO"
    }
-  }
+  },
+  "sized_fields": [
+   {
+    "name": "power_in_watt",
+    "law": {
+     "function": "hisim.components.generic_pv_system.config._rooftop_power_in_watt",
+     "reads": [
+      [
+       "roof_area_in_m2",
+       "one"
+      ]
+     ],
+     "fields": [
+      "share_of_maximum_pv_potential",
+      "module_name",
+      "module_database"
+     ],
+     "description": "USABLE_ROOF_FRACTION * Size.ROOF_AREA_IN_M2 / the module's area, times its watt peak, times Self(\"share_of_maximum_pv_potential\"), rounded to 2 decimals"
+    }
+   },
+   {
+    "name": "installation_location",
+    "law": {
+     "fact": "technical_room_location"
+    }
+   },
+   {
+    "name": "weather_identity",
+    "law": {
+     "fact": "weather_identity"
+    }
+   }
+  ],
+  "optional_sized_fields": [],
+  "contributions": [
+   {
+    "facts": [
+     "pv_peak_power_in_watt"
+    ],
+    "reads": [],
+    "function": "hisim.components.generic_pv_system.config.PVSystemConfig.<lambda>"
+   }
+  ]
  },
  "hisim.components.heat_distribution_system.HeatDistribution": {
   "spellings": [
@@ -3948,7 +4329,38 @@
     "maintenance_costs_in_euro_per_year": null,
     "subsidy_as_percentage_of_investment_costs": null
    }
-  }
+  },
+  "sized_fields": [
+   {
+    "name": "heating_system",
+    "law": {
+     "fact": "heat_distribution_system_type"
+    }
+   },
+   {
+    "name": "water_mass_flow_rate_in_kg_per_second",
+    "law": {
+     "rounded": 2,
+     "inner": {
+      "fact": "water_mass_flow_rate_in_kg_per_second"
+     }
+    }
+   },
+   {
+    "name": "absolute_conditioned_floor_area_in_m2",
+    "law": {
+     "fact": "conditioned_floor_area_in_m2"
+    }
+   },
+   {
+    "name": "cooling_enabled",
+    "law": {
+     "fact": "heat_distribution_cooling_enabled"
+    }
+   }
+  ],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.heat_distribution_system.HeatDistributionController": {
   "spellings": [
@@ -3995,7 +4407,30 @@
     "heating_load_of_building_in_watt": "AUTO",
     "cooling_enabled": false
    }
-  }
+  },
+  "sized_fields": [
+   {
+    "name": "heating_load_of_building_in_watt",
+    "law": {
+     "rounded": 2,
+     "inner": {
+      "fact": "heating_load_in_watt"
+     }
+    }
+   }
+  ],
+  "optional_sized_fields": [],
+  "contributions": [
+   {
+    "facts": [
+     "water_mass_flow_rate_in_kg_per_second",
+     "heat_distribution_system_type",
+     "heat_distribution_cooling_enabled"
+    ],
+    "reads": [],
+    "function": "hisim.components.heat_distribution_system.HeatDistributionControllerConfig.sizing_facts"
+   }
+  ]
  },
  "hisim.components.heating_curve.HeatingCurveController": {
   "spellings": [
@@ -4056,7 +4491,47 @@
     "heating_reference_temperature_in_celsius": "AUTO",
     "set_heating_temperature_for_building_in_celsius": "AUTO"
    }
-  }
+  },
+  "sized_fields": [
+   {
+    "name": "set_heating_threshold_outside_temperature_in_celsius",
+    "law": {
+     "function": "hisim.components.heating_curve.HeatingCurveControllerConfig.<lambda>",
+     "reads": [
+      [
+       "heating_load_in_watt",
+       "one"
+      ],
+      [
+       "conditioned_floor_area_in_m2",
+       "one"
+      ]
+     ],
+     "fields": [],
+     "description": "heating_threshold_for(Size.HEATING_LOAD_IN_WATT / Size.CONDITIONED_FLOOR_AREA_IN_M2)"
+    }
+   },
+   {
+    "name": "heat_distribution_system_type",
+    "law": {
+     "fact": "heat_distribution_system_type"
+    }
+   },
+   {
+    "name": "heating_reference_temperature_in_celsius",
+    "law": {
+     "fact": "heating_reference_temperature_in_celsius"
+    }
+   },
+   {
+    "name": "set_heating_temperature_for_building_in_celsius",
+    "law": {
+     "fact": "set_heating_temperature_in_celsius"
+    }
+   }
+  ],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.heating_meter.HeatingMeter": {
   "spellings": [
@@ -4074,7 +4549,10 @@
   ],
   "presets": {
    "standard": {}
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.idealized_electric_heater.IdealizedElectricHeater": {
   "spellings": [
@@ -4109,7 +4587,10 @@
     "set_heating_temperature_for_building_in_celsius": 19.5,
     "set_cooling_temperature_for_building_in_celsius": 23.5
    }
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.idealized_electric_heater.IdealizedElectricHeaterController": {
   "spellings": [
@@ -4127,7 +4608,10 @@
   ],
   "presets": {
    "standard": {}
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector": {
   "spellings": [
@@ -4297,7 +4781,18 @@
     "calculation_index_for_local_lpg": null,
     "cars": null
    }
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": [
+   {
+    "facts": [
+     "occupancy_identity"
+    ],
+    "reads": [],
+    "function": "hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.identity_facts"
+   }
+  ]
  },
  "hisim.components.more_advanced_heat_pump.controller_dhw.MoreAdvancedHeatPumpHPLibControllerDHW": {
   "spellings": [
@@ -4356,7 +4851,10 @@
     "maximum_hot_water_priority_time_in_seconds": 900.0,
     "space_heating_interval_after_hot_water_priority_in_seconds": 900.0
    }
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.more_advanced_heat_pump.controller_space_heating.MoreAdvancedHeatPumpHPLibControllerSpaceHeating": {
   "spellings": [
@@ -4427,7 +4925,23 @@
     "heat_distribution_system_type": "AUTO",
     "set_heating_temperature_for_building_in_celsius": "AUTO"
    }
-  }
+  },
+  "sized_fields": [
+   {
+    "name": "heat_distribution_system_type",
+    "law": {
+     "fact": "heat_distribution_system_type"
+    }
+   },
+   {
+    "name": "set_heating_temperature_for_building_in_celsius",
+    "law": {
+     "fact": "set_heating_temperature_in_celsius"
+    }
+   }
+  ],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.more_advanced_heat_pump.heat_pump.MoreAdvancedHeatPumpHPLib": {
   "spellings": [
@@ -4650,7 +5164,43 @@
     "set_thermal_output_power_in_watt": "AUTO",
     "heating_rod_rated_electrical_power_in_watt": "AUTO"
    }
-  }
+  },
+  "sized_fields": [
+   {
+    "name": "heating_reference_temperature_in_celsius",
+    "law": {
+     "fact": "heating_reference_temperature_in_celsius"
+    }
+   },
+   {
+    "name": "set_thermal_output_power_in_watt",
+    "law": {
+     "fact": "heating_load_in_watt"
+    }
+   },
+   {
+    "name": "heating_rod_rated_electrical_power_in_watt",
+    "law": {
+     "clamped": [
+      null,
+      9000.0
+     ],
+     "inner": {
+      "self": "set_thermal_output_power_in_watt"
+     }
+    }
+   }
+  ],
+  "optional_sized_fields": [],
+  "contributions": [
+   {
+    "facts": [
+     "maximal_thermal_power_in_watt"
+    ],
+    "reads": [],
+    "function": "hisim.components.more_advanced_heat_pump.heat_pump.MoreAdvancedHeatPumpHPLibConfig.sizing_facts"
+   }
+  ]
  },
  "hisim.components.night_setback_controller.NightSetbackController": {
   "spellings": [
@@ -4693,7 +5243,10 @@
     "night_start_time_in_hours": 22,
     "night_end_time_in_hours": 6
    }
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.random_numbers.RandomNumbers": {
   "spellings": [
@@ -4730,7 +5283,10 @@
     "default": null
    }
   ],
-  "presets": {}
+  "presets": {},
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.simple_air_conditioner.SimpleAirConditioner": {
   "spellings": [
@@ -4773,7 +5329,10 @@
     "eta_carnot": 0.3,
     "temperature_epsilon_k": 0.01
    }
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.simple_air_conditioner.SimpleAirConditionerController": {
   "spellings": [
@@ -4808,7 +5367,10 @@
     "setpoint_temperature_c": 24.0,
     "deadband_k": 0.5
    }
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.simple_heat_source.SimpleHeatSource": {
   "spellings": [
@@ -4961,7 +5523,10 @@
     "lifetime_in_years": 25.0,
     "maintenance_costs_in_euro_per_year": 10.0
    }
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.simple_water_storage.SimpleDHWStorage": {
   "spellings": [
@@ -5048,7 +5613,32 @@
     "volume_heating_water_storage_in_liter": "AUTO",
     "installation_location": "AUTO"
    }
-  }
+  },
+  "sized_fields": [
+   {
+    "name": "volume_heating_water_storage_in_liter",
+    "law": {
+     "scaled": 250.0,
+     "inner": {
+      "clamped": [
+       1,
+       null
+      ],
+      "inner": {
+       "fact": "number_of_apartments"
+      }
+     }
+    }
+   },
+   {
+    "name": "installation_location",
+    "law": {
+     "fact": "technical_room_location"
+    }
+   }
+  ],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.simple_water_storage.SimpleHotWaterStorage": {
   "spellings": [
@@ -5168,7 +5758,33 @@
     "volume_heating_water_storage_in_liter": "AUTO",
     "installation_location": "AUTO"
    }
-  }
+  },
+  "sized_fields": [
+   {
+    "name": "volume_heating_water_storage_in_liter",
+    "law": {
+     "function": "hisim.components.simple_water_storage._buffer_volume_in_liter",
+     "reads": [
+      [
+       "maximal_thermal_power_in_watt",
+       "one"
+      ]
+     ],
+     "fields": [
+      "sizing_option"
+     ],
+     "description": "Size.MAXIMAL_THERMAL_POWER_IN_WATT in kilowatt, times the litres per kilowatt of Self(\"sizing_option\"), rounded to 2 decimals"
+    }
+   },
+   {
+    "name": "installation_location",
+    "law": {
+     "fact": "technical_room_location"
+    }
+   }
+  ],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.solar_thermal_system.SolarThermalSystem": {
   "spellings": [
@@ -5315,7 +5931,20 @@
     "pump_minimum_mass_flow_in_kg_per_hour_per_m2": 5.0,
     "pump_maximum_mass_flow_in_kg_per_hour_per_m2": 40.0
    }
-  }
+  },
+  "sized_fields": [
+   {
+    "name": "area_m2",
+    "law": {
+     "scaled": 4.0,
+     "inner": {
+      "fact": "number_of_apartments"
+     }
+    }
+   }
+  ],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.solar_thermal_system.SolarThermalSystemController": {
   "spellings": [
@@ -5333,7 +5962,10 @@
   ],
   "presets": {
    "standard": {}
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.sumbuilder.CalculateOperation": {
   "spellings": [
@@ -5428,7 +6060,10 @@
     "loadtype": "ANY",
     "unit": "ANY"
    }
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.sumbuilder.SumBuilderForThreeInputs": {
   "spellings": [
@@ -5523,7 +6158,10 @@
     "loadtype": "ANY",
     "unit": "ANY"
    }
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.sumbuilder.SumBuilderForTwoInputs": {
   "spellings": [
@@ -5618,7 +6256,10 @@
     "loadtype": "ANY",
     "unit": "ANY"
    }
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.tariff_provider.TariffProvider": {
   "spellings": [
@@ -5641,7 +6282,10 @@
     "default": null
    }
   ],
-  "presets": {}
+  "presets": {},
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.transformer_rectifier.Transformer": {
   "spellings": [
@@ -5742,7 +6386,10 @@
     "maintenance_costs_in_euro_per_year": null,
     "subsidy_as_percentage_of_investment_costs": null
    }
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": []
  },
  "hisim.components.weather.Weather": {
   "spellings": [
@@ -5809,6 +6456,24 @@
     "heating_reference_temperature_in_celsius": -7.0,
     "predictive_control": false
    }
-  }
+  },
+  "sized_fields": [],
+  "optional_sized_fields": [],
+  "contributions": [
+   {
+    "facts": [
+     "weather_identity"
+    ],
+    "reads": [],
+    "function": "hisim.components.weather.config.WeatherConfig.identity_facts"
+   },
+   {
+    "facts": [
+     "heating_reference_temperature_in_celsius"
+    ],
+    "reads": [],
+    "function": "hisim.components.weather.config.WeatherConfig.design_temperature_facts"
+   }
+  ]
  }
 }

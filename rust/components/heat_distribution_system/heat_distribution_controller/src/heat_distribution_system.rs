@@ -18,17 +18,27 @@
 //! start-of-step temperature. Python is the master: every comparison keeps its spelling, so a NaN demand leaves an
 //! open valve open and a closed valve closed, and the ratio keeps Python's `min`/`max` and order of operations.
 
+use hisim_component::loadtypes::LoadTypes;
 use hisim_component::state::StateField;
 use hisim_component::{
-    Component, Controller, ExplicitStateController, Fields, Handover, Kind, Outputs, Refusal, SimulationParameters,
-    StateValue, Step,
+    Component, Controller, Declaration, ExplicitStateController, Fields, Handover, Kind, Outputs, Refusal,
+    SimulationParameters, StateValue, Step, WireEnum,
 };
 use serde_json::Value;
 
-use crate::configuration::{LoadTypes, PhysicsConfig};
+use crate::configuration::PhysicsConfig;
 use crate::heating_curve::{EmitterDesign, HeatDistributionSystemType};
 use crate::part_load::{StartOfStepPartLoadControl, WHOLE_STEP_RATIO};
 use crate::ports::{ControllerInputs, ControllerOutputs};
+
+/// `HeatDistributionControllerConfig.component_id`: the configuration's structured identity.
+pub const COMPONENT_ID_FIELD: &str = "component_id";
+/// `HeatDistributionControllerConfig.heating_system`: the emitter the water circuit feeds.
+pub const HEATING_SYSTEM_FIELD: &str = "heating_system";
+/// `HeatDistributionControllerConfig.heating_load_of_building_in_watt`: its one sized field, in W.
+pub const HEATING_LOAD_FIELD: &str = "heating_load_of_building_in_watt";
+/// `HeatDistributionControllerConfig.cooling_enabled`: whether a negative demand may open the valve for cooling.
+pub const COOLING_ENABLED_FIELD: &str = "cooling_enabled";
 
 /// The heating-season input above which a valve open for heating publishes 1.
 pub const HEATING_SEASON_THRESHOLD: f64 = 0.5;
@@ -39,15 +49,13 @@ pub const CLOSED_STATE: i64 = 0;
 /// The published `State` of a valve open for heating in the heating season.
 pub const HEATING_STATE: i64 = 1;
 
-/// `HeatDistributionValveMode`: the modes of the valve, with the strings Python's str enum holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HeatDistributionValveMode {
-    /// `OFF = "off"`: the valve is closed.
-    Off,
-    /// `HEATING = "heating"`: the valve is open for heating.
-    Heating,
-    /// `COOLING = "cooling"`: the valve is open for cooling.
-    Cooling,
+hisim_component::python_enum! {
+    /// `HeatDistributionValveMode`: the modes of the valve, with the strings Python's str enum holds.
+    pub enum HeatDistributionValveMode = "HeatDistributionValveMode" {
+        Off = ("OFF", "off", ["OFF", "off"]),
+        Heating = ("HEATING", "heating", ["HEATING", "heating"]),
+        Cooling = ("COOLING", "cooling", ["COOLING", "cooling"]),
+    }
 }
 
 impl HeatDistributionValveMode {
@@ -58,23 +66,9 @@ impl HeatDistributionValveMode {
     /// Python's `HeatDistributionValveMode.COOLING`.
     pub const COOLING: Self = Self::Cooling;
 
-    /// `mode.value`: the string Python's snapshot holds, one of "off", "heating" and "cooling".
-    pub fn value(self) -> &'static str {
-        match self {
-            Self::Off => "off",
-            Self::Heating => "heating",
-            Self::Cooling => "cooling",
-        }
-    }
-
-    /// A snapshot's string as the mode it stands for.
+    /// A snapshot's string as the mode it stands for: a Python str enum's value, not its member name.
     pub fn from_value(value: &str) -> Option<Self> {
-        match value {
-            "off" => Some(Self::OFF),
-            "heating" => Some(Self::HEATING),
-            "cooling" => Some(Self::COOLING),
-            _ => None,
-        }
+        Self::MEMBERS.iter().copied().find(|member| member.python_value() == value)
     }
 }
 
@@ -119,8 +113,8 @@ hisim_component::state_record! {
 /// `HeatDistributionControllerConfig`: the three realized fields of the configuration class.
 ///
 /// `component_id` belongs to the configuration reader, which decoded and validated it before the hand-over was
-/// written; the component reads its name from the hand-over's `component_name`. The two sized fields are resolved,
-/// so the heating load is a number (a strict-JSON `null` is a NaN) and the emitter is one of the enum's spellings.
+/// written; the component reads its name from the hand-over's `component_name`. The one sized field is resolved, so
+/// the heating load is a number (a strict-JSON `null` is a NaN) and the emitter is one of the enum's spellings.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HeatDistributionControllerConfig {
     /// `heating_system`: the emitter the water circuit feeds.
@@ -138,9 +132,9 @@ impl HeatDistributionControllerConfig {
     /// A `ValueError` refusal for a missing or mistyped field, or for a heating system the enum has no member of.
     pub fn from_fields(fields: &Fields) -> Result<Self, Refusal> {
         Ok(Self {
-            heating_system: fields.wire_enum::<HeatDistributionSystemType>("heating_system")?,
-            heating_load_of_building_in_watt: fields.f64_or_nan("heating_load_of_building_in_watt")?,
-            cooling_enabled: fields.bool("cooling_enabled")?,
+            heating_system: fields.wire_enum::<HeatDistributionSystemType>(HEATING_SYSTEM_FIELD)?,
+            heating_load_of_building_in_watt: fields.f64_or_nan(HEATING_LOAD_FIELD)?,
+            cooling_enabled: fields.bool(COOLING_ENABLED_FIELD)?,
         })
     }
 }
@@ -182,7 +176,7 @@ impl HeatDistributionControllerInformation {
     /// A `ZeroDivisionError` refusal for a divisor of zero, where Python's float division raises.
     pub fn water_mass_flow_rate_for(heating_load_in_watt: f64, emitter_design: &EmitterDesign) -> Result<f64, Refusal> {
         let specific_heat_capacity_of_water_in_joule_per_kg_per_kelvin =
-            PhysicsConfig::get_properties_for_energy_carrier(LoadTypes::Water)
+            PhysicsConfig::get_properties_for_energy_carrier(LoadTypes::Water)?
                 .specific_heat_capacity_in_joule_per_kg_per_kelvin;
         let lift_in_kelvin =
             emitter_design.maximal_supply_temperature_in_celsius - emitter_design.maximal_return_temperature_in_celsius;
@@ -357,6 +351,16 @@ impl Component for HeatDistributionControllerTwin {
         let twin = Self { controller, lifecycle, parameters };
         twin.i_prepare_simulation();
         Ok(twin)
+    }
+
+    /// `HeatDistributionController.__init__`'s declaration, from the realized configuration and the run's
+    /// simulation parameters alone.
+    ///
+    /// # Errors
+    /// A `ConfigSizingError` for an unresolved sized field, a `ValueError` for a field the configuration reader
+    /// cannot read, and the other refusals of Python's constructor for a configuration it refuses.
+    fn declare(config: &Fields, parameters: &SimulationParameters) -> Result<Declaration, Refusal> {
+        crate::declaration::declare(config, parameters)
     }
 
     fn simulate(&mut self, step: Step, inputs: &[f64], outputs: &mut Outputs) -> Result<(), Refusal> {

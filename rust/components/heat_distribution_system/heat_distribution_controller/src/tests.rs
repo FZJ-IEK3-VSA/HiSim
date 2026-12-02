@@ -6,17 +6,25 @@
 //! parameters and the ports as wired, with none of Python's internals. Fixed values Python's code states carry a
 //! `// source:` on their line; every other number is a round input or follows from a law worked out in the test.
 
+use hisim_component::loadtypes::LoadTypes;
 use hisim_component::numbers::{py_max, py_min};
 use hisim_component::{Component, Handover, Outputs, Refusal, StateValue, Step};
 use serde_json::{json, Value};
 
-use crate::configuration::{LoadTypes, PhysicsConfig};
+use crate::configuration::PhysicsConfig;
 use crate::heat_distribution_system::{
     HeatDistributionController, HeatDistributionControllerInformation, HeatDistributionControllerTwin,
-    HeatDistributionValveMode, CLOSED_STATE, COOLING_STATE, HEATING_SEASON_THRESHOLD, HEATING_STATE,
+    HeatDistributionValveMode, CLOSED_STATE, COMPONENT_ID_FIELD, COOLING_ENABLED_FIELD, COOLING_STATE,
+    HEATING_LOAD_FIELD, HEATING_SEASON_THRESHOLD, HEATING_STATE, HEATING_SYSTEM_FIELD,
 };
 use crate::heating_curve::{EmitterDesign, HeatDistributionSystemType};
 use crate::part_load::{LoweringRatio, PartLoadRule, StartOfStepPartLoadControl, StartOfStepPartLoadRule};
+use crate::ports::{
+    ACTUAL_PART_LOAD_RATIO as ACTUAL, HEATING_SEASON as SEASON, REQUESTED_PART_LOAD_RATIO as REQUESTED, STATE,
+    TEMPERATURE_INDOOR_AIR_AT_START_OF_STEP_IN_CELSIUS as ROOM, THEORETICAL_THERMAL_BUILDING_DEMAND as DEMAND,
+    WATER_TEMPERATURE_AT_END_OF_STEP_FROM_WATER_STORAGE_IN_CELSIUS as END,
+    WATER_TEMPERATURE_AT_END_OF_STEP_WITHOUT_HEAT_DISTRIBUTION_FROM_WATER_STORAGE_IN_CELSIUS as END_WITHOUT,
+};
 
 /// A whole hand-over of the controller: a January week at 900 s behind a buffer.
 const HANDOVER: &str = include_str!("../tests/handover_example.json");
@@ -34,16 +42,6 @@ const RADIATOR_RETURN: f64 = 55.0; // source: hisim/components/heating_curve.py,
 const PART_LOAD_THRESHOLD_IN_SECONDS: f64 = 600.0; // source: hisim/simulationparameters.py, PART_LOAD_ABOVE_SECONDS_DEFAULT
 /// The heating-season input above which a heating valve publishes 1.
 const SEASON_THRESHOLD: f64 = 0.5; // source: hisim/components/heat_distribution_system.py, HeatDistributionController.decide
-
-/// The controller's input and output names, as its Python class declares them.
-const DEMAND: &str = "TheoreticalThermalBuildingDemand"; // source: hisim/components/heat_distribution_system.py
-const SEASON: &str = "HeatingSeason"; // source: hisim/components/heat_distribution_system.py
-const ROOM: &str = "TemperatureIndoorAirAtStartOfStepInCelsius"; // source: hisim/components/heat_distribution_system.py
-const END: &str = "WaterTemperatureAtEndOfStepFromWaterStorageInCelsius"; // source: hisim/components/heat_distribution_system.py
-const END_WITHOUT: &str = "WaterTemperatureAtEndOfStepWithoutHeatDistributionFromWaterStorageInCelsius"; // source: hisim/components/heat_distribution_system.py
-const ACTUAL: &str = "ActualPartLoadRatio"; // source: hisim/components/heat_distribution_system.py
-const REQUESTED: &str = "RequestedPartLoadRatio"; // source: hisim/components/heat_distribution_system.py
-const STATE: &str = "State"; // source: hisim/components/heat_distribution_system.py
 
 /// A round heating point: the store ends at 25 °C without the circuit and 15 °C with it, the room starts at 20 °C.
 /// A whole-step circuit therefore has a 10 K fall, of which the 20 °C floor allows 5 K.
@@ -232,10 +230,10 @@ const CASES: &[ConstructionCase] = &[
 /// A whole hand-over of one configuration, in the example's shape.
 fn derived_value(case: &ConstructionCase) -> Value {
     changed_value(|handover| {
-        handover["config"]["heating_system"] = json!(case.heating_system);
-        handover["config"]["heating_load_of_building_in_watt"] = json!(case.heating_load_in_watt);
-        handover["config"]["cooling_enabled"] = json!(case.cooling_enabled);
-        handover["config"]["component_id"]["name"] = json!(case.component_name);
+        handover["config"][HEATING_SYSTEM_FIELD] = json!(case.heating_system);
+        handover["config"][HEATING_LOAD_FIELD] = json!(case.heating_load_in_watt);
+        handover["config"][COOLING_ENABLED_FIELD] = json!(case.cooling_enabled);
+        handover["config"][COMPONENT_ID_FIELD]["name"] = json!(case.component_name);
         handover["component_name"] = json!(case.component_name);
         handover["seconds_per_timestep"] = json!(case.seconds_per_timestep);
         handover["simulation_parameters"]["seconds_per_timestep"] = json!(case.seconds_per_timestep);
@@ -258,7 +256,7 @@ fn assert_initial_state(twin: &HeatDistributionControllerTwin, case: &Constructi
 /// starts in a state other than both references to a closed valve. `P = m c ΔT` gives `m = P / (c ΔT)`.
 #[test]
 fn the_constructor_derives_its_facts_from_the_configuration_and_the_run() {
-    let water = PhysicsConfig::get_properties_for_energy_carrier(LoadTypes::Water);
+    let water = PhysicsConfig::get_properties_for_energy_carrier(LoadTypes::Water).expect("water properties");
     assert_eq!(water.specific_heat_capacity_in_joule_per_kg_per_kelvin, WATER_CP);
     assert_eq!(HEATING_SEASON_THRESHOLD, SEASON_THRESHOLD);
     for case in CASES {
@@ -349,7 +347,7 @@ fn a_first_step_publishes_the_valve_and_floor_rule_laws() {
     assert_eq!(published(&handover, &mut twin, pass(1, false), &in_season).0, 1.0);
 
     // A negative demand with cooling enabled publishes -1 and 1, even with an actual ratio the rule would refuse.
-    let value = changed_value(|handover| handover["config"]["cooling_enabled"] = json!(true));
+    let value = changed_value(|handover| handover["config"][COOLING_ENABLED_FIELD] = json!(true));
     let handover = parse(&value);
     let mut twin = twin_from(&value).expect("cooling enabled");
     let cooling = inputs(
@@ -421,7 +419,7 @@ fn the_interface_and_the_components_own_refusal_keep_pythons_exception_class() {
     assert_refusal(|handover| handover["input_names"][5] = json!("NoSuchRatio"), "ValueError", ACTUAL);
     assert_refusal(|handover| handover["output_names"][1] = json!("NoSuchState"), "ValueError", STATE);
     assert_refusal(
-        |handover| handover["config"]["heating_system"] = json!("NO_SUCH_EMITTER"),
+        |handover| handover["config"][HEATING_SYSTEM_FIELD] = json!("NO_SUCH_EMITTER"),
         "ValueError",
         "names no member of HeatDistributionSystemType",
     );
@@ -439,7 +437,7 @@ fn the_interface_and_the_components_own_refusal_keep_pythons_exception_class() {
 /// nonzero divisor and keeps it, so both the configuration and the derived fact must carry a NaN.
 #[test]
 fn a_null_heating_load_is_a_nan_not_a_default() {
-    let value = changed_value(|handover| handover["config"]["heating_load_of_building_in_watt"] = json!(null));
+    let value = changed_value(|handover| handover["config"][HEATING_LOAD_FIELD] = json!(null));
     let twin = twin_from(&value).expect("a NaN load is a number");
     assert!(twin.controller.config.heating_load_of_building_in_watt.is_nan());
     assert!(twin.controller.information.water_mass_flow_rate_in_kg_per_second.is_nan());
@@ -485,7 +483,7 @@ fn a_bad_actual_ratio_refuses_with_its_class_and_port_name() {
 fn a_renamed_component_names_the_ratio_refusal_after_itself() {
     let value = changed_value(|handover| {
         handover["component_name"] = json!("BuildingA_HeatDistributionController");
-        handover["config"]["component_id"]["name"] = json!("BuildingA_HeatDistributionController");
+        handover["config"][COMPONENT_ID_FIELD]["name"] = json!("BuildingA_HeatDistributionController");
     });
     let handover = parse(&value);
     let mut twin = twin_from(&value).expect("builds");
@@ -516,7 +514,7 @@ fn a_cooling_valve_without_cooling_enabled_refuses() {
         "The heat distribution valve is open for cooling, but cooling is not enabled." // source: hisim/components/heat_distribution_system.py, next_valve_mode
     );
 
-    let value = changed_value(|handover| handover["config"]["cooling_enabled"] = json!(true));
+    let value = changed_value(|handover| handover["config"][COOLING_ENABLED_FIELD] = json!(true));
     let handover = parse(&value);
     let mut twin = twin_from(&value).expect("builds");
     twin.set_state("state_at_step_start.valve_mode", &mode("cooling")).expect("restores the mode");
@@ -660,7 +658,7 @@ fn next_valve_mode_takes_each_demand_comparison_branch() {
     assert_eq!(HeatDistributionController::valve_state(off, true), CLOSED_STATE);
     assert_eq!(HeatDistributionController::valve_state(off, false), CLOSED_STATE);
 
-    let value = changed_value(|handover| handover["config"]["cooling_enabled"] = json!(true));
+    let value = changed_value(|handover| handover["config"][COOLING_ENABLED_FIELD] = json!(true));
     let handover = parse(&value);
     let mut twin = twin_from(&value).expect("builds");
     let negative_zero = inputs(

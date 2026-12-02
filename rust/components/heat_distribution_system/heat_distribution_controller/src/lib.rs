@@ -15,6 +15,8 @@
 //!   `StartOfStepPartLoadControl` as far as this controller uses them;
 //! - `hisim_component::ComponentInput`: `hisim/component.py`, the full name an input gives itself;
 //! - [`configuration`]: `hisim/components/configuration.py`, water's specific heat capacity;
+//! - [`declaration`]: `HeatDistributionController.__init__`'s ports and default connections, as a run without
+//!   Python reads them from the configuration alone;
 //! - [`heating_curve`]: `hisim/components/heating_curve.py`, the emitter type and its design point;
 //! - [`ports`]: the six inputs and two outputs, bound by name once, at construction.
 //!
@@ -22,6 +24,7 @@
 //! same inputs give the same bits. The valve's mode is a Python `str` in the state, `hisim_component::StateValue::Str`.
 
 pub mod configuration;
+pub mod declaration;
 pub mod heat_distribution_system;
 pub mod heating_curve;
 pub mod part_load;

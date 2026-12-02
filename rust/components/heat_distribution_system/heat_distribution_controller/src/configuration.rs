@@ -3,17 +3,14 @@
 //! `PhysicsConfig.get_properties_for_energy_carrier(energy_carrier=LoadTypes.WATER)` returns the properties of water;
 //! `HeatDistributionControllerInformation.water_mass_flow_rate_for` uses the specific heat capacity alone. The Python
 //! properties also derive a specific volume, heating values and a Wh capacity in `__post_init__`; the controller
-//! reads none of them, so only that one branch and its constant are mirrored here.
+//! reads none of them, so only that one branch and its constant are mirrored here. `LoadTypes` is the shared mirror
+//! of every member of `hisim/loadtypes.py`, and Python refuses a carrier its table has no branch for.
+
+use hisim_component::loadtypes::LoadTypes;
+use hisim_component::Refusal;
 
 /// `PhysicsConfig.water.specific_heat_capacity_in_joule_per_kg_per_kelvin`: water's `c`, in J/(kg K).
 const WATER_SPECIFIC_HEAT_CAPACITY_IN_JOULE_PER_KG_PER_KELVIN: f64 = 4180.0;
-
-/// `LoadTypes`: the energy carriers `PhysicsConfig` knows, of which the controller asks for water.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LoadTypes {
-    /// `LoadTypes.WATER`: water, the fluid of the emitter circuit.
-    Water,
-}
 
 /// `PhysicsConfig`: the water property `HeatDistributionControllerInformation` reads.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -25,14 +22,18 @@ pub struct PhysicsConfig {
 impl PhysicsConfig {
     /// `PhysicsConfig.get_properties_for_energy_carrier`: water's properties, the one branch the sizing fact calls.
     ///
-    /// Python refuses a carrier it has no branch for; [`LoadTypes`] holds only the carrier this component asks for,
-    /// so no unknown branch can reach this method.
-    pub fn get_properties_for_energy_carrier(energy_carrier: LoadTypes) -> Self {
+    /// # Errors
+    /// A `ValueError` refusal for a carrier Python's table has no branch for. The controller always asks for water.
+    pub fn get_properties_for_energy_carrier(energy_carrier: LoadTypes) -> Result<Self, Refusal> {
         match energy_carrier {
-            LoadTypes::Water => Self {
+            LoadTypes::Water => Ok(Self {
                 specific_heat_capacity_in_joule_per_kg_per_kelvin:
                     WATER_SPECIFIC_HEAT_CAPACITY_IN_JOULE_PER_KG_PER_KELVIN,
-            },
+            }),
+            other => Err(Refusal::value_error(format!(
+                "Energy carrier {} not implemented in PhysicsConfig yet.",
+                other.qualified_name()
+            ))),
         }
     }
 }

@@ -6,8 +6,6 @@
 //! that emitter's design temperature difference. The heating curve itself and its supply-temperature law belong to
 //! another component and are not mirrored here.
 
-use hisim_component::{WireEnum, WireEnumMember};
-
 /// `EmitterDesign.for_type`: a floor heating's maximal supply temperature on the design day, in °C.
 const FLOORHEATING_SUPPLY_IN_CELSIUS: f64 = 35.0;
 /// `EmitterDesign.for_type`: a floor heating's maximal return temperature on the design day, in °C.
@@ -27,41 +25,19 @@ const RADIATOR_RETURN_IN_CELSIUS: f64 = 55.0;
 /// `EmitterDesign.for_type`: a radiator's emitter exponent, dimensionless.
 const RADIATOR_EXPONENT: f64 = 1.3;
 
-/// `HeatDistributionSystemType`: the emitter that hands the circuit's heat to the room.
-///
-/// Every member carries its own name as its serialized value; only member identity is meaningful, no ordinal is used.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HeatDistributionSystemType {
-    /// `RADIATOR`: a radiator, designed for 70/55 °C.
-    Radiator,
-    /// `FLOORHEATING`: a floor heating, designed for 35/28 °C.
-    Floorheating,
-    /// `LOW_TEMPERATURE_RADIATOR`: a low-temperature radiator, designed for 55/45 °C.
-    LowTemperatureRadiator,
-}
-
-impl WireEnum for HeatDistributionSystemType {
-    const PYTHON_NAME: &'static str = "HeatDistributionSystemType";
-    const MEMBERS: &'static [Self] = &[Self::Radiator, Self::Floorheating, Self::LowTemperatureRadiator];
-
-    fn wire_member(self) -> WireEnumMember<Self> {
-        match self {
-            Self::Radiator => WireEnumMember::new("RADIATOR", "RADIATOR", &["RADIATOR"], self),
-            Self::Floorheating => WireEnumMember::new("FLOORHEATING", "FLOORHEATING", &["FLOORHEATING"], self),
-            Self::LowTemperatureRadiator => WireEnumMember::new(
-                "LOW_TEMPERATURE_RADIATOR",
-                "LOW_TEMPERATURE_RADIATOR",
-                &["LOW_TEMPERATURE_RADIATOR"],
-                self,
-            ),
-        }
-    }
-}
-
-impl HeatDistributionSystemType {
-    /// `HeatDistributionSystemType.value`: the member's serialized spelling in a configuration.
-    pub fn value(self) -> &'static str {
-        self.python_value()
+hisim_component::python_enum! {
+    /// `HeatDistributionSystemType`: the emitter that hands the circuit's heat to the room.
+    ///
+    /// Every member carries its own name as its serialized value; only member identity is meaningful, no ordinal is
+    /// used.
+    pub enum HeatDistributionSystemType = "HeatDistributionSystemType" {
+        Radiator = ("RADIATOR", "RADIATOR", ["RADIATOR"]),
+        Floorheating = ("FLOORHEATING", "FLOORHEATING", ["FLOORHEATING"]),
+        LowTemperatureRadiator = (
+            "LOW_TEMPERATURE_RADIATOR",
+            "LOW_TEMPERATURE_RADIATOR",
+            ["LOW_TEMPERATURE_RADIATOR"]
+        ),
     }
 }
 

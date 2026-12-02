@@ -557,6 +557,7 @@ dependencies = [
  "hisim-postprocessing",
  "hisim-python-bridge",
  "pyo3",
+ "serde",
  "serde_json",
 ]
 

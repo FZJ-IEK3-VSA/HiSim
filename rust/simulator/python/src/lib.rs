@@ -1,7 +1,7 @@
 //! The Python module `hisim_rust_engine`: `native_twins()`, `Loop(plan_json, components, hooks).run()`, and the run of a
-//! realized record without Python, `plan_of_record(...)` and `run_plan(plan_json)` (bead 4fhq.73), and the column
+//! realized record without Python, `plan_of_record(...)` and `run_plan(plan_json)` (bead 4fhq.73), the column
 //! reductions and KPI helpers the post-processing computes with, which `tests/test_rust_kpi_helpers.py` checks against
-//! numpy and pandas (bead 4fhq.37.1).
+//! numpy and pandas (bead 4fhq.37.1), and the two cost tables of a run without Python (bead 4fhq.37.5).
 //!
 //! The plain Rust loop in [`hisim_engine`] does the fixed-point iteration. Here the callback components and hooks
 //! are Python objects. Their methods and each callback's `values` list are bound once, when the loop is built; every
@@ -9,6 +9,10 @@
 //! GIL is held for the whole run, and a Python exception travels back through the loop as the same `PyErr`.
 
 use hisim_engine::{parse_plan, CallbackComponent, Loop as EngineLoop, LoopError, LoopHooks, Progress, Step};
+use hisim_postprocessing::cost_and_emission_computation::opex_and_capex_cost_calculation::{
+    capex_calculation as rust_capex_calculation, opex_calculation as rust_opex_calculation, CostTable, TableInputs,
+};
+use hisim_postprocessing::{CapexCostDataClass, OpexCostDataClass};
 use hisim_python_bridge::to_py_error;
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
@@ -373,8 +377,43 @@ fn compute_capex_costs_and_emissions(
     serde_json::to_string(&capex).map_err(|error| PyValueError::new_err(format!("ValueError: {error}")))
 }
 
+/// A cost table as the oracle's `rows` JSON: the headline first, a missing cell `null`, an empty row `[]`.
+fn table_rows_json(table: &CostTable) -> PyResult<String> {
+    serde_json::to_string(table).map_err(|error| PyValueError::new_err(format!("ValueError: {error}")))
+}
+
+/// The oracle's `inputs_json` of one table call, or Python's `ValueError` for text that is not readable.
+fn table_inputs<C: serde::de::DeserializeOwned>(inputs_json: &str) -> PyResult<TableInputs<C>> {
+    serde_json::from_str(inputs_json)
+        .map_err(|error| PyValueError::new_err(format!("ValueError: the table inputs are not readable: {error}")))
+}
+
+/// `opex_and_capex_cost_calculation.opex_calculation` over the oracle's inputs: `(rows_json, csv_text)`.
+///
+/// # Errors
+/// A `ValueError` for unreadable inputs or a refusal of the table calculation, as `to_py_error` writes it.
+#[pyfunction]
+fn opex_calculation(inputs_json: &str) -> PyResult<(String, String)> {
+    let inputs: TableInputs<OpexCostDataClass> = table_inputs(inputs_json)?;
+    let table =
+        rust_opex_calculation(&inputs.components, inputs.multiple_buildings, &inputs.buildings).map_err(to_py_error)?;
+    Ok((table_rows_json(&table)?, table.to_csv()))
+}
+
+/// `opex_and_capex_cost_calculation.capex_calculation` over the oracle's inputs: `(rows_json, csv_text)`.
+///
+/// # Errors
+/// A `ValueError` for unreadable inputs or a refusal of the table calculation, as `to_py_error` writes it.
+#[pyfunction]
+fn capex_calculation(inputs_json: &str) -> PyResult<(String, String)> {
+    let inputs: TableInputs<CapexCostDataClass> = table_inputs(inputs_json)?;
+    let table = rust_capex_calculation(&inputs.components, inputs.multiple_buildings, &inputs.buildings)
+        .map_err(to_py_error)?;
+    Ok((table_rows_json(&table)?, table.to_csv()))
+}
+
 /// The Python module's exports: `native_twins`, `Loop`, `plan_of_record`, `run_plan` and the post-processing's
-/// column reductions, KPI helpers and cost helpers.
+/// column reductions, KPI helpers, cost helpers and the two cost tables.
 #[pymodule]
 fn hisim_rust_engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_twins, module)?)?;
@@ -386,6 +425,8 @@ fn hisim_rust_engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(builtin_sum, module)?)?;
     module.add_function(wrap_pyfunction!(fuel_factors_for_year, module)?)?;
     module.add_function(wrap_pyfunction!(compute_capex_costs_and_emissions, module)?)?;
+    module.add_function(wrap_pyfunction!(opex_calculation, module)?)?;
+    module.add_function(wrap_pyfunction!(capex_calculation, module)?)?;
     module.add_class::<PyLoop>()?;
     Ok(())
 }

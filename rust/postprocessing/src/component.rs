@@ -15,14 +15,14 @@
 use hisim_component::loadtypes::LoadTypes;
 use std::cell::{Ref, RefCell, RefMut};
 
-use hisim_component::{Fields, Refusal, SimulationParameters};
-use serde::{Serialize, Serializer};
+use hisim_component::{Fields, Refusal, SimulationParameters, WireEnum};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::kpi_computation::kpi_structure::tag_as_value;
 use crate::{KpiEntry, KpiSource, KpiTagEnumClass, OutputColumn, Results};
 
 /// `OpexCostDataClass`: what a component's operation cost, emitted and consumed over the simulated period.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OpexCostDataClass {
     /// The energy the component bought, in euro.
     pub opex_energy_cost_in_euro: f64,
@@ -33,14 +33,14 @@ pub struct OpexCostDataClass {
     /// The energy it consumed, in kWh (litres for diesel).
     pub total_consumption_in_kwh: f64,
     /// The load type of what it consumed, written as the member's value.
-    #[serde(serialize_with = "load_type_as_value")]
+    #[serde(serialize_with = "load_type_as_value", deserialize_with = "load_type_from_value")]
     pub loadtype: LoadTypes,
     /// The part of the consumption that heated rooms, in kWh.
     pub consumption_for_space_heating_in_kwh: f64,
     /// The part of the consumption that heated domestic hot water, in kWh.
     pub consumption_for_domestic_hot_water_in_kwh: f64,
     /// The KPI tag the cost is reported under, written as the member's value.
-    #[serde(serialize_with = "tag_as_value")]
+    #[serde(serialize_with = "tag_as_value", deserialize_with = "tag_from_value")]
     pub kpi_tag: Option<KpiTagEnumClass>,
 }
 
@@ -62,7 +62,7 @@ impl OpexCostDataClass {
 }
 
 /// `CapexCostDataClass`: what a component's device costs to buy and to build, over its life and the simulated period.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CapexCostDataClass {
     /// The device's investment, in euro.
     pub capex_investment_cost_in_euro: f64,
@@ -81,7 +81,7 @@ pub struct CapexCostDataClass {
     /// The subsidy, as a percentage of the investment.
     pub subsidy_as_percentage_of_investment_costs: f64,
     /// The KPI tag the cost is reported under, written as the member's value.
-    #[serde(serialize_with = "tag_as_value")]
+    #[serde(serialize_with = "tag_as_value", deserialize_with = "tag_from_value")]
     pub kpi_tag: Option<KpiTagEnumClass>,
 }
 
@@ -106,6 +106,31 @@ impl CapexCostDataClass {
 /// The load type as `dataclasses.asdict` leaves it and the oracle writes it: the member's value.
 fn load_type_as_value<S: Serializer>(load_type: &LoadTypes, serializer: S) -> Result<S::Ok, S::Error> {
     serializer.serialize_str(load_type.value())
+}
+
+/// `dataclasses.asdict`'s member value of a load type back to its Rust member (`"Electricity"` to `LoadTypes::Electricity`).
+///
+/// # Errors
+/// A `serde` error for a spelling that names no member of the Python enum.
+fn load_type_from_value<'de, D: Deserializer<'de>>(deserializer: D) -> Result<LoadTypes, D::Error> {
+    let value = String::deserialize(deserializer)?;
+    LoadTypes::from_wire(&value)
+        .ok_or_else(|| <D::Error as serde::de::Error>::custom(format!("unknown LoadTypes member value {value:?}")))
+}
+
+/// `dataclasses.asdict`'s member value of a KPI tag back to its Rust member, `null` back to no tag.
+///
+/// # Errors
+/// A `serde` error for a spelling that names no member of the Python enum.
+fn tag_from_value<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<KpiTagEnumClass>, D::Error> {
+    let value = Option::<String>::deserialize(deserializer)?;
+    value
+        .map(|value| {
+            KpiTagEnumClass::from_wire(&value).ok_or_else(|| {
+                <D::Error as serde::de::Error>::custom(format!("unknown KpiTagEnumClass member value {value:?}"))
+            })
+        })
+        .transpose()
 }
 
 /// What a component's post-processing methods read of the component and its finished run: `self.component_name`,
@@ -414,16 +439,34 @@ mod tests {
         assert!(refusal.message.contains("for 'B' by name only"));
     }
 
-    /// The costs serialize as `dataclasses.asdict` lays them out, the load type and tag as their members' values.
+    /// The costs serialize as `dataclasses.asdict` lays them out, the load type and tag as their members' values,
+    /// and read those member values back as the same Rust members.
     #[test]
-    fn the_costs_serialize_with_member_values() {
+    fn the_costs_round_trip_through_member_values() {
         let mut opex = OpexCostDataClass::get_default_opex_cost_data_class();
+        opex.loadtype = LoadTypes::Electricity;
         opex.kpi_tag = Some(KpiTagEnumClass::HeatpumpSpaceHeating);
         let json = serde_json::to_value(&opex).unwrap();
-        assert_eq!(json["loadtype"], LoadTypes::Any.value());
+        assert_eq!(json["loadtype"], LoadTypes::Electricity.value());
         assert_eq!(json["kpi_tag"], KpiTagEnumClass::HeatpumpSpaceHeating.value());
+        let read: OpexCostDataClass = serde_json::from_value(json).unwrap();
+        assert_eq!(read, opex);
+
+        let mut capex = CapexCostDataClass::get_default_capex_cost_data_class();
+        capex.kpi_tag = Some(KpiTagEnumClass::Battery);
+        let json = serde_json::to_value(&capex).unwrap();
+        let read: CapexCostDataClass = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(read, capex);
         assert!(
             serde_json::to_value(CapexCostDataClass::get_default_capex_cost_data_class()).unwrap()["kpi_tag"].is_null()
         );
+        let untagged: CapexCostDataClass = serde_json::from_value(json_with_null_tag(json)).unwrap();
+        assert_eq!(untagged.kpi_tag, None);
+    }
+
+    /// One cost answer's JSON with the tag taken away again, as a component without a tag reports it.
+    fn json_with_null_tag(mut json: serde_json::Value) -> serde_json::Value {
+        json["kpi_tag"] = serde_json::Value::Null;
+        json
     }
 }

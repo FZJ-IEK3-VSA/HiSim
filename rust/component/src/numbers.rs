@@ -40,6 +40,16 @@ pub fn py_round(value: f64, decimals: usize) -> f64 {
     text.parse::<f64>().unwrap_or(value)
 }
 
+/// numpy's `np.around(value, decimals)`, which is also Python's `round(x, decimals)` on a `numpy.float64` scalar:
+/// scale by `10**decimals`, round half to even (`np.rint`), divide again.
+///
+/// It differs from [`py_round`], which rounds the exact binary value, where the scaled product lands on a half:
+/// `np.around(84.255, 2)` is `84.26`, `round(84.255, 2)` is `84.25`.
+pub fn np_around(value: f64, decimals: u32) -> f64 {
+    let scale = 10.0_f64.powi(decimals as i32);
+    (value * scale).round_ties_even() / scale
+}
+
 /// Python's `math.floor(value)` as a float: the largest integral value not above it.
 ///
 /// Python returns an exact int, which the heat pump uses as a float grid index; as a float the value is the same
@@ -201,6 +211,16 @@ pub fn fsum(values: &[f64]) -> Result<f64, Refusal> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// numpy rounds the scaled value half to even, Python's float round the exact binary value: on a decimal half
+    /// that the binary value lies just below, numpy rounds up and Python down; elsewhere they agree.
+    #[test]
+    fn numpy_rounds_the_scaled_value_and_python_the_exact_one() {
+        assert_eq!(np_around(84.255, 2), 84.26);
+        assert_eq!(py_round(84.255, 2), 84.25);
+        assert_eq!(np_around(0.125, 2), 0.12);
+        assert_eq!(np_around(1.234, 2), py_round(1.234, 2));
+    }
 
     /// The builtin sum adds in the list's order, so a small value before a cancelling pair is lost and after it is
     /// kept; it starts from the int 0, so a lone negative zero sums to a positive one.

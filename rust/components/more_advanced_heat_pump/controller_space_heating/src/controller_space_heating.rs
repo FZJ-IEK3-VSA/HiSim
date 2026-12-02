@@ -773,10 +773,6 @@ pub struct HeatPumpControllerShTwin {
     pub(crate) lifecycle: ExplicitStateController<HeatPumpSpaceHeatingControllerState>,
 }
 
-/// The post-processing methods, `Component`'s refusing defaults until the twin ports its class's own (bead
-/// 4fhq.37.3).
-impl hisim_postprocessing::ComponentKpis for HeatPumpControllerShTwin {}
-
 impl Component for HeatPumpControllerShTwin {
     fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
         let controller = SpaceHeatingController::from_handover(handover)?;

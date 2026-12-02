@@ -14,6 +14,7 @@
 //! - [`controller_space_heating`]: `hisim/components/more_advanced_heat_pump/controller_space_heating.py`, the
 //!   configuration and its checks, the mode, the state record, the two hysteresis laws, the target, the PV-mode
 //!   ratio and the outputs;
+//! - [`kpis`]: the same Python module's post-processing half, the class's KPI entries, opex and capex;
 //! - `hisim_component::explicit_state_controller`: `hisim/explicit_state_controller.py`, the lifecycle of a controller
 //!   whose whole memory is one immutable record held by two references;
 //! - [`part_load`]: `hisim/part_load.py`, `PartLoadRule` and `StartOfStepPartLoadRule`/`StartOfStepPartLoadControl`
@@ -31,6 +32,7 @@
 pub mod controller_space_heating;
 pub mod declaration;
 pub mod heating_curve;
+pub mod kpis;
 pub mod part_load;
 pub mod ports;
 

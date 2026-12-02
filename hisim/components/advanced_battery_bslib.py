@@ -778,13 +778,11 @@ class Battery(PhysicsComponent):
     ) -> CapexCostDataClass:  # pylint: disable=unused-argument
         """Returns investment cost, CO2 emissions and lifetime."""
 
-        # Note for the parity harness: the legacy computation below scales the kWh capacity by
-        # 1e-3 (latent unit bug, roadmap/cost_module_issues.md #20a); get_cost_facts() declares the
-        # physically correct size, so the parity report shows an explained battery delta.
         component_type = ComponentType.BATTERY
         kpi_tag = KpiTagEnumClass.BATTERY
         unit = Units.KWH
-        size_of_energy_system = concrete(config.custom_battery_capacity_generic_in_kilowatt_hour) * 1e-3
+        # The capacity is already in kWh, the unit the device table quotes batteries in (EUR/kWh, kg CO2/kWh): no conversion.
+        size_of_energy_system = concrete(config.custom_battery_capacity_generic_in_kilowatt_hour)
 
         capex_cost_data_class = CapexComputationHelperFunctions.compute_capex_costs_and_emissions(
         simulation_parameters=simulation_parameters,
@@ -828,7 +826,7 @@ class Battery(PhysicsComponent):
         Everything monetary comes from the database unless the config carries an explicit figure
         (from the building sizer or a RenoVisor request), in which case it is passed through as a
         per-field override together with the `override_source` the provenance ledger requires.
-        The legacy `get_cost_capex` above is deliberately left as it is; the parity report
+        The legacy `get_cost_capex` above sizes the battery by the same capacity; the parity report
         compares the two.
 
         Returns:

@@ -8,7 +8,8 @@
 //! The state record declares the kinds of Python's `NamedTuple` and `HotWaterPriorityTimer` fields itself; no
 //! prepared snapshot crosses the boundary. The lifecycle (`i_simulate`, `i_save_state`, `i_restore_state`) lives in
 //! [`hisim_component::explicit_state_controller`], the priority limit and its configuration check in
-//! [`crate::dual_circuit_system`]. The wiring, the KPI and the cost code stay Python; the ports are bound as wired.
+//! [`crate::dual_circuit_system`]. The wiring stays Python; the post-processing half is [`crate::kpis`]; the ports
+//! are bound as wired.
 //!
 //! Every expression keeps Python's order of operations, in particular
 //! `maximum + raise - charge_end` and `max(interval_left - seconds_per_timestep, 0.0)`.
@@ -373,10 +374,6 @@ pub struct HeatPumpControllerDhwTwin {
     /// `ExplicitStateController`: the two references to its one state record.
     state: ExplicitStateController<HeatPumpDhwControllerState>,
 }
-
-/// The post-processing methods, `Component`'s refusing defaults until the twin ports its class's own (bead
-/// 4fhq.37.3).
-impl hisim_postprocessing::ComponentKpis for HeatPumpControllerDhwTwin {}
 
 impl Component for HeatPumpControllerDhwTwin {
     fn from_handover(handover: &Handover) -> Result<Self, Refusal> {

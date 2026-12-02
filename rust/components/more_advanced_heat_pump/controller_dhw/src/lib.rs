@@ -11,6 +11,8 @@
 //!
 //! - [`controller_dhw`]: `hisim/components/more_advanced_heat_pump/controller_dhw.py`, the configuration and its
 //!   checks, `__init__`, `initial_state`, the state record, the hysteresis (`next_state`), `decide` and `publish`;
+//! - [`kpis`]: `controller_dhw.py`'s post-processing half, the component's KPI entries, opex and capex
+//!   (bead 4fhq.37.3);
 //! - `hisim_component::explicit_state_controller`: `hisim/explicit_state_controller.py`, the base class that owns
 //!   `i_simulate`, `i_save_state`, `i_restore_state` and the publishing of a forced pass;
 //! - [`dual_circuit_system`]: `hisim/components/dual_circuit_system.py`, `HotWaterPriorityTimer`,
@@ -21,10 +23,12 @@
 //! The state records declare the int, float and bool kinds Python's dataclasses and `NamedTuple` declare, so
 //! `get_state` and `set_state` stay working for debugging. Every expression of the step keeps Python's order of
 //! operations, in particular `maximum + raise - charge_end` and `max(interval_left - seconds_per_timestep, 0.0)`.
+//! The wiring stays Python; the component reports its KPIs and costs in Rust through [`kpis`].
 
 pub mod controller_dhw;
 pub mod declaration;
 pub mod dual_circuit_system;
+pub mod kpis;
 pub mod ports;
 
 pub use controller_dhw::HeatPumpControllerDhwTwin;

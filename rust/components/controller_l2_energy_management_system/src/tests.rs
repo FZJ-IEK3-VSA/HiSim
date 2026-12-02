@@ -8,12 +8,21 @@
 //! from Python with `hisim.rust_engine.standin.component_from_handover`, `hisim.rust_engine.twins.ems_wiring` and
 //! one first step of `L2GenericEnergyManagementSystem.i_simulate`.
 
-use hisim_component::{Component, Handover, Outputs, Refusal, StateValue, Step};
+use std::cell::RefCell;
+
+use hisim_component::loadtypes::{LoadTypes, Units};
+use hisim_component::numbers::py_max;
+use hisim_component::{Component, Fields, Handover, Outputs, Refusal, SimulationParameters, StateValue, Step};
+use hisim_postprocessing::{
+    component_kpi_entries, CapexCostDataClass, ComponentKpis, ComponentRun, KpiSource, KpiTagEnumClass, KpiValue,
+    OpexCostDataClass, OutputColumn, Results,
+};
 use serde_json::{json, Value};
 
 use crate::controller_l2_energy_management_system::{
-    battery_charging_share_in_watt, pv_mode_power_target_in_watt, raises_set_temperatures, runs_pv_mode,
-    BatteryChargingShare, PowerTarget, PvMode, RaiseSetTemperatures,
+    battery_charging_share_in_watt, grid_share_kpi_name, offered_participant_grid_draw_in_watt,
+    pv_mode_power_target_in_watt, raises_set_temperatures, runs_pv_mode, BatteryChargingShare, PowerTarget, PvMode,
+    RaiseSetTemperatures,
 };
 use crate::loadtypes::ComponentType;
 use crate::EmsTwin;
@@ -842,4 +851,234 @@ fn the_raise_decisions_keep_python_ties_and_nans() {
     })
     .expect("no share");
     assert_eq!(share, 0.0);
+}
+
+/// The J in one kWh, the conversion a power series in W needs to become an energy in kWh.
+const JOULES_PER_KWH: f64 = 3.6e6;
+/// The seconds in one day, the period a constant-power test covers.
+const SECONDS_PER_DAY: i64 = 24 * 3600;
+/// The configuration fields `overwrite_config_values_with_new_capex_values` writes.
+const CAPEX_FIELDS: [&str; 5] = [
+    "investment_costs_in_euro",
+    "device_co2_footprint_in_kg",
+    "lifetime_in_years",
+    "maintenance_costs_in_euro_per_year",
+    "subsidy_as_percentage_of_investment_costs",
+];
+
+/// One whole hand-over, its twin and the objects a `ComponentRun` borrows for a KPI call.
+struct KpiFixture {
+    /// The hand-over the twin was built from.
+    handover: Handover,
+    /// The whole component.
+    twin: EmsTwin,
+    /// The mutable configuration capex writes back into.
+    config: RefCell<Fields>,
+    /// The run's simulation parameters.
+    parameters: SimulationParameters,
+}
+
+impl KpiFixture {
+    /// Build a fixture from one hand-over's JSON value.
+    fn new(value: &Value) -> Self {
+        let handover = parse(value);
+        let twin = EmsTwin::from_handover(&handover).expect("a buildable hand-over");
+        let config = RefCell::new(handover.config.clone());
+        let parameters = handover.parameters().expect("whole hand-over parameters").clone();
+        Self { handover, twin, config, parameters }
+    }
+
+    /// The run one KPI call reads.
+    fn run<'a>(&'a self, results: &'a Results) -> ComponentRun<'a> {
+        ComponentRun::new(&self.handover.component_name, &self.config, &self.parameters, results)
+    }
+
+    /// The manager's own KPI source, a component written directly into the energy system.
+    fn source(&self) -> KpiSource {
+        KpiSource::for_component(
+            &self.handover.component_name,
+            &self.handover.component_name,
+            Vec::new(),
+            None,
+            None,
+            None,
+        )
+    }
+
+    /// The first dispatch output's field name, whose participant has a grid-share KPI.
+    fn dispatch_field(&self) -> &'static str {
+        self.twin.wiring.outputs[0].name
+    }
+
+    /// The grid-share KPI name of the first dispatch output's participant.
+    fn grid_share_name(&self) -> &'static str {
+        grid_share_kpi_name(self.twin.wiring.component_types[0].expect("a participant kind"))
+            .expect("a named grid-share KPI")
+    }
+
+    /// The number of ranked participants, and therefore of priority entries.
+    fn ranked_count(&self) -> usize {
+        self.twin.wiring.inputs.len()
+    }
+}
+
+/// Build a run's results from output names, units and columns, as `all_outputs` and the results frame align them.
+fn kpi_results(
+    component_name: &str,
+    outputs: &[(&str, Units)],
+    columns: Vec<Vec<f64>>,
+    seconds_per_timestep: i64,
+) -> Results {
+    let outputs = outputs
+        .iter()
+        .map(|&(field_name, unit)| OutputColumn {
+            component_name: component_name.to_owned(),
+            field_name: field_name.to_owned(),
+            load_type: LoadTypes::Electricity.name().to_owned(),
+            unit: unit.name().to_owned(),
+            postprocessing_flags: Vec::new(),
+        })
+        .collect();
+    Results::new(outputs, columns, seconds_per_timestep).expect("well-formed results")
+}
+
+/// A component that declares `MODELS_NO_DEVICE`: the shared trait answers zero KPIs and costs for it.
+struct Deviceless;
+impl ComponentKpis for Deviceless {
+    const MODELS_NO_DEVICE: bool = true;
+}
+
+/// A grid-share entry appears only for the manager's own Watt dispatch output; another component's output with the
+/// same name, or a non-Watt output of the manager, leaves only the ranked participants' priorities.
+#[test]
+fn a_grid_share_entry_exists_only_when_the_component_has_its_dispatch_output() {
+    let fixture = KpiFixture::new(&example());
+    let priorities = fixture.ranked_count();
+    let field = fixture.dispatch_field();
+    let name = fixture.grid_share_name();
+    let own_name = fixture.handover.component_name.as_str();
+
+    let results =
+        kpi_results(own_name, &[(field, Units::Watt)], vec![vec![-1.0]], fixture.parameters.seconds_per_timestep);
+    let run = fixture.run(&results);
+    let entries = component_kpi_entries(&fixture.twin, &run, &fixture.source()).expect("KPI entries");
+    assert_eq!(entries.len(), priorities + 1);
+    assert_eq!(entries[0].name, name);
+    assert_eq!(entries[0].unit, Units::Kwh.value());
+    assert_eq!(entries[0].tag, Some(KpiTagEnumClass::EnergyManagementSystem));
+    assert_eq!(entries[0].description, Some(fixture.handover.component_name.clone()));
+    assert_eq!(
+        entries[0].source.as_ref().map(|source| source.name.as_str()),
+        fixture.twin.wiring.input_sources[0].as_deref()
+    );
+    assert_eq!(entries[0].name_of_source_component.as_deref(), fixture.twin.wiring.input_sources[0].as_deref());
+    assert_eq!(entries[1].source, Some(fixture.source()));
+    assert_eq!(entries[1].unit, Units::Any.value());
+    assert_eq!(entries[1].value, Some(KpiValue::Integer(0)));
+    assert!(entries[1].name.starts_with("Priority for"));
+
+    for (component_name, unit) in [("AnotherComponent", Units::Watt), (own_name, Units::Any)] {
+        let results =
+            kpi_results(component_name, &[(field, unit)], vec![vec![-1.0]], fixture.parameters.seconds_per_timestep);
+        let run = fixture.run(&results);
+        let entries = component_kpi_entries(&fixture.twin, &run, &fixture.source()).expect("priority entries");
+        assert_eq!(entries.len(), priorities);
+        assert!(entries.iter().all(|entry| entry.name.starts_with("Priority for")));
+    }
+}
+
+/// A constant negative dispatch over a day reports the power times 24 h, because `Series.sum()` times the step
+/// length is the energy in joules and 3.6e6 J is one kWh.
+#[test]
+fn a_constant_grid_draw_over_a_day_is_power_times_twenty_four_hours() {
+    let fixture = KpiFixture::new(&example());
+    let seconds_per_timestep = fixture.parameters.seconds_per_timestep;
+    let steps = usize::try_from(SECONDS_PER_DAY / seconds_per_timestep).expect("whole steps in a day");
+    let power_in_watt = 2000.0;
+    let results = kpi_results(
+        &fixture.handover.component_name,
+        &[(fixture.dispatch_field(), Units::Watt)],
+        vec![vec![-power_in_watt; steps]],
+        seconds_per_timestep,
+    );
+    let run = fixture.run(&results);
+    let entries = component_kpi_entries(&fixture.twin, &run, &fixture.source()).expect("KPI entries");
+    let Some(KpiValue::Number(energy_in_kwh)) = &entries[0].value else {
+        panic!("a grid-share KPI is a number");
+    };
+    let expected_in_kwh = power_in_watt * steps as f64 * seconds_per_timestep as f64 / JOULES_PER_KWH;
+    assert!((energy_in_kwh - expected_in_kwh).abs() < 1e-12, "{energy_in_kwh} != {expected_in_kwh}");
+}
+
+/// A deviceless component costs nothing; the energy manager is not one, and its OPEX maintenance is the CAPEX
+/// helper's maintenance for the simulated period.
+#[test]
+fn a_deviceless_component_costs_nothing_and_the_ems_reports_its_own_costs() {
+    let fixture = KpiFixture::new(&example());
+    let results =
+        kpi_results(&fixture.handover.component_name, &[], Vec::new(), fixture.parameters.seconds_per_timestep);
+    let run = fixture.run(&results);
+    assert_eq!(Deviceless.get_cost_opex(&run).unwrap(), OpexCostDataClass::get_default_opex_cost_data_class());
+    assert_eq!(Deviceless::calc_maintenance_cost(&run).unwrap(), 0.0);
+    assert_eq!(run.capital_cost_data::<Deviceless>().unwrap(), CapexCostDataClass::get_default_capex_cost_data_class());
+
+    let opex = fixture.twin.get_cost_opex(&run).expect("the manager's OPEX");
+    let capex = run.capital_cost_data::<EmsTwin>().expect("the manager's CAPEX");
+    assert_eq!(opex.opex_energy_cost_in_euro, 0.0);
+    assert_eq!(opex.loadtype, LoadTypes::Electricity);
+    assert_eq!(opex.kpi_tag, Some(KpiTagEnumClass::EnergyManagementSystem));
+    assert_eq!(opex.opex_maintenance_cost_in_euro, capex.maintenance_cost_per_simulated_period_in_euro);
+    assert_eq!(capex.kpi_tag, Some(KpiTagEnumClass::EnergyManagementSystem));
+    assert_ne!(opex, OpexCostDataClass::get_default_opex_cost_data_class());
+    assert_ne!(capex, CapexCostDataClass::get_default_capex_cost_data_class());
+}
+
+/// CAPEX writes the figures it costs back into the configuration, so a later CAPEX or maintenance call reads them.
+#[test]
+fn capex_writes_its_figures_back_into_the_configuration() {
+    let fixture = KpiFixture::new(&example());
+    let mut config = fixture.handover.config.clone();
+    let capex = <EmsTwin as ComponentKpis>::get_cost_capex(&mut config, &fixture.parameters).expect("the CAPEX");
+    let figures = [
+        capex.capex_investment_cost_in_euro,
+        capex.device_co2_footprint_in_kg,
+        capex.lifetime_in_years,
+        capex.maintenance_costs_in_euro_per_year,
+        capex.subsidy_as_percentage_of_investment_costs,
+    ];
+    for (field, figure) in CAPEX_FIELDS.into_iter().zip(figures) {
+        assert_eq!(config.f64(field).expect("a written figure"), figure);
+    }
+    assert_eq!(capex.kpi_tag, Some(KpiTagEnumClass::EnergyManagementSystem));
+}
+
+/// The offered participant takes from the grid only the part of its draw a positive offer does not cover; a NaN
+/// offer stays NaN, as numpy's clip leaves it, and unequal series lengths refuse as Python does.
+#[test]
+fn an_offered_participant_takes_from_the_grid_only_what_its_offer_does_not_cover() {
+    for (offer, draw) in [(2.0, 5.0), (6.0, 4.0), (-1.0, 4.0)] {
+        let expected = py_max(0.0, draw - py_max(0.0, offer));
+        let got = offered_participant_grid_draw_in_watt(&[offer], &[draw]).expect("same-length series");
+        assert_eq!(got[0], expected);
+    }
+    let got = offered_participant_grid_draw_in_watt(&[f64::NAN], &[1.0]).expect("a NaN is kept");
+    assert!(got[0].is_nan());
+    assert_eq!(offered_participant_grid_draw_in_watt(&[1.0], &[1.0, 2.0]).unwrap_err().class_name, "ValueError");
+}
+
+/// A dispatch output whose measuring input was removed refuses with Python's `ValueError`, not an empty entry.
+#[test]
+fn a_dispatch_without_its_measuring_input_refuses_with_python_s_class() {
+    let fixture = KpiFixture::new(&changed(|h| remove_input(h, "ElectricalPowerConsumptionFromUTSPConnector")));
+    let residents_dispatch =
+        example()["dynamic_outputs"][0]["field_name"].as_str().expect("the first grown dispatch output").to_owned();
+    let results = kpi_results(
+        &fixture.handover.component_name,
+        &[(&residents_dispatch, Units::Watt)],
+        vec![vec![-1.0]],
+        fixture.parameters.seconds_per_timestep,
+    );
+    let run = fixture.run(&results);
+    let refusal = component_kpi_entries(&fixture.twin, &run, &fixture.source()).expect_err("a missing participant");
+    assert_eq!(refusal.class_name, "ValueError");
 }

@@ -18,11 +18,20 @@
 //! Python is the master: every expression keeps its operations in Python's order and uses Python's `sum`,
 //! `min` and `max` semantics, so the same inputs give the same bits. A ranked participant's type is a
 //! [`ComponentType`]; a type no branch knows writes no signal and leaves the surplus alone as Python does.
+//!
+//! The class's post-processing half lives here too: the grid-share KPIs of every dispatch output, the ranked
+//! participants' priorities, the maintenance OPEX and the CAPEX the shared capex helper costs. The grown ports
+//! the KPI lookups read are held in [`KpiWiring`], from the same hand-over the step derives its ranked wiring from.
 
+use hisim_component::loadtypes::{LoadTypes, Units};
 use hisim_component::numbers::{py_float_repr, py_max, py_min};
 use hisim_component::{
-    Component, ComponentInput, Declaration, Fields, Handover, InputPort, Memento, OutputPort, Outputs, Refusal,
-    SimulationParameters, StateValue, Step,
+    Component, ComponentInput, Declaration, DynamicInput, DynamicOutput, Fields, Handover, InputPort, InputSource,
+    Memento, OutputPort, Outputs, Refusal, SimulationParameters, StateValue, Step,
+};
+use hisim_postprocessing::{
+    CapexComputationHelperFunctions, CapexCostDataClass, ComponentKpis, ComponentRun, KpiEntry, KpiHelperClass,
+    KpiSource, KpiTagEnumClass, KpiValue, OpexCostDataClass, OutputColumn,
 };
 
 use crate::component;
@@ -38,6 +47,8 @@ use crate::ports::{EmsInputs, EmsOutputs};
 
 /// The half-width of the band around zero surplus within which the manager keeps the previous step's decision, in W.
 pub const SURPLUS_HYSTERESIS_BAND_IN_WATT: f64 = 0.01;
+/// `size_of_energy_system` of `get_cost_capex`: one energy management system.
+const SIZE_OF_ENERGY_SYSTEM: f64 = 1.0;
 /// The margin of PV mode's two thresholds around the budget the heat pump's minimum load needs, in W.
 pub const PV_MODE_MARGIN_IN_WATT: f64 = 100.0;
 /// The only strategy whose step distributes the surplus and decides the raise.
@@ -804,6 +815,269 @@ fn heat_pump_information_refusal(
     ))
 }
 
+/// `my_component_inputs` and `my_component_outputs` as the KPI methods read them, from the ports as wired.
+///
+/// A dispatch output's participant is found from the tags and weights of the grown ports and from the source each
+/// grown input reads; a `ComponentRun` carries only an output's name, unit and column. Python's
+/// `dispatch_target_component_type`, `dispatch_measuring_input` and `dispatch_target_kpi_source` read these lists on
+/// `self`. The hand-over carries no participant's `ComponentID` or `DisplayConfig`, so a target's KPI source is
+/// rebuilt from the runtime name of the component its measuring input reads.
+#[derive(Debug, Clone)]
+struct KpiWiring {
+    /// `my_component_inputs`, in creation order, each with the source its created input reads.
+    inputs: Vec<KpiInput>,
+    /// `my_component_outputs`, in creation order.
+    outputs: Vec<DynamicOutput>,
+}
+
+/// One grown input of [`KpiWiring`] and the far end of its wire.
+#[derive(Debug, Clone)]
+struct KpiInput {
+    /// `DynamicConnectionInput`: the input's name, tags and weight.
+    entry: DynamicInput,
+    /// `ComponentInput.source_output`'s component, field, load type and unit.
+    source: InputSource,
+}
+
+impl KpiWiring {
+    /// Hold the grown ports of a whole hand-over, pairing every grown input with the source its name reads.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal for a hand-over whose grown inputs are not declared inputs, or whose sources are
+    /// missing, as a whole dynamic component's hand-over requires.
+    fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
+        let wired = handover.dynamic_ports()?;
+        let inputs = wired
+            .inputs
+            .iter()
+            .map(|entry| {
+                let index =
+                    handover.input_names.iter().position(|name| name == &entry.field_name).ok_or_else(|| {
+                        Refusal::value_error(format!(
+                            "The hand-over of {} declares no input {} for its ports as wired.",
+                            handover.component_name, entry.field_name
+                        ))
+                    })?;
+                let source = wired.sources.get(index).cloned().ok_or_else(|| {
+                    Refusal::value_error(format!(
+                        "The hand-over of {} names no source for input {}.",
+                        handover.component_name, entry.field_name
+                    ))
+                })?;
+                Ok(KpiInput { entry: entry.clone(), source })
+            })
+            .collect::<Result<Vec<_>, Refusal>>()?;
+        Ok(Self { inputs, outputs: wired.outputs.to_vec() })
+    }
+}
+
+/// `L2GenericEnergyManagementSystem.dispatch_target_component_type`: the participant kind a grown output steers.
+///
+/// A matching output with no `ELECTRICITY_TARGET` tag is no dispatch output; otherwise the first tag that names a
+/// `ComponentType` says which kind of participant it steers.
+fn dispatch_target_component_type(wiring: &KpiWiring, field_name: &str) -> Option<ComponentType> {
+    for dynamic_output in &wiring.outputs {
+        if dynamic_output.field_name != field_name {
+            continue;
+        }
+        if !dynamic_output.has_tag(ELECTRICITY_TARGET_TAG) {
+            return None;
+        }
+        return dynamic_output.tags.iter().find_map(|tag| participant_of_tag(tag.as_str()));
+    }
+    None
+}
+
+/// `kpi_by_dispatch_target`: the name of the grid-share KPI of one dispatch target, or None for a target with none.
+pub(crate) fn grid_share_kpi_name(dispatch_target: ComponentType) -> Option<&'static str> {
+    match dispatch_target {
+        ComponentType::HeatPumpBuilding => Some("Space heating heat pump electricity from grid"),
+        ComponentType::HeatPumpDhw => Some("Domestic hot water heat pump electricity from grid"),
+        ComponentType::Residents => Some("Residents' electricity consumption from grid"),
+        ComponentType::ElectricHeatingSh => Some("Space heating electric heater electricity from grid"),
+        ComponentType::ElectricHeatingDhw => Some("Domestic hot water electric heater electricity from grid"),
+        ComponentType::SolarThermalSystem => Some("Domestic hot water solar thermal system electricity from grid"),
+        ComponentType::CarBattery => Some("Electric car electricity consumption from grid"),
+        _ => None,
+    }
+}
+
+/// `numpy.ndarray.clip(min=0.0)`: keep a NaN, as numpy's clip does, and otherwise Python's `max(0.0, value)`.
+fn clip_at_zero(value: f64) -> f64 {
+    if value.is_nan() {
+        value
+    } else {
+        py_max(0.0, value)
+    }
+}
+
+/// `L2GenericEnergyManagementSystem.offered_participant_grid_draw_in_watt`: what a participant offered the surplus
+/// takes from the grid in every step, in W. The offer covers the draw only where the offer is positive.
+///
+/// # Errors
+/// A `ValueError` refusal when the offer and the realized draw do not cover the same number of steps.
+pub(crate) fn offered_participant_grid_draw_in_watt(
+    surplus_offered_in_watt: &[f64],
+    realized_draw_in_watt: &[f64],
+) -> Result<Vec<f64>, Refusal> {
+    if surplus_offered_in_watt.len() != realized_draw_in_watt.len() {
+        return Err(Refusal::value_error(format!(
+            "The offer ({} steps) and the realized draw ({} steps) must cover the same steps.",
+            surplus_offered_in_watt.len(),
+            realized_draw_in_watt.len()
+        )));
+    }
+    let offer_in_watt: Vec<f64> = surplus_offered_in_watt.iter().map(|&value| clip_at_zero(value)).collect();
+    Ok(realized_draw_in_watt.iter().zip(&offer_in_watt).map(|(&draw, &offer)| clip_at_zero(draw - offer)).collect())
+}
+
+/// `L2GenericEnergyManagementSystem.dispatch_measuring_input`: the input that measures a dispatch output's
+/// participant, paired by the output's weight and component-type tags.
+///
+/// # Errors
+/// A `ValueError` refusal where Python refuses a missing or doubled dispatch output, a missing or doubled paired
+/// input, or a measuring input that reads no component output.
+fn dispatch_measuring_input<'a>(
+    wiring: &'a KpiWiring,
+    field_name: &str,
+    component_name: &str,
+) -> Result<&'a KpiInput, Refusal> {
+    let dispatch_entries: Vec<&DynamicOutput> =
+        wiring.outputs.iter().filter(|entry| entry.field_name == field_name).collect();
+    if dispatch_entries.len() != 1 {
+        return Err(Refusal::value_error(format!(
+            "{component_name}: '{field_name}' is not exactly one dispatch output ({count} found), so the participant \
+             it steers cannot be named.",
+            count = dispatch_entries.len()
+        )));
+    }
+    let dispatch = dispatch_entries[0];
+    let component_types: Vec<ComponentType> =
+        dispatch.tags.iter().filter_map(|tag| participant_of_tag(tag.as_str())).collect();
+    let paired: Vec<&KpiInput> = wiring
+        .inputs
+        .iter()
+        .filter(|input| {
+            input.entry.weight == dispatch.weight
+                && input
+                    .entry
+                    .tags
+                    .first()
+                    .and_then(|tag| participant_of_tag(tag.as_str()))
+                    .is_some_and(|kind| component_types.contains(&kind))
+        })
+        .collect();
+    if paired.len() != 1 {
+        let types: Vec<&str> = component_types.iter().map(|kind| kind.qualified_name()).collect();
+        let names: Vec<&str> = paired.iter().map(|input| input.entry.field_name.as_str()).collect();
+        return Err(Refusal::value_error(format!(
+            "{component_name}: the dispatch output '{field_name}' (weight {}, {}) pairs with {} inputs ({}); exactly \
+             one input measuring the participant must share its weight and component type, or its KPI cannot name \
+             the participant it is reported for.",
+            dispatch.weight,
+            component::python_names(types.iter().copied()),
+            paired.len(),
+            component::python_names(names.iter().copied()),
+        )));
+    }
+    let measuring_input = paired[0];
+    let source = &measuring_input.source;
+    if source.source_object_name.is_none()
+        || source.source_field_name.is_none()
+        || source.load_type.is_none()
+        || source.unit.is_none()
+    {
+        return Err(Refusal::value_error(format!(
+            "{component_name}: the input '{}' that pairs with the dispatch output '{field_name}' is not connected to \
+             a component's output (source '{}.{}'), so the participant's identity is unknown.",
+            measuring_input.entry.field_name,
+            source.source_object_name.as_deref().unwrap_or("None"),
+            source.source_field_name.as_deref().unwrap_or("None"),
+        )));
+    }
+    Ok(measuring_input)
+}
+
+/// `L2GenericEnergyManagementSystem.dispatch_target_kpi_source`: the source of the participant one dispatch output
+/// steers. The hand-over identifies the participant by the runtime name of the output its measuring input reads.
+///
+/// # Errors
+/// The `ValueError` of [`dispatch_measuring_input`], or of a KPI source without a runtime name.
+fn dispatch_target_kpi_source(
+    wiring: &KpiWiring,
+    field_name: &str,
+    component_name: &str,
+) -> Result<KpiSource, Refusal> {
+    let measuring_input = dispatch_measuring_input(wiring, field_name, component_name)?;
+    let name = measuring_input.source.source_object_name.as_deref().ok_or_else(|| {
+        Refusal::value_error(format!(
+            "{component_name}: the dispatch output '{field_name}' names no participant to report a KPI for."
+        ))
+    })?;
+    if name.is_empty() {
+        return Err(Refusal::value_error("A KPI source needs a non-empty runtime name."));
+    }
+    Ok(KpiSource::for_component(name, name, Vec::new(), None, None, None))
+}
+
+/// The `ValueError` of the car's draw output not being registered at its global index in `all_outputs`.
+fn car_draw_refusal(name: &str, field: &str) -> Refusal {
+    Refusal::value_error(format!(
+        "The car's draw {name} # {field} is not registered at its global index in the outputs, so its result column \
+         is unknown."
+    ))
+}
+
+/// The car's grid-share series: the offer's own column and the draw's column of another component, as
+/// `get_component_kpi_entries` reads `postprocessing_results.iloc[:, index]` and `.iloc[:, draw_output.global_index]`.
+///
+/// # Errors
+/// The `ValueError` of [`dispatch_measuring_input`], of a draw output missing from the results, or of
+/// [`offered_participant_grid_draw_in_watt`].
+fn offered_grid_draw_series(
+    wiring: &KpiWiring,
+    run: &ComponentRun<'_>,
+    output: &OutputColumn,
+    offer_column: &[f64],
+) -> Result<Vec<f64>, Refusal> {
+    let measuring_input = dispatch_measuring_input(wiring, &output.field_name, run.component_name())?;
+    let source = &measuring_input.source;
+    let (name, field) = match (&source.source_object_name, &source.source_field_name) {
+        (Some(name), Some(field)) => (name.as_str(), field.as_str()),
+        _ => return Err(car_draw_refusal("None", "None")),
+    };
+    let outputs = run.results().outputs();
+    let global_index = outputs
+        .iter()
+        .position(|candidate| candidate.component_name == name && candidate.field_name == field)
+        .ok_or_else(|| car_draw_refusal(name, field))?;
+    let registered = &outputs[global_index];
+    if source.load_type.as_deref() != Some(registered.load_type.as_str())
+        || source.unit.as_deref() != Some(registered.unit.as_str())
+    {
+        return Err(car_draw_refusal(name, field));
+    }
+    offered_participant_grid_draw_in_watt(offer_column, run.results().column(global_index))
+}
+
+/// The grid-share series of one dispatch output: a car's draw beyond its offer, or the negative part of a dispatch.
+///
+/// # Errors
+/// The refusals of [`offered_grid_draw_series`].
+fn grid_share_series(
+    wiring: &KpiWiring,
+    run: &ComponentRun<'_>,
+    output: &OutputColumn,
+    column: &[f64],
+    dispatch_target: ComponentType,
+) -> Result<Vec<f64>, Refusal> {
+    if dispatch_target == ComponentType::CarBattery {
+        offered_grid_draw_series(wiring, run, output, column)
+    } else {
+        Ok(column.iter().copied().filter(|value| *value < 0.0).collect())
+    }
+}
+
 /// The energy manager's step: what `i_simulate`, `i_save_state` and `i_restore_state` read and write.
 #[derive(Debug, Clone)]
 pub struct EmsTwin {
@@ -811,6 +1085,8 @@ pub struct EmsTwin {
     pub config: EmsConfig,
     /// The ranked participants and channels, derived from the ports as wired.
     pub wiring: EmsWiring,
+    /// The grown ports and their sources, as the class's KPI lookups read them.
+    kpi_wiring: KpiWiring,
     /// The refusal the first step raises for a wiring the ranking or pairing rejects; None for a good wiring.
     wiring_refusal: Option<Refusal>,
     /// The decision at the end of the step and the one saved at its start; only the saved one is read.
@@ -898,18 +1174,105 @@ impl EmsTwin {
     }
 }
 
-/// The post-processing methods, `Component`'s refusing defaults until the twin ports its class's own (bead
-/// 4fhq.37.3).
-impl hisim_postprocessing::ComponentKpis for EmsTwin {}
+/// `L2GenericEnergyManagementSystem`'s post-processing: the grid share of every dispatch output, one priority per
+/// ranked participant, maintenance from its CAPEX and the CAPEX the shared helper costs from the device table.
+///
+/// The class does not declare `MODELS_NO_DEVICE`, so the trait's `false` stays: it reports an entry for every output
+/// it has and refuses where Python refuses, rather than answering with a component's zero-cost default.
+impl ComponentKpis for EmsTwin {
+    /// `get_component_kpi_entries`: one grid-share KPI per dispatch output of a known participant, in `all_outputs`
+    /// order, followed by one priority per ranked input.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal where Python's dispatch lookups, the car's draw-output check or the offered-draw clip
+    /// refuses.
+    fn get_component_kpi_entries(&self, run: &ComponentRun<'_>) -> Result<Vec<KpiEntry>, Refusal> {
+        let mut entries = Vec::new();
+        for (output, column) in run.own_outputs() {
+            if output.unit.as_str() != Units::Watt.name() {
+                continue;
+            }
+            let Some(dispatch_target) = dispatch_target_component_type(&self.kpi_wiring, &output.field_name) else {
+                continue;
+            };
+            let Some(kpi_name) = grid_share_kpi_name(dispatch_target) else {
+                continue;
+            };
+            let series = grid_share_series(&self.kpi_wiring, run, output, column, dispatch_target)?;
+            let energy_in_kilowatt_hour = KpiHelperClass::compute_total_energy_from_power_timeseries(
+                &series,
+                run.simulation_parameters().seconds_per_timestep as f64,
+            )
+            .abs();
+            let mut entry = KpiEntry::new(
+                kpi_name,
+                Units::Kwh.value(),
+                Some(KpiValue::Number(energy_in_kilowatt_hour)),
+                KpiTagEnumClass::EnergyManagementSystem,
+                run.component_name(),
+            );
+            entry.source =
+                Some(dispatch_target_kpi_source(&self.kpi_wiring, &output.field_name, run.component_name())?);
+            entries.push(entry);
+        }
+        for (index, input_sorted) in self.wiring.inputs.iter().enumerate() {
+            entries.push(KpiEntry::new(
+                &format!("Priority for {}", input_sorted.name),
+                Units::Any.value(),
+                Some(KpiValue::Integer(index as i64)),
+                KpiTagEnumClass::EnergyManagementSystem,
+                run.component_name(),
+            ));
+        }
+        Ok(entries)
+    }
+
+    /// `get_cost_opex`: no energy cost, footprint or consumption of its own; maintenance from its CAPEX.
+    ///
+    /// # Errors
+    /// The refusal of [`ComponentKpis::calc_maintenance_cost`] and thereby of the CAPEX helper.
+    fn get_cost_opex(&self, run: &ComponentRun<'_>) -> Result<OpexCostDataClass, Refusal> {
+        Ok(OpexCostDataClass {
+            opex_energy_cost_in_euro: 0.0,
+            opex_maintenance_cost_in_euro: Self::calc_maintenance_cost(run)?,
+            co2_footprint_in_kg: 0.0,
+            total_consumption_in_kwh: 0.0,
+            loadtype: LoadTypes::Electricity,
+            consumption_for_space_heating_in_kwh: 0.0,
+            consumption_for_domestic_hot_water_in_kwh: 0.0,
+            kpi_tag: Some(KpiTagEnumClass::EnergyManagementSystem),
+        })
+    }
+
+    /// `get_cost_capex`: cost one energy management system through the shared helper, then write its rounded figures
+    /// back into the configuration, as `overwrite_config_values_with_new_capex_values` does.
+    ///
+    /// # Errors
+    /// The `ValueError` or `KeyError` refusal of the shared CAPEX helper.
+    fn get_cost_capex(config: &mut Fields, parameters: &SimulationParameters) -> Result<CapexCostDataClass, Refusal> {
+        let capex_cost_data_class = CapexComputationHelperFunctions::compute_capex_costs_and_emissions(
+            parameters,
+            ComponentType::EnergyManagementSystem,
+            Units::Any,
+            SIZE_OF_ENERGY_SYSTEM,
+            config,
+            Some(KpiTagEnumClass::EnergyManagementSystem),
+        )?;
+        CapexComputationHelperFunctions::overwrite_config_values_with_new_capex_values(config, &capex_cost_data_class);
+        Ok(capex_cost_data_class)
+    }
+}
 
 impl Component for EmsTwin {
     fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
         let parameters = handover.parameters()?.clone();
         let config = EmsConfig::from_fields(&handover.config)?;
         let (wiring, wiring_refusal) = EmsWiring::from_handover(handover)?;
+        let kpi_wiring = KpiWiring::from_handover(handover)?;
         let twin = Self {
             config,
             wiring,
+            kpi_wiring,
             wiring_refusal,
             state: Memento::from_initial_state(EmsState { set_temperatures_are_raised: false }),
             inputs: EmsInputs::bind(handover)?,

@@ -18,6 +18,8 @@
 //!   whose whole memory is one immutable record held by two references;
 //! - [`part_load`]: `hisim/part_load.py`, `PartLoadRule` and `StartOfStepPartLoadRule`/`StartOfStepPartLoadControl`
 //!   as far as this controller uses them, including the construction of the part-load threshold and port names;
+//! - [`declaration`]: `__init__`'s ports, default connections and the feed rule, as a run without Python reads them
+//!   from the configuration and the simulation parameters alone;
 //! - [`heating_curve`]: `hisim/components/heating_curve.py`, `HeatDistributionSystemType`'s wire names;
 //! - `hisim_component::ComponentInput`: `hisim/component.py`, an input's full name;
 //! - [`ports`]: the ten inputs and four outputs, bound by name once, at construction.
@@ -27,6 +29,7 @@
 //! `NamedTuple` declares.
 
 pub mod controller_space_heating;
+pub mod declaration;
 pub mod heating_curve;
 pub mod part_load;
 pub mod ports;

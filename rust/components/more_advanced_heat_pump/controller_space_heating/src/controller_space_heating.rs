@@ -20,7 +20,8 @@
 use hisim_component::numbers::{py_float_repr, py_max, py_min};
 use hisim_component::state::StateField;
 use hisim_component::{
-    Component, Controller, ExplicitStateController, Handover, Kind, Outputs, Refusal, StateRecord, StateValue, Step,
+    Component, Controller, Declaration, ExplicitStateController, Fields, Handover, Kind, Outputs, Refusal,
+    SimulationParameters, StateRecord, StateValue, Step,
 };
 use serde_json::Value;
 
@@ -43,6 +44,9 @@ pub const ON_OFF_CONTROL_MODE: i64 = 1;
 pub const HEATING_COOLING_OFF_CONTROL_MODE: i64 = 2;
 
 /// `HeatPumpSpaceHeatingMode`: the modes of the controller, with the `State_SH` values it publishes.
+///
+/// Python's enum is int-valued, so its numeric values and `StateField` decoding stay here: the shared
+/// `python_enum!` macro mirrors the str-valued enums a realized configuration writes as words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(i64)]
 pub enum HeatPumpSpaceHeatingMode {
@@ -331,8 +335,7 @@ impl RealizedConfiguration {
     ///
     /// # Errors
     /// A `ValueError` refusal for a missing field, a field of another type, or an unknown emitter name.
-    pub fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
-        let config = &handover.config;
+    pub(crate) fn from_fields(config: &Fields) -> Result<Self, Refusal> {
         Ok(Self {
             mode: config.i64("mode")?,
             set_cooling_threshold_outside_temperature_in_celsius: config
@@ -409,8 +412,17 @@ impl SpaceHeatingControllerConfig {
     /// # Errors
     /// A `ValueError` refusal for a missing or mistyped field, an unknown emitter, or a configuration `build()`
     /// refuses.
+    pub(crate) fn from_fields(config: &Fields, component_name: &str) -> Result<Self, Refusal> {
+        RealizedConfiguration::from_fields(config)?.build(component_name)
+    }
+
+    /// Read the configuration from a whole component's hand-over, as `__init__` reads its config.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal for a missing or mistyped field, an unknown emitter, or a configuration `build()`
+    /// refuses.
     pub fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
-        RealizedConfiguration::from_handover(handover)?.build(&handover.component_name)
+        Self::from_fields(&handover.config, &handover.component_name)
     }
 }
 
@@ -792,5 +804,15 @@ impl Component for HeatPumpControllerShTwin {
 
     fn set_state(&mut self, path: &str, value: &StateValue) -> Result<(), Refusal> {
         self.lifecycle.set_state(path, value)
+    }
+
+    /// `MoreAdvancedHeatPumpHPLibControllerSpaceHeating.__init__`'s declaration, from the realized configuration
+    /// and the run's simulation parameters alone.
+    ///
+    /// # Errors
+    /// A refusal of the same Python exception class as `__init__` for a configuration it refuses, and a `ValueError`
+    /// for a field the configuration reader cannot read.
+    fn declare(config: &Fields, parameters: &SimulationParameters) -> Result<Declaration, Refusal> {
+        crate::declaration::declare(config, parameters)
     }
 }

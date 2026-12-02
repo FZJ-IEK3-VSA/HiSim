@@ -54,6 +54,7 @@ fn column(field: &str, load_type: LoadTypes, unit: Units, values: Vec<f64>) -> (
     (
         OutputColumn {
             component_name: COMPONENT.into(),
+            building_label: String::new(),
             field_name: field.into(),
             load_type: load_type.name().into(),
             unit: unit.name().into(),

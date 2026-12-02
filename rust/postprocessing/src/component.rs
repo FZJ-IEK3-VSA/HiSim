@@ -371,6 +371,7 @@ mod tests {
     fn results() -> Results {
         let column = |name: &str| OutputColumn {
             component_name: name.into(),
+            building_label: String::new(),
             field_name: "Power".into(),
             load_type: LoadTypes::Electricity.name().into(),
             unit: Units::Watt.name().into(),

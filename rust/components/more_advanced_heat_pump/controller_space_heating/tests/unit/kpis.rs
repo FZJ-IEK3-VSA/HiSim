@@ -62,6 +62,7 @@ fn twin() -> HeatPumpControllerShTwin {
 fn kpi_output(component_name: &str, field_name: &str, load_type: LoadTypes, unit: Units) -> OutputColumn {
     OutputColumn {
         component_name: component_name.into(),
+        building_label: String::new(),
         field_name: field_name.into(),
         load_type: load_type.name().into(),
         unit: unit.name().into(),

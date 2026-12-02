@@ -10,8 +10,8 @@
 mod members;
 
 use hisim_component::numbers::py_float_repr;
-use hisim_component::{numpy_reductions, Refusal};
-use serde::{Deserialize, Serialize, Serializer};
+use hisim_component::{numpy_reductions, Refusal, WireEnum};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 pub use members::KpiTagEnumClass;
 
@@ -86,7 +86,7 @@ impl KpiSource {
 ///
 /// A Python `int` stays an integer on the wire, a `float` a float. A NaN number serializes as `null` here, where
 /// Python's `json.dump` writes `NaN`; writing `all_kpis.json` (bead 4fhq.37.6) decides how a NaN KPI is written.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum KpiValue {
     /// A Python `float`.
@@ -98,7 +98,7 @@ pub enum KpiValue {
 }
 
 /// `KpiEntry`: one KPI entry, in the wire format of `all_kpis.json`.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KpiEntry {
     /// The human-readable name of the KPI.
@@ -110,7 +110,7 @@ pub struct KpiEntry {
     /// An optional description; a component writes its runtime name here.
     pub description: Option<String>,
     /// The tag the KPI is grouped under, written as the member's value.
-    #[serde(serialize_with = "tag_as_value")]
+    #[serde(default, serialize_with = "tag_as_value", deserialize_with = "tag_from_value")]
     pub tag: Option<KpiTagEnumClass>,
     /// Deprecated: the runtime name of the component the KPI is reported for, always `source.name`.
     pub name_of_source_component: Option<String>,
@@ -130,6 +130,20 @@ pub(crate) fn tag_as_value<S: Serializer>(tag: &Option<KpiTagEnumClass>, seriali
     }
 }
 
+/// The tag as `KpiEntry.to_dict` wrote it, read back through the Python enum's accepted spellings.
+///
+/// # Errors
+/// A `ValueError`-shaped decode error when the wire holds a tag that names no member.
+fn tag_from_value<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<KpiTagEnumClass>, D::Error> {
+    let written = Option::<String>::deserialize(deserializer)?;
+    written
+        .map(|tag| {
+            KpiTagEnumClass::from_wire(&tag)
+                .ok_or_else(|| serde::de::Error::custom(format!("unknown KpiTagEnumClass tag '{tag}'")))
+        })
+        .transpose()
+}
+
 impl KpiEntry {
     /// `KpiEntry(name=..., unit=..., value=..., tag=..., description=...)`, the form a component's KPIs construct:
     /// no source yet (`component_kpi_entries` stamps it) and no uncertainty band.
@@ -140,6 +154,19 @@ impl KpiEntry {
             unit: unit.to_string(),
             value,
             description: Some(description.to_string()),
+            ..Self::derived(name, unit, None, tag)
+        }
+    }
+
+    /// `KpiEntry(name=..., unit=..., value=..., tag=...)` of a derived KPI: no description, no source and no
+    /// uncertainty band, as `KpiPreparation` constructs the general KPIs.
+    #[must_use]
+    pub fn derived(name: &str, unit: &str, value: Option<KpiValue>, tag: KpiTagEnumClass) -> Self {
+        Self {
+            name: name.to_string(),
+            unit: unit.to_string(),
+            value,
+            description: None,
             tag: Some(tag),
             name_of_source_component: None,
             source: None,
@@ -270,6 +297,21 @@ mod tests {
             vec!["import", "instance", "path", "member", "assembly", "name", "display_name", "label"];
         expected_source.sort_unstable();
         assert_eq!(source_keys, expected_source);
+    }
+
+    /// An entry read back from `to_dict`'s wire form keeps its tag as a value and its optional fields.
+    #[test]
+    fn an_entry_is_read_from_python_s_wire_form() {
+        let wire = r#"{"name":"Battery losses","unit":"kWh","value":1.5,"description":null,
+            "tag":"Battery","nameOfSourceComponent":null,"source":null,"valueMin":null,"valueMax":null}"#;
+        let entry: KpiEntry = serde_json::from_str(wire).unwrap();
+        assert_eq!(entry.tag, Some(KpiTagEnumClass::Battery));
+        assert_eq!(entry.value, Some(KpiValue::Number(1.5)));
+        assert_eq!(entry.description, None);
+        assert_eq!(entry.name, "Battery losses");
+        let written: serde_json::Value = serde_json::from_str(&entry.to_json().unwrap()).unwrap();
+        assert_eq!(written["tag"], KpiTagEnumClass::Battery.value());
+        assert_eq!(written["value"], 1.5);
     }
 
     /// A site component's source has no import and an empty path; an assembly member's import is its first step.

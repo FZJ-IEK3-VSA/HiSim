@@ -184,6 +184,7 @@ mod tests {
         (
             OutputColumn {
                 component_name: component.into(),
+                building_label: String::new(),
                 field_name: field_name.into(),
                 load_type: LoadTypes::Any.name().into(),
                 unit: unit.name().into(),

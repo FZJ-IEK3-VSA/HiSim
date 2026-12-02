@@ -228,6 +228,7 @@ mod tests {
     fn output(component_name: &str, field_name: &str, flags: &[&str]) -> OutputColumn {
         OutputColumn {
             component_name: component_name.into(),
+            building_label: String::new(),
             field_name: field_name.into(),
             load_type: LoadTypes::Electricity.name().into(),
             unit: Units::Watt.name().into(),

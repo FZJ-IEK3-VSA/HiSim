@@ -212,6 +212,7 @@ mod tests {
     fn output(component: &str, field_name: &str, load_type: LoadTypes, unit: Units) -> OutputColumn {
         OutputColumn {
             component_name: component.into(),
+            building_label: String::new(),
             field_name: field_name.into(),
             load_type: load_type.name().into(),
             unit: unit.name().into(),

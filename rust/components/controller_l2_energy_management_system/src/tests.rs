@@ -933,6 +933,7 @@ fn kpi_results(
         .iter()
         .map(|&(field_name, unit)| OutputColumn {
             component_name: component_name.to_owned(),
+            building_label: String::new(),
             field_name: field_name.to_owned(),
             load_type: LoadTypes::Electricity.name().to_owned(),
             unit: unit.name().to_owned(),

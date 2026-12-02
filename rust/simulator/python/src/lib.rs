@@ -1,7 +1,8 @@
 //! The Python module `hisim_rust_engine`: `native_twins()`, `Loop(plan_json, components, hooks).run()`, and the run of a
 //! realized record without Python, `plan_of_record(...)` and `run_plan(plan_json)` (bead 4fhq.73), the column
-//! reductions and KPI helpers the post-processing computes with, which `tests/test_rust_kpi_helpers.py` checks against
-//! numpy and pandas (bead 4fhq.37.1), and the two cost tables of a run without Python (bead 4fhq.37.5).
+//! reductions, KPI helpers and a building's general KPIs the post-processing computes with, which
+//! `tests/test_rust_kpi_helpers.py` and `tests/rust_twins/test_general_kpis.py` check against numpy, pandas and Python
+//! (bead 4fhq.37), and the two cost tables of a run without Python (bead 4fhq.37.5).
 //!
 //! The plain Rust loop in [`hisim_engine`] does the fixed-point iteration. Here the callback components and hooks
 //! are Python objects. Their methods and each callback's `values` list are bound once, when the loop is built; every
@@ -412,8 +413,40 @@ fn capex_calculation(inputs_json: &str) -> PyResult<(String, String)> {
     Ok((table_rows_json(&table)?, table.to_csv()))
 }
 
+/// `KpiGenerator.create_kpi_collection`'s general part: the entries one building's KPIs add before the cost tables.
+///
+/// `outputs_json` and `columns` are the run's `all_outputs` and its column-major float64 results frame; `prior_json`
+/// is that building's ordered `[[key, KpiEntry.to_dict()], ...]` collection when its turn began. The answer is the
+/// added `[[key, entry], ...]` pairs in Python's order, a NaN written as `null`.
+///
+/// # Errors
+/// A `ValueError` naming the Python class of a refusal from the results, an unconvertible unit, an unbalanced battery
+/// or a rate beyond 100 %, and for input JSON that cannot be read.
+#[pyfunction]
+fn general_kpi_entries(
+    outputs_json: &str,
+    columns: &[u8],
+    timesteps: usize,
+    seconds_per_timestep: i64,
+    building: &str,
+    prior_json: &str,
+) -> PyResult<String> {
+    let outputs: Vec<hisim_postprocessing::OutputColumn> = serde_json::from_str(outputs_json)
+        .map_err(|error| PyValueError::new_err(format!("ValueError: the outputs are not readable: {error}")))?;
+    let results =
+        hisim_postprocessing::Results::from_column_major_bytes(outputs, columns, timesteps, seconds_per_timestep)
+            .map_err(to_py_error)?;
+    let prior: Vec<(String, hisim_postprocessing::KpiEntry)> = serde_json::from_str(prior_json).map_err(|error| {
+        PyValueError::new_err(format!("ValueError: the prior KPI entries are not readable: {error}"))
+    })?;
+    let mut preparation = hisim_postprocessing::KpiPreparation::new(prior, seconds_per_timestep);
+    preparation.create_kpi_collection(&results, building).map_err(to_py_error)?;
+    serde_json::to_string(&preparation.added_entries())
+        .map_err(|error| PyValueError::new_err(format!("ValueError: {error}")))
+}
+
 /// The Python module's exports: `native_twins`, `Loop`, `plan_of_record`, `run_plan` and the post-processing's
-/// column reductions, KPI helpers, cost helpers and the two cost tables.
+/// column reductions, KPI helpers, general KPIs, cost helpers and the two cost tables.
 #[pymodule]
 fn hisim_rust_engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_twins, module)?)?;
@@ -427,6 +460,7 @@ fn hisim_rust_engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(compute_capex_costs_and_emissions, module)?)?;
     module.add_function(wrap_pyfunction!(opex_calculation, module)?)?;
     module.add_function(wrap_pyfunction!(capex_calculation, module)?)?;
+    module.add_function(wrap_pyfunction!(general_kpi_entries, module)?)?;
     module.add_class::<PyLoop>()?;
     Ok(())
 }

@@ -15,6 +15,9 @@ use serde::Deserialize;
 pub struct OutputColumn {
     /// `component_name`: the runtime name of the component the output belongs to.
     pub component_name: String,
+    /// `building_label`: the building the post-processing counts the output under; empty where the JSON lacks it.
+    #[serde(default)]
+    pub building_label: String,
     /// `field_name`.
     pub field_name: String,
     /// The `LoadTypes` member name.
@@ -187,6 +190,7 @@ mod tests {
     fn output(component_name: &str, field_name: &str) -> OutputColumn {
         OutputColumn {
             component_name: component_name.into(),
+            building_label: String::new(),
             field_name: field_name.into(),
             load_type: LoadTypes::Heating.name().into(),
             unit: Units::Watt.name().into(),
@@ -228,6 +232,16 @@ mod tests {
         assert!(!heat.is(LoadTypes::Electricity, Units::Watt));
         assert!(heat.has_flag(ComponentType::HeatPump));
         assert!(!heat.has_flag(ComponentType::Battery));
+    }
+
+    /// The run's JSON of `all_outputs` gives an output its building label; a component's own columns, which lack it,
+    /// read as no building.
+    #[test]
+    fn a_building_label_is_read_when_written_and_empty_otherwise() {
+        let read = |json: &str| serde_json::from_str::<OutputColumn>(json).unwrap().building_label;
+        let base = r#""component_name":"PV","field_name":"Power","load_type":"ELECTRICITY","unit":"WATT","postprocessing_flags":[]"#;
+        assert_eq!(read(&format!(r#"{{{base},"building_label":"BUI1"}}"#)), "BUI1");
+        assert_eq!(read(&format!("{{{base}}}")), "");
     }
 
     /// A column-major block gives each output its own run of values, and a block of the wrong size is refused.

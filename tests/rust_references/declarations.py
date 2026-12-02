@@ -11,9 +11,9 @@ The declaration is the constructed system's entry of the component (:func:`tests
 component_entry`) without what belongs to the file (its name, its items) and with what a run needs beyond planning:
 
 - every output's energy port (``role``, ``carrier``, ``environment``, ``negated``, as a whole hand-over's
-  ``input_sources`` writes it) and the component types it is flagged with (``component_types``: the
-  ``ComponentType`` members of its ``postprocessing_flag``), because a reader's hand-over carries its sources' ports
-  and the electricity meter's feeds carry those types;
+  ``input_sources`` writes it) and its ``postprocessing_flag`` list (``postprocessing_flags``, every member written
+  ``<Enumeration>.<NAME>``), because a reader's hand-over carries its sources' ports, the electricity meter's feeds
+  carry the ``ComponentType`` members and the post-processing counts an output by its flags;
 - the default feeds by participant *class* (``default_feeds``), each with its load type, unit and energy port, instead
   of per participant of one system, plus ``feed_rule``: how the component reads a participant beyond its class, one of
   - ``by_class``: ``DynamicComponent.default_connections_for``, the feeds registered for the participant's class;
@@ -125,7 +125,7 @@ def declaration_of(component: Any) -> Dict[str, Any]:
                 "unit_value": port.unit.value,
                 "source_component_class": port.source_component_class,
                 "energy_port": energy_port_entry(port.energy_port),
-                "component_types": [tag_name(tag) for tag in port.postprocessing_flag or [] if isinstance(tag, lt.ComponentType)],
+                "postprocessing_flags": [tag_name(tag) for tag in port.postprocessing_flag or []],
             }
             for port in component.outputs
         ],
@@ -145,6 +145,11 @@ def declaration_of(component: Any) -> Dict[str, Any]:
         else [],
         "carrier_check": carrier_check_of(component) if aggregator else None,
     }
+
+
+def component_types_of(output: Mapping[str, Any]) -> List[str]:
+    """The ``ComponentType`` members among an output's ``postprocessing_flags``, in their order."""
+    return [flag for flag in output["postprocessing_flags"] if flag.startswith(f"{lt.ComponentType.__name__}.")]
 
 
 def feeds_from(target: Mapping[str, Any], source: Mapping[str, Any], source_is_target: bool) -> List[Dict[str, Any]]:
@@ -172,7 +177,7 @@ def feeds_from(target: Mapping[str, Any], source: Mapping[str, Any], source_is_t
                 continue
             feeds.append({
                 "source_class_name": source["class_name"], "source_output": output["field_name"],
-                "tags": [*output["component_types"], rule["flow_tag_of_role"][port["role"]]], "weight": MONITORED_ONLY_WEIGHT,
+                "tags": [*component_types_of(output), rule["flow_tag_of_role"][port["role"]]], "weight": MONITORED_ONLY_WEIGHT,
                 "load_type": output["load_type"], "unit": output["unit"], "energy_port": None,
             })
         return feeds

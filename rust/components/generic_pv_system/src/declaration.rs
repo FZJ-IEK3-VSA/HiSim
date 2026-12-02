@@ -20,11 +20,11 @@ use std::collections::BTreeMap;
 
 use hisim_component::component::AUTO_WIRE_SPELLING;
 use hisim_component::loadtypes::{
-    ComponentType, EnergyBalanceCarrier, EnergyRole, InstallationLocation, LoadTypes, Units,
+    ComponentType, EnergyBalanceCarrier, EnergyRole, InandOutputType, InstallationLocation, LoadTypes, Units,
 };
 use hisim_component::{
     default_connections, refuse_unresolved_sized_fields, Declaration, DeclaredInput, DeclaredOutput,
-    DefaultConnectionGroup, EnergyPortDeclaration, FeedRule, Fields, Refusal, SimulationParameters,
+    DefaultConnectionGroup, EnergyPortDeclaration, FeedRule, Fields, PostprocessingFlag, Refusal, SimulationParameters,
 };
 use serde_json::Value;
 
@@ -122,8 +122,11 @@ fn declared_outputs() -> Vec<DeclaredOutput> {
     vec![
         power(ELECTRICITY_OUTPUT, LoadTypes::Electricity)
             .with_energy_port(EnergyPortDeclaration::new(EnergyRole::Production, electricity))
-            .with_component_types(&[ComponentType::Pv]),
-        DeclaredOutput::new(ELECTRICITY_ENERGY_OUTPUT, LoadTypes::Electricity, Units::WattHour),
+            .with_postprocessing_flags(&[
+                PostprocessingFlag::InandOutputType(InandOutputType::ElectricityProduction),
+                PostprocessingFlag::ComponentType(ComponentType::Pv),
+            ]),
+        DeclaredOutput::new(ELECTRICITY_ENERGY_OUTPUT, LoadTypes::Electricity, Units::WattHour).displayed_in_webtool(),
         power(SOLAR_POWER_ON_MODULES_IN_WATT, LoadTypes::Irradiance)
             .with_energy_port(EnergyPortDeclaration::new(EnergyRole::Consumption, solar)),
         power(DC_POWER_IN_WATT, LoadTypes::Electricity),
@@ -413,7 +416,7 @@ mod tests {
             } else {
                 Vec::new()
             };
-            assert_eq!(declared.component_types, expected, "{name} keeps its postprocessing flags");
+            assert_eq!(declared.component_types(), expected, "{name} keeps its postprocessing flags");
             assert!(
                 declared.energy_port.as_ref().is_none_or(|port| { port.environment.is_none() && !port.negated }),
                 "{name} publishes with its role's sign and names no environment"

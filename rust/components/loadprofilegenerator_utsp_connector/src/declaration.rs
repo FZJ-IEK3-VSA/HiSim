@@ -30,9 +30,12 @@
 
 use std::collections::BTreeMap;
 
-use hisim_component::loadtypes::{EnergyBalanceCarrier, EnergyRole, EnvironmentNode, LoadTypes, Units};
+use hisim_component::loadtypes::{
+    EnergyBalanceCarrier, EnergyRole, EnvironmentNode, InandOutputType, LoadTypes, Units,
+};
 use hisim_component::{
-    Declaration, DeclaredInput, DeclaredOutput, EnergyPortDeclaration, FeedRule, Fields, Refusal, SimulationParameters,
+    Declaration, DeclaredInput, DeclaredOutput, EnergyPortDeclaration, FeedRule, Fields, PostprocessingFlag, Refusal,
+    SimulationParameters,
 };
 
 use crate::loadprofilegenerator_utsp_connector::{
@@ -87,8 +90,12 @@ fn declared_outputs() -> Vec<DeclaredOutput> {
         DeclaredOutput::new(HEATING_BY_DEVICES, LoadTypes::Heating, Units::Watt)
             .with_energy_port(heat_released_into_the_heated_zone()),
         DeclaredOutput::new(ELECTRICAL_POWER_CONSUMPTION, LoadTypes::Electricity, Units::Watt)
-            .with_energy_port(EnergyPortDeclaration::new(EnergyRole::Consumption, EnergyBalanceCarrier::Electricity)),
-        DeclaredOutput::new(ELECTRICAL_ENERGY_CONSUMPTION, LoadTypes::Electricity, Units::WattHour),
+            .with_energy_port(EnergyPortDeclaration::new(EnergyRole::Consumption, EnergyBalanceCarrier::Electricity))
+            .with_postprocessing_flags(&[PostprocessingFlag::InandOutputType(
+                InandOutputType::ElectricityConsumptionUncontrolled,
+            )]),
+        DeclaredOutput::new(ELECTRICAL_ENERGY_CONSUMPTION, LoadTypes::Electricity, Units::WattHour)
+            .displayed_in_webtool(),
         DeclaredOutput::new(WATER_CONSUMPTION, LoadTypes::WarmWater, Units::Liter),
         DeclaredOutput::new(BODY_HEAT_TO_BUILDING_IN_WATT, LoadTypes::Heating, Units::Watt).with_energy_port(
             EnergyPortDeclaration::new(EnergyRole::Consumption, EnergyBalanceCarrier::RoomHeat)
@@ -278,7 +285,7 @@ mod tests {
                 port.field_name
             );
             assert!(port.source_component_class.is_none(), "{} stands for no participant", port.field_name);
-            assert!(port.component_types.is_empty(), "{} is flagged with no ComponentType", port.field_name);
+            assert!(port.component_types().is_empty(), "{} is flagged with no ComponentType", port.field_name);
         }
     }
 

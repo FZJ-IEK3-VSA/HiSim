@@ -187,7 +187,7 @@ mod tests {
             assert_eq!(output.unit_value, unit.value(), "{} names its unit's symbol", output.field_name);
             assert!(output.source_component_class.is_none(), "no output stands for a dynamic participant");
             assert!(output.energy_port.is_none(), "weather publishes conditions, no energy");
-            assert!(output.component_types.is_empty(), "no output carries a postprocessing component type");
+            assert!(output.component_types().is_empty(), "no output carries a postprocessing component type");
         }
         let quantity = |name: &str, load_type: LoadTypes, unit: Units| {
             let output =

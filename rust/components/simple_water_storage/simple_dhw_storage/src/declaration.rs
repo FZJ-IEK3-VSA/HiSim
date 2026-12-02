@@ -140,9 +140,9 @@ fn declared_outputs() -> Vec<DeclaredOutput> {
         temperature(ports::WATER_TEMPERATURE_AT_END_OF_STEP_IN_CELSIUS),
         temperature(ports::STANDBY_TEMPERATURE_LOSS),
         energy(ports::THERMAL_ENERGY_IN_STORAGE),
-        energy(ports::THERMAL_ENERGY_FROM_HEAT_GENERATOR),
-        energy(ports::THERMAL_ENERGY_FROM_SECONDARY_HEAT_GENERATOR),
-        energy(ports::THERMAL_ENERGY_CONSUMPTION_DHW),
+        energy(ports::THERMAL_ENERGY_FROM_HEAT_GENERATOR).displayed_in_webtool(),
+        energy(ports::THERMAL_ENERGY_FROM_SECONDARY_HEAT_GENERATOR).displayed_in_webtool(),
+        energy(ports::THERMAL_ENERGY_CONSUMPTION_DHW).displayed_in_webtool(),
         energy(ports::THERMAL_ENERGY_UNMET_DHW_IN_WATT_HOUR),
         energy(ports::THERMAL_ENERGY_INCREASE_IN_STORAGE).with_energy_port(EnergyPortDeclaration::new(
             EnergyRole::StoredChange,
@@ -388,7 +388,7 @@ mod tests {
             let name = output.field_name.as_str();
             let port = expected.iter().find(|(port_name, _)| *port_name == name).map(|(_, port)| port);
             assert_eq!(output.energy_port.as_ref(), port, "{name}");
-            assert!(output.component_types.is_empty(), "{name}");
+            assert!(output.component_types().is_empty(), "{name}");
             assert!(output.source_component_class.is_none(), "{name}");
         }
         assert_eq!(declaration.outputs.iter().filter(|output| output.energy_port.is_some()).count(), expected.len());

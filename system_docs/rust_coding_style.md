@@ -79,6 +79,7 @@ the state's fields.
 | A member of an enum of `hisim/loadtypes.py` (a load type, unit, energy role, carrier, environment node, tag, location) | `hisim_component::loadtypes`, generated from the Python (`python -m tests.rust_references.enum_mirror --write`): `LoadTypes::Gas.name()`, `Units::Watt.value()`, `ComponentType::Battery.qualified_name()`, `Fields::wire_enum::<InstallationLocation>` | a crate's own mirror, a spelled `"ELECTRICITY"` |
 | A channel's dispatch rule (`hisim/config/channels.py`) | `hisim_component::channels::DispatchRule`, generated likewise | a crate's own `DispatchRule` |
 | An enum of the component's own Python module | `hisim_component::python_enum!` | a hand-written `WireEnum` implementation |
+| An output's `postprocessing_flag` list | `DeclaredOutput::with_postprocessing_flags` over `PostprocessingFlag` members in Python's order, `displayed_in_webtool()` for the trailing `DISPLAY_IN_WEBTOOL` | flag strings spelled in the crate, a dropped flag |
 | A declaration's default connections and sizing check | `hisim_component::default_connections` over `DefaultConnectionGroup` constants; `refuse_unresolved_sized_fields` | a crate's own copy, a table checking the crate's constants against each other |
 | `concrete(config.<field>)` of a sized float field | `hisim_component::concrete_f64` | a crate's own copy of the assertion |
 | `self.config.component_id.name` in a KPI or cost method | `ComponentRun::configured_component_id_name` | a crate's own reader of the configuration's identity |

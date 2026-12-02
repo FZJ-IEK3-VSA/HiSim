@@ -945,7 +945,7 @@ mod tests {
             "outputs": [{"field_name": "Out", "load_type": "ELECTRICITY", "unit": "WATT", "unit_value": "W",
                          "source_component_class": null,
                          "energy_port": {"role": "PRODUCTION", "carrier": "ELECTRICITY", "environment": null, "negated": false},
-                         "component_types": ["ComponentType.PV"]}],
+                         "postprocessing_flags": ["ComponentType.PV"]}],
             "default_connections": exported["default_connections"], "default_feeds": {},
             "feed_rule": {"rule": "by_class"}, "aggregator": false, "channels": [], "published_signals": [],
             "carrier_check": null,

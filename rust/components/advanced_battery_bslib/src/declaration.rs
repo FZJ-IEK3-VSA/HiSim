@@ -14,9 +14,10 @@
 
 use std::collections::BTreeMap;
 
-use hisim_component::loadtypes::{ComponentType, EnergyBalanceCarrier, EnergyRole, LoadTypes, Units};
+use hisim_component::loadtypes::{ComponentType, EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, Units};
 use hisim_component::{
-    Declaration, DeclaredInput, DeclaredOutput, EnergyPortDeclaration, FeedRule, Fields, Refusal, SimulationParameters,
+    Declaration, DeclaredInput, DeclaredOutput, EnergyPortDeclaration, FeedRule, Fields, PostprocessingFlag, Refusal,
+    SimulationParameters,
 };
 
 use crate::advanced_battery_bslib::{refuse_an_impossible_size, BatteryConfig, BslibChargingParameters};
@@ -42,9 +43,13 @@ fn declared_outputs() -> Vec<DeclaredOutput> {
     let electricity = EnergyBalanceCarrier::Electricity;
     let power = |name: &str| DeclaredOutput::new(name, LoadTypes::Electricity, Units::Watt);
     vec![
-        power(AC_BATTERY_POWER_USED).with_component_types(&[ComponentType::Battery]),
+        power(AC_BATTERY_POWER_USED).with_postprocessing_flags(&[
+            PostprocessingFlag::InandOutputType(InandOutputType::ChargeDischarge),
+            PostprocessingFlag::ComponentType(ComponentType::Battery),
+        ]),
         power(DC_BATTERY_POWER_USED),
-        DeclaredOutput::new(STATE_OF_CHARGE, LoadTypes::Any, Units::Any),
+        DeclaredOutput::new(STATE_OF_CHARGE, LoadTypes::Any, Units::Any)
+            .with_postprocessing_flags(&[PostprocessingFlag::InandOutputType(InandOutputType::StorageContent)]),
         power(CHARGING_POWER).with_energy_port(EnergyPortDeclaration::new(EnergyRole::Consumption, electricity)),
         power(DISCHARGING_POWER)
             .with_energy_port(EnergyPortDeclaration::new(EnergyRole::Production, electricity).negated()),
@@ -52,7 +57,10 @@ fn declared_outputs() -> Vec<DeclaredOutput> {
         power(MINIMUM_CHARGING_POWER_IN_WATT),
         DeclaredOutput::new(STORED_ENERGY_INCREASE_IN_WATT_HOUR, LoadTypes::Electricity, Units::WattHour)
             .with_energy_port(EnergyPortDeclaration::new(EnergyRole::StoredChange, electricity))
-            .with_component_types(&[ComponentType::Battery]),
+            .with_postprocessing_flags(&[
+                PostprocessingFlag::InandOutputType(InandOutputType::StoredEnergyIncrease),
+                PostprocessingFlag::ComponentType(ComponentType::Battery),
+            ]),
         power(INVERTER_LOSS_IN_WATT),
         power(CELL_LOSS_IN_WATT),
         DeclaredOutput::new(HEAT_TO_HEATED_ZONE_IN_WATT, LoadTypes::Heating, Units::Watt)
@@ -205,7 +213,7 @@ mod tests {
             } else {
                 Vec::new()
             };
-            assert_eq!(output(&declaration, name).component_types, expected, "{name} keeps its postprocessing flags");
+            assert_eq!(output(&declaration, name).component_types(), expected, "{name} keeps its postprocessing flags");
         }
     }
 

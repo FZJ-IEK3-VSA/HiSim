@@ -18,10 +18,10 @@
 
 use std::collections::BTreeMap;
 
-use hisim_component::loadtypes::{EnergyBalanceCarrier, EnergyRole, LoadTypes, Units};
+use hisim_component::loadtypes::{EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, Units};
 use hisim_component::{
     default_connections, refuse_unresolved_sized_fields, Declaration, DeclaredInput, DeclaredOutput,
-    DefaultConnectionGroup, EnergyPortDeclaration, FeedRule, Fields, Refusal, SimulationParameters,
+    DefaultConnectionGroup, EnergyPortDeclaration, FeedRule, Fields, PostprocessingFlag, Refusal, SimulationParameters,
 };
 
 use crate::heat_pump::{construct, Config, GROUPS_WITH_PRIMARY_CIRCUIT};
@@ -209,9 +209,9 @@ fn common_outputs() -> Vec<DeclaredOutput> {
         DeclaredOutput::new(ports::ACTUAL_PART_LOAD_RATIO_SH, LoadTypes::Any, Units::Fraction),
         power(ports::ELECTRICAL_POWER_AT_FULL_LOAD_SPACE_HEATING_IN_WATT, LoadTypes::Electricity),
         power(ports::ELECTRICAL_POWER_AT_MINIMUM_LOAD_SPACE_HEATING_IN_WATT, LoadTypes::Electricity),
-        power(ports::THERMAL_OUTPUT_POWER_SH, LoadTypes::Heating),
+        power(ports::THERMAL_OUTPUT_POWER_SH, LoadTypes::Heating).displayed_in_webtool(),
         electricity_consumption(ports::ELECTRICAL_INPUT_POWER_SH),
-        electricity_consumption(ports::ELECTRICAL_INPUT_POWER_FOR_COOLING),
+        electricity_consumption(ports::ELECTRICAL_INPUT_POWER_FOR_COOLING).displayed_in_webtool(),
         electricity_consumption(ports::ELECTRICAL_INPUT_POWER_BRINE_PUMP),
         electricity_consumption(ports::ELECTRICAL_INPUT_POWER_HEATING_ROD),
         unitless(ports::COP),
@@ -234,8 +234,12 @@ fn common_outputs() -> Vec<DeclaredOutput> {
         energy(ports::CUMULATIVE_THERMAL_ENERGY_SH, LoadTypes::Heating),
         energy(ports::CUMULATIVE_ELECTRICAL_ENERGY_SH, LoadTypes::Electricity),
         unitless(ports::COUNTER_ON_OFF),
-        power(ports::ELECTRICAL_INPUT_POWER_TOTAL_HEAT_PUMP, LoadTypes::Electricity),
-        power(ports::THERMAL_OUTPUT_POWER_TOTAL_HEAT_PUMP, LoadTypes::Heating),
+        power(ports::ELECTRICAL_INPUT_POWER_TOTAL_HEAT_PUMP, LoadTypes::Electricity)
+            .with_postprocessing_flags(&[PostprocessingFlag::InandOutputType(
+                InandOutputType::ElectricityConsumptionUncontrolled,
+            )])
+            .displayed_in_webtool(),
+        power(ports::THERMAL_OUTPUT_POWER_TOTAL_HEAT_PUMP, LoadTypes::Heating).displayed_in_webtool(),
         energy(ports::THERMAL_ENERGY_TOTAL, LoadTypes::Heating),
         energy(ports::ELECTRICAL_ENERGY_TOTAL, LoadTypes::Electricity),
         energy(ports::CUMULATIVE_THERMAL_ENERGY_TOTAL, LoadTypes::Heating),
@@ -249,7 +253,7 @@ fn dhw_outputs() -> Vec<DeclaredOutput> {
     let unitless = |name: &str| DeclaredOutput::new(name, LoadTypes::Any, Units::Any);
     let energy = |name: &str, load_type: LoadTypes| DeclaredOutput::new(name, load_type, Units::WattHour);
     vec![
-        DeclaredOutput::new(ports::THERMAL_OUTPUT_POWER_DHW, LoadTypes::Heating, Units::Watt),
+        DeclaredOutput::new(ports::THERMAL_OUTPUT_POWER_DHW, LoadTypes::Heating, Units::Watt).displayed_in_webtool(),
         electricity_consumption(ports::ELECTRICAL_INPUT_POWER_DHW),
         DeclaredOutput::new(ports::TEMPERATURE_INPUT_DHW, LoadTypes::Temperature, Units::Celsius),
         DeclaredOutput::new(ports::TEMPERATURE_OUTPUT_DHW, LoadTypes::Temperature, Units::Celsius),
@@ -492,7 +496,7 @@ mod tests {
         for output in &declaration.outputs {
             let expected = expected_energy_port(&output.field_name);
             assert_eq!(output.energy_port, expected, "{}", output.field_name);
-            assert!(output.component_types.is_empty(), "{}", output.field_name);
+            assert!(output.component_types().is_empty(), "{}", output.field_name);
             assert!(output.source_component_class.is_none(), "{}", output.field_name);
             if let Some(port) = &output.energy_port {
                 assert!(port.environment.is_none(), "{}", output.field_name);

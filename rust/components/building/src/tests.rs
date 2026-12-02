@@ -666,7 +666,7 @@ fn every_output_carries_the_port_its_quantity_is() {
             _ => None,
         };
         assert_eq!(output.energy_port, expected, "the port of {}", output.field_name);
-        assert!(output.component_types.is_empty(), "a component type on {}", output.field_name);
+        assert!(output.component_types().is_empty(), "a component type on {}", output.field_name);
     }
     assert_eq!((solar, losses, stored), (1, 4, 1), "every energy-port output was checked");
 }

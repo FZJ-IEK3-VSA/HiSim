@@ -292,7 +292,7 @@ mod tests {
         for output in &declaration.outputs {
             assert_eq!(Some(output.unit_value.as_str()), Units::from_wire(&output.unit).map(Units::value));
             assert!(output.energy_port.is_none(), "{} declares no energy port", output.field_name);
-            assert!(output.component_types.is_empty(), "{} carries no component type", output.field_name);
+            assert!(output.component_types().is_empty(), "{} carries no component type", output.field_name);
             assert!(output.source_component_class.is_none(), "{} stands for no other class", output.field_name);
         }
     }

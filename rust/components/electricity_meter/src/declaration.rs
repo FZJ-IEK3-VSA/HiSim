@@ -56,8 +56,8 @@ fn declared_outputs(is_district: bool) -> Vec<DeclaredOutput> {
         watt(ports::ELECTRICITY_CONSUMPTION_IN_WATT),
         watt(ports::ELECTRICITY_AVAILABLE),
         watt_hour(ports::ELECTRICITY_TO_AND_FROM_GRID),
-        watt_hour(ports::ELECTRICITY_TO_GRID),
-        watt_hour(ports::ELECTRICITY_FROM_GRID),
+        watt_hour(ports::ELECTRICITY_TO_GRID).displayed_in_webtool(),
+        watt_hour(ports::ELECTRICITY_FROM_GRID).displayed_in_webtool(),
         watt_hour(ports::ELECTRICITY_CONSUMPTION),
         watt_hour(ports::ELECTRICITY_PRODUCTION),
         watt_hour(ports::CUMULATIVE_ELECTRICITY_CONSUMPTION),
@@ -178,7 +178,7 @@ mod tests {
             assert_eq!(port.load_type, LoadTypes::Electricity.name());
             assert!(port.energy_port.is_none(), "{} publishes a reading, not an energy port", port.field_name);
             assert!(port.source_component_class.is_none(), "{} stands for no participant", port.field_name);
-            assert!(port.component_types.is_empty(), "{} is not flagged with a component type", port.field_name);
+            assert!(port.component_types().is_empty(), "{} is not flagged with a component type", port.field_name);
         }
         assert_eq!(
             output(&declaration, ports::ELECTRICITY_TO_AND_FROM_GRID).unit,
@@ -202,12 +202,12 @@ mod tests {
             assert_eq!(names[4], ELECTRICITY_CONSUMPTION_OF_BUILDINGS_IN_WATT);
             for name in [SURPLUS_UNUSED_FROM_BUILDING_EMS_OUTPUT, ELECTRICITY_CONSUMPTION_OF_BUILDINGS_IN_WATT] {
                 assert_eq!(
-                    output(&declaration, name).component_types,
+                    output(&declaration, name).component_types(),
                     [ComponentType::Buildings.qualified_name()],
                     "{name} carries the buildings' type"
                 );
             }
-            assert!(output(&declaration, ELECTRICITY_CONSUMPTION_IN_WATT).component_types.is_empty());
+            assert!(output(&declaration, ELECTRICITY_CONSUMPTION_IN_WATT).component_types().is_empty());
         }
         for building in ["BUI1", "DISTRICT", "district"] {
             let config = config_with(|value| value["component_id"]["building"] = json!(building));

@@ -13,7 +13,10 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::loadtypes::{ComponentType, EnergyBalanceCarrier, EnergyRole, EnvironmentNode, LoadTypes, Units};
+use crate::loadtypes::{
+    ComponentType, EnergyBalanceCarrier, EnergyRole, EnvironmentNode, InandOutputType, LoadTypes,
+    OutputPostprocessingRules, Units,
+};
 
 /// `DynamicConnectionChannel.MONITORED_ONLY_WEIGHT`: a feed that is read but never dispatched to.
 pub const MONITORED_ONLY_WEIGHT: i64 = 999;
@@ -66,9 +69,36 @@ pub struct DeclaredOutput {
     pub source_component_class: Option<String>,
     /// The output's energy port, or `None` when it declares none.
     pub energy_port: Option<EnergyPortDeclaration>,
-    /// The `ComponentType` members of the output's postprocessing flags, written `ComponentType.<NAME>`.
-    pub component_types: Vec<String>,
+    /// The output's `postprocessing_flag` list in Python's order, each member written `<Enumeration>.<NAME>`
+    /// (`ComponentType.BATTERY`, `InandOutputType.CHARGE_DISCHARGE`, `OutputPostprocessingRules.DISPLAY_IN_WEBTOOL`).
+    pub postprocessing_flags: Vec<String>,
 }
+
+/// One member of an output's `postprocessing_flag` list, which mixes three enumerations of `hisim/loadtypes.py`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PostprocessingFlag {
+    /// A `ComponentType` member: which kind of component the output stands for.
+    ComponentType(ComponentType),
+    /// An `InandOutputType` member: what the post-processing counts the output as.
+    InandOutputType(InandOutputType),
+    /// An `OutputPostprocessingRules` member: how the reports show the output.
+    OutputPostprocessingRules(OutputPostprocessingRules),
+}
+
+impl PostprocessingFlag {
+    /// The member written `<Enumeration>.<NAME>`, as the declaration keeps it.
+    #[must_use]
+    pub fn qualified_name(self) -> &'static str {
+        match self {
+            Self::ComponentType(member) => member.qualified_name(),
+            Self::InandOutputType(member) => member.qualified_name(),
+            Self::OutputPostprocessingRules(member) => member.qualified_name(),
+        }
+    }
+}
+
+/// The prefix of a `ComponentType` member among an output's qualified flags.
+const COMPONENT_TYPE_PREFIX: &str = "ComponentType.";
 
 impl EnergyPortDeclaration {
     /// `EnergyPort(role, carrier)`: a port with no environment peer that publishes with its role's sign.
@@ -126,7 +156,7 @@ impl DeclaredOutput {
             unit_value: unit.value().to_string(),
             source_component_class: None,
             energy_port: None,
-            component_types: Vec::new(),
+            postprocessing_flags: Vec::new(),
         }
     }
 
@@ -137,11 +167,35 @@ impl DeclaredOutput {
         self
     }
 
-    /// The same output with the `ComponentType` members among its `postprocessing_flag`, in Python's order.
+    /// The same output with its `postprocessing_flag` list, in Python's order.
     #[must_use]
-    pub fn with_component_types(mut self, component_types: &[ComponentType]) -> Self {
-        self.component_types = component_types.iter().map(|tag| tag.qualified_name().to_string()).collect();
+    pub fn with_postprocessing_flags(mut self, flags: &[PostprocessingFlag]) -> Self {
+        self.postprocessing_flags = flags.iter().map(|flag| flag.qualified_name().to_string()).collect();
         self
+    }
+
+    /// The same output flagged with these `ComponentType` members alone, in Python's order.
+    #[must_use]
+    pub fn with_component_types(self, component_types: &[ComponentType]) -> Self {
+        let flags: Vec<PostprocessingFlag> =
+            component_types.iter().copied().map(PostprocessingFlag::ComponentType).collect();
+        self.with_postprocessing_flags(&flags)
+    }
+
+    /// The same output with `OutputPostprocessingRules.DISPLAY_IN_WEBTOOL` appended to its flags, as Python lists it
+    /// last.
+    #[must_use]
+    pub fn displayed_in_webtool(mut self) -> Self {
+        let flag = PostprocessingFlag::OutputPostprocessingRules(OutputPostprocessingRules::DisplayInWebtool);
+        self.postprocessing_flags.push(flag.qualified_name().to_string());
+        self
+    }
+
+    /// The `ComponentType` members among the output's flags, in their order:
+    /// `[tag for tag in output.postprocessing_flag or [] if isinstance(tag, lt.ComponentType)]`.
+    #[must_use]
+    pub fn component_types(&self) -> Vec<String> {
+        self.postprocessing_flags.iter().filter(|flag| flag.starts_with(COMPONENT_TYPE_PREFIX)).cloned().collect()
     }
 
     /// The same output standing for a dynamic participant of class `class_name` (`source_component_class`).
@@ -360,7 +414,7 @@ fn electricity_port_feeds(source: &Declaration, flow_tag_of_role: &BTreeMap<Stri
                 return None;
             }
             let flow_tag = flow_tag_of_role.get(&port.role)?;
-            let mut tags = output.component_types.clone();
+            let mut tags = output.component_types();
             tags.push(flow_tag.clone());
             Some(DeclaredFeed {
                 source_class_name: source.class_name.clone(),
@@ -383,7 +437,7 @@ mod tests {
         Some(EnergyPortDeclaration { role: role.into(), carrier: carrier.into(), environment: None, negated: false })
     }
 
-    fn output(name: &str, energy_port: Option<EnergyPortDeclaration>, component_types: &[&str]) -> DeclaredOutput {
+    fn output(name: &str, energy_port: Option<EnergyPortDeclaration>, flags: &[&str]) -> DeclaredOutput {
         DeclaredOutput {
             field_name: name.into(),
             load_type: "ELECTRICITY".into(),
@@ -391,7 +445,7 @@ mod tests {
             unit_value: "W".into(),
             source_component_class: None,
             energy_port,
-            component_types: component_types.iter().map(|tag| (*tag).to_string()).collect(),
+            postprocessing_flags: flags.iter().map(|tag| (*tag).to_string()).collect(),
         }
     }
 

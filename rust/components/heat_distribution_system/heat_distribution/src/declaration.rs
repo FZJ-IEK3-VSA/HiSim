@@ -321,7 +321,7 @@ mod tests {
             assert_eq!(Some(port.unit_value.as_str()), Units::from_wire(&port.unit).map(Units::value));
             assert!(LoadTypes::from_wire(&port.load_type).is_some(), "{} names no load type", port.field_name);
             assert!(port.source_component_class.is_none(), "{} stands for no participant", port.field_name);
-            assert!(port.component_types.is_empty(), "{} carries no postprocessing tag", port.field_name);
+            assert!(port.component_types().is_empty(), "{} carries no postprocessing tag", port.field_name);
         }
     }
 

@@ -477,7 +477,7 @@ mod tests {
             assert_eq!(Some(output.unit_value.as_str()), symbol_of(&output.unit), "{}", output.field_name);
             assert!(output.source_component_class.is_none(), "no output stands for a participant");
             assert!(output.energy_port.is_none(), "a controller moves no energy");
-            assert!(output.component_types.is_empty(), "no output is flagged for postprocessing");
+            assert!(output.component_types().is_empty(), "no output is flagged for postprocessing");
         }
         let temperature = &declaration.outputs[2];
         assert_eq!(temperature.load_type, LoadTypes::Temperature.name());

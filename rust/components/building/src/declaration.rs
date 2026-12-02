@@ -97,8 +97,9 @@ fn outputs() -> Vec<DeclaredOutput> {
         output(ports::TEMPERATURE_INDOOR_AIR_AT_START_OF_STEP_IN_CELSIUS, LoadTypes::Temperature, Units::Celsius),
         output(ports::TOTAL_THERMAL_POWER_TO_RESIDENCE, LoadTypes::Heating, Units::Watt),
         output(ports::SOLAR_GAIN_THROUGH_WINDOWS, LoadTypes::Heating, Units::Watt)
-            .with_energy_port(SOLAR_GAIN_PORT.declaration()),
-        output(ports::INTERNAL_HEAT_GAINS_FROM_OCCUPANCY, LoadTypes::Heating, Units::Watt),
+            .with_energy_port(SOLAR_GAIN_PORT.declaration())
+            .displayed_in_webtool(),
+        output(ports::INTERNAL_HEAT_GAINS_FROM_OCCUPANCY, LoadTypes::Heating, Units::Watt).displayed_in_webtool(),
         output(ports::THEORETICAL_THERMAL_BUILDING_DEMAND, LoadTypes::Heating, Units::Watt),
         output(ports::THEORETICAL_THERMAL_ENERGY_BUILDING_DEMAND, LoadTypes::Heating, Units::WattHour),
         output(ports::THEORETICAL_HEATING_DEMAND, LoadTypes::Heating, Units::Watt),
@@ -107,7 +108,7 @@ fn outputs() -> Vec<DeclaredOutput> {
         output(ports::THEORETICAL_COOLING_ENERGY_DEMAND, LoadTypes::Cooling, Units::WattHour),
         output(ports::HEAT_FLUX_TO_THERMAL_MASS, LoadTypes::Heating, Units::Watt),
         output(ports::HEAT_FLUX_TO_INTERNAL_SURFACE, LoadTypes::Heating, Units::Watt),
-        output(ports::TOTAL_THERMAL_MASS_HEAT_FLUX, LoadTypes::Heating, Units::Watt),
+        output(ports::TOTAL_THERMAL_MASS_HEAT_FLUX, LoadTypes::Heating, Units::Watt).displayed_in_webtool(),
         output(ports::OPEN_WINDOW, LoadTypes::Any, Units::Timesteps),
         output(ports::TEMPERATURE_UNHEATED_CELLAR_IN_CELSIUS, LoadTypes::Temperature, Units::Celsius),
         output(ports::HEAT_RELEASED_BY_DEVICES_IN_WATT, LoadTypes::Heating, Units::Watt),

@@ -61,7 +61,7 @@ a wrong configuration. Consequence: R1 and R2; "set" means "not `None`".
 `Building.get_thermal_conductance_of_opaque_surfaces_in_watt_per_kelvin` guards only against zero: H_tr,op > H_tr,ms
 yields a negative H_tr,em and the simulation runs on with a wrong network, and H_tr,op = 0 leaves the variable
 unassigned and crashes by accident. Consequence: R7; a TABULA code that violates the condition changes its golden
-entry from numbers to a refusal, which Q2 decides on.
+entry from numbers to a refusal (D13).
 
 **D8 — The ranges of §4.3 are the validation; every violation names the field and the value** (owner, 2026-11-26).
 Consequence: `__post_init__` of the three classes; one test per rule.
@@ -74,8 +74,32 @@ before its PR is retargeted.
 **D10 — Window and door carry no adjustment factor, and the window element's area is stated beside the window list**
 (owner, 2026-11-26). HiSim uses b = 1 for both (their descriptors carry no `b_Transmission_*` column), and the TABULA
 path multiplies the window conductance by the scaled total area while the solar gains take the areas per direction;
-summing the list instead could move the last bit. Consequence: `ElementDescription` for window and door,
-`OpaqueElementDescription` for floor, wall and roof, and the cross-field rule of §4.3.
+the two do not add up in the catalogue (D12), so summing the list instead would change the window conductance.
+Consequence: `ElementDescription` for window and door, `OpaqueElementDescription` for floor, wall and roof.
+
+**D11 — The last bit of H_ve on the TABULA path may move** (owner, 2026-12-02). Today H_ve = 0.34 · n · h_room ·
+A_f, left-associated; stage 2 computes 0.34 · n · V with V = h_room · A_f from stage 1, which can differ in the last
+bit and, through the maximum demand, move the sizing fact `heating_load_in_watt` and every power sized from it, where
+a catalogue lookup can flip discretely. Keeping the old association would hand h_room and A_f over beside V, two
+formulas for one quantity. Consequence: PR 1 regenerates the golden for exactly the moved attributes, lists the codes
+and the largest relative difference (§7) and runs the full test suite with the twins and the KPI goldens; a discrete
+flip is a visible failure to decide on.
+
+**D12 — The window list need not add up to the window element's area** (owner, 2026-12-02). In the catalogue the
+per-direction window areas differ from the reference window area for 630 of the 2974 codes (§7), the default
+single-family house among them; a rule that demands the sum would refuse them on the TABULA path. Whether the
+catalogue's two areas should agree is examined apart from this spec. Consequence: no cross-field rule in §4.3;
+`window.area_in_m2` (transmission) and `windows` (solar gains) are two independent statements on both paths.
+
+**D13 — The new refusals apply to TABULA codes too** (owner, 2026-12-02). A TABULA code that R7 (D7) or the ranges
+of §4.2 refuse is refused like a written description, although it has numbers in the golden today. Such a code
+computed a silently wrong network or could not build a `Building` at all; an exemption for the TABULA path would keep
+a known wrong result alive. Consequence: no exemption in stage 2 or in §4.3; the golden entry of such a code changes
+from numbers to a refusal, three codes in the pre-measurement (§7), and the sweep of PR 1 lists every one.
+
+**D14 — No named second reviewer for §4.5 before PR 2** (owner, 2026-12-02). The design, the configuration format
+included, is presented and discussed in the HiSim Developer Dialogue. Consequence: PR 2 does not wait for a reviewer
+to be named.
 
 ## 3. Terms
 
@@ -156,7 +180,7 @@ Module `hisim/components/building/description.py`, three frozen `dataclass_json`
 | `conditioned_floor_area_in_m2` | m² | > 0; A_f: the sizing fact `conditioned_floor_area_in_m2`, the specific heating load, the KPIs; it does not enter the 5R1C network |
 | `floor`, `wall`, `roof` | – | `OpaqueElementDescription` |
 | `window`, `door` | – | `ElementDescription`; `window.area_in_m2` is the area the window conductance multiplies |
-| `windows` | – | tuple of `WindowDescription`, may be empty; the solar-gains producer's input |
+| `windows` | – | tuple of `WindowDescription`, may be empty; the solar-gains producer's input; its areas need not add up to `window.area_in_m2` (D12) |
 | `use_air_change_rate_per_hour` | 1/h | ≥ 0 |
 | `infiltration_air_change_rate_per_hour` | 1/h | ≥ 0 |
 | `conditioned_air_volume_in_m3` | m³ | > 0 |
@@ -185,9 +209,8 @@ In `__post_init__` of each class, refusing with the field name and the value:
   coerced. `number_of_apartments` must be an `int`.
 - The ranges of §4.2. `azimuth_angle_in_degrees` is `null` exactly when the tilt is 0.
 - The same validation runs on what stage 1 returns for a TABULA row, so a row outside the ranges is refused like a
-  written description; the sweep of PR 1 reports every such code (§7, Q2).
-- Cross-field: the sum of `windows[*].area_in_m2` equals `window.area_in_m2` within a relative 1e-9, and exactly 0
-  when `window.area_in_m2` is 0.
+  written description; the sweep of PR 1 reports every such code (§7, D13).
+- No cross-field rule ties `windows[*].area_in_m2` to `window.area_in_m2` (D12).
 - Unknown keys are refused by `Undefined.RAISE`: the energy-system codec rebuilds a nested dataclass through
   `from_dict` (`hisim/energy_system/codec.py`, `ConfigValueCodec._rebuild_nested_dataclass`), and dataclasses_json
   drops unknown keys unless the class says otherwise. The general rule for every nested config block is bead
@@ -201,7 +224,7 @@ Exactly today's expressions in today's order of operations, for both paths:
 - H_tr,w = window + door; H_tr,op = wall + roof + floor as `Building` sums them; the total transmission conductance
   is door + window + facade + floor + roof + thermal bridging, summed in that order; the thermal-bridging conductance is
   the surcharge times (window + floor + door + facade + roof areas, in that order);
-- H_ve = 0.34 Wh/(m³K) · (n_use + n_inf) · V (Q1 for the TABULA path);
+- H_ve = 0.34 Wh/(m³K) · (n_use + n_inf) · V (D11 for the TABULA path);
 - h_ms = 9.1 and h_is = 3.45 W/(m²K) as class constants; A_m, A_tot and C_m as given; the report's
   `thermal_capacity_of_building_thermal_mass_in_watthour_per_m2_per_kelvin` = C_m / (3600 · A_f) as today;
 - `element_values()` for the five elements on both paths: on the described path `u_value_origin` is `"description"`,
@@ -290,8 +313,8 @@ Every rule names the field and the offending value and, where a closed set exist
   `known-config-field` (`hisim/setup_rules/bindings.py`, EF-17) refuses every key of a `config:` block that names no
   field, with or without a preset; it does not look inside a nested block, which is what R5 covers.
 - **R5** Inside `description`: a missing field, an unknown key, `null`, `"AUTO"`, a `bool` or a string where a number
-  belongs, a non-finite number, a value outside its range, a float for the apartments, the window-area mismatch, an
-  azimuth on a horizontal window or none on a tilted one.
+  belongs, a non-finite number, a value outside its range, a float for the apartments, an azimuth on a horizontal
+  window or none on a tilted one.
 - **R6** `technical_room_location` left `AUTO` on a described building: the law refuses, naming `heated_zone` and
   `unheated_space`; it never falls back.
 - **R7** H_tr,op ≤ 0 or H_tr,op ≥ H_tr,ms in stage 2, both paths (D7).
@@ -313,9 +336,10 @@ Every rule names the field and the offending value and, where a closed set exist
 ## 5. What changes and what does not
 
 - **Results**: none intended. The TABULA path computes the same numbers, with three possible exceptions that the
-  catalogue sweep of PR 1 measures: the last bit of H_ve where the association changes (Q1), codes that D7 now
-  refuses (Q2; three today, §7), and codes the ranges of §4.2 refuse (none expected after the pre-measurement of §7). The 5R1C physics, h_ms and h_is, the window geometries of a TABULA building and with them the
-  solar-gains cache key do not change.
+  catalogue sweep of PR 1 measures: the last bit of H_ve where the association changes (D11), codes that D7 now
+  refuses (D13; three today, §7), and codes the ranges of §4.2 refuse (none expected after the pre-measurement of
+  §7). The 5R1C physics, h_ms and h_is, the window geometries of a TABULA building and with them the solar-gains
+  cache key do not change.
 - **Public interfaces**: `building_code` and `building_heat_capacity_class` become `Optional` with the refusals of
   §4.6; `description` is a new nested block; `for_description` a second constructor; `description.py` a new module;
   `BuildingInformation.description`, `conditioned_air_volume_in_m3` new attributes; the schema is regenerated with
@@ -324,14 +348,14 @@ Every rule names the field and the offending value and, where a closed set exist
   `verification/step2-building-overrides` never reach `main`.
 - **Goldens and twins**: the characterization golden (`tests/goldens/building_information.json`) is regenerated in
   PR 1 as a metadata change, because `description` is a new public attribute the harness cannot encode today
-  (`tests/building_golden_support.py` is extended to encode dataclasses); its numbers stay, except what Q1 and Q2
+  (`tests/building_golden_support.py` is extended to encode dataclasses); its numbers stay, except what D11 and D13
   allow, and the PR lists every moved value. The realized twins gain the line `description: null` and are
-  re-recorded in PR 2. The KPI goldens stay untouched unless Q1 moves a sized value.
+  re-recorded in PR 2. The KPI goldens stay untouched unless D11 moves a sized value.
 
 ## 6. Verification
 
 - PR 1: the roundtrip test, for every TABULA code of the golden: stage 1 → stage 2 equals every attribute of the old
-  pipeline exactly; the characterization golden with the metadata regeneration and the sweep report (Q1, Q2); the
+  pipeline exactly; the characterization golden with the metadata regeneration and the sweep report (D11, D13); the
   window-geometry and cache-key tests taken over from branch `verification/step2-building-overrides`; a test per
   branch of R7.
 - PR 2: a hand-written description reaching the conductances, capacities, windows and maximum demand exactly; one
@@ -351,6 +375,9 @@ Pre-measurement on the characterization golden (`tests/goldens/building_informat
   codes `##.N.SFH.01…`, with a conductance of 0), 9 for the window, 7 for the roof, 3 for the wall, 2 for the floor;
   hence U ≥ 0 in §4.2. No area, capacity, surface, apartment count, ventilation conductance or surcharge is outside
   its range.
+- Window areas (measured 2026-12-02): of the 2850 codes that do not raise, the sum of `scaled_window_areas_in_m2`
+  differs from `window_area_in_m2` by more than a relative 1e-9 for 630 and by more than 1 % for 426, e.g.
+  `DE.N.SFH.05.Gen.ReEx.001.002` with 25.0 m² against 27.1 m²; hence D12.
 
 The sweep of PR 1 reports here, on the new code: the codes R7 refuses, the codes the ranges refuse, and the codes
 whose `heat_conductance_ventilation_in_watt_per_kelvin` or `max_thermal_building_demand_in_watt` moved, with the
@@ -358,24 +385,7 @@ largest relative difference.
 
 ## 8. Open questions
 
-The owner of this spec takes Q1 to Q3 (owner, 2026-11-26). Their beads carry no `owner-decision` label, which
-AGENTS.md reserves for the cmf queue.
-
-- **Q1. Ventilation on the TABULA path.** Today H_ve = 0.34 · n · h_room · A_f, left-associated; stage 2 computes
-  0.34 · n · V with V = h_room · A_f from stage 1, which can differ in the last bit and, through the maximum demand,
-  move the sizing fact `heating_load_in_watt` and every power sized from it, where a catalogue lookup can flip
-  discretely. Options: (a) accept, regenerate the golden for exactly the moved attributes, list codes and the largest
-  relative difference, run the full test suite with the twins and the KPI goldens and treat any discrete flip as a
-  visible failure to decide on; (b) keep the old association on the TABULA path by handing h_room and A_f over beside
-  V, two formulas for one quantity; (c) accept and re-record the affected twins. Recommendation: (a). Bead
-  hisim-building-description-eylt.4; decided after the sweep.
-- **Q2. TABULA codes D7 and the ranges refuse.** Three codes today (§7). Options: (a) keep refusing, the honest
-  result for a network that was silently wrong; (b) exempt the TABULA path; (c) refuse and open a bead per affected
-  code. Recommendation: (a), with (c) if the sweep finds more. Bead hisim-building-description-eylt.5; decided after
-  the sweep.
-- **Q3. A second reviewer for §4.5 before PR 2.** The field semantics are wire format forever and the config and
-  sizing design has its own author. Options: (a) a named second reviewer; (b) the owner alone. Recommendation: (a).
-  Bead hisim-building-description-eylt.6; decided before PR 2 opens, which depends on it.
+None. Q1, Q2 and Q3, as the beads of §9 name them, are decided as D11, D13 and D14.
 
 ## 9. Beads
 
@@ -385,9 +395,9 @@ Epic hisim-building-description-eylt.
 |---|---|---|
 | hisim-building-description-eylt.1 (P2) | PR 1: the two stages, `description.py`, stage 2, the window geometries, R7, the golden's metadata regeneration, the sweeps | – |
 | hisim-building-description-eylt.3 (P2) | PR 2: the configuration of §4.5, R1 to R6, `for_description`, schema, twins, tests; closes PR #1253 as superseded | – |
-| hisim-building-description-eylt.4 (P2, the owner's question) | Q1 | – |
-| hisim-building-description-eylt.5 (P2, the owner's question) | Q2 | – |
-| hisim-building-description-eylt.6 (P2, the owner's question) | Q3; PR 2 depends on it | – |
+| hisim-building-description-eylt.4 (P2, the owner's question) | Q1, decided as D11 | – |
+| hisim-building-description-eylt.5 (P2, the owner's question) | Q2, decided as D13 | – |
+| hisim-building-description-eylt.6 (P2, the owner's question) | Q3, decided as D14 | – |
 | hisim-declarative-systems-b3b.36 (P3) | every nested config block refuses unknown keys (the general rule behind R5) | – |
 | hisim-declarative-systems-b3b.37 (P2) | the schema export renders nested dataclasses; PR 2 depends on it | – |
 | hisim-declarative-systems-b3b.38 (P3) | `building.expanded.yaml` writes the description (after #954); depends on PR 2 | – |

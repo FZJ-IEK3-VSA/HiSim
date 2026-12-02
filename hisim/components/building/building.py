@@ -22,6 +22,7 @@ from hisim.components.building.information import BuildingInformation
 # an edit to the calculation changes the key without anyone declaring anything.
 from hisim.components.building import solar_gains
 from hisim.components.building.solar_gains import SolarGainsInputs, WindowGeometry, produce_solar_gains
+from hisim.components.heating_curve import HeatingCurveController
 from hisim.components.loadprofilegenerator_utsp_connector import UtspLpgConnector
 from hisim.components.weather import Weather
 from hisim.loadtypes import OutputPostprocessingRules
@@ -209,6 +210,11 @@ class Building(DynamicComponent, cp.PhysicsComponent):
 
     # Inputs -> energy management system
     BuildingTemperatureModifierInKelvin = "BuildingTemperatureModifierInKelvin"
+
+    # Inputs -> heating curve
+    #: 1 on a day of the heating season, else 0: the heating curve's daily signal. The occupants open the windows only
+    #: outside the heating season, so the input is mandatory when the configuration enables opening windows.
+    HeatingSeason = "HeatingSeason"
 
     # Outputs
     TemperatureMeanThermalMass = "TemperatureMeanThermalMass"
@@ -470,6 +476,19 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             lt.Units.KELVIN,
             mandatory=False,
         )
+        self.heating_season_channel: cp.ComponentInput = self.add_input(
+            self.component_name,
+            self.HeatingSeason,
+            lt.LoadTypes.ANY,
+            lt.Units.BINARY,
+            mandatory=self.buildingconfig.enable_opening_windows,
+            remedy_if_unconnected=(
+                f"The building {self.component_name} enables opening windows, and its occupants open them only outside "
+                f"the heating season, so it reads {self.HeatingSeason}. Add a {HeatingCurveController.get_classname()} "
+                f"and let the building read it (the item {HeatingCurveController.get_classname()} in the building's "
+                "inputs, or connect_automatically in a Python setup), or set enable_opening_windows to false."
+            ),
+        )
 
         # Output channels
         self.thermal_mass_temperature_channel: cp.ComponentOutput = self.add_output(
@@ -642,6 +661,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         self.add_default_connections(self.get_default_connections_from_hds())
         self.add_default_connections(self.get_default_connections_from_electric_heater())
         self.add_default_connections(self.get_default_connections_from_energy_management_system())
+        self.add_default_connections(self.get_default_connections_from_heating_curve())
 
     def add_energy_port_outputs(self) -> None:
         """Add the outputs that state the heated zone's losses and stored heat, each with its energy port.
@@ -884,6 +904,21 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         )
         return connections
 
+    @staticmethod
+    def get_default_connections_from_heating_curve() -> List[cp.ComponentConnection]:
+        """Return the default connection from the heating curve: the heating season it publishes.
+
+        Returns:
+            The one connection of ``HeatingSeason``.
+        """
+        return [
+            cp.ComponentConnection(
+                Building.HeatingSeason,
+                HeatingCurveController.get_classname(),
+                HeatingCurveController.HeatingSeason,
+            ),
+        ]
+
     def declares_default_connections(self) -> bool:
         """Whether the building declares dynamic default connections: always, since it reads every room-heat port it finds."""
         return True
@@ -1020,8 +1055,11 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             / SECONDS_PER_HOUR
         )
 
-        # if indoor temperature is too high make complete air exchange by opening the windows until outdoor temperature or initial temperature is reached
+        # Outside the heating season, a room too warm makes the occupants exchange its air by opening the windows, until
+        # the outside temperature or the initial temperature is reached. The heating season is a daily signal, so it
+        # cannot flip the windows between the passes of one step.
         if self.buildingconfig.enable_opening_windows is True and self.occupants_open_the_windows(
+            is_heating_season=stsv.get_input_value(self.heating_season_channel) > 0.5,
             initial_temperature_in_celsius=self.buildingconfig.initial_internal_temperature_in_celsius,
             set_cooling_temperature_in_celsius=self.set_cooling_temperature_in_celsius,
             indoor_air_temperature_in_celsius=indoor_air_temperature_in_celsius,
@@ -1197,21 +1235,29 @@ class Building(DynamicComponent, cp.PhysicsComponent):
     def occupants_open_the_windows(
         cls,
         *,
+        is_heating_season: bool,
         initial_temperature_in_celsius: float,
         set_cooling_temperature_in_celsius: float,
         indoor_air_temperature_in_celsius: float,
         outside_temperature_in_celsius: float,
     ) -> bool:
-        """Return whether the room's temperatures make the occupants air it by opening the windows in this step.
+        """Return whether the occupants air the room by opening the windows in this step.
 
-        They do when the room is more than :attr:`WINDOW_OPENING_MARGIN_IN_KELVIN` above the cooling set temperature,
-        the outside is cooler than the room, and the cooling set temperature lies above the initial temperature the
-        aired room falls back to. For example, with a 22 °C initial and a 25 °C cooling set temperature, a room at
-        25.5 °C with 18 °C outside is aired, a room at exactly 25.0 °C (where a distribution system cooling it in the
-        same step leaves it) is not. The method decides on the temperatures only: a building whose configuration does
-        not enable opening windows never airs, and :meth:`i_simulate` checks that before it asks.
+        They do outside the heating season only, when the room is more than :attr:`WINDOW_OPENING_MARGIN_IN_KELVIN`
+        above the cooling set temperature, the outside is cooler than the room, and the cooling set temperature lies
+        above the initial temperature the aired room falls back to. For example, with a 22 °C initial and a 25 °C
+        cooling set temperature, a room at 25.5 °C with 18 °C outside is aired outside the heating season, a room at
+        exactly 25.0 °C (where a distribution system cooling it in the same step leaves it) is not, and no room is
+        aired in the heating season. A building whose configuration does not enable opening windows never airs, and
+        :meth:`i_simulate` checks that before it asks.
+
+        Why the heating season: a room heated above the cooling set temperature in winter would be aired, its published
+        air temperature would fall to the initial temperature, the heating would then deliver more and leave the room
+        above the cooling set temperature with the windows shut, and the windows would open and shut between the
+        passes of one step without end. The heating season is a daily signal, so it cannot change within a step.
 
         Args:
+            is_heating_season: Whether this day belongs to the heating season, the heating curve's ``HeatingSeason``.
             initial_temperature_in_celsius: The building's initial indoor temperature, which an aired room falls back
                 to unless the outside is warmer, in °C.
             set_cooling_temperature_in_celsius: The cooling set temperature, in °C.
@@ -1222,7 +1268,8 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             True if the windows open, provided the configuration enables opening them.
         """
         return (
-            initial_temperature_in_celsius
+            not is_heating_season
+            and initial_temperature_in_celsius
             < set_cooling_temperature_in_celsius
             < indoor_air_temperature_in_celsius - cls.WINDOW_OPENING_MARGIN_IN_KELVIN
             and outside_temperature_in_celsius < indoor_air_temperature_in_celsius

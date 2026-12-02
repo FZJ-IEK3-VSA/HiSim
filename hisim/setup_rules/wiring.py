@@ -519,7 +519,8 @@ class MandatoryInputFed(WiringRule):
     (...) is connected by no item of the energy system 'house'.``.
 
     How to fix: add an input item feeding it, or declare the port as allowed to stay open if its source may
-    legitimately be absent.
+    legitimately be absent. An input that states its own remedy (``ComponentInput.remedy_if_unconnected``) gives that
+    remedy instead.
     """
 
     CODE = "EF-31"
@@ -544,7 +545,8 @@ class MandatoryInputFed(WiringRule):
                     f"the mandatory input '{name}.{component_input.field_name}' "
                     f"({component.get_full_classname()}) is connected by no item of the energy "
                     f"system '{subject.model.name}'.",
-                    remedy=(
+                    remedy=component_input.remedy_if_unconnected
+                    or (
                         "Add an input item feeding it, or declare the port as allowed to stay "
                         "open if its source may legitimately be absent."
                     ),

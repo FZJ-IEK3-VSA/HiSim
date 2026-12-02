@@ -166,6 +166,7 @@ class ComponentInput:  # noqa: too-few-public-methods
         *,
         fluid_loop: Optional[FluidLoopChannel] = None,
         energy_port: Optional[EnergyPort] = None,
+        remedy_if_unconnected: Optional[str] = None,
     ):
         """Initializes a component input.
 
@@ -187,6 +188,10 @@ class ComponentInput:  # noqa: too-few-public-methods
             energy_port: What the energy arriving on this input is in the component's balance
                 (:mod:`hisim.energy_port`): the balance books the column of the output connected to
                 it, with that output's component as the peer. None for an input that books nothing.
+            remedy_if_unconnected: What to do when this mandatory input is left unconnected, written for the person
+                who built the system, for example "add a HeatingCurveController or set enable_opening_windows to
+                false". The setup rules that refuse an unconnected mandatory input (``CB-06``, ``EF-31``) append it to
+                their message. None for the rules' generic advice.
 
         Raises:
             FluidLoopError: If ``fluid_loop`` does not fit the input: a quantity of an output, a
@@ -222,6 +227,8 @@ class ComponentInput:  # noqa: too-few-public-methods
         self.fluid_loop: Optional[FluidLoopChannel] = fluid_loop
         #: What the energy arriving on this input is in the component's balance, or None.
         self.energy_port: Optional[EnergyPort] = energy_port
+        #: What to do when this mandatory input is left unconnected, or None for the setup rules' generic advice.
+        self.remedy_if_unconnected: Optional[str] = remedy_if_unconnected
 
 
 @dataclass(frozen=True)
@@ -609,12 +616,14 @@ class Component:
         *,
         fluid_loop: Optional[FluidLoopChannel] = None,
         energy_port: Optional[EnergyPort] = None,
+        remedy_if_unconnected: Optional[str] = None,
     ) -> ComponentInput:
         """Adds an input definition; ``fluid_loop`` tags it as a leg of a fluid loop, ``energy_port`` as a port.
 
         An input takes one of the two or neither. ``energy_port`` books the energy arriving on the input in the
         component's balance (:mod:`hisim.energy_port`), so a component that receives energy needs no output that
-        copies the input.
+        copies the input. ``remedy_if_unconnected`` tells the person who built the system how to fix a mandatory
+        input left unconnected (:class:`ComponentInput`).
 
         Raises:
             FluidLoopError: If the tag does not fit the input (:meth:`hisim.energy_port.FluidLoopChannel.check_fits`) or
@@ -622,7 +631,14 @@ class Component:
             ValueError: If the energy port does not fit the input (:class:`ComponentInput`).
         """
         myinput = ComponentInput(
-            object_name, field_name, load_type, unit, mandatory, fluid_loop=fluid_loop, energy_port=energy_port
+            object_name,
+            field_name,
+            load_type,
+            unit,
+            mandatory,
+            fluid_loop=fluid_loop,
+            energy_port=energy_port,
+            remedy_if_unconnected=remedy_if_unconnected,
         )
         if fluid_loop is not None:
             self.refuse_a_repeated_fluid_loop_tag(fluid_loop, field_name)

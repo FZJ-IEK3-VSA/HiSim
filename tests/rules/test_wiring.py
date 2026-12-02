@@ -63,10 +63,17 @@ class Rig:
         return SimpleNamespace(field_name=field, load_type=lt.LoadTypes.ELECTRICITY, unit=unit, energy_port=port)
 
     @staticmethod
-    def input(field: str, mandatory: bool = False, allowed_open: bool = False, unit: lt.Units = lt.Units.WATT) -> SimpleNamespace:
-        """An electricity input in ``unit``; ``mandatory`` and ``allowed_open`` as a component declares them."""
+    def input(
+        field: str, mandatory: bool = False, allowed_open: bool = False, unit: lt.Units = lt.Units.WATT, remedy: Optional[str] = None
+    ) -> SimpleNamespace:
+        """An electricity input in ``unit``; ``mandatory``, ``allowed_open`` and ``remedy`` as a component declares them."""
         return SimpleNamespace(
-            field_name=field, loadtype=lt.LoadTypes.ELECTRICITY, unit=unit, is_mandatory=mandatory, allow_unconnected_mandatory=allowed_open
+            field_name=field,
+            loadtype=lt.LoadTypes.ELECTRICITY,
+            unit=unit,
+            is_mandatory=mandatory,
+            allow_unconnected_mandatory=allowed_open,
+            remedy_if_unconnected=remedy,
         )
 
     @staticmethod
@@ -245,6 +252,17 @@ def test_mandatory_input_connected_refuses_an_open_input_unless_its_component_al
     assert [fault.code for fault in faults] == ["EF-31"] and "of the energy system 'house'" in faults[0].message
     assert not codes(MandatoryInputFed, Rig.weather_and_building([Rig.good_wire()]))
     assert not codes(MandatoryInputFed, allowed)
+
+
+def test_mandatory_input_connected_gives_the_remedy_the_input_states() -> None:
+    """Catches an open mandatory input that states its own remedy reported with the generic advice instead of it."""
+    remedy = "Add a weather component, or switch off what reads the temperature."
+    stating = Rig.wired([Rig.component("building", inputs=[Rig.input("Temperature", mandatory=True, remedy=remedy)])])
+
+    faults = MandatoryInputFed().check(Rig.subject(stating))
+
+    assert [fault.code for fault in faults] == ["EF-31"] and remedy in faults[0].message
+    assert "Add an input item feeding it" not in faults[0].message
 
 
 def test_consuming_output_carrier_refuses_another_carrier_and_a_missing_port() -> None:

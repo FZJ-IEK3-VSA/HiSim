@@ -40,6 +40,9 @@ partners:
     # puts its technical room in an unheated cellar. Its `battery_heat` port reads the battery's losses released into
     # the heated zone the same way, and its `pv_heat` port the heat a PV array's inverter releases there, 0 here too,
     # where the inverter follows the technical room.
+    # Unlike the twins' house, it keeps its windows shut: a building that opens them reads the heating season of the
+    # heating curve, and the heating curve requires this building, so this partner cannot require it back. Airing
+    # changes no contract an assembly is tested for.
     serves: [{partner: Building}, {fact: heating_load_in_watt}, {fact: number_of_apartments}, {fact: roof_area_in_m2},
              {fact: set_heating_temperature_in_celsius}, {fact: technical_room_location}]
     requires: [Weather, UTSPConnector]
@@ -48,7 +51,7 @@ partners:
       preset: german_single_family_home
       config:
         number_of_apartments: 1.0
-        enable_opening_windows: true
+        enable_opening_windows: false
         weather_identity: Aachen/DWD_TRY/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center
       inputs: [Weather, UTSPConnector, {$port: heating}, {$port: battery_heat}, {$port: pv_heat}, {$port: buffer_heat},
                {$port: cylinder_heat}]

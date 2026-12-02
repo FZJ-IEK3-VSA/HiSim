@@ -75,7 +75,7 @@ class Real:
     )
     BUILDING: ClassVar[str] = (
         "Building: {class: hisim.components.building.building.Building, preset: german_single_family_home, "
-        "config: {number_of_apartments: 1.0, enable_opening_windows: true, weather_identity: "
+        "config: {number_of_apartments: 1.0, enable_opening_windows: false, weather_identity: "
         "Aachen/DWD_TRY/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center}, "
         "inputs: [Weather, UTSPConnector, {$port: heating}, {$port: battery_heat}, {$port: pv_heat}, {$port: buffer_heat}, "
         "{$port: cylinder_heat}], "

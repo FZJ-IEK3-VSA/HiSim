@@ -293,6 +293,17 @@ class TestConnections:
         assert [(fault.component, fault.port) for fault in faults] == [("Reader", "In")]
         assert "is not connected to any ComponentOutput" in faults[0].message and "['Reader', 'Source']" in faults[0].message
 
+    def test_mandatory_input_connected_appends_the_remedy_the_input_states(self) -> None:
+        """Catches an unconnected mandatory input whose own remedy is left out of the fault."""
+        reader = Rig.device("Reader")
+        reader.add_input(
+            reader.component_name, "In", lt.LoadTypes.ANY, lt.Units.ANY, True, remedy_if_unconnected="Add a source of In."
+        )
+
+        faults = MandatoryInputConnected().check(Rig.built([reader]))
+
+        assert len(faults) == 1 and " How to fix: Add a source of In." in faults[0].message
+
     def test_mandatory_input_connected_accepts_a_connected_an_optional_and_an_allowed_input(self) -> None:
         """Catches an optional input, or one allowed to stay unconnected, refused."""
         reader = Rig.reader_of(Rig.device("Source"), lt.LoadTypes.ANY, lt.Units.ANY)

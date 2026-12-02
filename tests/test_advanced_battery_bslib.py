@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 from hisim import component as cp
 from hisim.components import advanced_battery_bslib
+from hisim.components.configuration import EmissionFactorsAndCostsForDevicesConfig
 from hisim import loadtypes as lt
 from hisim.simulationparameters import SimulationParameters
 from hisim import log
@@ -176,6 +177,43 @@ def test_advanced_battery_bslib_get_cost_capex_zero_lifetime_in_cycles() -> None
     ), (
         f"Expected co2_footprint_per_simulated_period to be {expected_co2_per_simulated_period}, "
         f"got {result.device_co2_footprint_for_simulated_period_in_kg}"
+    )
+
+
+@pytest.mark.base
+def test_the_battery_capex_prices_its_capacity_in_kilowatt_hours() -> None:
+    """Catches a unit factor on the battery's capacity, which priced a 10 kWh battery as 0.01 kWh.
+
+    A battery whose config states no cost is priced from the device table of the simulation's country: its capacity
+    in kWh times the table's price in EUR/kWh and its footprint in kg CO2/kWh, and a yearly maintenance as a share of
+    that investment. For example, 10 kWh at 546 EUR/kWh cost 5460 EUR; with a factor of 1e-3 on the capacity they
+    cost 5.46 EUR, and the footprint and the maintenance were a thousandth of their values too.
+    """
+    capacity_in_kilowatt_hour = 10.0
+    simulation_parameters = SimulationParameters.one_day_only(2024, 60)
+    config = advanced_battery_bslib.BatteryConfig(
+        component_id=ComponentID(name="Battery"),
+        installation_location=lt.InstallationLocation.UNHEATED_SPACE,
+        custom_pv_inverter_power_generic_in_watt=5000.0,
+        custom_battery_capacity_generic_in_kilowatt_hour=capacity_in_kilowatt_hour,
+    )
+    table_row = EmissionFactorsAndCostsForDevicesConfig.get_values_for_year(
+        year=simulation_parameters.year, device=lt.ComponentType.BATTERY, country=simulation_parameters.country
+    )
+    price_in_euro_per_kilowatt_hour = table_row.investment_costs_in_euro_per_kwh
+    footprint_in_kg_per_kilowatt_hour = table_row.co2_footprint_in_kg_per_kwh
+    assert price_in_euro_per_kilowatt_hour is not None and footprint_in_kg_per_kilowatt_hour is not None
+
+    capex = advanced_battery_bslib.Battery.get_cost_capex(config=config, simulation_parameters=simulation_parameters)
+
+    # The capex helper rounds every figure to the cent, so the comparison allows one cent.
+    investment_in_euro = capacity_in_kilowatt_hour * price_in_euro_per_kilowatt_hour
+    assert capex.capex_investment_cost_in_euro == pytest.approx(investment_in_euro, abs=0.01)
+    assert capex.device_co2_footprint_in_kg == pytest.approx(
+        capacity_in_kilowatt_hour * footprint_in_kg_per_kilowatt_hour, abs=0.01
+    )
+    assert capex.maintenance_costs_in_euro_per_year == pytest.approx(
+        investment_in_euro * table_row.maintenance_costs_as_percentage_of_investment_per_year, abs=0.01
     )
 
 

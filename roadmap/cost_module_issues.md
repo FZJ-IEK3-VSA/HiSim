@@ -138,12 +138,10 @@ were resolved with a documented default to keep the implementation moving; they 
 19. **Hydrogen price key**: legacy opex dict prices "green hydrogen gas" per kWh; the EnergyCarrier
     enum has HYDROGEN. Migrated as HYDROGEN with the legacy value; the name difference is recorded
     in the entry notes.
-20a. **Latent legacy bug — battery capex size**: `advanced_battery_bslib.get_cost_capex` computes → hisim-economics-engine-cyc.9
-    `size_of_energy_system = config.custom_battery_capacity_generic_in_kilowatt_hour * 1e-3`,
-    i.e. it prices a 10 kWh battery as 0.01 kWh. The adapter declares the physically correct
-    kWh size, so the parity report will show a deliberate, explained discrepancy for batteries
-    (spec §9.7: legacy bugs are documented, not silently reproduced). Decision needed at
-    cutover whether the legacy KPI keeps the bug until Phase 7. (Referenced in code as issue #21.)
+20a. **Legacy battery capex size — RESOLVED** (2026-12-02): `advanced_battery_bslib.get_cost_capex`
+    multiplied the capacity, already in kWh, by 1e-3 and so priced a 10 kWh battery as 0.01 kWh.
+    The factor is removed: the legacy path and `get_cost_facts()` size the battery by the same
+    capacity in kWh.
 
 21. **Energy-price field names vs native units — RESOLVED** (2026-08-18, PR-2 review): all
     shipped liter/ton quotes were converted to true €/kWh using the engine's own

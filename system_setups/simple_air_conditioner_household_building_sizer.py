@@ -116,7 +116,9 @@ def setup_function(
         absolute_conditioned_floor_area_in_m2
     )
     my_building_config.number_of_apartments = number_of_apartments
-    my_building_config.enable_opening_windows = True
+    # The occupants of an air-conditioned house keep the windows shut: airing would need the heating season of a
+    # heating curve, and this house has no space heating (owner decision, 2026-12-02).
+    my_building_config.enable_opening_windows = False
     my_building_config.weather_identity = my_weather_config.identity()
     # The design outside temperature is the weather's, not the building's: the building reads
     # it as a sized field, so it is resolved before the component is built.

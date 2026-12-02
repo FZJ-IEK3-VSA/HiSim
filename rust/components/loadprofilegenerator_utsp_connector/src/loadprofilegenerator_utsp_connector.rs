@@ -738,20 +738,6 @@ fn warm_water_energy_in_kilowatt_hour(water_consumption_in_liter: f64) -> f64 {
         * (warm_water_temperature - drain_water_temperature)
 }
 
-/// `self.config.component_id.name`, the name `get_cost_opex`'s loop compares an output's owner to. Python reads
-/// the configuration's identity here rather than `self.component_name` (the identity's `key`).
-///
-/// # Errors
-/// Python's `AttributeError` for a configuration without a string `component_id.name`.
-fn configured_component_name(run: &ComponentRun<'_>) -> Result<String, Refusal> {
-    let identity = run.config().fields("component_id").map_err(|error| {
-        Refusal::new("AttributeError", format!("The occupancy's configuration has no component_id: {error}."))
-    })?;
-    identity.str("name").map(str::to_owned).map_err(|error| {
-        Refusal::new("AttributeError", format!("The occupancy's configuration has no component_id.name: {error}."))
-    })
-}
-
 /// `UtspLpgConnector`'s three post-processing methods.
 ///
 /// The Python class declares `cost_relevance = FREE_OF_COST` but not `MODELS_NO_DEVICE`, so the trait's flag stays
@@ -819,9 +805,9 @@ impl ComponentKpis for UtspConnectorTwin {
     ///
     /// # Errors
     /// `KeyError` from the shared fuel table for a country or year it does not hold, and the `AttributeError`
-    /// of [`configured_component_name`].
+    /// of [`ComponentRun::configured_component_id_name`].
     fn get_cost_opex(&self, run: &ComponentRun<'_>) -> Result<OpexCostDataClass, Refusal> {
-        let component_id_name = configured_component_name(run)?;
+        let component_id_name = run.configured_component_id_name()?;
         let time_resolution_in_seconds = run.simulation_parameters().seconds_per_timestep as f64;
         let mut consumption_in_kwh = 0.0;
         for (output, column) in run.results().of_component(&component_id_name) {

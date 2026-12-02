@@ -18,6 +18,7 @@
 
 use std::collections::BTreeMap;
 
+use hisim_component::component::AUTO_WIRE_SPELLING;
 use hisim_component::loadtypes::{
     ComponentType, EnergyBalanceCarrier, EnergyRole, InstallationLocation, LoadTypes, Units,
 };
@@ -56,8 +57,6 @@ const CONFIG_CLASS_NAME: &str = "PVSystemConfig";
 const COMPONENT_ID_FIELD: &str = "component_id";
 /// `PVSystemConfig.share_of_maximum_pv_potential`, checked in the config's `__post_init__`.
 const SHARE_FIELD: &str = "share_of_maximum_pv_potential";
-/// `_AutoSize.WIRE_SPELLING`: an unresolved sized field's wire value.
-const AUTO_WIRE_SPELLING: &str = "AUTO";
 
 /// `PVSystemConfig.power_in_watt`, sized from the roof.
 const POWER_FIELD: &str = "power_in_watt";

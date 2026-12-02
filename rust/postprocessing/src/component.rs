@@ -141,6 +141,27 @@ impl<'a> ComponentRun<'a> {
         self.component_name
     }
 
+    /// `self.config.component_id.name`: the plain instance name, which some cost methods compare an output's owner
+    /// to instead of `self.component_name` (the identity's `key`, which carries the import and path parts too).
+    ///
+    /// # Errors
+    /// Python's `AttributeError` for a configuration without a string `component_id.name`.
+    pub fn configured_component_id_name(&self) -> Result<String, Refusal> {
+        let config = self.config();
+        let identity = config.fields("component_id").map_err(|error| {
+            Refusal::new(
+                "AttributeError",
+                format!("The configuration of {} has no component_id: {error}.", self.component_name),
+            )
+        })?;
+        identity.str("name").map(str::to_owned).map_err(|error| {
+            Refusal::new(
+                "AttributeError",
+                format!("The configuration of {} has no component_id.name: {error}.", self.component_name),
+            )
+        })
+    }
+
     /// `self.config`: the realized configuration, as the hand-over writes it and capex has overwritten it since.
     ///
     /// # Panics

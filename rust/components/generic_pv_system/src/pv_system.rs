@@ -15,21 +15,31 @@
 //! of operations, so an overflow to infinity, a NaN and a negative zero have the same bits. `force_convergence`
 //! changes nothing, a timestep past the series' end is Python's `IndexError`, and save and restore do nothing.
 //!
+//! `PVSystem`'s three post-processing methods answer from the finished run: `get_component_kpi_entries` returns no
+//! entries, `get_cost_opex` reports the array's production as a negative consumption with the capex's maintenance,
+//! and `get_cost_capex` costs its installed power in kW through the shared helper and writes those figures back into
+//! the configuration. The Python class does not declare `MODELS_NO_DEVICE`, so the trait's `false` stays.
+//!
 //! A configuration with predictive control and a prediction horizon writes a rolling forecast into the simulation
 //! repository every step, which a plain Rust component cannot reach: it is refused at construction.
 
 use std::collections::BTreeMap;
 
-use hisim_component::loadtypes::InstallationLocation;
+use hisim_component::loadtypes::{ComponentType, InstallationLocation, LoadTypes, Units};
+use hisim_component::numbers::py_sum;
 use hisim_component::{
     Component, Declaration, Fields, Handover, Outputs, Refusal, SimulationParameters, StateValue, Step, WireEnum,
+};
+use hisim_postprocessing::{
+    CapexComputationHelperFunctions, CapexCostDataClass, ComponentKpis, ComponentRun, KpiEntry, KpiTagEnumClass,
+    OpexCostDataClass,
 };
 
 use crate::caching::{lookup_producer, CacheKey};
 use crate::calculation::{
     content_hash, database_path, PVLibModuleAndInverterEnum, PvSeriesColumn, PvSeriesInputs, ARTIFACT_KIND,
 };
-use crate::ports::{PvSystemInputs, PvSystemOutputs};
+use crate::ports::{PvSystemInputs, PvSystemOutputs, ELECTRICITY_ENERGY_OUTPUT};
 
 /// The sim repository key of the weather's series digest, which the PV system declares it reads (D20).
 pub const WEATHER_SERIES_ARTIFACT_KEY: &str = "weather_series_artifact_key";
@@ -43,6 +53,13 @@ pub const SOLAR_POWER_RATIOS_KEY: &str = "solar_power_ratios_for_all_timesteps";
 
 /// The divisor of `i_simulate`'s `ac_power_in_watt * seconds_per_timestep / 3600`, in s per hour.
 pub const SECONDS_PER_HOUR: f64 = 3600.0;
+
+/// `get_cost_capex`'s factor of `concrete(config.power_in_watt) * 1e-3`: the array's W as the kW the device table
+/// prices.
+pub const WATT_TO_KILOWATT: f64 = 1e-3;
+
+/// `get_cost_opex`'s factor of `sum(ElectricityEnergyOutput) * 1e-3`: the array's Wh as kWh.
+pub const WATT_HOUR_TO_KILOWATT_HOUR: f64 = 1e-3;
 
 /// `PVSystemConfig`: the realized configuration a whole component's hand-over carries.
 ///
@@ -247,9 +264,106 @@ pub struct PvSystemTwin {
     outputs: PvSystemOutputs,
 }
 
-/// The post-processing methods, `Component`'s refusing defaults until the twin ports its class's own (bead
-/// 4fhq.37.3).
-impl hisim_postprocessing::ComponentKpis for PvSystemTwin {}
+/// `get_cost_opex`'s loop over `all_outputs`: the last matching `ElectricityEnergyOutput` column's builtin `sum`,
+/// converted from Wh to kWh. Python compares the output's owner to `self.config.component_id.name`, so the whole
+/// result set is read, not only `run.own_outputs()`. A run without outputs never reads the identity.
+///
+/// # Errors
+/// Python's `AttributeError` for a configuration without `component_id.name` when the run has outputs.
+fn production_in_kilowatt_hour(run: &ComponentRun<'_>) -> Result<f64, Refusal> {
+    let mut production_in_kwh = 0.0;
+    let results = run.results();
+    let outputs = results.outputs();
+    if outputs.is_empty() {
+        return Ok(production_in_kwh);
+    }
+    let component_id_name = run.configured_component_id_name()?;
+    for (index, output) in outputs.iter().enumerate() {
+        if output.component_name.as_str() == component_id_name.as_str()
+            && output.is(LoadTypes::Electricity, Units::WattHour)
+            && output.field_name.as_str() == ELECTRICITY_ENERGY_OUTPUT
+        {
+            production_in_kwh = py_sum(results.column(index)) * WATT_HOUR_TO_KILOWATT_HOUR;
+        }
+    }
+    Ok(production_in_kwh)
+}
+
+/// `PVSystem.get_component_kpi_entries`: an empty list. The array's production is reported by the electricity meter,
+/// not among the array's own entries.
+#[must_use]
+pub(crate) fn component_kpi_entries(_run: &ComponentRun<'_>) -> Vec<KpiEntry> {
+    Vec::new()
+}
+
+/// `PVSystem.get_cost_opex`: no energy cost, CO2 or heating consumption; maintenance from the capital costs and the
+/// array's production as a negative electricity consumption under the rooftop-PV tag. Python's `sum(...)` is the
+/// builtin left-to-right sum, so a NaN in the energy column propagates instead of being skipped.
+///
+/// # Errors
+/// Python's `AttributeError` for a missing `component_id.name`, and every refusal of `calc_maintenance_cost`.
+pub(crate) fn cost_opex<T: ComponentKpis>(run: &ComponentRun<'_>) -> Result<OpexCostDataClass, Refusal> {
+    let production_in_kwh = production_in_kilowatt_hour(run)?;
+    Ok(OpexCostDataClass {
+        opex_energy_cost_in_euro: 0.0,
+        opex_maintenance_cost_in_euro: T::calc_maintenance_cost(run)?,
+        co2_footprint_in_kg: 0.0,
+        // Python's `(-1) * production_in_kwh`: IEEE negation, which keeps the sign of a zero and of an infinity.
+        total_consumption_in_kwh: -production_in_kwh,
+        loadtype: LoadTypes::Electricity,
+        consumption_for_space_heating_in_kwh: 0.0,
+        consumption_for_domestic_hot_water_in_kwh: 0.0,
+        kpi_tag: Some(KpiTagEnumClass::RooftopPv),
+    })
+}
+
+/// `PVSystem.get_cost_capex`: cost one PV array by its installed power in kW through the shared helper, then write
+/// the rounded figures back into the configuration, as `overwrite_config_values_with_new_capex_values` does.
+///
+/// # Errors
+/// Python's `ConfigSizingError` for an unresolved power, and the `ValueError` or `KeyError` of the shared CAPEX
+/// helper and the device cost table.
+pub(crate) fn cost_capex(
+    config: &mut Fields,
+    parameters: &SimulationParameters,
+) -> Result<CapexCostDataClass, Refusal> {
+    let size_of_energy_system = hisim_component::concrete_f64(config, "power_in_watt")? * WATT_TO_KILOWATT;
+    let capex_cost_data_class = CapexComputationHelperFunctions::compute_capex_costs_and_emissions(
+        parameters,
+        ComponentType::Pv,
+        Units::Kilowatt,
+        size_of_energy_system,
+        config,
+        Some(KpiTagEnumClass::RooftopPv),
+    )?;
+    CapexComputationHelperFunctions::overwrite_config_values_with_new_capex_values(config, &capex_cost_data_class);
+    Ok(capex_cost_data_class)
+}
+
+/// `PVSystem`'s three post-processing methods. The class does not declare `MODELS_NO_DEVICE`, so the trait's `false`
+/// stays and all three answer rather than taking the deviceless defaults.
+impl ComponentKpis for PvSystemTwin {
+    /// `get_component_kpi_entries`: no entries of its own.
+    fn get_component_kpi_entries(&self, run: &ComponentRun<'_>) -> Result<Vec<KpiEntry>, Refusal> {
+        Ok(component_kpi_entries(run))
+    }
+
+    /// `get_cost_opex`: the array's negative production and its maintenance from the capital costs.
+    ///
+    /// # Errors
+    /// Every refusal of [`cost_opex`], including the capital costs'.
+    fn get_cost_opex(&self, run: &ComponentRun<'_>) -> Result<OpexCostDataClass, Refusal> {
+        cost_opex::<Self>(run)
+    }
+
+    /// `get_cost_capex`: one array costed per kW, with its figures written back into the configuration.
+    ///
+    /// # Errors
+    /// Every refusal of [`cost_capex`].
+    fn get_cost_capex(config: &mut Fields, parameters: &SimulationParameters) -> Result<CapexCostDataClass, Refusal> {
+        cost_capex(config, parameters)
+    }
+}
 
 impl Component for PvSystemTwin {
     /// Build the whole PV system from its configuration, the run's parameters and its ports.

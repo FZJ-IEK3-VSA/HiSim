@@ -13,8 +13,8 @@
 //! One Rust module per Python module it mirrors:
 //!
 //! - [`pv_system`]: `hisim/components/generic_pv_system/pv_system.py`, `__init__`, `i_prepare_simulation` on a cache
-//!   hit, `build_calculation_inputs`, `cache_entry`, `i_simulate`, `released_heat_in_watt`, `i_save_state` and
-//!   `i_restore_state`;
+//!   hit, `build_calculation_inputs`, `cache_entry`, `i_simulate`, `released_heat_in_watt`, `i_save_state`,
+//!   `i_restore_state`, and the three post-processing methods that report its KPIs and costs;
 //! - [`calculation`]: `hisim/components/generic_pv_system/calculation.py`, the databases, `content_hash`,
 //!   `PvSeriesInputs`, `PvSeriesColumn` and `PVLibModuleAndInverterEnum`;
 //! - [`caching`]: `hisim/caching/keys.py`, `client.py` and `local.py`, the key, the entry's name and its validation;
@@ -26,8 +26,9 @@
 //! with `hisim_component::python_enum!`.
 //!
 //! The eight weather inputs are wired but no step reads them: the prepared series is keyed by the weather's own digest
-//! and carries everything the step needs. The configuration's sizing, the costs, the KPIs, the reports and the
-//! rolling forecast of a predictive controller stay Python's.
+//! and carries everything the step needs. After a run, the twin reports no KPI entries of its own, its opex (the
+//! negative production and the capex's maintenance) and its capex (per kW, written back into the configuration). The
+//! configuration's sizing, the reports and the rolling forecast of a predictive controller stay Python's.
 
 pub mod caching;
 pub mod calculation;

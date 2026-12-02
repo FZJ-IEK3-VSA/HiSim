@@ -1,6 +1,8 @@
 //! Unit tests of what the component harness cannot name: the bundled database of each enum member, the framing of a
 //! content hash, the DTO's key material and its payload, the name and validation of a cache entry, every refusal with
-//! Python's exception class, and the step's arithmetic on unusual ratios.
+//! Python's exception class, the step's arithmetic on unusual ratios, and the post-processing's properties: no KPI
+//! entries, a day's constant production, which result column and name its opex reads, and its capex from the shared
+//! device-cost helper.
 //!
 //! Every hand-over is built from `/task/handover_example.json`'s shape (copied to `tests/handover_example.json`): a
 //! realized configuration, the run's simulation parameters with its cache and inputs directories, its ports, and the
@@ -9,11 +11,20 @@
 //! a test that needs one derives it from the DTO it is testing. Tests that need the build's producer manifest skip
 //! when the module was built without one.
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use hisim_component::loadtypes::InstallationLocation;
-use hisim_component::{Component, Handover, Outputs, Refusal, StateValue, Step, WireEnum};
+use hisim_component::loadtypes::{ComponentType, InstallationLocation, LoadTypes, Units};
+use hisim_component::numbers::{py_round, py_sum};
+use hisim_component::{
+    Component, Fields, Handover, Outputs, Refusal, SimulationParameters, StateValue, Step, WireEnum,
+};
+use hisim_postprocessing::cost_and_emission_computation::capex_computation::SECONDS_PER_YEAR;
+use hisim_postprocessing::{
+    capital_cost_data, CapexComputationHelperFunctions, CapexCostDataClass, ComponentKpis, ComponentRun,
+    KpiTagEnumClass, OpexCostDataClass, OutputColumn, Results,
+};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -23,9 +34,11 @@ use crate::calculation::{
     DATABASE_FILE_KEYS, DATABASE_FILE_SUFFIX, DATA_PROCESSED_DIRECTORY, KEY_MATERIAL_FIELDS, PAYLOAD_FIELDS,
     PHOTOVOLTAIC_DIRECTORY,
 };
+use crate::ports::ELECTRICITY_ENERGY_OUTPUT;
 use crate::pv_system::{
-    build_calculation_inputs, preparation_key, released_heat_in_watt, PvSystemConfig, PvSystemTwin,
-    AC_POWER_RATIOS_KEY, DC_POWER_RATIOS_KEY, SOLAR_POWER_RATIOS_KEY, WEATHER_SERIES_ARTIFACT_KEY,
+    build_calculation_inputs, component_kpi_entries, cost_capex, cost_opex, preparation_key, released_heat_in_watt,
+    PvSystemConfig, PvSystemTwin, AC_POWER_RATIOS_KEY, DC_POWER_RATIOS_KEY, SECONDS_PER_HOUR, SOLAR_POWER_RATIOS_KEY,
+    WATT_HOUR_TO_KILOWATT_HOUR, WATT_TO_KILOWATT, WEATHER_SERIES_ARTIFACT_KEY,
 };
 
 /// Where the run's shipped module and inverter databases lie.
@@ -677,4 +690,289 @@ fn unusual_ratios_keep_ieee_bits() {
     assert_bits(&infinities, "HeatLossInWatt", f64::INFINITY);
     assert!(output(&infinities, "ModuleLossInWatt").is_nan(), "inf - inf");
     assert_bits(&infinities, "ElectricityEnergyOutput", f64::NEG_INFINITY);
+}
+
+/// The hours of the test day: its energy is a constant power times this many hours.
+const HOURS_PER_DAY: i64 = 24;
+/// A constant AC power of the test day, in W.
+const KPI_CONSTANT_POWER_IN_WATT: f64 = 1000.0;
+/// An investment whose daily share over its lifetime is one euro in a 365-day year.
+const KPI_INVESTMENT_IN_EURO: f64 = 3650.0;
+/// The test array's embodied CO2, in kg.
+const KPI_FOOTPRINT_IN_KG: f64 = 1000.0;
+/// The test array's lifetime, in years.
+const KPI_LIFETIME_IN_YEARS: f64 = 10.0;
+/// A maintenance rate whose daily share in a 365-day year is one euro.
+const KPI_MAINTENANCE_IN_EURO_PER_YEAR: f64 = 365.0;
+/// The test array's subsidy, as a percentage of its investment.
+const KPI_SUBSIDY_PERCENTAGE: f64 = 0.0;
+
+/// The five capex fields `CapexComputationHelperFunctions` reads, in Python's order, as one test array holds them.
+fn kpi_figures() -> [Option<f64>; 5] {
+    [
+        Some(KPI_INVESTMENT_IN_EURO),
+        Some(KPI_FOOTPRINT_IN_KG),
+        Some(KPI_LIFETIME_IN_YEARS),
+        Some(KPI_MAINTENANCE_IN_EURO_PER_YEAR),
+        Some(KPI_SUBSIDY_PERCENTAGE),
+    ]
+}
+
+/// A configuration whose identity's plain name, array power and five capex figures the test chooses.
+fn kpi_config(component_id_name: &str, power_in_watt: f64, figures: [Option<f64>; 5]) -> Fields {
+    let [investment, footprint, lifetime, maintenance, subsidy] = figures;
+    serde_json::from_value(json!({
+        "component_id": {"name": component_id_name, "building": null, "unit": null},
+        "power_in_watt": power_in_watt,
+        "investment_costs_in_euro": investment,
+        "device_co2_footprint_in_kg": footprint,
+        "lifetime_in_years": lifetime,
+        "maintenance_costs_in_euro_per_year": maintenance,
+        "subsidy_as_percentage_of_investment_costs": subsidy,
+    }))
+    .expect("a configuration")
+}
+
+/// One day of 900 s steps in Germany in 2021; the capex helper's duration follows the number of steps.
+fn kpi_parameters(timesteps: i64) -> SimulationParameters {
+    serde_json::from_value(json!({
+        "start_date": "2021-01-01T00:00:00", "end_date": "2021-01-02T00:00:00",
+        "seconds_per_timestep": SECONDS_PER_TIMESTEP, "year": 2021, "timesteps": timesteps,
+        "country": "DE", "weather_year": null, "part_load_above_seconds": 0.0,
+        "surplus_control": false, "multiple_buildings": false
+    }))
+    .expect("simulation parameters")
+}
+
+/// One result column, described as the oracle describes `all_outputs`.
+fn kpi_output(component_name: &str, field_name: &str, load_type: LoadTypes, unit: Units) -> OutputColumn {
+    OutputColumn {
+        component_name: component_name.into(),
+        field_name: field_name.into(),
+        load_type: load_type.name().into(),
+        unit: unit.name().into(),
+        postprocessing_flags: Vec::new(),
+    }
+}
+
+/// The one output `get_cost_opex` reads: `ElectricityEnergyOutput` of electricity, in Wh.
+fn correct_output(component_name: &str) -> OutputColumn {
+    kpi_output(component_name, ELECTRICITY_ENERGY_OUTPUT, LoadTypes::Electricity, Units::WattHour)
+}
+
+/// A result set of the given output columns and their values, in `all_outputs`' order.
+fn kpi_results(columns: Vec<(OutputColumn, Vec<f64>)>) -> Results {
+    let (outputs, values): (Vec<_>, Vec<_>) = columns.into_iter().unzip();
+    Results::new(outputs, values, SECONDS_PER_TIMESTEP).expect("a result set")
+}
+
+/// The number of 900 s steps in one day.
+fn day_timesteps() -> i64 {
+    HOURS_PER_DAY * SECONDS_PER_HOUR as i64 / SECONDS_PER_TIMESTEP
+}
+
+/// The `ElectricityEnergyOutput` of a constant AC power over a day: power times the step's fraction of an hour, in Wh.
+fn day_energy_column(power_in_watt: f64) -> Vec<f64> {
+    let timesteps = usize::try_from(day_timesteps()).expect("a whole number of steps per day");
+    vec![power_in_watt * SECONDS_PER_TIMESTEP as f64 / SECONDS_PER_HOUR; timesteps]
+}
+
+/// The negative production `get_cost_opex` reports for one run's results and one configured identity.
+fn kpi_consumption(
+    runtime_name: &str,
+    configured_name: &str,
+    results: &Results,
+    parameters: &SimulationParameters,
+) -> f64 {
+    let config = RefCell::new(kpi_config(configured_name, PEAK_POWER_IN_WATT, kpi_figures()));
+    let run = ComponentRun::new(runtime_name, &config, parameters, results);
+    cost_opex::<PvSystemTwin>(&run).expect("the opex").total_consumption_in_kwh
+}
+
+/// `PVSystem` reports no KPI entries of its own and does not declare `MODELS_NO_DEVICE`: it is a real device, whose
+/// three post-processing methods answer instead of taking the deviceless defaults.
+#[test]
+fn the_pv_system_reports_no_entries_and_is_a_device() {
+    const { assert!(!<PvSystemTwin as ComponentKpis>::MODELS_NO_DEVICE) };
+    let config = RefCell::new(kpi_config("PVSystem", PEAK_POWER_IN_WATT, kpi_figures()));
+    let parameters = kpi_parameters(day_timesteps());
+    let results = kpi_results(vec![(correct_output("PVSystem"), day_energy_column(KPI_CONSTANT_POWER_IN_WATT))]);
+    let run = ComponentRun::new("PVSystem", &config, &parameters, &results);
+    assert!(component_kpi_entries(&run).is_empty());
+}
+
+/// A component that declares `MODELS_NO_DEVICE` reports nothing and costs nothing, unlike the PV system.
+#[test]
+fn a_deviceless_component_costs_nothing() {
+    /// A component that models no device.
+    struct Deviceless;
+    impl ComponentKpis for Deviceless {
+        const MODELS_NO_DEVICE: bool = true;
+    }
+
+    let parameters = kpi_parameters(day_timesteps());
+    let results = kpi_results(Vec::new());
+    let config = RefCell::new(Fields::default());
+    let run = ComponentRun::new("Deviceless", &config, &parameters, &results);
+    assert!(Deviceless.get_component_kpi_entries(&run).expect("no entries").is_empty());
+    assert_eq!(
+        Deviceless.get_cost_opex(&run).expect("zero opex"),
+        OpexCostDataClass::get_default_opex_cost_data_class()
+    );
+    assert_eq!(
+        capital_cost_data::<Deviceless>(&mut Fields::default(), &parameters).expect("zero capex"),
+        CapexCostDataClass::get_default_capex_cost_data_class()
+    );
+}
+
+/// A constant 1 kW over a day produces 24 kWh, reported as a negative consumption; the maintenance is the configured
+/// yearly rate's share of the one-day run, rounded as the shared capex helper rounds it.
+#[test]
+fn a_constant_days_production_is_negative_and_maintenance_comes_from_capex() {
+    let column = day_energy_column(KPI_CONSTANT_POWER_IN_WATT);
+    assert_eq!(py_sum(&column), KPI_CONSTANT_POWER_IN_WATT * HOURS_PER_DAY as f64);
+    let results = kpi_results(vec![(correct_output("PVSystem"), column)]);
+    let parameters = kpi_parameters(day_timesteps());
+    let config = RefCell::new(kpi_config("PVSystem", PEAK_POWER_IN_WATT, kpi_figures()));
+    let run = ComponentRun::new("PVSystem", &config, &parameters, &results);
+    let opex = cost_opex::<PvSystemTwin>(&run).expect("the opex");
+
+    let energy_in_kwh = KPI_CONSTANT_POWER_IN_WATT * HOURS_PER_DAY as f64 * WATT_HOUR_TO_KILOWATT_HOUR;
+    assert_eq!(opex.total_consumption_in_kwh, -energy_in_kwh);
+    assert_eq!(opex.opex_energy_cost_in_euro, 0.0);
+    assert_eq!(opex.co2_footprint_in_kg, 0.0);
+    assert_eq!(opex.loadtype, LoadTypes::Electricity);
+    assert_eq!(opex.consumption_for_space_heating_in_kwh, 0.0);
+    assert_eq!(opex.consumption_for_domestic_hot_water_in_kwh, 0.0);
+    assert_eq!(opex.kpi_tag, Some(KpiTagEnumClass::RooftopPv));
+    let fraction_of_year = parameters.duration_in_seconds() / SECONDS_PER_YEAR;
+    assert_eq!(opex.opex_maintenance_cost_in_euro, py_round(KPI_MAINTENANCE_IN_EURO_PER_YEAR * fraction_of_year, 2));
+}
+
+/// Production exists only when the component has the electricity-energy output it reads, and Python compares an
+/// output's owner with `config.component_id.name` rather than the runtime name (`component_id.key`).
+#[test]
+fn only_the_configured_components_energy_output_counts_as_production() {
+    let parameters = kpi_parameters(day_timesteps());
+    let day = day_energy_column(KPI_CONSTANT_POWER_IN_WATT);
+    let wrong_outputs = vec![
+        (kpi_output("Other", ELECTRICITY_ENERGY_OUTPUT, LoadTypes::Electricity, Units::WattHour), day.clone()),
+        (kpi_output("PVSystem", "ElectricityOutput", LoadTypes::Electricity, Units::WattHour), day.clone()),
+        (kpi_output("PVSystem", ELECTRICITY_ENERGY_OUTPUT, LoadTypes::Heating, Units::WattHour), day.clone()),
+        (kpi_output("PVSystem", ELECTRICITY_ENERGY_OUTPUT, LoadTypes::Electricity, Units::Watt), day.clone()),
+    ];
+    let results = kpi_results(wrong_outputs);
+    assert_eq!(kpi_consumption("PVSystem", "PVSystem", &results, &parameters), 0.0);
+
+    let results = kpi_results(vec![(correct_output("PVSystem"), day.clone())]);
+    let energy_in_kwh = KPI_CONSTANT_POWER_IN_WATT * HOURS_PER_DAY as f64 * WATT_HOUR_TO_KILOWATT_HOUR;
+    // The runtime name may be an assembly address while the configured identity's name stays plain.
+    assert_eq!(kpi_consumption("BUI1_pv-east-PVSystem", "PVSystem", &results, &parameters), -energy_in_kwh);
+    // The reverse: an output of the runtime name is not the configured identity's output.
+    assert_eq!(kpi_consumption("PVSystem", "Other", &results, &parameters), 0.0);
+
+    // Python's loop over all outputs keeps the last matching column's builtin sum.
+    let doubled: Vec<f64> = day.iter().map(|energy| energy * 2.0).collect();
+    let results = kpi_results(vec![(correct_output("PVSystem"), day), (correct_output("PVSystem"), doubled)]);
+    assert_eq!(kpi_consumption("PVSystem", "PVSystem", &results, &parameters), -(2.0 * energy_in_kwh));
+}
+
+/// Python writes the builtin `sum(...)`, whose NaN propagates; a `Series.sum()` or a `nansum` would skip it.
+#[test]
+fn a_nan_in_the_energy_column_is_not_skipped() {
+    let mut column = day_energy_column(KPI_CONSTANT_POWER_IN_WATT);
+    column[0] = f64::NAN;
+    assert!(py_sum(&column).is_nan());
+    let results = kpi_results(vec![(correct_output("PVSystem"), column)]);
+    let parameters = kpi_parameters(day_timesteps());
+    assert!(kpi_consumption("PVSystem", "PVSystem", &results, &parameters).is_nan());
+}
+
+/// With no capex figures of its own, a PV array is costed per kW of installed power by the shared device-cost helper,
+/// under the generated rooftop-PV tag; its five rounded figures are written back into the configuration.
+#[test]
+fn capex_is_costed_per_kilowatt_and_written_back_into_the_configuration() {
+    let parameters = kpi_parameters(day_timesteps());
+    let mut unset = kpi_config("PVSystem", PEAK_POWER_IN_WATT, [None; 5]);
+    let expected = CapexComputationHelperFunctions::compute_capex_costs_and_emissions(
+        &parameters,
+        ComponentType::Pv,
+        Units::Kilowatt,
+        PEAK_POWER_IN_WATT * WATT_TO_KILOWATT,
+        &unset,
+        Some(KpiTagEnumClass::RooftopPv),
+    )
+    .expect("the table's capex");
+    let capex = cost_capex(&mut unset, &parameters).expect("the PV capex");
+    assert_eq!(capex, expected);
+    assert_eq!(capex.kpi_tag, Some(KpiTagEnumClass::RooftopPv));
+    let written = [
+        ("investment_costs_in_euro", capex.capex_investment_cost_in_euro),
+        ("device_co2_footprint_in_kg", capex.device_co2_footprint_in_kg),
+        ("lifetime_in_years", capex.lifetime_in_years),
+        ("maintenance_costs_in_euro_per_year", capex.maintenance_costs_in_euro_per_year),
+        ("subsidy_as_percentage_of_investment_costs", capex.subsidy_as_percentage_of_investment_costs),
+    ];
+    for (field, figure) in written {
+        assert_eq!(unset.f64(field).expect("a written capex figure"), figure, "{field}");
+    }
+}
+
+/// A configuration with its own figures prorates the two one-time figures over its lifetime and the simulated
+/// fraction of a year; the yearly maintenance uses that fraction alone. A second call reads the written figures.
+#[test]
+fn configured_capex_figures_prorate_over_the_simulated_period() {
+    let parameters = kpi_parameters(day_timesteps());
+    let mut config = kpi_config("PVSystem", PEAK_POWER_IN_WATT, kpi_figures());
+    let capex = cost_capex(&mut config, &parameters).expect("the configured capex");
+    let fraction_of_year = parameters.duration_in_seconds() / SECONDS_PER_YEAR;
+    assert_eq!(capex.capex_investment_cost_in_euro, KPI_INVESTMENT_IN_EURO);
+    assert_eq!(capex.device_co2_footprint_in_kg, KPI_FOOTPRINT_IN_KG);
+    assert_eq!(capex.lifetime_in_years, KPI_LIFETIME_IN_YEARS);
+    assert_eq!(
+        capex.capex_investment_cost_for_simulated_period_in_euro,
+        py_round((KPI_INVESTMENT_IN_EURO / KPI_LIFETIME_IN_YEARS) * fraction_of_year, 2)
+    );
+    assert_eq!(
+        capex.device_co2_footprint_for_simulated_period_in_kg,
+        py_round((KPI_FOOTPRINT_IN_KG / KPI_LIFETIME_IN_YEARS) * fraction_of_year, 2)
+    );
+    assert_eq!(capex.maintenance_costs_in_euro_per_year, KPI_MAINTENANCE_IN_EURO_PER_YEAR);
+    assert_eq!(
+        capex.maintenance_cost_per_simulated_period_in_euro,
+        py_round(KPI_MAINTENANCE_IN_EURO_PER_YEAR * fraction_of_year, 2)
+    );
+    assert_eq!(capex.subsidy_as_percentage_of_investment_costs, KPI_SUBSIDY_PERCENTAGE);
+    assert_eq!(capex.kpi_tag, Some(KpiTagEnumClass::RooftopPv));
+    assert_eq!(cost_capex(&mut config, &parameters).expect("a second capex"), capex);
+}
+
+/// A missing identity, a mixed set of capex figures and an unresolved array size refuse with Python's classes.
+#[test]
+fn kpi_refusals_use_pythons_exception_classes() {
+    let parameters = kpi_parameters(day_timesteps());
+    let results = kpi_results(vec![(correct_output("PVSystem"), day_energy_column(KPI_CONSTANT_POWER_IN_WATT))]);
+    let without_identity: Fields = serde_json::from_value(json!({
+        "power_in_watt": PEAK_POWER_IN_WATT,
+        "investment_costs_in_euro": null, "device_co2_footprint_in_kg": null,
+        "lifetime_in_years": null, "maintenance_costs_in_euro_per_year": null,
+        "subsidy_as_percentage_of_investment_costs": null
+    }))
+    .expect("a configuration without an identity");
+    let config = RefCell::new(without_identity);
+    let run = ComponentRun::new("PVSystem", &config, &parameters, &results);
+    assert_eq!(cost_opex::<PvSystemTwin>(&run).expect_err("no identity").class_name, "AttributeError");
+
+    let mut nameless = kpi_config("PVSystem", PEAK_POWER_IN_WATT, kpi_figures());
+    nameless.set("component_id", json!({}));
+    let config = RefCell::new(nameless);
+    let run = ComponentRun::new("PVSystem", &config, &parameters, &results);
+    assert_eq!(cost_opex::<PvSystemTwin>(&run).expect_err("no identity name").class_name, "AttributeError");
+
+    let mut mixed = kpi_config("PVSystem", PEAK_POWER_IN_WATT, [Some(KPI_INVESTMENT_IN_EURO), None, None, None, None]);
+    assert_eq!(cost_capex(&mut mixed, &parameters).expect_err("mixed capex fields").class_name, "ValueError");
+
+    let mut unresolved = kpi_config("PVSystem", PEAK_POWER_IN_WATT, [None; 5]);
+    unresolved.set("power_in_watt", json!("AUTO"));
+    assert_eq!(cost_capex(&mut unresolved, &parameters).expect_err("an AUTO size").class_name, "ConfigSizingError");
 }

@@ -13,7 +13,7 @@
 //!
 //! - [`loadprofilegenerator_utsp_connector`][]: `hisim/components/loadprofilegenerator_utsp_connector.py`,
 //!   the configuration, `build`, the profile sources, the legacy key, `i_simulate`, the warm-water branch,
-//!   `i_save_state` and `i_restore_state`;
+//!   `i_save_state` and `i_restore_state`, and the class's KPI entries, opex and capex as `ComponentKpis`;
 //! - [`configuration`][]: `hisim/components/configuration.py`, the warm-water temperatures and the water's
 //!   heat capacity;
 //! - [`base`][]: `hisim/config/base.py`'s `cache_key_view` and `dataclasses_json`'s `to_json` spelling;

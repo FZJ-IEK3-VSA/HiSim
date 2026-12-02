@@ -11,6 +11,7 @@ name = "hisim_utsp_connector"
 [dependencies]
 hisim-component = { path = "../../component" }
 hisim-postprocessing = { path = "../../postprocessing" }
+hisim-configuration = { path = "../configuration" }
 hisim-cache = { path = "../../caching" }
 # The realized configuration is decoded from the hand-over's JSON object into its typed fields.
 serde = { version = "1.0", features = ["derive"] }

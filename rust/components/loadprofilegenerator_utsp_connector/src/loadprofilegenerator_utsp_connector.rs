@@ -13,14 +13,23 @@
 //! warm-water branch when `WarmWaterMassInput` is wired. Every arithmetic expression keeps Python's
 //! order of operations, including the multiply-then-divide of the energy and the division of that branch.
 //! `i_save_state` and `i_restore_state` are empty, and `force_convergence` is not read.
+//!
+//! The class's post-processing half is here too: its three residents' KPI entries, its electricity opex and its
+//! free-of-cost capex, as `hisim_postprocessing::ComponentKpis` (bead 4fhq.37).
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
 use hisim_cache::{LpgResultFiles, MinuteProfile, OccupancySeries, Run};
-use hisim_component::numbers::py_float_repr;
+use hisim_component::loadtypes::{LoadTypes, Units};
+use hisim_component::numbers::{py_float_repr, py_round, py_sum};
 use hisim_component::{
     Component, Declaration, Fields, Handover, Outputs, Refusal, SimulationParameters, StateValue, Step,
+};
+use hisim_configuration::EmissionFactorsAndCostsForFuelsConfig;
+use hisim_postprocessing::{
+    CapexCostDataClass, ComponentKpis, ComponentRun, KpiEntry, KpiHelperClass, KpiTagEnumClass, KpiValue,
+    OpexCostDataClass,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -28,7 +37,7 @@ use serde_json::{Map, Value};
 use crate::base;
 use crate::client::CacheEntry;
 use crate::configuration::WarmWaterConfig;
-use crate::ports::{UtspConnectorInputs, UtspConnectorOutputs};
+use crate::ports::{UtspConnectorInputs, UtspConnectorOutputs, ELECTRICAL_POWER_CONSUMPTION, WATER_CONSUMPTION};
 use crate::utils;
 
 hisim_component::python_enum! {
@@ -700,9 +709,147 @@ pub struct UtspConnectorTwin {
     outputs: UtspConnectorOutputs,
 }
 
-/// The post-processing methods, `Component`'s refusing defaults until the twin ports its class's own (bead
-/// 4fhq.37.3).
-impl hisim_postprocessing::ComponentKpis for UtspConnectorTwin {}
+/// `HouseholdWarmWaterDemandConfig.temperature_difference_hot`, in K: the tap's approach difference.
+///
+/// The shared configuration crate holds the fuel and device cost tables, and this crate's [`WarmWaterConfig`] holds
+/// the four constants the step reads; neither holds this one, which only the warm-water KPI reads. It is stated
+/// here, beside the function that uses it, and pinned against Python's class by a unit test.
+const TEMPERATURE_DIFFERENCE_HOT_IN_KELVIN: f64 = 5.0;
+
+/// The density of water at 40 °C, in kg/l, as `get_component_kpi_entries` states it.
+const DENSITY_WATER_AT_40_DEGREE_CELSIUS_IN_KG_PER_LITER: f64 = 0.992;
+
+/// `get_component_kpi_entries`' warm-water energy, in kWh, from the volume drawn in l.
+///
+/// Python's `PhysicsConfig.get_properties_for_energy_carrier(LoadTypes.WATER)` divides water's specific heat
+/// (4180 J/(kg·K), the step's [`WATER_HEAT_CAPACITY_OF_DEMAND_IN_JOULE_PER_KILOGRAM_PER_KELVIN`]) by 3600 to get
+/// Wh/(kg·K). The water goes from `freshwater_temperature` to `ww_temperature_demand` less
+/// `temperature_difference_hot`; every multiplication stays in Python's left-to-right order.
+#[must_use]
+fn warm_water_energy_in_kilowatt_hour(water_consumption_in_liter: f64) -> f64 {
+    let warm_water = WarmWaterConfig::constants();
+    let drain_water_temperature = warm_water.freshwater_temperature_in_celsius;
+    let warm_water_temperature = warm_water.ww_temperature_demand_in_celsius - TEMPERATURE_DIFFERENCE_HOT_IN_KELVIN;
+    let specific_heat_capacity_in_watthour_per_kilogram_per_celsius =
+        WATER_HEAT_CAPACITY_OF_DEMAND_IN_JOULE_PER_KILOGRAM_PER_KELVIN / SECONDS_PER_HOUR;
+    1e-3 * specific_heat_capacity_in_watthour_per_kilogram_per_celsius
+        * water_consumption_in_liter
+        * DENSITY_WATER_AT_40_DEGREE_CELSIUS_IN_KG_PER_LITER
+        * (warm_water_temperature - drain_water_temperature)
+}
+
+/// `self.config.component_id.name`, the name `get_cost_opex`'s loop compares an output's owner to. Python reads
+/// the configuration's identity here rather than `self.component_name` (the identity's `key`).
+///
+/// # Errors
+/// Python's `AttributeError` for a configuration without a string `component_id.name`.
+fn configured_component_name(run: &ComponentRun<'_>) -> Result<String, Refusal> {
+    let identity = run.config().fields("component_id").map_err(|error| {
+        Refusal::new("AttributeError", format!("The occupancy's configuration has no component_id: {error}."))
+    })?;
+    identity.str("name").map(str::to_owned).map_err(|error| {
+        Refusal::new("AttributeError", format!("The occupancy's configuration has no component_id.name: {error}."))
+    })
+}
+
+/// `UtspLpgConnector`'s three post-processing methods.
+///
+/// The Python class declares `cost_relevance = FREE_OF_COST` but not `MODELS_NO_DEVICE`, so the trait's flag stays
+/// `false` and all three methods answer. Its static `get_cost_capex` returns the shared default capex data class
+/// without calling `CapexComputationHelperFunctions` and without writing anything back into the configuration.
+impl ComponentKpis for UtspConnectorTwin {
+    /// `get_component_kpi_entries`: the residents' electricity, warm water and warm-water energy, in that order.
+    ///
+    /// The loop over `all_outputs` reads this component's columns. Electricity integrates the watt series with
+    /// `KpiHelperClass.compute_total_energy_from_power_timeseries` (`Series.sum()`, which skips NaN); the water
+    /// volume is Python's builtin `sum` of the litre column, rounded to one decimal. An output the component does
+    /// not have leaves its entry's value `None`, as Python's optional local does.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal only if the run's outputs cannot be read; the loop itself computes no refusal.
+    fn get_component_kpi_entries(&self, run: &ComponentRun<'_>) -> Result<Vec<KpiEntry>, Refusal> {
+        let time_resolution_in_seconds = run.simulation_parameters().seconds_per_timestep as f64;
+        let mut electricity_consumption_in_kilowatt_hour: Option<f64> = None;
+        let mut water_consumption_in_liter: Option<f64> = None;
+        let mut water_consumption_in_kilowatt_hour: Option<f64> = None;
+        for (output, column) in run.own_outputs() {
+            if output.field_name == ELECTRICAL_POWER_CONSUMPTION && output.unit == Units::Watt.name() {
+                electricity_consumption_in_kilowatt_hour = Some(
+                    KpiHelperClass::compute_total_energy_from_power_timeseries(column, time_resolution_in_seconds),
+                );
+            }
+            if output.field_name == WATER_CONSUMPTION && output.unit == Units::Liter.name() {
+                let liters = py_round(py_sum(column), 1);
+                water_consumption_in_liter = Some(liters);
+                // Python's `if occupancy_total_water_consumption_in_liter is not None` inside this very branch.
+                water_consumption_in_kilowatt_hour = Some(warm_water_energy_in_kilowatt_hour(liters));
+            }
+        }
+        let description = run.component_name();
+        Ok(vec![
+            KpiEntry::new(
+                "Residents' total electricity consumption",
+                "kWh",
+                electricity_consumption_in_kilowatt_hour.map(KpiValue::Number),
+                KpiTagEnumClass::Residents,
+                description,
+            ),
+            KpiEntry::new(
+                "Residents' total warm water consumption",
+                "l",
+                water_consumption_in_liter.map(KpiValue::Number),
+                KpiTagEnumClass::Residents,
+                description,
+            ),
+            KpiEntry::new(
+                "Residents' total warm water energy consumption",
+                "kWh",
+                water_consumption_in_kilowatt_hour.map(KpiValue::Number),
+                KpiTagEnumClass::Residents,
+                description,
+            ),
+        ])
+    }
+
+    /// `get_cost_opex`: the electricity the residents bought, its cost and its CO2, with no maintenance.
+    ///
+    /// Python's loop looks for the electricity power output of `self.config.component_id.name` and integrates it
+    /// with the same `KpiHelperClass` helper as the electricity KPI. The price and the footprint come from the
+    /// shared fuel table of the run's year and country.
+    ///
+    /// # Errors
+    /// `KeyError` from the shared fuel table for a country or year it does not hold, and the `AttributeError`
+    /// of [`configured_component_name`].
+    fn get_cost_opex(&self, run: &ComponentRun<'_>) -> Result<OpexCostDataClass, Refusal> {
+        let component_id_name = configured_component_name(run)?;
+        let time_resolution_in_seconds = run.simulation_parameters().seconds_per_timestep as f64;
+        let mut consumption_in_kwh = 0.0;
+        for (output, column) in run.results().of_component(&component_id_name) {
+            if output.is(LoadTypes::Electricity, Units::Watt) && output.field_name == ELECTRICAL_POWER_CONSUMPTION {
+                consumption_in_kwh =
+                    KpiHelperClass::compute_total_energy_from_power_timeseries(column, time_resolution_in_seconds);
+            }
+        }
+        let parameters = run.simulation_parameters();
+        let factors = EmissionFactorsAndCostsForFuelsConfig::get_values_for_year(parameters.year, &parameters.country)?;
+        Ok(OpexCostDataClass {
+            opex_energy_cost_in_euro: consumption_in_kwh * factors.electricity_costs_in_euro_per_kwh,
+            opex_maintenance_cost_in_euro: 0.0,
+            co2_footprint_in_kg: consumption_in_kwh * factors.electricity_footprint_in_kg_per_kwh,
+            total_consumption_in_kwh: consumption_in_kwh,
+            loadtype: LoadTypes::Electricity,
+            consumption_for_space_heating_in_kwh: 0.0,
+            consumption_for_domestic_hot_water_in_kwh: 0.0,
+            kpi_tag: Some(KpiTagEnumClass::Residents),
+        })
+    }
+
+    /// `get_cost_capex`: the default zero cost data class, as the Python static method returns. Python does not
+    /// overwrite the configuration here, so neither does this method.
+    fn get_cost_capex(_config: &mut Fields, _parameters: &SimulationParameters) -> Result<CapexCostDataClass, Refusal> {
+        Ok(CapexCostDataClass::get_default_capex_cost_data_class())
+    }
+}
 
 impl Component for UtspConnectorTwin {
     fn from_handover(handover: &Handover) -> Result<Self, Refusal> {
@@ -838,4 +985,210 @@ fn series_at_timestep(series: &[f64], key: &str, timestep: i64) -> Result<f64, R
         ));
     }
     Ok(series[index as usize])
+}
+
+#[cfg(test)]
+mod kpi_tests {
+    use std::cell::RefCell;
+
+    use hisim_component::{Fields, Handover, SimulationParameters};
+    use hisim_postprocessing::{
+        CapexCostDataClass, ComponentKpis, ComponentRun, KpiTagEnumClass, KpiValue, OutputColumn, Results,
+    };
+    use serde_json::json;
+
+    use super::*;
+
+    /// The run's component name, which is also the configuration's `component_id.name` in these tests.
+    const NAME: &str = "UTSPConnector";
+    /// A day of 900 s steps.
+    const STEPS: usize = 96;
+    const SECONDS_PER_TIMESTEP: i64 = 900;
+
+    /// One column of `all_outputs`, with the member names the oracle writes.
+    fn output(component_name: &str, field_name: &str, load_type: LoadTypes, unit: Units) -> OutputColumn {
+        OutputColumn {
+            component_name: component_name.into(),
+            field_name: field_name.into(),
+            load_type: load_type.name().into(),
+            unit: unit.name().into(),
+            postprocessing_flags: Vec::new(),
+        }
+    }
+
+    /// One day in `country` at 900 s steps.
+    fn parameters(country: &str) -> SimulationParameters {
+        serde_json::from_value(json!({
+            "start_date": "2021-01-01T00:00:00", "end_date": "2021-01-02T00:00:00",
+            "seconds_per_timestep": SECONDS_PER_TIMESTEP, "year": 2021, "timesteps": STEPS,
+            "country": country, "weather_year": null, "part_load_above_seconds": 0.0,
+            "surplus_control": false, "multiple_buildings": false
+        }))
+        .expect("the parameters are readable")
+    }
+
+    /// A realized configuration whose identity carries `name`.
+    fn config(name: &str) -> RefCell<Fields> {
+        RefCell::new(serde_json::from_value(json!({"component_id": {"name": name}})).expect("a configuration"))
+    }
+
+    /// The finished run a post-processing method reads.
+    fn run<'a>(
+        config: &'a RefCell<Fields>,
+        parameters: &'a SimulationParameters,
+        results: &'a Results,
+    ) -> ComponentRun<'a> {
+        ComponentRun::new(NAME, config, parameters, results)
+    }
+
+    /// The twin with no series: none of the three post-processing methods reads a step value from `self`.
+    fn twin() -> UtspConnectorTwin {
+        let handover = Handover::parse(include_str!("../tests/handover_example.json")).expect("a readable hand-over");
+        UtspConnectorTwin {
+            number_of_residents: Vec::new(),
+            heating_by_residents: Vec::new(),
+            heating_by_devices: Vec::new(),
+            electricity_consumption: Vec::new(),
+            water_consumption: Vec::new(),
+            warm_water_config: WarmWaterConfig::constants(),
+            warm_water_defaults: WarmWaterDefaults::constants(),
+            seconds_per_timestep: SECONDS_PER_TIMESTEP as f64,
+            inputs: UtspConnectorInputs::bind(&handover).expect("the example binds its inputs"),
+            outputs: UtspConnectorOutputs::bind(&handover).expect("the example binds its outputs"),
+        }
+    }
+
+    /// A results frame of `columns` under `outputs`.
+    fn results(outputs: Vec<OutputColumn>, columns: Vec<Vec<f64>>) -> Results {
+        Results::new(outputs, columns, SECONDS_PER_TIMESTEP).expect("one column per output")
+    }
+
+    /// The three entries always exist, carry the residents' tag and this component's name, but have a value only
+    /// where the component has the field and unit each one reads; another component's column or the same field in
+    /// another unit gives no value.
+    #[test]
+    fn an_entry_has_a_value_only_where_the_component_has_the_output_it_reads() {
+        let (config, parameters, twin) = (config(NAME), parameters("DE"), twin());
+        let expected_names = [
+            "Residents' total electricity consumption",
+            "Residents' total warm water consumption",
+            "Residents' total warm water energy consumption",
+        ];
+        let expected_units = ["kWh", "l", "kWh"];
+
+        let other_component = results(
+            vec![output("Weather", ELECTRICAL_POWER_CONSUMPTION, LoadTypes::Electricity, Units::Watt)],
+            vec![vec![1000.0; STEPS]],
+        );
+        let entries = twin.get_component_kpi_entries(&run(&config, &parameters, &other_component)).unwrap();
+        assert_eq!(entries.len(), 3);
+        for (index, entry) in entries.iter().enumerate() {
+            assert_eq!(entry.name, expected_names[index]);
+            assert_eq!(entry.unit, expected_units[index]);
+            assert_eq!(entry.value, None);
+            assert_eq!(entry.tag, Some(KpiTagEnumClass::Residents));
+            assert_eq!(entry.description.as_deref(), Some(NAME));
+        }
+
+        let electricity_only = results(
+            vec![
+                output(NAME, ELECTRICAL_POWER_CONSUMPTION, LoadTypes::Electricity, Units::Watt),
+                output(NAME, ELECTRICAL_POWER_CONSUMPTION, LoadTypes::Electricity, Units::WattHour),
+                output(NAME, WATER_CONSUMPTION, LoadTypes::WarmWater, Units::KgPerSec),
+            ],
+            vec![vec![1000.0; STEPS], vec![0.0; STEPS], vec![0.0; STEPS]],
+        );
+        let entries = twin.get_component_kpi_entries(&run(&config, &parameters, &electricity_only)).unwrap();
+        assert!(matches!(entries[0].value, Some(KpiValue::Number(value)) if value > 0.0));
+        assert_eq!(entries[1].value, None);
+        assert_eq!(entries[2].value, None);
+
+        let water_only =
+            results(vec![output(NAME, WATER_CONSUMPTION, LoadTypes::WarmWater, Units::Liter)], vec![vec![10.0; STEPS]]);
+        let entries = twin.get_component_kpi_entries(&run(&config, &parameters, &water_only)).unwrap();
+        assert_eq!(entries[0].value, None);
+        assert_eq!(entries[1].value, Some(KpiValue::Number(10.0 * STEPS as f64)));
+        assert!(matches!(entries[2].value, Some(KpiValue::Number(value)) if value > 0.0));
+    }
+
+    /// A constant 1 kW over a day of 96 quarter-hours is 24 kWh, in the electricity entry and in the opex; the
+    /// opex prices that energy with the shared table of the run's year and country and reports no maintenance.
+    #[test]
+    fn a_constant_power_over_a_day_is_the_power_times_24_h() {
+        let (config, parameters, twin) = (config(NAME), parameters("DE"), twin());
+        let day = results(
+            vec![output(NAME, ELECTRICAL_POWER_CONSUMPTION, LoadTypes::Electricity, Units::Watt)],
+            vec![vec![1000.0; STEPS]],
+        );
+        let entries = twin.get_component_kpi_entries(&run(&config, &parameters, &day)).unwrap();
+        assert_eq!(entries[0].value, Some(KpiValue::Number(24.0)));
+
+        let opex = twin.get_cost_opex(&run(&config, &parameters, &day)).unwrap();
+        assert_eq!(opex.total_consumption_in_kwh, 24.0);
+        let factors = EmissionFactorsAndCostsForFuelsConfig::get_values_for_year(2021, "DE").unwrap();
+        assert_eq!(opex.opex_energy_cost_in_euro, 24.0 * factors.electricity_costs_in_euro_per_kwh);
+        assert_eq!(opex.co2_footprint_in_kg, 24.0 * factors.electricity_footprint_in_kg_per_kwh);
+        assert_eq!(opex.opex_maintenance_cost_in_euro, 0.0);
+        assert_eq!(opex.consumption_for_space_heating_in_kwh, 0.0);
+        assert_eq!(opex.consumption_for_domestic_hot_water_in_kwh, 0.0);
+        assert_eq!(opex.loadtype, LoadTypes::Electricity);
+        assert_eq!(opex.kpi_tag, Some(KpiTagEnumClass::Residents));
+    }
+
+    /// The warm-water energy is proportional to the volume drawn, and the volume behind the entries is the builtin
+    /// sum of the draws rounded to one decimal.
+    #[test]
+    fn warm_water_energy_is_its_volume_times_its_heat_capacity_density_and_lift() {
+        // No water takes no energy, and the energy grows in proportion to the volume drawn.
+        assert_eq!(warm_water_energy_in_kilowatt_hour(0.0), 0.0);
+        let energy_of_200_liters = warm_water_energy_in_kilowatt_hour(200.0);
+        assert!(energy_of_200_liters > 0.0, "warm water is heated above the fresh water it is drawn from");
+        assert_eq!(warm_water_energy_in_kilowatt_hour(400.0), 2.0 * energy_of_200_liters);
+
+        let (config, parameters, twin) = (config(NAME), parameters("DE"), twin());
+        let draws = vec![1.234; STEPS];
+        let frame =
+            results(vec![output(NAME, WATER_CONSUMPTION, LoadTypes::WarmWater, Units::Liter)], vec![draws.clone()]);
+        let entries = twin.get_component_kpi_entries(&run(&config, &parameters, &frame)).unwrap();
+        let liters = py_round(py_sum(&draws), 1);
+        assert_eq!(entries[1].value, Some(KpiValue::Number(liters)));
+        assert_ne!(liters, py_sum(&draws), "the volume is rounded to one decimal");
+        assert_eq!(entries[2].value, Some(KpiValue::Number(warm_water_energy_in_kilowatt_hour(liters))));
+    }
+
+    /// The occupancy buys no device: its capex is the shared zero cost data class, its configuration is left as
+    /// Python leaves it, and it does not declare `MODELS_NO_DEVICE` (its three methods answer for themselves).
+    #[test]
+    fn a_free_of_cost_occupancy_costs_nothing_and_overwrites_nothing() {
+        let models_no_device: bool = <UtspConnectorTwin as ComponentKpis>::MODELS_NO_DEVICE;
+        assert!(!models_no_device);
+        let mut config = config(NAME).into_inner();
+        let before = config.clone();
+        let parameters = parameters("DE");
+        let capex = UtspConnectorTwin::get_cost_capex(&mut config, &parameters).unwrap();
+        assert_eq!(capex, CapexCostDataClass::get_default_capex_cost_data_class());
+        assert_eq!(capex.maintenance_cost_per_simulated_period_in_euro, 0.0);
+        assert_eq!(config.entries().collect::<Vec<_>>(), before.entries().collect::<Vec<_>>());
+    }
+
+    /// Python's opex loop compares an output's owner with `config.component_id.name`, not with the runtime name
+    /// its KPI loop uses, and the fuel table refuses an unknown country with `KeyError`.
+    #[test]
+    fn opex_reads_the_configured_identity_and_refuses_an_unknown_country() {
+        let (german_parameters, twin) = (parameters("DE"), twin());
+        let day = results(
+            vec![output(NAME, ELECTRICAL_POWER_CONSUMPTION, LoadTypes::Electricity, Units::Watt)],
+            vec![vec![1000.0; STEPS]],
+        );
+        let entries = twin.get_component_kpi_entries(&run(&config("AnotherName"), &german_parameters, &day)).unwrap();
+        assert_eq!(entries[0].value, Some(KpiValue::Number(24.0)), "the KPI loop reads the runtime name");
+        let opex = twin.get_cost_opex(&run(&config("AnotherName"), &german_parameters, &day)).unwrap();
+        assert_eq!(opex.total_consumption_in_kwh, 0.0, "the opex loop reads component_id.name");
+
+        let refusal = twin.get_cost_opex(&run(&config(NAME), &parameters("NO_SUCH_COUNTRY"), &day)).unwrap_err();
+        assert_eq!(refusal.class_name, "KeyError");
+        let malformed = RefCell::new(Fields::default());
+        let refusal = twin.get_cost_opex(&run(&malformed, &german_parameters, &day)).unwrap_err();
+        assert_eq!(refusal.class_name, "AttributeError");
+    }
 }

@@ -16,6 +16,8 @@
 //!   `PositionHotWaterStorageInSystemSetup` enum and `StartOfStepNodeStep`;
 //! - [`declaration`]: `SimpleHotWaterStorage.__init__` and the parts of `SimpleWaterStorage` it calls, stated from
 //!   the realized configuration and the run's simulation parameters alone;
+//! - [`kpis`]: `simple_water_storage.py`'s post-processing half, the standby heat loss KPI, the maintenance opex and
+//!   the per-litre capex, with the two base-class functions the KPI method calls;
 //! - [`ports`]: the component's inputs and outputs, bound once from the hand-over, whose Python field names are also
 //!   the constants the declaration names;
 //! - `hisim/loadtypes.py`: the shared `hisim_component::loadtypes` mirror, generated from the Python, names
@@ -32,6 +34,7 @@
 //! `position_hot_water_storage_in_system` decides whether the four generator inputs exist.
 
 pub mod declaration;
+pub mod kpis;
 pub mod ports;
 pub mod simple_water_storage;
 

@@ -27,6 +27,7 @@ use hisim_component::{
     StateValue, Step,
 };
 use hisim_hydronics::engine as hydronics;
+use hisim_postprocessing::{CapexCostDataClass, ComponentKpis, ComponentRun, KpiEntry, OpexCostDataClass};
 
 use crate::ports::{EndOfStepWithoutCircuitOutputs, GeneratorInputs, StorageInputs, StorageOutputs};
 use crate::NUMBER_OF_CIRCUITS;
@@ -635,9 +636,35 @@ pub struct HotWaterStorageTwin {
     end_of_step_without_circuit_outputs: EndOfStepWithoutCircuitOutputs,
 }
 
-/// The post-processing methods, `Component`'s refusing defaults until the twin ports its class's own (bead
-/// 4fhq.37.3).
-impl hisim_postprocessing::ComponentKpis for HotWaterStorageTwin {}
+/// `SimpleHotWaterStorage`'s post-processing methods (bead 4fhq.37.3). The Python class does not declare
+/// `MODELS_NO_DEVICE`, so the buffer reports its entries and costs rather than taking the deviceless defaults;
+/// [`crate::kpis`] holds the port of each method and of the two base-class functions its KPI method calls.
+impl ComponentKpis for HotWaterStorageTwin {
+    /// `get_component_kpi_entries`: the standby heat loss entry, if both released-heat outputs are in the results.
+    ///
+    /// # Errors
+    /// None: the KPI method only reads the run's own result columns, and a missing column reports no entry.
+    fn get_component_kpi_entries(&self, run: &ComponentRun<'_>) -> Result<Vec<KpiEntry>, Refusal> {
+        crate::kpis::component_kpi_entries(run)
+    }
+
+    /// `get_cost_opex`: zero energy costs and the capital costs' maintenance over the simulated period.
+    ///
+    /// # Errors
+    /// The refusal of the capital costs, which `self.calc_maintenance_cost()` reads.
+    fn get_cost_opex(&self, run: &ComponentRun<'_>) -> Result<OpexCostDataClass, Refusal> {
+        crate::kpis::cost_opex::<Self>(run)
+    }
+
+    /// `get_cost_capex`: the buffer's device costs per litre, written back into the configuration.
+    ///
+    /// # Errors
+    /// Python's `ConfigSizingError` for an unresolved volume, or the shared capex helper's refusal of the
+    /// configuration or the device cost table.
+    fn get_cost_capex(config: &mut Fields, parameters: &SimulationParameters) -> Result<CapexCostDataClass, Refusal> {
+        crate::kpis::cost_capex(config, parameters)
+    }
+}
 
 impl Component for HotWaterStorageTwin {
     fn from_handover(handover: &Handover) -> Result<Self, Refusal> {

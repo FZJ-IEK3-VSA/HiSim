@@ -100,7 +100,8 @@ class EmitterDay:
     """Drives the snapshot's scaled building through the synthetic day, heated by emitters that read its published air temperature.
 
     The scaled variant enables opening windows, starts at 19 °C and cools from 20 °C, so heat on the synthetic winter
-    day drives it above its cooling set temperature. The emitters deliver ``UA (T_supply - T_air)``, where ``T_air``
+    day drives it above its cooling set temperature; its heating set temperature is lowered to 18 °C, below the
+    cooling set temperature, as a building requires. The emitters deliver ``UA (T_supply - T_air)``, where ``T_air``
     is the indoor air temperature the building published in the pass before: the same feedback through which a heat
     distribution system answers an aired room with more heat. Each step is iterated, restoring the state before every
     pass as the simulator does, until the delivered heat stops changing.
@@ -115,6 +116,9 @@ class EmitterDay:
     CONVERGENCE_TOLERANCE_IN_WATT: float = 1e-6
     #: The passes a step may take before it counts as not converged; the simulator gives up at 100 for 60 s.
     MAXIMUM_PASSES: int = 100
+    #: The heating set temperature of the driven building, in °C: below the scaled variant's 20 °C cooling set
+    #: temperature, which a building refuses to reach or exceed. The emitters, not the set point, heat this room.
+    SET_HEATING_TEMPERATURE_IN_CELSIUS: float = 18.0
 
     @classmethod
     def run(cls, *, is_heating_season: bool, uses_emitters: bool) -> AiredDay:
@@ -128,7 +132,10 @@ class EmitterDay:
             The windows, the air temperature in °C and the pass count of every step.
         """
         building = Building(
-            config=OneDaySnapshot.config_for(OneDaySnapshot.SCALED_VARIANT_NAME),
+            config=dataclasses.replace(
+                OneDaySnapshot.config_for(OneDaySnapshot.SCALED_VARIANT_NAME),
+                set_heating_temperature_in_celsius=cls.SET_HEATING_TEMPERATURE_IN_CELSIUS,
+            ),
             my_simulation_parameters=OneDaySnapshot.simulation_parameters(),
         )
         building.set_sim_repo(OneDaySnapshot.repository_with_synthetic_weather())
@@ -264,6 +271,45 @@ def test_the_heating_season_is_mandatory_only_for_a_building_that_opens_its_wind
     building = Building(config=config, my_simulation_parameters=OneDaySnapshot.simulation_parameters())
 
     assert building.heating_season_channel.is_mandatory is enable_opening_windows
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(("heating_in_celsius", "cooling_in_celsius"), [(25.0, 25.0), (28.0, 25.0), (float("nan"), 25.0)])
+def test_a_heating_set_temperature_at_or_above_the_cooling_set_temperature_is_refused(
+    heating_in_celsius: float, cooling_in_celsius: float
+) -> None:
+    """Heating at 25 or 28 °C with cooling at 25 °C, or a NaN heating set temperature, is refused with both values named.
+
+    Catches: a building whose theoretical demand asks to be cooled in one pass and heated in the next, which never
+    converges (renovisorissues #126).
+    """
+    with pytest.raises(ValueError, match=r"'House' has set_heating_temperature_in_celsius .* and set_cooling_temperature_in_celsius 25.0"):
+        Building.require_heating_below_cooling(
+            building_name="House",
+            set_heating_temperature_in_celsius=heating_in_celsius,
+            set_cooling_temperature_in_celsius=cooling_in_celsius,
+        )
+
+
+@pytest.mark.base
+def test_a_heating_set_temperature_below_the_cooling_set_temperature_is_accepted() -> None:
+    """Heating at 24.9 °C with cooling at 25 °C builds. Catches a refusal that also takes the boundary's neighbours."""
+    Building.require_heating_below_cooling(
+        building_name="House", set_heating_temperature_in_celsius=24.9, set_cooling_temperature_in_celsius=25.0
+    )
+
+
+@pytest.mark.base
+def test_a_building_heating_at_its_cooling_set_temperature_is_refused_when_it_is_built(redirected_solar_gain_cache) -> None:
+    """The building's constructor applies the refusal. Catches a check that exists but is never called."""
+    del redirected_solar_gain_cache
+    config = dataclasses.replace(
+        OneDaySnapshot.config_for(OneDaySnapshot.DEFAULT_VARIANT_NAME),
+        set_heating_temperature_in_celsius=25.0,
+        set_cooling_temperature_in_celsius=25.0,
+    )
+    with pytest.raises(ValueError, match="heating must stay below cooling"):
+        Building(config=config, my_simulation_parameters=OneDaySnapshot.simulation_parameters())
 
 
 @pytest.mark.base

@@ -321,6 +321,11 @@ class Building(DynamicComponent, cp.PhysicsComponent):
 
         self.set_heating_temperature_in_celsius = self.buildingconfig.set_heating_temperature_in_celsius
         self.set_cooling_temperature_in_celsius = self.buildingconfig.set_cooling_temperature_in_celsius
+        self.require_heating_below_cooling(
+            building_name=self.component_name,
+            set_heating_temperature_in_celsius=self.set_heating_temperature_in_celsius,
+            set_cooling_temperature_in_celsius=self.set_cooling_temperature_in_celsius,
+        )
         self.window_open: int = 0
 
         #: The produced solar-gain series, one value per timestep. ``None`` until the first
@@ -1189,6 +1194,33 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         )
 
     # =================================================================================================================================
+
+    @staticmethod
+    def require_heating_below_cooling(
+        *, building_name: str, set_heating_temperature_in_celsius: float, set_cooling_temperature_in_celsius: float
+    ) -> None:
+        """Refuse a heating set temperature at or above the cooling set temperature, when the building is built.
+
+        The theoretical demand (ISO 13790 C.4) heats a room below the heating set temperature and cools one above the
+        cooling set temperature. With heating at or above cooling a room between the two is both too cold and too warm:
+        for example, with 28 °C heating and 25 °C cooling the building asks to be cooled to 25 °C in one pass and
+        heated to 28 °C in the next, and the step never converges. A NaN set temperature is refused as well.
+
+        Args:
+            building_name: The building's component name, for the message.
+            set_heating_temperature_in_celsius: The heating set temperature, in °C.
+            set_cooling_temperature_in_celsius: The cooling set temperature, in °C.
+
+        Raises:
+            ValueError: If the heating set temperature is not below the cooling set temperature.
+        """
+        if not set_heating_temperature_in_celsius < set_cooling_temperature_in_celsius:
+            raise ValueError(
+                f"The building {building_name!r} has set_heating_temperature_in_celsius "
+                f"{set_heating_temperature_in_celsius} °C and set_cooling_temperature_in_celsius "
+                f"{set_cooling_temperature_in_celsius} °C, but heating must stay below cooling: a room between the two "
+                "would be heated and cooled at once. Lower the heating set temperature or raise the cooling set temperature."
+            )
 
     @staticmethod
     def unheated_cellar_temperature_in_celsius(

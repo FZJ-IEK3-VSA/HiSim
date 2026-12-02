@@ -1,0 +1,2 @@
+# Nothing is hidden: the task extends the reader of rust/energy_system to authored files, configuring each entry from the
+# config manifest's presets and defaults; tests/rust_references/configured_system.py is the oracle.

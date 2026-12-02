@@ -7,10 +7,7 @@
 //! surrogate escapes before sorting or rendering strings. This module parses into an ordered tree of
 //! its own, so no `serde_json` map type or `preserve_order` feature decides a key's order.
 //!
-//! CPython's `float.__repr__` uses David Gay's shortest digits with round-to-even ties; Rust's
-//! `format!("{:?}")`, which `hisim_component::numbers::py_float_repr` uses, breaks some of those ties the
-//! other way (`-111275153569243.13` for Python's `-111275153569243.12`). Ryu's shortest digits agree
-//! with Python's, so [`py_float_repr`] applies CPython's own fixed-versus-exponent thresholds to them.
+//! A float is written as `float.__repr__` writes it, by `hisim_component::numbers::py_float_repr`.
 
 use std::cmp::Ordering;
 
@@ -517,7 +514,7 @@ fn render_float(value: f64, form: JsonForm) -> Result<String, Refusal> {
     if value.is_infinite() {
         return non_finite_number(if value.is_sign_negative() { "-Infinity" } else { "Infinity" }, form);
     }
-    py_float_repr(value)
+    Ok(hisim_component::numbers::py_float_repr(value))
 }
 
 /// A canonical key has no non-finite form; `json.dumps` of a legacy value writes Python's bare token.
@@ -559,106 +556,6 @@ fn render_object(entries: &[(PyString, Value)], form: JsonForm, depth: usize) ->
     Ok(text)
 }
 
-/// `float.__repr__`: Python's shortest round-trip digits, exponent below 1e-4 and from 1e16 up.
-///
-/// # Errors
-/// A `ValueError` if Ryu's internal shortest decimal cannot be read, which a finite `f64` should never do.
-fn py_float_repr(value: f64) -> Result<String, Refusal> {
-    if !value.is_finite() {
-        return Err(float_repr_refusal("a non-finite value has no finite float repr"));
-    }
-    let mut buffer = ryu::Buffer::new();
-    let shortest = buffer.format_finite(value);
-    let parts = shortest_decimal(shortest).ok_or_else(|| float_repr_refusal("the shortest decimal has no digits"))?;
-    python_float_text(&parts)
-}
-
-/// A refusal for a failure of Ryu's internal decimal text, never for a valid finite float.
-fn float_repr_refusal(reason: &str) -> Refusal {
-    Refusal::value_error(format!("Python's float repr cannot be built: {reason}."))
-}
-
-/// The significant digits and decimal point of Ryu's shortest decimal: `0.digits * 10^decpt`.
-struct ShortestDecimal {
-    /// Whether Python's `repr` starts with a minus sign.
-    negative: bool,
-    /// The significant digits, without leading or trailing zeros.
-    digits: String,
-    /// `format_float_short`'s `decpt`: the position of the decimal point before the digits.
-    decpt: i32,
-}
-
-/// Parse `ryu::Buffer::format_finite`'s fixed or scientific text into CPython's digits and `decpt`.
-fn shortest_decimal(text: &str) -> Option<ShortestDecimal> {
-    let (negative, body) = match text.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, text),
-    };
-    let (mantissa, exponent) = match body.split_once(['e', 'E']) {
-        Some((digits, power)) => (digits, power.parse::<i32>().ok()?),
-        None => (body, 0),
-    };
-    let (integer, fraction) = match mantissa.split_once('.') {
-        Some((left, right)) => (left, right),
-        None => (mantissa, ""),
-    };
-    let raw = format!("{integer}{fraction}");
-    let leading = i32::try_from(raw.bytes().take_while(|byte| *byte == b'0').count()).ok()?;
-    let digits = raw.trim_start_matches('0').trim_end_matches('0');
-    if digits.is_empty() {
-        return Some(ShortestDecimal { negative, digits: "0".to_string(), decpt: 0 });
-    }
-    let decpt = i32::try_from(integer.len()).ok()?.checked_add(exponent)?.checked_sub(leading)?;
-    Some(ShortestDecimal { negative, digits: digits.to_string(), decpt })
-}
-
-/// `format_float_short`'s `case 'r'`: fixed from `decpt` -3 through 16, scientific outside that range.
-fn python_float_text(parts: &ShortestDecimal) -> Result<String, Refusal> {
-    let mut text = if parts.negative { "-".to_string() } else { String::new() };
-    if parts.digits == "0" {
-        text.push_str("0.0");
-        return Ok(text);
-    }
-    if parts.decpt <= -4 || parts.decpt > 16 {
-        let first = parts.digits.chars().next().ok_or_else(|| float_repr_refusal("no significant digit"))?;
-        let rest = parts.digits.get(1..).ok_or_else(|| float_repr_refusal("the digits end too soon"))?;
-        let exponent = parts.decpt.checked_sub(1).ok_or_else(|| float_repr_refusal("the exponent overflows"))?;
-        let magnitude = exponent.checked_abs().ok_or_else(|| float_repr_refusal("the exponent has no magnitude"))?;
-        text.push(first);
-        if !rest.is_empty() {
-            text.push('.');
-            text.push_str(rest);
-        }
-        text.push('e');
-        text.push(if exponent < 0 { '-' } else { '+' });
-        text.push_str(&format!("{magnitude:02}"));
-        return Ok(text);
-    }
-    if parts.decpt <= 0 {
-        let zeros = parts.decpt.checked_neg().ok_or_else(|| float_repr_refusal("the decimal point overflows"))?;
-        text.push_str("0.");
-        text.push_str(&"0".repeat(usize::try_from(zeros).map_err(|_| float_repr_refusal("too many zeros"))?));
-        text.push_str(&parts.digits);
-        return Ok(text);
-    }
-    let digit_count = i32::try_from(parts.digits.len()).map_err(|_| float_repr_refusal("too many digits"))?;
-    if parts.decpt >= digit_count {
-        let zeros =
-            usize::try_from(parts.decpt - digit_count).map_err(|_| float_repr_refusal("too many trailing zeros"))?;
-        text.push_str(&parts.digits);
-        text.push_str(&"0".repeat(zeros));
-        text.push_str(".0");
-        return Ok(text);
-    }
-    let at = usize::try_from(parts.decpt).map_err(|_| float_repr_refusal("the decimal point is negative"))?;
-    let left = parts.digits.get(..at).ok_or_else(|| float_repr_refusal("the integer part is missing"))?;
-    let right = parts.digits.get(at..).ok_or_else(|| float_repr_refusal("the fractional part is missing"))?;
-    text.push_str(left);
-    text.push('.');
-    text.push_str(right);
-    Ok(text)
-}
-
 #[cfg(test)]
 mod tests {
     //! Python 3.11's `json.dumps` spellings, and every `ValueError` a key function can raise.
@@ -667,53 +564,6 @@ mod tests {
 
     /// A Python `json.dumps` string holding JSON's escapes, controls and non-ASCII on both sides of the BMP.
     const UNUSUAL_TEXT: &str = r#"{"z": "\"\\/\b\f\n\r\t\u0000\u0001\u001f\u007f\u00e9\u00fc\u2028\u2029\ud7ff\ue000\uffff\ud83d\ude00\udbff\udfff", "a": ["\\", "/", "\u00e9", "\ud83d\ude00", "\udbff\udfff", "\ue000", "\uffff", null, true]}"#;
-
-    /// `float.__repr__` of the boundary, subnormal, integral, negative-zero and tie cases of the spec.
-    #[test]
-    fn python_float_repr_uses_python_digits_and_exponent_thresholds() {
-        let cases: [(f64, &str); 23] = [
-            (0.0, "0.0"),
-            (-0.0, "-0.0"),
-            (5e-324, "5e-324"),
-            (-5e-324, "-5e-324"),
-            (f64::MAX, "1.7976931348623157e+308"),
-            (1e-7, "1e-07"),
-            (1e-5, "1e-05"),
-            (1e16, "1e+16"),
-            (1e17, "1e+17"),
-            (0.1, "0.1"),
-            (0.30000000000000004, "0.30000000000000004"),
-            (123456789.12345679, "123456789.12345679"),
-            (2.5e-05, "2.5e-05"),
-            (1e22, "1e+22"),
-            (1e21, "1e+21"),
-            (100.0, "100.0"),
-            (4.35, "4.35"),
-            (1.0, "1.0"),
-            (1234567890123456.0, "1234567890123456.0"),
-            (0.0001, "0.0001"),
-            (1e15, "1000000000000000.0"),
-            (f64::MIN_POSITIVE, "2.2250738585072014e-308"),
-            (-1e-5, "-1e-05"),
-        ];
-        for (value, expected) in cases {
-            assert_eq!(py_float_repr(value).expect("a finite float has a repr"), expected);
-        }
-    }
-
-    /// CPython's dtoa breaks shortest-decimal ties to even; Rust's `format!("{:?}")` rounds them up.
-    #[test]
-    fn python_float_repr_breaks_ties_as_cpython_does() {
-        let cases: [(u64, &str); 4] = [
-            (14040338048714897096, "-111275153569243.12"),
-            (14059219268800671845, "-1997107851181081.2"),
-            (4836085424095405545, "2056655888558458.2"),
-            (14025755045254482080, "-11815244629156.312"),
-        ];
-        for (bits, expected) in cases {
-            assert_eq!(py_float_repr(f64::from_bits(bits)).expect("a finite float has a repr"), expected);
-        }
-    }
 
     /// `ensure_ascii` escapes by code point, writes lower-case hex, leaves `/` alone and pairs astral characters.
     #[test]

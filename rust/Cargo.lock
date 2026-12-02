@@ -192,7 +192,6 @@ name = "hisim-cache"
 version = "0.1.0"
 dependencies = [
  "hisim-component",
- "ryu",
  "serde_json",
  "sha2",
 ]
@@ -201,6 +200,7 @@ dependencies = [
 name = "hisim-component"
 version = "0.1.0"
 dependencies = [
+ "ryu",
  "serde",
  "serde_json",
 ]

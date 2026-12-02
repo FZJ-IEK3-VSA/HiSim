@@ -90,10 +90,13 @@ pub fn np_interp_two_points(x: f64, x0: f64, x1: f64, f0: f64, f1: f64) -> f64 {
     result
 }
 
-/// The Python `repr` of a float, as far as the error messages need it.
+/// `float.__repr__`: Python's shortest round-trip digits, fixed notation from 1e-4 up to below 1e16, scientific with a
+/// signed two-digit exponent outside that range, `nan`, `inf` and `-inf` for the non-finite values.
 ///
-/// Rust's shortest round-trip form agrees with Python's in the digits; this makes the spellings of nan, inf and
-/// the exponent agree as well (Python writes `1e+20`, not `1e20`).
+/// CPython's dtoa breaks a shortest-decimal tie to even, where Rust's `format!("{:?}")` rounds it up
+/// (`-111275153569243.12` against `-111275153569243.13`); Ryu's shortest digits agree with CPython's, and this applies
+/// CPython's `format_float_short` (`case 'r'`) to them. A CSV or JSON writer that must match Python's text byte for
+/// byte relies on it.
 pub fn py_float_repr(value: f64) -> String {
     if value.is_nan() {
         return "nan".to_string();
@@ -101,15 +104,65 @@ pub fn py_float_repr(value: f64) -> String {
     if value.is_infinite() {
         return if value.is_sign_positive() { "inf" } else { "-inf" }.to_string();
     }
-    let text = format!("{value:?}");
-    match text.split_once(['e', 'E']) {
-        None => text,
-        Some((mantissa, exponent)) => {
-            let exponent_value: i32 = exponent.parse().unwrap_or_default();
-            let sign = if exponent_value < 0 { '-' } else { '+' };
-            format!("{mantissa}e{sign}{:02}", exponent_value.abs())
+    let mut buffer = ryu::Buffer::new();
+    python_float_text(&ShortestDecimal::of(buffer.format_finite(value)))
+}
+
+/// The significant digits and decimal point of a shortest decimal: `0.digits * 10^decpt`.
+struct ShortestDecimal {
+    /// Whether Python's `repr` starts with a minus sign.
+    negative: bool,
+    /// The significant digits, without leading or trailing zeros; `"0"` for a zero.
+    digits: String,
+    /// `format_float_short`'s `decpt`: the position of the decimal point before the digits.
+    decpt: i64,
+}
+
+impl ShortestDecimal {
+    /// Read `ryu::Buffer::format_finite`'s fixed (`123.45`) or scientific (`1.2345e-7`) text.
+    fn of(text: &str) -> Self {
+        let (negative, body) = match text.strip_prefix('-') {
+            Some(rest) => (true, rest),
+            None => (false, text),
+        };
+        let (mantissa, exponent) = match body.split_once(['e', 'E']) {
+            Some((digits, power)) => (digits, power.parse::<i64>().unwrap_or(0)),
+            None => (body, 0),
+        };
+        let (integer, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+        let raw = format!("{integer}{fraction}");
+        let leading = raw.bytes().take_while(|byte| *byte == b'0').count() as i64;
+        let digits = raw.trim_start_matches('0').trim_end_matches('0');
+        if digits.is_empty() {
+            return Self { negative, digits: "0".to_string(), decpt: 0 };
         }
+        Self { negative, digits: digits.to_string(), decpt: integer.len() as i64 + exponent - leading }
     }
+}
+
+/// `format_float_short`'s `case 'r'`: fixed for a `decpt` from -3 through 16, scientific outside that range.
+fn python_float_text(parts: &ShortestDecimal) -> String {
+    let sign = if parts.negative { "-" } else { "" };
+    let digits = parts.digits.as_str();
+    if digits == "0" {
+        return format!("{sign}0.0");
+    }
+    let count = digits.len() as i64;
+    if parts.decpt <= -4 || parts.decpt > 16 {
+        let (first, rest) = digits.split_at(1);
+        let point = if rest.is_empty() { "" } else { "." };
+        let exponent = parts.decpt - 1;
+        let exponent_sign = if exponent < 0 { '-' } else { '+' };
+        return format!("{sign}{first}{point}{rest}e{exponent_sign}{:02}", exponent.abs());
+    }
+    if parts.decpt <= 0 {
+        return format!("{sign}0.{}{digits}", "0".repeat((-parts.decpt) as usize));
+    }
+    if parts.decpt >= count {
+        return format!("{sign}{digits}{}.0", "0".repeat((parts.decpt - count) as usize));
+    }
+    let (left, right) = digits.split_at(parts.decpt as usize);
+    format!("{sign}{left}.{right}")
 }
 
 /// Python's builtin `sum` of floats: the int `0` plus each value, left to right. Not `Series.sum` or `np.sum`, which
@@ -211,6 +264,57 @@ pub fn fsum(values: &[f64]) -> Result<f64, Refusal> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `float.__repr__` of the boundary, subnormal, integral, negative-zero and non-finite cases: Python's exponent
+    /// thresholds and its signed two-digit exponent.
+    #[test]
+    fn the_float_repr_uses_python_s_exponent_thresholds() {
+        let cases: [(f64, &str); 26] = [
+            (0.0, "0.0"),
+            (-0.0, "-0.0"),
+            (5e-324, "5e-324"),
+            (-5e-324, "-5e-324"),
+            (f64::MAX, "1.7976931348623157e+308"),
+            (1e-7, "1e-07"),
+            (1e-5, "1e-05"),
+            (1e16, "1e+16"),
+            (1e17, "1e+17"),
+            (0.1, "0.1"),
+            (0.30000000000000004, "0.30000000000000004"),
+            (123456789.12345679, "123456789.12345679"),
+            (2.5e-05, "2.5e-05"),
+            (1e22, "1e+22"),
+            (100.0, "100.0"),
+            (4.35, "4.35"),
+            (1.0, "1.0"),
+            (1234567890123456.0, "1234567890123456.0"),
+            (0.0001, "0.0001"),
+            (1e15, "1000000000000000.0"),
+            (f64::MIN_POSITIVE, "2.2250738585072014e-308"),
+            (-1e-5, "-1e-05"),
+            (13.57, "13.57"),
+            (f64::NAN, "nan"),
+            (f64::INFINITY, "inf"),
+            (f64::NEG_INFINITY, "-inf"),
+        ];
+        for (value, expected) in cases {
+            assert_eq!(py_float_repr(value), expected);
+        }
+    }
+
+    /// CPython's dtoa breaks shortest-decimal ties to even; Rust's `format!("{:?}")` rounds them up.
+    #[test]
+    fn the_float_repr_breaks_ties_as_cpython_does() {
+        let cases: [(u64, &str); 4] = [
+            (14040338048714897096, "-111275153569243.12"),
+            (14059219268800671845, "-1997107851181081.2"),
+            (4836085424095405545, "2056655888558458.2"),
+            (14025755045254482080, "-11815244629156.312"),
+        ];
+        for (bits, expected) in cases {
+            assert_eq!(py_float_repr(f64::from_bits(bits)), expected);
+        }
+    }
 
     /// numpy rounds the scaled value half to even, Python's float round the exact binary value: on a decimal half
     /// that the binary value lies just below, numpy rounds up and Python down; elsewhere they agree.

@@ -16,9 +16,6 @@ hisim-component = { path = "../component" }
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
 # `hashlib.sha256(...).hexdigest()` of `hisim/caching/local.py` and `hisim/caching/keys.py`.
 sha2 = "0.10"
-# CPython's dtoa and Rust's `format!("{:?}")` break shortest-decimal ties differently; Ryu's digits agree
-# with Python's, and `python_json.rs` applies CPython's fixed-versus-exponent thresholds to them.
-ryu = "1"
 
 [lints]
 workspace = true

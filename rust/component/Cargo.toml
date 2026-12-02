@@ -9,6 +9,8 @@ license = "BSD-3-Clause"
 name = "hisim_component"
 
 [dependencies]
+# ryu: the shortest digits CPython's float repr writes (numbers::py_float_repr).
+ryu = "1"
 serde = { version = "1.0", features = ["derive"] }
 # float_roundtrip: parse every hand-over float to the binary64 Python wrote, not one ULP beside it (bead 4fhq.30).
 serde_json = { version = "1.0", features = ["float_roundtrip"] }

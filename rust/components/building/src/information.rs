@@ -7,8 +7,9 @@
 //! parses the same fields as Python's floats, left-associated sums included, so the last bits of a window area and
 //! of a conductance agree.
 //!
-//! The TABULA reference indicators that only the KPIs read (`q_sol`, `q_ht`, ...) and the reports stay Python's, as
-//! do the cellar-code lookup and the technical room's location, which configuration sizing has already resolved.
+//! Of the TABULA reference indicators that only the KPIs and reports read (`q_sol`, `q_ht`, ...), only `q_h_nd` is
+//! kept here, because `get_building_kpis_from_building_information` reports it; the others, the cellar-code lookup
+//! and the technical room's location, which configuration sizing has already resolved, stay Python's.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -94,6 +95,8 @@ const NUMERIC_COLUMNS: &[&str] = &[
     "F_sh_vert",
     "g_gl_n",
     "n_Apartment",
+    // `set_reference_data_from_tabula`'s `q_h_nd`: the TABULA reference energy need for heating of the KPI report.
+    "q_h_nd",
 ];
 
 /// One row of `BuildingInformation.EnvelopeElement`: the columns and configuration fields of one envelope element.
@@ -860,6 +863,9 @@ pub struct BuildingInformation {
     pub number_of_apartments: i64,
     /// The maximum thermal building demand, in W.
     pub max_thermal_building_demand_in_watt: f64,
+    /// `set_reference_data_from_tabula`'s `q_h_nd`: the TABULA reference energy need for heating,
+    /// in kWh/(m² a). Only the KPI report reads it, so it is derived beside the other row values, not in the step.
+    pub tabula_ref_energy_need_for_heating_reference_in_kilowatthour_per_m2_per_year: f64,
     /// `element_values()` of the five envelope elements.
     pub element_values: BTreeMap<&'static str, ElementValues>,
 }
@@ -930,6 +936,7 @@ impl BuildingInformation {
                 .total_solar_energy_transmittance_for_perpedicular_radiation,
             number_of_apartments: constants.number_of_apartments,
             max_thermal_building_demand_in_watt: max_demand,
+            tabula_ref_energy_need_for_heating_reference_in_kilowatthour_per_m2_per_year: row.number("q_h_nd")?,
             element_values: heat_transfer.element_values,
         })
     }

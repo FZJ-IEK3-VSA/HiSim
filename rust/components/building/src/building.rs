@@ -16,6 +16,7 @@ use hisim_component::{
     Component, Declaration, Fields, Handover, InputPort, Memento, Outputs, Refusal, SimulationParameters, StateRecord,
     StateValue, Step,
 };
+use hisim_postprocessing::{CapexCostDataClass, ComponentRun, KpiEntry, OpexCostDataClass};
 
 use crate::caching::{lookup_producer, CacheKey};
 use crate::config::BuildingConfig;
@@ -414,9 +415,41 @@ struct PublishedValues {
     thermal_mass_stored_energy_increase_in_watt_hour: f64,
 }
 
-/// The post-processing methods, `Component`'s refusing defaults until the twin ports its class's own (bead
-/// 4fhq.37.3).
-impl hisim_postprocessing::ComponentKpis for BuildingTwin {}
+/// `Building`'s post-processing methods (bead 4fhq.37.3). The Python class does not declare `MODELS_NO_DEVICE`, so
+/// the building reports its entries and its costs rather than taking the deviceless defaults; [`crate::kpis`] holds
+/// the port of each method and of the two module functions its KPI method calls.
+impl hisim_postprocessing::ComponentKpis for BuildingTwin {
+    /// `get_component_kpi_entries`: the five building-information entries, then the output-driven entries of every
+    /// own output in `all_outputs`' order.
+    ///
+    /// # Errors
+    /// Python's `ZeroDivisionError` of the specific heating load, or the `ValueError` of a builtin extreme over an
+    /// empty indoor-air column.
+    fn get_component_kpi_entries(&self, run: &ComponentRun<'_>) -> Result<Vec<KpiEntry>, Refusal> {
+        let facts = crate::kpis::BuildingKpiFacts::from_information(
+            &self.my_building_information,
+            self.set_heating_temperature_in_celsius,
+            self.set_cooling_temperature_in_celsius,
+        );
+        crate::kpis::component_kpi_entries(run, &facts)
+    }
+
+    /// `get_cost_opex`: the zero default, or the capital costs' maintenance under the BUILDING tag.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal for a capex field that is neither a number nor `None`, or the capital costs' refusal.
+    fn get_cost_opex(&self, run: &ComponentRun<'_>) -> Result<OpexCostDataClass, Refusal> {
+        crate::kpis::cost_opex::<Self>(run)
+    }
+
+    /// `get_cost_capex`: the zero default, or the two one-time figures prorated over the simulated period.
+    ///
+    /// # Errors
+    /// A `ValueError` refusal for a capex field that is neither a number nor `None`.
+    fn get_cost_capex(config: &mut Fields, parameters: &SimulationParameters) -> Result<CapexCostDataClass, Refusal> {
+        crate::kpis::cost_capex(config, parameters)
+    }
+}
 
 impl Component for BuildingTwin {
     /// Build the whole building from its configuration, the run's parameters, its ports and the weather's digest.

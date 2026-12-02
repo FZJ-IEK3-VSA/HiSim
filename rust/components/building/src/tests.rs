@@ -87,6 +87,7 @@ const SYNTHETIC_ROW: &[(&str, &str)] = &[
     ("F_sh_vert", "0,6"),
     ("g_gl_n", "0,6"),
     ("n_Apartment", "1"),
+    ("q_h_nd", "42,5"),
 ];
 
 /// Whether this build embedded a producer manifest; a key needs one, a TABULA derivation does not.

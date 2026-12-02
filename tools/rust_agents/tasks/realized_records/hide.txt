@@ -1,0 +1,1 @@
+# Nothing is hidden: the task adds the record writers to the reader's crate.

@@ -7,6 +7,7 @@
 //! Python module, so a change there points at its Rust mirror:
 //!
 //! - [`heat_pump`]: `heat_pump.py`, the construction, step, state and hplib result cache;
+//! - [`kpis`]: `heat_pump.py`'s post-processing half, the KPI entries, opex and capex;
 //! - [`hplib_operation`]: `hplib_operation.py`, the values a step passes between its functions;
 //! - [`backup_rod`]: `backup_rod.py`, the backup heating rod;
 //! - [`declaration`]: what `MoreAdvancedHeatPumpHPLib.__init__` declares from its configuration alone;
@@ -23,6 +24,7 @@ pub mod declaration;
 pub mod heat_pump;
 pub mod hplib;
 pub mod hplib_operation;
+pub mod kpis;
 pub mod minpack;
 pub mod ports;
 pub mod pumps;

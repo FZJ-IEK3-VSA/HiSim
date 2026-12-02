@@ -43,7 +43,7 @@ pub mod refusal;
 pub mod simulation_parameters;
 pub mod state;
 
-pub use component::{refuse_unresolved_sized_fields, ComponentInput};
+pub use component::{concrete_f64, refuse_unresolved_sized_fields, ComponentInput};
 pub use declaration::{
     default_connections, CarrierCheck, Declaration, DeclaredChannel, DeclaredFeed, DeclaredInput, DeclaredOutput,
     DefaultConnection, DefaultConnectionGroup, EnergyPortDeclaration, FeedRule, PublishedSignal,

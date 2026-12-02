@@ -8,7 +8,8 @@
 //! hplib cache and the one-entry space-heating power-range memo.
 //!
 //! Every expression keeps Python's order of operations and its `min`/`max`/`round` semantics ([`crate::numbers`]),
-//! so the same inputs give the same bits.
+//! so the same inputs give the same bits. The class's post-processing half, the KPI entries and the costs, is
+//! [`crate::kpis`].
 
 use std::collections::HashMap;
 
@@ -179,10 +180,6 @@ const MAXIMUM_STANDARDIZED_SCOP: f64 = 10.0;
 
 /// The hplib groups whose machine has a source circuit of its own (brine or water), which publishes its outputs.
 pub(crate) const GROUPS_WITH_PRIMARY_CIRCUIT: [i64; 4] = [2, 3, 5, 6];
-
-/// The post-processing methods, `Component`'s refusing defaults until the twin ports its class's own (bead
-/// 4fhq.37.3).
-impl hisim_postprocessing::ComponentKpis for HeatPumpTwin {}
 
 impl Component for HeatPumpTwin {
     fn from_handover(handover: &Handover) -> Result<Self, Refusal> {

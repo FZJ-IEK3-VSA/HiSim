@@ -374,6 +374,7 @@ name = "hisim-heat-pump"
 version = "0.1.0"
 dependencies = [
  "hisim-component",
+ "hisim-configuration",
  "hisim-hydronics",
  "hisim-postprocessing",
  "serde_json",

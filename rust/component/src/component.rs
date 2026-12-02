@@ -51,6 +51,23 @@ pub fn refuse_unresolved_sized_fields(
     ))
 }
 
+/// `hisim/config/sizing.py`'s `concrete(config.<field>)` for a float field: the sized field's resolved value.
+///
+/// A value still spelled as `AUTO` or as a sizing law (any value that is neither a number nor `null`) is refused, as
+/// `concrete` refuses it; `null` is the hand-over's spelling of a NaN (`hisim/rust_engine/twins.py`'s
+/// `handover_json`), so it reads as NaN.
+///
+/// # Errors
+/// Python's `ConfigSizingError` for an unresolved value, or the reader's refusal of a configuration without the field.
+pub fn concrete_f64(config: &Fields, field_name: &str) -> Result<f64, Refusal> {
+    match config.value(field_name)? {
+        Value::Null => Ok(f64::NAN),
+        value => value.as_f64().ok_or_else(|| {
+            Refusal::new("ConfigSizingError", format!("expected a concrete value, got the unresolved {value}"))
+        }),
+    }
+}
+
 /// `hisim/component.py`'s `ComponentInput`: the part of an input's declaration its refusals name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ComponentInput {
@@ -85,6 +102,18 @@ mod tests {
         assert_eq!(refusal.class_name, "ConfigSizingError");
         assert!(refusal.message.contains("(HpConfig) still requires sizing in 4 field(s): a, b, c, f."));
         assert!(refuse_unresolved_sized_fields(&config, "hp", "HpConfig", &["d", "e"]).is_ok());
+    }
+
+    /// A resolved number is read as itself and the hand-over's `null` as NaN; `AUTO` or a law is refused.
+    #[test]
+    fn concrete_reads_a_resolved_float_and_refuses_an_unresolved_one() {
+        let config: Fields =
+            serde_json::from_value(json!({"p": 4.0, "n": null, "a": "AUTO", "l": {"law": "x"}})).unwrap();
+        assert_eq!(concrete_f64(&config, "p").unwrap(), 4.0);
+        assert!(concrete_f64(&config, "n").unwrap().is_nan());
+        assert_eq!(concrete_f64(&config, "a").unwrap_err().class_name, "ConfigSizingError");
+        assert_eq!(concrete_f64(&config, "l").unwrap_err().class_name, "ConfigSizingError");
+        assert!(concrete_f64(&config, "missing").is_err());
     }
 
     /// Python's `ComponentInput.fullname` joins the object and field names with a space, a hash and a space.

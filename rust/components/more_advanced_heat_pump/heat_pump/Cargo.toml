@@ -11,6 +11,7 @@ name = "hisim_heat_pump"
 [dependencies]
 hisim-component = { path = "../../../component" }
 hisim-postprocessing = { path = "../../../postprocessing" }
+hisim-configuration = { path = "../../../components/configuration" }
 hisim-hydronics = { path = "../../../hydronics" }
 serde_json = "1.0"
 

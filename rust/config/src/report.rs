@@ -125,6 +125,22 @@ impl ResolutionReport {
         self.lookups.iter().map(FactLookupRecord::to_dict).collect()
     }
 
+    /// `SizingSourceWriter.__init__`'s view of the report: its lookups grouped by consumer, in resolution order.
+    ///
+    /// A consumer first appears where its first lookup does; within a consumer the lookups keep their resolution
+    /// order, so a record's `sizing_sources` block can be written from exactly the facts the run read.
+    #[must_use]
+    pub fn lookups_by_consumer(&self) -> Vec<(String, Vec<FactLookupRecord>)> {
+        let mut grouped: Vec<(String, Vec<FactLookupRecord>)> = Vec::new();
+        for lookup in &self.lookups {
+            match grouped.iter_mut().find(|(consumer, _)| consumer == &lookup.consumer) {
+                Some((_, entries)) => entries.push(lookup.clone()),
+                None => grouped.push((lookup.consumer.clone(), vec![lookup.clone()])),
+            }
+        }
+        grouped
+    }
+
     /// `render`: the whole run as an indented human-readable block.
     #[must_use]
     pub fn render(&self) -> String {
@@ -181,6 +197,28 @@ pub fn report_json(report: &ResolutionReport) -> Result<String, Refusal> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Grouping by consumer keeps the first consumer and the lookups within it in resolution order.
+    #[test]
+    fn lookups_by_consumer_keep_the_resolution_order() {
+        let lookup = |consumer: &str, fact: &str| FactLookupRecord {
+            consumer: String::from(consumer),
+            fact: String::from(fact),
+            source: String::from("provider"),
+            value: json!(1.0),
+            mode: String::from(LookupMode::UNIQUE),
+            candidates: vec![String::from("provider")],
+            many: false,
+        };
+        let report = ResolutionReport {
+            lookups: vec![lookup("battery", "power"), lookup("unit", "load"), lookup("battery", "capacity")],
+            ..ResolutionReport::default()
+        };
+        let grouped = report.lookups_by_consumer();
+        assert_eq!(grouped.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["battery", "unit"]);
+        assert_eq!(grouped[0].1.iter().map(|entry| entry.fact.as_str()).collect::<Vec<_>>(), ["power", "capacity"]);
+        assert_eq!(grouped[1].1[0].fact, "load");
+    }
 
     /// A many read's extra key appears only when `many` is set, as `to_dict` writes it.
     #[test]

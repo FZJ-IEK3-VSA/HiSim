@@ -9,12 +9,12 @@
 //! component's name, runtime name, classes, sized hand-over configuration and input items.
 
 use hisim_component::Refusal;
-use hisim_config::sizing_bridge::{resolve_sizing, sized_handover};
+use hisim_config::sizing_bridge::{resolve_sizing, sized_handover, SizingOutcome};
 use hisim_config::RunPaths;
 use hisim_engine::TwinRegistry;
 use hisim_wiring::configured_system::configured_json;
 use hisim_wiring::simulation_parameters;
-use hisim_wiring::{configured_system_with_roots, sizing_sources_json};
+use hisim_wiring::{configured_system_with_roots, sizing_sources_json, ConfiguredSystem};
 
 use crate::executor::SystemReading;
 use crate::twins::SystemComponent;
@@ -37,14 +37,7 @@ pub fn build_energy_system(
     path_roots_json: &str,
 ) -> Result<SystemReading, Refusal> {
     let configured = configured_system_with_roots(file_text, path_roots_json)?;
-    let configured_json = configured_json(&configured.entries)?;
-    let sources_json = sizing_sources_json(&configured.model)?;
-    let paths = RunPaths::from_roots_json(path_roots_json)?;
-    let registry = TwinRegistry::standard();
-    let outcome = resolve_sizing(&configured_json, &sources_json, &paths, &registry)?;
-    if let Some(failure) = outcome.failure {
-        return Err(failure);
-    }
+    let outcome = size_configured_system(&configured, path_roots_json)?;
     let entries = &configured.model.components;
     if outcome.configs.len() != entries.len() || configured.bindings.len() != entries.len() {
         return Err(Refusal::value_error(format!(
@@ -77,6 +70,25 @@ pub fn build_energy_system(
         parameters: simulation_parameters::read(parameters_text)?,
         components,
     })
+}
+
+/// `resolve_sizing` of a configured system: every configuration after sizing and the report of the facts read.
+///
+/// The sizing kernel is handed the configured blocks and the file's `sizing_sources`, with the run's roots and the
+/// standard `TwinRegistry` for the function laws and contributions. A kernel failure is returned as the refusal it
+/// recorded. Shared by the plan of an authored file and the writer of its realized record.
+///
+/// # Errors
+/// Unreadable path roots; the kernel's failure; an unported law or contribution.
+pub fn size_configured_system(configured: &ConfiguredSystem, path_roots_json: &str) -> Result<SizingOutcome, Refusal> {
+    let configured_json = configured_json(&configured.entries)?;
+    let sources_json = sizing_sources_json(&configured.model)?;
+    let paths = RunPaths::from_roots_json(path_roots_json)?;
+    let outcome = resolve_sizing(&configured_json, &sources_json, &paths, &TwinRegistry::standard())?;
+    match outcome.failure {
+        Some(failure) => Err(failure),
+        None => Ok(outcome),
+    }
 }
 
 #[cfg(test)]

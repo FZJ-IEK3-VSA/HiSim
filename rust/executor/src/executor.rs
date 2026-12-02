@@ -11,16 +11,34 @@
 //! the engine and gives every output's series in slot order; [`run_plan_with_components`] also hands the run's native
 //! components back for KPIs and costs.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::Path;
 
 use hisim_component::{Declaration, Fields, Handover, Refusal, SimulationParameters};
+use hisim_config::WrittenConfig;
 use hisim_engine::{
     parse_plan, CallbackComponent, Loop, LoopError, LoopHooks, LoopOutput, NativeComponent, Step, TwinRegistry,
     TwinSpec,
 };
 use hisim_postprocessing::{ComponentIdentity, OutputColumn, Results};
+use hisim_wiring::audit::{self, ComponentFacts, LawResolution};
+use hisim_wiring::audit_records::AuditRecord;
+use hisim_wiring::classes::ClassSpec;
+use hisim_wiring::comments::{self, AnnotatedEmitter};
+use hisim_wiring::configure::{self, ConfiguredProvenance};
+use hisim_wiring::configured_system_with_roots;
 use hisim_wiring::constructed_system::{ComponentEntry, ComponentProxy, ConstructedSystem};
+use hisim_wiring::document::{self, ScalarVocabulary};
+use hisim_wiring::emitter::EnergySystemDocument;
+use hisim_wiring::executor::{SimulationParameters as RunParameters, SimulationParametersReader};
+use hisim_wiring::loader::EnergySystemFile;
+use hisim_wiring::metadata::RunMetadata;
+use hisim_wiring::parameters_format::{NormalisedParameters, ParameterFileWriter, ParameterNormalisation};
 use hisim_wiring::realized_record_json;
+use hisim_wiring::record::{
+    self, FactLookup, RealizedConfig, SizingSource, SizingSourceWriter, WrittenBlock, CONFIG_MANIFEST,
+};
 use hisim_wiring::reference_loop::LoopPlan as WiringLoopPlan;
 use hisim_wiring::wiring::WiringPlanner;
 use serde_json::{json, Value};
@@ -28,6 +46,13 @@ use serde_json::{json, Value};
 use crate::postprocessing_options::RunOptions;
 use crate::rust_loop::{plan_of, Native};
 use crate::twins::{whole_handover, PlannedSystem, SystemComponent};
+
+/// `executor.PARAMETERS_FILENAME`: the parameter set a run was given, written beside its record.
+const PARAMETERS_FILENAME: &str = "realized.simulation.yaml";
+/// `AuditWriter.AUDIT_FILENAME`: the audit companion.
+const AUDIT_FILENAME: &str = "realized.audit.yaml";
+/// The authored file's name in a refusal's location, as `RawDocument.read` names a file by its basename.
+const AUTHORED_ORIGIN: &str = "authored.energy_system.yaml";
 
 /// What a run's parameters leave to the machine it runs on: where the prepared data lies and where the shipped
 /// inputs are (`simulation_parameters_of`'s `cache_directories` and `inputs_directory`).
@@ -508,4 +533,274 @@ pub fn run_plan_with_components(plan: &Value) -> Result<(LoopOutput, Vec<NativeC
     })?;
     let components = engine.native_components_after_run();
     Ok((output, components))
+}
+
+/// `write_records`: the realized record of one authored file, configured and sized in Rust.
+///
+/// This is the join of the three stages: `hisim-wiring` reads, binds and configures the file, `hisim-config` sizes it
+/// and reports every fact lookup, and `hisim-wiring` realizes the document and renders its comments. Neither crate
+/// depends on the other in the writing direction, so the join belongs here.
+///
+/// # Errors
+/// A refusal of the reader, class binder, configurator, sizing kernel or record writer, with its Python class.
+pub fn realized_record_text(file_text: &str, path_roots_json: &str, version: &str) -> Result<String, Refusal> {
+    let authored = document::read(file_text, AUTHORED_ORIGIN, ScalarVocabulary::Strict)?;
+    let configured = configured_system_with_roots(file_text, path_roots_json)?;
+    let bindings: Vec<&ClassSpec> = configured.bindings.iter().collect();
+    let provenance = configure::configured_provenance(&configured.model, &bindings, &configured.entries)?;
+    let authored_sources = authored_sources_of(&configured.model)?;
+    let model = &configured.model;
+    let outcome = crate::authored::size_configured_system(&configured, path_roots_json)?;
+    let configs = outcome.configs;
+    let lookups = fact_lookups(&outcome.report);
+    if configs.len() != provenance.len() {
+        return Err(Refusal::value_error("one resolved configuration is needed for every configured component."));
+    }
+    let realized = realized_configs(&configs);
+    let sources = SizingSourceWriter::new(&lookups);
+    let enum_names = enum_names(CONFIG_MANIFEST)?;
+    let facts = component_facts(&AuditInputs {
+        provenance: &provenance,
+        configs: &configs,
+        sources: &sources,
+        authored_sources: &authored_sources,
+        enum_names: &enum_names,
+    })?;
+    let audit = audit::build_audit(&model.name, &facts);
+    // Python names the file it read; the text alone does not, so a shipped file's place is assumed (bead 4fhq.36.6).
+    let source_energy_system = format!("energy_systems/{}.energy_system.yaml", model.name);
+    let metadata = RunMetadata::collect(version, &source_energy_system, "");
+    let record = record::realize(&authored, &realized, &lookups, metadata)?;
+    comments::render_record(&record, Some(&audit), None, version)
+}
+
+/// `write_parameters`: the text `realized.simulation.yaml` carries, from a parameters file's text.
+///
+/// # Errors
+/// An `EnergySystemFormatError: EF-07` for a parameter file Python's reader refuses.
+pub fn realized_parameters_text(parameters_text: &str) -> Result<String, Refusal> {
+    let parameters = SimulationParametersReader::read(parameters_text)?;
+    parameters_record_text(&parameters)
+}
+
+/// `ParameterFileWriter.text(ParameterNormalisation.normalise(parameters), RUN_HEADER)`.
+///
+/// # Errors
+/// A `ValueError` refusal for a date or a step length the file name cannot name.
+pub fn parameters_text(normalised: &NormalisedParameters) -> Result<String, Refusal> {
+    ParameterFileWriter::text(normalised, Some(ParameterFileWriter::RUN_HEADER))
+}
+
+/// `executor.write_parameters`: write the run's parameters beside its realized record.
+///
+/// # Errors
+/// An `OSError` refusal if the file cannot be written, or the reader's and writer's refusals.
+pub fn write_parameters(parameters: &RunParameters, result_directory: &Path) -> Result<String, Refusal> {
+    let path = result_directory.join(PARAMETERS_FILENAME);
+    write_text(&path, &parameters_record_text(parameters)?)
+}
+
+/// `executor.write_records`: write the record, its audit and the parameters of one run.
+///
+/// Python's `write_records` also writes the wire log, `component_connections.json`, from the wired simulator; the
+/// Rust wiring does not write it yet, so the answer holds the record's, the audit's and the parameters' paths only.
+///
+/// # Errors
+/// An `OSError` refusal if a file cannot be written, or the record writer's refusals.
+pub fn write_records(
+    record: &EnergySystemDocument,
+    audit: &AuditRecord,
+    parameters: &RunParameters,
+    result_directory: &Path,
+    version: &str,
+) -> Result<(String, String, String), Refusal> {
+    fs::create_dir_all(result_directory).map_err(|problem| {
+        Refusal::new(
+            "OSError",
+            format!("the result directory {} cannot be created: {problem}.", result_directory.display()),
+        )
+    })?;
+    let record_path = result_directory.join(AnnotatedEmitter::RECORD_FILENAME);
+    let audit_path = result_directory.join(AUDIT_FILENAME);
+    let record_path = comments::write_record(record, Some(audit), &record_path, version)?;
+    let audit_path = audit::write_audit(audit, &audit_path)?;
+    let parameters_path = write_parameters(parameters, result_directory)?;
+    Ok((record_path, audit_path, parameters_path))
+}
+
+/// The reduced parameters of one run, rendered with the run's own header.
+fn parameters_record_text(parameters: &RunParameters) -> Result<String, Refusal> {
+    parameters_text(&ParameterNormalisation::normalise(parameters))
+}
+
+/// Write one artifact and return its path, refusing with Python's `OSError`.
+fn write_text(path: &Path, text: &str) -> Result<String, Refusal> {
+    fs::write(path, text).map_err(|problem| {
+        Refusal::new("OSError", format!("the file at {} cannot be written: {problem}.", path.display()))
+    })?;
+    Ok(path.to_string_lossy().to_string())
+}
+
+/// The authored `sizing_sources` of every entry in the written shape the record and its audit keep, by consumer.
+///
+/// # Errors
+/// A `ValueError` refusal for a source that is neither one reference nor a list of them, which the reader refuses
+/// first.
+fn authored_sources_of(model: &EnergySystemFile) -> Result<BTreeMap<String, Vec<(String, SizingSource)>>, Refusal> {
+    let mut by_component = BTreeMap::new();
+    for entry in &model.components {
+        if entry.sizing_sources.is_empty() {
+            continue;
+        }
+        let mut sources = Vec::with_capacity(entry.sizing_sources.len());
+        for (fact, reference) in &entry.sizing_sources {
+            let source = match reference {
+                Value::String(text) => SizingSource::One(text.clone()),
+                Value::Array(items) => SizingSource::Many(
+                    items.iter().map(|item| item.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>().ok_or_else(
+                        || {
+                            Refusal::value_error(format!(
+                                "a sizing source of {} is not a list of references.",
+                                entry.name
+                            ))
+                        },
+                    )?,
+                ),
+                other => {
+                    return Err(Refusal::value_error(format!(
+                        "the sizing source {fact} of {} is {other}, neither a reference nor a list of them.",
+                        entry.name
+                    )))
+                }
+            };
+            sources.push((fact.clone(), source));
+        }
+        by_component.insert(entry.name.clone(), sources);
+    }
+    Ok(by_component)
+}
+
+/// `ResolutionReport.lookups_by_consumer` as the record writer's ordered fact lookups.
+fn fact_lookups(report: &hisim_config::ResolutionReport) -> Vec<FactLookup> {
+    report
+        .lookups_by_consumer()
+        .into_iter()
+        .flat_map(|(consumer, records)| {
+            records.into_iter().map(move |record| FactLookup {
+                consumer: consumer.clone(),
+                fact: record.fact,
+                source: record.source,
+                many: record.many,
+            })
+        })
+        .collect()
+}
+
+/// `ConfigBlockWriter.block` of every resolved configuration, in the class's field order.
+fn realized_configs(configs: &[WrittenConfig]) -> Vec<RealizedConfig> {
+    configs
+        .iter()
+        .map(|config| RealizedConfig {
+            name: config.name.clone(),
+            config: WrittenBlock::from_written_entries(config.written.clone()),
+        })
+        .collect()
+}
+
+/// The facts `AuditBuilder` needs from configuring, sizing and the authored file.
+struct AuditInputs<'a> {
+    /// Each entry's origin and overrides.
+    provenance: &'a [ConfiguredProvenance],
+    /// The resolved configurations, carrying their sizing records.
+    configs: &'a [WrittenConfig],
+    /// The run's lookups grouped by consumer.
+    sources: &'a SizingSourceWriter,
+    /// The author's own sizing sources by consumer.
+    authored_sources: &'a BTreeMap<String, Vec<(String, SizingSource)>>,
+    /// Enum member names by their member values, from the manifest.
+    enum_names: &'a BTreeMap<String, String>,
+}
+
+/// `build_audit`'s per-component facts, in file order.
+fn component_facts(input: &AuditInputs) -> Result<Vec<ComponentFacts>, Refusal> {
+    if input.provenance.len() != input.configs.len() {
+        return Err(Refusal::value_error("one provenance and one resolved configuration are needed for every entry."));
+    }
+    let empty = Vec::new();
+    let mut facts = Vec::with_capacity(input.provenance.len());
+    for (provenance, config) in input.provenance.iter().zip(input.configs) {
+        let written = input.authored_sources.get(&provenance.name).unwrap_or(&empty);
+        let sized_fields = config
+            .sizing_record
+            .iter()
+            .map(|entry| LawResolution {
+                field: entry.field.clone(),
+                law: entry.law.clone(),
+                inputs: entry
+                    .inputs
+                    .iter()
+                    .map(|(source, value)| (source.clone(), written_value(value, input.enum_names)))
+                    .collect(),
+                value: written_value(&entry.value, input.enum_names),
+            })
+            .collect();
+        facts.push(ComponentFacts {
+            name: provenance.name.clone(),
+            class_path: provenance.class_path.clone(),
+            built_from: provenance.built_from.clone(),
+            overrides: provenance.overrides.clone(),
+            sized_fields,
+            added_sizing_sources: input.sources.added_facts(&provenance.name, written),
+        });
+    }
+    Ok(facts)
+}
+
+/// `ConfigBlockWriter.plain` of one sizing input: an enum member's value becomes the name a comment quotes.
+fn written_value(value: &Value, enum_names: &BTreeMap<String, String>) -> Value {
+    match value {
+        Value::String(text) => Value::String(enum_names.get(text).cloned().unwrap_or_else(|| text.clone())),
+        Value::Array(items) => Value::Array(items.iter().map(|item| written_value(item, enum_names)).collect()),
+        Value::Object(entries) => {
+            Value::Object(entries.iter().map(|(key, item)| (key.clone(), written_value(item, enum_names))).collect())
+        }
+        _ => value.clone(),
+    }
+}
+
+/// Every unambiguous enum member value in the manifest, by the name `ConfigBlockWriter.plain` writes.
+///
+/// An approximation: Python's sizing inputs are enum members and `plain` writes their names, while the Rust sizing
+/// kernel hands its inputs on as JSON values without their type. A string input is taken for the member whose value it
+/// equals when exactly one member of the manifest has that value; a plain string that happens to equal one would be
+/// written as the member's name. Bead 4fhq.36.6 types the kernel's facts so the writer needs no guess.
+fn enum_names(manifest_text: &str) -> Result<BTreeMap<String, String>, Refusal> {
+    let manifest: Value = serde_json::from_str(manifest_text)
+        .map_err(|problem| Refusal::value_error(format!("the config manifest is not readable: {problem}")))?;
+    let classes =
+        manifest.as_object().ok_or_else(|| Refusal::value_error("the config manifest is not an object of classes."))?;
+    let mut candidates: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for class in classes.values() {
+        let fields = class
+            .get("fields")
+            .and_then(Value::as_array)
+            .ok_or_else(|| Refusal::value_error("a class of the config manifest has no fields."))?;
+        for field in fields {
+            if let Some(members) = field.get("enum").and_then(Value::as_object) {
+                for (name, value) in members {
+                    if let Some(text) = value.as_str() {
+                        candidates.entry(text.to_string()).or_default().insert(name.clone());
+                    }
+                }
+            }
+        }
+    }
+    let mut names = BTreeMap::new();
+    for (value, candidates) in candidates {
+        let mut candidates = candidates.into_iter();
+        if let (Some(name), None) = (candidates.next(), candidates.next()) {
+            names.insert(value, name);
+        }
+    }
+    Ok(names)
 }

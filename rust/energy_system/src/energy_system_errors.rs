@@ -59,6 +59,8 @@ impl EnergySystemErrorId {
     pub const UNKNOWN_CONFIG_FIELD: Self = Self("EF-17");
     /// `UNCLASSIFIABLE_INPUT_ITEM`: an input item fits none of the three written shapes.
     pub const UNCLASSIFIABLE_INPUT_ITEM: Self = Self("EF-19");
+    /// `RECORD_NOT_CONCRETE`: a generated record still names a builder or asks to be sized.
+    pub const RECORD_NOT_CONCRETE: Self = Self("EF-60");
     /// `RERUN_NOT_REPRODUCED`: a record left a field to be sized again.
     pub const RERUN_NOT_REPRODUCED: Self = Self("EF-61");
     /// `UNKNOWN_OUTPUT_PORT`: a wire or feed names an output the component does not declare.

@@ -136,6 +136,19 @@ impl YamlValue {
     }
 }
 
+/// `EnergySystemEmitter.must_quote`: whether PyYAML's implicit resolver reads one plain scalar as a string.
+///
+/// The written form of a record is checked with PyYAML's own resolver before a string is written plain. This is the
+/// strict shape of that check on the text alone; the emitter also applies the plain-style rules and the two tags of
+/// the resolver this crate does not construct (`merge` and `value`).
+///
+/// # Errors
+/// A `ValueError` refusal if a compiled-in resolver pattern is malformed.
+pub fn plain_scalar_is_string(text: &str) -> Result<bool, Refusal> {
+    let resolver = ScalarResolver::new()?;
+    Ok(matches!(resolver.resolve_plain(text, ScalarVocabulary::Safe)?, YamlValue::String(resolved) if resolved == text))
+}
+
 /// `RawDocument.read`: parse one document and refuse one whose top level is not a mapping.
 ///
 /// # Errors

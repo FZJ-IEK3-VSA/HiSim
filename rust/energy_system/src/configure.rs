@@ -14,10 +14,12 @@
 
 use std::collections::BTreeMap;
 
+use hisim_component::numbers::py_float_repr;
 use hisim_component::Refusal;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use crate::audit_records::{BuiltFrom, OverriddenField};
 use crate::classes::{self, ClassSpec, FieldSpec};
 use crate::codec::ConfigValueCodec;
 use crate::energy_system_errors::{
@@ -30,6 +32,19 @@ use crate::record::WrittenBlock;
 
 /// `ConfigBase.component_id`: the identity field every configuration class declares.
 pub const IDENTITY_FIELD: &str = "component_id";
+
+/// `AuditBuilder.component`'s facts from configuring: where an entry's configuration came from and what it replaced.
+#[derive(Debug, Clone)]
+pub struct ConfiguredProvenance {
+    /// The component's key in the file.
+    pub name: String,
+    /// The canonical dotted class path the manifest bound the entry to.
+    pub class_path: String,
+    /// A named preset, a named constructor or the file's own complete block.
+    pub built_from: BuiltFrom,
+    /// One entry per key the file wrote on top of the origin.
+    pub overrides: Vec<OverriddenField>,
+}
 
 /// `ConfiguredEntry`: one component's configuration as the sizing kernel was handed it, before sizing.
 #[derive(Debug, Clone, Serialize)]
@@ -130,6 +145,79 @@ pub fn configure_energy_system(
         configured.push(EntryConfigurator { entry, class, resolver }.build()?);
     }
     Ok(configured)
+}
+
+/// `AuditBuilder.component`: the origin and overrides of every configured entry, in file order.
+///
+/// Exposed as its own entry point so the record writer need not know how a preset's block, a class default or an
+/// inline law is stored in the manifest. An entry whose complete `config` block is the origin overrides nothing.
+///
+/// # Errors
+/// A `ValueError` refusal if the entries, bindings and configurations differ in number.
+pub fn configured_provenance(
+    model: &EnergySystemFile,
+    bindings: &[&ClassSpec],
+    configured: &[ConfiguredEntry],
+) -> Result<Vec<ConfiguredProvenance>, Refusal> {
+    if model.components.len() != bindings.len() || model.components.len() != configured.len() {
+        return Err(Refusal::value_error(
+            "one binding and one configuration are needed for every component of the file.",
+        ));
+    }
+    let mut provenance = Vec::with_capacity(model.components.len());
+    for ((entry, class), built) in model.components.iter().zip(bindings).zip(configured) {
+        let origin = class.presets.get(entry.preset.as_deref().unwrap_or(""));
+        let built_from = match &entry.preset {
+            Some(preset) => {
+                BuiltFrom { kind: String::from(BuiltFrom::PRESET), name: Some(preset.clone()), arguments: vec![] }
+            }
+            None => BuiltFrom { kind: String::from(BuiltFrom::CONFIG), name: None, arguments: vec![] },
+        };
+        let mut overrides = Vec::new();
+        if origin.is_some() {
+            for (field, _) in &entry.config {
+                let before = origin_value(origin_value_of(origin, class, field), field);
+                let after = built.config.get(field).cloned().unwrap_or(Value::Null);
+                overrides.push(OverriddenField { field: field.clone(), preset_default: before, value: after });
+            }
+        }
+        provenance.push(ConfiguredProvenance {
+            name: entry.name.clone(),
+            class_path: class.class_path.clone(),
+            built_from,
+            overrides,
+        });
+    }
+    Ok(provenance)
+}
+
+/// `AuditBuilder.origin_value`: the sentinel's wire spelling, a law's description, or the plain value.
+pub fn origin_value(value: Value, field: &str) -> Value {
+    if matches!(&value, Value::String(text) if text == crate::codec::AUTO) {
+        return value;
+    }
+    if value.get("law").is_some() {
+        return Value::String(law_description(&value, field));
+    }
+    value
+}
+
+/// The origin value of one overridden field: the preset's block, else the class's default.
+fn origin_value_of(origin: Option<&BTreeMap<String, Value>>, class: &ClassSpec, field: &str) -> Value {
+    origin
+        .and_then(|block| block.get(field))
+        .or_else(|| class.fields.iter().find(|spec| spec.name == field).map(|spec| &spec.default))
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
+/// The short description the sizing layer gives one inline law tree (`SizingLaw.describe`).
+fn law_description(value: &Value, field: &str) -> String {
+    if let (Some(sibling), Some(factor)) = (value.pointer("/law/inner/self"), value.pointer("/law/scaled")) {
+        let name = sibling.as_str().unwrap_or(field);
+        return format!("{} * Self(\"{name}\")", factor.as_f64().map(py_float_repr).unwrap_or_default());
+    }
+    value.to_string()
 }
 
 /// `ConfigBase.component_id`: the identity a complete block lacks, with the two optional parts absent.

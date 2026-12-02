@@ -15,7 +15,7 @@ use crate::energy_system_errors::{refusal, EnergySystemErrorId, ENERGY_SYSTEM_FO
 /// `SimulationParameters.SECONDS_PER_DAY`: one whole day of a simulation window, in seconds.
 const SECONDS_PER_DAY: i128 = 86_400;
 /// Microseconds of one whole day, the unit `datetime.timedelta` uses internally.
-const MICROS_PER_DAY: i128 = SECONDS_PER_DAY * 1_000_000;
+pub(crate) const MICROS_PER_DAY: i128 = SECONDS_PER_DAY * 1_000_000;
 /// `SimulationParameters.PART_LOAD_ABOVE_SECONDS_DEFAULT`: whole steps at and below 600 s.
 const PART_LOAD_ABOVE_SECONDS_DEFAULT: f64 = 600.0;
 /// `SimulationParameters.__init__`'s default country.
@@ -43,24 +43,26 @@ const PARAMETER_KEYS: &[&str] = &[
 const PARAMETERS_ORIGIN: &str = "realized.simulation.yaml";
 
 /// One civil date and time, with the microsecond and timezone parts `datetime.isoformat` writes.
+///
+/// `pub(crate)` so `parameters_format.rs` can name a run's horizon with the same Gregorian arithmetic as the reader.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct DateTime {
+pub(crate) struct DateTime {
     /// The calendar year.
-    year: i32,
+    pub(crate) year: i32,
     /// The month, from 1 to 12.
-    month: u32,
+    pub(crate) month: u32,
     /// The day of the month.
-    day: u32,
+    pub(crate) day: u32,
     /// The hour, from 0 to 23.
-    hour: u32,
+    pub(crate) hour: u32,
     /// The minute, from 0 to 59.
-    minute: u32,
+    pub(crate) minute: u32,
     /// The second, from 0 to 59.
-    second: u32,
+    pub(crate) second: u32,
     /// The microsecond, from 0 to 999 999.
-    microsecond: u32,
+    pub(crate) microsecond: u32,
     /// The timezone offset in minutes, or `None` for a naive datetime.
-    offset_minutes: Option<i32>,
+    pub(crate) offset_minutes: Option<i32>,
 }
 
 impl DateTime {
@@ -68,7 +70,7 @@ impl DateTime {
     ///
     /// # Errors
     /// A `ValueError` refusal when the text is not an ISO date or datetime, or a part falls outside its range.
-    fn parse(text: &str) -> Result<Self, Refusal> {
+    pub(crate) fn parse(text: &str) -> Result<Self, Refusal> {
         let parsed = Self::parse_date(text).and_then(|(date, rest)| Self::parse_time(date, rest));
         match parsed {
             Some(datetime) if datetime.is_valid() => Ok(datetime),
@@ -193,7 +195,7 @@ impl DateTime {
     }
 
     /// Microseconds since the Unix epoch, with a timezone offset applied as `datetime` applies it.
-    fn timestamp_micros(self) -> i128 {
+    pub(crate) fn timestamp_micros(self) -> i128 {
         let days = i128::from(days_from_civil(self.year, self.month, self.day));
         let clock = i128::from(self.hour) * 3_600_000_000
             + i128::from(self.minute) * 60_000_000

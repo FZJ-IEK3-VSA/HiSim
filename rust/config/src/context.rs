@@ -450,10 +450,13 @@ mod tests {
     #[test]
     fn the_four_path_variables_have_their_python_names() {
         let paths = RunPaths::new("/in", "/out", "/in/cache", "/work");
-        assert_eq!(
-            paths.roots_json().expect("roots"),
-            r#"{"cache":"/in/cache","cwd":"/work","inputs":"/in","utsp_results":"/out"}"#
-        );
+        let roots: serde_json::Value =
+            serde_json::from_str(&paths.roots_json().expect("roots")).expect("the roots are JSON");
+        assert_eq!(roots["inputs"], "/in");
+        assert_eq!(roots["utsp_results"], "/out");
+        assert_eq!(roots["cache"], "/in/cache");
+        assert_eq!(roots["cwd"], "/work");
+        assert_eq!(roots.as_object().expect("an object of roots").len(), 4);
     }
 
     /// The roots a run supplies reach every directory a contribution or a `${var}` path reads.

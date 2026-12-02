@@ -8,7 +8,8 @@
 //! `imports` address table, schema version 4, expanded names or an identity inside a `config` block); those are out
 //! of scope and refused with a message that says so. Groups, variants, imports, assemblies and named constructors of
 //! an authored file are refused: with Python's reader's refusal where Python refuses the same construct, otherwise
-//! with a `NotImplementedError` naming bead 4fhq.36.1. Its `sizing_sources` are kept for the sizing bridge.
+//! with a `NotImplementedError` naming bead 4fhq.36.1. Its `sizing_sources` are kept for the sizing bridge and the
+//! record writer.
 
 use hisim_component::Refusal;
 use serde_json::Value;

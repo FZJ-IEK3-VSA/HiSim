@@ -273,6 +273,24 @@ fn native_twins() -> Vec<&'static str> {
     hisim_engine::native_twins()
 }
 
+/// `realized_record_text(file_text, path_roots_json, version)`: the record Python writes for an authored file.
+///
+/// The authored file is configured and sized in Rust; `path_roots_json` holds the `${var}` roots and `version` names
+/// the version in the record's header and metadata. A refusal is the reader's, binder's, configurator's, kernel's or
+/// writer's Python exception class and message.
+#[pyfunction]
+fn realized_record_text(file_text: &str, path_roots_json: &str, version: &str) -> PyResult<String> {
+    hisim_executor::realized_record_text(file_text, path_roots_json, version).map_err(to_py_error)
+}
+
+/// `realized_parameters_text(parameters_text)`: the `realized.simulation.yaml` Python writes for a parameters file.
+///
+/// A refusal is `SimulationParametersReader`'s Python exception class and message.
+#[pyfunction]
+fn realized_parameters_text(parameters_text: &str) -> PyResult<String> {
+    hisim_executor::realized_parameters_text(parameters_text).map_err(to_py_error)
+}
+
 /// `sized_system(configured_json, sources_json)`: size a configured energy system with the plain-Rust kernel.
 ///
 /// The answer is `{"entries": [{"name", "config"}, ...], "lookups": [...], "failure": null}`, or an empty
@@ -643,6 +661,8 @@ fn all_kpis_json(
 fn hisim_rust_engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_twins, module)?)?;
     module.add_function(wrap_pyfunction!(sized_system, module)?)?;
+    module.add_function(wrap_pyfunction!(realized_record_text, module)?)?;
+    module.add_function(wrap_pyfunction!(realized_parameters_text, module)?)?;
     module.add_function(wrap_pyfunction!(plan_of_record, module)?)?;
     module.add_function(wrap_pyfunction!(plan_of_authored, module)?)?;
     module.add_function(wrap_pyfunction!(run_plan, module)?)?;

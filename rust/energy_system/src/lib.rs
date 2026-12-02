@@ -33,6 +33,13 @@
 //! values and overrides), [`configure`] (identity and paths), [`path_resolver`] (`${var}` roots) and
 //! [`simulation_parameters`] (the run's parameters).
 //!
+//! The same [`record`] module *writes* a run's realized record (bead 4fhq.36.5): `ConfigBlockWriter`,
+//! `SizingSourceWriter`, `RecordRealizer` and `realize`. One module per Python module of the writer: [`emitter`]
+//! (the canonical YAML document and its scalar spellings), [`comments`] (`AnnotatedEmitter`, `ProvenanceComments`
+//! and `write_record`), [`metadata`] (`RunMetadata`), [`audit_records`] and [`audit`] (`build_audit`), and
+//! [`parameters_format`] (`ParameterNormalisation`, `ParameterFileName`, `ParameterFileWriter`). [`executor`] holds
+//! `SimulationParametersReader`; `hisim-executor` joins configuring, sizing and writing where both crates are visible.
+//!
 //! One step earlier, [`configured_system`] reads an *authored* file (bead 4fhq.36.2): an entry names a `preset` and
 //! overrides a few fields under `config`. The manifest holds each class's presets and field defaults in the written
 //! form a record uses, so [`presets`] (`hisim/config/presets.py`) applies the overrides, [`configure`] realizes the
@@ -51,10 +58,13 @@ use std::collections::BTreeSet;
 use hisim_component::Refusal;
 
 pub mod aggregator_ports;
+pub mod audit;
+pub mod audit_records;
 pub mod channel_matching;
 pub mod channels;
 pub mod classes;
 pub mod codec;
+pub mod comments;
 pub mod component;
 pub mod component_wrapper;
 pub mod config_channels;
@@ -65,12 +75,16 @@ pub mod difflib;
 pub mod dispatch_signals;
 pub mod document;
 pub mod dynamic_component;
+pub mod emitter;
 pub mod energy_system_errors;
 pub mod entries;
 pub mod evaluation_order;
+pub mod executor;
 pub mod feed_resolution;
 pub mod loader;
+pub mod metadata;
 pub mod names;
+pub mod parameters_format;
 pub mod path_resolver;
 pub mod presets;
 pub mod record;

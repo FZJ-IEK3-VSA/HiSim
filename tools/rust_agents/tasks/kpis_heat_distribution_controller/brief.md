@@ -37,6 +37,7 @@ Every number goes through the shared crates, each Python spelling to its one Rus
 | `Series.sum()`, `.mean()`, `.max()`, `.min()` (NaN skipped) | `hisim_component::numpy_reductions::{nansum, nanmean, nanmax, nanmin}` |
 | `np.sum`, `np.mean`, `np.max`, `np.min` | `hisim_component::numpy_reductions::{sum, mean, max, min}` |
 | `round(x, n)`, `min`, `max`, `math.fsum` | `hisim_component::numbers::{py_round, py_min, py_max, fsum}` |
+| `concrete(config.field)` of a float field | `hisim_component::concrete_f64(config, "field")` |
 | `KpiHelperClass.*` | `hisim_postprocessing::KpiHelperClass` |
 | `CapexComputationHelperFunctions.*` | `hisim_postprocessing::CapexComputationHelperFunctions` |
 | `EmissionFactorsAndCostsForFuelsConfig.get_values_for_year` | `hisim_configuration::EmissionFactorsAndCostsForFuelsConfig` |

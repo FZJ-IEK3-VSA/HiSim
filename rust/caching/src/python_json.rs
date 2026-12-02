@@ -5,12 +5,14 @@
 //! `json.dumps(value)`, with default separators and the keys in their order. Python's `json.loads`
 //! accepts `NaN`, `Infinity` and `-Infinity`, which a canonical key refuses, and combines UTF-16
 //! surrogate escapes before sorting or rendering strings. This module parses into an ordered tree of
-//! its own, so no `serde_json` map type or `preserve_order` feature decides a key's order.
+//! its own, so no `serde_json` map type or `preserve_order` feature decides a key's order. Python's string encoder
+//! and its code-point representation live in `hisim_component::python_json`, shared with `all_kpis.json`.
 //!
 //! A float is written as `float.__repr__` writes it, by `hisim_component::numbers::py_float_repr`.
 
 use std::cmp::Ordering;
 
+use hisim_component::python_json::{encode_py_string_ascii, PyChar, PyString};
 use hisim_component::Refusal;
 
 /// Python's `json.loads` refuses nesting deeper than this before the process runs out of stack.
@@ -41,32 +43,6 @@ impl JsonForm {
             Self::ToJson => ": ",
         }
     }
-}
-
-/// One code point of a Python `str`, or an unpaired UTF-16 surrogate `json.loads` keeps from an escape.
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum PyChar {
-    /// A Unicode scalar value, including one combined from a UTF-16 surrogate pair.
-    Scalar(char),
-    /// A lone surrogate code unit, which Python's `str` holds and `ensure_ascii` writes as `\uXXXX`.
-    Surrogate(u16),
-}
-
-impl PyChar {
-    /// Python's `ord(ch)`: a scalar's code point, or a lone surrogate's own code unit.
-    fn code_point(&self) -> u32 {
-        match self {
-            Self::Scalar(value) => *value as u32,
-            Self::Surrogate(unit) => u32::from(*unit),
-        }
-    }
-}
-
-/// A Python `str`, held as code points rather than escaped JSON text so `sort_keys` sees Python's order.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct PyString {
-    /// The string's code points, in order.
-    chars: Vec<PyChar>,
 }
 
 /// One value of `json.loads`' tree; an int keeps its decimal text and a float keeps its `f64` bits.
@@ -454,39 +430,6 @@ fn hex4(digits: &str) -> Option<u16> {
         return None;
     }
     u16::from_str_radix(digits, 16).ok()
-}
-
-/// `json.encoder.py_encode_basestring_ascii`: `ensure_ascii`, lower-case hex and UTF-16 surrogate pairs.
-fn encode_py_string_ascii(value: &PyString) -> String {
-    let mut text = String::from("\"");
-    for unit in &value.chars {
-        match unit {
-            PyChar::Surrogate(code) => text.push_str(&format!("\\u{code:04x}")),
-            PyChar::Scalar(scalar) => {
-                let code = *scalar as u32;
-                match *scalar {
-                    '"' => text.push_str("\\\""),
-                    '\\' => text.push_str("\\\\"),
-                    '\u{8}' => text.push_str("\\b"),
-                    '\u{c}' => text.push_str("\\f"),
-                    '\n' => text.push_str("\\n"),
-                    '\r' => text.push_str("\\r"),
-                    '\t' => text.push_str("\\t"),
-                    _ if code < 0x20 => text.push_str(&format!("\\u{code:04x}")),
-                    _ if code < 0x7f => text.push(*scalar),
-                    _ if code <= 0xFFFF => text.push_str(&format!("\\u{code:04x}")),
-                    _ => {
-                        let offset = code - 0x1_0000;
-                        let high = 0xD800 | (offset >> 10);
-                        let low = 0xDC00 | (offset & 0x3FF);
-                        text.push_str(&format!("\\u{high:04x}\\u{low:04x}"));
-                    }
-                }
-            }
-        }
-    }
-    text.push('"');
-    text
 }
 
 /// `json.dumps`' rendering of one value, with the form's separators and non-finite rule.

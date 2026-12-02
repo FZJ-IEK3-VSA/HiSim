@@ -20,9 +20,63 @@ use std::collections::BTreeSet;
 use hisim_component::loadtypes::{ComponentType, DistrictNames, InandOutputType, Units};
 use hisim_component::numbers::{py_float_repr, py_max, py_min, py_round};
 use hisim_component::{numpy_reductions, py_str_repr, Refusal, WireEnum};
+use serde::Deserialize;
 
 use crate::cost_and_emission_computation::opex_and_capex_cost_calculation::CostTable;
-use crate::{KpiEntry, KpiHelperClass, KpiTagEnumClass, KpiValue, OutputColumn, Results};
+use crate::kpi_computation::kpi_address::KpiAddress;
+use crate::{KpiEntry, KpiHelperClass, KpiSource, KpiTagEnumClass, KpiValue, OutputColumn, Results};
+
+/// `kpi_collection_dict_unsorted[building]`: an insertion-ordered map from key to `KpiEntry.to_dict()`.
+pub type KpiEntries = Vec<(String, KpiEntry)>;
+
+/// One component of a run as `get_all_component_kpis` reads it: the component's building and the KPI entries
+/// `Component.component_kpi_entries` answered, already stamped with the component's source.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct ComponentKpiEntries {
+    /// `my_component.component_id.building_label`.
+    pub building_label: String,
+    /// `my_component_kpi_entry_list`, in the component's own order.
+    pub entries: Vec<KpiEntry>,
+}
+
+/// One building's entries of `kpi_collection_dict_unsorted`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BuildingKpiEntries {
+    /// The building object (or district) the entries belong to.
+    pub building: String,
+    /// The building's keyed entries, in collection order.
+    pub entries: KpiEntries,
+}
+
+/// `kpi_collection_dict_unsorted`: every building of `building_objects_in_district_list`, in that list's order.
+///
+/// Python's dict comprehension keys one map per building; a label repeated in the list is one building here, at its
+/// first position. The vector keeps that insertion order, which `sort_kpi_collection_according_to_kpi_tags` reads.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct UnsortedKpiCollection {
+    /// One building and its entries per key of the Python map.
+    pub buildings: Vec<BuildingKpiEntries>,
+}
+
+impl UnsortedKpiCollection {
+    /// `{building_objects: [] for building_objects in building_objects_in_district_list}`.
+    #[must_use]
+    pub fn new(building_objects_in_district_list: &[String]) -> Self {
+        let mut collection = Self::default();
+        for building in building_objects_in_district_list {
+            if collection.find(building).is_none() {
+                collection.buildings.push(BuildingKpiEntries { building: building.clone(), entries: Vec::new() });
+            }
+        }
+        collection
+    }
+
+    /// `kpi_collection_dict_unsorted[building]`, or `None` for a building the collection does not hold.
+    #[must_use]
+    pub fn find(&self, building: &str) -> Option<&BuildingKpiEntries> {
+        self.buildings.iter().find(|entry| entry.building == building)
+    }
+}
 
 /// `WATT_PER_POWER_UNIT`: the factor from each accepted power unit into W, in Python's mapping order.
 const WATT_PER_POWER_UNIT: [(Units, f64); 2] = [(Units::Watt, 1.0), (Units::Kilowatt, 1000.0)];
@@ -824,6 +878,111 @@ impl KpiPreparation {
         let mut preparation = Self { collection: Vec::new(), prior_keys, seconds_per_timestep };
         preparation.update(prior);
         preparation
+    }
+
+    /// `kpi_collection_dict_unsorted[building]`, the whole collection after the general and cost parts.
+    #[must_use]
+    pub fn collection(&self) -> &KpiEntries {
+        &self.collection
+    }
+
+    /// The whole collection of this building, consumed once the two parts of its KPIs are computed.
+    #[must_use]
+    pub fn into_collection(self) -> KpiEntries {
+        self.collection
+    }
+
+    /// `KpiPreparation.get_all_component_kpis`: collect every component's KPIs, then key each building's entries.
+    ///
+    /// The building list is passed explicitly because a Rust [`KpiPreparation`] holds one building's collection,
+    /// while Python's object holds the whole run's. One building's entries are collected first and keyed together
+    /// at the end, as Python does: the key is what tells two components of one class apart.
+    ///
+    /// # Errors
+    /// Every [`Self::keyed_component_entries`] refusal, for an entry of a component of one of the buildings.
+    pub fn get_all_component_kpis(
+        components: &[ComponentKpiEntries],
+        building_objects_in_district_list: &[String],
+    ) -> Result<UnsortedKpiCollection, Refusal> {
+        let mut entries_per_building: Vec<(String, Vec<KpiEntry>)> = Vec::new();
+        for building in building_objects_in_district_list {
+            if !entries_per_building.iter().any(|(known, _)| known == building) {
+                entries_per_building.push((building.clone(), Vec::new()));
+            }
+        }
+        for component in components {
+            if component.entries.is_empty() {
+                // Python's `log.debug` of a component without KPIs: nothing is added to a building.
+                continue;
+            }
+            if let Some((_, entries)) =
+                entries_per_building.iter_mut().find(|(building, _)| building == &component.building_label)
+            {
+                entries.extend(component.entries.iter().cloned());
+            }
+        }
+        let mut kpi_collection_dict_unsorted = UnsortedKpiCollection::default();
+        for (building, entries) in entries_per_building {
+            kpi_collection_dict_unsorted
+                .buildings
+                .push(BuildingKpiEntries { building, entries: Self::keyed_component_entries(entries)? });
+        }
+        Ok(kpi_collection_dict_unsorted)
+    }
+
+    /// `KpiPreparation.keyed_component_entries`: key one building's component KPIs by name and source.
+    ///
+    /// Every component entry is keyed `"<name> (<source.name>)"`, whether or not another component of the
+    /// building reports the same name. A key is a property of the KPI and never changes when a neighbour is added.
+    ///
+    /// # Errors
+    /// Python's `ValueError` for an entry without a source, without a tag, whose deprecated
+    /// `name_of_source_component` differs from `source.name` ([`KpiEntry::require_consistent_source`]), with two
+    /// addresses for one source name, or whose key another entry of the building already produced.
+    pub fn keyed_component_entries(kpi_entries: Vec<KpiEntry>) -> Result<KpiEntries, Refusal> {
+        let mut sources_by_name: Vec<(String, KpiSource)> = Vec::new();
+        let mut keyed: KpiEntries = Vec::new();
+        for mut entry in kpi_entries {
+            let Some(source) = entry.source.clone() else {
+                return Err(Refusal::value_error(format!(
+                    "The component KPI entry '{}' carries no source. Every component KPI entry has to name the \
+                     component it is reported for; collect entries through Component.component_kpi_entries, which \
+                     stamps it.",
+                    entry.name
+                )));
+            };
+            if entry.tag.is_none() {
+                return Err(Refusal::value_error(format!(
+                    "The component KPI entry '{}' of the component '{}' carries no tag. Every KPI entry is filed \
+                     under a KpiTagEnumClass tag; an untagged one would be filed under the tag 'None'.",
+                    entry.name, source.name
+                )));
+            }
+            entry.require_consistent_source("Keying a building's component KPIs")?;
+            let known = sources_by_name.iter().find(|(name, _)| name == &source.name).map(|(_, known)| known.clone());
+            match known {
+                Some(known) if known != source => {
+                    return Err(Refusal::value_error(format!(
+                        "Two KPI entries of one building name the source '{}' with different addresses: {} and \
+                         {}. A component has exactly one source.",
+                        source.name,
+                        known.python_repr(),
+                        source.python_repr()
+                    )));
+                }
+                Some(_) => {}
+                None => sources_by_name.push((source.name.clone(), source.clone())),
+            }
+            let key = KpiAddress::key_for(&entry.name, Some(&source));
+            if keyed.iter().any(|(known, _)| known == &key) {
+                return Err(Refusal::value_error(format!(
+                    "Two KPI entries of one building key as '{key}'. A component must not emit the same KPI name \
+                     twice, or every consumer would silently read only the last one."
+                )));
+            }
+            keyed.push((key, entry));
+        }
+        Ok(keyed)
     }
 
     /// `KpiGenerator.create_kpi_collection`: every general method, in Python's order, up to the cost tables.
@@ -1993,5 +2152,101 @@ mod tests {
             Some(KpiTagEnumClass::EmissionsDistrictGrid)
         );
         assert_eq!(tag_of("Total energy self-suffiency rate"), Some(KpiTagEnumClass::General));
+    }
+
+    /// One component KPI entry, with the source `Component.component_kpi_entries` stamps and a tag when asked for.
+    fn component_entry(name: &str, source_name: &str, tag: Option<KpiTagEnumClass>) -> KpiEntry {
+        let mut entry = KpiEntry::derived(name, "kWh", number(1.0), tag.unwrap_or(KpiTagEnumClass::General));
+        entry.tag = tag;
+        entry.source = Some(KpiSource::for_component(source_name, source_name, Vec::new(), None, None, None));
+        entry
+    }
+
+    /// A component KPI's key names its source, and keying fills its deprecated source name from that source.
+    #[test]
+    fn a_component_entry_s_key_names_its_source() {
+        let entry = component_entry("Distance driven", "Car1", Some(KpiTagEnumClass::Car));
+        let keyed = KpiPreparation::keyed_component_entries(vec![entry]).unwrap();
+        assert_eq!(keyed.len(), 1);
+        assert_eq!(keyed[0].0, "Distance driven (Car1)");
+        assert_eq!(keyed[0].1.name_of_source_component.as_deref(), Some("Car1"));
+    }
+
+    /// Two entries of one component with one name would key identically, so the second is refused.
+    #[test]
+    fn two_entries_with_one_key_are_refused() {
+        let entries = vec![
+            component_entry("Distance driven", "Car1", Some(KpiTagEnumClass::Car)),
+            component_entry("Distance driven", "Car1", Some(KpiTagEnumClass::Car)),
+        ];
+        let refusal = KpiPreparation::keyed_component_entries(entries).unwrap_err();
+        assert_eq!(refusal.class_name, "ValueError");
+        assert!(refusal.message.contains("same KPI name twice"), "{}", refusal.message);
+    }
+
+    /// An entry without a tag would be filed under the tag `None`, so keying refuses it by name.
+    #[test]
+    fn an_entry_without_a_tag_is_refused() {
+        let refusal = KpiPreparation::keyed_component_entries(vec![component_entry("Distance driven", "Car1", None)])
+            .unwrap_err();
+        assert_eq!(refusal.class_name, "ValueError");
+        assert!(
+            refusal.message.contains("'Distance driven' of the component 'Car1' carries no tag"),
+            "{}",
+            refusal.message
+        );
+    }
+
+    /// All three other refusals of the keying: no source, a disagreeing deprecated name, and two addresses of one
+    /// source name. Each names the part of the entry the caller has to fix.
+    #[test]
+    fn keying_refuses_every_inconsistent_source() {
+        let mut without_source = component_entry("Distance driven", "Car1", Some(KpiTagEnumClass::Car));
+        without_source.source = None;
+        let refusal = KpiPreparation::keyed_component_entries(vec![without_source]).unwrap_err();
+        assert!(refusal.message.contains("carries no source"), "{}", refusal.message);
+
+        let mut disagreeing = component_entry("Distance driven", "Car1", Some(KpiTagEnumClass::Car));
+        disagreeing.name_of_source_component = Some("Car2".to_string());
+        let refusal = KpiPreparation::keyed_component_entries(vec![disagreeing]).unwrap_err();
+        assert!(refusal.message.contains("names two different sources"), "{}", refusal.message);
+
+        let mut second = component_entry("Thermal energy produced", "Car1", Some(KpiTagEnumClass::Car));
+        second.source = Some(KpiSource::for_component("Car1", "Car", Vec::new(), None, Some("Another label"), None));
+        let refusal = KpiPreparation::keyed_component_entries(vec![
+            component_entry("Distance driven", "Car1", Some(KpiTagEnumClass::Car)),
+            second,
+        ])
+        .unwrap_err();
+        assert!(refusal.message.contains("different addresses"), "{}", refusal.message);
+        assert!(refusal.message.contains("KpiSource("), "{}", refusal.message);
+    }
+
+    /// Component entries are collected per building in the list's order; a component of another building and one
+    /// without KPIs contribute nothing, and a repeated building label is one building, as Python's dict is.
+    #[test]
+    fn component_entries_are_collected_by_building_in_the_list_s_order() {
+        let components = vec![
+            ComponentKpiEntries {
+                building_label: "BUI1".to_string(),
+                entries: vec![component_entry("Distance driven", "Car1", Some(KpiTagEnumClass::Car))],
+            },
+            ComponentKpiEntries { building_label: "BUI2".to_string(), entries: Vec::new() },
+            ComponentKpiEntries {
+                building_label: "Other".to_string(),
+                entries: vec![component_entry("Distance driven", "Car3", Some(KpiTagEnumClass::Car))],
+            },
+            ComponentKpiEntries {
+                building_label: "BUI1".to_string(),
+                entries: vec![component_entry("Energy used", "Car2", Some(KpiTagEnumClass::Car))],
+            },
+        ];
+        let buildings = vec!["BUI1".to_string(), "BUI2".to_string(), "BUI1".to_string()];
+        let collection = KpiPreparation::get_all_component_kpis(&components, &buildings).unwrap();
+        assert_eq!(collection.buildings.len(), 2);
+        assert_eq!(collection.buildings[0].building, "BUI1");
+        assert_eq!(collection.buildings[0].entries[0].0, "Distance driven (Car1)");
+        assert_eq!(collection.buildings[0].entries[1].0, "Energy used (Car2)");
+        assert!(collection.buildings[1].entries.is_empty());
     }
 }

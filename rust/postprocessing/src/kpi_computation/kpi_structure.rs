@@ -10,7 +10,7 @@
 mod members;
 
 use hisim_component::numbers::py_float_repr;
-use hisim_component::{numpy_reductions, Refusal, WireEnum};
+use hisim_component::{numpy_reductions, py_str_repr, Refusal, WireEnum};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 pub use members::KpiTagEnumClass;
@@ -80,6 +80,50 @@ impl KpiSource {
             label: None,
         }
     }
+
+    /// `repr(KpiSource)` of Python's frozen dataclass, for a refusal that names two differing sources.
+    ///
+    /// `keyed_component_entries` writes `{known}` and `{source}` into its message; Python's f-string asks the
+    /// dataclass for `repr`, not for its JSON form. The address path is a tuple of `KpiAddressStep` reprs.
+    #[must_use]
+    pub fn python_repr(&self) -> String {
+        format!(
+            "KpiSource(import_key={}, instance={}, path={}, member={}, assembly={}, name={}, display_name={}, \
+             label={})",
+            python_option_string(&self.import_key),
+            python_option_string(&self.instance),
+            python_path_repr(&self.path),
+            python_option_string(&self.member),
+            python_option_string(&self.assembly),
+            py_str_repr(&self.name),
+            python_option_string(&self.display_name),
+            python_option_string(&self.label),
+        )
+    }
+}
+
+/// `repr` of an optional string field of a Python dataclass: `None`, or the string's Python `repr`.
+fn python_option_string(value: &Option<String>) -> String {
+    value.as_ref().map_or_else(|| "None".to_string(), |text| py_str_repr(text))
+}
+
+/// `repr` of a tuple of `KpiAddressStep` dataclasses, with Python's comma for a one-element tuple.
+fn python_path_repr(path: &[KpiAddressStep]) -> String {
+    let steps: Vec<String> = path
+        .iter()
+        .map(|step| {
+            format!(
+                "KpiAddressStep(import_key={}, instance={})",
+                py_str_repr(&step.import_key),
+                python_option_string(&step.instance)
+            )
+        })
+        .collect();
+    match steps.len() {
+        0 => "()".to_string(),
+        1 => format!("({},)", steps[0]),
+        _ => format!("({})", steps.join(", ")),
+    }
 }
 
 /// `KpiEntry.value`: a number or a descriptive string.
@@ -89,10 +133,11 @@ impl KpiSource {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum KpiValue {
+    /// A Python `int`, such as a count of starts. It is read first so an integer token stays an integer: a
+    /// `f64` visitor would accept `1` and `all_kpis.json` would then write `1.0` where Python wrote `1`.
+    Integer(i64),
     /// A Python `float`.
     Number(f64),
-    /// A Python `int`, such as a count of starts.
-    Integer(i64),
     /// A descriptive, non-numeric value.
     Text(String),
 }
@@ -299,6 +344,23 @@ mod tests {
         assert_eq!(source_keys, expected_source);
     }
 
+    /// A JSON integer stays an int and a JSON float a float, so `all_kpis.json` writes Python's number kind.
+    #[test]
+    fn an_entry_reads_python_s_two_number_kinds() {
+        let wire = |value: &str| {
+            format!(
+                r#"{{"name":"x","unit":"-","value":{value},"description":null,"tag":"General",
+                    "nameOfSourceComponent":null,"source":null,"valueMin":null,"valueMax":null}}"#
+            )
+        };
+        let integer: KpiEntry = serde_json::from_str(&wire("1")).unwrap();
+        assert_eq!(integer.value, Some(KpiValue::Integer(1)));
+        let float: KpiEntry = serde_json::from_str(&wire("1.0")).unwrap();
+        assert_eq!(float.value, Some(KpiValue::Number(1.0)));
+        assert_eq!(serde_json::to_string(&integer.value).unwrap(), "1");
+        assert_eq!(serde_json::to_string(&float.value).unwrap(), "1.0");
+    }
+
     /// An entry read back from `to_dict`'s wire form keeps its tag as a value and its optional fields.
     #[test]
     fn an_entry_is_read_from_python_s_wire_form() {
@@ -329,6 +391,20 @@ mod tests {
         assert_eq!(member.instance.as_deref(), Some("east"));
         assert_eq!(member.display_name.as_deref(), Some("PV"));
         assert_eq!(member.name, "pv-east-PVSystem");
+    }
+
+    /// A refusal that quotes a source writes Python's dataclass repr, with a tuple of step reprs for its path.
+    #[test]
+    fn a_source_s_python_repr_names_every_field() {
+        let source = site_source("Car1");
+        assert_eq!(
+            source.python_repr(),
+            "KpiSource(import_key=None, instance=None, path=(), member='Car1', assembly=None, name='Car1', \
+             display_name='Car1', label=None)"
+        );
+        let step = KpiAddressStep { import_key: "pv".into(), instance: Some("east".into()) };
+        let member = KpiSource::for_component("pv-east-PV", "PV", vec![step], None, None, None);
+        assert!(member.python_repr().contains("path=(KpiAddressStep(import_key='pv', instance='east'),)"));
     }
 
     /// A deprecated name that differs from the source is refused, one that agrees is kept, and none is filled.

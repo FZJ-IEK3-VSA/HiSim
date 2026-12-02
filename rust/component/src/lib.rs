@@ -13,6 +13,8 @@
 //! - [`numbers`]: Python's and numpy's arithmetic where it differs from the obvious Rust (`round`, `min`, `max`,
 //!   `math.fsum`, `np.interp`, a float's `repr`);
 //! - [`numpy_reductions`]: numpy's sum, mean, maximum and minimum of a column in numpy's order of operations;
+//! - [`python_json`]: Python's `json.dumps` string encoder (`ensure_ascii=True`), shared by the cache keys and
+//!   `all_kpis.json`;
 //! - [`refusal`]: the error a step raises, named by the Python exception class it stands for.
 //! - [`simulation_parameters`]: the run's parameters a whole component is built with, `hisim/simulationparameters.py`;
 //! - [`enums`]: a Python `str` enum's wire spellings, member names and values in a realized configuration, and
@@ -39,6 +41,7 @@ pub mod loadtypes;
 pub mod numbers;
 pub mod numpy_reductions;
 pub mod ports;
+pub mod python_json;
 pub mod refusal;
 pub mod simulation_parameters;
 pub mod state;

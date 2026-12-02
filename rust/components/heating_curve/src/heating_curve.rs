@@ -19,7 +19,9 @@
 //! refused as Python refuses it. The power is Python's float `**`, the C library's `pow`, as Rust's `powf` is.
 
 use hisim_component::numbers::{py_float_repr, py_max};
-use hisim_component::{Component, Handover, InputPort, Outputs, Refusal, SimulationParameters, StateValue, Step};
+use hisim_component::{
+    Component, Declaration, Fields, Handover, InputPort, Outputs, Refusal, SimulationParameters, StateValue, Step,
+};
 
 use crate::config::{
     HeatDistributionSystemType, HeatingCurveControllerConfig, DESIGN_DAY_FIELD, ROOM_FIELD, THRESHOLD_FIELD,
@@ -205,7 +207,7 @@ fn input_value(port: InputPort, inputs: &[f64]) -> f64 {
 ///
 /// # Errors
 /// A `ValueError` refusal naming the first field that is NaN or infinite.
-fn check_temperatures_are_finite(threshold: f64, design_day: f64, room: f64) -> Result<(), Refusal> {
+pub(crate) fn check_temperatures_are_finite(threshold: f64, design_day: f64, room: f64) -> Result<(), Refusal> {
     for (field_name, temperature_in_celsius) in
         [(THRESHOLD_FIELD, threshold), (DESIGN_DAY_FIELD, design_day), (ROOM_FIELD, room)]
     {
@@ -225,7 +227,7 @@ fn check_temperatures_are_finite(threshold: f64, design_day: f64, room: f64) -> 
 ///
 /// # Errors
 /// A `ValueError` refusal naming both temperatures.
-fn check_design_day_is_colder(design_day: f64, room: f64) -> Result<(), Refusal> {
+pub(crate) fn check_design_day_is_colder(design_day: f64, room: f64) -> Result<(), Refusal> {
     if design_day >= room {
         return Err(Refusal::value_error(format!(
             "The heating curve's design day must be colder than the room it heats: the heating reference temperature \
@@ -311,6 +313,10 @@ impl Component for HeatingCurveTwin {
         };
         component.i_prepare_simulation();
         Ok(component)
+    }
+
+    fn declare(config: &Fields, parameters: &SimulationParameters) -> Result<Declaration, Refusal> {
+        crate::declaration::declare(config, parameters)
     }
 
     fn simulate(&mut self, step: Step, inputs: &[f64], outputs: &mut Outputs) -> Result<(), Refusal> {

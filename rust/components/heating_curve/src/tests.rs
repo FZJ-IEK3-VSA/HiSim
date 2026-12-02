@@ -15,20 +15,25 @@
 //! its ports. The tests build it in `/task/handover_example.json`'s shape.
 
 use hisim_component::{Component, Handover, Outputs, Refusal, StateValue, Step, WireEnum};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
-use crate::config::{HeatDistributionSystemType, DESIGN_DAY_FIELD, EMITTER_FIELD, ROOM_FIELD, THRESHOLD_FIELD};
+use crate::config::{
+    HeatDistributionSystemType, COMPONENT_ID_FIELD, DESIGN_DAY_FIELD, EMITTER_FIELD, ROOM_FIELD, THRESHOLD_FIELD,
+};
 use crate::heating_curve::{
     is_heating_season, supply_temperature_set_in_celsius, EmitterDesign, HeatingSeasonRequest,
     SupplyTemperatureRequest, MINIMAL_COOLING_SUPPLY_TEMPERATURE_IN_CELSIUS,
 };
-use crate::ports::{HeatingCurveInputs, HeatingCurveOutputs};
+use crate::ports::{
+    HeatingCurveInputs, HeatingCurveOutputs, BUILDING_TEMPERATURE_MODIFIER, DAILY_AVERAGE_OUTSIDE_TEMPERATURE,
+    HEATING_SEASON, SPACE_HEATING_SUPPLY_TEMPERATURE_SET,
+};
 use crate::HeatingCurveTwin;
 
 /// The example hand-over's inputs, in the order the component receives their values.
-const INPUT_NAMES: [&str; 2] = ["DailyAverageOutsideTemperature", "BuildingTemperatureModifierInKelvin"];
+const INPUT_NAMES: [&str; 2] = [DAILY_AVERAGE_OUTSIDE_TEMPERATURE, BUILDING_TEMPERATURE_MODIFIER];
 /// The example hand-over's outputs, in the order the component answers.
-const OUTPUT_NAMES: [&str; 2] = ["SpaceHeatingSupplyTemperatureSetInCelsius", "HeatingSeason"];
+const OUTPUT_NAMES: [&str; 2] = [SPACE_HEATING_SUPPLY_TEMPERATURE_SET, HEATING_SEASON];
 /// The 20 °C room of the example hand-over, in °C.
 const ROOM_IN_CELSIUS: f64 = 20.0;
 /// The -7 °C design day of the example hand-over, in °C.
@@ -85,18 +90,21 @@ fn radiator() -> EmitterDesign {
 
 /// A strict-JSON whole hand-over of a 900 s floor-heating curve, in `/task/handover_example.json`'s shape.
 fn handover() -> Value {
+    let mut config = Map::new();
+    config.insert(
+        COMPONENT_ID_FIELD.to_owned(),
+        json!({"name": "HeatingCurveController", "building": null, "unit": null}),
+    );
+    config.insert(THRESHOLD_FIELD.to_owned(), json!(THRESHOLD_IN_CELSIUS));
+    config.insert(EMITTER_FIELD.to_owned(), json!(HeatDistributionSystemType::FloorHeating.value()));
+    config.insert(DESIGN_DAY_FIELD.to_owned(), json!(DESIGN_DAY_IN_CELSIUS));
+    config.insert(ROOM_FIELD.to_owned(), json!(ROOM_IN_CELSIUS));
     json!({
         "twin": "heating_curve",
         "class": "hisim.components.heating_curve.HeatingCurveController",
         "component_name": "HeatingCurveController",
         "config_class": "hisim.components.heating_curve.HeatingCurveControllerConfig",
-        "config": {
-            "component_id": {"name": "HeatingCurveController", "building": null, "unit": null},
-            "set_heating_threshold_outside_temperature_in_celsius": THRESHOLD_IN_CELSIUS,
-            "heat_distribution_system_type": "FLOORHEATING",
-            "heating_reference_temperature_in_celsius": DESIGN_DAY_IN_CELSIUS,
-            "set_heating_temperature_for_building_in_celsius": ROOM_IN_CELSIUS
-        },
+        "config": Value::Object(config),
         "seconds_per_timestep": 900,
         "input_names": INPUT_NAMES,
         "connected_inputs": [true, true],
@@ -553,7 +561,7 @@ fn the_constructor_derives_its_temperatures_emitter_and_step_length_from_the_con
     let cases: &[ExpectedConstruction] = &[
         ExpectedConstruction {
             name: "floor",
-            emitter: "FLOORHEATING",
+            emitter: HeatDistributionSystemType::FloorHeating.value(),
             threshold: 18.0,
             design_day: -7.0,
             room: 20.0,
@@ -562,7 +570,7 @@ fn the_constructor_derives_its_temperatures_emitter_and_step_length_from_the_con
         },
         ExpectedConstruction {
             name: "radiator",
-            emitter: "RADIATOR",
+            emitter: HeatDistributionSystemType::Radiator.value(),
             threshold: 20.0,
             design_day: -14.0,
             room: 20.0,
@@ -571,7 +579,7 @@ fn the_constructor_derives_its_temperatures_emitter_and_step_length_from_the_con
         },
         ExpectedConstruction {
             name: "low_temperature_radiator",
-            emitter: "LOW_TEMPERATURE_RADIATOR",
+            emitter: HeatDistributionSystemType::LowTemperatureRadiator.value(),
             threshold: 16.0,
             design_day: -10.0,
             room: 22.0,
@@ -580,7 +588,7 @@ fn the_constructor_derives_its_temperatures_emitter_and_step_length_from_the_con
         },
         ExpectedConstruction {
             name: "room_below_cooling_floor",
-            emitter: "RADIATOR",
+            emitter: HeatDistributionSystemType::Radiator.value(),
             threshold: 16.0,
             design_day: -12.0,
             room: 17.5,

@@ -9,6 +9,7 @@
 //! - [`heating_curve`]: `HeatingCurveController.__init__` with its finite-temperature and design-day checks,
 //!   `EmitterDesign.for_type`, `StatelessComponent.i_prepare_simulation`, `i_simulate`, its two static methods, the
 //!   cooling floor and the stateless lifecycle;
+//! - [`declaration`]: what `__init__` declares from the realized configuration and the run's parameters alone;
 //! - [`ports`]: the component's two inputs and two outputs, bound to their positions once from the hand-over.
 //!
 //! A whole component's hand-over carries the realized configuration, the run's simulation parameters and its ports
@@ -24,6 +25,7 @@
 //! floats have the same bits.
 
 pub mod config;
+pub mod declaration;
 pub mod heating_curve;
 pub mod ports;
 

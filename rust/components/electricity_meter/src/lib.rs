@@ -10,6 +10,7 @@
 //! - [`declaration`]: what that `__init__` declares from the configuration alone (`Component::declare`);
 //! - [`dynamic_component`]: `hisim/dynamic_component.py` and `hisim/config/channels.py`, the grown ports, the meter's
 //!   class constants and channels, `get_dynamic_inputs`, `get_channel_inputs` and `get_all_dynamic_outputs`;
+//! - [`kpis`]: the post-processing half of `electricity_meter.py`, the meter's KPI entries, opex and capex;
 //! - [`ports`]: the twelve fixed outputs, the two district outputs and the wiring-grown inputs bound once.
 //!
 //! The enums of `hisim/loadtypes.py` and `hisim/config/channels.py` come from `hisim_component::loadtypes` and
@@ -24,6 +25,7 @@
 pub mod declaration;
 pub mod dynamic_component;
 pub mod electricity_meter;
+pub mod kpis;
 pub mod ports;
 
 #[cfg(test)]

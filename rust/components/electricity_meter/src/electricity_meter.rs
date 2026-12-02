@@ -21,6 +21,7 @@ use hisim_component::{
     Component, Declaration, DynamicPorts, Fields, Handover, Memento, Outputs, Refusal, SimulationParameters,
     StateValue, Step, WireEnum,
 };
+use hisim_postprocessing::{CapexCostDataClass, ComponentKpis, ComponentRun, KpiEntry, OpexCostDataClass};
 use serde_json::Value;
 
 use crate::dynamic_component::{
@@ -344,9 +345,36 @@ impl ElectricityMeterTwin {
     fn i_prepare_simulation(&self) {}
 }
 
-/// The post-processing methods, `Component`'s refusing defaults until the twin ports its class's own (bead
-/// 4fhq.37.3).
-impl hisim_postprocessing::ComponentKpis for ElectricityMeterTwin {}
+/// `ElectricityMeter`'s post-processing methods (bead 4fhq.37.3). The Python class does not declare
+/// `MODELS_NO_DEVICE`, so the meter reports its own entries and costs rather than taking the deviceless defaults;
+/// [`crate::kpis`] holds the port of each method.
+impl ComponentKpis for ElectricityMeterTwin {
+    /// `get_component_kpi_entries`: the two energy, six power and two opex entries of the meter, in Python's order.
+    ///
+    /// # Errors
+    /// Python's `UnboundLocalError` for an output the run does not hold, numpy's `ValueError` for an empty power
+    /// series, or the opex's `KeyError` for a year or country the fuel table does not hold.
+    fn get_component_kpi_entries(&self, run: &ComponentRun<'_>) -> Result<Vec<KpiEntry>, Refusal> {
+        crate::kpis::component_kpi_entries(run)
+    }
+
+    /// `get_cost_opex`: the two grid energies, priced with the run's fuel factors.
+    ///
+    /// # Errors
+    /// Python's `KeyError` for a year or country the fuel table does not hold, or `UnboundLocalError` for a column
+    /// that is missing.
+    fn get_cost_opex(&self, run: &ComponentRun<'_>) -> Result<OpexCostDataClass, Refusal> {
+        crate::kpis::cost_opex(run)
+    }
+
+    /// `get_cost_capex`: one electricity meter through the shared capex helper, written back into the configuration.
+    ///
+    /// # Errors
+    /// The shared helper's `ValueError` or `KeyError` for an unreadable configuration or an unavailable table entry.
+    fn get_cost_capex(config: &mut Fields, parameters: &SimulationParameters) -> Result<CapexCostDataClass, Refusal> {
+        crate::kpis::cost_capex(config, parameters)
+    }
+}
 
 impl Component for ElectricityMeterTwin {
     /// `ElectricityMeter.__init__`'s declaration, from the realized configuration and the run's parameters alone.

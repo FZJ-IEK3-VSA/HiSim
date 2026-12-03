@@ -6,9 +6,11 @@ annotated with where each value came from: its preset, an override, a sizing law
 parameters it was given (:func:`hisim.energy_system.executor.write_records`). RenoVisor reads the record, and the two
 files together re-run the calculation.
 
-- ``hisim_rust_engine.realized_record_text(file_text, path_roots_json, version)`` configures and sizes an authored
-  file in Rust and must answer the record Python writes for the same file: every setup built from the heat-pump
-  household's classes (:func:`tests.rust_twins.test_sized_system.heat_pump_setups`). ``version`` is what the header
+- ``hisim_rust_engine.realized_record_text(file_text, source_path, path_roots_json, version)`` configures and sizes an
+  authored file in Rust and must answer the record Python writes for the same file: every setup built from the heat-pump
+  household's classes (:func:`tests.rust_twins.test_sized_system.heat_pump_setups`) and the household's grouped twin,
+  whose groups and variants are expanded first (bead 4fhq.36.1). ``source_path`` is the file's path as the run was given
+  it, which the record names. ``version`` is what the header
   line names (:meth:`hisim.energy_system.metadata.RunMetadata.hisim_version`), passed in so the record does not depend on
   the machine.
 - ``hisim_rust_engine.realized_parameters_text(parameters_text)`` reads a simulation-parameters file and must answer
@@ -41,6 +43,8 @@ pytestmark = pytest.mark.system_setups
 ENGINE_MODULE = "hisim_rust_engine"
 REQUIRED_VARIABLE = "HISIM_REALIZED_RECORDS_REQUIRED"
 PARAMETER_FILES = sorted(glob.glob("simulation_parameters/*.simulation.yaml"))
+#: The grouped twins whose expanded file holds only the household's classes (bead 4fhq.36.1).
+GROUPED_SETUPS = ["household_heatpump_building_sizer.grouped"]
 
 
 def port(name: str) -> Any:
@@ -84,13 +88,13 @@ def first_difference(got: str, expected: str) -> str:
     return f"{len(got_lines)} lines != {len(expected_lines)} lines, or the line endings differ"
 
 
-@pytest.mark.parametrize("setup", heat_pump_setups())
+@pytest.mark.parametrize("setup", heat_pump_setups() + GROUPED_SETUPS)
 def test_rust_writes_the_realized_record_python_writes(setup: str) -> None:
     """The record of the authored file equals Python's, byte for byte."""
     function = port("realized_record_text")
-    file_text = Path(f"energy_systems/{setup}.energy_system.yaml").read_text(encoding="utf-8")
+    source = f"energy_systems/{setup}.energy_system.yaml"
     expected = python_record(setup)
-    got = function(file_text, json.dumps(path_roots()), RunMetadata.hisim_version())
+    got = function(Path(source).read_text(encoding="utf-8"), source, json.dumps(path_roots()), RunMetadata.hisim_version())
     assert got == expected, f"{setup}: {first_difference(got, expected)}"
 
 

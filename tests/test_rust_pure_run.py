@@ -7,7 +7,8 @@ Three steps of the run without Python are compared here, each against Python's o
   inputs_directory)`` configures the authored energy-system file (bead 4fhq.36.2), sizes it (4fhq.36.3, .36.4) and
   plans it as :func:`hisim_rust_engine.plan_of_record` plans the realized record Python writes for it (4fhq.73). Its
   plan must equal Python's ``plan_of`` of the same setup, hand-overs included (the oracle of
-  :mod:`tests.test_rust_executor`), for every setup the Rust sizing covers, at 900 s and 60 s.
+  :mod:`tests.test_rust_executor`), for every setup the Rust sizing covers and the household's grouped twin, whose
+  groups and variants are expanded first (4fhq.36.1), at 900 s and 60 s.
 - ``hisim_rust_engine.all_kpis_of_record(record_text, parameters_text, path_roots_json, cache_directories,
   inputs_directory)`` plans the realized record, runs it, gathers every component's KPI entries and cost inputs from the
   Rust components and writes ``all_kpis.json`` as Python's post-processing does (4fhq.37.6). Its text must equal the file
@@ -110,7 +111,9 @@ def python_all_kpis(setup: str, window: str) -> str:
     return all_kpis.capture(setup, parameters_of(window)).all_kpis_text
 
 
-PLAN_CASES = [(setup, step) for setup in heat_pump_setups() for step in STEP_LENGTHS_IN_SECONDS]
+#: The grouped twins whose expanded file holds only the household's classes (bead 4fhq.36.1).
+GROUPED_SETUPS = ["household_heatpump_building_sizer.grouped"]
+PLAN_CASES = [(setup, step) for setup in heat_pump_setups() + GROUPED_SETUPS for step in STEP_LENGTHS_IN_SECONDS]
 
 
 @pytest.mark.parametrize("setup,step", PLAN_CASES)

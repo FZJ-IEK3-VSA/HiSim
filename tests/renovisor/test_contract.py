@@ -23,9 +23,11 @@ from pathlib import Path
 from typing import ClassVar, Tuple
 
 import pytest
+import yaml
 
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.contract.refresh import ContractRefresher, ContractSources
+from hisim.renovisor.request import ValueType
 
 
 @pytest.mark.base
@@ -91,12 +93,29 @@ class TestVendoredContract:
         assert present == pinned, f"unpinned or missing contract files: {present ^ pinned}"
 
     def test_the_catalogue_is_the_revision_the_frozen_table_was_written_against(self) -> None:
-        """32 measures, lowercase ids, ``options`` always a list (the 2026-09-17 revision)."""
+        """50 measures, lowercase ids, ``options`` always a list (contract 12da9bb, route E)."""
         measures = ContractFiles.measures()["measures"]
-        assert len(measures) == 32
+        assert len(measures) == 50
         for measure in measures:
             assert measure["id"] == measure["id"].lower()
             assert isinstance(measure["options"], list)
+
+    def test_every_value_type_the_catalogue_declares_is_one_the_table_knows(self) -> None:
+        """Route E opens the file with ``value_types``; a type HiSim does not handle fails here, by name."""
+        declared = set(ContractFiles.measures()["value_types"])
+        assert declared <= {member.value for member in ValueType} - {ValueType.MATERIAL.value}
+
+    def test_the_mockup_still_names_the_ids_it_is_renamed_from(self) -> None:
+        """Once the specs repository's mockup follows route E, ``MOCKUP_MEASURE_RENAMES`` goes.
+
+        The vendored bytes keep the old id; :meth:`ContractFiles.request_mockup` hands out the new one.
+        """
+        raw = yaml.safe_load(ContractFiles.path(ContractFiles.REQUEST_MOCKUP_FILENAME).read_text(encoding="utf-8"))
+        vendored = {measure["id"] for measure in raw["measures"]}
+        handed_out = {measure["id"] for measure in ContractFiles.request_mockup()["measures"]}
+        for old, new in ContractFiles.MOCKUP_MEASURE_RENAMES.items():
+            assert old in vendored, f"the mockup no longer names {old}: delete it from MOCKUP_MEASURE_RENAMES"
+            assert new in handed_out and old not in handed_out
 
     def test_the_request_schema_and_the_mockup_are_readable_and_agree(self) -> None:
         """The vendored mockup validates against the vendored schema, which is the whole point."""

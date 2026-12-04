@@ -61,20 +61,45 @@ from hisim.renovisor.whitelist import TranslatorError, Whitelist
 #: `solar_thermal_system.supplies` honestly: every twin makes the hot water on its generator and
 #: feeds the collector into the hot-water storage alone, so no value of either option selects
 #: anything and both measures move from `supported` to `approximated` (18 / 4 became 16 / 6).
-EXPECTED_TALLY: Dict[str, int] = {"supported": 16, "approximated": 6, "not_implemented_yet": 10}
+#: Contract 12da9bb (route E, 2026-12-04) renamed nine measures, replaced outside_shading by
+#: window_shading and added eighteen more, every one of them on the list (10 became 28). Two
+#: measures gained an `everyone` option HiSim does not read -- cavity_wall_insulation its
+#: `fill_extent_in_percent`, temperature_setpoints its `cooling_setpoint_in_celsius` -- so a request
+#: stating it gets an approximated measure, and both move from `supported` to `approximated`
+#: (16 / 6 became 14 / 8).
+EXPECTED_TALLY: Dict[str, int] = {"supported": 14, "approximated": 8, "not_implemented_yet": 28}
 
-#: The ten measures the list carries at measure level, which is what the tally above counts.
+#: The measures the list carries at measure level, which is what the tally above counts.
 EXPECTED_NOT_IMPLEMENTED = {
-    "outside_shading",
+    "window_shading",
     "ventilation_system",
     "shallow_air_tightness_measures",
-    "replace_white_appliances",
+    "white_appliances",
     "electric_vehicle",
     "diy_sealing_of_air_leaks",
-    "thermocover_for_the_windows",
+    "window_thermal_covers",
     "air_conditioners",
     "temperature_control_system",
     "optimize_behaviour_for_self_consumption_of_pv",
+    # Contract 12da9bb's measures HiSim has no model for (MeasureRegistry.not_modelled).
+    "internal_thermal_plaster_insulation",
+    "external_foundation_insulation",
+    "room_in_roof_insulation",
+    "facade_surface",
+    "roof_covering",
+    "chimney_removal",
+    "dehumidifier",
+    "hydraulic_balancing",
+    "radiator_reflector_panels",
+    "low_energy_lighting",
+    "consumer_unit",
+    "other_electricity_generation",
+    "hygrothermal_assessment",
+    "ventilation_concept",
+    "wooden_beam_end_survey",
+    "airtightness_test",
+    "overheating_risk_assessment",
+    "electrical_grid_capacity_check",
 }
 
 
@@ -182,9 +207,28 @@ class TestTheProbeSet:
                 for value in option.values or ():
                     assert f"option:{measure_id}.{option.name}={value}" in names
 
+    def test_the_request_schema_admits_no_list_as_an_option_value(self) -> None:
+        """While it does not, no probe sends an array option; once it does, they have to be probed.
+
+        ``ProbeSet.ARRAY_NOTE``, ``SemanticChecks.ARRAY_REFUSAL`` and the skip in
+        ``verify.probes.Completeness`` exist only because of this, and go when this fails.
+        """
+        validator = Draft202012Validator(ContractFiles.request_schema())
+        document = ProbeSet.anchor()
+        document["measures"] = [
+            {"id": "photovoltaic_system", "options": {"size_in_percent_of_roof_area": 50, "arrays": [{"power_in_watt": 4000}]}}
+        ]
+
+        assert list(validator.iter_errors(document)), "the request schema admits arrays now: probe them"
+        assert any(
+            option.value_type is ValueType.ARRAY
+            for measure_id in CatalogueTable.ids()
+            for option in CatalogueTable.options_of(measure_id)
+        )
+
     def test_the_set_is_bigger_than_the_catalogue_and_smaller_than_a_test_suite(self) -> None:
-        """A few hundred probes is what a pure translator buys: the whole set runs in a second."""
-        assert 200 < len(ProbeSet.build()) < 600
+        """Several hundred probes is what a pure translator buys: the whole set runs in under a minute."""
+        assert 200 < len(ProbeSet.build()) < 900
 
     def test_every_settable_leaf_of_the_request_schema_is_varied(self) -> None:
         """hisim-qzyv: a field added to the schema is probed without anybody writing a probe."""
@@ -352,18 +396,48 @@ class TestTheDocument:
         ids = [entry["measure_id"] for entry in document.body["measures"]]
 
         assert ids == list(CatalogueTable.ids())
-        assert len(ids) == len(set(ids)) == 32
+        assert len(ids) == len(set(ids)) == 50
 
     @pytest.mark.renovisor_probes
     def test_every_option_of_every_measure_appears_exactly_once(self, document: CapabilityDocument) -> None:
-        """Option names and, for an enum, every one of its values."""
+        """Option names and, for an enum, every one of its values but the ones the request refuses."""
+        refused = {(*SemanticChecks.HEATING_MEASURE, value) for value in SemanticChecks.UNSUPPORTED_MEASURE_GENERATORS}
         for entry in document.body["measures"]:
-            options = CatalogueTable.options_of(str(entry["measure_id"]))
+            measure_id = str(entry["measure_id"])
+            options = CatalogueTable.options_of(measure_id)
             assert [option["name"] for option in entry["options"]] == [option.name for option in options]
             for option, spec in zip(entry["options"], options):
                 if spec.values is not None:
-                    assert option["accepted_values"] == list(spec.values)
-                    assert [value["value"] for value in option["values"]] == list(spec.values)
+                    offered = [value for value in spec.values if (measure_id, spec.name, value) not in refused]
+                    assert option["accepted_values"] == offered
+                    assert [value["value"] for value in option["values"]] == offered
+
+    @pytest.mark.renovisor_probes
+    def test_a_refused_option_value_is_not_offered(self, document: CapabilityDocument) -> None:
+        """A micro CHP plan is refused by name, so the document leaves the value out (§8 step 4)."""
+        [result] = [
+            result for result in document.results if result.probe.name == "option:heating_system.type_of_system=micro_chp"
+        ]
+        heating = next(entry for entry in document.body["measures"] if entry["measure_id"] == "heating_system")
+        generator = next(option for option in heating["options"] if option["name"] == "type_of_system")
+
+        assert result.refused == ("heating.type_of_system.unsupported",)
+        assert "micro_chp" not in generator["accepted_values"]
+        assert "micro_chp" not in [value["value"] for value in generator["values"]]
+
+    @pytest.mark.renovisor_probes
+    def test_an_option_of_records_is_announced_as_not_accepted_yet(self, document: CapabilityDocument) -> None:
+        """No probe can send a list (the request schema admits none), so the document says so instead."""
+        measures = {entry["measure_id"]: entry for entry in document.body["measures"]}
+        for measure_id, name in (
+            ("photovoltaic_system", "arrays"),
+            ("air_conditioners", "cooling_rating_points"),
+            ("air_conditioners", "heating_rating_points"),
+        ):
+            option = next(option for option in measures[measure_id]["options"] if option["name"] == name)
+            assert option == {
+                "name": name, "status": ReportStatus.NOT_IMPLEMENTED_YET.value, "note": ProbeSet.ARRAY_NOTE,
+            }, (measure_id, name)
 
     @pytest.mark.renovisor_probes
     def test_a_material_option_entry_has_exactly_its_name_status_and_note(
@@ -411,7 +485,7 @@ class TestTheDocument:
         """The review's D-E: the frontend hides one class and may offer the other with its note."""
         measures = {entry["measure_id"]: entry for entry in document.body["measures"]}
 
-        assert measures["outside_shading"]["substitution"] is False
+        assert measures["window_shading"]["substitution"] is False
         heating = measures["heating_system"]
         hybrid = next(
             value
@@ -686,9 +760,9 @@ class TestTheDocument:
     def test_a_term_is_matched_as_the_request_states_it(self) -> None:
         """A leaf the request does not state never matches; a value compares as JSON, so 1 is not true."""
         request = {"house": {"heating": {"type_of_system": "air_source_heat_pump"}},
-                   "measures": [{"id": "hot_water_system", "options": {"supply": "separate_heat_pump"}}]}
+                   "measures": [{"id": "hot_water_system", "options": {"type_of_system": "outdoor_air_heat_pump_water_heater"}}]}
         on_heat_pump = [{"path": "house.heating.type_of_system", "in": ["air_source_heat_pump", "hybrid_heat_pump"]}]
-        option = [{"path": "measures[id=hot_water_system].options.supply", "in": ["separate_heat_pump"]}]
+        option = [{"path": "measures[id=hot_water_system].options.type_of_system", "in": ["outdoor_air_heat_pump_water_heater"]}]
 
         assert Conditions.holds(on_heat_pump, request)
         assert Conditions.holds(on_heat_pump + option, request)
@@ -1053,14 +1127,9 @@ def _request_schema_leaf(path: str) -> Optional[Dict[str, Any]]:
 class TestNumericOptions:
     """A numeric option publishes bounds only where the request schema bounds its field inclusively."""
 
-    #: ``measure_id.option`` -> the request field the option writes, for the options of contract
-    #: 882a8c1 whose field the request schema declares.
+    #: ``measure_id.option`` -> the request field the option writes, for the options whose field the
+    #: request schema declares (the array's own figures moved into ``arrays`` with contract 12da9bb).
     OPTION_FIELDS: ClassVar[Dict[str, str]] = {
-        "air_conditioners.power_in_watt": "house.air_conditioning.power_in_watt",
-        "photovoltaic_system.power_in_watt": "house.pv_system.power_in_watt",
-        "photovoltaic_system.azimuth_in_degree": "house.pv_system.azimuth",
-        "photovoltaic_system.tilt_in_degree": "house.pv_system.tilt",
-        "photovoltaic_system.shading_losses_in_percent": "house.pv_system.shading_losses_in_percent",
         "battery_system.capacity_in_kwh": "house.battery.custom_battery_capacity_generic_in_kilowatt_hour",
         "battery_system.power_in_watt": "house.battery.power_in_watt",
     }

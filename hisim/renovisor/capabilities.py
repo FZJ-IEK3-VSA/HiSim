@@ -56,7 +56,6 @@ from hisim.renovisor.costs import CostSchema
 from hisim.renovisor.kpis import KpiSchema
 from hisim.hisim_commit import HiSimCommit
 from hisim.renovisor.request import (
-    AccessLevel,
     CatalogueTable,
     OptionSpec,
     Request,
@@ -844,7 +843,7 @@ class ProbeSet:
 
     #: The low and high value probed for each free numeric option, from the request schema's own
     #: inclusive bounds on the field the option writes into: ``thickness_in_mm`` from
-    #: ``added_insulation``, ``new_room_temperature_in_celsius`` from
+    #: ``added_insulation``, ``heating_setpoint_in_celsius`` from
     #: ``set_heating_temperature_in_celsius``, ``installation_year`` from ``construction_year``, and
     #: the device options from their own blocks. They are published as the option's
     #: ``minimum``/``maximum``, which the shared schema defines as the values probed from the
@@ -855,30 +854,48 @@ class ProbeSet:
         "thickness_in_mm": (10, 500),
         "installation_year": (1700, 2100),
         "u_value_in_watt_per_m2_per_kelvin": (0.1, 10),
-        "air_conditioners.power_in_watt": (0, 50000),
         "size_in_percent_of_roof_area": (1, 100),
-        # house.pv_system.azimuth and .tilt, the two fields these options write.
-        "photovoltaic_system.azimuth_in_degree": (0, 360),
-        "photovoltaic_system.tilt_in_degree": (0, 90),
-        # house.pv_system.shading_losses_in_percent, which the option is copied into.
-        "photovoltaic_system.shading_losses_in_percent": (0, 100),
         "number": (1, 2),
         SemanticChecks.ROOM_TEMPERATURE_MEASURE[1]: SemanticChecks.ROOM_TEMPERATURE_RANGE,
     }
 
     #: The values the numeric options with no inclusive schema bound are probed at, by
     #: ``measure_id.option``. As for :attr:`FIELD_PROBE_POINTS`, these are HiSim's own choice and
-    #: are never published: the schema's bound on the field each of them writes is exclusive
+    #: are never published. The battery's two numbers write a field whose schema bound is exclusive
     #: (``exclusiveMinimum: 0``), the low point lies just inside it, and the shared schema's
     #: ImplementedOption has no key for an exclusive bound (measure-capabilities 0.4.0 added them
-    #: to ImplementedField only).
+    #: to ImplementedField only). The options of contract ``12da9bb`` write no request field at all
+    #: -- each is ``not_implemented_yet`` -- so their points are a plausible low and high value,
+    #: from the option's note where it states a range (a hot-water store of 5 to 500 litres).
     OPTION_PROBE_POINTS: ClassVar[Dict[str, Tuple[Any, Any]]] = {
-        # house.pv_system.power_in_watt: exclusiveMinimum 0, maximum 100000.
-        "photovoltaic_system.power_in_watt": (100, 100000),
         # house.battery.custom_battery_capacity_generic_in_kilowatt_hour: exclusiveMinimum 0, maximum 200.
         "battery_system.capacity_in_kwh": (0.5, 200),
         # house.battery.power_in_watt: exclusiveMinimum 0, maximum 100000.
         "battery_system.power_in_watt": (250, 100000),
+        **{
+            f"{measure_id}.declared_thermal_conductivity_in_w_per_m_k": (0.02, 0.2)
+            for measure_id in CatalogueTable.ids()
+            if CatalogueTable.option(measure_id, "declared_thermal_conductivity_in_w_per_m_k") is not None
+        },
+        "cavity_wall_insulation.fill_extent_in_percent": (50, 100),
+        "window_shading.solar_transmittance": (0.1, 0.9),
+        "window_shading.area_in_m2": (1, 50),
+        "ventilation_system.heat_recovery_efficiency_in_percent": (50, 95),
+        "heating_system.storage_volume_in_liter": (50, 1000),
+        "heating_system.power_in_watt": (2000, 40000),
+        "heating_system.power_w35_in_watt": (2000, 40000),
+        "heating_system.power_w55_in_watt": (2000, 40000),
+        "heating_system.scop_en14825_w35": (2.5, 6),
+        "heating_system.scop_en14825_w55": (2, 4.5),
+        "heat_distribution_system.design_flow_temperature_in_celsius": (35, 75),
+        "hot_water_system.storage_volume_in_liter": (5, 500),
+        "battery_system.state_of_health_in_percent": (50, 100),
+        "solar_thermal_system.collector_area_in_m2": (2, 20),
+        "solar_thermal_system.azimuth_in_degree": (0, 360),
+        "solar_thermal_system.tilt_in_degree": (0, 90),
+        "other_electricity_generation.rated_power_wind_in_watt": (500, 10000),
+        "other_electricity_generation.rated_power_hydro_in_watt": (500, 10000),
+        "temperature_setpoints.cooling_setpoint_in_celsius": (22, 28),
     }
 
     @classmethod
@@ -989,7 +1006,7 @@ class ProbeSet:
         ),
         "pair:dhw_heat_pump_measure_on_heat_pump": (
             {"heating.type_of_system": "air_source_heat_pump"},
-            [{"id": "hot_water_system", "options": {"supply": "separate_heat_pump"}}],
+            [{"id": "hot_water_system", "options": {"type_of_system": "outdoor_air_heat_pump_water_heater"}}],
         ),
         # Direct electric heating has no water circuit, so the emitter the schema still requires is
         # not used; the two emitters that are otherwise used announce it (low_temperature_radiator
@@ -1033,7 +1050,7 @@ class ProbeSet:
             {},
             [{"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}},
              {"id": "external_insulation"},
-             {"id": "heating_installation", "options": {"type_of_system": "conventional_radiator"}}],
+             {"id": "heat_distribution_system", "options": {"type_of_system": "conventional_radiator"}}],
         ),
         # A cost block on a measure HiSim prices from its own cost database, which is read on an
         # envelope measure only; the band is the mockup's own.
@@ -1397,6 +1414,24 @@ class ProbeSet:
             applicant=applicant,
         )
 
+    #: The value a package carries for an option, by ``measure_id.option``, where the catalogue's
+    #: first value is one HiSim does not act on or stands in for: the catalogue lists single glazing
+    #: and the combi boiler first (contract ``12da9bb``), and every probe of the measure's other
+    #: options would otherwise measure a window that keeps its U-value or a combi modelled as a
+    #: cylinder.
+    BASE_VALUES: ClassVar[Dict[str, Any]] = {
+        "windows.glazing_panes": 2,
+        "hot_water_system.type_of_system": "from_space_heating_cylinder",
+    }
+
+    #: The note an option whose value is a list of records carries in the document. No probe can
+    #: send one -- the vendored request schema admits no list as an option value -- so it is
+    #: announced ``not_implemented_yet`` with this sentence rather than probed
+    #: (``tests/renovisor/test_capabilities.py`` fails once the schema admits lists).
+    ARRAY_NOTE: ClassVar[str] = (
+        "Not accepted yet: the calculation request cannot carry a list of records as an option value."
+    )
+
     @classmethod
     def package(cls, measure_id: str) -> Dict[str, Any]:
         """Return the smallest package entry that carries one measure.
@@ -1405,14 +1440,15 @@ class ProbeSet:
             measure_id: A catalogue id.
 
         Returns:
-            ``{"id": ..., "options": {...}}`` with every ``everyone`` option filled with its
-            first accepted value, which is the smallest request the semantic checks accept.
+            ``{"id": ..., "options": {...}}`` with every required option (:meth:`CatalogueTable.required`)
+            filled with its first accepted value, or its :attr:`BASE_VALUES` entry, which is the
+            smallest request the semantic checks accept.
         """
+        required = CatalogueTable.required(measure_id)
         options: Dict[str, Any] = {}
         for option in CatalogueTable.options_of(measure_id):
-            if option.access_level is not AccessLevel.EVERYONE:
-                continue
-            options[option.name] = cls._first_value(measure_id, option)
+            if option.name in required:
+                options[option.name] = cls._first_value(measure_id, option)
         return {"id": measure_id, "options": options}
 
     @classmethod
@@ -1420,6 +1456,8 @@ class ProbeSet:
         """Return the value a probe sends for one required option when it varies nothing."""
         if option.value_type is ValueType.MATERIAL:
             return cls.material()
+        if f"{measure_id}.{option.name}" in cls.BASE_VALUES:
+            return cls.BASE_VALUES[f"{measure_id}.{option.name}"]
         if option.values:
             return option.values[0]
         if option.value_type is ValueType.BOOLEAN:
@@ -1432,11 +1470,14 @@ class ProbeSet:
 
         A ``material`` option is probed with one material: the second real row
         :meth:`MaterialRows.alternative` finds for the measure, so the probe changes the material its
-        base (:meth:`material`) carries; the base's own row where the file offers no second one.
+        base (:meth:`material`) carries; the base's own row where the file offers no second one. An
+        ``ARRAY`` option is probed with nothing, since no request can carry it (:attr:`ARRAY_NOTE`).
         """
         if option.value_type is ValueType.MATERIAL:
             base = cls.material()
             return (MaterialRows.alternative(measure_id, base) or base,)
+        if option.value_type is ValueType.ARRAY:
+            return ()
         if option.values:
             return tuple(option.values)
         if option.value_type is ValueType.BOOLEAN:
@@ -1963,8 +2004,14 @@ class Aggregation:
             targets: List[str] = []
             option_observed: Dict[str, List[Observation]] = {}
             value_statuses: Dict[str, Dict[Any, Tuple[ReportStatus, Optional[str]]]] = {}
+            refused: Dict[str, Set[Any]] = {}
             valued = {spec.name for spec in CatalogueTable.options_of(measure_id) if spec.values}
             for result in results:
+                probe = result.probe
+                if result.refused and probe.kind is ProbeKind.OPTION and probe.subject:
+                    subject_measure, _, subject_option = probe.subject.partition(".")
+                    if subject_measure == measure_id and subject_option in valued:
+                        refused.setdefault(subject_option, set()).add(value_key(probe.value))
                 row = result.measures.get(measure_id)
                 if row is None:
                     continue
@@ -1994,7 +2041,7 @@ class Aggregation:
             entry: Dict[str, Any] = {
                 "measure_id": measure_id,
                 "status": MeasureStatus.of(status).value,
-                "options": cls._options(measure_id, option_observed, value_statuses),
+                "options": cls._options(measure_id, option_observed, value_statuses, refused),
                 "hisim_targets": sorted(set(targets)),
                 "substitution": cls.is_substitution(note),
             }
@@ -2009,6 +2056,7 @@ class Aggregation:
         measure_id: str,
         observed: Mapping[str, List[Observation]],
         values: Mapping[str, Mapping[Any, Tuple[ReportStatus, Optional[str]]]],
+        refused: Mapping[str, Set[Any]],
     ) -> List[Dict[str, Any]]:
         """Return one entry per option the catalogue declares for one measure.
 
@@ -2021,12 +2069,27 @@ class Aggregation:
         of its values: a value's sentence belongs to the ``values`` entry that carries the
         value's own status, and repeating it at option level announced ``used`` options that
         explained themselves with a sentence about something nobody asked for (addendum A).
+
+        A value whose own probe the request validation refused is left out of ``accepted_values``
+        and ``values`` (§8 step 4): ``heating_system.type_of_system=micro_chp`` is refused with
+        ``heating.type_of_system.unsupported``, so the document does not offer it.
+
+        Args:
+            measure_id: The catalogue id.
+            observed: Per option, the option-level observations of the probes that carried it.
+            values: Per valued option, each probed value's own status and note.
+            refused: Per valued option, the value keys (:func:`value_key`) whose probe was refused.
+
+        Returns:
+            One ``ImplementedOption`` entry per catalogue option, in the catalogue's order.
         """
         entries: List[Dict[str, Any]] = []
         for spec in CatalogueTable.options_of(measure_id):
             observations = observed.get(spec.name) or [
                 Observation(status, note) for status, note in values.get(spec.name, {}).values()
             ]
+            if not observations and spec.value_type is ValueType.ARRAY:
+                observations = [Observation(ReportStatus.NOT_IMPLEMENTED_YET, ProbeSet.ARRAY_NOTE)]
             status = (
                 NoteAggregation.status_of(observations)
                 if observations
@@ -2034,10 +2097,11 @@ class Aggregation:
             )
             entry: Dict[str, Any] = {"name": spec.name, "status": status.value}
             if spec.values is not None:
-                entry["accepted_values"] = list(spec.values)
+                accepted = [value for value in spec.values if value_key(value) not in refused.get(spec.name, set())]
+                entry["accepted_values"] = accepted
                 entry["values"] = [
                     cls._value(value, values.get(spec.name, {}).get(value_key(value)))
-                    for value in spec.values
+                    for value in accepted
                 ]
             if spec.values is None and spec.value_type in (ValueType.INTEGER, ValueType.NUMBER):
                 bounds, published = ProbeSet.option_points(measure_id, spec.name)
@@ -2405,24 +2469,11 @@ def assert_catalogue_matches(
     else:
         with measures_path.open(encoding="utf-8") as handle:
             catalogue = yaml.safe_load(handle)
-    from_file: Dict[str, List[Tuple[str, str, str, Optional[Tuple[Any, ...]]]]] = {}
-    for measure in catalogue["measures"]:
-        from_file[str(measure["id"])] = [
-            (
-                str(option["name"]),
-                str(option["access_level"]),
-                _declared_value_type(option),
-                tuple(option["values"]) if option.get("values") is not None else None,
-            )
-            for option in (measure.get("options") or [])
-        ]
-    frozen = {
-        measure_id: [
-            (option.name, option.access_level.value, option.value_type.value, option.values)
-            for option in options
-        ]
-        for measure_id, options in table.items()
+    from_file: Dict[str, List[Tuple[Any, ...]]] = {
+        str(measure["id"]): [_declared_shape(option) for option in (measure.get("options") or [])]
+        for measure in catalogue["measures"]
     }
+    frozen = {measure_id: [_frozen_shape(option) for option in options] for measure_id, options in table.items()}
     if frozen != from_file:
         missing = sorted(set(from_file) - set(frozen))
         extra = sorted(set(frozen) - set(from_file))
@@ -2435,6 +2486,52 @@ def assert_catalogue_matches(
             "the frozen catalogue table and measures.yaml disagree: "
             f"missing {missing}, extra {extra}, changed {changed}"
         )
+
+
+def _declared_shape(option: Mapping[str, Any]) -> Tuple[Any, ...]:
+    """Return what T-CAT compares of one catalogue option, as ``measures.yaml`` declares it.
+
+    The shape is ``(name, access level, value type, values, required_when_stated, plan_only,
+    fields)``, where ``fields`` is the same shape for every field of an array option's records and
+    ``None`` for any other option. Example: ``windows.glazing_panes`` is ``("glazing_panes",
+    "everyone", "integer", (1, 2, 3), False, False, None)``.
+
+    Args:
+        option: One entry of a measure's ``options`` (or of an array option's ``items``).
+
+    Returns:
+        The tuple :func:`_frozen_shape` returns for the frozen table's equal option.
+    """
+    items = option.get("items")
+    return (
+        str(option["name"]),
+        str(option["access_level"]),
+        _declared_value_type(option),
+        tuple(option["values"]) if option.get("values") is not None else None,
+        bool(option.get("required_when_stated", False)),
+        bool(option.get("plan_only", False)),
+        tuple(_declared_shape(field) for field in items) if items is not None else None,
+    )
+
+
+def _frozen_shape(option: OptionSpec) -> Tuple[Any, ...]:
+    """Return what T-CAT compares of one option of the frozen table; :func:`_declared_shape` is the file's side.
+
+    Args:
+        option: One option of :attr:`CatalogueTable.BY_ID`.
+
+    Returns:
+        ``(name, access level, value type, values, required_when_stated, plan_only, fields)``.
+    """
+    return (
+        option.name,
+        option.access_level.value,
+        option.value_type.value,
+        option.values,
+        option.required_when_stated,
+        option.plan_only,
+        tuple(_frozen_shape(field) for field in option.fields) if option.fields is not None else None,
+    )
 
 
 def _declared_value_type(option: Mapping[str, Any]) -> str:

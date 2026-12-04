@@ -3,7 +3,7 @@
 The decisions are D2, D3, D5 and D6 of ``roadmap/emitters_and_room_temperature_spec.md`` (owner,
 2026-11-03, amended 2026-11-07, and the decisions of 2026-11-30 on flag (a)):
 
-* A package without the emitter measure (``heating_installation.type_of_system``) keeps the emitters of the
+* A package without the emitter measure (``heat_distribution_system.type_of_system``) keeps the emitters of the
   base case, the request's house before any measure: the translator writes the base case's heating load as
   their rating, ``HeatDistributionController.config.emitter_design_load_in_watt`` (D2). An envelope
   renovation then leaves them oversized, and the heating curve derived from them runs cooler.
@@ -84,7 +84,7 @@ class EmitterOrigin(Enum):
 
     ``OWN``: a request without measures is its own base case and keeps its own emitters. ``KEPT``: a package without
     the emitter measure keeps the emitters of the house before any measure. ``NEW_BY_MEASURE``: the
-    ``heating_installation`` measure installs new emitters. ``FIRST_WATER_CIRCUIT``: the house before any measure
+    ``heat_distribution_system`` measure installs new emitters. ``FIRST_WATER_CIRCUIT``: the house before any measure
     has no water circuit (direct electric heating), so the emitters of a package that brings one are new, with or
     without the measure (owner decision 2026-12-05).
     """
@@ -132,14 +132,14 @@ class EmitterRating:
                 "load, {rating:.0f} W, through the same building sizing as the package (emitter spec D2)"
             ),
             EmitterOrigin.NEW_BY_MEASURE: (
-                "the heating_installation measure installs new emitters: the field stays AUTO and its rule sizes them "
+                "the heat_distribution_system measure installs new emitters: the field stays AUTO and its rule sizes them "
                 "at {margin:g} x the package's heating load in rooms at {room:g} °C, {rating:.0f} W at {rated_room:g} °C "
                 "for {load:.0f} W (EmitterDesign.EMITTER_SIZING_MARGIN, emitter spec D3 amended 2026-11-07 and "
                 "2026-12-08)"
             ),
             EmitterOrigin.FIRST_WATER_CIRCUIT: (
                 "the house before any measure has no water circuit, so the package's emitters are new though it has no "
-                "heating_installation measure: the field stays AUTO and its rule sizes them at {margin:g} x the "
+                "heat_distribution_system measure: the field stays AUTO and its rule sizes them at {margin:g} x the "
                 "package's heating load in rooms at {room:g} °C, {rating:.0f} W at {rated_room:g} °C for {load:.0f} W "
                 "(emitter spec D3 amended 2026-12-08, owner decision 2026-12-05)"
             ),

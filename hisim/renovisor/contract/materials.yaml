@@ -3,8 +3,8 @@
 #
 # This file has 3 sections:
 #   vocabularies: permitted values per dropdown field, some given with a description;
-#     those fields are always lists. `measures` is derived, not a
-#     dropdown -- see below
+#     those fields are always lists. `measures` holds measures.yaml
+#     ids, not renamed -- see below
 #   measure_costs: priced measures by country, under the category block each came from;
 #     each keeps the sheet's words as `label` and names what it prices
 #     by id -- `measures`, and `materials` where the line names any --
@@ -13,14 +13,14 @@
 #
 # Keys are ours, not the sheet's: GoogleSheets/material_fields.yaml maps the spreadsheet's
 # column names onto them, so a renamed column changes that file and not this one.
-# `measures` on a material is not a sheet column. The sheet says where a material may go
-# (building positions); `position_measures` in GoogleSheets/material_fields.yaml translates
-# each position into the ids of measures.yaml that insulate there, and only that result is
-# written. The same answer is written into measures.yaml, as the `values` of each measure's
-# `material` option, so the two files agree by construction; Rust/tests/material_catalogue.rs
+# `measures` on a material is the collection's Measures column, a dropdown of the ids of
+# measures.yaml, each checked there to exist and to take a `material`. The same answer
+# decides each measure's `material` option in measures.yaml (see `material_values_in_measures`
+# in the same file), so the two files agree by construction; Rust/tests/material_catalogue.rs
 # holds them to it, and a failure there means the sync was not re-run.
 # `measures` on a product is its own "Area of application" text, translated by
-# `product_application` in the same file and narrowed to what its material's row allows.
+# `product_application` and `position_measures` in the same file and narrowed to what its
+# material's row allows.
 # Prices are per m3, material only -- no substructure, adhesive or plaster.
 # Property values are product-independent and given without guarantee; the sheet's
 # footnotes are not captured here, so check the one beside a column before relying on it.
@@ -29,35 +29,35 @@
 
 # Materials, and which countries each is priced for.
 #
-#   wood_fiber_rigid_board                      IE ES NL  line 266
-#   wood_wool_rigid_board                       -- -- --  line 627
-#   hemp_semi_flexible_mats                     IE -- NL  line 736
-#   hemp_lime_blown_in_insulation               -- -- --  line 972
-#   hemp_lime_blocks                            -- -- NL  line 1054
-#   flax_flexible_insulation_blankets           -- -- --  line 1166
-#   sheeps_wool_flexible_insulation_blankets    IE ES --  line 1278
-#   cellulose_flexible_insulation_blankets      -- -- --  line 1483
-#   cellulose_blown_in_insulation               IE ES NL  line 1544
-#   straw_bale                                  -- ES --  line 1813
-#   straw_blown_in_insulation                   -- -- NL  line 1912
-#   cork_rigid_board                            -- ES --  line 2061
-#   grass_insulation_semi_flexible_mats         -- -- --  line 2200
-#   cellular_glass_boards                       IE ES NL  line 2314
-#   lime_cork_clay_based_insulating_plaster     IE -- --  line 2484
-#   textile_insulation                          -- ES --  line 2592
-#   wood_fiber_blow_in                          -- -- --  line 2721
-#   eps_rigid_board                             IE ES --  line 2831
-#   xps_rigid_board                             IE ES --  line 2897
-#   stone_wool                                  IE ES --  line 2964
-#   glass_wool                                  IE ES --  line 3030
-#   eps_beads                                   IE ES --  line 3096
-#   cement_based_insulating_screed_perlite      IE ES --  line 3158
-#   cement_based_insulating_screed_eps          IE ES --  line 3228
-#   cement_based_insulating_screed_vermiculite  IE ES --  line 3298
-#   open_cell_spray_foam                        IE ES --  line 3364
-#   closed_cell_spray_foam                      IE ES --  line 3431
-#   pir_rigid_board                             -- -- --  line 3500
-#   phenolic_rigid_board                        -- -- --  line 3545
+#   wood_fiber_rigid_board                      IE ES NL  line 298
+#   wood_wool_rigid_board                       -- -- --  line 669
+#   hemp_semi_flexible_mats                     IE ES NL  line 781
+#   hemp_lime_blown_in_insulation               -- -- --  line 1048
+#   hemp_lime_blocks                            -- -- NL  line 1129
+#   flax_flexible_insulation_blankets           -- -- --  line 1244
+#   sheeps_wool_flexible_insulation_blankets    IE -- --  line 1356
+#   cellulose_flexible_insulation_blankets      -- -- --  line 1558
+#   cellulose_blown_in_insulation               IE ES NL  line 1619
+#   straw_bale                                  -- ES --  line 1881
+#   straw_blown_in_insulation                   -- -- NL  line 1979
+#   cork_rigid_board                            -- ES --  line 2123
+#   grass_insulation_semi_flexible_mats         -- -- --  line 2257
+#   cellular_glass_boards                       IE ES NL  line 2371
+#   lime_cork_clay_based_insulating_plaster     IE -- --  line 2551
+#   textile_insulation                          -- ES --  line 2659
+#   wood_fiber_blow_in                          -- -- --  line 2789
+#   eps_rigid_board                             IE ES --  line 2896
+#   xps_rigid_board                             IE ES --  line 2962
+#   stone_wool                                  IE ES --  line 3029
+#   glass_wool                                  IE ES --  line 3095
+#   eps_beads                                   IE ES --  line 3163
+#   cement_based_insulating_screed_perlite      IE ES --  line 3225
+#   cement_based_insulating_screed_eps          IE ES --  line 3293
+#   cement_based_insulating_screed_vermiculite  IE ES --  line 3361
+#   open_cell_spray_foam                        IE ES --  line 3425
+#   closed_cell_spray_foam                      IE ES --  line 3492
+#   pir_rigid_board                             -- -- --  line 3561
+#   phenolic_rigid_board                        -- -- --  line 3606
 #
 
 vocabularies:
@@ -78,18 +78,24 @@ vocabularies:
   - false
   - true
   measures:
-  - basement_ceiling_insulation
-  - basement_external_insulation
-  - basement_internal_insulation
-  - cavity_wall_insulation
   - external_insulation
   - internal_dry_lining_insulation
+  - cavity_wall_insulation
+  - internal_thermal_plaster_insulation
+  - room_in_roof_insulation
   - rafter_insulation
-  - rolled_out_attic_insulation
-  - solid_ground_floor_insulation
-  - suspended_ground_floor_insulation
-  - top_floor_ceiling_insulation
   - warm_roof_insulation
+  - rolled_out_attic_insulation
+  - top_floor_ceiling_insulation
+  - suspended_ground_floor_insulation
+  - solid_ground_floor_insulation
+  - basement_ceiling_insulation
+  - basement_internal_insulation
+  - basement_external_insulation
+  - external_foundation_insulation
+  - windows
+  - window_shading
+  - external_doors
   water_resistance:
   - high
   - low
@@ -139,8 +145,6 @@ measure_costs:
     - label: Mineral wool
       measures:
       - external_insulation
-      materials:
-      - stone_wool
       cost:
         min: 70
         max: 100
@@ -178,6 +182,27 @@ measure_costs:
       cost:
         min: 120
         max: 150
+      unit: €/m²
+  - category: Warm roof insulation
+    costs:
+    - label: PIR boards
+      measures:
+      - warm_roof_insulation
+      materials:
+      - pir_rigid_board
+      cost:
+        min: 50
+        max: 180
+      unit: €/m²
+    - label: Spray foam
+      measures:
+      - rafter_insulation
+      materials:
+      - open_cell_spray_foam
+      - closed_cell_spray_foam
+      cost:
+        min: 50
+        max: 180
       unit: €/m²
   - category: Attic Insulation
     costs:
@@ -248,20 +273,27 @@ measure_costs:
       unit: €/m²
   - category: Window and Door Upgrades
     costs:
-    - label: Double/Triple Glazing Windows
+    - label: Double Glazing Windows
       measures:
-      - window_replacement
+      - windows
       cost:
-        min: 600
+        min: 450
         max: 1200
-      unit: €/window
+      unit: €/m²
+    - label: Triple Glazing Windows
+      measures:
+      - windows
+      cost:
+        min: 550
+        max: 1500
+      unit: €/m²
     - label: Energy-Efficient Doors
       measures:
-      - door_replacement
+      - external_doors
       cost:
-        min: 1000
-        max: 2500
-      unit: €
+        min: 500
+        max: 1500
+      unit: €/m²
 materials:
 - name: Wood fiber - Rigid board
   asp_id: wood_fiber_rigid_board
@@ -290,8 +322,9 @@ materials:
   - external_insulation
   - internal_dry_lining_insulation
   - rafter_insulation
-  - rolled_out_attic_insulation
+  - room_in_roof_insulation
   - solid_ground_floor_insulation
+  - suspended_ground_floor_insulation
   - top_floor_ceiling_insulation
   - warm_roof_insulation
   density_kg_m3:
@@ -374,6 +407,7 @@ materials:
       measures:
       - internal_dry_lining_insulation
       - rafter_insulation
+      - room_in_roof_insulation
       price_checked_on: 46069
     - product: |-
         Gutex Multitherm
@@ -388,6 +422,7 @@ materials:
       measures:
       - external_insulation
       - rafter_insulation
+      - room_in_roof_insulation
       - warm_roof_insulation
       price_checked_on: 46069
     - product: |-
@@ -419,7 +454,7 @@ materials:
       measures:
       - internal_dry_lining_insulation
       - rafter_insulation
-      - rolled_out_attic_insulation
+      - room_in_roof_insulation
       - top_floor_ceiling_insulation
       price_checked_on: 46083
     - product: "Naturheld 140 \nBoard 100 mm thick, €51 INC VAT, 1,88x0,615 m"
@@ -435,7 +470,7 @@ materials:
       - external_insulation
       - internal_dry_lining_insulation
       - rafter_insulation
-      - rolled_out_attic_insulation
+      - room_in_roof_insulation
       - solid_ground_floor_insulation
       - top_floor_ceiling_insulation
       - warm_roof_insulation
@@ -443,7 +478,7 @@ materials:
     ES:
     - product: |-
         Steico Flex 036
-        1220x600x80 mm, 14,01 €/m2 incl IVA
+        1220x600x80 mm, 14,01 €/m2 incl. IVA
       price_eur_m3: 175.125
       source: Aislante natural de Fibra de madera Steico flex 036
       origin: France
@@ -456,7 +491,8 @@ materials:
       - external_insulation
       - internal_dry_lining_insulation
       - rafter_insulation
-      - rolled_out_attic_insulation
+      - room_in_roof_insulation
+      - suspended_ground_floor_insulation
       - top_floor_ceiling_insulation
       - warm_roof_insulation
       price_checked_on: 46189
@@ -470,7 +506,6 @@ materials:
       thicknesses_mm: 40, 50, 60, 80, 100, 120, 140, 160, 180, 200
       thickness_increments: 10 mm (40-60), 20 mm (60-200)
       measures:
-      - rolled_out_attic_insulation
       - top_floor_ceiling_insulation
       price_checked_on: 46188
     NL:
@@ -485,7 +520,8 @@ materials:
       - external_insulation
       - internal_dry_lining_insulation
       - rafter_insulation
-      - rolled_out_attic_insulation
+      - room_in_roof_insulation
+      - suspended_ground_floor_insulation
       - top_floor_ceiling_insulation
       - warm_roof_insulation
       thermal_conductivity_w_mk: 0.036
@@ -508,7 +544,8 @@ materials:
       - external_insulation
       - internal_dry_lining_insulation
       - rafter_insulation
-      - rolled_out_attic_insulation
+      - room_in_roof_insulation
+      - suspended_ground_floor_insulation
       - top_floor_ceiling_insulation
       - warm_roof_insulation
       price_checked_on: 46178
@@ -534,7 +571,8 @@ materials:
       - external_insulation
       - internal_dry_lining_insulation
       - rafter_insulation
-      - rolled_out_attic_insulation
+      - room_in_roof_insulation
+      - suspended_ground_floor_insulation
       - top_floor_ceiling_insulation
       - warm_roof_insulation
       price_checked_on: 46178
@@ -550,7 +588,8 @@ materials:
       - external_insulation
       - internal_dry_lining_insulation
       - rafter_insulation
-      - rolled_out_attic_insulation
+      - room_in_roof_insulation
+      - suspended_ground_floor_insulation
       - top_floor_ceiling_insulation
       - warm_roof_insulation
       thermal_conductivity_w_mk: 0.038
@@ -565,7 +604,8 @@ materials:
       - external_insulation
       - internal_dry_lining_insulation
       - rafter_insulation
-      - rolled_out_attic_insulation
+      - room_in_roof_insulation
+      - suspended_ground_floor_insulation
       - top_floor_ceiling_insulation
       - warm_roof_insulation
       thermal_conductivity_w_mk: 0.036
@@ -587,7 +627,8 @@ materials:
       - external_insulation
       - internal_dry_lining_insulation
       - rafter_insulation
-      - rolled_out_attic_insulation
+      - room_in_roof_insulation
+      - suspended_ground_floor_insulation
       - top_floor_ceiling_insulation
       - warm_roof_insulation
       price_checked_on: 46178
@@ -613,7 +654,8 @@ materials:
       - external_insulation
       - internal_dry_lining_insulation
       - rafter_insulation
-      - rolled_out_attic_insulation
+      - room_in_roof_insulation
+      - suspended_ground_floor_insulation
       - top_floor_ceiling_insulation
       - warm_roof_insulation
       price_checked_on: 46178
@@ -647,8 +689,9 @@ materials:
   - external_insulation
   - internal_dry_lining_insulation
   - rafter_insulation
-  - rolled_out_attic_insulation
+  - room_in_roof_insulation
   - solid_ground_floor_insulation
+  - suspended_ground_floor_insulation
   - top_floor_ceiling_insulation
   - warm_roof_insulation
   density_kg_m3:
@@ -713,6 +756,7 @@ materials:
       measures:
       - external_insulation
       - internal_dry_lining_insulation
+      - room_in_roof_insulation
       price_checked_on: 46076
     - product: |-
         Cewood
@@ -732,6 +776,7 @@ materials:
       measures:
       - external_insulation
       - internal_dry_lining_insulation
+      - room_in_roof_insulation
       price_checked_on: 46084
 - name: Hemp - Semi-flexible mats
   asp_id: hemp_semi_flexible_mats
@@ -745,23 +790,22 @@ materials:
   relevant_for_ie:
   - true
   relevant_for_es:
-  - false
+  - true
   relevant_for_nl:
   - true
   production_ie: imported
-  production_es: imported
+  production_es: 'yes'
   production_nl: 'yes'
   manufacture_notes: largest hemp cultivation in France, Germany and Netherland
   max_thickness_mm:
     min: 140
-    max: 140
+    max: 200
   measures:
   - basement_internal_insulation
   - external_insulation
   - internal_dry_lining_insulation
   - rafter_insulation
-  - rolled_out_attic_insulation
-  - solid_ground_floor_insulation
+  - room_in_roof_insulation
   - top_floor_ceiling_insulation
   application_notes: 'Facade: Erecting a stud against the perimeter wall'
   density_kg_m3:
@@ -808,6 +852,8 @@ materials:
   lifespan_sources: 'BBSR: Dämmschicht als Kerndämmung ≥ 50'
   cost_ie_min_eur_m3: 180
   cost_ie_max_eur_m3: 260
+  cost_es_min_eur_m3: 180
+  cost_es_max_eur_m3: 280
   cost_nl_min_eur_m3: 160
   cost_nl_max_eur_m3: 240
   installation_complexity:
@@ -844,8 +890,7 @@ materials:
       - basement_internal_insulation
       - internal_dry_lining_insulation
       - rafter_insulation
-      - rolled_out_attic_insulation
-      - solid_ground_floor_insulation
+      - room_in_roof_insulation
       - top_floor_ceiling_insulation
       price_checked_on: 46084
       relevance_notes: 'IndiTherm: The hemp fibre is sourced from a UK company, East Yorkshire Hemp, the
@@ -865,8 +910,7 @@ materials:
       - basement_internal_insulation
       - internal_dry_lining_insulation
       - rafter_insulation
-      - rolled_out_attic_insulation
-      - solid_ground_floor_insulation
+      - room_in_roof_insulation
       - top_floor_ceiling_insulation
       price_checked_on: 46084
     ES:
@@ -878,12 +922,44 @@ materials:
       origin: Germany (cultivation in the Netherlands, Germany and Romania; factories in Oude Pekela,
         Netherlands and Alba Iulia, Romania)
       certificate: EPD
+      format: Flexible mat
+      thicknesses_mm: 30, 40, 50, 60, 80, 100, 120, 140
+      thickness_increments: 10 mm (30-60), 20 mm (60-140)
       measures:
       - external_insulation
       - internal_dry_lining_insulation
       - rafter_insulation
-      - rolled_out_attic_insulation
+      - room_in_roof_insulation
       - top_floor_ceiling_insulation
+      price_checked_on: 46290
+    - product: |-
+        CANNATEKTUM
+        Tickness 100mm, 14,82 €/m2 excl. IVA
+      price_eur_m3: 179.322
+      source: http://www.cannabric.com/catalogo/panel_aislante_de_canamo/
+      origin: Spain
+      format: Flexible mat
+      thicknesses_mm: 80, 100, 120, 140, 160, 200
+      thickness_increments: 20 mm (80-160), 40 mm (160-200)
+      measures:
+      - external_insulation
+      - internal_dry_lining_insulation
+      - rafter_insulation
+      - room_in_roof_insulation
+      - top_floor_ceiling_insulation
+      price_checked_on: 'Email on the 25.09: "I manufacture CANNABRIC, the others I distribute"'
+    - product: NITA-HEMP
+      source: https://rmtinsulation.com/en/producto/nita-hemp-isolation-thermal-and-acoustic-in-mantle/
+      origin: |-
+        Spain?
+        E-mail sent
+      price_checked_on: Email sent on the 25.09
+    - product: Biocircular
+      source: https://biocircularfiber.com/construction/
+      origin: |-
+        Spain?
+        E-mail sent
+      price_checked_on: Email sent on the 25.09
     NL:
     - product: |-
         Dun Agro hemp wool
@@ -899,7 +975,7 @@ materials:
       - external_insulation
       - internal_dry_lining_insulation
       - rafter_insulation
-      - rolled_out_attic_insulation
+      - room_in_roof_insulation
       - top_floor_ceiling_insulation
       price_checked_on: 46181
       relevance_notes: |-
@@ -917,7 +993,7 @@ materials:
       - external_insulation
       - internal_dry_lining_insulation
       - rafter_insulation
-      - rolled_out_attic_insulation
+      - room_in_roof_insulation
       - top_floor_ceiling_insulation
       thermal_conductivity_w_mk: 0.039
       density_kg_m3: 40
@@ -938,7 +1014,7 @@ materials:
       - external_insulation
       - internal_dry_lining_insulation
       - rafter_insulation
-      - rolled_out_attic_insulation
+      - room_in_roof_insulation
       - top_floor_ceiling_insulation
       price_checked_on: 46182
       relevance_notes: |-
@@ -959,7 +1035,7 @@ materials:
       - external_insulation
       - internal_dry_lining_insulation
       - rafter_insulation
-      - rolled_out_attic_insulation
+      - room_in_roof_insulation
       - top_floor_ceiling_insulation
       thermal_conductivity_w_mk: 0.04
       density_kg_m3: 42
@@ -983,7 +1059,7 @@ materials:
   relevant_for_nl:
   - false
   production_ie: imported
-  production_es: imported
+  production_es: 'yes'
   production_nl: 'yes'
   manufacture_notes: largest hemp cultivation in France, Germany and Netherland
   max_thickness_mm:
@@ -991,8 +1067,7 @@ materials:
     max: null
     reason: Depends on renovation measure, room, and component
   measures:
-  - external_insulation
-  - internal_dry_lining_insulation
+  - cavity_wall_insulation
   application_notes: 'Facade: Erecting a stud against the perimeter wall'
   density_kg_m3:
     min: 250
@@ -1044,7 +1119,7 @@ materials:
       origin: "Row material from UK \n\n(Email Hempire 10.03.26: from 2022 Hemp is under prohibition in\
         \ Ireland)*"
       measures:
-      - internal_dry_lining_insulation
+      - cavity_wall_insulation
       price_checked_on: |-
         Web: 05.03.26
         Email 10.03.26
@@ -1065,7 +1140,7 @@ materials:
   relevant_for_nl:
   - true
   production_ie: imported
-  production_es: imported (Portugal)
+  production_es: 'yes'
   production_nl: 'yes'
   manufacture_notes: largest hemp cultivation in France, Germany and Netherland
   max_thickness_mm:
@@ -1074,6 +1149,7 @@ materials:
   measures:
   - external_insulation
   - internal_dry_lining_insulation
+  - room_in_roof_insulation
   density_kg_m3:
     min: 320
     max: 320
@@ -1147,6 +1223,7 @@ materials:
       certificate: Product LCA
       measures:
       - internal_dry_lining_insulation
+      - room_in_roof_insulation
       price_checked_on: 46086
     NL:
     - product: |-
@@ -1162,6 +1239,7 @@ materials:
       measures:
       - external_insulation
       - internal_dry_lining_insulation
+      - room_in_roof_insulation
       price_checked_on: 46219
 - name: Flax - Flexible insulation blankets
   asp_id: flax_flexible_insulation_blankets
@@ -1185,7 +1263,7 @@ materials:
   - external_insulation
   - internal_dry_lining_insulation
   - rafter_insulation
-  - rolled_out_attic_insulation
+  - room_in_roof_insulation
   - top_floor_ceiling_insulation
   application_notes: 'Facade: Erecting a stud against the perimeter wall'
   density_kg_m3:
@@ -1240,7 +1318,7 @@ materials:
       - external_insulation
       - internal_dry_lining_insulation
       - rafter_insulation
-      - rolled_out_attic_insulation
+      - room_in_roof_insulation
       - top_floor_ceiling_insulation
       price_checked_on: |-
         14.07.26
@@ -1270,7 +1348,7 @@ materials:
       - external_insulation
       - internal_dry_lining_insulation
       - rafter_insulation
-      - rolled_out_attic_insulation
+      - room_in_roof_insulation
       - top_floor_ceiling_insulation
       price_checked_on: see bove
       installation_cost_notes: see bove
@@ -1286,7 +1364,7 @@ materials:
   relevant_for_ie:
   - true
   relevant_for_es:
-  - true
+  - false
   relevant_for_nl:
   - false
   production_ie: imported
@@ -1302,7 +1380,7 @@ materials:
   - external_insulation
   - internal_dry_lining_insulation
   - rafter_insulation
-  - rolled_out_attic_insulation
+  - room_in_roof_insulation
   - top_floor_ceiling_insulation
   application_notes: 'Facade: Erecting a stud against the perimeter wall'
   density_kg_m3:
@@ -1353,8 +1431,6 @@ materials:
   lifespan_sources: 'BBSR: Dämmschicht als Kerndämmung ≥ 50'
   cost_ie_min_eur_m3: 170
   cost_ie_max_eur_m3: 360
-  cost_es_min_eur_m3: 0
-  cost_es_max_eur_m3: 0
   installation_complexity:
   - low
   installation_description: Easy to process and does not produce dust. It can be torn or cut with a cutting
@@ -1382,7 +1458,7 @@ materials:
       measures:
       - internal_dry_lining_insulation
       - rafter_insulation
-      - rolled_out_attic_insulation
+      - room_in_roof_insulation
       - top_floor_ceiling_insulation
       price_checked_on: |-
         Web: 05.03.26
@@ -1401,7 +1477,7 @@ materials:
       measures:
       - internal_dry_lining_insulation
       - rafter_insulation
-      - rolled_out_attic_insulation
+      - room_in_roof_insulation
       - top_floor_ceiling_insulation
       price_checked_on: |-
         Web: 05.03.26
@@ -1416,7 +1492,6 @@ materials:
       thicknesses_mm: 50, 75, 100
       thickness_increments: 25 mm steps
       measures:
-      - rolled_out_attic_insulation
       - top_floor_ceiling_insulation
       price_checked_on: 46086
     - product: |-
@@ -1432,7 +1507,7 @@ materials:
       measures:
       - internal_dry_lining_insulation
       - rafter_insulation
-      - rolled_out_attic_insulation
+      - room_in_roof_insulation
       - top_floor_ceiling_insulation
       price_checked_on: 46086
     ES:
@@ -1469,7 +1544,7 @@ materials:
       - external_insulation
       - internal_dry_lining_insulation
       - rafter_insulation
-      - rolled_out_attic_insulation
+      - room_in_roof_insulation
       - top_floor_ceiling_insulation
       price_checked_on: 46183
       thermal_conductivity_w_mk: 0.038
@@ -1498,7 +1573,7 @@ materials:
   measures:
   - internal_dry_lining_insulation
   - rafter_insulation
-  - rolled_out_attic_insulation
+  - room_in_roof_insulation
   - top_floor_ceiling_insulation
   application_notes: 'Facade: Erecting a stud against the perimeter wall'
   density_kg_m3:
@@ -1567,7 +1642,6 @@ materials:
     reason: Depends on renovation measure, room, and component
   measures:
   - cavity_wall_insulation
-  - rolled_out_attic_insulation
   - top_floor_ceiling_insulation
   application_notes: "Facade: Erecting a stud against the perimeter wall \nIt s ideal for timber-frame\
     \ walls and attics, it is not suitable for masonry cavity walls as it is not water-resistant and could\
@@ -1659,7 +1733,6 @@ materials:
       certificate: EPD
       measures:
       - cavity_wall_insulation
-      - rolled_out_attic_insulation
       - top_floor_ceiling_insulation
       price_checked_on: |-
         Email: 19.01.26
@@ -1675,7 +1748,6 @@ materials:
       certificate: Naturplus, EPD, FSC
       measures:
       - cavity_wall_insulation
-      - rolled_out_attic_insulation
       - top_floor_ceiling_insulation
       price_checked_on: 46085
     ES:
@@ -1719,7 +1791,6 @@ materials:
       certificate: EPD, NaturPlus, FSC, PEFC
       measures:
       - cavity_wall_insulation
-      - rolled_out_attic_insulation
       - top_floor_ceiling_insulation
       price_checked_on: 46183
       installation_cost_notes: |-
@@ -1744,7 +1815,6 @@ materials:
       certificate: EPD, NaturPlus, FSC
       measures:
       - cavity_wall_insulation
-      - rolled_out_attic_insulation
       - top_floor_ceiling_insulation
       price_checked_on: 46183
       installation_cost_notes: |-
@@ -1764,7 +1834,6 @@ materials:
       certificate: FSC
       measures:
       - cavity_wall_insulation
-      - rolled_out_attic_insulation
       - top_floor_ceiling_insulation
       price_checked_on: 46217
       installation_cost_notes: |-
@@ -1790,7 +1859,6 @@ materials:
       origin: Germany
       measures:
       - cavity_wall_insulation
-      - rolled_out_attic_insulation
       - top_floor_ceiling_insulation
       price_checked_on: 46183
       installation_cost_notes: |-
@@ -1837,7 +1905,6 @@ materials:
     max: 900
   measures:
   - external_insulation
-  - rolled_out_attic_insulation
   - top_floor_ceiling_insulation
   density_kg_m3:
     min: 85
@@ -1930,7 +1997,6 @@ materials:
     reason: Depends on renovation measure, room, and component
   measures:
   - cavity_wall_insulation
-  - rolled_out_attic_insulation
   - top_floor_ceiling_insulation
   density_kg_m3:
     min: 95
@@ -2000,7 +2066,6 @@ materials:
       certificate: EPD
       measures:
       - cavity_wall_insulation
-      - rolled_out_attic_insulation
       - top_floor_ceiling_insulation
       price_checked_on: 46183
       thermal_conductivity_w_mk: 0.044
@@ -2014,7 +2079,6 @@ materials:
       certificate: EPD
       measures:
       - cavity_wall_insulation
-      - rolled_out_attic_insulation
       - top_floor_ceiling_insulation
       thermal_conductivity_w_mk: 0.042
       density_kg_m3: 105
@@ -2028,7 +2092,6 @@ materials:
       certificate: EPD
       measures:
       - cavity_wall_insulation
-      - rolled_out_attic_insulation
       - top_floor_ceiling_insulation
       thermal_conductivity_w_mk: 0.046
       density_kg_m3: 97.5
@@ -2047,7 +2110,6 @@ materials:
       certificate: EPD
       measures:
       - cavity_wall_insulation
-      - rolled_out_attic_insulation
       - top_floor_ceiling_insulation
       price_checked_on: Email on 12.06.26
       relevance_notes: Supplier's price, not the retailer's!
@@ -2085,8 +2147,6 @@ materials:
   - basement_internal_insulation
   - external_insulation
   - rafter_insulation
-  - rolled_out_attic_insulation
-  - solid_ground_floor_insulation
   - top_floor_ceiling_insulation
   - warm_roof_insulation
   density_kg_m3:
@@ -2174,8 +2234,6 @@ materials:
       - basement_internal_insulation
       - external_insulation
       - rafter_insulation
-      - rolled_out_attic_insulation
-      - solid_ground_floor_insulation
       - top_floor_ceiling_insulation
       - warm_roof_insulation
       price_checked_on: 46189
@@ -2193,7 +2251,6 @@ materials:
       measures:
       - external_insulation
       - rafter_insulation
-      - rolled_out_attic_insulation
       - top_floor_ceiling_insulation
       - warm_roof_insulation
       price_checked_on: 46189
@@ -2220,7 +2277,7 @@ materials:
   measures:
   - internal_dry_lining_insulation
   - rafter_insulation
-  - rolled_out_attic_insulation
+  - room_in_roof_insulation
   - top_floor_ceiling_insulation
   application_notes: 'Facade: Erecting a stud against the perimeter wall'
   density_kg_m3:
@@ -2287,7 +2344,7 @@ materials:
       measures:
       - internal_dry_lining_insulation
       - rafter_insulation
-      - rolled_out_attic_insulation
+      - room_in_roof_insulation
       - top_floor_ceiling_insulation
       price_checked_on: 46086
     NL:
@@ -2300,7 +2357,7 @@ materials:
       measures:
       - internal_dry_lining_insulation
       - rafter_insulation
-      - rolled_out_attic_insulation
+      - room_in_roof_insulation
       - top_floor_ceiling_insulation
       price_checked_on: 46219
       thermal_conductivity_w_mk: 0.041
@@ -2335,6 +2392,8 @@ materials:
   measures:
   - basement_ceiling_insulation
   - basement_external_insulation
+  - external_foundation_insulation
+  - solid_ground_floor_insulation
   - warm_roof_insulation
   density_kg_m3:
     min: 95
@@ -2342,8 +2401,8 @@ materials:
   thermal_conductivity_w_mk: 0.0485
   heat_capacity_j_kgk: 1100
   vapour_diffusion_resistance_mu:
-    min: .inf
-    max: .inf
+    min: 40000
+    max: 40000
   water_resistance:
   - high
   water_resistance_description: Thanks to its closed-cell structure, foam glass is vapour- and water-tight.
@@ -2417,6 +2476,8 @@ materials:
       thickness_increments: 10 mm steps
       measures:
       - basement_external_insulation
+      - external_foundation_insulation
+      - solid_ground_floor_insulation
       price_checked_on: Email 06.07.26
       installation_cost_notes: "We would not have any indicative installation rates as it would depend\
         \ on the specifics of the application and how specifically the FOAMGLAS install is finished. \n\
@@ -2433,6 +2494,8 @@ materials:
       origin: Germany
       measures:
       - basement_external_insulation
+      - external_foundation_insulation
+      - solid_ground_floor_insulation
       price_checked_on: Information requested on 06.07.26
       relevance_notes: https://geocell.ie/geocell-panel/
     ES:
@@ -2447,6 +2510,8 @@ materials:
       thickness_increments: Special brick/block dimensions
       measures:
       - basement_external_insulation
+      - external_foundation_insulation
+      - solid_ground_floor_insulation
       price_checked_on: 46209
       relevance_notes: Aislamiento térmico - POLYDROS
       thermal_conductivity_w_mk: 0.048
@@ -2465,6 +2530,8 @@ materials:
       thickness_increments: 10 mm steps
       measures:
       - basement_external_insulation
+      - external_foundation_insulation
+      - solid_ground_floor_insulation
       price_checked_on: 46209
       relevance_notes: FOAMGLAS® T4+
       thermal_conductivity_w_mk: 0.041
@@ -2502,7 +2569,7 @@ materials:
     reason: unknown
   measures:
   - external_insulation
-  - internal_dry_lining_insulation
+  - internal_thermal_plaster_insulation
   density_kg_m3:
     min: 340
     max: 380
@@ -2579,7 +2646,7 @@ materials:
       thickness_increments: 10 to 20 mm per coat / pass
       measures:
       - external_insulation
-      - internal_dry_lining_insulation
+      - internal_thermal_plaster_insulation
       relevance_notes: For external applications, Diathonite Evolution must be finished by using water-repellent
         and breathable materials
     - product: |-
@@ -2612,7 +2679,7 @@ materials:
   - cavity_wall_insulation
   - internal_dry_lining_insulation
   - rafter_insulation
-  - rolled_out_attic_insulation
+  - room_in_roof_insulation
   - top_floor_ceiling_insulation
   density_kg_m3:
     min: 30
@@ -2686,7 +2753,7 @@ materials:
       - cavity_wall_insulation
       - internal_dry_lining_insulation
       - rafter_insulation
-      - rolled_out_attic_insulation
+      - room_in_roof_insulation
       - top_floor_ceiling_insulation
       price_checked_on: 46189
       relevance_notes: 80% recycled textile fibers + 20% thermoplastic fibers (polyester)
@@ -2710,6 +2777,7 @@ materials:
       measures:
       - cavity_wall_insulation
       - internal_dry_lining_insulation
+      - room_in_roof_insulation
       price_checked_on: 46189
       relevance_notes: 80% recycled cotton bonded with polymers (thermosetting resin)
       thermal_conductivity_w_mk: 0.032
@@ -2741,7 +2809,6 @@ materials:
     reason: Depends on renovation measure, room, and component
   measures:
   - cavity_wall_insulation
-  - rolled_out_attic_insulation
   - top_floor_ceiling_insulation
   application_notes: It s ideal for timber-frame walls and attics, it is not suitable for masonry cavity
     walls as it is not water-resistant and could become saturated.
@@ -2808,13 +2875,11 @@ materials:
       certificate: Naturplus, PEFC, EPD
       measures:
       - cavity_wall_insulation
-      - rolled_out_attic_insulation
       - top_floor_ceiling_insulation
       price_checked_on: 46287
     ES:
     - measures:
       - cavity_wall_insulation
-      - rolled_out_attic_insulation
       - top_floor_ceiling_insulation
     - measures:
       - cavity_wall_insulation
@@ -2845,9 +2910,9 @@ materials:
   production_es: 'yes'
   measures:
   - basement_ceiling_insulation
-  - basement_external_insulation
   - external_insulation
-  - rolled_out_attic_insulation
+  - internal_dry_lining_insulation
+  - room_in_roof_insulation
   - top_floor_ceiling_insulation
   - warm_roof_insulation
   density_kg_m3:
@@ -2912,11 +2977,11 @@ materials:
   - basement_ceiling_insulation
   - basement_external_insulation
   - basement_internal_insulation
+  - external_foundation_insulation
   - external_insulation
   - internal_dry_lining_insulation
-  - rolled_out_attic_insulation
+  - room_in_roof_insulation
   - solid_ground_floor_insulation
-  - suspended_ground_floor_insulation
   - top_floor_ceiling_insulation
   density_kg_m3:
     min: 28
@@ -2981,9 +3046,9 @@ materials:
   - internal_dry_lining_insulation
   - rafter_insulation
   - rolled_out_attic_insulation
-  - solid_ground_floor_insulation
+  - room_in_roof_insulation
+  - suspended_ground_floor_insulation
   - top_floor_ceiling_insulation
-  - warm_roof_insulation
   density_kg_m3:
     min: 15
     max: 130
@@ -3045,10 +3110,12 @@ materials:
   - basement_ceiling_insulation
   - basement_internal_insulation
   - cavity_wall_insulation
+  - external_insulation
   - internal_dry_lining_insulation
   - rafter_insulation
   - rolled_out_attic_insulation
-  - solid_ground_floor_insulation
+  - room_in_roof_insulation
+  - suspended_ground_floor_insulation
   - top_floor_ceiling_insulation
   density_kg_m3:
     min: 20
@@ -3172,9 +3239,7 @@ materials:
   production_ie: imported
   production_es: 'Yes'
   measures:
-  - basement_internal_insulation
   - solid_ground_floor_insulation
-  - suspended_ground_floor_insulation
   density_kg_m3:
     min: 200
     max: 400
@@ -3242,9 +3307,7 @@ materials:
   production_ie: imported
   production_es: 'Yes'
   measures:
-  - basement_internal_insulation
   - solid_ground_floor_insulation
-  - suspended_ground_floor_insulation
   density_kg_m3:
     min: 200
     max: 400
@@ -3312,9 +3375,7 @@ materials:
   production_ie: imported
   production_es: imported
   measures:
-  - basement_internal_insulation
   - solid_ground_floor_insulation
-  - suspended_ground_floor_insulation
   density_kg_m3:
     min: 200
     max: 400
@@ -3379,7 +3440,7 @@ materials:
   - basement_internal_insulation
   - internal_dry_lining_insulation
   - rafter_insulation
-  - solid_ground_floor_insulation
+  - room_in_roof_insulation
   density_kg_m3:
     min: 30
     max: 60
@@ -3447,7 +3508,7 @@ materials:
   - basement_internal_insulation
   - internal_dry_lining_insulation
   - rafter_insulation
-  - solid_ground_floor_insulation
+  - room_in_roof_insulation
   density_kg_m3:
     min: 30
     max: 60
@@ -3508,12 +3569,12 @@ materials:
   - basement_ceiling_insulation
   - basement_external_insulation
   - basement_internal_insulation
+  - external_foundation_insulation
   - external_insulation
   - internal_dry_lining_insulation
   - rafter_insulation
-  - rolled_out_attic_insulation
+  - room_in_roof_insulation
   - solid_ground_floor_insulation
-  - suspended_ground_floor_insulation
   - top_floor_ceiling_insulation
   - warm_roof_insulation
   density_kg_m3:
@@ -3554,13 +3615,14 @@ materials:
   proposed_by: Valentin (FZJ)
   measures:
   - basement_ceiling_insulation
+  - basement_external_insulation
   - basement_internal_insulation
+  - external_foundation_insulation
   - external_insulation
   - internal_dry_lining_insulation
   - rafter_insulation
-  - rolled_out_attic_insulation
+  - room_in_roof_insulation
   - solid_ground_floor_insulation
-  - suspended_ground_floor_insulation
   - top_floor_ceiling_insulation
   density_kg_m3:
     min: 35

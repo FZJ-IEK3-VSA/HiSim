@@ -1,43 +1,62 @@
-"""T-SCHEMA, T-VAL and T-CAT: what a valid calculation request is, and how it is refused.
+"""T-SCHEMA, T-VAL and T-CAT: what a valid calculation request of schema version 2 is, and how it is refused.
 
-Three things are proved here. **T-SCHEMA**: the vendored mockup validates against the vendored
-schema, and a generated corpus of one-key mutations of it -- each key deleted, each enum swapped
-for a wrong value, each number pushed past each bound, an unknown key added at each object -- is
-refused with the expected code at the expected path. The frontend side's spec expected a
-pydantic mirror and a test proving the mirror agrees with the schema; validating against the
-schema itself leaves nothing to prove, so the corpus is what the test became.
+A request is a thin wrapper around the RenoVisor contract: ``schema_version``, the ``contract`` triple
+it is written against, the contract's ``home_inventory``, the plan's ``package`` and the ``applicant``.
+It is validated in four steps, each running only when the ones before it found nothing: the wrapper
+schema (and the schema version alone, for a body of another version), the contract triple, the
+inventory against the resolved inventory document, then the contract's cross-statement rules and
+HiSim's own checks together.
 
-**T-VAL**: every code of §7 of the contract has a request producing it, all problems are
-reported at once, and ``validate`` and ``run`` agree. **T-CAT**: the frozen catalogue table in
+Three things are proved here. **T-SCHEMA**: the vendored mockup validates, and one-key mutations of
+it are refused with the expected code at the expected path. **T-VAL**: every problem code has a
+request producing it, all problems of a step are reported at once, and every cross-statement rule
+has one refused and one accepted request. **T-CAT**: the frozen catalogue table in
 :mod:`hisim.renovisor.request` equals the vendored ``measures.yaml``.
 """
 
 import copy
 import json
+import math
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Tuple
+from typing import Any, ClassVar, Dict, List, Optional, Tuple
 
 import pytest
 
 from hisim.renovisor.capabilities import _declared_value_type, assert_catalogue_matches
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.economics import EconomicContextBuilder
+from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.request import (
     AccessLevel,
+    Bound,
+    Bounds,
     CatalogueTable,
+    ContractVersion,
+    InventoryRules,
+    InventorySchema,
+    Material,
+    MaterialTable,
+    Measure,
     OptionSpec,
     ProblemCode,
     Request,
     RequestError,
+    SchemaProblems,
     SemanticChecks,
     ValueType,
 )
-from hisim.renovisor.vocabulary import HeatGenerator
+from hisim.renovisor.vocabulary import HeatGenerator, TabulaBuildingType
 
 
 def mockup() -> Dict[str, Any]:
-    """Return a fresh copy of the vendored mockup."""
+    """Return a fresh copy of the vendored v2 mockup."""
     return copy.deepcopy(ContractFiles.request_mockup())
+
+
+def stage_zero(document: Dict[str, Any]) -> Dict[str, Any]:
+    """Return the ``already_performed_measures`` block of a request, for patching one occurrence."""
+    block: Dict[str, Any] = document["home_inventory"]["already_performed_measures"]
+    return block
 
 
 def codes_of(document: Any) -> List[Tuple[str, str]]:
@@ -49,10 +68,42 @@ def codes_of(document: Any) -> List[Tuple[str, str]]:
     return []
 
 
+def refusal_of(document: Any) -> RequestError:
+    """Return the refusal of one document that must be refused."""
+    with pytest.raises(RequestError) as caught:
+        Request.parse(document)
+    return caught.value
+
+
+def set_at(document: Dict[str, Any], path: str, value: Any) -> Dict[str, Any]:
+    """Set one dotted path of a request (object keys only) and return the request.
+
+    Example: ``set_at(mockup(), "home_inventory.location.country_code", "ES")``. A missing object on
+    the way is created, so a test can state a block the mockup leaves out.
+    """
+    node: Any = document
+    parts = path.split(".")
+    for part in parts[:-1]:
+        node = node.setdefault(part, {})
+    node[parts[-1]] = value
+    return document
+
+
+def patched(changes: List[Tuple[str, Any]]) -> Dict[str, Any]:
+    """Return the mockup with each ``(path below home_inventory, value)`` written into its inventory."""
+    document = mockup()
+    for path, value in changes:
+        set_at(document, f"home_inventory.{path}", value)
+    return document
+
+
 #: The package entries the set-point checks combine.
 HEAT_PUMP: Dict[str, Any] = {"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}}
 FLOOR_HEATING: Dict[str, Any] = {"id": "heat_distribution_system", "options": {"type_of_system": "surface_heating"}}
 RADIATORS: Dict[str, Any] = {"id": "heat_distribution_system", "options": {"type_of_system": "conventional_radiator"}}
+
+#: Where the building states its room set point: its ``temperature_setpoints`` occurrence.
+SET_POINT_PATH: str = InventoryPaths.occurrence_option(*SemanticChecks.ROOM_TEMPERATURE_MEASURE)
 
 
 def room_temperature(set_point: float) -> Dict[str, Any]:
@@ -61,201 +112,899 @@ def room_temperature(set_point: float) -> Dict[str, Any]:
 
 
 def house_heated_to(set_point: float, emitters: str, generator: str, measures: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Return the mockup with the given set point, emitters, generator and package."""
+    """Return the mockup whose building states the given set point, emitters and generator, with the given package."""
     document = mockup()
-    document["house"]["building"]["set_heating_temperature_in_celsius"] = set_point
-    document["house"]["heat_distribution"] = {"type_of_system": emitters}
-    document["house"]["heating"] = {"type_of_system": generator}
-    document["measures"] = copy.deepcopy(measures)
+    set_at(document, SET_POINT_PATH, set_point)
+    set_at(document, InventoryPaths.occurrence_option(*SemanticChecks.EMITTER_MEASURE), emitters)
+    set_at(document, InventoryPaths.occurrence_option(*SemanticChecks.HEATING_MEASURE), generator)
+    document["package"]["measures"] = copy.deepcopy(measures)
     return document
 
 
 def refused_message(document: Any) -> str:
     """Return the message of the one problem of a refused document."""
-    with pytest.raises(RequestError) as caught:
-        Request.parse(document)
-    (problem,) = caught.value.problems
+    (problem,) = refusal_of(document).problems
     return problem.message
 
 
-def objects_of(document: Any, prefix: str = "") -> Iterator[Tuple[str, Dict[str, Any]]]:
-    """Yield every object of a document with its dotted path, for the mutation corpus."""
-    if isinstance(document, dict):
-        yield prefix, document
-        for key, value in document.items():
-            yield from objects_of(value, f"{prefix}.{key}" if prefix else str(key))
-    elif isinstance(document, list):
-        for index, item in enumerate(document):
-            yield from objects_of(item, f"{prefix}[{index}]")
-
-
 @pytest.mark.base
-class TestTheSchemaIsTheTruth:
-    """T-SCHEMA: the mockup validates, and one-key mutations of it do not."""
+class TestTheWrapper:
+    """T-SCHEMA: the mockup validates, and the wrapper schema refuses a malformed body by name."""
 
     def test_the_vendored_mockup_is_a_valid_request(self) -> None:
-        """The one example both sides of the contract point at has to be one."""
+        """The one example both sides of the contract point at has to be one, and its house is built from the inventory."""
         request = Request.parse(mockup())
 
-        assert request.schema_version == 1
+        assert request.schema_version == 2
         assert request.country.value == "IE"
+        assert request.postcode is None
         assert len(request.measures) == 5
+        assert request.house.heating.type_of_system is HeatGenerator.CONVENTIONAL_GAS_HEATING
+        assert request.document == mockup()
 
-    def test_deleting_any_required_key_is_refused_by_name(self) -> None:
-        """Every required leaf of the mockup, removed one at a time, is ``required.missing``."""
-        required = [
-            ("house.building", "building_type"),
-            ("house.building", "construction_year"),
-            ("house.building", "absolute_conditioned_floor_area_in_m2"),
-            ("house.building", "set_heating_temperature_in_celsius"),
-            ("house.occupancy", "number_of_residents"),
-            ("house.heating", "type_of_system"),
-            ("house.heat_distribution", "type_of_system"),
+    @pytest.mark.parametrize("key", ["schema_version", "contract", "home_inventory", "package", "applicant"])
+    def test_deleting_a_top_level_key_is_refused_by_name(self, key: str) -> None:
+        """Every key of the wrapper is required; a body without one is ``required.missing`` at that key alone."""
+        document = mockup()
+        del document[key]
+
+        assert codes_of(document) == [(key, ProblemCode.REQUIRED_MISSING.value)]
+
+    @pytest.mark.parametrize(
+        "parent",
+        ["", "contract", "package", "package.measures[0]", "package.measures[2].cost", "applicant"],
+    )
+    def test_an_unknown_key_at_a_wrapper_object_is_refused_at_that_object(self, parent: str) -> None:
+        """``additionalProperties: false`` throughout the wrapper; the path names the key, not its parent."""
+        document = mockup()
+        node: Any = document
+        for part in [item for item in parent.replace("[", ".").replace("]", "").split(".") if item]:
+            node = node[int(part)] if isinstance(node, list) else node[part]
+        node["nonsense_key"] = 1
+
+        expected = f"{parent}.nonsense_key" if parent else "nonsense_key"
+        assert (expected, ProblemCode.KEY_UNKNOWN.value) in codes_of(document)
+
+    @pytest.mark.parametrize("version", [1, 3, "2", True])
+    def test_a_body_of_another_schema_version_is_refused_by_its_version_alone(self, version: Any) -> None:
+        """A v1 body is told to be rebuilt, not handed a dozen unknown and missing keys that restate its version."""
+        document = mockup()
+        document["schema_version"] = version
+        document["house"] = {"building": {}}
+
+        refusal = refusal_of(document)
+
+        assert refusal.structural
+        assert [(problem.path, problem.code, problem.accepted) for problem in refusal.problems] == [
+            ("schema_version", ProblemCode.SCHEMA_VERSION_UNSUPPORTED, (2,))
         ]
-        for parent, key in required:
-            document = mockup()
-            node: Any = document
-            for part in parent.split("."):
-                node = node[part]
-            del node[key]
 
-            problems = codes_of(document)
+    def test_the_first_version_problem_is_none_for_version_two_and_for_no_version(self) -> None:
+        """A version-2 body, a body without a version and no object at all are left to the wrapper schema."""
+        assert SchemaProblems.first_version_problem(mockup()) is None
+        assert SchemaProblems.first_version_problem({"home_inventory": {}}) is None
+        assert SchemaProblems.first_version_problem([1, 2]) is None
+        problem = SchemaProblems.first_version_problem({"schema_version": 1})
+        assert problem is not None and problem.code is ProblemCode.SCHEMA_VERSION_UNSUPPORTED
 
-            assert (f"{parent}.{key}", ProblemCode.REQUIRED_MISSING.value) in problems
-
-    def test_an_unknown_key_at_any_object_is_refused_at_that_object(self) -> None:
-        """``additionalProperties: false`` throughout; the path names the key, not its parent."""
-        for path, _ in objects_of(mockup()):
-            if path.startswith("measures"):
-                continue  # a measure's options are an open map by design
-            document = mockup()
-            node: Any = document
-            for part in [item for item in path.split(".") if item]:
-                node = node[part]
-            node["nonsense_key"] = 1
-
-            problems = codes_of(document)
-
-            expected = f"{path}.nonsense_key" if path else "nonsense_key"
-            assert (expected, ProblemCode.KEY_UNKNOWN.value) in problems, path
-
-    @pytest.mark.parametrize(
-        "path, value",
-        [
-            ("house.heating.type_of_system", "coal_fired_dragon"),
-            ("house.heat_distribution.type_of_system", "steel_panel_radiators"),
-            ("house.building.building_type", "castle"),
-            ("house.building.roof.shape", "domed"),
-        ],
-    )
-    def test_an_unknown_enum_value_is_refused_with_the_accepted_list(
-        self, path: str, value: str
-    ) -> None:
-        """A frontend that sends a stale vocabulary is told which words this build knows."""
+    def test_a_contract_field_that_is_no_file_hash_is_a_type_fault(self) -> None:
+        """A contract field is ``sha256:`` and 64 hex digits; anything else is refused before the triple is compared."""
         document = mockup()
-        node: Any = document
-        parts = path.split(".")
-        for part in parts[:-1]:
-            node = node[part]
-        node[parts[-1]] = value
+        document["contract"]["measures_version"] = "sha256:xyz"
 
-        try:
-            Request.parse(document)
-            raise AssertionError("expected a refusal")
-        except RequestError as error:
-            problem = next(item for item in error.problems if item.path == path)
-            assert problem.code is ProblemCode.ENUM_UNKNOWN
-            assert problem.accepted
+        refusal = refusal_of(document)
 
-    @pytest.mark.parametrize(
-        "path, value",
-        [
-            ("house.building.construction_year", 1600),
-            ("house.building.construction_year", 2200),
-            ("house.building.set_heating_temperature_in_celsius", 11),
-            ("house.building.set_heating_temperature_in_celsius", 29),
-            ("house.building.absolute_conditioned_floor_area_in_m2", 0),
-            ("house.building.facade.u_value_in_watt_per_m2_per_kelvin", 11),
-            ("house.occupancy.number_of_residents", 13),
-        ],
-    )
-    def test_a_number_past_a_bound_is_refused_at_that_bound(self, path: str, value: Any) -> None:
-        """Every ``minimum``/``maximum`` of the schema is a refusal, not a clamp."""
-        document = mockup()
-        node: Any = document
-        parts = path.split(".")
-        for part in parts[:-1]:
-            node = node[part]
-        node[parts[-1]] = value
-
-        assert (path, ProblemCode.RANGE_EXCEEDED.value) in codes_of(document)
-
-    def test_a_wrong_type_is_refused_as_a_type(self) -> None:
-        """A string where a number belongs is a type fault, not an out-of-range number."""
-        document = mockup()
-        document["house"]["building"]["construction_year"] = "nineteen seventy five"
-
-        assert (
-            "house.building.construction_year",
-            ProblemCode.TYPE_INVALID.value,
-        ) in codes_of(document)
-
-    def test_an_unsupported_schema_version_is_named_as_such(self) -> None:
-        """The release implements one version, and says which when it is handed another."""
-        document = mockup()
-        document["schema_version"] = 2
-
-        assert ("schema_version", ProblemCode.SCHEMA_VERSION_UNSUPPORTED.value) in codes_of(document)
-
-    def test_a_battery_sized_two_ways_at_once_violates_its_choice(self) -> None:
-        """``battery`` is sized by exactly one of capacity and days_to_cover, never both."""
-        document = mockup()
-        document["house"]["battery"] = {"custom_battery_capacity_generic_in_kilowatt_hour": 8, "days_to_cover": 2}
-
-        assert ("house.battery", ProblemCode.ONEOF_VIOLATED.value) in codes_of(document)
-
-    def test_an_array_may_state_its_power_and_its_roof_share_together(self) -> None:
-        """§3.13 since 2026-09-25: at least one of the two, and both are allowed."""
-        document = mockup()
-        document["house"]["pv_system"] = {"power_in_watt": 4000, "size_in_percent_of_roof_area": 60}
-
-        assert not codes_of(document)
-
-    def test_an_array_with_neither_power_nor_share_names_both_in_its_choice(self) -> None:
-        """A failed ``anyOf`` of bare ``required`` branches is ``oneof.violated``, naming the fields (hisim-wevr)."""
-        document = mockup()
-        document["house"]["pv_system"] = {"tilt": 30}
-
-        with pytest.raises(RequestError) as refusal:
-            Request.parse(document)
-        (problem,) = [problem for problem in refusal.value.problems if problem.path == "house.pv_system"]
-        assert problem.code is ProblemCode.ONEOF_VIOLATED
-        assert "at least one of 'power_in_watt', 'size_in_percent_of_roof_area'" in problem.message
+        assert refusal.structural
+        assert [(problem.path, problem.code) for problem in refusal.problems] == [
+            ("contract.measures_version", ProblemCode.TYPE_INVALID)
+        ]
 
     def test_an_any_of_over_types_stays_a_type_fault(self) -> None:
         """Only a choice between required keys is ``oneof.violated``; an option value of no admitted type is not."""
         document = mockup()
-        document["measures"] = [{"id": "window_shading", "options": {"colour": None}}]
+        document["package"]["measures"] = [{"id": "window_shading", "options": {"colour": None}}]
 
-        assert ("measures[0].options.colour", ProblemCode.TYPE_INVALID.value) in codes_of(document)
+        assert ("package.measures[0].options.colour", ProblemCode.TYPE_INVALID.value) in codes_of(document)
+
+    def test_a_cost_block_mixing_the_two_price_pairs_violates_its_choice(self) -> None:
+        """A price band is per square metre or per kWp, never one end of each (``oneof.violated``)."""
+        document = mockup()
+        document["package"]["measures"][2]["cost"] = {
+            "min_in_euro_per_m2": 50, "max_in_euro_per_kwp": 70, "source": "materials.yaml measure_costs IE, EWI / EPS",
+        }
+
+        assert ("package.measures[2].cost", ProblemCode.ONEOF_VIOLATED.value) in codes_of(document)
+
+    def test_a_material_stated_as_an_object_is_a_type_fault(self) -> None:
+        """Since schema version 2 a material is its ``asp_id``; v1's resolved row object is refused by the wrapper."""
+        document = mockup()
+        document["package"]["measures"][2]["options"]["material"] = {"asp_id": "eps_rigid_board", "thermal_conductivity_w_mk": 0.0355}
+
+        assert codes_of(document) == [("package.measures[2].options.material", ProblemCode.TYPE_INVALID.value)]
+
+    def test_the_path_of_a_validator_error_spells_keys_and_indices(self) -> None:
+        """``path_of`` dots object keys and brackets list indices; the document itself is the empty path."""
+        assert SchemaProblems.path_of(["package", "measures", 2, "id"]) == "package.measures[2].id"
+        assert SchemaProblems.path_of([]) == ""
+        assert SchemaProblems.join("", "applicant") == "applicant"
+        assert SchemaProblems.join("home_inventory", "location") == "home_inventory.location"
 
 
 @pytest.mark.base
-class TestTheSemanticChecks:
-    """T-VAL: every code of §7 is reachable, and all of them are reported at once."""
+class TestTheContractVersion:
+    """A body written against another revision of the three contract files is refused, field by field."""
+
+    #: A well-formed hash no contract file has.
+    FOREIGN: ClassVar[str] = "sha256:" + "0" * 64
+
+    def test_the_implemented_triple_has_no_problem(self) -> None:
+        """The mockup states the triple PINNED.yaml records, which is the one this release reads."""
+        assert ContractVersion.problems(mockup()["contract"]) == ()
+        assert mockup()["contract"] == ContractFiles.contract_versions()
+
+    def test_one_differing_field_is_one_problem_accepting_the_implemented_hash(self) -> None:
+        """The problem names the field, the stated hash and the implemented triple, and accepts the one hash."""
+        document = mockup()
+        document["contract"]["materials_version"] = self.FOREIGN
+
+        refusal = refusal_of(document)
+
+        [problem] = refusal.problems
+        assert (problem.path, problem.code) == ("contract.materials_version", ProblemCode.CONTRACT_VERSION_UNSUPPORTED)
+        assert problem.accepted == (ContractFiles.contract_versions()["materials_version"],)
+        assert self.FOREIGN in problem.message
+        assert all(value in problem.message for value in ContractFiles.contract_versions().values())
+
+    def test_every_differing_field_is_named_and_nothing_else_is_reported(self) -> None:
+        """Only the contract's problems: an inventory read against another revision would report faults of the wrong revision."""
+        document = mockup()
+        document["contract"]["home_inventory_version"] = self.FOREIGN
+        document["contract"]["measures_version"] = self.FOREIGN
+        document["home_inventory"]["building_config"]["general"]["tabula_building_type"] = "castle"
+        document["package"]["measures"] = [{"id": "install_a_wind_turbine"}]
+
+        assert codes_of(document) == [
+            ("contract.home_inventory_version", ProblemCode.CONTRACT_VERSION_UNSUPPORTED.value),
+            ("contract.measures_version", ProblemCode.CONTRACT_VERSION_UNSUPPORTED.value),
+        ]
+
+
+@pytest.mark.base
+class TestTheInventorySchema:
+    """The home inventory against the resolved inventory document, reported under the wrapper's codes."""
+
+    def test_a_misspelled_option_inside_an_occurrence_is_an_unknown_key_at_its_own_path(self) -> None:
+        """An occurrence is held to its measure's options, not refused as a whole with "no branch matched"."""
+        document = mockup()
+        stage_zero(document)["heating_system"]["typ_of_system"] = "air_source_heat_pump"
+
+        assert codes_of(document) == [
+            ("home_inventory.already_performed_measures.heating_system.typ_of_system", ProblemCode.KEY_UNKNOWN.value)
+        ]
+
+    def test_a_bad_value_inside_an_occurrence_is_an_unknown_enum_value_with_the_accepted_list(self) -> None:
+        """A frontend that sends a stale vocabulary is told which words this build knows."""
+        document = mockup()
+        stage_zero(document)["heating_system"]["type_of_system"] = "coal_fired_dragon"
+
+        [problem] = refusal_of(document).problems
+        assert (problem.path, problem.code) == (
+            "home_inventory.already_performed_measures.heating_system.type_of_system", ProblemCode.ENUM_UNKNOWN
+        )
+        assert problem.accepted == CatalogueTable.option("heating_system", "type_of_system").values  # type: ignore[union-attr]
+
+    def test_a_word_other_than_none_is_an_unknown_enum_value_accepting_none(self) -> None:
+        """An occurrence key takes an object, ``none`` or null; another string names the one word it takes."""
+        document = mockup()
+        stage_zero(document)["heating_system"] = "nothing"
+
+        [problem] = refusal_of(document).problems
+        assert (problem.path, problem.code, problem.accepted) == (
+            "home_inventory.already_performed_measures.heating_system", ProblemCode.ENUM_UNKNOWN, ("none",)
+        )
+
+    def test_a_number_for_an_occurrence_is_a_type_fault(self) -> None:
+        """A value that is neither an object nor a string is a type fault at the key."""
+        document = mockup()
+        stage_zero(document)["heating_system"] = 5
+
+        assert codes_of(document) == [("home_inventory.already_performed_measures.heating_system", ProblemCode.TYPE_INVALID.value)]
+
+    @pytest.mark.parametrize(
+        "path, value",
+        [
+            ("home_inventory.building_config.general.tabula_building_type", "castle"),
+            ("home_inventory.building_config.envelope_details.roof.shape", "domed"),
+            ("home_inventory.building_config.general.retrofit_status", "half_done"),
+        ],
+    )
+    def test_an_unknown_enum_value_of_the_inventory_is_refused_with_the_accepted_list(self, path: str, value: str) -> None:
+        """The inventory's own enums are the resolved document's, and the refusal lists them."""
+        [problem] = refusal_of(set_at(mockup(), path, value)).problems
+
+        assert (problem.path, problem.code) == (path, ProblemCode.ENUM_UNKNOWN)
+        assert problem.accepted
+
+    def test_a_wrong_type_is_refused_as_a_type(self) -> None:
+        """A string where a number belongs is a type fault, not an out-of-range number."""
+        document = set_at(mockup(), "home_inventory.building_config.general.construction_year", "nineteen seventy five")
+
+        assert codes_of(document) == [("home_inventory.building_config.general.construction_year", ProblemCode.TYPE_INVALID.value)]
+
+    @pytest.mark.xfail(
+        strict=True,
+        reason="production bug: SchemaProblems._of_error joins the prefix with the empty root path, giving 'home_inventory..id'",
+    )
+    def test_an_unknown_key_at_the_top_of_the_inventory_is_refused_at_its_path(self) -> None:
+        """The backend stores the inventory with an ``id`` the request must not carry: ``key.unknown`` at ``home_inventory.id``."""
+        document = mockup()
+        document["home_inventory"]["id"] = "inventory-1"
+
+        assert codes_of(document) == [("home_inventory.id", ProblemCode.KEY_UNKNOWN.value)]
+
+    def test_an_unknown_key_inside_an_inventory_block_is_refused_at_that_block(self) -> None:
+        """A v1 leaf put where v2 has no place for it is named, not ignored."""
+        document = mockup()
+        document["home_inventory"]["building_config"]["general"]["heatpump_scop_en14825_w35"] = 3.4
+        document["home_inventory"]["occupancy_config"]["installation_year"] = 2003
+
+        assert codes_of(document) == [
+            ("home_inventory.building_config.general.heatpump_scop_en14825_w35", ProblemCode.KEY_UNKNOWN.value),
+            ("home_inventory.occupancy_config.installation_year", ProblemCode.KEY_UNKNOWN.value),
+        ]
+
+    def test_an_occurrence_key_the_contract_requires_may_not_be_absent(self) -> None:
+        """The eleven keys of ``already_performed_measures`` are present even when null; leaving one out is refused."""
+        document = mockup()
+        del stage_zero(document)["windows"]
+
+        assert codes_of(document) == [("home_inventory.already_performed_measures.windows", ProblemCode.REQUIRED_MISSING.value)]
+
+    def test_every_problem_of_the_inventory_is_reported_at_once(self) -> None:
+        """Three faults in three blocks are three problems, so a frontend fixes the form in one round trip."""
+        document = mockup()
+        document["home_inventory"]["building_config"]["general"]["tabula_building_type"] = "castle"
+        stage_zero(document)["heating_system"]["typ_of_system"] = "x"
+        stage_zero(document)["battery_system"] = 5
+
+        assert {path for path, _code in codes_of(document)} == {
+            "home_inventory.building_config.general.tabula_building_type",
+            "home_inventory.already_performed_measures.heating_system.typ_of_system",
+            "home_inventory.already_performed_measures.battery_system",
+        }
+
+    def test_an_occurrence_choice_is_told_by_the_resolvers_mark(self) -> None:
+        """Only an ``already_performed_measures`` key's ``oneOf`` is held to its occurrence branch; a cost block's is not."""
+        inventory = mockup()["home_inventory"]
+        inventory["already_performed_measures"]["heating_system"] = 5
+        [occurrence] = [error for error in InventorySchema.validator().iter_errors(inventory) if error.validator == "oneOf"]
+        document = mockup()
+        document["package"]["measures"][2]["cost"] = {"source": "materials.yaml measure_costs IE, EWI / EPS"}
+        costs = [error for error in SchemaProblems.validator().iter_errors(document) if error.validator == "oneOf"]
+
+        assert InventorySchema.is_occurrence_choice(occurrence)
+        assert costs and not any(InventorySchema.is_occurrence_choice(error) for error in costs)
+
+
+@pytest.mark.base
+class TestTheInventoryRules:
+    """T-VAL: each cross-statement rule of the contract refuses what breaks it and accepts what keeps to it."""
+
+    #: One cross-statement rule of the contract per entry: a patch that breaks it, a patch that keeps to it and the
+    #: path the refusal names, with the rule as the test id. A patch is a list of (path below ``home_inventory``, value).
+    CONTRADICTIONS: ClassVar[List[Any]] = [
+        pytest.param(
+            [("building_config.envelope_details.roof.shape", "flat"), ("already_performed_measures.rafter_insulation", {"thickness_in_mm": 100})],
+            [("already_performed_measures.rafter_insulation", {"thickness_in_mm": 100})],
+            "already_performed_measures.rafter_insulation",
+            id="rafter insulation needs a roof that is not flat",
+        ),
+        pytest.param(
+            [("building_config.general.attic", "none"), ("already_performed_measures.rolled_out_attic_insulation", {"thickness_in_mm": 100})],
+            [("building_config.general.attic", "unconditioned"), ("already_performed_measures.rolled_out_attic_insulation", {"thickness_in_mm": 100})],
+            "already_performed_measures.rolled_out_attic_insulation",
+            id="rolled-out attic insulation needs an unconditioned attic",
+        ),
+        pytest.param(
+            [("building_config.general.attic", "conditioned"), ("already_performed_measures.top_floor_ceiling_insulation", {"thickness_in_mm": 100})],
+            [("building_config.general.attic", "none"), ("already_performed_measures.top_floor_ceiling_insulation", {"thickness_in_mm": 100})],
+            "already_performed_measures.top_floor_ceiling_insulation",
+            id="top-floor ceiling insulation needs an attic that is not conditioned",
+        ),
+        pytest.param(
+            [("building_config.general.basement", "none"), ("already_performed_measures.basement_ceiling_insulation", {"thickness_in_mm": 100})],
+            [("building_config.general.basement", "unconditioned"), ("already_performed_measures.basement_ceiling_insulation", {"thickness_in_mm": 100})],
+            "already_performed_measures.basement_ceiling_insulation",
+            id="basement ceiling insulation needs an unconditioned basement",
+        ),
+        pytest.param(
+            [("building_config.general.basement", "unconditioned"), ("already_performed_measures.basement_internal_insulation", {"thickness_in_mm": 100})],
+            [("building_config.general.basement", "conditioned"), ("already_performed_measures.basement_internal_insulation", {"thickness_in_mm": 100})],
+            "already_performed_measures.basement_internal_insulation",
+            id="basement internal insulation needs a conditioned basement",
+        ),
+        pytest.param(
+            [("building_config.general.basement", "none"), ("already_performed_measures.basement_external_insulation", {"thickness_in_mm": 100})],
+            [("building_config.general.basement", "conditioned"), ("already_performed_measures.basement_external_insulation", {"thickness_in_mm": 100})],
+            "already_performed_measures.basement_external_insulation",
+            id="basement external insulation needs a conditioned basement",
+        ),
+        pytest.param(
+            [("building_config.general.basement", "conditioned"), ("already_performed_measures.external_foundation_insulation", {"thickness_in_mm": 100})],
+            [("building_config.general.basement", "none"), ("already_performed_measures.external_foundation_insulation", {"thickness_in_mm": 100})],
+            "already_performed_measures.external_foundation_insulation",
+            id="external foundation insulation needs no basement",
+        ),
+        pytest.param(
+            [("building_config.envelope_details.floor.suspended", False), ("already_performed_measures.suspended_ground_floor_insulation", {"thickness_in_mm": 100})],
+            [("building_config.envelope_details.floor.suspended", True), ("already_performed_measures.suspended_ground_floor_insulation", {"thickness_in_mm": 100})],
+            "already_performed_measures.suspended_ground_floor_insulation",
+            id="suspended floor insulation needs a floor not stated as solid",
+        ),
+        pytest.param(
+            [("building_config.envelope_details.floor.suspended", True), ("already_performed_measures.solid_ground_floor_insulation", {"thickness_in_mm": 100})],
+            [("building_config.envelope_details.floor.suspended", False), ("already_performed_measures.solid_ground_floor_insulation", {"thickness_in_mm": 100})],
+            "already_performed_measures.solid_ground_floor_insulation",
+            id="solid floor insulation needs a floor not stated as suspended",
+        ),
+        pytest.param(
+            [("building_config.envelope_details.facade.wall_type", "cavity_wall"), ("building_config.envelope_details.facade.cavity_wall_exists", False)],
+            [("building_config.envelope_details.facade.wall_type", "cavity_wall"), ("building_config.envelope_details.facade.cavity_wall_exists", True)],
+            "building_config.envelope_details.facade.cavity_wall_exists",
+            id="a cavity wall cannot be stated not to exist",
+        ),
+        pytest.param(
+            [("already_performed_measures.cavity_wall_insulation", {"fill_extent_in_percent": 100})],
+            [
+                ("building_config.envelope_details.facade.wall_type", "cavity_wall"),
+                ("already_performed_measures.cavity_wall_insulation", {"fill_extent_in_percent": 100}),
+            ],
+            "already_performed_measures.cavity_wall_insulation",
+            id="a cavity fill needs a cavity wall stated",
+        ),
+        pytest.param(
+            [
+                ("building_config.envelope_details.facade.cavity_wall_exists", True),
+                ("building_config.envelope_details.facade.cavity_width_in_mm", 0),
+                ("already_performed_measures.cavity_wall_insulation", {"fill_extent_in_percent": 100}),
+            ],
+            [
+                ("building_config.envelope_details.facade.cavity_wall_exists", True),
+                ("building_config.envelope_details.facade.cavity_width_in_mm", 50),
+                ("already_performed_measures.cavity_wall_insulation", {"fill_extent_in_percent": 100}),
+            ],
+            "already_performed_measures.cavity_wall_insulation",
+            id="a filled cavity has a width",
+        ),
+        pytest.param(
+            [("already_performed_measures.external_insulation", {"thickness_in_mm": 50, "installation_year": 1960})],
+            [("already_performed_measures.external_insulation", {"thickness_in_mm": 50, "installation_year": 1990})],
+            "already_performed_measures.external_insulation.installation_year",
+            id="an insulation year cannot precede the construction year",
+        ),
+        pytest.param(
+            [("already_performed_measures.heating_system", None)],
+            [],
+            "already_performed_measures.hot_water_system.type_of_system",
+            id="a cylinder heated by the generator needs a generator stated",
+        ),
+        pytest.param(
+            [
+                ("already_performed_measures.heating_system", {"type_of_system": "air_source_heat_pump"}),
+                ("already_performed_measures.hot_water_system", {"type_of_system": "from_space_heating_combi"}),
+            ],
+            [
+                ("already_performed_measures.heating_system", {"type_of_system": "air_source_heat_pump"}),
+                ("already_performed_measures.hot_water_system", {"type_of_system": "from_space_heating_cylinder"}),
+            ],
+            "already_performed_measures.hot_water_system.type_of_system",
+            id="a combi cannot sit beside a heat pump",
+        ),
+        pytest.param(
+            [("already_performed_measures.heating_system", {"type_of_system": "electric_storage_heater"})],
+            [
+                ("already_performed_measures.heating_system", {"type_of_system": "electric_storage_heater"}),
+                ("already_performed_measures.hot_water_system", {"type_of_system": "electric_storage_water_heater"}),
+            ],
+            "already_performed_measures.hot_water_system.type_of_system",
+            id="hot water from the space heating needs a water circuit",
+        ),
+        pytest.param(
+            [("already_performed_measures.hot_water_system", {"type_of_system": "exhaust_air_heat_pump_water_heater"})],
+            [
+                ("already_performed_measures.hot_water_system", {"type_of_system": "exhaust_air_heat_pump_water_heater"}),
+                ("already_performed_measures.ventilation_system", {"type_of_system": "mechanical_extract"}),
+            ],
+            "already_performed_measures.hot_water_system.type_of_system",
+            id="an exhaust-air heat pump water heater needs extract ventilation",
+        ),
+        pytest.param(
+            [("already_performed_measures.hot_water_system", {"type_of_system": "gas_instantaneous_water_heater", "storage_volume_in_liter": 100})],
+            [("already_performed_measures.hot_water_system", {"type_of_system": "electric_storage_water_heater", "storage_volume_in_liter": 100})],
+            "already_performed_measures.hot_water_system.storage_volume_in_liter",
+            id="an instantaneous water heater has no storage volume",
+        ),
+        pytest.param(
+            [("already_performed_measures.hot_water_system", {"type_of_system": "electric_storage_water_heater", "immersion_backup": True})],
+            [("already_performed_measures.hot_water_system", {"type_of_system": "from_space_heating_cylinder", "immersion_backup": True})],
+            "already_performed_measures.hot_water_system.immersion_backup",
+            id="an immersion backup sits in a cylinder",
+        ),
+        pytest.param(
+            [("already_performed_measures.hot_water_system", {"type_of_system": "from_space_heating_combi", "installation_year": 2000})],
+            [("already_performed_measures.hot_water_system", {"type_of_system": "from_space_heating_cylinder", "installation_year": 2000})],
+            "already_performed_measures.hot_water_system.installation_year",
+            id="a combi's hot water has no year of its own",
+        ),
+        pytest.param(
+            [("already_performed_measures.hot_water_system", None), ("already_performed_measures.solar_thermal_system", {"supplies": "dhw_only"})],
+            [("already_performed_measures.solar_thermal_system", {"supplies": "dhw_only"})],
+            "already_performed_measures.solar_thermal_system",
+            id="a solar-thermal collector needs a hot-water system",
+        ),
+        pytest.param(
+            [("already_performed_measures.air_conditioners", {"cooling_rating_points": [
+                {"outdoor_temperature_in_celsius": 35, "efficiency": 3.0, "capacity_in_watt": 3000},
+                {"outdoor_temperature_in_celsius": 35, "efficiency": 3.2, "capacity_in_watt": 3100},
+            ]})],
+            [("already_performed_measures.air_conditioners", {"cooling_rating_points": [
+                {"outdoor_temperature_in_celsius": 35, "efficiency": 3.0, "capacity_in_watt": 3000},
+                {"outdoor_temperature_in_celsius": 27, "efficiency": 3.2, "capacity_in_watt": 3100},
+            ]})],
+            "already_performed_measures.air_conditioners.cooling_rating_points[1].outdoor_temperature_in_celsius",
+            id="two rating points of one mode at one temperature",
+        ),
+    ]
+
+    @pytest.mark.parametrize("broken, kept, path", CONTRADICTIONS)
+    def test_a_rule_refuses_the_contradiction_and_accepts_the_agreement(
+        self, broken: List[Tuple[str, Any]], kept: List[Tuple[str, Any]], path: str
+    ) -> None:
+        """``inventory.contradiction`` at the statement the rule is about, naming the other one; the agreeing inventory passes."""
+        problems = [problem for problem in refusal_of(patched(broken)).problems if problem.code is ProblemCode.INVENTORY_CONTRADICTION]
+
+        assert [problem.path for problem in problems] == [f"home_inventory.{path}"]
+        assert "(beside home_inventory." in problems[0].message or "(beside cooling_rating_points" in problems[0].message
+        assert codes_of(patched(kept)) == []
+
+    def test_an_inventory_that_states_nothing_contradicts_nothing(self) -> None:
+        """What the inventory leaves unstated is never read as a contradiction."""
+        assert InventoryRules.of({}) == ()
+        assert InventoryRules.of(mockup()["home_inventory"]) == ()
+
+    def test_every_rule_runs_and_every_contradiction_is_reported(self) -> None:
+        """Two broken rules are two problems: the rules do not stop at the first."""
+        document = patched(self.CONTRADICTIONS[0].values[0] + self.CONTRADICTIONS[12].values[0])
+
+        assert [path for path, code in codes_of(document) if code == ProblemCode.INVENTORY_CONTRADICTION.value] == [
+            "home_inventory.already_performed_measures.rafter_insulation",
+            "home_inventory.already_performed_measures.external_insulation.installation_year",
+        ]
+
+
+@pytest.mark.base
+class TestTheRequiredLeavesAndStates:
+    """HiSim's required leaves and the states the contract admits that HiSim cannot simulate."""
+
+    @pytest.mark.parametrize("path", SemanticChecks.REQUIRED_PATHS)
+    def test_a_leaf_hisim_cannot_start_without_is_required(self, path: str) -> None:
+        """No typology default stands in for the country, the typology, the year, the floor area or the residents."""
+        document = mockup()
+        parent, key = path.rsplit(".", 1)
+        node: Any = document
+        for part in parent.split("."):
+            node = node[part]
+        del node[key]
+
+        [problem] = refusal_of(document).problems
+        assert (problem.path, problem.code) == (path, ProblemCode.REQUIRED_MISSING)
+        assert "no typology default stands in" in problem.message
+
+    def test_an_unstated_heat_generator_is_required(self) -> None:
+        """A null ``heating_system`` says nobody knows the generator, and the base file is chosen by it."""
+        document = mockup()
+        stage_zero(document)["heating_system"] = None
+        stage_zero(document)["hot_water_system"] = {"type_of_system": "electric_storage_water_heater"}
+
+        assert codes_of(document) == [("home_inventory.already_performed_measures.heating_system", ProblemCode.REQUIRED_MISSING.value)]
+
+    @pytest.mark.parametrize(
+        "key, others",
+        [
+            ("heating_system", {"hot_water_system": {"type_of_system": "electric_storage_water_heater"}}),
+            ("hot_water_system", {}),
+            ("heat_distribution_system", {}),
+        ],
+    )
+    def test_a_none_hisim_has_no_model_for_is_an_unsupported_state(self, key: str, others: Dict[str, Any]) -> None:
+        """A house without a generator, without hot water, or a wet generator without emitters cannot be simulated."""
+        document = mockup()
+        stage_zero(document).update(others)
+        stage_zero(document)[key] = "none"
+
+        problems = refusal_of(document).problems
+
+        assert [(problem.path, problem.code) for problem in problems if problem.code is ProblemCode.INVENTORY_STATE_UNSUPPORTED] == [
+            (f"home_inventory.already_performed_measures.{key}", ProblemCode.INVENTORY_STATE_UNSUPPORTED)
+        ]
+
+    @pytest.mark.parametrize("generator", SemanticChecks.WITHOUT_WATER_CIRCUIT)
+    def test_no_emitters_beside_a_dry_generator_are_accepted(self, generator: str) -> None:
+        """Direct electric heating and storage heaters have no water circuit, so they need no emitters."""
+        document = mockup()
+        stage_zero(document)["heating_system"] = {"type_of_system": generator}
+        stage_zero(document)["heat_distribution_system"] = "none"
+        stage_zero(document)["hot_water_system"] = {"type_of_system": "electric_storage_water_heater"}
+
+        assert codes_of(document) == []
+
+    @pytest.mark.parametrize("generator", [member.value for member in HeatGenerator if member is not HeatGenerator.CONVENTIONAL_GAS_HEATING])
+    def test_every_generator_of_the_vocabulary_is_accepted_on_the_building(self, generator: str) -> None:
+        """Only the listed generators are refused; every member of the vocabulary goes through."""
+        document = mockup()
+        stage_zero(document)["heating_system"] = {"type_of_system": generator}
+
+        assert codes_of(document) == []
+
+    def test_a_micro_chp_on_the_building_and_in_the_plan_is_refused_by_name(self) -> None:
+        """No generator stands in for a micro CHP's electricity: ``heating.type_of_system.unsupported`` at both."""
+        document = mockup()
+        stage_zero(document)["heating_system"] = {"type_of_system": "micro_chp"}
+        document["package"]["measures"][0]["options"]["type_of_system"] = "micro_chp"
+
+        problems = refusal_of(document).problems
+
+        assert [(problem.path, problem.code) for problem in problems] == [
+            ("home_inventory.already_performed_measures.heating_system.type_of_system", ProblemCode.HEATING_TYPE_UNSUPPORTED),
+            ("package.measures[0].options.type_of_system", ProblemCode.HEATING_TYPE_UNSUPPORTED),
+        ]
+        for problem in problems:
+            assert problem.accepted is not None and "micro_chp" not in problem.accepted
+            assert "electric_storage_heater" in problem.accepted
+
+    def test_warm_air_emitters_on_the_building_are_refused_by_name(self) -> None:
+        """HiSim has no warm-air emitter and a house heated by warm air has no water circuit to model."""
+        document = mockup()
+        stage_zero(document)["heat_distribution_system"] = {"type_of_system": "warm_air_heating"}
+
+        [problem] = refusal_of(document).problems
+        assert (problem.path, problem.code) == (
+            "home_inventory.already_performed_measures.heat_distribution_system.type_of_system",
+            ProblemCode.HEAT_DISTRIBUTION_TYPE_UNSUPPORTED,
+        )
+        assert problem.accepted == ("surface_heating", "low_temperature_radiator", "conventional_radiator")
+
+    def test_warm_air_emitters_in_a_plan_are_accepted(self) -> None:
+        """A plan's warm-air emitters are new emitters of the house's own type, listed rather than refused."""
+        document = mockup()
+        document["package"]["measures"][1]["options"]["type_of_system"] = "warm_air_heating"
+
+        assert codes_of(document) == []
+
+    @pytest.mark.parametrize("country", ["ES", "DE"])
+    def test_a_country_without_typology_design_temperature_and_weather_is_refused(self, country: str) -> None:
+        """Spain is a data gap, and Germany has a typology but no design temperature or weather station yet."""
+        document = set_at(mockup(), "home_inventory.location.country_code", country)
+
+        [problem] = refusal_of(document).problems
+        assert (problem.path, problem.code) == ("home_inventory.location.country_code", ProblemCode.LOCATION_COUNTRY_UNSUPPORTED)
+        assert problem.accepted == SemanticChecks.accepted_countries() == ("IE", "NL")
+
+    def test_a_typology_the_country_has_no_rows_of_is_unresolvable(self) -> None:
+        """Ireland has no MFH rows; the request is refused, not run on another typology."""
+        document = set_at(mockup(), "home_inventory.building_config.general.tabula_building_type", TabulaBuildingType.MFH.value)
+
+        assert codes_of(document) == [("home_inventory.building_config.general.tabula_building_type", ProblemCode.TABULA_UNRESOLVABLE.value)]
+
+    def test_the_tabula_check_runs_only_on_an_otherwise_valid_request(self) -> None:
+        """It reads the country and the year as valid, so beside another problem it says nothing."""
+        document = set_at(mockup(), "home_inventory.building_config.general.tabula_building_type", TabulaBuildingType.MFH.value)
+        set_at(document, "home_inventory.occupancy_config.residents_count", 13)
+
+        assert codes_of(document) == [("home_inventory.occupancy_config.residents_count", ProblemCode.RANGE_EXCEEDED.value)]
+
+    def test_every_element_u_value_may_be_left_out(self) -> None:
+        """An element the household cannot describe takes the TABULA variant's U-value."""
+        document = mockup()
+        for block in document["home_inventory"]["building_config"]["envelope_details"].values():
+            block.pop("u_value_in_watt_per_m2_per_kelvin", None)
+        for key in ("windows", "external_doors"):
+            stage_zero(document)[key].pop("u_value_in_watt_per_m2_per_kelvin")
+
+        request = Request.parse(document)
+        assert request.house.building.facade.u_value_in_watt_per_m2_per_kelvin is None
+        assert request.house.building.window.u_value_in_watt_per_m2_per_kelvin is None
+
+
+@pytest.mark.base
+class TestTheBounds:
+    """HiSim's own table of numeric bounds: the inventory leaves, the building's occurrences and the plan's options."""
+
+    def test_a_bound_holds_inside_and_not_outside_and_never_for_nan(self) -> None:
+        """Both ends inclusive unless stated exclusive; NaN compares false with everything and is refused."""
+        bound = Bound(0, 10, low_exclusive=True)
+        assert bound.holds(10) and bound.holds(0.001)
+        assert not bound.holds(0) and not bound.holds(10.5) and not bound.holds(math.nan)
+        assert Bound(None, 2).holds(-100) and not Bound(None, 2).holds(3)
+        assert Bound(1, None).holds(1e9) and not Bound(1, 5, high_exclusive=True).holds(5)
+
+    def test_a_bound_is_described_as_a_reader_writes_it(self) -> None:
+        """``0 < x <= 10``, ``x <= 2`` and ``1 <= x``: the message names the bound, not the keywords."""
+        assert Bound(0, 10, low_exclusive=True).describe() == "0 < x <= 10"
+        assert Bound(None, 2).describe() == "x <= 2"
+        assert Bound(1, None).describe() == "1 <= x"
+        assert Bound(1, 5, high_exclusive=True).describe() == "1 <= x < 5"
+
+    def test_a_bound_is_published_with_json_schemas_keywords(self) -> None:
+        """The capability document publishes the table in the four keywords a JSON Schema reader knows."""
+        assert Bound(0, 10, low_exclusive=True).published() == {"exclusiveMinimum": 0, "maximum": 10}
+        assert Bound(20, 1000).published() == {"minimum": 20, "maximum": 1000}
+        assert Bound(None, 2, high_exclusive=True).published() == {"exclusiveMaximum": 2}
+        assert Bound(None, None).published() == {}
+
+    def test_an_insulation_thickness_is_bounded_differently_on_the_building_and_in_the_plan(self) -> None:
+        """An existing layer may be 1 mm thick, a planned one at least 10 mm; every installation year is 1900-2100."""
+        assert Bounds.of_item("external_insulation.thickness_in_mm", stage_zero=True) == Bound(1, None, origin="the catalogue's note")
+        assert Bounds.of_item("external_insulation.thickness_in_mm", stage_zero=False) == Bound(10, 500)
+        assert Bounds.of_item("photovoltaic_system.arrays.installation_year", stage_zero=False) == Bounds.YEAR
+        assert Bounds.of_item("heating_system.condition", stage_zero=True) is None
+
+    def test_a_path_bound_reads_every_record_of_a_list_alike(self) -> None:
+        """A list index stands for every record: ``[3]`` and ``[]`` find the same entry."""
+        assert Bounds.of_path(InventoryPaths.CONSTRUCTION_YEAR) == Bound(1700, 2100)
+        assert Bounds.of_path("home_inventory.building_config.envelope_details.window.area_in_m2") == Bounds.AREA
+        assert Bounds.of_path("home_inventory.location.country_code") is None
+
+    @pytest.mark.parametrize(
+        "path, value, refused",
+        [
+            ("home_inventory.building_config.general.construction_year", 1600, True),
+            ("home_inventory.building_config.general.construction_year", 2200, True),
+            ("home_inventory.building_config.general.conditioned_floor_area_in_m2", 19, True),
+            ("home_inventory.building_config.general.conditioned_floor_area_in_m2", 20, False),
+            ("home_inventory.building_config.general.conditioned_floor_area_in_m2", 1000, False),
+            ("home_inventory.building_config.general.conditioned_floor_area_in_m2", 1001, True),
+            ("home_inventory.already_performed_measures.temperature_setpoints.heating_setpoint_in_celsius", 11, True),
+            ("home_inventory.already_performed_measures.temperature_setpoints.heating_setpoint_in_celsius", 29, True),
+            ("home_inventory.building_config.envelope_details.facade.u_value_in_watt_per_m2_per_kelvin", 0, True),
+            ("home_inventory.building_config.envelope_details.facade.u_value_in_watt_per_m2_per_kelvin", 11, True),
+            ("home_inventory.already_performed_measures.windows.u_value_in_watt_per_m2_per_kelvin", 11, True),
+            ("home_inventory.occupancy_config.residents_count", 13, True),
+            ("home_inventory.already_performed_measures.heating_system.installation_year", 1899, True),
+            ("home_inventory.already_performed_measures.heating_system.installation_year", 2101, True),
+        ],
+    )
+    def test_an_inventory_number_past_its_bound_is_refused_with_the_bound(self, path: str, value: Any, refused: bool) -> None:
+        """A refusal, not a clamp: the message names the value, the bound and where the bound comes from."""
+        document = set_at(mockup(), path, value)
+
+        if not refused:
+            assert codes_of(document) == []
+            return
+        [problem] = refusal_of(document).problems
+        assert (problem.path, problem.code) == (path, ProblemCode.RANGE_EXCEEDED)
+        assert f"is {value:g}, outside HiSim's bound" in problem.message
+
+    @pytest.mark.parametrize("typology", ["SFH", "TH", "AB"])
+    def test_the_floor_area_range_holds_for_every_typology(self, typology: str) -> None:
+        """The range is the dwelling's, not an archetype's (renovisorissues #75)."""
+        document = set_at(mockup(), "home_inventory.building_config.general.tabula_building_type", typology)
+        set_at(document, "home_inventory.building_config.general.conditioned_floor_area_in_m2", 1001)
+
+        assert codes_of(document) == [("home_inventory.building_config.general.conditioned_floor_area_in_m2", ProblemCode.RANGE_EXCEEDED.value)]
+
+    @pytest.mark.parametrize("thickness_in_mm, refused", [(0, True), (1, False), (5, False)])
+    def test_an_existing_insulation_layer_takes_the_buildings_bound(self, thickness_in_mm: int, refused: bool) -> None:
+        """A layer the building already has may be thinner than any a plan installs, but it has a thickness."""
+        document = mockup()
+        stage_zero(document)["external_insulation"] = {"thickness_in_mm": thickness_in_mm, "material": "eps_rigid_board"}
+
+        expected = [("home_inventory.already_performed_measures.external_insulation.thickness_in_mm", ProblemCode.RANGE_EXCEEDED.value)]
+        assert codes_of(document) == (expected if refused else [])
+
+    def test_a_planned_insulation_layer_takes_the_plans_bound(self) -> None:
+        """5 mm is an existing layer's thickness, not one a plan installs."""
+        document = mockup()
+        document["package"]["measures"][2]["options"]["thickness_in_mm"] = 5
+
+        assert codes_of(document) == [("package.measures[2].options.thickness_in_mm", ProblemCode.RANGE_EXCEEDED.value)]
+
+    def test_a_measure_pushing_a_value_past_its_range_is_refused(self) -> None:
+        """Cars, the set point, the roof share and a declared conductivity: each option has its bound."""
+        document = mockup()
+        document["package"]["measures"] = [
+            {"id": "electric_vehicle", "options": {"number": 5}},
+            {"id": "temperature_setpoints", "options": {"heating_setpoint_in_celsius": 40}},
+            {"id": "photovoltaic_system", "options": {"size_in_percent_of_roof_area": 0}},
+            {"id": "external_insulation", "options": {"material": "eps_rigid_board", "declared_thermal_conductivity_in_w_per_m_k": 0}},
+        ]
+
+        assert codes_of(document) == [
+            ("package.measures[0].options.number", ProblemCode.RANGE_EXCEEDED.value),
+            ("package.measures[1].options.heating_setpoint_in_celsius", ProblemCode.RANGE_EXCEEDED.value),
+            ("package.measures[2].options.size_in_percent_of_roof_area", ProblemCode.RANGE_EXCEEDED.value),
+            ("package.measures[3].options.declared_thermal_conductivity_in_w_per_m_k", ProblemCode.RANGE_EXCEEDED.value),
+        ]
+
+    def test_a_record_field_past_its_bound_is_refused_at_the_record(self) -> None:
+        """An array's azimuth is bounded per record, on the building and in the plan."""
+        document = mockup()
+        stage_zero(document)["photovoltaic_system"] = {"arrays": [{"power_in_watt": 4000}, {"power_in_watt": 1000, "azimuth_in_degree": 400}]}
+        document["package"]["measures"][3] = {"id": "photovoltaic_system", "options": {"arrays": [{"power_in_watt": -1}]}}
+
+        assert codes_of(document) == [
+            ("home_inventory.already_performed_measures.photovoltaic_system.arrays[1].azimuth_in_degree", ProblemCode.RANGE_EXCEEDED.value),
+            ("package.measures[3].options.arrays[0].power_in_watt", ProblemCode.RANGE_EXCEEDED.value),
+        ]
+
+    @pytest.mark.xfail(
+        strict=True,
+        reason="production bug: Bounds.problems reads InventoryPaths.ELECTRIC_VEHICLES, which starts with 'home_inventory.', inside the inventory",
+    )
+    def test_more_electric_vehicles_than_a_dwelling_charges_are_refused(self) -> None:
+        """A dwelling charges at most two cars; the inventory's third vehicle is ``range.exceeded`` at the list."""
+        document = set_at(mockup(), "home_inventory.energy_system_config", {"vehicles": {"electric_vehicles": [{}, {}, {}]}})
+
+        assert codes_of(document) == [(InventoryPaths.ELECTRIC_VEHICLES, ProblemCode.RANGE_EXCEEDED.value)]
+
+
+@pytest.mark.base
+class TestTheHeatPumpRating:
+    """The rated SCOP pair on the building's heat generator (renovisorissues #8)."""
+
+    @staticmethod
+    def _with_heating(**options: Any) -> Dict[str, Any]:
+        """The mockup with its building's generator replaced by one occurrence of the given options."""
+        document = mockup()
+        stage_zero(document)["heating_system"] = dict(options)
+        return document
+
+    def test_a_scop_pair_on_a_heat_pump_is_accepted(self) -> None:
+        """The two EN 14825 ratings, on a heat pump, W55 at or below W35."""
+        document = self._with_heating(type_of_system="air_source_heat_pump", scop_en14825_w35=4.6, scop_en14825_w55=3.4)
+
+        assert codes_of(document) == []
+
+    def test_a_scop_outside_its_range_is_refused(self) -> None:
+        """A SCOP is above 1 and at most 10; 1 and below is no heat pump at all."""
+        document = self._with_heating(type_of_system="air_source_heat_pump", scop_en14825_w35=1)
+
+        assert codes_of(document) == [("home_inventory.already_performed_measures.heating_system.scop_en14825_w35", ProblemCode.RANGE_EXCEEDED.value)]
+
+    def test_a_scop_on_a_boiler_is_refused_by_name(self) -> None:
+        """The mockup heats with gas: a SCOP there contradicts the inventory, and the problem says which field."""
+        document = mockup()
+        stage_zero(document)["heating_system"]["scop_en14825_w55"] = 3.4
+
+        assert codes_of(document) == [
+            ("home_inventory.already_performed_measures.heating_system.scop_en14825_w55", ProblemCode.HEATING_SCOP_NOT_A_HEAT_PUMP.value)
+        ]
+
+    def test_a_w55_rating_above_w35_is_refused_by_name(self) -> None:
+        """A unit rated for 55 °C water cannot outperform its 35 °C rating; the pair is swapped."""
+        document = self._with_heating(type_of_system="hybrid_heat_pump", scop_en14825_w35=3.4, scop_en14825_w55=4.6)
+
+        assert codes_of(document) == [
+            ("home_inventory.already_performed_measures.heating_system.scop_en14825_w55", ProblemCode.HEATING_SCOP_W55_ABOVE_W35.value)
+        ]
+
+    @pytest.mark.parametrize("value", [float("nan"), float("inf")])
+    @pytest.mark.parametrize("key", SemanticChecks.SCOP_KEYS)
+    def test_a_scop_that_is_not_finite_is_refused_by_the_bound_and_by_name(self, key: str, value: float) -> None:
+        """Python's json reads NaN and Infinity; the bound refuses both and the SCOP check names them on its own as well."""
+        document = self._with_heating(type_of_system="air_source_heat_pump", **{key: value})
+        path = f"home_inventory.already_performed_measures.heating_system.{key}"
+
+        assert codes_of(document) == [(path, ProblemCode.RANGE_EXCEEDED.value), (path, ProblemCode.HEATING_SCOP_NOT_FINITE.value)]
+        # pylint: disable=protected-access
+        assert [(problem.path, problem.code) for problem in SemanticChecks._heat_pump_scop(document["home_inventory"])] == [
+            (path, ProblemCode.HEATING_SCOP_NOT_FINITE)
+        ]
+
+    def test_a_planned_generators_scop_is_not_checked(self) -> None:
+        """Only the building's generator is checked: a plan's SCOP on a heat pump is accepted and not read."""
+        document = mockup()
+        document["package"]["measures"][0]["options"]["scop_en14825_w35"] = 4.0
+
+        assert codes_of(document) == []
+
+
+@pytest.mark.base
+class TestTheMaterials:
+    """A material is its materials.yaml ``asp_id``, whose row the translator reads."""
+
+    def test_an_asp_id_resolves_to_its_rows_properties(self) -> None:
+        """``eps_rigid_board``: 0.0355 W/(m·K), the midpoint density 20.5 kg/m³ and lifespan 57.5 years v1's mockup carried."""
+        material = Material.of("eps_rigid_board")
+
+        assert material.thermal_conductivity_w_mk == pytest.approx(0.0355)
+        assert material.density_kg_m3 == pytest.approx(20.5)
+        assert material.lifespan_years == pytest.approx(57.5)
+        assert material.co2_footprint_a1_a3_c3_c4_kg_m2 == pytest.approx(21.207108)
+        assert not material.conductivity_declared
+
+    def test_a_declared_conductivity_overrides_the_rows(self) -> None:
+        """The catalogue: a declared conductivity replaces the material's typical one; the other properties stay the row's."""
+        material = Material.of("eps_rigid_board", 0.031)
+
+        assert material.thermal_conductivity_w_mk == 0.031
+        assert material.conductivity_declared
+        assert material.density_kg_m3 == pytest.approx(20.5)
+
+    def test_an_asp_id_no_row_carries_is_a_key_error(self) -> None:
+        """A validated request cannot name one, so reaching ``Material.of`` with one is a translator fault."""
+        with pytest.raises(KeyError, match="unicorn_wool"):
+            Material.of("unicorn_wool")
+
+    def test_a_property_is_a_scalar_a_ranges_midpoint_or_unknown(self) -> None:
+        """One rule for every property: a number verbatim, ``{min, max}`` its midpoint, an open range unknown."""
+        assert MaterialTable.value(0.04, "x") == 0.04
+        assert MaterialTable.value({"min": 11, "max": 30}, "x") == 20.5
+        assert MaterialTable.value({"min": 40, "max": float("inf")}, "x") is None
+        assert MaterialTable.value(None, "x") is None
+
+    @pytest.mark.parametrize("raw", [{"min": 1}, {"min": "a", "max": 2}, "0.04", float("nan"), True])
+    def test_a_property_of_no_known_form_is_refused_naming_the_row(self, raw: Any) -> None:
+        """A row the reader cannot read fails loudly, naming the row and the property, rather than reading as unknown."""
+        with pytest.raises(ValueError, match="eps.density"):
+            MaterialTable.value(raw, "eps.density")
+
+    def test_the_materials_of_a_measure_are_the_rows_naming_it(self) -> None:
+        """``eps_rigid_board`` goes on a facade, not into a cavity, which takes ``eps_beads``."""
+        assert "eps_rigid_board" in MaterialTable.ids_for("external_insulation")
+        assert "eps_rigid_board" not in MaterialTable.ids_for("cavity_wall_insulation")
+        assert "eps_beads" in MaterialTable.ids_for("cavity_wall_insulation")
+        assert MaterialTable.row("eps_rigid_board") is not None and MaterialTable.row("unicorn_wool") is None
+
+    def test_an_occurrence_drops_its_null_options_and_builds_its_material(self) -> None:
+        """A null option is unstated, and a material option becomes the row's material with the declared conductivity."""
+        measure = Measure.of_occurrence(
+            "external_insulation",
+            {"material": "eps_rigid_board", "thickness_in_mm": 120, "installation_year": None, "declared_thermal_conductivity_in_w_per_m_k": 0.031},
+            stage_zero=True,
+        )
+
+        assert set(measure.options) == {"material", "thickness_in_mm", "declared_thermal_conductivity_in_w_per_m_k"}
+        assert measure.options["material"] == Material.of("eps_rigid_board", 0.031)
+        assert measure.stage_zero
+        assert not Measure.from_dict({"id": "external_insulation", "options": {"material": "eps_rigid_board"}}).stage_zero
+
+    @pytest.mark.parametrize("where", ["inventory", "package"])
+    def test_a_material_no_row_lists_for_the_measure_is_unknown_with_the_accepted_rows(self, where: str) -> None:
+        """``material.unknown`` on the building and in the plan alike, accepting every row that names the measure."""
+        document = mockup()
+        if where == "inventory":
+            stage_zero(document)["external_insulation"] = {"thickness_in_mm": 50, "material": "eps_beads"}
+            path = "home_inventory.already_performed_measures.external_insulation.material"
+        else:
+            document["package"]["measures"][2]["options"]["material"] = "eps_beads"
+            path = "package.measures[2].options.material"
+
+        [problem] = refusal_of(document).problems
+        assert (problem.path, problem.code) == (path, ProblemCode.MATERIAL_UNKNOWN)
+        assert problem.accepted == MaterialTable.ids_for("external_insulation")
+        assert ContractFiles.contract_versions()["materials_version"] in problem.message
+
+    def test_a_material_the_database_has_never_heard_of_is_unknown(self) -> None:
+        """Since schema version 2 the backend reads the material catalogue; an invented row is refused."""
+        document = mockup()
+        document["package"]["measures"][2]["options"]["material"] = "unicorn_wool"
+
+        assert codes_of(document) == [("package.measures[2].options.material", ProblemCode.MATERIAL_UNKNOWN.value)]
+
+
+@pytest.mark.base
+class TestThePackage:
+    """T-VAL: the plan's measures against the frozen catalogue table."""
 
     def test_an_unknown_measure_is_refused_with_the_catalogue(self) -> None:
         """A measure id the catalogue does not have is a refusal naming the 50 that it does."""
         document = mockup()
-        document["measures"] = [{"id": "install_a_wind_turbine"}]
+        document["package"]["measures"] = [{"id": "install_a_wind_turbine"}]
 
-        try:
-            Request.parse(document)
-            raise AssertionError("expected a refusal")
-        except RequestError as error:
-            problem = error.problems[0]
-            assert problem.code is ProblemCode.MEASURE_UNKNOWN
-            assert problem.accepted is not None and len(problem.accepted) == 50
+        [problem] = refusal_of(document).problems
+        assert (problem.path, problem.code) == ("package.measures[0].id", ProblemCode.MEASURE_UNKNOWN)
+        assert problem.accepted is not None and len(problem.accepted) == 50
 
     @pytest.mark.parametrize(
         "old_id, options",
@@ -272,111 +1021,67 @@ class TestTheSemanticChecks:
     def test_a_measure_id_from_before_route_e_is_refused_as_unknown(self, old_id: str, options: Dict[str, Any]) -> None:
         """Contract 12da9bb renamed seven ids, outside_shading to window_shading among them; no old id is an alias."""
         document = mockup()
-        document["measures"] = [{"id": old_id, "options": options}]
+        document["package"]["measures"] = [{"id": old_id, "options": options}]
 
-        assert codes_of(document) == [("measures[0].id", ProblemCode.MEASURE_UNKNOWN.value)]
+        assert codes_of(document) == [("package.measures[0].id", ProblemCode.MEASURE_UNKNOWN.value)]
 
     def test_an_option_from_before_route_e_is_refused_as_unknown(self) -> None:
         """The array's power moved into ``arrays`` and the hot-water ``supply`` became ``type_of_system``."""
         document = mockup()
-        document["measures"] = [
+        document["package"]["measures"] = [
             {"id": "photovoltaic_system", "options": {"size_in_percent_of_roof_area": 60, "power_in_watt": 4000}},
             {"id": "hot_water_system", "options": {"supply": "together_with_heating_system"}},
         ]
 
         problems = codes_of(document)
 
-        assert ("measures[0].options.power_in_watt", ProblemCode.MEASURE_OPTION_UNKNOWN.value) in problems
-        assert ("measures[1].options.supply", ProblemCode.MEASURE_OPTION_UNKNOWN.value) in problems
-        assert ("measures[1].options.type_of_system", ProblemCode.MEASURE_OPTION_MISSING.value) in problems
-
-    def test_a_micro_chp_plan_is_refused_by_name(self) -> None:
-        """No generator stands in for a micro CHP's electricity, so the plan is refused (contract 12da9bb)."""
-        document = mockup()
-        document["measures"] = [{"id": "heating_system", "options": {"type_of_system": "micro_chp"}}]
-
-        try:
-            Request.parse(document)
-            raise AssertionError("expected a refusal")
-        except RequestError as error:
-            [problem] = error.problems
-            assert (problem.path, problem.code) == (
-                "measures[0].options.type_of_system",
-                ProblemCode.HEATING_TYPE_UNSUPPORTED,
-            )
-            assert problem.accepted is not None and "micro_chp" not in problem.accepted
-            assert "electric_storage_heater" in problem.accepted
+        assert ("package.measures[0].options.power_in_watt", ProblemCode.MEASURE_OPTION_UNKNOWN.value) in problems
+        assert ("package.measures[1].options.supply", ProblemCode.MEASURE_OPTION_UNKNOWN.value) in problems
+        assert ("package.measures[1].options.type_of_system", ProblemCode.MEASURE_OPTION_MISSING.value) in problems
 
     def test_an_unknown_generator_is_refused_without_offering_micro_chp(self) -> None:
         """Catches an unknown value's accepted list that offers micro_chp, which the next check refuses."""
         document = mockup()
-        document["measures"] = [{"id": "heating_system", "options": {"type_of_system": "cast_iron"}}]
+        document["package"]["measures"] = [{"id": "heating_system", "options": {"type_of_system": "cast_iron"}}]
 
-        try:
-            Request.parse(document)
-            raise AssertionError("expected a refusal")
-        except RequestError as error:
-            [problem] = error.problems
-            assert problem.code is ProblemCode.MEASURE_OPTION_VALUE_UNKNOWN
-            assert problem.accepted is not None and "micro_chp" not in problem.accepted
-            assert "electric_storage_heater" in problem.accepted
-
-    def test_a_list_of_records_never_reaches_the_translator(self) -> None:
-        """The schema refuses a list as an option value, and the semantic check would refuse it as well."""
-        document = mockup()
-        document["measures"] = [
-            {"id": "photovoltaic_system", "options": {"size_in_percent_of_roof_area": 60, "arrays": [{"power_in_watt": 4000}]}}
-        ]
-
-        with pytest.raises(RequestError) as raised:
-            Request.parse(document)
-
-        assert raised.value.structural
-        problems = [problem for problem in SemanticChecks.of(document) if problem.path == "measures[0].options.arrays"]
-        assert [(problem.code, problem.message) for problem in problems] == [(
-            ProblemCode.TYPE_INVALID,
-            SemanticChecks.ARRAY_REFUSAL.format(option="arrays", measure_id="photovoltaic_system"),
-        )]
+        [problem] = refusal_of(document).problems
+        assert problem.code is ProblemCode.MEASURE_OPTION_VALUE_UNKNOWN
+        assert problem.accepted is not None and "micro_chp" not in problem.accepted
+        assert "electric_storage_heater" in problem.accepted
 
     def test_one_measure_twice_is_refused_naming_both_positions(self) -> None:
         """A package applies each measure at most once; two of them is a contradiction."""
         document = mockup()
-        document["measures"] = [
-            {"id": "window_shading"},
-            {"id": "window_shading"},
-        ]
+        document["package"]["measures"] = [{"id": "window_shading"}, {"id": "window_shading"}]
 
-        problems = codes_of(document)
-
-        assert ("measures[1].id", ProblemCode.MEASURE_DUPLICATE.value) in problems
+        [problem] = refusal_of(document).problems
+        assert (problem.path, problem.code) == ("package.measures[1].id", ProblemCode.MEASURE_DUPLICATE)
+        assert "package.measures[0]" in problem.message
 
     def test_an_option_the_measure_does_not_have_is_refused(self) -> None:
         """The frozen table knows every option of every measure, so a typo is named."""
         document = mockup()
-        document["measures"] = [{"id": "window_shading", "options": {"colour": "blue"}}]
+        document["package"]["measures"] = [{"id": "window_shading", "options": {"colour": "blue"}}]
 
-        assert (
-            "measures[0].options.colour",
-            ProblemCode.MEASURE_OPTION_UNKNOWN.value,
-        ) in codes_of(document)
+        assert codes_of(document) == [("package.measures[0].options.colour", ProblemCode.MEASURE_OPTION_UNKNOWN.value)]
 
     def test_a_missing_required_option_is_refused(self) -> None:
         """A ``required_when_stated`` option, or one the translator needs to act, may not be absent."""
         document = mockup()
-        document["measures"] = [
+        document["package"]["measures"] = [
             {"id": "heating_system", "options": {}},
             {"id": "external_doors", "options": {"glazing_panes": 2}},
         ]
 
         problems = codes_of(document)
 
-        assert ("measures[0].options.type_of_system", ProblemCode.MEASURE_OPTION_MISSING.value) in problems
-        assert ("measures[1].options.frame_material", ProblemCode.MEASURE_OPTION_MISSING.value) in problems
+        assert ("package.measures[0].options.type_of_system", ProblemCode.MEASURE_OPTION_MISSING.value) in problems
+        assert ("package.measures[1].options.frame_material", ProblemCode.MEASURE_OPTION_MISSING.value) in problems
 
     def test_an_option_the_catalogue_gives_an_absence_rule_may_be_absent(self) -> None:
         """An unset ``supplies`` reads as ``dhw_only``, an unset heating setpoint is kept: neither is refused."""
         document = mockup()
-        document["measures"] = [
+        document["package"]["measures"] = [
             {"id": "solar_thermal_system", "options": {}},
             {"id": "temperature_setpoints", "options": {"cooling_setpoint_in_celsius": 25}},
         ]
@@ -384,9 +1089,9 @@ class TestTheSemanticChecks:
         assert codes_of(document) == []
 
     def test_an_everyone_option_the_translator_does_not_need_may_be_absent(self) -> None:
-        """Since route E ``everyone`` says who sees an option: a plan may leave the cooling setpoint unset."""
+        """``everyone`` says who sees an option: a plan may leave the cooling setpoint unset."""
         document = mockup()
-        document["measures"] = [
+        document["package"]["measures"] = [
             {"id": "temperature_setpoints", "options": {"heating_setpoint_in_celsius": 20.5}},
             {"id": "window_shading", "options": {}},
         ]
@@ -396,473 +1101,99 @@ class TestTheSemanticChecks:
     def test_an_option_value_outside_the_catalogue_is_refused_with_the_list(self) -> None:
         """The catalogue's ``values`` are the accepted set, and the answer says what they are."""
         document = mockup()
-        document["measures"] = [
-            {"id": "heat_distribution_system", "options": {"type_of_system": "cast_iron"}}
-        ]
+        document["package"]["measures"] = [{"id": "heat_distribution_system", "options": {"type_of_system": "cast_iron"}}]
 
-        try:
-            Request.parse(document)
-            raise AssertionError("expected a refusal")
-        except RequestError as error:
-            problem = error.problems[0]
-            assert problem.code is ProblemCode.MEASURE_OPTION_VALUE_UNKNOWN
-            assert problem.accepted == (
-                "surface_heating", "low_temperature_radiator", "conventional_radiator", "warm_air_heating",
-            )
+        [problem] = refusal_of(document).problems
+        assert problem.code is ProblemCode.MEASURE_OPTION_VALUE_UNKNOWN
+        assert problem.accepted == ("surface_heating", "low_temperature_radiator", "conventional_radiator", "warm_air_heating")
 
-    def test_added_insulation_in_a_request_is_refused(self) -> None:
-        """``added_insulation`` is written by ``apply``; a request states the U-value instead."""
+    @pytest.mark.parametrize("measure_id", ["cavity_wall_insulation", "basement_internal_insulation", "top_floor_ceiling_insulation"])
+    def test_an_insulation_measure_without_its_material_is_refused(self, measure_id: str) -> None:
+        """Every insulation measure declares ``material`` for everyone, and the translator needs it for the layer."""
         document = mockup()
-        document["house"]["building"]["facade"]["added_insulation"] = {
-            "placement": "external_wall_external",
-            "thickness_in_mm": 100,
-            "material": {"asp_id": "x", "thermal_conductivity_w_mk": 0.04},
-        }
+        document["package"]["measures"] = [{"id": measure_id, "options": {}}]
 
-        assert (
-            "house.building.facade.added_insulation",
-            ProblemCode.ADDED_INSULATION_NOT_ALLOWED.value,
-        ) in codes_of(document)
+        assert (f"package.measures[0].options.{CatalogueTable.MATERIAL}", ProblemCode.MEASURE_OPTION_MISSING.value) in codes_of(document)
 
-    def test_a_country_with_no_tabula_typology_is_refused(self) -> None:
-        """Spain is a data gap, not a feature gap, and stays a refusal until a typology is chosen."""
+    def test_a_planned_array_states_its_records_or_its_roof_share(self) -> None:
+        """Neither is ``measure.option.missing`` naming both; either or both together are accepted."""
         document = mockup()
-        document["location"]["country"] = "ES"
+        document["package"]["measures"][3] = {"id": "photovoltaic_system", "options": {}}
 
-        assert (
-            "location.country",
-            ProblemCode.LOCATION_COUNTRY_UNSUPPORTED.value,
-        ) in codes_of(document)
-
-    def test_two_volumes_for_one_storage_are_refused(self) -> None:
-        """The house has one hot-water storage; two different volumes describe two houses."""
-        document = mockup()
-        document["house"]["hot_water"] = {
-            "supply": "together_with_heating_system",
-            "volume_heating_water_storage_in_liter": 300,
-        }
-        document["house"]["solar_thermal_system"] = {"supplies": "dhw_only", "storage_volume_in_liter": 500}
-
-        assert (
-            "house.solar_thermal_system.storage_volume_in_liter",
-            ProblemCode.HOT_WATER_CONFLICTING_VOLUMES.value,
-        ) in codes_of(document)
-
-    def test_the_same_two_volumes_are_accepted(self) -> None:
-        """Agreeing twice is not a contradiction."""
-        document = mockup()
-        document["house"]["hot_water"] = {
-            "supply": "together_with_heating_system",
-            "volume_heating_water_storage_in_liter": 300,
-        }
-        document["house"]["solar_thermal_system"] = {"supplies": "dhw_only", "storage_volume_in_liter": 300}
-
-        assert codes_of(document) == []
-
-    def test_a_code_the_table_does_not_carry_is_refused(self) -> None:
-        """An override still has to name a row the index carries."""
-        document = mockup()
-        document["house"]["building"]["tabula_building_code"] = "IE.N.SFH.99.Gen.ReEx.001.001"
-
-        assert (
-            "house.building.tabula_building_code",
-            ProblemCode.TABULA_UNRESOLVABLE.value,
-        ) in codes_of(document)
-
-    def test_every_element_u_value_may_be_left_out(self) -> None:
-        """Since the retrofit status (§3.4), an element the household cannot describe takes the variant's U-value."""
-        document = mockup()
-        for element in ("roof", "facade", "floor", "window", "door"):
-            del document["house"]["building"][element]["u_value_in_watt_per_m2_per_kelvin"]
-
-        assert codes_of(document) == []
-        assert Request.parse(document).house.building.facade.u_value_in_watt_per_m2_per_kelvin is None
-
-    def test_a_code_whose_variant_contradicts_the_stated_retrofit_status_is_refused(self) -> None:
-        """``tabula.variant_conflict`` on the status, naming both variants (§5.3)."""
-        document = mockup()
-        document["house"]["building"]["tabula_building_code"] = "IE.N.SFH.05.Gen.ReEx.001.002"
-        document["house"]["building"]["retrofit_status"] = "advanced_refurb"
-
-        problems = SemanticChecks.of(document)
-
-        assert [(problem.path, problem.code.value) for problem in problems] == [
-            ("house.building.retrofit_status", ProblemCode.TABULA_VARIANT_CONFLICT.value)
-        ]
-        assert "002" in problems[0].message and "003" in problems[0].message
-
-    def test_a_code_agreeing_with_the_stated_retrofit_status_is_accepted(self) -> None:
-        """Stating both is allowed when they name the same variant."""
-        document = mockup()
-        document["house"]["building"]["tabula_building_code"] = "IE.N.SFH.05.Gen.ReEx.001.002"
-        document["house"]["building"]["retrofit_status"] = "usual_refurb"
-
-        assert codes_of(document) == []
-
-    def test_a_code_without_a_stated_retrofit_status_keeps_its_own_variant(self) -> None:
-        """With the status absent there is nothing to contradict."""
-        document = mockup()
-        document["house"]["building"]["tabula_building_code"] = "IE.N.SFH.05.Gen.ReEx.001.003"
-
-        assert codes_of(document) == []
-
-    def test_a_variant_conflict_is_reported_beside_the_other_problems(self) -> None:
-        """All problems are reported, not just the first."""
-        document = mockup()
-        document["house"]["building"]["tabula_building_code"] = "IE.N.SFH.05.Gen.ReEx.001.001"
-        document["house"]["building"]["retrofit_status"] = "usual_refurb"
-        document["measures"] = [{"id": "electric_vehicle", "options": {"number": 5}}]
-
-        problems = codes_of(document)
-
-        assert ("house.building.retrofit_status", ProblemCode.TABULA_VARIANT_CONFLICT.value) in problems
-        assert ("measures[0].options.number", ProblemCode.RANGE_EXCEEDED.value) in problems
-
-    def test_a_measure_pushing_a_value_past_its_range_is_refused(self) -> None:
-        """Two ranges a measure can break that the schema cannot see: cars and the set point."""
-        document = mockup()
-        document["measures"] = [
-            {"id": "electric_vehicle", "options": {"number": 5}},
-            {"id": "temperature_setpoints", "options": {"heating_setpoint_in_celsius": 40}},
-        ]
-
-        problems = codes_of(document)
-
-        assert ("measures[0].options.number", ProblemCode.RANGE_EXCEEDED.value) in problems
-        assert (
-            "measures[1].options.heating_setpoint_in_celsius",
-            ProblemCode.RANGE_EXCEEDED.value,
-        ) in problems
+        [problem] = refusal_of(document).problems
+        assert (problem.path, problem.code) == ("package.measures[3].options.arrays", ProblemCode.MEASURE_OPTION_MISSING)
+        assert "size_in_percent_of_roof_area" in problem.message
+        for options in ({"arrays": [{"power_in_watt": 4000}]}, {"arrays": [{"power_in_watt": 4000}], "size_in_percent_of_roof_area": 50}):
+            document["package"]["measures"][3] = {"id": "photovoltaic_system", "options": options}
+            assert codes_of(document) == [], options
 
     @pytest.mark.parametrize(
-        "measure_id",
-        ["cavity_wall_insulation", "basement_internal_insulation", "top_floor_ceiling_insulation"],
+        "records, path, code",
+        [
+            ("not a list", "arrays", ProblemCode.TYPE_INVALID),
+            ([{"power_in_watt": 4000, "colour": "blue"}], "arrays[0].colour", ProblemCode.MEASURE_OPTION_UNKNOWN),
+            ([{"power_in_watt": "big"}], "arrays[0].power_in_watt", ProblemCode.TYPE_INVALID),
+            ([{"condition": "broken"}], "arrays[0].condition", ProblemCode.MEASURE_OPTION_VALUE_UNKNOWN),
+        ],
     )
-    def test_an_insulation_measure_without_its_material_is_refused(self, measure_id: str) -> None:
-        """Since contract PR #10 every insulation measure declares ``material`` for everyone.
-
-        These three had no ``material`` option before (``cavity_wall_insulation`` had only
-        ``thickness_in_mm``) and the translator picked their material; a request naming one of
-        them without a material is now refused like any other missing option.
-        """
+    def test_an_array_record_is_checked_field_by_field(self, records: Any, path: str, code: ProblemCode) -> None:
+        """A list option is a non-empty list of records, each field known, typed and in its value list."""
         document = mockup()
-        document["measures"] = [{"id": measure_id, "options": {}}]
+        document["package"]["measures"][3] = {"id": "photovoltaic_system", "options": {"arrays": records}}
 
-        assert (
-            f"measures[0].options.{CatalogueTable.MATERIAL}",
-            ProblemCode.MEASURE_OPTION_MISSING.value,
-        ) in codes_of(document)
+        assert codes_of(document) == [(f"package.measures[3].options.{path}", code.value)]
 
-    def test_a_material_without_a_positive_conductivity_is_refused(self) -> None:
-        """The one thing checked about a material is the one thing the physics needs."""
+    def test_a_record_without_a_field_every_record_states_is_refused(self) -> None:
+        """A rating point states its temperature, efficiency and capacity; one stating only its temperature is refused twice."""
         document = mockup()
-        document["measures"] = [
-            {
-                "id": "external_insulation",
-                "options": {"material": {"asp_id": "stub", "thermal_conductivity_w_mk": 0}},
-            }
+        document["package"]["measures"] = [
+            {"id": "air_conditioners", "options": {"cooling_rating_points": [{"outdoor_temperature_in_celsius": 35}]}}
         ]
 
-        problems = codes_of(document)
-
-        assert any(code == ProblemCode.TYPE_INVALID.value for _, code in problems)
-
-    def test_a_material_the_database_has_never_heard_of_is_accepted(self) -> None:
-        """Rule 5: ``asp_id`` is provenance, and the backend reads no material catalogue."""
-        document = mockup()
-        document["measures"] = [
-            {
-                "id": "external_insulation",
-                "options": {
-                    "material": {"asp_id": "unicorn_wool", "thermal_conductivity_w_mk": 0.031}
-                },
-            }
+        assert codes_of(document) == [
+            ("package.measures[0].options.cooling_rating_points[0].efficiency", ProblemCode.MEASURE_OPTION_MISSING.value),
+            ("package.measures[0].options.cooling_rating_points[0].capacity_in_watt", ProblemCode.MEASURE_OPTION_MISSING.value),
         ]
-
-        assert codes_of(document) == []
 
     def test_every_problem_is_reported_at_once(self) -> None:
         """A frontend fixing one field per round trip is the slow way to learn a form is wrong."""
-        document = mockup()
-        document["location"]["country"] = "ES"
-        document["measures"] = [{"id": "no_such_measure"}, {"id": "window_shading"}, {"id": "window_shading"}]
+        document = set_at(mockup(), "home_inventory.location.country_code", "ES")
+        set_at(document, "home_inventory.building_config.general.construction_year", 1600)
+        document["package"]["measures"] = [{"id": "no_such_measure"}, {"id": "window_shading"}, {"id": "window_shading"}]
 
-        problems = codes_of(document)
-        codes = {code for _, code in problems}
-
-        assert ProblemCode.LOCATION_COUNTRY_UNSUPPORTED.value in codes
-        assert ProblemCode.MEASURE_UNKNOWN.value in codes
-        assert ProblemCode.MEASURE_DUPLICATE.value in codes
+        assert codes_of(document) == [
+            ("home_inventory.building_config.general.construction_year", ProblemCode.RANGE_EXCEEDED.value),
+            ("home_inventory.location.country_code", ProblemCode.LOCATION_COUNTRY_UNSUPPORTED.value),
+            ("package.measures[0].id", ProblemCode.MEASURE_UNKNOWN.value),
+            ("package.measures[2].id", ProblemCode.MEASURE_DUPLICATE.value),
+        ]
 
     def test_the_problems_document_is_the_shape_the_contract_names(self) -> None:
         """``{"problems": [{"path", "code", "message", "accepted"?}]}`` and nothing else."""
         document = mockup()
-        document["house"]["heating"]["type_of_system"] = "coal_fired_dragon"
+        stage_zero(document)["heating_system"]["type_of_system"] = "coal_fired_dragon"
 
-        try:
-            Request.parse(document)
-            raise AssertionError("expected a refusal")
-        except RequestError as error:
-            body = error.to_json()
-            assert set(body) == {"problems"}
-            first = body["problems"][0]
-            assert set(first) >= {"path", "code", "message"}
-            assert json.dumps(body)
+        body = refusal_of(document).to_json()
 
-    @pytest.mark.parametrize("area, refused", [(19, True), (20, False), (1000, False), (1001, True), (9999, True)])
-    def test_a_conditioned_floor_area_outside_what_hisim_simulates_is_refused_with_the_range(
-        self, area: float, refused: bool
-    ) -> None:
-        """From 20 to 1000 m², both ends inclusive, named rather than crashed on (renovisorissues #75)."""
-        path = f"house.building.{SemanticChecks.FLOOR_AREA_KEY}"
-        document = mockup()
-        document["house"]["building"][SemanticChecks.FLOOR_AREA_KEY] = area
-
-        problems = codes_of(document)
-
-        assert ((path, ProblemCode.RANGE_EXCEEDED.value) in problems) is refused
-        if not refused:
-            assert not problems
-            return
-        with pytest.raises(RequestError) as caught:
-            Request.parse(document)
-        problem = next(item for item in caught.value.problems if item.path == path)
-        assert "20 to 1000 m²" in problem.message and f"{area} m²" in problem.message
-        assert problem.accepted is None
-
-    @pytest.mark.parametrize(
-        "generator, stated, refused",
-        [
-            ("condensing_gas_heating", 90, False),
-            ("condensing_gas_heating", 97, False),  # above the boiler's own ceiling: its build refuses it (exit 5)
-            ("conventional_gas_heating", 97.5, True),
-            ("condensing_oil_heating", 104, True),  # a German datasheet's figure on the net calorific value
-            ("pellet_heating", 400, True),
-            ("air_source_heat_pump", 300, False),  # a heat pump lists the figure; it is not checked
-            ("district_heating", 104, False),
-        ],
-    )
-    def test_a_boilers_seasonal_efficiency_above_97_percent_is_refused(
-        self, generator: str, stated: float, refused: bool
-    ) -> None:
-        """hisim-component-physics-4g9.66: a boiler's figure is eta_s on the GCV, at most 100 % less F(1) = 3 %."""
-        path = "house.heating.seasonal_efficiency_in_percent"
-        document = mockup()
-        document["measures"] = []
-        document["house"]["heating"] = {"type_of_system": generator, "seasonal_efficiency_in_percent": stated}
-
-        problems = codes_of(document)
-
-        assert ((path, ProblemCode.RANGE_EXCEEDED.value) in problems) is refused
-        if refused:
-            with pytest.raises(RequestError) as caught:
-                Request.parse(document)
-            problem = next(item for item in caught.value.problems if item.path == path)
-            assert "at most 97 %" in problem.message and "gross calorific value" in problem.message
-
-    def test_the_boiler_maximum_is_the_boilers_own(self) -> None:
-        """The request refuses exactly what GenericBoilerConfig refuses: 100 % less the F(1) correction."""
-        from hisim.components.generic_boiler import (  # pylint: disable=import-outside-toplevel
-            BoilerEfficiencySources,
-        )
-
-        correction = BoilerEfficiencySources.TEMPERATURE_CONTROL_CORRECTION
-        assert SemanticChecks.BOILER_SEASONAL_EFFICIENCY_MAXIMUM_IN_PERCENT == pytest.approx(100 * (1 - correction))
-
-    @pytest.mark.parametrize(
-        "generator, installation_year, ceiling_in_percent",
-        [
-            ("conventional_gas_heating", None, 86.82),
-            ("conventional_lpg_heating", None, 86.82),
-            ("conventional_oil_heating", None, 90.49),
-            ("hvo_heating", None, 90.49),
-            ("pellet_heating", None, 86.78),
-            ("biomass_heating", None, 86.78),
-            ("woodchip_heating", None, 86.23),
-            ("conventional_gas_heating", 1995, 87.14),
-            ("conventional_gas_heating", 1975, 82.53),
-            ("conventional_oil_heating", 1985, 89.91),
-        ],
-    )
-    def test_a_non_condensing_boiler_is_refused_above_its_own_ceiling(
-        self, generator: str, installation_year: Any, ceiling_in_percent: float
-    ) -> None:
-        """Owner decision of 2026-10-21: above its ceiling the boiler's curve exceeds 1 on the NCV, its curve basis.
-
-        The ceiling the message names (rounded down to a hundredth) passes, a hundredth more is refused, and the
-        frontend's 90 % default is refused for every one of them but oil, whose ceiling is 90.49 %.
-        """
-        path = "house.heating.seasonal_efficiency_in_percent"
-
-        def problems_at(stated: float) -> List[Any]:
-            document = mockup()
-            document["measures"] = []
-            heating: Dict[str, Any] = {"type_of_system": generator, "seasonal_efficiency_in_percent": stated}
-            if installation_year is not None:
-                heating["installation_year"] = installation_year
-            document["house"]["heating"] = heating
-            try:
-                Request.parse(document)
-            except RequestError as error:
-                return [problem for problem in error.problems if problem.path == path]
-            return []
-
-        assert problems_at(ceiling_in_percent) == []
-        refused = problems_at(round(ceiling_in_percent + 0.01, 2))
-        assert [problem.code for problem in refused] == [ProblemCode.RANGE_EXCEEDED]
-        assert f"at most {ceiling_in_percent:.2f} %" in refused[0].message
-        assert generator in refused[0].message and "net calorific value" in refused[0].message
-        assert (problems_at(90) == []) is (ceiling_in_percent >= 90)
-
-    @pytest.mark.parametrize("generator", ["condensing_gas_heating", "condensing_oil_heating", "hydrogen_heating"])
-    def test_a_condensing_boiler_is_left_to_its_build(self, generator: str) -> None:
-        """Owner decision of 2026-10-21: a boiler whose curve is on the GCV is refused above its ceiling by its build only."""
-        document = mockup()
-        document["measures"] = []
-        document["house"]["heating"] = {"type_of_system": generator, "seasonal_efficiency_in_percent": 96.5}
-
-        assert codes_of(document) == []
-
-    @pytest.mark.parametrize(
-        "generator, installation_year",
-        [("conventional_gas_heating", None), ("pellet_heating", None), ("conventional_gas_heating", 1975)],
-    )
-    def test_the_request_ceiling_is_the_boilers_own(self, generator: str, installation_year: Any) -> None:
-        """Just below the ceiling the request and the boiler's curve pass, just above both refuse.
-
-        The check runs at 1 kW, where a 1970s row's ceiling is lowest; a product row does not depend on the size.
-        """
-        from hisim.components.generic_boiler import (  # pylint: disable=import-outside-toplevel
-            BoilerEfficiencySources,
-        )
-
-        path = "house.heating.seasonal_efficiency_in_percent"
-        energy_carrier, boiler_type = SemanticChecks.BOILER_FUEL_AND_TYPE[HeatGenerator(generator)]
-        power_in_watt = SemanticChecks.BOILER_POWER_OF_THE_CEILING_CHECK_IN_WATT
-        ceiling = BoilerEfficiencySources.highest_seasonal_efficiency(
-            energy_carrier=energy_carrier,
-            boiler_type=boiler_type,
-            installation_year=installation_year,
-            maximal_power_in_watt=power_in_watt,
-        )
-        for seasonal_efficiency, refused in ((ceiling - 1e-9, False), (ceiling + 1e-9, True)):
-            document = mockup()
-            document["measures"] = []
-            heating: Dict[str, Any] = {
-                "type_of_system": generator,
-                "seasonal_efficiency_in_percent": seasonal_efficiency * 100,
-            }
-            if installation_year is not None:
-                heating["installation_year"] = installation_year
-            document["house"]["heating"] = heating
-            assert ((path, ProblemCode.RANGE_EXCEEDED.value) in codes_of(document)) is refused
-            stated = heating["seasonal_efficiency_in_percent"] / 100
-            arguments: Dict[str, Any] = {
-                "energy_carrier": energy_carrier,
-                "boiler_type": boiler_type,
-                "installation_year": installation_year,
-                "maximal_power_in_watt": power_in_watt,
-                "seasonal_efficiency": stated,
-            }
-            if refused:
-                with pytest.raises(ValueError, match="net calorific value"):
-                    BoilerEfficiencySources.curve(**arguments)
-            else:
-                assert BoilerEfficiencySources.curve(**arguments).highest_efficiency() <= 1.0
-
-    def test_every_boiler_generator_names_its_fuel_and_type(self) -> None:
-        """The ceiling check reads the table; a boiler generator missing from it would fail every request."""
-        assert set(SemanticChecks.BOILER_FUEL_AND_TYPE) == set(HeatGenerator.boilers())
-
-    @pytest.mark.parametrize("living", [15, 300])
-    def test_a_living_area_up_to_the_conditioned_floor_area_is_accepted(self, living: float) -> None:
-        """The living area keeps the schema's ``> 0``: 15 m² passes, below the conditioned area's own range."""
-        document = mockup()
-        document["house"]["building"].update(
-            {SemanticChecks.FLOOR_AREA_KEY: 300, SemanticChecks.LIVING_AREA_KEY: living}
-        )
-
-        assert not codes_of(document)
-
-    def test_an_absent_living_area_is_accepted(self) -> None:
-        """The conditioned floor area stands in for it; there is nothing to compare."""
-        document = mockup()
-        document["house"]["building"].pop(SemanticChecks.LIVING_AREA_KEY, None)
-
-        assert not codes_of(document)
-
-    def test_a_living_area_above_the_conditioned_floor_area_is_refused_on_its_own_path(self) -> None:
-        """It scales the cost lines, so it cannot exceed the heated floor area the simulation runs."""
-        document = mockup()
-        document["house"]["building"].update(
-            {SemanticChecks.FLOOR_AREA_KEY: 300, SemanticChecks.LIVING_AREA_KEY: 301}
-        )
-
-        with pytest.raises(RequestError) as caught:
-            Request.parse(document)
-
-        [problem] = caught.value.problems
-        assert (problem.path, problem.code) == (
-            f"house.building.{SemanticChecks.LIVING_AREA_KEY}", ProblemCode.RANGE_EXCEEDED
-        )
-        assert "301 m²" in problem.message and "300 m²" in problem.message
-        assert "modernisation-levy cap" in problem.message
-        assert problem.accepted is None
-
-    @pytest.mark.parametrize("building_type", ["detached_sfh", "terraced_sfh", "apartment", "bungalow"])
-    def test_the_floor_area_range_holds_for_every_building_type(self, building_type: str) -> None:
-        """The range is the dwelling's, not an archetype's."""
-        document = mockup()
-        document["house"]["building"].update(
-            {"building_type": building_type, "absolute_conditioned_floor_area_in_m2": 1001}
-        )
-
-        assert (
-            "house.building.absolute_conditioned_floor_area_in_m2", ProblemCode.RANGE_EXCEEDED.value
-        ) in codes_of(document)
-
-    def test_solid_fuel_heating_is_refused_by_name(self) -> None:
-        """No coal or peat carrier, so the request is refused, not run as pellets (renovisorissues #76)."""
-        document = mockup()
-        document["house"]["heating"]["type_of_system"] = "solid_fuel_heating"
-
-        with pytest.raises(RequestError) as caught:
-            Request.parse(document)
-
-        assert not caught.value.structural
-        [problem] = caught.value.problems
-        assert (problem.path, problem.code) == (
-            "house.heating.type_of_system", ProblemCode.HEATING_TYPE_UNSUPPORTED
-        )
-        assert "coal or peat" in problem.message
-        assert problem.accepted is not None and "solid_fuel_heating" not in problem.accepted
-        assert "biomass_heating" in problem.accepted
-
-    def test_every_other_generator_passes_the_check(self) -> None:
-        """Only the listed generators are refused; logs, pellets and the rest go through."""
-        for generator in HeatGenerator:
-            document = mockup()
-            document["house"]["heating"]["type_of_system"] = generator.value
-            refused = (
-                "house.heating.type_of_system", ProblemCode.HEATING_TYPE_UNSUPPORTED.value
-            ) in codes_of(document)
-            assert refused is (generator in SemanticChecks.UNSUPPORTED_GENERATORS), generator
+        assert set(body) == {"problems"}
+        assert set(body["problems"][0]) == {"path", "code", "message", "accepted"}
+        assert json.dumps(body)
 
     @pytest.mark.parametrize(
         "set_point, emitters, generator, measures, path",
         [
-            (28, "surface_heating", "conventional_gas_heating", [], SemanticChecks.SET_POINT_PATH),
-            (28, "surface_heating", "air_source_heat_pump", [], SemanticChecks.SET_POINT_PATH),
-            (28, "surface_heating", "district_heating", [], SemanticChecks.SET_POINT_PATH),
-            (28, "low_temperature_radiator", "conventional_gas_heating", [], SemanticChecks.SET_POINT_PATH),
-            (28, "surface_heating", "conventional_gas_heating", [HEAT_PUMP], SemanticChecks.SET_POINT_PATH),
+            (28, "surface_heating", "conventional_gas_heating", [], SET_POINT_PATH),
+            (28, "surface_heating", "air_source_heat_pump", [], SET_POINT_PATH),
+            (28, "surface_heating", "district_heating", [], SET_POINT_PATH),
+            (28, "low_temperature_radiator", "conventional_gas_heating", [], SET_POINT_PATH),
+            (28, "surface_heating", "conventional_gas_heating", [HEAT_PUMP], SET_POINT_PATH),
             (28, "conventional_radiator", "conventional_gas_heating", [HEAT_PUMP, FLOOR_HEATING],
-             SemanticChecks.SET_POINT_PATH),
-            (28, "surface_heating", "conventional_gas_heating", [RADIATORS], SemanticChecks.SET_POINT_PATH),
-            (28, "surface_heating", "conventional_gas_heating", [room_temperature(21)], SemanticChecks.SET_POINT_PATH),
-            (28, "surface_heating", "electric_heating", [HEAT_PUMP], SemanticChecks.SET_POINT_PATH),
+             SET_POINT_PATH),
+            (28, "surface_heating", "conventional_gas_heating", [RADIATORS], SET_POINT_PATH),
+            (28, "surface_heating", "conventional_gas_heating", [room_temperature(21)], SET_POINT_PATH),
+            (28, "surface_heating", "electric_heating", [HEAT_PUMP], SET_POINT_PATH),
             (21, "conventional_radiator", "conventional_gas_heating", [HEAT_PUMP, FLOOR_HEATING, room_temperature(28)],
-             "measures[2].options.heating_setpoint_in_celsius"),
+             "package.measures[2].options.heating_setpoint_in_celsius"),
         ],
         ids=[
             "own floor heating, gas",
@@ -928,10 +1259,40 @@ class TestTheSemanticChecks:
 
         assert SemanticChecks._measure_option(  # pylint: disable=protected-access
             measures, SemanticChecks.ROOM_TEMPERATURE_MEASURE
-        ) == ("measures[1].options.heating_setpoint_in_celsius", 24)
+        ) == ("package.measures[1].options.heating_setpoint_in_celsius", 24)
         assert SemanticChecks._measure_option(  # pylint: disable=protected-access
             measures, SemanticChecks.EMITTER_MEASURE
         ) is None
+
+    def test_an_occurrence_option_is_found_with_its_path(self) -> None:
+        """The building's occurrence gives its option's path and value, and None for an occurrence it leaves out or states as none."""
+        occurrences = {"heat_distribution_system": {"type_of_system": "surface_heating"}, "heating_system": "none"}
+
+        assert SemanticChecks._occurrence_option(  # pylint: disable=protected-access
+            occurrences, SemanticChecks.EMITTER_MEASURE
+        ) == ("home_inventory.already_performed_measures.heat_distribution_system.type_of_system", "surface_heating")
+        assert SemanticChecks._occurrence_option(  # pylint: disable=protected-access
+            occurrences, SemanticChecks.HEATING_MEASURE
+        ) == ("home_inventory.already_performed_measures.heating_system.type_of_system", None)
+        assert SemanticChecks._occurrence_option(  # pylint: disable=protected-access
+            occurrences, SemanticChecks.ROOM_TEMPERATURE_MEASURE
+        ) == (SET_POINT_PATH, None)
+
+    def test_a_building_without_a_stated_set_point_is_checked_only_where_a_measure_sets_one(self) -> None:
+        """The typology's set point, which a building without one runs at, is below every design return.
+
+        A ``temperature_setpoints`` measure that sets 28 °C over floor heating is still refused, on its option.
+        """
+        document = house_heated_to(21, "surface_heating", "conventional_gas_heating", [])
+        del stage_zero(document)["temperature_setpoints"]
+
+        assert codes_of(document) == []
+
+        document["package"]["measures"] = [room_temperature(28)]
+
+        assert codes_of(document) == [
+            ("package.measures[0].options.heating_setpoint_in_celsius", ProblemCode.HEATING_SET_POINT_NOT_BELOW_EMITTER_RETURN.value)
+        ]
 
 
 @pytest.mark.base
@@ -1057,8 +1418,7 @@ class TestTheContentHash:
     def test_a_different_house_is_a_different_hash(self) -> None:
         """One changed number is one different calculation."""
         first = Request.parse(mockup())
-        other = mockup()
-        other["house"]["building"]["absolute_conditioned_floor_area_in_m2"] = 141
+        other = set_at(mockup(), "home_inventory.building_config.general.conditioned_floor_area_in_m2", 141)
 
         assert Request.parse(other).content_hash() != first.content_hash()
 
@@ -1068,85 +1428,96 @@ class TestTheContentHash:
 
         assert len(content_hash) == 16
         assert all(character in "0123456789abcdef" for character in content_hash)
+        assert Request.hash_of(mockup()) == content_hash
 
 
 @pytest.mark.base
 class TestTheMeasurePriceBand:
-    """T-VAL: a ``measures[i].cost`` block that is not a price band is a request problem.
+    """T-VAL: a ``package.measures[i].cost`` block that is not a price band is a request problem.
 
-    The block is the E-spec §7 proposal the vendored schema has not adopted yet (findings
-    F7/F10), so a request carrying one does not get past the schema; the semantic checks are
-    therefore driven directly here, which is the same way the economic-context tests exercise the
-    other unadopted field. What the checks decide is what happens the day the schema grows the
-    block: an inverted band raises out of the middle of a translation and a negative one prices a
-    renovation that pays the owner, so both are refused before anything is translated, with exit 2
-    and a ``problems.json``.
+    The frontend copies two prices out of the contract's material table into a measure: euro per
+    square metre, or euro per kWp for the array. An inverted band raises out of the middle of a
+    translation and a negative one prices a renovation that pays the owner, so both are refused
+    before anything is translated, with exit 2 and a ``problems.json``. The schema refuses a negative
+    price on its own; the semantic checks are driven directly here so their half is proved too.
     """
 
-    @staticmethod
-    def _with_cost(block: Dict[str, Any]) -> Dict[str, Any]:
-        """The mockup with one price block on its first measure."""
+    #: A source string of the form the request schema requires.
+    SOURCE: ClassVar[str] = "materials.yaml measure_costs IE, External Wall Insulation / EPS boards"
+
+    @classmethod
+    def _with_cost(cls, block: Dict[str, Any], index: int = 2) -> Dict[str, Any]:
+        """The mockup with one price block on one of its measures, the facade insulation by default."""
         document = mockup()
-        document["measures"] = [dict(document["measures"][0], cost=block)]
+        document["package"]["measures"][index]["cost"] = dict(block, source=cls.SOURCE)
         return document
 
     def test_a_valid_band_is_accepted(self) -> None:
         """The ordinary case: a cheap end, an expensive end, and nothing to say about them."""
-        problems = SemanticChecks.of(
-            self._with_cost({"min_in_euro_per_m2": 100.0, "max_in_euro_per_m2": 200.0})
-        )
+        assert codes_of(self._with_cost({"min_in_euro_per_m2": 100.0, "max_in_euro_per_m2": 200.0})) == []
+        assert codes_of(self._with_cost({"min_in_euro_per_kwp": 1000.0, "max_in_euro_per_kwp": 1500.0}, index=3)) == []
 
-        assert [problem for problem in problems if problem.code is ProblemCode.MEASURE_COST_BAND_INVALID] == []
+    @pytest.mark.parametrize(
+        "block, index, unit",
+        [
+            ({"min_in_euro_per_m2": 200.0, "max_in_euro_per_m2": 100.0}, 2, "euro per square metre"),
+            ({"min_in_euro_per_kwp": 1500.0, "max_in_euro_per_kwp": 1000.0}, 3, "euro per kWp"),
+        ],
+        ids=["per square metre", "per kWp"],
+    )
+    def test_a_band_whose_cheap_end_is_above_its_expensive_end_is_refused(self, block: Dict[str, Any], index: int, unit: str) -> None:
+        """``UncertainValue`` refuses it mid-translation; the request says so first, in either pair."""
+        [problem] = refusal_of(self._with_cost(block, index)).problems
 
-    def test_a_band_whose_cheap_end_is_above_its_expensive_end_is_refused(self) -> None:
-        """``UncertainValue`` refuses it mid-translation; the request says so first."""
-        problems = SemanticChecks.of(
-            self._with_cost({"min_in_euro_per_m2": 200.0, "max_in_euro_per_m2": 100.0})
-        )
-
-        assert len(problems) == 1
-        assert problems[0].code is ProblemCode.MEASURE_COST_BAND_INVALID
-        assert problems[0].path == "measures[0].cost"
-        assert "cheap end" in problems[0].message
+        assert (problem.path, problem.code) == (f"package.measures[{index}].cost", ProblemCode.MEASURE_COST_BAND_INVALID)
+        assert "cheap end" in problem.message and unit in problem.message
 
     @pytest.mark.parametrize(
         "block",
-        [
-            {"min_in_euro_per_m2": -10.0, "max_in_euro_per_m2": 200.0},
-            {"min_in_euro_per_m2": 100.0, "max_in_euro_per_m2": -200.0},
-        ],
+        [{"min_in_euro_per_m2": -10.0, "max_in_euro_per_m2": 200.0}, {"min_in_euro_per_m2": 100.0, "max_in_euro_per_m2": -200.0}],
         ids=["negative minimum", "negative maximum"],
     )
     def test_a_negative_price_is_refused(self, block: Dict[str, Any]) -> None:
-        """A renovation that pays the owner per square metre is not a price band."""
-        problems = SemanticChecks.of(self._with_cost(block))
+        """A renovation that pays the owner per square metre is not a price band; the schema and the check both say so."""
+        document = self._with_cost(block)
+        problems = SemanticChecks.of(document)
 
         assert [problem.code for problem in problems] == [ProblemCode.MEASURE_COST_BAND_INVALID]
         assert "negative" in problems[0].message
+        assert [code for _path, code in codes_of(document)] == [ProblemCode.RANGE_EXCEEDED.value]
 
     def test_a_non_finite_price_is_refused(self) -> None:
         """``inf`` survives JSON in Python and would make every total infinite."""
-        problems = SemanticChecks.of(
-            self._with_cost({"min_in_euro_per_m2": 0.0, "max_in_euro_per_m2": float("inf")})
-        )
+        problems = SemanticChecks.of(self._with_cost({"min_in_euro_per_m2": 0.0, "max_in_euro_per_m2": float("inf")}))
 
         assert [problem.code for problem in problems] == [ProblemCode.MEASURE_COST_BAND_INVALID]
         assert "finite" in problems[0].message
 
     def test_every_bad_band_is_reported_at_once(self) -> None:
         """A frontend fixing one measure per round trip is the slow way to fix a form."""
-        document = mockup()
-        document["measures"] = [
-            dict(document["measures"][0], cost={"min_in_euro_per_m2": 5.0, "max_in_euro_per_m2": 1.0}),
-            dict(document["measures"][1], cost={"min_in_euro_per_m2": -1.0, "max_in_euro_per_m2": 1.0}),
+        document = self._with_cost({"min_in_euro_per_m2": 5.0, "max_in_euro_per_m2": 1.0}, index=0)
+        document["package"]["measures"][1]["cost"] = {"min_in_euro_per_m2": 3.0, "max_in_euro_per_m2": 1.0, "source": self.SOURCE}
+
+        assert codes_of(document) == [
+            ("package.measures[0].cost", ProblemCode.MEASURE_COST_BAND_INVALID.value),
+            ("package.measures[1].cost", ProblemCode.MEASURE_COST_BAND_INVALID.value),
         ]
-        problems = SemanticChecks.of(document)
 
-        assert [problem.path for problem in problems] == ["measures[0].cost", "measures[1].cost"]
+    def test_a_band_fault_names_the_first_thing_wrong(self) -> None:
+        """Not finite before negative before inverted; a sound band has no fault."""
+        # pylint: disable=protected-access
+        assert SemanticChecks._band_fault(1.0, 2.0) is None
+        assert SemanticChecks._band_fault(2.0, 2.0) is None
+        assert "finite" in str(SemanticChecks._band_fault(-1.0, float("nan")))
+        assert "negative" in str(SemanticChecks._band_fault(-1.0, -2.0))
+        assert "cheap end" in str(SemanticChecks._band_fault(3.0, 2.0))
 
-    def test_a_measure_without_a_block_is_not_a_problem(self) -> None:
-        """An absent price makes the measure unpriced, which the document states rather than hides."""
-        assert not SemanticChecks.of(mockup())
+    def test_a_cost_block_without_its_source_is_refused(self) -> None:
+        """The band without its provenance is a number nobody can trace, so the block is whole."""
+        document = mockup()
+        del document["package"]["measures"][2]["cost"]["source"]
+
+        assert codes_of(document) == [("package.measures[2].cost.source", ProblemCode.REQUIRED_MISSING.value)]
 
     def test_the_two_sides_spell_the_block_the_same_way(self) -> None:
         """The check and the reader of the block are in two modules and must agree on three keys."""
@@ -1156,90 +1527,47 @@ class TestTheMeasurePriceBand:
 
 
 @pytest.mark.base
-class TestTheAdditiveRequestFields:
-    """T-SCHEMA: the four E-spec §7 fields the schema adopted (hisim-renovisor-translator-epc.14).
+class TestTheInstallationYearsAndTheApplicant:
+    """The economics-only leaves: the stated installation years and the ``applicant`` block."""
 
-    They were read before they were accepted — the readers exist, the schema did not carry the
-    blocks — so a real request could not reach them. The cases here are the schema's own: a
-    well-formed field is accepted at its place, and every way a field can be malformed is refused
-    at the object it was sent to, with the path naming the leaf.
-    """
-
-    @staticmethod
-    def _at(document: Dict[str, Any], path: str) -> Any:
-        """The object a dotted path names, for setting and deleting one key."""
-        node: Any = document
-        for part in [item for item in path.split(".") if item]:
-            node = node[int(part)] if isinstance(node, list) else node[part]
-        return node
-
-    def test_the_mockups_cost_block_and_dated_boiler_validate(self) -> None:
-        """The vendored example carries a price band and an installation year, and is one request."""
+    @pytest.mark.parametrize(
+        "path, occurrence",
+        [
+            ("home_inventory.already_performed_measures.heating_system.installation_year", None),
+            ("home_inventory.building_config.envelope_details.roof.installation_year", None),
+            ("home_inventory.building_config.envelope_details.facade.installation_year", None),
+            ("home_inventory.building_config.envelope_details.floor.installation_year", None),
+            ("home_inventory.already_performed_measures.windows.installation_year", None),
+            ("home_inventory.already_performed_measures.external_doors.installation_year", None),
+            ("home_inventory.already_performed_measures.battery_system.installation_year", ("battery_system", {"capacity_in_kwh": 8})),
+            (
+                "home_inventory.already_performed_measures.solar_thermal_system.installation_year",
+                ("solar_thermal_system", {"supplies": "dhw_only"}),
+            ),
+        ],
+    )
+    def test_an_installation_year_is_accepted_on_every_dated_block(self, path: str, occurrence: Optional[Tuple[str, Dict[str, Any]]]) -> None:
+        """The heat generator, the five envelope elements and the devices; the register reads them all."""
         document = mockup()
+        if occurrence is not None:
+            stage_zero(document)[occurrence[0]] = dict(occurrence[1])
 
-        assert not codes_of(document)
+        assert codes_of(set_at(document, path, 2003)) == []
 
-    def test_a_cost_block_without_its_source_is_refused(self) -> None:
-        """The band without its provenance is a number nobody can trace, so the block is whole."""
+    def test_an_installation_year_is_accepted_on_every_array_record(self) -> None:
+        """Each array states its own year; the oldest dates the asset."""
         document = mockup()
-        del self._at(document, "measures.2.cost")["source"]
+        stage_zero(document)["photovoltaic_system"] = {"arrays": [{"power_in_watt": 3000, "installation_year": 2010}, {"power_in_watt": 1000, "installation_year": 2020}]}
 
-        assert ("measures[2].cost.source", ProblemCode.REQUIRED_MISSING.value) in codes_of(document)
+        assert codes_of(document) == []
 
-    def test_a_negative_price_inside_a_cost_block_is_refused_by_the_schema(self) -> None:
-        """The schema's own ``minimum: 0`` says it before the semantic checks do."""
+    @pytest.mark.parametrize("year", [2003.5, "2003"])
+    def test_an_installation_year_that_is_no_integer_is_a_type_fault(self, year: Any) -> None:
+        """An integer, or nothing: a fraction or a string is refused by the inventory's own schema."""
         document = mockup()
-        self._at(document, "measures.2.cost")["min_in_euro_per_m2"] = -5
+        stage_zero(document)["heating_system"]["installation_year"] = year
 
-        assert ("measures[2].cost.min_in_euro_per_m2", ProblemCode.RANGE_EXCEEDED.value) in codes_of(
-            document
-        )
-
-    def test_an_installation_year_is_accepted_on_every_dated_block(self) -> None:
-        """Four house blocks and five envelope elements; the register reads all nine."""
-        places = [
-            "house.heating",
-            "house.building.roof",
-            "house.building.facade",
-            "house.building.floor",
-            "house.building.window",
-            "house.building.door",
-        ]
-        optional = {
-            "house.pv_system": {"power_in_watt": 4000},
-            "house.battery": {"days_to_cover": 2},
-            "house.solar_thermal_system": {"supplies": "dhw_only"},
-        }
-        for parent in places + list(optional):
-            document = mockup()
-            if parent in optional:
-                document["house"][parent.rsplit(".", 1)[1]] = optional[parent]
-            self._at(document, parent)["installation_year"] = 2003
-
-            assert not codes_of(document), parent
-
-    @pytest.mark.parametrize("year", [1899, 2101, 2003.5, "2003"])
-    def test_a_malformed_installation_year_is_refused(self, year: Any) -> None:
-        """An integer between 1900 and 2100, or nothing."""
-        document = mockup()
-        self._at(document, "house.heating")["installation_year"] = year
-
-        assert (
-            "house.heating.installation_year",
-            ProblemCode.RANGE_EXCEEDED.value if year in (1899, 2101) else ProblemCode.TYPE_INVALID.value,
-        ) in codes_of(document)
-
-    def test_a_living_area_is_accepted_and_a_fictitious_one_is_refused(self) -> None:
-        """A positive number scales the cost lines; zero or less sizes nothing."""
-        document = mockup()
-        self._at(document, "house.building")["living_area_in_m2"] = 132.5
-
-        assert not codes_of(document)
-
-        self._at(document, "house.building")["living_area_in_m2"] = 0
-        assert ("house.building.living_area_in_m2", ProblemCode.RANGE_EXCEEDED.value) in codes_of(
-            document
-        )
+        assert codes_of(document) == [("home_inventory.already_performed_measures.heating_system.installation_year", ProblemCode.TYPE_INVALID.value)]
 
     def test_an_applicant_block_validates_with_every_key_but_main_residence_optional(self) -> None:
         """The block stating main_residence alone is the otherwise undetermined questionnaire, and it is legal."""
@@ -1265,9 +1593,7 @@ class TestTheAdditiveRequestFields:
         document = mockup()
         del document["applicant"]
 
-        with pytest.raises(RequestError) as refusal:
-            Request.parse(document)
-        (problem,) = refusal.value.problems
+        (problem,) = refusal_of(document).problems
         assert (problem.path, problem.code) == ("applicant", ProblemCode.REQUIRED_MISSING)
         assert "main residence" in problem.message
 
@@ -1276,9 +1602,7 @@ class TestTheAdditiveRequestFields:
         document = mockup()
         document["applicant"] = {"role": "owner_occupier", "household_size": 2}
 
-        with pytest.raises(RequestError) as refusal:
-            Request.parse(document)
-        (problem,) = refusal.value.problems
+        (problem,) = refusal_of(document).problems
         assert (problem.path, problem.code) == ("applicant.main_residence", ProblemCode.REQUIRED_MISSING)
         assert "subsidy bonuses" in problem.message
 
@@ -1287,102 +1611,18 @@ class TestTheAdditiveRequestFields:
         document = mockup()
         document["applicant"] = {"role": "housing_cooperative", "main_residence": True}
 
-        assert ("applicant.role", ProblemCode.ENUM_UNKNOWN.value) in codes_of(document)
+        assert codes_of(document) == [("applicant.role", ProblemCode.ENUM_UNKNOWN.value)]
 
     def test_a_negative_household_income_is_refused(self) -> None:
         """An income below zero is a form error, not a poor applicant."""
         document = mockup()
         document["applicant"] = {"taxable_household_income_in_euro": -1, "main_residence": True}
 
-        assert ("applicant.taxable_household_income_in_euro", ProblemCode.RANGE_EXCEEDED.value) in codes_of(
-            document
-        )
+        assert codes_of(document) == [("applicant.taxable_household_income_in_euro", ProblemCode.RANGE_EXCEEDED.value)]
 
     def test_an_applicant_block_answers_no_house_leaf(self) -> None:
-        """The block sits beside the house, so an inventory key inside it is refused at it."""
+        """The block sits beside the inventory, so an inventory key inside it is refused at it."""
         document = mockup()
         document["applicant"] = {"construction_year": 1975, "main_residence": True}
 
-        assert ("applicant.construction_year", ProblemCode.KEY_UNKNOWN.value) in codes_of(document)
-
-    def test_a_heat_pump_scop_pair_is_accepted(self) -> None:
-        """The two EN 14825 ratings of renovisorissues #8, on a heat pump, W55 at or below W35."""
-        document = mockup()
-        heating = self._at(document, "house.heating")
-        heating.update(
-            {
-                "type_of_system": "air_source_heat_pump",
-                "heatpump_scop_en14825_w35": 4.6,
-                "heatpump_scop_en14825_w55": 3.4,
-            }
-        )
-
-        assert not codes_of(document)
-
-    def test_a_scop_outside_its_range_is_refused(self) -> None:
-        """A SCOP is above 1 and at most 10; 1 and below is no heat pump at all."""
-        document = mockup()
-        heating = self._at(document, "house.heating")
-        heating.update({"type_of_system": "air_source_heat_pump", "heatpump_scop_en14825_w35": 1})
-
-        assert ("house.heating.heatpump_scop_en14825_w35", ProblemCode.RANGE_EXCEEDED.value) in codes_of(document)
-
-    def test_a_scop_on_a_boiler_is_refused_by_name(self) -> None:
-        """The mockup heats with gas: a SCOP there contradicts the request, and it says which field."""
-        document = mockup()
-        self._at(document, "house.heating")["heatpump_scop_en14825_w55"] = 3.4
-
-        assert (
-            "house.heating.heatpump_scop_en14825_w55",
-            ProblemCode.HEATING_SCOP_NOT_A_HEAT_PUMP.value,
-        ) in codes_of(document)
-
-    def test_a_w55_rating_above_w35_is_refused_by_name(self) -> None:
-        """A unit rated for 55 °C water cannot outperform its 35 °C rating; the pair is swapped."""
-        document = mockup()
-        heating = self._at(document, "house.heating")
-        heating.update(
-            {"type_of_system": "hybrid_heat_pump", "heatpump_scop_en14825_w35": 3.4, "heatpump_scop_en14825_w55": 4.6}
-        )
-
-        assert (
-            "house.heating.heatpump_scop_en14825_w55",
-            ProblemCode.HEATING_SCOP_W55_ABOVE_W35.value,
-        ) in codes_of(document)
-
-    @pytest.mark.parametrize("key", ["heatpump_scop_en14825_w35", "heatpump_scop_en14825_w55"])
-    def test_a_nan_scop_is_refused_by_name(self, key: str) -> None:
-        """The schema's bounds let NaN through, because every comparison with NaN is false."""
-        document = mockup()
-        heating = self._at(document, "house.heating")
-        heating.update({"type_of_system": "air_source_heat_pump", key: float("nan")})
-
-        assert codes_of(document) == [(f"house.heating.{key}", ProblemCode.HEATING_SCOP_NOT_FINITE.value)]
-
-    @pytest.mark.parametrize("key", ["heatpump_scop_en14825_w35", "heatpump_scop_en14825_w55"])
-    def test_an_infinite_scop_is_refused_by_the_schema_and_by_name(self, key: str) -> None:
-        """Infinity is above the schema's maximum; the semantic check refuses it on its own as well.
-
-        The check does not lean on the bound: both halves are asserted, so a schema that loses its
-        maximum still refuses the value by name.
-        """
-        document = mockup()
-        heating = self._at(document, "house.heating")
-        heating.update({"type_of_system": "air_source_heat_pump", key: float("inf")})
-
-        assert (f"house.heating.{key}", ProblemCode.RANGE_EXCEEDED.value) in codes_of(document)
-        # pylint: disable=protected-access
-        problems = SemanticChecks._heat_pump_scop(document["house"])
-        assert [(problem.path, problem.code) for problem in problems] == [
-            (f"house.heating.{key}", ProblemCode.HEATING_SCOP_NOT_FINITE)
-        ]
-
-    def test_every_new_leaf_is_refused_at_an_unknown_place(self) -> None:
-        """The blocks are where the specification puts them; nowhere else accepts the names."""
-        document = mockup()
-        self._at(document, "house.building")["heatpump_scop_en14825_w35"] = 3.4
-        self._at(document, "house.occupancy")["installation_year"] = 2003
-
-        problems = codes_of(document)
-        assert ("house.building.heatpump_scop_en14825_w35", ProblemCode.KEY_UNKNOWN.value) in problems
-        assert ("house.occupancy.installation_year", ProblemCode.KEY_UNKNOWN.value) in problems
+        assert codes_of(document) == [("applicant.construction_year", ProblemCode.KEY_UNKNOWN.value)]

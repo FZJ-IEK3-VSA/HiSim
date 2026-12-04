@@ -2425,7 +2425,10 @@ class SemanticChecks:
                 continue
             if HeatGenerator(generator_value) in cls.GENERATORS_WITHOUT_WATER_CIRCUIT:
                 continue
-            if not isinstance(set_point_in_celsius, (int, float)) or isinstance(set_point_in_celsius, bool):
+            if not _is_number(set_point_in_celsius):
+                continue
+            bound = Bounds.of_item(".".join(cls.ROOM_TEMPERATURE_MEASURE), stage_zero=path.startswith(InventoryPaths.MEASURES))
+            if bound is not None and not bound.holds(float(set_point_in_celsius)):
                 continue
             requested = HeatDistributionType(emitter_value)
             written = EmitterSubstitution.written_as(requested)

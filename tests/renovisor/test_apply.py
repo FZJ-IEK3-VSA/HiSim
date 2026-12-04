@@ -11,6 +11,7 @@ rather than on the one it replaced.
 """
 
 import copy
+import dataclasses
 from typing import Any, Dict, Mapping, Set, Tuple
 
 import pytest
@@ -19,7 +20,7 @@ from hisim.renovisor.apply import MeasureRegistry, SelectsNothing, apply
 from hisim.renovisor.capabilities import ProbeSet
 from hisim.renovisor.constants import BatteryLaw, LayerDefaults, OpeningUValues
 from hisim.renovisor.contract import ContractFiles
-from hisim.renovisor.request import CatalogueTable, Measure, Request
+from hisim.renovisor.request import CatalogueTable, House, Measure, Request
 from hisim.renovisor.vocabulary import ReportStatus, ThermalElement
 from hisim.renovisor.whitelist import TranslatorError, Whitelist
 
@@ -30,18 +31,24 @@ def whitelist() -> Whitelist:
 
 
 def anchor_house() -> Dict[str, Any]:
-    """Return the house of the vendored mockup, with no package applied."""
-    return copy.deepcopy(ContractFiles.request_mockup()["house"])
+    """Return the house model of the vendored mockup, built from its inventory, with no package applied."""
+    return copy.deepcopy(dict(Request.parse(ContractFiles.request_mockup()).house_document))
 
 
 def request_of(house: Mapping[str, Any]) -> Request:
-    """Return the vendored mockup validated with *house* in place of its own, as ``apply`` takes it."""
-    return Request.parse(dict(copy.deepcopy(ContractFiles.request_mockup()), house=copy.deepcopy(dict(house))))
+    """Return the vendored mockup validated, with *house* as its house model in place of the inventory's.
+
+    A house model is what ``apply`` reads (``Request.house_document``, typed as ``Request.house``),
+    so a test of a measure function states the house it starts from directly, including states the
+    inventory reaches only through a stage-0 occurrence.
+    """
+    stated = copy.deepcopy(dict(house))
+    return dataclasses.replace(Request.parse(ContractFiles.request_mockup()), house=House.from_dict(stated), house_document=stated)
 
 
 def anchor() -> Request:
     """Return the vendored mockup as a validated request, whose house is :func:`anchor_house`."""
-    return request_of(anchor_house())
+    return Request.parse(ContractFiles.request_mockup())
 
 
 def measures_of(*entries: Mapping[str, Any]) -> Tuple[Measure, ...]:
@@ -200,11 +207,11 @@ class TestEveryRowOfTheTable:
     def test_the_original_house_is_never_mutated(self, measure_id: str) -> None:
         """``apply`` works on a deep copy; the probe set depends on it and so does the caller."""
         request = anchor()
-        untouched = copy.deepcopy(request.document["house"])
+        untouched = copy.deepcopy(request.house_document)
 
         apply(request, measures_of(ProbeSet.package(measure_id)), whitelist())
 
-        assert request.document["house"] == untouched
+        assert request.house_document == untouched
 
     @pytest.mark.parametrize("measure_id", sorted(CatalogueTable.ids()))
     def test_every_measure_produces_exactly_one_report_entry(self, measure_id: str) -> None:
@@ -254,9 +261,11 @@ class TestInsulationLayers:
             whitelist(),
         )
 
+        alone = apply(anchor(), measures_of(ProbeSet.package("external_insulation")), whitelist())
+
         facade = applied.house["building"]["facade"]
         assert len(facade["added_insulation"]) == 2
-        assert facade["u_value_in_watt_per_m2_per_kelvin"] < 0.2
+        assert facade["u_value_in_watt_per_m2_per_kelvin"] < alone.house["building"]["facade"]["u_value_in_watt_per_m2_per_kelvin"]
         assert len(applied.layers) == 2
 
     def test_the_list_order_is_the_order_the_layers_were_added(self) -> None:
@@ -347,11 +356,10 @@ class TestInsulationLayers:
         ``used``, and the material is no approximation. The measure is ``used`` too, except the
         basement wall measure, which is ``approximated`` for its element alone.
         """
-        material = dict(ProbeSet.material(), asp_id="stone_wool", thermal_conductivity_w_mk=0.036)
-        applied = apply(anchor(), measures_of({"id": measure_id, "options": {"material": material}}), whitelist())
+        applied = apply(anchor(), measures_of({"id": measure_id, "options": {"material": "stone_wool"}}), whitelist())
 
         assert applied.layers[0].material.asp_id == "stone_wool"
-        assert applied.layers[0].material.thermal_conductivity_w_mk == 0.036
+        assert applied.layers[0].material.thermal_conductivity_w_mk == 0.0425, "the midpoint of the row's 0.035-0.050"
         line = next(option for option in applied.measures[0].options if option.name == "material")
         assert line.status is ReportStatus.USED
         assert "translator uses" not in (applied.measures[0].note or "")
@@ -374,13 +382,13 @@ class TestInsulationLayers:
         assert applied.measures[0].note == MeasureRegistry.BASEMENT_WALL_NOTE
         assert applied.measures[0].targets == ["Building.config.floor_u_value_in_watt_per_m2_per_kelvin"]
 
-    def test_a_material_that_is_not_an_object_is_a_translator_error(self) -> None:
-        """The request checks refuse it first, so reaching the translator with one is exit 3."""
+    def test_a_material_that_names_no_row_is_a_translator_error(self) -> None:
+        """The request checks refuse it first (``material.unknown``), so reaching the translator with one is exit 3."""
         measure = Measure(id="external_insulation", options={CatalogueTable.MATERIAL: "EPS"})
 
         with pytest.raises(TranslatorError) as raised:
             apply(anchor(), (measure,), whitelist())
-        assert "without a material object" in raised.value.message
+        assert "without a material row (got 'EPS')" in raised.value.message
 
     def test_the_element_note_carries_the_arithmetic_with_its_numbers(self) -> None:
         """A reader has to be able to redo the division, which is what the note is for."""
@@ -489,14 +497,13 @@ class TestReplacementsAndRemovals:
     """The measures whose effect is "this is now a different device", and the one that removes."""
 
     def test_a_new_generator_removes_what_described_the_old_one(self) -> None:
-        """Flow temperature, efficiency, secondary heater and range cooker all go with it."""
+        """Flow temperature, installation year and rated SCOPs all go with it."""
         house = anchor_house()
         house["heating"].update(
             {
                 "flow_temperature_in_celsius": 70,
-                "seasonal_efficiency_in_percent": 80,
-                "secondary": "wood_stove",
-                "cooking_range": True,
+                "heatpump_scop_en14825_w35": 4.6,
+                "heatpump_scop_en14825_w55": 3.4,
             }
         )
 
@@ -682,14 +689,14 @@ class TestTheWhitelistIsAskedOfTheRenovatedHouse:
         - set(MeasureRegistry.HOT_WATER_SUPPLY_BY_TYPE)
     ))
     def test_a_hot_water_system_with_no_supply_value_writes_nothing_and_is_listed(self, system: str) -> None:
-        """Gas and oil storage, the instantaneous heaters and district heating have no supply value."""
+        """Gas and oil storage, the instantaneous heaters and district heating have no supply value: the house keeps its own."""
         applied = apply(
             anchor(),
             measures_of({"id": "hot_water_system", "options": {"type_of_system": system}}),
             whitelist(),
         )
 
-        assert "hot_water" not in applied.house
+        assert applied.house["hot_water"] == anchor_house()["hot_water"]
         line = next(option for option in applied.measures[0].options if option.name == "type_of_system")
         assert line.status is ReportStatus.NOT_IMPLEMENTED_YET
         assert line.note

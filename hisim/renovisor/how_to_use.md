@@ -22,14 +22,18 @@ exist for the verification harness and the end-to-end tests. `translate` stops a
 energy-system file and the mapping report. `validate` prints the problems JSON and writes
 nothing. `capabilities` writes the document the backend serves as `GET /measures` for this
 image; where a pair probe (two changes at once) reports a leaf differently from its unconditional
-status, the leaf carries a `conditions` entry (measure-capabilities 0.5.0) whose terms are the pair's
+status, the leaf carries a `conditions` entry (measure-capabilities 0.6.0) whose terms are the pair's
 other change — an emitter is `not_implemented_yet` where the building heats with `electric_heating`,
 which has no water circuit. The probe set varies every leaf of the inventory, including every key of
 `already_performed_measures` (`none`, null) and every option of its occurrence. A numeric field or option
 publishes HiSim's own bound (`request.Bounds`, the table the validation enforces), or, where that table
 has no entry, the bound the schemas declare and steps 1 and 2 enforce (the applicant's household size and
-income, the facade's cavity width); a value the validation refuses is left out of its field's `values` (`ES`, a house's
-`micro_chp`), and a measure's option value it refuses out of the option's (`micro_chp`). The shared
+income, the facade's cavity width). What the validation refuses is listed `unsupported` with the `problem_code` its
+refusal carries and its sentence as note (0.6.0): a value (`ES`, a house's `micro_chp`, `warm_air_heating`
+and the `none` states HiSim has no model for, an IE `MFH`, a planned `micro_chp`), and a combination as a
+`conditions` entry (a rated SCOP beside a boiler, `heating.scop.not_a_heat_pump`). A refused value stays
+out of an option's `accepted_values`. Every option says its catalogue `access_level` and whether a request
+holding the measure must state it (`required`: what the validation refuses a measure without). The shared
 schema's condition terms still spell v1 paths, so the document is checked against it with that one
 pattern replaced (`capabilities.CapabilitySchema`, bead hisim-capability-term-paths-5d1a). `map` regenerates `roadmap/renovisor/translation_map.html`. `verify` runs tier 1 of the
 path verification (below).

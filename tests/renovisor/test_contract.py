@@ -22,7 +22,6 @@ from pathlib import Path
 from typing import ClassVar, Tuple
 
 import pytest
-import yaml
 
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.contract.refresh import ContractRefresher, ContractSources

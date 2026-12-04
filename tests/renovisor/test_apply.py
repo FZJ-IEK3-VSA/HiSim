@@ -12,11 +12,13 @@ rather than on the one it replaced.
 
 import copy
 import dataclasses
-from typing import Any, Dict, Mapping, Set, Tuple
+from pathlib import Path
+from typing import Any, ClassVar, Dict, List, Mapping, Set, Tuple
 
 import pytest
+import yaml
 
-from hisim.renovisor.apply import MeasureRegistry, SelectsNothing, apply
+from hisim.renovisor.apply import InventoryHouse, MeasureRegistry, SelectsNothing, apply
 from hisim.renovisor.capabilities import ProbeSet
 from hisim.renovisor.constants import BatteryLaw, LayerDefaults, OpeningUValues
 from hisim.renovisor.contract import ContractFiles
@@ -824,3 +826,176 @@ class TestTheRegistryAndTheCatalogueAgree:
             measure.id for measure in request.measures
         ]
         assert applied.house["heating"]["type_of_system"] == "air_source_heat_pump"
+
+
+def stage_zero_house(**occurrences: Any) -> Dict[str, Any]:
+    """Return the house model the mockup's inventory builds with the given ``already_performed_measures`` keys replaced."""
+    inventory = copy.deepcopy(ContractFiles.request_mockup()["home_inventory"])
+    inventory["already_performed_measures"].update(occurrences)
+    return InventoryHouse.of(inventory)
+
+
+@pytest.mark.base
+class TestTheInventoryBuildsTheHouse:
+    """Stage 0: every ``already_performed_measures`` occurrence is written by the measure function a plan of that id runs."""
+
+    #: The v1 mockup, the house block the v2 mockup restates as an inventory.
+    V1_MOCKUP: ClassVar[Path] = Path(__file__).resolve().parent / "v1_mockup" / "calculation-request.mockup-1.yaml"
+
+    def test_the_mockups_inventory_is_v1s_house_block(self) -> None:
+        """Heating with its year, emitters, residents, the envelope and the set point are v1's values, at v1's house paths."""
+        v1 = yaml.safe_load(self.V1_MOCKUP.read_text(encoding="utf-8"))["house"]
+        house = InventoryHouse.of(ContractFiles.request_mockup()["home_inventory"])
+
+        assert house["heating"] == v1["heating"]
+        assert house["heat_distribution"] == v1["heat_distribution"]
+        assert house["occupancy"] == v1["occupancy"]
+        for key in ("construction_year", "absolute_conditioned_floor_area_in_m2", "set_heating_temperature_in_celsius", "roof", "facade", "floor"):
+            assert house["building"][key] == v1["building"][key], key
+        assert house["building"]["window"] == v1["building"]["window"]
+        assert house["building"]["door"] == v1["building"]["door"]
+        assert house["building"]["tabula_building_type"] == "SFH"
+        assert house["hot_water"] == {"supply": "together_with_heating_system"}, "v1's default supply, which the cylinder states"
+        assert "pv_system" not in house and "battery" not in house, "none states no device"
+
+    def test_the_buildings_generator_keeps_its_year_and_its_ratings(self) -> None:
+        """The building's own heat pump: its installation year dates it and its SCOPs calibrate hplib."""
+        house = stage_zero_house(
+            heating_system={"type_of_system": "air_source_heat_pump", "installation_year": 2015, "scop_en14825_w35": 4.6, "scop_en14825_w55": 3.4}
+        )
+
+        assert house["heating"] == {
+            "type_of_system": "air_source_heat_pump",
+            "installation_year": 2015,
+            "heatpump_scop_en14825_w35": 4.6,
+            "heatpump_scop_en14825_w55": 3.4,
+        }
+
+    def test_a_planned_generator_drops_the_year_and_the_ratings_it_states(self) -> None:
+        """A plan's year and SCOPs describe nothing HiSim reads yet; the new generator is current and keeps hplib's fit."""
+        applied = apply(
+            anchor(),
+            measures_of(
+                {
+                    "id": "heating_system",
+                    "options": {"type_of_system": "air_source_heat_pump", "installation_year": 2027, "scop_en14825_w35": 4.6},
+                }
+            ),
+            whitelist(),
+        )
+
+        assert applied.house["heating"] == {"type_of_system": "air_source_heat_pump"}
+
+    def test_the_buildings_window_without_a_u_value_keeps_the_tabula_row(self) -> None:
+        """An existing window stating only its panes writes no table U-value: the Building keeps its archetype's."""
+        house = stage_zero_house(windows={"glazing_panes": 2})
+
+        assert house["building"]["window"] == {"glazing_panes": 2}
+
+    def test_a_planned_window_without_a_u_value_writes_the_tables(self) -> None:
+        """The same panes in a plan are a new window, whose U-value the translator's table gives."""
+        applied = apply(
+            anchor(),
+            measures_of({"id": "windows", "options": {"glazing_panes": 2, "frame_material": "wood", "low_emissivity_coating": False}}),
+            whitelist(),
+        )
+
+        assert applied.house["building"]["window"]["u_value_in_watt_per_m2_per_kelvin"] == OpeningUValues.window(2, False)
+
+    def test_the_buildings_design_flow_temperature_is_the_generators_flow_temperature(self) -> None:
+        """v1's ``heating.flow_temperature_in_celsius``, now stated on the emitters the building has."""
+        house = stage_zero_house(heat_distribution_system={"type_of_system": "conventional_radiator", "design_flow_temperature_in_celsius": 70})
+
+        assert house["heating"]["flow_temperature_in_celsius"] == 70
+
+    def test_one_array_record_is_the_array(self) -> None:
+        """Its power, azimuth and tilt are v1's flat ``power_in_watt``, ``azimuth`` and ``tilt``."""
+        house = stage_zero_house(photovoltaic_system={"arrays": [{"power_in_watt": 4000, "azimuth_in_degree": 180, "tilt_in_degree": 35}]})
+
+        assert house["pv_system"] == {"power_in_watt": 4000.0, "azimuth": 180, "tilt": 35}
+
+    def test_several_array_records_are_summed_and_oriented_as_the_largest(self) -> None:
+        """Two arrays are one of their summed power with the orientation of the bigger one, and the option says so."""
+        records = [
+            {"power_in_watt": 1000, "azimuth_in_degree": 260, "tilt_in_degree": 20, "installation_year": 2018},
+            {"power_in_watt": 3000, "azimuth_in_degree": 170, "tilt_in_degree": 35, "installation_year": 2012},
+        ]
+        house = stage_zero_house(photovoltaic_system={"arrays": records})
+        applied = apply(anchor(), measures_of({"id": "photovoltaic_system", "options": {"arrays": records}}), whitelist())
+
+        assert house["pv_system"] == {"power_in_watt": 4000.0, "azimuth": 170, "tilt": 35, "installation_year": 2012}
+        line = next(option for option in applied.measures[0].options if option.name == "arrays")
+        assert line.status is ReportStatus.APPROXIMATED
+        assert line.note == MeasureRegistry.ARRAYS_SUMMED_NOTE.format(count=2, power="4000 W")
+
+    def test_the_oldest_array_dates_the_buildings_installation_and_a_plans_does_not(self) -> None:
+        """The building's records carry their years into the house model; a plan's array is new whatever the records say."""
+        records = [{"power_in_watt": 2000, "installation_year": 2019}, {"power_in_watt": 2000, "installation_year": 2009}]
+        applied = apply(anchor(), measures_of({"id": "photovoltaic_system", "options": {"arrays": records}}), whitelist())
+
+        assert stage_zero_house(photovoltaic_system={"arrays": records})["pv_system"]["installation_year"] == 2009
+        assert "installation_year" not in applied.house["pv_system"]
+
+    def test_the_largest_record_is_the_one_stating_the_most_power(self) -> None:
+        """A record without a power is never the largest of records that state one."""
+        assert MeasureRegistry.power_of({"power_in_watt": 2500}) == 2500.0
+        assert MeasureRegistry.power_of({"tilt_in_degree": 30}) == 0.0
+        assert MeasureRegistry.power_of({"power_in_watt": True}) == 0.0
+
+    def test_none_and_null_write_nothing(self) -> None:
+        """A building without a battery and one nobody described have the same house model: no battery block."""
+        assert "battery" not in stage_zero_house(battery_system="none")
+        assert "battery" not in stage_zero_house(battery_system=None)
+        assert stage_zero_house(battery_system={"capacity_in_kwh": 8})["battery"] == {"custom_battery_capacity_generic_in_kilowatt_hour": 8.0}
+
+    def test_every_occurrence_is_applied_flagged_stage_zero(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The measure functions see a building's occurrence as stage 0, so they read it as what the house has."""
+        seen: List[Tuple[str, bool]] = []
+        original = MeasureRegistry.function_for
+
+        def recording(measure_id: str) -> Any:
+            function = original(measure_id)
+
+            def wrapped(context: Any) -> None:
+                seen.append((context.measure.id, context.measure.stage_zero))
+                function(context)
+
+            return wrapped
+
+        monkeypatch.setattr(MeasureRegistry, "function_for", recording)
+        InventoryHouse.of(ContractFiles.request_mockup()["home_inventory"])
+
+        stated = [key for key, value in ContractFiles.request_mockup()["home_inventory"]["already_performed_measures"].items() if isinstance(value, dict)]
+        assert seen == [(key, True) for key in stated]
+
+
+@pytest.mark.base
+class TestTheMaterialOptionLine:
+    """A material is its materials.yaml row; the option's line says whose conductivity the layer uses."""
+
+    def test_the_rows_conductivity_is_used_and_the_line_says_so(self) -> None:
+        """``eps_rigid_board``: the layer conducts 0.0355 W/(m·K), and the line names the row as the source."""
+        applied = apply(anchor(), measures_of({"id": "external_insulation", "options": {"material": "eps_rigid_board"}}), whitelist())
+
+        assert applied.layers[0].material.thermal_conductivity_w_mk == pytest.approx(0.0355)
+        line = next(option for option in applied.measures[0].options if option.name == "material")
+        assert (line.status, line.note) == (ReportStatus.USED, MeasureRegistry.MATERIAL_NOTE)
+
+    def test_a_declared_conductivity_overrides_the_row_and_the_line_says_so(self) -> None:
+        """The catalogue: a declared conductivity replaces the material's typical one in the U-value arithmetic."""
+        applied = apply(
+            anchor(),
+            measures_of(
+                {
+                    "id": "external_insulation",
+                    "options": {"material": "eps_rigid_board", "thickness_in_mm": 120, "declared_thermal_conductivity_in_w_per_m_k": 0.031},
+                }
+            ),
+            whitelist(),
+        )
+
+        assert applied.layers[0].material.thermal_conductivity_w_mk == 0.031
+        assert applied.layers[0].material.conductivity_declared
+        line = next(option for option in applied.measures[0].options if option.name == "material")
+        assert (line.status, line.note) == (ReportStatus.USED, MeasureRegistry.DECLARED_MATERIAL_NOTE)
+        assert applied.house["building"]["facade"]["u_value_in_watt_per_m2_per_kelvin"] == pytest.approx(1 / (1 / 1.78 + 0.12 / 0.031))

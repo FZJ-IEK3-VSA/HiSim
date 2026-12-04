@@ -331,7 +331,7 @@ class TestTheEndToEndDocument:
         assert package["measures"] == sorted(
             [
                 "heating_system",
-                "heating_installation",
+                "heat_distribution_system",
                 "external_insulation",
                 "photovoltaic_system",
                 "hot_water_tank_and_pipe_insulation",
@@ -593,14 +593,14 @@ class TestTheEquipmentTheHouseAlreadyHas:
         assert "IE_SEAI_HEAT_PUMP_CENTRAL_HEATING_HOUSE" not in schemes
 
     def test_the_new_emitters_are_the_heating_installations_and_so_is_their_grant(self, document) -> None:
-        """The mockup's heating_installation replaces the radiators; the grant follows the measure."""
+        """The mockup's heat_distribution_system replaces the radiators; the grant follows the measure."""
         rows = {row["subject"]: row for row in document["plan"]["by_subject"]}
-        assert rows["HeatDistributionSystem"]["measure_id"] == "heating_installation"
+        assert rows["HeatDistributionSystem"]["measure_id"] == "heat_distribution_system"
         grants = [
             row for row in document["plan"]["subsidies"] if row["scheme"] == "IE_SEAI_HEAT_PUMP_CENTRAL_HEATING_HOUSE"
         ]
         assert [(row["status"], row["measure_id"], row["stage"]) for row in grants] == [
-            ("awarded", "heating_installation", 1)
+            ("awarded", "heat_distribution_system", 1)
         ]
 
     def test_the_buffer_is_a_new_vessel_bought_by_the_heating_system_in_stage_one(self, runs, document) -> None:
@@ -736,7 +736,7 @@ class TestTheEquipmentTheHouseAlreadyHas:
 
 #: The measures of the co-installation cases: the mockup's own two heating measures.
 HEAT_PUMP = {"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}}
-RADIATORS = {"id": "heating_installation", "options": {"type_of_system": "low_temperature_radiator"}}
+RADIATORS = {"id": "heat_distribution_system", "options": {"type_of_system": "low_temperature_radiator"}}
 
 
 @pytest.fixture(name="heating_plans", scope="module")
@@ -745,7 +745,7 @@ def fixture_heating_plans(tmp_path_factory, parameters_file):
 
     Returns:
         A function ``(generator, package name) -> document``; the package names are
-        ``"radiators"`` (heating_installation alone) and ``"heat_pump_and_radiators"``.
+        ``"radiators"`` (heat_distribution_system alone) and ``"heat_pump_and_radiators"``.
     """
     directory = tmp_path_factory.mktemp("heating_plans")
     packages = {"radiators": [RADIATORS], "heat_pump_and_radiators": [HEAT_PUMP, RADIATORS]}
@@ -792,16 +792,16 @@ class TestTheHeatPumpGrantsFollowWhatThePackageInstalls:
 
     @pytest.mark.parametrize("generator", ["conventional_oil_heating", "conventional_gas_heating"])
     def test_new_radiators_on_a_boiler_get_no_central_heating_grant(self, heating_plans, generator) -> None:
-        """heating_installation alone: the emitters are replaced, and nothing heats them with a heat pump."""
+        """heat_distribution_system alone: the emitters are replaced, and nothing heats them with a heat pump."""
         rows = _grant_rows(heating_plans(generator, "radiators"), "IE_SEAI_HEAT_PUMP_CENTRAL_HEATING_HOUSE")
-        assert rows == [("ineligible", "heating_installation", 1)]
+        assert rows == [("ineligible", "heat_distribution_system", 1)]
 
     @pytest.mark.parametrize("generator", ["conventional_oil_heating", "conventional_gas_heating"])
     def test_new_radiators_beside_a_new_heat_pump_get_it(self, heating_plans, generator) -> None:
-        """heating_system and heating_installation in one stage: the grant is awarded, once."""
+        """heating_system and heat_distribution_system in one stage: the grant is awarded, once."""
         document = heating_plans(generator, "heat_pump_and_radiators")
         assert _grant_rows(document, "IE_SEAI_HEAT_PUMP_CENTRAL_HEATING_HOUSE") == [
-            ("awarded", "heating_installation", 1)
+            ("awarded", "heat_distribution_system", 1)
         ]
         assert _grant_rows(document, "IE_SEAI_HEAT_PUMP_UNIT_HOUSE") == [("awarded", "heating_system", 1)]
 
@@ -810,7 +810,7 @@ class TestTheHeatPumpGrantsFollowWhatThePackageInstalls:
         document = heating_plans("air_source_heat_pump", "heat_pump_and_radiators")
         assert _grant_rows(document, "IE_SEAI_HEAT_PUMP_UNIT_HOUSE") == [("ineligible", "heating_system", 1)]
         assert _grant_rows(document, "IE_SEAI_HEAT_PUMP_CENTRAL_HEATING_HOUSE") == [
-            ("ineligible", "heating_installation", 1)
+            ("ineligible", "heat_distribution_system", 1)
         ]
 
 

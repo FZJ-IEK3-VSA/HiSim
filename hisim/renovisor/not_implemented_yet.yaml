@@ -239,6 +239,12 @@
   tracked: hisim-ek1w
 
 # --- Measures -------------------------------------------------------------------------------
+#
+# The catalogue is contract 12da9bb (route E, 2026-12-04). Its new measures, options and values are
+# listed here unless the translator already did the same thing under an older name or form; the
+# beads hisim-route-e-physics-options-2f38 (new options of measures HiSim models) and
+# hisim-route-e-new-measures-0a81 (new measures HiSim has no model for) collect what would take
+# them off the list.
 
 # A measure's `cost` block prices the envelope subject an insulation measure or a window or door
 # replacement creates (EconomicContextBuilder.PRICED_FROM_REQUEST). On every other measure it is
@@ -248,6 +254,8 @@
   note: HiSim prices this measure from its cost database; a request's cost block is used for envelope
     measures only so far.
   tracked: hisim-5j3h
+
+# --- heating_system
 
 - measure: heating_system.type_of_system=ground_source_heat_pump
   note: No brine/water preset; modelled as air_source_heat_pump.
@@ -270,10 +278,12 @@
   note: No HVO fuel in HiSim; modelled as heating oil.
   tracked: hisim-renovisor-translator-epc.19
 
-- measure: heating_installation.type_of_system=low_temperature_radiator
-  note: No cost row for a low-temperature radiator in the cost database yet; modelled as surface
-    heating (floor heating), the heat pump's other low-temperature emitter.
-  tracked: hisim-renovisor-translator-epc.1
+# Contract 12da9bb. The house is written with electric_heating (MeasureRegistry.GENERATOR_STAND_INS);
+# micro_chp has no stand-in and is refused (SemanticChecks.UNSUPPORTED_MEASURE_GENERATORS).
+- measure: heating_system.type_of_system=electric_storage_heater
+  note: No night-storage heater in HiSim; modelled as direct electric heating, without the off-peak
+    charging and the night tariff.
+  tracked: hisim-storage-heater-night-rate-3270
 
 # A measure's installation_year is dropped today. The catalogue describes existing equipment as a
 # stage-0 occurrence of its measure, so the year should date the register row of the asset the
@@ -282,49 +292,166 @@
   note: No HiSim parameter for the age of a new generator.
   tracked: hisim-9mma
 
-- measure: ventilation_system.installation_year
-  note: No HiSim parameter for the age of a new ventilation system.
+- measure: heating_system.condition
+  note: The condition of new work is not read; the cost engine renews equipment on its lifetime.
+  tracked: hisim-asset-condition-remaining-life-32e9
+
+- measure: heating_system.storage_volume_in_liter
+  note: No HiSim parameter for a stated buffer volume yet; the twin sizes the buffer from the generator.
+  tracked: hisim-route-e-physics-options-2f38
+
+- measure: heating_system.electric_backup_heater
+  note: Not read yet; a heat pump twin always carries its backup heating rod, a boiler none.
+  tracked: hisim-route-e-physics-options-2f38
+
+- measure: heating_system.power_in_watt
+  note: Not read yet; the generator is sized from the building's heating load.
+  tracked: hisim-hbvp
+
+- measure: heating_system.power_w35_in_watt
+  note: Not read yet; the generator is sized from the building's heating load.
+  tracked: hisim-hbvp
+
+- measure: heating_system.power_w55_in_watt
+  note: Not read yet; the generator is sized from the building's heating load.
+  tracked: hisim-hbvp
+
+- measure: heating_system.scop_en14825_w35
+  note: Not read yet; a new heat pump follows its hplib model curve.
+  tracked: hisim-route-e-physics-options-2f38
+
+- measure: heating_system.scop_en14825_w55
+  note: Not read yet; a new heat pump follows its hplib model curve.
+  tracked: hisim-route-e-physics-options-2f38
+
+# --- heat_distribution_system (heating_installation before contract 12da9bb)
+
+- measure: heat_distribution_system.type_of_system=low_temperature_radiator
+  note: No cost row for a low-temperature radiator in the cost database yet; modelled as surface
+    heating (floor heating), the heat pump's other low-temperature emitter.
+  tracked: hisim-renovisor-translator-epc.1
+
+# Contract 12da9bb. The house is written with new emitters of the type it has, which the cost engine
+# buys for any emitter measure (MeasureRegistry.heat_distribution_system).
+- measure: heat_distribution_system.type_of_system=warm_air_heating
+  note: No warm-air heating in HiSim; modelled as new emitters of the type the house has.
+  tracked: hisim-route-e-physics-options-2f38
+
+- measure: heat_distribution_system.design_flow_temperature_in_celsius
+  note: Not read yet; the emitters are sized to the building's heating load at the supply temperature
+    their type stands for.
+  tracked: hisim-route-e-physics-options-2f38
+
+- measure: heat_distribution_system.duct_insulation
+  note: No warm-air ducts in HiSim.
+  tracked: hisim-route-e-physics-options-2f38
+
+- measure: heat_distribution_system.installation_year
+  note: No HiSim parameter for the age of new emitters.
   tracked: hisim-9mma
 
-- measure: photovoltaic_system.installation_year
-  note: No HiSim parameter for the age of a new array.
+- measure: heat_distribution_system.condition
+  note: The condition of new work is not read; the cost engine renews equipment on its lifetime.
+  tracked: hisim-asset-condition-remaining-life-32e9
+
+# --- hot_water_system (its option `supply` became `type_of_system` with contract 12da9bb)
+
+# The types the house block's supply states (MeasureRegistry.HOT_WATER_SUPPLY_BY_TYPE) narrow as the
+# supply values did: a heat pump water heater stands in for the space-heating heat pump on a heat-pump
+# house (approximated), and is listed on any other.
+- measure: hot_water_system.type_of_system=electric_storage_water_heater
+  note: No immersion-heater component.
+  tracked: hisim-renovisor-translator-epc.21
+
+- measure: hot_water_system.type_of_system=outdoor_air_heat_pump_water_heater
+  when: heating.type_of_system != air_source_heat_pump
+  note: No separate domestic-hot-water heat pump component.
+  tracked: hisim-lenz
+
+- measure: hot_water_system.type_of_system=indoor_air_heat_pump_water_heater
+  when: heating.type_of_system != air_source_heat_pump
+  note: No separate domestic-hot-water heat pump component.
+  tracked: hisim-lenz
+
+- measure: hot_water_system.type_of_system=exhaust_air_heat_pump_water_heater
+  when: heating.type_of_system != air_source_heat_pump
+  note: No separate domestic-hot-water heat pump component.
+  tracked: hisim-lenz
+
+# The types with no supply value: nothing is written, every twin makes the hot water on its generator.
+- measure: hot_water_system.type_of_system=gas_storage_water_heater
+  note: No stand-alone gas water heater in HiSim; the space-heating generator makes the hot water.
+  tracked: hisim-route-e-physics-options-2f38
+
+- measure: hot_water_system.type_of_system=oil_storage_water_heater
+  note: No stand-alone oil water heater in HiSim; the space-heating generator makes the hot water.
+  tracked: hisim-route-e-physics-options-2f38
+
+- measure: hot_water_system.type_of_system=electric_instantaneous_water_heater
+  note: No instantaneous electric water heater in HiSim; the space-heating generator makes the hot water.
+  tracked: hisim-renovisor-translator-epc.21
+
+- measure: hot_water_system.type_of_system=gas_instantaneous_water_heater
+  note: No instantaneous gas water heater in HiSim; the space-heating generator makes the hot water.
+  tracked: hisim-route-e-physics-options-2f38
+
+- measure: hot_water_system.type_of_system=lpg_instantaneous_water_heater
+  note: No instantaneous LPG water heater in HiSim; the space-heating generator makes the hot water.
+  tracked: hisim-route-e-physics-options-2f38
+
+- measure: hot_water_system.type_of_system=district_heating
+  note: No hot water from a heat network in HiSim; the space-heating generator makes the hot water.
+  tracked: hisim-route-e-physics-options-2f38
+
+- measure: hot_water_system.storage_volume_in_liter
+  note: Not read yet; the twin sizes the hot-water storage from the household.
+  tracked: hisim-route-e-physics-options-2f38
+
+- measure: hot_water_system.immersion_backup
+  note: No immersion-heater component.
+  tracked: hisim-renovisor-translator-epc.21
+
+- measure: hot_water_system.electric_showers
+  note: No electric-shower component; every shower draws on the hot-water storage.
+  tracked: hisim-route-e-physics-options-2f38
+
+- measure: hot_water_system.installation_year
+  note: No HiSim parameter for the age of a new hot-water system.
   tracked: hisim-9mma
 
-# Contract 882a8c1 gave the measure the array's own figures; power, azimuth and tilt reach PVSystem,
-# the annual shading loss has no counterpart there (the PV model computes an unshaded array). The
-# house path of the same figure is listed under Photovoltaics above, with the same sentence.
-- measure: photovoltaic_system.shading_losses_in_percent
-  note: No shading-loss parameter on PVSystem; the array is simulated unshaded.
-  tracked: hisim-8ik8
+- measure: hot_water_system.condition
+  note: The condition of new work is not read; the cost engine renews equipment on its lifetime.
+  tracked: hisim-asset-condition-remaining-life-32e9
+
+- measure: hot_water_system.shower_waste_water_heat_recovery
+  note: No shower drain heat recovery in HiSim.
+  tracked: hisim-route-e-physics-options-2f38
+
+- measure: hot_water_system.cylinder_thermostat
+  note: Not read; the hot-water storage is always held at its set temperature.
+  tracked: hisim-route-e-physics-options-2f38
+
+- measure: hot_water_system.low_flow_fixtures
+  note: Not read; the occupancy profile's hot-water draw is fixed.
+  tracked: hisim-route-e-physics-options-2f38
+
+# --- photovoltaic_system, battery_system, solar_thermal_system
+
+# Contract 12da9bb moved the array's power, orientation, shading loss and year into the records of
+# `arrays`, which no request can carry yet (the capability document says so on the option); the
+# measure sizes the array by its roof share alone.
 
 - measure: battery_system.installation_year
   note: No HiSim parameter for the age of a new battery.
   tracked: hisim-9mma
 
-- measure: solar_thermal_system.installation_year
-  note: No HiSim parameter for the age of a new collector.
-  tracked: hisim-9mma
+- measure: battery_system.condition
+  note: The condition of new work is not read; the cost engine renews equipment on its lifetime.
+  tracked: hisim-asset-condition-remaining-life-32e9
 
-- measure: window_replacement.frame_material
-  note: No frame parameter on Building; the U-value carries the whole window.
-  tracked: hisim-hxaj
-
-- measure: door_replacement.frame_material
-  note: No frame parameter on Building; the U-value carries the whole door.
-  tracked: hisim-hxaj
-
-- measure: suspended_ground_floor_insulation.air_barrier
-  note: No HiSim parameter.
-  tracked: hisim-component-physics-4g9.6
-
-- measure: hot_water_system.supply=separate_direct_electric
-  note: No immersion-heater component.
-  tracked: hisim-renovisor-translator-epc.21
-
-- measure: hot_water_system.supply=separate_heat_pump
-  when: heating.type_of_system != air_source_heat_pump
-  note: No separate domestic-hot-water heat pump component.
-  tracked: hisim-lenz
+- measure: battery_system.state_of_health_in_percent
+  note: Not read; a new battery is simulated at its full capacity.
+  tracked: hisim-route-e-physics-options-2f38
 
 - measure: solar_thermal_system
   when: heating.type_of_system not in [conventional_gas_heating, condensing_gas_heating, air_source_heat_pump]
@@ -336,9 +463,174 @@
   note: The collector is wired to the hot-water storage only; modelled as dhw_only.
   tracked: hisim-k02k
 
-- measure: outside_shading
+- measure: solar_thermal_system.installation_year
+  note: No HiSim parameter for the age of a new collector.
+  tracked: hisim-9mma
+
+- measure: solar_thermal_system.condition
+  note: The condition of new work is not read; the cost engine renews equipment on its lifetime.
+  tracked: hisim-asset-condition-remaining-life-32e9
+
+- measure: solar_thermal_system.collector_area_in_m2
+  note: Not read yet; the twin sizes the collector.
+  tracked: hisim-route-e-physics-options-2f38
+
+- measure: solar_thermal_system.azimuth_in_degree
+  note: Not read yet; the collector faces south at the roof's tilt.
+  tracked: hisim-route-e-physics-options-2f38
+
+- measure: solar_thermal_system.tilt_in_degree
+  note: Not read yet; the collector faces south at the roof's tilt.
+  tracked: hisim-route-e-physics-options-2f38
+
+# --- The envelope
+
+- measure: windows.frame_material
+  note: No frame parameter on Building; the U-value carries the whole window.
+  tracked: hisim-hxaj
+
+# Contract 12da9bb added single glazing (MeasureRegistry.windows, .external_doors).
+- measure: windows.glazing_panes=1
+  note: No single-glazed window in the translator's U-value table; the windows keep their U-value
+    unless the measure states u_value_in_watt_per_m2_per_kelvin.
+  tracked: hisim-route-e-physics-options-2f38
+
+- measure: windows.installation_year
+  note: No HiSim parameter for the age of new windows.
+  tracked: hisim-9mma
+
+- measure: windows.condition
+  note: The condition of new work is not read; the cost engine renews equipment on its lifetime.
+  tracked: hisim-asset-condition-remaining-life-32e9
+
+- measure: external_doors.frame_material
+  note: No frame parameter on Building; the U-value carries the whole door.
+  tracked: hisim-hxaj
+
+- measure: external_doors.glazing_panes=1
+  note: No single-glazed door in the translator's U-value table; the door keeps its U-value unless the
+    measure states u_value_in_watt_per_m2_per_kelvin.
+  tracked: hisim-route-e-physics-options-2f38
+
+- measure: external_doors.installation_year
+  note: No HiSim parameter for the age of new doors.
+  tracked: hisim-9mma
+
+- measure: external_doors.condition
+  note: The condition of new work is not read; the cost engine renews equipment on its lifetime.
+  tracked: hisim-asset-condition-remaining-life-32e9
+
+# The twelve insulation measures HiSim models; each entry names every measure with the option.
+- measure: external_insulation.declared_thermal_conductivity_in_w_per_m_k
+  note: Not read yet; the layer takes the material's conductivity.
+  tracked: hisim-18xl
+
+- measure: external_insulation.installation_year
+  note: No HiSim parameter for the age of a new insulation layer.
+  tracked: hisim-9mma
+
+- measure: internal_dry_lining_insulation.declared_thermal_conductivity_in_w_per_m_k
+  note: Not read yet; the layer takes the material's conductivity.
+  tracked: hisim-18xl
+
+- measure: internal_dry_lining_insulation.installation_year
+  note: No HiSim parameter for the age of a new insulation layer.
+  tracked: hisim-9mma
+
+- measure: cavity_wall_insulation.declared_thermal_conductivity_in_w_per_m_k
+  note: Not read yet; the layer takes the material's conductivity.
+  tracked: hisim-18xl
+
+- measure: cavity_wall_insulation.installation_year
+  note: No HiSim parameter for the age of a new insulation layer.
+  tracked: hisim-9mma
+
+- measure: basement_ceiling_insulation.declared_thermal_conductivity_in_w_per_m_k
+  note: Not read yet; the layer takes the material's conductivity.
+  tracked: hisim-18xl
+
+- measure: basement_ceiling_insulation.installation_year
+  note: No HiSim parameter for the age of a new insulation layer.
+  tracked: hisim-9mma
+
+- measure: basement_internal_insulation.declared_thermal_conductivity_in_w_per_m_k
+  note: Not read yet; the layer takes the material's conductivity.
+  tracked: hisim-18xl
+
+- measure: basement_internal_insulation.installation_year
+  note: No HiSim parameter for the age of a new insulation layer.
+  tracked: hisim-9mma
+
+- measure: basement_external_insulation.declared_thermal_conductivity_in_w_per_m_k
+  note: Not read yet; the layer takes the material's conductivity.
+  tracked: hisim-18xl
+
+- measure: basement_external_insulation.installation_year
+  note: No HiSim parameter for the age of a new insulation layer.
+  tracked: hisim-9mma
+
+- measure: solid_ground_floor_insulation.declared_thermal_conductivity_in_w_per_m_k
+  note: Not read yet; the layer takes the material's conductivity.
+  tracked: hisim-18xl
+
+- measure: solid_ground_floor_insulation.installation_year
+  note: No HiSim parameter for the age of a new insulation layer.
+  tracked: hisim-9mma
+
+- measure: suspended_ground_floor_insulation.declared_thermal_conductivity_in_w_per_m_k
+  note: Not read yet; the layer takes the material's conductivity.
+  tracked: hisim-18xl
+
+- measure: suspended_ground_floor_insulation.installation_year
+  note: No HiSim parameter for the age of a new insulation layer.
+  tracked: hisim-9mma
+
+- measure: warm_roof_insulation.declared_thermal_conductivity_in_w_per_m_k
+  note: Not read yet; the layer takes the material's conductivity.
+  tracked: hisim-18xl
+
+- measure: warm_roof_insulation.installation_year
+  note: No HiSim parameter for the age of a new insulation layer.
+  tracked: hisim-9mma
+
+- measure: rafter_insulation.declared_thermal_conductivity_in_w_per_m_k
+  note: Not read yet; the layer takes the material's conductivity.
+  tracked: hisim-18xl
+
+- measure: rafter_insulation.installation_year
+  note: No HiSim parameter for the age of a new insulation layer.
+  tracked: hisim-9mma
+
+- measure: rolled_out_attic_insulation.declared_thermal_conductivity_in_w_per_m_k
+  note: Not read yet; the layer takes the material's conductivity.
+  tracked: hisim-18xl
+
+- measure: rolled_out_attic_insulation.installation_year
+  note: No HiSim parameter for the age of a new insulation layer.
+  tracked: hisim-9mma
+
+- measure: top_floor_ceiling_insulation.declared_thermal_conductivity_in_w_per_m_k
+  note: Not read yet; the layer takes the material's conductivity.
+  tracked: hisim-18xl
+
+- measure: top_floor_ceiling_insulation.installation_year
+  note: No HiSim parameter for the age of a new insulation layer.
+  tracked: hisim-9mma
+
+- measure: cavity_wall_insulation.fill_extent_in_percent
+  note: Not read; the fill is as thick as thickness_in_mm or the translator's default.
+  tracked: hisim-route-e-physics-options-2f38
+
+# The former outside_shading measure; an outside type sets building.window.outside_shading.
+- measure: window_shading
   note: No shading parameter on Building.
   tracked: hisim-l77d
+
+- measure: window_thermal_covers
+  note: No window parameter for a removable cover on Building.
+  tracked: hisim-l77d
+
+# --- Ventilation, controls, appliances, behaviour
 
 - measure: ventilation_system
   note: Ventilation is not configurable in HiSim; the Building reads the air-change rate from the TABULA row.
@@ -352,11 +644,7 @@
   note: No infiltration parameter on Building.
   tracked: hisim-component-physics-4g9.6
 
-- measure: thermocover_for_the_windows
-  note: No window parameter for a removable cover on Building.
-  tracked: hisim-l77d
-
-- measure: replace_white_appliances
+- measure: white_appliances
   note: The precomputed occupancy profile has a fixed appliance intensity.
   tracked: hisim-renovisor-translator-epc.6
 
@@ -375,3 +663,81 @@
 - measure: optimize_behaviour_for_self_consumption_of_pv
   note: No EMS-without-battery option in the recorded base files yet.
   tracked: hisim-renovisor-translator-epc.3
+
+- measure: temperature_setpoints.cooling_setpoint_in_celsius
+  note: No cooling in the recorded base files; the cooling setpoint is recorded only.
+  tracked: hisim-route-e-physics-options-2f38
+
+# --- The measures of contract 12da9bb HiSim has no model for (MeasureRegistry.not_modelled)
+
+- measure: internal_thermal_plaster_insulation
+  note: No layer of thermal plaster in the translator yet; the facade keeps its U-value.
+  tracked: hisim-route-e-new-measures-0a81
+
+- measure: external_foundation_insulation
+  note: No layer on the foundation in the translator yet; the floor keeps its U-value.
+  tracked: hisim-route-e-new-measures-0a81
+
+- measure: room_in_roof_insulation
+  note: No layer on a room in the roof in the translator yet; the roof keeps its U-value.
+  tracked: hisim-route-e-new-measures-0a81
+
+- measure: facade_surface
+  note: No facade surface in HiSim; its condition and finish change nothing the simulation models.
+  tracked: hisim-route-e-new-measures-0a81
+
+- measure: roof_covering
+  note: No roof covering in HiSim; its type and a reflective paint change nothing the simulation models.
+  tracked: hisim-route-e-new-measures-0a81
+
+- measure: chimney_removal
+  note: No infiltration parameter on Building, so a removed chimney changes nothing the simulation models.
+  tracked: [hisim-route-e-new-measures-0a81, hisim-component-physics-4g9.6]
+
+- measure: dehumidifier
+  note: No dehumidifier in HiSim.
+  tracked: hisim-route-e-new-measures-0a81
+
+- measure: hydraulic_balancing
+  note: Not modelled; every emitter is simulated as balanced.
+  tracked: hisim-route-e-new-measures-0a81
+
+- measure: radiator_reflector_panels
+  note: No radiator reflector panel in HiSim; the emitters keep their losses.
+  tracked: hisim-route-e-new-measures-0a81
+
+- measure: low_energy_lighting
+  note: The precomputed occupancy profile has a fixed lighting load.
+  tracked: [hisim-route-e-new-measures-0a81, hisim-renovisor-translator-epc.6]
+
+- measure: consumer_unit
+  note: A consumer unit draws no energy the simulation models.
+  deliberate: A fuse board carries no energy flow; its cost, if any, is the frontend's to price.
+
+- measure: other_electricity_generation
+  note: No wind turbine or hydro generator in the recorded base files.
+  tracked: hisim-route-e-new-measures-0a81
+
+- measure: hygrothermal_assessment
+  note: An assessment informs the plan and changes nothing the simulation models.
+  deliberate: A report changes no energy flow; its cost, if any, is the frontend's to price.
+
+- measure: ventilation_concept
+  note: An assessment informs the plan and changes nothing the simulation models.
+  deliberate: A report changes no energy flow; its cost, if any, is the frontend's to price.
+
+- measure: wooden_beam_end_survey
+  note: An assessment informs the plan and changes nothing the simulation models.
+  deliberate: A report changes no energy flow; its cost, if any, is the frontend's to price.
+
+- measure: airtightness_test
+  note: An assessment informs the plan and changes nothing the simulation models.
+  deliberate: A report changes no energy flow; its cost, if any, is the frontend's to price.
+
+- measure: overheating_risk_assessment
+  note: An assessment informs the plan and changes nothing the simulation models.
+  deliberate: A report changes no energy flow; its cost, if any, is the frontend's to price.
+
+- measure: electrical_grid_capacity_check
+  note: An assessment informs the plan and changes nothing the simulation models.
+  deliberate: A report changes no energy flow; its cost, if any, is the frontend's to price.

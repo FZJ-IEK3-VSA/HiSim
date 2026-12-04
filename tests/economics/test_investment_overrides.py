@@ -187,7 +187,7 @@ class TestTheParameterBlock:
 class TestTheQuotesAgainstTheStages:
     """What needs the stages: the stage exists, carries the measure out, and the measure costs."""
 
-    STAGES = [(), ("external_insulation", LAGGING, "change_room_temperature"), ("heating_system",)]
+    STAGES = [(), ("external_insulation", LAGGING, "temperature_setpoints"), ("heating_system",)]
 
     def _check(self, *quotes: StatedQuote) -> List[str]:
         return [
@@ -219,7 +219,7 @@ class TestTheQuotesAgainstTheStages:
 
     def test_a_costless_measure_is_refused(self) -> None:
         """Changing the set point buys nothing, so no price can be replaced."""
-        assert self._check(StatedQuote(1, "change_room_temperature", 50.0, SOURCE)) == [
+        assert self._check(StatedQuote(1, "temperature_setpoints", 50.0, SOURCE)) == [
             "parameters.investment_overrides.measure_id.costless"
         ]
 
@@ -284,7 +284,7 @@ class TestTheMainSubject:
             self._resolve("heating_system", {"HeatPump": ComponentType.HEAT_PUMP, "Boiler": ComponentType.GAS_HEATER})
         with pytest.raises(MainSubjectError):
             self._resolve("external_insulation", {"facade": ComponentType.WALL_EXTERNAL_INSULATION})
-        assert MainSubjects.rule_of("change_room_temperature") is None
+        assert MainSubjects.rule_of("temperature_setpoints") is None
 
     def test_every_catalogue_measure_the_translator_acts_on_has_a_main_subject_or_costs_nothing(self) -> None:
         """Build failure, not a guess: a measure the translator can act on is in the table.
@@ -986,16 +986,16 @@ def _report_measures(workspace: Path) -> None:
     from hisim.renovisor.report import MappingReport  # pylint: disable=import-outside-toplevel
 
     for name, measures in (
-        ("envelope", ["external_insulation", "change_room_temperature"]),
+        ("envelope", ["external_insulation", "temperature_setpoints"]),
         ("heat_pump", ["external_insulation", "heating_system"]),
     ):
         path = workspace / name / StagedCli.MAPPING_REPORT_FILE_NAME
         report = json.loads(path.read_text(encoding="utf-8"))
         report[MappingReport.MEASURES_FIELD] = [{"id": measure, "status": "used"} for measure in measures]
-        if "change_room_temperature" in measures:
-            report[MappingReport.SUBJECTS_FIELD]["change_room_temperature"] = "change_room_temperature"
-            report[MappingReport.COSTLESS_SUBJECTS_FIELD] = ["change_room_temperature"]
-            report[MappingReport.SUBJECT_NOTES_FIELD] = {"change_room_temperature": "a setting"}
+        if "temperature_setpoints" in measures:
+            report[MappingReport.SUBJECTS_FIELD]["temperature_setpoints"] = "temperature_setpoints"
+            report[MappingReport.COSTLESS_SUBJECTS_FIELD] = ["temperature_setpoints"]
+            report[MappingReport.SUBJECT_NOTES_FIELD] = {"temperature_setpoints": "a setting"}
         StageReports.rewrite(path, report)
 
 
@@ -1037,7 +1037,7 @@ class TestTheCommand:
         [
             (_quote(5, "heating_system"), "parameters.investment_overrides.stage.unknown"),
             (_quote(2, "external_insulation"), "parameters.investment_overrides.measure_id.not_in_stage"),
-            (_quote(1, "change_room_temperature", 50.0), "parameters.investment_overrides.measure_id.costless"),
+            (_quote(1, "temperature_setpoints", 50.0), "parameters.investment_overrides.measure_id.costless"),
             (_quote(2, "heat_pump"), "parameters.investment_overrides.measure_id.invalid"),
         ],
     )

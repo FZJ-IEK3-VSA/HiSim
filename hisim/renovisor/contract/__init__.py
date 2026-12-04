@@ -39,7 +39,7 @@ Reading the copies::
     catalogue = ContractFiles.measures()          # parsed measures.yaml
     materials = ContractFiles.materials()         # parsed materials.yaml
     schema = ContractFiles.request_schema()       # parsed calculation-request.schema.json
-    mockup = ContractFiles.request_mockup()       # parsed calculation-request.mockup-1.yaml
+    mockup = ContractFiles.request_mockup()       # parsed calculation-request.mockup-1.yaml, route E ids
     shape = ContractFiles.capabilities_schema()   # parsed measure-capabilities.openapi.yaml
     pin = ContractFiles.pinned()                  # parsed PINNED.yaml
 
@@ -138,18 +138,33 @@ class ContractFiles:
         with cls.path(cls.REQUEST_SCHEMA_FILENAME).open(encoding="utf-8") as handle:
             return cast(Dict[str, Any], json.load(handle))
 
+    #: The measure ids the vendored mockup spells as they were before contract ``12da9bb`` (route E,
+    #: 2026-12-04), each with the id the catalogue gives it now. The mockup comes from the specs
+    #: repository at a pin this package does not move (renovisorissues 15bf576), and its package
+    #: still names ``heating_installation``; :meth:`request_mockup` renames it, so every probe and
+    #: test runs a request the catalogue accepts. ``tests/renovisor/test_contract.py`` fails once the
+    #: vendored mockup no longer carries an id named here, which is when this table is deleted
+    #: (bead hisim-route-e-request-wrapper-16cb).
+    MOCKUP_MEASURE_RENAMES: ClassVar[Dict[str, str]] = {"heating_installation": "heat_distribution_system"}
+
     @classmethod
     def request_mockup(cls) -> Dict[str, Any]:
         """Return the parsed ``calculation-request.mockup-1.yaml``: one worked calculation request.
 
         It is a 1975 Irish detached house with a five-measure package. Every probe of the
         capability document is a one-change patch on it, and the end-to-end test runs it, so the
-        one example that the frontend side and this translator both point at is the same bytes.
+        one example that the frontend side and this translator both point at is the same bytes --
+        but for the measure ids :attr:`MOCKUP_MEASURE_RENAMES` renames. Example: the mockup's
+        ``{"id": "heating_installation", ...}`` comes back as ``{"id": "heat_distribution_system", ...}``.
 
         Returns:
             The request as nested dictionaries and lists.
         """
-        return cast(Dict[str, Any], cls._load(cls.REQUEST_MOCKUP_FILENAME))
+        mockup = cast(Dict[str, Any], cls._load(cls.REQUEST_MOCKUP_FILENAME))
+        for measure in mockup.get("measures") or []:
+            if isinstance(measure, dict) and measure.get("id") in cls.MOCKUP_MEASURE_RENAMES:
+                measure["id"] = cls.MOCKUP_MEASURE_RENAMES[measure["id"]]
+        return mockup
 
     @classmethod
     def capabilities_schema(cls) -> Dict[str, Any]:

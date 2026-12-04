@@ -3,7 +3,7 @@
 The decisions are D2, D3, D5 and D6 of ``roadmap/emitters_and_room_temperature_spec.md`` (owner,
 2026-11-03, amended 2026-11-07, and the decisions of 2026-11-30 on flag (a)):
 
-* A package without the emitter measure (``heating_installation.type_of_system``) keeps the emitters of the
+* A package without the emitter measure (``heat_distribution_system.type_of_system``) keeps the emitters of the
   base case, the request's house before any measure: the translator writes the base case's heating load as
   their rating, ``HeatDistributionController.config.emitter_design_load_in_watt`` (D2). An envelope
   renovation then leaves them oversized, and the heating curve derived from them runs cooler.
@@ -98,7 +98,7 @@ class EmitterRating:
     #: The report's note for new emitters; ``{rating}``, ``{margin}`` and ``{load}`` are the resolved rating, the
     #: margin and the package's heating load.
     NEW_NOTE: ClassVar[str] = (
-        "the heating_installation measure installs new emitters: the field stays AUTO and its rule sizes them at "
+        "the heat_distribution_system measure installs new emitters: the field stays AUTO and its rule sizes them at "
         "{margin:g} x the package's heating load, {rating:.0f} W for {load:.0f} W (EmitterDesign."
         "EMITTER_SIZING_MARGIN, emitter spec D3 amended 2026-11-07)"
     )

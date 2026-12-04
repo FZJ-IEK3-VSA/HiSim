@@ -32,9 +32,13 @@ from hisim.components.heating_curve import HeatDistributionSystemType
 class HeatGenerator(str, Enum):
     """The device that produces space heat, as ``heating.type_of_system`` names it.
 
-    These are the sixteen values of the catalogue's ``heating_system.type_of_system`` option plus
+    These are the values of the request schema's ``house.heating.type_of_system``: sixteen of the
+    eighteen values of the catalogue's ``heating_system.type_of_system`` option plus
     ``SOLID_FUEL_HEATING``, which the request schema adds because a building's *existing*
-    generator has to be expressible even when nobody would newly install it (F-spec §3.6). The
+    generator has to be expressible even when nobody would newly install it (F-spec §3.6). The two
+    the catalogue added with contract ``12da9bb`` are no member: a measure installing
+    ``electric_storage_heater`` writes its stand-in (``MeasureRegistry.GENERATOR_STAND_INS``), and
+    one installing ``micro_chp`` is refused (``SemanticChecks.UNSUPPORTED_MEASURE_GENERATORS``). The
     list is therefore wider than the set of outcomes a package can produce. It is wider than what
     HiSim simulates, too: the request validation refuses ``SOLID_FUEL_HEATING`` by name until a coal
     or peat carrier exists (``SemanticChecks.UNSUPPORTED_GENERATORS``).
@@ -181,7 +185,7 @@ class WhiteAppliances(str, Enum):
     """The state of the large household appliances, as ``appliances.white_appliances`` names it.
 
     ``EXISTING`` keeps whatever the household has; ``NEW_EFFICIENT`` is the replacement the
-    catalogue's ``replace_white_appliances`` measure describes.
+    catalogue's ``white_appliances`` measure describes.
     """
 
     EXISTING = "existing"

@@ -380,7 +380,7 @@ class TestTheEnvelopeCostSubjects:
         builder = _builder(_mockup(), with_cost_block=True)
         # pylint: disable=protected-access
         assert builder._measure_price("external_insulation") == (100.0, 200.0)
-        assert builder._measure_price("window_replacement") is None
+        assert builder._measure_price("windows") is None
 
     def test_the_request_cost_block_prices_the_envelope_subject(self) -> None:
         """The mockup's facade band times the facade's area is the subject's investment."""
@@ -648,7 +648,7 @@ class TestTheEnvelopeInstallationYears:
 
     #: A valid window replacement, as the catalogue requires its options.
     WINDOW_REPLACEMENT: Dict[str, Any] = {
-        "id": "window_replacement",
+        "id": "windows",
         "options": {"glazing_panes": 3, "frame_material": "wood", "low_emissivity_coating": True},
     }
 
@@ -1463,16 +1463,16 @@ class TestTheEquipmentTheHouseAlreadyHas:
         The mockup asks for low-temperature radiators, which the translator writes as surface
         heating (``EmitterSubstitution``); the register says what the engine will price.
         """
-        translated = _translated(_oil_house("heating_system", "heating_installation"))
+        translated = _translated(_oil_house("heating_system", "heat_distribution_system"))
 
         emitters = _registered(translated, ComponentType.HEAT_DISTRIBUTION_SYSTEM_RADIATOR)
         assert emitters.replaced_by_asset_classes == [ComponentType.HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING]
-        assert translated.report.to_json()["subjects"]["HeatDistributionSystem"] == "heating_installation"
+        assert translated.report.to_json()["subjects"]["HeatDistributionSystem"] == "heat_distribution_system"
 
     def test_a_hot_water_system_measure_replaces_the_cylinder(self) -> None:
         """A new hot-water supply is a new cylinder, like-for-like."""
         document = _oil_house()
-        document["measures"] = [{"id": "hot_water_system", "options": {"supply": "together_with_heating_system"}}]
+        document["measures"] = [{"id": "hot_water_system", "options": {"type_of_system": "from_space_heating_cylinder"}}]
         translated = _translated(document)
 
         cylinder = _registered(translated, ComponentType.DOMESTIC_HOT_WATER_STORAGE)
@@ -1660,11 +1660,11 @@ class TestEveryMeasureHasASubject:
     @pytest.mark.base
     def test_the_setting_is_costless_and_the_lagging_unpriced(self) -> None:
         """The two declared measures, each with its own subject, flag and note."""
-        setting = self._probe("change_room_temperature").report.to_json()
-        assert setting["subjects"]["change_room_temperature"] == "change_room_temperature"
-        assert setting["costless_subjects"] == ["change_room_temperature"]
-        assert "change_room_temperature" not in setting["unpriced_subjects"]
-        assert setting["subject_notes"]["change_room_temperature"].startswith("a setting, not a purchase")
+        setting = self._probe("temperature_setpoints").report.to_json()
+        assert setting["subjects"]["temperature_setpoints"] == "temperature_setpoints"
+        assert setting["costless_subjects"] == ["temperature_setpoints"]
+        assert "temperature_setpoints" not in setting["unpriced_subjects"]
+        assert setting["subject_notes"]["temperature_setpoints"].startswith("a setting, not a purchase")
 
         lagging = self._probe("hot_water_tank_and_pipe_insulation").report.to_json()
         subject = "hot_water_tank_and_pipe_insulation"
@@ -1678,8 +1678,8 @@ class TestEveryMeasureHasASubject:
     def test_an_undeclared_measure_without_a_subject_fails_the_translation(self, monkeypatch) -> None:
         """Fail loudly: the translation is refused rather than a row silently missing."""
         monkeypatch.setattr(MeasureSubjects, "COSTLESS", {})
-        with pytest.raises(TranslatorError, match="change_room_temperature"):
-            self._probe("change_room_temperature")
+        with pytest.raises(TranslatorError, match="temperature_setpoints"):
+            self._probe("temperature_setpoints")
 
 
 @pytest.mark.base
@@ -1741,7 +1741,7 @@ class TestAnUnpricedEnvelopeRowSaysWhy:
             sorted(
                 [
                     "heating_system",
-                    "heating_installation",
+                    "heat_distribution_system",
                     "external_insulation",
                     "photovoltaic_system",
                     "hot_water_tank_and_pipe_insulation",
@@ -2055,7 +2055,7 @@ class TestTheReferenceRenewsTheFabric(FabricPlan):
 
 @pytest.mark.base
 class TestTheDoorIsPricedPerSquareMetre(FabricPlan):
-    """renovisorissues #74: a ``door_replacement`` measure passes the cost check and is priced per m².
+    """renovisorissues #74: a ``external_doors`` measure passes the cost check and is priced per m².
 
     The measure's subject, the existing door's register row and the kept door's renewal subject
     are all sized in square metres of door, so the cost database's door entries must price per
@@ -2093,7 +2093,7 @@ class TestTheDoorIsPricedPerSquareMetre(FabricPlan):
         """
         document = _mockup()
         door: Dict[str, Any] = {
-            "id": "door_replacement",
+            "id": "external_doors",
             "options": {"glazing_panes": 0, "frame_material": "composite"},
         }
         if with_cost_block:
@@ -2117,7 +2117,7 @@ class TestTheDoorIsPricedPerSquareMetre(FabricPlan):
         replaced = _built(cls._door_document(with_cost_block), config)
         return (
             cls._stage(reference, 0, ()),
-            cls._stage(replaced, 1, ("door_replacement",)),
+            cls._stage(replaced, 1, ("external_doors",)),
             reference,
             replaced,
         )
@@ -2155,7 +2155,7 @@ class TestTheDoorIsPricedPerSquareMetre(FabricPlan):
         from hisim.economics.evaluator import EconomicEvaluator
 
         reference, door_stage, _reference_context, replaced = self._stages(with_cost_block)
-        facts = {entry.subject: entry.facts for entry in replaced.context.extra_cost_facts}["door_replacement"]
+        facts = {entry.subject: entry.facts for entry in replaced.context.extra_cost_facts}["external_doors"]
         assert (facts.size, facts.size_unit) == (self.AREAS["door_area_in_m2"], Units.SQUARE_METER)
         evaluator = EconomicEvaluator(CostDatabase(None), self._parameters())
         assert not evaluator.resolve_check(reference.inputs)
@@ -2179,7 +2179,7 @@ class TestTheDoorIsPricedPerSquareMetre(FabricPlan):
         reference, door_stage, reference_context, replaced = self._stages(with_cost_block)
         database = CostDatabase(None)
         document = self._priced_document(database, [reference, door_stage], reference_context, replaced)
-        row = {item["subject"]: item for item in document["plan"]["by_subject"]}["door_replacement"]
+        row = {item["subject"]: item for item in document["plan"]["by_subject"]}["external_doors"]
         area_in_m2 = self.AREAS["door_area_in_m2"]
         if with_cost_block:
             minimum = self.DOOR_COST_BLOCK["min_in_euro_per_m2"] * area_in_m2
@@ -2190,7 +2190,7 @@ class TestTheDoorIsPricedPerSquareMetre(FabricPlan):
         assert row["investment_in_euro"] == pytest.approx(expected)
         assert row["unpriced"] is not with_cost_block
         assert (row["service_life_years"], row["service_life_origin"]) == (35.0, "cost_database")
-        assert replaced.replaces_subjects["door_replacement"] == ["envelope_door"]
+        assert replaced.replaces_subjects["external_doors"] == ["envelope_door"]
         entry = database.get_device_entry(ComponentType.EXTERIOR_DOOR, self.BASIS_YEAR, "IE")
         assert entry.embodied_co2_value == self.DOOR_EMBODIED_CO2_IN_KG_PER_M2
         # An unpriced door's carbon is unknown and booked as zero (hisim-hq4z).
@@ -2239,10 +2239,10 @@ class TestAnUnpricedMeasuresCarbonIsUnknown(FabricPlan):
             [
                 InvestmentOverride(
                     stage=1,
-                    measure_id="door_replacement",
+                    measure_id="external_doors",
                     amount_in_euro=cls.DOOR_QUOTE_IN_EURO,
                     source="a test quote",
-                    main_subject="door_replacement",
+                    main_subject="external_doors",
                 )
             ]
             if quoted
@@ -2256,7 +2256,7 @@ class TestAnUnpricedMeasuresCarbonIsUnknown(FabricPlan):
     @staticmethod
     def _door_row(plan: Dict[str, Any]) -> Any:
         """The door measure's ``by_subject`` row on the plan."""
-        return {row["subject"]: row for row in plan["document"]["plan"]["by_subject"]}["door_replacement"]
+        return {row["subject"]: row for row in plan["document"]["plan"]["by_subject"]}["external_doors"]
 
     @staticmethod
     def _band(value: float) -> Any:
@@ -2271,11 +2271,11 @@ class TestAnUnpricedMeasuresCarbonIsUnknown(FabricPlan):
         """
         plan = self._plan(with_cost_block=False)
         facts = {entry.subject: entry.facts for entry in plan["replaced"].context.extra_cost_facts}
-        door = facts["door_replacement"]
+        door = facts["external_doors"]
         assert door.embodied_co2_override_in_kg == 0.0
         assert door.price_is_unknown
-        assert "door_replacement" in plan["replaced"].unpriced_subjects
-        assert plan["replaced"].subject_notes["door_replacement"] == EconomicContextBuilder.UNPRICED_NOTE
+        assert "external_doors" in plan["replaced"].unpriced_subjects
+        assert plan["replaced"].subject_notes["external_doors"] == EconomicContextBuilder.UNPRICED_NOTE
         assert "embodied CO2 are unknown, not zero" in EconomicContextBuilder.UNPRICED_NOTE
 
         row = self._door_row(plan)
@@ -2286,7 +2286,7 @@ class TestAnUnpricedMeasuresCarbonIsUnknown(FabricPlan):
     def test_a_priced_door_sets_no_carbon_override(self) -> None:
         """With a cost block the engine takes the database's carbon: the translator overrides nothing."""
         plan = self._plan(with_cost_block=True)
-        door = {entry.subject: entry.facts for entry in plan["replaced"].context.extra_cost_facts}["door_replacement"]
+        door = {entry.subject: entry.facts for entry in plan["replaced"].context.extra_cost_facts}["external_doors"]
         assert door.embodied_co2_override_in_kg is None
         assert not door.price_is_unknown
         assert self._door_row(plan)["unpriced"] is False

@@ -12,7 +12,9 @@ from typing import Any, Dict, List, Tuple
 import pytest
 
 from hisim.components.heat_distribution_system import HeatDistributionSystemType
+from hisim.renovisor.apply import MeasureRegistry
 from hisim.renovisor.contract import ContractFiles
+from hisim.renovisor.request import SemanticChecks
 from hisim.renovisor.vocabulary import (
     AirTightness,
     BuildingType,
@@ -52,13 +54,16 @@ def schema_enum(*path: str) -> List[Any]:
     return list(node[path[-1]]["enum"])
 
 
-#: Every vocabulary that mirrors one catalogue option, with the option it mirrors.
-FROM_CATALOGUE: Tuple[Tuple[Any, str, str], ...] = (
-    (HeatDistributionType, "heating_installation", "type_of_system"),
-    (HotWaterSupply, "hot_water_system", "supply"),
-    (TemperatureControl, "temperature_control_system", "type_of_system"),
-    (SolarThermalSupplies, "solar_thermal_system", "supplies"),
-    (FrameMaterial, "window_replacement", "frame_material"),
+#: Every vocabulary that mirrors one catalogue option, with the option it mirrors and the values of
+#: it the request's house block has no word for since contract 12da9bb (route E): the measure
+#: writes the house's own emitters for ``warm_air_heating`` and nothing for ``energy_management_system``
+#: (``MeasureRegistry``). ``HotWaterSupply`` mirrors no option any more: ``hot_water_system`` names
+#: a type of system, which ``MeasureRegistry.HOT_WATER_SUPPLY_BY_TYPE`` maps onto it.
+FROM_CATALOGUE: Tuple[Tuple[Any, str, str, Tuple[str, ...]], ...] = (
+    (HeatDistributionType, "heat_distribution_system", "type_of_system", ("warm_air_heating",)),
+    (TemperatureControl, "temperature_control_system", "type_of_system", ("energy_management_system",)),
+    (SolarThermalSupplies, "solar_thermal_system", "supplies", ()),
+    (FrameMaterial, "windows", "frame_material", ()),
 )
 
 
@@ -66,22 +71,40 @@ FROM_CATALOGUE: Tuple[Tuple[Any, str, str], ...] = (
 class TestTheCatalogueIsTheVocabulary:
     """Every enum value is a string the catalogue or the request schema spells."""
 
-    @pytest.mark.parametrize("vocabulary, measure_id, option_name", FROM_CATALOGUE)
+    @pytest.mark.parametrize("vocabulary, measure_id, option_name, unstated", FROM_CATALOGUE)
     def test_a_vocabulary_equals_its_catalogue_option(
-        self, vocabulary: Any, measure_id: str, option_name: str
+        self, vocabulary: Any, measure_id: str, option_name: str, unstated: Tuple[str, ...]
     ) -> None:
-        """The enum's values are the option's values, in the option's own order."""
-        assert [member.value for member in vocabulary] == catalogue_values(measure_id, option_name)
+        """The enum's values are the option's values the house block can state, in the option's own order."""
+        expected = [value for value in catalogue_values(measure_id, option_name) if value not in unstated]
+        assert [member.value for member in vocabulary] == expected
 
     def test_the_heat_generators_are_the_catalogue_plus_the_one_inventory_only_value(self) -> None:
-        """Sixteen values a measure can install, plus ``solid_fuel_heating`` (F-spec §3.6)."""
+        """Sixteen values a measure can install, plus ``solid_fuel_heating`` (F-spec §3.6).
+
+        The two the catalogue added with contract 12da9bb are stood in for or refused.
+        """
         catalogue = catalogue_values("heating_system", "type_of_system")
-        assert [member.value for member in HeatGenerator] == catalogue + ["solid_fuel_heating"]
+        handled = set(MeasureRegistry.GENERATOR_STAND_INS) | set(SemanticChecks.UNSUPPORTED_MEASURE_GENERATORS)
+        assert [member.value for member in HeatGenerator] == [
+            value for value in catalogue if value not in handled
+        ] + ["solid_fuel_heating"]
+        assert set(MeasureRegistry.GENERATOR_STAND_INS.values()) <= {member.value for member in HeatGenerator}
 
     def test_the_ventilation_types_are_the_catalogue_plus_natural(self) -> None:
-        """Only an existing system can be naturally ventilated, so no measure installs it."""
+        """Only an existing system can be naturally ventilated, so no measure installs it.
+
+        The two types of contract 12da9bb the house block has no word for are not written by the measure.
+        """
         catalogue = catalogue_values("ventilation_system", "type_of_system")
-        assert set(member.value for member in VentilationType) == set(catalogue) | {"natural"}
+        unstated = {"intermittent_extract_ventilation", "passive_stack_ventilation"}
+        assert set(member.value for member in VentilationType) == set(catalogue) - unstated | {"natural"}
+
+    def test_every_hot_water_type_with_a_supply_names_a_catalogue_value_and_a_supply(self) -> None:
+        """The bridge from route E's hot-water types to the house block's supply names only real words."""
+        catalogue = set(catalogue_values("hot_water_system", "type_of_system"))
+        assert set(MeasureRegistry.HOT_WATER_SUPPLY_BY_TYPE) <= catalogue
+        assert set(MeasureRegistry.HOT_WATER_SUPPLY_BY_TYPE.values()) == set(HotWaterSupply)
 
     @pytest.mark.parametrize(
         "vocabulary, path",

@@ -232,8 +232,8 @@ class UnpricedInvestment:
 
     Example::
 
-        rows = [{"subject": "window_replacement", "measure_id": "window_replacement", "unpriced": True}]
-        UnpricedInvestment.subjects(rows, has_measure_map=True)  # ["window_replacement"]
+        rows = [{"subject": "windows", "measure_id": "windows", "unpriced": True}]
+        UnpricedInvestment.subjects(rows, has_measure_map=True)  # ["windows"]
     """
 
     #: The `code` of the reason: the evaluation buys subjects whose price is unknown.

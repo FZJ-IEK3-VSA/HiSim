@@ -333,7 +333,8 @@ class Completeness:
       open or bounds exclusively;
     * a string -- any value;
     * a measure -- on; a catalogue option -- every listed value, both booleans, two numeric values,
-      and for a ``material`` any change of the material at all.
+      and for a ``material`` any change of the material at all; an option whose value is a list of
+      records nothing, since the request schema admits no list as an option value yet.
     """
 
     #: How the cost block of any measure is spelled, since it is the same leaf on every measure.
@@ -420,6 +421,8 @@ class Completeness:
             for option in CatalogueTable.options_of(measure_id):
                 path = f"{prefix}.options.{option.name}"
                 values = seen.get(path, [])
+                if option.value_type is ValueType.ARRAY:
+                    continue  # no request can carry a list of records yet (ProbeSet.ARRAY_NOTE)
                 if option.value_type is ValueType.MATERIAL:
                     if not any(RequestLeaves.is_under(key, path) for key in seen):
                         gaps.append(MissingProbe(path, "any other material"))

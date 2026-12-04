@@ -60,7 +60,10 @@ the translator's own build rather than a user's request.
 #: options there (shared todo H2); ``2.2.0`` the emitter spec's PR 2 (bead
 #: hisim-renovisor-base-emitters-dwm9): the country's design temperature reaches the sizing, a
 #: package without the emitter measure keeps the base case's emitters, a heat pump is rated at
-#: max(T_dd, 52 °C), and ``result.json`` gains ``kpis.underheating`` and ``kpis.generator_reach``.
+#: max(T_dd, 52 °C), and ``result.json`` gains ``kpis.underheating`` and ``kpis.generator_reach``;
+#: ``3.0.0`` the measure catalogue of contract ``12da9bb`` (route E, bead hisim-route-e-catalogue-90f4):
+#: nine measures renamed with no alias, so a request naming an old id is refused, eighteen measures
+#: added, and the envelope cost subjects named by the new ids (``windows``, ``external_doors``).
 #: The backend reads no version and requires no artifact (owner decision of 2026-09-20); the step
 #: is a changelog marker, nothing keys off it.
-TRANSLATOR_VERSION: str = "2.2.0"
+TRANSLATOR_VERSION: str = "3.0.0"

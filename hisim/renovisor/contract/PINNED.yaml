@@ -1,7 +1,7 @@
 # Written by `python -m hisim.renovisor.contract.refresh`; do not edit by hand.
 # Records which repository revision each vendored file was copied from and the
 # SHA-256 it had; tests/renovisor/test_contract.py recomputes the hashes.
-refreshed_at: '2026-12-04T19:21:34+00:00'
+refreshed_at: '2026-12-04T23:43:34+00:00'
 files:
   measures.yaml:
     repository: https://github.com/climatemedia/renovisor-api-contract
@@ -49,10 +49,9 @@ files:
     repository: https://jugit.fz-juelich.de/iek-3/groups/urbanmodels/renovisorissues
     ref: origin/main
     path: specs/measure-capabilities.openapi.yaml
-    commit: 15bf5762bc42dfcff114576390b0cd41218a3d53
-    commit_date: '2026-09-27T12:57:02Z'
-    sha256: 6b618058e6f0c84bea1957cbaef939e97f08e5dad2bc054d1862774148399300
-    held_at_pin: true
+    commit: d44f78b50d6dad5a80e58dd6f8b01fde8acde6b7
+    commit_date: '2026-12-04T19:10:52Z'
+    sha256: 2522ab2cc7583079237c13510d965457b1584ab57c13e235ffc35bc65427f22b
   homeinventory.resolved.yaml:
     generated_by: resolve_inventory_measures.py.vendored
     generated_from:

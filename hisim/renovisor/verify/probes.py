@@ -6,38 +6,37 @@ request the probe is diffed against -- chosen so that the diff is exactly the pr
 
 The capability probes are all written as patches on one anchor, which is what the capability
 document needs. Measuring every one of them from the anchor would not isolate the change: an
-option probe of ``external_insulation`` also switches the measure on, a field probe of
-``house.ventilation.air_tightness`` also adds the ventilation block, and a SCOP probe also turns the
-gas boiler into a heat pump. So the base is chosen per kind (:meth:`ProbeBases.natural_base`):
+option probe of ``external_insulation`` also switches the measure on, a field probe of an option of
+the building's ``battery_system`` also adds the battery, and a SCOP probe also turns the gas boiler
+into a heat pump. So the base is chosen per kind (:meth:`ProbeBases.natural_base`):
 
 ========== =============================================================================
 kind       base
 ========== =============================================================================
 anchor     none: it is the root every other base descends from
-bare       the anchor; the change is the optional blocks, the roof shape and the U-values it removes
-block      the anchor; the change is the block it adds
+bare       the anchor; the change is the occurrences it nulls, the roof shape and the U-values it removes
+block      the anchor; the change is the occurrence it adds where the anchor states none
 measure    the anchor; the change is the measure switched on with its required options
 option     the probe ``measure:<id>``, the smallest package carrying the measure, so the
            change is the one option
-field      the anchor with the field's *prelude* (``ProbeSet.prelude``) -- the block it needs
-           present (``ProbeSet.FIELD_BLOCK``), the heat pump a SCOP needs
-           (``ProbeSet.FIELD_PRELUDE``), the layer an ``added_insulation`` leaf lives in, the
-           priced package entry a cost leaf lives in -- read from those tables rather than from
-           the probe; mostly another probe of the set (``block:<name>``,
-           ``field:heating.type_of_system=air_source_heat_pump``) or the anchor itself
+field      the anchor with the field's *prelude* (``ProbeSet.prelude``) -- the occurrence it needs
+           present (``ProbeSet.occurrence``), the heat pump a SCOP needs and the cavity wall a fill
+           needs (``ProbeSet.FIELD_PRELUDE``), the priced package entry a cost leaf lives in -- read
+           from those tables rather than from the probe; mostly another probe of the set
+           (``block:<key>``) or the anchor itself
 pair       the anchor; a pair is the spec's §7 combination, two changes on purpose
 ========== =============================================================================
 
-Where a probe sends the value its natural base already carries -- ``building_type=detached_sfh``
-on an anchor that is detached, the first value of an option that ``measure:<id>`` already sends --
+Where a probe sends the value its natural base already carries -- ``tabula_building_type=SFH``
+on an anchor that is a detached house, the first value of an option that ``measure:<id>`` already sends --
 the diff would be empty, and the probe is measured from its **sibling** instead: the first probe
 of the same kind and subject that sends a different value from the same natural base, and of those
 the first the request validation accepts, where one does. The change
-is then the probe's own path with the sibling's value on the left (``semi_detached_sfh ->
-detached_sfh``), which is still one change. A probe with no such sibling keeps its natural base,
+is then the probe's own path with the sibling's value on the left (``TH -> SFH``), which is
+still one change. A probe with no such sibling keeps its natural base,
 and its empty diff is reported as what it is. The ``material`` option is not such a probe any more:
 it sends a second real row of ``materials.yaml`` (``MaterialRows.alternative``) where its base
-carries the mockup's, so its change is the material object, conductivity and all.
+carries the mockup's, so its change is the material's ``asp_id``.
 
 Every base is a request, cached by hash like any other (:mod:`hisim.renovisor.verify.runner`), so
 a probe whose base is another probe costs that probe nothing, and a base is named after the probe
@@ -50,8 +49,8 @@ from functools import cached_property
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from hisim.renovisor.capabilities import Probe, ProbeKind, ProbeSet, SchemaLeaves
-from hisim.renovisor.contract import ContractFiles
-from hisim.renovisor.request import CatalogueTable, Request, RequestError, ValueType
+from hisim.renovisor.inventory import InventoryPaths
+from hisim.renovisor.request import Bounds, CatalogueTable, OptionSpec, Request, RequestError, ValueType
 from hisim.renovisor.verify.leaves import ABSENT, Change, RequestLeaves, diff, same_value
 
 
@@ -86,9 +85,9 @@ class VerificationProbe:
     def category(self) -> str:
         """Return what the matrix groups and filters the probe by.
 
-        A measure id for a measure or option probe, the top-level block for an inventory probe
-        (``house.building``, ``house.heating``), ``combination`` for a pair and ``anchor`` for the
-        two whole-request probes.
+        A measure id for a measure or option probe, the inventory block for an inventory probe
+        (``home_inventory.building_config``, ``home_inventory.already_performed_measures.heating_system``),
+        ``combination`` for a pair and ``anchor`` for the two whole-request probes.
         """
         kind = self.probe.kind
         subject = self.probe.subject or ""
@@ -97,7 +96,10 @@ class VerificationProbe:
         if subject.startswith(f"{RequestLeaves.MEASURES}[id="):
             return f"measure:{subject[len(RequestLeaves.MEASURES) + len('[id='):subject.index(']')]}"
         if kind in (ProbeKind.FIELD, ProbeKind.BLOCK):
-            return ".".join(subject.split(".")[:2 if subject.startswith(ProbeSet.HOUSE_PREFIX) else 1])
+            parts = subject.split(".")
+            if subject.startswith(f"{InventoryPaths.MEASURES}."):
+                return ".".join(parts[:3])
+            return ".".join(parts[:2 if subject.startswith(ProbeSet.INVENTORY_PREFIX) else 1])
         if kind is ProbeKind.PAIR:
             return "combination"
         return "anchor"
@@ -228,7 +230,7 @@ class ProbeBases:
             # that slipped a second change into its own patch would otherwise carry it into its
             # base, and stage 1 would not see it.
             prelude = ProbeSet.prelude(str(probe.subject))
-            parts = [*prelude.house]
+            parts = [f"{ProbeSet.INVENTORY_PREFIX}{path}" for path in prelude.inventory]
             parts.extend(RequestLeaves.measure_path(str(entry["id"])) for entry in prelude.measures or [])
             return prelude.document(anchor), (
                 f"the anchor with {', '.join(parts)} set first, which the field needs" if parts else "the anchor"
@@ -247,9 +249,8 @@ class ProbeBases:
 
         A sibling the request validation accepts is preferred to one it refuses, which would be a
         base that does not translate and leave stage 3 nothing to compare with
-        (``location.country=NL`` rather than ``=ES`` for ``location.country=IE``, since ES has no
-        TABULA typology). A refused sibling is taken only when every sibling is refused -- the
-        ``added_insulation`` probes, which the semantic checks refuse on purpose.
+        (``country_code=NL`` rather than ``=ES`` for ``country_code=IE``, since ES has no TABULA
+        typology). A refused sibling is taken only when every sibling is refused.
         """
         own_base = Request.hash_of(cls.natural_base(probe, anchor)[0])
         own = Request.hash_of(documents[probe.name])
@@ -292,9 +293,8 @@ class ProbeBases:
         if probe.kind is ProbeKind.OPTION:
             measure_id, option = subject.split(".", 1)
             return (f"{RequestLeaves.measure_path(measure_id)}.options.{option}",)
-        paths: List[str] = [f"{ProbeSet.HOUSE_PREFIX}{path}" for path in probe.house]
+        paths: List[str] = [f"{ProbeSet.INVENTORY_PREFIX}{path}" for path in probe.inventory]
         paths.extend(RequestLeaves.measure_path(str(entry["id"])) for entry in probe.measures or [])
-        paths.extend(f"location.{key}" for key in probe.location)
         paths.extend(f"applicant.{key}" for key in probe.applicant)
         return tuple(paths)
 
@@ -319,22 +319,22 @@ class MissingProbe:
 class Completeness:
     """Every settable leaf, enum value, range end, measure and option value has a probe (spec §3 rule 2).
 
-    Checked against the two contracts the request is written against, never against the probe
-    set's own tables: the vendored request JSON Schema for ``location``, ``house``, ``applicant``
-    and a measure's ``cost`` block, and the frozen catalogue table (which T-CAT keeps equal to
-    ``measures.yaml``) for the measures and their options.
+    Checked against what the request is written against, never against the probe set's own
+    tables: the resolved inventory document for ``home_inventory`` (with every
+    ``already_performed_measures`` key and each option of its occurrence, from the frozen catalogue
+    table), the wrapper schema for ``applicant`` and a measure's ``cost`` block, and the frozen
+    catalogue table (which T-CAT keeps equal to ``measures.yaml``) for the measures and their options.
 
     A leaf counts as probed at a value when some probe's stage-1 diff changes it *to* that value;
     a probe that merely carries it does not count. What each leaf needs:
 
     * an enumeration -- every value; a boolean -- both;
-    * a number -- the schema's inclusive ``minimum`` and ``maximum`` where it declares them, and in
-      any case two different values, which is what "both ends" is for an end the schema leaves
-      open or bounds exclusively;
-    * a string -- any value;
+    * a number -- the inclusive ends of HiSim's bound (:class:`hisim.renovisor.request.Bounds`)
+      where it declares them, and in any case two different values, which is what "both ends" is
+      for an end left open or bounded exclusively;
+    * a string, a list or an occurrence key -- any value;
     * a measure -- on; a catalogue option -- every listed value, both booleans, two numeric values,
-      and for a ``material`` any change of the material at all; an option whose value is a list of
-      records nothing, since the request schema admits no list as an option value yet.
+      a list of records, and for a ``material`` any change of the material at all.
     """
 
     #: How the cost block of any measure is spelled, since it is the same leaf on every measure.
@@ -357,7 +357,7 @@ class Completeness:
                     continue
                 seen.setdefault(cls._generic(change.path), []).append(change.after)
         gaps: List[MissingProbe] = []
-        for path, leaf in SchemaLeaves.settable(ContractFiles.request_schema()):
+        for path, leaf in SchemaLeaves.settable():
             gaps.extend(cls._leaf_gaps(path, leaf, seen))
         gaps.extend(cls._catalogue_gaps(probes, seen))
         return tuple(gaps)
@@ -372,33 +372,38 @@ class Completeness:
 
     @classmethod
     def _leaf_gaps(cls, path: str, leaf: Mapping[str, Any], seen: Mapping[str, List[Any]]) -> List[MissingProbe]:
-        """Return what one schema leaf lacks."""
-        values = seen.get(path, [])
-        if "const" in leaf:
-            return []
-        if "enum" in leaf:
+        """Return what one settable leaf lacks."""
+        values = seen.get(path, []) + [
+            value for key, changed in seen.items() if key != path and RequestLeaves.is_under(key, path) for value in changed
+        ]
+        option = leaf.get("x-option")
+        if isinstance(option, OptionSpec):
+            enumerated: Tuple[Any, ...] = tuple(option.values or ()) or ((True, False) if option.value_type is ValueType.BOOLEAN else ())
+            numeric = option.value_type in (ValueType.INTEGER, ValueType.NUMBER) and not option.values
+            item = InventoryPaths.measure_item(path)
+            bound = Bounds.of_item(str(item), stage_zero=True) if numeric else None
+        else:
+            enumerated = tuple(value for value in leaf.get("enum", ()) if value is not None)
+            types = SchemaLeaves.types(leaf)
+            if "boolean" in types:
+                enumerated = (True, False)
+            numeric = bool(types & {"number", "integer"}) and not enumerated
+            bound = Bounds.of_path(path) if numeric else None
+        if enumerated:
             return [
-                MissingProbe(path, repr(value))
-                for value in leaf["enum"]
-                if not any(same_value(seen, value) for seen in values)
+                MissingProbe(path, repr(value)) for value in enumerated if not any(same_value(seen, value) for seen in values)
             ]
-        types = leaf.get("type")
-        types = set(types) if isinstance(types, list) else {types}
-        if "boolean" in types:
-            return [
-                MissingProbe(path, repr(value))
-                for value in (True, False)
-                if not any(same_value(seen, value) for seen in values)
-            ]
-        if types & {"number", "integer"}:
+        if numeric:
+            ends = {} if bound is None else {
+                keyword: end for keyword, end in bound.published().items() if keyword in ("minimum", "maximum")
+            }
             gaps = [
-                MissingProbe(path, f"its {keyword} {leaf[keyword]!r}")
-                for keyword in ("minimum", "maximum")
-                if keyword in leaf and not any(same_value(seen, leaf[keyword]) for seen in values)
+                MissingProbe(path, f"its {keyword} {end!r}")
+                for keyword, end in ends.items()
+                if not any(same_value(seen, end) for seen in values)
             ]
-            distinct = {float(value) for value in values if isinstance(value, (int, float))}
-            open_end = "minimum" not in leaf or "maximum" not in leaf
-            if open_end and len(distinct) < 2:
+            distinct = {float(value) for value in values if isinstance(value, (int, float)) and not isinstance(value, bool)}
+            if len(ends) < 2 and len(distinct) < 2:
                 gaps.append(MissingProbe(path, "a value at each end" if not distinct else "a value at its other end"))
             return gaps
         return [] if values else [MissingProbe(path, "any value")]
@@ -421,11 +426,9 @@ class Completeness:
             for option in CatalogueTable.options_of(measure_id):
                 path = f"{prefix}.options.{option.name}"
                 values = seen.get(path, [])
-                if option.value_type is ValueType.ARRAY:
-                    continue  # no request can carry a list of records yet (ProbeSet.ARRAY_NOTE)
-                if option.value_type is ValueType.MATERIAL:
+                if option.value_type in (ValueType.ARRAY, ValueType.MATERIAL):
                     if not any(RequestLeaves.is_under(key, path) for key in seen):
-                        gaps.append(MissingProbe(path, "any other material"))
+                        gaps.append(MissingProbe(path, "any other value"))
                 elif option.values or option.value_type is ValueType.BOOLEAN:
                     wanted = option.values or (True, False)
                     gaps.extend(

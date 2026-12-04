@@ -48,7 +48,7 @@ HEAT_PUMP = "MoreAdvancedHeatPumpHPLib"
 
 #: The package entries the tests combine, the capability probe set's smallest ones.
 HEAT_PUMP_MEASURE = {"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}}
-NEW_RADIATORS = {"id": "heating_installation", "options": {"type_of_system": "conventional_radiator"}}
+NEW_RADIATORS = {"id": "heat_distribution_system", "options": {"type_of_system": "conventional_radiator"}}
 
 
 def translate(document: Mapping[str, Any]) -> TranslatedSystem:
@@ -419,7 +419,7 @@ class TestTheTranslatorRatesTheEmitters:
             [HEAT_PUMP_MEASURE],
             [HEAT_PUMP_MEASURE, {"id": "external_insulation"}],
             [HEAT_PUMP_MEASURE, {"id": "external_insulation"}, NEW_RADIATORS],
-            [HEAT_PUMP_MEASURE, {"id": "heating_installation", "options": {"type_of_system": "surface_heating"}}],
+            [HEAT_PUMP_MEASURE, {"id": "heat_distribution_system", "options": {"type_of_system": "surface_heating"}}],
         ],
         ids=["unrenovated", "kept emitters", "new emitters", "new floor heating"],
     )

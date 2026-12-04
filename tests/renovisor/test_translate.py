@@ -392,22 +392,21 @@ class TestTheSwitchesOfDecisionDD:
         assert config[Targets.BATTERY_INVERTER] == 4000
         assert system.report.line("house.battery.power_in_watt") is None
 
-    def test_a_pv_measures_stated_power_wins_and_its_share_is_recorded(self) -> None:
-        """The watts size the array; the share is written beside them and says it does not size it."""
-        document = baseline(pv_system=None)
-        document["measures"] = [{"id": "photovoltaic_system", "options": {
-            "size_in_percent_of_roof_area": 60, "power_in_watt": 5500, "azimuth_in_degree": 170, "tilt_in_degree": 35}}]
+    def test_a_pv_measure_sizes_the_array_by_its_roof_share_and_keeps_the_orientation(self) -> None:
+        """Contract 12da9bb moved the array's power and orientation into ``arrays``, which no request can carry yet.
+
+        The measure's roof share sizes the array, as it did when no power was stated, and the
+        house's azimuth and tilt stay.
+        """
+        document = baseline(pv_system={"power_in_watt": 3000, "azimuth": 170, "tilt": 35})
+        document["measures"] = [{"id": "photovoltaic_system", "options": {"size_in_percent_of_roof_area": 60}}]
         system = translate(document)
 
         config = config_of(system, Targets.PV)
-        assert config[Targets.POWER_IN_WATT] == 5500
         assert config[Targets.SHARE_OF_ROOF] == pytest.approx(0.6)
         assert (config[Targets.AZIMUTH], config[Targets.TILT]) == (170, 35)
-        share = system.report.line("house.pv_system.size_in_percent_of_roof_area")
-        assert share is not None and "power_in_watt sizes the array" in (share.note or "")
-        for name in ("azimuth", "tilt"):
-            line = system.report.line(f"house.pv_system.{name}")
-            assert line is not None and line.status is ReportStatus.USED
+        share = system.report.to_json()["measures"][0]["options"][0]
+        assert (share["name"], share["status"]) == ("size_in_percent_of_roof_area", ReportStatus.USED.value)
 
 
 @pytest.mark.base
@@ -491,19 +490,6 @@ class TestTheHouseFieldsOfTheSharedSchemaAt882a8c1:
         line = system.report.line("house.pv_system.shading_losses_in_percent")
         assert line is not None and line.status is ReportStatus.NOT_IMPLEMENTED_YET
         assert "unshaded" in (line.note or "")
-
-    def test_a_measures_shading_loss_is_reported_once_on_its_option_line(self) -> None:
-        """The measure copies the loss into pv_system (§4.2); only its option line reports it, not a house path."""
-        document = baseline(pv_system=None)
-        document["measures"] = [{"id": "photovoltaic_system", "options": {
-            "size_in_percent_of_roof_area": 60, "shading_losses_in_percent": 5}}]
-        system = translate(document)
-
-        assert system.report.line("house.pv_system.shading_losses_in_percent") is None
-        entries = system.report.to_json()["measures"]
-        assert len(entries) == 1
-        shading = [option for option in entries[0]["options"] if option["name"] == "shading_losses_in_percent"]
-        assert len(shading) == 1 and shading[0]["status"] == ReportStatus.NOT_IMPLEMENTED_YET.value
 
     def test_the_air_conditioners_installation_year_is_accounted_for_with_the_block(self) -> None:
         """The whole block is not_implemented_yet; the new leaf gets the block's sentence, not a translator error."""

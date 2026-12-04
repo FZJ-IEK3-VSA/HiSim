@@ -192,8 +192,8 @@ class EnvelopeAssets:
 
     #: The two measures that replace a whole unit rather than adding a layer -> its element.
     UNIT_REPLACEMENTS: ClassVar[Dict[str, ThermalElement]] = {
-        "window_replacement": ThermalElement.WINDOW,
-        "door_replacement": ThermalElement.DOOR,
+        "windows": ThermalElement.WINDOW,
+        "external_doors": ThermalElement.DOOR,
     }
 
     #: The cost subject an existing element the package keeps is filed under (hisim-ryw1): the
@@ -340,7 +340,7 @@ class TwinEquipment:
     extractor so the register and the engine can never describe one vessel two ways.
 
     Owner decisions of 2026-09-26: ``heating_system`` replaces the buffer like-for-like as part of
-    the new heating and keeps the cylinder, the emitters and the meters; ``heating_installation``
+    the new heating and keeps the cylinder, the emitters and the meters; ``heat_distribution_system``
     replaces the emitters and ``hot_water_system`` the cylinder, each the same way. The buffer,
     the cylinder and the emitters take ``house.heating.installation_year`` and the controller
     ``house.battery.installation_year`` (it goes with the battery it runs) when the request states
@@ -391,7 +391,7 @@ class TwinEquipment:
     ALL: ClassVar[Tuple["TwinEquipment.Equipment", ...]] = (
         Equipment(component_class="SimpleHotWaterStorage", measure_id="heating_system", dated_by="heating"),
         Equipment(component_class="SimpleDHWStorage", measure_id="hot_water_system", dated_by="heating"),
-        Equipment(component_class="HeatDistribution", measure_id="heating_installation", dated_by="heating"),
+        Equipment(component_class="HeatDistribution", measure_id="heat_distribution_system", dated_by="heating"),
         Equipment(component_class="ElectricityMeter", measure_id=None, dated_by=None),
         Equipment(component_class="GasMeter", measure_id=None, dated_by=None),
         Equipment(
@@ -511,8 +511,8 @@ class MeasureSubjects:
 
     #: Measures that cost nothing to carry out -> the note their row carries.
     COSTLESS: ClassVar[Dict[str, str]] = {
-        "change_room_temperature": (
-            "a setting, not a purchase: changing the room set point costs nothing to carry out, and "
+        "temperature_setpoints": (
+            "a setting, not a purchase: changing the heating setpoint costs nothing to carry out, and "
             "its effect is in the energy bill"
         ),
     }
@@ -677,7 +677,7 @@ class MainSubjects:
       measure HiSim holds no price for (:attr:`MeasureSubjects.UNPRICED`) -- has that subject;
     * every other priced measure names the **asset classes** its main subject is priced as: the
       generator for ``heating_system`` (not the buffer it installs with it), the array, the
-      battery, the collector, the emitters for ``heating_installation``, the cylinder for
+      battery, the collector, the emitters for ``heat_distribution_system``, the cylinder for
       ``hot_water_system``.
 
     A measure that costs nothing (:attr:`MeasureSubjects.COSTLESS`) has no main subject and takes
@@ -700,7 +700,7 @@ class MainSubjects:
     #: Measure -> the asset classes its main subject is priced as.
     BY_ASSET_CLASS: ClassVar[Dict[str, FrozenSet[ComponentType]]] = {
         "heating_system": frozenset(asset_class for asset_class, _carrier in GeneratorAssets.BY_GENERATOR.values()),
-        "heating_installation": frozenset(
+        "heat_distribution_system": frozenset(
             {
                 ComponentType.HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING,
                 ComponentType.HEAT_DISTRIBUTION_SYSTEM_RADIATOR,
@@ -1618,7 +1618,7 @@ class EconomicContextBuilder:
         its successor, and the anyway credit compares like with like.
 
         An entry is replaced when its row's measure is in the package, by the class the plan twin
-        installs in its place (the new emitters of ``heating_installation`` may be of another
+        installs in its place (the new emitters of ``heat_distribution_system`` may be of another
         class than the old ones). Everything else is kept, and a kept entry is what keeps the
         reference from buying it.
 
@@ -1954,7 +1954,7 @@ class EconomicContextBuilder:
         row supplied it. A measure without a price stays unpriced whatever its area.
 
         **A measure on an element the house does not have is refused**, priced or not (owner
-        decision of 2026-10-18, hisim-nrg3). Example: a ``window_replacement`` on a TABULA row
+        decision of 2026-10-18, hisim-nrg3). Example: a ``windows`` measure on a TABULA row
         without windows, with no window area in the request, fails the translation with
         :attr:`ELEMENT_AREA_MESSAGE`. Such a measure used to be booked over a surrogate 1 m² when
         it carried no price; that square metre of an element the house lacks was made up, and
@@ -1964,7 +1964,7 @@ class EconomicContextBuilder:
         Its carbon is treated like its money and like a kept element's renewal
         (:meth:`_kept_element_facts`): unknown, booked as exactly zero, and named in
         :attr:`UNPRICED_NOTE` -- never the cost database's per-m² estimate for the class. Example:
-        a ``door_replacement`` without a cost block on 2.7 m² of door books 0 kg, where the
+        an ``external_doors`` measure without a cost block on 2.7 m² of door books 0 kg, where the
         database's 43.0 kg/m² would have booked 116.1 kg; the same door with a cost block books
         the 116.1 kg. A priced measure sets no carbon override, so the engine takes the
         database's figure over the area.

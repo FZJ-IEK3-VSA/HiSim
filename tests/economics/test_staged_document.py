@@ -801,7 +801,7 @@ class TestLifeAndAge:
 class TestEveryMeasureHasARow:
     """A measure a stage carries out is on ``by_subject`` even when nothing is bought for it (#58)."""
 
-    COSTLESS = "change_room_temperature"
+    COSTLESS = "temperature_setpoints"
     UNPRICED = "hot_water_tank_and_pipe_insulation"
     COSTLESS_NOTE = "a setting, not a purchase"
     UNPRICED_NOTE = "HiSim holds no price for it"

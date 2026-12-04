@@ -123,8 +123,8 @@ def layers_of(*additions: AddedLayer) -> EnvelopeLayers:
 
 
 def a_material() -> Material:
-    """Return the mockup's own material, which is what a request carries under rule 5."""
-    return Material.from_dict(ProbeSet.material())
+    """Return the mockup's own material, built from its materials.yaml row as the request validation builds it."""
+    return Material.of(ProbeSet.material())
 
 
 def build(document: Any, period: Period, layers: EnvelopeLayers, co2: Any = None) -> Any:
@@ -264,7 +264,7 @@ def test_embodied_carbon_is_the_request_materials_footprint_times_the_element_ar
 
 
 def test_embodied_carbon_is_absent_when_the_request_states_no_footprint() -> None:
-    """A material the frontend sent without a CO2 column makes the figure absent, not zero."""
+    """A material whose row states no CO2 footprint makes the figure absent, not zero."""
     layers = layers_of(
         AddedLayer(
             element=ThermalElement.FACADE,

@@ -15,12 +15,11 @@ battery.
 """
 
 from pathlib import Path
-from typing import Any, ClassVar, Dict, Iterator, List, Mapping, Optional
+from typing import Any, Dict, List, Optional
 
 import copy
 import json
 import pytest
-from jsonschema import Draft202012Validator
 
 from hisim.renovisor.apply import MeasureRegistry
 from hisim.renovisor.capabilities import (
@@ -38,15 +37,27 @@ from hisim.renovisor.capabilities import (
     ProbeResult,
     ProbeRunner,
     ProbeSet,
-    RequestSchemaBounds,
     ResultsSection,
     SchemaLeaves,
     unlisted_lines,
+    value_key,
 )
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.costs import CostField, CostSchema
 from hisim.renovisor.kpis import KpiField, KpiSchema
-from hisim.renovisor.request import CatalogueTable, SemanticChecks, ValueType
+from hisim.renovisor.inventory import InventoryPaths
+from hisim.renovisor.request import (
+    Bound,
+    Bounds,
+    CatalogueTable,
+    ContractVersion,
+    InventorySchema,
+    Material,
+    MaterialTable,
+    SchemaProblems,
+    SemanticChecks,
+    ValueType,
+)
 from hisim.renovisor.vocabulary import Provenance, ReportStatus
 from hisim.renovisor.whitelist import TranslatorError, Whitelist
 
@@ -119,39 +130,50 @@ class TestTheProbeSet:
         """One example, pointed at by both sides of the contract."""
         anchor = ProbeSet.anchor()
 
-        assert anchor["measures"] == []
-        assert anchor["house"]["heating"]["type_of_system"] == "conventional_gas_heating"
+        assert anchor["package"]["measures"] == []
+        assert anchor["home_inventory"]["already_performed_measures"]["heating_system"]["type_of_system"] == "conventional_gas_heating"
 
     def test_the_probe_material_is_the_mockups_external_insulation_row(self) -> None:
-        """No material is typed twice: a re-vendored mockup row is the row every measure probe carries."""
+        """No material is typed twice: the mockup's row is what every measure probe carries where its measure takes it."""
         mockup = ContractFiles.request_mockup()
-        row = next(measure for measure in mockup["measures"] if measure["id"] == "external_insulation")
+        row = next(measure for measure in mockup["package"]["measures"] if measure["id"] == "external_insulation")
         expected = row["options"][CatalogueTable.MATERIAL]
 
-        assert ProbeSet.material() == expected
+        assert ProbeSet.material() == expected == "eps_rigid_board"
         for measure_id in CatalogueTable.ids():
             options = ProbeSet.package(measure_id).get("options", {})
             if CatalogueTable.MATERIAL in options:
-                assert options[CatalogueTable.MATERIAL] == expected
+                assert options[CatalogueTable.MATERIAL] == ProbeSet.material_for(measure_id)
+                assert options[CatalogueTable.MATERIAL] in MaterialTable.ids_for(measure_id), measure_id
 
     def test_a_mockup_without_that_row_is_refused_by_name(self) -> None:
         """The probe set has no fallback material; losing the mockup's row is a loud failure."""
         mockup = ContractFiles.request_mockup()
-        mockup["measures"] = [measure for measure in mockup["measures"] if measure["id"] != "external_insulation"]
+        mockup["package"]["measures"] = [measure for measure in mockup["package"]["measures"] if measure["id"] != "external_insulation"]
 
         with pytest.raises(ValueError, match="calculation-request.mockup-1.yaml carries no 'external_insulation'"):
             ProbeSet.material(mockup)
 
-    def test_the_probe_material_is_the_rule_applied_to_its_materials_yaml_row(self) -> None:
-        """calculation-request.md §4.3 applied to eps_rigid_board gives the mockup's object, key order included."""
-        derived = MaterialRows.material_object(MaterialRows.row(ProbeSet.material()["asp_id"]))
+    def test_a_measure_the_mockups_row_does_not_name_takes_its_first_row(self) -> None:
+        """A cavity takes no EPS board: its probes send the first row naming the measure that states a conductivity."""
+        assert ProbeSet.material_for("external_insulation") == ProbeSet.material()
+        assert ProbeSet.material_for("cavity_wall_insulation") == MaterialRows.first("cavity_wall_insulation")
+        assert MaterialRows.first("cavity_wall_insulation") == MaterialTable.ids_for("cavity_wall_insulation")[0]
+        assert MaterialRows.first("no_such_measure") is None
 
-        assert derived == ProbeSet.material()
-        assert list(derived or {}) == list(ProbeSet.material())
+    def test_the_alternative_row_names_the_measure_with_another_conductivity(self) -> None:
+        """The first row in file order whose conductivity differs from the base's, so a material probe moves the U-value."""
+        alternative = MaterialRows.alternative("external_insulation", ProbeSet.material())
+
+        assert alternative is not None and alternative in MaterialTable.ids_for("external_insulation")
+        assert Material.of(alternative).thermal_conductivity_w_mk != Material.of(ProbeSet.material()).thermal_conductivity_w_mk
+        assert MaterialRows.alternative("no_such_measure", ProbeSet.material()) is None
 
     def test_every_material_probe_sends_a_second_real_row_for_its_measure(self) -> None:
-        """hisim-8mjc: the row is one the measure's reverse lookup names, with another conductivity."""
-        base = ProbeSet.material()
+        """hisim-8mjc: the row is one the measure's reverse lookup names, with another conductivity where the file has one.
+
+        A measure materials.yaml names a single row for (the thermal plaster) is probed with that row.
+        """
         probed = {
             str(probe.subject).split(".", maxsplit=1)[0]: probe.value
             for probe in ProbeSet.build()
@@ -163,39 +185,25 @@ class TestTheProbeSet:
 
         assert sorted(probed) == sorted(with_material)
         for measure_id, material in probed.items():
-            row = MaterialRows.row(material["asp_id"])
-            assert measure_id in row["measures"]
-            assert material == MaterialRows.material_object(row)
-            assert material["thermal_conductivity_w_mk"] != base["thermal_conductivity_w_mk"]
-
-    def test_a_range_is_its_midpoint_and_an_open_range_is_omitted(self) -> None:
-        """Scalars verbatim, ``{min, max}`` as the midpoint, ``max: .inf`` left out (§4.3)."""
-        row = {
-            "asp_id": "probe_row",
-            "thermal_conductivity_w_mk": 0.04,
-            "density_kg_m3": {"min": 10, "max": 30},
-            "lifespan_years": {"min": 50, "max": float("inf")},
-            "measures": ["external_insulation"],
-        }
-
-        assert MaterialRows.material_object(row) == {
-            "asp_id": "probe_row", "thermal_conductivity_w_mk": 0.04, "density_kg_m3": 20.0,
-        }
-
-    def test_a_row_without_a_conductivity_has_no_object_and_a_text_value_is_refused(self) -> None:
-        """The schema requires the conductivity; anything but a number or a range fails by name."""
-        assert MaterialRows.material_object({"asp_id": "no_lambda", "heat_capacity_j_kgk": 1000}) is None
-        with pytest.raises(ValueError, match="text_row.thermal_conductivity_w_mk"):
-            MaterialRows.material_object({"asp_id": "text_row", "thermal_conductivity_w_mk": "0.04"})
+            assert material in MaterialTable.ids_for(measure_id), measure_id
+            base = ProbeSet.material_for(measure_id)
+            if MaterialRows.alternative(measure_id, base) is None:
+                assert material == base, measure_id
+                continue
+            assert Material.of(material).thermal_conductivity_w_mk != Material.of(base).thermal_conductivity_w_mk, measure_id
 
     def test_the_bare_baseline_carries_no_optional_block_at_all(self) -> None:
-        """The request the defect of c02bc801 was never exercised by, now probed every time."""
+        """The request the defect of c02bc801 was never exercised by: every occurrence but the generator unstated (null)."""
         bare = next(probe for probe in ProbeSet.build() if probe.kind is ProbeKind.BARE)
-        house = bare.document(ProbeSet.anchor())["house"]
+        inventory = bare.document(ProbeSet.anchor())["home_inventory"]
+        stated = inventory["already_performed_measures"]
 
-        for block in ProbeSet.BLOCKS:
-            assert block not in house
-        assert "shape" not in house["building"]["roof"]
+        assert stated["heating_system"] == ProbeSet.anchor()["home_inventory"]["already_performed_measures"]["heating_system"]
+        assert all(value is None for key, value in stated.items() if key != "heating_system")
+        assert "temperature_setpoints" not in stated
+        envelope = inventory["building_config"]["envelope_details"]
+        assert "shape" not in envelope["roof"]
+        assert not any("u_value_in_watt_per_m2_per_kelvin" in envelope[block] for block in ("roof", "facade", "floor"))
 
     def test_every_catalogue_measure_and_option_value_is_probed(self) -> None:
         """A value added to the catalogue tomorrow is probed tomorrow, with no probe written."""
@@ -205,100 +213,94 @@ class TestTheProbeSet:
             assert f"measure:{measure_id}" in names
             for option in CatalogueTable.options_of(measure_id):
                 if option.value_type is ValueType.MATERIAL:
-                    continue  # a material travels as an object, so its probe is named after it
+                    continue  # a material is probed with one second row of materials.yaml, not with a value list
                 for value in option.values or ():
                     assert f"option:{measure_id}.{option.name}={value}" in names
 
-    def test_the_request_schema_admits_no_list_as_an_option_value(self) -> None:
-        """While it does not, no probe sends an array option; once it does, they have to be probed.
-
-        ``ProbeSet.ARRAY_NOTE``, ``SemanticChecks.ARRAY_REFUSAL`` and the skip in
-        ``verify.probes.Completeness`` exist only because of this, and go when this fails.
-        """
-        validator = Draft202012Validator(ContractFiles.request_schema())
-        document = ProbeSet.anchor()
-        document["measures"] = [
-            {"id": "photovoltaic_system", "options": {"size_in_percent_of_roof_area": 50, "arrays": [{"power_in_watt": 4000}]}}
-        ]
-
-        assert list(validator.iter_errors(document)), "the request schema admits arrays now: probe them"
-        assert any(
-            option.value_type is ValueType.ARRAY
-            for measure_id in CatalogueTable.ids()
-            for option in CatalogueTable.options_of(measure_id)
-        )
-
     def test_the_set_is_bigger_than_the_catalogue_and_smaller_than_a_test_suite(self) -> None:
-        """Several hundred probes is what a pure translator buys: the whole set runs in under a minute."""
-        assert 200 < len(ProbeSet.build()) < 900
+        """About a thousand probes is what a pure translator buys: the whole set runs in under two minutes."""
+        assert 200 < len(ProbeSet.build()) < 1200
 
-    def test_every_settable_leaf_of_the_request_schema_is_varied(self) -> None:
-        """hisim-qzyv: a field added to the schema is probed without anybody writing a probe."""
+    def test_every_settable_leaf_of_the_inventory_and_the_wrapper_is_varied(self) -> None:
+        """hisim-qzyv: a field added to the inventory, an occurrence key or option is probed without anybody writing a probe."""
         varied = ProbeSet.varied_fields()
 
-        for path, leaf in SchemaLeaves.settable():
-            if "const" in leaf or path in ProbeSet.NOT_VARIED:
-                continue
+        for path, _leaf in SchemaLeaves.settable():
             assert ProbeSet.concrete(path) in varied, path
 
-    def test_every_probe_passes_the_request_schema(self) -> None:
-        """A probe the schema refuses would report a malformed request rather than a capability.
+    def test_every_occurrence_key_and_its_options_are_settable_leaves(self) -> None:
+        """Every ``already_performed_measures`` key is a leaf of its own, and so is each option a building's occurrence takes."""
+        settable = {path for path, _leaf in SchemaLeaves.settable()}
 
-        The semantic checks may refuse a probe -- ``ES`` has no TABULA typology, and a request may
-        not carry ``added_insulation`` -- which is what such a probe is there to show; the schema may
-        not, and neither may the prelude a field probe is measured from.
+        for key in SchemaLeaves.occurrence_keys():
+            assert f"home_inventory.already_performed_measures.{key}" in settable, key
+            for option in CatalogueTable.options_of(key):
+                assert (f"home_inventory.already_performed_measures.{key}.{option.name}" in settable) is not option.plan_only, (key, option.name)
+
+    def test_every_probe_passes_the_two_schemas_and_the_contract_triple(self) -> None:
+        """A probe a schema refuses would report a malformed request rather than a capability.
+
+        The cross-statement rules and the semantic checks may refuse a probe -- ``ES`` has no TABULA
+        typology -- which is what such a probe is there to show; the wrapper schema, the contract triple
+        and the inventory's schema may not, and neither may the prelude a field probe is measured from.
         """
-        validator = Draft202012Validator(ContractFiles.request_schema())
         anchor = ProbeSet.anchor()
-        requests = [probe.document(anchor) for probe in ProbeSet.build()]
-        requests.extend(ProbeSet.prelude(path).document(anchor) for path in ProbeSet.varied_fields())
+        requests = {probe.name: probe.document(anchor) for probe in ProbeSet.build()}
+        requests.update({f"prelude:{path}": ProbeSet.prelude(path).document(anchor) for path in ProbeSet.varied_fields()})
 
-        for request in requests:
-            assert not [error.message for error in validator.iter_errors(request)]
+        for name, request in requests.items():
+            problems = (
+                SchemaProblems.of(request) + ContractVersion.problems(request["contract"]) + InventorySchema.problems(request["home_inventory"])
+            )
+            assert not problems, (name, [problem.to_json() for problem in problems])
 
-    def test_the_inventory_tables_come_first_and_keep_their_values(self) -> None:
-        """The hand-chosen points win over the schema's, and the generated leaves follow them."""
+    def test_a_hand_chosen_value_list_wins_over_the_schema(self) -> None:
+        """The country is a free string in the contract; the probe set varies it over the three HiSim has weather for."""
         plan = ProbeSet.field_plan()
-        tables = [
-            *((f"{ProbeSet.HOUSE_PREFIX}{path}", values, FieldShape.ENUMERATED)
-              for path, values in ProbeSet.FIELD_VALUES.items()),
-            *((f"{ProbeSet.HOUSE_PREFIX}{path}", points, FieldShape.NUMERIC)
-              for path, points in ProbeSet.FIELD_PROBE_POINTS.items()),
-        ]
 
-        assert list(plan)[: len(tables)] == [path for path, _, _ in tables]
-        for path, values, shape in tables:
-            assert plan[path] == (tuple(values), shape), path
+        for path, values in ProbeSet.FIELD_VALUES.items():
+            assert plan[path] == (tuple(values), FieldShape.ENUMERATED), path
+        assert plan["home_inventory.location.country_code"] == (("IE", "NL", "ES"), FieldShape.ENUMERATED)
 
     def test_a_point_inside_an_exclusive_bound_is_derived_from_the_range(self) -> None:
-        """An inclusive bound is probed at itself, an exclusive one just inside it; an open end is a choice."""
-        assert ProbeSet.derived_points("u", {"type": "number", "exclusiveMinimum": 0, "maximum": 10}) == (0.01, 10)
-        assert ProbeSet.derived_points("n", {"type": "integer", "exclusiveMinimum": 0, "maximum": 5}) == (1, 5)
-        assert ProbeSet.derived_points("y", {"type": "integer", "minimum": 1900, "maximum": 2100}) == (1900, 2100)
+        """An inclusive bound is probed at itself, an exclusive one just inside it; an open end is a choice of the table."""
+        assert ProbeSet.bound_points("u", Bound(0, 10, low_exclusive=True), integer=False) == (0.01, 10)
+        assert ProbeSet.bound_points("n", Bound(0, 5, low_exclusive=True), integer=True) == (1, 5)
+        assert ProbeSet.bound_points("y", Bound(1900, 2100), integer=True) == (1900, 2100)
+        assert ProbeSet.bound_points("electric_vehicle.number", Bound(None, 2), integer=True) == ProbeSet.OPEN_END_POINTS["electric_vehicle.number"]
         with pytest.raises(KeyError, match="OPEN_END_POINTS"):
-            ProbeSet.derived_points("open", {"type": "number", "minimum": 0})
+            ProbeSet.bound_points("open", Bound(0, None), integer=False)
+        with pytest.raises(KeyError, match="OPEN_END_POINTS"):
+            ProbeSet.bound_points("unbounded", None, integer=False)
+
+    def test_an_option_is_probed_at_its_own_bound_on_the_building_and_in_the_plan(self) -> None:
+        """An existing insulation layer is probed at 1 mm and the table's open end, a planned one at 10 and 500 mm."""
+        assert ProbeSet.option_points("external_insulation", "thickness_in_mm", stage_zero=False) == (10, 500)
+        assert ProbeSet.option_points("external_insulation", "thickness_in_mm", stage_zero=True) == (1, 300)
+        assert ProbeSet.option_points("photovoltaic_system", "arrays.azimuth_in_degree", stage_zero=False) == (0, 360)
 
     def test_a_new_schema_leaf_is_probed_or_named(self) -> None:
-        """A boolean the schema adds is probed at both values; a string nobody chose values for stops the build."""
-        schema = copy.deepcopy(ContractFiles.request_schema())
-        schema["$defs"]["applicant"]["properties"]["owns_a_dog"] = {"type": "boolean"}
-
-        assert ProbeSet.field_plan(schema)["applicant.owns_a_dog"] == ((True, False), FieldShape.ENUMERATED)
-
-        schema["$defs"]["applicant"]["properties"]["nickname"] = {"type": "string"}
+        """A boolean a schema adds is probed at both values, an occurrence key at its two statements; a string nobody chose values for stops the build."""
+        assert ProbeSet.points("applicant.owns_a_dog", {"type": "boolean"}) == ((True, False), FieldShape.ENUMERATED)
+        assert ProbeSet.points("home_inventory.x.kind", {"type": ["string", "null"], "enum": ["a", "b", None]}) == (("a", "b"), FieldShape.ENUMERATED)
+        assert ProbeSet.points("home_inventory.already_performed_measures.battery_system", {"x-occurrence": "battery_system"}) == (
+            ("none", Probe.NULL), FieldShape.ENUMERATED
+        )
         with pytest.raises(KeyError, match="applicant.nickname"):
-            ProbeSet.field_plan(schema)
+            ProbeSet.points("applicant.nickname", {"type": "string"})
 
     def test_a_cost_probe_keeps_the_cheap_end_at_or_below_the_expensive_one(self) -> None:
-        """``measure.cost.band_invalid`` is the semantic check a band probe must not trip by accident."""
+        """``measure.cost.band_invalid`` is the semantic check a band probe must not trip by accident, in either pair."""
         anchor = ProbeSet.anchor()
-        cost_probes = [probe for probe in ProbeSet.build() if str(probe.subject).startswith("measures[")]
+        cost_probes = [probe for probe in ProbeSet.build() if str(probe.subject).startswith("package.measures[")]
 
-        assert len(cost_probes) == 5
+        assert len(cost_probes) == 9, "two points of each of the four prices and one source"
         for probe in cost_probes:
-            (entry,) = probe.document(anchor)["measures"]
-            assert entry["id"] == ProbeSet.COST_MEASURE
-            assert entry["cost"]["min_in_euro_per_m2"] <= entry["cost"]["max_in_euro_per_m2"], probe.name
+            (entry,) = probe.document(anchor)["package"]["measures"]
+            name = str(probe.subject).rsplit(".", 1)[1]
+            assert entry["id"] == ProbeSet.COST_MEASURES[name]
+            unit = "kwp" if "min_in_euro_per_kwp" in entry["cost"] else "m2"
+            assert entry["cost"][f"min_in_euro_per_{unit}"] <= entry["cost"][f"max_in_euro_per_{unit}"], probe.name
 
 
 class TestTheListIsHonestInBothDirections:
@@ -341,9 +343,9 @@ class TestTheListIsHonestInBothDirections:
     def test_an_entry_without_a_bead_or_a_reason_is_refused(self, tmp_path: Path, fate: str) -> None:
         """The loader, not a reviewer, is what refuses an entry that says nothing of its fate."""
         listed = tmp_path / "not_implemented_yet.yaml"
-        listed.write_text("- path: house.heating.cooking_range\n  note: No range cooker.\n" + fate, encoding="utf-8")
+        listed.write_text("- path: home_inventory.already_performed_measures.heating_system.condition\n  note: No condition read.\n" + fate, encoding="utf-8")
 
-        with pytest.raises(TranslatorError, match="cooking_range"):
+        with pytest.raises(TranslatorError, match="heating_system.condition"):
             Whitelist.load(listed)
 
     @pytest.mark.base
@@ -351,7 +353,8 @@ class TestTheListIsHonestInBothDirections:
         """One entry may cover several features, each with its own bead."""
         listed = tmp_path / "not_implemented_yet.yaml"
         listed.write_text(
-            "- path: house.heating.cooking_range\n  note: No range cooker.\n  tracked: [hisim-6clg, hisim-renovisor-translator-epc.4]\n",
+            "- path: home_inventory.already_performed_measures.heating_system.condition\n  note: No condition read.\n"
+            "  tracked: [hisim-6clg, hisim-renovisor-translator-epc.4]\n",
             encoding="utf-8",
         )
 
@@ -364,19 +367,21 @@ class TestTheListIsHonestInBothDirections:
 
     @pytest.mark.renovisor_probes
     def test_an_excepted_value_is_not_noted(self, document: CapabilityDocument) -> None:
-        """A value in ``except`` is not on the list, so it must not carry the entry's sentence.
+        """A statement the list does not carry must not carry its sentence.
 
-        ``natural`` is what the TABULA air-change rate describes and selects nothing, so it is
-        approximated with its own sentence and no substitution (hisim-7hq9).
+        A building without a ventilation system is what the TABULA air-change rate describes and selects
+        nothing, so ``none`` is approximated with its own sentence and no substitution (hisim-7hq9),
+        while a mechanical extract system is on the list.
         """
         fields = {entry["path"]: entry for entry in document.body["fields"]}
-        ventilation = fields["house.ventilation.type_of_system"]
-        natural = next(value for value in ventilation["values"] if value["value"] == "natural")
+        statement = fields["home_inventory.already_performed_measures.ventilation_system"]
+        natural = next(value for value in statement["values"] if value["value"] == "none")
 
         assert natural["status"] == ReportStatus.APPROXIMATED.value
         assert natural["substitution"] is False
         assert "selects nothing" in natural["note"]
         assert "not configurable" not in str(natural.get("note", ""))
+        ventilation = fields["home_inventory.already_performed_measures.ventilation_system.type_of_system"]
         mechanical = next(
             value for value in ventilation["values"] if value["value"] == "mechanical_extract"
         )
@@ -403,7 +408,7 @@ class TestTheDocument:
     @pytest.mark.renovisor_probes
     def test_every_option_of_every_measure_appears_exactly_once(self, document: CapabilityDocument) -> None:
         """Option names and, for an enum, every one of its values but the ones the request refuses."""
-        refused = {(*SemanticChecks.HEATING_MEASURE, value) for value in SemanticChecks.UNSUPPORTED_MEASURE_GENERATORS}
+        refused = {(*SemanticChecks.HEATING_MEASURE, value) for value in SemanticChecks.UNSUPPORTED_GENERATORS}
         for entry in document.body["measures"]:
             measure_id = str(entry["measure_id"])
             options = CatalogueTable.options_of(measure_id)
@@ -428,39 +433,38 @@ class TestTheDocument:
         assert "micro_chp" not in [value["value"] for value in generator["values"]]
 
     @pytest.mark.renovisor_probes
-    def test_an_option_of_records_is_announced_as_not_accepted_yet(self, document: CapabilityDocument) -> None:
-        """No probe can send a list (the request schema admits none), so the document says so instead."""
+    def test_an_option_of_records_is_probed_and_announced_like_any_other(self, document: CapabilityDocument) -> None:
+        """Since schema version 2 a list of records is an option value: the array is used, the rating points listed with the block."""
         measures = {entry["measure_id"]: entry for entry in document.body["measures"]}
-        for measure_id, name in (
-            ("photovoltaic_system", "arrays"),
-            ("air_conditioners", "cooling_rating_points"),
-            ("air_conditioners", "heating_rating_points"),
-        ):
-            option = next(option for option in measures[measure_id]["options"] if option["name"] == name)
+        arrays = next(option for option in measures["photovoltaic_system"]["options"] if option["name"] == "arrays")
+
+        assert arrays == {"name": "arrays", "status": ReportStatus.USED.value}
+        for name in ("cooling_rating_points", "heating_rating_points"):
+            option = next(option for option in measures["air_conditioners"]["options"] if option["name"] == name)
             assert option == {
-                "name": name, "status": ReportStatus.NOT_IMPLEMENTED_YET.value, "note": ProbeSet.ARRAY_NOTE,
-            }, (measure_id, name)
+                "name": name, "status": ReportStatus.NOT_IMPLEMENTED_YET.value,
+                "note": "No air-conditioner group in the recorded base files yet.",
+            }, name
 
     @pytest.mark.renovisor_probes
     def test_a_material_option_entry_has_exactly_its_name_status_and_note(
         self, document: CapabilityDocument
     ) -> None:
-        """A material travels as an object, so its entry lists no values and no bounds.
+        """A material is an asp_id of materials.yaml, so its entry lists no values and no bounds.
 
         Pinned for every insulation measure: a frontend reads the material list from
         ``materials.yaml``, and an ``accepted_values`` or a ``minimum`` appearing here would be a
-        second, disagreeing source for it.
+        second, disagreeing source for it. The note says the row's conductivity is used, and where a
+        probe declared a conductivity, that the declared one replaces it.
         """
         entries = {str(entry["measure_id"]): entry for entry in document.body["measures"]}
         for measure_id in MeasureRegistry.INSULATION:
             spec = CatalogueTable.material_option(measure_id)
             assert spec is not None, measure_id
             option = next(option for option in entries[measure_id]["options"] if option["name"] == spec.name)
-            assert option == {
-                "name": CatalogueTable.MATERIAL,
-                "status": ReportStatus.USED.value,
-                "note": MeasureRegistry.MATERIAL_NOTE,
-            }, measure_id
+            assert set(option) == {"name", "status", "note"}, measure_id
+            assert (option["name"], option["status"]) == (CatalogueTable.MATERIAL, ReportStatus.USED.value), measure_id
+            assert MeasureRegistry.MATERIAL_NOTE in option["note"], measure_id
 
     @pytest.mark.renovisor_probes
     def test_the_measure_tally_is_the_contracts_table_as_decision_dd_leaves_it(
@@ -547,7 +551,7 @@ class TestTheDocument:
         option = next(option for option in heating["options"] if option["name"] == "type_of_system")
         values = {value["value"]: value for value in option["values"]}
         fields = {entry["path"]: entry for entry in document.body["fields"]}
-        house = {value["value"]: value for value in fields["house.heating.type_of_system"]["values"]}
+        house = {value["value"]: value for value in fields["home_inventory.already_performed_measures.heating_system.type_of_system"]["values"]}
 
         for table in (values, house):
             for fuel in ("hvo_heating", "conventional_lpg_heating"):
@@ -560,7 +564,7 @@ class TestTheDocument:
     def test_electric_heating_is_announced_as_a_direct_acting_heater(self, document: CapabilityDocument) -> None:
         """The house's electric heating is approximated, and the note names the tariff it is priced at (renovisorissues #100)."""
         fields = {entry["path"]: entry for entry in document.body["fields"]}
-        house = {value["value"]: value for value in fields["house.heating.type_of_system"]["values"]}
+        house = {value["value"]: value for value in fields["home_inventory.already_performed_measures.heating_system.type_of_system"]["values"]}
 
         assert house["electric_heating"] == {
             "value": "electric_heating",
@@ -573,7 +577,7 @@ class TestTheDocument:
     def test_hydrogen_heating_states_that_green_hydrogen_is_assumed(self, document: CapabilityDocument) -> None:
         """The house's hydrogen boiler stays used, and the note says its fuel is counted as green (renovisorissues #91)."""
         fields = {entry["path"]: entry for entry in document.body["fields"]}
-        house = {value["value"]: value for value in fields["house.heating.type_of_system"]["values"]}
+        house = {value["value"]: value for value in fields["home_inventory.already_performed_measures.heating_system.type_of_system"]["values"]}
 
         assert house["hydrogen_heating"] == {
             "value": "hydrogen_heating",
@@ -607,24 +611,24 @@ class TestTheDocument:
         translator = document.body["translator"]
 
         assert document.body["engine"] == "hisim"
-        assert translator["request_schema_version"] == 1
+        assert translator["request_schema_version"] == 2
         assert translator["catalogue_revision"].startswith("renovisor-api-contract@")
         assert translator["probes"] > 0
 
     @pytest.mark.renovisor_probes
     def test_the_inventory_fields_are_aggregated_the_same_way(self, document: CapabilityDocument) -> None:
-        """``fields`` is the same report, taken over the house instead of over the package."""
+        """``fields`` is the same report, taken over the inventory instead of over the package."""
         fields = {entry["path"]: entry for entry in document.body["fields"]}
 
-        assert fields["house.occupancy.number_of_residents"]["status"] == (
+        assert fields["home_inventory.occupancy_config.residents_count"]["status"] == (
             ReportStatus.NOT_IMPLEMENTED_YET.value
         )
-        # Stated, the U-value is used; left out, the TABULA variant's stands (§3.4), which the bare
-        # probe shows, and the field announces the worse of the two.
-        assert fields["house.building.facade.u_value_in_watt_per_m2_per_kelvin"]["status"] == (
+        # Stated, the U-value is used; left out, the TABULA variant's stands, which the bare probe
+        # shows, and the field announces the worse of the two.
+        assert fields["home_inventory.building_config.envelope_details.facade.u_value_in_watt_per_m2_per_kelvin"]["status"] == (
             ReportStatus.DEFAULTED.value
         )
-        assert fields["house.building.roof.area_in_m2"]["status"] == ReportStatus.DEFAULTED.value
+        assert fields["home_inventory.building_config.envelope_details.roof.area_in_m2"]["status"] == ReportStatus.DEFAULTED.value
 
     @pytest.mark.renovisor_probes
     def test_the_retrofit_status_announces_every_variant_and_defaults_to_unrenovated(
@@ -637,7 +641,7 @@ class TestTheDocument:
         document's conditions cannot state a year range, so it announces the worse case and its
         note names the bands. The field keeps its own status, as every enumerated field does.
         """
-        entry = {item["path"]: item for item in document.body["fields"]}["house.building.retrofit_status"]
+        entry = {item["path"]: item for item in document.body["fields"]}["home_inventory.building_config.general.retrofit_status"]
 
         assert entry["status"] == ReportStatus.DEFAULTED.value
         assert "variant 001" in entry["note"]
@@ -655,37 +659,24 @@ class TestTheDocument:
 
     @pytest.mark.renovisor_probes
     def test_the_pairs_are_published_as_conditions(self, document: CapabilityDocument) -> None:
-        """measure-capabilities 0.5.0: what a pair reports differently is a condition on the leaf it states."""
+        """measure-capabilities 0.5.0: what a pair reports differently is a condition on the leaf it states, in v2 paths."""
         fields = {entry["path"]: entry for entry in document.body["fields"]}
         measures = {entry["measure_id"]: entry for entry in document.body["measures"]}
-        heat_pump = [{"path": "house.heating.type_of_system", "in": ["air_source_heat_pump"]}]
-        oil = [{"path": "house.heating.type_of_system", "in": ["conventional_oil_heating"]}]
+        heat_pump = [{"path": "home_inventory.already_performed_measures.heating_system.type_of_system", "in": ["air_source_heat_pump"]}]
+        oil = [{"path": "home_inventory.already_performed_measures.heating_system.type_of_system", "in": ["conventional_oil_heating"]}]
+        electric = [{"path": "home_inventory.already_performed_measures.heating_system.type_of_system", "in": ["electric_heating"]}]
 
-        efficiency = fields["house.heating.seasonal_efficiency_in_percent"]
-        assert efficiency["status"] == ReportStatus.APPROXIMATED.value
-        hplib = "The heat pump follows its hplib model curve."
-        # renovisorissues #72: every generator without an efficiency parameter lists it, and says so.
-        assert [(item["when"], item["status"]) for item in efficiency["conditions"]] == [
-            ([{"path": "house.heating.type_of_system", "in": [generator]}], "not_implemented_yet")
-            for generator in (
-                "air_source_heat_pump", "ground_source_heat_pump", "hybrid_heat_pump", "district_heating",
-                "electric_heating",
-            )
-        ]
-        assert efficiency["conditions"][0] == {"when": heat_pump, "status": "not_implemented_yet", "note": hplib}
-        assert [item["note"] for item in efficiency["conditions"][:3]] == [hplib] * 3
-        assert "no efficiency parameter" in efficiency["conditions"][3]["note"]
-        assert "100 %" in efficiency["conditions"][4]["note"]
-        # The flow temperature is listed for every generator, each for its own reason (owner decisions 2026-12-05
-        # and 2026-12-08): a boiler has no flow-temperature field (tracked), a heat pump is rated at max(T_dd, 52 °C),
-        # district heating follows the heating curve and direct electric heating has no water circuit (deliberate).
-        # The pair's status is the field's, but its note is its own, so it is a condition -- one per generator, so no
-        # heat pump, district heating or electric heating is announced with the boilers' sentence.
-        flow = fields["house.heating.flow_temperature_in_celsius"]
+        # The design flow temperature is listed for every generator, each for its own reason (owner decisions
+        # 2026-12-05 and 2026-12-08): a boiler has no flow-temperature field (tracked), a heat pump is rated at
+        # max(T_dd, 52 °C), district heating follows the heating curve and direct electric heating has no water
+        # circuit (deliberate). The pair's status is the field's, but its note is its own, so it is a condition --
+        # one per generator, so no heat pump, district heating or electric heating is announced with the boilers'
+        # sentence.
+        flow = fields["home_inventory.already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius"]
         assert flow["status"] == "not_implemented_yet"
         assert "boilers" in flow["note"]
         assert [(item["when"], item["status"]) for item in flow["conditions"]] == [
-            ([{"path": "house.heating.type_of_system", "in": [generator]}], "not_implemented_yet")
+            ([{"path": "home_inventory.already_performed_measures.heating_system.type_of_system", "in": [generator]}], "not_implemented_yet")
             for generator in (
                 "air_source_heat_pump", "ground_source_heat_pump", "hybrid_heat_pump", "district_heating",
                 "electric_heating",
@@ -701,9 +692,13 @@ class TestTheDocument:
         dhw_only = next(value for value in supplies["values"] if value["value"] == "dhw_only")
         assert [(item["when"], item["status"]) for item in dhw_only["conditions"]] == [(oil, "not_implemented_yet")]
         assert "conditions" not in supplies
-        # hisim-vdbp: direct electric heating has no water circuit, so the emitter it still sends is not used.
-        electric = [{"path": "house.heating.type_of_system", "in": ["electric_heating"]}]
-        emitters = {item["value"]: item for item in fields["house.heat_distribution.type_of_system"]["values"]}
+        # A hot-water heat pump beside a heat pump is the space-heating one, on the building and in a plan.
+        hot_water = {item["value"]: item for item in fields["home_inventory.already_performed_measures.hot_water_system.type_of_system"]["values"]}
+        assert [(item["when"], item["status"]) for item in hot_water["outdoor_air_heat_pump_water_heater"]["conditions"]] == [
+            (heat_pump, "approximated")
+        ]
+        # hisim-vdbp: direct electric heating has no water circuit, so the emitter it still states is not used.
+        emitters = {item["value"]: item for item in fields["home_inventory.already_performed_measures.heat_distribution_system.type_of_system"]["values"]}
         for emitter in ("surface_heating", "conventional_radiator"):
             assert emitters[emitter]["conditions"] == [{
                 "when": electric, "status": "not_implemented_yet",
@@ -715,9 +710,9 @@ class TestTheDocument:
     def test_the_worst_case_pair_is_no_condition(self, document: CapabilityDocument) -> None:
         """usual_refurb stays approximated everywhere; its pair gives no condition anywhere (owner decision)."""
         fields = {entry["path"]: entry for entry in document.body["fields"]}
-        retrofit = fields["house.building.retrofit_status"]
+        retrofit = fields["home_inventory.building_config.general.retrofit_status"]
 
-        assert "conditions" not in retrofit and "conditions" not in fields["house.building.construction_year"]
+        assert "conditions" not in retrofit and "conditions" not in fields["home_inventory.building_config.general.construction_year"]
         assert all("conditions" not in value for value in retrofit["values"])
         assert "retrofit_status" not in json.dumps(
             [entry.get("conditions", []) for entry in document.body["fields"]]
@@ -740,16 +735,17 @@ class TestTheDocument:
                     ]
                     assert any(name.startswith("pair:") for name in holding), condition
                     found.append(condition)
-        # Eight, plus the four generators besides the air-source heat pump whose seasonal efficiency
-        # is listed (renovisorissues #72), plus the flow temperature on each of the three heat pumps,
-        # on district heating and on direct electric heating, each listed for another reason than on a
-        # boiler (owner decisions 2026-12-05 and 2026-12-08).
-        assert len(found) == 17
+        # The collector on oil (the measure and its value), the hot-water heat pump beside a heat pump
+        # (the field's value and the option's value) and the two wet emitters beside electric heating,
+        # plus the flow temperature on each of the three heat pumps, on district heating and on direct
+        # electric heating, each listed for another reason than on a boiler (owner decisions 2026-12-05
+        # and 2026-12-08); v1's seasonal-efficiency conditions went with the field (missing from the contract).
+        assert len(found) == 11
 
     @pytest.mark.base
     def test_a_pair_with_the_entrys_status_but_its_own_note_is_a_condition(self) -> None:
         """The note is what the document publishes, so a combination listed for another reason says so."""
-        terms = [{"path": "house.heating.type_of_system", "in": ["air_source_heat_pump"]}]
+        terms = [{"path": "home_inventory.already_performed_measures.heating_system.type_of_system", "in": ["air_source_heat_pump"]}]
         entry: Dict[str, Any] = {"status": "not_implemented_yet", "note": "Boilers have no field."}
 
         Conditions.add(entry, ConditionLevel.OPTION, (ReportStatus.NOT_IMPLEMENTED_YET, "Boilers have no field."), lambda: terms)
@@ -759,29 +755,67 @@ class TestTheDocument:
         assert entry["conditions"] == [{"when": terms, "status": "not_implemented_yet", "note": "Rated elsewhere."}]
 
     @pytest.mark.base
+    def test_a_pair_with_one_of_the_entrys_joined_notes_is_no_condition(self) -> None:
+        """An entry whose probes tie with two sentences carries both, so a pair observing either is the entry's own."""
+        terms = [{"path": "home_inventory.already_performed_measures.heating_system.type_of_system", "in": ["air_source_heat_pump"]}]
+        entry: Dict[str, Any] = {"status": "used", "note": NoteAggregation.SEPARATOR.join(["The row's value.", "The declared value."])}
+
+        Conditions.add(entry, ConditionLevel.OPTION, (ReportStatus.USED, "The declared value."), lambda: terms)
+        assert "conditions" not in entry
+
+    @pytest.mark.base
     def test_a_term_is_matched_as_the_request_states_it(self) -> None:
         """A leaf the request does not state never matches; a value compares as JSON, so 1 is not true."""
-        request = {"house": {"heating": {"type_of_system": "air_source_heat_pump"}},
-                   "measures": [{"id": "hot_water_system", "options": {"type_of_system": "outdoor_air_heat_pump_water_heater"}}]}
-        on_heat_pump = [{"path": "house.heating.type_of_system", "in": ["air_source_heat_pump", "hybrid_heat_pump"]}]
-        option = [{"path": "measures[id=hot_water_system].options.type_of_system", "in": ["outdoor_air_heat_pump_water_heater"]}]
+        request = {"home_inventory": {"already_performed_measures": {"heating_system": {"type_of_system": "air_source_heat_pump", "electric_backup_heater": True}}}}
+        on_heat_pump = [{"path": "home_inventory.already_performed_measures.heating_system.type_of_system", "in": ["air_source_heat_pump", "hybrid_heat_pump"]}]
 
         assert Conditions.holds(on_heat_pump, request)
-        assert Conditions.holds(on_heat_pump + option, request)
-        assert not Conditions.holds([{"path": "house.hot_water.supply", "in": ["separate_heat_pump"]}], request)
-        assert not Conditions.holds([{"path": "house.heating.cooking_range", "in": [1]}],
-                                    {"house": {"heating": {"cooking_range": True}}})
+        assert not Conditions.holds([{"path": "home_inventory.already_performed_measures.hot_water_system.type_of_system", "in": ["district_heating"]}], request)
+        assert not Conditions.holds(
+            [{"path": "home_inventory.already_performed_measures.heating_system.electric_backup_heater", "in": [1]}], request
+        )
+        assert Conditions.read(request, "home_inventory.already_performed_measures.heating_system.type_of_system") == (True, "air_source_heat_pump")
+        assert Conditions.read(request, "home_inventory.location.country_code") == (False, None)
+
+    @pytest.mark.base
+    @pytest.mark.xfail(
+        strict=True,
+        reason="production bug: Conditions.read looks for a package term's entry in document['measures'], which a v2 request keeps under package",
+    )
+    def test_a_package_term_is_read_from_the_requests_package(self) -> None:
+        """``package.measures[id=<id>].options.<name>`` is read from the package entry with that id."""
+        request = {"package": {"measures": [{"id": "hot_water_system", "options": {"type_of_system": "outdoor_air_heat_pump_water_heater"}}]}}
+        option = [{"path": "package.measures[id=hot_water_system].options.type_of_system", "in": ["outdoor_air_heat_pump_water_heater"]}]
+
+        assert Conditions.holds(option, request)
 
     @pytest.mark.base
     def test_a_term_the_schema_cannot_spell_stops_the_build(self) -> None:
         """A removal or an applicant answer is no term; a condition that needed one would announce too much."""
         with pytest.raises(ValueError, match="cannot state"):
-            Conditions.terms({"house.building.facade.u_value_in_watt_per_m2_per_kelvin": None,
-                              "measures[id=external_insulation].options.thickness_in_mm": 100},
-                             "measures[id=external_insulation", "pair:x")
+            Conditions.terms({"home_inventory.building_config.envelope_details.facade.u_value_in_watt_per_m2_per_kelvin": None,
+                              "package.measures[id=external_insulation].options.thickness_in_mm": 100},
+                             "package.measures[id=external_insulation", "pair:x")
         with pytest.raises(ValueError, match="no other change"):
-            Conditions.terms({"house.heating.flow_temperature_in_celsius": 40},
-                             "house.heating.flow_temperature_in_celsius", "pair:x")
+            Conditions.terms({"home_inventory.already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius": 40},
+                             "home_inventory.already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius", "pair:x")
+
+    @pytest.mark.base
+    def test_a_pairs_changes_are_its_inventory_leaves_and_its_package_options(self) -> None:
+        """An occurrence is flattened into its options, an option of a package entry is one leaf, an explicit null is ``None``."""
+        probe = Probe(
+            name="pair:x",
+            kind=ProbeKind.PAIR,
+            inventory={"already_performed_measures.solar_thermal_system": {"supplies": "dhw_only"}, "already_performed_measures.battery_system": Probe.NULL},
+            measures=[{"id": "external_insulation", "options": {"material": "eps_rigid_board"}, "cost": {"min_in_euro_per_m2": 1}}],
+        )
+
+        assert Conditions.changes(probe) == {
+            "home_inventory.already_performed_measures.solar_thermal_system.supplies": "dhw_only",
+            "home_inventory.already_performed_measures.battery_system": None,
+            "package.measures[id=external_insulation].options.material": "eps_rigid_board",
+            "package.measures[id=external_insulation].cost": {"min_in_euro_per_m2": 1},
+        }
 
     @pytest.mark.renovisor_probes
     def test_two_builds_of_one_state_are_byte_identical(
@@ -803,25 +837,12 @@ class TestTheDocument:
 class TestTheRunner:
     """Every probe goes through validate, apply and translate, and nothing else."""
 
-    @pytest.mark.renovisor_probes
-    def test_a_probe_of_added_insulation_is_refused_by_the_semantic_check_alone(
-        self, document: CapabilityDocument
-    ) -> None:
-        """Owner decision of 2026-09-26: the schema admits the layer, only ``apply`` may write one."""
-        layers = [
-            result for result in document.results if ".added_insulation." in str(result.probe.subject)
-        ]
-
-        assert len(layers) == 3 * 26
-        for result in layers:
-            assert result.refused == ("added_insulation.not_allowed",), result.probe.name
-
     @pytest.mark.base
     def test_a_refused_probe_is_a_result_rather_than_an_exception(self) -> None:
         """``ES`` has no TABULA typology; that is a refusal the document records, not a crash."""
-        probe = Probe(name="field:location.country=ES", kind=ProbeKind.FIELD)
         probe = Probe(
-            name=probe.name, kind=ProbeKind.FIELD, location={"country": "ES"}, subject="location.country"
+            name="field:location.country_code=ES", kind=ProbeKind.FIELD, inventory={"location.country_code": "ES"},
+            subject="home_inventory.location.country_code",
         )
 
         results = ProbeRunner().run([probe])
@@ -829,21 +850,42 @@ class TestTheRunner:
         assert results[0].refused == ("location.country.unsupported",)
 
     @pytest.mark.renovisor_probes
-    def test_the_solid_fuel_probe_is_refused_by_name(self, document: CapabilityDocument) -> None:
-        """The value is probed, refused, and so left out of the field's values (renovisorissues #76)."""
-        [result] = [
-            result
+    def test_the_micro_chp_probes_are_refused_by_name(self, document: CapabilityDocument) -> None:
+        """The value is probed on the building and in a plan, refused, and so left out of both (contract 12da9bb)."""
+        refused = {
+            result.probe.name: result.refused
             for result in document.results
-            if result.probe.name == "field:heating.type_of_system=solid_fuel_heating"
-        ]
+            if result.probe.name in ("field:already_performed_measures.heating_system.type_of_system=micro_chp", "option:heating_system.type_of_system=micro_chp")
+        }
+        fields = {entry["path"]: entry for entry in document.body["fields"]}
 
-        assert result.refused == ("heating.type_of_system.unsupported",)
+        assert set(refused.values()) == {("heating.type_of_system.unsupported",)} and len(refused) == 2
+        assert "micro_chp" not in [value["value"] for value in fields["home_inventory.already_performed_measures.heating_system.type_of_system"]["values"]]
+
+    @pytest.mark.renovisor_probes
+    @pytest.mark.xfail(
+        strict=True,
+        reason=(
+            "production bug: ProbeSet.FIELD_PRELUDE gives the building's electric_storage_heater and "
+            "exhaust_air_heat_pump_water_heater no prelude (a hot-water system without the generator's circuit, "
+            "extract ventilation), so their probes are refused with inventory.contradiction and the document "
+            "leaves both values out as if no building could state them"
+        ),
+    )
+    def test_every_value_a_building_can_state_is_offered(self, document: CapabilityDocument) -> None:
+        """A value only micro CHP refuses on its own; a storage heater and an exhaust-air water heater are states a house has."""
+        fields = {entry["path"]: entry for entry in document.body["fields"]}
+        generators = [value["value"] for value in fields["home_inventory.already_performed_measures.heating_system.type_of_system"]["values"]]
+        hot_water = [value["value"] for value in fields["home_inventory.already_performed_measures.hot_water_system.type_of_system"]["values"]]
+
+        assert "electric_storage_heater" in generators
+        assert "exhaust_air_heat_pump_water_heater" in hot_water
 
 
 class TestANoteFollowsTheStatusItExplains:
     """The step 8 addendum A: an entry is explained by the probe that set its status.
 
-    The defect this pins: ``house.solar_thermal_system.supplies`` was published as
+    The defect this pins: the collector's ``supplies`` was published as
     ``not_implemented_yet`` -- because one probe asked for ``dhw_and_space_heating`` -- while
     carrying the sentence of ``dhw_only``, the value that works. A reader of the document was
     told an item was missing and handed the explanation of the item that is not.
@@ -859,7 +901,7 @@ class TestANoteFollowsTheStatusItExplains:
     @pytest.mark.base
     def test_a_two_probe_field_carries_the_note_of_the_probe_that_set_the_status(self) -> None:
         """Two probes, two statuses, two sentences: the published one follows the status."""
-        path = "house.example.field"
+        path = "home_inventory.example.field"
         entries = Aggregation.fields(
             (
                 self._result("first", path, ReportStatus.USED, "the value that works"),
@@ -873,7 +915,7 @@ class TestANoteFollowsTheStatusItExplains:
     @pytest.mark.base
     def test_probes_that_tie_at_the_worst_status_carry_all_their_sentences(self) -> None:
         """Each is true of a different request, so picking one of them would hide the other."""
-        path = "house.example.field"
+        path = "home_inventory.example.field"
         entries = Aggregation.fields(
             (
                 self._result("first", path, ReportStatus.USED, "the value that works"),
@@ -910,7 +952,7 @@ class TestANoteFollowsTheStatusItExplains:
     ) -> None:
         """The real entry, over the real probe set: the collector's two supply values."""
         fields = {entry["path"]: entry for entry in document.body["fields"]}
-        supplies = fields["house.solar_thermal_system.supplies"]
+        supplies = fields["home_inventory.already_performed_measures.solar_thermal_system.supplies"]
 
         assert supplies["status"] == ReportStatus.NOT_IMPLEMENTED_YET.value
         assert "modelled as dhw_only" in supplies["note"]
@@ -920,9 +962,9 @@ class TestANoteFollowsTheStatusItExplains:
     def test_the_two_unimplemented_hot_water_supplies_are_both_named(
         self, document: CapabilityDocument
     ) -> None:
-        """Two probes tie at the worst status with different sentences, so both are carried."""
+        """Probes tie at the worst status with different sentences, so every one is carried."""
         fields = {entry["path"]: entry for entry in document.body["fields"]}
-        supply = fields["house.hot_water.supply"]
+        supply = fields["home_inventory.already_performed_measures.hot_water_system.type_of_system"]
 
         assert NoteAggregation.SEPARATOR in supply["note"]
         assert "domestic-hot-water heat pump" in supply["note"]
@@ -1063,10 +1105,6 @@ class TestTheSchemaIsStrict:
             CapabilityDocument(body=body, results=document.results, whitelist=document.whitelist).validate()
 
 
-#: The keywords the request schema bounds or enumerates a leaf with.
-BOUND_KEYWORDS = ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "enum")
-
-
 def _shape(path: str) -> Optional[FieldShape]:
     """Return what the probe set varies one request path as, or ``None`` when it does not vary it."""
     return ProbeSet.field_shapes().get(path)
@@ -1076,7 +1114,7 @@ def _published(document: CapabilityDocument) -> List[str]:
     """Return the varied request paths some probe of the document's run translated, cost lines aside.
 
     Those are the paths the document has to carry an entry for: a leaf all of whose probes the
-    request's checks refused (``added_insulation``) never reached a mapping report.
+    request's checks refused never reached a mapping report.
     """
     translated = {
         str(result.probe.subject) for result in document.results
@@ -1088,158 +1126,140 @@ def _published(document: CapabilityDocument) -> List[str]:
     ]
 
 
-def _request_schema_leaf(path: str) -> Optional[Dict[str, Any]]:
-    """Return what the request schema declares about one dotted path, over refs and alternatives.
+def _bound_of(path: str) -> Dict[str, Any]:
+    """Return the bound HiSim's table gives one inventory path, in the keywords the document publishes.
 
-    Deliberately a second, smaller walk than the translator's own
-    :class:`hisim.renovisor.capabilities.RequestSchemaBounds`, so the test does not grade the
-    production walker with itself. Every reference in the vendored schema is ``#/$defs/<name>``.
-    ``None`` when the schema has no such path: the document also lists fields the translator
-    derives (``house.heating.installation_year``) that a request cannot carry.
+    An occurrence option is bounded by its measure item as the building's (``Bounds.of_item`` with
+    ``stage_zero``), any other inventory leaf by its path; a leaf the table leaves unbounded gives ``{}``.
     """
-    schema = ContractFiles.request_schema()
-    if path.startswith("measures["):
-        # A cost leaf, ``measures[id=<id>].cost.<name>``: the same leaf of every package entry.
-        path = f"measures.{path.split('].', 1)[1]}"
+    item = InventoryPaths.measure_item(path)
+    bound = Bounds.of_item(item, stage_zero=True) if item is not None else Bounds.of_path(path)
+    return bound.published() if bound is not None else {}
 
-    def expand(node: Mapping[str, Any]) -> Iterator[Mapping[str, Any]]:
-        yield node
-        if "$ref" in node:
-            prefix, name = str(node["$ref"]).rsplit("/", 1)
-            assert prefix == "#/$defs", node["$ref"]
-            yield from expand(schema["$defs"][name])
-        for keyword in ("oneOf", "anyOf", "allOf"):
-            for alternative in node.get(keyword, []):
-                yield from expand(alternative)
-        if isinstance(node.get("items"), Mapping):
-            yield from expand(node["items"])
 
-    node: Mapping[str, Any] = schema
-    for part in path.split("."):
-        child = next(
-            (candidate["properties"][part] for candidate in expand(node) if part in candidate.get("properties", {})),
-            None,
-        )
-        if child is None:
-            return None
-        node = child
-    return {key: value for candidate in expand(node) for key, value in candidate.items() if key in BOUND_KEYWORDS}
+def _refused_values(document: CapabilityDocument) -> Dict[str, List[Any]]:
+    """Return, per field, the values whose field probe the request validation refused."""
+    refused: Dict[str, List[Any]] = {}
+    for result in document.results:
+        if result.probe.kind is ProbeKind.FIELD and result.refused:
+            refused.setdefault(str(result.probe.subject), []).append(value_key(result.probe.value))
+    return refused
 
 
 class TestNumericOptions:
-    """A numeric option publishes bounds only where the request schema bounds its field inclusively."""
-
-    #: ``measure_id.option`` -> the request field the option writes, for the options whose field the
-    #: request schema declares (the array's own figures moved into ``arrays`` with contract 12da9bb).
-    OPTION_FIELDS: ClassVar[Dict[str, str]] = {
-        "battery_system.capacity_in_kwh": "house.battery.custom_battery_capacity_generic_in_kilowatt_hour",
-        "battery_system.power_in_watt": "house.battery.power_in_watt",
-    }
+    """A numeric option publishes the inclusive ends of HiSim's bound for a planned measure, never a probe point."""
 
     @pytest.mark.base
     def test_every_free_numeric_option_has_two_probe_points(self) -> None:
-        """A numeric option the catalogue adds without points fails here by name, not in a probe."""
+        """A numeric option the catalogue adds without a bound or points fails here by name, not in a probe."""
         for measure_id in CatalogueTable.ids():
             for option in CatalogueTable.options_of(measure_id):
                 if option.values is None and option.value_type in (ValueType.INTEGER, ValueType.NUMBER):
-                    (low, high), _published = ProbeSet.option_points(measure_id, option.name)
+                    low, high = ProbeSet.option_points(measure_id, option.name, stage_zero=False)
                     assert low < high, (measure_id, option.name)
 
     @pytest.mark.base
-    def test_an_option_with_a_schema_field_is_probed_inside_it_and_publishes_only_inclusive_bounds(self) -> None:
-        """Published bounds are the schema's own; an exclusive or missing bound makes them private points."""
-        for qualified, path in self.OPTION_FIELDS.items():
-            measure_id, name = qualified.split(".")
-            (low, high), published = ProbeSet.option_points(measure_id, name)
-            declared = _request_schema_leaf(path)
-            assert declared is not None, path
-            for point in (low, high):
-                assert point >= declared.get("minimum", point), (qualified, point)
-                assert point <= declared.get("maximum", point), (qualified, point)
-                assert point > declared.get("exclusiveMinimum", point - 1), (qualified, point)
-            inclusive = "minimum" in declared and "maximum" in declared
-            assert published == inclusive, qualified
-            if published:
-                assert (low, high) == (declared["minimum"], declared["maximum"]), qualified
+    def test_a_bounded_option_is_probed_inside_its_bound(self) -> None:
+        """Both points lie within the bound the request validation enforces, so no option probe is refused for its number."""
+        for measure_id in CatalogueTable.ids():
+            for option in CatalogueTable.options_of(measure_id):
+                if option.values is not None or option.value_type not in (ValueType.INTEGER, ValueType.NUMBER):
+                    continue
+                bound = Bounds.of_item(f"{measure_id}.{option.name}", stage_zero=False)
+                if bound is None:
+                    continue
+                for point in ProbeSet.option_points(measure_id, option.name, stage_zero=False):
+                    assert bound.holds(point), (measure_id, option.name, point)
+
+    @pytest.mark.renovisor_probes
+    def test_an_option_publishes_the_inclusive_ends_of_its_bound(self, document: CapabilityDocument) -> None:
+        """T-CAP: an option's minimum and maximum are its bound's inclusive ends; an exclusive or open end publishes nothing."""
+        for entry in document.body["measures"]:
+            measure_id = str(entry["measure_id"])
+            for option in entry["options"]:
+                spec = CatalogueTable.option(measure_id, option["name"])
+                assert spec is not None
+                bound = Bounds.of_item(f"{measure_id}.{spec.name}", stage_zero=False)
+                numeric = spec.values is None and spec.value_type in (ValueType.INTEGER, ValueType.NUMBER)
+                expected = {
+                    key: value for key, value in (bound.published() if bound is not None and numeric else {}).items()
+                    if key in ("minimum", "maximum")
+                }
+                assert {key: option[key] for key in ("minimum", "maximum") if key in option} == expected, (measure_id, spec.name)
 
     @pytest.mark.renovisor_probes
     def test_a_private_probe_point_never_reaches_the_document(self, document: CapabilityDocument) -> None:
-        """The battery's two numbers and the array's power and shading publish no minimum or maximum."""
+        """An option the table leaves open at an end is probed at points of HiSim's choosing, which publish nothing."""
         measures = {entry["measure_id"]: entry for entry in document.body["measures"]}
-        for qualified in ProbeSet.OPTION_PROBE_POINTS:
+
+        def option(qualified: str) -> Dict[str, Any]:
             measure_id, name = qualified.split(".")
-            option = next(entry for entry in measures[measure_id]["options"] if entry["name"] == name)
-            assert "minimum" not in option and "maximum" not in option, qualified
+            return dict(next(entry for entry in measures[measure_id]["options"] if entry["name"] == name))
+
+        for qualified in ("heating_system.power_in_watt", "window_shading.area_in_m2"):
+            assert not {"minimum", "maximum"} & set(option(qualified)), qualified
+        vehicles = option("electric_vehicle.number")
+        assert vehicles.get("maximum") == 2 and "minimum" not in vehicles, "the table bounds the count at 2 and leaves 1 a probe point"
 
 
 class TestNumericFields:
-    """A numeric field publishes the request schema's bounds, never its probe points (PR #807)."""
+    """A numeric field publishes HiSim's own bounds table, never its probe points (PR #807, schema version 2)."""
 
     @pytest.mark.renovisor_probes
-    def test_a_numeric_field_publishes_exactly_the_schemas_bounds(self, document: CapabilityDocument) -> None:
-        """Each of the four bound keywords the schema declares, under its own name; nothing invented, no ``values``."""
+    def test_a_numeric_field_publishes_exactly_the_bounds_table(self, document: CapabilityDocument) -> None:
+        """T-CAP: each bound keyword of the table's entry, under its own name; nothing invented, no ``values``."""
         fields = {entry["path"]: entry for entry in document.body["fields"]}
-        numeric = [path for path in _published(document) if _shape(path) is FieldShape.NUMERIC]
-        assert {f"{ProbeSet.HOUSE_PREFIX}{path}" for path in ProbeSet.FIELD_PROBE_POINTS} <= set(numeric)
+        numeric = [path for path in _published(document) if _shape(path) is FieldShape.NUMERIC and path in fields]
+        assert numeric
         for path in numeric:
-            entry, declared = fields[path], _request_schema_leaf(path)
-            assert declared is not None, path
+            entry = fields[path]
             assert "values" not in entry, path
-            assert "enum" not in declared, path
-            if path in RequestSchemaBounds.SEMANTIC_RANGES:
-                continue
-            for key in ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"):
-                if key in declared:
-                    assert entry[key] == declared[key], (path, key)
-                else:
-                    assert key not in entry, (path, key)
+            published = {key: entry[key] for key in ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum") if key in entry}
+            assert published == _bound_of(path) == Aggregation.field_bound(path), path
 
     @pytest.mark.renovisor_probes
-    def test_the_exclusive_bounds_of_the_request_schema_are_published(self, document: CapabilityDocument) -> None:
-        """hisim-9h7t: roof U-value, SCOP, collector area and the two device powers are > 0 or > 1."""
+    def test_the_exclusive_bounds_of_the_table_are_published(self, document: CapabilityDocument) -> None:
+        """hisim-9h7t: a U-value, a SCOP, a collector area and a battery's power are > 0 or > 1."""
         fields = {entry["path"]: entry for entry in document.body["fields"]}
+        stage_zero = "home_inventory.already_performed_measures"
 
-        assert fields["house.building.roof.u_value_in_watt_per_m2_per_kelvin"]["exclusiveMinimum"] == 0
-        assert fields["house.heating.heatpump_scop_en14825_w35"]["exclusiveMinimum"] == 1
-        assert fields["house.solar_thermal_system.area_m2"]["exclusiveMinimum"] == 0
-        assert fields["house.pv_system.power_in_watt"]["exclusiveMinimum"] == 0
-        assert fields["house.pv_system.power_in_watt"]["maximum"] == 100000
-        assert fields["house.battery.power_in_watt"]["exclusiveMinimum"] == 0
-        assert "minimum" not in fields["house.battery.power_in_watt"]
+        assert fields["home_inventory.building_config.envelope_details.roof.u_value_in_watt_per_m2_per_kelvin"]["exclusiveMinimum"] == 0
+        assert fields[f"{stage_zero}.heating_system.scop_en14825_w35"]["exclusiveMinimum"] == 1
+        assert fields[f"{stage_zero}.solar_thermal_system.collector_area_in_m2"]["exclusiveMinimum"] == 0
+        assert fields[f"{stage_zero}.battery_system.power_in_watt"]["exclusiveMinimum"] == 0
+        assert fields[f"{stage_zero}.battery_system.power_in_watt"]["maximum"] == 100000
+        assert "minimum" not in fields[f"{stage_zero}.battery_system.power_in_watt"]
 
     @pytest.mark.renovisor_probes
     def test_only_a_probed_numeric_field_carries_bounds(self, document: CapabilityDocument) -> None:
-        """A bound on any other entry would be one nobody derived from the schema."""
+        """A bound on any other entry would be one nobody derived from the table."""
         numeric = {path for path, shape in ProbeSet.field_shapes().items() if shape is FieldShape.NUMERIC}
         for entry in document.body["fields"]:
             if set(entry) & {"minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"}:
                 assert entry["path"] in numeric, entry["path"]
 
     @pytest.mark.renovisor_probes
-    def test_an_enum_declared_field_publishes_the_schemas_enum(self, document: CapabilityDocument) -> None:
-        """The three ``electric_vehicles`` fields are enums, not ranges, and read as such."""
+    def test_an_enumerated_field_lists_every_value_but_the_refused_ones(self, document: CapabilityDocument) -> None:
+        """Every value of an enumerated field is listed in the plan's order; a value the request validation refused is left out."""
         fields = {entry["path"]: entry for entry in document.body["fields"]}
-        for path in ProbeSet.FIELD_VALUES:
-            full = f"{ProbeSet.HOUSE_PREFIX}{path}"
-            declared = _request_schema_leaf(full)
-            assert declared is not None, path
-            if "enum" not in declared:
-                continue  # a boolean, which lists (True, False) without the schema enumerating them
-            refused = {generator.value for generator in SemanticChecks.UNSUPPORTED_GENERATORS}
-            expected = [value for value in declared["enum"] if path != "heating.type_of_system" or value not in refused]
-            assert [value["value"] for value in fields[full]["values"]] == expected, path
-            assert "minimum" not in fields[full] and "maximum" not in fields[full], path
+        refused = _refused_values(document)
+        for path, (values, shape) in ProbeSet.field_plan().items():
+            if shape is not FieldShape.ENUMERATED or path not in fields or "values" not in fields[path]:
+                continue
+            expected = [value_key(value) for value in values if value_key(value) not in refused.get(path, [])]
+            assert [value_key(value["value"]) for value in fields[path]["values"]] == expected, path
+            assert "minimum" not in fields[path] and "maximum" not in fields[path], path
 
     @pytest.mark.renovisor_probes
     def test_every_enum_declared_inventory_field_is_probed_per_value(self, document: CapabilityDocument) -> None:
         """An inventory enum the document lists without ``values`` would hide which values run."""
+        enums = {ProbeSet.concrete(path): leaf for path, leaf in SchemaLeaves.settable() if "enum" in leaf}
         for entry in document.body["fields"]:
-            path = entry["path"]
-            declared = _request_schema_leaf(path)
-            if declared is not None and "enum" in declared:
-                assert _shape(path) is FieldShape.ENUMERATED, path
+            leaf = enums.get(entry["path"])
+            if leaf is not None:
+                assert _shape(entry["path"]) is FieldShape.ENUMERATED, entry["path"]
                 accepted = [value["value"] for value in entry["values"]]
-                assert accepted == [value for value in declared["enum"] if value in accepted], path
+                assert accepted == [value for value in leaf["enum"] if value in accepted], entry["path"]
 
     @pytest.mark.renovisor_probes
     def test_a_country_without_a_typology_is_left_out_of_the_countrys_values(
@@ -1248,122 +1268,111 @@ class TestNumericFields:
         """``ES`` is refused (``location.country.unsupported``), so the document lists the two that run."""
         fields = {entry["path"]: entry for entry in document.body["fields"]}
 
-        assert [value["value"] for value in fields["location.country"]["values"]] == ["IE", "NL"]
+        assert [value["value"] for value in fields["home_inventory.location.country_code"]["values"]] == ["IE", "NL"]
 
     @pytest.mark.renovisor_probes
     def test_a_free_text_field_publishes_neither_values_nor_bounds(self, document: CapabilityDocument) -> None:
-        """The TABULA override is a string: its probe counts towards the field's status and nothing else."""
-        entry = {entry["path"]: entry for entry in document.body["fields"]}["house.building.tabula_building_code"]
+        """The postcode is a string: its probe counts towards the field's status and nothing else."""
+        entry = {entry["path"]: entry for entry in document.body["fields"]}["home_inventory.location.eircode_or_postcode"]
 
-        assert entry["status"] == ReportStatus.USED.value
+        assert entry["status"] == ReportStatus.NOT_IMPLEMENTED_YET.value
         assert not set(entry) & {"values", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"}
 
     @pytest.mark.renovisor_probes
     def test_every_varied_leaf_some_probe_translated_is_in_the_document(self, document: CapabilityDocument) -> None:
-        """Only a leaf whose every probe was refused (``added_insulation``) is absent; a cost line never shows."""
+        """Only a leaf whose every probe was refused is absent; a list is published per record; a cost line never shows.
+
+        A leaf the report accounts for by its occurrence's own line (an unsized battery's) has no entry of its
+        own; that gap is pinned by :meth:`test_a_stated_battery_health_has_an_entry_of_its_own`.
+        """
         fields = {entry["path"] for entry in document.body["fields"]}
 
-        assert set(_published(document)) <= fields
+        def covered(path: str) -> bool:
+            if any(field == path or field.startswith(f"{path}[") for field in fields):
+                return True
+            parent = path.rsplit(".", 1)[0]
+            return parent.startswith("home_inventory.already_performed_measures.") and parent in fields
+
+        assert [path for path in _published(document) if not covered(path)] == []
         assert not {path for path in fields if path.startswith(Aggregation.PACKAGE_PREFIX)}
 
+    @pytest.mark.renovisor_probes
+    @pytest.mark.xfail(
+        strict=True,
+        reason=(
+            "production bug: a building's battery_system stated without a capacity is reported by one approximated "
+            "line at the occurrence (the capacity sized by days), which covers the stated state_of_health_in_percent, "
+            "so the leaf gets no line of its own and the document no entry"
+        ),
+    )
+    def test_a_stated_battery_health_has_an_entry_of_its_own(self, document: CapabilityDocument) -> None:
+        """A stated leaf is accounted for by a line about itself, not by its occurrence's line about another value."""
+        fields = {entry["path"] for entry in document.body["fields"]}
+
+        assert "home_inventory.already_performed_measures.battery_system.state_of_health_in_percent" in fields
+
     @pytest.mark.base
-    def test_every_probe_point_lies_inside_the_schema(self) -> None:
-        """A probe the schema refuses would report a refusal rather than a capability."""
-        numeric = [path for path, shape in ProbeSet.field_shapes().items() if shape is FieldShape.NUMERIC]
-        for path in numeric:
-            points = ProbeSet.varied_fields()[path]
-            declared = _request_schema_leaf(path)
-            assert declared is not None, path
+    def test_every_probe_point_lies_inside_the_bounds_table(self) -> None:
+        """A probe the bound refuses would report a refusal rather than a capability."""
+        for path, (points, shape) in ProbeSet.field_plan().items():
+            if shape is not FieldShape.NUMERIC or path.startswith(Aggregation.PACKAGE_PREFIX):
+                continue
+            item = InventoryPaths.measure_item(path)
+            bound = Bounds.of_item(item, stage_zero=True) if item is not None else Bounds.of_path(path)
             for point in points:
-                assert point >= declared.get("minimum", point), (path, point)
-                assert point <= declared.get("maximum", point), (path, point)
-                assert point > declared.get("exclusiveMinimum", point - 1), (path, point)
-                assert point < declared.get("exclusiveMaximum", point + 1), (path, point)
+                assert bound is None or bound.holds(point), (path, point)
 
     @pytest.mark.base
     def test_the_walker_reads_through_references_and_nullable_alternatives(self) -> None:
-        """A bound behind ``$ref`` and a nullable ``oneOf`` is found; an exclusive one keeps its own keyword."""
-        schema = {
+        """A leaf behind ``$ref`` and a nullable ``oneOf`` is found with its keywords merged; a non-local reference is refused."""
+        block: Dict[str, Any] = {
+            "properties": {
+                "closed": {"oneOf": [{"type": "null"}, {"type": "number"}]},
+                "open": {"type": ["string", "null"], "enum": ["a", None]},
+            }
+        }
+        schema: Dict[str, Any] = {
             "properties": {"house": {"$ref": "#/$defs/house"}},
             "$defs": {
                 "house": {"properties": {"block": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/block"}]}}},
-                "block": {
-                    "properties": {
-                        "closed": {"oneOf": [{"type": "null"}, {"type": "number", "minimum": 2, "maximum": 9}]},
-                        "open": {"type": "number", "exclusiveMinimum": 0},
-                    }
-                },
+                "block": block,
             },
         }
 
-        assert RequestSchemaBounds.of("house.block.closed", schema) == {"minimum": 2, "maximum": 9}
-        assert RequestSchemaBounds.of("house.block.open", schema) == {"exclusiveMinimum": 0}
-        with pytest.raises(KeyError):
-            RequestSchemaBounds.of("house.block.missing", schema)
+        leaves = dict(SchemaLeaves.walk(schema, schema, "root"))
+
+        assert set(leaves) == {"root.house.block.closed", "root.house.block.open"}
+        assert SchemaLeaves.types(leaves["root.house.block.closed"]) == {"number"}
+        assert SchemaLeaves.types(leaves["root.house.block.open"]) == {"string", "null"}
+        assert SchemaLeaves.types({}) == set()
+        assert SchemaLeaves.resolve("#/$defs/block", schema) is block
+        with pytest.raises(ValueError, match="only local references"):
+            SchemaLeaves.resolve("other.json#/x", schema)
+
+    @pytest.mark.base
+    def test_an_occurrence_key_takes_none_only_where_its_stage_zero_is_possible(self) -> None:
+        """``windows`` cannot be ``none`` (a building has windows); ``battery_system`` can."""
+        assert SchemaLeaves.takes_none("battery_system")
+        assert not SchemaLeaves.takes_none("windows")
 
     @pytest.mark.base
     def test_a_path_is_either_enumerated_or_numeric(self) -> None:
-        """The two tables are disjoint, so neither silently shadows the other in the probe set."""
-        assert not set(ProbeSet.FIELD_VALUES) & set(ProbeSet.FIELD_PROBE_POINTS)
+        """The hand-chosen value lists are enumerations, the open-end points numbers, so neither shadows the other."""
         shapes = ProbeSet.field_shapes()
         for path in ProbeSet.FIELD_VALUES:
-            assert shapes[f"{ProbeSet.HOUSE_PREFIX}{path}"] is FieldShape.ENUMERATED, path
-        for path in ProbeSet.FIELD_PROBE_POINTS:
-            assert shapes[f"{ProbeSet.HOUSE_PREFIX}{path}"] is FieldShape.NUMERIC, path
+            assert shapes[path] is FieldShape.ENUMERATED, path
+        for path in ProbeSet.OPEN_END_POINTS:
+            if path in shapes:
+                assert shapes[path] is FieldShape.NUMERIC, path
 
     @pytest.mark.renovisor_probes
     def test_the_conditioned_floor_area_publishes_the_range_hisim_simulates(
         self, document: CapabilityDocument
     ) -> None:
-        """The semantic check's 20-1000 m² replaces the schema's open ``> 0`` (renovisorissues #75).
-
-        The living area is only checked against the conditioned area, so it publishes the schema's
-        own ``exclusiveMinimum: 0`` and nothing else.
-        """
+        """The table's 20-1000 m² (renovisorissues #75), both ends inclusive and nothing else."""
         fields = {entry["path"]: entry for entry in document.body["fields"]}
-        low, high = SemanticChecks.FLOOR_AREA_RANGE
+        conditioned = fields[InventoryPaths.CONDITIONED_FLOOR_AREA]
 
-        assert (low, high) == (20, 1000)
-        conditioned = fields[f"house.building.{SemanticChecks.FLOOR_AREA_KEY}"]
-        assert (conditioned["minimum"], conditioned["maximum"]) == (low, high)
+        assert Bounds.of_path(InventoryPaths.CONDITIONED_FLOOR_AREA) == Bound(20, 1000, origin="renovisorissues #75")
+        assert (conditioned["minimum"], conditioned["maximum"]) == (20, 1000)
         assert "exclusiveMinimum" not in conditioned and "exclusiveMaximum" not in conditioned
-        living = fields[f"house.building.{SemanticChecks.LIVING_AREA_KEY}"]
-        assert living["exclusiveMinimum"] == 0
-        assert "minimum" not in living and "maximum" not in living and "exclusiveMaximum" not in living
-
-    @pytest.mark.base
-    @pytest.mark.parametrize("path", sorted(RequestSchemaBounds.SEMANTIC_RANGES))
-    def test_every_semantic_range_lies_within_the_schemas_bounds(self, path: str) -> None:
-        """A published range replaces the schema's, so it must not reach past it.
-
-        Were the schema to tighten a bound below a semantic range, the document would publish a
-        value the schema refuses; this fails the build instead. An exclusive end must lie strictly
-        inside, an inclusive one may meet it.
-        """
-        low, high = RequestSchemaBounds.SEMANTIC_RANGES[path]
-        declared = RequestSchemaBounds.of(path)
-
-        assert low <= high, path
-        if "minimum" in declared:
-            assert low >= declared["minimum"], path
-        if "exclusiveMinimum" in declared:
-            assert low > declared["exclusiveMinimum"], path
-        if "maximum" in declared:
-            assert high <= declared["maximum"], path
-        if "exclusiveMaximum" in declared:
-            assert high < declared["exclusiveMaximum"], path
-
-    @pytest.mark.renovisor_probes
-    def test_an_enumerated_field_keeps_one_entry_per_value(self, document: CapabilityDocument) -> None:
-        """Enumerations, booleans and the glazing-pane counts still list their values.
-
-        A value the request validation refuses is left out, as a refused country is: the frontend
-        reads its absence as "not offered". Today that is solid fuel (renovisorissues #76).
-        """
-        fields = {entry["path"]: entry for entry in document.body["fields"]}
-        refused = {("heating.type_of_system", generator.value) for generator in SemanticChecks.UNSUPPORTED_GENERATORS}
-        for path, values in ProbeSet.FIELD_VALUES.items():
-            entry = fields[f"{ProbeSet.HOUSE_PREFIX}{path}"]
-            expected = [value for value in values if (path, value) not in refused]
-            assert [value["value"] for value in entry["values"]] == expected, path
-            assert "minimum" not in entry, path

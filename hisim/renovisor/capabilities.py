@@ -617,26 +617,26 @@ class ProbeSet:
         # Every heat pump is rated at its emitters' design-day supply rather than at a stated flow
         # temperature, and each announces that sentence as a condition of its own.
         "pair:flow_temperature_on_ground_source_heat_pump": (
-            {"heating.type_of_system": "ground_source_heat_pump",
-             "heating.flow_temperature_in_celsius": 40},
+            {"already_performed_measures.heating_system.type_of_system": "ground_source_heat_pump",
+             "already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius": 40},
             None,
         ),
         "pair:flow_temperature_on_hybrid_heat_pump": (
-            {"heating.type_of_system": "hybrid_heat_pump",
-             "heating.flow_temperature_in_celsius": 40},
+            {"already_performed_measures.heating_system.type_of_system": "hybrid_heat_pump",
+             "already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius": 40},
             None,
         ),
         # District heating follows the heating curve and direct electric heating has no water
         # circuit; each does not read a stated flow temperature for its own reason, announced as a
         # condition of its own.
         "pair:flow_temperature_on_district_heating": (
-            {"heating.type_of_system": "district_heating",
-             "heating.flow_temperature_in_celsius": 40},
+            {"already_performed_measures.heating_system.type_of_system": "district_heating",
+             "already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius": 40},
             None,
         ),
         "pair:flow_temperature_on_electric_heating": (
-            {"heating.type_of_system": "electric_heating",
-             "heating.flow_temperature_in_celsius": 40},
+            {"already_performed_measures.heating_system.type_of_system": "electric_heating",
+             "already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius": 40},
             None,
         ),
         "pair:dhw_heat_pump_on_heat_pump": (
@@ -1496,7 +1496,10 @@ class Conditions:
         A pair whose line carries the entry's status but a note of its own gets a condition too: the
         note is what the document publishes, and the unconditional one is not true of the
         combination. For example, a stated flow temperature is ``not_implemented_yet`` on every
-        generator, but on a heat pump for another reason than on a boiler.
+        generator, but on a heat pump for another reason than on a boiler. A note that is one of the
+        sentences the entry already carries, joined by :attr:`NoteAggregation.SEPARATOR` because
+        several probes tie at its status, is the entry's own: a material's declared conductivity and
+        its row's are both published on the ``material`` option, so a pair observing either adds nothing.
 
         Args:
             target: The document entry: a measure, an option, a field or a value.
@@ -1507,7 +1510,8 @@ class Conditions:
         """
         status, note = observed
         word = level.word(status)
-        if word == target["status"] and (note is None or note == target.get("note")):
+        published = str(target.get("note") or "").split(NoteAggregation.SEPARATOR)
+        if word == target["status"] and (note is None or note in published):
             return
         terms = when()
         condition = {

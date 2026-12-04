@@ -26,6 +26,7 @@ import pytest
 from hisim.caching import CacheSettings
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 from hisim.renovisor.costs import CostField
+from hisim.renovisor.capabilities import ProbeKind, ProbeSet
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.run import Calculation, ExitCode, Outputs
 from hisim.renovisor.simulation import Period
@@ -45,33 +46,27 @@ def request_file(path: Path, document: Dict[str, Any]) -> Path:
 def baseline_document() -> Dict[str, Any]:
     """Return the mockup with an empty package."""
     document = copy.deepcopy(ContractFiles.request_mockup())
-    document["measures"] = []
+    document["package"]["measures"] = []
     return document
 
 
 def bare_document() -> Dict[str, Any]:
-    """Return the smallest request the schema accepts: every optional block absent.
+    """Return the smallest request the schemas accept: every occurrence but the generator unstated.
 
     This is the shape the defect of ``c02bc801`` was never exercised by -- no photovoltaics and
-    no battery -- which is why decision D-D made it a probe and why it is run here too.
+    no battery -- which is why decision D-D made it a probe (the capability probe set's ``bare``) and
+    why it is run here too.
     """
-    document = baseline_document()
-    house = document["house"]
-    for block in ("hot_water", "ventilation", "temperature_control", "air_conditioning",
-                  "appliances", "pv_system", "battery", "solar_thermal_system", "electric_vehicles"):
-        house.pop(block, None)
-    house["building"]["roof"].pop("shape", None)
-    return document
+    bare = next(probe for probe in ProbeSet.build() if probe.kind is ProbeKind.BARE)
+    return bare.document(ProbeSet.anchor())
 
 
 def package_document() -> Dict[str, Any]:
-    """Return the vendored mockup: its five-measure package, nothing edited but the route E id.
+    """Return the vendored mockup: its five-measure package, nothing edited.
 
-    Nothing is edited here; ``ContractFiles.request_mockup`` renames the mockup's
-    ``heating_installation`` to its route E id. The mockup asks for ``heat_distribution_system:
-    low_temperature_radiator``, which the translator writes as surface heating and reports as
-    ``not_implemented_yet`` with its sentence, so the one example both sides of the contract
-    point at is the one that runs here.
+    The mockup asks for ``heat_distribution_system: low_temperature_radiator``, which the translator
+    writes as surface heating and reports as ``not_implemented_yet`` with its sentence, so the one
+    example both sides of the contract point at is the one that runs here.
     """
     return copy.deepcopy(ContractFiles.request_mockup())
 
@@ -207,10 +202,10 @@ class TestTheResultPayload:
 
         report = json.loads((tmp_path / "dated" / Outputs.MAPPING_REPORT).read_text(encoding="utf-8"))
         line = next(
-            entry for entry in report["fields"] if entry["path"] == "house.heating.installation_year"
+            entry for entry in report["fields"] if entry["path"] == "home_inventory.already_performed_measures.heating_system.installation_year"
         )
         assert line["status"] == "used"
-        assert line["value"] == document["house"]["heating"]["installation_year"]
+        assert line["value"] == document["home_inventory"]["already_performed_measures"]["heating_system"]["installation_year"]
 
     def test_the_payload_names_the_weather_year_it_was_computed_against(self, tmp_path: Path) -> None:
         """Two results computed against different years are not comparable (requirement A4)."""
@@ -223,7 +218,7 @@ class TestTheResultPayload:
     def test_a_heat_pump_on_the_unrenovated_houses_radiators_runs_and_is_flagged(self, tmp_path: Path) -> None:
         """Emitter spec D6 and bead dwm9: the run never refuses, and flag (a) says the supply is out of reach."""
         document = baseline_document()
-        document["measures"] = [{"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}}]
+        document["package"]["measures"] = [{"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}}]
         assert run(document, tmp_path, "flagged") == ExitCode.FINISHED
 
         payload = json.loads((tmp_path / "flagged" / Outputs.RESULT).read_text(encoding="utf-8"))
@@ -283,8 +278,7 @@ class TestTheLowTemperatureRadiatorBlocker:
         notes = {
             entry.item: entry.note
             for entry in Whitelist.load().entries()
-            if entry.item
-            in ("house.heat_distribution.type_of_system", "heat_distribution_system.type_of_system")
+            if entry.item == "heat_distribution_system.type_of_system"
             or entry.item.startswith("heat_distribution_system.type_of_system=")
         }
         sentence = notes["heat_distribution_system.type_of_system=low_temperature_radiator"]

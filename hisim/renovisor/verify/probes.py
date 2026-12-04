@@ -15,7 +15,8 @@ kind       base
 ========== =============================================================================
 anchor     none: it is the root every other base descends from
 bare       the anchor; the change is the occurrences it nulls, the roof shape and the U-values it removes
-block      the anchor; the change is the occurrence it adds where the anchor states none
+block      the anchor, with what the occurrence needs beside it (``ProbeSet.OCCURRENCE_PRELUDE``: a
+           cavity wall for a fill); the change is the occurrence it adds where the anchor states none
 measure    the anchor; the change is the measure switched on with its required options
 option     the probe ``measure:<id>``, the smallest package carrying the measure, so the
            change is the one option
@@ -235,6 +236,13 @@ class ProbeBases:
             return prelude.document(anchor), (
                 f"the anchor with {', '.join(parts)} set first, which the field needs" if parts else "the anchor"
             )
+        if probe.kind is ProbeKind.BLOCK:
+            key = str(probe.subject).rsplit(".", 1)[-1]
+            needs = ProbeSet.OCCURRENCE_PRELUDE.get(key, {})
+            if needs:
+                base = Probe(name=f"prelude:{probe.subject}", kind=ProbeKind.BLOCK, inventory=dict(needs))
+                parts = ", ".join(f"{ProbeSet.INVENTORY_PREFIX}{path}" for path in needs)
+                return base.document(anchor), f"the anchor with {parts} set first, which the occurrence needs"
         return copy.deepcopy(dict(anchor)), "the anchor"
 
     @classmethod

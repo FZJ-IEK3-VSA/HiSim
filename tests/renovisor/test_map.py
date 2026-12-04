@@ -109,8 +109,8 @@ class TestWhatThePageShows:
     @pytest.mark.renovisor_probes
     def test_the_inventory_table_names_request_paths(self, page: str) -> None:
         """A reader looking for one field looks for its own path, not for a HiSim name."""
-        assert "house.building.facade.u_value_in_watt_per_m2_per_kelvin" in page
-        assert "house.occupancy.number_of_residents" in page
+        assert "home_inventory.building_config.envelope_details.facade.u_value_in_watt_per_m2_per_kelvin" in page
+        assert "home_inventory.occupancy_config.residents_count" in page
 
     @pytest.mark.base
     @pytest.mark.parametrize(

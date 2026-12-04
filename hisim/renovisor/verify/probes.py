@@ -241,8 +241,8 @@ class ProbeBases:
             needs = ProbeSet.OCCURRENCE_PRELUDE.get(key, {})
             if needs:
                 base = Probe(name=f"prelude:{probe.subject}", kind=ProbeKind.BLOCK, inventory=dict(needs))
-                parts = ", ".join(f"{ProbeSet.INVENTORY_PREFIX}{path}" for path in needs)
-                return base.document(anchor), f"the anchor with {parts} set first, which the occurrence needs"
+                named = ", ".join(f"{ProbeSet.INVENTORY_PREFIX}{path}" for path in needs)
+                return base.document(anchor), f"the anchor with {named} set first, which the occurrence needs"
         return copy.deepcopy(dict(anchor)), "the anchor"
 
     @classmethod

@@ -301,10 +301,6 @@ class TestTheInventorySchema:
 
         assert codes_of(document) == [("home_inventory.building_config.general.construction_year", ProblemCode.TYPE_INVALID.value)]
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="production bug: SchemaProblems._of_error joins the prefix with the empty root path, giving 'home_inventory..id'",
-    )
     def test_an_unknown_key_at_the_top_of_the_inventory_is_refused_at_its_path(self) -> None:
         """The backend stores the inventory with an ``id`` the request must not carry: ``key.unknown`` at ``home_inventory.id``."""
         document = mockup()
@@ -710,7 +706,7 @@ class TestTheBounds:
         assert Bound(0, 10, low_exclusive=True).published() == {"exclusiveMinimum": 0, "maximum": 10}
         assert Bound(20, 1000).published() == {"minimum": 20, "maximum": 1000}
         assert Bound(None, 2, high_exclusive=True).published() == {"exclusiveMaximum": 2}
-        assert Bound(None, None).published() == {}
+        assert not Bound(None, None).published()
 
     def test_an_insulation_thickness_is_bounded_differently_on_the_building_and_in_the_plan(self) -> None:
         """An existing layer may be 1 mm thick, a planned one at least 10 mm; every installation year is 1900-2100."""
@@ -807,10 +803,6 @@ class TestTheBounds:
             ("package.measures[3].options.arrays[0].power_in_watt", ProblemCode.RANGE_EXCEEDED.value),
         ]
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="production bug: Bounds.problems reads InventoryPaths.ELECTRIC_VEHICLES, which starts with 'home_inventory.', inside the inventory",
-    )
     def test_more_electric_vehicles_than_a_dwelling_charges_are_refused(self) -> None:
         """A dwelling charges at most two cars; the inventory's third vehicle is ``range.exceeded`` at the list."""
         document = set_at(mockup(), "home_inventory.energy_system_config", {"vehicles": {"electric_vehicles": [{}, {}, {}]}})

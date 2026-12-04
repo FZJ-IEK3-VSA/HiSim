@@ -737,10 +737,6 @@ class TestTheDocument:
         assert Conditions.read(request, "home_inventory.location.country_code") == (False, None)
 
     @pytest.mark.base
-    @pytest.mark.xfail(
-        strict=True,
-        reason="production bug: Conditions.read looks for a package term's entry in document['measures'], which a v2 request keeps under package",
-    )
     def test_a_package_term_is_read_from_the_requests_package(self) -> None:
         """``package.measures[id=<id>].options.<name>`` is read from the package entry with that id."""
         request = {"package": {"measures": [{"id": "hot_water_system", "options": {"type_of_system": "outdoor_air_heat_pump_water_heater"}}]}}
@@ -822,15 +818,6 @@ class TestTheRunner:
         assert "micro_chp" not in [value["value"] for value in fields["home_inventory.already_performed_measures.heating_system.type_of_system"]["values"]]
 
     @pytest.mark.renovisor_probes
-    @pytest.mark.xfail(
-        strict=True,
-        reason=(
-            "production bug: ProbeSet.FIELD_PRELUDE gives the building's electric_storage_heater and "
-            "exhaust_air_heat_pump_water_heater no prelude (a hot-water system without the generator's circuit, "
-            "extract ventilation), so their probes are refused with inventory.contradiction and the document "
-            "leaves both values out as if no building could state them"
-        ),
-    )
     def test_every_value_a_building_can_state_is_offered(self, document: CapabilityDocument) -> None:
         """A value only micro CHP refuses on its own; a storage heater and an exhaust-air water heater are states a house has."""
         fields = {entry["path"]: entry for entry in document.body["fields"]}
@@ -1256,14 +1243,6 @@ class TestNumericFields:
         assert not {path for path in fields if path.startswith(Aggregation.PACKAGE_PREFIX)}
 
     @pytest.mark.renovisor_probes
-    @pytest.mark.xfail(
-        strict=True,
-        reason=(
-            "production bug: a building's battery_system stated without a capacity is reported by one approximated "
-            "line at the occurrence (the capacity sized by days), which covers the stated state_of_health_in_percent, "
-            "so the leaf gets no line of its own and the document no entry"
-        ),
-    )
     def test_a_stated_battery_health_has_an_entry_of_its_own(self, document: CapabilityDocument) -> None:
         """A stated leaf is accounted for by a line about itself, not by its occurrence's line about another value."""
         fields = {entry["path"] for entry in document.body["fields"]}

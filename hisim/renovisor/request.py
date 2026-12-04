@@ -871,7 +871,13 @@ class SchemaProblems:
 
     @classmethod
     def join(cls, path: str, name: str) -> str:
-        """Return *path* extended by one object key, handling the document root."""
+        """Return *path* extended by one object key, handling the document root and an empty key.
+
+        Example: ``join("home_inventory", "id")`` is ``home_inventory.id``; ``join("home_inventory", "")``
+        is ``home_inventory``, the path of the block itself.
+        """
+        if not name:
+            return path
         return f"{path}.{name}" if path else name
 
     @classmethod
@@ -1976,7 +1982,7 @@ class Bounds:
                     continue
                 item = InventoryPaths.INDEX.sub("", f"{entry['id']}.{path[len(prefix) + 1:]}")
                 problems.extend(cls._check(path, float(value), cls.of_item(item, stage_zero=False)))
-        vehicles = _read(document[InventoryPaths.ROOT], InventoryPaths.ELECTRIC_VEHICLES)
+        vehicles = _read(document, InventoryPaths.ELECTRIC_VEHICLES)
         if isinstance(vehicles, list) and len(vehicles) > cls.MAXIMUM_VEHICLES:
             problems.append(
                 Problem(

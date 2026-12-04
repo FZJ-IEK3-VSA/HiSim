@@ -737,6 +737,10 @@ class Simulator:
             f"finished connecting all components. A total of {len(self.wrapped_components)} "
             f"components were defined. They have a total of {len(self.all_outputs)} outputs."
         )
+        # The trace recorders HISIM_TRACE_COMPONENTS asks for; the variable unset, nothing changes (hisim/rust_engine/)
+        from hisim import rust_engine  # pylint: disable=import-outside-toplevel
+
+        rust_engine.prepare_run(self)
         all_result_lines = []
         log.information(f"Starting simulation for year {self._simulation_parameters.year}")
         log.information(f"Starting simulation for {self._simulation_parameters.timesteps} timesteps")
@@ -789,6 +793,7 @@ class Simulator:
                 )
                 last_step = step
                 total_iteration_tries_since_last_msg = 0
+        rust_engine.finish_run()
         self.log_pass_count_summary(steps_above_minimum_pass_limit, largest_pass_count)
         # The loop is done; what follows, up to the finished flag, is postprocessing.
         self._notify_progress(ProgressEvent.LOOP_END, self._simulation_parameters.timesteps, 0.0)

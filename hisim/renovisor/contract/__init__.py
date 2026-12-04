@@ -1,52 +1,57 @@
 """The vendored copies of the RenoVisor contract that this HiSim speaks.
 
-The contract lives in two repositories. ``measures.yaml`` (the catalogue of renovation measures)
-and ``materials.yaml`` (the material database the catalogue's ``material`` options are generated
-from) come from ``climatemedia/renovisor-api-contract``, which is co-owned by the RenoVisor teams
-and holds only contract files at its root. ``calculation-request.schema.json`` (the request
-the translator validates against), ``calculation-request.mockup-1.yaml`` (the worked example every
-probe set anchors on) and ``measure-capabilities.openapi.yaml`` (the shape of the capability
-document the translator generates) come from ``specs/`` of the ``renovisorissues`` project on
-jugit, where the shared specifications live since 2026-09-23 beside the packages' issues. This
-package holds a copy of each, together with ``PINNED.yaml``, which records the repository, the
-commit and the content hash every copy had when it was taken.
+The contract lives in two repositories. From ``climatemedia/renovisor-api-contract``, which is
+co-owned by the RenoVisor teams and holds only contract files at its root, come
+``measures.yaml`` (the catalogue of renovation measures), ``materials.yaml`` (the material database
+a ``material`` option names a row of), ``homeinventory.yaml`` (what a home inventory may state) and
+``.github/scripts/resolve_inventory_measures.py``, the resolver that expands the inventory's one
+reference to the catalogue into a self-contained document. The resolver is vendored byte for byte
+under the name ``resolve_inventory_measures.py.vendored``: it is the contract's code, not HiSim's,
+so no linter of this repository should read it, and it runs as a script
+(``python resolve_inventory_measures.py.vendored ...``) whatever its name. From ``specs/`` of the
+``renovisorissues`` project on jugit, where the shared specifications live since 2026-09-23, come
+``calculation-request.schema.json`` (the wrapper schema of the request, schema version 2),
+``calculation-request.mockup-1.yaml`` (the worked example every probe set anchors on) and
+``measure-capabilities.openapi.yaml`` (the shape of the capability document the translator
+generates). ``PINNED.yaml`` records the repository, the commit and the content hash every copy had
+when it was taken.
 
-The translator still reads no material data at run time: rule 5 of the contract has the request
-carry a material's physical properties and its ``asp_id`` as provenance only, so
-``materials.yaml`` is read by the capability probe set alone, which sends real rows of it
-(:class:`hisim.renovisor.capabilities.MaterialRows`) rather than inventing materials. It was dropped
-on 2026-09-20 as a file nothing read and vendored again on 2026-09-26 for exactly that use (owner
-decision, hisim-8mjc). The check that every ``material`` option value of ``measures.yaml`` resolves
-to exactly one material row stays with both files in the contract repository.
+One file is generated rather than copied: ``homeinventory.resolved.yaml``, which the vendored
+resolver writes from the vendored ``homeinventory.yaml`` and ``measures.yaml`` when the copies are
+refreshed. It is the document the request's ``home_inventory`` is validated against
+(calculation-request.md §6 step 2), and ``tests/renovisor/test_contract.py`` runs the resolver's
+``--check`` on it, so it cannot go stale.
+
+The three contract hashes the request's ``contract`` block must state (calculation-request.md §3.2)
+are the pinned SHA-256 of ``homeinventory.yaml``, ``measures.yaml`` and ``materials.yaml``
+(:meth:`ContractFiles.contract_versions`): a release implements exactly the revision it vendors.
 
 Why copies and not a dependency: the decision of 2026-09-15 (``roadmap/renovisor/challenges.md``,
-Q28) was "vendored copy for now"; where the master version of the contract lives is still to be
-discussed in the project, and the installable-package option is on the table. Until then the
-copies are made safe by :mod:`hisim.renovisor.contract.refresh`, which is the only sanctioned way
-to change these files, and by ``tests/renovisor/test_contract.py``, which fails when a copy no
-longer matches the hash ``PINNED.yaml`` records -- so a hand edit of a vendored copy, or a refresh
-that forgot to update the pin, is a failing build rather than silent drift.
+Q28) was "vendored copy for now". Until that changes the copies are made safe by
+:mod:`hisim.renovisor.contract.refresh`, which is the only sanctioned way to change these files,
+and by ``tests/renovisor/test_contract.py``, which fails when a copy no longer matches the hash
+``PINNED.yaml`` records -- so a hand edit of a vendored copy, or a refresh that forgot to update the
+pin, is a failing build rather than silent drift.
 
-The contract repository's ``openapi.yaml`` and ``homeinventory.yaml`` are not vendored either
-(owner decision 2026-09-25, hisim-4p3n). They are the v0.3 draft written before the energy-system
-redesign, superseded by ``calculation-request.schema.json``, and were kept here for the record
-only; the one thing HiSim read from them, the example values of the three mocked KPIs, are
-HiSim's own constants now (:class:`hisim.renovisor.kpis.MockedKpis`).
+The contract repository's ``openapi.yaml`` is not vendored (owner decision 2026-09-25,
+hisim-4p3n): the request is not bound by it.
 
 Reading the copies::
 
     from hisim.renovisor.contract import ContractFiles
-    catalogue = ContractFiles.measures()          # parsed measures.yaml
-    materials = ContractFiles.materials()         # parsed materials.yaml
-    schema = ContractFiles.request_schema()       # parsed calculation-request.schema.json
-    mockup = ContractFiles.request_mockup()       # parsed calculation-request.mockup-1.yaml, route E ids
-    shape = ContractFiles.capabilities_schema()   # parsed measure-capabilities.openapi.yaml
-    pin = ContractFiles.pinned()                  # parsed PINNED.yaml
+    catalogue = ContractFiles.measures()               # parsed measures.yaml
+    materials = ContractFiles.materials()              # parsed materials.yaml
+    inventory = ContractFiles.resolved_inventory()     # parsed homeinventory.resolved.yaml
+    versions = ContractFiles.contract_versions()       # {"home_inventory_version": "sha256:...", ...}
+    schema = ContractFiles.request_schema()            # parsed calculation-request.schema.json
+    mockup = ContractFiles.request_mockup()            # parsed calculation-request.mockup-1.yaml
+    shape = ContractFiles.capabilities_schema()        # parsed measure-capabilities.openapi.yaml
+    pin = ContractFiles.pinned()                       # parsed PINNED.yaml
 
 Refreshing them from local clones of the two repositories. ``--specs`` is required and has no
 default: it names the ``renovisorissues`` clone to refresh the three spec copies from (on the
 machine the agents share, ``/home/renovisorissues/repo``), or is ``''`` to keep them and their
-pins while only the contract repository is refreshed::
+pins while only the contract repository is refreshed; ``--keep FILE`` holds one file at its pin::
 
     python -m hisim.renovisor.contract.refresh ~/renovisor-api-contract --specs /home/renovisorissues/repo
     python -m hisim.renovisor.contract.refresh ~/renovisor-api-contract --specs ''
@@ -71,9 +76,12 @@ class ContractFiles:
     #: The directory holding the vendored copies: the directory of this module.
     DIRECTORY: ClassVar[Path] = Path(__file__).resolve().parent
 
-    #: File names of the five vendored contract files and the pin record.
+    #: File names of the vendored contract files, the generated inventory document and the pin record.
     MEASURES_FILENAME: ClassVar[str] = "measures.yaml"
     MATERIALS_FILENAME: ClassVar[str] = "materials.yaml"
+    HOME_INVENTORY_FILENAME: ClassVar[str] = "homeinventory.yaml"
+    RESOLVER_FILENAME: ClassVar[str] = "resolve_inventory_measures.py.vendored"
+    RESOLVED_INVENTORY_FILENAME: ClassVar[str] = "homeinventory.resolved.yaml"
     REQUEST_SCHEMA_FILENAME: ClassVar[str] = "calculation-request.schema.json"
     REQUEST_MOCKUP_FILENAME: ClassVar[str] = "calculation-request.mockup-1.yaml"
     CAPABILITIES_SCHEMA_FILENAME: ClassVar[str] = "measure-capabilities.openapi.yaml"
@@ -107,8 +115,8 @@ class ContractFiles:
     def materials(cls) -> Dict[str, Any]:
         """Return the parsed ``materials.yaml``; its ``materials`` key holds the material rows.
 
-        Only the capability probe set reads it (:class:`hisim.renovisor.capabilities.MaterialRows`);
-        the translator reads no catalogue (rule 5). A spread is a ``{min, max}`` mapping, and an
+        A request names a material by its row's ``asp_id``, and the translator reads the row's
+        conductivity from here (calculation-request.md §1 rule 5). A spread is a ``{min, max}`` mapping, and an
         open end is ``max: .inf``, which ``yaml.safe_load`` reads as ``float("inf")``.
         """
         return cast(Dict[str, Any], cls._load(cls.MATERIALS_FILENAME))
@@ -138,33 +146,62 @@ class ContractFiles:
         with cls.path(cls.REQUEST_SCHEMA_FILENAME).open(encoding="utf-8") as handle:
             return cast(Dict[str, Any], json.load(handle))
 
-    #: The measure ids the vendored mockup spells as they were before contract ``12da9bb`` (route E,
-    #: 2026-12-04), each with the id the catalogue gives it now. The mockup comes from the specs
-    #: repository at a pin this package does not move (renovisorissues 15bf576), and its package
-    #: still names ``heating_installation``; :meth:`request_mockup` renames it, so every probe and
-    #: test runs a request the catalogue accepts. ``tests/renovisor/test_contract.py`` fails once the
-    #: vendored mockup no longer carries an id named here, which is when this table is deleted
-    #: (bead hisim-route-e-request-wrapper-16cb).
-    MOCKUP_MEASURE_RENAMES: ClassVar[Dict[str, str]] = {"heating_installation": "heat_distribution_system"}
-
     @classmethod
     def request_mockup(cls) -> Dict[str, Any]:
         """Return the parsed ``calculation-request.mockup-1.yaml``: one worked calculation request.
 
-        It is a 1975 Irish detached house with a five-measure package. Every probe of the
-        capability document is a one-change patch on it, and the end-to-end test runs it, so the
-        one example that the frontend side and this translator both point at is the same bytes --
-        but for the measure ids :attr:`MOCKUP_MEASURE_RENAMES` renames. Example: the mockup's
-        ``{"id": "heating_installation", ...}`` comes back as ``{"id": "heat_distribution_system", ...}``.
+        It is a 1975 Irish detached house with a five-measure package, in schema version 2. Every
+        probe of the capability document is a one-change patch on it, and the end-to-end test runs
+        it, so the one example that the frontend side and this translator both point at is the
+        same bytes.
 
         Returns:
             The request as nested dictionaries and lists.
         """
-        mockup = cast(Dict[str, Any], cls._load(cls.REQUEST_MOCKUP_FILENAME))
-        for measure in mockup.get("measures") or []:
-            if isinstance(measure, dict) and measure.get("id") in cls.MOCKUP_MEASURE_RENAMES:
-                measure["id"] = cls.MOCKUP_MEASURE_RENAMES[measure["id"]]
-        return mockup
+        return cast(Dict[str, Any], cls._load(cls.REQUEST_MOCKUP_FILENAME))
+
+    @classmethod
+    def resolved_inventory(cls) -> Dict[str, Any]:
+        """Return the parsed ``homeinventory.resolved.yaml``: the document an inventory is validated against.
+
+        An OpenAPI 3.1 document whose ``components.schemas.HomeInventoryInput`` is the schema of the
+        request's ``home_inventory``, with ``already_performed_measures`` expanded to one key per
+        measure that has a ``stage_zero`` (calculation-request.md §3.3).
+
+        Returns:
+            The document as nested dictionaries and lists.
+        """
+        return cast(Dict[str, Any], cls._load(cls.RESOLVED_INVENTORY_FILENAME))
+
+    #: The ``contract`` block's fields (calculation-request.md §3.2), each with the vendored file whose
+    #: hash it states.
+    CONTRACT_VERSION_FILES: ClassVar[Dict[str, str]] = {
+        "home_inventory_version": HOME_INVENTORY_FILENAME,
+        "measures_version": MEASURES_FILENAME,
+        "materials_version": MATERIALS_FILENAME,
+    }
+
+    #: The prefix of a contract file version: the algorithm of the hash that follows it.
+    VERSION_PREFIX: ClassVar[str] = "sha256:"
+
+    @classmethod
+    def contract_versions(cls) -> Dict[str, str]:
+        """Return the contract triple this release implements, from the pinned hashes.
+
+        Example: ``{"home_inventory_version": "sha256:9612...", "measures_version": "sha256:eb0e...",
+        "materials_version": "sha256:91a5..."}``. A request stating any other triple is refused
+        (``contract.version.unsupported``), and the capability document announces this one.
+
+        Returns:
+            The three fields of the request's ``contract`` block, in the block's order.
+        """
+        files = cls.pinned()["files"]
+        return {field: f"{cls.VERSION_PREFIX}{files[name]['sha256']}" for field, name in cls.CONTRACT_VERSION_FILES.items()}
+
+    @classmethod
+    def contract_commit(cls) -> str:
+        """Return the contract repository's commit the three contract files were copied at, for identification."""
+        return str(cls.pinned()["files"][cls.MEASURES_FILENAME]["commit"])
 
     @classmethod
     def capabilities_schema(cls) -> Dict[str, Any]:

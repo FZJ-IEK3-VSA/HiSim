@@ -1,0 +1,83 @@
+"""A house and a plan v1 could state translate to the same energy system under schema version 2.
+
+The switch to the calculation request's schema version 2 (bead hisim-route-e-request-wrapper-16cb)
+changes where a value is stated, not what HiSim does with it: the behaviour rule of the switch is
+that a house and plan v1 could state produce the same energy-system file and the same results
+under v2, except where an owner decision or the spec says otherwise.
+
+The worked mockup is stated in both forms. Its v1 form is the vendored mockup of renovisorissues
+``15bf576`` as HiSim vendored it until the switch (``v1_mockup/calculation-request.mockup-1.yaml``,
+``git show ae07d9832:hisim/renovisor/contract/calculation-request.mockup-1.yaml``), and the v1
+translator's two files for it -- the package and the baseline -- were written by that commit's
+translator (``python -m hisim.renovisor translate``) and are kept beside it, since the v1 translator
+no longer exists. The v2 form is the vendored mockup of renovisorissues ``d44f78b``. Two differences are allowed and
+none else: the document's ``name``, the hash of the request body, which differs because the body
+does, and the translator version its ``description`` names (3.0.0 then, 4.0.0 now).
+"""
+
+from pathlib import Path
+from typing import Any, ClassVar, Dict
+
+import pytest
+import yaml
+
+from hisim.renovisor import TRANSLATOR_VERSION
+from hisim.renovisor.apply import apply
+from hisim.renovisor.contract import ContractFiles
+from hisim.renovisor.request import Request
+from hisim.renovisor.translate import translate
+from hisim.renovisor.whitelist import Whitelist
+
+
+@pytest.mark.base
+class TestTheMockupUnderBothSchemaVersions:
+    """The v2 mockup's package and baseline translate to the v1 translator's files, but for the name."""
+
+    #: The directory holding the v1 mockup and the v1 translator's two files for it.
+    V1_DIRECTORY: ClassVar[Path] = Path(__file__).resolve().parent / "v1_mockup"
+
+    #: The recorded twins both translations ran against.
+    BASE_FILES: ClassVar[Path] = Path(__file__).resolve().parents[2] / "energy_systems"
+
+    #: The key of a translated file that differs with the request body: its content hash.
+    NAME_KEY: ClassVar[str] = "name"
+
+    #: The key naming the translator version, and the version the v1 files were written by.
+    DESCRIPTION_KEY: ClassVar[str] = "description"
+    V1_TRANSLATOR_VERSION: ClassVar[str] = "3.0.0"
+
+    @classmethod
+    def translated(cls, with_package: bool) -> Dict[str, Any]:
+        """Return the v2 mockup's translation, with its package or as its baseline, as parsed YAML."""
+        document = ContractFiles.request_mockup()
+        if not with_package:
+            document["package"]["measures"] = []
+        request = Request.parse(document)
+        whitelist = Whitelist.load()
+        applied = apply(request, request.measures, whitelist)
+        return dict(yaml.safe_load(translate(request, applied, cls.BASE_FILES, whitelist).yaml_text))
+
+    @classmethod
+    def recorded(cls, file_name: str) -> Dict[str, Any]:
+        """Return one of the v1 translator's files for the v1 mockup, as parsed YAML."""
+        return dict(yaml.safe_load((cls.V1_DIRECTORY / file_name).read_text(encoding="utf-8")))
+
+    @pytest.mark.parametrize(("with_package", "file_name"), [(True, "package.energy_system.yaml"), (False, "baseline.energy_system.yaml")])
+    def test_the_energy_system_is_the_v1_translators_but_for_its_name(self, with_package: bool, file_name: str) -> None:
+        """Every key of the file is the v1 translator's, but the name and the translator version of the description."""
+        v2 = self.translated(with_package)
+        v1 = self.recorded(file_name)
+        assert v2.pop(self.NAME_KEY) != v1.pop(self.NAME_KEY)
+        assert v2.pop(self.DESCRIPTION_KEY) == v1.pop(self.DESCRIPTION_KEY).replace(self.V1_TRANSLATOR_VERSION, TRANSLATOR_VERSION)
+        assert v2 == v1
+
+    def test_the_v1_mockup_is_refused_by_its_schema_version_alone(self) -> None:
+        """The v1 body is a v1 body: one problem, ``schema_version.unsupported``, accepting 2."""
+        from hisim.renovisor.request import ProblemCode, RequestError  # pylint: disable=import-outside-toplevel
+
+        v1 = yaml.safe_load((self.V1_DIRECTORY / "calculation-request.mockup-1.yaml").read_text(encoding="utf-8"))
+        with pytest.raises(RequestError) as refused:
+            Request.parse(v1)
+        assert [(problem.path, problem.code, problem.accepted) for problem in refused.value.problems] == [
+            ("schema_version", ProblemCode.SCHEMA_VERSION_UNSUPPORTED, (2,))
+        ]

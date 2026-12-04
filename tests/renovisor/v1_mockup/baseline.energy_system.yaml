@@ -1,0 +1,208 @@
+schema_version: 3
+name: renovisor_d56beac7a31fe7bb
+setup_kind: residential
+description: RenoVisor translator 3.0.0 from base household_gas_building_sizer.grouped.energy_system.yaml
+components:
+  Building:
+    class: hisim.components.building.building.Building
+    constructor:
+      for_tabula_code:
+        building_code: IE.N.SFH.05.Gen.ReEx.001.001
+        absolute_conditioned_floor_area_in_m2: 140.0
+        number_of_apartments: 1
+    config:
+      enable_opening_windows: true
+      roof_u_value_in_watt_per_m2_per_kelvin: 0.4
+      facade_u_value_in_watt_per_m2_per_kelvin: 1.78
+      facade_area_in_m2: 140.0
+      floor_u_value_in_watt_per_m2_per_kelvin: 0.7
+      window_u_value_in_watt_per_m2_per_kelvin: 3.7
+      door_u_value_in_watt_per_m2_per_kelvin: 3.0
+      set_heating_temperature_in_celsius: 21.0
+    inputs:
+      - Weather
+      - L2EMSElectricityController
+      - HeatDistributionSystem
+      - UTSPConnector
+      - Battery
+      - DHWStorage
+      - PVSystem
+      - SimpleHotWaterStorage
+  UTSPConnector:
+    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    constructor:
+      for_household:
+        household:
+          Name: CHR01 Couple both at Work
+          Guid:
+            StrVal: 516a33ab-79e1-4221-853b-967fc11cc85a
+        data_acquisition_mode: USE_PREDEFINED_PROFILE
+  Weather:
+    class: hisim.components.weather.Weather
+    constructor:
+      for_location:
+        location: IE
+        heating_reference_temperature_in_celsius: -3.0
+    config:
+      predictive_control: false
+  PVSystem:
+    class: hisim.components.generic_pv_system.PVSystem
+    preset: rooftop
+    config:
+      location: IE
+      azimuth: 180.0
+      tilt: 30.0
+      power_in_watt: 0
+    inputs:
+      - Weather
+  HeatDistributionController:
+    class: hisim.components.heat_distribution_system.HeatDistributionController
+    preset: building_derived
+    config:
+      heating_system: RADIATOR
+      emitter_design_load_in_watt: 16780.97958297133
+    inputs:
+      - HeatDistributionSystem
+      - HeatingCurveController
+      - Building
+      - SimpleHotWaterStorage
+  HeatingCurveController:
+    class: hisim.components.heating_curve.HeatingCurveController
+    preset: building_derived
+    inputs:
+      - L2EMSElectricityController
+      - Weather
+  CondensingGasBoiler:
+    class: hisim.components.generic_boiler.GenericBoiler
+    preset: condensing_gas
+    config:
+      boiler_type: CONVENTIONAL
+      installation_year: 2008
+    inputs:
+      - ModulatingBoilerController
+      - DHWStorage
+      - SimpleHotWaterStorage
+  ModulatingBoilerController:
+    class: hisim.components.generic_boiler.GenericBoilerController
+    preset: modulating
+    config:
+      with_domestic_hot_water_preparation: true
+    inputs:
+      - CondensingGasBoiler
+      - HeatingCurveController
+      - DHWStorage
+      - SimpleHotWaterStorage
+  DHWStorage:
+    class: hisim.components.simple_water_storage.SimpleDHWStorage
+    preset: standard
+    inputs:
+      - Building
+      - Weather
+      - UTSPConnector
+      - CondensingGasBoiler
+  SimpleHotWaterStorage:
+    class: hisim.components.simple_water_storage.SimpleHotWaterStorage
+    preset: buffer
+    config:
+      sizing_option: SIZE_ACCORDING_TO_GAS_HEATER
+    inputs:
+      - Building
+      - Weather
+      - HeatDistributionSystem
+      - CondensingGasBoiler
+  HeatDistributionSystem:
+    class: hisim.components.heat_distribution_system.HeatDistribution
+    preset: building_derived
+    inputs:
+      - HeatDistributionController
+      - Building
+      - SimpleHotWaterStorage
+  GasMeter:
+    class: hisim.components.gas_meter.GasMeter
+    preset: standard
+    inputs:
+      - from: CondensingGasBoiler.EnergyDemandDhw
+        tags:
+          - GAS_CONSUMPTION_UNCONTROLLED
+        weight: 999
+      - from: CondensingGasBoiler.EnergyDemandSh
+        tags:
+          - GAS_CONSUMPTION_UNCONTROLLED
+        weight: 999
+variants:
+  electricity_management:
+    selected: metered_directly
+    options:
+      ems_with_battery:
+        components:
+          ElectricityMeter:
+            class: hisim.components.electricity_meter.ElectricityMeter
+            preset: standard
+            inputs:
+              - from: Battery.ChargingPower
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
+              - from: Battery.DischargingPower
+                tags:
+                  - ELECTRICITY_PRODUCTION
+                weight: 999
+              - from: PVSystem.ElectricityOutput
+                component_type: PV
+                tags:
+                  - ELECTRICITY_PRODUCTION
+                weight: 999
+              - from: UTSPConnector.ElectricalPowerConsumption
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
+          Battery:
+            class: hisim.components.advanced_battery_bslib.Battery
+            preset: sized_to_pv
+          L2EMSElectricityController:
+            class: hisim.components.controller_l2_energy_management_system.L2GenericEnergyManagementSystem
+            preset: optimize_own_consumption
+            inputs:
+              - from: Battery.AcBatteryPowerUsed
+                component_type: BATTERY
+                tags:
+                  - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
+                weight: 6
+                dispatch:
+                  target_input: LoadingPowerInput
+              - from: Battery.MaximumChargingPowerInWatt
+                component_type: BATTERY
+                tags:
+                  - MAXIMUM_CHARGING_POWER
+                weight: 999
+              - from: Battery.MinimumChargingPowerInWatt
+                component_type: BATTERY
+                tags:
+                  - MINIMUM_CHARGING_POWER
+                weight: 999
+              - from: PVSystem.ElectricityOutput
+                component_type: PV
+                tags:
+                  - ELECTRICITY_PRODUCTION
+                weight: 999
+              - from: UTSPConnector.ElectricalPowerConsumption
+                component_type: RESIDENTS
+                tags:
+                  - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
+                weight: 1
+                dispatch: {}
+      metered_directly:
+        components:
+          ElectricityMeter:
+            class: hisim.components.electricity_meter.ElectricityMeter
+            preset: standard
+            inputs:
+              - from: PVSystem.ElectricityOutput
+                component_type: PV
+                tags:
+                  - ELECTRICITY_PRODUCTION
+                weight: 999
+              - from: UTSPConnector.ElectricalPowerConsumption
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999

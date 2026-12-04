@@ -28,7 +28,10 @@ The document's shape is ``measure-capabilities.openapi.yaml``'s
 against that vendored schema before writing. The schema is strict since 0.3.0 (2026-09-23): every
 key written here is declared there and no other key is admitted, so a key this module starts to
 emit fails the build until the shared spec declares it. 0.4.0 (2026-09-24) added a numeric field's
-``exclusiveMinimum``/``exclusiveMaximum``, 0.5.0 (2026-09-26) the optional ``conditions``.
+``exclusiveMinimum``/``exclusiveMaximum``, 0.5.0 (2026-09-26) the optional ``conditions``, 0.6.0
+(2026-11-25) the status ``unsupported`` for what the request validation refuses -- a value, a field,
+a combination, each with its ``problem_code`` (:class:`Refusals`) -- and every option's
+``access_level`` and ``required``.
 
 One section is not aggregated from probes at all. ``results`` (:class:`ResultsSection`) says what
 the *answer* will look like -- every field ``result.json`` can carry, its source and its
@@ -759,6 +762,13 @@ class ProbeSet:
              {"id": "external_insulation"},
              {"id": "heat_distribution_system", "options": {"type_of_system": "conventional_radiator"}}],
         ),
+        # A rated SCOP describes a heat pump: on a house heated by a boiler it is refused
+        # (heating.scop.not_a_heat_pump), which the SCOP field announces as an unsupported condition.
+        "pair:scop_on_a_boiler": (
+            {"already_performed_measures.heating_system.type_of_system": "conventional_gas_heating",
+             "already_performed_measures.heating_system.scop_en14825_w35": 4.0},
+            None,
+        ),
         # A cost block on a measure HiSim prices from its own cost database, which is read on an
         # envelope measure only.
         "pair:cost_on_heating_system": (
@@ -1220,8 +1230,8 @@ class CapabilitySchema:
     """The vendored ``measure-capabilities.openapi.yaml``, with the one change schema version 2 forces.
 
     A condition's term is a request path, and the shared schema's ``ConditionTerm.path`` pattern
-    still spells the v1 request's (``house.…``, ``location.…``, ``measures[id=…]``) -- in 0.5.0, which
-    HiSim vendors, and in 0.6.0 alike (renovisorissues ``d44f78b``). A v2 request has neither:
+    still spells the v1 request's (``house.…``, ``location.…``, ``measures[id=…]``) in 0.6.0, which
+    HiSim vendors (renovisorissues ``d44f78b``). A v2 request has neither:
     its paths are ``home_inventory.…`` and ``package.measures[id=…]`` (calculation-request.md §9,
     change 2). Until the shared schema follows (a renovisorissues MR, bead
     hisim-capability-term-paths-5d1a), the document is checked against the vendored schema with
@@ -1249,8 +1259,10 @@ class ProbeResult:
     Args:
         probe: The probe itself.
         refused: The problem codes the request validation produced, if any. A refused probe is
-            not a failure: ``ES`` has no TABULA typology and a zero-area window is a real
-            refusal, and the document says so by leaving the value out of ``accepted_values``.
+            not a failure: ``ES`` has no TABULA typology and a house's ``micro_chp`` cannot be
+            simulated, and the document lists such a value ``unsupported`` (measure-capabilities 0.6.0).
+        refusals: Every problem of a refused probe as ``(path, code, message)``, which gives an
+            ``unsupported`` entry its ``problem_code`` and its note.
         fields: Per request path, what the mapping report said about it.
         measures: Per measure id, its status and the status of each of its options.
         hits: The keys of the whitelist entries this probe matched.
@@ -1258,6 +1270,7 @@ class ProbeResult:
 
     probe: Probe
     refused: Tuple[str, ...] = ()
+    refusals: Tuple[Tuple[str, str, str], ...] = ()
     fields: Dict[str, Tuple[ReportStatus, Optional[str]]] = field(default_factory=dict)
     measures: Dict[str, Tuple[ReportStatus, Optional[str], Dict[str, Tuple[ReportStatus, Optional[str]]]]] = (
         field(default_factory=dict)
@@ -1369,9 +1382,87 @@ class ProbeRunner:
             translated = self.translate(probe.document(anchor))
         except RequestError as error:
             return ProbeResult(
-                probe=probe, refused=tuple(problem.code.value for problem in error.problems)
+                probe=probe,
+                refused=tuple(problem.code.value for problem in error.problems),
+                refusals=tuple((problem.path, problem.code.value, problem.message) for problem in error.problems),
             )
         return ProbeResult.of_report(probe, translated.report.to_json(), self._whitelist.hits())
+
+
+class Refusals:
+    """What the document says about what the request validation refuses (measure-capabilities 0.6.0).
+
+    A value the schema or the catalogue admits and the validation refuses is listed with the
+    status ``unsupported``, the ``problem_code`` its refusal carries in ``problems.json`` and the
+    refusal's own sentence as ``note``, ``substitution`` false; a field whose every probe is refused
+    is listed the same way, with no ``values`` and no bounds. Today: ``ES`` under the country
+    (``location.country.unsupported``), a house's ``micro_chp`` and ``warm_air_heating``, the three
+    ``none`` states HiSim has no model for (``inventory.state.unsupported``), a heat generator nobody
+    stated (``required.missing``), an IE ``MFH`` (``tabula.unresolvable``) and a planned ``micro_chp``.
+    """
+
+    #: The status word of a refused entry.
+    UNSUPPORTED: ClassVar[str] = "unsupported"
+
+    @classmethod
+    def at(cls, result: "ProbeResult", path: str, exact: bool = False) -> Optional[Tuple[str, str]]:
+        """Return the ``(code, message)`` of a refused probe's problem at one path, or ``None``.
+
+        Args:
+            result: The probe's result.
+            path: The path the problem must sit at: the whole path, or with *exact* false its end
+                (``.options.type_of_system`` for an option, whatever the package position).
+            exact: Whether the problem's path must equal *path* rather than end with it.
+
+        Returns:
+            The code and the message of the first such problem.
+        """
+        for problem_path, code, message in result.refusals:
+            if problem_path == path or (not exact and problem_path.endswith(path)):
+                return code, message
+        return None
+
+    @classmethod
+    def value(cls, value: Any, code: str, message: str) -> Dict[str, Any]:
+        """Return the ``values`` entry of one refused value."""
+        return {"value": value, "status": cls.UNSUPPORTED, "problem_code": code, "substitution": False, "note": message}
+
+    @classmethod
+    def field(cls, path: str, refusals: Mapping[Any, Tuple[str, str]], probes: int) -> Dict[str, Any]:
+        """Return the entry of a field no accepted probe reached: ``unsupported`` when every probe of it was refused.
+
+        Args:
+            path: The field's path.
+            refusals: Per value key, the refusal of its probe.
+            probes: How many field probes varied the field.
+
+        Returns:
+            The ``ImplementedField`` entry: ``unsupported`` with the first refusal's code and sentence
+            when every probe was refused, else ``not_implemented_yet`` carrying the refused values.
+        """
+        code, message = next(iter(refusals.values()))
+        item = InventoryPaths.measure_item(path)
+        if item is not None and "." not in item:
+            # An occurrence key whose none and null are both refused (the heat generator): the key is
+            # read as its occurrence object, whose options have entries of their own.
+            return {
+                "path": path,
+                "status": ReportStatus.USED.value,
+                "substitution": False,
+                "values": [cls.value(value, *refusal) for value, refusal in refusals.items()],
+                "note": cls.OCCURRENCE_ONLY_NOTE,
+            }
+        if len(refusals) >= probes:
+            return {"path": path, "status": cls.UNSUPPORTED, "problem_code": code, "substitution": False, "note": message}
+        return {
+            "path": path,
+            "status": ReportStatus.NOT_IMPLEMENTED_YET.value,
+            "substitution": False,
+            "values": [cls.value(value, *refusal) for value, refusal in refusals.items()],
+        }
+
+    #: The note of an occurrence key that takes an occurrence object only.
+    OCCURRENCE_ONLY_NOTE: ClassVar[str] = "the building states this as an occurrence object; none and null are refused"
 
 
 @dataclass(frozen=True)
@@ -1635,7 +1726,10 @@ class Conditions:
         by_path = {str(entry["path"]): entry for entry in fields}
         for result in results:
             probe = result.probe
-            if probe.kind is not ProbeKind.PAIR or probe.name in ProbeSet.WORST_CASE_PAIRS or result.refused:
+            if probe.kind is not ProbeKind.PAIR or probe.name in ProbeSet.WORST_CASE_PAIRS:
+                continue
+            if result.refused:
+                cls._refused_pair(result, by_path)
                 continue
             changes = cls.changes(probe)
             for path, value in changes.items():
@@ -1657,6 +1751,30 @@ class Conditions:
                     if name in row[2] and name in options:
                         target, level = cls._target(options[name], value, ConditionLevel.OPTION)
                         cls.add(target, level, row[2][name], when)
+
+    @classmethod
+    def _refused_pair(cls, result: "ProbeResult", by_path: Mapping[str, Dict[str, Any]]) -> None:
+        """Give a field an ``unsupported`` condition where a pair's combination is refused (measure-capabilities 0.6.0).
+
+        A pair the request validation refuses names, in each problem, the leaf it refuses; where that
+        leaf is one of the pair's own changes and a field of the document, the field carries a
+        condition whose terms are the pair's other changes, with the refusal's ``problem_code`` and
+        sentence. Example: a rated SCOP on a house heated by a gas boiler is
+        ``heating.scop.not_a_heat_pump`` (``pair:scop_on_a_boiler``).
+        """
+        changes = cls.changes(result.probe)
+        for path, code, message in result.refusals:
+            if path not in changes or path not in by_path:
+                continue
+            condition = {
+                "when": cls.terms(changes, path, result.probe.name),
+                "status": Refusals.UNSUPPORTED,
+                "problem_code": code,
+                "note": message,
+            }
+            existing = by_path[path].setdefault("conditions", [])
+            if condition not in existing:
+                existing.append(condition)
 
     @staticmethod
     def _when(changes: Mapping[str, Any], own: str, probe: str) -> Any:
@@ -1769,14 +1887,15 @@ class Aggregation:
             targets: List[str] = []
             option_observed: Dict[str, List[Observation]] = {}
             value_statuses: Dict[str, Dict[Any, Tuple[ReportStatus, Optional[str]]]] = {}
-            refused: Dict[str, Set[Any]] = {}
+            refused: Dict[str, Dict[Any, Tuple[str, str]]] = {}
             valued = {spec.name for spec in CatalogueTable.options_of(measure_id) if spec.values}
             for result in results:
                 probe = result.probe
                 if result.refused and probe.kind is ProbeKind.OPTION and probe.subject:
                     subject_measure, _, subject_option = probe.subject.partition(".")
-                    if subject_measure == measure_id and subject_option in valued:
-                        refused.setdefault(subject_option, set()).add(value_key(probe.value))
+                    refusal = Refusals.at(result, f".options.{subject_option}")
+                    if subject_measure == measure_id and subject_option in valued and refusal is not None:
+                        refused.setdefault(subject_option, {})[value_key(probe.value)] = refusal
                 row = result.measures.get(measure_id)
                 if row is None:
                     continue
@@ -1821,7 +1940,7 @@ class Aggregation:
         measure_id: str,
         observed: Mapping[str, List[Observation]],
         values: Mapping[str, Mapping[Any, Tuple[ReportStatus, Optional[str]]]],
-        refused: Mapping[str, Set[Any]],
+        refused: Mapping[str, Mapping[Any, Tuple[str, str]]],
     ) -> List[Dict[str, Any]]:
         """Return one entry per option the catalogue declares for one measure.
 
@@ -1836,14 +1955,18 @@ class Aggregation:
         explained themselves with a sentence about something nobody asked for (addendum A).
 
         A value whose own probe the request validation refused is left out of ``accepted_values``
-        and ``values`` (§8 step 4): ``heating_system.type_of_system=micro_chp`` is refused with
-        ``heating.type_of_system.unsupported``, so the document does not offer it.
+        and listed in ``values`` as ``unsupported``, with the refusal's ``problem_code`` and its
+        sentence as note (measure-capabilities 0.6.0): ``heating_system.type_of_system=micro_chp``
+        is refused with ``heating.type_of_system.unsupported``. Every option says its
+        ``access_level`` and whether a request holding the measure must state it (``required``,
+        :meth:`required`).
 
         Args:
             measure_id: The catalogue id.
             observed: Per option, the option-level observations of the probes that carried it.
             values: Per valued option, each probed value's own status and note.
-            refused: Per valued option, the value keys (:func:`value_key`) whose probe was refused.
+            refused: Per valued option, the value keys (:func:`value_key`) whose probe was refused,
+                each with the refusal's code and message.
 
         Returns:
             One ``ImplementedOption`` entry per catalogue option, in the catalogue's order.
@@ -1858,23 +1981,42 @@ class Aggregation:
                 if observations
                 else ReportStatus.NOT_IMPLEMENTED_YET
             )
-            entry: Dict[str, Any] = {"name": spec.name, "status": status.value}
+            entry: Dict[str, Any] = {
+                "name": spec.name,
+                "status": status.value,
+                "access_level": spec.access_level.value,
+                "required": cls.required(measure_id, spec.name),
+            }
             if spec.values is not None:
-                accepted = [value for value in spec.values if value_key(value) not in refused.get(spec.name, set())]
-                entry["accepted_values"] = accepted
+                refusals = refused.get(spec.name, {})
+                entry["accepted_values"] = [value for value in spec.values if value_key(value) not in refusals]
                 entry["values"] = [
-                    cls._value(value, values.get(spec.name, {}).get(value_key(value)))
-                    for value in accepted
+                    Refusals.value(value, *refusals[value_key(value)])
+                    if value_key(value) in refusals
+                    else cls._value(value, values.get(spec.name, {}).get(value_key(value)))
+                    for value in spec.values
                 ]
             bound = Bounds.of_item(f"{measure_id}.{spec.name}", stage_zero=False)
             if spec.values is None and spec.value_type in (ValueType.INTEGER, ValueType.NUMBER) and bound is not None:
-                # ImplementedOption (0.5.0) states inclusive ends only; an exclusive end is not published.
+                # ImplementedOption (0.6.0) states inclusive ends only; an exclusive end is not published.
                 entry.update({key: value for key, value in bound.published().items() if key in ("minimum", "maximum")})
             note = NoteAggregation.note_of(observations, status)
             if note is not None:
                 entry["note"] = note
             entries.append(entry)
         return entries
+
+    @classmethod
+    def required(cls, measure_id: str, name: str) -> bool:
+        """Return whether a request holding one measure has to state one option, as the validation enforces it.
+
+        It is :meth:`CatalogueTable.required`: the catalogue's ``required_when_stated`` options and
+        the ones the translator reads to act. Since route E (contract ``12da9bb``) that is no longer
+        every ``everyone`` option, which measure-capabilities 0.6.0's description assumes (bead
+        hisim-request-v2-spec-gaps-9c42); the document publishes what a request is refused without.
+        A planned array states its records or its roof share, either one, so neither alone is required.
+        """
+        return name in CatalogueTable.required(measure_id)
 
     @classmethod
     def _value(cls, value: Any, observed: Optional[Tuple[ReportStatus, Optional[str]]]) -> Dict[str, Any]:
@@ -1938,6 +2080,16 @@ class Aggregation:
                     per_value.setdefault(path, {})[value_key(probe.value)] = (status, note)
                 elif probe.kind is not ProbeKind.PAIR:
                     observed.setdefault(path, []).append(Observation(status, note))
+        refused: Dict[str, Dict[Any, Tuple[str, str]]] = {}
+        probed: Dict[str, int] = {}
+        for result in results:
+            probe = result.probe
+            if probe.kind is not ProbeKind.FIELD or not probe.subject or probe.subject.startswith(cls.PACKAGE_PREFIX):
+                continue
+            probed[probe.subject] = probed.get(probe.subject, 0) + 1
+            refusal = Refusals.at(result, probe.subject, exact=True)
+            if refusal is not None:
+                refused.setdefault(probe.subject, {})[value_key(probe.value)] = refusal
         for result in results:
             worst_case = ProbeSet.WORST_CASE_PAIRS.get(result.probe.name)
             if worst_case is None or worst_case[0] not in result.fields:
@@ -1945,7 +2097,10 @@ class Aggregation:
             path, value = worst_case
             cls._worsen(per_value.setdefault(path, {}), value_key(value), *result.fields[path])
         entries: List[Dict[str, Any]] = []
-        for path in sorted(set(observed) | set(per_value)):
+        for path in sorted(set(observed) | set(per_value) | set(refused)):
+            if path not in observed and path not in per_value:
+                entries.append(Refusals.field(path, refused[path], probed.get(path, 0)))
+                continue
             observations = observed.get(path) or [
                 Observation(status, note) for status, note in per_value.get(path, {}).values()
             ]
@@ -1966,7 +2121,9 @@ class Aggregation:
                         **({"note": value_note} if value_note else {}),
                     }
                     for value, (value_status, value_note) in per_value[path].items()
-                ]
+                ] + [Refusals.value(value, *refusal) for value, refusal in refused.get(path, {}).items()]
+            elif refused.get(path) and shapes.get(path) is FieldShape.ENUMERATED:
+                entry["values"] = [Refusals.value(value, *refusal) for value, refusal in refused[path].items()]
             if note is not None:
                 entry["note"] = note
             entry["substitution"] = cls.is_substitution(note)

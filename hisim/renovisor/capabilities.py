@@ -59,6 +59,7 @@ from hisim.renovisor.request import (
     Bound,
     Bounds,
     CatalogueTable,
+    InventoryRules,
     InventorySchema,
     Material,
     MaterialTable,
@@ -463,8 +464,7 @@ class ProbeSet:
     INVENTORY_PREFIX: ClassVar[str] = f"{InventoryPaths.ROOT}."
 
     #: What a field probe has to change first so that the field is legal at all, by path relative
-    #: to ``home_inventory``: a rated SCOP is only accepted on a heat pump (``heating.scop.not_a_heat_pump``),
-    #: and a cavity fill only beside a cavity wall (``inventory.contradiction``).
+    #: to ``home_inventory``: a rated SCOP is only accepted on a heat pump (``heating.scop.not_a_heat_pump``).
     FIELD_PRELUDE: ClassVar[Dict[str, Dict[str, Any]]] = {
         "already_performed_measures.heating_system.scop_en14825_w35": {
             "already_performed_measures.heating_system.type_of_system": "air_source_heat_pump",
@@ -472,12 +472,32 @@ class ProbeSet:
         "already_performed_measures.heating_system.scop_en14825_w55": {
             "already_performed_measures.heating_system.type_of_system": "air_source_heat_pump",
         },
-        **{
-            f"already_performed_measures.cavity_wall_insulation.{option}": {
-                "building_config.envelope_details.facade.cavity_wall_exists": True,
-            }
-            for option in ("material", "fill_extent_in_percent", "declared_thermal_conductivity_in_w_per_m_k", "installation_year")
+    }
+
+    #: What a field probe of one value has to change first, by ``(path relative to home_inventory,
+    #: value)``, where the value alone makes another statement contradict it (``inventory.contradiction``):
+    #: a storage heater has no water circuit to heat the mockup's cylinder, so the house's hot water is
+    #: an electric storage heater's; an exhaust-air heat-pump water heater needs extract ventilation;
+    #: an insulation year of 1900 needs a house built by then.
+    VALUE_PRELUDE: ClassVar[Dict[Tuple[str, Any], Dict[str, Any]]] = {
+        ("already_performed_measures.heating_system.type_of_system", "electric_storage_heater"): {
+            "already_performed_measures.hot_water_system": {"type_of_system": "electric_storage_water_heater"},
         },
+        ("already_performed_measures.hot_water_system.type_of_system", "exhaust_air_heat_pump_water_heater"): {
+            "already_performed_measures.ventilation_system": {"type_of_system": "mechanical_extract"},
+        },
+        # An insulation, shading or window-cover year may not precede the construction year
+        # (InventoryRules._years); the bound's low end, 1900, is probed on a house built in 1900.
+        **{
+            (f"already_performed_measures.{measure_id}.installation_year", 1900): {"building_config.general.construction_year": 1900}
+            for measure_id in InventoryRules.DATED_AFTER_CONSTRUCTION
+        },
+    }
+
+    #: What an occurrence needs beside it before it can be stated at all, by key, for the probe that
+    #: adds it (``block:<key>``) and every probe of its options: a cavity fill needs a cavity wall.
+    OCCURRENCE_PRELUDE: ClassVar[Dict[str, Dict[str, Any]]] = {
+        "cavity_wall_insulation": {"building_config.envelope_details.facade.cavity_wall_exists": True},
     }
 
     #: The measures whose cost block the probes of a cost leaf vary, by the leaf's pair: an envelope
@@ -801,7 +821,7 @@ class ProbeSet:
                 Probe(
                     name=f"block:{key}",
                     kind=ProbeKind.BLOCK,
-                    inventory={f"already_performed_measures.{key}": cls.occurrence(key)},
+                    inventory={**cls.OCCURRENCE_PRELUDE.get(key, {}), f"already_performed_measures.{key}": cls.occurrence(key)},
                     subject=InventoryPaths.occurrence(key),
                 )
             )
@@ -912,6 +932,22 @@ class ProbeSet:
                 else FieldShape.FREE
             )
             return values, shape
+        return cls.schema_points(path, leaf)
+
+    @classmethod
+    def schema_points(cls, path: str, leaf: Mapping[str, Any]) -> Tuple[Tuple[Any, ...], FieldShape]:
+        """Return the values one schema leaf outside ``already_performed_measures`` is probed with, and its shape.
+
+        Args:
+            path: The settable path.
+            leaf: The leaf's schema keywords, alternatives merged.
+
+        Returns:
+            As :meth:`points` for a leaf the schemas, not the catalogue, describe.
+
+        Raises:
+            KeyError: When a leaf is of a kind no rule and no table decides.
+        """
         if path in cls.FIELD_VALUES:
             return tuple(cls.FIELD_VALUES[path]), FieldShape.ENUMERATED
         if "enum" in leaf:
@@ -955,17 +991,19 @@ class ProbeSet:
         return low, high
 
     @classmethod
-    def prelude(cls, path: str) -> Probe:
+    def prelude(cls, path: str, value: Any = None) -> Probe:
         """Return what a probe of one request leaf changes first so that the leaf can be set at all.
 
         It is read from the tables, never from a probe, so the path-verification harness measures
         every field probe from exactly this request (:meth:`hisim.renovisor.verify.probes.ProbeBases.natural_base`):
-        the occurrence an option lives in where the anchor states none (:meth:`occurrence`), what
-        :attr:`FIELD_PRELUDE` names for it, and the package entry of the cost leaf's measure with its
-        band (:attr:`COST_BANDS`).
+        the occurrence an option lives in where the anchor states none (:meth:`occurrence`) and what
+        that occurrence needs beside it (:attr:`OCCURRENCE_PRELUDE`), what :attr:`FIELD_PRELUDE` names
+        for the path and :attr:`VALUE_PRELUDE` for the value, and the package entry of the cost leaf's
+        measure with its band (:attr:`COST_BANDS`).
 
         Args:
             path: A full request path, as :meth:`varied_fields` spells it.
+            value: The value the probe sends, for :attr:`VALUE_PRELUDE`; ``None`` for none.
 
         Returns:
             A patch on the anchor; empty for a leaf the anchor can carry as it is.
@@ -980,7 +1018,10 @@ class ProbeSet:
                 stated = (cls.anchor()[InventoryPaths.ROOT].get("already_performed_measures") or {}).get(key)
                 if not isinstance(stated, Mapping):
                     inventory[f"already_performed_measures.{key}"] = cls.occurrence(key)
+                inventory.update(cls.OCCURRENCE_PRELUDE.get(key, {}))
             inventory.update(cls.FIELD_PRELUDE.get(own, {}))
+            if not isinstance(value, (Mapping, list)):
+                inventory.update(cls.VALUE_PRELUDE.get((own, value), {}))
         if path.startswith("package.measures[id="):
             measure_id = path[len("package.measures[id="):].split("]")[0]
             name = path.rsplit(".", 1)[1]
@@ -1002,9 +1043,8 @@ class ProbeSet:
         """Return one probe per request value worth varying, with its prelude set first."""
         probes: List[Probe] = []
         for path, values in cls.varied_fields().items():
-            prelude = cls.prelude(path)
             for value in values:
-                probes.append(cls._field_probe(prelude, path, value))
+                probes.append(cls._field_probe(cls.prelude(path, value), path, value))
         return probes
 
     @classmethod
@@ -1578,13 +1618,13 @@ class Conditions:
     def read(cls, document: Mapping[str, Any], path: str) -> Tuple[bool, Any]:
         """Return whether a request states one term's leaf, and its value.
 
-        ``measures[id=<id>].options.<name>`` is read from the package entry with that id; any other
+        ``package.measures[id=<id>].options.<name>`` is read from the package entry with that id; any other
         path is walked through the request's objects. The leaf is read as the request states it.
         """
         if path.startswith(cls.MEASURE_PREFIX):
             measure_id, _, rest = path[len(cls.MEASURE_PREFIX):].partition("]")
             name = rest[len(".options."):]
-            for entry in document.get("measures") or []:
+            for entry in (document.get(InventoryPaths.PACKAGE) or {}).get("measures") or []:
                 if isinstance(entry, Mapping) and entry.get("id") == measure_id:
                     options = entry.get("options") or {}
                     return (name in options, options.get(name))

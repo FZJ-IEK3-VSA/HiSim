@@ -612,13 +612,6 @@ class TestTheBuildingsDevices:
             assert line is not None and line.status is ReportStatus.APPROXIMATED, name
             assert f"the {measure['id']} measure replaced" in (line.note or ""), name
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason=(
-            "production bug: _photovoltaics reports the building's arrays only when no measure replaced the array, so "
-            "the kept azimuth and tilt fall to _unmodelled and read 'the photovoltaic_system measure replaced the device'"
-        ),
-    )
     def test_the_orientation_a_pv_measure_keeps_is_reported_used(self) -> None:
         """The measure states no orientation and the new array keeps the building's: its lines say used, as v1's did."""
         document = baseline(
@@ -725,17 +718,7 @@ class TestTheEmitterOnDirectElectricHeating:
         "emitter",
         [
             "surface_heating",
-            pytest.param(
-                "low_temperature_radiator",
-                marks=pytest.mark.xfail(
-                    strict=True,
-                    reason=(
-                        "production bug: the not_implemented_yet.yaml entry heat_distribution_system.type_of_system="
-                        "low_temperature_radiator lacks v1's 'when: heating.type_of_system != electric_heating', so the "
-                        "building's emitter beside electric heating reads the surface-heating substitution"
-                    ),
-                ),
-            ),
+            "low_temperature_radiator",
             "conventional_radiator",
         ],
     )

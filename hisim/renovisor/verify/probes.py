@@ -229,7 +229,7 @@ class ProbeBases:
             # The prelude is read from the tables that declare it, never from the probe: a probe
             # that slipped a second change into its own patch would otherwise carry it into its
             # base, and stage 1 would not see it.
-            prelude = ProbeSet.prelude(str(probe.subject))
+            prelude = ProbeSet.prelude(str(probe.subject), probe.value)
             parts = [f"{ProbeSet.INVENTORY_PREFIX}{path}" for path in prelude.inventory]
             parts.extend(RequestLeaves.measure_path(str(entry["id"])) for entry in prelude.measures or [])
             return prelude.document(anchor), (

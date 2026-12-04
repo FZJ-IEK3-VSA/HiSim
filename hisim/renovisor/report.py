@@ -80,7 +80,7 @@ class FieldLine:
         row: Dict[str, Any] = {"path": self.path, "status": self.status.value}
         if self.target is not None:
             row["target"] = self.target
-        if self.value is not None:
+        if self.value is not None or self.missing_from_contract:
             row["value"] = self.value
         if self.note is not None:
             row["note"] = self.note

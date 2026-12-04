@@ -355,6 +355,7 @@
 # floor heating instead, which is the heat pump's other low-temperature emitter and is priced.
 # Direct electric heating has no water circuit, so on it every emitter takes the entry above.
 - measure: heat_distribution_system.type_of_system=low_temperature_radiator
+  when: heating.type_of_system != electric_heating
   note: No cost row for a low-temperature radiator in the cost database yet; modelled as surface
     heating (floor heating), the heat pump's other low-temperature emitter.
   tracked: hisim-renovisor-translator-epc.1

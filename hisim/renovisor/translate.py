@@ -2318,6 +2318,8 @@ def _photovoltaics(state: _TranslationState) -> None:
         )
     if not replaced:
         _report_arrays(state, array)
+    else:
+        _report_kept_orientation(state, array)
     for name, stated in (("azimuth_in_degree", array.azimuth), ("tilt_in_degree", array.tilt)):
         if stated is None:
             state.report.defaulted(
@@ -2339,6 +2341,31 @@ def _absent_device(state: _TranslationState, key: str, value: Any, target: str, 
         state.report.used(key, target, value=value, note=f"the building has none: {what}")
     else:
         state.report.defaulted(key, value, note=f"nobody has said, so none: {what}", target=target)
+
+
+def _report_kept_orientation(state: _TranslationState, array: Any) -> None:
+    """Report the building's array orientation a planned array without records keeps (§7.7).
+
+    A ``photovoltaic_system`` measure that states only a roof share keeps the old array's azimuth and
+    tilt (:meth:`MeasureRegistry.photovoltaic_system`), so the building's largest record's two values
+    are still the ones simulated, ``used``; every other record leaf describes the array the measure
+    replaced.
+    """
+    planned = next((measure for measure in state.applied.occurrences if measure.id == "photovoltaic_system"), None)
+    if planned is None or planned.options.get("arrays"):
+        return
+    key = InventoryPaths.occurrence("photovoltaic_system")
+    records = state.stated(f"{key}.arrays") or []
+    if not isinstance(records, list) or not records:
+        return
+    powers = [MeasureRegistry.power_of(record) if isinstance(record, Mapping) else 0.0 for record in records]
+    largest = max(range(len(records)), key=powers.__getitem__)
+    for name, field_name, value in (("azimuth_in_degree", Targets.AZIMUTH, array.azimuth), ("tilt_in_degree", Targets.TILT, array.tilt)):
+        if isinstance(records[largest], Mapping) and name in records[largest]:
+            state.report.used(
+                f"{key}.arrays[{largest}].{name}", Targets.describe(Targets.PV, field_name), value=value,
+                note="the photovoltaic_system measure states no arrays, so the new array keeps the building's orientation",
+            )
 
 
 def _report_arrays(state: _TranslationState, array: Any) -> None:
@@ -2418,7 +2445,8 @@ def _battery(state: _TranslationState) -> None:
                 )
     else:
         capacity, note = BatteryCapacityLaw.capacity_of(int(battery.days_to_cover or 0))
-        state.report.approximated(key, note, target=Targets.describe(Targets.BATTERY, Targets.BATTERY_CAPACITY), value=capacity)
+        if not replaced:
+            state.report.approximated(capacity_path, note, target=Targets.describe(Targets.BATTERY, Targets.BATTERY_CAPACITY), value=capacity)
     state.write(Targets.BATTERY, Targets.BATTERY_CAPACITY, capacity, source=key, note="the usable capacity")
     # The power is the building's own battery_system.power_in_watt or the battery_system measure's.
     # The measure reports its power, stated or defaulted, on its own option line; the house's here.

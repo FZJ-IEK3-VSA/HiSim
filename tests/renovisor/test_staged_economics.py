@@ -57,7 +57,7 @@ def _document(with_measures: bool) -> Dict[str, Any]:
     """The vendored mockup, with its package or with an empty one."""
     document = copy.deepcopy(ContractFiles.request_mockup())
     if not with_measures:
-        document["measures"] = []
+        document["package"]["measures"] = []
     return document
 
 
@@ -756,8 +756,8 @@ def fixture_heating_plans(tmp_path_factory, parameters_file):
         name = f"{generator}-{package}"
         if name not in jobs:
             document = _document(with_measures=False)
-            document["house"]["heating"] = {"type_of_system": generator}
-            document["measures"] = copy.deepcopy(packages.get(package, []))
+            document["home_inventory"]["already_performed_measures"]["heating_system"] = {"type_of_system": generator}
+            document["package"]["measures"] = copy.deepcopy(packages.get(package, []))
             jobs[name] = _run(document, directory, name)
         return jobs[name]
 

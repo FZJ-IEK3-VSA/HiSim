@@ -26,7 +26,8 @@ other change — the seasonal efficiency is `approximated` (a boiler's efficienc
 when the request also states a `house.heating.type_of_system` with no efficiency parameter: any heat pump,
 `district_heating` or `electric_heating`. A numeric field publishes the request schema's bounds, except the
 two floor areas, which publish the 20–1,000 m² the request validation enforces (below); a value the
-validation refuses is left out of its field's `values` (`ES`, `solid_fuel_heating`). `map` regenerates `roadmap/renovisor/translation_map.html`. `verify` runs tier 1 of the
+validation refuses is left out of its field's `values` (`ES`, `solid_fuel_heating`), and a measure's
+option value it refuses out of the option's (`micro_chp`). `map` regenerates `roadmap/renovisor/translation_map.html`. `verify` runs tier 1 of the
 path verification (below).
 
 ## The files
@@ -155,7 +156,7 @@ line names.
 
 `roadmap/emitters_and_room_temperature_spec.md` D2, D3, D6, §4.5 and §4.6 (`hisim/renovisor/emitters.py`):
 
-- **A package without `heating_installation.type_of_system` keeps the emitters** of the house before
+- **A package without `heat_distribution_system.type_of_system` keeps the emitters** of the house before
   any measure. The translator computes that house's heating load through the same building sizing
   as the package and writes it as `HeatDistributionController.config.emitter_design_load_in_watt`.
   An envelope renovation then leaves the radiators oversized, and the heating curve derived from
@@ -242,13 +243,42 @@ request that targets `main`, and by hand (`workflow_dispatch`); a stacked pull r
 is another branch, is verified by dispatching the workflow on its branch. Each run uploads the
 directory as the artifact **`path-verification-report`**.
 
+## The measure catalogue
+
+The translator speaks the measure catalogue of contract `12da9bb` (route E, 2026-12-04): 50 measures,
+frozen in `request.py` (`CatalogueTable`) and checked against the vendored `measures.yaml` on every
+build. Route E renamed nine ids and two options so that an id names the thing, not the work done on
+it (`windows`, `external_doors`, `temperature_setpoints` with `heating_setpoint_in_celsius`,
+`heat_distribution_system`, `white_appliances`, `window_thermal_covers`, ...); an old id is refused as
+`measure.unknown`, an old option as `measure.option.unknown`, and there are no aliases.
+
+- **Required options.** A package entry must state the catalogue's `required_when_stated` options and
+  the ones the translator reads to act (`CatalogueTable.required`: an insulation's `material`, a
+  window's panes, frame and coating, the heating setpoint, the array's roof share, ...);
+  `everyone` now only says who the frontend shows an option to.
+- **Where the house block cannot follow yet**, `apply.py` bridges the catalogue onto the request's
+  house block: a hot-water `type_of_system` is written as the supply it states
+  (`HOT_WATER_SUPPLY_BY_TYPE`), `electric_storage_heater` as direct electric heating, `warm_air_heating`
+  as new emitters of the type the house has; each says so in the report. `micro_chp` is refused
+  (`heating.type_of_system.unsupported`).
+- **Options whose value is a list of records** (`photovoltaic_system.arrays`, the rating points of
+  `air_conditioners`) cannot be sent: the request schema admits no list as an option value, so the
+  array is sized by its roof share alone and the capability document announces those options as not
+  accepted yet. The request in route E's form (the house as `building_config` plus
+  `already_performed_measures`) is bead hisim-route-e-request-wrapper-16cb.
+- Every other new measure, option and value of route E is an entry of `not_implemented_yet.yaml`.
+
+`calculation-request.mockup-1.yaml` still names `heating_installation`;
+`ContractFiles.request_mockup` hands it out as `heat_distribution_system` until the specs repository's
+mockup follows route E.
+
 ## The one rule worth knowing
 
 **Fail loudly, except for what is written down.** An unknown key, an unknown value, a value out
 of range — including an `absolute_conditioned_floor_area_in_m2` outside the 20–1,000 m² HiSim
 simulates, for every building type, and a `living_area_in_m2` larger than the conditioned floor area
 (`range.exceeded`) —, a heat generator HiSim cannot simulate yet (`heating.type_of_system.unsupported`:
-`solid_fuel_heating`, since there is no coal or peat fuel), a measure named twice, a country with no
+`solid_fuel_heating`, since there is no coal or peat fuel, and a `micro_chp` measure), a measure named twice, a country with no
 TABULA typology, a `tabula_building_code` whose variant contradicts the stated `retrofit_status`, a
 `measures[i].cost` price
 band whose cheap end is above its expensive end or whose prices are negative: each is a refusal
@@ -287,7 +317,7 @@ copies. The staged command reads one key of the report, `economics_stage`: a pla
   "replaces_subjects": {"HeatPump": ["GenericBoiler"]},
   "catalogue": {
     "measure_ids": ["external_insulation", "...", "heating_system", "..."],
-    "costless_measure_ids": ["change_room_temperature"],
+    "costless_measure_ids": ["temperature_setpoints"],
     "main_subjects": {"heating_system": {"rule": "asset_class", "asset_classes": ["HeatPump", "..."]},
                       "external_insulation": {"rule": "named_by_measure"}}
   }
@@ -336,7 +366,7 @@ and keep their lifetimes and their later replacements at database prices. Grants
 follow the quote, lump sums do not. A quote is booked exactly as stated in its stage's year, never
 escalated, whatever year the stage starts in. `hot_water_tank_and_pipe_insulation`, which HiSim cannot price,
 is priced by a quote. A stage the plan does not have, a measure the stage does not carry out,
-`change_room_temperature` (it costs nothing) and a second quote for one measure of one stage are
+`temperature_setpoints` (it costs nothing) and a second quote for one measure of one stage are
 refused by name (`parameters.investment_overrides.*`, exit 2). The result echoes the quotes and
 marks each `by_subject` row's `investment_origin` (`reader_quote`, `included_in_reader_quote`,
 `request`, `cost_database`) with its `investment_source`. Every `subsidies[]` row carries

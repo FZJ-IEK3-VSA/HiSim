@@ -1177,7 +1177,7 @@ class TestTheEconomicsOnlyLeaves:
         """The heat pump is priced from HiSim's cost database, and the report says the block is unread."""
         document = copy.deepcopy(ContractFiles.request_mockup())
         heating = next(measure for measure in document["measures"] if measure["id"] == "heating_system")
-        heating["cost"] = {"min_in_euro_per_m2": 80, "max_in_euro_per_m2": 120, "source": "a test"}
+        heating["cost"] = {"min_in_euro_per_m2": 80, "max_in_euro_per_m2": 120, "source": "materials.yaml measure_costs IE, a test / a band"}
         index = document["measures"].index(heating)
 
         line = translate(document).report.line(f"measures[{index}].cost")

@@ -1,8 +1,8 @@
 """Which TABULA archetype row a dwelling is simulated as, for every country the table covers.
 
 The ``Building`` component is parameterised by a TABULA building code, and a calculation request
-does not carry one: it carries a country, a kind of dwelling, a construction year and how far the
-envelope has been refurbished. This module is the whole derivation, generalised from v1's
+does not carry one: its home inventory carries a country, a TABULA typology, a construction year and
+how far the envelope has been refurbished. This module is the whole derivation, generalised from v1's
 Irish-only lookup to every country whose codes follow the generic-example grammar.
 
 The reference dataset is the *IEE TABULA + EPISCOPE* building-typology project (www.episcope.eu),
@@ -13,7 +13,7 @@ whose workbook HiSim ships in processed form at
 
 A selectable code is ``<CC>.N.<TYPE>.<NN>.Gen.ReEx.001.<VVV>``. Only the generic examples are
 indexed; special sub-typologies such as ``IE.N.SFH.01.325SB…`` are deliberately excluded. ``VVV``
-is the refurbishment variant, and ``building.retrofit_status`` chooses it (§5.3 step 3 of the
+is the refurbishment variant, and ``building_config.general.retrofit_status`` chooses it (§5.3 step 3 of the
 calculation-request specification): ``unrenovated`` -> ``001``, ``usual_refurb`` -> ``002``,
 ``advanced_refurb`` -> ``003``, absent -> ``001``. The variant matters although a request may
 state every U-value itself: an element it leaves out takes the variant row's U-value, and the
@@ -27,8 +27,7 @@ Every variant of the table is indexed, per band, but a band is selectable only t
 ``001`` row, the existing state every other variant falls back to. A band without the wanted
 variant -- TABULA has no ``002`` for IE SFH and AB band 10, NL band 06 and BE band 05 -- takes ``001``
 and the note names the missing variant. A band with no ``001`` row at all (``IE.N.TH.10``) is not a band
-of the index, and an expert code naming one of its rows is refused like a code the table
-lacks.
+of the index.
 
 Two things can go wrong and each has one answer. A country with no ``.N.`` typology -- ``ES``
 today -- is a data gap and is refused with ``location.country.unsupported``. A construction year
@@ -54,23 +53,14 @@ from typing import ClassVar, Dict, FrozenSet, List, Mapping, Optional, Tuple
 
 from hisim import utils
 from hisim.components.building import BuildingConfig, BuildingInformation
-from hisim.renovisor.vocabulary import BuildingType, RetrofitStatus, ThermalElement
+from hisim.renovisor.vocabulary import RetrofitStatus, TabulaBuildingType, ThermalElement
 
 
 class TabulaUnresolvable(Exception):
     """No TABULA row can be chosen for a dwelling, so the request cannot be simulated.
 
-    Raised for a country and typology the table does not carry, and for a requested code that is
-    not in the table. The caller turns it into a ``tabula.unresolvable`` or
+    Raised for a country and typology the table does not carry. The caller turns it into a ``tabula.unresolvable`` or
     ``location.country.unsupported`` problem; it never reaches an exit code of its own.
-    """
-
-
-class TabulaVariantConflict(Exception):
-    """A requested code's variant and a stated ``retrofit_status`` name different variants.
-
-    The request check turns it into a ``tabula.variant_conflict`` problem on
-    ``house.building.retrofit_status`` (§5.3); the translator never sees such a request.
     """
 
 
@@ -147,23 +137,12 @@ class BuildingCode:
 
 
 class TabulaTypology:
-    """Which TABULA typology each kind of dwelling is simulated as.
+    """How a report sentence names each TABULA typology.
 
-    Three of the six answers a homeowner can give have no typology of their own and are mapped
-    onto the nearest one, which is what makes them ``approximated`` in the report: a bungalow and
-    an "other" building are single-family houses, and a semi-detached house is simulated as a
-    terraced one because TABULA has no semi-detached typology.
+    Since the calculation request's schema version 2 the inventory states the typology itself
+    (``building_config.general.tabula_building_type``), and the translator takes it verbatim; v1's
+    mapping from a homeowner's answer (detached, semi-detached, bungalow, ...) onto a typology is gone.
     """
-
-    #: The kind of dwelling -> (typology, whether the mapping is an approximation).
-    BY_BUILDING_TYPE: ClassVar[Dict[BuildingType, Tuple[str, bool]]] = {
-        BuildingType.DETACHED_SFH: ("SFH", False),
-        BuildingType.SEMI_DETACHED_SFH: ("TH", True),
-        BuildingType.TERRACED_SFH: ("TH", False),
-        BuildingType.BUNGALOW: ("SFH", True),
-        BuildingType.APARTMENT: ("AB", False),
-        BuildingType.OTHER: ("SFH", True),
-    }
 
     #: The typology code -> the kind of building a reader of the mapping report knows it as.
     NAMES: ClassVar[Dict[str, str]] = {
@@ -172,45 +151,6 @@ class TabulaTypology:
         "MFH": "multi-family house",
         "AB": "apartment block",
     }
-
-    #: The kind of dwelling -> how a sentence of the mapping report names it, article included.
-    PHRASES: ClassVar[Dict[BuildingType, str]] = {
-        BuildingType.DETACHED_SFH: "a detached house",
-        BuildingType.SEMI_DETACHED_SFH: "a semi-detached house",
-        BuildingType.TERRACED_SFH: "a terraced house",
-        BuildingType.BUNGALOW: "a bungalow",
-        BuildingType.APARTMENT: "an apartment",
-        BuildingType.OTHER: "a dwelling of type 'other'",
-    }
-
-    #: The approximated kinds of dwelling whose note also says that the archetype's storeys and shape are kept.
-    KEEPS_THE_ARCHETYPE_SHAPE: ClassVar[Tuple[BuildingType, ...]] = (BuildingType.BUNGALOW, BuildingType.OTHER)
-
-    @classmethod
-    def of(cls, building_type: BuildingType) -> Tuple[str, bool]:
-        """Return the typology of one kind of dwelling and whether that is an approximation."""
-        return cls.BY_BUILDING_TYPE[building_type]
-
-    @classmethod
-    def approximation_note(cls, building_type: BuildingType) -> str:
-        """Return the report note for a kind of dwelling simulated as another typology, in words.
-
-        Args:
-            building_type: An approximated kind of dwelling (the second element of :meth:`of` is ``True``).
-
-        Returns:
-            A sentence naming the typology it is simulated as, e.g. "a bungalow has no TABULA typology
-            of its own and is simulated as a detached house (TABULA SFH), with that archetype's storeys
-            and shape".
-        """
-        typology, _ = cls.of(building_type)
-        note = (
-            f"{cls.PHRASES[building_type]} has no TABULA typology of its own and is simulated as a "
-            f"{cls.NAMES[typology]} (TABULA {typology})"
-        )
-        if building_type in cls.KEEPS_THE_ARCHETYPE_SHAPE:
-            note += ", with that archetype's storeys and shape"
-        return note
 
 
 class TabulaIndex:
@@ -327,8 +267,8 @@ class TabulaIndex:
 class BuildingCodeSelector:
     """Picks the TABULA code one dwelling is simulated as, and says what it approximated.
 
-    Four inputs decide it -- the country, the kind of dwelling, the construction year and the
-    retrofit status. Every generic-example row of the table is selectable: the one zero envelope
+    Four inputs decide it -- the country, the typology, the construction year and the retrofit
+    status. Every generic-example row of the table is selectable: the one zero envelope
     area those rows have, a missing door area, no longer crashes the ``Building`` component
     (hisim-component-physics-4g9.1), so no row is skipped.
     """
@@ -337,43 +277,34 @@ class BuildingCodeSelector:
     def select(
         cls,
         country: str,
-        building_type: BuildingType,
+        tabula_building_type: TabulaBuildingType,
         construction_year: int,
-        requested_code: Optional[str] = None,
         retrofit_status: Optional[RetrofitStatus] = None,
     ) -> BuildingCode:
         """Return the code for one dwelling.
 
+        Example: ``select("IE", TabulaBuildingType.SFH, 1975)`` is ``IE.N.SFH.05.Gen.ReEx.001.001``.
+
         Args:
-            country: The ISO country code of ``location.country``.
-            building_type: The kind of dwelling the request states.
+            country: The ISO country code of ``location.country_code``.
+            tabula_building_type: The typology the inventory states, taken verbatim.
             construction_year: The year the age band is chosen by.
-            requested_code: The expert override ``building.tabula_building_code``; when given,
-                the derivation is skipped and only the row's existence is checked.
-            retrofit_status: ``building.retrofit_status``, which selects the variant; ``None``
-                (absent) is ``unrenovated`` for a derived code and the code's own variant for a
-                requested one.
+            retrofit_status: ``building_config.general.retrofit_status``, which selects the variant;
+                ``None`` (absent) is ``unrenovated``.
 
         Returns:
             The selected code with its notes.
 
         Raises:
-            TabulaUnresolvable: When the country and typology have no rows at all, or when a
-                requested code is not in the table.
-            TabulaVariantConflict: When a requested code's variant is not the one a stated
-                retrofit status selects.
+            TabulaUnresolvable: When the country and typology have no rows at all.
         """
-        if requested_code is not None:
-            return cls._requested(requested_code, retrofit_status)
-        typology, approximated_typology = TabulaTypology.of(building_type)
+        typology = tabula_building_type.value
         bands = TabulaIndex.bands().get((country, typology))
         if not bands:
             raise TabulaUnresolvable(
                 f"the TABULA table carries no generic-example rows for '{country}.N.{typology}'"
             )
         notes: List[str] = []
-        if approximated_typology:
-            notes.append(TabulaTypology.approximation_note(building_type))
         band, band_note = cls._band(bands, construction_year, country, typology)
         if band_note is not None:
             notes.append(band_note)
@@ -381,28 +312,6 @@ class BuildingCodeSelector:
         variant, variant_note = cls._variant(band, status, f"{country}.N.{typology}.{band.band}")
         code = f"{country}.N.{typology}.{band.band}.Gen.ReEx.001.{variant}"
         return BuildingCode(code=code, typology=typology, notes=tuple(notes), variant_note=variant_note)
-
-    @classmethod
-    def _requested(cls, code: str, retrofit_status: Optional[RetrofitStatus]) -> BuildingCode:
-        """Return the expert-supplied code, checking that it exists and agrees with a stated status."""
-        match = TabulaIndex.CODE_PATTERN.match(code)
-        if match is None or code not in TabulaIndex.codes():
-            raise TabulaUnresolvable(
-                f"'{code}' is not a generic-example row of the processed TABULA table"
-            )
-        country, typology, wanted = match.group("country"), match.group("typology"), match.group("band")
-        if not any(band.band == wanted for band in TabulaIndex.bands().get((country, typology), ())):
-            raise TabulaUnresolvable(
-                f"'{code}' belongs to no age band of the index: {country}.N.{typology}.{wanted} has no "
-                f"existing-state row {TabulaIndex.EXISTING_STATE}"
-            )
-        variant = match.group("variant")
-        if retrofit_status is not None and retrofit_status.variant != variant:
-            raise TabulaVariantConflict(
-                f"tabula_building_code '{code}' is variant {variant}, but retrofit_status "
-                f"'{retrofit_status.value}' selects variant {retrofit_status.variant}"
-            )
-        return BuildingCode(code=code, typology=typology, notes=())
 
     @classmethod
     def _variant(cls, band: AgeBand, status: RetrofitStatus, stem: str) -> Tuple[str, Optional[str]]:

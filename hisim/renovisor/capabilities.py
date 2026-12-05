@@ -1498,7 +1498,9 @@ class Refusals:
     the refusal's own sentence as ``note``, ``substitution`` false. A value refused only beside some
     other leaf's value is an accepted value, whose dependency ``problems.json`` states (owner
     decision 2026-12-05): :meth:`assert_unconditional` stops the build on one, so that it is probed
-    where it is accepted (:attr:`ProbeSet.VALUE_PRELUDE`). Today: ``ES`` under the country
+    where it is accepted (:attr:`ProbeSet.VALUE_PRELUDE`). A field no accepted probe reached at all
+    is an occurrence key whose ``none`` and null are both refused, the heat generator: :meth:`field`
+    lists it ``used`` with the two values ``unsupported``. Today: ``ES`` under the country
     (``location.country.unsupported``), a house's ``micro_chp`` and ``warm_air_heating``, the two
     ``none`` states HiSim has no model for (``inventory.state.unsupported``), a heat generator nobody
     stated (``required.missing``) and a planned ``micro_chp``.
@@ -1600,37 +1602,37 @@ class Refusals:
         return {"value": value, "status": cls.UNSUPPORTED, "problem_code": code, "substitution": False, "note": message}
 
     @classmethod
-    def field(cls, path: str, refusals: Mapping[Any, Tuple[str, str]], probes: int) -> Dict[str, Any]:
-        """Return the entry of a field no accepted probe reached: ``unsupported`` when every probe of it was refused.
+    def field(cls, path: str, refusals: Mapping[Any, Tuple[str, str]]) -> Dict[str, Any]:
+        """Return the entry of a field no accepted probe reached: an occurrence key that takes an occurrence object only.
+
+        Example: the heat generator, ``home_inventory.already_performed_measures.heating_system``, is
+        refused as ``none`` (``inventory.state.unsupported``) and as null (``required.missing``); it is
+        read as its occurrence object, whose options have entries of their own, so the key is listed
+        ``used`` with :attr:`OCCURRENCE_ONLY_NOTE` and its two refused values ``unsupported``.
 
         Args:
             path: The field's path.
-            refusals: Per value key, the refusal of its probe.
-            probes: How many field probes varied the field.
+            refusals: Per value key, the ``(code, message)`` of its probe's refusal.
 
         Returns:
-            The ``ImplementedField`` entry: ``unsupported`` with the first refusal's code and sentence
-            when every probe was refused, else ``not_implemented_yet`` carrying the refused values.
+            The ``ImplementedField`` entry.
+
+        Raises:
+            ValueError: For any other field, whose every probe the validation refused: no probe
+                would then say what the document can promise for it.
         """
-        code, message = next(iter(refusals.values()))
         item = InventoryPaths.measure_item(path)
-        if item is not None and "." not in item:
-            # An occurrence key whose none and null are both refused (the heat generator): the key is
-            # read as its occurrence object, whose options have entries of their own.
-            return {
-                "path": path,
-                "status": ReportStatus.USED.value,
-                "substitution": False,
-                "values": [cls.value(value, *refusal) for value, refusal in refusals.items()],
-                "note": cls.OCCURRENCE_ONLY_NOTE,
-            }
-        if len(refusals) >= probes:
-            return {"path": path, "status": cls.UNSUPPORTED, "problem_code": code, "substitution": False, "note": message}
+        if item is None or "." in item:
+            raise ValueError(
+                f"every probe of {path} is refused ({', '.join(code for code, _ in refusals.values())}), so no probe "
+                "says what the document can announce for it; give its probes a prelude the validation accepts"
+            )
         return {
             "path": path,
-            "status": ReportStatus.NOT_IMPLEMENTED_YET.value,
+            "status": ReportStatus.USED.value,
             "substitution": False,
             "values": [cls.value(value, *refusal) for value, refusal in refusals.items()],
+            "note": cls.OCCURRENCE_ONLY_NOTE,
         }
 
     #: The note of an occurrence key that takes an occurrence object only.
@@ -2324,15 +2326,17 @@ class Aggregation:
                 elif probe.kind is not ProbeKind.PAIR:
                     observed.setdefault(path, []).append(Observation(status, note))
         refused: Dict[str, Dict[Any, Tuple[str, str]]] = {}
-        probed: Dict[str, int] = {}
         for result in results:
-            probe = result.probe
-            if probe.kind is not ProbeKind.FIELD or not probe.subject or probe.subject.startswith(cls.PACKAGE_PREFIX):
+            refusal = Refusals.own(result) if result.probe.kind is ProbeKind.FIELD else None
+            if refusal is None:
                 continue
-            probed[probe.subject] = probed.get(probe.subject, 0) + 1
-            refusal = Refusals.own(result)
-            if refusal is not None:
-                refused.setdefault(probe.subject, {})[value_key(probe.value)] = refusal
+            subject = str(result.probe.subject)
+            if shapes.get(subject) is not FieldShape.ENUMERATED:
+                raise ValueError(
+                    f"{result.probe.name} is refused ({refusal[0]}): a numeric or free-text field's probe point has to "
+                    "lie inside what the validation accepts"
+                )
+            refused.setdefault(subject, {})[value_key(result.probe.value)] = refusal
         for result in results:
             worst_case = ProbeSet.WORST_CASE_PAIRS.get(result.probe.name)
             if worst_case is None or worst_case[0] not in result.fields:
@@ -2342,7 +2346,7 @@ class Aggregation:
         entries: List[Dict[str, Any]] = []
         for path in sorted(set(observed) | set(per_value) | set(refused)):
             if path not in observed and path not in per_value:
-                entries.append(Refusals.field(path, refused[path], probed.get(path, 0)))
+                entries.append(Refusals.field(path, refused[path]))
                 continue
             observations = observed.get(path) or [
                 Observation(status, note) for status, note in per_value.get(path, {}).values()
@@ -2351,7 +2355,7 @@ class Aggregation:
             note = NoteAggregation.note_of(observations, status)
             entry: Dict[str, Any] = {"path": path, "status": status.value}
             entry.update(bounds.get(path, {}))
-            if per_value.get(path):
+            if per_value.get(path) or refused.get(path):
                 entry["values"] = [
                     {
                         "value": value,
@@ -2363,10 +2367,8 @@ class Aggregation:
                         "substitution": cls.is_substitution(value_note),
                         **({"note": value_note} if value_note else {}),
                     }
-                    for value, (value_status, value_note) in per_value[path].items()
+                    for value, (value_status, value_note) in per_value.get(path, {}).items()
                 ] + [Refusals.value(value, *refusal) for value, refusal in refused.get(path, {}).items()]
-            elif refused.get(path) and shapes.get(path) is FieldShape.ENUMERATED:
-                entry["values"] = [Refusals.value(value, *refusal) for value, refusal in refused[path].items()]
             if note is not None:
                 entry["note"] = note
             entry["substitution"] = cls.is_substitution(note)

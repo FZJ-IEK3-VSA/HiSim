@@ -1552,6 +1552,55 @@ class TestTheSchemaHiSimChecksAgainst:
         assert "required_one_of" not in ContractFiles.capabilities_schema()["components"]["schemas"]["ImplementedMeasure"]["properties"]
 
 
+@pytest.mark.base
+class TestAFieldNoAcceptedProbeReached:
+    """Refusals.field: the heat generator's key is listed by its occurrence object; any other such field stops the build."""
+
+    #: The refusals of the heat generator's two probes.
+    GENERATOR_REFUSALS: Dict[Any, Any] = {
+        "none": ("inventory.state.unsupported", "HiSim has no model for a house without a heat generator"),
+        None: ("required.missing", "the heat generator has to be stated"),
+    }
+
+    def test_an_occurrence_key_is_used_with_its_refused_values(self) -> None:
+        """Its options have entries of their own, so the key says it takes an occurrence object only."""
+        entry = Refusals.field("home_inventory.already_performed_measures.heating_system", self.GENERATOR_REFUSALS)
+
+        assert (entry["status"], entry["note"]) == ("used", Refusals.OCCURRENCE_ONLY_NOTE)
+        assert [(value["value"], value["status"], value["problem_code"]) for value in entry["values"]] == [
+            ("none", "unsupported", "inventory.state.unsupported"), (None, "unsupported", "required.missing"),
+        ]
+
+    @pytest.mark.parametrize(
+        "path",
+        ["home_inventory.location.country_code", "home_inventory.already_performed_measures.heating_system.type_of_system"],
+    )
+    def test_any_other_field_stops_the_build(self, path: str) -> None:
+        """A field all of whose probes are refused has no probe saying what the document can promise."""
+        with pytest.raises(ValueError, match=f"every probe of {re.escape(path)} is refused"):
+            Refusals.field(path, {"XX": ("location.country.unsupported", "no typology")})
+
+    def test_a_refused_value_of_a_field_other_probes_carry_is_listed_beside_its_status(self) -> None:
+        """The anchor reports the country used; ES, its only value probe, is refused: the field lists ES ``unsupported``."""
+        path = "home_inventory.location.country_code"
+        anchor = ProbeResult(probe=Probe(name="anchor", kind=ProbeKind.ANCHOR), fields={path: (ReportStatus.USED, None)})
+        spain = _bare_field_probe(path, "ES")
+
+        [entry] = [entry for entry in Aggregation.fields([anchor, spain]) if entry["path"] == path]
+
+        assert entry["status"] == "used"
+        assert [(value["value"], value["status"]) for value in entry["values"]] == [("ES", "unsupported")]
+
+    def test_a_refused_probe_point_of_a_numeric_field_stops_the_build(self) -> None:
+        """A numeric field's probe points lie inside what the validation accepts, or its bounds would be wrong."""
+        path = "home_inventory.building_config.general.construction_year"
+        probe = Probe(name="field:construction_year=1", kind=ProbeKind.FIELD, subject=path, value=1)
+        result = ProbeResult(probe=probe, refused=("range.exceeded",), refusals=((path, "range.exceeded", "too early"),))
+
+        with pytest.raises(ValueError, match="field:construction_year=1 is refused"):
+            Aggregation.fields([result])
+
+
 class TestAnUnsupportedValueIsRefusedInEveryRequest:
     """``unsupported`` is a value the validation refuses whatever else a request states (owner decision 2026-12-05)."""
 

@@ -77,6 +77,7 @@ components:
       - weather
       - occupancy
       - hds
+      - heating_curve
     sizing_sources:
       heating_reference_temperature_in_celsius: weather.heating_reference_temperature_in_celsius # unique provider, written for re-execution
       weather_identity: weather.weather_identity # unique provider, written for re-execution

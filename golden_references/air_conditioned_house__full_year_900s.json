@@ -396,7 +396,7 @@
     },
     "tag": "Building",
     "unit": "kWh",
-    "value": 12177.192601775887
+    "value": 12056.20441784873
   },
   "BUI1.Costs.Costs of grid electricity for simulated period": {
     "building": "BUI1",

@@ -25,6 +25,7 @@ components:
       - Weather
       - HeatDistributionSystem
       - UTSPConnector
+      - HeatingCurveController
       - DHWStorage
       - PVSystem
       - SimpleHotWaterStorage

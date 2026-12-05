@@ -231,7 +231,7 @@
     },
     "tag": "Building",
     "unit": "kWh",
-    "value": -1996.7555081443465
+    "value": -1973.855635481958
   },
   "BUI1.Building.Theoretical heating demand (Building)": {
     "building": "BUI1",
@@ -246,7 +246,7 @@
     },
     "tag": "Building",
     "unit": "kWh",
-    "value": 11224.684293175507
+    "value": 11213.968134344663
   },
   "BUI1.Costs.Costs of grid electricity for simulated period": {
     "building": "BUI1",

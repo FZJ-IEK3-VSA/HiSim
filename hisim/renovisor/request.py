@@ -2426,7 +2426,11 @@ class SemanticChecks:
 
     @classmethod
     def _unsupported(cls, inventory: Mapping[str, Any], measures: Sequence[Mapping[str, Any]]) -> List[Problem]:
-        """Refuse a generator or an emitter HiSim cannot simulate, on the building or in the plan."""
+        """Refuse a generator or an emitter HiSim cannot simulate, on the building or in the plan.
+
+        A planned ``type_of_system`` that is no string (``[{}]``, which the wrapper schema admits for
+        any option) is skipped here: :meth:`_options` refuses it by name with ``type.invalid``.
+        """
         stated = inventory.get("already_performed_measures") or {}
         problems: List[Problem] = []
         found: List[Tuple[str, Any, Dict[str, str], ProblemCode, str]] = []
@@ -2450,7 +2454,7 @@ class SemanticChecks:
                     )
                 )
         for path, value, table, code, key in found:
-            if value not in table:
+            if not isinstance(value, str) or value not in table:
                 continue
             spec = CatalogueTable.option(key, "type_of_system")
             accepted = tuple(item for item in (spec.values if spec is not None and spec.values else ()) if item not in table)

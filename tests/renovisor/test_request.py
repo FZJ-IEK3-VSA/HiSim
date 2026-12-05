@@ -1085,6 +1085,13 @@ class TestThePackage:
 
         assert codes_of(document) == [(f"package.measures[3].options.{path}", code.value)]
 
+    def test_a_planned_heat_generator_that_is_no_string_is_refused_rather_than_crashing(self) -> None:
+        """``type_of_system: [{}]`` passes the wrapper schema, which admits records for any option; the check names it."""
+        document = mockup()
+        document["package"]["measures"][0]["options"]["type_of_system"] = [{}]
+
+        assert codes_of(document) == [("package.measures[0].options.type_of_system", ProblemCode.TYPE_INVALID.value)]
+
     def test_a_record_without_a_field_every_record_states_is_refused(self) -> None:
         """A rating point states its temperature, efficiency and capacity; one stating only its temperature is refused twice."""
         document = mockup()

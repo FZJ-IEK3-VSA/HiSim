@@ -668,6 +668,30 @@ class TestTheWhitelistIsAskedOfTheRenovatedHouse:
         line = next(option for option in applied.measures[0].options if option.name == "type_of_system")
         assert line.status is ReportStatus.NOT_IMPLEMENTED_YET
         assert line.note
+        assert applied.measures[0].targets == []
+
+    def test_a_hot_water_system_with_no_supply_value_removes_the_old_supply(self) -> None:
+        """The old supply described the system the plan removes, so it does not stay in the house.
+
+        Example: an air-source heat-pump house with a ``separate_heat_pump`` that installs a
+        ``gas_storage_water_heater`` loses ``hot_water.supply``, and the measure says so.
+        """
+        house = anchor_house()
+        house["heating"]["type_of_system"] = "air_source_heat_pump"
+        house["hot_water"] = {"supply": "separate_heat_pump"}
+
+        applied = apply(
+            request_of(house),
+            measures_of({"id": "hot_water_system", "options": {"type_of_system": "gas_storage_water_heater"}}),
+            whitelist(),
+        )
+
+        assert applied.house["hot_water"] == {}
+        assert applied.removed_paths == ("hot_water.supply",)
+        assert applied.measures[0].note == (
+            "removed house.hot_water.supply: it described the hot-water system this measure replaces"
+        )
+        assert applied.measures[0].targets == []
 
     @pytest.mark.parametrize(
         "supplies, status, note",

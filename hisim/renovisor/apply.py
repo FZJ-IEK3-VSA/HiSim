@@ -75,6 +75,8 @@ class HousePaths:
     #: wrote it has new emitters (emitter spec D3), one that did not keeps the base case's (D2).
     EMITTER_TYPE: ClassVar[str] = "heat_distribution.type_of_system"
     HOT_WATER: ClassVar[str] = "hot_water"
+    #: How the hot water is made, which the ``hot_water_system`` measure writes or removes.
+    HOT_WATER_SUPPLY: ClassVar[str] = "hot_water.supply"
     VENTILATION: ClassVar[str] = "ventilation"
     TEMPERATURE_CONTROL: ClassVar[str] = "temperature_control"
     AIR_CONDITIONING: ClassVar[str] = "air_conditioning"
@@ -888,21 +890,28 @@ class MeasureRegistry:
         The type is written as the house block's supply (:attr:`HOT_WATER_SUPPLY_BY_TYPE`):
         ``outdoor_air_heat_pump_water_heater`` writes ``hot_water.supply: separate_heat_pump``.
         Every twin makes the hot water on its generator, so no value selects anything; the values
-        the translator has no component for are narrowed to the list's entries afterwards, and a
-        type with no supply value is deferred to the list by itself.
+        the translator has no component for are narrowed to the list's entries afterwards. A type
+        with no supply value, e.g. ``gas_storage_water_heater``, is deferred to the list by itself
+        and names no target: it removes the house's old ``hot_water.supply``, which described the
+        system the measure replaces, and the translator reports that removal.
         """
         system = context.option("type_of_system")
         supply = cls.HOT_WATER_SUPPLY_BY_TYPE.get(system)
         if supply is None:
             context.defer(f"{context.measure.id}.type_of_system={system}", system, "type_of_system")
-        else:
-            context.effects.set("hot_water.supply", supply.value)
-            note = (
-                SelectsNothing.HOT_WATER_COMBI
-                if system == "from_space_heating_combi"
-                else SelectsNothing.hot_water_supply(supply.value)
-            )
-            context.record("type_of_system", ReportStatus.APPROXIMATED, note)
+            if context.effects.remove(HousePaths.HOT_WATER_SUPPLY):
+                context.line.note = (
+                    f"removed house.{HousePaths.HOT_WATER_SUPPLY}: it described the hot-water system this measure replaces"
+                )
+            context.declare_no_target()
+            return
+        context.effects.set(HousePaths.HOT_WATER_SUPPLY, supply.value)
+        note = (
+            SelectsNothing.HOT_WATER_COMBI
+            if system == "from_space_heating_combi"
+            else SelectsNothing.hot_water_supply(supply.value)
+        )
+        context.record("type_of_system", ReportStatus.APPROXIMATED, note)
         context.target("the generator's with_domestic_hot_water_preparation")
 
     @classmethod

@@ -594,6 +594,26 @@ class TestAValueThatSelectsNothingIsNotUsed:
         assert line is not None and line.status is ReportStatus.APPROXIMATED
         assert line.note == SelectsNothing.HOT_WATER_SEPARATE_HEAT_PUMP
 
+    def test_a_supply_the_plan_removed_explains_the_new_system_not_the_old(self) -> None:
+        """A planned type with no supply value replaces the stated supply; the line says so.
+
+        Example: the air-source heat-pump house with a ``separate_heat_pump`` installs a
+        ``gas_storage_water_heater``. The line no longer explains the removed heat pump, and the
+        energy system is the one the house with no supply at all runs.
+        """
+        house = dict(heating__type_of_system="air_source_heat_pump", hot_water={"supply": "separate_heat_pump"})
+        document = baseline(**house)
+        document["measures"] = [{"id": "hot_water_system", "options": {"type_of_system": "gas_storage_water_heater"}}]
+
+        system = translate(document)
+
+        line = system.report.line("house.hot_water.supply")
+        assert line is not None and line.status is ReportStatus.APPROXIMATED
+        assert line.note is not None and line.note.startswith("the hot_water_system measure replaced the system")
+        assert line.value is None
+        unstated = translate(baseline(heating__type_of_system="air_source_heat_pump"))
+        assert system.model.components == unstated.model.components
+
 
 @pytest.mark.base
 class TestTheEmitterOnDirectElectricHeating:

@@ -312,7 +312,8 @@ class TestEveryTargetReceivesItsValue:
         assert config_of(system, component).get(Targets.STANDARDIZED_SCOP_W55) is None
         line = system.report.line("home_inventory.already_performed_measures.heating_system.scop_en14825_w55")
         assert line is not None and line.status is ReportStatus.APPROXIMATED
-        assert line.note is not None and "the new heat pump keeps hplib's generic fit" in line.note
+        assert line.note is not None and line.note.endswith("hplib's generic fit")
+        assert 1 < line.value < 3.4, "the line names the SCOP the new pump's generic fit has"
 
     def test_a_heat_pump_replaced_by_a_boiler_leaves_no_fit_to_keep(self) -> None:
         """The removed rating's note says the new generator is not a heat pump, not that it keeps a fit."""
@@ -322,8 +323,8 @@ class TestEveryTargetReceivesItsValue:
 
         line = system.report.line("home_inventory.already_performed_measures.heating_system.scop_en14825_w35")
         assert line is not None and line.status is ReportStatus.APPROXIMATED
-        assert line.note is not None and "condensing_gas_heating is not a heat pump" in line.note
-        assert "keeps hplib's generic fit" not in line.note
+        assert line.note is not None and line.note.endswith("the new condensing_gas_heating has no SCOP, being no heat pump")
+        assert line.value is None
 
     @pytest.mark.parametrize(
         "generator, note",
@@ -569,12 +570,13 @@ class TestTheGeneratorRatings:
 
     @pytest.mark.parametrize("backup, rod", [(False, 0.0), (True, None)])
     def test_a_heat_pumps_backup_heater_keeps_or_removes_its_rod(self, backup: bool, rod: Optional[float]) -> None:
-        """false sets the rod to 0 W; true keeps the twin's rod, which its sizing law sizes."""
+        """false sets the rod to 0 W and names the field; true keeps the twin's rod, which its sizing law sizes, and names none."""
         system = translate(baseline({"already_performed_measures.heating_system": {"type_of_system": "air_source_heat_pump", "electric_backup_heater": backup}}))
         component = BaseFiles.generator_component(system.base_file_name)
 
         assert config_of(system, component).get(Targets.HEATING_ROD_POWER) == rod
-        assert self.line(system, "electric_backup_heater").status is ReportStatus.USED
+        line = self.line(system, "electric_backup_heater")
+        assert (line.status, line.target) == (ReportStatus.USED, None if backup else f"{component}.config.{Targets.HEATING_ROD_POWER}")
 
     @pytest.mark.parametrize("backup, status", [(False, ReportStatus.USED), (True, ReportStatus.NOT_IMPLEMENTED_YET)])
     def test_a_backup_heater_beside_a_boiler_is_listed_and_none_is_used(self, backup: bool, status: ReportStatus) -> None:
@@ -597,7 +599,8 @@ class TestTheGeneratorRatings:
         options = {row["name"]: row["status"] for row in system.report.measures()[0]["options"]}
         assert options == {"type_of_system": "used", "power_w55_in_watt": "approximated", "scop_en14825_w55": "used"}
         line = self.line(system, "scop_en14825_w55")
-        assert line.status is ReportStatus.APPROXIMATED and "takes the rating the measure states" in line.note
+        assert line.status is ReportStatus.APPROXIMATED and "hplib's fit calibrated to the measure's scop_en14825_w55" in line.note
+        assert line.value == pytest.approx(3.6, abs=0.01), "the calibrated machine's own SCOP is the measure's"
 
     def test_a_replaced_generators_output_does_not_reach_the_new_one(self) -> None:
         """A planned generator stating no output is sized from the load; the building's output line says so."""
@@ -609,6 +612,67 @@ class TestTheGeneratorRatings:
         assert "set_thermal_output_power_in_watt" not in config_of(system, component)
         line = self.line(system, "power_in_watt")
         assert line.status is ReportStatus.APPROXIMATED and "replaced the generator this value described" in line.note
+        assert line.target == f"{component}.config.set_thermal_output_power_in_watt"
+        realized = next(config for name, _class, config in RealizedTwin.of(system.model).components if name == component)
+        assert line.value == pytest.approx(realized.set_thermal_output_power_in_watt)
+        assert "which HiSim sizes from the heating load" in line.note
+
+    def test_a_replaced_output_names_the_plans_output_of_the_other_application(self) -> None:
+        """The building's W35 output and a plan's W55 output: the twin is rated with the plan's, and the old W35 line says so."""
+        document = baseline({"already_performed_measures.heating_system": {"type_of_system": "air_source_heat_pump", "power_w35_in_watt": 9000}})
+        document["package"]["measures"] = [{"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump", "power_w55_in_watt": 11000}}]
+        system = translate(document)
+
+        line = self.line(system, "power_w35_in_watt")
+        assert (line.status, line.value) == (ReportStatus.APPROXIMATED, 11000)
+        assert line.note.endswith("the new air_source_heat_pump has a rated power of 11000 W, the measure's power_w55_in_watt")
+
+    def test_a_replaced_output_the_new_generator_does_not_take_says_so(self) -> None:
+        """A boiler's power_in_watt replaced by a heat pump stating power_in_watt: neither reaches hplib, and both lines say not read."""
+        document = baseline({"already_performed_measures.heating_system": {"type_of_system": "condensing_gas_heating", "power_in_watt": 24000}})
+        document["package"]["measures"] = [{"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump", "power_in_watt": 9000}}]
+        system = translate(document)
+        component = BaseFiles.generator_component(system.base_file_name)
+
+        assert "set_thermal_output_power_in_watt" not in config_of(system, component)
+        line = self.line(system, "power_in_watt")
+        assert "which HiSim sizes from the heating load" in line.note
+        assert "the measure's own power_in_watt is not read for it (its measure line says not_implemented_yet)" in line.note
+        row = next(row for row in system.report.measures()[0]["options"] if row["name"] == "power_in_watt")
+        assert row["status"] == "not_implemented_yet"
+
+    def test_a_planned_output_below_the_load_and_a_dropped_output_say_so_on_the_measure_line(self) -> None:
+        """The plan's lines carry the house's numbers: the written W55 is below the load, and the W35 says it is not written."""
+        document = baseline()
+        document["package"]["measures"] = [
+            {"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump", "power_w35_in_watt": 9000, "power_w55_in_watt": 2000}}
+        ]
+        system = translate(document)
+        component = BaseFiles.generator_component(system.base_file_name)
+
+        assert config_of(system, component)["set_thermal_output_power_in_watt"] == 2000
+        options = {row["name"]: row for row in system.report.measures()[0]["options"]}
+        assert options["power_w35_in_watt"]["note"].startswith("not written: hplib is rated with one output, the 55 °C rating")
+        assert "below the house's heating load" in options["power_w55_in_watt"]["note"]
+        assert "the 55 °C rating, 2000 W at -10 °C outside" in options["power_w55_in_watt"]["note"]
+
+    def test_a_planned_boilers_output_below_the_load_says_so(self) -> None:
+        """how_to_use: an output below the heating load runs and its line says so, a plan's as the building's."""
+        document = baseline()
+        document["package"]["measures"] = [{"id": "heating_system", "options": {"type_of_system": "condensing_gas_heating", "power_in_watt": 2000}}]
+        system = translate(document)
+
+        row = next(row for row in system.report.measures()[0]["options"] if row["name"] == "power_in_watt")
+        assert "below the house's heating load" in row["note"]
+
+    def test_a_planned_heat_pumps_backup_heater_true_names_no_target(self) -> None:
+        """true keeps the twin's rod, so nothing is written and the measure claims no target for it."""
+        document = baseline()
+        document["package"]["measures"] = [{"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump", "electric_backup_heater": True}}]
+        system = translate(document)
+
+        assert not [edit for edit in system.edits if edit.source.startswith("heating_system.")]
+        assert Targets.HEATING_ROD_POWER not in " ".join(system.report.measures()[0]["targets"])
 
     def test_a_planned_heat_pumps_power_in_watt_is_listed_on_its_measure_line(self) -> None:
         """The plan's option has no target on a heat pump: the measure line carries the list's sentence."""
@@ -620,16 +684,48 @@ class TestTheGeneratorRatings:
         assert row["status"] == "not_implemented_yet" and "Not read for a heat pump" in row["note"]
 
     def test_a_stated_null_is_the_twins_own_value(self) -> None:
-        """A null option is not stated (rule 3): the line is defaulted and nothing is written."""
+        """A null option is not stated (rule 3): nothing is written, and the defaulted line names the size the run uses."""
         system = translate(baseline({"already_performed_measures.heating_system": {"type_of_system": "air_source_heat_pump"}}))
         document = baseline({"already_performed_measures.heating_system": {"type_of_system": "air_source_heat_pump"}})
         document["home_inventory"]["already_performed_measures"]["heating_system"]["power_w55_in_watt"] = None
         stated_null = translate(document)
 
-        assert self.line(stated_null, "power_w55_in_watt").status is ReportStatus.DEFAULTED
+        line = self.line(stated_null, "power_w55_in_watt")
+        component = BaseFiles.generator_component(stated_null.base_file_name)
+        realized = next(config for name, _class, config in RealizedTwin.of(stated_null.model).components if name == component)
+        assert (line.status, line.target) == (ReportStatus.DEFAULTED, f"{component}.config.set_thermal_output_power_in_watt")
+        assert line.value == pytest.approx(realized.set_thermal_output_power_in_watt) and line.value > 0
+        assert line.to_json()["value"] == line.value, "the value reaches the report's JSON"
         assert [(edit.location, edit.value) for edit in stated_null.edits if edit.location != "name"] == [
             (edit.location, edit.value) for edit in system.edits if edit.location != "name"
         ], "the same edits but the name, which hashes the request"
+
+    @pytest.mark.parametrize(
+        "generator, option, value",
+        [
+            ("air_source_heat_pump", "electric_backup_heater", True),
+            ("condensing_gas_heating", "electric_backup_heater", False),
+            ("district_heating", "storage_volume_in_liter", "none"),
+            ("condensing_gas_heating", "scop_en14825_w35", "none"),
+        ],
+    )
+    def test_a_stated_null_names_what_the_generator_has(self, generator: str, option: str, value: Any) -> None:
+        """A heat pump keeps its rod, a boiler has none, the substation no buffer and a boiler no SCOP: each default names it."""
+        document = baseline({"already_performed_measures.heating_system": {"type_of_system": generator}})
+        document["home_inventory"]["already_performed_measures"]["heating_system"][option] = None
+
+        line = self.line(translate(document), option)
+        assert (line.status, line.value) == (ReportStatus.DEFAULTED, value)
+        assert line.note.startswith("not stated (null); the run's generator has ")
+
+    def test_a_stated_null_scop_is_the_scop_of_hplibs_fit(self) -> None:
+        """A null SCOP beside a stated one names the SCOP the calibrated machine has at the other application."""
+        document = baseline({"already_performed_measures.heating_system": {"type_of_system": "air_source_heat_pump", "scop_en14825_w35": 4.6}})
+        document["home_inventory"]["already_performed_measures"]["heating_system"]["scop_en14825_w55"] = None
+
+        line = self.line(translate(document), "scop_en14825_w55")
+        assert line.status is ReportStatus.DEFAULTED and 1 < line.value < 4.6
+        assert "hplib's fit calibrated to the building's scop_en14825_w35" in line.note
 
     @pytest.mark.parametrize("generator", list(HeatGenerator))
     def test_a_request_without_ratings_writes_none_of_their_fields(self, generator: HeatGenerator) -> None:

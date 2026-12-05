@@ -485,7 +485,9 @@ occurred.
   (11.75 h with the 52 °C floor; 1 h before PR 2, the rest from the −3 °C sizing below). Emitters that need more than
   52 °C rate the machine there (kept 70/55 °C radiators needing 73.7 °C rate it at W73.7). A stated
   `house.heating.flow_temperature_in_celsius` is listed `not_implemented_yet` for every generator: it describes how the
-  old circuit was run, and the curve now follows from the emitters.
+  old circuit was run, and the curve now follows from the emitters. *Amended (owner, 2026-12-05):* on a heat pump the
+  entry is `deliberate` (the machine is rated at max(T_dd, 52 °C)); on every other generator it stays tracked by
+  hisim-component-physics-4g9.4.
 - *Amended (owner, 2026-12-05):* a package that gives a house without a water circuit its first one (the base case
   is direct electric heating, the package brings a heat pump without the emitter measure) gets new emitters, rated
   at 1.1 × the package's own load as under D3, not "kept" emitters at the base case's load: the base case ran no

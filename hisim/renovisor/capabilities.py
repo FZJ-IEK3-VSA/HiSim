@@ -1664,7 +1664,7 @@ class Conditions:
 
     * A leaf the pair states -- an inventory leaf it sets, a measure of its package or an option of
       one -- whose line in the pair's mapping report carries a status other than the leaf's
-      unconditional one gets one entry. A leaf the pair removes is left alone, since absence
+      unconditional one, or the same status with a note of its own, gets one entry. A leaf the pair removes is left alone, since absence
       cannot be a term, and so is a leaf the document has no entry for.
     * ``when`` is every *other* leaf the pair states (:meth:`changes`), each as ``{path, in:
       [value]}`` in the mapping report's spelling; for a measure or one of its options, the other
@@ -1761,7 +1761,12 @@ class Conditions:
         observed: Tuple[ReportStatus, Optional[str]],
         when: Any,
     ) -> None:
-        """Give *target* a condition when a pair's observation differs from its unconditional status.
+        """Give *target* a condition when a pair's observation differs from its unconditional status or note.
+
+        A pair whose line carries the entry's status but a note of its own gets a condition too: the
+        note is what the document publishes, and the unconditional one is not true of the
+        combination. For example, a stated flow temperature is ``not_implemented_yet`` on every
+        generator, but on a heat pump for another reason than on a boiler.
 
         Args:
             target: The document entry: a measure, an option, a field or a value.
@@ -1772,7 +1777,7 @@ class Conditions:
         """
         status, note = observed
         word = level.word(status)
-        if word == target["status"]:
+        if word == target["status"] and (note is None or note == target.get("note")):
             return
         terms = when()
         condition = {

@@ -1026,6 +1026,16 @@
                   "enable_opening_windows": {
                     "type": "boolean"
                   },
+                  "window_shading_device_factor": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "device_co2_footprint_in_kg": {
                     "anyOf": [
                       {

@@ -117,6 +117,13 @@ class BuildingConfig(ConfigBase):
     set_heating_temperature_in_celsius: float = 20.0
     set_cooling_temperature_in_celsius: float = 25.0
     enable_opening_windows: bool = False
+    #: The factor shading devices on the windows -- shutters, blinds, awnings -- put on the glazing's total solar energy
+    #: transmittance g_gl,n, from 0 (no sun gets in) to 1 (no shading), averaged over the window area and over the time
+    #: the devices are closed: ISO 13790:2008, 11.4.3, g_gl = (1 - f_sh,with) g_gl + f_sh,with g_gl+sh, with the share
+    #: of the window area they cover. For example 0.5 halves the solar gains through every window. Unset means no
+    #: device: the TABULA row's g_gl_n as it stands, exactly. It is independent of the row's F_sh_vert, which is the
+    #: shading by the surroundings.
+    window_shading_device_factor: Optional[float] = None
     #: CO2 footprint of investment in kg. Unset throughout the repository, which is what makes
     #: postprocessing look the building up in the cost database instead.
     device_co2_footprint_in_kg: Optional[float] = None

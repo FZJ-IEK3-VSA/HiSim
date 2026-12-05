@@ -1501,10 +1501,15 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         Returns the geometry of every window as plain numbers rather than as
         :class:`hisim.components.building.window.Window` objects: the optics live in the solar-gains
         producer now, and these seven numbers per window are exactly what travels in its calculation
-        DTO and therefore in its cache key.
+        DTO and therefore in its cache key. A configured ``window_shading_device_factor`` multiplies
+        the glazing's solar energy transmittance of every window (ISO 13790:2008, 11.4.3); unset, the
+        TABULA row's value stands untouched.
 
         Returns:
             Tuple[Tuple[WindowGeometry, ...], float]: the windows and their total scaled area in m².
+
+        Raises:
+            ValueError: When ``window_shading_device_factor`` lies outside 0 to 1.
         """
 
         windows = []
@@ -1531,6 +1536,17 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         total_solar_energy_transmittance_for_perpedicular_radiation = (
             self.my_building_information.total_solar_energy_transmittance_for_perpedicular_radiation
         )
+        shading_device_factor = self.buildingconfig.window_shading_device_factor
+        if shading_device_factor is not None:
+            if not 0 <= shading_device_factor <= 1:
+                raise ValueError(
+                    f"The building {self.component_name!r} has window_shading_device_factor {shading_device_factor}, but the "
+                    "factor a shading device puts on the glazing's solar energy transmittance lies between 0 (no sun gets "
+                    "in) and 1 (no shading)."
+                )
+            total_solar_energy_transmittance_for_perpedicular_radiation = (
+                total_solar_energy_transmittance_for_perpedicular_radiation * shading_device_factor
+            )
 
         for index, windows_direction in enumerate(self.my_building_information.windows_directions):
             if windows_direction == "Horizontal":

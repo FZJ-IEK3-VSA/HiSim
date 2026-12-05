@@ -2326,7 +2326,9 @@ def _photovoltaics(state: _TranslationState) -> None:
     elif array.size_in_percent_of_roof_area is None:
         state.report.approximated(
             key,
-            "the installation states neither its arrays' power nor its roof share; HiSim's roof-area law sizes it",
+            "the installation states neither its arrays' power nor its roof share; HiSim's roof-area law sizes it, "
+            f"and the line {EconomicContextBuilder.EQUIPMENT_PATH.format(component=Targets.PV)} states the power it comes to, "
+            "which the costs book too",
             target=Targets.describe(Targets.PV, Targets.POWER_IN_WATT),
         )
     if not replaced:

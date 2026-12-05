@@ -467,6 +467,29 @@ class RealizedTwin:
                 classes[name] = facts.asset_class
         return classes
 
+    def facts_of_component(self, component_name: str) -> Optional[ComponentCostFacts]:
+        """The cost facts of the component of one name, as the cost adapter extracts them.
+
+        Where :meth:`cost_facts` finds a component by its class, this finds it by the name the
+        energy-system file gives it, which is how :class:`DeviceAssets` names a device. Example:
+        ``facts_of_component("PVSystem")`` of a twin whose array the roof-area law sized at
+        20 kWp has ``size == 20.0`` and ``size_unit is Units.KILOWATT``.
+
+        Args:
+            component_name: The component's name in the energy-system file.
+
+        Returns:
+            The facts, or ``None`` when the twin has no component of that name, when the adapter
+            prices no variant of its class, or when it is configured at zero size.
+        """
+        for name, class_name, config in self.components:
+            if name != component_name:
+                continue
+            extractor = FactsExtractors.BY_CLASS_NAME.get(class_name)
+            facts = extractor(config) if extractor is not None else None
+            return None if facts is None or facts.is_not_installed() else facts
+        return None
+
     def cost_facts(self, component_class: str) -> Optional[Tuple[str, ComponentCostFacts]]:
         """The component of one class and its cost facts, as the cost adapter extracts them.
 
@@ -1556,12 +1579,25 @@ class EconomicContextBuilder:
         load = self._envelope.information().max_thermal_building_demand_in_watt
         return float(load) / self.WATT_PER_KILOWATT
 
+    #: What the mapping report says of a device the request carries without its size, under
+    #: :attr:`EQUIPMENT_PATH`; the line's value is the size the register books, the one the twin realizes.
+    DEVICE_SIZE_NOTE: ClassVar[str] = (
+        "in the house before the package, and the request does not state its size: booked at the size the twin "
+        "of the unrenovated house realizes, the size the reference simulates, so the costs price the device the "
+        "physics runs"
+    )
+    DEVICE_NOT_REALIZED_NOTE: ClassVar[str] = (
+        "in the house before the package, and the request does not state its size; the twin of the unrenovated "
+        "house realizes it at zero size, so the reference simulates none and nothing is booked"
+    )
+
     def _device_assets(self, result: Optional[EconomicContextResult] = None) -> List[ExistingAsset]:
         """One register entry per inventory device the request carries.
 
         A block the request does not carry is a device the building does not have, so it produces
         no entry at all — which is what makes the difference between "there is no battery" and "a
-        battery of unknown size" visible in the register rather than in a comment.
+        battery of unknown size" visible in the register rather than in a comment. A stated size is
+        booked as stated; an unstated one at the size the run simulates (:meth:`_unstated_size`).
         """
         assets = []
         for device in DeviceAssets.ALL:
@@ -1571,9 +1607,10 @@ class EconomicContextBuilder:
             stated = self._as_positive_float(block.get(device.size_key) if device.size_key else None)
             # The request's unit is not always the register's: the array's field is in watts and
             # the cost database prices photovoltaics per kilowatt, so the row carries the factor
-            # between them. A device the request carries without a size is still a device that is
-            # there, and one is the size that says "present, size unstated".
-            size = stated * device.to_register_size if stated is not None else 1.0
+            # between them.
+            size = stated * device.to_register_size if stated is not None else self._unstated_size(device, result)
+            if size is None:
+                continue
             assets.append(
                 ExistingAsset(
                     asset_class=device.asset_class,
@@ -1588,6 +1625,50 @@ class EconomicContextBuilder:
                 )
             )
         return assets
+
+    def _unstated_size(self, device: "DeviceAssets.Device", result: Optional[EconomicContextResult]) -> Optional[float]:
+        """Return the register size of a device the request carries without its size, as the baseline twin realizes it.
+
+        ``photovoltaic_system: {}`` is an array whose power HiSim's roof-area law decides, and
+        ``battery_system: {}`` a battery sized from one day of the household's electricity; the
+        twin of the unrenovated house resolves both, exactly as the run builds them. Booking that
+        size makes the sunk cost and the write-off price the device the reference simulates, and
+        the mapping report states it (:attr:`EQUIPMENT_PATH`). Example: on the mockup with
+        ``photovoltaic_system: {}`` and no package, the array is booked at the 20.05 kWp the roof
+        law gives.
+
+        Args:
+            device: The device's row.
+            result: The result being assembled, for the report line; ``None`` writes none.
+
+        Returns:
+            The size in the register's unit, or ``None`` when the twin realizes the device at zero
+            size: the reference then simulates none, and nothing is booked.
+
+        Raises:
+            TranslatorError: When the builder has no baseline twin to read the size from, which only
+                a unit test of the other register rows constructs.
+        """
+        if self._baseline_twin is None:
+            raise TranslatorError(
+                f"the request carries a {device.house_block} without its {device.size_key}, and the economic context "
+                "was built without the baseline twin that sizes it"
+            )
+        facts = self._baseline_twin.facts_of_component(device.component)
+        path = self.EQUIPMENT_PATH.format(component=device.component)
+        if facts is None:
+            if result is not None:
+                result.approximations.append((path, 0.0, self.DEVICE_NOT_REALIZED_NOTE))
+            return None
+        if result is not None:
+            result.approximations.append(
+                (
+                    path,
+                    {"asset_class": facts.asset_class.name, "size": facts.size, "size_unit": facts.size_unit.name},
+                    self.DEVICE_SIZE_NOTE,
+                )
+            )
+        return float(facts.size)
 
     #: The mapping-report path each registered piece of equipment is reported under. It is a
     #: derived context field rather than a request leaf, like the generator's size.

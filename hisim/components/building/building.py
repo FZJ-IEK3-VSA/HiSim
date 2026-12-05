@@ -212,8 +212,9 @@ class Building(DynamicComponent, cp.PhysicsComponent):
     BuildingTemperatureModifierInKelvin = "BuildingTemperatureModifierInKelvin"
 
     # Inputs -> heating curve
-    #: 1 on a day of the heating season, else 0: the heating curve's daily signal. The occupants open the windows only
-    #: outside the heating season, so the input is mandatory when the configuration enables opening windows.
+    #: 1 on a day of the heating season, else 0: the heating curve's daily signal. The theoretical demand heats only in
+    #: the heating season and cools only outside it, and the occupants open the windows only outside it, so every
+    #: building reads it (mandatory).
     HeatingSeason = "HeatingSeason"
 
     # Outputs
@@ -227,16 +228,6 @@ class Building(DynamicComponent, cp.PhysicsComponent):
     #: set temperature and the aired temperature from pass to pass). The margin lies far above that noise and far
     #: above the simulator's convergence tolerance, and far below a temperature anyone would notice.
     WINDOW_OPENING_MARGIN_IN_KELVIN: ClassVar[float] = 0.01
-    #: How far below the cooling set temperature the heating set temperature ends when the energy manager raises it,
-    #: in K (:meth:`heating_set_temperature_with_raise_in_celsius`). The theoretical demand needs heating strictly below
-    #: cooling (:meth:`require_heating_below_cooling`), and the raise must not undo that. The band's width itself does
-    #: not decide convergence. Measured on the one-day snapshot's scaled building (heating 19.5 °C, cooling 20 °C, a
-    #: 2 K raise) with a heater that delivers the previous pass's heating demand times 1, 1.05, 1.2, 1.5 or 2 and
-    #: 1 to 8 kW of device heat: uncapped, steps do not converge in 100 passes; capped, every step converges in 6 or 7
-    #: passes for every band from 0 to 0.5 K. So the band is as narrow as it can be without float noise deciding the
-    #: order of the two set temperatures: like the window-opening margin, far above that noise and the simulator's
-    #: convergence tolerance, and far below a temperature anyone would notice.
-    HEATING_BELOW_COOLING_BAND_IN_KELVIN: ClassVar[float] = 0.01
     #: The indoor air temperature at the start of the step, the value the previous step converged to: a sensor
     #: value no pass of the step moves, for components that decide on the room temperature within the step.
     #: On the first step it is the configured initial indoor temperature.
@@ -331,11 +322,6 @@ class Building(DynamicComponent, cp.PhysicsComponent):
 
         self.set_heating_temperature_in_celsius = self.buildingconfig.set_heating_temperature_in_celsius
         self.set_cooling_temperature_in_celsius = self.buildingconfig.set_cooling_temperature_in_celsius
-        self.require_heating_below_cooling(
-            building_name=self.component_name,
-            set_heating_temperature_in_celsius=self.set_heating_temperature_in_celsius,
-            set_cooling_temperature_in_celsius=self.set_cooling_temperature_in_celsius,
-        )
         self.window_open: int = 0
 
         #: The produced solar-gain series, one value per timestep. ``None`` until the first
@@ -496,7 +482,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             self.HeatingSeason,
             lt.LoadTypes.ANY,
             lt.Units.BINARY,
-            mandatory=self.buildingconfig.enable_opening_windows,
+            mandatory=True,
         )
 
         # Output channels
@@ -1064,11 +1050,14 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             / SECONDS_PER_HOUR
         )
 
+        # The heating season is a daily signal, so it cannot change between the passes of one step: it decides whether
+        # the occupants may open the windows and which of the two set temperatures the theoretical demand holds.
+        is_heating_season = stsv.get_input_value(self.heating_season_channel) > 0.5
+
         # Outside the heating season, a room too warm makes the occupants exchange its air by opening the windows, until
-        # the outside temperature or the initial temperature is reached. The heating season is a daily signal, so it
-        # cannot flip the windows between the passes of one step.
+        # the outside temperature or the initial temperature is reached.
         if self.buildingconfig.enable_opening_windows is True and self.occupants_open_the_windows(
-            is_heating_season=stsv.get_input_value(self.heating_season_channel) > 0.5,
+            is_heating_season=is_heating_season,
             initial_temperature_in_celsius=self.buildingconfig.initial_internal_temperature_in_celsius,
             set_cooling_temperature_in_celsius=self.set_cooling_temperature_in_celsius,
             indoor_air_temperature_in_celsius=indoor_air_temperature_in_celsius,
@@ -1082,15 +1071,13 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         else:
             self.window_open = 0
 
-        # The energy manager raises the heating set temperature while PV surplus is available, up to the band below
-        # the cooling set temperature.
-        set_heating_temperature_modified_in_celsius = self.heating_set_temperature_with_raise_in_celsius(
-            set_heating_temperature_in_celsius=self.set_heating_temperature_in_celsius,
-            building_temperature_modifier_in_kelvin=building_temperature_modifier_in_kelvin,
-            set_cooling_temperature_in_celsius=self.set_cooling_temperature_in_celsius,
+        # increase set_heating_temperature when connected to EnergyManagementSystem and surplus electricity available
+        set_heating_temperature_modified_in_celsius = (
+            self.set_heating_temperature_in_celsius + building_temperature_modifier_in_kelvin
         )
 
         theoretical_thermal_building_demand_in_watt = self.calc_theoretical_thermal_building_demand_for_building(
+            is_heating_season=is_heating_season,
             set_heating_temperature_in_celsius=set_heating_temperature_modified_in_celsius,
             set_cooling_temperature_in_celsius=self.set_cooling_temperature_in_celsius,
             previous_thermal_mass_temperature_in_celsius=previous_thermal_mass_temperature_in_celsius,
@@ -1209,68 +1196,6 @@ class Building(DynamicComponent, cp.PhysicsComponent):
     # =================================================================================================================================
 
     @staticmethod
-    def require_heating_below_cooling(
-        *, building_name: str, set_heating_temperature_in_celsius: float, set_cooling_temperature_in_celsius: float
-    ) -> None:
-        """Refuse a heating set temperature at or above the cooling set temperature, when the building is built.
-
-        The theoretical demand (ISO 13790 C.4) heats a room below the heating set temperature and cools one above the
-        cooling set temperature. With heating at or above cooling a room between the two is both too cold and too warm:
-        for example, with 28 °C heating and 25 °C cooling the building asks to be cooled to 25 °C in one pass and
-        heated to 28 °C in the next, and the step never converges. A NaN set temperature is refused as well.
-
-        Args:
-            building_name: The building's component name, for the message.
-            set_heating_temperature_in_celsius: The heating set temperature, in °C.
-            set_cooling_temperature_in_celsius: The cooling set temperature, in °C.
-
-        Raises:
-            ValueError: If the heating set temperature is not below the cooling set temperature.
-        """
-        if not set_heating_temperature_in_celsius < set_cooling_temperature_in_celsius:
-            raise ValueError(
-                f"The building {building_name!r} has set_heating_temperature_in_celsius "
-                f"{set_heating_temperature_in_celsius} °C and set_cooling_temperature_in_celsius "
-                f"{set_cooling_temperature_in_celsius} °C, but heating must stay below cooling: a room between the two "
-                "would be heated and cooled at once. Lower the heating set temperature or raise the cooling set temperature."
-            )
-
-    @classmethod
-    def heating_set_temperature_with_raise_in_celsius(
-        cls,
-        *,
-        set_heating_temperature_in_celsius: float,
-        building_temperature_modifier_in_kelvin: float,
-        set_cooling_temperature_in_celsius: float,
-    ) -> float:
-        """Return the heating set temperature the theoretical demand heats to in this step, in °C.
-
-        It is the configured heating set temperature plus the energy manager's raise (the input
-        ``BuildingTemperatureModifierInKelvin``, 0 K when nothing is connected), but the raise ends
-        :attr:`HEATING_BELOW_COOLING_BAND_IN_KELVIN` below the cooling set temperature, and the configured value itself
-        is never lowered. For example, with a 25 °C cooling set temperature, 20 °C plus a 2 K raise gives 22 °C,
-        23.3 °C plus 2 K gives 24.99 °C, and 24.995 °C plus 2 K stays at 24.995 °C. A negative modifier lowers the set
-        temperature unchanged.
-
-        Why: :meth:`require_heating_below_cooling` refuses a configured heating set temperature at or above the cooling
-        one, because a room between the two is heated and cooled at once and the step never converges. An uncapped
-        raise would bring that state back: a 23.3 °C house raised by 2 K heats to 25.3 °C against a 25 °C cooling set
-        temperature.
-
-        Args:
-            set_heating_temperature_in_celsius: The configured heating set temperature, in °C, below the cooling one.
-            building_temperature_modifier_in_kelvin: The energy manager's raise of the heating set temperature, in K.
-            set_cooling_temperature_in_celsius: The cooling set temperature, in °C.
-
-        Returns:
-            The heating set temperature of this step, in °C.
-        """
-        return min(
-            set_heating_temperature_in_celsius + building_temperature_modifier_in_kelvin,
-            max(set_heating_temperature_in_celsius, set_cooling_temperature_in_celsius - cls.HEATING_BELOW_COOLING_BAND_IN_KELVIN),
-        )
-
-    @staticmethod
     def unheated_cellar_temperature_in_celsius(
         *, indoor_air_temperature_in_celsius: float, outside_temperature_in_celsius: float, floor_adjustment_factor: float
     ) -> float:
@@ -1325,10 +1250,11 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         aired in the heating season. A building whose configuration does not enable opening windows never airs, and
         :meth:`i_simulate` checks that before it asks.
 
-        Why the heating season: a room heated above the cooling set temperature in winter would be aired, its published
-        air temperature would fall to the initial temperature, the heating would then deliver more and leave the room
-        above the cooling set temperature with the windows shut, and the windows would open and shut between the
-        passes of one step without end. The heating season is a daily signal, so it cannot change within a step.
+        Why the heating season (owner decision of 2026-12-02, renovisorissues #126): in the heating season the room is
+        heated, and airing it here only overwrites the published air temperature with the initial one, so a room heated
+        to 28 °C against a 25 °C cooling set temperature would publish 22 °C whenever it crossed the opening threshold,
+        and its windows would open and shut with every pass in which the delivered heat changes. The heating season is a
+        daily signal, so it cannot change within a step.
 
         Args:
             is_heating_season: Whether this day belongs to the heating season, the heating curve's ``HeatingSeason``.
@@ -2591,6 +2517,8 @@ class Building(DynamicComponent, cp.PhysicsComponent):
 
     def calc_theoretical_thermal_building_demand_for_building(
         self,
+        *,
+        is_heating_season: bool,
         set_heating_temperature_in_celsius: float,
         set_cooling_temperature_in_celsius: float,
         previous_thermal_mass_temperature_in_celsius: float,
@@ -2598,9 +2526,38 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         next_thermal_mass_temperature_in_celsius: float,
         heat_flux_internal_room_surface_in_watt: float,
         heat_flux_indoor_air_in_watt: float,
-    ) -> Any:
-        """Calculate theoretical thermal building demand to attain a certain set temperature according to ISO 13790 (C.4)."""
+    ) -> float:
+        """Return the thermal power that holds the room at its set temperature in this step, in W (ISO 13790 C.4).
 
+        In the heating season the room is heated to the heating set temperature and never cooled; outside the heating
+        season it is cooled to the cooling set temperature and never heated. Step one computes the air temperature
+        with no power delivered (C.4.2). If it lies below the heating set temperature on a day of the heating season,
+        or above the cooling set temperature on a day outside it, step two interpolates the power that reaches that
+        set temperature (C.13): positive heating, negative cooling. Otherwise the demand is 0 W. For example, with
+        20 °C heating and 25 °C cooling a free room at 26 °C asks for nothing in the heating season and for cooling
+        outside it, and a free room at 18 °C asks for heating in the heating season and for nothing outside it.
+
+        Why the season decides and not the two set temperatures alone (owner decision of 2026-12-05): with only the
+        set temperatures, a heating set temperature at or above the cooling one leaves a free room both too cold and
+        too warm, and the building asks for cooling in one pass and heating in the next without converging
+        (renovisorissues #126: 28 °C heating against 25 °C cooling, or the energy manager's PV-surplus raise of a
+        23.3 °C house past 25 °C). With one band per day there is one set temperature per step, so the two may overlap:
+        people may want it warmer in winter than they cool to in summer.
+
+        Args:
+            is_heating_season: Whether this day belongs to the heating season, the heating curve's ``HeatingSeason``.
+            set_heating_temperature_in_celsius: The heating set temperature of this step, the energy manager's raise
+                included, in °C.
+            set_cooling_temperature_in_celsius: The cooling set temperature, in °C.
+            previous_thermal_mass_temperature_in_celsius: The thermal mass temperature at the start of the step, in °C.
+            outside_temperature_in_celsius: The outside air temperature, in °C.
+            next_thermal_mass_temperature_in_celsius: The thermal mass temperature at the end of the step, in °C.
+            heat_flux_internal_room_surface_in_watt: The internal and solar gains reaching the room surfaces, in W.
+            heat_flux_indoor_air_in_watt: The internal and solar gains reaching the indoor air, in W.
+
+        Returns:
+            The theoretical thermal demand, in W: positive for heating, negative for cooling, 0 when neither is needed.
+        """
         # step1, calculate air temperature when thermal power delivered is zero
         indoor_air_temperature_zero_in_celsius = self.calc_indoor_air_temperature_zero_step_one(
             previous_thermal_mass_temperature_in_celsius=previous_thermal_mass_temperature_in_celsius,
@@ -2610,50 +2567,35 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             heat_flux_internal_room_surface_in_watt=heat_flux_internal_room_surface_in_watt,
         )
 
-        # conditions for air_temperature_zero
-        if (
-            set_heating_temperature_in_celsius
-            <= indoor_air_temperature_zero_in_celsius
-            <= set_cooling_temperature_in_celsius
-        ):
-            # step1 finsihed, no heating or cooling needed
-            theoretical_thermal_building_demand_in_watt = 0
-
-        elif (
-            indoor_air_temperature_zero_in_celsius > set_cooling_temperature_in_celsius
-            or indoor_air_temperature_zero_in_celsius < set_heating_temperature_in_celsius
-        ):
-            # step2, heating or cooling is needed, calculate air temperature when therma power delivered is 10 W/m2
-            (
-                indoor_air_temperature_ten_in_celsius,
-                ten_thermal_power_delivered_in_watt,
-            ) = self.calc_indoor_air_temperature_ten_step_two(
-                previous_thermal_mass_temperature_in_celsius=previous_thermal_mass_temperature_in_celsius,
-                outside_temperature_in_celsius=outside_temperature_in_celsius,
-                next_thermal_mass_temperature_in_celsius=next_thermal_mass_temperature_in_celsius,
-                heat_flux_indoor_air_in_watt=heat_flux_indoor_air_in_watt,
-                heat_flux_internal_room_surface_in_watt=heat_flux_internal_room_surface_in_watt,
-            )
-            # set air temperature
-            if indoor_air_temperature_zero_in_celsius > set_cooling_temperature_in_celsius:
-                indoor_air_temperature_set_in_celsius = set_cooling_temperature_in_celsius
-            elif indoor_air_temperature_zero_in_celsius < set_heating_temperature_in_celsius:
-                indoor_air_temperature_set_in_celsius = set_heating_temperature_in_celsius
-
-            theoretical_thermal_building_demand_in_watt = (
-                self.calc_theoretical_thermal_building_demand_when_heating_or_cooling_needed_step_two(
-                    ten_thermal_power_delivered_in_watt=ten_thermal_power_delivered_in_watt,
-                    indoor_air_temperature_zero_in_celsius=indoor_air_temperature_zero_in_celsius,
-                    indoor_air_temperature_ten_in_celsius=indoor_air_temperature_ten_in_celsius,
-                    indoor_air_temperature_set_in_celsius=indoor_air_temperature_set_in_celsius,
-                )
-            )
+        # The one set temperature of this day's band, and whether the free room misses it.
+        if is_heating_season:
+            indoor_air_temperature_set_in_celsius = set_heating_temperature_in_celsius
+            needs_heating_or_cooling = indoor_air_temperature_zero_in_celsius < set_heating_temperature_in_celsius
         else:
-            raise ValueError(
-                f"Value error for theoretical building demand. Indoor_air_temp_zero has uncompatible value {indoor_air_temperature_zero_in_celsius} C."
-            )
+            indoor_air_temperature_set_in_celsius = set_cooling_temperature_in_celsius
+            needs_heating_or_cooling = indoor_air_temperature_zero_in_celsius > set_cooling_temperature_in_celsius
+        if not needs_heating_or_cooling:
+            return 0.0
 
-        return theoretical_thermal_building_demand_in_watt
+        # step2, heating or cooling is needed, calculate air temperature when thermal power delivered is 10 W/m2
+        (
+            indoor_air_temperature_ten_in_celsius,
+            ten_thermal_power_delivered_in_watt,
+        ) = self.calc_indoor_air_temperature_ten_step_two(
+            previous_thermal_mass_temperature_in_celsius=previous_thermal_mass_temperature_in_celsius,
+            outside_temperature_in_celsius=outside_temperature_in_celsius,
+            next_thermal_mass_temperature_in_celsius=next_thermal_mass_temperature_in_celsius,
+            heat_flux_indoor_air_in_watt=heat_flux_indoor_air_in_watt,
+            heat_flux_internal_room_surface_in_watt=heat_flux_internal_room_surface_in_watt,
+        )
+        return float(
+            self.calc_theoretical_thermal_building_demand_when_heating_or_cooling_needed_step_two(
+                ten_thermal_power_delivered_in_watt=ten_thermal_power_delivered_in_watt,
+                indoor_air_temperature_zero_in_celsius=indoor_air_temperature_zero_in_celsius,
+                indoor_air_temperature_ten_in_celsius=indoor_air_temperature_ten_in_celsius,
+                indoor_air_temperature_set_in_celsius=indoor_air_temperature_set_in_celsius,
+            )
+        )
 
     def calc_indoor_air_temperature_zero_step_one(
         self,

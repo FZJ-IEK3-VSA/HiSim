@@ -1,15 +1,19 @@
-"""The occupants open the windows only outside the heating season, and only when the room is clearly above the cooling set temperature.
+"""The building heats only in the heating season and cools only outside it, and its occupants air only outside it.
 
 A distribution system that cools the room in the same step leaves it exactly at the cooling set temperature. Without
 a margin, float noise between the simulator's passes decided whether the windows opened, and the step had no
 consistent state: the room flipped between the set temperature and the aired temperature until the simulator gave
 up after 100 passes (measured with the space-heating buffer as a start-of-step node, the gas twin in June and August).
 
-A room heated above the cooling set temperature flipped the same way (renovisorissues #126): RenoVisor requests with a
-heating set point of 26 to 28 °C and a cooling set point of 25 °C opened the windows, the aired room published the
-initial temperature, the emitters delivered more heat into the colder room, the room came out above the cooling set
-point with the windows shut, and the windows opened again in the next pass. The occupants therefore air the room only
-outside the heating season, a daily signal of the heating curve that cannot change within a step.
+A room heated above the cooling set temperature flipped its windows too (renovisorissues #126), but the windows were
+not the cause. RenoVisor requests heat to 26 to 28 °C against a 25 °C cooling set point, and the theoretical demand held
+both set points: a free room between them asked for a little cooling in one pass and for full heating in the next
+(rob-s00008, step 28: -0.14 W and 1139.76 W). The heat distribution, which reads the room's start-of-step temperature
+and not the aired one, delivered what the building asked, the room crossed the opening threshold with each pass, and
+OpenWindow flipped along until the simulator gave up. The owner's rules decide both: the occupants air the room only
+outside the heating season (2026-12-02), and the demand heats only in the heating season and cools only outside it
+(2026-12-05), so the two set points may overlap and every building reads the heating season, a daily signal of the
+heating curve that cannot change within a step.
 """
 
 import dataclasses
@@ -88,22 +92,25 @@ def test_a_cooling_set_temperature_below_the_initial_temperature_never_opens_the
 
 
 class AiredDay(NamedTuple):
-    """What the building did on the synthetic day, per step: its windows (1 open, 0 shut), its air temperature in °C and its passes."""
+    """What the building did on the synthetic day, per step: windows (1 open, 0 shut), air temperature in °C, passes and demand in W."""
 
     open_window_per_step: List[float]
     indoor_air_temperature_in_celsius_per_step: List[float]
     passes_per_step: List[int]
+    theoretical_heating_demand_in_watt_per_step: List[float]
+    theoretical_cooling_demand_in_watt_per_step: List[float]
 
 
 class EmitterDay:
     """Drives the snapshot's scaled building through the synthetic day, heated by emitters that read its published air temperature.
 
     The scaled variant enables opening windows, starts at 19 °C and cools from 20 °C, so heat on the synthetic winter
-    day drives it above its cooling set temperature; its heating set temperature is lowered to 18 °C, below the
-    cooling set temperature, as a building requires. The emitters deliver ``UA (T_supply - T_air)``, where ``T_air``
-    is the indoor air temperature the building published in the pass before: the same feedback through which a heat
-    distribution system answers an aired room with more heat. Each step is iterated, restoring the state before every
-    pass as the simulator does, until the delivered heat stops changing.
+    day drives it above its cooling set temperature. Its heating set temperature is raised to 28 °C, 8 K above the
+    cooling set temperature, as a RenoVisor request at 28 °C asks of a 25 °C building. The emitters deliver ``UA (T_supply - T_air)``, where ``T_air``
+    is the indoor air temperature the building published in the pass before, so an aired room, whose published
+    temperature falls to the initial one, gets more heat: the strongest feedback a device reading the room within the
+    step could close. Each step is iterated, restoring the state before every pass as the simulator does, until the
+    delivered heat stops changing.
     """
 
     #: The emitters' heat transfer coefficient, in W/K, and their water temperature, in °C: 12 kW into a room at
@@ -115,9 +122,9 @@ class EmitterDay:
     CONVERGENCE_TOLERANCE_IN_WATT: float = 1e-6
     #: The passes a step may take before it counts as not converged; the simulator gives up at 100 for 60 s.
     MAXIMUM_PASSES: int = 100
-    #: The heating set temperature of the driven building, in °C: below the scaled variant's 20 °C cooling set
-    #: temperature, which a building refuses to reach or exceed. The emitters, not the set point, heat this room.
-    SET_HEATING_TEMPERATURE_IN_CELSIUS: float = 18.0
+    #: The heating set temperature of the driven building, in °C: 8 K above the scaled variant's 20 °C cooling set
+    #: temperature, so that a free room between the two is too cold for one band and too warm for the other.
+    SET_HEATING_TEMPERATURE_IN_CELSIUS: float = 28.0
 
     @classmethod
     def run(cls, *, is_heating_season: bool, uses_emitters: bool) -> AiredDay:
@@ -145,10 +152,11 @@ class EmitterDay:
         stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*sources, building]))
         building.i_prepare_simulation()
         input_vectors = SyntheticDayProfiles.input_vectors()
-        day = AiredDay([], [], [])
+        day = AiredDay([], [], [], [], [])
         for timestep in range(SyntheticDayProfiles.TIMESTEPS):
             for channel_name, source_output in source_outputs.items():
                 stsv.values[source_output.global_index] = input_vectors[channel_name][timestep]
+            # The whole day in or outside the heating season, in place of the snapshot's switch late in the day.
             stsv.values[heating_season_source.global_index] = 1.0 if is_heating_season else 0.0
             building.i_save_state()
             passes = cls.converge_step(building, stsv, timestep) if uses_emitters else cls.simulate_once(building, stsv, timestep)
@@ -156,6 +164,8 @@ class EmitterDay:
             day.open_window_per_step.append(outputs[Building.OpenWindow])
             day.indoor_air_temperature_in_celsius_per_step.append(outputs[Building.TemperatureIndoorAir])
             day.passes_per_step.append(passes)
+            day.theoretical_heating_demand_in_watt_per_step.append(outputs[Building.TheoreticalHeatingDemand])
+            day.theoretical_cooling_demand_in_watt_per_step.append(outputs[Building.TheoreticalCoolingDemand])
         return day
 
     @staticmethod
@@ -246,15 +256,41 @@ def test_the_windows_still_open_above_the_cooling_set_temperature_outside_the_he
 
 
 @pytest.mark.base
+def test_in_the_heating_season_the_building_is_heated_and_never_cooled(redirected_solar_gain_cache) -> None:
+    """Heated to 28 °C against 20 °C cooling in the heating season, the building asks for heating and never for cooling.
+
+    The emitters drive the room above the cooling set temperature, so its free air lies above it in the afternoon too.
+    Catches: a demand that still holds the cooling set temperature in the heating season, which asks for cooling in
+    one pass and heating in the next when the set points overlap (renovisorissues #126).
+    """
+    del redirected_solar_gain_cache
+    day = EmitterDay.run(is_heating_season=True, uses_emitters=True)
+
+    assert all(value == 0.0 for value in day.theoretical_cooling_demand_in_watt_per_step)
+    assert max(day.theoretical_heating_demand_in_watt_per_step) > 0.0
+
+
+@pytest.mark.base
+def test_outside_the_heating_season_the_building_is_cooled_and_never_heated(redirected_solar_gain_cache) -> None:
+    """With 28 °C heating and 20 °C cooling outside the heating season, the building asks for cooling and never for heating.
+
+    Catches: a demand that still holds the heating set temperature outside the heating season.
+    """
+    del redirected_solar_gain_cache
+    day = EmitterDay.run(is_heating_season=False, uses_emitters=False)
+
+    assert all(value == 0.0 for value in day.theoretical_heating_demand_in_watt_per_step)
+    assert min(day.theoretical_cooling_demand_in_watt_per_step) < 0.0
+
+
+@pytest.mark.base
 @pytest.mark.parametrize("enable_opening_windows", [True, False])
-def test_the_heating_season_is_mandatory_only_for_a_building_that_opens_its_windows(
-    enable_opening_windows: bool, redirected_solar_gain_cache
-) -> None:
-    """A building that opens its windows refuses to be built without the heating season; one that keeps them shut needs none.
+def test_every_building_reads_the_heating_season(enable_opening_windows: bool, redirected_solar_gain_cache) -> None:
+    """A building refuses to be built without the heating season, whether or not it opens its windows.
 
     The setup rules refuse an unconnected mandatory input when the system is built (``CB-06`` for a Python setup,
-    ``EF-31`` for an energy-system file). Catches: a building that airs on a heating season of 0 read from no source,
-    which reopens the window flip, and a building with shut windows refused for a signal it never reads.
+    ``EF-31`` for an energy-system file). Catches: a building whose demand reads a heating season of 0 from no source,
+    which would never heat it.
     """
     del redirected_solar_gain_cache
     config = dataclasses.replace(
@@ -262,54 +298,32 @@ def test_the_heating_season_is_mandatory_only_for_a_building_that_opens_its_wind
     )
     building = Building(config=config, my_simulation_parameters=OneDaySnapshot.simulation_parameters())
 
-    assert building.heating_season_channel.is_mandatory is enable_opening_windows
+    assert building.heating_season_channel.is_mandatory is True
 
 
 @pytest.mark.base
-@pytest.mark.parametrize(("heating_in_celsius", "cooling_in_celsius"), [(25.0, 25.0), (28.0, 25.0), (float("nan"), 25.0)])
-def test_a_heating_set_temperature_at_or_above_the_cooling_set_temperature_is_refused(
-    heating_in_celsius: float, cooling_in_celsius: float
-) -> None:
-    """Heating at 25 or 28 °C with cooling at 25 °C, or a NaN heating set temperature, is refused with both values named.
+def test_a_building_heated_above_its_cooling_set_temperature_builds(redirected_solar_gain_cache) -> None:
+    """Heating at 28 °C with cooling at 25 °C builds: the season decides which of the two the demand holds.
 
-    Catches: a building whose theoretical demand asks to be cooled in one pass and heated in the next, which never
-    converges (renovisorissues #126).
+    Catches: a refusal of overlapping set points, which the owner's rule of 2026-12-05 allows.
     """
-    with pytest.raises(ValueError, match=r"'House' has set_heating_temperature_in_celsius .* and set_cooling_temperature_in_celsius 25.0"):
-        Building.require_heating_below_cooling(
-            building_name="House",
-            set_heating_temperature_in_celsius=heating_in_celsius,
-            set_cooling_temperature_in_celsius=cooling_in_celsius,
-        )
-
-
-@pytest.mark.base
-def test_a_heating_set_temperature_below_the_cooling_set_temperature_is_accepted() -> None:
-    """Heating at 24.9 °C with cooling at 25 °C builds. Catches a refusal that also takes the boundary's neighbours."""
-    Building.require_heating_below_cooling(
-        building_name="House", set_heating_temperature_in_celsius=24.9, set_cooling_temperature_in_celsius=25.0
-    )
-
-
-@pytest.mark.base
-def test_a_building_heating_at_its_cooling_set_temperature_is_refused_when_it_is_built(redirected_solar_gain_cache) -> None:
-    """The building's constructor applies the refusal. Catches a check that exists but is never called."""
     del redirected_solar_gain_cache
     config = dataclasses.replace(
         OneDaySnapshot.config_for(OneDaySnapshot.DEFAULT_VARIANT_NAME),
-        set_heating_temperature_in_celsius=25.0,
+        set_heating_temperature_in_celsius=28.0,
         set_cooling_temperature_in_celsius=25.0,
     )
-    with pytest.raises(ValueError, match="heating must stay below cooling"):
-        Building(config=config, my_simulation_parameters=OneDaySnapshot.simulation_parameters())
+    building = Building(config=config, my_simulation_parameters=OneDaySnapshot.simulation_parameters())
+
+    assert building.set_heating_temperature_in_celsius > building.set_cooling_temperature_in_celsius
 
 
 @pytest.mark.base
 def test_the_building_reads_the_heating_season_from_the_heating_curve() -> None:
     """The building's default connection reads ``HeatingSeason`` of the ``HeatingCurveController``.
 
-    Catches: a building whose automatic wiring leaves the heating season open, which a system with opening windows
-    then refuses although it has a heating curve.
+    Catches: a building whose automatic wiring leaves the heating season open, which the system then refuses although
+    it has a heating curve.
     """
     (connection,) = Building.get_default_connections_from_heating_curve()
 
@@ -318,42 +332,14 @@ def test_the_building_reads_the_heating_season_from_the_heating_curve() -> None:
     assert connection.source_output_name == HeatingCurveController.HeatingSeason
 
 
-@pytest.mark.base
-@pytest.mark.parametrize(
-    ("heating_in_celsius", "modifier_in_kelvin", "expected_in_celsius"),
-    [
-        (20.0, 2.0, 22.0),
-        (20.0, 0.0, 20.0),
-        (23.3, 2.0, 24.99),
-        (24.9, 2.0, 24.99),
-        (24.995, 2.0, 24.995),
-        (23.3, -1.0, 22.3),
-    ],
-)
-def test_the_energy_manager_s_raise_ends_just_below_the_cooling_set_temperature(
-    heating_in_celsius: float, modifier_in_kelvin: float, expected_in_celsius: float
-) -> None:
-    """With a 25 °C cooling set temperature: 20 °C plus 2 K is 22 °C, 23.3 °C plus 2 K ends at 24.99 °C, 24.995 °C stays.
-
-    Catches: a raise that lifts the heating set temperature to or above the cooling one, which the configured value may
-    not reach (rob-s00056: 23.3 °C plus 2 K against 25 °C did not converge), and a cap that lowers the configured value
-    itself or swallows a negative modifier.
-    """
-    assert Building.heating_set_temperature_with_raise_in_celsius(
-        set_heating_temperature_in_celsius=heating_in_celsius,
-        building_temperature_modifier_in_kelvin=modifier_in_kelvin,
-        set_cooling_temperature_in_celsius=25.0,
-    ) == pytest.approx(expected_in_celsius, abs=1e-12)
-
-
 class RaisedDay:
-    """Drives the snapshot's scaled building through the synthetic day with the energy manager's raise on all day.
+    """Drives the snapshot's scaled building through the synthetic day in the heating season, with the energy manager's raise on all day.
 
-    The building heats to 19.5 °C and cools from 20 °C, so a 2 K raise asks for 21.5 °C. A heater delivers the
-    theoretical heating demand the building published in the pass before, as a distribution system following the
-    demand does. Each step is iterated, restoring the state before every pass, until the delivered heat stops changing.
-    The devices release 2 kW into the room, which warms its thermal mass enough that, uncapped, the room heated to
-    21.5 °C asks to be cooled to 20 °C in the next pass and heated again in the one after (steps 70 to 72).
+    The building heats to 20 °C and cools from 20 °C, so a 2 K raise asks for 22 °C. A heater delivers the theoretical
+    heating demand the building published in the pass before, as a distribution system following the demand does.
+    Each step is iterated, restoring the state before every pass, until the delivered heat stops changing. The devices
+    release 2 kW into the room, which warms its thermal mass enough that the room heated to 22 °C has a free air
+    temperature above the cooling set temperature in the next pass.
     """
 
     #: The energy manager's raise of the heating set temperature, in K: its default.
@@ -385,6 +371,7 @@ class RaisedDay:
             stsv.values[source_outputs["building_temperature_modifier_channel"].global_index] = cls.RAISE_IN_KELVIN
             stsv.values[source_outputs["thermal_power_chp_channel"].global_index] = 0.0
             stsv.values[source_outputs["device_heat_gain_channel"].global_index] = cls.DEVICE_HEAT_GAIN_IN_WATT
+            stsv.values[source_outputs["heating_season_channel"].global_index] = 1.0
             building.i_save_state()
             passes_per_step.append(cls.converge_step(building, stsv, timestep, source_outputs["thermal_power_delivered_channel"]))
         return passes_per_step
@@ -412,12 +399,13 @@ class RaisedDay:
 
 @pytest.mark.base
 def test_a_building_raised_above_its_cooling_set_temperature_by_the_energy_manager_converges(redirected_solar_gain_cache) -> None:
-    """A 19.5 °C building raised by 2 K against 20 °C cooling converges in every step with a heater following its demand.
+    """A 20 °C building raised by 2 K against 20 °C cooling converges in every step of the heating season.
 
-    Uncapped, steps 70 to 72 do not converge in 100 passes; capped at 19.99 °C, every step takes at most 6 passes.
+    Measured: with both set temperatures held every day (the demand before 2026-12-05), steps 50, 71, 74, 76 and 77
+    do not converge in 100 passes; with the heating season deciding, no step takes more than 6.
 
-    Catches: the building applying the raise uncapped, which asks for 21.5 °C against 20 °C cooling and cycles between
-    heating and cooling demand for more than 100 passes (the mechanism behind rob-s00056).
+    Catches: a demand that holds the cooling set temperature in the heating season, which asks for 22 °C heating and
+    20 °C cooling at once and cycles between the two (the mechanism behind rob-s00056).
     """
     del redirected_solar_gain_cache
     passes_per_step = RaisedDay.passes_per_step()

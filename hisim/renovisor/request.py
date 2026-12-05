@@ -1416,11 +1416,14 @@ class Battery:
         days_to_cover: How many days of household electricity a battery sized by days should hold.
         power_in_watt: The battery's charging and discharging power, when the house or a measure
             states it; 0.5 C of the capacity otherwise.
+        state_of_health_in_percent: The usable capacity as a percent of the rated capacity, which
+            the two fields above state; ``None`` for a battery as new (100).
     """
 
     custom_battery_capacity_generic_in_kilowatt_hour: Optional[float] = None
     days_to_cover: Optional[int] = None
     power_in_watt: Optional[float] = None
+    state_of_health_in_percent: Optional[float] = None
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> "Battery":
@@ -1432,6 +1435,7 @@ class Battery:
             custom_battery_capacity_generic_in_kilowatt_hour=None if capacity is None else float(capacity),
             days_to_cover=None if days is None else int(days),
             power_in_watt=None if power is None else float(power),
+            state_of_health_in_percent=_optional_float(raw.get("state_of_health_in_percent")),
         )
 
 
@@ -1446,11 +1450,15 @@ class SolarThermal:
             solar-thermal twin wires as hot water only.
         collector_type: Flat plate or evacuated tube; no contract field states it (§5, item 10).
         area_m2: The absorber area; HiSim's own field name, without the ``_in_``.
+        azimuth: Degrees clockwise from north, 180 being south; ``None`` faces the collector south.
+        tilt: Degrees from horizontal; ``None`` lays the collector at the roof's tilt.
     """
 
     supplies: Optional[SolarThermalSupplies] = None
     collector_type: Optional[CollectorType] = None
     area_m2: Optional[float] = None
+    azimuth: Optional[float] = None
+    tilt: Optional[float] = None
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> "SolarThermal":
@@ -1459,6 +1467,8 @@ class SolarThermal:
             supplies=_member(SolarThermalSupplies, raw.get("supplies")),
             collector_type=_member(CollectorType, raw.get("collector_type")),
             area_m2=_optional_float(raw.get("area_m2")),
+            azimuth=_optional_float(raw.get("azimuth")),
+            tilt=_optional_float(raw.get("tilt")),
         )
 
 
@@ -1949,7 +1959,9 @@ class Bounds:
         "photovoltaic_system.arrays.remaining_performance_in_percent": PERCENT,
         "battery_system.capacity_in_kwh": Bound(0, 200, low_exclusive=True),
         "battery_system.power_in_watt": Bound(0, 100000, low_exclusive=True),
-        "battery_system.state_of_health_in_percent": PERCENT,
+        "battery_system.state_of_health_in_percent": Bound(
+            0, 100, low_exclusive=True, origin="HiSim: a battery with no usable capacity left is no battery"
+        ),
         "solar_thermal_system.collector_area_in_m2": Bound(0, 100, low_exclusive=True),
         "solar_thermal_system.azimuth_in_degree": Bound(0, 360),
         "solar_thermal_system.tilt_in_degree": Bound(0, 90),

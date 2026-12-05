@@ -451,7 +451,9 @@
   note: No HiSim parameter for the age of a new array.
   tracked: hisim-9mma
 
-
+# A battery's state_of_health_in_percent scales its usable capacity, and a collector's area, azimuth
+# and tilt reach SolarThermalSystem, on the building and in a plan (translate._usable_capacity,
+# MeasureRegistry.solar_thermal_system).
 - measure: battery_system.installation_year
   note: No HiSim parameter for the age of a new battery.
   tracked: hisim-9mma
@@ -459,10 +461,6 @@
 - measure: battery_system.condition
   note: The condition is not read; the cost engine renews equipment on its lifetime.
   tracked: hisim-asset-condition-remaining-life-32e9
-
-- measure: battery_system.state_of_health_in_percent
-  note: Not read; a new battery is simulated at its full capacity.
-  tracked: hisim-route-e-physics-options-2f38
 
 - measure: solar_thermal_system
   when: heating.type_of_system not in [conventional_gas_heating, condensing_gas_heating, air_source_heat_pump]
@@ -481,18 +479,6 @@
 - measure: solar_thermal_system.condition
   note: The condition is not read; the cost engine renews equipment on its lifetime.
   tracked: hisim-asset-condition-remaining-life-32e9
-
-- measure: solar_thermal_system.collector_area_in_m2
-  note: Not read yet; the twin sizes the collector.
-  tracked: hisim-route-e-physics-options-2f38
-
-- measure: solar_thermal_system.azimuth_in_degree
-  note: Not read yet; the collector faces south at the roof's tilt.
-  tracked: hisim-route-e-physics-options-2f38
-
-- measure: solar_thermal_system.tilt_in_degree
-  note: Not read yet; the collector faces south at the roof's tilt.
-  tracked: hisim-route-e-physics-options-2f38
 
 # --- The envelope
 
@@ -569,9 +555,8 @@
   note: No HiSim parameter for the age of a new insulation layer.
   tracked: hisim-9mma
 
-- measure: cavity_wall_insulation.fill_extent_in_percent
-  note: Not read; the fill is as thick as thickness_in_mm or the translator's default.
-  tracked: hisim-route-e-physics-options-2f38
+# A planned cavity fill's fill_extent_in_percent scales the default thickness (MeasureRegistry._thickness_of);
+# the building's fill, its extent included, is the path entry of its key above (hisim-route-e-existing-layers-8b5d).
 
 # The former outside_shading measure; an outside type sets building.window.outside_shading.
 - measure: window_shading

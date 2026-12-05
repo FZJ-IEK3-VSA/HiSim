@@ -500,12 +500,6 @@
   note: No frame parameter on Building; the U-value carries the whole window.
   tracked: hisim-hxaj
 
-# Contract 12da9bb added single glazing (MeasureRegistry.windows, .external_doors).
-- measure: windows.glazing_panes=1
-  note: No single-glazed window in the translator's U-value table; the windows keep their U-value
-    unless the measure states u_value_in_watt_per_m2_per_kelvin.
-  tracked: hisim-route-e-physics-options-2f38
-
 - measure: windows.installation_year
   note: No HiSim parameter for the age of new windows.
   tracked: hisim-9mma
@@ -517,11 +511,6 @@
 - measure: external_doors.frame_material
   note: No frame parameter on Building; the U-value carries the whole door.
   tracked: hisim-hxaj
-
-- measure: external_doors.glazing_panes=1
-  note: No single-glazed door in the translator's U-value table; the door keeps its U-value unless the
-    measure states u_value_in_watt_per_m2_per_kelvin.
-  tracked: hisim-route-e-physics-options-2f38
 
 - measure: external_doors.installation_year
   note: No HiSim parameter for the age of new doors.

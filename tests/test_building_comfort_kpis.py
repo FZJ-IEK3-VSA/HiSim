@@ -197,4 +197,4 @@ def test_a_building_without_a_heating_curve_publishes_no_heating_season_comfort(
         HeatingSeasonStandIn.building(), all_outputs=HeatingSeasonStandIn.outputs(with_curve=False), postprocessing_results=HeatingSeasonStandIn.results()
     )
 
-    assert entries == []
+    assert not entries

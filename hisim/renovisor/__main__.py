@@ -1,19 +1,22 @@
 """The command-line entry point of the RenoVisor translation layer.
 
-Six commands, files in and files out, and nothing posted anywhere -- the service that started
+Seven commands, files in and files out, and nothing posted anywhere -- the service that started
 the container collects the files::
 
     python -m hisim.renovisor run          <request.{json,yaml}> --out DIR [--period ...]
     python -m hisim.renovisor translate    <request> --out DIR
     python -m hisim.renovisor validate     <request>
     python -m hisim.renovisor capabilities --out FILE [--measures measures.yaml]
+    python -m hisim.renovisor variants     --out FILE
     python -m hisim.renovisor map          [--out translation_map.html]
     python -m hisim.renovisor verify       --out DIR [--base-files DIR]
 
 ``run`` is what the backend calls. ``translate`` stops after the energy-system file and the
 mapping report, which is what the verification harness and every probe use. ``validate`` prints
 the problems JSON and exits without touching the disk. ``capabilities`` writes the document the
-backend serves as ``GET /measures`` for this image. ``map`` regenerates the committed HTML page
+backend serves as ``GET /measures`` for this image. ``variants`` writes the refurbishment-variants
+document the backend serves per image: what TABULA's usual and advanced refurbishment are for every
+selectable house, as catalogue occurrences (:mod:`hisim.renovisor.variants`). ``map`` regenerates the committed HTML page
 that shows the whole translation at a glance. ``verify`` runs tier 1 of the path verification --
 every capability probe translated and diffed against its base, request, mapping report and energy
 system -- and writes the matrix report (:mod:`hisim.renovisor.verify`).
@@ -149,6 +152,30 @@ class CapabilitiesCommand:
         return int(document.write(Path(arguments.out)))
 
 
+class VariantsCommand:
+    """The ``variants`` subcommand: the refurbishment-variants document the backend serves per image."""
+
+    #: The subcommand's name on the command line.
+    NAME: ClassVar[str] = "variants"
+
+    #: What the command does, printed by ``--help``.
+    HELP: ClassVar[str] = "write what TABULA's usual and advanced refurbishment are for every selectable house"
+
+    @classmethod
+    def add_to(cls, subparsers: Any) -> None:
+        """Declare the subcommand and its arguments on an argument parser."""
+        parser = subparsers.add_parser(cls.NAME, help=cls.HELP)
+        parser.add_argument("--out", required=True, metavar="FILE", help="where to write the JSON")
+        parser.set_defaults(handler=cls.run)
+
+    @classmethod
+    def run(cls, arguments: argparse.Namespace) -> int:
+        """Build the document and write it."""
+        from hisim.renovisor.variants import RefurbishmentVariants
+
+        return int(RefurbishmentVariants.build().write(Path(arguments.out)))
+
+
 class MapCommand:
     """The ``map`` subcommand: regenerate the committed translation map."""
 
@@ -258,7 +285,7 @@ class RenovisorCommandLine:
         """Return the argument parser with every subcommand declared on it."""
         parser = argparse.ArgumentParser(prog=cls.PROGRAM, description=cls.DESCRIPTION)
         subparsers = parser.add_subparsers(dest="command", required=True)
-        for command in (RunCommand, TranslateCommand, ValidateCommand, CapabilitiesCommand, MapCommand, VerifyCommand):
+        for command in (RunCommand, TranslateCommand, ValidateCommand, CapabilitiesCommand, VariantsCommand, MapCommand, VerifyCommand):
             command.add_to(subparsers)
         return parser
 

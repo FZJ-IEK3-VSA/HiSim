@@ -70,7 +70,9 @@ setup(
             "renovisor/contract/*.json",
             "renovisor/not_implemented_yet.yaml",
             "renovisor/how_to_use.md",
-            # The interface bundle: the specs and schemas of the interfaces HiSim owns.
+            # The TABULA-code -> measure mapping the refurbishment-variants document is built from,
+            # and the interface bundle: the specs and schemas of the interfaces HiSim owns.
+            "renovisor/tabula_measures.yaml",
             "renovisor/interface/*.md",
             "renovisor/interface/*.json",
         ]

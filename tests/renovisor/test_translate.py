@@ -711,6 +711,28 @@ class TestTheGeneratorRatings:
         assert line.status is ReportStatus.DEFAULTED and 1 < line.value < 4.6
         assert "hplib's fit calibrated to the building's scop_en14825_w35" in line.note
 
+    @pytest.mark.parametrize(
+        "generator, ratings, asset_class, size_in_kw, option",
+        [
+            ("condensing_gas_heating", {"power_in_watt": 30000}, ComponentType.GAS_HEATER, 30.0, "power_in_watt"),
+            ("air_source_heat_pump", {"power_w35_in_watt": 9000, "power_w55_in_watt": 8000}, ComponentType.HEAT_PUMP, 8.0, "power_w55_in_watt"),
+            ("air_source_heat_pump", {"power_w35_in_watt": 9000}, ComponentType.HEAT_PUMP, 9.0, "power_w35_in_watt"),
+        ],
+    )
+    def test_the_cost_register_sizes_the_replaced_generator_from_its_stated_output(
+        self, generator: str, ratings: Dict[str, Any], asset_class: ComponentType, size_in_kw: float, option: str
+    ) -> None:
+        """Physics and costs size one machine: the register takes the output the run's generator takes, and its line says which."""
+        document = baseline({"already_performed_measures.heating_system": {"type_of_system": generator, **ratings}})
+        document["package"]["measures"] = [{"id": "heating_system", "options": {"type_of_system": "district_heating"}}]
+        system = translate(document)
+
+        old = system.economic_context.existing_assets.find(asset_class)
+        assert old is not None and old.size == pytest.approx(size_in_kw)
+        line = system.report.line("house.heating.nominal_power_in_kw")
+        assert line.value == pytest.approx(size_in_kw)
+        assert f"the rated output the request states, {option}" in line.note
+
     @pytest.mark.parametrize("generator", list(HeatGenerator))
     def test_a_request_without_ratings_writes_none_of_their_fields(self, generator: HeatGenerator) -> None:
         """The behaviour rule: without a rating option no edit comes from one, and every sized field stays the law's."""

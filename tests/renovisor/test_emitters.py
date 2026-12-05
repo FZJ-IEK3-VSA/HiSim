@@ -31,6 +31,7 @@ from hisim.renovisor.economics import RealizedTwin
 from hisim.renovisor.emitters import (
     DesignDay,
     DesignDaySupply,
+    EmitterOrigin,
     EmitterRating,
     GeneratorReach,
     HouseDesignCondition,
@@ -171,14 +172,50 @@ class TestEmitterRating:
     def test_kept_emitters_are_rated_at_the_base_cases_load(self) -> None:
         """No margin: the radiators were sized for the house before any measure."""
         assert EmitterRating.in_watt(
-            package_heating_load_in_watt=6030.0, base_case_heating_load_in_watt=16270.0, emitters_replaced=False
+            origin=EmitterOrigin.KEPT, package_heating_load_in_watt=6030.0, base_case_heating_load_in_watt=16270.0
         ) == 16270.0
 
-    def test_new_emitters_are_rated_at_the_margin_times_the_packages_load(self) -> None:
-        """The sized field's own rule, EMITTER_SIZING_MARGIN * heating_load_in_watt."""
+    @pytest.mark.parametrize("origin", [EmitterOrigin.NEW_BY_MEASURE, EmitterOrigin.FIRST_WATER_CIRCUIT])
+    def test_new_emitters_are_rated_at_the_margin_times_the_packages_load(self, origin: EmitterOrigin) -> None:
+        """The sized field's own rule, EMITTER_SIZING_MARGIN * heating_load_in_watt, for either kind of new emitters."""
+        assert origin.is_new()
         assert EmitterRating.in_watt(
-            package_heating_load_in_watt=6030.0, base_case_heating_load_in_watt=16270.0, emitters_replaced=True
+            origin=origin, package_heating_load_in_watt=6030.0, base_case_heating_load_in_watt=16270.0
         ) == pytest.approx(EmitterDesign.EMITTER_SIZING_MARGIN * 6030.0)
+
+    def test_a_request_without_measures_rates_its_own_emitters_at_its_own_load(self) -> None:
+        """No margin and no other house: the request is its own base case."""
+        assert not EmitterOrigin.OWN.is_new()
+        assert EmitterRating.in_watt(
+            origin=EmitterOrigin.OWN, package_heating_load_in_watt=16781.0, base_case_heating_load_in_watt=16781.0
+        ) == 16781.0
+
+    @pytest.mark.parametrize(
+        "own_base_case, emitter_measure, base_case_has_water_circuit, origin",
+        [
+            (True, False, True, EmitterOrigin.OWN),
+            (False, False, True, EmitterOrigin.KEPT),
+            (False, True, True, EmitterOrigin.NEW_BY_MEASURE),
+            (False, True, False, EmitterOrigin.NEW_BY_MEASURE),
+            (False, False, False, EmitterOrigin.FIRST_WATER_CIRCUIT),
+        ],
+    )
+    def test_the_origin_of_the_emitters(
+        self, own_base_case: bool, emitter_measure: bool, base_case_has_water_circuit: bool, origin: EmitterOrigin
+    ) -> None:
+        """Kept only when the house before any measure had a water circuit and the package does not replace it."""
+        assert EmitterRating.origin(
+            own_base_case=own_base_case,
+            emitter_measure=emitter_measure,
+            base_case_has_water_circuit=base_case_has_water_circuit,
+        ) is origin
+
+    def test_every_origin_has_a_note_with_its_numbers(self) -> None:
+        """The report says which rule rated the emitters, and with which numbers."""
+        for origin in EmitterOrigin:
+            note = EmitterRating.note(origin, 12583.0, 11439.0)
+            assert "12583 W" in note
+            assert ("11439 W" in note) is origin.is_new()
 
 
 @pytest.mark.base
@@ -192,7 +229,6 @@ class TestDesignDay:
             emitter_design_load_in_watt=16270.0,
             room_set_temperature_in_celsius=20.0,
             emitter_type=HeatDistributionSystemType.RADIATOR,
-            emitters_kept=True,
         )
 
         assert design_day.supply_temperature_in_celsius() == pytest.approx(45.1, abs=0.05)
@@ -212,7 +248,6 @@ class TestDesignDay:
             emitter_design_load_in_watt=EmitterDesign.EMITTER_SIZING_MARGIN * 8000.0,
             room_set_temperature_in_celsius=20.0,
             emitter_type=emitter_type,
-            emitters_kept=False,
         )
 
         assert design_day.supply_temperature_in_celsius() == pytest.approx(supply)
@@ -225,14 +260,16 @@ class TestDesignDay:
         assert DesignDay.HEAT_PUMP_MINIMAL_RATING_FLOW_TEMPERATURE_IN_CELSIUS == 52.0
         assert DesignDay.heat_pump_rating_flow_temperature_in_celsius(supply) == rating
 
-    def test_the_note_names_the_emitters_and_the_house(self) -> None:
-        """The report's sentence carries the numbers it was computed from."""
-        design_day = DesignDay(6030.0, 16270.0, 20.0, HeatDistributionSystemType.RADIATOR, True)
+    def test_the_note_names_the_emitters_the_house_t_dd_and_the_rating_written(self) -> None:
+        """The report's sentence carries the numbers it was computed from and the field the rating landed on."""
+        design_day = DesignDay(6030.0, 16270.0, 20.0, HeatDistributionSystemType.RADIATOR)
+        note = design_day.note("HeatPump.config.flow_temperature_in_celsius")
 
-        assert "RADIATOR" in design_day.note()
-        assert "16270 W" in design_day.note()
-        assert "6030 W" in design_day.note()
-        assert "52.0 °C" in design_day.note()
+        assert "RADIATOR" in note
+        assert "16270 W" in note
+        assert "6030 W" in note
+        assert "45.1 °C" in note
+        assert "HeatPump.config.flow_temperature_in_celsius is written as max(T_dd, 52 °C) = 52.0 °C" in note
 
 
 @pytest.mark.base
@@ -242,8 +279,8 @@ class TestRealizedDesignDay:
     def test_a_member_and_its_name_give_the_same_supply(self) -> None:
         """70/55 °C radiators rated at exactly the house's load need 73.8 °C (§4.3)."""
         curve = {
-            "building_heating_load_in_watt": 9600.0,
-            "emitter_design_load_in_watt": 9600.0,
+            "building_heating_load_in_watt": 16781.0,
+            "emitter_design_load_in_watt": 16781.0,
             "set_heating_temperature_for_building_in_celsius": 20.0,
             "heat_distribution_system_type": HeatDistributionSystemType.RADIATOR,
         }
@@ -411,11 +448,34 @@ class TestTheTranslatorRatesTheEmitters:
         assert "1.1 x the package's heating load" in rating.note
 
     def test_the_request_without_measures_is_its_own_base_case(self) -> None:
-        """The baseline keeps its own emitters at its own load."""
+        """The baseline keeps its own emitters at its own load, and the report does not speak of a package."""
         system = translate(mockup([]))
         curve = realized(system)["HeatingCurveController"]
 
         assert curve.emitter_design_load_in_watt == pytest.approx(curve.building_heating_load_in_watt)
+        note = line(system, EmitterRating.REPORT_PATH).note
+        assert "its own base case" in note
+        assert "package" not in note
+
+    def test_a_heat_pump_bringing_the_first_water_circuit_gets_new_emitters(self) -> None:
+        """Owner decision 2026-12-05: a directly electrically heated house of 16,781 W that gets a heat pump without
+        the emitter measure gets new emitters at 1.1 times its load, 18,459 W, not the base case's 16,781 W.
+
+        Its inventory states conventional radiators, which the base case's electric twin never ran.
+        """
+        document = mockup([HEAT_PUMP_MEASURE])
+        document["house"]["heating"] = {"type_of_system": "electric_heating"}
+        system = translate(document)
+        package = realized(system)
+        load = package["HeatingCurveController"].building_heating_load_in_watt
+
+        assert load == pytest.approx(16781.0, abs=1.0)
+        assert EmitterRating.FIELD not in selected_entry(system, Targets.HEAT_DISTRIBUTION_CONTROLLER).config
+        assert package["HeatDistributionController"].emitter_design_load_in_watt == pytest.approx(1.1 * load)
+        rating = line(system, EmitterRating.REPORT_PATH)
+        assert rating.value == pytest.approx(1.1 * load)
+        assert "has no water circuit, so the package's emitters are new" in rating.note
+        assert package[HEAT_PUMP].flow_temperature_in_celsius == pytest.approx(70.0)
 
     @pytest.mark.parametrize(
         "measures",
@@ -439,8 +499,9 @@ class TestTheTranslatorRatesTheEmitters:
         assert configs[HEAT_PUMP].flow_temperature_in_celsius == pytest.approx(max(supply, 52.0))
         design_day = line(system, DesignDay.REPORT_PATH)
         assert design_day.value == pytest.approx(supply)
-        assert design_day.target == Targets.describe(HEAT_PUMP, Targets.FLOW_TEMPERATURE)
-        assert f"{max(supply, 52.0):.1f} °C" in design_day.note
+        assert design_day.target is None
+        assert f"{Targets.describe(HEAT_PUMP, Targets.FLOW_TEMPERATURE)} is written as max(T_dd, 52 °C) = " \
+               f"{max(supply, 52.0):.1f} °C" in design_day.note
 
     def test_the_capability_probes_of_the_pair_translate_kept_and_new(self) -> None:
         """The two probes the capability document runs: the rating written once, left to the rule once."""

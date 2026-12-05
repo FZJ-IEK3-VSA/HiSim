@@ -155,7 +155,8 @@ A body has five keys: `schema_version: 2`, `contract`, `home_inventory`, `packag
 planned measure of that id runs, flagged as the building's (`Measure.stage_zero`). Where the two differ the
 function says so: the building's generator keeps its year and its rated SCOP, a planned one drops what
 described the one it replaces. `none` and null write nothing. The mockup's v2 package and baseline
-translate to the v1 translator's files but for the name (`tests/renovisor/test_request_v1_to_v2.py`).
+translate to the v1 translator's files but for the name and the translator version the description
+names (`tests/renovisor/test_request_v1_to_v2.py`).
 
 **Null and absent say the same**: nobody has said. HiSim fills the default — the TABULA row's, or the
 type's — and the mapping report says so with the value used. `none` is a statement: the array pinned to
@@ -192,8 +193,9 @@ TABULA code cannot be named (the contract has no field for v1's expert override)
 Every element's `u_value_in_watt_per_m2_per_kelvin` is optional: the roof's, the facade's and the
 floor's in `building_config.envelope_details`, the windows' and the doors' in their occurrences
 (`already_performed_measures.windows`, `.external_doors`). An insulation layer the building already has
-is not applied (the contract's DRAFT rule, bead hisim-route-e-existing-layers-8b5d): a stated U-value
-includes it, and without one the variant's stands. A stated one is written to
+is not applied: the contract's DRAFT rule, which derives a lower U-value from the stated layers, is not
+implemented (bead hisim-route-e-existing-layers-8b5d), so a stated U-value includes the layer, and without
+one the variant's stands. A stated one is written to
 `Building.config.<element>_u_value_in_watt_per_m2_per_kelvin` and fixes the element's transmission
 adjustment factor (floor 0.5, others 1). A missing one leaves that field unset, so the `Building`
 keeps the row's area-weighted U-value and adjustment factor (for a row whose door U-value is `0`,
@@ -314,13 +316,13 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
 
 - **Required options.** A package entry must state the catalogue's `required_when_stated` options and
   the ones the translator reads to act (`CatalogueTable.required`: an insulation's `material`, a
-  window's panes, frame and coating, the array's records or its roof share, ...). Two options follow
-  the catalogue's rule for their absence instead: an unset `solar_thermal_system.supplies` is read as
-  `dhw_only`, and a `temperature_setpoints` entry without `heating_setpoint_in_celsius` keeps the
-  house's setpoint; both lines are `defaulted`. `everyone` no longer says what a request must state,
-  but it still decides a measure's status: a measure is `used` when its `everyone` options are mapped,
-  while a single value of one, such as `warm_air_heating`, carries its own status and leaves the
-  measure's as it is.
+  window's panes, frame and coating, ...); a planned array states its records or its roof share, and
+  every record its power (`SemanticChecks`). Two options follow the catalogue's rule for their absence
+  instead: an unset `solar_thermal_system.supplies` is read as `dhw_only`, and a `temperature_setpoints`
+  entry without `heating_setpoint_in_celsius` keeps the house's setpoint; both lines are `defaulted`.
+  `everyone` no longer says what a request must state, but it still decides a measure's status: a
+  measure is `used` when its `everyone` options are mapped, while a single value of one, such as
+  `warm_air_heating`, carries its own status and leaves the measure's as it is.
 - **The house model's vocabulary.** `apply.py` writes a hot-water `type_of_system` as the house model's
   supply (`HOT_WATER_SUPPLY_BY_TYPE`), `electric_storage_heater` as direct electric heating, and a plan's
   `warm_air_heating` as new emitters of the type the house has; each says so in the report. `micro_chp`

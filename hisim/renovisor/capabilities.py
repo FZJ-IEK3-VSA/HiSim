@@ -1508,7 +1508,11 @@ class Conditions:
 
     @classmethod
     def term_pattern(cls) -> "re.Pattern[str]":
-        """Return the shared schema's own pattern for a term's ``path``, which :meth:`terms` holds every term to."""
+        """Return the pattern a term's ``path`` is held to by :meth:`terms`: HiSim's :attr:`CapabilitySchema.TERM_PATTERN`.
+
+        It is read from :meth:`CapabilitySchema.loaded`, the vendored schema with that one pattern
+        replaced, not the shared schema's own, which still spells v1 paths.
+        """
         schema = CapabilitySchema.loaded()
         return re.compile(str(schema["components"]["schemas"]["ConditionTerm"]["properties"]["path"]["pattern"]))
 

@@ -588,9 +588,10 @@ class CatalogueTable:
     #: insulation measures it models, the panes, frame and coating of a window, the panes and frame
     #: of a door, a temperature control's type and the number of cars. A measure HiSim does not act on
     #: requires nothing of its own. An array needs its records or its roof share, either one
-    #: (:meth:`SemanticChecks._photovoltaic_size`). Two former entries follow an absence rule of the
-    #: catalogue instead: an unset ``supplies`` is read as ``dhw_only``, and an unset
-    #: ``heating_setpoint_in_celsius`` keeps the house's setpoint (:class:`hisim.renovisor.apply.MeasureRegistry`).
+    #: (:attr:`SemanticChecks.PHOTOVOLTAIC_SIZE`, enforced in :meth:`SemanticChecks._options`). Two
+    #: former entries follow an absence rule of the catalogue instead: an unset ``supplies`` is read as
+    #: ``dhw_only``, and an unset ``heating_setpoint_in_celsius`` keeps the house's setpoint
+    #: (:class:`hisim.renovisor.apply.MeasureRegistry`).
     REQUIRED_BY_THE_TRANSLATOR: ClassVar[Dict[str, Tuple[str, ...]]] = {
         **{
             measure_id: ("material",)

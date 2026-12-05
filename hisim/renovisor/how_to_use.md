@@ -26,8 +26,9 @@ status, the leaf carries a `conditions` entry (measure-capabilities 0.5.0) whose
 other change — an emitter is `not_implemented_yet` where the building heats with `electric_heating`,
 which has no water circuit. The probe set varies every leaf of the inventory, including every key of
 `already_performed_measures` (`none`, null) and every option of its occurrence. A numeric field or option
-publishes HiSim's own bound (`request.Bounds`, the table the validation enforces, since the request
-schema carries none); a value the validation refuses is left out of its field's `values` (`ES`, a house's
+publishes HiSim's own bound (`request.Bounds`, the table the validation enforces), or, where that table
+has no entry, the bound the schemas declare and steps 1 and 2 enforce (the applicant's household size and
+income, the facade's cavity width); a value the validation refuses is left out of its field's `values` (`ES`, a house's
 `micro_chp`), and a measure's option value it refuses out of the option's (`micro_chp`). The shared
 schema's condition terms still spell v1 paths, so the document is checked against it with that one
 pattern replaced (`capabilities.CapabilitySchema`, bead hisim-capability-term-paths-5d1a). `map` regenerates `roadmap/renovisor/translation_map.html`. `verify` runs tier 1 of the

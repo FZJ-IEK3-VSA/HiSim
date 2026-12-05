@@ -119,7 +119,11 @@ Owner, 2026-10-15, after stage D made the space-heating buffer a start-of-step s
     supply temperature plus the raise plus half the space-heating controller's upper offset (2.5 K with the default
     5 K band), the buffer temperature the on/off controller holds on average at 60 s; at the supply temperature itself
     the heat pump charged at a cooler outlet than at 60 s and its electricity was 4.3 % low at 900 s. The boiler keeps
-    the heating curve's supply temperature as its target.
+    the heating curve's supply temperature as its target. *Amended by the owner on 2026-12-01 and 2026-12-05
+    (hisim-component-physics-4g9.128):* a boiler that prepares hot water targets the heating curve's supply temperature
+    plus `buffer_charge_offset_above_heating_curve_in_kelvin` (5 K by default), so that the buffer carries the house
+    through a hot-water charge; a boiler without hot-water preparation keeps the curve's supply temperature. The heat
+    pump's target is unchanged.
 
 Owner, 2026-10-17, with the decisions on its open questions of 2026-10-18 (`roadmap/two_mode_buffer_spec.md`):
 

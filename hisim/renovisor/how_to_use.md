@@ -170,7 +170,8 @@ line names.
   curve at the design temperature, but not below the twins' 52 °C: the translator writes
   max(T_dd, 52 °C) as its `flow_temperature_in_celsius` (owner decision 2026-12-01, interim until
   hplib's capacity surface is replaced, hisim-heat-pump-model-rework-fpqz.5; rated at W35 hplib's
-  machine is 31 % smaller and left floor-heating houses underheated). T_dd is reported under
+  machine is 23.5 % smaller than at W52 for the same house at −3 °C, and left floor-heating houses
+  underheated). T_dd is reported under
   `house.heating.design_day_supply_temperature_in_celsius`, without a target, its note naming the
   heat pump's field and the rating written there. A stated `house.heating.flow_temperature_in_celsius`
   is not used, for any generator: on a heat pump by design (`deliberate`), on a boiler until bead

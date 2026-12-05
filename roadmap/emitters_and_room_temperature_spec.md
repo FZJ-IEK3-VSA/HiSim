@@ -398,11 +398,13 @@ Before the amendment, T_dd = 57.9 °C would have flagged every heat pump on newl
 *Amendment (owner, 2026-11-30 and 2026-12-01), flag (a) as built:* the reachable supply is the compressor's maximal
 outlet at the house's own design temperature (row (a)), and RenoVisor sizes at the country's design temperature
 (§4.6), so the Irish cases of the mockup's house at −3 °C compare against 63.76 °C (measured 2026-12-01 on PR 2,
-`/home/noah/hisim/agent-tmp/emitter-pr2/RESULTS.md`, not committed; 2019 Dublin weather, 900 s): new 55/45 °C
-radiators need 55 °C (not flagged); kept 70/55 °C radiators in the unrenovated house, 16,781 W at L, need 73.7 °C
-(flagged); new 70/55 °C radiators need 70 °C (flagged); kept 70/55 °C radiators after an envelope package, the
-16,781 W of the base case in a house of 11,439 W, need about 60–61 °C (60.3 °C, not flagged; before PR 2 the same
-package ran new radiators at 70 °C and was flagged). The flag is a design-day statement: in the Dublin year the
+`/home/noah/hisim/agent-tmp/emitter-pr2/RESULTS.md`, not committed; 2019 Dublin weather, 900 s): the mockup's
+requested low-temperature radiators run as new floor heating, because RenoVisor writes that emitter as floor heating
+until D9, and need 35 °C (not flagged); kept 70/55 °C radiators in the unrenovated house, 16,781 W at L, need
+73.7 °C (flagged); kept 70/55 °C radiators after an envelope package, the 16,781 W of the base case in a house of
+11,439 W, need 60.3 °C (not flagged; before PR 2 the same package ran new radiators at 70 °C and was flagged). By the
+design-point arithmetic alone, no run measured them, new 55/45 °C radiators would need 55 °C (not flagged) and new
+70/55 °C radiators 70 °C (flagged). The flag is a design-day statement: in the Dublin year the
 flagged machine's rod never ran, since the line lies above every supply the curve asked for on the days that
 occurred.
 
@@ -419,8 +421,9 @@ occurred.
   2026-12-01):* it writes max(T_dd, 52 °C): T_dd of §4.3, but not below the recorded twins' 52 °C rating point
   (`DesignDay.HEAT_PUMP_MINIMAL_RATING_FLOW_TEMPERATURE_IN_CELSIUS`, `hisim/renovisor/emitters.py`), an interim rule
   until hisim-heat-pump-model-rework-fpqz.5 replaces hplib's thermal-power surface. Reason, measured 2026-12-01
-  (`/home/noah/hisim/agent-tmp/emitter-pr2/RESULTS.md`): rated at W35, hplib's generic machine is 31 % smaller at
-  every operating point than rated at W52 (11,439 W against 14,954 W at −3 °C for the same house), and its capacity
+  (`/home/noah/hisim/agent-tmp/emitter-pr2/RESULTS.md`): rated at W35, hplib's generic machine is 23.5 % smaller at
+  every operating point than rated at W52 (11,439 W against 14,954 W at −3 °C for the same house, P_th_h_ref
+  W35/W52 = 0.765; the W52 machine is 31 % larger; the ratio is 0.606 at −7 °C and 0.898 at 0 °C), and its capacity
   falls with the outdoor temperature, so the mockup's floor-heating package rated at T_dd = 35 °C underheated 160 h
   (11.75 h with the 52 °C floor; 1 h before PR 2, the rest from the −3 °C sizing below). Emitters that need more than
   52 °C rate the machine there (kept 70/55 °C radiators needing 73.7 °C rate it at W73.7). A stated
@@ -729,7 +732,7 @@ inputs, 16,270 W radiators and the 6,030 W house of 02.002, it is 43.3 °C and 6
 (stated 2026-11-07; §4.3 quotes the table's pair).
 
 hplib, the machine sized at A−7/W52 (16,270 W): the outlet line of fitted COP ≤ 1 at 51.45 °C (−10 °C), 56.72 °C
-(−7 °C), 62.00 °C (−4 °C), 69.04 °C (0 °C), 72.56 °C (2 °C), 81.35 °C (7 °C), T_max = 69.04 + 1.759 · T_out (the
+(−7 °C), 62.00 °C (−4 °C), 69.04 °C (0 °C), 72.56 °C (2 °C), 81.35 °C (7 °C), T_max = 69.04 + 1.759 · T_ref (the
 0.1 K grid scan of 2026-11-03 read 51.5, 56.8, 62.1, 69.1, 72.6 and 81.4 °C; the exact values are from the
 re-measurement of 2026-11-30). On the code of 2026-11-03, above the line the rod alone gave the full rated heat
 (16.5 kW) at COP 1, the "rod-only switch" of the earlier text.

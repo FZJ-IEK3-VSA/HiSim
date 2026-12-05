@@ -1762,7 +1762,7 @@ def test_the_boiler_states_who_pumps_its_loops_and_reads_both_flows_back(pumps_s
 @pytest.mark.parametrize(
     ("commanded_signal", "actual_ratio", "expected_signal"),
     [
-        (None, 0.0, 0.0),  # the circuit was not fired
+        (None, 1.0, 0.0),  # the circuit was not fired (the ratio alone would not decide it)
         (0.5, 0.0, 0.0),  # fired, but held out by the burner's minimum pause
         (0.05, 1.0, 0.1),  # below the 2 kW minimal power: it burnt at the minimum
         (0.0, 1.0, 0.1),  # a held burner whose controller sent 0 burns its minimal power

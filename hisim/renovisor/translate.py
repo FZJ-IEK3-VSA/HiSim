@@ -32,7 +32,6 @@ from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim import loadtypes as lt
 from hisim.components.heat_distribution_system import HeatDistributionSystemType
-from hisim.components.heating_curve import EmitterDesign
 from hisim.components.weather.config import LocationEnum
 from hisim.energy_system.emitter import EnergySystemEmitter
 from hisim.energy_system.loader import dump_energy_system, load_energy_system
@@ -918,9 +917,7 @@ class Translator:
         # package without the emitter measure keeps (emitter spec D2), and its twin registers the
         # equipment the house already has. A request without measures is its own base case.
         base_case = self._base_case_stages(request, applied.code) if request.measures else None
-        stages = self._run_stages(
-            request, applied, base_case.heating_load_in_watt if base_case is not None else None
-        )
+        stages = self._run_stages(request, applied, base_case)
         base_file_name = stages.base_file_name
         editor = stages.editor
         report = stages.report
@@ -995,7 +992,7 @@ class Translator:
         self,
         request: Request,
         applied: AppliedPackage,
-        base_case_heating_load_in_watt: Optional[float] = None,
+        base_case: Optional["_Stages"] = None,
     ) -> "_Stages":
         """Select the twin one house runs and write the house into it, reporting every leaf.
 
@@ -1006,9 +1003,10 @@ class Translator:
         Args:
             request: The validated request.
             applied: The house to write, with or without its package.
-            base_case_heating_load_in_watt: The heating load of the request's house before any
-                measure, in W, which rates the emitters a package keeps; ``None`` when *applied*
-                is that house itself, whose own load is then taken.
+            base_case: The stages of the request's house before any measure, whose heating load
+                rates the emitters a package keeps and whose water circuit, or its absence, decides
+                whether the package's emitters are kept or new; ``None`` when *applied* is that
+                house itself.
 
         Returns:
             The recorded twin, the editor holding the written house, the report, the edit log and
@@ -1042,16 +1040,12 @@ class Translator:
             report=report,
             edits=edits,
             whitelist=self._whitelist,
+            base_case=base_case,
         )
 
         _envelope(state)
         _weather(state)
         state.design_condition = _design_condition(state)
-        state.base_case_heating_load_in_watt = (
-            base_case_heating_load_in_watt
-            if base_case_heating_load_in_watt is not None
-            else state.design_condition.heating_load_in_watt
-        )
         _occupancy(state)
         _heating(state)
         _hot_water(state)
@@ -1065,6 +1059,7 @@ class Translator:
             report=report,
             edits=edits,
             heating_load_in_watt=state.design_condition.heating_load_in_watt,
+            has_water_circuit=editor.has(Targets.HEAT_DISTRIBUTION_CONTROLLER),
         )
 
     def _base_case_stages(self, request: Request, code: BuildingCode) -> "_Stages":
@@ -1229,6 +1224,8 @@ class _Stages:
         report: The mapping report the stages filled in.
         edits: The log of changes the stages made.
         heating_load_in_watt: The heating load of the house written, in W, as its building sizes it.
+        has_water_circuit: Whether the twin has a heat distribution controller, which a directly
+            electrically heated house's twin has not.
     """
 
     base: EnergySystemFile
@@ -1237,6 +1234,7 @@ class _Stages:
     report: MappingReport
     edits: List[Edit]
     heating_load_in_watt: float
+    has_water_circuit: bool
 
 
 @dataclass
@@ -1259,8 +1257,9 @@ class _TranslationState:
         whitelist: The list every unmapped leaf is asked of.
         design_condition: The house's heating load and room set temperature, set once the
             envelope and the weather are written.
-        base_case_heating_load_in_watt: The heating load of the house before any measure, in W,
-            set with the design condition; the rating of emitters the package keeps.
+        base_case: The stages of the house before any measure, whose heating load rates the
+            emitters a package keeps; ``None`` when the request has no measures and is its own
+            base case.
         design_day: The emitters on the design day, set by the heat distribution stage when the
             twin has a water circuit; the heat pump is rated at their supply.
     """
@@ -1275,7 +1274,7 @@ class _TranslationState:
     edits: List[Edit]
     whitelist: Whitelist
     design_condition: Optional[HouseDesignCondition] = None
-    base_case_heating_load_in_watt: Optional[float] = None
+    base_case: Optional[_Stages] = None
     design_day: Optional[DesignDay] = None
 
     def write(self, component: str, field_name: str, value: Any, source: str, note: str) -> bool:
@@ -1851,10 +1850,12 @@ def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSyst
 
     A package without the emitter measure keeps the emitters of the house before any measure: the
     translator writes that house's heating load as their rating, ``emitter_design_load_in_watt``. A
-    package with it gets new emitters, and the field stays ``AUTO``: its rule sizes them at
-    ``EmitterDesign.EMITTER_SIZING_MARGIN`` times the package's own load. Either way the mapping
-    report states the rating under :attr:`~hisim.renovisor.emitters.EmitterRating.REPORT_PATH` and
-    says which rule gave it.
+    package with it, or one that gives a house without a water circuit its first one, gets new
+    emitters, and the field stays ``AUTO``: its rule sizes them at
+    ``EmitterDesign.EMITTER_SIZING_MARGIN`` times the package's own load. A request without
+    measures keeps its own emitters at its own load. Either way the mapping report states the
+    rating under :attr:`~hisim.renovisor.emitters.EmitterRating.REPORT_PATH` and says which rule
+    gave it (:class:`~hisim.renovisor.emitters.EmitterOrigin`).
 
     Args:
         state: The translation, its envelope and weather written and the emitter type written onto
@@ -1867,39 +1868,43 @@ def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSyst
             :meth:`Translator._run_stages` does before this stage runs.
     """
     condition = state.design_condition
-    base_case_load = state.base_case_heating_load_in_watt
-    if condition is None or base_case_load is None:
+    if condition is None:
         raise TranslateError(
             "the emitters were rated before the house's heating load was computed",
             "Translator._run_stages computes the design condition right after the weather stage",
         )
-    replaced = HousePaths.EMITTER_TYPE in state.applied.written_paths
-    rating = EmitterRating.in_watt(
-        package_heating_load_in_watt=condition.heating_load_in_watt,
-        base_case_heating_load_in_watt=base_case_load,
-        emitters_replaced=replaced,
+    base_case = state.base_case
+    origin = EmitterRating.origin(
+        own_base_case=base_case is None,
+        emitter_measure=HousePaths.EMITTER_TYPE in state.applied.written_paths,
+        base_case_has_water_circuit=base_case is not None and base_case.has_water_circuit,
     )
-    target = Targets.describe(Targets.HEAT_DISTRIBUTION_CONTROLLER, EmitterRating.FIELD)
-    if replaced:
-        note = EmitterRating.NEW_NOTE.format(
-            margin=EmitterDesign.EMITTER_SIZING_MARGIN, rating=rating, load=condition.heating_load_in_watt
-        )
-    else:
+    rating = EmitterRating.in_watt(
+        origin=origin,
+        package_heating_load_in_watt=condition.heating_load_in_watt,
+        base_case_heating_load_in_watt=(
+            base_case.heating_load_in_watt if base_case is not None else condition.heating_load_in_watt
+        ),
+    )
+    if not origin.is_new():
         state.write(
             Targets.HEAT_DISTRIBUTION_CONTROLLER,
             EmitterRating.FIELD,
             rating,
             source="the heating load of the request's house before any measure",
-            note="the emitters the package keeps, rated at the heating load of the house they were sized for",
+            note="the emitters the house keeps, rated at the heating load of the house they were sized for",
         )
-        note = EmitterRating.KEPT_NOTE.format(load=rating)
-    state.report.defaulted(EmitterRating.REPORT_PATH, rating, note=note, target=target)
+    state.report.defaulted(
+        EmitterRating.REPORT_PATH,
+        rating,
+        note=EmitterRating.note(origin, rating, condition.heating_load_in_watt),
+        target=Targets.describe(Targets.HEAT_DISTRIBUTION_CONTROLLER, EmitterRating.FIELD),
+    )
     state.design_day = DesignDay(
         building_heating_load_in_watt=condition.heating_load_in_watt,
         emitter_design_load_in_watt=rating,
         room_set_temperature_in_celsius=condition.room_set_temperature_in_celsius,
         emitter_type=emitter_type,
-        emitters_kept=not replaced,
     )
 
 
@@ -1936,11 +1941,9 @@ def _flow_temperature(state: _TranslationState, generator: HeatGenerator, heatin
             source="the emitters' design-day supply, not below 52 °C",
             note="the heat pump is rated at max(the supply its emitters need on the design day, 52 °C)",
         )
+        # No target: the heat pump's field holds max(T_dd, 52 °C), not T_dd; the note names it and its value.
         state.report.defaulted(
-            DesignDay.REPORT_PATH,
-            supply,
-            note=design_day.note(),
-            target=Targets.describe(component, Targets.FLOW_TEMPERATURE),
+            DesignDay.REPORT_PATH, supply, note=design_day.note(Targets.describe(component, Targets.FLOW_TEMPERATURE))
         )
     if not state.present(path):
         return

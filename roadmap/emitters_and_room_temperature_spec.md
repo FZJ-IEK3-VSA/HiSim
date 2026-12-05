@@ -486,9 +486,15 @@ occurred.
   52 °C rate the machine there (kept 70/55 °C radiators needing 73.7 °C rate it at W73.7). A stated
   `house.heating.flow_temperature_in_celsius` is listed `not_implemented_yet` for every generator: it describes how the
   old circuit was run, and the curve now follows from the emitters.
+- *Amended (owner, 2026-12-05):* a package that gives a house without a water circuit its first one (the base case
+  is direct electric heating, the package brings a heat pump without the emitter measure) gets new emitters, rated
+  at 1.1 × the package's own load as under D3, not "kept" emitters at the base case's load: the base case ran no
+  emitters. For the mockup's house of 16,781 W: Q_n = 18,459 W, T_dd = 70 °C. The mapping report says so.
 - The mapping report carries two derived lines: `house.heat_distribution.emitter_design_load_in_watt` (Q_n, with the
   rule or the base-case load that gave it) and `house.heating.design_day_supply_temperature_in_celsius` (T_dd, its note
-  naming the rating and the heat pump's rating point).
+  naming the rating and the heat pump's rating point). *Amended 2026-12-05:* the T_dd line has no target, because the
+  heat pump's `flow_temperature_in_celsius` holds max(T_dd, 52 °C) and not T_dd; its note names the field and the
+  value written there.
 - result.json gets the fields of §4.5. The capability probes get the pair "envelope package with and without the
   emitter measure", `pair:heat_pump_and_external_insulation_keeping_the_emitters` and
   `pair:heat_pump_and_external_insulation_with_new_emitters` (`hisim/renovisor/capabilities.py`); the translation map

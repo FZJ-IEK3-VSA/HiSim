@@ -8,7 +8,10 @@ The decisions are D2, D3, D5 and D6 of ``roadmap/emitters_and_room_temperature_s
   their rating, ``HeatDistributionController.config.emitter_design_load_in_watt`` (D2). An envelope
   renovation then leaves them oversized, and the heating curve derived from them runs cooler.
 * A package with the measure gets new emitters: the field stays ``AUTO`` and its rule sizes them at
-  ``EmitterDesign.EMITTER_SIZING_MARGIN`` (1.1) times the package's own heating load (D3 amended).
+  ``EmitterDesign.EMITTER_SIZING_MARGIN`` (1.1) times the package's own heating load (D3 amended). So does a
+  package that gives a house without a water circuit its first one, a heat pump in a directly electrically
+  heated house for example, with or without the measure (owner decision 2026-12-05).
+* A request without measures is its own base case: its emitters are rated at its own heating load.
 * The heat pump is rated at the supply its emitters need on the design day, ``T_dd`` (§4.3 of the spec), but not
   below the twins' 52 °C until hisim-heat-pump-model-rework-fpqz.5 (owner decision 2026-12-01): the translator
   writes max(T_dd, 52 °C) as its ``flow_temperature_in_celsius`` (§4.6).
@@ -22,6 +25,7 @@ built. A test holds the two to the same ``T_dd``.
 """
 
 from dataclasses import dataclass
+from enum import Enum
 from types import MappingProxyType
 from typing import Any, ClassVar, Mapping, NamedTuple, Optional
 
@@ -53,7 +57,7 @@ class HouseDesignCondition(NamedTuple):
         configuration rebuilt from the ``for_tabula_code`` arguments and the config block
         (:class:`~hisim.renovisor.layers.SimulatedEnvelope`), with the outside design temperature the weather
         hands to the building. For example, the mockup's Irish house of 1975 without measures, at -3 °C and
-        21 °C, has a heating load of about 9.6 kW.
+        21 °C, has a heating load of 16,781 W.
 
         Args:
             building_config: The ``Building`` configuration fields, the config block merged with the constructor
@@ -73,14 +77,35 @@ class HouseDesignCondition(NamedTuple):
         )
 
 
+class EmitterOrigin(Enum):
+    """Where the emitters of a translated house come from, which decides their rating Q_n (emitter spec D2, D3).
+
+    ``OWN``: a request without measures is its own base case and keeps its own emitters. ``KEPT``: a package without
+    the emitter measure keeps the emitters of the house before any measure. ``NEW_BY_MEASURE``: the
+    ``heating_installation`` measure installs new emitters. ``FIRST_WATER_CIRCUIT``: the house before any measure
+    has no water circuit (direct electric heating), so the emitters of a package that brings one are new, with or
+    without the measure (owner decision 2026-12-05).
+    """
+
+    OWN = "own"
+    KEPT = "kept"
+    NEW_BY_MEASURE = "new_by_measure"
+    FIRST_WATER_CIRCUIT = "first_water_circuit"
+
+    def is_new(self) -> bool:
+        """Return whether the emitters are new, so that the sized field's own rule rates them."""
+        return self in (EmitterOrigin.NEW_BY_MEASURE, EmitterOrigin.FIRST_WATER_CIRCUIT)
+
+
 class EmitterRating:
     """The rating the emitters of a package get, Q_n: the base case's load when kept, 1.1 times the package's when new.
 
-    The rule is the owner's (D2, D3 amended 2026-11-07). Kept emitters were sized for the house before any measure
-    and are not resized by an envelope renovation, so the translator writes the base case's heating load as their
-    rating, without a margin, as the spec's examples take it. New emitters are left to the sized field's own rule,
-    ``EmitterDesign.EMITTER_SIZING_MARGIN`` times the package's heating load; :meth:`in_watt` states the value that
-    rule resolves to so the translator can derive the design-day supply before the run.
+    The rule is the owner's (D2, D3 amended 2026-11-07, and 2026-12-05 for a house without a water circuit). Kept
+    emitters were sized for the house before any measure and are not resized by an envelope renovation, so the
+    translator writes the base case's heating load as their rating, without a margin, as the spec's examples take
+    it. New emitters are left to the sized field's own rule, ``EmitterDesign.EMITTER_SIZING_MARGIN`` times the
+    package's heating load; :meth:`in_watt` states the value that rule resolves to so the translator can derive the
+    design-day supply before the run.
     """
 
     #: The configuration field of ``HeatDistributionController`` that carries the rating.
@@ -89,43 +114,98 @@ class EmitterRating:
     #: The mapping report's path for the rating: a derived value, not a request leaf.
     REPORT_PATH: ClassVar[str] = "house.heat_distribution.emitter_design_load_in_watt"
 
-    #: The report's note for kept emitters; ``{load}`` is the base case's heating load in W.
-    KEPT_NOTE: ClassVar[str] = (
-        "the package keeps the emitters of the house before any measure, so they are rated at its heating load, "
-        "{load:.0f} W, through the same building sizing as the package (emitter spec D2)"
+    #: The report's note per origin of the emitters; ``{rating}``, ``{margin}`` and ``{load}`` are the resolved
+    #: rating, the margin and the package's heating load, all in W but the margin.
+    NOTES: ClassVar[Mapping[EmitterOrigin, str]] = MappingProxyType(
+        {
+            EmitterOrigin.OWN: (
+                "the request has no measures, so the house is its own base case and its emitters are rated at its own "
+                "heating load, {rating:.0f} W, without a margin (emitter spec D2)"
+            ),
+            EmitterOrigin.KEPT: (
+                "the package keeps the emitters of the house before any measure, so they are rated at its heating "
+                "load, {rating:.0f} W, through the same building sizing as the package (emitter spec D2)"
+            ),
+            EmitterOrigin.NEW_BY_MEASURE: (
+                "the heating_installation measure installs new emitters: the field stays AUTO and its rule sizes them "
+                "at {margin:g} x the package's heating load, {rating:.0f} W for {load:.0f} W (EmitterDesign."
+                "EMITTER_SIZING_MARGIN, emitter spec D3 amended 2026-11-07)"
+            ),
+            EmitterOrigin.FIRST_WATER_CIRCUIT: (
+                "the house before any measure has no water circuit, so the package's emitters are new though it has no "
+                "heating_installation measure: the field stays AUTO and its rule sizes them at {margin:g} x the "
+                "package's heating load, {rating:.0f} W for {load:.0f} W (emitter spec D3, owner decision 2026-12-05)"
+            ),
+        }
     )
 
-    #: The report's note for new emitters; ``{rating}``, ``{margin}`` and ``{load}`` are the resolved rating, the
-    #: margin and the package's heating load.
-    NEW_NOTE: ClassVar[str] = (
-        "the heating_installation measure installs new emitters: the field stays AUTO and its rule sizes them at "
-        "{margin:g} x the package's heating load, {rating:.0f} W for {load:.0f} W (EmitterDesign."
-        "EMITTER_SIZING_MARGIN, emitter spec D3 amended 2026-11-07)"
-    )
+    @staticmethod
+    def origin(*, own_base_case: bool, emitter_measure: bool, base_case_has_water_circuit: bool) -> EmitterOrigin:
+        """Return where the emitters of a translated house come from.
+
+        For example, a package of a heat pump without the emitter measure keeps the radiators of a gas-heated house
+        (``KEPT``), but gives a directly electrically heated house new ones (``FIRST_WATER_CIRCUIT``).
+
+        Args:
+            own_base_case: Whether the request has no measures, so that its house is its own base case.
+            emitter_measure: Whether the package carries the emitter measure.
+            base_case_has_water_circuit: Whether the twin of the house before any measure has a heat distribution
+                controller; not read for a request that is its own base case.
+
+        Returns:
+            The origin, which :meth:`in_watt` rates.
+        """
+        if own_base_case:
+            return EmitterOrigin.OWN
+        if emitter_measure:
+            return EmitterOrigin.NEW_BY_MEASURE
+        if not base_case_has_water_circuit:
+            return EmitterOrigin.FIRST_WATER_CIRCUIT
+        return EmitterOrigin.KEPT
 
     @staticmethod
     def in_watt(
         *,
+        origin: EmitterOrigin,
         package_heating_load_in_watt: float,
         base_case_heating_load_in_watt: float,
-        emitters_replaced: bool,
     ) -> float:
         """Return the emitters' rating at their design point, in W.
 
-        For example, the mockup's house of 9.6 kW insulated down to 6.0 kW keeps radiators of 9.6 kW without the
-        emitter measure, and gets new emitters of 6.6 kW with it.
+        For example, the mockup's house of 16,781 W, insulated by the mockup's package down to 11,439 W, keeps
+        radiators of 16,781 W without the emitter measure, and gets new emitters of 12,583 W with it.
 
         Args:
-            package_heating_load_in_watt: The heating load of the house after the package, in W.
+            origin: Where the emitters come from (:meth:`origin`).
+            package_heating_load_in_watt: The heating load of the house after the package, in W; the house's own
+                load for a request that is its own base case.
             base_case_heating_load_in_watt: The heating load of the house before any measure, in W.
-            emitters_replaced: Whether the package carries the emitter measure.
 
         Returns:
-            The rating: the base case's load for kept emitters, the margin times the package's load for new ones.
+            The rating: the house's own load for its own emitters, the base case's load for kept ones, the margin
+            times the package's load for new ones.
         """
-        if emitters_replaced:
+        if origin.is_new():
             return EmitterDesign.EMITTER_SIZING_MARGIN * package_heating_load_in_watt
-        return base_case_heating_load_in_watt
+        if origin is EmitterOrigin.KEPT:
+            return base_case_heating_load_in_watt
+        return package_heating_load_in_watt
+
+    @classmethod
+    def note(cls, origin: EmitterOrigin, rating_in_watt: float, package_heating_load_in_watt: float) -> str:
+        """Return the mapping report's sentence for the rating, with the numbers it was computed from.
+
+        Args:
+            origin: Where the emitters come from.
+            rating_in_watt: The rating :meth:`in_watt` returned, in W.
+            package_heating_load_in_watt: The heating load of the house after the package, in W.
+
+        Returns:
+            The note of :attr:`NOTES` for the origin, filled in.
+        """
+        return cls.NOTES[origin].format(
+            margin=EmitterDesign.EMITTER_SIZING_MARGIN, rating=rating_in_watt, load=package_heating_load_in_watt
+        )
 
 
 @dataclass(frozen=True)
@@ -137,7 +217,6 @@ class DesignDay:
         emitter_design_load_in_watt: The emitters' rating at their design point, Q_n, in W.
         room_set_temperature_in_celsius: The room temperature the house is heated to, in °C.
         emitter_type: The emitter type written into the file.
-        emitters_kept: Whether the emitters are the base case's (no emitter measure).
     """
 
     #: The mapping report's path for the design-day supply of the emitters: a derived value.
@@ -152,19 +231,19 @@ class DesignDay:
     #: rated smaller than today's twins.
     HEAT_PUMP_MINIMAL_RATING_FLOW_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 52.0
 
-    #: The report's note; ``{emitter}``, ``{rating}``, ``{load}``, ``{supply}`` and ``{flow}`` are the emitters, the
-    #: house, T_dd and the heat pump's rating point.
+    #: The report's note; ``{emitter}``, ``{rating}``, ``{load}``, ``{supply}``, ``{target}`` and ``{flow}`` are the
+    #: emitters, their rating, the house's load, T_dd, the heat pump's rating field and the value written there.
     NOTE: ClassVar[str] = (
-        "the supply the {emitter} emitters of {rating:.0f} W need on the design day in a house of {load:.0f} W, the "
-        "heating curve at the heating reference temperature (emitter spec §4.3); a heat pump is rated at "
-        "max(T_dd, 52 °C) = {flow:.1f} °C until hisim-heat-pump-model-rework-fpqz.5 (owner decision 2026-12-01)"
+        "the supply the {emitter} emitters of {rating:.0f} W need on the design day in a house of {load:.0f} W, "
+        "{supply:.1f} °C, the heating curve at the heating reference temperature (emitter spec §4.3); {target} is "
+        "written as max(T_dd, 52 °C) = {flow:.1f} °C until hisim-heat-pump-model-rework-fpqz.5 (owner decision "
+        "2026-12-01)"
     )
 
     building_heating_load_in_watt: float
     emitter_design_load_in_watt: float
     room_set_temperature_in_celsius: float
     emitter_type: HeatDistributionSystemType
-    emitters_kept: bool
 
     def supply_temperature_in_celsius(self) -> float:
         """Return the supply the heating curve sets on the design day for these emitters, T_dd, in °C.
@@ -196,13 +275,25 @@ class DesignDay:
         """
         return max(design_day_supply_temperature_in_celsius, cls.HEAT_PUMP_MINIMAL_RATING_FLOW_TEMPERATURE_IN_CELSIUS)
 
-    def note(self) -> str:
-        """Return the mapping report's sentence for the design-day supply, with this house's numbers."""
+    def note(self, rating_target: str) -> str:
+        """Return the mapping report's sentence for the design-day supply, with this house's numbers.
+
+        The report's line carries T_dd as its value and no target, because the heat pump's field holds the rating
+        point, max(T_dd, 52 °C), not T_dd; the sentence names that field and the value written there.
+
+        Args:
+            rating_target: The heat pump's rating field, ``<component>.config.flow_temperature_in_celsius``.
+
+        Returns:
+            The note.
+        """
         supply = self.supply_temperature_in_celsius()
         return self.NOTE.format(
             emitter=self.emitter_type.name,
             rating=self.emitter_design_load_in_watt,
             load=self.building_heating_load_in_watt,
+            supply=supply,
+            target=rating_target,
             flow=self.heat_pump_rating_flow_temperature_in_celsius(supply),
         )
 
@@ -338,7 +429,8 @@ class RealizedDesignDay:
                 ``heat_distribution_system_type`` (a member or its name).
 
         Returns:
-            T_dd, in °C. For example, 70/55 °C radiators rated at a house's own 9.6 kW need 73.8 °C.
+            T_dd, in °C. For example, 70/55 °C radiators rated at exactly their house's own load, as the mockup's
+            unrenovated house of 16,781 W keeps them, need 73.7 °C in its 21 °C rooms.
         """
         emitter_type = curve_config["heat_distribution_system_type"]
         if not isinstance(emitter_type, HeatDistributionSystemType):

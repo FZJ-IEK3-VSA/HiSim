@@ -161,7 +161,9 @@ line names.
   An envelope renovation then leaves the radiators oversized, and the heating curve derived from
   them runs cooler. A request without measures is its own base case.
 - **A package with it gets new emitters**: the field stays `AUTO`, and its rule sizes them at 1.1 ×
-  the package's own heating load (`EmitterDesign.EMITTER_SIZING_MARGIN`).
+  the package's own heating load (`EmitterDesign.EMITTER_SIZING_MARGIN`). So does a package that
+  gives a house without a water circuit its first one (a heat pump in a directly electrically heated
+  house), with or without the measure (owner decision 2026-12-05).
 - The mapping report states the rating under the derived path
   `house.heat_distribution.emitter_design_load_in_watt` (`defaulted`, with the rule that gave it).
 - **A heat pump is rated at the supply its emitters need on the design day**, T_dd, the heating
@@ -169,8 +171,9 @@ line names.
   max(T_dd, 52 °C) as its `flow_temperature_in_celsius` (owner decision 2026-12-01, interim until
   hplib's capacity surface is replaced, hisim-heat-pump-model-rework-fpqz.5; rated at W35 hplib's
   machine is 31 % smaller and left floor-heating houses underheated). T_dd is reported under
-  `house.heating.design_day_supply_temperature_in_celsius`, its note naming the rating. A stated
-  `house.heating.flow_temperature_in_celsius` is not used, for any generator.
+  `house.heating.design_day_supply_temperature_in_celsius`, without a target, its note naming the
+  heat pump's field and the rating written there. A stated `house.heating.flow_temperature_in_celsius`
+  is not used, for any generator.
 - `result.json` carries two nested KPI fields. `kpis.underheating` holds the Building's
   heating-season KPIs: hours and degree-hours more than 0.5 K below the set temperature, the
   minimum and the 5th percentile of the air temperature. `kpis.generator_reach` holds flag (a):

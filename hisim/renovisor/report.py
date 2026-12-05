@@ -172,7 +172,15 @@ class MappingReport:
             target: The HiSim component and field it reached, when it reached one.
             value: The value written, which a default always names.
             note: The sentence a person reads.
+
+        Raises:
+            ReportError: When a ``defaulted`` line names no value. Every default is reported with
+                the value HiSim used (spec §4), and a line without one would be dropped from the
+                JSON silently (:meth:`FieldLine.to_json`); a key nobody stated is defaulted to
+                ``none``, which is a value.
         """
+        if status is ReportStatus.DEFAULTED and value is None:
+            raise ReportError(f"the defaulted line of {path} names no value; every default states the value HiSim used (note: {note})")
         self._fields[path] = FieldLine(path=path, status=status, target=target, value=value, note=note)
 
     def used(self, path: str, target: str, value: Any = None, note: Optional[str] = None) -> None:

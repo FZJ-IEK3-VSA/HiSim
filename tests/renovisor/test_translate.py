@@ -27,7 +27,7 @@ from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.economics import RealizedTwin
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.layers import SimulatedEnvelope
-from hisim.renovisor.report import MappingReport
+from hisim.renovisor.report import MappingReport, ReportError
 from hisim.renovisor.request import Request, RequestError, SemanticChecks
 
 from hisim.renovisor.translate import BaseFiles, Targets, TranslatedSystem, Translator
@@ -1027,6 +1027,39 @@ class TestTheReportAccountsForTheRequest:
         for line in system.report.lines():
             if line.status is ReportStatus.DEFAULTED and not line.missing_from_contract:
                 assert line.value is not None, line.path
+
+    @pytest.mark.parametrize("with_array_measure", [False, True], ids=["empty package", "the package installs an array"])
+    def test_a_key_nobody_stated_is_defaulted_to_none_with_its_value(self, with_array_measure: bool) -> None:
+        """A null occurrence key is ``defaulted`` with the value HiSim takes, also when the package installs the measure.
+
+        The report refuses a ``defaulted`` line without a value (:meth:`MappingReport.field`), so the
+        translation itself is the first check; the lines name the value they applied.
+        """
+        keys = ("air_conditioners", "battery_system", "ventilation_system", "solar_thermal_system", "photovoltaic_system",
+                "hot_water_tank_and_pipe_insulation")
+        document = copy.deepcopy(ContractFiles.request_mockup())
+        document["package"]["measures"] = [
+            measure for measure in document["package"]["measures"] if with_array_measure and measure["id"] == "photovoltaic_system"
+        ]
+        for key in keys:
+            document["home_inventory"]["already_performed_measures"][key] = None
+
+        system = translate(document)
+
+        for key in keys:
+            line = system.report.line(InventoryPaths.occurrence(key))
+            # `none`, or what none selects: the array pinned to 0 W, the plain meter for no battery.
+            assert line is not None and line.status is ReportStatus.DEFAULTED and line.value is not None, (key, line)
+        for line in system.report.lines():
+            if line.status is ReportStatus.DEFAULTED and not line.missing_from_contract:
+                assert line.value is not None, line.path
+
+    def test_a_defaulted_line_without_a_value_is_refused_by_the_report(self) -> None:
+        """The report itself holds the rule, so a stage that forgets the value fails its own build."""
+        report = MappingReport(request_schema_version=2)
+
+        with pytest.raises(ReportError, match="names no value"):
+            report.defaulted("home_inventory.already_performed_measures.air_conditioners", None, "nobody has said")
 
     def test_a_not_implemented_line_carries_its_entry_note_and_nothing_else(self) -> None:
         """Only the list may produce that status, and the note is the list's, verbatim."""

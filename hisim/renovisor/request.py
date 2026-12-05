@@ -1844,10 +1844,14 @@ class Bound:
 class Bounds:
     """HiSim's table of numeric bounds (calculation-request.md §6 step 4), enforced and published.
 
-    The contract states numeric bounds in its notes only, and the resolved inventory document
-    carries none, so HiSim keeps its own table: the catalogue's prose bound where a note states one,
-    v1's request-schema bound otherwise. A value outside is ``range.exceeded``; the capability
-    document publishes the same table (§9), since the request schema no longer carries any.
+    The contract states most numeric bounds in its notes only -- every measure option's -- so HiSim
+    keeps its own table: the catalogue's prose bound where a note states one, v1's request-schema
+    bound otherwise. A value outside is ``range.exceeded``. The schemas carry a few bounds of their
+    own, which steps 1 and 2 enforce before this table is read: the wrapper bounds the applicant's
+    household size and income and the cost-band ends, the resolved inventory the number of storeys,
+    the facade's cavity width and the PV potential's record fields. The capability document
+    publishes this table and, where it has no entry, those schema bounds (§9,
+    :meth:`hisim.renovisor.capabilities.Aggregation.field_bound`).
 
     Two halves. :attr:`BY_PATH` bounds the inventory leaves outside ``already_performed_measures``,
     by request path (``[]`` standing for every record of a list). :attr:`BY_ITEM` bounds measure

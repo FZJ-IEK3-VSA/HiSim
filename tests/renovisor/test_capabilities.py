@@ -1114,14 +1114,19 @@ def _published(document: CapabilityDocument) -> List[str]:
 
 
 def _bound_of(path: str) -> Dict[str, Any]:
-    """Return the bound HiSim's table gives one inventory path, in the keywords the document publishes.
+    """Return the bound one request path publishes, in the document's keywords: HiSim's table, else the schema leaf's.
 
     An occurrence option is bounded by its measure item as the building's (``Bounds.of_item`` with
-    ``stage_zero``), any other inventory leaf by its path; a leaf the table leaves unbounded gives ``{}``.
+    ``stage_zero``), any other inventory leaf by its path. Where the table has no entry, the bound
+    keywords of the leaf as :meth:`SchemaLeaves.settable` enumerates it stand -- the walker that
+    lists the fields, not the one :meth:`Aggregation.field_bound` reads; a leaf neither bounds gives ``{}``.
     """
     item = InventoryPaths.measure_item(path)
     bound = Bounds.of_item(item, stage_zero=True) if item is not None else Bounds.of_path(path)
-    return bound.published() if bound is not None else {}
+    if bound is not None:
+        return bound.published()
+    leaf = dict(SchemaLeaves.settable()).get(path, {})
+    return {keyword: leaf[keyword] for keyword in ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum") if keyword in leaf}
 
 
 def _refused_values(document: CapabilityDocument) -> Dict[str, List[Any]]:
@@ -1190,7 +1195,32 @@ class TestNumericOptions:
 
 
 class TestNumericFields:
-    """A numeric field publishes HiSim's own bounds table, never its probe points (PR #807, schema version 2)."""
+    """A numeric field publishes HiSim's own bounds table, else the schemas' bounds, never its probe points (PR #807)."""
+
+    @pytest.mark.base
+    @pytest.mark.parametrize(
+        "path, published",
+        [
+            ("applicant.household_size", {"minimum": 1}),
+            ("applicant.taxable_household_income_in_euro", {"minimum": 0}),
+            ("package.measures[id=external_insulation].cost.min_in_euro_per_m2", {"minimum": 0}),
+            ("package.measures[id=photovoltaic_system].cost.max_in_euro_per_kwp", {"minimum": 0}),
+            ("home_inventory.building_config.envelope_details.facade.cavity_width_in_mm", {"minimum": 0}),
+            ("home_inventory.building_config.envelope_details.roof.pv_potential[].azimuth_in_degree", {"minimum": 0, "maximum": 360}),
+            ("home_inventory.building_config.envelope_details.roof.pv_potential[].tilt_in_degree", {"minimum": 0, "maximum": 90}),
+            ("home_inventory.building_config.envelope_details.roof.pv_potential[].power_in_watt", {"minimum": 0}),
+        ],
+    )
+    def test_a_field_hisims_table_leaves_open_publishes_the_schemas_bound(self, path: str, published: Dict[str, Any]) -> None:
+        """Steps 1 and 2 enforce these schema bounds, so the document publishes them where ``Bounds`` has no entry."""
+        assert Bounds.of_path(path) is None
+        assert Aggregation.field_bound(path) == published
+
+    @pytest.mark.base
+    def test_a_path_no_schema_describes_is_an_error(self) -> None:
+        """A caller naming a leaf no request can carry fails by name rather than publishing nothing."""
+        with pytest.raises(KeyError, match="no leaf"):
+            SchemaLeaves.declared_bounds("home_inventory.building_config.general.no_such_leaf")
 
     @pytest.mark.renovisor_probes
     def test_a_numeric_field_publishes_exactly_the_bounds_table(self, document: CapabilityDocument) -> None:

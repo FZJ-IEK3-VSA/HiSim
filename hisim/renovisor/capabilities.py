@@ -378,6 +378,59 @@ class SchemaLeaves:
                     leaves.append((InventoryPaths.occurrence_option(key, option.name), {"x-option": option}))
         return leaves
 
+    #: The four bound keywords of JSON Schema, which are also the capability document's keys.
+    BOUND_KEYWORDS: ClassVar[Tuple[str, ...]] = ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum")
+
+    #: A cost leaf of one package entry, ``package.measures[id=<id>].cost.<name>``, or the generic
+    #: :attr:`COST_PATH` spelling; group 1 is the leaf's name in the wrapper's ``cost_band``.
+    COST_LEAF: ClassVar["re.Pattern[str]"] = re.compile(r"^package\.measures\[id=[^\]]+\]\.cost\.([a-z0-9_]+)$")
+
+    @classmethod
+    def declared_bounds(cls, path: str) -> Dict[str, Any]:
+        """Return the bound keywords the request schemas declare for one numeric leaf.
+
+        An inventory leaf is looked up in the resolved inventory document, an ``applicant`` leaf and
+        a cost leaf in the wrapper schema; a path step ending in ``[]`` steps into every record of
+        a list. Example: ``declared_bounds("applicant.household_size")`` is ``{"minimum": 1}``,
+        ``declared_bounds("home_inventory.building_config.envelope_details.roof.pv_potential[].azimuth_in_degree")``
+        is ``{"minimum": 0, "maximum": 360}``.
+
+        Args:
+            path: The request path, ``home_inventory.``, ``applicant.`` or ``package.measures[id=…].cost.``
+                included.
+
+        Returns:
+            Each of :attr:`BOUND_KEYWORDS` the leaf declares, with its value; ``{}`` for a leaf that
+            declares none.
+
+        Raises:
+            KeyError: When neither schema has the path, which means a caller names a leaf no
+                request can carry.
+        """
+        cost = cls.COST_LEAF.match(path)
+        if path.startswith(f"{InventoryPaths.ROOT}."):
+            root = ContractFiles.resolved_inventory()
+            node: Mapping[str, Any] = root["components"]["schemas"]["HomeInventoryFields"]
+            parts = path[len(InventoryPaths.ROOT) + 1:].split(".")
+        elif path.startswith(f"{InventoryPaths.APPLICANT}."):
+            root = ContractFiles.request_schema()
+            node, parts = root, path.split(".")
+        elif cost is not None:
+            root = ContractFiles.request_schema()
+            node, parts = root["$defs"]["cost_band"], [cost.group(1)]
+        else:
+            raise KeyError(f"no request schema describes {path!r}")
+        for part in parts:
+            records = part.endswith("[]")
+            child = cls.properties(root, node).get(part[:-2] if records else part)
+            if child is not None and records:
+                child = next((candidate["items"] for candidate in cls.candidates(root, child) if "items" in candidate), None)
+            if child is None:
+                raise KeyError(f"the request schemas have no leaf {path!r} (stuck at {part!r})")
+            node = child
+        leaf = cls.merged(root, node)
+        return {keyword: leaf[keyword] for keyword in cls.BOUND_KEYWORDS if keyword in leaf}
+
     @staticmethod
     def types(leaf: Mapping[str, Any]) -> Set[str]:
         """Return the JSON types a leaf declares, as a set whether the schema lists one or several."""
@@ -391,8 +444,8 @@ class FieldShape(str, Enum):
     """What a varied request leaf is, which decides what the capability document publishes for it.
 
     ``ENUMERATED`` (an enum or a boolean) publishes one ``values`` entry per value; ``NUMERIC``
-    publishes HiSim's own bounds (:class:`hisim.renovisor.request.Bounds`) and never its probe
-    points; ``FREE`` (a string, a list, a material, an occurrence key's statement) publishes
+    publishes HiSim's own bounds (:class:`hisim.renovisor.request.Bounds`), else the schema's
+    (:meth:`Aggregation.field_bound`), and never its probe points; ``FREE`` (a string, a list, a material, an occurrence key's statement) publishes
     neither, and its probes count towards the field's own status.
     """
 
@@ -1851,10 +1904,9 @@ class Aggregation:
         :attr:`ProbeSet.WORST_CASE_PAIRS`, which counts towards the one value it names, so that the
         value announces the worst case the pair reaches. A numeric
         field (:attr:`FieldShape.NUMERIC`) carries no ``values``: it
-        publishes the request schema's ``minimum``/``maximum`` and ``exclusiveMinimum``/
-        ``exclusiveMaximum`` where the schema declares them, or the narrower range a semantic check
-        enforces (:meth:`field_bound`, HiSim's bounds table) -- never
-        its probe points -- and the probes at both ends count towards its own status, as the
+        publishes ``minimum``/``maximum`` and ``exclusiveMinimum``/``exclusiveMaximum`` from HiSim's
+        bounds table, or from the schema's own keywords where the table has no entry
+        (:meth:`field_bound`) -- never its probe points -- and the probes at both ends count towards its own status, as the
         probes of a free-text field (:attr:`FieldShape.FREE`) count towards its. The report's line
         for a package entry's cost block, ``measures[<position>].cost``, is left out: it is spelled
         by position in one probe's package, which says nothing about the request's fields. What is
@@ -1919,17 +1971,20 @@ class Aggregation:
 
     @classmethod
     def field_bound(cls, path: str) -> Dict[str, Any]:
-        """Return the bounds one numeric inventory field publishes: HiSim's own table (§6 step 4, §9).
+        """Return the bounds one numeric request field publishes: HiSim's own table, else the schemas' (§6 step 4, §9).
 
-        The request schema carries no bounds since schema version 2, so a field publishes the bound
-        the request validation enforces (:class:`hisim.renovisor.request.Bounds`): an inventory leaf
-        by its path, an occurrence option by its measure item, each end under JSON Schema's keyword
-        (an exclusive end as ``exclusiveMinimum``/``exclusiveMaximum``). A field the table leaves
-        unbounded publishes nothing, never a probe point.
+        A field publishes the bound the request validation enforces, each end under JSON Schema's
+        keyword (an exclusive end as ``exclusiveMinimum``/``exclusiveMaximum``). Where HiSim's table
+        (:class:`hisim.renovisor.request.Bounds`) has an entry -- an inventory leaf by its path, an
+        occurrence option by its measure item -- that entry is the bound; where it has none, the
+        schema's own keywords are (:meth:`SchemaLeaves.declared_bounds`): the applicant's household
+        size and income, the cost-band ends, the facade's cavity width and the PV potential's record
+        fields, which steps 1 and 2 enforce. A field neither bounds publishes nothing, never a probe
+        point. Example: ``field_bound("applicant.household_size")`` is ``{"minimum": 1}``.
         """
         item = InventoryPaths.measure_item(path)
         bound = Bounds.of_item(item, stage_zero=True) if item is not None else Bounds.of_path(path)
-        return bound.published() if bound is not None else {}
+        return bound.published() if bound is not None else SchemaLeaves.declared_bounds(path)
 
     @staticmethod
     def _worsen(

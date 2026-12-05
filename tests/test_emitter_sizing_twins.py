@@ -1,15 +1,16 @@
-"""The emitters' size reaches the room: a too-small emitter leaves it cold, an oversized one runs on a cooler curve.
+"""The emitters' size reaches the room: radiators rated below the house's load leave it cold, radiators sized to it do not.
 
-The gas twin (``household_gas_building_sizer``, floor heating sized to its house) is simulated over the coldest day of
-2021, 3 January, at 900 s, with the emitters' rating written into its file. Two cases:
+The twin without hot water (``basic_household_only_heating``: radiators, a 12 kW condensing gas boiler and a buffer)
+is simulated over 2 to 4 January at 900 s, days with mean outside temperatures of -1.8, -4.0 and -0.4 °C. The
+emitters' rating is written into its file, and in both cases the heating curve is drawn for radiators sized to the
+house, so the curve asks for the same supply in both:
 
-* the floor heating at half the house's heating load, while the heating curve is drawn for emitters sized to the
-  house: the circuit runs at the emitter type's design supply, its emitters give about half the building's need, and
-  the room falls below 19.5 °C; the emitters' shortfall is published;
-* the floor heating at 2.7 times the load, the curve drawn for it: the curve's supply follows the emitters' scale, and
-  the emitters fall short only in steps whose supply lies well below the curve. Such steps occur: while the boiler
-  charges the hot-water cylinder with priority, the space-heating buffer drains, and on the cooler curve it holds less
-  heat above the room, so the room dips further than with emitters sized to the house.
+* radiators rated at 0.6 times the house's heating load fall short of the building's ideal demand in 211 of the 288
+  steps (64 kWh), and the room is below its set point in each of them, down to 18.3 °C. In every one of those steps the
+  supply lies at least 2.2 K above the curve, since without hot water the boiler never interrupts the space heating to
+  charge a cylinder; the radiators' cap is the only reason the room falls short;
+* radiators sized to the house, 1.1 times its load, give the whole demand in every step, and the room holds its set
+  point in the steps where the smaller radiators left it cold.
 
 Each run simulates a whole energy system and so runs in the ``extendedbase2`` shard. The load-profile generator is
 replaced by the shipped predefined profile.
@@ -25,48 +26,56 @@ import yaml
 
 from hisim.calculation_scope import CalculationScope
 from hisim.components.building.building import Building
-from hisim.components.heat_distribution_system import EmitterDesign, HeatDistribution, HeatDistributionSystemType
+from hisim.components.heat_distribution_system import EmitterDesign, HeatDistribution
 from hisim.components.heating_curve import HeatingCurveController
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
 
 
 class EmitterTwin:
-    """The gas twin over its coldest day, run with written emitter ratings, and the columns the tests read."""
+    """The twin without hot water over three cold days, run with a written emitter rating, and the columns the tests read."""
 
     #: The repository's root.
     ROOT: ClassVar[Path] = Path(__file__).resolve().parents[1]
 
-    #: The recorded twin the cases change.
-    TWIN: ClassVar[str] = "household_gas_building_sizer"
+    #: The recorded twin the cases change: no hot-water preparation, so nothing interrupts the space heating.
+    TWIN: ClassVar[str] = "basic_household_only_heating"
 
-    #: The coldest day of 2021 by its mean outside temperature, -4.0 °C.
-    COLD_DAY: ClassVar[Tuple[str, str]] = ("2021-01-03T00:00:00", "2021-01-04T00:00:00")
+    #: The simulated days, 2 to 4 January 2021.
+    COLD_DAYS: ClassVar[Tuple[str, str]] = ("2021-01-02T00:00:00", "2021-01-05T00:00:00")
 
     #: The step length of the runs, in s.
     SECONDS_PER_TIMESTEP: ClassVar[int] = 900
 
-    #: The twin's building heating load, in W: the standard single-family house at -7 °C.
+    #: The twin's building heating load, in W: the standard single-family house at its design day; :meth:`run` checks
+    #: it against the building.
     HEATING_LOAD_IN_WATT: ClassVar[float] = 7780.7522
 
-    #: The air temperature below which a step counts as underheated, in °C: the 20 °C set point less 0.5 K.
-    UNDERHEATED_BELOW_IN_CELSIUS: ClassVar[float] = 19.5
+    #: The twin's room set temperature for heating, in °C; :meth:`run` checks it against the building.
+    SET_HEATING_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 20.0
+
+    #: How far below the set temperature the room air must be for a step to count as cold, in K. The building holds
+    #: its set point to within 1e-8 K when the heat suffices, so this separates a held room from one left cold.
+    COLD_BELOW_THE_SET_TEMPERATURE_IN_KELVIN: ClassVar[float] = 0.01
+
+    #: The rating of the radiators too small for the house, as a share of its heating load.
+    UNDERSIZED_SHARE_OF_THE_LOAD: ClassVar[float] = 0.6
 
     @classmethod
-    def run(
-        cls, directory: Path, *, distribution_rating_in_watt: Optional[float], curve_rating_in_watt: Optional[float]
-    ) -> Dict[str, np.ndarray]:
-        """Simulate the twin over :attr:`COLD_DAY` with the emitters' ratings written, and return the columns read.
+    def run(cls, directory: Path, *, distribution_rating_in_watt: Optional[float]) -> Dict[str, np.ndarray]:
+        """Simulate the twin over :attr:`COLD_DAYS` with the emitters' rating written, and return the columns read.
+
+        The heating curve is drawn for radiators sized to the house, rated at
+        :attr:`EmitterDesign.EMITTER_SIZING_MARGIN` times the heating load, whatever the rating under test, so the
+        supply it asks for is the same in every case.
 
         Args:
             directory: The directory to write the files and results into.
             distribution_rating_in_watt: The rating written for the heat-distribution controller, in W, which sizes the
-                circuit's emitters and flow; None leaves it to the sizing law.
-            curve_rating_in_watt: The rating written for the heating curve, in W, which draws the curve; None takes
-                the controller's.
+                circuit's emitters and flow; None leaves it to the sizing law, 1.1 times the heating load.
 
         Returns:
-            The room air temperature, the circuit's supply and the emitters' shortfall per step, and the curve's
-            supply set point, by short name.
+            The room air temperature, the circuit's supply, the emitters' shortfall and the curve's supply set point per
+            step, by short name.
         """
         model = yaml.safe_load((cls.ROOT / "energy_systems" / f"{cls.TWIN}.energy_system.yaml").read_text(encoding="utf-8"))
         components = model["components"]
@@ -74,15 +83,14 @@ class EmitterTwin:
             if str(entry.get("class", "")).endswith("UtspLpgConnector"):
                 entry.setdefault("config", {})["data_acquisition_mode"] = "USE_PREDEFINED_PROFILE"
         if distribution_rating_in_watt is not None:
-            components["HeatDistributionController"].setdefault("config", {})["emitter_design_load_in_watt"] = (
-                distribution_rating_in_watt
-            )
-        if curve_rating_in_watt is not None:
-            components["HeatingCurveController"].setdefault("config", {})["emitter_design_load_in_watt"] = curve_rating_in_watt
+            components["HeatDistributionController"].setdefault("config", {})["emitter_design_load_in_watt"] = distribution_rating_in_watt
+        components["HeatingCurveController"].setdefault("config", {})["emitter_design_load_in_watt"] = (
+            EmitterDesign.EMITTER_SIZING_MARGIN * cls.HEATING_LOAD_IN_WATT
+        )
         energy_system = directory / f"{cls.TWIN}.energy_system.yaml"
         energy_system.write_text(yaml.safe_dump(model, sort_keys=False), encoding="utf-8")
-        parameters_path = directory / "cold_day.simulation.yaml"
-        start, end = cls.COLD_DAY
+        parameters_path = directory / "cold_days.simulation.yaml"
+        start, end = cls.COLD_DAYS
         parameters_path.write_text(
             yaml.safe_dump(
                 {
@@ -107,6 +115,8 @@ class EmitterTwin:
             (building,) = [component for component in components_built if isinstance(component, Building)]
             (distribution,) = [component for component in components_built if isinstance(component, HeatDistribution)]
             (curve,) = [component for component in components_built if isinstance(component, HeatingCurveController)]
+            assert building.my_building_information.max_thermal_building_demand_in_watt == pytest.approx(cls.HEATING_LOAD_IN_WATT)
+            assert building.set_heating_temperature_in_celsius == cls.SET_HEATING_TEMPERATURE_IN_CELSIUS
             names = (building.component_name, distribution.component_name, curve.component_name)
             simulator.run_all_timesteps()
             results = simulator.results_data_frame
@@ -118,6 +128,11 @@ class EmitterTwin:
             "curve": cls.column(results, f"{curve_name} - {HeatingCurveController.SpaceHeatingSupplyTemperatureSetInCelsius}"),
         }
 
+    @classmethod
+    def is_cold(cls, air_temperatures_in_celsius: np.ndarray) -> np.ndarray:
+        """Return per step whether the room air lies :attr:`COLD_BELOW_THE_SET_TEMPERATURE_IN_KELVIN` below its set point."""
+        return air_temperatures_in_celsius < cls.SET_HEATING_TEMPERATURE_IN_CELSIUS - cls.COLD_BELOW_THE_SET_TEMPERATURE_IN_KELVIN
+
     @staticmethod
     def column(results: pd.DataFrame, prefix: str) -> np.ndarray:
         """Return the one column whose name starts with ``"<prefix> ["``."""
@@ -127,42 +142,45 @@ class EmitterTwin:
         return values
 
 
-@pytest.mark.extendedbase2
-def test_an_emitter_half_the_load_at_the_design_supply_leaves_the_room_cold(tmp_path: Path) -> None:
-    """Catches emitters whose size does not reach the room: ideal delivery would hold it at 20 °C.
-
-    The curve is drawn for floor heating sized to the house, so it asks for the design supply on the design day; the
-    floor heating itself is rated at half the heating load, so at that supply it gives half the house's need.
-    """
-    columns = EmitterTwin.run(
-        tmp_path,
-        distribution_rating_in_watt=0.5 * EmitterTwin.HEATING_LOAD_IN_WATT,
-        curve_rating_in_watt=EmitterDesign.EMITTER_SIZING_MARGIN * EmitterTwin.HEATING_LOAD_IN_WATT,
-    )
-    assert columns["air"].min() < EmitterTwin.UNDERHEATED_BELOW_IN_CELSIUS
-    assert np.count_nonzero(columns["shortfall"] > 0.0) > 0
+@pytest.fixture(scope="module", name="twin_runs")
+def fixture_twin_runs(tmp_path_factory: pytest.TempPathFactory) -> Dict[str, Dict[str, np.ndarray]]:
+    """Run the twin once with undersized and once with sized radiators; both tests read the two runs."""
+    return {
+        "undersized": EmitterTwin.run(
+            tmp_path_factory.mktemp("undersized"),
+            distribution_rating_in_watt=EmitterTwin.UNDERSIZED_SHARE_OF_THE_LOAD * EmitterTwin.HEATING_LOAD_IN_WATT,
+        ),
+        "sized": EmitterTwin.run(tmp_path_factory.mktemp("sized"), distribution_rating_in_watt=None),
+    }
 
 
 @pytest.mark.extendedbase2
-def test_oversized_emitters_get_a_cooler_curve_and_fall_short_only_below_it(tmp_path: Path) -> None:
-    """Catches a curve that ignores the emitters' size, or oversized emitters that fall short at the curve's supply.
+def test_radiators_rated_below_the_load_leave_the_room_below_its_set_point(twin_runs: Dict[str, Dict[str, np.ndarray]]) -> None:
+    """Catches emitters whose size does not reach the room: ideal delivery would hold it at its set point.
 
-    Floor heating at 2.7 times the heating load runs on a curve scaled by 1 / 2.7 x 1.1; on the cold day, at a mean of
-    -4.0 °C, its set supply is 26.0 °C against 33.5 °C for floor heating sized to the house. At a supply within 2 K of
-    that curve the emitters give the building's whole demand.
+    In every step the radiators fall short the supply lies no more than 2 K below the curve, so the boiler delivered
+    what the curve asks for, and the room is below its set point.
     """
-    oversized = EmitterTwin.run(
-        tmp_path, distribution_rating_in_watt=2.7 * EmitterTwin.HEATING_LOAD_IN_WATT, curve_rating_in_watt=None
-    )
-    emitter_design = EmitterDesign.for_type(HeatDistributionSystemType.FLOORHEATING)
-    load_fraction = (20.0 - (-4.001871)) / (20.0 - (-7.0))
-    expected_curve_in_celsius = HeatingCurveController.supply_temperature_for_load_fraction_in_celsius(
-        scaled_load_fraction=load_fraction / 2.7 * EmitterDesign.EMITTER_SIZING_MARGIN,
-        room_temperature_in_celsius=20.0,
-        emitter_design=emitter_design,
-    )
-    assert float(np.median(oversized["curve"])) == pytest.approx(expected_curve_in_celsius, abs=0.01)
-    short = oversized["shortfall"] > 0.0
+    undersized = twin_runs["undersized"]
+    short = undersized["shortfall"] > 0.0
+    assert np.count_nonzero(short) > 0
     assert np.all(
-        oversized["supply"][short] < oversized["curve"][short] - HeatDistribution.SUPPLY_BELOW_CURVE_TOLERANCE_IN_KELVIN
+        undersized["supply"][short] >= undersized["curve"][short] - HeatDistribution.SUPPLY_BELOW_CURVE_TOLERANCE_IN_KELVIN
     )
+    assert np.all(EmitterTwin.is_cold(undersized["air"][short]))
+
+
+@pytest.mark.extendedbase2
+def test_radiators_sized_to_the_house_give_the_whole_demand_where_smaller_ones_fall_short(
+    twin_runs: Dict[str, Dict[str, np.ndarray]],
+) -> None:
+    """Catches emitters that fall short although sized to the house, or a room left cold with them.
+
+    The radiators at 1.1 times the load never fall short, and in the steps where the radiators at 0.6 times the load
+    left the room cold, they hold it at its set point.
+    """
+    sized, undersized = twin_runs["sized"], twin_runs["undersized"]
+    assert np.count_nonzero(sized["shortfall"] > 0.0) == 0
+    cold_with_the_small_radiators = EmitterTwin.is_cold(undersized["air"])
+    assert np.count_nonzero(cold_with_the_small_radiators) > 0
+    assert not np.any(EmitterTwin.is_cold(sized["air"][cold_with_the_small_radiators]))

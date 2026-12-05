@@ -63,7 +63,7 @@ from hisim.renovisor.request import (
     SemanticChecks,
     ValueType,
 )
-from hisim.renovisor.vocabulary import Provenance, ReportStatus
+from hisim.renovisor.vocabulary import HeatGenerator, Provenance, ReportStatus
 from hisim.renovisor.whitelist import TranslatorError, Whitelist
 
 #: The tally of §4.2 as decision D-D leaves it. The frontend side's spec counted 16 / 9 / 7;
@@ -727,9 +727,11 @@ class TestTheDocument:
                     found.append(condition)
         # The collector on oil (the measure and its value), the hot-water heat pump beside a heat pump
         # (the field's value and the option's value) and the two wet emitters beside electric heating;
-        # v1's seasonal-efficiency conditions went with the field (missing from the contract); and the
-        # unsupported condition of a rated SCOP beside a boiler (measure-capabilities 0.6.0).
-        assert len(found) == 7
+        # v1's seasonal-efficiency conditions went with the field (missing from the contract); per SCOP
+        # key, the unsupported condition beside each of the fifteen generators that are no heat pump
+        # (measure-capabilities 0.6.0) and the approximated one beside the ground-source and the hybrid
+        # heat pump (ProbeSet.prelude_pairs); and the W55 rating's bound beside the W35 rating.
+        assert len(found) == 6 + 2 * (15 + 2) + 1
 
     @pytest.mark.base
     def test_a_term_is_matched_as_the_request_states_it(self) -> None:
@@ -1426,16 +1428,34 @@ class TestTheVersionSixDocument:
             assert (listed["status"], listed["problem_code"], listed["substitution"]) == ("unsupported", code, False)
 
     @pytest.mark.renovisor_probes
-    def test_a_refused_combination_is_an_unsupported_condition(self, document: CapabilityDocument) -> None:
-        """A rated SCOP beside a boiler is ``heating.scop.not_a_heat_pump``, announced on the SCOP field."""
+    @pytest.mark.parametrize("key", ["scop_en14825_w35", "scop_en14825_w55"])
+    def test_a_rated_scop_is_announced_unsupported_beside_every_generator_that_is_no_heat_pump(
+        self, document: CapabilityDocument, key: str
+    ) -> None:
+        """Both SCOP keys carry ``heating.scop.not_a_heat_pump`` beside each of the fifteen generators the validation refuses them on."""
+        generator = "home_inventory.already_performed_measures.heating_system.type_of_system"
         fields = {entry["path"]: entry for entry in document.body["fields"]}
-        conditions = fields["home_inventory.already_performed_measures.heating_system.scop_en14825_w35"]["conditions"]
+        refused_beside = {
+            term["in"][0]
+            for condition in fields[f"home_inventory.already_performed_measures.heating_system.{key}"]["conditions"]
+            if (condition["status"], condition.get("problem_code")) == ("unsupported", "heating.scop.not_a_heat_pump")
+            for term in condition["when"]
+            if term["path"] == generator
+        }
+        heat_pumps = {member.value for member in HeatGenerator.heat_pumps()}
 
-        assert {
-            "when": [{"path": "home_inventory.already_performed_measures.heating_system.type_of_system", "in": ["conventional_gas_heating"]}],
-            "status": "unsupported",
-            "problem_code": "heating.scop.not_a_heat_pump",
-        }.items() <= conditions[0].items()
+        assert refused_beside == set(ProbeSet.field_plan()[generator][0]) - heat_pumps
+        assert len(refused_beside) == 15
+
+    @pytest.mark.renovisor_probes
+    def test_a_w55_rating_is_bounded_by_the_w35_rating_beside_it(self, document: CapabilityDocument) -> None:
+        """``heating.scop.w55_above_w35`` is a bound at the W35 rating the pair states, not the field refused (Conditions.BOUNDED_BY)."""
+        fields = {entry["path"]: entry for entry in document.body["fields"]}
+        w55 = fields["home_inventory.already_performed_measures.heating_system.scop_en14825_w55"]
+        [bounded] = [condition for condition in w55["conditions"] if condition.get("problem_code") == "heating.scop.w55_above_w35"]
+
+        assert (bounded["status"], bounded["maximum"]) == (w55["status"], 3.5)
+        assert {"path": "home_inventory.already_performed_measures.heating_system.scop_en14825_w35", "in": [3.5]} in bounded["when"]
 
     @pytest.mark.base
     def test_a_fields_values_keep_the_order_its_probes_vary_them_in(self) -> None:

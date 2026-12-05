@@ -1169,7 +1169,8 @@ class Inventory:
             rule_id="house.heating_season_input", nature=RuleNature.BUILDING, when="build", enforcement="E",
             checks=(
                 "heating-season input: boiler, district heating, electric heating, heat-pump space heating and HDS controllers read HeatingSeason from the heating "
-                "curve, whose laws read the building's load per m²; a building that opens its windows reads it too, mandatory then (CB-06, EF-31)"
+                "curve, whose laws read the building's load per m²; every building reads it too, mandatory (CB-06, EF-31): its demand heats only in the heating "
+                "season and cools only outside it, and its occupants open the windows only outside it"
             ),
             lives=(
                 "hisim/components/generic_boiler.py, generic_district_heating.py, generic_electric_heating.py, more_advanced_heat_pump/controller_space_heating.py, "
@@ -1224,8 +1225,14 @@ class Inventory:
         ),
         RuleRecord(
             rule_id="house.comfort_bands", nature=RuleNature.BUILDING, when="build", enforcement="E",
-            checks="comfort bands: heating set < cooling set (the building ends the energy manager's raise 0.01 K below cooling), finite, positive hysteresis",
-            lives="hisim/components/air_conditioner.py:AirConditionerController.__init__, building/building.py:Building.require_heating_below_cooling",
+            checks=(
+                "comfort bands: the air conditioner's heating set < cooling set, finite, positive hysteresis; the building's two set points may overlap, "
+                "because its demand heats only in the heating season and cools only outside it"
+            ),
+            lives=(
+                "hisim/components/air_conditioner.py:AirConditionerController.__init__, "
+                "building/building.py:Building.calc_theoretical_thermal_building_demand_for_building"
+            ),
             note="the band's values by use",
         ),
         RuleRecord(

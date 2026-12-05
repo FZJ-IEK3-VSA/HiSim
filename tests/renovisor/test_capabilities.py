@@ -1439,6 +1439,23 @@ class TestTheVersionSixDocument:
                 assert group[0] in _missing_options(measure_id, without), (measure_id, group)
 
     @pytest.mark.renovisor_probes
+    def test_a_required_option_hisim_does_not_act_on_says_so_in_its_note(self, document: CapabilityDocument) -> None:
+        """0.6.0: a ``required`` and ``not_implemented_yet`` option's note says it is required; a window's frame material is one."""
+        flagged = [
+            (entry["measure_id"], option["name"])
+            for entry in document.body["measures"]
+            for option in entry["options"]
+            if option["required"] and option["status"] == "not_implemented_yet"
+        ]
+        options = {(entry["measure_id"], option["name"]): option for entry in document.body["measures"] for option in entry["options"]}
+
+        assert ("windows", "frame_material") in flagged and ("external_doors", "frame_material") in flagged
+        assert all(options[key]["note"].endswith(Aggregation.REQUIRED_ANYWAY) for key in flagged)
+        assert not any(
+            option.get("note", "").endswith(Aggregation.REQUIRED_ANYWAY) for key, option in options.items() if key not in flagged
+        )
+
+    @pytest.mark.renovisor_probes
     def test_a_planned_array_states_its_records_or_its_roof_share(self, document: CapabilityDocument) -> None:
         """Neither option is ``required`` alone; the measure's either-or group names both (owner decision 2026-12-05)."""
         [entry] = [entry for entry in document.body["measures"] if entry["measure_id"] == "photovoltaic_system"]

@@ -2202,7 +2202,8 @@ class Aggregation:
         sentence as note (measure-capabilities 0.6.0): ``heating_system.type_of_system=micro_chp``
         is refused with ``heating.type_of_system.unsupported``. Every option says its
         ``access_level`` and whether a request holding the measure must state it (``required``,
-        :meth:`required`).
+        :meth:`required`); a ``required`` option HiSim does not act on says in its note that it has
+        to be stated all the same (:attr:`REQUIRED_ANYWAY`), as 0.6.0 asks.
 
         Args:
             measure_id: The catalogue id.
@@ -2244,10 +2245,16 @@ class Aggregation:
                 # ImplementedOption (0.6.0) states inclusive ends only; an exclusive end is not published.
                 entry.update({key: value for key, value in bound.published().items() if key in ("minimum", "maximum")})
             note = NoteAggregation.note_of(observations, status)
+            if entry["required"] and status is ReportStatus.NOT_IMPLEMENTED_YET:
+                note = f"{note} {cls.REQUIRED_ANYWAY}" if note else cls.REQUIRED_ANYWAY
             if note is not None:
                 entry["note"] = note
             entries.append(entry)
         return entries
+
+    #: The sentence a ``required`` option's note ends with when HiSim does not act on it: 0.6.0 says
+    #: such an option's note says so (bead hisim-capability-option-scope-27c4).
+    REQUIRED_ANYWAY: ClassVar[str] = "A request holding the measure has to state it all the same."
 
     @classmethod
     def required(cls, measure_id: str, name: str) -> bool:

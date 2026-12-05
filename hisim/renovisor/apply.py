@@ -1333,8 +1333,8 @@ class InventoryHouse:
     elements of ``envelope_details`` (an opening's area only), the residents, and the electric
     vehicles' count and commute. Every stage-0 occurrence is then written by the measure function a
     planned measure of that id runs (:class:`MeasureRegistry`), flagged :attr:`Measure.stage_zero`,
-    in the catalogue's order. ``none`` and null write nothing: the translator says what HiSim takes
-    for each (§4).
+    in the request's own key order (no two of them write the same house path, so the order changes
+    nothing). ``none`` and null write nothing: the translator says what HiSim takes for each (§4).
 
     Example: the mockup's ``heating_system: {type_of_system: conventional_gas_heating,
     installation_year: 2008}`` becomes ``heating: {type_of_system: conventional_gas_heating,

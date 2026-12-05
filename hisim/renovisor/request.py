@@ -580,7 +580,7 @@ class CatalogueTable:
     #: the twelve insulation measures it models, the panes, frame and coating of a window, the panes
     #: and frame of a door, the heating setpoint, a collector's supplies and the number of cars. A
     #: measure HiSim does not act on requires nothing of its own. An array needs its records or its
-    #: roof share, either one (:meth:`SemanticChecks._photovoltaic_size`).
+    #: roof share, either one (:attr:`SemanticChecks.PHOTOVOLTAIC_SIZE`, enforced in :meth:`SemanticChecks._options`).
     REQUIRED_BY_THE_TRANSLATOR: ClassVar[Dict[str, Tuple[str, ...]]] = {
         **{
             measure_id: ("material",)

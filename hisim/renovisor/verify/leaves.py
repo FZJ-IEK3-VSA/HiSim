@@ -8,7 +8,7 @@ leaf. The flattening is where the granularity is decided:
   ``applicant`` and ``schema_version``, spelled as the mapping report spells them
   (``home_inventory.building_config.envelope_details.facade.u_value_in_watt_per_m2_per_kelvin``); the package is keyed by measure
   id rather than by position, in the spelling of the path-verification spec,
-  ``measures[id=external_insulation].options.thickness_in_mm``, so adding a measure in front of
+  ``package.measures[id=external_insulation].options.thickness_in_mm``, so adding a measure in front of
   another does not show as a change of every later one;
 * **the energy system** (:class:`SystemLeaves`): one leaf per configuration field and per
   constructor argument, ``Building.config.facade_u_value_in_watt_per_m2_per_kelvin``; the wiring

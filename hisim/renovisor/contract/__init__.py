@@ -190,7 +190,10 @@ class ContractFiles:
 
         Example: ``{"home_inventory_version": "sha256:9612...", "measures_version": "sha256:eb0e...",
         "materials_version": "sha256:91a5..."}``. A request stating any other triple is refused
-        (``contract.version.unsupported``), and the capability document announces this one.
+        (``contract.version.unsupported``), and every mapping report states this one in its
+        ``translator.contract`` block. The capability document does not carry it yet: neither the
+        0.5.0 nor the 0.6.0 capability schema has a key for it (bead
+        hisim-capability-term-paths-5d1a carries the schema change).
 
         Returns:
             The three fields of the request's ``contract`` block, in the block's order.

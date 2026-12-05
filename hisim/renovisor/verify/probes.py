@@ -19,7 +19,8 @@ block      the anchor, with what the occurrence needs beside it (``ProbeSet.OCCU
            cavity wall for a fill); the change is the occurrence it adds where the anchor states none
 measure    the anchor; the change is the measure switched on with its required options
 option     the probe ``measure:<id>``, the smallest package carrying the measure, so the
-           change is the one option
+           change is the one option; with the options ``ProbeSet.OPTION_PRELUDE`` states beside
+           it where the option is for another generator (a boiler's ``power_in_watt``)
 field      the anchor with the field's *prelude* (``ProbeSet.prelude``) -- the occurrence it needs
            present (``ProbeSet.occurrence``), the heat pump a SCOP needs and the cavity wall a fill
            needs (``ProbeSet.FIELD_PRELUDE``), the priced package entry a cost leaf lives in -- read
@@ -223,8 +224,13 @@ class ProbeBases:
             ``(request, reason)``.
         """
         if probe.kind is ProbeKind.OPTION:
-            measure_id = str(probe.subject).split(".", maxsplit=1)[0]
-            base = Probe(name=f"measure:{measure_id}", kind=ProbeKind.MEASURE, measures=[ProbeSet.package(measure_id)])
+            measure_id, option = str(probe.subject).split(".", maxsplit=1)
+            entry = ProbeSet.option_base(measure_id, option)
+            base = Probe(name=f"measure:{measure_id}", kind=ProbeKind.MEASURE, measures=[entry])
+            beside = ProbeSet.OPTION_PRELUDE.get(str(probe.subject))
+            if beside:
+                stated = ", ".join(f"{name}={value}" for name, value in beside.items())
+                return base.document(anchor), f"measure:{measure_id} with {stated}, which the option is for"
             return base.document(anchor), f"measure:{measure_id}, the measure with its required options"
         if probe.kind is ProbeKind.FIELD:
             # The prelude is read from the tables that declare it, never from the probe: a probe

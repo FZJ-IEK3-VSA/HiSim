@@ -4862,9 +4862,6 @@
                   "lower_temperature_offset_for_state_conditions_in_celsius": {
                     "type": "number"
                   },
-                  "buffer_charge_offset_above_heating_curve_in_kelvin": {
-                    "type": "number"
-                  },
                   "heat_distribution_system_type": {
                     "anyOf": [
                       {

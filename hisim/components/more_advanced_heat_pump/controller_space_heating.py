@@ -11,7 +11,7 @@ live beside it. The heat pump it commands is :mod:`hisim.components.more_advance
 import importlib
 import math
 from enum import Enum, unique
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import ClassVar, List, NamedTuple, Optional, Tuple
 
 import pandas as pd
@@ -96,19 +96,6 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig(ConfigBase):
     #: How far it may fall below that flow temperature before the machine switches on, in
     #: kelvin. Together with the upper offset this is the hysteresis band.
     lower_temperature_offset_for_state_conditions_in_celsius: float = 5.0
-    #: How far above the heating curve's supply temperature the controller charges the space-heating buffer, in K. It
-    #: moves the whole heating band: the switch-on and switch-off points and the part-load target lie around the
-    #: curve's supply temperature plus this offset instead of the curve's supply temperature. For example, a 35 °C
-    #: curve, a 5 K offset and the default 5 K band switch on below 35 °C and off above 45 °C, and a charge above the
-    #: part-load threshold ends the buffer at 42.5 °C. Why: a hot-water charge has the heat pump to itself for up to
-    #: the hot-water controller's maximum priority time, and the house lives on the buffer meanwhile; a buffer near the
-    #: curve falls below it at once, and the emitters deliver less from the colder water
-    #: (hisim-component-physics-4g9.128). Cooling (``mode`` 2), the energy manager's raise and the hot-water charge
-    #: are not moved. 0 keeps the band around the curve, as before; a negative or non-finite value is refused. The
-    #: default stays 0 K, the owner's decision of 2026-12-01: on household_heatpump_building_sizer the hot-water charge
-    #: never cooled the room (largest drop per charge 0.06 K at 60 s and 900 s), while each kelvin of offset cost about
-    #: 2 % of the heat pump's electricity (5 K: +10.9 % a year, space-heating SPF 4.23 to 3.75).
-    buffer_charge_offset_above_heating_curve_in_kelvin: float = field(default=0.0, metadata={"unit": Units.KELVIN})
     #: Which emitter the circuit this controller heats into feeds, copied from the emitter
     #: circuit. Sizable: left ``AUTO`` it is the heat distribution controller's own emitter
     #: type. The component reads it to decide whether ``mode`` 2 is admissible at all.
@@ -138,23 +125,6 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig(ConfigBase):
     heat_pump_minimum_idle_time_in_seconds: Sizable[Optional[float]] = sized_field(
         rule=Size.MINIMUM_IDLE_TIME_IN_SECONDS, optional=True, unit=Units.SECONDS
     )
-
-    def __post_init__(self) -> None:
-        """Refuse a buffer charge offset that is negative or not finite, naming the field and the value.
-
-        A negative offset would charge the buffer below the heating curve, which the emitters then cannot turn into the
-        room's demand. For example, 0 K and 5 K are accepted, -1 K and NaN are refused.
-
-        Raises:
-            ValueError: If ``buffer_charge_offset_above_heating_curve_in_kelvin`` is not a finite number of at least 0 K.
-        """
-        offset_in_kelvin = self.buffer_charge_offset_above_heating_curve_in_kelvin
-        if not math.isfinite(offset_in_kelvin) or offset_in_kelvin < 0.0:
-            raise ValueError(
-                "The heat pump's space-heating controller needs buffer_charge_offset_above_heating_curve_in_kelvin to be "
-                f"a finite offset of at least 0 K, got {offset_in_kelvin!r} K: a negative offset charges the buffer "
-                "below the heating curve."
-            )
 
     @preset
     @classmethod
@@ -274,9 +244,8 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
     start-of-step temperature as before, and commands the requested part-load ratio ``RequestedPartLoadRatioSh`` with
     it. At and below the part-load threshold the requested ratio is 1 whenever the heat pump heats. Above it, with the
     buffer wired, the requested ratio is :meth:`hisim.part_load.StartOfStepPartLoadRule.raising_ratio`: the fraction that ends the buffer at its
-    target (``TargetTemperatureShInCelsius``), the heating curve's supply temperature raised by the buffer's charge
-    offset, by the energy manager's modifier and by half the upper offset of the hysteresis band
-    (:meth:`space_heating_target_temperature_in_celsius`),
+    target (``TargetTemperatureShInCelsius``), the heating curve's supply temperature raised by the energy manager's
+    modifier and by half the upper offset of the hysteresis band (:meth:`space_heating_target_temperature_in_celsius`),
     read from the buffer's end temperature and its end temperature without the heat pump. While the controller heats, a
     buffer at or above its target that its draw would take below it is charged as well, for the fraction that ends it at
     the target. The controller stays in heating while it requests a ratio of 0; the heat pump counts such a step as off
@@ -391,10 +360,6 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         )
         self.heat_pump_minimum_idle_time_in_seconds: float = float(
             concrete(self.heatpump_controller_config.heat_pump_minimum_idle_time_in_seconds) or 0.0
-        )
-        #: How far above the heating curve the heating band and the target lie, in K (the configuration's field).
-        self.buffer_charge_offset_above_heating_curve_in_kelvin: float = (
-            self.heatpump_controller_config.buffer_charge_offset_above_heating_curve_in_kelvin
         )
         self.build(
             mode=self.heatpump_controller_config.mode,
@@ -778,7 +743,6 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         )
         target_temperature_in_celsius = self.space_heating_target_temperature_in_celsius(
             supply_temperature_set_in_celsius=heating_flow_temperature_from_heat_distribution_system,
-            buffer_charge_offset_above_heating_curve_in_kelvin=self.buffer_charge_offset_above_heating_curve_in_kelvin,
             storage_temperature_modifier_in_kelvin=storage_temperature_modifier,
             upper_temperature_offset_in_kelvin=self.upper_temperature_offset_for_state_conditions_in_celsius,
         )
@@ -799,7 +763,6 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             )
         target_without_raise_in_celsius = self.space_heating_target_temperature_in_celsius(
             supply_temperature_set_in_celsius=heating_flow_temperature_from_heat_distribution_system,
-            buffer_charge_offset_above_heating_curve_in_kelvin=self.buffer_charge_offset_above_heating_curve_in_kelvin,
             storage_temperature_modifier_in_kelvin=0.0,
             upper_temperature_offset_in_kelvin=self.upper_temperature_offset_for_state_conditions_in_celsius,
         )
@@ -1101,17 +1064,14 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         cls,
         *,
         supply_temperature_set_in_celsius: float,
-        buffer_charge_offset_above_heating_curve_in_kelvin: float,
         storage_temperature_modifier_in_kelvin: float,
         upper_temperature_offset_in_kelvin: float,
     ) -> float:
         """Return the buffer temperature a space-heating charge ends the step at above the part-load threshold, in °C.
 
-        It is the heating curve's supply temperature, raised by the buffer's charge offset, by the energy manager's
-        modifier and by half the upper offset of the controller's hysteresis band
-        (:attr:`SHARE_OF_UPPER_OFFSET_IN_TARGET`). Example: a 35 °C supply temperature, no charge offset, a 5 K raise
-        and the default 5 K upper offset give a 42.5 °C target; without a raise 37.5 °C; with a 5 K charge offset and
-        no raise 42.5 °C.
+        It is the heating curve's supply temperature, raised by the energy manager's modifier and by half the upper
+        offset of the controller's hysteresis band (:attr:`SHARE_OF_UPPER_OFFSET_IN_TARGET`). Example: a 35 °C supply
+        temperature, a 5 K raise and the default 5 K upper offset give a 42.5 °C target; without a raise 37.5 °C.
 
         Why half the upper offset (owner decision of 2026-10-19, hisim-hydronics-fxix.27): at 60 s the on/off controller lets the
         buffer swing up to its switch-off point, the supply temperature plus the upper offset, so the heat pump charges
@@ -1124,8 +1084,6 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
 
         Args:
             supply_temperature_set_in_celsius: The heating curve's supply temperature, in °C.
-            buffer_charge_offset_above_heating_curve_in_kelvin: How far above the curve the heating band lies, in K:
-                the configuration's ``buffer_charge_offset_above_heating_curve_in_kelvin``.
             storage_temperature_modifier_in_kelvin: The energy manager's raise of the buffer, in K; 0 without one.
             upper_temperature_offset_in_kelvin: How far the buffer may rise above the supply temperature before the
                 on/off controller switches heating off, in K: the configuration's
@@ -1136,7 +1094,6 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         """
         return (
             supply_temperature_set_in_celsius
-            + buffer_charge_offset_above_heating_curve_in_kelvin
             + storage_temperature_modifier_in_kelvin
             + cls.SHARE_OF_UPPER_OFFSET_IN_TARGET * upper_temperature_offset_in_kelvin
         )
@@ -1197,12 +1154,9 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
     ) -> Tuple[float, float]:
         """Return the water temperatures at which the machine starts and stops heating.
 
-        The band lies around the buffer's set temperature: the flow temperature the emitter circuit
-        asks for plus the configured ``buffer_charge_offset_above_heating_curve_in_kelvin``. The
-        hysteresis band puts the switch-on point ``lower_temperature_offset`` below that set
-        temperature, and the switch-off point ``upper_temperature_offset`` above it. For example, a
-        35 °C flow, a 5 K charge offset and 5 K offsets switch on below 35 °C and off above 45 °C.
-        A floor-heating curve asks for barely more than the room setpoint in mild
+        The hysteresis band puts the switch-on point ``lower_temperature_offset`` below the flow
+        temperature the emitter circuit asks for, and the switch-off point ``upper_temperature_offset``
+        above it. A floor-heating curve asks for barely more than the room setpoint in mild
         weather (about 23 °C at 21 °C), which put the switch-on point below the room temperature:
         the buffer, sitting at room temperature, never reached it, and the machine stayed off
         from spring to autumn while the room cooled to 18 °C (hisim-q1rm). The switch-on point is
@@ -1216,7 +1170,7 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         storage modifier included, since the modifier raises both points alike. Wherever the
         flow temperature is at or above the room setpoint -- which the heat distribution
         controller's heating curve guarantees, its lowest flow being the room setpoint -- the
-        switch-off point is exactly ``flow + charge offset + upper_temperature_offset + modifier``.
+        switch-off point is exactly ``flow + upper_temperature_offset + modifier``, as it always was.
 
         Args:
             set_heating_flow_temperature_in_celsius: The flow temperature the circuit asks for.
@@ -1227,15 +1181,12 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         Returns:
             The switch-on and the switch-off temperature in °C.
         """
-        buffer_set_temperature_in_celsius = (
-            set_heating_flow_temperature_in_celsius + self.buffer_charge_offset_above_heating_curve_in_kelvin
-        )
         switch_on_without_modifier_in_celsius = max(
-            buffer_set_temperature_in_celsius - lower_temperature_offset_for_state_conditions_in_celsius,
+            set_heating_flow_temperature_in_celsius - lower_temperature_offset_for_state_conditions_in_celsius,
             self.set_heating_temperature_for_building_in_celsius,
         )
         switch_off_without_modifier_in_celsius = (
-            max(buffer_set_temperature_in_celsius, switch_on_without_modifier_in_celsius)
+            max(set_heating_flow_temperature_in_celsius, switch_on_without_modifier_in_celsius)
             + upper_temperature_offset_for_state_conditions_in_celsius
         )
         return (

@@ -211,24 +211,15 @@ class ControllerStep:
 
     @staticmethod
     def outputs(
-        *,
-        state: str = "heating",
-        force_convergence: bool = False,
-        wired: bool = True,
-        buffer_charge_offset_in_kelvin: float = 0.0,
-        **values: float,
+        *, state: str = "heating", force_convergence: bool = False, wired: bool = True, **values: float
     ) -> Dict[str, float]:
-        """Every output of one pass, the controller starting in ``state``; ``wired=False`` leaves the buffer out.
-
-        ``buffer_charge_offset_in_kelvin`` sets the configuration's charge offset above the heating curve.
-        """
+        """Every output of one pass, the controller starting in ``state``; ``wired=False`` leaves the buffer out."""
         config = MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig.preset_standard("SH").resolve(
             SizingContext(
                 set_heating_temperature_in_celsius=21.0,
                 heat_distribution_system_type=HeatDistributionSystemType.FLOORHEATING,
             )
         )
-        config.buffer_charge_offset_above_heating_curve_in_kelvin = buffer_charge_offset_in_kelvin
         controller = MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             config=config, my_simulation_parameters=SimulationParameters.one_day_only(2021, 900)
         )
@@ -285,65 +276,14 @@ def test_the_target_follows_the_configured_upper_offset() -> None:
     target = MoreAdvancedHeatPumpHPLibControllerSpaceHeating.space_heating_target_temperature_in_celsius
     assert target(
         supply_temperature_set_in_celsius=35.0,
-        buffer_charge_offset_above_heating_curve_in_kelvin=0.0,
         storage_temperature_modifier_in_kelvin=0.0,
         upper_temperature_offset_in_kelvin=3.0,
     ) == 36.5
     assert target(
         supply_temperature_set_in_celsius=35.0,
-        buffer_charge_offset_above_heating_curve_in_kelvin=0.0,
         storage_temperature_modifier_in_kelvin=0.0,
         upper_temperature_offset_in_kelvin=0.0,
     ) == 35.0
-
-
-def test_the_target_adds_the_buffer_charge_offset_to_the_raise_and_the_band() -> None:
-    """35 °C supply, 5 K charge offset, 2 K raise and 5 K upper offset: 35 + 5 + 2 + 2.5 = 44.5 °C."""
-    target = MoreAdvancedHeatPumpHPLibControllerSpaceHeating.space_heating_target_temperature_in_celsius
-    assert target(
-        supply_temperature_set_in_celsius=35.0,
-        buffer_charge_offset_above_heating_curve_in_kelvin=5.0,
-        storage_temperature_modifier_in_kelvin=2.0,
-        upper_temperature_offset_in_kelvin=5.0,
-    ) == 44.5
-
-
-def test_the_controller_aims_the_buffer_at_the_curve_plus_its_charge_offset() -> None:
-    """A 5 K charge offset makes the 35 °C curve's target 42.5 °C, and the ratio the raising rule's for that target.
-
-    The buffer starts at 34 °C, below the 35 °C switch-on point of the band around 40 °C, so the controller heats.
-    """
-    outputs = ControllerStep.outputs(buffer_charge_offset_in_kelvin=5.0, WaterTemperatureAtEndOfStepFromWaterStorageInCelsius=46.0)
-    assert outputs[MoreAdvancedHeatPumpHPLibControllerSpaceHeating.State_SH] == 1
-    assert outputs[MoreAdvancedHeatPumpHPLibControllerSpaceHeating.TargetTemperatureShInCelsius] == 42.5
-    expected = StartOfStepPartLoadRule.raising_ratio(
-        actual_ratio=1.0,
-        end_temperature_in_celsius=46.0,
-        end_temperature_without_circuit_in_celsius=30.0,
-        target_temperature_in_celsius=42.5,
-    )
-    assert 0.0 < expected < 1.0
-    assert outputs[MoreAdvancedHeatPumpHPLibControllerSpaceHeating.RequestedPartLoadRatioSh] == pytest.approx(expected)
-
-
-def test_a_controller_off_starts_heating_below_the_band_around_the_curve_plus_its_offset() -> None:
-    """At a 35 °C curve and a 5 K offset an idle controller starts below 35 °C: 34 °C starts it, 36 °C does not.
-
-    Without the offset the band lies around 35 °C and 34 °C would leave it off (switch-on below 30 °C).
-    """
-    state_sh = MoreAdvancedHeatPumpHPLibControllerSpaceHeating.State_SH
-    assert ControllerStep.outputs(state="off", buffer_charge_offset_in_kelvin=5.0, WaterTemperatureInput=34.0)[state_sh] == 1
-    assert ControllerStep.outputs(state="off", buffer_charge_offset_in_kelvin=5.0, WaterTemperatureInput=36.0)[state_sh] == 0
-    assert ControllerStep.outputs(state="off", WaterTemperatureInput=34.0)[state_sh] == 0
-
-
-@pytest.mark.parametrize("offset_in_kelvin", [-1.0, float("nan"), float("inf")])
-def test_a_negative_or_non_finite_buffer_charge_offset_is_refused(offset_in_kelvin: float) -> None:
-    """A negative offset would charge the buffer below the curve; NaN and infinity are no offset at all."""
-    with pytest.raises(ValueError, match="buffer_charge_offset_above_heating_curve_in_kelvin"):
-        MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig(
-            component_id=ComponentID(name="SH"), buffer_charge_offset_above_heating_curve_in_kelvin=offset_in_kelvin
-        )
 
 
 def test_a_buffer_at_its_target_that_its_draw_would_empty_is_charged() -> None:

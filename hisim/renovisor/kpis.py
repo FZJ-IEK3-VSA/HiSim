@@ -357,9 +357,6 @@ class HeatingAdequacySources:
         "the house has no water circuit (direct electric heating), so its emitters need no supply temperature"
     )
 
-    #: Why flag (a) is absent when the run left no realized record to read it from.
-    NO_RECORD_REASON: ClassVar[str] = "the run wrote no readable realized.energy_system.yaml"
-
     #: Why the reachable supply and the flag are absent for a generator HiSim gives no maximal supply.
     NO_MAXIMAL_SUPPLY_REASON: ClassVar[str] = "the {generator} states no maximal supply temperature"
 
@@ -621,9 +618,10 @@ class KpiBuilder:
         country: The country the dwelling is in, which the economic parameters named and whose
             emission factors the engine therefore used. It appears in the field's ``source``.
         design_day_supply: Flag (a) of the run, read from its realized record; ``None`` when the house
-            has no water circuit.
-        realized_record_read: Whether the run's realized record could be read, which decides the
-            reason flag (a) is absent for.
+            has no water circuit or the record was not read.
+        unread_record_reason: Why the run's realized record was not read
+            (:class:`~hisim.renovisor.result.RecordReading`), which is then the reason flag (a) is absent for;
+            ``None`` when it was read.
     """
 
     #: The prefix every missing KPI field carries in ``result.json["missing"]``.
@@ -655,11 +653,11 @@ class KpiBuilder:
         lifecycle_co2: Optional["LifecycleCo2"],
         country: str,
         design_day_supply: Optional[DesignDaySupply] = None,
-        realized_record_read: bool = False,
+        unread_record_reason: Optional[str] = None,
     ) -> None:
         """Store the inputs; nothing is read until :meth:`build`."""
         self._design_day_supply = design_day_supply
-        self._realized_record_read = realized_record_read
+        self._unread_record_reason = unread_record_reason
         self._document = document
         self._period = period
         self._layers = layers
@@ -997,8 +995,8 @@ class KpiBuilder:
         Flag (a) compares the supply the emitters need on the design day with the hottest supply the generator
         delivers there (:class:`~hisim.renovisor.emitters.DesignDaySupply`); the run has gone ahead either way
         (owner decision D6). Its three leaves are absent, with the reason, for a house without a water circuit or
-        a run without a readable realized record, and the reach and the flag for a generator with no stated
-        maximal supply.
+        a run whose realized record was not read (the reason says why), and the reach and the flag for a generator
+        with no stated maximal supply.
 
         Returns:
             The leaves that could be filled, or ``None`` when none could.
@@ -1014,8 +1012,8 @@ class KpiBuilder:
         if supply is None:
             reason = (
                 HeatingAdequacySources.NO_WATER_CIRCUIT_REASON
-                if self._realized_record_read
-                else HeatingAdequacySources.NO_RECORD_REASON
+                if self._unread_record_reason is None
+                else self._unread_record_reason
             )
             for leaf in flag_leaves:
                 self._missing.append(MissingField(field=f"{self.MISSING_PREFIX}.{field.value}.{leaf}", reason=reason))
@@ -1174,8 +1172,10 @@ class KpiSchema:
 
     #: When the leaves of ``generator_reach`` are absent.
     GENERATOR_REACH_WHEN: ClassVar[str] = (
-        "flag (a) is absent for a house without a water circuit, its reach and flag for a generator with no stated "
-        "maximal supply (district heating); the backup rod's leaves for a generator that is not a heat pump"
+        "flag (a), the supply below the curve and the emitter shortfall are absent for a house without a water "
+        "circuit (direct electric heating); flag (a) also when the run's realized record does not load, with the "
+        "loader's error as the reason; the reach and the flag for a generator with no stated maximal supply "
+        "(district heating); the backup rod's leaves for a generator that is not a heat pump"
     )
 
     #: The energy label's one condition: the field exists and its value is always null.

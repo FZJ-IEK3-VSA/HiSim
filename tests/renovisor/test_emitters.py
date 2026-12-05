@@ -21,6 +21,7 @@ import pytest
 
 from hisim.components.heat_distribution_system import HeatDistributionSystemType
 from hisim.components.heating_curve import EmitterDesign
+from hisim.energy_system.executor import build_energy_system, write_records
 from hisim.energy_system.path_resolver import PathResolver
 from hisim.energy_system.record import ConfigBlockWriter
 from hisim.renovisor.capabilities import ProbeSet
@@ -36,10 +37,13 @@ from hisim.renovisor.emitters import (
     RealizedDesignDay,
 )
 from hisim.renovisor.apply import apply
+from hisim.renovisor.kpis import HeatingAdequacySources, KpiField
 from hisim.renovisor.request import Request
+from hisim.renovisor.result import ResultBuilder
 from hisim.renovisor.translate import BaseFiles, Targets, TranslatedSystem, Translator
 from hisim.renovisor.vocabulary import ReportStatus
 from hisim.renovisor.whitelist import Whitelist
+from hisim.simulationparameters import SimulationParameters
 
 BASE_FILES = Path(__file__).resolve().parents[2] / "energy_systems"
 
@@ -486,3 +490,36 @@ class TestTheTranslatorRatesTheEmitters:
         system = translate(mockup([HEAT_PUMP_MEASURE], country="NL"))
 
         assert realized(system)[HEAT_PUMP].heating_reference_temperature_in_celsius == -10.0
+
+
+@pytest.mark.base
+class TestTheResultReadsFlagAFromTheWrittenRecord:
+    """Flag (a) in ``result.json``, read from the realized record the build writes to disk and loads again."""
+
+    def test_a_package_keeping_a_solar_collector_gets_the_flag_and_the_design_day_supply(self, tmp_path: Path) -> None:
+        """The solar twins' record once failed to load (its controller's empty config block), which dropped flag (a).
+
+        The heat pump and external insulation keep the base case's radiators and the house's solar collector; the
+        twin is built for one day without a simulation, its records are written, and the result builder reads them.
+        The occupancy reads its predefined profile, as the build alone needs no new load profile.
+        """
+        document = mockup([HEAT_PUMP_MEASURE, insulation()])
+        document["house"]["solar_thermal_system"] = {"supplies": "dhw_only"}
+        whitelist = Whitelist.load()
+        request = Request.parse(document)
+        applied = apply(request, request.measures, whitelist)
+        system = Translator(BASE_FILES, whitelist).translate(request, applied)
+        energy_system = tmp_path / system.file_name
+        energy_system.write_text(system.yaml_text.replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
+        parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
+        parameters.result_directory = str(tmp_path / "results")
+        write_records(build_energy_system(energy_system, parameters), str(tmp_path))
+
+        result = ResultBuilder(request, applied, system, tmp_path, parameters).build({})
+
+        reach = result["kpis"][KpiField.GENERATOR_REACH.value]
+        supply = RealizedDesignDay.supply_temperature_in_celsius(dataclasses.asdict(realized(system)["HeatingCurveController"]))
+        assert "solar_thermal" in system.base_file_name
+        assert reach[HeatingAdequacySources.REQUIRED_SUPPLY]["value"] == pytest.approx(supply)
+        assert reach[HeatingAdequacySources.CANNOT_REACH]["value"] is False
+        assert not [entry for entry in result["missing"] if entry["field"].endswith(HeatingAdequacySources.CANNOT_REACH)]

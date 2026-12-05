@@ -2078,6 +2078,7 @@ class InventoryRules:
             ),
         ),
         "installation_year": (False, ("from_space_heating_combi",)),
+        "condition": (False, ("from_space_heating_combi",)),
     }
 
     @classmethod

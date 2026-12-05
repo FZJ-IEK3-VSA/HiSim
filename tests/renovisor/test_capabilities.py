@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Optional
 
 import copy
 import json
+import re
 import pytest
 
 from hisim.renovisor.apply import MeasureRegistry
@@ -36,6 +37,7 @@ from hisim.renovisor.capabilities import (
     ProbeResult,
     ProbeRunner,
     ProbeSet,
+    Refusals,
     ResultsSection,
     SchemaLeaves,
     unlisted_lines,
@@ -53,6 +55,8 @@ from hisim.renovisor.request import (
     InventorySchema,
     Material,
     MaterialTable,
+    Request,
+    RequestError,
     SchemaProblems,
     SemanticChecks,
     ValueType,
@@ -1380,7 +1384,6 @@ class TestTheVersionSixDocument:
             ),
             ("home_inventory.already_performed_measures.heating_system", "none"): "inventory.state.unsupported",
             ("home_inventory.already_performed_measures.hot_water_system", "none"): "inventory.state.unsupported",
-            ("home_inventory.building_config.general.tabula_building_type", "MFH"): "tabula.unresolvable",
         }
         for (path, value), code in expected.items():
             [listed] = [item for item in fields[path]["values"] if item["value"] == value]
@@ -1404,3 +1407,71 @@ class TestTheVersionSixDocument:
         values = [{"value": "AB"}, {"value": "MFH"}, {"value": "SFH"}, {"value": "XX"}]
 
         assert [item["value"] for item in Aggregation.in_plan_order(values, ["SFH", "TH", "MFH", "AB"])] == ["SFH", "MFH", "AB", "XX"]
+
+
+def _validated(probe: Probe) -> ProbeResult:
+    """Return a probe's result from the request validation alone: refused with its problems, or accepted with no lines."""
+    try:
+        Request.parse(probe.document(ProbeSet.anchor()))
+    except RequestError as error:
+        return ProbeResult.of_problems(probe, error.problems)
+    return ProbeResult(probe=probe)
+
+
+def _bare_field_probe(path: str, value: Any) -> ProbeResult:
+    """Return the validated probe of one inventory value on the anchor, without the value's prelude."""
+    return _validated(ProbeSet._field_probe(Probe(name="no prelude", kind=ProbeKind.FIELD), path, value))  # pylint: disable=protected-access
+
+
+class TestAnUnsupportedValueIsRefusedInEveryRequest:
+    """``unsupported`` is a value the validation refuses whatever else a request states (owner decision 2026-12-05)."""
+
+    #: The two values refused beside the anchor only, each with the change beside which it is accepted.
+    CONDITIONAL: Dict[str, Any] = {
+        "MFH on a Dutch house": (
+            "home_inventory.building_config.general.tabula_building_type", "MFH", "home_inventory.location.country_code", "NL",
+        ),
+        "no emitters beside direct electric heating": (
+            "home_inventory.already_performed_measures.heat_distribution_system", InventorySchema.NOT_PERFORMED,
+            "home_inventory.already_performed_measures.heating_system.type_of_system", "electric_heating",
+        ),
+    }
+
+    @pytest.mark.base
+    @pytest.mark.parametrize("case", sorted(CONDITIONAL))
+    def test_a_value_refused_beside_the_anchor_only_stops_the_build(self, case: str) -> None:
+        """Probed without its prelude, the value is refused on the anchor and accepted beside the other change: no unsupported value."""
+        path, value, other, other_value = self.CONDITIONAL[case]
+        refused = _bare_field_probe(path, value)
+        context = _validated(ProbeSet._field_probe(ProbeSet.prelude(other, other_value), other, other_value))  # pylint: disable=protected-access
+
+        assert Refusals.own(refused) is not None and not context.refused
+        with pytest.raises(ValueError, match=f"accepted beside {re.escape(context.probe.name)}"):
+            Refusals.assert_unconditional([refused, context])
+
+    @pytest.mark.base
+    @pytest.mark.parametrize("case", sorted(CONDITIONAL))
+    def test_its_probe_states_the_change_it_is_accepted_beside(self, case: str) -> None:
+        """The value's field probe carries its prelude, so the validation accepts it and the document lists its translated status."""
+        path, value, _, _ = self.CONDITIONAL[case]
+        [probe] = [probe for probe in ProbeSet.build() if probe.kind is ProbeKind.FIELD and probe.subject == path and probe.value == value]
+
+        assert not _validated(probe).refused
+
+    @pytest.mark.base
+    def test_a_value_refused_beside_every_other_change_passes(self) -> None:
+        """``ES`` stays refused beside another typology, so it remains ``unsupported``."""
+        refused = _bare_field_probe("home_inventory.location.country_code", "ES")
+        context = _validated(ProbeSet._field_probe(Probe(name="p", kind=ProbeKind.FIELD), "home_inventory.building_config.general.tabula_building_type", "TH"))  # pylint: disable=protected-access
+
+        Refusals.assert_unconditional([refused, context])
+
+    @pytest.mark.renovisor_probes
+    @pytest.mark.parametrize("case", sorted(CONDITIONAL))
+    def test_the_document_lists_it_as_an_accepted_value(self, document: CapabilityDocument, case: str) -> None:
+        """MFH and a house without emitters carry the status their probe was translated with, never ``unsupported``."""
+        path, value, _, _ = self.CONDITIONAL[case]
+        fields = {entry["path"]: entry for entry in document.body["fields"]}
+        [listed] = [item for item in fields[path]["values"] if item["value"] == value]
+
+        assert listed["status"] != "unsupported" and "problem_code" not in listed

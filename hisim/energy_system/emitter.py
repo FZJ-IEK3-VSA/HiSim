@@ -158,7 +158,8 @@ class EnergySystemEmitter:
     other: keys appear in the order the format declares them, lists are written as block
     sequences with one item per line, and nothing is sorted alphabetically. Optional blocks
     that are empty are dropped rather than written as ``{}``, which keeps a file that says
-    little short.
+    little short; the one exception is a ``config`` block that alone configures its entry
+    (:meth:`entry`).
 
     Comments are not preserved; this is the plain-value writer used for round-tripping and
     for machine-authored files. A generated run record, which annotates each value with
@@ -316,6 +317,11 @@ class EnergySystemEmitter:
         sizing facts come from — is the order in which the entry answers the questions a
         reader asks about a component, which is why the format fixes it.
 
+        An empty ``config`` block is dropped, except where it is the whole statement of the
+        configuration (:meth:`ComponentEntry.config_is_origin`): the realized record of a class
+        whose configuration has no field but its identity writes ``config: {}``, and without it
+        the entry would say nothing about how it is configured (``EF-12``).
+
         Returns:
             The entry's mapping, without the blocks it does not use.
         """
@@ -324,7 +330,7 @@ class EnergySystemEmitter:
             document["preset"] = entry.preset
         if entry.constructor is not None:
             document["constructor"] = {entry.constructor.name: dict(entry.constructor.arguments)}
-        if entry.config:
+        if entry.config or entry.config_is_origin():
             document["config"] = dict(entry.config)
         if entry.inputs or entry.placeholders:
             inputs: List[Any] = [cls._input_item(item) for item in entry.inputs]

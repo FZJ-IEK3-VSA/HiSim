@@ -209,6 +209,18 @@ class TestConfigurationOrigin:
         assert faults[0].message.startswith("EF-12 at components.weather: 'weather' says nothing about how it is configured.")
         assert not check(ConfigurationStated, Texts.SKELETON)
 
+    def test_an_empty_config_block_is_an_origin_and_an_empty_key_is_not(self) -> None:
+        """Catches the record of a field-less configuration being refused, and ``config:`` alone being accepted.
+
+        A realized record writes ``config: {}`` for a class whose configuration has no field but its identity (the
+        solar thermal controller); ``config:`` with nothing under it is the same as leaving the key out.
+        """
+        written = Texts.SKELETON.replace("    preset: aachen\n", "    config: {}\n")
+        empty_key = Texts.SKELETON.replace("    preset: aachen\n", "    config:\n")
+
+        assert not check(ConfigurationStated, written)
+        assert [fault.component for fault in check(ConfigurationStated, empty_key)] == ["weather"]
+
 
 class TestReferences:
     """``EF-20``, ``EF-40`` and ``EF-41``: every reference resolves, and a sizing line names its own fact."""

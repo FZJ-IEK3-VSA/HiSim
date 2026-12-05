@@ -61,8 +61,8 @@ from hisim.renovisor.whitelist import TranslatorError, Whitelist
 #: `solar_thermal_system.supplies` honestly: every twin makes the hot water on its generator and
 #: feeds the collector into the hot-water storage alone, so no value of either option selects
 #: anything and both measures move from `supported` to `approximated` (18 / 4 became 16 / 6).
-#: Contract 12da9bb (route E, 2026-12-04) renamed nine measures, replaced outside_shading by
-#: window_shading and added eighteen more, every one of them on the list (10 became 28). Two
+#: Contract 12da9bb (route E, 2026-12-04) renamed seven measures, outside_shading to window_shading
+#: among them, and added eighteen more, every one of them on the list (10 became 28). Two
 #: measures gained an `everyone` option HiSim does not read -- cavity_wall_insulation its
 #: `fill_extent_in_percent`, temperature_setpoints its `cooling_setpoint_in_celsius` -- so a request
 #: stating it gets an approximated measure, and both move from `supported` to `approximated`

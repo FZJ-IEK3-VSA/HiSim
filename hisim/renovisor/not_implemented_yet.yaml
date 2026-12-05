@@ -386,8 +386,8 @@
 # --- hot_water_system (its option `supply` became `type_of_system` with contract 12da9bb)
 
 # The types the house block's supply states (MeasureRegistry.HOT_WATER_SUPPLY_BY_TYPE) narrow as the
-# supply values did: a heat pump water heater stands in for the space-heating heat pump on a heat-pump
-# house (approximated), and is listed on any other.
+# supply values did: a heat pump water heater stands in for the space-heating heat pump on an
+# air-source heat-pump house (approximated), and is listed on any other.
 - measure: hot_water_system.type_of_system=electric_storage_water_heater
   note: No immersion-heater component.
   tracked: hisim-renovisor-translator-epc.21

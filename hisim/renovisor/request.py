@@ -191,7 +191,9 @@ class OptionSpec:
 
     Args:
         name: The option's name in the request, e.g. ``thickness_in_mm``.
-        access_level: Whether the request must carry it.
+        access_level: Who the frontend shows it to. It no longer says whether a request must carry
+            the option (:meth:`CatalogueTable.required` does), but an ``everyone`` option still
+            decides whether its measure is reported ``used`` (:class:`AccessLevel`).
         value_type: What kind of value it carries.
         values: The accepted values for an enum or a closed integer option; ``None`` for a free
             number or integer, and for a boolean.

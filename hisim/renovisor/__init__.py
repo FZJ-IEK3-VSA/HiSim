@@ -64,8 +64,8 @@ the translator's own build rather than a user's request.
 #: with the amendment of 2026-12-08, before 2.2.0 shipped, new emitters are rated and T_dd is derived
 #: for the room's set temperature.
 #: ``3.0.0`` the measure catalogue of contract ``12da9bb`` (route E, bead hisim-route-e-catalogue-90f4):
-#: nine measures renamed with no alias, so a request naming an old id is refused, eighteen measures
-#: added, and the envelope cost subjects named by the new ids (``windows``, ``external_doors``).
+#: seven measures renamed with no alias (32 ids became 50: seven gone, 25 new), so a request naming
+#: an old id is refused, eighteen measures added, and the envelope cost subjects named by the new ids (``windows``, ``external_doors``).
 #: The backend reads no version and requires no artifact (owner decision of 2026-09-20); the step
 #: is a changelog marker, nothing keys off it.
 TRANSLATOR_VERSION: str = "3.0.0"

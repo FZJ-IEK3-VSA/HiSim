@@ -1224,8 +1224,9 @@ class Inventory:
         ),
         RuleRecord(
             rule_id="house.comfort_bands", nature=RuleNature.BUILDING, when="build", enforcement="E",
-            checks="comfort bands: heating set < cooling set, finite, positive hysteresis",
-            lives="hisim/components/air_conditioner.py:AirConditionerController.__init__", note="the band's values by use",
+            checks="comfort bands: heating set < cooling set (the building ends the energy manager's raise 0.01 K below cooling), finite, positive hysteresis",
+            lives="hisim/components/air_conditioner.py:AirConditionerController.__init__, building/building.py:Building.require_heating_below_cooling",
+            note="the band's values by use",
         ),
         RuleRecord(
             rule_id="house.cooling_through_emitter_needs_floor_heating", nature=RuleNature.BUILDING, when="build / step", enforcement="E",

@@ -827,11 +827,15 @@ class ProbeSet:
             raise ValueError(f"materials.yaml names no row with a conductivity for {measure_id}")
         return first
 
-    #: The probe set of this process under :attr:`_BUILT_KEY`, built on the first :meth:`build`.
-    _BUILT: ClassVar[Dict[str, Tuple[Probe, ...]]] = {}
+    #: The probe set of this process under :attr:`_BUILT_KEY`, built on the first :meth:`build`, and
+    #: its field plan under :attr:`_PLAN_KEY`, read on the first :meth:`field_plan`.
+    _BUILT: ClassVar[Dict[str, Any]] = {}
 
-    #: The one key of :attr:`_BUILT`.
+    #: The key of the probe set in :attr:`_BUILT`.
     _BUILT_KEY: ClassVar[str] = "probes"
+
+    #: The key of the field plan in :attr:`_BUILT`.
+    _PLAN_KEY: ClassVar[str] = "plan"
 
     @classmethod
     def build(cls) -> Tuple[Probe, ...]:
@@ -852,7 +856,7 @@ class ProbeSet:
 
     @classmethod
     def forget(cls) -> None:
-        """Clear the remembered probe set, so the next :meth:`build` builds it again."""
+        """Clear the remembered probe set and field plan, so the next :meth:`build` and :meth:`field_plan` build them again."""
         cls._BUILT.clear()
 
     @classmethod
@@ -948,13 +952,18 @@ class ProbeSet:
     def field_plan(cls) -> Dict[str, Tuple[Tuple[Any, ...], FieldShape]]:
         """Return every varied request leaf with its values and its shape, in the order :meth:`SchemaLeaves.settable` walks.
 
+        The plan is read from the same tables as the probe set and takes about three seconds, so it
+        is read once per process, like :meth:`build`, and shared read-only; :meth:`forget` clears it.
+
         Raises:
             KeyError: From :meth:`points`, naming a leaf whose values nobody chose.
         """
-        plan: Dict[str, Tuple[Tuple[Any, ...], FieldShape]] = {}
-        for generic, leaf in SchemaLeaves.settable():
-            plan[cls.concrete(generic)] = cls.points(generic, leaf)
-        return plan
+        if cls._PLAN_KEY not in cls._BUILT:
+            plan: Dict[str, Tuple[Tuple[Any, ...], FieldShape]] = {}
+            for generic, leaf in SchemaLeaves.settable():
+                plan[cls.concrete(generic)] = cls.points(generic, leaf)
+            cls._BUILT[cls._PLAN_KEY] = read_only(plan)
+        return cls._BUILT[cls._PLAN_KEY]
 
     @classmethod
     def concrete(cls, path: str) -> str:

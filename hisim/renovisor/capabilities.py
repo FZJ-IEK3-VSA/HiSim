@@ -521,6 +521,8 @@ class ProbeSet:
 
     #: What a field probe has to change first so that the field is legal at all, by path relative
     #: to ``home_inventory``: a rated SCOP is only accepted on a heat pump (``heating.scop.not_a_heat_pump``).
+    #: Each field is also probed beside every other value of each enumerated leaf its prelude sets
+    #: (:meth:`prelude_pairs`), so the document announces where the field is refused.
     FIELD_PRELUDE: ClassVar[Dict[str, Dict[str, Any]]] = {
         "already_performed_measures.heating_system.scop_en14825_w35": {
             "already_performed_measures.heating_system.type_of_system": "air_source_heat_pump",
@@ -771,11 +773,12 @@ class ProbeSet:
              {"id": "external_insulation"},
              {"id": "heat_distribution_system", "options": {"type_of_system": "conventional_radiator"}}],
         ),
-        # A rated SCOP describes a heat pump: on a house heated by a boiler it is refused
-        # (heating.scop.not_a_heat_pump), which the SCOP field announces as an unsupported condition.
-        "pair:scop_on_a_boiler": (
-            {"already_performed_measures.heating_system.type_of_system": "conventional_gas_heating",
-             "already_performed_measures.heating_system.scop_en14825_w35": 4.0},
+        # A unit rated for 55 °C water cannot outperform its own 35 °C rating (heating.scop.w55_above_w35),
+        # which the W55 field announces as its bound beside the W35 rating (Conditions.BOUNDED_BY).
+        "pair:scop_w55_above_w35": (
+            {"already_performed_measures.heating_system.type_of_system": "air_source_heat_pump",
+             "already_performed_measures.heating_system.scop_en14825_w35": 3.5,
+             "already_performed_measures.heating_system.scop_en14825_w55": 4.0},
             None,
         ),
         # A cost block on a measure HiSim prices from its own cost database, which is read on an
@@ -903,7 +906,7 @@ class ProbeSet:
             )
         probes.extend(cls._measure_probes())
         probes.extend(cls._field_probes())
-        for name, (inventory, measures) in cls.PAIRS.items():
+        for name, (inventory, measures) in {**cls.PAIRS, **cls.prelude_pairs()}.items():
             probes.append(
                 Probe(
                     name=name,
@@ -915,6 +918,42 @@ class ProbeSet:
                 )
             )
         return tuple(probes)
+
+    @classmethod
+    def prelude_pairs(cls) -> Dict[str, Tuple[Dict[str, Any], None]]:
+        """Return the pairs that state a field of :attr:`FIELD_PRELUDE` beside each other value of its prelude's leaves.
+
+        A field that needs a prelude is refused, or reported differently, without it, so it is
+        probed at its first point beside every value of each enumerated leaf the prelude sets
+        other than the prelude's own, that value's own prelude first. Example: a rated
+        ``scop_en14825_w35`` beside each of the fifteen generators that are no heat pump is refused
+        with ``heating.scop.not_a_heat_pump``, which the field announces as one ``unsupported``
+        condition per generator (:meth:`Conditions._refused_pair`); beside the other two heat pumps
+        it is translated, and announced only where its line differs.
+
+        Returns:
+            ``name -> (inventory changes, None)``, as :attr:`PAIRS` holds them, named
+            ``pair:<field>=<point>,<leaf's last key>=<value>``.
+        """
+        plan = cls.field_plan()
+        pairs: Dict[str, Tuple[Dict[str, Any], None]] = {}
+        for own, prelude in cls.FIELD_PRELUDE.items():
+            point = plan[f"{cls.INVENTORY_PREFIX}{own}"][0][0]
+            for leaf, chosen in prelude.items():
+                values, shape = plan[f"{cls.INVENTORY_PREFIX}{leaf}"]
+                if shape is not FieldShape.ENUMERATED:
+                    continue
+                for value in values:
+                    if value == chosen:
+                        continue
+                    inventory = {
+                        **{key: item for key, item in prelude.items() if key != leaf},
+                        **cls.prelude(f"{cls.INVENTORY_PREFIX}{leaf}", value).inventory,
+                        leaf: value,
+                        own: point,
+                    }
+                    pairs[f"pair:{own}={cls.label(point)},{leaf.rsplit('.', 1)[-1]}={cls.label(value)}"] = (inventory, None)
+        return pairs
 
     @classmethod
     def _measure_probes(cls) -> List[Probe]:
@@ -1730,6 +1769,16 @@ class Conditions:
     #: The prefix of a term that names an option of a package entry.
     MEASURE_PREFIX: ClassVar[str] = "package.measures[id="
 
+    #: The numeric fields the validation bounds by another leaf's value, as ``field -> (bound keyword,
+    #: other leaf)``: a W55 rating is at most the W35 rating (``heating.scop.w55_above_w35``). A
+    #: refused pair stating both announces the field's bound at the other leaf's value, not the field
+    #: ``unsupported`` (:meth:`_refused_pair`).
+    BOUNDED_BY: ClassVar[Dict[str, Tuple[str, str]]] = {
+        "home_inventory.already_performed_measures.heating_system.scop_en14825_w55": (
+            "maximum", "home_inventory.already_performed_measures.heating_system.scop_en14825_w35",
+        ),
+    }
+
     @classmethod
     def term_pattern(cls) -> "re.Pattern[str]":
         """Return the pattern a term's ``path`` is held to by :meth:`terms`: HiSim's :attr:`CapabilitySchema.TERM_PATTERN`.
@@ -1897,8 +1946,11 @@ class Conditions:
         (outside the package entry, for an option), with the refusal's ``problem_code`` and sentence.
         A problem spells a package entry by position, ``package.measures[0].options.<name>``, which
         is read as the entry's id (:meth:`by_id`). An entry that is already ``unsupported`` takes no
-        condition, as :meth:`add` writes none equal to the unconditional status. Example: a rated
-        SCOP on a house heated by a gas boiler is ``heating.scop.not_a_heat_pump`` on the SCOP field.
+        condition, as :meth:`add` writes none equal to the unconditional status. A field of
+        :attr:`BOUNDED_BY` beside its bounding leaf takes the bound at that leaf's value instead, with
+        its own status: what the validation accepts there. Example: a rated SCOP on a house heated
+        by a gas boiler is ``heating.scop.not_a_heat_pump`` on the SCOP field, and a W55 rating
+        beside a W35 rating of 3.5 is at most 3.5 (``heating.scop.w55_above_w35``).
 
         Raises:
             ValueError: When no problem of the pair lands on one of its changes with an entry, since
@@ -1917,12 +1969,11 @@ class Conditions:
             if target["status"] == Refusals.UNSUPPORTED:
                 continue
             own = leaf.split("]")[0] if leaf.startswith(cls.MEASURE_PREFIX) else leaf
-            condition = {
-                "when": cls.terms(changes, own, probe.name),
-                "status": Refusals.UNSUPPORTED,
-                "problem_code": code,
-                "note": message,
-            }
+            bounded = cls.BOUNDED_BY.get(leaf)
+            condition: Dict[str, Any] = {"when": cls.terms(changes, own, probe.name), "status": Refusals.UNSUPPORTED}
+            if bounded is not None and bounded[1] in changes:
+                condition.update({"status": target["status"], bounded[0]: changes[bounded[1]]})
+            condition.update({"problem_code": code, "note": message})
             existing = target.setdefault("conditions", [])
             if condition not in existing:
                 existing.append(condition)

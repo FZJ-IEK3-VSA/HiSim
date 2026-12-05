@@ -31,7 +31,9 @@ has no entry, the bound the schemas declare and steps 1 and 2 enforce (the appli
 income, the facade's cavity width). What the validation refuses in every request is listed `unsupported` with the
 `problem_code` its refusal carries and its sentence as note (0.6.0): a value (`ES`, a house's `micro_chp`,
 `warm_air_heating` and the `none` states HiSim has no model for, a planned `micro_chp`), and a combination as a
-`conditions` entry (a rated SCOP beside a boiler, `heating.scop.not_a_heat_pump`). A value refused only beside
+`conditions` entry (a rated SCOP beside each generator that is no heat pump, `heating.scop.not_a_heat_pump`);
+a field the validation bounds by another leaf carries the bound at the value a pair states (a W55 rating at most
+the W35 rating beside it, `heating.scop.w55_above_w35`). A value refused only beside
 another leaf's value -- `MFH` on an Irish house, a house without emitters unless direct electric heating needs none --
 is listed as accepted, and `problems.json` states the dependency; the build stops on such a refusal until the
 value's probe states what it is accepted beside (`capabilities.Refusals.assert_unconditional`). A refused value stays

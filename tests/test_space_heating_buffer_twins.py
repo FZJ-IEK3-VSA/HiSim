@@ -451,10 +451,10 @@ def test_a_modulating_boiler_lands_its_buffer_on_the_target_in_every_space_heati
 
     The controller sends the signal that ends the buffer at the aim, its set temperature plus half the 0.05 K target
     band, from the buffer's end temperatures and the signal the boiler reports it ran
-    (:meth:`GenericBoilerController.landing_signal_and_ratio`). The start-of-step proportional law it replaced has a
-    loop gain of about 2.2 per step on this twin at 900 s and 8.7 at 3600 s, so it alternated between full power and
-    its minimum and the buffer swung about 4.5 K from step to step (bead hisim-6ehm). Two consecutive steps that both
-    end at the target cannot swing.
+    (:meth:`hisim.part_load.StartOfStepPartLoadRule.raising_signal_and_ratio`). The start-of-step proportional law it
+    replaced has a loop gain of about 2.2 per step on this twin at 900 s and 8.7 at 3600 s, so it alternated between
+    full power and its minimum and the buffer swung about 4.5 K from step to step (bead hisim-6ehm). Two consecutive
+    steps that both end at the target cannot swing.
 
     Fails if a space-heating step whose signal lies strictly between 0 and full power ends the buffer more than
     0.05 K from the aim, or if fewer than ten pairs of consecutive such steps are in the day.

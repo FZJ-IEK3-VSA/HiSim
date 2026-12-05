@@ -1,10 +1,10 @@
-"""The exact part-load rules of a start-of-step store: a generator's raising ratio and a distribution's lowering ratio.
+"""The exact part-load rules of a start-of-step store: a generator's raising signal and ratio, a distribution's lowering ratio.
 
 :class:`hisim.part_load.StartOfStepPartLoadRule` reads the store's end temperature, its end temperature without the
-circuit and the ratio the circuit ran. The tests check every row of both tables, then iterate both rules together
-against a real start-of-step node (:meth:`SimpleHotWaterStorage.start_of_step_node_step`) with a generator and a
-distribution circuit, as the simulator's passes would: each pass reads only the values the store published in the
-pass before.
+circuit and the ratio the circuit ran (and, for a generator, the signal it ran at). The tests check every row of both
+tables, then iterate both rules together against a real start-of-step node
+(:meth:`SimpleHotWaterStorage.start_of_step_node_step`) with a generator and a distribution circuit, as the simulator's
+passes would: each pass reads only the values the store published in the pass before.
 """
 
 from typing import ClassVar, List, Tuple
@@ -65,35 +65,65 @@ class Store:
 
 
 @pytest.mark.parametrize(
-    ("actual_ratio", "end", "without", "expected"),
+    ("actual_signal", "actual_ratio", "end", "without", "target", "minimal_signal", "expected"),
     [
-        (1.0, 38.0, 32.0, 0.0),  # the store reaches the target without the circuit
-        (1.0, 40.0, 32.0, 0.0),  # exactly at the target without it: still 0
-        (0.4, 32.03, 26.0, 0.4),  # inside the band: kept
-        (0.0, 20.0, 20.0, 1.0),  # ran nothing
-        (0.5, 25.0, 26.0, 1.0),  # brought nothing (a rise of zero or less)
-        (1.0, 38.0, 26.0, (32.025 - 26.0) / 12.0),  # the line
-        (0.2, 27.0, 26.0, 1.0),  # the line clamped to 1
+        # A generator at full power (signal and minimal signal 1), with a 32 °C target: the ratio lands the store.
+        (1.0, 1.0, 38.0, 32.0, 32.0, 1.0, (0.0, 0.0)),  # the store reaches the target without the circuit
+        (1.0, 1.0, 40.0, 32.0, 32.0, 1.0, (0.0, 0.0)),  # exactly at the target without it: still nothing
+        (1.0, 0.4, 32.03, 26.0, 32.0, 1.0, (1.0, 0.4)),  # inside the band: kept
+        (1.0, 0.0, 30.0, 26.0, 32.0, 1.0, (1.0, 1.0)),  # ran nothing, although the store rose: the full-step probe
+        (1.0, 0.5, 25.0, 26.0, 32.0, 1.0, (1.0, 1.0)),  # brought nothing (a rise of zero or less): the probe
+        (1.0, 1.0, 38.0, 26.0, 32.0, 1.0, (1.0, (32.025 - 26.0) / 12.0)),  # the line, below full power: a fraction
+        (1.0, 0.2, 27.0, 26.0, 32.0, 1.0, (1.0, 1.0)),  # the line clamped to the whole step
+        # A modulating generator, with a 33.5 °C target: the signal lands the store, split at the minimal signal.
+        (0.5, 1.0, 36.0, 34.0, 33.5, 0.0, (0.0, 0.0)),  # the store ends above its target without it: nothing
+        (0.4, 0.8, 33.52, 30.0, 33.5, 0.1, (0.4, 0.8)),  # inside the band from 33.5 to 33.55 °C: kept
+        (0.0, 1.0, 32.0, 28.0, 33.5, 0.0, (1.0, 1.0)),  # ran at signal 0, although the store rose: the probe
+        (0.5, 1.0, 28.0, 28.0, 33.5, 0.0, (1.0, 1.0)),  # brought nothing: the probe
+        (0.5, 1.0, 32.0, 28.0, 33.5, 0.0, (0.690625, 1.0)),  # 0.5 (33.525 − 28) / (32 − 28) for the whole step
+        (0.5, 0.5, 32.0, 28.0, 33.5, 0.0, (0.3453125, 1.0)),  # the signal-step counts: 0.25 (33.525 − 28) / (32 − 28)
+        (1.0, 1.0, 30.0, 28.0, 33.5, 0.0, (1.0, 1.0)),  # more than full power can bring: full power, whole step
+        (0.1, 1.0, 34.0, 33.0, 33.5, 0.1, (0.1, 0.525)),  # below the minimal 0.1: 0.1 for 0.1 (33.525 − 33) / 1 / 0.1
     ],
 )
-def test_the_raising_ratio_follows_its_table(actual_ratio: float, end: float, without: float, expected: float) -> None:
-    """Every case of the generator's rule, with a 32 °C target."""
-    assert StartOfStepPartLoadRule.raising_ratio(
+def test_the_raising_signal_and_ratio_follow_their_table(
+    actual_signal: float,
+    actual_ratio: float,
+    end: float,
+    without: float,
+    target: float,
+    minimal_signal: float,
+    expected: Tuple[float, float],
+) -> None:
+    """Every case of the generator's rule and its split at the minimal signal, for a full-power and a modulating one.
+
+    The store's rise follows the signal-step, the signal times the ratio the generator ran, so the landing signal-step
+    is that product scaled by the rise still needed over the rise the generator gave. A full-power generator gets it
+    as its ratio at signal 1; a modulating one as its signal for the whole step, or below its minimal signal as the
+    minimal signal for a fraction of the step. Each probe row's other value would not decide the case, so the row
+    fails when the guard it names is deleted.
+    """
+    assert StartOfStepPartLoadRule.raising_signal_and_ratio(
+        actual_signal=actual_signal,
         actual_ratio=actual_ratio,
         end_temperature_in_celsius=end,
         end_temperature_without_circuit_in_celsius=without,
-        target_temperature_in_celsius=32.0,
+        target_temperature_in_celsius=target,
+        minimal_signal=minimal_signal,
     ) == pytest.approx(expected)
 
 
 def test_a_store_starting_above_its_target_is_charged_when_its_draw_would_take_it_below() -> None:
     """The rule reads no start temperature: a store at 33 °C that its draw would leave at 26 °C still gets charged."""
-    ratio = StartOfStepPartLoadRule.raising_ratio(
+    signal, ratio = StartOfStepPartLoadRule.raising_signal_and_ratio(
+        actual_signal=1.0,
         actual_ratio=1.0,
         end_temperature_in_celsius=38.0,
         end_temperature_without_circuit_in_celsius=26.0,
         target_temperature_in_celsius=32.0,
+        minimal_signal=1.0,
     )
+    assert signal == 1.0
     assert 0.0 < ratio < 1.0
 
 
@@ -120,18 +150,34 @@ def test_the_lowering_ratio_follows_its_table(actual_ratio: float, end: float, w
 
 
 @pytest.mark.parametrize(
-    ("rule", "name"),
-    [(StartOfStepPartLoadRule.raising_ratio, "target"), (StartOfStepPartLoadRule.lowering_ratio, "floor")],
+    "fraction_name",
+    ["actual_signal", "actual_ratio", "minimal_signal"],
 )
-def test_an_actual_ratio_outside_zero_to_one_is_refused(rule, name: str) -> None:
-    """An actual ratio outside [0, 1] is refused by both rules.
+def test_a_fraction_outside_zero_to_one_is_refused_by_the_raising_rule(fraction_name: str) -> None:
+    """An actual signal, an actual ratio or a minimal signal outside [0, 1] is refused by the generator's rule.
 
     A non-finite temperature is not checked here: the rules run on every pass, and a NaN or infinite value is caught
     once after the run by the check of the result columns (the setup rule AR-01, hisim/setup_rules/results.py).
     """
-    limit = {f"{name}_temperature_in_celsius": 20.0}
+    fractions = {"actual_signal": 1.0, "actual_ratio": 1.0, "minimal_signal": 1.0, fraction_name: 1.5}
     with pytest.raises(ValueError):
-        rule(actual_ratio=1.5, end_temperature_in_celsius=30.0, end_temperature_without_circuit_in_celsius=25.0, **limit)
+        StartOfStepPartLoadRule.raising_signal_and_ratio(
+            end_temperature_in_celsius=30.0,
+            end_temperature_without_circuit_in_celsius=25.0,
+            target_temperature_in_celsius=20.0,
+            **fractions,
+        )
+
+
+def test_an_actual_ratio_outside_zero_to_one_is_refused_by_the_lowering_rule() -> None:
+    """An actual ratio outside [0, 1] is refused by the distribution's rule."""
+    with pytest.raises(ValueError):
+        StartOfStepPartLoadRule.lowering_ratio(
+            actual_ratio=1.5,
+            end_temperature_in_celsius=30.0,
+            end_temperature_without_circuit_in_celsius=25.0,
+            floor_temperature_in_celsius=20.0,
+        )
 
 
 @pytest.mark.parametrize(
@@ -167,12 +213,14 @@ def test_both_rules_together_settle_within_a_few_passes_inside_the_store_s_range
             drop_in_kelvin=drop_in_kelvin,
         )
         generator_ratio, distribution_ratio = (
-            StartOfStepPartLoadRule.raising_ratio(
+            StartOfStepPartLoadRule.raising_signal_and_ratio(
+                actual_signal=1.0,
                 actual_ratio=generator_ratio,
                 end_temperature_in_celsius=end,
                 end_temperature_without_circuit_in_celsius=without_generator,
                 target_temperature_in_celsius=target_in_celsius,
-            ),
+                minimal_signal=1.0,
+            )[1],
             StartOfStepPartLoadRule.lowering_ratio(
                 actual_ratio=distribution_ratio,
                 end_temperature_in_celsius=end,

@@ -22,7 +22,7 @@ from hisim import hydronics
 from hisim import log
 from hisim import loadtypes as lt
 from hisim.explicit_state_controller import ExplicitStateController
-from hisim.part_load import PartLoadCommand, PartLoadControl, PartLoadRule, StartOfStepPartLoadControl
+from hisim.part_load import PartLoadCommand, PartLoadControl, PartLoadRule, StartOfStepPartLoadControl, StartOfStepPartLoadRule
 from hisim.components.configuration import (
     PhysicsConfig,
 )
@@ -2963,7 +2963,7 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
 
     A space-heating charge into the buffer runs whole steps at and below the threshold, with the signal of
     :meth:`modulate_power`. Above it a modulating controller sends the signal that ends the buffer at its set
-    temperature within the step (:meth:`landing_signal_and_ratio`), from the buffer's two end temperatures and the
+    temperature within the step (:meth:`hisim.part_load.StartOfStepPartLoadRule.raising_signal_and_ratio`), from the buffer's two end temperatures and the
     signal and ratio the boiler reports it ran (``ActualControlSignalShAsFraction``, ``ActualPartLoadRatioSh``); the
     start-of-step proportional law would alternate between full power and its minimum there (bead hisim-6ehm).
 
@@ -3340,7 +3340,7 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         """Refuse a modulating controller that lands the buffer above 600 s without the boiler's actual control signal.
 
         Above the part-load threshold with a buffer wired, a modulating controller sets the space-heating signal from
-        the signal the boiler actually ran (:meth:`landing_signal_and_ratio`); unwired, that input reads 0 and every
+        the signal the boiler actually ran (:meth:`hisim.part_load.StartOfStepPartLoadRule.raising_signal_and_ratio`); unwired, that input reads 0 and every
         step would fire at full power for the whole step without a word.
 
         Raises:
@@ -3504,10 +3504,11 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
 
         At and below the part-load threshold, or without a buffer, a space-heating step runs whole, as always. Above it
         the charge ends the buffer at its set temperature, the heating curve's supply temperature plus the buffer's
-        charge offset. A modulating controller sets the control signal that lands it there within the step
-        (:meth:`landing_signal_and_ratio`), and runs the whole step unless that signal lies below the burner's minimal
-        power. An on/off controller keeps full power and sets the fraction of the step
-        (:class:`hisim.part_load.StartOfStepPartLoadControl`), with two cases a whole-step run never needed:
+        charge offset, by :meth:`hisim.part_load.StartOfStepPartLoadRule.raising_signal_and_ratio`. A modulating
+        controller passes the signal and the ratio the boiler reports it ran and the burner's minimal signal, and gets
+        the control signal that lands the buffer within the step; it runs the whole step unless that signal lies below
+        the burner's minimal power. An on/off controller keeps full power and sets the fraction of the step (through
+        :class:`hisim.part_load.StartOfStepPartLoadControl`), with two cases a whole-step run never needed:
 
         * **A buffer at or above its target that its draw would empty.** The buffer is booked on its start temperature
           and does not see its own fall within the step, so waiting for the next step would let the distribution
@@ -3544,14 +3545,14 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         part = self.space_heating_part_load
         remainder_signal, remainder_lift_in_kelvin = 0.0, 0.0
         if mode == HeatingMode.SPACE_HEATING and part.runs_fractions() and self.config.is_modulating:
-            landing_signal, requested_space_heating_ratio = self.landing_signal_and_ratio(
+            landing_signal, requested_space_heating_ratio = StartOfStepPartLoadRule.raising_signal_and_ratio(
                 actual_signal=PartLoadRule.validated_ratio(
                     stsv.get_input_value(self.actual_control_signal_sh_channel),
                     f"{self.actual_control_signal_sh_channel.fullname} (actual control signal)",
                 ),
                 actual_ratio=part.actual_ratio(stsv),
                 end_temperature_in_celsius=stsv.get_input_value(part.end_temperature_channel),
-                end_temperature_without_boiler_in_celsius=stsv.get_input_value(
+                end_temperature_without_circuit_in_celsius=stsv.get_input_value(
                     part.end_temperature_without_circuit_channel
                 ),
                 target_temperature_in_celsius=supply_temperature_set_in_celsius,
@@ -3592,70 +3593,6 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
                     self.ASKED_LIFT_OF_A_CHARGE_ABOVE_THE_TARGET_IN_KELVIN,
                 )
         return requested_space_heating_ratio, control_signal, temperature_delta_in_kelvin, remainder_signal, remainder_lift_in_kelvin
-
-    @staticmethod
-    def landing_signal_and_ratio(
-        *,
-        actual_signal: float,
-        actual_ratio: float,
-        end_temperature_in_celsius: float,
-        end_temperature_without_boiler_in_celsius: float,
-        target_temperature_in_celsius: float,
-        minimal_signal: float,
-    ) -> Tuple[float, float]:
-        """Return the control signal and the part-load ratio that end a start-of-step buffer at its target in one step.
-
-        Above the part-load threshold the buffer books every circuit on its start temperature, so the boiler's heat
-        over the step raises the buffer's end temperature in proportion to the burner power times the fraction of the
-        step it ran. The buffer publishes its end temperature ``T_end`` and its end temperature without the boiler
-        ``T_wo``; the boiler reports the signal ``s_actual`` and the ratio ``r_actual`` it ran. The signal-step
-        ``s r`` that ends the buffer at the aim ``T_aim`` (:meth:`hisim.part_load.PartLoadRule.aim_temperature_in_celsius`)
-        is ``s_actual r_actual (T_aim − T_wo) / (T_end − T_wo)``. It is the feed-forward of the buffer's draw,
-        ``P = draw + M c (T_set − T_start) / dt``, with the draw, the loss and ``M c`` read through the two end
-        temperatures. The combustion efficiency changes a little with the load, so the next pass corrects the rest.
-
-        The cases, the first that applies deciding:
-
-        | case | signal, ratio |
-        |---|---|
-        | the buffer ends at or above the target without the boiler | 0, 0 |
-        | the buffer ends inside the target band | ``s_actual``, ``r_actual``, unchanged |
-        | the boiler ran nothing, or brought nothing | 1, 1: a whole step at full power, which the next pass measures |
-        | the signal-step is at least the minimal signal | the signal-step at most 1, 1 |
-        | otherwise | the minimal signal, the signal-step over it |
-
-        Example: a buffer that ends at 28.0 °C without the boiler and at 32.0 °C with it at a signal of 0.5 for the
-        whole step, with a 33.5 °C target, gets ``0.5 (33.525 − 28.0) / (32.0 − 28.0) = 0.690625`` for the whole step.
-        With a minimal signal of 0.1 and a signal-step of 0.05 it gets 0.1 for half the step.
-
-        Args:
-            actual_signal: The control signal the boiler reports it burnt at, from 0 to 1.
-            actual_ratio: The fraction of the step the boiler reports it ran, from 0 to 1.
-            end_temperature_in_celsius: The buffer's end temperature as read in this pass, in °C.
-            end_temperature_without_boiler_in_celsius: The buffer's end temperature without the boiler, in °C.
-            target_temperature_in_celsius: The buffer's set temperature, in °C.
-            minimal_signal: The burner's minimal power over its maximal power, from 0 to 1.
-
-        Returns:
-            The control signal and the requested part-load ratio, each from 0 to 1.
-        """
-        if end_temperature_without_boiler_in_celsius >= target_temperature_in_celsius:
-            return 0.0, 0.0
-        deviation_in_kelvin = end_temperature_in_celsius - target_temperature_in_celsius
-        if 0.0 <= deviation_in_kelvin <= PartLoadRule.TARGET_BAND_IN_KELVIN:
-            return actual_signal, actual_ratio
-        rise_in_kelvin = end_temperature_in_celsius - end_temperature_without_boiler_in_celsius
-        signal_step = actual_signal * actual_ratio
-        if signal_step <= 0.0 or rise_in_kelvin <= 0.0:
-            return 1.0, 1.0
-        needed_in_kelvin = (
-            PartLoadRule.aim_temperature_in_celsius(target_temperature_in_celsius)
-            - end_temperature_without_boiler_in_celsius
-        )
-        landing_signal_step = signal_step * needed_in_kelvin / rise_in_kelvin
-        if landing_signal_step >= minimal_signal:
-            return min(1.0, landing_signal_step), 1.0
-        return minimal_signal, landing_signal_step / minimal_signal
 
     def determine_operating_mode(
         self,

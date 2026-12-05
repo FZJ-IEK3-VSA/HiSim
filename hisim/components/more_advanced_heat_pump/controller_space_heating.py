@@ -273,12 +273,12 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
     (:class:`hisim.part_load.StartOfStepPartLoadControl`): it switches heating on and off on the buffer's
     start-of-step temperature as before, and commands the requested part-load ratio ``RequestedPartLoadRatioSh`` with
     it. At and below the part-load threshold the requested ratio is 1 whenever the heat pump heats. Above it, with the
-    buffer wired, the requested ratio is :meth:`hisim.part_load.StartOfStepPartLoadRule.raising_ratio`: the fraction that ends the buffer at its
-    target (``TargetTemperatureShInCelsius``), the heating curve's supply temperature raised by the buffer's charge
-    offset, by the energy manager's modifier and by half the upper offset of the hysteresis band
-    (:meth:`space_heating_target_temperature_in_celsius`),
-    read from the buffer's end temperature and its end temperature without the heat pump. While the controller heats, a
-    buffer at or above its target that its draw would take below it is charged as well, for the fraction that ends it at
+    buffer wired, the requested ratio is the one of :meth:`hisim.part_load.StartOfStepPartLoadRule.raising_signal_and_ratio`
+    for a generator at full power: the fraction that ends the buffer at its target (``TargetTemperatureShInCelsius``),
+    the heating curve's supply temperature raised by the buffer's charge offset, by the energy manager's modifier and
+    by half the upper offset of the hysteresis band (:meth:`space_heating_target_temperature_in_celsius`), read from
+    the buffer's end temperature and its end temperature without the heat pump. While the controller heats, a buffer
+    at or above its target that its draw would take below it is charged as well, for the fraction that ends it at
     the target. The controller stays in heating while it requests a ratio of 0; the heat pump counts such a step as off
     in its published state and counters, not in its minimum times (:meth:`MoreAdvancedHeatPumpHPLib.published_mode`).
     Under ``force_convergence``, above the threshold with the buffer wired, the requested-ratio port carries the actual

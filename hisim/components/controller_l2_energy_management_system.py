@@ -46,7 +46,8 @@ class EMSConfig(ConfigBase):
     limit_to_shave: float = 0
     # Raise of the building's heating set temperature while PV surplus is available, a temperature difference in K:
     # the value of the output BuildingTemperatureModifierInKelvin, also in K, while the raise is on.
-    # Must be smaller than difference of set_heating_temperature and set_cooling_temperature.
+    # The building caps the raised heating set temperature just below its cooling set temperature
+    # (Building.heating_set_temperature_with_raise_in_celsius), so a larger raise ends there.
     # The two storage offsets below are declared in °C, the unit of the storage modifier outputs they become.
     building_indoor_temperature_offset_in_kelvin: float = field(default=2, metadata={"unit": lt.Units.KELVIN})
     # increase in dhw buffer set temperatures when PV surplus is available for heating

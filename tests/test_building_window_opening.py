@@ -316,3 +316,110 @@ def test_the_building_reads_the_heating_season_from_the_heating_curve() -> None:
     assert connection.target_input_name == Building.HeatingSeason
     assert connection.source_class_name == HeatingCurveController.get_classname()
     assert connection.source_output_name == HeatingCurveController.HeatingSeason
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("heating_in_celsius", "modifier_in_kelvin", "expected_in_celsius"),
+    [
+        (20.0, 2.0, 22.0),
+        (20.0, 0.0, 20.0),
+        (23.3, 2.0, 24.99),
+        (24.9, 2.0, 24.99),
+        (24.995, 2.0, 24.995),
+        (23.3, -1.0, 22.3),
+    ],
+)
+def test_the_energy_manager_s_raise_ends_just_below_the_cooling_set_temperature(
+    heating_in_celsius: float, modifier_in_kelvin: float, expected_in_celsius: float
+) -> None:
+    """With a 25 °C cooling set temperature: 20 °C plus 2 K is 22 °C, 23.3 °C plus 2 K ends at 24.99 °C, 24.995 °C stays.
+
+    Catches: a raise that lifts the heating set temperature to or above the cooling one, which the configured value may
+    not reach (rob-s00056: 23.3 °C plus 2 K against 25 °C did not converge), and a cap that lowers the configured value
+    itself or swallows a negative modifier.
+    """
+    assert Building.heating_set_temperature_with_raise_in_celsius(
+        set_heating_temperature_in_celsius=heating_in_celsius,
+        building_temperature_modifier_in_kelvin=modifier_in_kelvin,
+        set_cooling_temperature_in_celsius=25.0,
+    ) == pytest.approx(expected_in_celsius, abs=1e-12)
+
+
+class RaisedDay:
+    """Drives the snapshot's scaled building through the synthetic day with the energy manager's raise on all day.
+
+    The building heats to 19.5 °C and cools from 20 °C, so a 2 K raise asks for 21.5 °C. A heater delivers the
+    theoretical heating demand the building published in the pass before, as a distribution system following the
+    demand does. Each step is iterated, restoring the state before every pass, until the delivered heat stops changing.
+    The devices release 2 kW into the room, which warms its thermal mass enough that, uncapped, the room heated to
+    21.5 °C asks to be cooled to 20 °C in the next pass and heated again in the one after (steps 70 to 72).
+    """
+
+    #: The energy manager's raise of the heating set temperature, in K: its default.
+    RAISE_IN_KELVIN: float = 2.0
+    #: The heat the devices release into the room all day, in W.
+    DEVICE_HEAT_GAIN_IN_WATT: float = 2000.0
+    #: The change of the delivered heat between two passes below which a step counts as converged, in W.
+    CONVERGENCE_TOLERANCE_IN_WATT: float = 1e-4
+    #: The passes a step may take before it counts as not converged; the simulator gives up at 100 for 60 s.
+    MAXIMUM_PASSES: int = 100
+
+    @classmethod
+    def passes_per_step(cls) -> List[int]:
+        """Simulate the raised day and return the passes each step took, :attr:`MAXIMUM_PASSES` plus one where it did not converge."""
+        building = Building(
+            config=dataclasses.replace(OneDaySnapshot.config_for(OneDaySnapshot.SCALED_VARIANT_NAME), enable_opening_windows=False),
+            my_simulation_parameters=OneDaySnapshot.simulation_parameters(),
+        )
+        building.set_sim_repo(OneDaySnapshot.repository_with_synthetic_weather())
+        source_outputs = OneDaySnapshot.wire_synthetic_inputs(building)
+        fft.add_global_index_of_components([*source_outputs.values(), building])
+        stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*source_outputs.values(), building]))
+        building.i_prepare_simulation()
+        input_vectors = SyntheticDayProfiles.input_vectors()
+        passes_per_step: List[int] = []
+        for timestep in range(SyntheticDayProfiles.TIMESTEPS):
+            for channel_name, source_output in source_outputs.items():
+                stsv.values[source_output.global_index] = input_vectors[channel_name][timestep]
+            stsv.values[source_outputs["building_temperature_modifier_channel"].global_index] = cls.RAISE_IN_KELVIN
+            stsv.values[source_outputs["thermal_power_chp_channel"].global_index] = 0.0
+            stsv.values[source_outputs["device_heat_gain_channel"].global_index] = cls.DEVICE_HEAT_GAIN_IN_WATT
+            building.i_save_state()
+            passes_per_step.append(cls.converge_step(building, stsv, timestep, source_outputs["thermal_power_delivered_channel"]))
+        return passes_per_step
+
+    @classmethod
+    def converge_step(
+        cls, building: Building, stsv: cp.SingleTimeStepValues, timestep: int, delivered_source: cp.ComponentOutput
+    ) -> int:
+        """Iterate one step, delivering the heating demand of the pass before, until the delivered heat stops changing.
+
+        Returns:
+            The passes the step took, or :attr:`MAXIMUM_PASSES` plus one when it did not converge.
+        """
+        delivered_in_watt = 0.0
+        for passes in range(1, cls.MAXIMUM_PASSES + 1):
+            stsv.values[delivered_source.global_index] = delivered_in_watt
+            building.i_restore_state()
+            building.i_simulate(timestep, stsv, False)
+            next_delivered_in_watt = stsv.values[building.theoretical_heating_demand_channel.global_index]
+            if abs(next_delivered_in_watt - delivered_in_watt) < cls.CONVERGENCE_TOLERANCE_IN_WATT:
+                return passes
+            delivered_in_watt = next_delivered_in_watt
+        return cls.MAXIMUM_PASSES + 1
+
+
+@pytest.mark.base
+def test_a_building_raised_above_its_cooling_set_temperature_by_the_energy_manager_converges(redirected_solar_gain_cache) -> None:
+    """A 19.5 °C building raised by 2 K against 20 °C cooling converges in every step with a heater following its demand.
+
+    Uncapped, steps 70 to 72 do not converge in 100 passes; capped at 19.99 °C, every step takes at most 6 passes.
+
+    Catches: the building applying the raise uncapped, which asks for 21.5 °C against 20 °C cooling and cycles between
+    heating and cooling demand for more than 100 passes (the mechanism behind rob-s00056).
+    """
+    del redirected_solar_gain_cache
+    passes_per_step = RaisedDay.passes_per_step()
+
+    assert max(passes_per_step) <= RaisedDay.MAXIMUM_PASSES, f"a step did not converge: {passes_per_step}"

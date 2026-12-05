@@ -32,6 +32,7 @@ from hisim.config import (
     Size,
     SizingContext,
     SizingLaw,
+    Self,
     concrete,
     preset,
     sized_field,
@@ -1402,14 +1403,17 @@ class HeatDistributionControllerConfig(ConfigBase):
 
     MAIN_CLASS = "hisim.components.heat_distribution_system.HeatDistributionController"
 
-    #: Sizing law of the emitters' rating: an emitter sized to its house is rated at the installer's margin times the
-    #: building's heating load (:attr:`EmitterDesign.EMITTER_SIZING_MARGIN`).
-    EMITTER_DESIGN_LOAD_LAW: ClassVar[SizingLaw] = EmitterDesign.EMITTER_SIZING_MARGIN * Size.HEATING_LOAD_IN_WATT
+    #: Sizing law of the emitters' rating: an emitter sized to its house is rated at the installer's margin
+    #: (:attr:`EmitterDesign.EMITTER_SIZING_MARGIN`) times the heating load this configuration holds,
+    #: :attr:`heating_load_of_building_in_watt`, so a load written on the controller sizes the emitters.
+    EMITTER_DESIGN_LOAD_LAW: ClassVar[SizingLaw] = EmitterDesign.EMITTER_SIZING_MARGIN * Self("heating_load_of_building_in_watt")
 
     component_id: ComponentID
     #: Which emitter the water circuit feeds; an author choice, contributed onwards as a fact.
     heating_system: HeatDistributionSystemType = HeatDistributionSystemType.FLOORHEATING
-    #: The building's heating load on the design day, in W, which the curve and the generators size on.
+    #: The building's heating load on the design day, in W, from which the emitters' rating is sized
+    #: (:attr:`EMITTER_DESIGN_LOAD_LAW`); left ``AUTO`` it is the building's load. The heating curve and the generators
+    #: do not read this field: they read the building's load themselves.
     heating_load_of_building_in_watt: Sizable[float] = sized_field(rule=Size.HEATING_LOAD_IN_WATT.rounded(2))
     #: The emitters' rating at their design point, in W: the heat the radiators or the floor heating give a 20 °C room
     #: at the emitter type's design supply and return temperatures (EN 442-2). Left ``AUTO`` the emitters are new and
@@ -1419,7 +1423,7 @@ class HeatDistributionControllerConfig(ConfigBase):
     #: size; the heating curve still applies the margin (:attr:`EmitterDesign.EMITTER_SIZING_MARGIN`).
     emitter_design_load_in_watt: Sizable[float] = sized_field(
         rule=EMITTER_DESIGN_LOAD_LAW,
-        note="1.1 times the building's heating load: new emitters sized to the house with the installer's margin",
+        note="1.1 times heating_load_of_building_in_watt: new emitters sized to the house with the installer's margin",
     )
     #: Whether the controller may open the valve for cooling on a negative theoretical demand of the building; an
     #: author choice, contributed onwards as a fact, so the distribution system refuses a cooling command when it is

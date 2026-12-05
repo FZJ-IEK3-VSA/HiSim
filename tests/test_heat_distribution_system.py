@@ -567,11 +567,21 @@ class TestEmitterSizing:
         assert facts["water_mass_flow_rate_in_kg_per_second"] == pytest.approx(16270.0 / (4180.0 * 7.0), rel=1e-14)
 
     @pytest.mark.base
-    def test_the_law_reads_as_the_margin_times_the_heating_load(self) -> None:
+    def test_a_heating_load_written_on_the_controller_sizes_the_emitters(self) -> None:
+        """Catches a written heating load that the emitters' rating ignores in favour of the building's load."""
+        config = heat_distribution_system.HeatDistributionControllerConfig.preset_building_derived(
+            "HeatDistributionController"
+        )
+        config.heating_load_of_building_in_watt = 5000.0
+        resolved = config.resolve(SizingContext(heating_load_in_watt=6030.0))
+        assert resolved.emitter_design_load_in_watt == pytest.approx(1.1 * 5000.0, rel=1e-15)
+
+    @pytest.mark.base
+    def test_the_law_reads_as_the_margin_times_the_controllers_heating_load(self) -> None:
         """Catches a sizing law that describe would print differently from the one the controller applies."""
         assert (
             heat_distribution_system.HeatDistributionControllerConfig.EMITTER_DESIGN_LOAD_LAW.describe()
-            == "1.1 * Size.HEATING_LOAD_IN_WATT"
+            == '1.1 * Self("heating_load_of_building_in_watt")'
         )
 
 

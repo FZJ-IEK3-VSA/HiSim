@@ -88,7 +88,7 @@ components:
       heating_reference_temperature_in_celsius: -7.0 # sized from weather.heating_reference_temperature_in_celsius=-7.0
       set_heating_temperature_for_building_in_celsius: 20.0 # sized from building.set_heating_temperature_in_celsius=20.0
       building_heating_load_in_watt: 7780.752200000001 # sized from building.heating_load_in_watt=7780.752200000001
-      emitter_design_load_in_watt: 8558.827420000001 # sized from hds_controller.emitter_design_load_in_watt=8558.827420000001
+      emitter_design_load_in_watt: 8558.825 # sized from hds_controller.emitter_design_load_in_watt=8558.825
     inputs:
       - weather
     sizing_sources:
@@ -103,7 +103,7 @@ components:
     config: # built from preset: building_derived
       heating_system: FLOORHEATING
       heating_load_of_building_in_watt: 7780.75 # sized from building.heating_load_in_watt=7780.752200000001
-      emitter_design_load_in_watt: 8558.827420000001 # sized from building.heating_load_in_watt=7780.752200000001
+      emitter_design_load_in_watt: 8558.825 # sized from self.heating_load_of_building_in_watt=7780.75
       cooling_enabled: false
     inputs:
       - building
@@ -114,9 +114,9 @@ components:
     class: hisim.components.heat_distribution_system.HeatDistribution
     config: # built from preset: building_derived
       heating_system: FLOORHEATING # sized from hds_controller.heat_distribution_system_type=FLOORHEATING
-      water_mass_flow_rate_in_kg_per_second: 0.29 # sized from hds_controller.water_mass_flow_rate_in_kg_per_second=0.29250948120300757
+      water_mass_flow_rate_in_kg_per_second: 0.29 # sized from hds_controller.water_mass_flow_rate_in_kg_per_second=0.29250939849624064
       absolute_conditioned_floor_area_in_m2: 121.2 # sized from building.conditioned_floor_area_in_m2=121.2
-      emitter_design_load_in_watt: 8558.827420000001 # sized from hds_controller.emitter_design_load_in_watt=8558.827420000001
+      emitter_design_load_in_watt: 8558.825 # sized from hds_controller.emitter_design_load_in_watt=8558.825
       cooling_enabled: false # sized from hds_controller.heat_distribution_cooling_enabled=False
       position_hot_water_storage_in_system: NO_STORAGE_MASS_FLOW_FIX # overrides preset default PARALLEL
       pumps_the_distribution_loop: true

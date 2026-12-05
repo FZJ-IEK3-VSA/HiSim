@@ -312,11 +312,13 @@ class TestOwnNeed:
         end_temperature_field = MoreAdvancedHeatPumpHPLibControllerSpaceHeating.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius
         assert passes.one_pass(**{end_temperature_field: 40.0})[self.OWN_NEED] == full_load_in_watt
         passes.controller.i_save_state()
-        expected_ratio = StartOfStepPartLoadRule.raising_ratio(
+        _, expected_ratio = StartOfStepPartLoadRule.raising_signal_and_ratio(
+            actual_signal=1.0,
             actual_ratio=1.0,
             end_temperature_in_celsius=40.0,
             end_temperature_without_circuit_in_celsius=30.0,
             target_temperature_in_celsius=37.5,
+            minimal_signal=1.0,
         )
         assert 0.0 < expected_ratio < 1.0
         for end_temperature_in_celsius in (38.0, 45.0):
@@ -335,11 +337,13 @@ class TestOwnNeed:
         assert passes.one_pass(ElectricalPowerTargetFromEnergyManagerInWatt=600.0, **modifier)[self.RATIO] == 1.0
         passes.controller.state_at_step_start = passes.controller.state_at_step_start._replace(part_load_ratio_without_raise_sh=0.25)
         outputs = passes.one_pass(ElectricalPowerTargetFromEnergyManagerInWatt=1200.0, **modifier)
-        raised_ratio = StartOfStepPartLoadRule.raising_ratio(
+        _, raised_ratio = StartOfStepPartLoadRule.raising_signal_and_ratio(
+            actual_signal=1.0,
             actual_ratio=1.0,
             end_temperature_in_celsius=38.0,
             end_temperature_without_circuit_in_celsius=30.0,
             target_temperature_in_celsius=47.5,
+            minimal_signal=1.0,
         )
         assert outputs[self.OWN_NEED] == pytest.approx(0.25 * SpaceHeatingControllerPasses.FULL_LOAD_IN_WATT)
         assert outputs[self.RATIO] == pytest.approx(max(0.25, min(0.6, raised_ratio)))

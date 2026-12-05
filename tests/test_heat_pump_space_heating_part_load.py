@@ -1,10 +1,11 @@
 """The heat pump's space-heating charge of a start-of-step buffer runs a fraction of a coarse step.
 
-The space-heating controller sets the fraction by :meth:`hisim.part_load.StartOfStepPartLoadRule.raising_ratio` from
-the buffer's end temperature and its end temperature without the heat pump; the heat pump runs that fraction at full
-load and reports it back. The tests check the heat pump's scaling of one step, the ratio it reports in each mode, that
-a step at ratio 0 is published and counted as off while its minimum times still see it heating, and the controller's
-ratio and target in a free pass, a forced pass, without a buffer and while it does not heat.
+The space-heating controller sets the fraction by :meth:`hisim.part_load.StartOfStepPartLoadRule.raising_signal_and_ratio`
+for a generator at full power (signal and minimal signal 1), from the buffer's end temperature and its end temperature
+without the heat pump; the heat pump runs that fraction at full load and reports it back. The tests check the heat
+pump's scaling of one step, the ratio it reports in each mode, that a step at ratio 0 is published and counted as off
+while its minimum times still see it heating, and the controller's ratio and target in a free pass, a forced pass,
+without a buffer and while it does not heat.
 """
 
 from typing import ClassVar, Dict, List
@@ -255,11 +256,13 @@ def test_the_controller_sets_the_ratio_that_ends_the_buffer_half_the_upper_offse
     outputs = ControllerStep.outputs()
     assert outputs[MoreAdvancedHeatPumpHPLibControllerSpaceHeating.State_SH] == 1
     assert outputs[MoreAdvancedHeatPumpHPLibControllerSpaceHeating.TargetTemperatureShInCelsius] == 37.5
-    expected = StartOfStepPartLoadRule.raising_ratio(
+    _, expected = StartOfStepPartLoadRule.raising_signal_and_ratio(
+        actual_signal=1.0,
         actual_ratio=1.0,
         end_temperature_in_celsius=38.0,
         end_temperature_without_circuit_in_celsius=30.0,
         target_temperature_in_celsius=37.5,
+        minimal_signal=1.0,
     )
     assert 0.0 < expected < 1.0
     assert outputs[MoreAdvancedHeatPumpHPLibControllerSpaceHeating.RequestedPartLoadRatioSh] == pytest.approx(expected)

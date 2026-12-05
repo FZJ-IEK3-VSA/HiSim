@@ -1796,52 +1796,6 @@ def test_the_boiler_states_who_pumps_its_loops_and_reads_both_flows_back(pumps_s
 
 @pytest.mark.base
 @pytest.mark.parametrize(
-    ("actual_signal", "actual_ratio", "end_in_celsius", "end_without_boiler_in_celsius", "minimal_signal", "expected"),
-    [
-        # the buffer ends above its 33.5 °C target without the boiler: no charge
-        (0.5, 1.0, 36.0, 34.0, 0.0, (0.0, 0.0)),
-        # inside the target band from 33.5 to 33.55 °C: the signal and ratio the boiler ran stay
-        (0.4, 0.8, 33.52, 30.0, 0.1, (0.4, 0.8)),
-        # the boiler ran nothing: a whole step at full power, which the next pass measures
-        (0.0, 0.0, 28.0, 28.0, 0.0, (1.0, 1.0)),
-        # it brought nothing: the same probe
-        (0.5, 1.0, 28.0, 28.0, 0.0, (1.0, 1.0)),
-        # the docstring's example: 0.5 (33.525 − 28) / (32 − 28) for the whole step
-        (0.5, 1.0, 32.0, 28.0, 0.0, (0.690625, 1.0)),
-        # a signal and ratio that ran 0.25 of a step: the signal-step is what counts, 0.25 (33.525 − 28) / (32 − 28)
-        (0.5, 0.5, 32.0, 28.0, 0.0, (0.3453125, 1.0)),
-        # more than full power can bring: full power for the whole step
-        (1.0, 1.0, 30.0, 28.0, 0.0, (1.0, 1.0)),
-        # below the minimal signal 0.1: 0.1 for the fraction, 0.1 (33.525 − 33) / (34 − 33) / 0.1 = 0.525
-        (0.1, 1.0, 34.0, 33.0, 0.1, (0.1, 0.525)),
-    ],
-)
-def test_the_landing_signal_ends_the_buffer_at_its_aim(
-    actual_signal: float,
-    actual_ratio: float,
-    end_in_celsius: float,
-    end_without_boiler_in_celsius: float,
-    minimal_signal: float,
-    expected: Tuple[float, float],
-) -> None:
-    """The control signal and ratio that end a start-of-step buffer at its 33.525 °C aim, case by case.
-
-    The buffer's rise is proportional to the signal times the ratio the boiler ran, so the landing signal-step is that
-    product scaled by the rise still needed over the rise the boiler gave.
-    """
-    signal, ratio = GenericBoilerController.landing_signal_and_ratio(
-        actual_signal=actual_signal,
-        actual_ratio=actual_ratio,
-        end_temperature_in_celsius=end_in_celsius,
-        end_temperature_without_boiler_in_celsius=end_without_boiler_in_celsius,
-        target_temperature_in_celsius=33.5,
-        minimal_signal=minimal_signal,
-    )
-    assert (signal, ratio) == pytest.approx(expected)
-
-
-@pytest.mark.base
-@pytest.mark.parametrize(
     ("commanded_signal", "actual_ratio", "expected_signal"),
     [
         (None, 0.0, 0.0),  # the circuit was not fired

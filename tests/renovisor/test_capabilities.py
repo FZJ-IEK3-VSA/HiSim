@@ -77,8 +77,11 @@ from hisim.renovisor.whitelist import TranslatorError, Whitelist
 #: `fill_extent_in_percent`, temperature_setpoints its `cooling_setpoint_in_celsius` -- so a request
 #: stating it gets an approximated measure, and both move from `supported` to `approximated`
 #: (16 / 6 became 14 / 8). Route E step 4e (2026-12-05) reads a planned cavity fill's extent, and
-#: cavity_wall_insulation moves back to `supported` (14 / 8 became 15 / 7).
-EXPECTED_TALLY: Dict[str, int] = {"supported": 15, "approximated": 7, "not_implemented_yet": 28}
+#: cavity_wall_insulation moves back to `supported` (14 / 8 became 15 / 7). Step 4g models two of
+#: route E's new insulation measures: internal_thermal_plaster_insulation is `supported`, a layer like
+#: the dry lining's, and room_in_roof_insulation `approximated`, one layer on the whole roof (15 / 7 / 28
+#: became 16 / 8 / 26); external_foundation_insulation stays on the list.
+EXPECTED_TALLY: Dict[str, int] = {"supported": 16, "approximated": 8, "not_implemented_yet": 26}
 
 #: The measures the list carries at measure level, which is what the tally above counts.
 EXPECTED_NOT_IMPLEMENTED = {
@@ -93,9 +96,7 @@ EXPECTED_NOT_IMPLEMENTED = {
     "temperature_control_system",
     "optimize_behaviour_for_self_consumption_of_pv",
     # Contract 12da9bb's measures HiSim has no model for (MeasureRegistry.not_modelled).
-    "internal_thermal_plaster_insulation",
     "external_foundation_insulation",
-    "room_in_roof_insulation",
     "facade_surface",
     "roof_covering",
     "chimney_removal",
@@ -170,7 +171,9 @@ class TestTheProbeSet:
     def test_every_material_probe_sends_a_second_real_row_for_its_measure(self) -> None:
         """hisim-8mjc: the row is one the measure's reverse lookup names, with another conductivity where the file has one.
 
-        A measure materials.yaml names a single row for (the thermal plaster) is probed with that row.
+        A measure materials.yaml names a single row for is probed with that row where its measure probe
+        leaves the material out, and not at all where the measure requires its material: the thermal
+        plaster since step 4g, whose measure probe already sends its one row.
         """
         probed = {
             str(probe.subject).split(".", maxsplit=1)[0]: probe.value
@@ -180,8 +183,15 @@ class TestTheProbeSet:
         with_material = [
             measure_id for measure_id in CatalogueTable.ids() if CatalogueTable.material_option(measure_id)
         ]
+        single_and_required = {
+            measure_id
+            for measure_id in with_material
+            if MaterialRows.alternative(measure_id, ProbeSet.material_for(measure_id)) is None
+            and CatalogueTable.MATERIAL in CatalogueTable.required(measure_id)
+        }
 
-        assert sorted(probed) == sorted(with_material)
+        assert single_and_required == {"internal_thermal_plaster_insulation"}
+        assert sorted(probed) == sorted(set(with_material) - single_and_required)
         for measure_id, material in probed.items():
             assert material in MaterialTable.ids_for(measure_id), measure_id
             base = ProbeSet.material_for(measure_id)

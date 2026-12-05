@@ -577,8 +577,10 @@ class CatalogueTable:
     #: notes let a plan leave ``cooling_setpoint_in_celsius`` or a cavity's ``fill_extent_in_percent``
     #: unset. These are the ``everyone`` options HiSim refused a package without before route E,
     #: under their route E names, because the translator reads each of them to act: the material of
-    #: the twelve insulation measures it models, the panes, frame and coating of a window, the panes
-    #: and frame of a door, the heating setpoint, a collector's supplies and the number of cars. A
+    #: the fourteen insulation measures it models, the panes, frame and coating of a window, the panes
+    #: and frame of a door, the heating setpoint, a collector's supplies and the number of cars. The
+    #: material of ``internal_thermal_plaster_insulation`` and ``room_in_roof_insulation``, measures of
+    #: route E, is required since the translator models them, for the same reason. A
     #: measure HiSim does not act on requires nothing of its own. An array needs its records or its
     #: roof share, either one (:meth:`SemanticChecks._photovoltaic_size`).
     REQUIRED_BY_THE_TRANSLATOR: ClassVar[Dict[str, Tuple[str, ...]]] = {
@@ -587,6 +589,7 @@ class CatalogueTable:
             for measure_id in (
                 "external_insulation",
                 "internal_dry_lining_insulation",
+                "internal_thermal_plaster_insulation",
                 "cavity_wall_insulation",
                 "basement_ceiling_insulation",
                 "basement_internal_insulation",
@@ -595,6 +598,7 @@ class CatalogueTable:
                 "suspended_ground_floor_insulation",
                 "warm_roof_insulation",
                 "rafter_insulation",
+                "room_in_roof_insulation",
                 "rolled_out_attic_insulation",
                 "top_floor_ceiling_insulation",
             )

@@ -345,6 +345,15 @@ it (`windows`, `external_doors`, `temperature_setpoints` with `heating_setpoint_
   `thickness_in_mm` is the default 100 mm, a full cavity, times `fill_extent_in_percent` / 100 (rounded to the
   millimetre); a stated thickness is the fill itself (§7.6) and the extent leaves it alone. The building's own
   fill, its extent included, stays listed with the other existing layers (§3.3.3).
+- **Thermal plaster and a room in the roof.** A planned `internal_thermal_plaster_insulation` is a layer on
+  the inside of the facade, as a dry lining is (priced `WallInternalInsulation`); a planned
+  `room_in_roof_insulation` is one layer on the whole roof element (priced `RoofInsulationBetweenJoists`, the
+  nearest class the cost database has), approximated because the room's gable and knee walls keep the facade's
+  U-value. Both require their `material`, and without a `thickness_in_mm` take 30 mm and 150 mm, the defaults
+  §7.7 proposes and marks TO BE REVIEWED, which their line says. The building's own layers stay listed with the
+  other existing ones. `external_foundation_insulation` stays listed: EN ISO 13370 treats edge insulation as a
+  correction along the floor's perimeter that needs the insulation's depth or width and the perimeter, which
+  neither the request nor the `Building` has.
 - **Options whose value is a list of records** (`photovoltaic_system.arrays`, the rating points of
   `air_conditioners`) are accepted, record by record: the arrays size the PV (above), the air
   conditioner is listed as a whole until the twins have its group.

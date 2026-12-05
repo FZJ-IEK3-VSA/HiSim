@@ -87,6 +87,7 @@ def difference(before: Mapping[str, Any], after: Mapping[str, Any]) -> Set[str]:
 TOUCHED: Dict[str, Set[str]] = {
     "external_insulation": {"building.facade"},
     "internal_dry_lining_insulation": {"building.facade"},
+    "internal_thermal_plaster_insulation": {"building.facade"},
     "cavity_wall_insulation": {"building.facade"},
     "basement_ceiling_insulation": {"building.floor"},
     "basement_internal_insulation": {"building.floor"},
@@ -95,6 +96,7 @@ TOUCHED: Dict[str, Set[str]] = {
     "suspended_ground_floor_insulation": {"building.floor"},
     "warm_roof_insulation": {"building.roof"},
     "rafter_insulation": {"building.roof"},
+    "room_in_roof_insulation": {"building.roof"},
     "rolled_out_attic_insulation": {"building.roof"},
     "top_floor_ceiling_insulation": {"building.roof"},
     "windows": {
@@ -418,6 +420,72 @@ class TestInsulationLayers:
         note = applied.element_note(applied.layers[0].element)
         assert note is not None
         assert "1/(1/1.78 + 0.12/0.0355)" in note
+
+
+@pytest.mark.base
+class TestTheNewInsulationMeasuresOfRouteE:
+    """The thermal plaster and the room in the roof add a layer; the foundation edge stays listed (step 4g)."""
+
+    def test_a_thermal_plaster_is_a_layer_inside_the_facade_at_the_proposed_default(self) -> None:
+        """No thickness stated: 30 mm of the plaster's row in series on the mockup's 1.78 W/(m2K) facade.
+
+        The default is the value calculation-request.md §7.7 proposes, and its line says that the
+        owner has still to review it.
+        """
+        applied = apply(anchor(), measures_of(ProbeSet.package("internal_thermal_plaster_insulation")), whitelist())
+
+        layer = applied.layers[0]
+        assert (layer.element, layer.placement, layer.thickness_in_mm) == (ThermalElement.FACADE, "external_wall_internal", 30)
+        expected = 1 / (1 / 1.78 + 0.030 / layer.material.thermal_conductivity_w_mk)
+        assert applied.house["building"]["facade"]["u_value_in_watt_per_m2_per_kelvin"] == pytest.approx(expected)
+        line = next(option for option in applied.measures[0].options if option.name == "thickness_in_mm")
+        assert line.status is ReportStatus.DEFAULTED
+        assert "is 30 mm (default proposed by calculation-request.md §7.7, TO BE REVIEWED by the owner)" in (line.note or "")
+        assert applied.measures[0].status is ReportStatus.USED
+
+    def test_a_stated_thickness_is_used_and_names_no_default(self) -> None:
+        """A plan stating its thickness reads it, like every other insulation measure."""
+        entry = {"id": "internal_thermal_plaster_insulation", "options": {
+            "material": "lime_cork_clay_based_insulating_plaster", "thickness_in_mm": 50}}
+
+        applied = apply(anchor(), measures_of(entry), whitelist())
+
+        assert applied.layers[0].thickness_in_mm == 50
+        line = next(option for option in applied.measures[0].options if option.name == "thickness_in_mm")
+        assert (line.status, line.note) == (ReportStatus.USED, None)
+
+    def test_a_room_in_the_roof_is_one_approximated_layer_on_the_roof(self) -> None:
+        """150 mm on the whole roof element; the measure says what that leaves out and how it is priced."""
+        applied = apply(anchor(), measures_of(ProbeSet.package("room_in_roof_insulation")), whitelist())
+
+        layer = applied.layers[0]
+        assert (layer.element, layer.placement, layer.thickness_in_mm) == (ThermalElement.ROOF, "roof_between_rafter", 150)
+        expected = 1 / (1 / 0.4 + 0.150 / layer.material.thermal_conductivity_w_mk)
+        assert applied.house["building"]["roof"]["u_value_in_watt_per_m2_per_kelvin"] == pytest.approx(expected)
+        line = applied.measures[0]
+        assert line.status is ReportStatus.APPROXIMATED
+        assert line.note == MeasureRegistry.INSULATION["room_in_roof_insulation"].approximation
+        assert "gable and knee walls" in (line.note or "") and "RoofInsulationBetweenJoists" in (line.note or "")
+
+    @pytest.mark.parametrize("measure_id", ["internal_thermal_plaster_insulation", "room_in_roof_insulation"])
+    def test_the_buildings_own_layer_writes_nothing(self, measure_id: str) -> None:
+        """As for every existing layer (hisim-route-e-existing-layers-8b5d): the element keeps its value."""
+        inventory = copy.deepcopy(ContractFiles.request_mockup()["home_inventory"])
+        stated = copy.deepcopy(inventory)
+        stated["already_performed_measures"][measure_id] = {"material": ProbeSet.material_for(measure_id), "thickness_in_mm": 40}
+
+        assert InventoryHouse.of(stated) == InventoryHouse.of(inventory)
+
+    def test_a_foundation_edge_writes_nothing_and_is_listed(self) -> None:
+        """EN ISO 13370 gives edge insulation as a perimeter correction the request has no inputs for."""
+        entry = {"id": "external_foundation_insulation", "options": {"material": "cellular_glass_boards"}}
+
+        applied = apply(anchor(), measures_of(entry), whitelist())
+
+        assert applied.layers == ()
+        assert applied.house == anchor_house()
+        assert applied.measures[0].status is ReportStatus.NOT_IMPLEMENTED_YET
+        assert "EN ISO 13370" in (applied.measures[0].note or "")
 
 
 @pytest.mark.base

@@ -42,6 +42,7 @@ from hisim.renovisor.emitters import DesignDaySupply
 from hisim.renovisor.layers import ElementAreas, EnvelopeLayers
 from hisim.renovisor.request import Material
 from hisim.renovisor.provenance import Period
+from hisim.renovisor.result import RealizedRecord
 from hisim.renovisor.vocabulary import Provenance, ThermalElement
 
 pytestmark = pytest.mark.base
@@ -597,7 +598,7 @@ def test_a_flagged_heat_pump_publishes_its_supply_its_reach_and_the_flag() -> No
     """Flag (a) of the emitter spec, beside the KPIs (b), (c) and (d)."""
     block = KpiBuilder(
         document=_generator_reach_document(), period=a_full_year(), layers=layers_of(), lifecycle_co2=None,
-        country="IE", design_day_supply=_flagged(), realized_record_read=True,
+        country="IE", design_day_supply=_flagged(),
     ).build()
 
     reach = block.values[KpiField.GENERATOR_REACH.value]
@@ -612,7 +613,7 @@ def test_a_house_without_a_water_circuit_lists_the_flag_as_missing() -> None:
     """Direct electric heating: the three leaves of flag (a) are absent with the reason."""
     block = KpiBuilder(
         document=_generator_reach_document(), period=a_full_year(), layers=layers_of(), lifecycle_co2=None,
-        country="IE", design_day_supply=None, realized_record_read=True,
+        country="IE", design_day_supply=None,
     ).build()
 
     reasons = {entry.field: entry.reason for entry in block.missing}
@@ -622,14 +623,40 @@ def test_a_house_without_a_water_circuit_lists_the_flag_as_missing() -> None:
 
 
 def test_a_run_without_a_realized_record_says_so() -> None:
-    """The reason names the missing record, not a missing water circuit."""
+    """The reason is why the record was not read, not a missing water circuit."""
     block = KpiBuilder(
         document=_generator_reach_document(), period=a_full_year(), layers=layers_of(), lifecycle_co2=None,
-        country="IE",
+        country="IE", unread_record_reason=RealizedRecord.MISSING_REASON,
     ).build()
 
     reasons = {entry.field: entry.reason for entry in block.missing}
-    assert reasons[f"kpis.generator_reach.{HeatingAdequacySources.REQUIRED_SUPPLY}"] == HeatingAdequacySources.NO_RECORD_REASON
+    for leaf in (HeatingAdequacySources.REQUIRED_SUPPLY, HeatingAdequacySources.MAXIMAL_SUPPLY,
+                 HeatingAdequacySources.CANNOT_REACH):
+        assert reasons[f"kpis.generator_reach.{leaf}"] == RealizedRecord.MISSING_REASON
+
+
+def test_a_missing_realized_record_is_read_as_its_reason(tmp_path: Path) -> None:
+    """An output directory without the record gives no model and the reason that names the missing file."""
+    reading = RealizedRecord.load(tmp_path)
+
+    assert reading.model is None
+    assert reading.unread_reason == RealizedRecord.MISSING_REASON
+
+
+def test_a_realized_record_that_does_not_load_is_read_as_the_loaders_error(tmp_path: Path) -> None:
+    """A record the loader refuses is not dropped silently: the reason carries the loader's message (here EF-12)."""
+    (tmp_path / RealizedRecord.FILE_NAME).write_text(
+        "schema_version: 3\nname: broken\nsetup_kind: demo\ncomponents:\n"
+        "  controller:\n    class: hisim.components.solar_thermal_system.SolarThermalSystemController\n",
+        encoding="utf-8",
+    )
+
+    reading = RealizedRecord.load(tmp_path)
+
+    assert reading.model is None
+    assert reading.unread_reason is not None
+    assert reading.unread_reason.startswith(RealizedRecord.UNREADABLE_REASON.format(error=""))
+    assert "EF-12" in reading.unread_reason
 
 
 def test_a_generator_without_a_maximal_supply_publishes_the_required_supply_only() -> None:
@@ -640,7 +667,7 @@ def test_a_generator_without_a_maximal_supply_publishes_the_required_supply_only
     )
     block = KpiBuilder(
         document=_generator_reach_document(), period=a_full_year(), layers=layers_of(), lifecycle_co2=None,
-        country="IE", design_day_supply=supply, realized_record_read=True,
+        country="IE", design_day_supply=supply,
     ).build()
 
     reach = block.values[KpiField.GENERATOR_REACH.value]
@@ -654,7 +681,7 @@ def test_a_boiler_run_lists_the_rod_leaves_as_missing() -> None:
     """A leaf whose KPI the run does not carry is absent and named, not a zero."""
     block = KpiBuilder(
         document=document_of({}), period=a_full_year(), layers=layers_of(), lifecycle_co2=None, country="IE",
-        design_day_supply=_flagged(), realized_record_read=True,
+        design_day_supply=_flagged(),
     ).build()
 
     missing = {entry.field for entry in block.missing}

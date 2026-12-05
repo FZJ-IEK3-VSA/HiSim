@@ -31,9 +31,11 @@ reason it does not state.
 """
 
 import re
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Mapping, Optional
 
+from hisim import log
 from hisim.renovisor import TRANSLATOR_VERSION
 from hisim.renovisor.apply import AppliedPackage
 from hisim.renovisor.costs import CostBuilder
@@ -124,15 +126,28 @@ class WeatherBasis:
         return components.get(cls.COMPONENT)
 
 
+@dataclass(frozen=True)
+class RecordReading:
+    """The realized record as :meth:`RealizedRecord.load` read it: the model, or the reason there is none.
+
+    Args:
+        model: The parsed ``EnergySystemFile``, or ``None`` when the record was not read.
+        unread_reason: Why the record was not read, as ``result.json["missing"]`` states it; ``None`` when it was.
+    """
+
+    model: Any
+    unread_reason: Optional[str]
+
+
 class RealizedRecord:
-    """The realized energy-system record, read back for the two facts the payload needs from it.
+    """The realized energy-system record, read back for the facts the payload needs from it.
 
     The record is the system the simulation actually built, with every sized value resolved, and
     it is written before the first timestep so it is on disk whatever the run then did. Two things
     are read out of it: the ``Building`` element areas the envelope figures multiply by, and the
     resolved weather. Reading it back rather than carrying the numbers along from the parametriser
     is deliberate -- what the payload describes is the run, and the record is the run's own
-    account of itself.
+    account of itself. Flag (a) of ``kpis.generator_reach`` is read from it too.
     """
 
     #: The record ``write_records`` produces; the payload reads the first of the three.
@@ -141,28 +156,42 @@ class RealizedRecord:
     #: The component whose config carries the envelope areas.
     BUILDING_COMPONENT: ClassVar[str] = "Building"
 
-    @classmethod
-    def load(cls, output_directory: Path) -> Any:
-        """Read the realized record, or return ``None`` when it cannot be read.
+    #: Why there is no record when the output directory holds none.
+    MISSING_REASON: ClassVar[str] = "the run wrote no realized.energy_system.yaml"
 
-        A record that will not load does not fail the payload: the areas then come from the home
-        inventory and the weather block carries nulls, both of which the sources say.
+    #: Why there is no record when it does not load; ``{error}`` is the loader's message.
+    UNREADABLE_REASON: ClassVar[str] = "the run's realized.energy_system.yaml does not load: {error}"
+
+    @classmethod
+    def load(cls, output_directory: Path) -> RecordReading:
+        """Read the realized record, or say why it cannot be read.
+
+        A record that is missing or does not load does not fail the payload: the areas then come from the home
+        inventory and the weather block carries nulls, both of which the sources say, and flag (a) of
+        ``kpis.generator_reach`` is listed under ``missing`` with the returned reason. A record that does not load
+        is a defect of the record writer, as the record of every twin loads, so the loader's message is logged as a
+        warning and carried into that reason rather than dropped. Only the loader's own refusals are caught; any
+        other exception is a crash.
 
         Args:
             output_directory: The calculation's output directory.
 
         Returns:
-            The parsed ``EnergySystemFile``, or ``None``.
+            The parsed ``EnergySystemFile``, or ``None`` with the reason.
         """
+        from hisim.energy_system.errors import EnergySystemError  # pylint: disable=import-outside-toplevel
+        from hisim.energy_system.loader import load_energy_system  # pylint: disable=import-outside-toplevel
+        from hisim.setup_rules.rule import SetupRuleViolation  # pylint: disable=import-outside-toplevel
+
         path = output_directory / cls.FILE_NAME
         if not path.is_file():
-            return None
+            return RecordReading(model=None, unread_reason=cls.MISSING_REASON)
         try:
-            from hisim.energy_system.loader import load_energy_system
-
-            return load_energy_system(path)
-        except Exception:  # pylint: disable=broad-except  # an unreadable record is not a crash
-            return None
+            return RecordReading(model=load_energy_system(path), unread_reason=None)
+        except (EnergySystemError, SetupRuleViolation) as error:
+            reason = cls.UNREADABLE_REASON.format(error=" ".join(str(error).split()))
+            log.warning(f"result.json: {reason}")
+            return RecordReading(model=None, unread_reason=reason)
 
     @classmethod
     def building_config(cls, model: Any) -> Mapping[str, Any]:
@@ -232,7 +261,8 @@ class ResultBuilder:
             The JSON-ready ``result.json`` document.
         """
         results = self._output / self.RESULTS_DIRECTORY
-        realized = RealizedRecord.load(self._output)
+        reading = RealizedRecord.load(self._output)
+        realized = reading.model
         house = House.from_dict(self._applied.house)
         areas = ElementAreas.resolve(RealizedRecord.building_config(realized), house)
         layers = EnvelopeLayers.of(self._applied.layers, areas)
@@ -252,7 +282,7 @@ class ResultBuilder:
                 if realized is not None
                 else None
             ),
-            realized_record_read=realized is not None,
+            unread_record_reason=reading.unread_reason,
         ).build()
         # No figures, only the reasons: the money moved to economics_result.json in step 10, and
         # `missing` is where the payload says so field by field.

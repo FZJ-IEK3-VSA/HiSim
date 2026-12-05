@@ -863,7 +863,6 @@ class ProbeSet:
         # house.pv_system.shading_losses_in_percent, which the option is copied into.
         "photovoltaic_system.shading_losses_in_percent": (0, 100),
         "number": (1, 2),
-        SemanticChecks.ROOM_TEMPERATURE_MEASURE[1]: SemanticChecks.ROOM_TEMPERATURE_RANGE,
     }
 
     #: The values the numeric options with no inclusive schema bound are probed at, by
@@ -898,6 +897,8 @@ class ProbeSet:
                 numeric option causes until somebody chooses its points.
         """
         qualified = f"{measure_id}.{name}"
+        if (measure_id, name) == SemanticChecks.ROOM_TEMPERATURE_MEASURE:
+            return cls.room_temperature_points(), True
         if qualified in cls.OPTION_BOUNDS:
             return cls.OPTION_BOUNDS[qualified], True
         if qualified in cls.OPTION_PROBE_POINTS:
@@ -908,6 +909,21 @@ class ProbeSet:
             f"no probe points for the numeric option {qualified}; add them to ProbeSet.OPTION_BOUNDS "
             "(the request schema's inclusive bounds) or ProbeSet.OPTION_PROBE_POINTS"
         )
+
+    @classmethod
+    def room_temperature_points(cls) -> Tuple[int, int]:
+        """Return the low and high room set point the ``change_room_temperature`` option is probed at, in °C.
+
+        The low end is the schema's (``SemanticChecks.ROOM_TEMPERATURE_RANGE``); the high end is the highest whole
+        degree the request validation accepts, which is the schema's 28 °C capped one degree below the building's
+        cooling set point: since renovisorissues #126 a set point at or above cooling is refused
+        (``building.set_heating_temperature.not_below_cooling``), so a probe at 28 °C would not translate and could
+        not serve as a base. For example, with the 25 °C cooling set point the points are ``(12, 24)``, and the
+        capability document publishes 24 as the option's maximum.
+        """
+        low, high = SemanticChecks.ROOM_TEMPERATURE_RANGE
+        highest_accepted = math.ceil(SemanticChecks.cooling_set_temperature_in_celsius()) - 1
+        return low, min(high, highest_accepted)
 
     #: The two-change probes the conditional entries of the list and the combinations the translator
     #: treats differently need, as ``name -> (house changes, package)``. A package entry without

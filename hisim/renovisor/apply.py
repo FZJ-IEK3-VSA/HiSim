@@ -1055,13 +1055,12 @@ class MeasureRegistry:
             records: The records, each a mapping of the catalogue's record fields.
 
         Returns:
-            ``power_in_watt`` (when every record states one), ``azimuth`` and ``tilt`` (where the
-            largest record states them) and, for the building, ``installation_year``.
+            ``power_in_watt`` (the records' summed power; every record states one, which
+            :meth:`hisim.renovisor.request.SemanticChecks._array_powers` enforces), ``azimuth`` and
+            ``tilt`` (where the largest record states them) and, for the building,
+            ``installation_year``.
         """
-        block: Dict[str, Any] = {}
-        powers = [record.get("power_in_watt") for record in records]
-        if all(_is_number(power) for power in powers):
-            block["power_in_watt"] = float(sum(powers))  # type: ignore[arg-type]
+        block: Dict[str, Any] = {"power_in_watt": float(sum(cls.power_of(record) for record in records))}
         largest = max(records, key=cls.power_of)
         for record_field, key in (("azimuth_in_degree", "azimuth"), ("tilt_in_degree", "tilt")):
             if largest.get(record_field) is not None:
@@ -1072,7 +1071,7 @@ class MeasureRegistry:
         if len(records) == 1:
             context.record("arrays", ReportStatus.USED)
         else:
-            power = f"{block['power_in_watt']:g} W" if "power_in_watt" in block else "unknown"
+            power = f"{block['power_in_watt']:g} W"
             context.record("arrays", ReportStatus.APPROXIMATED, cls.ARRAYS_SUMMED_NOTE.format(count=len(records), power=power))
         context.target("PVSystem.config.power_in_watt", "PVSystem.config.azimuth", "PVSystem.config.tilt")
         unread = sorted(

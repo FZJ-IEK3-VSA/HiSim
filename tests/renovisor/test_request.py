@@ -1081,7 +1081,7 @@ class TestThePackage:
             ("not a list", "arrays", ProblemCode.TYPE_INVALID),
             ([{"power_in_watt": 4000, "colour": "blue"}], "arrays[0].colour", ProblemCode.MEASURE_OPTION_UNKNOWN),
             ([{"power_in_watt": "big"}], "arrays[0].power_in_watt", ProblemCode.TYPE_INVALID),
-            ([{"condition": "broken"}], "arrays[0].condition", ProblemCode.MEASURE_OPTION_VALUE_UNKNOWN),
+            ([{"power_in_watt": 4000, "condition": "broken"}], "arrays[0].condition", ProblemCode.MEASURE_OPTION_VALUE_UNKNOWN),
         ],
     )
     def test_an_array_record_is_checked_field_by_field(self, records: Any, path: str, code: ProblemCode) -> None:
@@ -1090,6 +1090,26 @@ class TestThePackage:
         document["package"]["measures"][3] = {"id": "photovoltaic_system", "options": {"arrays": records}}
 
         assert codes_of(document) == [(f"package.measures[3].options.{path}", code.value)]
+
+    def test_every_array_record_states_its_power_on_the_building_and_in_the_plan(self) -> None:
+        """A record without ``power_in_watt`` is ``measure.option.missing`` at the record's power, wherever it sits.
+
+        The catalogue leaves the power optional; HiSim refuses a record without it, because the
+        records' summed power pins the simulated array (owner decision of 2026-12-05).
+        """
+        document = mockup()
+        stage_zero(document)["photovoltaic_system"] = {"arrays": [{"azimuth_in_degree": 90}]}
+        document["package"]["measures"][3] = {
+            "id": "photovoltaic_system", "options": {"arrays": [{"power_in_watt": 4000, "azimuth_in_degree": 90}, {"azimuth_in_degree": 180}]},
+        }
+
+        assert codes_of(document) == [
+            ("home_inventory.already_performed_measures.photovoltaic_system.arrays[0].power_in_watt", ProblemCode.MEASURE_OPTION_MISSING.value),
+            ("package.measures[3].options.arrays[1].power_in_watt", ProblemCode.MEASURE_OPTION_MISSING.value),
+        ]
+        stage_zero(document)["photovoltaic_system"] = {"arrays": [{"power_in_watt": 3000, "azimuth_in_degree": 90}]}
+        document["package"]["measures"][3]["options"]["arrays"][1]["power_in_watt"] = 1000
+        assert codes_of(document) == []
 
     def test_a_planned_heat_generator_that_is_no_string_is_refused_rather_than_crashing(self) -> None:
         """``type_of_system: [{}]`` passes the wrapper schema, which admits records for any option; the check names it."""

@@ -2031,6 +2031,7 @@ class Aggregation:
         observed: Dict[str, List[Observation]] = {}
         per_value: Dict[str, Dict[Any, Tuple[ReportStatus, Optional[str]]]] = {}
         shapes = ProbeSet.field_shapes()
+        plan = ProbeSet.varied_fields()
         bounds = {
             path: cls.field_bound(path)
             for path, shape in shapes.items()
@@ -2093,8 +2094,21 @@ class Aggregation:
             if note is not None:
                 entry["note"] = note
             entry["substitution"] = cls.is_substitution(note)
+            if "values" in entry:
+                entry["values"] = cls.in_plan_order(entry["values"], plan.get(path, ()))
             entries.append(entry)
         return entries
+
+    @staticmethod
+    def in_plan_order(values: List[Dict[str, Any]], planned: Sequence[Any]) -> List[Dict[str, Any]]:
+        """Return a field's ``values`` entries in the order its probes vary the values, an unplanned value last.
+
+        Example: refused ``MFH`` beside accepted ``SFH``, ``TH`` and ``AB`` is listed where the schema
+        declares it, ``SFH, TH, MFH, AB``, rather than after the accepted values.
+        """
+        order = [value_key(value) for value in planned]
+        rank = {key: index for index, key in enumerate(order)}
+        return sorted(values, key=lambda item: rank.get(value_key(item["value"]), len(order)))
 
     @classmethod
     def field_bound(cls, path: str) -> Dict[str, Any]:

@@ -76,8 +76,9 @@ from hisim.renovisor.whitelist import TranslatorError, Whitelist
 #: measures gained an `everyone` option HiSim does not read -- cavity_wall_insulation its
 #: `fill_extent_in_percent`, temperature_setpoints its `cooling_setpoint_in_celsius` -- so a request
 #: stating it gets an approximated measure, and both move from `supported` to `approximated`
-#: (16 / 6 became 14 / 8).
-EXPECTED_TALLY: Dict[str, int] = {"supported": 14, "approximated": 8, "not_implemented_yet": 28}
+#: (16 / 6 became 14 / 8). Route E step 4e (2026-12-05) reads a planned cavity fill's extent, and
+#: cavity_wall_insulation moves back to `supported` (14 / 8 became 15 / 7).
+EXPECTED_TALLY: Dict[str, int] = {"supported": 15, "approximated": 7, "not_implemented_yet": 28}
 
 #: The measures the list carries at measure level, which is what the tally above counts.
 EXPECTED_NOT_IMPLEMENTED = {

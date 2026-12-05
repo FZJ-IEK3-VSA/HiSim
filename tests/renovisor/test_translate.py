@@ -601,8 +601,7 @@ class TestAValueThatSelectsNothingIsNotUsed:
         ``gas_storage_water_heater``. The line no longer explains the removed heat pump, and the
         energy system is the one the house with no supply at all runs.
         """
-        house = dict(heating__type_of_system="air_source_heat_pump", hot_water={"supply": "separate_heat_pump"})
-        document = baseline(**house)
+        document = baseline(heating__type_of_system="air_source_heat_pump", hot_water={"supply": "separate_heat_pump"})
         document["measures"] = [{"id": "hot_water_system", "options": {"type_of_system": "gas_storage_water_heater"}}]
 
         system = translate(document)

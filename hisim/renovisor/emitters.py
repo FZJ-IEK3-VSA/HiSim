@@ -225,10 +225,11 @@ class DesignDay:
     #: The lowest flow temperature a heat pump is rated at, in °C: the rating point every recorded heat-pump twin
     #: carries (``MoreAdvancedHeatPumpHPLibConfig.flow_temperature_in_celsius``, hplib's A-7/W52 point). Source: owner
     #: decision 2026-12-01, an interim rule until hisim-heat-pump-model-rework-fpqz.5 replaces hplib's thermal
-    #: surface: rated at a lower design-day supply (W35 for floor heating) hplib's generic machine is 31 % smaller at
-    #: every operating point, and its capacity falling with the outdoor temperature left the mockup's floor-heating
-    #: house 160 h below its set temperature (emitter-pr2 measurement of 2026-12-01). Until then no heat pump is
-    #: rated smaller than today's twins.
+    #: surface: rated at a lower design-day supply (W35 for floor heating) hplib's generic machine is 23.5 % smaller at
+    #: every operating point than rated at W52 for the same house at -3 °C (P_th_h_ref W35/W52 = 0.765; the W52 machine
+    #: is 31 % larger), and its capacity falling with the outdoor temperature left the mockup's floor-heating house
+    #: 160 h below its set temperature (emitter-pr2 measurement of 2026-12-01). Until then no heat pump is rated
+    #: smaller than today's twins.
     HEAT_PUMP_MINIMAL_RATING_FLOW_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 52.0
 
     #: The report's note; ``{emitter}``, ``{rating}``, ``{load}``, ``{supply}``, ``{target}`` and ``{flow}`` are the

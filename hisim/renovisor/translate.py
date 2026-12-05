@@ -1579,10 +1579,11 @@ def _element(state: _TranslationState, element: ThermalElement, archetype: Arche
 def _weather(state: _TranslationState) -> None:
     """Point the weather at the dwelling's own country, and label the array with it too.
 
-    The recorded entry carries a complete configuration naming Aachen's files; the station's own
-    constructor knows where every catalogue station's data lives, so the recorded location, path
-    and reader all go. The photovoltaic array carries the same name as a label, which is written
-    so that a Dublin array does not read ``AACHEN`` in the file that ran.
+    The recorded entry carries a complete configuration naming Aachen's files and Aachen's -7 °C
+    design temperature; the station's own constructor knows where every catalogue station's data
+    lives and takes the country's design temperature as an argument, so the recorded location,
+    path, reader and design temperature all go. The photovoltaic array carries the same name as a
+    label, which is written so that a Dublin array does not read ``AACHEN`` in the file that ran.
     """
     country = state.request.country.value
     if country not in LocationEnum.__members__:
@@ -1604,7 +1605,7 @@ def _weather(state: _TranslationState) -> None:
         source="location.country",
         note=(
             f"the recorded Aachen configuration became for_location({country}); its location, "
-            "source_path and data_source were removed"
+            "source_path, data_source and heating_reference_temperature_in_celsius were removed"
         ),
     )
     state.write(

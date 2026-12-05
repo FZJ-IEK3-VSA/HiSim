@@ -2898,6 +2898,9 @@
                   "hysteresis_water_temperature_offset": {
                     "type": "number"
                   },
+                  "buffer_charge_offset_above_heating_curve_in_kelvin": {
+                    "type": "number"
+                  },
                   "maximum_hot_water_priority_time_in_seconds": {
                     "type": "number"
                   },

@@ -1169,11 +1169,12 @@ class Inventory:
             rule_id="house.heating_season_input", nature=RuleNature.BUILDING, when="build", enforcement="E",
             checks=(
                 "heating-season input: boiler, district heating, electric heating, heat-pump space heating and HDS controllers read HeatingSeason from the heating "
-                "curve, whose laws read the building's load per m²"
+                "curve, whose laws read the building's load per m²; every building reads it too, mandatory (CB-06, EF-31): its demand heats only in the heating "
+                "season and cools only outside it, and its occupants open the windows only outside it"
             ),
             lives=(
                 "hisim/components/generic_boiler.py, generic_district_heating.py, generic_electric_heating.py, more_advanced_heat_pump/controller_space_heating.py, "
-                "heating_curve.py:HEATING_THRESHOLD_LAW"
+                "heating_curve.py:HEATING_THRESHOLD_LAW, building/building.py:Building.__init__"
             ),
             note="a process-heat boiler has no season; a commercial building has one",
         ),
@@ -1224,8 +1225,15 @@ class Inventory:
         ),
         RuleRecord(
             rule_id="house.comfort_bands", nature=RuleNature.BUILDING, when="build", enforcement="E",
-            checks="comfort bands: heating set < cooling set, finite, positive hysteresis",
-            lives="hisim/components/air_conditioner.py:AirConditionerController.__init__", note="the band's values by use",
+            checks=(
+                "comfort bands: the air conditioner's heating set < cooling set, finite, positive hysteresis; the building's two set points may overlap, "
+                "because its demand heats only in the heating season and cools only outside it"
+            ),
+            lives=(
+                "hisim/components/air_conditioner.py:AirConditionerController.__init__, "
+                "building/building.py:Building.calc_theoretical_thermal_building_demand_for_building"
+            ),
+            note="the band's values by use",
         ),
         RuleRecord(
             rule_id="house.cooling_through_emitter_needs_floor_heating", nature=RuleNature.BUILDING, when="build / step", enforcement="E",

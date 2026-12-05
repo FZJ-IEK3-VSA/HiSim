@@ -242,6 +242,9 @@ def setup_function(my_sim: Any, my_simulation_parameters: Optional[SimulationPar
         my_simulation_parameters=my_simulation_parameters, config=my_heating_curve_config
     )
     my_sim.add_component(my_heating_curve, connect_automatically=True)
+    # The building reads the heating season: its theoretical demand heats only in the heating season and cools only
+    # outside it.
+    my_building.connect_input(my_building.HeatingSeason, my_heating_curve.component_name, my_heating_curve.HeatingSeason)
     my_sim.add_component(my_heat_distribution_system, connect_automatically=True)
     my_sim.add_component(my_simple_water_storage, connect_automatically=True)
     my_sim.add_component(my_gas_heater, connect_automatically=True)

@@ -17,6 +17,7 @@ components:
       - L2EMSElectricityController
       - ElectricHeating
       - UTSPConnector
+      - HeatingCurveController
       - Battery
       - DHWStorage
       - PVSystem

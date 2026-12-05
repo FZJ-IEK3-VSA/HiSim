@@ -122,7 +122,9 @@ def battery_house(*lines: str, batteries: Tuple[str, ...] = ("battery",)) -> str
     A battery stands where the building's technical room is, so a built battery needs a building beside it
     (:meth:`Real.building_beside_batteries`).
     """
-    return site(Real.WEATHER, Real.OCCUPANCY, Real.building_beside_batteries(*batteries)) + imports(*lines)
+    return site(
+        Real.WEATHER, Real.OCCUPANCY, Real.HEATING_CURVE_BESIDE_BUILDING, Real.building_beside_batteries(*batteries)
+    ) + imports(*lines)
 
 
 def build(text: str, directory: Path) -> EnergySystemFile:

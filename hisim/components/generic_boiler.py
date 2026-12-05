@@ -3289,13 +3289,15 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         return connections
 
     def get_default_connections_from_generic_boiler(self) -> List[ComponentConnection]:
-        """Return the default connections from the boiler: the actual part-load ratios its two charges ran with.
+        """Return the default connections from the boiler: its two charges' actual part-load ratios and its space-heating actual signal.
 
-        The controller sets the next requested ratios from the actual ratios the boiler reports, so the boiler's reports
-        are wired back to it. A boiler without hot water reports 0 for it on every step.
+        The controller sets the next requested ratios from the actual ratios the boiler reports, and a modulating one
+        above the part-load threshold its space-heating signal from the actual signal too, so the boiler's reports are
+        wired back to it. A boiler without hot water reports 0 for it on every step.
 
         Returns:
-            The connections of ``ActualPartLoadRatioDhw`` and ``ActualPartLoadRatioSh``.
+            The connections of ``ActualPartLoadRatioDhw``, ``ActualPartLoadRatioSh`` and
+            ``ActualControlSignalShAsFraction``.
         """
         return [
             ComponentConnection(

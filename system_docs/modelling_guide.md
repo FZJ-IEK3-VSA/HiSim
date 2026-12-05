@@ -32,8 +32,12 @@ controller (#941).
   end temperature without that circuit, and `hisim.part_load.StartOfStepPartLoadRule` sets each fraction exactly from
   them: a generator's so that the store ends at its controller's target (also when the store starts at the target but
   its draw would take it below), the distribution system's so that the store does not end below the room's
-  start-of-step temperature. The space-heating buffer, its boilers and its heat pump do this since hydronic stage D,
-  above the part-load threshold; the heat pump's hot-water charge runs whole steps until its part load (#916). The
+  start-of-step temperature. A modulating generator lowers its power instead of its fraction: the store's rise follows
+  the generator's control signal times its fraction, so the same rule (`raising_signal_and_ratio`) gives a modulating
+  boiler the signal for the whole step, and a fraction only below its minimal power (owner, 2026-12-01 and
+  2026-12-05, decision 21 of `roadmap/hydronic_part_load_spec.md`); a generator at full power gets signal 1 and the
+  fraction. The space-heating buffer, its boilers and its heat pump do this since hydronic stage D, above the
+  part-load threshold; the heat pump's hot-water charge runs whole steps until its part load (#916). The
   space-heating buffer is a two-mode buffer (owner, 2026-10-17, `roadmap/two_mode_buffer_spec.md`): it is iterated up
   to 600 s, start-of-step above. At and below the threshold it is an iterated mixed node that publishes its step mean
   to its circuits, and every circuit runs whole steps; in both modes its controllers read its start-of-step

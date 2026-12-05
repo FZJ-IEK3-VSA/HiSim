@@ -2961,11 +2961,14 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
     (``TargetTemperatureDhwInCelsius``, 60 °C), or at most a few hundredths of a kelvin above it, except on a step the
     simulator forces to converge, which ends wherever its last pass left it.
 
-    A space-heating charge into the buffer runs whole steps at and below the threshold, with the signal of
-    :meth:`modulate_power`. Above it a modulating controller sends the signal that ends the buffer at its set
-    temperature within the step (:meth:`hisim.part_load.StartOfStepPartLoadRule.raising_signal_and_ratio`), from the buffer's two end temperatures and the
-    signal and ratio the boiler reports it ran (``ActualControlSignalShAsFraction``, ``ActualPartLoadRatioSh``); the
-    start-of-step proportional law would alternate between full power and its minimum there (bead hisim-6ehm).
+    A space-heating charge into the buffer runs whole steps at and below the threshold: a modulating one with the
+    signal of :meth:`modulate_power`, an on/off one at full signal (1). Above it a modulating controller sends the
+    signal that ends the buffer at its set temperature within the step
+    (:meth:`hisim.part_load.StartOfStepPartLoadRule.raising_signal_and_ratio`), from the buffer's two end temperatures
+    and the signal and ratio the boiler reports it ran (``ActualControlSignalShAsFraction``, ``ActualPartLoadRatioSh``,
+    both mandatory then: :meth:`i_prepare_simulation`); the start-of-step proportional law would alternate between
+    full power and its minimum there (bead hisim-6ehm). An on/off controller keeps full power and sets the fraction of
+    the step by the same rule.
 
     The minimum running time is kept here, in the controller, not in the boiler: a step held in hot-water mode only by
     it gets the rule's requested ratio like any other, which is 0 for a tank that starts at or above the aim, so the
@@ -3106,6 +3109,8 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
             device_description="the boiler's space-heating charge",
             target_output_name=self.TargetTemperatureShInCelsius,
         )
+        # Optional when declared; mandatory from i_prepare_simulation on for a controller that lands a buffer by its
+        # signal, which only the declared wiring tells.
         self.actual_control_signal_sh_channel: ComponentInput = self.add_input(
             self.component_name,
             self.ActualControlSignalShAsFraction,
@@ -3336,25 +3341,42 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
             temperature_delta_for_space_heating_remainder_in_kelvin=0.0,
         )
 
-    def i_prepare_simulation(self) -> None:
-        """Refuse a modulating controller that lands the buffer above 600 s without the boiler's actual control signal.
+    def sets_the_landing_signal(self) -> bool:
+        """Return whether the controller modulates above the part-load threshold, so it lands a buffer by the signal.
 
-        Above the part-load threshold with a buffer wired, a modulating controller sets the space-heating signal from
-        the signal the boiler actually ran (:meth:`hisim.part_load.StartOfStepPartLoadRule.raising_signal_and_ratio`); unwired, that input reads 0 and every
-        step would fire at full power for the whole step without a word.
+        Such a controller, with a buffer wired, sets the space-heating control signal from the signal and the ratio the
+        boiler reports its space-heating charge ran (:meth:`space_heating_charge`). For example, the modulating preset
+        at 900 s returns True; the on/off preset, or any controller at 60 s, False.
 
-        Raises:
-            ValueError: If the controller lands the buffer and ``ActualControlSignalShAsFraction`` is not connected.
+        Returns:
+            True for a modulating controller in a run above the part-load threshold.
         """
-        if (
-            self.config.is_modulating
-            and self.space_heating_part_load.runs_fractions()
-            and self.actual_control_signal_sh_channel.source_output is None
-        ):
-            raise ValueError(
-                f"{self.component_name} modulates a space-heating charge into a buffer above the part-load threshold, "
-                f"so its input {self.ActualControlSignalShAsFraction} must be connected to the boiler's output of that name."
-            )
+        return self.config.is_modulating and self.my_simulation_parameters.runs_part_load()
+
+    def i_prepare_simulation(self) -> None:
+        """Declare the boiler's two space-heating reports mandatory if the controller lands a buffer by the signal.
+
+        A controller that sets the landing signal (:meth:`sets_the_landing_signal`) and has a buffer connected to its
+        two end-temperature inputs reads ``ActualControlSignalShAsFraction`` and ``ActualPartLoadRatioSh`` in every
+        space-heating step. Both inputs then become mandatory, and the setup rule CB-06 refuses a build that leaves
+        either unconnected, before the first step. Without a buffer, as in ``energy_systems/gas_boiler_household``
+        where the boiler feeds the heat distribution system directly, the controller reads neither, and both stay
+        optional.
+
+        Why here: whether a buffer is wired is not known when the inputs are declared, but by the time the simulator
+        prepares the controller every connection of it has been declared (by ``connect_input`` in a system setup, by
+        the items of an energy-system file, or by the default connections ``Simulator.prepare_calculation`` applies
+        just before), and none is resolved yet. Why at all: an unconnected input reads 0, so every step would fire at
+        full power for the whole step; a one-day probe of the gas twin at 900 s without the signal ended the buffer up
+        to 10 K off its aim, without any warning.
+        """
+        part = self.space_heating_part_load
+        lands_a_buffer = self.sets_the_landing_signal() and all(
+            channel.src_object_name is not None
+            for channel in (part.end_temperature_channel, part.end_temperature_without_circuit_channel)
+        )
+        for component_input in (self.actual_control_signal_sh_channel, part.actual_ratio_channel):
+            component_input.is_mandatory = lands_a_buffer
 
     def i_doublecheck(self, timestep: int, stsv: SingleTimeStepValues) -> None:
         """Doublecheck."""
@@ -3544,7 +3566,7 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         """
         part = self.space_heating_part_load
         remainder_signal, remainder_lift_in_kelvin = 0.0, 0.0
-        if mode == HeatingMode.SPACE_HEATING and part.runs_fractions() and self.config.is_modulating:
+        if mode == HeatingMode.SPACE_HEATING and self.sets_the_landing_signal() and part.store_is_wired():
             landing_signal, requested_space_heating_ratio = StartOfStepPartLoadRule.raising_signal_and_ratio(
                 actual_signal=PartLoadRule.validated_ratio(
                     stsv.get_input_value(self.actual_control_signal_sh_channel),

@@ -4262,6 +4262,16 @@
                       }
                     ]
                   },
+                  "emitter_design_load_in_watt": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
                   "cooling_enabled": {
                     "anyOf": [
                       {
@@ -4340,6 +4350,7 @@
                 "propertyNames": {
                   "enum": [
                     "conditioned_floor_area_in_m2",
+                    "emitter_design_load_in_watt",
                     "heat_distribution_cooling_enabled",
                     "heat_distribution_system_type",
                     "water_mass_flow_rate_in_kg_per_second"
@@ -4383,6 +4394,16 @@
                     ]
                   },
                   "heating_load_of_building_in_watt": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
+                  "emitter_design_load_in_watt": {
                     "anyOf": [
                       {
                         "type": "number"
@@ -4478,6 +4499,26 @@
                         "const": "AUTO"
                       }
                     ]
+                  },
+                  "building_heating_load_in_watt": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
+                  "emitter_design_load_in_watt": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
                   }
                 }
               },
@@ -4486,6 +4527,7 @@
                 "propertyNames": {
                   "enum": [
                     "conditioned_floor_area_in_m2",
+                    "emitter_design_load_in_watt",
                     "heat_distribution_system_type",
                     "heating_load_in_watt",
                     "heating_reference_temperature_in_celsius",

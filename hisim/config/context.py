@@ -60,6 +60,10 @@ class SizingContext:
     number_of_apartments: FactValue = None
     conditioned_floor_area_in_m2: FactValue = None
     water_mass_flow_rate_in_kg_per_second: FactValue = None
+    #: The emitters' rating at their design point, in W: the heat the radiators or the floor heating give the room at
+    #: the emitter type's design supply and return temperatures and a 20 °C room. The heat-distribution controller
+    #: contributes it; the distribution system and the heating curve read it.
+    emitter_design_load_in_watt: FactValue = None
     heat_distribution_system_type: Optional["HeatDistributionSystemType"] = None
     #: Whether the heat distribution controller may open the circuit's valve for cooling; the distribution system
     #: refuses a cooling command when it is false.
@@ -173,6 +177,7 @@ class Size:
     CONDITIONED_FLOOR_AREA_IN_M2: ClassVar[_FactTerm] = _FactTerm("conditioned_floor_area_in_m2")
     WATER_MASS_FLOW_RATE_IN_KG_PER_SECOND: ClassVar[_FactTerm] = _FactTerm(
         "water_mass_flow_rate_in_kg_per_second")
+    EMITTER_DESIGN_LOAD_IN_WATT: ClassVar[_FactTerm] = _FactTerm("emitter_design_load_in_watt")
     HEAT_DISTRIBUTION_SYSTEM_TYPE: ClassVar[_FactTerm] = _FactTerm("heat_distribution_system_type")
     HEAT_DISTRIBUTION_COOLING_ENABLED: ClassVar[_FactTerm] = _FactTerm("heat_distribution_cooling_enabled")
     NUMBER_OF_RESIDENTS: ClassVar[_FactTerm] = _FactTerm("number_of_residents")

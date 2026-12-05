@@ -1546,3 +1546,61 @@ class TestAnUnsupportedValueIsRefusedInEveryRequest:
         [listed] = [item for item in fields[path]["values"] if item["value"] == value]
 
         assert listed["status"] != "unsupported" and "problem_code" not in listed
+
+
+@pytest.mark.base
+class TestARefusedPair:
+    """A refused pair's problems become ``unsupported`` conditions on the leaves they name, or the build stops."""
+
+    #: A pair that plans a generator on a house of a stated construction year.
+    PAIR: Probe = Probe(
+        name="pair:planned_generator_in_a_year",
+        kind=ProbeKind.PAIR,
+        inventory={"building_config.general.construction_year": 1990},
+        measures=[{"id": "heating_system", "options": {"type_of_system": "micro_chp"}}],
+    )
+
+    @staticmethod
+    def _measure() -> Dict[str, Any]:
+        """Return a measure entry whose generator option lists two values, both used."""
+        return {
+            "measure_id": "heating_system",
+            "status": "supported",
+            "options": [{"name": "type_of_system", "status": "used", "values": [
+                {"value": "air_source_heat_pump", "status": "used", "substitution": False},
+                {"value": "micro_chp", "status": "used", "substitution": False},
+            ]}],
+        }
+
+    def test_a_package_position_is_read_as_the_entrys_id(self) -> None:
+        """problems.json spells the package by position, a term by id."""
+        assert Conditions.by_id("package.measures[0].options.type_of_system", self.PAIR) == (
+            "package.measures[id=heating_system].options.type_of_system"
+        )
+        assert Conditions.by_id("home_inventory.location.country_code", self.PAIR) == "home_inventory.location.country_code"
+
+    def test_a_refused_option_value_carries_the_condition(self) -> None:
+        """The refusal at ``package.measures[0]`` lands on the planned value's entry, its terms the inventory change."""
+        measure = self._measure()
+        result = ProbeResult(
+            probe=self.PAIR, refused=("heating.type_of_system.unsupported",),
+            refusals=(("package.measures[0].options.type_of_system", "heating.type_of_system.unsupported", "no micro CHP"),),
+        )
+
+        Conditions.attach([measure], [], [result])
+
+        [value] = [item for item in measure["options"][0]["values"] if item["value"] == "micro_chp"]
+        assert value["conditions"] == [{
+            "when": [{"path": "home_inventory.building_config.general.construction_year", "in": [1990]}],
+            "status": "unsupported", "problem_code": "heating.type_of_system.unsupported", "note": "no micro CHP",
+        }]
+
+    def test_a_refusal_announced_nowhere_stops_the_build(self) -> None:
+        """A problem at a leaf the pair did not change would leave the refused combination unannounced."""
+        result = ProbeResult(
+            probe=self.PAIR, refused=("required.missing",),
+            refusals=(("home_inventory.building_config.general.tabula_building_type", "required.missing", "missing"),),
+        )
+
+        with pytest.raises(ValueError, match="pair:planned_generator_in_a_year is refused"):
+            Conditions.attach([self._measure()], [], [result])

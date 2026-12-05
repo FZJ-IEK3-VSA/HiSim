@@ -19,7 +19,7 @@ How the run is driven:
   half-wave irradiance day curve with matching sun angles, constant occupancy and device
   heat gains, a stepped thermal-power delivery whose last block deliberately overheats the
   building, a stepped CHP contribution, a windowed set-temperature modifier and a heating
-  season of 0, outside the season) through hand-built ``SingleTimeStepValues``, each wired
+  season that ends for the last four hours) through hand-built ``SingleTimeStepValues``, each wired
   explicitly to the input channel it belongs to. Every channel the component declares is
   wired except the two loop ports ``HeatReceivedInWatt`` and ``HeatRemovedByCoolingInWatt``,
   which are optional and read 0 W unconnected; the delivered heat comes in on
@@ -134,9 +134,14 @@ class SyntheticDayProfiles:
     BUILDING_TEMPERATURE_MODIFIER_FIRST_TIMESTEP: int = 40
     BUILDING_TEMPERATURE_MODIFIER_LAST_TIMESTEP: int = 55
     #: The heating season the building reads (the heating curve's daily ``HeatingSeason``, 1 in the season, else 0):
-    #: 0 all day, outside the heating season, because the occupants open the windows only outside it, and the scaled
-    #: variant exists to reach the open-window branch.
-    HEATING_SEASON: float = 0.0
+    #: 1 up to and including this step, 0 after it. A real season changes only between days; the harness switches it
+    #: within the day so that one run shows both bands. In the season the building is heated and never cooled, and
+    #: its windows stay shut; outside it the building is cooled and never heated, and the scaled variant airs. The
+    #: switch lies inside the overheating block (from step 72), so each band is tested where it matters: in steps 81
+    #: to 84 the default building's free air is above its 25 °C cooling set temperature and it asks for no cooling,
+    #: in steps 72 to 84 the scaled room is above its 20 °C cooling set temperature with the windows shut, and in
+    #: steps 85 to 88 the scaled building asks for no heating where its free air is below its heating set temperature.
+    HEATING_SEASON_LAST_TIMESTEP: int = 84
 
     @classmethod
     def solar_window_shape(cls, timestep: int) -> float:
@@ -210,6 +215,11 @@ class SyntheticDayProfiles:
         return 0.0
 
     @classmethod
+    def heating_season(cls, timestep: int) -> float:
+        """Return the heating season of one timestep: 1.0 up to :attr:`HEATING_SEASON_LAST_TIMESTEP`, 0.0 after it."""
+        return 1.0 if timestep <= cls.HEATING_SEASON_LAST_TIMESTEP else 0.0
+
+    @classmethod
     def input_vectors(cls) -> Dict[str, List[float]]:
         """Return one full-day vector per ``Building`` input channel the harness drives.
 
@@ -248,7 +258,7 @@ class SyntheticDayProfiles:
             "building_temperature_modifier_channel": [
                 cls.building_temperature_modifier_in_kelvin(step) for step in timesteps
             ],
-            "heating_season_channel": [cls.HEATING_SEASON for _ in timesteps],
+            "heating_season_channel": [cls.heating_season(step) for step in timesteps],
         }
 
     @classmethod
@@ -316,9 +326,6 @@ class OneDaySnapshot:
     #: the cooling setpoint of the (larger, therefore cooler) building.
     SCALED_VARIANT_INITIAL_INTERNAL_TEMPERATURE_IN_CELSIUS: float = 19.0
     SCALED_VARIANT_SET_COOLING_TEMPERATURE_IN_CELSIUS: float = 20.0
-    #: Heating set temperature of the scaled variant, half a kelvin below its cooling set temperature: a building
-    #: refuses heating at or above cooling, and the default 20 °C would equal the lowered cooling set temperature.
-    SCALED_VARIANT_SET_HEATING_TEMPERATURE_IN_CELSIUS: float = 19.5
     #: Name given to the synthetic source outputs feeding the component's inputs.
     SYNTHETIC_SOURCE_NAME: str = "SyntheticInputs"
     #: What this harness publishes instead of a weather series digest. It identifies the synthetic
@@ -342,13 +349,14 @@ class OneDaySnapshot:
         The default variant is the factory default single-family home, which is what every
         household system setup uses. The scaled variant enlarges the absolute conditioned
         floor area -- reaching the scaling branches of the area and conductance derivation.
-        It additionally enables window opening and lowers the initial, heating and cooling set
-        temperatures (heating stays below cooling, as a building requires), because the branches guarded by them (the
-        indoor-air override on an open window, and the cooling side of the theoretical thermal demand) are unreachable
-        at the default setpoints on any synthetic winter day: the default building simply never gets to 25 degrees.
-        Lowering the setpoints buys both branches without adding a third simulation run. The windows open only outside
-        the heating season, so the harness feeds a heating season of 0 all day
-        (:attr:`SyntheticDayProfiles.HEATING_SEASON`); with 1 the open-window branch would stay unreached.
+        It additionally enables window opening and lowers the initial and cooling set
+        temperatures, because the branches guarded by them (the indoor-air override on an
+        open window, and the cooling side of the theoretical thermal demand) are unreachable
+        at the default setpoints on any synthetic winter day: the default building simply
+        never gets to 25 degrees. Lowering the setpoints buys both branches without adding a
+        third simulation run. Its heating set temperature stays at the default 20 °C, equal to the lowered cooling set
+        temperature, which the building allows: one day heats and the next cools, never both. Both branches lie outside
+        the heating season, which ends with :attr:`SyntheticDayProfiles.HEATING_SEASON_LAST_TIMESTEP`.
         """
         config: BuildingConfig = BuildingConfig.preset_german_single_family_home("Building")
         # The snapshot drives the building with synthetic inputs and no weather component, so the
@@ -364,7 +372,6 @@ class OneDaySnapshot:
                 enable_opening_windows=True,
                 initial_internal_temperature_in_celsius=cls.SCALED_VARIANT_INITIAL_INTERNAL_TEMPERATURE_IN_CELSIUS,
                 set_cooling_temperature_in_celsius=cls.SCALED_VARIANT_SET_COOLING_TEMPERATURE_IN_CELSIUS,
-                set_heating_temperature_in_celsius=cls.SCALED_VARIANT_SET_HEATING_TEMPERATURE_IN_CELSIUS,
             )
         # The technical room's location follows from the TABULA row; resolving sizes it, the only field left AUTO.
         return config.resolve(SizingContext())

@@ -1601,7 +1601,7 @@ class TestAFieldNoAcceptedProbeReached:
         spain = _bare_field_probe("home_inventory.location.country_code", "ES")
         body = {"fields": Aggregation.fields([spain]), "measures": []}
 
-        assert body["fields"] == []
+        assert not body["fields"]
         with pytest.raises(ValueError, match="field:location.country_code=ES is refused"):
             Refusals.assert_announced([spain], body)
 
@@ -1625,7 +1625,7 @@ class TestAFieldNoAcceptedProbeReached:
 
         body = {"fields": Aggregation.fields([result]), "measures": []}
 
-        assert body["fields"] == []
+        assert not body["fields"]
         with pytest.raises(ValueError, match="field:construction_year=1 is refused"):
             Refusals.assert_announced([result], body)
 

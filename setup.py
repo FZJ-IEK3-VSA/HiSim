@@ -72,6 +72,9 @@ setup(
             "renovisor/contract/*.vendored",
             "renovisor/not_implemented_yet.yaml",
             "renovisor/how_to_use.md",
+            # The interface bundle: the specs and schemas of the interfaces HiSim owns.
+            "renovisor/interface/*.md",
+            "renovisor/interface/*.json",
         ]
     },
     include_package_data=True,

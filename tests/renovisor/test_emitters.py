@@ -458,10 +458,11 @@ class TestTheTranslatorRatesTheEmitters:
         assert "package" not in note
 
     def test_a_heat_pump_bringing_the_first_water_circuit_gets_new_emitters(self) -> None:
-        """Owner decision 2026-12-05: a directly electrically heated house of 16,781 W that gets a heat pump without
-        the emitter measure gets new emitters at 1.1 times its load, 18,459 W, not the base case's 16,781 W.
+        """A heat pump in a directly electrically heated house of 16,781 W gets new emitters of 18,459 W.
 
-        Its inventory states conventional radiators, which the base case's electric twin never ran.
+        Owner decision 2026-12-05: without the emitter measure too, the emitters are new, sized at 1.1 times the
+        package's load, not kept at the base case's 16,781 W. The inventory states conventional radiators, which the
+        base case's electric twin never ran.
         """
         document = mockup([HEAT_PUMP_MEASURE])
         document["house"]["heating"] = {"type_of_system": "electric_heating"}

@@ -2329,6 +2329,12 @@ class SemanticChecks:
     #: The two options of which a planned array states at least one: its records, or its roof share.
     PHOTOVOLTAIC_SIZE: ClassVar[Tuple[str, str, str]] = ("photovoltaic_system", "arrays", "size_in_percent_of_roof_area")
 
+    #: The measure, its record option and the record field every record states, on the building and in
+    #: the plan (:meth:`_array_powers`). The catalogue leaves ``power_in_watt`` optional; HiSim refuses
+    #: a record without it (owner decision of 2026-12-05), because the records' summed power is what
+    #: pins the simulated array, and a record without one would leave that sum unknown.
+    PHOTOVOLTAIC_RECORD_POWER: ClassVar[Tuple[str, str, str]] = ("photovoltaic_system", "arrays", "power_in_watt")
+
     #: The per-measure price block and its two pairs (§3.4): euro per square metre on every measure
     #: but the array, euro per kWp on the array. Spelled here as well as on the translator's
     #: :class:`~hisim.renovisor.economics.EconomicContextBuilder` because the check runs before
@@ -2365,6 +2371,7 @@ class SemanticChecks:
         problems.extend(cls._heat_pump_scop(inventory))
         problems.extend(cls._inventory_materials(inventory))
         problems.extend(cls._measures(measures))
+        problems.extend(cls._array_powers(inventory, measures))
         problems.extend(cls._cost_bands(measures))
         problems.extend(cls._set_point_below_emitter_return(inventory, measures))
         if not problems:
@@ -2709,6 +2716,48 @@ class SemanticChecks:
             seen[measure_id] = index
             problems.extend(cls._options(measure_id, entry.get("options") or {}, path))
         return problems
+
+    @classmethod
+    def _array_powers(cls, inventory: Mapping[str, Any], measures: Sequence[Mapping[str, Any]]) -> List[Problem]:
+        """Refuse a photovoltaic record that states no power, on the building or in the plan.
+
+        The records of ``arrays`` are simulated as one array of their summed power
+        (:meth:`hisim.renovisor.apply.MeasureRegistry.photovoltaic_system`), so every record has to
+        state ``power_in_watt`` (:attr:`PHOTOVOLTAIC_RECORD_POWER`). Example: a plan with
+        ``arrays: [{power_in_watt: 4000}, {azimuth_in_degree: 180}]`` is refused with
+        ``measure.option.missing`` at ``package.measures[i].options.arrays[1].power_in_watt``. A
+        record that is not an object is refused elsewhere (by the resolved inventory schema on the
+        building, by :meth:`_records` in the plan) and skipped here.
+
+        Args:
+            inventory: The request's ``home_inventory``.
+            measures: The package's measures.
+
+        Returns:
+            One ``measure.option.missing`` problem per record without a power.
+        """
+        measure_id, option, field_name = cls.PHOTOVOLTAIC_RECORD_POWER
+        found: List[Tuple[str, Any]] = []
+        occurrence = (inventory.get("already_performed_measures") or {}).get(measure_id)
+        if isinstance(occurrence, Mapping):
+            found.append((InventoryPaths.occurrence_option(measure_id, option), occurrence.get(option)))
+        for index, entry in enumerate(measures):
+            if str(entry.get("id")) == measure_id:
+                found.append((f"{InventoryPaths.package_measure(index)}.options.{option}", (entry.get("options") or {}).get(option)))
+        return [
+            Problem(
+                path=f"{path}[{index}].{field_name}",
+                code=ProblemCode.MEASURE_OPTION_MISSING,
+                message=(
+                    f"every record of '{option}' of '{measure_id}' states '{field_name}': the records are simulated as one "
+                    "array of their summed power, which a record without one leaves unknown"
+                ),
+            )
+            for path, records in found
+            if isinstance(records, list)
+            for index, record in enumerate(records)
+            if isinstance(record, Mapping) and field_name not in record
+        ]
 
     @classmethod
     def _options(cls, measure_id: str, options: Mapping[str, Any], path: str) -> List[Problem]:

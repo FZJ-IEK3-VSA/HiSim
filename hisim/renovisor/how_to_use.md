@@ -171,6 +171,9 @@ states one is refused (`key.unknown`); bead hisim-route-e-missing-inputs-db0d tr
 the one PV system every twin carries: their summed power and the largest record's azimuth and tilt, so one
 record is exactly v1's flat power, azimuth and tilt. Several records are `approximated` until each is its
 own PV system (bead hisim-pv-system-per-array-3e71). A plan states `arrays` or `size_in_percent_of_roof_area`.
+Every record states its `power_in_watt`, on the building and in a plan: the catalogue leaves it optional,
+HiSim refuses a record without it (`measure.option.missing` at the record's `power_in_watt`), because the
+records' summed power is what pins the array.
 
 ## The envelope
 

@@ -67,6 +67,7 @@ from hisim.renovisor.request import (
     Material,
     MaterialTable,
     OptionSpec,
+    Problem,
     Request,
     RequestError,
     SemanticChecks,
@@ -534,8 +535,17 @@ class ProbeSet:
     #: value)``, where the value alone makes another statement contradict it (``inventory.contradiction``):
     #: a storage heater has no water circuit to heat the mockup's cylinder, so the house's hot water is
     #: an electric storage heater's; an exhaust-air heat-pump water heater needs extract ventilation;
-    #: an insulation year of 1900 needs a house built by then.
+    #: an insulation year of 1900 needs a house built by then. Also where the validation refuses the
+    #: value beside the anchor only, so that the value is probed where it is accepted
+    #: (:meth:`Refusals.assert_unconditional`): TABULA has no Irish ``MFH`` rows, and a house without
+    #: emitters is accepted where direct electric heating needs none, its hot water then not drawn from
+    #: a space-heating cylinder.
     VALUE_PRELUDE: ClassVar[Dict[Tuple[str, Any], Dict[str, Any]]] = {
+        ("building_config.general.tabula_building_type", "MFH"): {"location.country_code": "NL"},
+        ("already_performed_measures.heat_distribution_system", InventorySchema.NOT_PERFORMED): {
+            "already_performed_measures.heating_system.type_of_system": "electric_heating",
+            "already_performed_measures.hot_water_system": {"type_of_system": "electric_storage_water_heater"},
+        },
         ("already_performed_measures.heating_system.type_of_system", "electric_storage_heater"): {
             "already_performed_measures.hot_water_system": {"type_of_system": "electric_storage_water_heater"},
         },
@@ -1288,6 +1298,26 @@ class ProbeResult:
     targets: Dict[str, Tuple[str, ...]] = field(default_factory=dict)
 
     @classmethod
+    def of_problems(cls, probe: Probe, problems: Sequence[Problem]) -> "ProbeResult":
+        """Return the result of a probe the request validation refused, with every problem it named.
+
+        The one place a refusal is reduced, so the capability run and the path-verification harness
+        (:mod:`hisim.renovisor.verify`) list the same values ``unsupported``.
+
+        Args:
+            probe: The refused probe.
+            problems: The problems of its :class:`~hisim.renovisor.request.RequestError`.
+
+        Returns:
+            The result, ``refused`` the problems' codes and ``refusals`` each as ``(path, code, message)``.
+        """
+        return cls(
+            probe=probe,
+            refused=tuple(problem.code.value for problem in problems),
+            refusals=tuple((problem.path, problem.code.value, problem.message) for problem in problems),
+        )
+
+    @classmethod
     def of_report(cls, probe: Probe, report: Mapping[str, Any], hits: Tuple[str, ...]) -> "ProbeResult":
         """Reduce one translated probe's mapping report to what the document aggregates.
 
@@ -1390,24 +1420,22 @@ class ProbeRunner:
         try:
             translated = self.translate(probe.document(anchor))
         except RequestError as error:
-            return ProbeResult(
-                probe=probe,
-                refused=tuple(problem.code.value for problem in error.problems),
-                refusals=tuple((problem.path, problem.code.value, problem.message) for problem in error.problems),
-            )
+            return ProbeResult.of_problems(probe, error.problems)
         return ProbeResult.of_report(probe, translated.report.to_json(), self._whitelist.hits())
 
 
 class Refusals:
     """What the document says about what the request validation refuses (measure-capabilities 0.6.0).
 
-    A value the schema or the catalogue admits and the validation refuses is listed with the
-    status ``unsupported``, the ``problem_code`` its refusal carries in ``problems.json`` and the
-    refusal's own sentence as ``note``, ``substitution`` false; a field whose every probe is refused
-    is listed the same way, with no ``values`` and no bounds. Today: ``ES`` under the country
-    (``location.country.unsupported``), a house's ``micro_chp`` and ``warm_air_heating``, the three
+    A value the schema or the catalogue admits and the validation refuses in every request is listed
+    with the status ``unsupported``, the ``problem_code`` its refusal carries in ``problems.json`` and
+    the refusal's own sentence as ``note``, ``substitution`` false. A value refused only beside some
+    other leaf's value is an accepted value, whose dependency ``problems.json`` states (owner
+    decision 2026-12-05): :meth:`assert_unconditional` stops the build on one, so that it is probed
+    where it is accepted (:attr:`ProbeSet.VALUE_PRELUDE`). Today: ``ES`` under the country
+    (``location.country.unsupported``), a house's ``micro_chp`` and ``warm_air_heating``, the two
     ``none`` states HiSim has no model for (``inventory.state.unsupported``), a heat generator nobody
-    stated (``required.missing``), an IE ``MFH`` (``tabula.unresolvable``) and a planned ``micro_chp``.
+    stated (``required.missing``) and a planned ``micro_chp``.
     """
 
     #: The status word of a refused entry.
@@ -1430,6 +1458,75 @@ class Refusals:
             if problem_path == path or (not exact and problem_path.endswith(path)):
                 return code, message
         return None
+
+    @classmethod
+    def own(cls, result: "ProbeResult") -> Optional[Tuple[str, str]]:
+        """Return the ``(code, message)`` of a field or option probe refused at the leaf it varies, or ``None``.
+
+        Example: ``field:location.country_code=ES`` is refused at ``home_inventory.location.country_code``
+        with ``location.country.unsupported``; an option probe is refused at
+        ``package.measures[0].options.<name>``, matched by its end. A probe of another kind, of a
+        package cost leaf, or refused only elsewhere returns ``None``.
+        """
+        probe = result.probe
+        if not result.refused or not probe.subject:
+            return None
+        if probe.kind is ProbeKind.FIELD and not probe.subject.startswith(Aggregation.PACKAGE_PREFIX):
+            return cls.at(result, probe.subject, exact=True)
+        if probe.kind is ProbeKind.OPTION:
+            return cls.at(result, f".options.{probe.subject.partition('.')[2]}")
+        return None
+
+    @classmethod
+    def assert_unconditional(cls, results: Sequence["ProbeResult"]) -> None:
+        """Stop the build when a value the document would list ``unsupported`` is accepted beside another leaf's value.
+
+        ``unsupported`` says the validation refuses a value in every request (owner decision
+        2026-12-05), and the probes see a value beside the anchor only. So every value probe refused
+        at its own leaf (:meth:`own`) is validated again beside each accepted field probe of another
+        enumerated leaf -- the anchor with one other value changed, every value of every enumerated
+        leaf in turn -- through the request validation alone, no translation. Where one combination
+        is not refused at the value's leaf, the refusal depends on that other leaf, and the build
+        fails naming both. Example: ``MFH`` is refused on the Irish anchor (``tabula.unresolvable``)
+        and accepted on a Dutch house, so its probe states ``NL`` first (:attr:`ProbeSet.VALUE_PRELUDE`).
+        A dependency on two other leaves at once is beyond this check.
+
+        Args:
+            results: Every probe's result.
+
+        Raises:
+            ValueError: Naming the value and the change beside which it is accepted.
+        """
+        shapes = ProbeSet.field_shapes()
+        contexts = [
+            result.probe
+            for result in results
+            if result.probe.kind is ProbeKind.FIELD and not result.refused and shapes.get(str(result.probe.subject)) is FieldShape.ENUMERATED
+        ]
+        anchor = ProbeSet.anchor()
+        for result in results:
+            if cls.own(result) is None:
+                continue
+            refused = result.probe
+            subject = str(refused.subject)
+            for context in contexts:
+                other = str(context.subject)
+                if other == subject or other.startswith(f"{subject}.") or subject.startswith(f"{other}."):
+                    continue
+                combined = dataclasses.replace(
+                    refused,
+                    inventory={**context.inventory, **refused.inventory},
+                    applicant={**context.applicant, **refused.applicant},
+                )
+                try:
+                    Request.parse(combined.document(anchor))
+                except RequestError as error:
+                    if cls.own(ProbeResult.of_problems(combined, error.problems)) is not None:
+                        continue
+                raise ValueError(
+                    f"{refused.name} is refused beside the anchor but accepted beside {context.name}, so it is no "
+                    "unsupported value; state that change for it in ProbeSet.VALUE_PRELUDE"
+                )
 
     @classmethod
     def value(cls, value: Any, code: str, message: str) -> Dict[str, Any]:
@@ -1900,10 +1997,10 @@ class Aggregation:
             valued = {spec.name for spec in CatalogueTable.options_of(measure_id) if spec.values}
             for result in results:
                 probe = result.probe
-                if result.refused and probe.kind is ProbeKind.OPTION and probe.subject:
-                    subject_measure, _, subject_option = probe.subject.partition(".")
-                    refusal = Refusals.at(result, f".options.{subject_option}")
-                    if subject_measure == measure_id and subject_option in valued and refusal is not None:
+                refusal = Refusals.own(result) if probe.kind is ProbeKind.OPTION else None
+                if refusal is not None:
+                    subject_measure, _, subject_option = str(probe.subject).partition(".")
+                    if subject_measure == measure_id and subject_option in valued:
                         refused.setdefault(subject_option, {})[value_key(probe.value)] = refusal
                 row = result.measures.get(measure_id)
                 if row is None:
@@ -2097,7 +2194,7 @@ class Aggregation:
             if probe.kind is not ProbeKind.FIELD or not probe.subject or probe.subject.startswith(cls.PACKAGE_PREFIX):
                 continue
             probed[probe.subject] = probed.get(probe.subject, 0) + 1
-            refusal = Refusals.at(result, probe.subject, exact=True)
+            refusal = Refusals.own(result)
             if refusal is not None:
                 refused.setdefault(probe.subject, {})[value_key(probe.value)] = refusal
         for result in results:
@@ -2297,10 +2394,14 @@ class CapabilityDocument:
         Raises:
             AssertionError: When the frozen catalogue table does not equal the file (T-CAT).
             TranslatorError: When a probe hits an item that is neither mapped nor listed.
+            ValueError: When a value the document would list ``unsupported`` is accepted beside
+                another leaf's value (:meth:`Refusals.assert_unconditional`).
         """
         assert_catalogue_matches(measures_path)
         runner = ProbeRunner(base_files_directory)
-        return cls.assemble(runner.run(), runner.whitelist)
+        results = runner.run()
+        Refusals.assert_unconditional(results)
+        return cls.assemble(results, runner.whitelist)
 
     @classmethod
     def assemble(cls, results: Tuple[ProbeResult, ...], whitelist: Whitelist) -> "CapabilityDocument":

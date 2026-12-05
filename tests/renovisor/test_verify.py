@@ -9,12 +9,12 @@ the translator or the probe on purpose, one at a time.
 import dataclasses
 import json
 from pathlib import Path
-from typing import Any, Dict, Sequence
+from typing import Any, Dict, List, Sequence
 
 import pytest
 
 from hisim.renovisor import translate as translate_module
-from hisim.renovisor.capabilities import Conditions, Probe, ProbeKind, ProbeSet
+from hisim.renovisor.capabilities import Conditions, Probe, ProbeKind, ProbeResult, ProbeRunner, ProbeSet
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.request import Request
 from hisim.renovisor.translate import Targets, Translator
@@ -369,6 +369,37 @@ class TestRefusals:
         assert verdict.cells[Stage.SYSTEM] is CellState.NOT_RUN
         assert not report.failures()
         assert verdict.to_json()["refused"]["by"] == "semantic_check"
+
+    def test_a_refused_value_reaches_the_announcements_with_its_problems(
+        self, runner: VerificationRunner, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The verifier aggregates a refusal as the capability run does, so ES is announced ``unsupported`` (measure-capabilities 0.6.0)."""
+        seen: List[ProbeResult] = []
+        original = Announcements.__init__
+
+        def recording(self: Announcements, results: Sequence[ProbeResult]) -> None:
+            seen.extend(results)
+            original(self, results)
+
+        monkeypatch.setattr(Announcements, "__init__", recording)
+        _run(runner, "anchor", SPAIN)
+        [spain] = [result for result in seen if result.probe.name == SPAIN]
+        anchor = ProbeSet.anchor()
+
+        assert spain.refusals == ProbeRunner().run(_probes(SPAIN))[0].refusals
+        assert Announcements(seen).field("home_inventory.location.country_code", "ES", anchor) == Announced("unsupported")
+        assert Announcements(seen).field("home_inventory.location.country_code", "IE", anchor) != Announced("unsupported")
+
+    def test_a_translated_leaf_announced_unsupported_is_a_failure(
+        self, runner: VerificationRunner, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The document says the validation refuses the leaf, yet the request translated: every line is below that announcement."""
+        monkeypatch.setattr(Announcements, "field", lambda self, path, value, document: Announced("unsupported"))
+        report = _run(runner, COMBI)
+        (line,) = _verdict(report, COMBI).stage_two
+
+        assert (line.status, line.announced, line.below_announcement) == ("approximated", "unsupported", True)
+        assert [(issue.code, issue.probe) for issue in report.failures()] == [(IssueCode.STATUS_BELOW_ANNOUNCED, COMBI)]
 
 
 @pytest.mark.base

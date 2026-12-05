@@ -53,6 +53,7 @@ from hisim.renovisor.request import CatalogueTable, Material, Measure, Request, 
 from hisim.renovisor.tabula import ArchetypeEnvelope, BuildingCode, BuildingCodeSelector
 from hisim.renovisor.vocabulary import (
     HeatDistributionType,
+    HeatGenerator,
     HotWaterSupply,
     ReportStatus,
     TemperatureControl,
@@ -250,6 +251,195 @@ class SelectsNothing:
         if supply == "separate_heat_pump":
             return cls.HOT_WATER_SEPARATE_HEAT_PUMP
         return cls.HOT_WATER_TOGETHER
+
+
+@dataclass(frozen=True)
+class RatingLine:
+    """What one rating option of ``heating_system`` comes to on the generator the renovated house has.
+
+    Args:
+        status: ``used`` or ``approximated``.
+        note: The sentence the report line carries, or ``None`` when the status says everything.
+        target: The component and field the value is written to, for the report, or ``None`` when
+            the value agrees with what the twin simulates and nothing is written.
+    """
+
+    status: ReportStatus
+    note: Optional[str] = None
+    target: Optional[str] = None
+
+
+class GeneratorRatings:
+    """The rating options of ``heating_system``: the house field each writes, and what each generator makes of it.
+
+    Seven options describe the heat generator beyond its type (contract ``12da9bb``): the rated
+    output (``power_in_watt``, or a heat pump's ``power_w35_in_watt`` and ``power_w55_in_watt``),
+    the heat pump's two rated SCOPs, the space-heating buffer's volume and whether an electric
+    backup heater stands beside it. The building's occurrence and a planned one write the same
+    house fields (:attr:`HOUSE_FIELDS`); a planned generator first removes the old one's.
+    :meth:`line` says, from the generator alone, whether HiSim acts on a value and with what
+    status: the measure function reports a plan's option with it, and the translator reports the
+    building's with it and writes the value. A value no generator of its kind takes -- a heat
+    pump's ``power_in_watt``, which has no rating condition, a boiler's W35 output, a buffer
+    beside district heating, a backup heater beside a boiler -- has no line and is asked of
+    ``not_implemented_yet.yaml``, whose entries carry the condition.
+
+    Example: ``line("power_w55_in_watt", HeatGenerator.AIR_SOURCE_HEAT_PUMP, 8000)`` is
+    ``approximated``, written as hplib's rated output; on ``CONDENSING_GAS_HEATING`` it is ``None``.
+    """
+
+    #: Option -> the field of the house model's ``heating`` block it writes.
+    HOUSE_FIELDS: ClassVar[Dict[str, str]] = {
+        "power_in_watt": "power_in_watt",
+        "power_w35_in_watt": "power_w35_in_watt",
+        "power_w55_in_watt": "power_w55_in_watt",
+        "scop_en14825_w35": "heatpump_scop_en14825_w35",
+        "scop_en14825_w55": "heatpump_scop_en14825_w55",
+        "storage_volume_in_liter": "buffer_storage_volume_in_liter",
+        "electric_backup_heater": "electric_backup_heater",
+    }
+
+    #: A heat pump's two rated outputs, each with the water temperature of its application in °C: the
+    #: low- (W35) and medium-temperature (W55) application of Regulation (EU) No 813/2013, rated at
+    #: :attr:`RATED_OUTDOOR_TEMPERATURE_IN_CELSIUS` (the catalogue's notes on both options).
+    HEAT_PUMP_OUTPUTS: ClassVar[Dict[str, float]] = {"power_w35_in_watt": 35.0, "power_w55_in_watt": 55.0}
+
+    #: The outdoor temperature a heat pump's rated output is declared at, in °C: the reference design
+    #: condition of the average climate, Regulation (EU) No 813/2013, Annex III.
+    RATED_OUTDOOR_TEMPERATURE_IN_CELSIUS: ClassVar[float] = -10.0
+
+    #: The two rated-SCOP options, each with the field of the heat pump it calibrates.
+    SCOPS: ClassVar[Dict[str, str]] = {
+        "scop_en14825_w35": "MoreAdvancedHeatPumpHPLib.config.standardized_scop_en14825_w35",
+        "scop_en14825_w55": "MoreAdvancedHeatPumpHPLib.config.standardized_scop_en14825_w55",
+    }
+
+    #: The rated output of a boiler: HiSim's field is the maximal burner (fuel) power, which its
+    #: sizing law sets from the heating load, an output, as well (hisim-component-physics-4g9.29).
+    BOILER_OUTPUT_NOTE: ClassVar[str] = (
+        "written as the boiler's maximal burner power, which HiSim's sizing law also sets from a heat output; "
+        "the boiler delivers its efficiency times that power (hisim-component-physics-4g9.29)"
+    )
+
+    #: A heat pump's rated output: hplib rates the machine at the house's design temperature and the flow
+    #: temperature the translator rates it at, not at the fiche's -10 °C and 35 or 55 °C water.
+    HEAT_PUMP_OUTPUT_NOTE: ClassVar[str] = (
+        "the fiche's output at -10 °C outside is written as hplib's rated output at the house's design "
+        "temperature and the flow temperature the heat pump is rated at; of two ratings, the one whose "
+        "water temperature lies nearer that flow temperature is written, and hplib's fit gives the output "
+        "elsewhere (until hisim-heat-pump-model-rework-fpqz.5)"
+    )
+
+    #: ``electric_backup_heater`` beside a heat pump, true and false.
+    BACKUP_ROD_NOTE: ClassVar[str] = "the heat pump's backup heating rod, 9 kW or its rated output, the smaller"
+    NO_BACKUP_ROD_NOTE: ClassVar[str] = "the heat pump is simulated without its backup heating rod"
+    #: ``electric_backup_heater`` = false beside any other generator, which is what every other twin simulates.
+    NO_BACKUP_HEATER_NOTE: ClassVar[str] = "no electric backup heater, which is what the twin simulates; the value selects nothing"
+
+    #: The target strings of the report, by option, for a generator that takes the value.
+    HEAT_PUMP_POWER_TARGET: ClassVar[str] = "MoreAdvancedHeatPumpHPLib.config.set_thermal_output_power_in_watt"
+    GENERATOR_POWER_TARGET: ClassVar[str] = "the generator's rated thermal power, which HiSim otherwise sizes"
+    BUFFER_TARGET: ClassVar[str] = "SimpleHotWaterStorage.config.volume_heating_water_storage_in_liter"
+    BACKUP_ROD_TARGET: ClassVar[str] = "MoreAdvancedHeatPumpHPLib.config.heating_rod_rated_electrical_power_in_watt"
+
+    @classmethod
+    def line(cls, option: str, generator: HeatGenerator, value: Any) -> Optional[RatingLine]:
+        """Return what one rating option comes to on one generator, or ``None`` when HiSim does not act on it.
+
+        Args:
+            option: A key of :attr:`HOUSE_FIELDS`.
+            generator: The generator of the renovated house.
+            value: The value stated, which only ``electric_backup_heater`` depends on.
+
+        Returns:
+            The status, the sentence and the target, or ``None`` for a value the list carries.
+
+        Raises:
+            KeyError: For an option that is not a rating option.
+        """
+        heat_pump = generator in HeatGenerator.heat_pumps()
+        if option == "power_in_watt":
+            return None if heat_pump else cls._output_line(generator)
+        if option in cls.HEAT_PUMP_OUTPUTS or option in cls.SCOPS:
+            return cls._heat_pump_line(option, generator) if heat_pump else None
+        if option == "storage_volume_in_liter":
+            return RatingLine(ReportStatus.USED, None, cls.BUFFER_TARGET) if heat_pump or generator in HeatGenerator.boilers() else None
+        if option == "electric_backup_heater":
+            return cls._backup_line(heat_pump, bool(value))
+        raise KeyError(f"{option!r} is not a rating option of heating_system")
+
+    @classmethod
+    def _output_line(cls, generator: HeatGenerator) -> RatingLine:
+        """Return the line of ``power_in_watt`` on a generator that is no heat pump: a boiler's approximated, the rest used."""
+        if generator in HeatGenerator.boilers():
+            return RatingLine(ReportStatus.APPROXIMATED, cls.BOILER_OUTPUT_NOTE, cls.GENERATOR_POWER_TARGET)
+        return RatingLine(ReportStatus.USED, None, cls.GENERATOR_POWER_TARGET)
+
+    @classmethod
+    def _heat_pump_line(cls, option: str, generator: HeatGenerator) -> RatingLine:
+        """Return the line of a rated output or SCOP on a heat pump; a ground-source or hybrid unit's is approximated."""
+        air = cls.air_machine_note(generator)
+        if option in cls.SCOPS:
+            return RatingLine(ReportStatus.USED if air is None else ReportStatus.APPROXIMATED, air, cls.SCOPS[option])
+        note = cls.HEAT_PUMP_OUTPUT_NOTE + ("" if air is None else f"; {air}")
+        return RatingLine(ReportStatus.APPROXIMATED, note, cls.HEAT_PUMP_POWER_TARGET)
+
+    @classmethod
+    def _backup_line(cls, heat_pump: bool, stated: bool) -> Optional[RatingLine]:
+        """Return the line of ``electric_backup_heater``: a heat pump keeps or loses its rod, any other generator has none."""
+        if heat_pump:
+            return RatingLine(ReportStatus.USED, cls.BACKUP_ROD_NOTE if stated else cls.NO_BACKUP_ROD_NOTE, cls.BACKUP_ROD_TARGET)
+        return None if stated else RatingLine(ReportStatus.USED, cls.NO_BACKUP_HEATER_NOTE)
+
+    @classmethod
+    def air_machine_note(cls, generator: HeatGenerator) -> Optional[str]:
+        """Return why a heat pump's rating only approximates its unit, or ``None`` when it is exact.
+
+        The heat-pump twin's hplib machine is air/water (group 1). A ground-source unit's rating was
+        measured with brine entering at 0 °C, and a hybrid unit's heat pump works beside a boiler the
+        twin does not have; either rating still calibrates the air machine, whose temperature
+        dependence across the season is the air fit's.
+
+        Args:
+            generator: A heat pump.
+
+        Returns:
+            The sentence for a ground-source or hybrid heat pump, ``None`` for an air-source one.
+        """
+        if generator is HeatGenerator.GROUND_SOURCE_HEAT_PUMP:
+            return "the rating calibrates hplib's air/water model; the twin has no brine/water machine yet (hisim-ztt7)"
+        if generator is HeatGenerator.HYBRID_HEAT_PUMP:
+            return (
+                "the rating calibrates hplib's air/water model, which heats alone; the twin has no hybrid "
+                "heat pump and boiler yet"
+            )
+        return None
+
+    @classmethod
+    def written_output(cls, stated_in_watt: Mapping[str, float], rating_flow_temperature_in_celsius: float) -> str:
+        """Return which of a heat pump's stated rated outputs hplib is rated with: the one nearest its flow temperature.
+
+        hplib rates the machine with one output at one flow temperature; of two ratings the one whose
+        application water temperature lies nearer the flow temperature it is rated at describes the
+        machine there best. For example, W35 and W55 stated and a 52 °C rating give W55; W35 alone
+        gives W35 whatever the flow temperature.
+
+        Args:
+            stated_in_watt: The stated outputs, by option (:attr:`HEAT_PUMP_OUTPUTS`); at least one.
+            rating_flow_temperature_in_celsius: The flow temperature the heat pump is rated at, in °C.
+
+        Returns:
+            The option whose value is written.
+
+        Raises:
+            ValueError: When no output is stated.
+        """
+        if not stated_in_watt:
+            raise ValueError("a heat pump's written rated output is chosen from at least one stated output")
+        return min(
+            stated_in_watt,
+            key=lambda option: abs(cls.HEAT_PUMP_OUTPUTS[option] - rating_flow_temperature_in_celsius),
+        )
 
 
 class Effects:
@@ -557,22 +747,22 @@ class MeasureRegistry:
         "of the materials.yaml row recorded only"
     )
 
-    #: The heating facts that described the generator a heating_system measure replaces. The rated
-    #: SCOP is among them: it rates the unit in the house, and a new pump keeps hplib's fit.
+    #: The heating facts that described the generator a heating_system measure replaces: its flow
+    #: temperature, its year and every rating (:attr:`GeneratorRatings.HOUSE_FIELDS`). The rated SCOP is
+    #: among them: it rates the unit in the house, and a new pump keeps hplib's fit unless the measure
+    #: states its own.
     SUPERSEDED_BY_NEW_GENERATOR: ClassVar[Tuple[str, ...]] = (
         "heating.flow_temperature_in_celsius",
         "heating.installation_year",
-        "heating.heatpump_scop_en14825_w35",
-        "heating.heatpump_scop_en14825_w55",
+        *(f"{HousePaths.HEATING}.{name}" for name in GeneratorRatings.HOUSE_FIELDS.values()),
     )
 
     #: The options of the building's own generator the house model keeps, with the house field each
-    #: writes: its year (the economics and the boiler's efficiency row read it) and its rated SCOPs
-    #: (hplib is calibrated to them). A planned generator states neither as HiSim reads them.
+    #: writes: its year (the economics and the boiler's efficiency row read it) and its ratings
+    #: (:class:`GeneratorRatings`). A planned generator writes its ratings too, but not its year.
     STAGE_ZERO_HEATING: ClassVar[Dict[str, str]] = {
         "installation_year": "heating.installation_year",
-        "scop_en14825_w35": "heating.heatpump_scop_en14825_w35",
-        "scop_en14825_w55": "heating.heatpump_scop_en14825_w55",
+        **{option: f"{HousePaths.HEATING}.{name}" for option, name in GeneratorRatings.HOUSE_FIELDS.items()},
     }
 
     #: The options of the building's own windows and doors the house model keeps: the U-value the
@@ -881,8 +1071,12 @@ class MeasureRegistry:
 
         The generator is written verbatim, or as its stand-in of :attr:`GENERATOR_STAND_INS`:
         ``electric_storage_heater`` writes ``heating.type_of_system: electric_heating``. The
-        building's own generator keeps its year and its rated SCOPs (:attr:`STAGE_ZERO_HEATING`);
-        a planned one drops what described the generator it replaces.
+        building's own generator keeps its year and its ratings (:attr:`STAGE_ZERO_HEATING`), which
+        the translator reports. A planned one drops what described the generator it replaces, then
+        writes the ratings it states and reports each as :meth:`GeneratorRatings.line` says on the
+        new generator; a rating no generator of its kind takes is deferred to the list. For example,
+        a planned ``air_source_heat_pump`` with ``power_w55_in_watt: 8000`` writes
+        ``heating.power_w55_in_watt: 8000``, reported ``approximated``.
         """
         generator = context.option("type_of_system")
         context.effects.set("heating.type_of_system", cls.GENERATOR_STAND_INS.get(generator, generator))
@@ -899,6 +1093,23 @@ class MeasureRegistry:
                 "removed the house's " + ", ".join(path for path in removed)
                 + ": they described the generator this measure replaces"
             )
+        cls._planned_ratings(context, HeatGenerator(context.effects.read("heating.type_of_system")))
+
+    @classmethod
+    def _planned_ratings(cls, context: MeasureContext, generator: HeatGenerator) -> None:
+        """Write the ratings a planned generator states, and record each option's line or defer it to the list."""
+        for option, name in GeneratorRatings.HOUSE_FIELDS.items():
+            value = context.option(option)
+            if value is None:
+                continue
+            context.effects.set(f"{HousePaths.HEATING}.{name}", value)
+            line = GeneratorRatings.line(option, generator, value)
+            if line is None:
+                context.defer(f"{context.measure.id}.{option}", value, option)
+                continue
+            context.record(option, line.status, line.note)
+            if line.target is not None:
+                context.target(line.target)
 
     @classmethod
     def heat_distribution_system(cls, context: MeasureContext) -> None:

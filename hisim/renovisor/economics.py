@@ -2081,9 +2081,10 @@ class EconomicContextBuilder:
             :attr:`~hisim.economics.bridge.EconomicContext.technical_attributes_by_subject`.
             A subject with nothing to say about it is absent from the map.
         """
-        # No SCOP is published: the request's rated SCOP describes the heat pump already in the
-        # house (renovisorissues #8), while a subsidy is only ever decided for a pump the plan
-        # buys, whose SCOP nobody states. A scheme keyed on SCOP therefore stays *undetermined*.
+        # No SCOP is published: a subsidy is only ever decided for a pump the plan buys, and the
+        # SCOP a planned heating_system may state calibrates the simulated pump but is not handed to
+        # the schemes yet (hisim-planned-heat-pump-scop-to-subsidies-5b91). A scheme keyed on SCOP
+        # therefore stays *undetermined*.
         attributes: Dict[str, Dict[str, Any]] = {}
         placements = {layer.measure_id: layer.placement for layer in self._applied.layers}
         for subject_facts in facts:

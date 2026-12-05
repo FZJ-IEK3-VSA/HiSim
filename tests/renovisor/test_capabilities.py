@@ -722,8 +722,10 @@ class TestTheDocument:
         # The collector on oil (the measure and its value), the hot-water heat pump beside a heat pump
         # (the field's value and the option's value) and the two wet emitters beside electric heating;
         # v1's seasonal-efficiency conditions went with the field (missing from the contract); and the
-        # unsupported condition of a rated SCOP beside a boiler (measure-capabilities 0.6.0).
-        assert len(found) == 7
+        # unsupported condition of a rated SCOP beside a boiler (measure-capabilities 0.6.0); the
+        # generator ratings a generator of another kind does not take (a heat pump's power_in_watt, a
+        # boiler's W35 and W55 outputs, a buffer beside district heating) and a heat pump's backup heater.
+        assert len(found) == 12
 
     @pytest.mark.base
     def test_a_term_is_matched_as_the_request_states_it(self) -> None:

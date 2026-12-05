@@ -588,7 +588,9 @@ class CatalogueTable:
     #: without before route E, under their route E names, because the translator reads each of them
     #: to act and the catalogue says nothing about their absence: the material of the twelve
     #: insulation measures it models, the panes, frame and coating of a window, the panes and frame
-    #: of a door, a temperature control's type and the number of cars. A measure HiSim does not act on
+    #: of a door, a temperature control's type and the number of cars. The material of
+    #: ``internal_thermal_plaster_insulation`` and ``room_in_roof_insulation``, measures of route E,
+    #: is required too, since the translator models them. A measure HiSim does not act on
     #: requires nothing of its own. An array needs its records or its roof share, either one
     #: (:attr:`REQUIRED_ONE_OF`). Two former entries follow an absence rule of the catalogue instead:
     #: an unset ``supplies`` is read as ``dhw_only``, and an unset ``heating_setpoint_in_celsius``
@@ -599,6 +601,7 @@ class CatalogueTable:
             for measure_id in (
                 "external_insulation",
                 "internal_dry_lining_insulation",
+                "internal_thermal_plaster_insulation",
                 "cavity_wall_insulation",
                 "basement_ceiling_insulation",
                 "basement_internal_insulation",
@@ -607,6 +610,7 @@ class CatalogueTable:
                 "suspended_ground_floor_insulation",
                 "warm_roof_insulation",
                 "rafter_insulation",
+                "room_in_roof_insulation",
                 "rolled_out_attic_insulation",
                 "top_floor_ceiling_insulation",
             )

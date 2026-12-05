@@ -422,6 +422,40 @@ class TestTheEnvelopeCostSubjects:
         assert facts["external_insulation"].size == 173.0
         assert facts["external_insulation"].size_unit is Units.SQUARE_METER
 
+    @pytest.mark.parametrize(
+        "measure_id, material, element_area, asset_class",
+        [
+            ("internal_thermal_plaster_insulation", "lime_cork_clay_based_insulating_plaster", "facade_area_in_m2",
+             ComponentType.WALL_INTERNAL_INSULATION),
+            ("room_in_roof_insulation", "eps_rigid_board", "roof_area_in_m2", ComponentType.ROOF_INSULATION_BETWEEN_JOISTS),
+        ],
+    )
+    def test_the_new_insulation_measures_are_priced_from_their_band_over_their_element(
+        self, measure_id: str, material: str, element_area: str, asset_class: ComponentType
+    ) -> None:
+        """Step 4g: the thermal plaster and the room in the roof are layer measures, priced as the others are.
+
+        The mockup's facade measure is swapped for the new one with the same band: its subject is the
+        measure id, its asset class the one its build-up position names (the room in the roof the
+        nearest the cost database has), and its investment the band times the element's area.
+        """
+        document = _mockup()
+        entry = next(measure for measure in document["package"]["measures"] if measure["id"] == "external_insulation")
+        band = entry["cost"]
+        entry.update(id=measure_id, options={"material": material})
+
+        built = _built(document, _building(**{element_area: 90.0}))
+
+        assert measure_id not in built.unpriced_subjects
+        facts = {entry.subject: entry.facts for entry in built.context.extra_cost_facts}
+        assert facts[measure_id].asset_class is asset_class
+        assert facts[measure_id].size == 90.0
+        investment = facts[measure_id].investment_cost_override_in_euro
+        assert investment is not None
+        assert (investment.minimum, investment.maximum) == pytest.approx(
+            (band["min_in_euro_per_m2"] * 90.0, band["max_in_euro_per_m2"] * 90.0)
+        )
+
 
 def _without_element_areas(document: Dict[str, Any]) -> Dict[str, Any]:
     """The request with every envelope element's area removed and a priced floor insulation added, both of XPS board.

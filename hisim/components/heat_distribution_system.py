@@ -357,8 +357,11 @@ class HeatDistribution(cp.PhysicsComponent):
     EmitterShortfallInWatt = "EmitterShortfallInWatt"
 
     #: How far below the heating curve's set supply the circuit's supply may be before an hour counts in the KPI of
-    #: hours below the curve, in K. Source: owner decision 2026-11-03; the boiler settles up to 3.4 K and the heat pump
-    #: switches on 5 K below the curve, so the KPI marks a supply that stays well below it, not the control band.
+    #: hours below the curve, in K. Source: owner decision 2026-11-03 (spec section 4.5 (b)). The generators aim at or
+    #: above the curve: the heat pump switches on when the buffer falls to the curve, a boiler with hot-water
+    #: preparation charges the buffer 5 K above it, and a boiler without hot-water preparation charges it to the curve.
+    #: The 2 K are a margin for a boiler of the last kind, whose buffer settles a little below the curve between
+    #: charges, so the KPI marks a supply that stays well below the curve, not that control band.
     SUPPLY_BELOW_CURVE_TOLERANCE_IN_KELVIN: ClassVar[float] = 2.0
 
     #: The positions in which the heat distribution system pumps its own design flow, because the component at the
@@ -1412,7 +1415,8 @@ class HeatDistributionControllerConfig(ConfigBase):
     #: at the emitter type's design supply and return temperatures (EN 442-2). Left ``AUTO`` the emitters are new and
     #: sized to the house, at :attr:`EmitterDesign.EMITTER_SIZING_MARGIN` times its heating load, as an installer
     #: sizes them (owner decisions D1 and D3 of 2026-11-03, amended 2026-11-07). A written rating describes emitters
-    #: that were sized for another load, such as radiators kept from before a renovation, and gets no margin.
+    #: that were sized for another load, such as radiators kept from before a renovation, and gets no margin on its
+    #: size; the heating curve still applies the margin (:attr:`EmitterDesign.EMITTER_SIZING_MARGIN`).
     emitter_design_load_in_watt: Sizable[float] = sized_field(
         rule=EMITTER_DESIGN_LOAD_LAW,
         note="1.1 times the building's heating load: new emitters sized to the house with the installer's margin",

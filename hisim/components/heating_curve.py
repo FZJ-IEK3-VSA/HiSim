@@ -138,10 +138,12 @@ class HeatingCurveControllerConfig(ConfigBase):
                 heat_distribution_system_type=HeatDistributionSystemType.FLOORHEATING,
                 heating_reference_temperature_in_celsius=-7.0,
                 set_heating_temperature_in_celsius=20.0,
+                emitter_design_load_in_watt=8800.0,
             )
         )
 
-    gives a floor-heating curve for a house of 66.7 W/m², whose heating threshold is 18 °C.
+    gives a floor-heating curve for a house of 66.7 W/m², whose heating threshold is 18 °C, drawn for floor heating
+    rated at 8,800 W, 1.1 times the heating load: emitters sized to the house, so the curve's emitter scale is 1.
     """
 
     MAIN_CLASS = "hisim.components.heating_curve.HeatingCurveController"
@@ -218,7 +220,7 @@ class HeatingCurveControllerConfig(ConfigBase):
 
         Everything the curve needs is a property of the building -- its heating load and floor area for the
         threshold, its room set temperature -- of the place, the design-day temperature, or of the emitter circuit,
-        the emitter type. The preset therefore pins nothing.
+        the emitter type and the emitters' rating. The preset therefore pins nothing.
 
         Args:
             name: The instance name, which becomes the configuration's component identity.
@@ -530,7 +532,7 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
         set temperature (cooling) the supply is the unraised room set temperature, but not below
         :attr:`MINIMAL_COOLING_SUPPLY_TEMPERATURE_IN_CELSIUS`; neither the raise nor the scale applies there. For
         example, a floor heating (35 °C, n = 1.1) sized to its house (scale 1) for a 20 °C room and a -7 °C design day
-        asks for 28.8 °C on a 5 °C day; 70/55 °C radiators with the scale 0.408 ask for 30.7 °C on that day.
+        asks for 28.8 °C on a 5 °C day; 70/55 °C radiators with the scale 0.408 ask for 36.0 °C on that day.
 
         Args:
             daily_average_outside_temperature_in_celsius: The day's mean outside temperature, in °C.

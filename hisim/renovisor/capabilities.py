@@ -70,7 +70,6 @@ from hisim.renovisor.request import (
     Problem,
     Request,
     RequestError,
-    SemanticChecks,
     ValueType,
 )
 from hisim.renovisor.translate import TranslatedSystem, Translator
@@ -1168,13 +1167,12 @@ class ProbeSet:
 
         Returns:
             ``{"id": ..., "options": {...}}`` with every required option (:meth:`CatalogueTable.required`)
-            filled with its first accepted value, or its :attr:`BASE_VALUES` entry; an array states
-            its roof share (``SemanticChecks.PHOTOVOLTAIC_SIZE``).
+            filled with its first accepted value, or its :attr:`BASE_VALUES` entry, and of each group of
+            :meth:`CatalogueTable.required_one_of` its last option: an array states its roof share,
+            which needs no record.
         """
         required = set(CatalogueTable.required(measure_id))
-        sized_by = SemanticChecks.PHOTOVOLTAIC_SIZE
-        if measure_id == sized_by[0]:
-            required.add(sized_by[2])
+        required.update(group[-1] for group in CatalogueTable.required_one_of(measure_id))
         options: Dict[str, Any] = {}
         for option in CatalogueTable.options_of(measure_id):
             if option.name in required:
@@ -1246,16 +1244,22 @@ class ProbeSet:
 
 
 class CapabilitySchema:
-    """The vendored ``measure-capabilities.openapi.yaml``, with the one change schema version 2 forces.
+    """The vendored ``measure-capabilities.openapi.yaml``, with the changes HiSim's document needs before the shared schema has them.
 
-    A condition's term is a request path, and the shared schema's ``ConditionTerm.path`` pattern
-    still spells the v1 request's (``house.…``, ``location.…``, ``measures[id=…]``) in 0.6.0, which
-    HiSim vendors (renovisorissues ``d44f78b``). A v2 request has neither:
-    its paths are ``home_inventory.…`` and ``package.measures[id=…]`` (calculation-request.md §9,
-    change 2). Until the shared schema follows (a renovisorissues MR, bead
-    hisim-capability-term-paths-5d1a), the document is checked against the vendored schema with
-    exactly that pattern replaced by :attr:`TERM_PATTERN`; every other key of the schema stands as
-    vendored, and the vendored file itself is not edited.
+    The document is checked against the vendored schema (0.6.0, renovisorissues ``d44f78b``) with
+    these keys changed, every other key standing as vendored and the vendored file itself not edited.
+    Until HiSim's own interface specs move into its interface bundle (bead
+    hisim-renovisor-translator-epc.31, owner decision 2026-12-05), whose schema carries all of them:
+
+    * ``ConditionTerm.path``: a condition's term is a request path, and the shared pattern still
+      spells the v1 request's (``house.…``, ``location.…``, ``measures[id=…]``). A v2 request's paths
+      are ``home_inventory.…`` and ``package.measures[id=…]`` (calculation-request.md §9, change 2),
+      so the pattern is :attr:`TERM_PATTERN` (bead hisim-capability-term-paths-5d1a).
+    * ``ImplementedMeasure.required_one_of`` (:attr:`REQUIRED_ONE_OF`): the groups of a measure's
+      options of which a request holding it states at least one, none of them ``required`` on its
+      own. Example: ``photovoltaic_system`` carries ``[["arrays", "size_in_percent_of_roof_area"]]``;
+      a measure without a group carries no key. A client checks a request against ``required`` and
+      ``required_one_of`` together (owner decision 2026-12-05 on renovisorissues #98).
     """
 
     #: The pattern of a v2 term's path: an inventory leaf, or an option of a package entry.
@@ -1263,11 +1267,28 @@ class CapabilitySchema:
         r"^(home_inventory(\.[a-z0-9_]+)+|package\.measures\[id=[a-z0-9_]+\]\.options\.[a-z0-9_]+)$"
     )
 
+    #: The key of a measure entry naming its either-or groups of options.
+    REQUIRED_ONE_OF: ClassVar[str] = "required_one_of"
+
+    #: The schema of :attr:`REQUIRED_ONE_OF`: a list of groups, each two or more distinct option names.
+    REQUIRED_ONE_OF_SCHEMA: ClassVar[Dict[str, Any]] = {
+        "type": "array",
+        "minItems": 1,
+        "items": {"type": "array", "minItems": 2, "uniqueItems": True, "items": {"type": "string"}},
+        "description": (
+            "Groups of the measure's options of which a request that holds the measure states at least one; "
+            "no option of a group is `required` on its own. A request stating none of a group is refused with "
+            "`measure.option.missing`. Absent when the measure has no such group."
+        ),
+    }
+
     @classmethod
     def loaded(cls) -> Dict[str, Any]:
-        """Return the vendored schema with ``ConditionTerm.path``'s pattern replaced by :attr:`TERM_PATTERN`."""
+        """Return the vendored schema with HiSim's changes: :attr:`TERM_PATTERN` and :attr:`REQUIRED_ONE_OF`."""
         schema = copy.deepcopy(ContractFiles.capabilities_schema())
-        schema["components"]["schemas"]["ConditionTerm"]["properties"]["path"]["pattern"] = cls.TERM_PATTERN
+        schemas = schema["components"]["schemas"]
+        schemas["ConditionTerm"]["properties"]["path"]["pattern"] = cls.TERM_PATTERN
+        schemas["ImplementedMeasure"]["properties"][cls.REQUIRED_ONE_OF] = copy.deepcopy(cls.REQUIRED_ONE_OF_SCHEMA)
         return schema
 
 
@@ -1707,8 +1728,8 @@ class Conditions:
     def term_pattern(cls) -> "re.Pattern[str]":
         """Return the pattern a term's ``path`` is held to by :meth:`terms`: HiSim's :attr:`CapabilitySchema.TERM_PATTERN`.
 
-        It is read from :meth:`CapabilitySchema.loaded`, the vendored schema with that one pattern
-        replaced, not the shared schema's own, which still spells v1 paths.
+        It is read from :meth:`CapabilitySchema.loaded`, the vendored schema with HiSim's changes,
+        not the shared schema's own pattern, which still spells v1 paths.
         """
         schema = CapabilitySchema.loaded()
         return re.compile(str(schema["components"]["schemas"]["ConditionTerm"]["properties"]["path"]["pattern"]))
@@ -2035,6 +2056,9 @@ class Aggregation:
                 "hisim_targets": sorted(set(targets)),
                 "substitution": cls.is_substitution(note),
             }
+            groups = CatalogueTable.required_one_of(measure_id)
+            if groups:
+                entry[CapabilitySchema.REQUIRED_ONE_OF] = [list(group) for group in groups]
             if note is not None:
                 entry["note"] = note
             entries.append(entry)
@@ -2120,7 +2144,8 @@ class Aggregation:
         the ones the translator reads to act. Since route E (contract ``12da9bb``) that is no longer
         every ``everyone`` option, which measure-capabilities 0.6.0's description assumes (bead
         hisim-request-v2-spec-gaps-9c42); the document publishes what a request is refused without.
-        A planned array states its records or its roof share, either one, so neither alone is required.
+        A planned array states its records or its roof share, either one, so neither alone is required;
+        the measure's ``required_one_of`` names the pair (:meth:`CatalogueTable.required_one_of`).
         """
         return name in CatalogueTable.required(measure_id)
 

@@ -36,9 +36,13 @@ another leaf's value -- `MFH` on an Irish house, a house without emitters unless
 is listed as accepted, and `problems.json` states the dependency; the build stops on such a refusal until the
 value's probe states what it is accepted beside (`capabilities.Refusals.assert_unconditional`). A refused value stays
 out of an option's `accepted_values`. Every option says its catalogue `access_level` and whether a request
-holding the measure must state it (`required`: what the validation refuses a measure without). The shared
-schema's condition terms still spell v1 paths, so the document is checked against it with that one
-pattern replaced (`capabilities.CapabilitySchema`, bead hisim-capability-term-paths-5d1a). `map` regenerates `roadmap/renovisor/translation_map.html`. `verify` runs tier 1 of the
+holding the measure must state it (`required`: what the validation refuses a measure without); a measure of
+which a request states one option of a group, none required alone, names the group in `required_one_of`
+(`photovoltaic_system`: `[["arrays", "size_in_percent_of_roof_area"]]`), and a client checks a request against
+both. The document is checked against the vendored schema with HiSim's changes (`capabilities.CapabilitySchema`)
+until HiSim's interface bundle carries them (bead hisim-renovisor-translator-epc.31): the condition terms'
+pattern spells v2 paths (bead hisim-capability-term-paths-5d1a), and `ImplementedMeasure` admits
+`required_one_of`. `map` regenerates `roadmap/renovisor/translation_map.html`. `verify` runs tier 1 of the
 path verification (below).
 
 ## The files

@@ -94,8 +94,8 @@ class TestWhatThePageShows:
 
     @pytest.mark.renovisor_probes
     def test_a_measure_with_no_model_is_marked_as_a_gap(self, page: str) -> None:
-        """``window_shading`` has no Building parameter at all, so it is not a substitution."""
-        row = page[page.index("<code>window_shading</code>"):][:400]
+        """``window_thermal_covers`` has no Building parameter at all, so it is not a substitution."""
+        row = page[page.index("<code>window_thermal_covers</code>"):][:400]
         assert "not_implemented_yet" in row
 
     @pytest.mark.renovisor_probes

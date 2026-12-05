@@ -45,7 +45,17 @@ from hisim.energy_system.model import (
     VariantOption,
 )
 from hisim.renovisor import TRANSLATOR_VERSION
-from hisim.renovisor.apply import AppliedPackage, GeneratorRatings, HousePaths, MeasureRegistry, RatingLine, SelectsNothing, apply
+from hisim.renovisor.apply import (
+    AppliedPackage,
+    GeneratorRatings,
+    HousePaths,
+    MeasureRegistry,
+    RatingLine,
+    SelectsNothing,
+    ShadingNotes,
+    apply,
+    window_area_of,
+)
 from hisim.renovisor.economics import EconomicContextBuilder, MeasureSubjects, RealizedTwin
 from hisim.renovisor.emitters import DesignDay, EmitterRating, HouseDesignCondition, StatedDesignFlow
 from hisim.renovisor.constants import (
@@ -55,6 +65,7 @@ from hisim.renovisor.constants import (
     OccupancyMode,
     PredefinedHousehold,
     RoofDefaults,
+    ShadingDevices,
     StorageDefaults,
 )
 from hisim.renovisor.contract import ContractFiles
@@ -67,6 +78,7 @@ from hisim.renovisor.vocabulary import (
     HeatGenerator,
     ReportStatus,
     RetrofitStatus,
+    ShadingSystem,
     ThermalElement,
 )
 from hisim.renovisor.whitelist import TranslatorError, Unmapped, Whitelist
@@ -1420,7 +1432,79 @@ def _envelope(state: _TranslationState) -> None:
     _report_variant(state, code, archetype)
     for element in ThermalElement:
         _element(state, element, archetype)
+    _window_shading(state)
     _set_point(state)
+
+
+def _window_shading(state: _TranslationState) -> None:
+    """Write the shading devices on the windows as the ``Building``'s ``window_shading_device_factor``.
+
+    The renovated house carries one shading block (``house.building.window.shading``): the building's, or the one
+    a planned ``window_shading`` measure replaced it with. Its factor is 1 - s * f_sh,with * (1 - F_C)
+    (:meth:`ShadingNotes.factor_of`), s being the shaded area over the window area the ``Building`` simulates.
+    Without a block the field stays unset and the TABULA row's g_gl_n stands. The building's occurrence is reported
+    leaf by leaf (:func:`_report_building_shading`), a plan's on its measure line.
+    """
+    window = state.house.element(ThermalElement.WINDOW.value)
+    planned = _writes(state, HousePaths.WINDOW_SHADING)
+    arithmetic: Optional[str] = None
+    if window.shading is not None:
+        factor, arithmetic = ShadingNotes.factor_of(window.shading, window_area_of(state.applied.house, state.applied.archetype))
+        state.write(
+            Targets.BUILDING,
+            HousePaths.SHADING_TARGET,
+            factor,
+            source="package.measures[id=window_shading]" if planned else InventoryPaths.occurrence("window_shading"),
+            note=arithmetic,
+        )
+    _report_building_shading(state, planned, arithmetic)
+
+
+def _report_building_shading(state: _TranslationState, planned: bool, arithmetic: Optional[str]) -> None:
+    """Report the shading devices the building states, leaf by leaf.
+
+    ``type_of_system`` is ``approximated`` (:meth:`ShadingNotes.of_type`), or ``defaulted`` to the least effective
+    type when the occurrence states none; the transmittance and the area are ``used``. A value a planned
+    ``window_shading`` measure replaced is ``approximated``, saying so; a stated null is ``defaulted``.
+    ``condition`` and ``installation_year`` are left to the list.
+
+    Args:
+        state: The translation, the factor written.
+        planned: Whether a measure of the package replaced the building's devices.
+        arithmetic: How the factor written came about, or ``None`` when none was.
+    """
+    key = InventoryPaths.occurrence("window_shading")
+    occurrence = state.stated(key)
+    if not isinstance(occurrence, Mapping):
+        return
+    target = Targets.describe(Targets.BUILDING, HousePaths.SHADING_TARGET)
+    replaced = "the package's window_shading measure replaces the devices this value described; the factor is the new ones'"
+    stated_type = occurrence.get("type_of_system")
+    if stated_type is None and not planned:
+        state.report.defaulted(
+            InventoryPaths.occurrence_option("window_shading", "type_of_system"),
+            MeasureRegistry.UNSTATED_SHADING.value,
+            note=f"{ShadingNotes.unstated_type(MeasureRegistry.UNSTATED_SHADING)}; {arithmetic}",
+            target=target,
+        )
+    for name in ("type_of_system", *MeasureRegistry.SHADING_NUMBERS):
+        path = InventoryPaths.occurrence_option("window_shading", name)
+        if not state.present(path):
+            continue
+        value = state.stated(path)
+        if planned:
+            state.report.approximated(path, replaced, target=target, value=value)
+        elif value is None:
+            if name != "type_of_system":
+                state.report.defaulted(path, None, note="not stated (null)", target=target)
+        elif name == "type_of_system":
+            state.report.approximated(path, f"{ShadingNotes.of_type(ShadingSystem(value))}; {arithmetic}", target=target, value=value)
+        elif name == "solar_transmittance":
+            reduction = ShadingDevices.reduction_factor(ShadingSystem(stated_type or MeasureRegistry.UNSTATED_SHADING), float(value))
+            state.report.used(path, target, value=value, note=ShadingNotes.of_transmittance(float(value), reduction))
+        else:
+            status, note = ShadingNotes.of_area(float(value), window_area_of(state.applied.house, state.applied.archetype))
+            state.report.field(path, status, target=target, value=value, note=note)
 
 
 def _set_point(state: _TranslationState) -> None:
@@ -2716,6 +2800,7 @@ class UnstatedKeys:
         "external_doors": "the TABULA variant's door values stand (HiSim's estimated door for a row without one)",
         "temperature_setpoints": "the Building's own heating setpoint stands, and there is no cooling setpoint",
         "air_conditioners": "no air conditioner",
+        "window_shading": "no shading device: the windows let in what the TABULA row's glazing does",
     }
 
     #: The sentence of an insulation key, and of every other key no stage reports.

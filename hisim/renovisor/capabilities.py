@@ -571,7 +571,6 @@ class ProbeSet:
             if CatalogueTable.option(measure_id, "declared_thermal_conductivity_in_w_per_m_k") is not None
         },
         "electric_vehicle.number": (1, 2),
-        "window_shading.solar_transmittance": (0.1, 0.9),
         "window_shading.area_in_m2": (1, 50),
         "heating_system.storage_volume_in_liter": (50, 1000),
         "heating_system.power_in_watt": (2000, 40000),

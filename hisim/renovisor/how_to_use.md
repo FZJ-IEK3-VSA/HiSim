@@ -334,6 +334,15 @@ it (`windows`, `external_doors`, `temperature_setpoints` with `heating_setpoint_
   windows with `low_emissivity_coating: true` keep their U-value unless the measure states one, and the
   coating's line says so. On the building's own windows and doors the panes stay provenance: without a
   stated U-value the variant's row stands, whatever the pane count.
+- **Window shading** (`window_shading`), on the building and in a plan, reaches the windows' solar gains
+  as one factor on the glazing's g, `Building.window_shading_device_factor` = 1 - s · f · (1 - F_C)
+  (`constants.ShadingDevices`): F_C is DIN 4108-2 Table 7's 0.30 outside and 0.90 inside, or EN ISO
+  52022-1's simplified method for a stated `solar_transmittance` (bound 0–0.5, the method's range); f
+  is the share of the time the device counts as closed, PHPP's 0.7 by hand and 0.8 automated, 1 when
+  fixed; s is `area_in_m2` over the windows' area, all of them when unstated. The factor is constant, so a
+  movable device also shades the winter sun: `type_of_system` is approximated and says so. A plan's
+  devices replace the building's; an occurrence without a type is taken as `inside_manual`, the least
+  effective. `condition` and `installation_year` are listed, the measure is unpriced.
 - **Options whose value is a list of records** (`photovoltaic_system.arrays`, the rating points of
   `air_conditioners`) are accepted, record by record: the arrays size the PV (above), the air
   conditioner is listed as a whole until the twins have its group.

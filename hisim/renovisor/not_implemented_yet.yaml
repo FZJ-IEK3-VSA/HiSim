@@ -573,10 +573,15 @@
   note: Not read; the fill is as thick as thickness_in_mm or the translator's default.
   tracked: hisim-route-e-physics-options-2f38
 
-# The former outside_shading measure; an outside type sets building.window.outside_shading.
-- measure: window_shading
-  note: No shading parameter on Building.
-  tracked: hisim-l77d
+# window_shading reaches the windows' solar gains (Building.window_shading_device_factor, constants.ShadingDevices);
+# its condition and its year do not.
+- measure: window_shading.condition
+  note: The condition is not read; the cost engine renews equipment on its lifetime.
+  tracked: hisim-asset-condition-remaining-life-32e9
+
+- measure: window_shading.installation_year
+  note: No HiSim parameter for the age of shading devices.
+  tracked: hisim-9mma
 
 - measure: window_thermal_covers
   note: No window parameter for a removable cover on Building.

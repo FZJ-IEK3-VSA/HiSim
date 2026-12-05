@@ -46,16 +46,18 @@ from hisim.renovisor.constants import (
     LayerDefaults,
     OpeningUValues,
     Placement,
+    ShadingDevices,
 )
 from hisim.renovisor.envelope import LayerNote, UValueComposer
 from hisim.renovisor.inventory import InventoryPaths
-from hisim.renovisor.request import CatalogueTable, Material, Measure, Request, SemanticChecks
+from hisim.renovisor.request import CatalogueTable, Material, Measure, Request, SemanticChecks, WindowShading
 from hisim.renovisor.tabula import ArchetypeEnvelope, BuildingCode, BuildingCodeSelector
 from hisim.renovisor.vocabulary import (
     HeatDistributionType,
     HeatGenerator,
     HotWaterSupply,
     ReportStatus,
+    ShadingSystem,
     TemperatureControl,
     ThermalElement,
     VentilationType,
@@ -93,6 +95,11 @@ class HousePaths:
     BATTERY: ClassVar[str] = "battery"
     SOLAR_THERMAL: ClassVar[str] = "solar_thermal_system"
     ELECTRIC_VEHICLES: ClassVar[str] = "electric_vehicles"
+
+    #: The shading devices on the windows, which the ``window_shading`` measure writes whole, and the ``Building``
+    #: field the translator turns them into.
+    WINDOW_SHADING: ClassVar[str] = "building.window.shading"
+    SHADING_TARGET: ClassVar[str] = "window_shading_device_factor"
 
     #: The key an insulation layer is appended to on an element.
     ADDED_INSULATION: ClassVar[str] = "added_insulation"
@@ -506,6 +513,16 @@ class Effects:
         """Return every house path a measure removed, in removal order."""
         return tuple(self._removed)
 
+    def window_area_in_m2(self) -> float:
+        """Return the window area the ``Building`` simulates (:func:`window_area_of`).
+
+        Raises:
+            ValueError: While the house model is built from the inventory, which has no archetype yet.
+        """
+        if self._archetype is None:
+            raise ValueError("the window area of the TABULA row is asked before the house has an archetype")
+        return window_area_of(self._house, self._archetype)
+
     def original_u_value(self, element: ThermalElement) -> float:
         """Return one element's U-value before any layer: the request's, else the TABULA row's."""
         return self._original_u_values[element]
@@ -669,6 +686,105 @@ class MeasureContext:
         line = OptionLine(name=name, status=ReportStatus.NOT_IMPLEMENTED_YET)
         self.line.options.append(line)
         self.unmapped.append((Unmapped.measure(item, value), line))
+
+
+class ShadingNotes:
+    """The sentences the mapping report carries for the shading devices on the windows, the building's and a plan's.
+
+    Held once, because a plan's devices are reported on their measure line (:meth:`MeasureRegistry.window_shading`)
+    and the building's on their request leaves (``translate._window_shading``), and both say the same thing.
+    """
+
+    #: The clause every movable device carries: the closed share is applied to every hour of the year.
+    SEASON: ClassVar[str] = (
+        "taken as closed {share:.0%} of the time (PHPP) in every season, where a real device is opened to the winter "
+        "sun, so the winter solar gains come out low and the heating demand high"
+    )
+
+    #: The clause of a roller shutter or blind whose box is built into the wall.
+    BOX: ClassVar[str] = "the box in the wall, insulated or not, changes no heat loss: the Building has no parameter for it"
+
+    #: The note of a stated shaded area within the windows'.
+    AREA: ClassVar[str] = "the devices weight the factor by the share of the window area they cover"
+
+    #: The decimals the factor is written with: finer than any of its sources, and free of float noise in the file.
+    FACTOR_DECIMALS: ClassVar[int] = 6
+
+    @classmethod
+    def of_area(cls, area_in_m2: float, window_area_in_m2: float) -> Tuple[ReportStatus, str]:
+        """Return the status and the note of a stated shaded area: ``used`` within the windows', else capped.
+
+        Example: 50 m2 of shading on 35 m2 of windows is ``approximated``, "the stated 50 m2 exceed the 35 m2 of
+        windows the Building simulates, so the devices cover all of them".
+        """
+        if area_in_m2 <= window_area_in_m2:
+            return ReportStatus.USED, cls.AREA
+        return ReportStatus.APPROXIMATED, (
+            f"the stated {area_in_m2:g} m2 exceed the {window_area_in_m2:.4g} m2 of windows the Building simulates, so "
+            "the devices cover all of them"
+        )
+
+    @classmethod
+    def of_type(cls, system: ShadingSystem) -> str:
+        """Return the note of a stated type: its reduction factor, its closed share and what is not modelled.
+
+        Example: ``outside_manual_in_wall`` gives "outside: DIN 4108-2's reduction factor F_C 0.3 for a device in
+        front of the glass, taken as closed 70% of the time ...; the box in the wall ...".
+        """
+        position = "outside: DIN 4108-2's reduction factor F_C {factor:g} for a device in front of the glass" if system.is_outside else (
+            "inside: DIN 4108-2's reduction factor F_C {factor:g} for a device on the room side of unknown colour"
+        )
+        parts = [position.format(factor=ShadingDevices.reduction_factor(system, None))]
+        if system.is_permanent:
+            parts.append("fixed in place, so closed all the time")
+        else:
+            parts.append(cls.SEASON.format(share=ShadingDevices.closed_share(system)))
+        if "_in_wall" in system.value:
+            parts.append(cls.BOX)
+        return "; ".join(parts)
+
+    @classmethod
+    def unstated_type(cls, system: ShadingSystem) -> str:
+        """Return the note of an occurrence that states no type: the least effective one is taken, and why."""
+        return (
+            f"no type_of_system stated, so the least effective device the catalogue names, {system.value}: "
+            f"{cls.of_type(system)}"
+        )
+
+    @classmethod
+    def of_transmittance(cls, solar_transmittance: float, reduction_factor: float) -> str:
+        """Return the note of a stated transmittance: the reduction factor EN ISO 52022-1 gives it."""
+        return (
+            f"EN ISO 52022-1's simplified method gives a closed device of transmittance {solar_transmittance:g} the "
+            f"reduction factor F_C {reduction_factor:.3f} on the EN 14501 reference glazing, with the reflectance "
+            f"{ShadingDevices.DEVICE_SOLAR_REFLECTANCE:g} the method's range allows at least, since the request states none"
+        )
+
+    @classmethod
+    def factor_of(cls, shading: WindowShading, window_area_in_m2: float) -> Tuple[float, str]:
+        """Return the ``Building``'s ``window_shading_device_factor`` for one shading block, and its arithmetic.
+
+        Example: an outside roller shutter worked by hand on all 30 m2 of windows gives ``(0.51, "window_shading_
+        device_factor 0.51 = 1 - 1 (share of the window area) * 0.7 (share of the time closed) * (1 - 0.3) ...")``.
+
+        Args:
+            shading: The renovated house's shading devices.
+            window_area_in_m2: The window area the ``Building`` simulates: the request's, else the TABULA row's.
+
+        Returns:
+            The factor and the sentence that shows how it came about.
+        """
+        system = shading.type_of_system
+        share = ShadingDevices.shaded_share(shading.area_in_m2, window_area_in_m2)
+        closed = ShadingDevices.closed_share(system)
+        reduction = ShadingDevices.reduction_factor(system, shading.solar_transmittance)
+        factor = round(ShadingDevices.device_factor(system, shading.solar_transmittance, share), cls.FACTOR_DECIMALS)
+        note = (
+            f"window_shading_device_factor {factor:.4g} = 1 - {share:.4g} (share of the {window_area_in_m2:.4g} m2 of "
+            f"windows) * {closed:g} (share of the time closed) * (1 - {reduction:.3g}) (ISO 13790:2008, 11.4.3), on the "
+            "glazing's g_gl_n"
+        )
+        return factor, note
 
 
 @dataclass(frozen=True)
@@ -992,22 +1108,51 @@ class MeasureRegistry:
             if value is not None:
                 context.effects.set(f"{HousePaths.element(element)}.{name}", value)
 
-    #: The prefix the ``window_shading`` types share that sit outside the glass, which is what the
-    #: house block's ``building.window.outside_shading`` states.
-    OUTSIDE_SHADING_PREFIX: ClassVar[str] = "outside_"
+    #: The type a ``window_shading`` occurrence without one is taken as: the least effective device the catalogue
+    #: names (:class:`ShadingDevices`), so a house is never credited with more shading than the request states.
+    UNSTATED_SHADING: ClassVar[ShadingSystem] = ShadingSystem.INSIDE_MANUAL
+
+    #: The physics options of ``window_shading`` the house's shading block carries.
+    SHADING_NUMBERS: ClassVar[Tuple[str, ...]] = ("solar_transmittance", "area_in_m2")
 
     @classmethod
     def window_shading(cls, context: MeasureContext) -> None:
-        """Fit shading to the windows; ``Building`` has no shading parameter.
+        """Fit shading devices to the windows: their type, transmittance and area reach the windows' solar gains.
 
-        It replaces the former ``outside_shading`` measure (contract ``12da9bb``). A shading type
-        outside the glass sets ``building.window.outside_shading`` as that measure did; one inside
-        it, or no type, writes nothing, because the house block has no word for it. Example:
-        ``type_of_system: outside_manual_exterior`` writes ``outside_shading: true``.
+        The occurrence replaces the house's ``building.window.shading`` whole, the building's or a plan's, since a
+        plan's describes the devices the windows then have. The translator turns the block into the ``Building``'s
+        ``window_shading_device_factor`` (:class:`ShadingDevices`): the reduction factor of DIN 4108-2 for the type,
+        or EN ISO 52022-1's for a stated transmittance, weighted by the share of the time PHPP takes the device as
+        closed and by the share of the window area it covers. That closed share is applied all year, which is why
+        ``type_of_system`` is approximated. ``condition`` and ``installation_year`` go to the list. Example:
+        ``type_of_system: outside_manual_in_wall`` writes ``building.window.shading: {type_of_system:
+        outside_manual_in_wall}``, a factor of 0.51 on all the windows.
         """
-        shading = context.option("type_of_system")
-        if isinstance(shading, str) and shading.startswith(cls.OUTSIDE_SHADING_PREFIX):
-            context.effects.set("building.window.outside_shading", True)
+        stated = context.option("type_of_system")
+        system = ShadingSystem(stated) if stated is not None else cls.UNSTATED_SHADING
+        block: Dict[str, Any] = {"type_of_system": system.value}
+        for name in cls.SHADING_NUMBERS:
+            value = context.option(name)
+            if _is_number(value):
+                block[name] = float(value)
+        context.effects.set(HousePaths.WINDOW_SHADING, block)
+        context.target(f"Building.config.{HousePaths.SHADING_TARGET}")
+        transmittance = block.get("solar_transmittance")
+        reduction = ShadingDevices.reduction_factor(system, transmittance)
+        if stated is not None:
+            context.record("type_of_system", ReportStatus.APPROXIMATED, ShadingNotes.of_type(system))
+        else:
+            context.line.note = ShadingNotes.unstated_type(system)
+            context.line.status = ReportStatus.worst_of(context.line.status, ReportStatus.APPROXIMATED)
+        if transmittance is not None:
+            context.record("solar_transmittance", ReportStatus.USED, ShadingNotes.of_transmittance(transmittance, reduction))
+        if context.stage_zero:
+            return
+        window_area_in_m2 = context.effects.window_area_in_m2()
+        if "area_in_m2" in block:
+            context.record("area_in_m2", *ShadingNotes.of_area(block["area_in_m2"], window_area_in_m2))
+        _, arithmetic = ShadingNotes.factor_of(WindowShading.from_dict(block), window_area_in_m2)
+        context.line.note = arithmetic if context.line.note is None else f"{context.line.note}; {arithmetic}"
 
     @classmethod
     def not_modelled(cls, context: MeasureContext) -> None:
@@ -1736,6 +1881,23 @@ def archetype_of(request: Request, code: BuildingCode) -> ArchetypeEnvelope:
     return ArchetypeEnvelope.for_code(
         code, building.absolute_conditioned_floor_area_in_m2, building.door.area_in_m2
     )
+
+
+def window_area_of(house: Mapping[str, Any], archetype: ArchetypeEnvelope) -> float:
+    """Return the window area the ``Building`` simulates: the house's stated one, else the TABULA row's scaled one.
+
+    Example: a house whose window block states ``area_in_m2: 20`` gives 20; one that states none gives the row's
+    window area at the house's floor area, 35.3 m2 for the capability anchor.
+
+    Args:
+        house: The house model, as plain dictionaries.
+        archetype: The envelope of the TABULA row it is simulated as.
+    """
+    window = (house.get(HousePaths.BUILDING) or {}).get(ThermalElement.WINDOW.value) or {}
+    stated = window.get("area_in_m2")
+    if isinstance(stated, (int, float)) and not isinstance(stated, bool):
+        return float(stated)
+    return archetype.window_area_in_m2
 
 
 def _is_number(value: Any) -> bool:

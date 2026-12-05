@@ -495,9 +495,9 @@ class MeasureSubjects:
     Every measure a stage acts on must have a row in ``economics_result.json``'s ``by_subject``,
     which is where the frontend reads what the work costs (owner decision of 2026-09-26,
     renovisorissues #58). An envelope measure creates a cost subject named by its id, a device
-    measure the component it installs. Two measures create neither: changing the room set point
-    buys nothing, and lagging the hot-water cylinder changes a coefficient of a vessel the house
-    keeps. Each is declared here, and gets a subject named by its id, as an envelope measure's
+    measure the component it installs. Three measures create neither: changing the room set point
+    buys nothing, lagging the hot-water cylinder changes a coefficient of a vessel the house
+    keeps, and shading devices have no price in HiSim yet. Each is declared here, and gets a subject named by its id, as an envelope measure's
     is: :attr:`COSTLESS` ones are priced at a real zero, :attr:`UNPRICED` ones are flagged
     unpriced, and each carries the sentence its row's ``note`` says.
 
@@ -525,6 +525,11 @@ class MeasureSubjects:
             "HiSim holds no price for lagging a hot-water cylinder and its pipes, and the request's "
             "cost block cannot carry one yet (HiSim hisim-5j3h, renovisorissues #39), so the measure "
             "is in the plan unpriced: its investment is unknown, not zero"
+        ),
+        "window_shading": (
+            "HiSim holds no price for shutters, blinds or awnings, and the request's cost block prices envelope "
+            "insulation and window and door replacements only so far (HiSim hisim-5j3h), so the measure is in the "
+            "plan unpriced: its investment is unknown, not zero"
         ),
     }
 

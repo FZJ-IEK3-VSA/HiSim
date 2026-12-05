@@ -47,6 +47,7 @@ from referencing.jsonschema import DRAFT202012
 
 from hisim import loadtypes as lt
 from hisim.components.generic_boiler import BoilerType
+from hisim.renovisor.constants import ShadingDevices
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.vocabulary import (
@@ -59,6 +60,7 @@ from hisim.renovisor.vocabulary import (
     HotWaterSupply,
     RetrofitStatus,
     RoofShape,
+    ShadingSystem,
     SolarThermalSupplies,
     TabulaBuildingType,
     TemperatureControl,
@@ -1170,6 +1172,36 @@ class Layer:
 
 
 @dataclass(frozen=True)
+class WindowShading:
+    """The shading devices on the windows, as the renovated house carries them under ``building.window.shading``.
+
+    The ``window_shading`` measure writes it, the building's occurrence or a plan's, which replaces the
+    building's whole. The translator turns it into the ``Building``'s ``window_shading_device_factor``
+    (:class:`hisim.renovisor.constants.ShadingDevices`).
+
+    Args:
+        type_of_system: Where the device sits and how it is worked; the measure writes the least effective
+            type, ``inside_manual``, when the request states none.
+        solar_transmittance: The share of the incident solar radiation the closed device lets through, or
+            ``None`` for DIN 4108-2's value of its type.
+        area_in_m2: The window area it shades, or ``None`` for all the windows.
+    """
+
+    type_of_system: ShadingSystem
+    solar_transmittance: Optional[float] = None
+    area_in_m2: Optional[float] = None
+
+    @classmethod
+    def from_dict(cls, raw: Mapping[str, Any]) -> "WindowShading":
+        """Build the shading from its block of the renovated house."""
+        return cls(
+            type_of_system=ShadingSystem(raw["type_of_system"]),
+            solar_transmittance=_optional_float(raw.get("solar_transmittance")),
+            area_in_m2=_optional_float(raw.get("area_in_m2")),
+        )
+
+
+@dataclass(frozen=True)
 class Element:
     """One of the five envelope elements, as the renovated house carries it.
 
@@ -1187,7 +1219,7 @@ class Element:
         glazing_panes: ``window`` (1, 2, 3) and ``door`` (0, 2, 3) only.
         frame_material: ``window`` and ``door`` only; no HiSim parameter.
         low_emissivity_coating: ``window`` only; it enters the replacement's U-value table.
-        outside_shading: ``window`` only; no HiSim parameter.
+        shading: ``window`` only: the shading devices on it, or ``None`` for none.
         thermocover: ``window`` only; no HiSim parameter.
     """
 
@@ -1198,7 +1230,7 @@ class Element:
     glazing_panes: Optional[int] = None
     frame_material: Optional[FrameMaterial] = None
     low_emissivity_coating: Optional[bool] = None
-    outside_shading: Optional[bool] = None
+    shading: Optional[WindowShading] = None
     thermocover: Optional[bool] = None
 
     @classmethod
@@ -1219,7 +1251,7 @@ class Element:
             glazing_panes=None if raw.get("glazing_panes") is None else int(raw["glazing_panes"]),
             frame_material=_member(FrameMaterial, raw.get("frame_material")),
             low_emissivity_coating=_boolean(raw.get("low_emissivity_coating")),
-            outside_shading=_boolean(raw.get("outside_shading")),
+            shading=WindowShading.from_dict(raw["shading"]) if isinstance(raw.get("shading"), Mapping) else None,
             thermocover=_boolean(raw.get("thermocover")),
         )
 
@@ -1923,6 +1955,10 @@ class Bounds:
         },
         "cavity_wall_insulation.fill_extent_in_percent": Bound(0, 100, low_exclusive=True, origin="the catalogue's note"),
         "windows.u_value_in_watt_per_m2_per_kelvin": U_VALUE,
+        "window_shading.solar_transmittance": Bound(
+            0, ShadingDevices.MAXIMUM_SOLAR_TRANSMITTANCE, origin="HiSim: the device transmittances EN ISO 52022-1's simplified method covers"
+        ),
+        "window_shading.area_in_m2": Bound(0, None, low_exclusive=True, origin="the catalogue's note"),
         "external_doors.u_value_in_watt_per_m2_per_kelvin": U_VALUE,
         "temperature_setpoints.heating_setpoint_in_celsius": Bound(12, 28),
         # From the lowest design supply of surface heating, which lies above the highest heating

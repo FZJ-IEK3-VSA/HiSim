@@ -17,7 +17,9 @@ uses rather than from a table (decision D-C).
 import math
 from dataclasses import dataclass
 from enum import Enum
-from typing import ClassVar, Dict, Generic, Tuple, TypeVar
+from typing import ClassVar, Dict, Generic, Optional, Tuple, TypeVar
+
+from hisim.renovisor.vocabulary import ShadingSystem
 
 #: The type of a grade; every scale in use grades on the contract's shared Rating 1..5 (an ``int``).
 Grade = TypeVar("Grade")
@@ -185,6 +187,196 @@ class OpeningUValues:
                 rules out before this is reached.
         """
         return cls.DOOR[glazing_panes]
+
+
+class ShadingDevices:
+    """What a window shading device does to the solar gains: one factor on the glazing's solar energy transmittance.
+
+    A closed device lets through the share F_C of the solar energy the glazing alone would, its reduction factor
+    (DIN 4108-2: F_C = g_tot / g). A movable device is closed only part of the time, f_sh,with, and it may cover only
+    part of the window area, s, so the windows' gains scale by
+
+        factor = 1 - s * f_sh,with * (1 - F_C),
+
+    ISO 13790:2008, 11.4.3 (g_gl = (1 - f_sh,with) g_gl + f_sh,with g_gl+sh), weighted over the area as the partly
+    closed roller shutter of TR Sonnenschutz 4.2.5 is. The ``Building`` multiplies the glazing's g_gl,n by it
+    (``window_shading_device_factor``). Example: an outside roller shutter worked by hand on the whole window area,
+    no transmittance stated, gives 1 - 1 * 0.7 * (1 - 0.30) = 0.51.
+
+    The factor is a constant: the time-weighted closure is applied to every hour of the year, where a real device is
+    drawn against summer sun and opened in winter. PHPP, the source of the closure shares, counts temporary shading
+    in the cooling case only, so the winter solar gains here are too low and the heating demand too high.
+    """
+
+    # Source: DIN 4108-2:2013-02, Table 7 "Anhaltswerte fuer Abminderungsfaktoren F_C", column two-pane glazing with
+    # g > 0.40, as reproduced in Bundesverband Rollladen + Sonnenschutz, "TR Sonnenschutz" (April 2024), Table 2.
+    # Outside: row 3.1.1, shutters and roller shutters three-quarters closed, 0.30; row 3.2.1, venetian blinds at 45
+    # degrees, 0.25; row 3.3, awnings parallel to the glazing, 0.25. Every outside type of the catalogue names
+    # shutters or roller shutters, so 0.30. The fully closed row 3.1.2 (0.10) is for information only (footnote c).
+    # Inside: row 2.1, white with low transparency, 0.70; row 2.2, light colours, 0.80; row 2.3, dark colours or
+    # higher transparency, 0.90. The request states no colour, so the least effective row, 0.90.
+    OUTSIDE_REDUCTION_FACTOR: ClassVar[float] = 0.30
+    INSIDE_REDUCTION_FACTOR: ClassVar[float] = 0.90
+
+    # Source: PHPP (Passive House Planning Package), shading worksheet: temporary sun protection counts as closed 70 %
+    # of the time when worked by hand and 80 % when regulated, i.e. automatic ("Temporary shading factor",
+    # passivhaus.substack.com). PHPP applies it in the cooling case only (see the class docstring). A device fixed in
+    # place is closed all the time by definition. TO BE REVIEWED.
+    MANUAL_CLOSED_SHARE: ClassVar[float] = 0.7
+    AUTOMATED_CLOSED_SHARE: ClassVar[float] = 0.8
+    PERMANENT_CLOSED_SHARE: ClassVar[float] = 1.0
+
+    # Source: EN ISO 52022-1:2017 (formerly EN 13363-1), the simplified method for a stated device transmittance tau
+    # and reflectance rho, as TR Sonnenschutz 4.2.3 and 4.2.4 reproduce it, alpha = 1 - tau - rho:
+    #   outside:             g_tot = tau g + alpha G / G2 + tau (1 - g) G / G1,  G = 1 / (1/U_g + 1/G1 + 1/G2),
+    #                        G1 = 5 W/(m2K), G2 = 10 W/(m2K);
+    #   inside (ventilated): g_tot = g (1 - g rho - alpha G / G2),               G = 1 / (1/U_g + 1/G2),
+    #                        G2 = 30 W/(m2K).
+    # It covers tau <= 0.5 and 0.1 <= rho <= 0.8, which is why HiSim bounds the stated transmittance at 0.5
+    # (request.Bounds).
+    OUTSIDE_FIRST_CONDUCTANCE_IN_WATT_PER_M2_PER_KELVIN: ClassVar[float] = 5.0
+    OUTSIDE_SECOND_CONDUCTANCE_IN_WATT_PER_M2_PER_KELVIN: ClassVar[float] = 10.0
+    INSIDE_SECOND_CONDUCTANCE_IN_WATT_PER_M2_PER_KELVIN: ClassVar[float] = 30.0
+    MAXIMUM_SOLAR_TRANSMITTANCE: ClassVar[float] = 0.5
+
+    # Source: EN 14501 reference glazing C, U_g = 1.2 W/(m2K) and g = 0.59, which TR Sonnenschutz 4.2.3 computes its
+    # examples on: the glazing a device's g_tot is classified with. F_C is the device's g_tot over this g, and the
+    # Building applies it to its own glazing's g.
+    REFERENCE_GLAZING_U_VALUE_IN_WATT_PER_M2_PER_KELVIN: ClassVar[float] = 1.2
+    REFERENCE_GLAZING_SOLAR_ENERGY_TRANSMITTANCE: ClassVar[float] = 0.59
+
+    # The request states no reflectance. 0.1 is the lowest the simplified method covers, so the device is credited
+    # with the least shading its stated transmittance allows: a dark one (DIN V 18599-2 gives a dark grey roller
+    # shutter 0.13, TR Sonnenschutz Table 5). TO BE REVIEWED.
+    DEVICE_SOLAR_REFLECTANCE: ClassVar[float] = 0.1
+
+    @classmethod
+    def reduction_factor(cls, system: ShadingSystem, solar_transmittance: Optional[float]) -> float:
+        """Return F_C, the share of the glazing's solar energy the closed device lets in.
+
+        Without a stated transmittance it is DIN 4108-2's value for the device's position; with one, EN ISO
+        52022-1's simplified method on the reference glazing with the reflectance :attr:`DEVICE_SOLAR_REFLECTANCE`.
+        Example: ``reduction_factor(ShadingSystem.OUTSIDE_MANUAL_IN_WALL, None)`` is 0.30, and with a stated
+        transmittance of 0.1 it is about 0.23.
+
+        Args:
+            system: The device's type.
+            solar_transmittance: The share of the incident solar radiation the closed device lets through, 0 to
+                :attr:`MAXIMUM_SOLAR_TRANSMITTANCE`, or ``None`` when the request states none.
+
+        Returns:
+            F_C, dimensionless, between 0 and 1.
+
+        Raises:
+            ValueError: When the transmittance lies outside 0 to :attr:`MAXIMUM_SOLAR_TRANSMITTANCE`, which the
+                request's bounds refuse first.
+        """
+        if solar_transmittance is None:
+            return cls.OUTSIDE_REDUCTION_FACTOR if system.is_outside else cls.INSIDE_REDUCTION_FACTOR
+        if not 0 <= solar_transmittance <= cls.MAXIMUM_SOLAR_TRANSMITTANCE:
+            raise ValueError(
+                f"a shading device's solar transmittance of {solar_transmittance} lies outside the 0 to "
+                f"{cls.MAXIMUM_SOLAR_TRANSMITTANCE} EN ISO 52022-1's simplified method covers"
+            )
+        glazing = cls.REFERENCE_GLAZING_SOLAR_ENERGY_TRANSMITTANCE
+        total = cls.total_solar_energy_transmittance(
+            outside=system.is_outside,
+            solar_transmittance=solar_transmittance,
+            solar_reflectance=cls.DEVICE_SOLAR_REFLECTANCE,
+            glazing_solar_energy_transmittance=glazing,
+            glazing_u_value_in_watt_per_m2_per_kelvin=cls.REFERENCE_GLAZING_U_VALUE_IN_WATT_PER_M2_PER_KELVIN,
+        )
+        return total / glazing
+
+    @classmethod
+    def total_solar_energy_transmittance(
+        cls,
+        outside: bool,
+        solar_transmittance: float,
+        solar_reflectance: float,
+        glazing_solar_energy_transmittance: float,
+        glazing_u_value_in_watt_per_m2_per_kelvin: float,
+    ) -> float:
+        """Return g_tot, the total solar energy transmittance of a glazing with a closed device, EN ISO 52022-1.
+
+        The simplified method of the class's source comment: the device lets through tau, reflects rho and absorbs
+        the rest, part of which reaches the room through the glazing's heat transfer. Example: TR Sonnenschutz's
+        white roller shutter in front of reference glazing C, ``(True, 0.02, 0.65, 0.59, 1.2)``, gives about 0.04.
+
+        Args:
+            outside: Whether the device sits in front of the glass rather than on the room side.
+            solar_transmittance: tau, the share of the incident solar radiation the device lets through.
+            solar_reflectance: rho, the share it reflects.
+            glazing_solar_energy_transmittance: g of the glazing alone.
+            glazing_u_value_in_watt_per_m2_per_kelvin: U_g of the glazing alone.
+
+        Returns:
+            g_tot, dimensionless.
+        """
+        absorptance = 1 - solar_transmittance - solar_reflectance
+        glazing = glazing_solar_energy_transmittance
+        resistance = 1 / glazing_u_value_in_watt_per_m2_per_kelvin
+        if outside:
+            first = cls.OUTSIDE_FIRST_CONDUCTANCE_IN_WATT_PER_M2_PER_KELVIN
+            second = cls.OUTSIDE_SECOND_CONDUCTANCE_IN_WATT_PER_M2_PER_KELVIN
+            conductance = 1 / (resistance + 1 / first + 1 / second)
+            return (
+                solar_transmittance * glazing
+                + absorptance * conductance / second
+                + solar_transmittance * (1 - glazing) * conductance / first
+            )
+        second = cls.INSIDE_SECOND_CONDUCTANCE_IN_WATT_PER_M2_PER_KELVIN
+        conductance = 1 / (resistance + 1 / second)
+        return glazing * (1 - glazing * solar_reflectance - absorptance * conductance / second)
+
+    @classmethod
+    def closed_share(cls, system: ShadingSystem) -> float:
+        """Return f_sh,with, the share of the time the device is taken as closed: 1 fixed, 0.8 automated, 0.7 by hand."""
+        if system.is_permanent:
+            return cls.PERMANENT_CLOSED_SHARE
+        if system.is_automated:
+            return cls.AUTOMATED_CLOSED_SHARE
+        return cls.MANUAL_CLOSED_SHARE
+
+    @classmethod
+    def shaded_share(cls, shaded_area_in_m2: Optional[float], window_area_in_m2: float) -> float:
+        """Return the share of the window area the devices cover, at most 1.
+
+        Example: 12 m2 of shading on 30 m2 of windows is 0.4; 40 m2 on the same windows is 1, since a device cannot
+        shade more window than there is.
+
+        Args:
+            shaded_area_in_m2: The window area the devices shade, or ``None`` for all of it.
+            window_area_in_m2: The building's window area, which the ``Building`` simulates.
+
+        Returns:
+            The share, dimensionless, between 0 and 1.
+        """
+        if shaded_area_in_m2 is None:
+            return 1.0
+        return min(1.0, shaded_area_in_m2 / window_area_in_m2)
+
+    @classmethod
+    def device_factor(cls, system: ShadingSystem, solar_transmittance: Optional[float], shaded_share: float) -> float:
+        """Return the factor on the glazing's solar energy transmittance, 1 - s * f_sh,with * (1 - F_C).
+
+        Example: an inside blind drawn by hand on half the window area, no transmittance stated, gives
+        1 - 0.5 * 0.7 * (1 - 0.90) = 0.965.
+
+        Args:
+            system: The device's type.
+            solar_transmittance: Its stated transmittance, or ``None`` (:meth:`reduction_factor`).
+            shaded_share: The share of the window area it covers, 0 to 1.
+
+        Returns:
+            The factor, dimensionless, between 0 and 1.
+
+        Raises:
+            ValueError: When the shaded share lies outside 0 to 1; the translator caps a stated area at the windows'.
+        """
+        if not 0 <= shaded_share <= 1:
+            raise ValueError(f"a shading device covers a share of the window area between 0 and 1, not {shaded_share}")
+        return 1 - shaded_share * cls.closed_share(system) * (1 - cls.reduction_factor(system, solar_transmittance))
 
 
 class StorageDefaults:

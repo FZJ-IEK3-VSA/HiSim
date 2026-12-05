@@ -108,7 +108,7 @@ TOUCHED: Dict[str, Set[str]] = {
         "building.door.frame_material",
         "building.door.u_value_in_watt_per_m2_per_kelvin",
     },
-    "window_shading": {"building.window.outside_shading"},
+    "window_shading": {"building.window.shading"},
     "window_thermal_covers": {"building.window.thermocover"},
     "ventilation_system": {"ventilation.type_of_system"},
     "shallow_air_tightness_measures": {"ventilation.air_tightness"},
@@ -140,16 +140,16 @@ TOUCHED: Dict[str, Set[str]] = {
 }
 
 
-#: measure id -> the options it needs beyond its smallest package to write anything: a shading type
-#: is no required option, and only one outside the glass has a house field (contract 12da9bb).
-WRITES_ONLY_WITH: Dict[str, Dict[str, Any]] = {"window_shading": {"type_of_system": "outside_manual_exterior"}}
+#: measure id -> the options it needs beyond its smallest package to write anything; none since window_shading
+#: writes its shading block whatever it states.
+WRITES_ONLY_WITH: Dict[str, Dict[str, Any]] = {}
 
 
 def collapse(paths: Set[str]) -> Set[str]:
     """Collapse every path inside an element block to that block, for the diff comparison."""
     collapsed: Set[str] = set()
     for path in paths:
-        for block in ("building.facade", "building.floor", "building.roof"):
+        for block in ("building.facade", "building.floor", "building.roof", "building.window.shading"):
             if path.startswith(block):
                 collapsed.add(block)
                 break
@@ -808,7 +808,7 @@ class TestTheWhitelistIsAskedOfTheRenovatedHouse:
         empty = Whitelist([])
 
         with pytest.raises(TranslatorError):
-            apply(anchor(), measures_of(ProbeSet.package("window_shading")), empty)
+            apply(anchor(), measures_of(ProbeSet.package("window_thermal_covers")), empty)
 
 
 @pytest.mark.base

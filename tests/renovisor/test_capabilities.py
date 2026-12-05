@@ -76,12 +76,13 @@ from hisim.renovisor.whitelist import TranslatorError, Whitelist
 #: measures gained an `everyone` option HiSim does not read -- cavity_wall_insulation its
 #: `fill_extent_in_percent`, temperature_setpoints its `cooling_setpoint_in_celsius` -- so a request
 #: stating it gets an approximated measure, and both move from `supported` to `approximated`
-#: (16 / 6 became 14 / 8).
-EXPECTED_TALLY: Dict[str, int] = {"supported": 14, "approximated": 8, "not_implemented_yet": 28}
+#: (16 / 6 became 14 / 8). window_shading then reached the windows' solar gains; its type is approximated, since a
+#: movable device is taken as closed a constant share of the year (route E step 4d), so it moves from the list to
+#: `approximated` (8 / 28 became 9 / 27).
+EXPECTED_TALLY: Dict[str, int] = {"supported": 14, "approximated": 9, "not_implemented_yet": 27}
 
 #: The measures the list carries at measure level, which is what the tally above counts.
 EXPECTED_NOT_IMPLEMENTED = {
-    "window_shading",
     "ventilation_system",
     "shallow_air_tightness_measures",
     "white_appliances",
@@ -490,7 +491,7 @@ class TestTheDocument:
         """The review's D-E: the frontend hides one class and may offer the other with its note."""
         measures = {entry["measure_id"]: entry for entry in document.body["measures"]}
 
-        assert measures["window_shading"]["substitution"] is False
+        assert measures["window_thermal_covers"]["substitution"] is False
         heating = measures["heating_system"]
         hybrid = next(
             value

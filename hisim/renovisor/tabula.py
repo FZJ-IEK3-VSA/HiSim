@@ -382,12 +382,15 @@ class ArchetypeEnvelope:
         air_infiltration_rate_per_hour: The row's ``n_air_infiltration``.
         thermal_bridging_surcharge_in_watt_per_m2_per_kelvin: The surcharge the ``Building`` uses,
             the row's ``delta_U_ThermalBridging`` (0.1 where the row says 0).
+        window_area_in_m2: The row's window area scaled to the floor area, the one the ``Building``
+            uses when the request states none; a shading device's area is a share of it.
     """
 
     code: str
     elements: Mapping[ThermalElement, ElementDefault]
     air_infiltration_rate_per_hour: float
     thermal_bridging_surcharge_in_watt_per_m2_per_kelvin: float
+    window_area_in_m2: float
 
     #: The outside design temperature the throw-away ``BuildingInformation`` is built with. It only
     #: sizes the maximum heating load, which nothing here reads; the envelope does not depend on it.
@@ -483,4 +486,5 @@ class ArchetypeEnvelope:
             thermal_bridging_surcharge_in_watt_per_m2_per_kelvin=(
                 information.thermal_bridging_surcharge_in_watt_per_m2_per_kelvin
             ),
+            window_area_in_m2=float(information.window_area_in_m2),
         )

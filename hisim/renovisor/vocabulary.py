@@ -247,6 +247,43 @@ class CollectorType(str, Enum):
     EVACUATED_TUBE = "evacuated_tube"
 
 
+class ShadingSystem(str, Enum):
+    """Where a window shading device sits and how it is worked, as ``window_shading.type_of_system`` names it.
+
+    The six ``OUTSIDE_*`` devices sit in front of the glass: ``*_EXTERIOR`` on the face of the wall or the window
+    (external venetian blinds, awnings, hinged shutters), ``*_IN_WALL`` a roller shutter or blind whose box is built
+    into the wall above the window, ``*_IN_WALL_INSULATED`` the same with an insulated box. The three ``INSIDE_*``
+    devices are blinds, curtains or films on the room side. ``MANUAL`` and ``AUTOMATED``/``AUTOMATIC`` say how a
+    movable device is drawn, ``PERMANENT`` that it is fixed in place. The physics of each lives in
+    :class:`hisim.renovisor.constants.ShadingDevices`.
+    """
+
+    OUTSIDE_AUTOMATED_EXTERIOR = "outside_automated_exterior"
+    OUTSIDE_AUTOMATED_IN_WALL = "outside_automated_in_wall"
+    OUTSIDE_AUTOMATED_IN_WALL_INSULATED = "outside_automated_in_wall_insulated"
+    OUTSIDE_MANUAL_EXTERIOR = "outside_manual_exterior"
+    OUTSIDE_MANUAL_IN_WALL = "outside_manual_in_wall"
+    OUTSIDE_MANUAL_IN_WALL_INSULATED = "outside_manual_in_wall_insulated"
+    INSIDE_PERMANENT = "inside_permanent"
+    INSIDE_MANUAL = "inside_manual"
+    INSIDE_AUTOMATIC = "inside_automatic"
+
+    @property
+    def is_outside(self) -> bool:
+        """Return whether the device sits in front of the glass rather than on the room side."""
+        return self.value.startswith("outside_")
+
+    @property
+    def is_permanent(self) -> bool:
+        """Return whether the device is fixed in place, so it shades all the time rather than when drawn."""
+        return self is ShadingSystem.INSIDE_PERMANENT
+
+    @property
+    def is_automated(self) -> bool:
+        """Return whether a control draws the device rather than the residents."""
+        return "_automat" in self.value
+
+
 class TabulaBuildingType(str, Enum):
     """The TABULA typology of the building, as ``building_config.general.tabula_building_type`` states it.
 

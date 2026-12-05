@@ -23,6 +23,7 @@ from hisim.renovisor.vocabulary import (
     ReportStatus,
     RetrofitStatus,
     RoofShape,
+    ShadingSystem,
     SolarThermalSupplies,
     TabulaBuildingType,
     TemperatureControl,
@@ -68,6 +69,7 @@ FROM_CATALOGUE: Tuple[Tuple[Any, str, str, Tuple[str, ...]], ...] = (
     (TemperatureControl, "temperature_control_system", "type_of_system", ("energy_management_system",)),
     (SolarThermalSupplies, "solar_thermal_system", "supplies", ()),
     (FrameMaterial, "windows", "frame_material", ()),
+    (ShadingSystem, "window_shading", "type_of_system", ()),
 )
 
 

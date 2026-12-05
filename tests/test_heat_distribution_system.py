@@ -2,12 +2,15 @@
 
 #  clean
 import math
-from typing import Tuple
+from types import SimpleNamespace
+from typing import Dict, List, Optional, Tuple
 
+import pandas as pd
 import pytest
 from scipy.optimize import brentq
 from hisim import component as cp
 from hisim.components import heat_distribution_system, building
+from hisim.components.heating_curve import HeatingCurveController
 from hisim import loadtypes as lt
 from hisim.simulationparameters import SimulationParameters
 from hisim.config import ComponentID, SizingContext
@@ -587,3 +590,90 @@ class TestEmitterKpis:
             seconds_per_timestep=900,
         )
         assert hours == 1.0
+
+    @staticmethod
+    def run_outputs(*, with_curve: bool) -> List[cp.ComponentOutput]:
+        """Return the outputs of a run of a heat distribution system and, optionally, its building's heating curve.
+
+        Args:
+            with_curve: Whether the building has a heating curve, which publishes the heating season and the set supply.
+
+        Returns:
+            The outputs, in the order of the result columns of :meth:`run_results`.
+        """
+        hds = heat_distribution_system.HeatDistribution
+        outputs = [
+            cp.ComponentOutput("HDS", hds.WaterTemperatureInlet, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, component_id=ComponentID("HDS")),
+            cp.ComponentOutput("HDS", hds.EmitterShortfallInWatt, lt.LoadTypes.HEATING, lt.Units.WATT, component_id=ComponentID("HDS")),
+        ]
+        if with_curve:
+            outputs += [
+                cp.ComponentOutput("Curve", HeatingCurveController.HeatingSeason, lt.LoadTypes.ANY, lt.Units.ANY, component_id=ComponentID("Curve")),
+                cp.ComponentOutput(
+                    "Curve",
+                    HeatingCurveController.SpaceHeatingSupplyTemperatureSetInCelsius,
+                    lt.LoadTypes.TEMPERATURE,
+                    lt.Units.CELSIUS,
+                    component_id=ComponentID("Curve"),
+                ),
+            ]
+        return outputs
+
+    @staticmethod
+    def run_results() -> pd.DataFrame:
+        """Return five quarter-hour steps, the last outside the heating season, against a curve of 40 °C.
+
+        The supply is 37.5, 38.5, 40, 30 and 30 °C, so the first and the fourth step lie more than 2 K below the curve
+        in the season; the emitters fall short by 100 W in the second step and 200 W in the fourth.
+        """
+        return pd.DataFrame(
+            {0: [37.5, 38.5, 40.0, 30.0, 30.0], 1: [0.0, 100.0, 0.0, 200.0, 0.0], 2: [1.0, 1.0, 1.0, 1.0, 0.0], 3: [40.0] * 5}
+        )
+
+    @classmethod
+    def emitter_kpis(cls, *, with_curve: bool) -> Dict[str, Tuple[str, Optional[float]]]:
+        """Return the emitter KPIs of :meth:`run_results`, by name, from a stand-in heat distribution system.
+
+        Args:
+            with_curve: Whether the building has a heating curve.
+
+        Returns:
+            The unit and the value of every entry, by name.
+        """
+        results = cls.run_results()
+        stand_in = SimpleNamespace(
+            component_id=ComponentID("HDS"),
+            component_name="HDS",
+            my_simulation_parameters=SimpleNamespace(seconds_per_timestep=900),
+            SUPPLY_BELOW_CURVE_TOLERANCE_IN_KELVIN=heat_distribution_system.HeatDistribution.SUPPLY_BELOW_CURVE_TOLERANCE_IN_KELVIN,
+            hours_of_supply_below_the_curve=heat_distribution_system.HeatDistribution.hours_of_supply_below_the_curve,
+        )
+        entries = heat_distribution_system.HeatDistribution.emitter_kpi_entries(
+            stand_in,
+            all_outputs=cls.run_outputs(with_curve=with_curve),
+            postprocessing_results=results if with_curve else results.iloc[:, :2],
+            supply_temperatures_in_celsius=results[0],
+            emitter_shortfall_in_watt=results[1],
+        )
+        return {entry.name: (entry.unit, entry.value) for entry in entries}
+
+    @pytest.mark.base
+    def test_the_heat_distribution_publishes_its_hours_below_the_curve_and_its_emitter_shortfall(self) -> None:
+        """Catches a KPI read from the wrong column, the curve's season ignored, or the shortfall's energy in other units.
+
+        Two of the four heating-season steps lie more than 2 K below the curve, 0.5 h; the emitters fall short in two
+        steps, 0.5 h, by 300 W for a quarter hour each, 0.075 kWh.
+        """
+        assert self.emitter_kpis(with_curve=True) == {
+            "Hours of heat distribution supply more than 2.0 K below the heating curve in the heating season": ("h", pytest.approx(0.5)),
+            "Hours of emitter heat below the building's ideal heating demand": ("h", pytest.approx(0.5)),
+            "Energy of emitter heat below the building's ideal heating demand": ("kWh", pytest.approx(0.075)),
+        }
+
+    @pytest.mark.base
+    def test_without_a_heating_curve_only_the_emitter_shortfall_is_published(self) -> None:
+        """Catches an hours-below-the-curve KPI invented for a building without a heating curve to judge the supply by."""
+        assert set(self.emitter_kpis(with_curve=False)) == {
+            "Hours of emitter heat below the building's ideal heating demand",
+            "Energy of emitter heat below the building's ideal heating demand",
+        }

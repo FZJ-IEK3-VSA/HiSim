@@ -15,7 +15,7 @@ battery.
 """
 
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 
 import copy
 import json
@@ -55,6 +55,7 @@ from hisim.renovisor.request import (
     InventorySchema,
     Material,
     MaterialTable,
+    ProblemCode,
     Request,
     RequestError,
     SchemaProblems,
@@ -1051,6 +1052,16 @@ class TestTheSchemaIsStrict:
         with pytest.raises(ValidationError):
             CapabilityDocument(body=body, results=document.results, whitelist=document.whitelist).validate()
 
+    def test_an_either_or_group_of_one_option_is_refused(self, document: CapabilityDocument) -> None:
+        """HiSim's ``required_one_of`` (CapabilitySchema) holds groups of two or more options; a group of one is a ``required`` option."""
+        from jsonschema import ValidationError
+
+        body = copy.deepcopy(document.body)
+        [entry] = [entry for entry in body["measures"] if entry["measure_id"] == "photovoltaic_system"]
+        entry["required_one_of"] = [["arrays"]]
+        with pytest.raises(ValidationError):
+            CapabilityDocument(body=body, results=document.results, whitelist=document.whitelist).validate()
+
     @pytest.mark.parametrize("key", ["fields", "results", "translator"])
     def test_a_missing_section_is_refused(self, document: CapabilityDocument, key: str) -> None:
         """What the document always carries is required, so a consumer can rely on it."""
@@ -1365,12 +1376,36 @@ class TestTheVersionSixDocument:
 
     @pytest.mark.renovisor_probes
     def test_every_option_says_its_access_level_and_whether_a_request_must_state_it(self, document: CapabilityDocument) -> None:
-        """``access_level`` is the catalogue's, ``required`` what the validation refuses a measure without."""
+        """``access_level`` is the catalogue's; ``required`` and ``required_one_of`` are what the validation refuses a measure without.
+
+        Read from the validation, not from the expression the document is built with: a package
+        stating exactly what the document asks for is accepted, and one that leaves out a
+        ``required`` option, or every option of a ``required_one_of`` group, is refused for it.
+        """
         for entry in document.body["measures"]:
             measure_id = str(entry["measure_id"])
-            for option, spec in zip(entry["options"], CatalogueTable.options_of(measure_id)):
-                assert option["access_level"] == spec.access_level.value
-                assert option["required"] is (spec.name in CatalogueTable.required(measure_id))
+            specs = {spec.name: spec for spec in CatalogueTable.options_of(measure_id)}
+            for option in entry["options"]:
+                assert option["access_level"] == specs[option["name"]].access_level.value
+            required = [str(option["name"]) for option in entry["options"] if option["required"]]
+            groups = entry.get("required_one_of", [])
+            complete = {name: ProbeSet.first_value(measure_id, specs[name]) for name in required + [group[0] for group in groups]}
+            assert not _missing_options(measure_id, complete), measure_id
+            for name in required:
+                assert name in _missing_options(measure_id, {key: value for key, value in complete.items() if key != name}), (measure_id, name)
+            for group in groups:
+                without = {key: value for key, value in complete.items() if key not in group}
+                assert group[0] in _missing_options(measure_id, without), (measure_id, group)
+
+    @pytest.mark.renovisor_probes
+    def test_a_planned_array_states_its_records_or_its_roof_share(self, document: CapabilityDocument) -> None:
+        """Neither option is ``required`` alone; the measure's either-or group names both (owner decision 2026-12-05)."""
+        [entry] = [entry for entry in document.body["measures"] if entry["measure_id"] == "photovoltaic_system"]
+        options = {option["name"]: option for option in entry["options"]}
+
+        assert entry["required_one_of"] == [["arrays", "size_in_percent_of_roof_area"]]
+        assert not options["arrays"]["required"] and not options["size_in_percent_of_roof_area"]["required"]
+        assert all("required_one_of" not in other for other in document.body["measures"] if other is not entry)
 
     @pytest.mark.renovisor_probes
     def test_every_refused_value_is_listed_with_its_problem_code(self, document: CapabilityDocument) -> None:
@@ -1407,6 +1442,22 @@ class TestTheVersionSixDocument:
         values = [{"value": "AB"}, {"value": "MFH"}, {"value": "SFH"}, {"value": "XX"}]
 
         assert [item["value"] for item in Aggregation.in_plan_order(values, ["SFH", "TH", "MFH", "AB"])] == ["SFH", "MFH", "AB", "XX"]
+
+
+def _missing_options(measure_id: str, options: Dict[str, Any]) -> Set[str]:
+    """Return the options the validation names ``measure.option.missing`` for a package of one measure stating *options*."""
+    request = ProbeSet.anchor()
+    request["package"] = {"measures": [{"id": measure_id, "options": options}]}
+    try:
+        Request.parse(request)
+    except RequestError as error:
+        prefix = "package.measures[0].options."
+        return {
+            problem.path[len(prefix):]
+            for problem in error.problems
+            if problem.code is ProblemCode.MEASURE_OPTION_MISSING and problem.path.startswith(prefix) and "." not in problem.path[len(prefix):]
+        }
+    return set()
 
 
 def _validated(probe: Probe) -> ProbeResult:

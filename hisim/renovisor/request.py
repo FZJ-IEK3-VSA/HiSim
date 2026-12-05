@@ -2441,13 +2441,22 @@ class SemanticChecks:
             Problem(
                 path=InventoryPaths.COUNTRY,
                 code=ProblemCode.LOCATION_COUNTRY_UNSUPPORTED,
-                message=(
-                    f"'{country}' has no TABULA '.N.' building typology, reviewed design temperature or weather "
-                    "station in HiSim, so no archetype can be chosen for a dwelling there"
-                ),
+                message=cls.unsupported_country_message(str(country)),
                 accepted=cls.accepted_countries(),
             )
         ]
+
+    @staticmethod
+    def unsupported_country_message(country: str) -> str:
+        """Return why a country the request schema admits is refused, the sentence of its ``location.country.unsupported``.
+
+        The refurbishment-variants document names each such country with the same sentence, so the
+        two say the same thing. Example: for ``"ES"`` it begins ``'ES' has no TABULA '.N.' building typology``.
+        """
+        return (
+            f"'{country}' has no TABULA '.N.' building typology, reviewed design temperature or weather "
+            "station in HiSim, so no archetype can be chosen for a dwelling there"
+        )
 
     @classmethod
     def _states(cls, inventory: Mapping[str, Any]) -> List[Problem]:

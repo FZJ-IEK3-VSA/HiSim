@@ -1918,7 +1918,8 @@ def _flow_temperature(state: _TranslationState, generator: HeatGenerator, heatin
     the machine delivers the house's heating load at least at the supply the run's heating curve
     asks for on the design day. A flow temperature the request states describes how the old circuit was run;
     the curve now follows from the emitters, so the stated value is reported as
-    ``not_implemented_yet.yaml`` says, for a heat pump and for every other generator alike.
+    ``not_implemented_yet.yaml`` says: ``deliberate`` on a heat pump, tracked by bead
+    hisim-component-physics-4g9.4 on every other generator.
 
     Raises:
         TranslateError: When a heat pump's twin has no water circuit to rate it at, which every

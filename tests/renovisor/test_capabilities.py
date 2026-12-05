@@ -15,7 +15,7 @@ battery.
 """
 
 from pathlib import Path
-from typing import Any, Dict, List, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 import copy
 import dataclasses
@@ -786,6 +786,37 @@ class TestTheDocument:
 
         Conditions.add(entry, ConditionLevel.OPTION, (ReportStatus.USED, "The declared value."), lambda: terms)
         assert "conditions" not in entry
+
+    @pytest.mark.renovisor_probes
+    def test_a_rating_is_announced_per_generator_family_on_the_building_and_in_a_plan(self, document: CapabilityDocument) -> None:
+        """The rating conditions name the whole family the translator's table treats alike, and a plan's names its own type_of_system."""
+        fields = {entry["path"]: entry for entry in document.body["fields"]}
+        heating = next(entry for entry in document.body["measures"] if entry["measure_id"] == "heating_system")
+        options = {option["name"]: option for option in heating["options"]}
+        building = "home_inventory.already_performed_measures.heating_system"
+        plan = "package.measures[id=heating_system].options"
+        heat_pumps = ["air_source_heat_pump", "ground_source_heat_pump", "hybrid_heat_pump"]
+        without_buffer = ["electric_heating", "electric_storage_heater", "district_heating"]
+
+        def conditions(entry: Dict[str, Any]) -> List[Tuple[Any, ...]]:
+            return [(tuple((term["path"], tuple(term["in"])) for term in item["when"]), item["status"]) for item in entry.get("conditions", [])]
+
+        for path, entry, type_path in ((building, fields[f"{building}.power_in_watt"], f"{building}.type_of_system"),
+                                       (plan, options["power_in_watt"], f"{plan}.type_of_system")):
+            assert entry["status"] == "approximated", path
+            assert conditions(entry) == [
+                (((type_path, tuple(heat_pumps)),), "not_implemented_yet"),
+                (((type_path, tuple(without_buffer)),), "used"),
+            ], path
+        assert conditions(options["storage_volume_in_liter"]) == [(((f"{plan}.type_of_system", tuple(without_buffer)),), "not_implemented_yet")]
+        # A plan's SCOP beside no heat pump is refused, which the option announces with the refusal's code.
+        refused = [item for item in options["scop_en14825_w35"]["conditions"] if item["status"] == "unsupported"]
+        assert [item["problem_code"] for item in refused] == ["heating.scop.not_a_heat_pump"]
+        assert "air_source_heat_pump" not in refused[0]["when"][0]["in"] and "condensing_gas_heating" in refused[0]["when"][0]["in"]
+        # true beside no heat pump is listed and false is used, so the option's condition names its own value too.
+        backup = conditions(options["electric_backup_heater"])
+        assert len(backup) == 1 and backup[0][0][0] == (f"{plan}.electric_backup_heater", (True,))
+        assert backup[0][1] == "not_implemented_yet"
 
     @pytest.mark.base
     def test_a_term_is_matched_as_the_request_states_it(self) -> None:

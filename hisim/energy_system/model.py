@@ -249,7 +249,9 @@ class ComponentEntry(BaseModel):
     Exactly one of ``preset`` and ``constructor`` is present unless ``config`` is complete on
     its own: giving both is contradictory, giving neither says nothing. Whether a ``config``
     block really is complete depends on the class, so the check made from the file alone is
-    the weaker one that at least one of the three is there.
+    the weaker one that at least one of the three is there. An empty ``config: {}`` counts as
+    written (:meth:`config_is_origin`): it is how a realized record states a configuration that
+    has no field but the component's identity.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -286,6 +288,24 @@ class ComponentEntry(BaseModel):
     observes: Optional[Selection] = None
     #: The flat evaluation order of a top-level entry of a version-4 file (D26 revised, §2.3).
     order: Optional[int] = None
+
+    def config_is_origin(self) -> bool:
+        """Whether the entry's ``config`` block is the whole statement of its configuration.
+
+        That is the case when the entry names neither a preset nor a constructor and writes a
+        ``config`` block, an empty ``config: {}`` included. For example, the realized record of a
+        ``SolarThermalSystemController`` writes ``config: {}``, because its configuration has no
+        field but the component's identity, which the entry's key already carries. An entry that
+        leaves ``config`` out, or writes ``config:`` with nothing under it, writes no block.
+
+        Whether the block was written is pydantic's record of the fields the entry was given
+        (``model_fields_set``): the reader passes ``config`` only when the file writes a mapping
+        under it, and ``model_copy(update=...)`` adds every field it sets.
+
+        Returns:
+            ``True`` when the written ``config`` block alone configures the component.
+        """
+        return self.preset is None and self.constructor is None and "config" in self.model_fields_set
 
     def sizing_references(self) -> Tuple[Tuple[str, SourceReference], ...]:
         """Flattens ``sizing_sources`` into ``(fact, reference)`` pairs.

@@ -994,6 +994,22 @@ class ProbeSet:
             {"building.facade.u_value_in_watt_per_m2_per_kelvin": None},
             [{"id": "external_insulation"}],
         ),
+        # The emitter spec's pair (roadmap/emitters_and_room_temperature_spec.md D2, D3): a heat pump
+        # and an envelope package keep the emitters of the house before the package, rated at its
+        # heating load; with the emitter measure the new emitters are sized to the package's own load.
+        # The heat pump is rated at the design-day supply of either (§4.6). measure:heating_system
+        # is the heat pump on the unrenovated house's own 70/55 °C radiators, the case flag (a) marks.
+        "pair:heat_pump_and_external_insulation_keeping_the_emitters": (
+            {},
+            [{"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}},
+             {"id": "external_insulation"}],
+        ),
+        "pair:heat_pump_and_external_insulation_with_new_emitters": (
+            {},
+            [{"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}},
+             {"id": "external_insulation"},
+             {"id": "heating_installation", "options": {"type_of_system": "conventional_radiator"}}],
+        ),
         # A cost block on a measure HiSim prices from its own cost database, which is read on an
         # envelope measure only; the band is the mockup's own.
         "pair:cost_on_heating_system": (
@@ -1648,7 +1664,7 @@ class Conditions:
 
     * A leaf the pair states -- an inventory leaf it sets, a measure of its package or an option of
       one -- whose line in the pair's mapping report carries a status other than the leaf's
-      unconditional one gets one entry. A leaf the pair removes is left alone, since absence
+      unconditional one, or the same status with a note of its own, gets one entry. A leaf the pair removes is left alone, since absence
       cannot be a term, and so is a leaf the document has no entry for.
     * ``when`` is every *other* leaf the pair states (:meth:`changes`), each as ``{path, in:
       [value]}`` in the mapping report's spelling; for a measure or one of its options, the other
@@ -1745,7 +1761,12 @@ class Conditions:
         observed: Tuple[ReportStatus, Optional[str]],
         when: Any,
     ) -> None:
-        """Give *target* a condition when a pair's observation differs from its unconditional status.
+        """Give *target* a condition when a pair's observation differs from its unconditional status or note.
+
+        A pair whose line carries the entry's status but a note of its own gets a condition too: the
+        note is what the document publishes, and the unconditional one is not true of the
+        combination. For example, a stated flow temperature is ``not_implemented_yet`` on every
+        generator, but on a heat pump for another reason than on a boiler.
 
         Args:
             target: The document entry: a measure, an option, a field or a value.
@@ -1756,7 +1777,7 @@ class Conditions:
         """
         status, note = observed
         word = level.word(status)
-        if word == target["status"]:
+        if word == target["status"] and (note is None or note == target.get("note")):
             return
         terms = when()
         condition = {

@@ -145,6 +145,52 @@ arithmetic note says so; the written U-value then switches the adjustment factor
 infiltration and thermal-bridge surcharge, so `retrofit_status` changes the house even when every
 U-value is stated, and the `house.building.retrofit_status` line names both numbers.
 
+The house is sized at its country's outside design temperature, `DesignTemperatures.BY_COUNTRY`
+(IE -3 °C, NL -10 °C): the weather's `for_location` constructor carries it, and the recorded
+Aachen -7 °C of the twin's config block is removed, so the building, the heating curve and every
+generator size at the temperature the `house.building.heating_reference_temperature_in_celsius`
+line names.
+
+## The emitters and the heat pump's rating
+
+`roadmap/emitters_and_room_temperature_spec.md` D2, D3, D6, §4.5 and §4.6 (`hisim/renovisor/emitters.py`):
+
+- **A package without `heating_installation.type_of_system` keeps the emitters** of the house before
+  any measure. The translator computes that house's heating load through the same building sizing
+  as the package and writes it as `HeatDistributionController.config.emitter_design_load_in_watt`.
+  An envelope renovation then leaves the radiators oversized, and the heating curve derived from
+  them runs cooler. A request without measures is its own base case.
+- **A package with it gets new emitters**: the field stays `AUTO`, and its rule sizes them at 1.1 ×
+  the package's own heating load (`EmitterDesign.EMITTER_SIZING_MARGIN`). So does a package that
+  gives a house without a water circuit its first one (a heat pump in a directly electrically heated
+  house), with or without the measure (owner decision 2026-12-05).
+- The mapping report states the rating under the derived path
+  `house.heat_distribution.emitter_design_load_in_watt` (`defaulted`, with the rule that gave it).
+- **A heat pump is rated at the supply its emitters need on the design day**, T_dd, the heating
+  curve at the design temperature, but not below the twins' 52 °C: the translator writes
+  max(T_dd, 52 °C) as its `flow_temperature_in_celsius` (owner decision 2026-12-01, interim until
+  hplib's capacity surface is replaced, hisim-heat-pump-model-rework-fpqz.5; rated at W35 hplib's
+  machine is 23.5 % smaller than at W52 for the same house at −3 °C, and left floor-heating houses
+  underheated). T_dd is reported under
+  `house.heating.design_day_supply_temperature_in_celsius`, without a target, its note naming the
+  heat pump's field and the rating written there. A stated `house.heating.flow_temperature_in_celsius`
+  is not used, for any generator: on a heat pump by design (`deliberate`), on a boiler until bead
+  hisim-component-physics-4g9.4.
+- `result.json` carries two nested KPI fields. `kpis.underheating` holds the Building's
+  heating-season KPIs: hours and degree-hours more than 0.5 K below the set temperature, the
+  minimum and the 5th percentile of the air temperature. `kpis.generator_reach` holds flag (a):
+  T_dd (`design_day_supply_temperature_in_celsius`) against the generator's reachable supply
+  (`maximal_supply_temperature_in_celsius`), which is the heat pump's compressor maximal outlet at
+  the design temperature or the boiler's `maximal_flow_temperature_in_celsius`, with
+  `cannot_reach_design_day_supply`. Both are read from the realized record. Beside them it holds
+  (b) the hours the supply stayed 2 K below the curve, (c) the hours and energy the emitters fell
+  short of the demand, and (d) the backup rod's electricity and its share of the heat pump's heat
+  (space heating and hot water together). A generator that cannot reach T_dd runs anyway (D6).
+- **A Dutch heat-pump request fails at the run** (exit 5): hplib cannot rate the generic
+  air/water machine below -7 °C ("COP too low!"), and NL sizes at -10 °C. The translation and the
+  capability document are unaffected; bead hisim-component-physics-4g9.127 tracks it. (Every NL
+  run also stops at exit 5 today for the missing NL cost data.)
+
 ## Path verification, tier 1
 
 `verify` answers, for every probe of the capability probe set, whether a setting reaches the right

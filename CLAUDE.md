@@ -200,7 +200,8 @@ whose *values* are the catalogue's lowercase strings and whose *names* are HiSim
 JSON Schema itself plus the frozen catalogue table and every semantic check), `apply.py` (one function per
 measure, over a deep copy of the house; never names a HiSim component), `envelope.py` (the U-value
 arithmetic), `tabula.py` (the archetype, every `.N.` country), `translate.py` (the house into one recorded
-`*_building_sizer.grouped` twin), `report.py` (`mapping_report.json`), `whitelist.py` +
+`*_building_sizer.grouped` twin), `emitters.py` (the emitters a package keeps or replaces, the heat pump's rating
+at their design-day supply, and flag (a) of the result), `report.py` (`mapping_report.json`), `whitelist.py` +
 `not_implemented_yet.yaml` (the one list of what is accepted and not acted on), `simulation.py`, `run.py`,
 `result.py`/`kpis.py`/`costs.py`/`layers.py`/`provenance.py` (`result.json`), `capabilities.py` (the probe
 set and the document the backend serves per image), `map.py` (generates the committed

@@ -114,9 +114,23 @@
   note: No HiSim component for a secondary heater.
   tracked: hisim-zrsv
 
+# A heat pump is rated at max(T_dd, 52 °C): the supply its emitters need on the design day, which
+# follows from their type and their rating, but at least the twins' 52 °C until
+# hisim-heat-pump-model-rework-fpqz.5 (owner decision 2026-12-01; emitter spec
+# roadmap/emitters_and_room_temperature_spec.md §4.3, §4.6, translate.py `_flow_temperature`). A stated
+# flow temperature describes how the old circuit was run, so not reading it is the design (owner
+# decision 2026-12-05).
 - path: house.heating.flow_temperature_in_celsius
-  when: heating.type_of_system != air_source_heat_pump
-  note: Boilers have no flow-temperature field.
+  when: heating.type_of_system in [air_source_heat_pump, ground_source_heat_pump, hybrid_heat_pump]
+  note: "Not used: the heat pump is rated at max(T_dd, 52 °C), the supply its emitters need on the design day but at least 52 °C, which follows from their type and size."
+  deliberate: The heat pump is rated at the design-day supply of its emitters, max(T_dd, 52 °C), so the
+    flow temperature the old circuit ran at is rightly not read.
+
+# Boilers follow the heating curve and have no flow-temperature field; bead 4g9.4 makes the boiler's
+# design flow temperature configurable.
+- path: house.heating.flow_temperature_in_celsius
+  when: heating.type_of_system not in [air_source_heat_pump, ground_source_heat_pump, hybrid_heat_pump]
+  note: "Not used: boilers follow the heating curve and have no flow-temperature field."
   tracked: hisim-component-physics-4g9.4
 
 # A seasonal efficiency is written onto a boiler's `seasonal_efficiency`, which scales its sourced

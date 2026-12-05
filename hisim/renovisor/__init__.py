@@ -23,6 +23,8 @@ every semantic check), :mod:`~hisim.renovisor.apply` (one function per measure, 
 of the house), :mod:`~hisim.renovisor.envelope` (the insulation arithmetic),
 :mod:`~hisim.renovisor.tabula` (which archetype a dwelling is simulated as),
 :mod:`~hisim.renovisor.translate` (the house into one recorded twin),
+:mod:`~hisim.renovisor.emitters` (the emitters a package keeps or replaces, the heat pump's rating
+at their design-day supply, and the result's flag of a generator that cannot reach it),
 :mod:`~hisim.renovisor.report` (the account of every leaf) and
 :mod:`~hisim.renovisor.whitelist` (the one list of what is accepted and not acted on). Nothing
 here runs a simulation.
@@ -55,6 +57,10 @@ the translator's own build rather than a user's request.
 #: ``2.0.0`` the v2 request and outputs of the frontend spec; ``2.1.0`` every run writes the three
 #: economics artifacts (``economic_inputs.json``, ``lifecycle_costs.json``,
 #: ``cost_provenance.json``) also inside a container, because post-processing no longer strips
-#: options there (shared todo H2). The backend reads no version and requires no artifact (owner
-#: decision of 2026-09-20); the step is a changelog marker, nothing keys off it.
-TRANSLATOR_VERSION: str = "2.1.0"
+#: options there (shared todo H2); ``2.2.0`` the emitter spec's PR 2 (bead
+#: hisim-renovisor-base-emitters-dwm9): the country's design temperature reaches the sizing, a
+#: package without the emitter measure keeps the base case's emitters, a heat pump is rated at
+#: max(T_dd, 52 °C), and ``result.json`` gains ``kpis.underheating`` and ``kpis.generator_reach``.
+#: The backend reads no version and requires no artifact (owner decision of 2026-09-20); the step
+#: is a changelog marker, nothing keys off it.
+TRANSLATOR_VERSION: str = "2.2.0"

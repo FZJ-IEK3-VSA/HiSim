@@ -2657,11 +2657,12 @@ def _usable_capacity(state: _TranslationState, rated_capacity_in_kilowatt_hour: 
     """Write the battery's usable capacity: the rated capacity, times the state of health where one is stated.
 
     The catalogue defines ``state_of_health_in_percent`` as the current usable capacity in percent of
-    the rated capacity, 100 being as new, which is the capacity fade the usual definition of a
-    battery's state of health measures. ``Battery`` has no parameter of its own for it, and its capacity
-    field is the usable capacity, so the translator writes the product there. Only the capacity fades:
-    the charging and discharging power stays the one of the rated battery, and the cost engine reads the
-    rated capacity from the house model. Example: 10 kWh at 80 % writes 8 kWh.
+    the rated capacity, 100 being as new: the remaining capacity, the first of the parameters
+    Regulation (EU) 2023/1542, Annex VII, Part A, determines a stationary battery's state of health by,
+    beside its remaining power capability. ``Battery`` has no parameter of its own for it, and its
+    capacity field is the usable capacity, so the translator writes the product there. Only the
+    capacity fades: the charging and discharging power stays the one of the rated battery, and the cost
+    engine reads the rated capacity from the house model. Example: 10 kWh at 80 % writes 8 kWh.
 
     Args:
         state: The translation.

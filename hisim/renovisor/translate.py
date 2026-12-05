@@ -25,12 +25,13 @@ and a library that writes them has quietly become a second, untested system desc
 translation.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from enum import Enum
 from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim import loadtypes as lt
+from hisim.components.building.config import BuildingConfig
 from hisim.components.heat_distribution_system import HeatDistributionSystemType
 from hisim.components.weather.config import LocationEnum
 from hisim.energy_system.emitter import EnergySystemEmitter
@@ -1419,17 +1420,27 @@ def _set_point(state: _TranslationState) -> None:
 
     The inventory's ``temperature_setpoints`` may be left out (``stage_zero: always``): the
     typology's heating setpoint then stands in (§3.3.6), which in HiSim is the twin's recorded
-    ``Building`` value, left unwritten.
+    ``Building`` value, left unwritten, or the ``BuildingConfig`` default where the twin records
+    none. The ``defaulted`` line names whichever of the two the run simulates.
     """
     path = InventoryPaths.occurrence_option(*SemanticChecks.ROOM_TEMPERATURE_MEASURE)
     target = Targets.describe(Targets.BUILDING, Targets.SET_HEATING_TEMPERATURE)
     stated = state.house.building.set_heating_temperature_in_celsius
     if stated is None:
         recorded = _building_config_of(state.editor.entry(Targets.BUILDING)).get(Targets.SET_HEATING_TEMPERATURE)
+        if recorded is not None:
+            state.report.defaulted(
+                path,
+                recorded,
+                note="absent from the request; the Building's own heating setpoint stands, the typology's in HiSim",
+                target=target,
+            )
+            return
+        class_default = next(entry.default for entry in fields(BuildingConfig) if entry.name == Targets.SET_HEATING_TEMPERATURE)
         state.report.defaulted(
             path,
-            recorded,
-            note="absent from the request; the Building's own heating setpoint stands, the typology's in HiSim",
+            class_default,
+            note="absent from the request, and the twin records no heating setpoint; the BuildingConfig default stands",
             target=target,
         )
         return
@@ -2205,7 +2216,9 @@ def _tank_insulation(state: _TranslationState, hot_water: Any) -> None:
             target=target, value=InventorySchema.NOT_PERFORMED,
         )
         return
-    state.report.defaulted(key, state.stated(key), note="nobody has said; the storage class's own heat transfer coefficient", target=target)
+    state.report.defaulted(
+        key, InventorySchema.NOT_PERFORMED, note="nobody has said; the storage class's own heat transfer coefficient", target=target,
+    )
 
 
 class FixedInTheBuilding:
@@ -2486,7 +2499,7 @@ def _solar_thermal(state: _TranslationState) -> None:
     collector = state.house.solar_thermal_system
     key = InventoryPaths.occurrence("solar_thermal_system")
     if collector is None:
-        _absent_device(state, key, state.stated(key), state.base_file_name, "no solar thermal collector: the twin without one")
+        _absent_device(state, key, InventorySchema.NOT_PERFORMED, state.base_file_name, "no solar thermal collector: the twin without one")
         return
     if not BaseFiles.has_solar_thermal_wiring(state.house.heating.type_of_system):
         state.listed(key, None)
@@ -2556,17 +2569,21 @@ def _unstated_keys(state: _TranslationState) -> None:
         path = InventoryPaths.occurrence(str(key))
         if isinstance(value, Mapping) or state.report.has(path):
             continue
-        said = "none" if value == InventorySchema.NOT_PERFORMED else "nobody has said"
-        if value == InventorySchema.NOT_PERFORMED and not any(measure.id == key for measure in state.applied.occurrences):
+        planned = any(measure.id == key for measure in state.applied.occurrences)
+        if value == InventorySchema.NOT_PERFORMED and not planned:
             state.report.approximated(path, f"none: {UnstatedKeys.sentence(str(key))}, which is what the value states; it selects nothing", value=value)
-            continue
-        if any(measure.id == key for measure in state.applied.occurrences):
+        elif value == InventorySchema.NOT_PERFORMED:
             state.report.used(
                 path, "the house before the package", value=value,
-                note=f"{said} on the building, the house the reference simulates; the package's {key} measure installs one",
+                note=f"none on the building, the house the reference simulates; the package's {key} measure installs one",
             )
-            continue
-        state.report.defaulted(path, value, note=f"{said}: {UnstatedKeys.sentence(str(key))}")
+        elif planned:
+            state.report.defaulted(
+                path, InventorySchema.NOT_PERFORMED, target="the house before the package",
+                note=f"nobody has said on the building, so none in the house the reference simulates; the package's {key} measure installs one",
+            )
+        else:
+            state.report.defaulted(path, InventorySchema.NOT_PERFORMED, note=f"nobody has said: {UnstatedKeys.sentence(str(key))}")
 
 
 def _missing_from_contract(state: _TranslationState) -> None:

@@ -618,8 +618,9 @@ class ProbeSet:
     #: The value a package or an occurrence carries for an option, by ``measure_id.option``, where
     #: the catalogue's first value is one HiSim does not act on or stands in for: the catalogue lists
     #: single glazing and the combi boiler first (contract ``12da9bb``), and every probe of the
-    #: measure's other options would otherwise measure a window that keeps its U-value or a combi
-    #: modelled as a cylinder.
+    #: measure's other options would otherwise measure a window that keeps its U-value (single
+    #: glazing with the coating a probe sends, which the translator's table has no row for) or a
+    #: combi modelled as a cylinder.
     BASE_VALUES: ClassVar[Dict[str, Any]] = {
         "windows.glazing_panes": 2,
         "hot_water_system.type_of_system": "from_space_heating_cylinder",
@@ -667,6 +668,14 @@ class ProbeSet:
             {"already_performed_measures.heating_system.type_of_system": "electric_heating",
              "already_performed_measures.heat_distribution_system.type_of_system": "conventional_radiator"},
             None,
+        ),
+        # Single glazing has a row in the translator's U-value table without a coating only
+        # (constants.OpeningUValues); the probe of glazing_panes 1 sends the coating every windows
+        # probe carries, so this pair is the one that reaches the row. It reports what the single
+        # changes report, so it gives no condition.
+        "pair:single_glazing_without_a_coating": (
+            {},
+            [{"id": "windows", "options": {"glazing_panes": 1, "frame_material": "wood", "low_emissivity_coating": False}}],
         ),
         # retrofit_status in a band without the variant it selects: Irish detached houses of 2011-
         # (IE.N.SFH.10) have no 002, so usual_refurb falls back to 001, approximated (§7.3 step 3).

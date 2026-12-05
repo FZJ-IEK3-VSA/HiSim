@@ -434,22 +434,56 @@ class TestOpenings:
 
         assert applied.house["building"]["door"]["u_value_in_watt_per_m2_per_kelvin"] == OpeningUValues.door(0)
 
-    @pytest.mark.parametrize("measure_id, element", [("windows", "window"), ("external_doors", "door")])
-    def test_single_glazing_without_an_expert_value_keeps_the_u_value_and_says_so(
-        self, measure_id: str, element: str
+    @pytest.mark.parametrize(
+        "measure_id, options, element, u_value_in_watt_per_m2_per_kelvin",
+        [
+            ("windows", {"glazing_panes": 2, "low_emissivity_coating": False}, "window", 1.4),
+            ("windows", {"glazing_panes": 2, "low_emissivity_coating": True}, "window", 1.1),
+            ("windows", {"glazing_panes": 3, "low_emissivity_coating": False}, "window", 0.8),
+            ("windows", {"glazing_panes": 3, "low_emissivity_coating": True}, "window", 0.7),
+            ("external_doors", {"glazing_panes": 0}, "door", 1.4),
+            ("external_doors", {"glazing_panes": 2}, "door", 1.8),
+            ("external_doors", {"glazing_panes": 3}, "door", 1.2),
+        ],
+    )
+    def test_the_rows_without_single_glazing_are_those_of_section_4_2(
+        self, measure_id: str, options: Dict[str, Any], element: str, u_value_in_watt_per_m2_per_kelvin: float
     ) -> None:
-        """Contract 12da9bb added one pane; the table has no row for it, so nothing is invented."""
+        """Adding the single-glazed rows changed none of the others (calculation-request.md §4.2, §7.7)."""
+        stated = {**options, "frame_material": "wood"}
+
+        applied = apply(anchor(), measures_of({"id": measure_id, "options": stated}), whitelist())
+
+        assert applied.house["building"][element]["u_value_in_watt_per_m2_per_kelvin"] == u_value_in_watt_per_m2_per_kelvin
+
+    @pytest.mark.parametrize("measure_id, element", [("windows", "window"), ("external_doors", "door")])
+    def test_single_glazing_without_an_expert_value_takes_the_single_glazed_row(self, measure_id: str, element: str) -> None:
+        """Contract 12da9bb added one pane; DEAP Table 2.28 gives 4.8 W/(m2K) for a single-glazed window or door."""
         options: Dict[str, Any] = {"glazing_panes": 1, "frame_material": "wood"}
         if measure_id == "windows":
             options["low_emissivity_coating"] = False
-        before = anchor_house()["building"][element]["u_value_in_watt_per_m2_per_kelvin"]
 
         applied = apply(anchor(), measures_of({"id": measure_id, "options": options}), whitelist())
 
-        assert applied.house["building"][element]["u_value_in_watt_per_m2_per_kelvin"] == before
+        assert applied.house["building"][element]["u_value_in_watt_per_m2_per_kelvin"] == 4.8
         panes = next(option for option in applied.measures[0].options if option.name == "glazing_panes")
-        assert panes.status is ReportStatus.NOT_IMPLEMENTED_YET
-        assert "single-glazed" in (panes.note or "")
+        assert panes.status is ReportStatus.USED
+        assert applied.measures[0].status is ReportStatus.APPROXIMATED
+
+    def test_single_glazing_with_a_coating_keeps_the_u_value_and_says_so(self) -> None:
+        """The table's source has no coated single pane, so nothing is invented and the coating's line says why."""
+        before = anchor_house()["building"]["window"]["u_value_in_watt_per_m2_per_kelvin"]
+
+        applied = apply(
+            anchor(),
+            measures_of({"id": "windows", "options": {"glazing_panes": 1, "frame_material": "wood", "low_emissivity_coating": True}}),
+            whitelist(),
+        )
+
+        assert applied.house["building"]["window"]["u_value_in_watt_per_m2_per_kelvin"] == before
+        coating = next(option for option in applied.measures[0].options if option.name == "low_emissivity_coating")
+        assert coating.status is ReportStatus.APPROXIMATED
+        assert "gives no coated single pane), so the window keeps its U-value" in (coating.note or "")
         assert applied.measures[0].status is ReportStatus.APPROXIMATED
 
     def test_single_glazing_with_an_expert_value_takes_the_value(self) -> None:

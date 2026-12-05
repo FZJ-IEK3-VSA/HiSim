@@ -282,33 +282,42 @@
   note: The condition is not read; the cost engine renews equipment on its lifetime.
   tracked: hisim-asset-condition-remaining-life-32e9
 
-- measure: heating_system.storage_volume_in_liter
-  note: No HiSim parameter for a stated buffer volume yet; the twin sizes the buffer from the generator.
-  tracked: hisim-route-e-physics-options-2f38
-
-- measure: heating_system.electric_backup_heater
-  note: Not read yet; a heat pump twin always carries its backup heating rod, a boiler none.
-  tracked: hisim-route-e-physics-options-2f38
-
+# The rating options (contract 12da9bb) are read (apply.py GeneratorRatings, translate.py
+# `_generator_ratings`): a stated output pins the generator's sized power, the SCOPs calibrate hplib,
+# the buffer volume pins SimpleHotWaterStorage and electric_backup_heater keeps or removes the heat
+# pump's rod. Listed is what a generator of the stated kind does not take.
 - measure: heating_system.power_in_watt
-  note: Not read yet; the generator is sized from the building's heating load.
-  tracked: hisim-hbvp
+  when: heating.type_of_system in [air_source_heat_pump, ground_source_heat_pump, hybrid_heat_pump]
+  note: Not read for a heat pump, whose output depends on its temperatures; a heat pump states power_w35_in_watt
+    or power_w55_in_watt.
+  deliberate: The catalogue reserves power_in_watt for generators that are no heat pump, and a heat pump's output
+    without its rating condition cannot be placed on hplib's rating point.
 
 - measure: heating_system.power_w35_in_watt
-  note: Not read yet; the generator is sized from the building's heating load.
-  tracked: hisim-hbvp
+  when: heating.type_of_system not in [air_source_heat_pump, ground_source_heat_pump, hybrid_heat_pump]
+  note: Not read for a generator that is no heat pump; its rated output is power_in_watt.
+  deliberate: The catalogue states the two rated outputs for the heat pump kinds only; every other generator states
+    power_in_watt, which is read.
 
 - measure: heating_system.power_w55_in_watt
-  note: Not read yet; the generator is sized from the building's heating load.
-  tracked: hisim-hbvp
+  when: heating.type_of_system not in [air_source_heat_pump, ground_source_heat_pump, hybrid_heat_pump]
+  note: Not read for a generator that is no heat pump; its rated output is power_in_watt.
+  deliberate: The catalogue states the two rated outputs for the heat pump kinds only; every other generator states
+    power_in_watt, which is read.
 
-- measure: heating_system.scop_en14825_w35
-  note: Not read yet; a new heat pump follows its hplib model curve.
-  tracked: hisim-route-e-physics-options-2f38
+# The district-heating and electric-heating twins carry no space-heating buffer (translate.py BaseFiles).
+- measure: heating_system.storage_volume_in_liter
+  when: heating.type_of_system in [district_heating, electric_heating]
+  note: No space-heating buffer store beside district heating or direct electric heating in HiSim yet; the
+    stated volume is not modelled.
+  tracked: hisim-buffer-and-backup-beside-other-generators-7c3e
 
-- measure: heating_system.scop_en14825_w55
-  note: Not read yet; a new heat pump follows its hplib model curve.
-  tracked: hisim-route-e-physics-options-2f38
+# false is what every twin but the heat pump's simulates, so it is used (GeneratorRatings.line).
+- measure: heating_system.electric_backup_heater
+  except: [false]
+  when: heating.type_of_system not in [air_source_heat_pump, ground_source_heat_pump, hybrid_heat_pump]
+  note: No electric backup heater beside a generator that is no heat pump in HiSim yet; it is not modelled.
+  tracked: hisim-buffer-and-backup-beside-other-generators-7c3e
 
 # --- heat_distribution_system (heating_installation before contract 12da9bb)
 

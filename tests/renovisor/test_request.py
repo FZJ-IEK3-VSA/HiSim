@@ -812,7 +812,7 @@ class TestTheBounds:
 
 @pytest.mark.base
 class TestTheHeatPumpRating:
-    """The rated SCOP pair on the building's heat generator (renovisorissues #8)."""
+    """The rated SCOP pair on the building's and a planned heat generator (renovisorissues #8), and the rated outputs' bounds."""
 
     @staticmethod
     def _with_heating(**options: Any) -> Dict[str, Any]:
@@ -842,6 +842,27 @@ class TestTheHeatPumpRating:
             ("home_inventory.already_performed_measures.heating_system.scop_en14825_w55", ProblemCode.HEATING_SCOP_NOT_A_HEAT_PUMP.value)
         ]
 
+    def test_a_planned_generators_scop_is_checked_as_the_buildings(self) -> None:
+        """The translator calibrates a planned heat pump too, so a SCOP on a planned boiler or a swapped pair is refused."""
+        document = mockup()
+        document["package"]["measures"] = [
+            {"id": "heating_system", "options": {"type_of_system": "condensing_gas_heating", "scop_en14825_w35": 4.0}},
+        ]
+        swapped = mockup()
+        swapped["package"]["measures"] = [
+            {"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump", "scop_en14825_w35": 3.4, "scop_en14825_w55": 4.6}},
+        ]
+
+        assert codes_of(document) == [("package.measures[0].options.scop_en14825_w35", ProblemCode.HEATING_SCOP_NOT_A_HEAT_PUMP.value)]
+        assert codes_of(swapped) == [("package.measures[0].options.scop_en14825_w55", ProblemCode.HEATING_SCOP_W55_ABOVE_W35.value)]
+
+    @pytest.mark.parametrize("option", ["power_in_watt", "power_w35_in_watt", "power_w55_in_watt", "storage_volume_in_liter"])
+    def test_a_rated_output_or_buffer_of_zero_is_refused(self, option: str) -> None:
+        """HiSim's generators and buffer refuse no power and no volume, so the request is refused before the run."""
+        document = self._with_heating(type_of_system="air_source_heat_pump", **{option: 0})
+
+        assert codes_of(document) == [(f"home_inventory.already_performed_measures.heating_system.{option}", ProblemCode.RANGE_EXCEEDED.value)]
+
     def test_a_w55_rating_above_w35_is_refused_by_name(self) -> None:
         """A unit rated for 55 °C water cannot outperform its 35 °C rating; the pair is swapped."""
         document = self._with_heating(type_of_system="hybrid_heat_pump", scop_en14825_w35=3.4, scop_en14825_w55=4.6)
@@ -859,7 +880,7 @@ class TestTheHeatPumpRating:
 
         assert codes_of(document) == [(path, ProblemCode.RANGE_EXCEEDED.value), (path, ProblemCode.HEATING_SCOP_NOT_FINITE.value)]
         # pylint: disable=protected-access
-        assert [(problem.path, problem.code) for problem in SemanticChecks._heat_pump_scop(document["home_inventory"])] == [
+        assert [(problem.path, problem.code) for problem in SemanticChecks._heat_pump_scop(document["home_inventory"], document["package"]["measures"])] == [
             (path, ProblemCode.HEATING_SCOP_NOT_FINITE)
         ]
 

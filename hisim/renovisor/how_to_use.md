@@ -156,8 +156,8 @@ A body has five keys: `schema_version: 2`, `contract`, `home_inventory`, `packag
 **Route E.** HiSim's house model is built from the inventory (`apply.InventoryHouse`): the blocks outside
 `already_performed_measures` field by field, and every occurrence under it by the very measure function a
 planned measure of that id runs, flagged as the building's (`Measure.stage_zero`). Where the two differ the
-function says so: the building's generator keeps its year and its rated SCOP, a planned one drops what
-described the one it replaces. `none` and null write nothing. The mockup's v2 package and baseline
+function says so: the building's generator keeps its year and its ratings, a planned one drops what
+described the one it replaces and states its own ratings. `none` and null write nothing. The mockup's v2 package and baseline
 translate to the v1 translator's files but for the name (`tests/renovisor/test_request_v1_to_v2.py`).
 
 **Null and absent say the same**: nobody has said. HiSim fills the default — the TABULA row's, or the
@@ -231,6 +231,14 @@ line names.
   `house.heating.design_day_supply_temperature_in_celsius`, its note naming the rating (a derived line,
   in v1's spelling). A stated `heat_distribution_system.design_flow_temperature_in_celsius` is not used,
   for any generator.
+- **A stated rating reaches the generator** (`apply.GeneratorRatings`, `translate._generator_ratings`), on
+  the building's generator and a planned one: `power_in_watt` pins the boiler's, the substation's or the
+  electric heater's sized power; a heat pump's `power_w35_in_watt` or `power_w55_in_watt` (of two, the one
+  nearer the flow temperature it is rated at) pins hplib's `set_thermal_output_power_in_watt`, reported
+  `approximated` since hplib rates it at the design temperature, not at -10 °C; the SCOPs calibrate hplib;
+  `storage_volume_in_liter` pins the buffer; `electric_backup_heater: false` removes the heat pump's rod.
+  An output below the heating load runs and its line says so. What a generator of the stated kind does not
+  take is listed with a condition in `not_implemented_yet.yaml`.
 - `result.json` carries two nested KPI fields. `kpis.underheating` holds the Building's
   heating-season KPIs: hours and degree-hours more than 0.5 K below the set temperature, the
   minimum and the 5th percentile of the air temperature. `kpis.generator_reach` holds flag (a):

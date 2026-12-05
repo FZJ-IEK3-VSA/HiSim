@@ -132,8 +132,12 @@ TOUCHED: Dict[str, Set[str]] = {
 
 
 #: measure id -> the options it needs beyond its smallest package to write anything: a shading type
-#: is no required option, and only one outside the glass has a house field (contract 12da9bb).
-WRITES_ONLY_WITH: Dict[str, Dict[str, Any]] = {"window_shading": {"type_of_system": "outside_manual_exterior"}}
+#: is no required option, and only one outside the glass has a house field (contract 12da9bb); a plan
+#: that leaves the heating setpoint unset keeps it.
+WRITES_ONLY_WITH: Dict[str, Dict[str, Any]] = {
+    "window_shading": {"type_of_system": "outside_manual_exterior"},
+    "temperature_setpoints": {"heating_setpoint_in_celsius": 19.5},
+}
 
 
 def collapse(paths: Set[str]) -> Set[str]:
@@ -687,6 +691,40 @@ class TestTheWhitelistIsAskedOfTheRenovatedHouse:
         line = next(option for option in applied.measures[0].options if option.name == "supplies")
         assert (line.status, line.note) == (status, note)
         assert applied.measures[0].status is ReportStatus.APPROXIMATED
+
+    def test_a_collector_without_supplies_is_read_as_dhw_only(self) -> None:
+        """The catalogue's default: "Unset, it is read as dhw_only"; the line is ``defaulted``."""
+        applied = apply(anchor(), measures_of({"id": "solar_thermal_system", "options": {}}), whitelist())
+
+        assert applied.house["solar_thermal_system"]["supplies"] == "dhw_only"
+        line = next(option for option in applied.measures[0].options if option.name == "supplies")
+        assert line.status is ReportStatus.DEFAULTED
+        assert line.note == MeasureRegistry.SOLAR_THERMAL_DEFAULT_NOTE.format(default="dhw_only")
+        assert applied.measures[0].targets == ["groups.solar_thermal.enabled"]
+
+    def test_a_plan_without_a_heating_setpoint_keeps_the_houses(self) -> None:
+        """The catalogue: "A plan that leaves it unset keeps the heating setpoint in place".
+
+        Nothing is written and no target is named; the line is ``defaulted`` with the setpoint the
+        house keeps, and the cooling setpoint the plan states is listed as before.
+        """
+        before = anchor_house()
+
+        applied = apply(
+            request_of(before),
+            measures_of({"id": "temperature_setpoints", "options": {"cooling_setpoint_in_celsius": 25}}),
+            whitelist(),
+        )
+
+        assert applied.house == before
+        assert applied.measures[0].targets == []
+        lines = {option.name: option for option in applied.measures[0].options}
+        heating = lines["heating_setpoint_in_celsius"]
+        assert heating.status is ReportStatus.DEFAULTED
+        assert heating.note == MeasureRegistry.SETPOINT_KEPT_NOTE.format(
+            kept=before["building"]["set_heating_temperature_in_celsius"]
+        )
+        assert lines["cooling_setpoint_in_celsius"].status is ReportStatus.NOT_IMPLEMENTED_YET
 
     def test_an_installation_year_is_recorded_and_carries_its_note(self) -> None:
         """Most measures have it and no HiSim parameter takes it."""

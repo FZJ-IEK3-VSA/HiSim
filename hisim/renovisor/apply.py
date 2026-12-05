@@ -48,6 +48,7 @@ from hisim.renovisor.vocabulary import (
     HeatDistributionType,
     HotWaterSupply,
     ReportStatus,
+    SolarThermalSupplies,
     TemperatureControl,
     ThermalElement,
     VentilationType,
@@ -426,12 +427,15 @@ class MeasureContext:
         effects: The accumulator it writes through.
         line: Its report line, which it fills in as it goes.
         unmapped: The items it could not map, asked of the whitelist once the package is done.
+        no_target_declared: Whether the function said that this occurrence leaves every HiSim
+            target as it was (:meth:`declare_no_target`).
     """
 
     measure: Measure
     effects: Effects
     line: MeasureLine
     unmapped: List[Tuple[Unmapped, OptionLine]] = field(default_factory=list)
+    no_target_declared: bool = False
 
     def option(self, name: str) -> Any:
         """Return one option value the request carried, or ``None`` when it did not."""
@@ -444,6 +448,18 @@ class MeasureContext:
     def target(self, *targets: str) -> None:
         """Record the HiSim components and fields this measure caused to be written."""
         self.line.targets.extend(targets)
+
+    def declare_no_target(self) -> None:
+        """Say that this occurrence leaves every HiSim target as it was, on purpose.
+
+        A measure that records no target fails the build unless the list carries it at measure
+        level (:func:`_resolve`), so that a forgotten target cannot drop a measure silently. Some
+        occurrences change no target by design: a ``temperature_setpoints`` entry without a heating
+        setpoint keeps the setpoint by the catalogue's own rule, and a hot-water type the house
+        block has no supply value for has its option line narrowed by the list. Their functions
+        call this instead of naming a target they did not write; the option lines say why.
+        """
+        self.no_target_declared = True
 
     def defer(self, item: str, value: Any, name: str) -> None:
         """Record an option the translator has no target for, to be matched against the list.
@@ -994,14 +1010,29 @@ class MeasureRegistry:
 
     @classmethod
     def solar_thermal_system(cls, context: MeasureContext) -> None:
-        """Install a solar thermal collector, keeping whatever the request said about it."""
+        """Install a solar thermal collector, keeping whatever the request said about it.
+
+        An unset ``supplies`` is the catalogue's ``default``, ``dhw_only`` ("Unset, it is read as
+        dhw_only", contract ``12da9bb``): it is written as such and reported ``defaulted``.
+        """
         existing = context.effects.read(HousePaths.SOLAR_THERMAL)
         block: Dict[str, Any] = dict(existing) if isinstance(existing, Mapping) else {}
-        block["supplies"] = context.option("supplies")
+        supplies = context.option("supplies")
+        if supplies is None:
+            supplies = SolarThermalSupplies.DHW_ONLY.value
+            context.record("supplies", ReportStatus.DEFAULTED, cls.SOLAR_THERMAL_DEFAULT_NOTE.format(default=supplies))
+        else:
+            # dhw_only is what every solar-thermal twin wires; dhw_and_space_heating is on the list.
+            context.record("supplies", ReportStatus.APPROXIMATED, SelectsNothing.SOLAR_THERMAL_DHW_ONLY)
+        block["supplies"] = supplies
         context.effects.replace_block(HousePaths.SOLAR_THERMAL, block)
-        # dhw_only is what every solar-thermal twin wires; dhw_and_space_heating is on the list.
-        context.record("supplies", ReportStatus.APPROXIMATED, SelectsNothing.SOLAR_THERMAL_DHW_ONLY)
         context.target("groups.solar_thermal.enabled")
+
+    #: The note of a collector whose ``supplies`` the request leaves unset.
+    SOLAR_THERMAL_DEFAULT_NOTE: ClassVar[str] = (
+        "absent from the request; the catalogue reads an unset supplies as {default}, which is what every "
+        "solar-thermal twin wires: the collector feeds the hot-water storage only"
+    )
 
     @classmethod
     def electric_vehicle(cls, context: MeasureContext) -> None:
@@ -1019,12 +1050,26 @@ class MeasureRegistry:
         """Change the heating setpoint, which propagates to the heat distribution controller.
 
         The cooling setpoint the measure may state as well (contract ``12da9bb``) has no target and
-        is deferred to the list.
+        is deferred to the list. A plan that leaves the heating setpoint unset keeps it in place, as
+        the catalogue says: nothing is written, no target is named, and the option is reported
+        ``defaulted`` with the setpoint the house keeps.
         """
         _measure_id, option = SemanticChecks.ROOM_TEMPERATURE_MEASURE
-        context.effects.set(HousePaths.SET_HEATING_TEMPERATURE, context.option(option))
+        setpoint = context.option(option)
+        if setpoint is None:
+            kept_in_celsius = context.effects.read(HousePaths.SET_HEATING_TEMPERATURE)
+            context.record(option, ReportStatus.DEFAULTED, cls.SETPOINT_KEPT_NOTE.format(kept=kept_in_celsius))
+            context.declare_no_target()
+            return
+        context.effects.set(HousePaths.SET_HEATING_TEMPERATURE, setpoint)
         context.record(option, ReportStatus.USED)
         context.target("Building.config.set_heating_temperature_in_celsius")
+
+    #: The note of a ``temperature_setpoints`` entry that leaves the heating setpoint unset.
+    SETPOINT_KEPT_NOTE: ClassVar[str] = (
+        "absent from the request; a plan that leaves it unset keeps the heating setpoint in place, "
+        "the house's {kept} °C"
+    )
 
     @classmethod
     def optimize_behaviour_for_self_consumption_of_pv(cls, context: MeasureContext) -> None:
@@ -1256,7 +1301,9 @@ def _resolve(contexts: Sequence[MeasureContext], house: Mapping[str, Any], white
 
     Three questions per measure, in this order. Every deferred option gets its note or fails the
     build. Every measure that wrote no target, and every measure the list conditions on the
-    renovated house, is asked at measure level. Every option value is asked about last, because
+    renovated house, is asked at measure level; a measure with no target and no entry fails the
+    build unless its function declared that the occurrence changes no target
+    (:meth:`MeasureContext.declare_no_target`). Every option value is asked about last, because
     an unimplemented value narrows one run's report line without changing what the measure is.
     """
     for context in contexts:
@@ -1266,7 +1313,7 @@ def _resolve(contexts: Sequence[MeasureContext], house: Mapping[str, Any], white
         if entry is not None:
             context.line.status = ReportStatus.NOT_IMPLEMENTED_YET
             context.line.note = entry.note
-        elif not context.line.targets:
+        elif not context.line.targets and not context.no_target_declared:
             raise _no_entry(context.measure.id)
         _resolve_values(context, house, whitelist)
 
@@ -1291,5 +1338,6 @@ def _no_entry(measure_id: str) -> Exception:
     """Return the translator error for a measure that wrote nothing and is not on the list."""
     return TranslatorError(
         f"the measure '{measure_id}' writes no HiSim target and not_implemented_yet.yaml does not list it",
-        "Either give the measure a target, or add an entry with the sentence a user should read.",
+        "Either give the measure a target, add an entry with the sentence a user should read, or, for an "
+        "occurrence that changes no target by design, call MeasureContext.declare_no_target.",
     )

@@ -351,13 +351,23 @@ class TestTheSemanticChecks:
         document = mockup()
         document["measures"] = [
             {"id": "heating_system", "options": {}},
-            {"id": "temperature_setpoints", "options": {"cooling_setpoint_in_celsius": 25}},
+            {"id": "external_doors", "options": {"glazing_panes": 2}},
         ]
 
         problems = codes_of(document)
 
         assert ("measures[0].options.type_of_system", ProblemCode.MEASURE_OPTION_MISSING.value) in problems
-        assert ("measures[1].options.heating_setpoint_in_celsius", ProblemCode.MEASURE_OPTION_MISSING.value) in problems
+        assert ("measures[1].options.frame_material", ProblemCode.MEASURE_OPTION_MISSING.value) in problems
+
+    def test_an_option_the_catalogue_gives_an_absence_rule_may_be_absent(self) -> None:
+        """An unset ``supplies`` reads as ``dhw_only``, an unset heating setpoint is kept: neither is refused."""
+        document = mockup()
+        document["measures"] = [
+            {"id": "solar_thermal_system", "options": {}},
+            {"id": "temperature_setpoints", "options": {"cooling_setpoint_in_celsius": 25}},
+        ]
+
+        assert codes_of(document) == []
 
     def test_an_everyone_option_the_translator_does_not_need_may_be_absent(self) -> None:
         """Since route E ``everyone`` says who sees an option: a plan may leave the cooling setpoint unset."""
@@ -1012,7 +1022,8 @@ class TestTheFrozenCatalogue:
         """Example values: the generator's type is required by the catalogue, a window's panes by the translator."""
         assert CatalogueTable.required("heating_system") == ("type_of_system",)
         assert CatalogueTable.required("windows") == ("glazing_panes", "frame_material", "low_emissivity_coating")
-        assert CatalogueTable.required("temperature_setpoints") == ("heating_setpoint_in_celsius",)
+        assert not CatalogueTable.required("temperature_setpoints")
+        assert not CatalogueTable.required("solar_thermal_system")
         assert CatalogueTable.required("cavity_wall_insulation") == ("material",)
         assert not CatalogueTable.required("chimney_removal")
 

@@ -563,12 +563,16 @@ class CatalogueTable:
     #: measure id -> the options a package entry of it must state, beyond the catalogue's
     #: ``required_when_stated`` ones (:meth:`required`). Since route E (contract ``12da9bb``) an
     #: ``everyone`` option is one the frontend shows every user, not one every request states: the
-    #: notes let a plan leave ``cooling_setpoint_in_celsius`` or a cavity's ``fill_extent_in_percent``
-    #: unset. These are the ``everyone`` options HiSim refused a package without before route E,
-    #: under their route E names, because the translator reads each of them to act: the material of
-    #: the twelve insulation measures it models, the panes, frame and coating of a window, the panes
-    #: and frame of a door, the heating setpoint, the roof share of an array, a collector's supplies
-    #: and the number of cars. A measure HiSim does not act on requires nothing of its own.
+    #: notes let a plan leave a setpoint, a collector's ``supplies`` or a cavity's
+    #: ``fill_extent_in_percent`` unset. These are the ``everyone`` options HiSim refused a package
+    #: without before route E, under their route E names, because the translator reads each of them
+    #: to act and the catalogue says nothing about their absence: the material of the twelve
+    #: insulation measures it models, the panes, frame and coating of a window, the panes and frame
+    #: of a door, a temperature control's type, the roof share of an array and the number of cars.
+    #: A measure HiSim does not act on
+    #: requires nothing of its own. Two former entries follow an absence rule of the catalogue
+    #: instead: an unset ``supplies`` is read as ``dhw_only``, and an unset
+    #: ``heating_setpoint_in_celsius`` keeps the house's setpoint (:class:`hisim.renovisor.apply.MeasureRegistry`).
     REQUIRED_BY_THE_TRANSLATOR: ClassVar[Dict[str, Tuple[str, ...]]] = {
         **{
             measure_id: ("material",)
@@ -591,9 +595,7 @@ class CatalogueTable:
         "external_doors": ("glazing_panes", "frame_material"),
         "temperature_control_system": ("type_of_system",),
         "photovoltaic_system": ("size_in_percent_of_roof_area",),
-        "solar_thermal_system": ("supplies",),
         "electric_vehicle": ("number",),
-        "temperature_setpoints": ("heating_setpoint_in_celsius",),
     }
 
     @classmethod
@@ -607,8 +609,8 @@ class CatalogueTable:
 
         They are the catalogue's ``required_when_stated`` options and the ones the translator needs
         to act (:attr:`REQUIRED_BY_THE_TRANSLATOR`). Example: ``required("heating_system")`` is
-        ``("type_of_system",)``, ``required("temperature_setpoints")`` is
-        ``("heating_setpoint_in_celsius",)``.
+        ``("type_of_system",)``, ``required("external_doors")`` is
+        ``("glazing_panes", "frame_material")``.
 
         Args:
             measure_id: A catalogue id.

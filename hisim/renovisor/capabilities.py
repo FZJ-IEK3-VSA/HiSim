@@ -52,7 +52,7 @@ import yaml
 from jsonschema import Draft202012Validator
 
 from hisim.renovisor import TRANSLATOR_VERSION
-from hisim.renovisor.apply import apply
+from hisim.renovisor.apply import GeneratorRatings, MeasureRegistry, apply
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.costs import CostSchema
 from hisim.renovisor.kpis import KpiSchema
@@ -73,7 +73,7 @@ from hisim.renovisor.request import (
     ValueType,
 )
 from hisim.renovisor.translate import TranslatedSystem, Translator
-from hisim.renovisor.vocabulary import ReportStatus
+from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus
 from hisim.renovisor.whitelist import Whitelist
 
 
@@ -196,6 +196,10 @@ class Probe:
         subject: The measure id or request path the probe is about, for the aggregation.
         value: The value it set, for a per-value status.
         applicant: What to write into the anchor's ``applicant``, by key.
+        term_values: For a pair, the values a condition's term announces for one leaf the pair states,
+            by term path, where the pair tries one member of a family the translator treats alike (a
+            generator family, :meth:`ProbeSet.rating_pairs`); a leaf not named here is announced with
+            the one value the pair states.
     """
 
     name: str
@@ -205,6 +209,7 @@ class Probe:
     subject: Optional[str] = None
     value: Any = None
     applicant: Mapping[str, Any] = field(default_factory=dict)
+    term_values: Mapping[str, Sequence[Any]] = field(default_factory=dict)
 
     #: The patch value that writes an explicit null rather than removing the key.
     NULL: ClassVar[str] = "<null>"
@@ -217,6 +222,7 @@ class Probe:
             measures=None if self.measures is None else FrozenList(read_only(entry) for entry in self.measures),
             value=read_only(self.value),
             applicant=read_only(self.applicant),
+            term_values=read_only(self.term_values),
         )
 
     def document(self, anchor: Mapping[str, Any]) -> Dict[str, Any]:
@@ -692,41 +698,6 @@ class ProbeSet:
              {"id": "external_insulation"},
              {"id": "heat_distribution_system", "options": {"type_of_system": "conventional_radiator"}}],
         ),
-        # A rated SCOP describes a heat pump: on a house heated by a boiler it is refused
-        # (heating.scop.not_a_heat_pump), which the SCOP field announces as an unsupported condition.
-        "pair:scop_on_a_boiler": (
-            {"already_performed_measures.heating_system.type_of_system": "conventional_gas_heating",
-             "already_performed_measures.heating_system.scop_en14825_w35": 4.0},
-            None,
-        ),
-        # The rating options of heating_system that a generator of another kind does not take: a heat
-        # pump's power_in_watt (it states its W35 or W55 output), a boiler's W35 and W55 outputs, a buffer
-        # beside district heating; and the backup heater the heat pump does take. Only the building's: a condition on a measure option cannot name
-        # another option of the same measure (Conditions.terms), so a plan's combination has no pair.
-        "pair:power_in_watt_on_a_heat_pump": (
-            {"already_performed_measures.heating_system.type_of_system": "air_source_heat_pump",
-             "already_performed_measures.heating_system.power_in_watt": 8000},
-            None,
-        ),
-        **{
-            f"pair:{option}_on_a_boiler": (
-                {"already_performed_measures.heating_system.type_of_system": "conventional_gas_heating",
-                 f"already_performed_measures.heating_system.{option}": 8000},
-                None,
-            )
-            for option in ("power_w35_in_watt", "power_w55_in_watt")
-        },
-        "pair:buffer_beside_district_heating": (
-            {"already_performed_measures.heating_system.type_of_system": "district_heating",
-             "already_performed_measures.heating_system.storage_volume_in_liter": 300},
-            None,
-        ),
-        # The mockup's gas boiler has no electric backup, so true is listed there; a heat pump's rod is it.
-        "pair:backup_heater_on_a_heat_pump": (
-            {"already_performed_measures.heating_system.type_of_system": "air_source_heat_pump",
-             "already_performed_measures.heating_system.electric_backup_heater": True},
-            None,
-        ),
         # A cost block on a measure HiSim prices from its own cost database, which is read on an
         # envelope measure only.
         "pair:cost_on_heating_system": (
@@ -735,6 +706,20 @@ class ProbeSet:
               "cost": {"min_in_euro_per_m2": 50, "max_in_euro_per_m2": 70,
                        "source": "materials.yaml measure_costs IE, the capability probe set / its band"}}],
         ),
+    }
+
+    #: The value a rating pair (:meth:`rating_pairs`) states for each rating option of ``heating_system``,
+    #: one every generator that takes the option accepts; both values of the backup heater, whose line
+    #: depends on the value. The outputs lie above the anchor's heating load, so a condition's note is the
+    #: rule's sentence, not the shortfall of one probe house.
+    RATING_PAIR_VALUES: ClassVar[Dict[str, Tuple[Any, ...]]] = {
+        "power_in_watt": (30000,),
+        "power_w35_in_watt": (30000,),
+        "power_w55_in_watt": (30000,),
+        "scop_en14825_w35": (4.0,),
+        "scop_en14825_w55": (3.0,),
+        "storage_volume_in_liter": (300,),
+        "electric_backup_heater": (True, False),
     }
 
     #: The pairs that reach the worst case of one enumerated field's value, as ``name -> (path, value)``.
@@ -859,7 +844,90 @@ class ProbeSet:
                     ],
                 )
             )
+        probes.extend(cls.rating_pairs())
         return tuple(probes)
+
+    @classmethod
+    def generator_values(cls) -> Dict[str, HeatGenerator]:
+        """Return every catalogue value of ``heating_system.type_of_system`` the request accepts, with the generator it runs.
+
+        A stand-in is resolved as the measure function resolves it (``electric_storage_heater`` runs
+        ``electric_heating``); a value the request validation refuses (``micro_chp``) is left out.
+        """
+        spec = CatalogueTable.option("heating_system", "type_of_system")
+        return {
+            str(value): HeatGenerator(MeasureRegistry.GENERATOR_STAND_INS.get(str(value), str(value)))
+            for value in (spec.values if spec is not None and spec.values else ())
+            if value not in SemanticChecks.UNSUPPORTED_GENERATORS
+        }
+
+    @classmethod
+    def rating_pairs(cls) -> List[Probe]:
+        """Return the pairs that announce, per generator family, what each rating option of ``heating_system`` comes to.
+
+        A rating option is taken by some generators and not by others, and taken differently by some
+        (:meth:`GeneratorRatings.line`: a boiler's ``power_in_watt`` is approximated, the substation's
+        used, a heat pump's listed). The field and the option are probed on one generator each -- the
+        field on the anchor's or its :attr:`FIELD_PRELUDE` heat pump, the planned option on its
+        :meth:`option_base` -- which sets their unconditional status. The catalogue's generators are
+        grouped by the line that same table gives them, and every group whose status differs from the
+        probed generator's gets one pair, on the building's occurrence and in a plan, stating the
+        group's first member; its condition's term names the whole group (:attr:`Probe.term_values`),
+        since the translator reads the same table for each of them. A group the request validation
+        refuses (a SCOP beside a boiler) gives an ``unsupported`` condition. No combination is written
+        down by hand, so a generator added to the table is announced without a new pair.
+
+        Returns:
+            The pairs, building's then plan's per option and value, in the table's order.
+        """
+        generators = cls.generator_values()
+        type_field = "already_performed_measures.heating_system.type_of_system"
+        anchor_generator = cls.anchor()[InventoryPaths.ROOT]["already_performed_measures"]["heating_system"]["type_of_system"]
+        probes: List[Probe] = []
+        for option, values in cls.RATING_PAIR_VALUES.items():
+            field_path = f"already_performed_measures.heating_system.{option}"
+            field_base = cls.FIELD_PRELUDE.get(field_path, {}).get(type_field, anchor_generator)
+            option_base = cls.option_base("heating_system", option)
+            for value in values:
+                for group in cls._rating_groups(generators, option, value, generators[field_base]):
+                    probes.append(
+                        Probe(
+                            name=f"pair:{option}={cls.label(value)}_on_{group[0]}",
+                            kind=ProbeKind.PAIR,
+                            inventory={type_field: group[0], field_path: value},
+                            term_values={f"{InventoryPaths.ROOT}.{type_field}": group},
+                        )
+                    )
+                for group in cls._rating_groups(generators, option, value, generators[option_base["options"]["type_of_system"]]):
+                    entry = copy.deepcopy(option_base)
+                    entry["options"].update({"type_of_system": group[0], option: value})
+                    probes.append(
+                        Probe(
+                            name=f"pair:heating_system.{option}={cls.label(value)}_on_{group[0]}",
+                            kind=ProbeKind.PAIR,
+                            measures=[entry],
+                            term_values={f"{Conditions.MEASURE_PREFIX}heating_system].options.type_of_system": group},
+                        )
+                    )
+        return probes
+
+    @staticmethod
+    def _rating_groups(generators: Mapping[str, HeatGenerator], option: str, value: Any, probed: HeatGenerator) -> List[List[str]]:
+        """Return the catalogue values whose rating line differs in status from the probed generator's, grouped by line.
+
+        Example: ``power_in_watt`` probed on a gas boiler gives ``[[heat pumps...], [electric_heating,
+        electric_storage_heater, district_heating]]``; the other boilers share the probed one's line.
+        """
+
+        def key(generator: HeatGenerator) -> Tuple[Optional[ReportStatus], Optional[str]]:
+            line = GeneratorRatings.line(option, generator, value)
+            return (None, None) if line is None else (line.status, line.note)
+
+        groups: Dict[Tuple[Optional[ReportStatus], Optional[str]], List[str]] = {}
+        for name, generator in generators.items():
+            if key(generator)[0] != key(probed)[0]:
+                groups.setdefault(key(generator), []).append(name)
+        return list(groups.values())
 
     @classmethod
     def _measure_probes(cls) -> List[Probe]:
@@ -1032,7 +1100,10 @@ class ProbeSet:
 
     @classmethod
     def prelude(cls, path: str, value: Any = None) -> Probe:
-        """Return what a probe of one request leaf changes first so that the leaf can be set at all.
+        """Return what a probe of one request leaf changes first, so that the leaf is legal and describes what it is for.
+
+        Most of it is what makes the leaf legal at all (a SCOP only on a heat pump); some of it makes
+        the leaf read (a heat pump's two rated outputs, which a boiler lists, are probed on a heat pump).
 
         It is read from the tables, never from a probe, so the path-verification harness measures
         every field probe from exactly this request (:meth:`hisim.renovisor.verify.probes.ProbeBases.natural_base`):
@@ -1214,6 +1285,13 @@ class CapabilitySchema:
     hisim-capability-term-paths-5d1a), the document is checked against the vendored schema with
     exactly that pattern replaced by :attr:`TERM_PATTERN`; every other key of the schema stands as
     vendored, and the vendored file itself is not edited.
+
+    One addition says what HiSim's document does that the vendored text does not spell out: a
+    condition on a measure option may name a sibling option of the same package entry
+    (:attr:`SIBLING_OPTION_TERM`, appended to ``ImplementedOption.conditions`` and ``ConditionTerm``),
+    which is how a planned generator's rating options are announced per generator family
+    (:meth:`ProbeSet.rating_pairs`). The pattern already admits such a path; the interface bundle's
+    schema must carry the sentence too (bead hisim-renovisor-translator-epc.31).
     """
 
     #: The pattern of a v2 term's path: an inventory leaf, or an option of a package entry.
@@ -1221,11 +1299,22 @@ class CapabilitySchema:
         r"^(home_inventory(\.[a-z0-9_]+)+|package\.measures\[id=[a-z0-9_]+\]\.options\.[a-z0-9_]+)$"
     )
 
+    #: The sentence appended to the descriptions of an option's ``conditions`` and of a term.
+    SIBLING_OPTION_TERM: ClassVar[str] = (
+        "A condition on a measure option may name another option of the same package entry, a sibling: "
+        "`package.measures[id=heating_system].options.type_of_system` on `power_in_watt`. It holds when that "
+        "entry states the sibling with one of the values in `in`, and names only a sibling the probes varied "
+        "from the value the option's unconditional status was probed with (HiSim's copy of this schema)."
+    )
+
     @classmethod
     def loaded(cls) -> Dict[str, Any]:
-        """Return the vendored schema with ``ConditionTerm.path``'s pattern replaced by :attr:`TERM_PATTERN`."""
+        """Return the vendored schema with :attr:`TERM_PATTERN` and the sibling-option sentence (:attr:`SIBLING_OPTION_TERM`)."""
         schema = copy.deepcopy(ContractFiles.capabilities_schema())
-        schema["components"]["schemas"]["ConditionTerm"]["properties"]["path"]["pattern"] = cls.TERM_PATTERN
+        schemas = schema["components"]["schemas"]
+        schemas["ConditionTerm"]["properties"]["path"]["pattern"] = cls.TERM_PATTERN
+        for described in (schemas["ImplementedOption"]["properties"]["conditions"], schemas["ConditionTerm"]):
+            described["description"] = f"{str(described.get('description', '')).rstrip()}\n\n{cls.SIBLING_OPTION_TERM}"
         return schema
 
 
@@ -1558,8 +1647,12 @@ class Conditions:
       unconditional one gets one entry. A leaf the pair removes is left alone, since absence
       cannot be a term, and so is a leaf the document has no entry for.
     * ``when`` is every *other* leaf the pair states (:meth:`changes`), each as ``{path, in:
-      [value]}`` in the mapping report's spelling; for a measure or one of its options, the other
-      leaves are those outside the measure's own package entry. A term the shared schema cannot
+      [value]}`` in the mapping report's spelling, or with the family the pair stands for
+      (:attr:`Probe.term_values`). For a measure the other leaves are those outside its own package
+      entry: its dependence on its own options is announced on them. For one of its options they are
+      also the sibling options the pair states with another value than the option was probed with
+      (:meth:`option_changes`): a planned ``power_in_watt`` beside a ``type_of_system`` other than the
+      boiler it was probed on. A term the shared schema cannot
       spell -- a removal, an ``applicant`` answer, a cost block -- stops the build by name
       (:meth:`terms`), because a condition that announced less than the probe changed would be a
       promise about a combination no probe tried.
@@ -1573,6 +1666,9 @@ class Conditions:
 
     #: The prefix of a term that names an option of a package entry.
     MEASURE_PREFIX: ClassVar[str] = "package.measures[id="
+
+    #: A refusal's path of a package option, by the entry's index: ``package.measures[0].options.<name>``.
+    INDEXED_OPTION: ClassVar["re.Pattern[str]"] = re.compile(r"^package\.measures\[(\d+)\]\.options\.([a-z0-9_]+)$")
 
     @classmethod
     def term_pattern(cls) -> "re.Pattern[str]":
@@ -1609,14 +1705,18 @@ class Conditions:
             leaves[path] = value
 
     @classmethod
-    def terms(cls, changes: Mapping[str, Any], own: str, probe: str) -> List[Dict[str, Any]]:
+    def terms(
+        cls, changes: Mapping[str, Any], own: str, probe: str, values: Optional[Mapping[str, Sequence[Any]]] = None
+    ) -> List[Dict[str, Any]]:
         """Return the ``when`` of a condition: every leaf of *changes* outside *own*.
 
         Args:
-            changes: What the pair states (:meth:`changes`).
-            own: The leaf the condition sits on, or ``measures[id=<id>]`` for a measure and its
-                options, whose whole package entry is then excluded.
+            changes: What the pair states (:meth:`changes`), for an option as :meth:`option_changes` gives them.
+            own: The leaf the condition sits on, or ``package.measures[id=<id>`` for a measure, whose
+                whole package entry is then excluded.
             probe: The pair's name, for the error.
+            values: The family a term announces in place of the one value the pair states, by path
+                (:attr:`Probe.term_values`).
 
         Raises:
             ValueError: When a term is a removal or a path the shared schema's pattern refuses, or
@@ -1632,10 +1732,35 @@ class Conditions:
                     f"{probe}: a condition on {own} would need the term {path}={value!r}, which "
                     "measure-capabilities cannot state (no absence, no applicant or cost term)"
                 )
-            terms.append({"path": path, "in": [value]})
+            terms.append({"path": path, "in": list((values or {}).get(path, [value]))})
         if not terms:
             raise ValueError(f"{probe}: a condition on {own} has no other change to be conditional on")
         return terms
+
+    @classmethod
+    def option_changes(cls, changes: Mapping[str, Any], measure_id: str, name: str) -> Dict[str, Any]:
+        """Return a pair's changes as a condition on one option of a package entry sees them.
+
+        The option's unconditional status comes from its probes on :meth:`ProbeSet.option_base`, so
+        a sibling option the pair states with that base's value changes nothing and is no term, while
+        one it states with another value is: a planned ``power_in_watt`` probed beside a condensing gas
+        boiler is conditional on a ``type_of_system`` of another family. The option itself and the
+        entry's other leaves (its cost block) are left out; every leaf outside the entry stays.
+
+        Example: ``{...options.type_of_system: "district_heating", ...options.power_in_watt: 8000}`` on
+        ``power_in_watt`` keeps only the ``type_of_system`` leaf.
+        """
+        entry = f"{cls.MEASURE_PREFIX}{measure_id}]"
+        prefix = f"{entry}.options."
+        base = ProbeSet.option_base(measure_id, name)["options"]
+        kept: Dict[str, Any] = {}
+        for path, value in changes.items():
+            if path.startswith(f"{entry}."):
+                sibling = path[len(prefix):] if path.startswith(prefix) else None
+                if sibling is None or sibling == name or (sibling in base and base[sibling] == value):
+                    continue
+            kept[path] = value
+        return kept
 
     @staticmethod
     def describe(terms: Sequence[Mapping[str, Any]]) -> str:
@@ -1693,14 +1818,14 @@ class Conditions:
             if probe.kind is not ProbeKind.PAIR or probe.name in ProbeSet.WORST_CASE_PAIRS:
                 continue
             if result.refused:
-                cls._refused_pair(result, by_path)
+                cls._refused_pair(result, by_path, by_measure)
                 continue
             changes = cls.changes(probe)
             for path, value in changes.items():
                 if value is None or path not in result.fields or path not in by_path:
                     continue
                 target, level = cls._target(by_path[path], value, ConditionLevel.OPTION)
-                cls.add(target, level, result.fields[path], cls._when(changes, path, probe.name))
+                cls.add(target, level, result.fields[path], cls._when(changes, path, probe))
             for package in probe.measures or []:
                 measure_id = str(package["id"])
                 row = result.measures.get(measure_id)
@@ -1708,42 +1833,71 @@ class Conditions:
                     continue
                 entry = by_measure[measure_id]
                 own = f"{cls.MEASURE_PREFIX}{measure_id}"
-                when = cls._when(changes, own, probe.name)
-                cls.add(entry, ConditionLevel.MEASURE, (row[0], row[1]), when)
+                # A pair that changes nothing but the entry itself says what the measure does with its own
+                # options, which its options and their values announce; the measure's status is the worst of them.
+                if any(not path.startswith(f"{own}]") for path in changes):
+                    cls.add(entry, ConditionLevel.MEASURE, (row[0], row[1]), cls._when(changes, own, probe))
                 options = {str(option["name"]): option for option in entry["options"]}
                 for name, value in (package.get("options") or {}).items():
                     if name in row[2] and name in options:
                         target, level = cls._target(options[name], value, ConditionLevel.OPTION)
-                        cls.add(target, level, row[2][name], when)
+                        cls.add(target, level, row[2][name], cls._option_when(changes, measure_id, name, value, target is options[name], probe))
 
     @classmethod
-    def _refused_pair(cls, result: "ProbeResult", by_path: Mapping[str, Dict[str, Any]]) -> None:
-        """Give a field an ``unsupported`` condition where a pair's combination is refused (measure-capabilities 0.6.0).
+    def _refused_pair(
+        cls, result: "ProbeResult", by_path: Mapping[str, Dict[str, Any]], by_measure: Mapping[str, Dict[str, Any]]
+    ) -> None:
+        """Give a field or a measure option an ``unsupported`` condition where a pair's combination is refused (0.6.0).
 
         A pair the request validation refuses names, in each problem, the leaf it refuses; where that
-        leaf is one of the pair's own changes and a field of the document, the field carries a
-        condition whose terms are the pair's other changes, with the refusal's ``problem_code`` and
-        sentence. Example: a rated SCOP on a house heated by a gas boiler is
-        ``heating.scop.not_a_heat_pump`` (``pair:scop_on_a_boiler``).
+        leaf is one of the pair's own changes and a field or an option of the document, it carries a
+        condition whose terms are the pair's other changes (for an option, as :meth:`option_changes`
+        gives them), with the refusal's ``problem_code`` and sentence. A problem names a package option
+        by the entry's index (``package.measures[0].options.scop_en14825_w35``), which is read as the
+        term path of the entry's id. Example: a rated SCOP beside a gas boiler is
+        ``heating.scop.not_a_heat_pump``, on the building (``pair:scop_en14825_w35=4.0_on_electric_heating``)
+        and in a plan.
         """
-        changes = cls.changes(result.probe)
+        probe = result.probe
+        changes = cls.changes(probe)
         for path, code, message in result.refusals:
-            if path not in changes or path not in by_path:
+            leaf, own_changes, target = path, changes, by_path.get(path)
+            indexed = cls.INDEXED_OPTION.match(path)
+            if indexed is not None and probe.measures is not None and int(indexed.group(1)) < len(probe.measures):
+                measure_id, name = str(probe.measures[int(indexed.group(1))]["id"]), indexed.group(2)
+                leaf = f"{cls.MEASURE_PREFIX}{measure_id}].options.{name}"
+                own_changes = cls.option_changes(changes, measure_id, name)
+                options = {str(option["name"]): option for option in by_measure.get(measure_id, {}).get("options", [])}
+                target = options.get(name)
+            if leaf not in changes or target is None:
                 continue
             condition = {
-                "when": cls.terms(changes, path, result.probe.name),
+                "when": cls.terms(own_changes, leaf, probe.name, probe.term_values),
                 "status": Refusals.UNSUPPORTED,
                 "problem_code": code,
                 "note": message,
             }
-            existing = by_path[path].setdefault("conditions", [])
+            existing = target.setdefault("conditions", [])
             if condition not in existing:
                 existing.append(condition)
 
     @staticmethod
-    def _when(changes: Mapping[str, Any], own: str, probe: str) -> Any:
+    def _when(changes: Mapping[str, Any], own: str, probe: Probe) -> Any:
         """Return the deferred :meth:`terms` of one leaf."""
-        return lambda: Conditions.terms(changes, own, probe)
+        return lambda: Conditions.terms(changes, own, probe.name, probe.term_values)
+
+    @classmethod
+    def _option_when(cls, changes: Mapping[str, Any], measure_id: str, name: str, value: Any, on_option: bool, probe: Probe) -> Any:
+        """Return the deferred terms of a condition on one option of a package entry (:meth:`option_changes`).
+
+        A boolean option's two values carry no entries of their own, so a condition that depends on
+        the value sits on the option; its terms then name the value as well, so that the other value
+        is not announced with it (``electric_backup_heater: true`` beside a boiler is listed, ``false``
+        is used).
+        """
+        path = f"{cls.MEASURE_PREFIX}{measure_id}].options.{name}"
+        own_value = [{"path": path, "in": [value]}] if on_option and isinstance(value, bool) else []
+        return lambda: own_value + cls.terms(cls.option_changes(changes, measure_id, name), path, probe.name, probe.term_values)
 
     @staticmethod
     def _target(entry: Dict[str, Any], value: Any, level: ConditionLevel) -> Tuple[Dict[str, Any], ConditionLevel]:

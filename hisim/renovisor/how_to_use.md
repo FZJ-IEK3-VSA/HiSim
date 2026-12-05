@@ -6,13 +6,14 @@ package of catalogue measures, both in the RenoVisor contract's own form; the ba
 request with `package.measures: []`. There is no variant switch, and nothing in the body identifies
 the submission: the body is the cache key.
 
-## The six commands
+## The seven commands
 
 ```bash
 python -m hisim.renovisor run          request.yaml --out DIR [--period full_year|one_day_15min|one_week_15min]
 python -m hisim.renovisor translate    request.yaml --out DIR
 python -m hisim.renovisor validate     request.yaml
 python -m hisim.renovisor capabilities --out capabilities.json [--measures measures.yaml]
+python -m hisim.renovisor variants     --out refurbishment_variants.json
 python -m hisim.renovisor map          [--out translation_map.html]
 python -m hisim.renovisor verify       --out DIR [--base-files DIR]
 ```
@@ -55,8 +56,43 @@ until HiSim's interface bundle carries them (bead hisim-renovisor-translator-epc
 pattern spells v2 paths (bead hisim-capability-term-paths-5d1a), `ImplementedMeasure` admits
 `required_one_of`, a `problem_code` may carry digits (`heating.scop.w55_above_w35`), and the descriptions of an
 option's `conditions` and of a term say that a term may name a sibling option of the same package entry (a planned
-rating beside `package.measures[id=heating_system].options.type_of_system`). `map` regenerates `roadmap/renovisor/translation_map.html`. `verify` runs tier 1 of the
-path verification (below).
+rating beside `package.measures[id=heating_system].options.type_of_system`). `variants` writes the
+refurbishment-variants document, which the backend serves per image beside the capability document (below). `map`
+regenerates `roadmap/renovisor/translation_map.html`. `verify` runs tier 1 of the path verification (below).
+
+## What a retrofit status means: the refurbishment-variants document
+
+`python -m hisim.renovisor variants --out FILE` writes, for every country, typology and band a request
+can be placed in, the three values of `building_config.general.retrofit_status` as HiSim simulates
+them: the TABULA row (`001`, `002`, `003`; `001` with a `fallback` note where the band lacks `002`), the
+U-value the `Building` uses for each element and its origin sentence, the air infiltration rate, the
+thermal-bridging surcharge (`hisim_default_for_zero_row` where the row says 0, every NL row), and what
+the refurbished variants did to each part of the envelope as occurrences of `measures.yaml` measures,
+with the row's figures as `tabula` provenance, plus the flat `already_performed_measures` object a
+frontend can paste. The spec, its schema and a worked example are the interface bundle
+`hisim/renovisor/interface/`; the command validates the document against that schema and every
+variant's occurrences against the contract's inventory schema, and simulates nothing (seconds).
+
+The TABULA measure codes map onto measures through `hisim/renovisor/tabula_measures.yaml`: one entry
+per code a selectable refurbished row uses, naming the measure or the rule that chooses it by the row
+(`by_roof_type`: `UC` rolled-out attic insulation, `FR` warm roof, `TR` rafters; `by_cellar_condition`:
+`N` basement ceiling, `-` solid ground floor), the `material` where the code names one, and the options
+its words fix. Thickness is `d_Insulation_Measure` x 1000, or the code's own `thickness_in_mm` where the
+two-decimal column rounds it away, and conductivity is thickness over `R`, so the pair reproduces the
+resistance TABULA added. A U-only code (`derive_thickness: true`, `d` = 0, seven `Replace` entries on the
+Irish bands `10`) is different: its row's `R` is 1/U of the whole renovated part, so the layer is the one
+that, added to the `001` part, gives the row's U-value, (1/U_row - 1/U_001) x 0.035 W/(m K) rounded to
+millimetres, at conductivity 0.035. Either way the published layer, added to the unrenovated part by the
+contract's DRAFT series rule, gives the row's U-value; the four Irish 70 mm phenolic floors (`Replace`, a
+new floor fixed at U 0.5) are the one divergence. `IE.N.SFH.10`'s `003` floor gets no occurrence, because
+its row keeps the existing U 0.30. Of the document's 270 insulation entries, 11 are `Replace`. A frontend
+that prefills `cavity_wall_insulation` also states `facade.cavity_wall_exists: true` and
+`facade.cavity_width_in_mm` = the fill's `tabula.insulation_thickness_in_mm`, since a request with a cavity
+fill and no cavity wall is refused. The command fails when a selectable row uses a code without an entry,
+when an entry is unused, or when an entry contradicts the catalogue, `materials.yaml` or the row
+(`variants.TabulaMeasures.problems`). A Dutch `usual_refurb` door carries U 0 and says so in its origin:
+the rows state a door area and no door U-value, and the `Building` takes that as it is
+(hisim-component-physics-4g9.133).
 
 ## The files
 

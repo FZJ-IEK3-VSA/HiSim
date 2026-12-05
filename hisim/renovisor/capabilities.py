@@ -527,17 +527,25 @@ class ProbeSet:
     #: The prefix of an inventory path.
     INVENTORY_PREFIX: ClassVar[str] = f"{InventoryPaths.ROOT}."
 
-    #: What a field probe has to change first so that the field is legal at all, by path relative
-    #: to ``home_inventory``: a rated SCOP is only accepted on a heat pump (``heating.scop.not_a_heat_pump``).
-    #: Each field is also probed beside every other value of each enumerated leaf its prelude sets
-    #: (:meth:`prelude_pairs`), so the document announces where the field is refused.
+    #: What a field probe has to change first so that the field is legal at all, or describes the
+    #: generator it is for, by path relative to ``home_inventory``: a rated SCOP is only accepted on a
+    #: heat pump (``heating.scop.not_a_heat_pump``), and a heat pump's two rated outputs are read on a
+    #: heat pump only (the mockup heats with gas). Each field is also probed beside every other value
+    #: of each enumerated leaf its prelude sets (:meth:`prelude_pairs`), so the document announces where
+    #: the field is refused.
     FIELD_PRELUDE: ClassVar[Dict[str, Dict[str, Any]]] = {
-        "already_performed_measures.heating_system.scop_en14825_w35": {
+        f"already_performed_measures.heating_system.{option}": {
             "already_performed_measures.heating_system.type_of_system": "air_source_heat_pump",
-        },
-        "already_performed_measures.heating_system.scop_en14825_w55": {
-            "already_performed_measures.heating_system.type_of_system": "air_source_heat_pump",
-        },
+        }
+        for option in ("scop_en14825_w35", "scop_en14825_w55", "power_w35_in_watt", "power_w55_in_watt")
+    }
+
+    #: The options an option probe states beside the one it varies, by ``measure.option``, where the
+    #: measure's smallest package (:meth:`package`) is a generator the option is not for: a planned
+    #: heat generator is first the catalogue's first value, an air-source heat pump, and
+    #: ``power_in_watt`` is the rated output of every generator but a heat pump.
+    OPTION_PRELUDE: ClassVar[Dict[str, Dict[str, Any]]] = {
+        "heating_system.power_in_watt": {"type_of_system": "condensing_gas_heating"},
     }
 
     #: What a field probe of one value has to change first, by ``(path relative to home_inventory,
@@ -781,6 +789,34 @@ class ProbeSet:
              {"id": "external_insulation"},
              {"id": "heat_distribution_system", "options": {"type_of_system": "conventional_radiator"}}],
         ),
+        # The rating options of heating_system that a generator of another kind does not take: a heat
+        # pump's power_in_watt (it states its W35 or W55 output), a boiler's W35 and W55 outputs, a buffer
+        # beside district heating; and the backup heater the heat pump does take. Only the building's: a condition on a measure option cannot name
+        # another option of the same measure (Conditions.terms), so a plan's combination has no pair.
+        "pair:power_in_watt_on_a_heat_pump": (
+            {"already_performed_measures.heating_system.type_of_system": "air_source_heat_pump",
+             "already_performed_measures.heating_system.power_in_watt": 8000},
+            None,
+        ),
+        **{
+            f"pair:{option}_on_a_boiler": (
+                {"already_performed_measures.heating_system.type_of_system": "conventional_gas_heating",
+                 f"already_performed_measures.heating_system.{option}": 8000},
+                None,
+            )
+            for option in ("power_w35_in_watt", "power_w55_in_watt")
+        },
+        "pair:buffer_beside_district_heating": (
+            {"already_performed_measures.heating_system.type_of_system": "district_heating",
+             "already_performed_measures.heating_system.storage_volume_in_liter": 300},
+            None,
+        ),
+        # The mockup's gas boiler has no electric backup, so true is listed there; a heat pump's rod is it.
+        "pair:backup_heater_on_a_heat_pump": (
+            {"already_performed_measures.heating_system.type_of_system": "air_source_heat_pump",
+             "already_performed_measures.heating_system.electric_backup_heater": True},
+            None,
+        ),
         # A cost block on a measure HiSim prices from its own cost database, which is read on an
         # envelope measure only.
         "pair:cost_on_heating_system": (
@@ -970,7 +1006,7 @@ class ProbeSet:
             probes.append(Probe(name=f"measure:{measure_id}", kind=ProbeKind.MEASURE, measures=[base], subject=measure_id))
             for option in CatalogueTable.options_of(measure_id):
                 for value in cls.option_values(measure_id, option, stage_zero=False):
-                    entry = copy.deepcopy(base)
+                    entry = cls.option_base(measure_id, option.name)
                     entry["options"][option.name] = value
                     probes.append(
                         Probe(
@@ -982,6 +1018,25 @@ class ProbeSet:
                         )
                     )
         return probes
+
+    @classmethod
+    def option_base(cls, measure_id: str, option: str) -> Dict[str, Any]:
+        """Return the package entry an option probe sets its option on: the smallest package and :attr:`OPTION_PRELUDE`.
+
+        Example: ``option_base("heating_system", "power_in_watt")`` is
+        ``{"id": "heating_system", "options": {"type_of_system": "condensing_gas_heating"}}``; any other
+        option of the measure starts from ``air_source_heat_pump``, the catalogue's first value.
+
+        Args:
+            measure_id: A catalogue id.
+            option: One of its options.
+
+        Returns:
+            A fresh package entry, which the caller may change.
+        """
+        entry = cls.package(measure_id)
+        entry["options"].update(cls.OPTION_PRELUDE.get(f"{measure_id}.{option}", {}))
+        return entry
 
     @staticmethod
     def label(value: Any) -> str:

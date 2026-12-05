@@ -1862,7 +1862,7 @@ class Conditions:
             if probe.kind is not ProbeKind.PAIR or probe.name in ProbeSet.WORST_CASE_PAIRS:
                 continue
             if result.refused:
-                cls._refused_pair(result, by_path)
+                cls._refused_pair(result, by_measure, by_path)
                 continue
             changes = cls.changes(probe)
             for path, value in changes.items():
@@ -1886,28 +1886,82 @@ class Conditions:
                         cls.add(target, level, row[2][name], when)
 
     @classmethod
-    def _refused_pair(cls, result: "ProbeResult", by_path: Mapping[str, Dict[str, Any]]) -> None:
-        """Give a field an ``unsupported`` condition where a pair's combination is refused (measure-capabilities 0.6.0).
+    def _refused_pair(
+        cls, result: "ProbeResult", by_measure: Mapping[str, Dict[str, Any]], by_path: Mapping[str, Dict[str, Any]]
+    ) -> None:
+        """Give every leaf a refused pair's problems name an ``unsupported`` condition (measure-capabilities 0.6.0).
 
-        A pair the request validation refuses names, in each problem, the leaf it refuses; where that
-        leaf is one of the pair's own changes and a field of the document, the field carries a
-        condition whose terms are the pair's other changes, with the refusal's ``problem_code`` and
-        sentence. Example: a rated SCOP on a house heated by a gas boiler is
-        ``heating.scop.not_a_heat_pump`` (``pair:scop_on_a_boiler``).
+        Each problem names the leaf it refuses. Where that leaf is one of the pair's own changes and has
+        an entry in the document -- the value's entry where its field or option lists values
+        (:meth:`_target`) -- the entry carries a condition whose terms are the pair's other changes
+        (outside the package entry, for an option), with the refusal's ``problem_code`` and sentence.
+        A problem spells a package entry by position, ``package.measures[0].options.<name>``, which
+        is read as the entry's id (:meth:`by_id`). An entry that is already ``unsupported`` takes no
+        condition, as :meth:`add` writes none equal to the unconditional status. Example: a rated
+        SCOP on a house heated by a gas boiler is ``heating.scop.not_a_heat_pump`` on the SCOP field.
+
+        Raises:
+            ValueError: When no problem of the pair lands on one of its changes with an entry, since
+                the refused combination would then be announced nowhere.
         """
-        changes = cls.changes(result.probe)
+        probe = result.probe
+        changes = cls.changes(probe)
+        landed = False
         for path, code, message in result.refusals:
-            if path not in changes or path not in by_path:
+            leaf = cls.by_id(path, probe)
+            entry = cls._entry(leaf, by_measure, by_path) if leaf in changes else None
+            if entry is None:
                 continue
+            landed = True
+            target, _ = cls._target(entry, changes[leaf], ConditionLevel.OPTION)
+            if target["status"] == Refusals.UNSUPPORTED:
+                continue
+            own = leaf.split("]")[0] if leaf.startswith(cls.MEASURE_PREFIX) else leaf
             condition = {
-                "when": cls.terms(changes, path, result.probe.name),
+                "when": cls.terms(changes, own, probe.name),
                 "status": Refusals.UNSUPPORTED,
                 "problem_code": code,
                 "note": message,
             }
-            existing = by_path[path].setdefault("conditions", [])
+            existing = target.setdefault("conditions", [])
             if condition not in existing:
                 existing.append(condition)
+        if not landed:
+            raise ValueError(
+                f"{probe.name} is refused ({', '.join(result.refused)}) at "
+                f"{', '.join(path for path, _, _ in result.refusals)}, none of them a leaf the pair changes and the "
+                "document lists, so the refused combination would be announced nowhere"
+            )
+
+    #: A package entry's position at the start of a problem's path.
+    PACKAGE_POSITION: ClassVar["re.Pattern[str]"] = re.compile(r"^package\.measures\[(\d+)\]")
+
+    @classmethod
+    def by_id(cls, path: str, probe: Probe) -> str:
+        """Return a problem's path with a package position spelled as the entry's id, as a term spells it.
+
+        Example: ``package.measures[0].options.type_of_system`` of a probe whose package holds
+        ``heating_system`` is ``package.measures[id=heating_system].options.type_of_system``; any other
+        path is returned as it is.
+        """
+        match = cls.PACKAGE_POSITION.match(path)
+        if match is None or not probe.measures or int(match.group(1)) >= len(probe.measures):
+            return path
+        return f"{cls.MEASURE_PREFIX}{probe.measures[int(match.group(1))]['id']}]{path[match.end():]}"
+
+    @classmethod
+    def _entry(
+        cls, leaf: str, by_measure: Mapping[str, Dict[str, Any]], by_path: Mapping[str, Dict[str, Any]]
+    ) -> Optional[Dict[str, Any]]:
+        """Return the document entry of one leaf: a field by its path, a package option by its measure and name."""
+        if not leaf.startswith(cls.MEASURE_PREFIX):
+            return by_path.get(leaf)
+        measure_id, _, rest = leaf[len(cls.MEASURE_PREFIX):].partition("]")
+        name = rest[len(".options."):] if rest.startswith(".options.") else None
+        measure = by_measure.get(measure_id)
+        if name is None or measure is None:
+            return None
+        return next((option for option in measure["options"] if option["name"] == name), None)
 
     @staticmethod
     def _when(changes: Mapping[str, Any], own: str, probe: str) -> Any:

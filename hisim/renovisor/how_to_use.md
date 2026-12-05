@@ -334,6 +334,17 @@ it (`windows`, `external_doors`, `temperature_setpoints` with `heating_setpoint_
   windows with `low_emissivity_coating: true` keep their U-value unless the measure states one, and the
   coating's line says so. On the building's own windows and doors the panes stay provenance: without a
   stated U-value the variant's row stands, whatever the pane count.
+- **A collector's area and plane, a battery's state of health, a cavity fill's extent.** On the building and
+  in a plan, `solar_thermal_system`'s `collector_area_in_m2`, `azimuth_in_degree` and `tilt_in_degree` pin
+  `SolarThermalSystem`'s `area_m2`, `azimuth` and `tilt` (degrees clockwise from north, as for the arrays); a
+  planned collector keeps the building's values it leaves out, and where nobody states them the twin's law
+  sizes the area and the collector faces south at the roof's tilt. `battery_system.state_of_health_in_percent`
+  is, by the catalogue's definition, the usable capacity in percent of the rated one: the translator writes
+  rated capacity × share into `Battery`'s capacity, keeps the inverter at the rated battery's 0.5 C, and the
+  house model and the cost engine keep the rated capacity. A planned `cavity_wall_insulation` without a
+  `thickness_in_mm` is the default 100 mm, a full cavity, times `fill_extent_in_percent` / 100 (rounded to the
+  millimetre); a stated thickness is the fill itself (§7.6) and the extent leaves it alone. The building's own
+  fill, its extent included, stays listed with the other existing layers (§3.3.3).
 - **Options whose value is a list of records** (`photovoltaic_system.arrays`, the rating points of
   `air_conditioners`) are accepted, record by record: the arrays size the PV (above), the air
   conditioner is listed as a whole until the twins have its group.

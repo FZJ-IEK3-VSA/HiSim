@@ -864,6 +864,18 @@ class MeasureRegistry:
             context.record(spec.name, ReportStatus.USED, cls.MATERIAL_NOTE)
         return given
 
+    #: The option of a planned cavity fill that says how far the fill fills the cavity, in percent of its width.
+    FILL_EXTENT: ClassVar[str] = "fill_extent_in_percent"
+
+    #: The note of a fill extent beside a stated thickness, which is the fill itself (calculation-request.md §7.6).
+    FILL_EXTENT_WITH_THICKNESS_NOTE: ClassVar[str] = (
+        "the stated thickness_in_mm is the planned fill (calculation-request.md §7.6), so it carries this share of the "
+        "cavity's width"
+    )
+
+    #: Percent in a whole, for turning a fill extent into a share.
+    PERCENT: ClassVar[float] = 100.0
+
     @classmethod
     def _thickness_of(cls, context: MeasureContext, measure_id: str) -> Tuple[int, bool]:
         """Return the layer's thickness and whether the translator supplied it.
@@ -873,9 +885,19 @@ class MeasureRegistry:
         ``experts`` option since contract ``882a8c1`` (hisim-1h7f), so the line is the ordinary
         used/defaulted pair for all twelve; an ``experts`` option never changes the measure's own
         status (:class:`MeasureStatusRules`).
+
+        A planned cavity fill may state how far it fills the cavity, ``fill_extent_in_percent``: the
+        share of the cavity's width the fill takes up (the catalogue's note; unset, the plan fills the
+        cavity). A stated thickness is the fill itself (calculation-request.md §7.6), so the extent
+        leaves it alone. The translator's default stands for a full cavity, so the extent scales it to
+        the nearest millimetre: a series layer of that thickness, by the same arithmetic as every other
+        layer (:class:`hisim.renovisor.envelope.UValueComposer`). Example: the default 100 mm at
+        ``fill_extent_in_percent: 40`` is a 40 mm layer.
         """
         given = context.option("thickness_in_mm")
         capped = measure_id == "cavity_wall_insulation"
+        stated_extent = context.option(cls.FILL_EXTENT) if capped else None
+        extent: Optional[float] = float(cast(float, stated_extent)) if _is_number(stated_extent) else None
         if isinstance(given, int) and not isinstance(given, bool):
             thickness = min(given, LayerDefaults.CAVITY_MAXIMUM_IN_MM) if capped else given
             if thickness != given:
@@ -887,9 +909,20 @@ class MeasureRegistry:
                 )
             else:
                 context.record("thickness_in_mm", ReportStatus.USED)
+            if extent is not None:
+                context.record(cls.FILL_EXTENT, ReportStatus.USED, cls.FILL_EXTENT_WITH_THICKNESS_NOTE)
             return thickness, False
         default = LayerDefaults.thickness_of(measure_id)
         note = f"absent from the request; the translator's default for {measure_id} is {default} mm"
+        if extent is not None:
+            filled = int(round(default * extent / cls.PERCENT))
+            context.record("thickness_in_mm", ReportStatus.DEFAULTED, f"{note}, a full cavity; filled to {extent:g} % it is {filled} mm")
+            context.record(
+                cls.FILL_EXTENT, ReportStatus.USED,
+                f"the fill takes up {extent:g} % of the cavity the default thickness stands for: "
+                f"{default} mm x {extent:g} / 100 = {filled} mm, a series layer like every other",
+            )
+            return filled, True
         context.record("thickness_in_mm", ReportStatus.DEFAULTED, note)
         return default, True
 
@@ -1333,6 +1366,8 @@ class MeasureRegistry:
     BATTERY_CAPACITY_KEY: ClassVar[str] = "custom_battery_capacity_generic_in_kilowatt_hour"
     BATTERY_POWER_KEY: ClassVar[str] = "power_in_watt"
     BATTERY_DAYS_KEY: ClassVar[str] = "days_to_cover"
+    #: The ``battery`` key of the state of health, which the translator applies to the rated capacity.
+    BATTERY_HEALTH_KEY: ClassVar[str] = "state_of_health_in_percent"
 
     @classmethod
     def battery_system(cls, context: MeasureContext) -> None:
@@ -1344,6 +1379,8 @@ class MeasureRegistry:
         an absent capacity is read back from a stated power by the same rule; a measure stating
         neither is sized as the frontend would size it, one day of the simulated household's
         electricity (:attr:`BatteryLaw.DAYS_TO_COVER_WHEN_UNSIZED`), and is ``approximated``.
+        A stated ``state_of_health_in_percent`` goes into the block beside the rated capacity; the
+        translator writes the usable capacity, rated capacity times the share (``translate._usable_capacity``).
         """
         rate = BatteryLaw.INVERTER_WATT_PER_KILOWATT_HOUR
         capacity = context.option("capacity_in_kwh")
@@ -1377,6 +1414,10 @@ class MeasureRegistry:
             )
         if context.stage_zero and _is_number(context.option("installation_year")):
             block["installation_year"] = context.option("installation_year")
+        health = context.option(cls.BATTERY_HEALTH_KEY)
+        if _is_number(health):
+            block[cls.BATTERY_HEALTH_KEY] = float(health)
+            context.record(cls.BATTERY_HEALTH_KEY, ReportStatus.USED, cls.HEALTH_NOTE)
         if _is_number(power):
             block[cls.BATTERY_POWER_KEY] = float(power)
             context.record("power_in_watt", ReportStatus.USED)
@@ -1393,15 +1434,31 @@ class MeasureRegistry:
             "Battery.config.custom_pv_inverter_power_generic_in_watt",
         )
 
+    #: The note of a stated ``state_of_health_in_percent``: what it scales, and what it leaves alone.
+    HEALTH_NOTE: ClassVar[str] = (
+        "the usable capacity is the rated capacity times this share, as the catalogue defines the state of health; "
+        "the charging and discharging power stays that of the rated battery"
+    )
+
     #: The options of the building's own collector the house model keeps, with the house field each writes.
-    STAGE_ZERO_COLLECTOR: ClassVar[Dict[str, str]] = {"collector_area_in_m2": "area_m2", "installation_year": "installation_year"}
+    STAGE_ZERO_COLLECTOR: ClassVar[Dict[str, str]] = {"installation_year": "installation_year"}
+
+    #: The options of any collector, the building's or a planned one, with the house field each writes,
+    #: which is also the name of the ``SolarThermalSystem`` config field the translator writes it into.
+    #: The catalogue states the orientation in the convention of the PV arrays, degrees clockwise from
+    #: north, 180 being south, which is the component's own.
+    COLLECTOR: ClassVar[Dict[str, str]] = {"collector_area_in_m2": "area_m2", "azimuth_in_degree": "azimuth", "tilt_in_degree": "tilt"}
 
     @classmethod
     def solar_thermal_system(cls, context: MeasureContext) -> None:
-        """Install a solar thermal collector, keeping whatever the house said about it.
+        """Install a solar thermal collector, keeping whatever the house said about it and the measure leaves out.
 
-        The building's collector keeps its area and its year (:attr:`STAGE_ZERO_COLLECTOR`); a
-        planned collector's area is listed, its size left to HiSim's law.
+        The collector's area, azimuth and tilt (:attr:`COLLECTOR`) are written where the occurrence
+        states them, on the building and in a plan; the building's collector keeps its year as well
+        (:attr:`STAGE_ZERO_COLLECTOR`). A planned collector that leaves one out keeps the building's
+        value, and where neither states it the twin's law sizes the area and the translator faces the
+        collector south at the roof's tilt. Example: ``collector_area_in_m2: 6, azimuth_in_degree: 135``
+        writes ``solar_thermal_system: {area_m2: 6, azimuth: 135}``.
         """
         existing = context.effects.read(HousePaths.SOLAR_THERMAL)
         block: Dict[str, Any] = dict(existing) if isinstance(existing, Mapping) else {}
@@ -1409,6 +1466,11 @@ class MeasureRegistry:
             block["supplies"] = context.option("supplies")
             # dhw_only is what every solar-thermal twin wires; dhw_and_space_heating is on the list.
             context.record("supplies", ReportStatus.APPROXIMATED, SelectsNothing.SOLAR_THERMAL_DHW_ONLY)
+        for name, key in cls.COLLECTOR.items():
+            if _is_number(context.option(name)):
+                block[key] = context.option(name)
+                context.record(name, ReportStatus.USED)
+                context.target(f"SolarThermalSystem.config.{key}")
         if context.stage_zero:
             for name, key in cls.STAGE_ZERO_COLLECTOR.items():
                 if context.option(name) is not None:

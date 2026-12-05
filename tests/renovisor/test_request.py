@@ -925,6 +925,21 @@ class TestTheHeatPumpRating:
 
         assert codes_of(document) == [(f"home_inventory.already_performed_measures.heating_system.{option}", ProblemCode.RANGE_EXCEEDED.value)]
 
+    @pytest.mark.parametrize(
+        "generator, option, value",
+        [
+            ("air_source_heat_pump", "power_w55_in_watt", 0.5),
+            ("air_source_heat_pump", "power_w35_in_watt", float("inf")),
+            ("condensing_gas_heating", "power_in_watt", float("inf")),
+            ("condensing_gas_heating", "power_in_watt", float("-inf")),
+        ],
+    )
+    def test_a_rating_hisim_cannot_run_is_refused_before_the_run(self, generator: str, option: str, value: float) -> None:
+        """hplib takes at least 1 W, and no bound admits an infinite value: refused with exit 2, not failing the run with exit 5."""
+        document = self._with_heating(type_of_system=generator, **{option: value})
+
+        assert codes_of(document) == [(f"home_inventory.already_performed_measures.heating_system.{option}", ProblemCode.RANGE_EXCEEDED.value)]
+
     def test_a_w55_rating_above_w35_is_refused_by_name(self) -> None:
         """A unit rated for 55 °C water cannot outperform its 35 °C rating; the pair is swapped."""
         document = self._with_heating(type_of_system="hybrid_heat_pump", scop_en14825_w35=3.4, scop_en14825_w55=4.6)

@@ -50,6 +50,7 @@ from referencing.jsonschema import DRAFT202012
 from hisim import loadtypes as lt
 from hisim.components.generic_boiler import BoilerType
 from hisim.components.heating_curve import EmitterDesign
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.vocabulary import (
@@ -1964,9 +1965,14 @@ class Bounds:
         "heat_distribution_system.design_flow_temperature_in_celsius": Bound(20, 90),
         "heating_system.scop_en14825_w35": Bound(1, 10, low_exclusive=True),
         "heating_system.scop_en14825_w55": Bound(1, 10, low_exclusive=True),
+        "heating_system.power_in_watt": Bound(0, None, low_exclusive=True, origin="HiSim: a rated output is a power above 0 W"),
         **{
-            f"heating_system.{name}": Bound(0, None, low_exclusive=True, origin="HiSim: a rated output is a power above 0 W")
-            for name in ("power_in_watt", "power_w35_in_watt", "power_w55_in_watt")
+            f"heating_system.{name}": Bound(
+                MoreAdvancedHeatPumpHPLib.MINIMAL_SET_THERMAL_OUTPUT_POWER_IN_WATT,
+                None,
+                origin="hplib: it takes the rated output in whole watts, at least MINIMAL_SET_THERMAL_OUTPUT_POWER_IN_WATT",
+            )
+            for name in ("power_w35_in_watt", "power_w55_in_watt")
         },
         "heating_system.storage_volume_in_liter": Bound(0, None, low_exclusive=True, origin="HiSim: a buffer holds a volume above 0 l"),
         "hot_water_system.storage_volume_in_liter": Bound(5, 500, origin="the catalogue's note"),

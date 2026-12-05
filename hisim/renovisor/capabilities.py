@@ -1199,12 +1199,20 @@ class ProbeSet:
 
         A ``material`` option is probed with one material: the second real row
         :meth:`MaterialRows.alternative` finds for the measure, so the probe changes the material its
-        base carries; the base's own row where the file offers no second one. An ``ARRAY`` option
-        is probed with one record of every field (:meth:`record`).
+        base carries. Where the file offers no second row (``internal_thermal_plaster_insulation`` has
+        one, the lime-cork plaster) it is probed with none: a measure requiring its material already
+        sends that one row in ``measure:<id>``, whose change adds the material, and a probe sending the
+        same row again would be that request a second time. A measure not requiring it, and the
+        building's occurrence (*stage_zero*), which requires nothing, are probed with the row, which
+        their base leaves out. An ``ARRAY`` option is probed with one record of every field
+        (:meth:`record`).
         """
         if option.value_type is ValueType.MATERIAL:
             base = cls.material_for(measure_id)
-            return (MaterialRows.alternative(measure_id, base) or base,)
+            alternative = MaterialRows.alternative(measure_id, base)
+            if alternative is None and not stage_zero and option.name in CatalogueTable.required(measure_id):
+                return ()
+            return (alternative or base,)
         if option.value_type is ValueType.ARRAY:
             return ([cls.record(measure_id, option)],)
         if option.values:

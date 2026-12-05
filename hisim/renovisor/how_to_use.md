@@ -366,6 +366,12 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   supply (`HOT_WATER_SUPPLY_BY_TYPE`), `electric_storage_heater` as direct electric heating, and a plan's
   `warm_air_heating` as new emitters of the type the house has; each says so in the report. `micro_chp`
   is refused on the building and in a plan, a building's `warm_air_heating` too.
+- **Single glazing** (`glazing_panes: 1`). A planned `windows` or `external_doors` measure with one pane
+  and no stated U-value writes 4.8 W/(m²·K), the wood/PVC-U value of SEAI DEAP Table 2.28
+  (`constants.OpeningUValues`), approximated. That table has no coated single pane, so single-glazed
+  windows with `low_emissivity_coating: true` keep their U-value unless the measure states one, and the
+  coating's line says so. On the building's own windows and doors the panes stay provenance: without a
+  stated U-value the variant's row stands, whatever the pane count.
 - **Options whose value is a list of records** (`photovoltaic_system.arrays`, the rating points of
   `air_conditioners`) are accepted, record by record: the arrays size the PV (above), the air
   conditioner is listed as a whole until the twins have its group.

@@ -49,6 +49,7 @@ import csv
 import re
 from dataclasses import dataclass
 from functools import lru_cache
+from types import MappingProxyType
 from typing import ClassVar, Dict, FrozenSet, List, Mapping, Optional, Tuple
 
 from hisim import utils
@@ -223,6 +224,18 @@ class TabulaIndex:
         return frozenset(match.group(0) for match, _ in cls._rows())
 
     @classmethod
+    @lru_cache(maxsize=1)
+    def rows_by_code(cls) -> Mapping[str, Mapping[str, str]]:
+        """Return every generic-example row of the table by its code, each column as the CSV spells it.
+
+        Example: ``rows_by_code()["IE.N.SFH.05.Gen.ReEx.001.002"]["Code_Measure_Wall_1"]`` is
+        ``"IE.Wall.Fill Bead10cm.01"``, and its ``"U_Actual_Wall_1"`` is ``"0,320"`` -- a decimal comma,
+        as the processed table writes every number. The mapping and each row are read-only, because
+        the result is cached for the process.
+        """
+        return MappingProxyType({match.group(0): MappingProxyType(row) for match, row in cls._rows()})
+
+    @classmethod
     def countries(cls) -> FrozenSet[str]:
         """Return every country code that has generic-example rows in the table."""
         return frozenset(country for country, _ in cls.bands())
@@ -309,9 +322,35 @@ class BuildingCodeSelector:
         if band_note is not None:
             notes.append(band_note)
         status = retrofit_status if retrofit_status is not None else RetrofitStatus.UNRENOVATED
+        return cls.in_band(country, typology, band, status, tuple(notes))
+
+    @classmethod
+    def in_band(
+        cls,
+        country: str,
+        typology: str,
+        band: AgeBand,
+        status: RetrofitStatus,
+        notes: Tuple[str, ...] = (),
+    ) -> BuildingCode:
+        """Return the code one retrofit status selects in a known band, ``001`` with the note where the band lacks the variant.
+
+        Example: ``in_band("IE", "SFH", <band 10>, RetrofitStatus.USUAL_REFURB)`` is
+        ``IE.N.SFH.10.Gen.ReEx.001.001`` with a variant note, because TABULA has no ``002`` for that band.
+
+        Args:
+            country: The ISO country code.
+            typology: The TABULA typology code, e.g. ``"SFH"``.
+            band: One band of :meth:`TabulaIndex.bands` for that country and typology.
+            status: The retrofit status, which selects the variant.
+            notes: The sentences on how the band was approximated, carried into the code unchanged.
+
+        Returns:
+            The code with its notes.
+        """
         variant, variant_note = cls._variant(band, status, f"{country}.N.{typology}.{band.band}")
         code = f"{country}.N.{typology}.{band.band}.Gen.ReEx.001.{variant}"
-        return BuildingCode(code=code, typology=typology, notes=tuple(notes), variant_note=variant_note)
+        return BuildingCode(code=code, typology=typology, notes=notes, variant_note=variant_note)
 
     @classmethod
     def _variant(cls, band: AgeBand, status: RetrofitStatus, stem: str) -> Tuple[str, Optional[str]]:

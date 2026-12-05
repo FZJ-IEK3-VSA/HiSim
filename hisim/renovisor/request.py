@@ -106,6 +106,7 @@ class ProblemCode(str, Enum):
     HEATING_SCOP_NOT_A_HEAT_PUMP = "heating.scop.not_a_heat_pump"
     HEATING_SCOP_W55_ABOVE_W35 = "heating.scop.w55_above_w35"
     HEATING_SCOP_NOT_FINITE = "heating.scop.not_finite"
+    HEATING_POWER_W55_ABOVE_W35 = "heating.power.w55_above_w35"
     HEATING_TYPE_UNSUPPORTED = "heating.type_of_system.unsupported"
     HEATING_SET_POINT_NOT_BELOW_EMITTER_RETURN = "heating.set_point.not_below_emitter_return"
     HEAT_DISTRIBUTION_TYPE_UNSUPPORTED = "heat_distribution.type_of_system.unsupported"
@@ -2421,6 +2422,22 @@ class SemanticChecks:
     #: The two rated-SCOP options of ``heating_system``, low- then medium-temperature application.
     SCOP_KEYS: ClassVar[Tuple[str, str]] = ("scop_en14825_w35", "scop_en14825_w55")
 
+    #: A heat pump's two ratings of one quantity, low- then medium-temperature application, whose W55
+    #: value cannot lie above the W35 value: the problem code and why, by quantity. At one outdoor
+    #: temperature a unit heating water to 55 °C works against a larger temperature lift than one
+    #: heating it to 35 °C, so it delivers less heat at a lower COP; a W55 value above the W35 one is
+    #: a swapped pair.
+    W55_NOT_ABOVE_W35: ClassVar[Tuple[Tuple[str, str, ProblemCode, str], ...]] = (
+        (
+            "scop_en14825_w35", "scop_en14825_w55", ProblemCode.HEATING_SCOP_W55_ABOVE_W35,
+            "a unit rated for 55 °C water cannot outperform its 35 °C rating",
+        ),
+        (
+            "power_w35_in_watt", "power_w55_in_watt", ProblemCode.HEATING_POWER_W55_ABOVE_W35,
+            "at -10 °C outside a unit delivers less heat into 55 °C water than into 35 °C water",
+        ),
+    )
+
     @classmethod
     def of(cls, document: Mapping[str, Any]) -> Tuple[Problem, ...]:
         """Return every semantic problem of one request whose wrapper, contract and inventory are valid.
@@ -2439,7 +2456,7 @@ class SemanticChecks:
         problems.extend(cls._country(inventory))
         problems.extend(cls._states(inventory))
         problems.extend(cls._unsupported(inventory, measures))
-        problems.extend(cls._heat_pump_scop(inventory, measures))
+        problems.extend(cls._heat_pump_ratings(inventory, measures))
         problems.extend(cls._inventory_materials(inventory))
         problems.extend(cls._measures(measures))
         problems.extend(cls._array_powers(inventory, measures))
@@ -2689,14 +2706,15 @@ class SemanticChecks:
         return problems
 
     @classmethod
-    def _heat_pump_scop(cls, inventory: Mapping[str, Any], measures: Sequence[Any]) -> List[Problem]:
-        """Refuse a SCOP that is not a finite number, one on a generator that is no heat pump, and a W55 above W35.
+    def _heat_pump_ratings(cls, inventory: Mapping[str, Any], measures: Sequence[Any]) -> List[Problem]:
+        """Refuse a SCOP that is not a finite number, one on a generator that is no heat pump, and a W55 rating above W35.
 
         The first is a hole JSON leaves open: Python's ``json`` reads ``NaN``, and every comparison
-        with it is false. The other two are contradictions inside the occurrence (renovisorissues
-        #8): a SCOP rates a heat pump, and a unit rated for 55 °C water cannot outperform its own
-        35 °C rating. The building's generator and a planned one are checked alike, since the
-        translator calibrates the heat pump to either (:class:`hisim.renovisor.apply.GeneratorRatings`).
+        with it is false. The others are contradictions inside the occurrence (renovisorissues
+        #8): a SCOP rates a heat pump, and a unit rated for 55 °C water can neither outperform its
+        own 35 °C rating nor deliver more heat into it (:attr:`W55_NOT_ABOVE_W35`). The building's
+        generator and a planned one are checked alike, since the translator rates the heat pump
+        with either (:class:`hisim.renovisor.apply.GeneratorRatings`).
         """
         statements: List[Tuple[Mapping[str, Any], str]] = []
         heating = (inventory.get("already_performed_measures") or {}).get("heating_system")
@@ -2707,16 +2725,23 @@ class SemanticChecks:
                 statements.append((measure["options"], f"{InventoryPaths.package_measure(index)}.options"))
         problems: List[Problem] = []
         for options, prefix in statements:
-            problems.extend(cls._scop_of(options, prefix))
+            problems.extend(cls._ratings_of(options, prefix))
         return problems
 
     @classmethod
-    def _scop_of(cls, options: Mapping[str, Any], prefix: str) -> List[Problem]:
-        """Return the SCOP problems of one ``heating_system`` occurrence, its options' paths under *prefix*."""
-        w35_key, w55_key = cls.SCOP_KEYS
-        stated = [key for key in cls.SCOP_KEYS if options.get(key) is not None]
-        if not stated:
+    def _ratings_of(cls, options: Mapping[str, Any], prefix: str) -> List[Problem]:
+        """Return the rating problems of one ``heating_system`` occurrence, its options' paths under *prefix*.
+
+        A planned measure's options are type-checked only later (:meth:`_measures`), so a value of the
+        wrong type is left to that check: a SCOP or an output that is no number is not read here, and
+        a ``type_of_system`` that is no string (``[{}]``, which the wrapper schema admits for any
+        option) skips the occurrence, as :meth:`_unsupported` skips it. Both are then refused with
+        ``type.invalid``, not with a traceback.
+        """
+        generator = options.get("type_of_system")
+        if generator is not None and not isinstance(generator, str):
             return []
+        stated = [key for key in cls.SCOP_KEYS if _is_number(options.get(key))]
         problems = [
             Problem(
                 path=f"{prefix}.{key}",
@@ -2726,7 +2751,6 @@ class SemanticChecks:
             for key in stated
             if not math.isfinite(float(options[key]))
         ]
-        generator = options.get("type_of_system")
         if generator not in {member.value for member in HeatGenerator.heat_pumps()}:
             return problems + [
                 Problem(
@@ -2739,17 +2763,26 @@ class SemanticChecks:
                 )
                 for key in stated
             ]
-        w35, w55 = options.get(w35_key), options.get(w55_key)
-        if problems or w35 is None or w55 is None or float(w55) <= float(w35):
+        if problems:
             return problems
+        return [problem for pair in cls.W55_NOT_ABOVE_W35 for problem in cls._w55_above_w35(options, prefix, *pair)]
+
+    @staticmethod
+    def _w55_above_w35(options: Mapping[str, Any], prefix: str, w35_key: str, w55_key: str, code: ProblemCode, reason: str) -> List[Problem]:
+        """Return the problem of one W35/W55 pair of a heat pump whose W55 value lies above the W35 one, or nothing.
+
+        Example: ``power_w35_in_watt: 8000`` with ``power_w55_in_watt: 12000`` is
+        ``heating.power.w55_above_w35`` at the W55 option; either value alone, a value that is no
+        finite number, and W55 equal to W35 are no problem here.
+        """
+        w35, w55 = options.get(w35_key), options.get(w55_key)
+        if not (_is_number(w35) and _is_number(w55)) or not float(w55) > float(w35):
+            return []
         return [
             Problem(
                 path=f"{prefix}.{w55_key}",
-                code=ProblemCode.HEATING_SCOP_W55_ABOVE_W35,
-                message=(
-                    f"the W55 rating {w55} is above the W35 rating {w35}; a unit rated for 55 °C water cannot "
-                    "outperform its 35 °C rating, so the two are likely swapped"
-                ),
+                code=code,
+                message=f"the W55 rating {w55} is above the W35 rating {w35}; {reason}, so the two are likely swapped",
             )
         ]
 

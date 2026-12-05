@@ -41,8 +41,8 @@ which a request states one option of a group, none required alone, names the gro
 (`photovoltaic_system`: `[["arrays", "size_in_percent_of_roof_area"]]`), and a client checks a request against
 both. The document is checked against the vendored schema with HiSim's changes (`capabilities.CapabilitySchema`)
 until HiSim's interface bundle carries them (bead hisim-renovisor-translator-epc.31): the condition terms'
-pattern spells v2 paths (bead hisim-capability-term-paths-5d1a), and `ImplementedMeasure` admits
-`required_one_of`. `map` regenerates `roadmap/renovisor/translation_map.html`. `verify` runs tier 1 of the
+pattern spells v2 paths (bead hisim-capability-term-paths-5d1a), `ImplementedMeasure` admits
+`required_one_of`, and a `problem_code` may carry digits (`heating.scop.w55_above_w35`). `map` regenerates `roadmap/renovisor/translation_map.html`. `verify` runs tier 1 of the
 path verification (below).
 
 ## The files

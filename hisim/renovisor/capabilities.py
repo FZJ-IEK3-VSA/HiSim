@@ -1235,12 +1235,17 @@ class CapabilitySchema:
       own. Example: ``photovoltaic_system`` carries ``[["arrays", "size_in_percent_of_roof_area"]]``;
       a measure without a group carries no key. A client checks a request against ``required`` and
       ``required_one_of`` together (owner decision 2026-12-05 on renovisorissues #98).
+    * ``ProblemCode``: the shared pattern admits letters and underscores only, and one of HiSim's
+      codes carries digits, ``heating.scop.w55_above_w35``; :attr:`PROBLEM_CODE_PATTERN` admits them.
     """
 
     #: The pattern of a v2 term's path: an inventory leaf, or an option of a package entry.
     TERM_PATTERN: ClassVar[str] = (
         r"^(home_inventory(\.[a-z0-9_]+)+|package\.measures\[id=[a-z0-9_]+\]\.options\.[a-z0-9_]+)$"
     )
+
+    #: The pattern of a ``problem_code``: dotted words of lower-case letters, digits and underscores.
+    PROBLEM_CODE_PATTERN: ClassVar[str] = r"^[a-z0-9_]+(\.[a-z0-9_]+)+$"
 
     #: The key of a measure entry naming its either-or groups of options.
     REQUIRED_ONE_OF: ClassVar[str] = "required_one_of"
@@ -1259,11 +1264,12 @@ class CapabilitySchema:
 
     @classmethod
     def loaded(cls) -> Dict[str, Any]:
-        """Return the vendored schema with HiSim's changes: :attr:`TERM_PATTERN` and :attr:`REQUIRED_ONE_OF`."""
+        """Return the vendored schema with HiSim's changes: :attr:`TERM_PATTERN`, :attr:`REQUIRED_ONE_OF` and :attr:`PROBLEM_CODE_PATTERN`."""
         schema = copy.deepcopy(ContractFiles.capabilities_schema())
         schemas = schema["components"]["schemas"]
         schemas["ConditionTerm"]["properties"]["path"]["pattern"] = cls.TERM_PATTERN
         schemas["ImplementedMeasure"]["properties"][cls.REQUIRED_ONE_OF] = copy.deepcopy(cls.REQUIRED_ONE_OF_SCHEMA)
+        schemas["ProblemCode"]["pattern"] = cls.PROBLEM_CODE_PATTERN
         return schema
 
 

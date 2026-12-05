@@ -26,6 +26,7 @@ from hisim.renovisor.apply import MeasureRegistry
 from hisim.renovisor.capabilities import (
     Aggregation,
     CapabilityDocument,
+    CapabilitySchema,
     Conditions,
     FieldShape,
     MaterialRows,
@@ -1472,6 +1473,25 @@ def _validated(probe: Probe) -> ProbeResult:
 def _bare_field_probe(path: str, value: Any) -> ProbeResult:
     """Return the validated probe of one inventory value on the anchor, without the value's prelude."""
     return _validated(ProbeSet._field_probe(Probe(name="no prelude", kind=ProbeKind.FIELD), path, value))  # pylint: disable=protected-access
+
+
+@pytest.mark.base
+class TestTheSchemaHiSimChecksAgainst:
+    """The vendored capability schema with HiSim's changes (CapabilitySchema, bead hisim-renovisor-translator-epc.31)."""
+
+    def test_every_problem_code_matches_the_pattern_an_unsupported_entry_is_held_to(self) -> None:
+        """A code the pattern refused would fail the whole build the first time a probe is refused with it."""
+        pattern = re.compile(CapabilitySchema.loaded()["components"]["schemas"]["ProblemCode"]["pattern"])
+
+        assert [code.value for code in ProblemCode if not pattern.match(code.value)] == []
+        assert pattern.match("heating.scop.w55_above_w35")
+
+    def test_a_measure_admits_its_either_or_groups(self) -> None:
+        """``ImplementedMeasure`` declares ``required_one_of``, which the shared 0.6.0 schema lacks."""
+        measure = CapabilitySchema.loaded()["components"]["schemas"]["ImplementedMeasure"]
+
+        assert measure["properties"]["required_one_of"] == CapabilitySchema.REQUIRED_ONE_OF_SCHEMA
+        assert "required_one_of" not in ContractFiles.capabilities_schema()["components"]["schemas"]["ImplementedMeasure"]["properties"]
 
 
 class TestAnUnsupportedValueIsRefusedInEveryRequest:

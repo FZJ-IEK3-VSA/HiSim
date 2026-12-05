@@ -19,7 +19,6 @@ from typing import Any, Dict, Iterator, List, Tuple
 
 import pytest
 
-from hisim.components.building.config import BuildingConfig
 from hisim.renovisor.capabilities import _declared_value_type, assert_catalogue_matches
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.economics import EconomicContextBuilder
@@ -33,7 +32,6 @@ from hisim.renovisor.request import (
     SemanticChecks,
     ValueType,
 )
-from hisim.renovisor.translate import BaseFiles
 from hisim.renovisor.vocabulary import HeatGenerator
 
 
@@ -400,69 +398,6 @@ class TestTheSemanticChecks:
             "measures[1].options.new_room_temperature_in_celsius",
             ProblemCode.RANGE_EXCEEDED.value,
         ) in problems
-
-    def test_a_room_set_point_of_28_degrees_by_measure_is_refused_at_the_cooling_set_point(self) -> None:
-        """A change_room_temperature measure at 28 °C, above the building's 25 °C cooling set point, is refused on its option.
-
-        Catches the renovisorissues #126 requests reaching the simulation, where the building is heated to 28 °C and
-        cooled to 25 °C at once and the run fails with exit 5 instead of exit 2.
-        """
-        document = mockup()
-        document["measures"] = [{"id": "change_room_temperature", "options": {"new_room_temperature_in_celsius": 28}}]
-
-        assert codes_of(document) == [
-            (
-                "measures[0].options.new_room_temperature_in_celsius",
-                ProblemCode.SET_HEATING_TEMPERATURE_NOT_BELOW_COOLING.value,
-            )
-        ]
-
-    def test_a_room_set_point_just_below_the_cooling_set_point_is_accepted(self) -> None:
-        """A house at 24.9 °C passes, and so does the measure at 24 °C, its highest integer below 25 °C.
-
-        The measure's option is an integer in the catalogue, so 24.9 °C can only be the house's own set point.
-        Catches a refusal that also takes the values just below the cooling set point.
-        """
-        document = mockup()
-        document["house"]["building"]["set_heating_temperature_in_celsius"] = 24.9
-
-        assert codes_of(document) == []
-        document["measures"] = [{"id": "change_room_temperature", "options": {"new_room_temperature_in_celsius": 24}}]
-        assert codes_of(document) == []
-
-    def test_a_house_heated_to_its_cooling_set_point_is_refused_on_the_house(self) -> None:
-        """Without the measure, the house's own 25 °C set point is refused on its path; with the measure at 22 °C it is not.
-
-        Catches a check that reads only the measure, and one that refuses the house's value although a measure
-        replaces it.
-        """
-        document = mockup()
-        document["house"]["building"]["set_heating_temperature_in_celsius"] = 25
-
-        assert codes_of(document) == [
-            (
-                "house.building.set_heating_temperature_in_celsius",
-                ProblemCode.SET_HEATING_TEMPERATURE_NOT_BELOW_COOLING.value,
-            )
-        ]
-        document["measures"] = [{"id": "change_room_temperature", "options": {"new_room_temperature_in_celsius": 22}}]
-        assert codes_of(document) == []
-
-    def test_the_cooling_set_point_is_the_buildings_default(self) -> None:
-        """The check's cooling set point is the BuildingConfig default, 25 °C. Catches a hand-copied bound that drifts."""
-        assert SemanticChecks.cooling_set_temperature_in_celsius() == BuildingConfig.preset_german_single_family_home(
-            "Building"
-        ).set_cooling_temperature_in_celsius
-
-    @pytest.mark.parametrize("file_name", BaseFiles.file_names())
-    def test_no_base_twin_states_another_cooling_set_point(self, file_name: str) -> None:
-        """No twin the translator starts from states a cooling set point, so its building keeps the default the check reads.
-
-        Catches a base twin that changes the cooling set point without the request check following it.
-        """
-        text = (Path(__file__).resolve().parents[2] / "energy_systems" / file_name).read_text(encoding="utf-8")
-
-        assert SemanticChecks.COOLING_SET_TEMPERATURE_FIELD not in text
 
     @pytest.mark.parametrize(
         "measure_id",

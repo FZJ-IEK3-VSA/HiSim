@@ -27,7 +27,6 @@ about a material is that its conductivity is a positive number, which the schema
 """
 
 import json
-import dataclasses
 import math
 import re
 from dataclasses import dataclass
@@ -38,7 +37,6 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError as SchemaValidationError
 
 from hisim import loadtypes as lt
-from hisim.components.building.config import BuildingConfig
 from hisim.components.generic_boiler import BoilerEfficiencySources, BoilerType
 from hisim.renovisor.constants import BoilerEfficiency
 from hisim.renovisor.contract import ContractFiles
@@ -90,7 +88,6 @@ class ProblemCode(str, Enum):
     HEATING_SCOP_W55_ABOVE_W35 = "heating.scop.w55_above_w35"
     HEATING_SCOP_NOT_FINITE = "heating.scop.not_finite"
     HEATING_TYPE_UNSUPPORTED = "heating.type_of_system.unsupported"
-    SET_HEATING_TEMPERATURE_NOT_BELOW_COOLING = "building.set_heating_temperature.not_below_cooling"
 
 
 @dataclass(frozen=True)
@@ -1333,12 +1330,6 @@ class SemanticChecks:
         "new_room_temperature_in_celsius",
     )
 
-    #: The ``house.building`` field of the room set point a ``change_room_temperature`` measure replaces.
-    SET_HEATING_TEMPERATURE_KEY: ClassVar[str] = "set_heating_temperature_in_celsius"
-
-    #: The ``BuildingConfig`` field whose default is the cooling set temperature of every translated building.
-    COOLING_SET_TEMPERATURE_FIELD: ClassVar[str] = "set_cooling_temperature_in_celsius"
-
     #: The measure whose option writes the number of vehicles, and the option's name; pinned to
     #: :class:`CatalogueTable` by the same test.
     VEHICLE_MEASURE: ClassVar[Tuple[str, str]] = ("electric_vehicle", "number")
@@ -1371,7 +1362,6 @@ class SemanticChecks:
         problems.extend(cls._boiler_seasonal_efficiency(house))
         problems.extend(cls._unsupported_generator(house))
         problems.extend(cls._measures(document["measures"], house))
-        problems.extend(cls._heating_below_cooling(document["measures"], house))
         problems.extend(cls._cost_bands(document["measures"]))
         problems.extend(cls._tabula(document))
         return tuple(problems)
@@ -1909,55 +1899,6 @@ class SemanticChecks:
                     )
         del house
         return problems
-
-    @classmethod
-    def cooling_set_temperature_in_celsius(cls) -> float:
-        """Return the cooling set temperature every translated building keeps, in °C (25.0 today).
-
-        The translator never writes the cooling set temperature, and no base twin states it, so the building keeps the
-        default of ``BuildingConfig.set_cooling_temperature_in_celsius``; the check reads that default instead of a
-        copy of the number. ``tests/renovisor/test_request.py`` pins that no base twin states another value.
-
-        Raises:
-            TypeError: If the field's default is not a float, so that no number can stand for it.
-        """
-        (default,) = [item.default for item in dataclasses.fields(BuildingConfig) if item.name == cls.COOLING_SET_TEMPERATURE_FIELD]
-        if not isinstance(default, float):
-            raise TypeError(f"BuildingConfig.{cls.COOLING_SET_TEMPERATURE_FIELD} has no float default: {default!r}")
-        return default
-
-    @classmethod
-    def _heating_below_cooling(cls, measures: Sequence[Any], house: Mapping[str, Any]) -> List[Problem]:
-        """Refuse an effective heating set temperature at or above the building's cooling set temperature.
-
-        The effective heating set temperature is the ``change_room_temperature`` measure's new room temperature when
-        the package has that measure, and the house's ``set_heating_temperature_in_celsius`` otherwise. For example,
-        a house at 21 °C with the measure at 28 °C is refused on the measure's option, because the building would
-        be heated to 28 °C and cooled to 25 °C at once, a state the simulation cannot reach (renovisorissues #126);
-        the building itself refuses it as well, but only after translation, as a failed run.
-        """
-        path = f"house.building.{cls.SET_HEATING_TEMPERATURE_KEY}"
-        temperature = house.get("building", {}).get(cls.SET_HEATING_TEMPERATURE_KEY)
-        room_id, room_option = cls.ROOM_TEMPERATURE_MEASURE
-        for index, entry in enumerate(measures):
-            option = (entry.get("options") or {}).get(room_option)
-            if str(entry.get("id")) == room_id and isinstance(option, (int, float)) and not isinstance(option, bool):
-                path, temperature = f"measures[{index}].options.{room_option}", option
-        if not isinstance(temperature, (int, float)) or isinstance(temperature, bool):
-            return []
-        cooling_in_celsius = cls.cooling_set_temperature_in_celsius()
-        if temperature < cooling_in_celsius:
-            return []
-        return [
-            Problem(
-                path=path,
-                code=ProblemCode.SET_HEATING_TEMPERATURE_NOT_BELOW_COOLING,
-                message=(
-                    f"the room set point {temperature} degrees Celsius is not below the building's cooling set point "
-                    f"of {cooling_in_celsius} degrees Celsius; a room heated to it would be heated and cooled at once"
-                ),
-            )
-        ]
 
     @classmethod
     def _tabula(cls, document: Mapping[str, Any]) -> List[Problem]:

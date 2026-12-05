@@ -227,6 +227,16 @@ class Building(DynamicComponent, cp.PhysicsComponent):
     #: set temperature and the aired temperature from pass to pass). The margin lies far above that noise and far
     #: above the simulator's convergence tolerance, and far below a temperature anyone would notice.
     WINDOW_OPENING_MARGIN_IN_KELVIN: ClassVar[float] = 0.01
+    #: How far below the cooling set temperature the heating set temperature ends when the energy manager raises it,
+    #: in K (:meth:`heating_set_temperature_with_raise_in_celsius`). The theoretical demand needs heating strictly below
+    #: cooling (:meth:`require_heating_below_cooling`), and the raise must not undo that. The band's width itself does
+    #: not decide convergence. Measured on the one-day snapshot's scaled building (heating 19.5 °C, cooling 20 °C, a
+    #: 2 K raise) with a heater that delivers the previous pass's heating demand times 1, 1.05, 1.2, 1.5 or 2 and
+    #: 1 to 8 kW of device heat: uncapped, steps do not converge in 100 passes; capped, every step converges in 6 or 7
+    #: passes for every band from 0 to 0.5 K. So the band is as narrow as it can be without float noise deciding the
+    #: order of the two set temperatures: like the window-opening margin, far above that noise and the simulator's
+    #: convergence tolerance, and far below a temperature anyone would notice.
+    HEATING_BELOW_COOLING_BAND_IN_KELVIN: ClassVar[float] = 0.01
     #: The indoor air temperature at the start of the step, the value the previous step converged to: a sensor
     #: value no pass of the step moves, for components that decide on the room temperature within the step.
     #: On the first step it is the configured initial indoor temperature.
@@ -1072,9 +1082,12 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         else:
             self.window_open = 0
 
-        # increase set_heating_temperature when connected to EnergyManagementSystem and surplus electricity available
-        set_heating_temperature_modified_in_celsius = (
-            self.set_heating_temperature_in_celsius + building_temperature_modifier_in_kelvin
+        # The energy manager raises the heating set temperature while PV surplus is available, up to the band below
+        # the cooling set temperature.
+        set_heating_temperature_modified_in_celsius = self.heating_set_temperature_with_raise_in_celsius(
+            set_heating_temperature_in_celsius=self.set_heating_temperature_in_celsius,
+            building_temperature_modifier_in_kelvin=building_temperature_modifier_in_kelvin,
+            set_cooling_temperature_in_celsius=self.set_cooling_temperature_in_celsius,
         )
 
         theoretical_thermal_building_demand_in_watt = self.calc_theoretical_thermal_building_demand_for_building(
@@ -1221,6 +1234,41 @@ class Building(DynamicComponent, cp.PhysicsComponent):
                 f"{set_cooling_temperature_in_celsius} °C, but heating must stay below cooling: a room between the two "
                 "would be heated and cooled at once. Lower the heating set temperature or raise the cooling set temperature."
             )
+
+    @classmethod
+    def heating_set_temperature_with_raise_in_celsius(
+        cls,
+        *,
+        set_heating_temperature_in_celsius: float,
+        building_temperature_modifier_in_kelvin: float,
+        set_cooling_temperature_in_celsius: float,
+    ) -> float:
+        """Return the heating set temperature the theoretical demand heats to in this step, in °C.
+
+        It is the configured heating set temperature plus the energy manager's raise (the input
+        ``BuildingTemperatureModifierInKelvin``, 0 K when nothing is connected), but the raise ends
+        :attr:`HEATING_BELOW_COOLING_BAND_IN_KELVIN` below the cooling set temperature, and the configured value itself
+        is never lowered. For example, with a 25 °C cooling set temperature, 20 °C plus a 2 K raise gives 22 °C,
+        23.3 °C plus 2 K gives 24.99 °C, and 24.995 °C plus 2 K stays at 24.995 °C. A negative modifier lowers the set
+        temperature unchanged.
+
+        Why: :meth:`require_heating_below_cooling` refuses a configured heating set temperature at or above the cooling
+        one, because a room between the two is heated and cooled at once and the step never converges. An uncapped
+        raise would bring that state back: a 23.3 °C house raised by 2 K heats to 25.3 °C against a 25 °C cooling set
+        temperature.
+
+        Args:
+            set_heating_temperature_in_celsius: The configured heating set temperature, in °C, below the cooling one.
+            building_temperature_modifier_in_kelvin: The energy manager's raise of the heating set temperature, in K.
+            set_cooling_temperature_in_celsius: The cooling set temperature, in °C.
+
+        Returns:
+            The heating set temperature of this step, in °C.
+        """
+        return min(
+            set_heating_temperature_in_celsius + building_temperature_modifier_in_kelvin,
+            max(set_heating_temperature_in_celsius, set_cooling_temperature_in_celsius - cls.HEATING_BELOW_COOLING_BAND_IN_KELVIN),
+        )
 
     @staticmethod
     def unheated_cellar_temperature_in_celsius(

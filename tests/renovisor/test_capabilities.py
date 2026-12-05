@@ -1097,7 +1097,7 @@ class TestTheSchemaIsStrict:
             CapabilityDocument(body=body, results=document.results, whitelist=document.whitelist).validate()
 
     def test_an_either_or_group_of_one_option_is_refused(self, document: CapabilityDocument) -> None:
-        """HiSim's ``required_one_of`` (CapabilitySchema) holds groups of two or more options; a group of one is a ``required`` option."""
+        """The ``required_one_of`` HiSim adds (CapabilitySchema) holds groups of two or more options; a group of one is a ``required`` option."""
         from jsonschema import ValidationError
 
         body = copy.deepcopy(document.body)
@@ -1571,7 +1571,7 @@ class TestTheSchemaHiSimChecksAgainst:
 
 @pytest.mark.base
 class TestAFieldNoAcceptedProbeReached:
-    """Refusals.field: the heat generator's key is listed by its occurrence object; any other such field stops the build."""
+    """Refusals.field lists the heat generator's key by its occurrence object; any other refusal the document misses stops the build."""
 
     #: The refusals of the heat generator's two probes.
     GENERATOR_REFUSALS: Dict[Any, Any] = {
@@ -1592,10 +1592,18 @@ class TestAFieldNoAcceptedProbeReached:
         "path",
         ["home_inventory.location.country_code", "home_inventory.already_performed_measures.heating_system.type_of_system"],
     )
-    def test_any_other_field_stops_the_build(self, path: str) -> None:
-        """A field all of whose probes are refused has no probe saying what the document can promise."""
-        with pytest.raises(ValueError, match=f"every probe of {re.escape(path)} is refused"):
-            Refusals.field(path, {"XX": ("location.country.unsupported", "no typology")})
+    def test_any_other_field_is_left_out(self, path: str) -> None:
+        """A field all of whose probes are refused has no probe saying what the document can promise: no entry."""
+        assert Refusals.field(path, {"XX": ("location.country.unsupported", "no typology")}) is None
+
+    def test_a_field_whose_every_probe_is_refused_stops_the_build(self) -> None:
+        """ES alone: the aggregation leaves the country out, and the build check names the probe."""
+        spain = _bare_field_probe("home_inventory.location.country_code", "ES")
+        body = {"fields": Aggregation.fields([spain]), "measures": []}
+
+        assert body["fields"] == []
+        with pytest.raises(ValueError, match="field:location.country_code=ES is refused"):
+            Refusals.assert_announced([spain], body)
 
     def test_a_refused_value_of_a_field_other_probes_carry_is_listed_beside_its_status(self) -> None:
         """The anchor reports the country used; ES, its only value probe, is refused: the field lists ES ``unsupported``."""
@@ -1607,6 +1615,7 @@ class TestAFieldNoAcceptedProbeReached:
 
         assert entry["status"] == "used"
         assert [(value["value"], value["status"]) for value in entry["values"]] == [("ES", "unsupported")]
+        Refusals.assert_announced([anchor, spain], {"fields": [entry], "measures": []})
 
     def test_a_refused_probe_point_of_a_numeric_field_stops_the_build(self) -> None:
         """A numeric field's probe points lie inside what the validation accepts, or its bounds would be wrong."""
@@ -1614,8 +1623,11 @@ class TestAFieldNoAcceptedProbeReached:
         probe = Probe(name="field:construction_year=1", kind=ProbeKind.FIELD, subject=path, value=1)
         result = ProbeResult(probe=probe, refused=("range.exceeded",), refusals=((path, "range.exceeded", "too early"),))
 
+        body = {"fields": Aggregation.fields([result]), "measures": []}
+
+        assert body["fields"] == []
         with pytest.raises(ValueError, match="field:construction_year=1 is refused"):
-            Aggregation.fields([result])
+            Refusals.assert_announced([result], body)
 
 
 class TestAnUnsupportedValueIsRefusedInEveryRequest:
@@ -1657,7 +1669,7 @@ class TestAnUnsupportedValueIsRefusedInEveryRequest:
     def test_a_value_refused_beside_every_other_change_passes(self) -> None:
         """``ES`` stays refused beside another typology, so it remains ``unsupported``."""
         refused = _bare_field_probe("home_inventory.location.country_code", "ES")
-        context = _validated(ProbeSet._field_probe(Probe(name="p", kind=ProbeKind.FIELD), "home_inventory.building_config.general.tabula_building_type", "TH"))  # pylint: disable=protected-access
+        context = _bare_field_probe("home_inventory.building_config.general.tabula_building_type", "TH")
 
         Refusals.assert_unconditional([refused, context])
 

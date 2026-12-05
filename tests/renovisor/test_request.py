@@ -533,6 +533,12 @@ class TestTheInventoryRules:
             id="a combi's hot water has no year of its own",
         ),
         pytest.param(
+            [("already_performed_measures.hot_water_system", {"type_of_system": "from_space_heating_combi", "condition": "good"})],
+            [("already_performed_measures.hot_water_system", {"type_of_system": "from_space_heating_cylinder", "condition": "good"})],
+            "already_performed_measures.hot_water_system.condition",
+            id="a combi's hot water has no condition of its own",
+        ),
+        pytest.param(
             [("already_performed_measures.hot_water_system", None), ("already_performed_measures.solar_thermal_system", {"supplies": "dhw_only"})],
             [("already_performed_measures.solar_thermal_system", {"supplies": "dhw_only"})],
             "already_performed_measures.solar_thermal_system",

@@ -237,8 +237,12 @@ line names.
   nearer the flow temperature it is rated at) pins hplib's `set_thermal_output_power_in_watt`, reported
   `approximated` since hplib rates it at the design temperature, not at -10 °C; the SCOPs calibrate hplib;
   `storage_volume_in_liter` pins the buffer; `electric_backup_heater: false` removes the heat pump's rod.
-  An output below the heating load runs and its line says so. What a generator of the stated kind does not
-  take is listed with a condition in `not_implemented_yet.yaml`.
+  An output below the heating load runs and its line says so, the building's and a plan's. What a generator of
+  the stated kind does not take is listed with a condition in `not_implemented_yet.yaml`, and a plan does not
+  write it to the house. A rating stated as null is `defaulted` with the value the run uses (the size the
+  generator's sizing law gives, the output a rating beside it pinned, the SCOP of hplib's fit, or `none`); one
+  a planned generator replaced is `approximated`, its line naming what the new generator runs with. A W55
+  output or SCOP above the W35 one is refused (`heating.power.w55_above_w35`, `heating.scop.w55_above_w35`).
 - `result.json` carries two nested KPI fields. `kpis.underheating` holds the Building's
   heating-season KPIs: hours and degree-hours more than 0.5 K below the set temperature, the
   minimum and the 5th percentile of the air temperature. `kpis.generator_reach` holds flag (a):

@@ -1020,3 +1020,23 @@ class TestTheGeneratorRatings:
         assert options == {
             "type_of_system": ReportStatus.USED, "power_w55_in_watt": ReportStatus.APPROXIMATED, "storage_volume_in_liter": ReportStatus.USED,
         }
+
+    def test_a_planned_rating_the_new_generator_does_not_take_is_not_written(self) -> None:
+        """A planned heat pump's power_in_watt is deferred to the list and leaves the house's field unset, so nothing reads it."""
+        applied = apply(
+            anchor(),
+            measures_of({"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump", "power_in_watt": 9000}}),
+            whitelist(),
+        )
+
+        assert applied.house["heating"] == {"type_of_system": "air_source_heat_pump"}
+        assert "heating.power_in_watt" not in applied.written_paths
+        line = next(option for option in applied.measures[0].options if option.name == "power_in_watt")
+        assert line.status is ReportStatus.NOT_IMPLEMENTED_YET
+
+    @pytest.mark.parametrize("stated, target", [(True, None), (False, GeneratorRatings.BACKUP_ROD_TARGET)])
+    def test_a_heat_pumps_backup_heater_names_a_target_only_when_it_writes_one(self, stated: bool, target: Any) -> None:
+        """true is the rod the twin carries, so nothing is written; false writes the rod's power as 0 W."""
+        line = GeneratorRatings.line("electric_backup_heater", HeatGenerator.AIR_SOURCE_HEAT_PUMP, stated)
+
+        assert line is not None and (line.status, line.target) == (ReportStatus.USED, target)

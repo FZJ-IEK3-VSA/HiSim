@@ -151,9 +151,11 @@ class AddedLayer:
 class OptionLine:
     """What one measure option came to, as the mapping report's ``measures[].options`` carries it.
 
-    It is mutable because a ``not_implemented_yet`` line is written before its note is known:
-    the whitelist is asked once, at the end, against the renovated house, and the answer fills
-    the note in. Nothing else ever changes a line after it is recorded.
+    It is mutable because a line can be written before its note is known: a ``not_implemented_yet``
+    line's note comes from the whitelist, asked once, at the end, against the renovated house; a
+    planned generator's rating line gets the translator's sentence with the house's numbers (an
+    output below the heating load, an output not written), which only exist once the twin is
+    written (``translate._generator_ratings``). Nothing else ever changes a line after it is recorded.
 
     Args:
         name: The option's name in the catalogue.
@@ -277,9 +279,10 @@ class GeneratorRatings:
     the heat pump's two rated SCOPs, the space-heating buffer's volume and whether an electric
     backup heater stands beside it. The building's occurrence and a planned one write the same
     house fields (:attr:`HOUSE_FIELDS`); a planned generator first removes the old one's.
-    :meth:`line` says, from the generator alone, whether HiSim acts on a value and with what
-    status: the measure function reports a plan's option with it, and the translator reports the
-    building's with it and writes the value. A value no generator of its kind takes -- a heat
+    :meth:`line` says, from the generator and, for ``electric_backup_heater``, the value, whether
+    HiSim acts on a value and with what status: the measure function reports a plan's option with
+    it, and the translator writes the value and completes the line with the house's numbers. A
+    value no generator of its kind takes -- a heat
     pump's ``power_in_watt``, which has no rating condition, a boiler's W35 output, a buffer
     beside district heating, a backup heater beside a boiler -- has no line and is asked of
     ``not_implemented_yet.yaml``, whose entries carry the condition.
@@ -330,8 +333,9 @@ class GeneratorRatings:
         "elsewhere (until hisim-heat-pump-model-rework-fpqz.5)"
     )
 
-    #: ``electric_backup_heater`` beside a heat pump, true and false.
-    BACKUP_ROD_NOTE: ClassVar[str] = "the heat pump's backup heating rod, 9 kW or its rated output, the smaller"
+    #: ``electric_backup_heater`` beside a heat pump, true and false: true is the rod the twin carries,
+    #: so nothing is written; false writes the rod's power as 0 W.
+    BACKUP_ROD_NOTE: ClassVar[str] = "the heat pump keeps the twin's backup heating rod, 9 kW or its rated output, the smaller; nothing is written"
     NO_BACKUP_ROD_NOTE: ClassVar[str] = "the heat pump is simulated without its backup heating rod"
     #: ``electric_backup_heater`` = false beside any other generator, which is what every other twin simulates.
     NO_BACKUP_HEATER_NOTE: ClassVar[str] = "no electric backup heater, which is what the twin simulates; the value selects nothing"
@@ -388,7 +392,7 @@ class GeneratorRatings:
     def _backup_line(cls, heat_pump: bool, stated: bool) -> Optional[RatingLine]:
         """Return the line of ``electric_backup_heater``: a heat pump keeps or loses its rod, any other generator has none."""
         if heat_pump:
-            return RatingLine(ReportStatus.USED, cls.BACKUP_ROD_NOTE if stated else cls.NO_BACKUP_ROD_NOTE, cls.BACKUP_ROD_TARGET)
+            return RatingLine(ReportStatus.USED, cls.BACKUP_ROD_NOTE) if stated else RatingLine(ReportStatus.USED, cls.NO_BACKUP_ROD_NOTE, cls.BACKUP_ROD_TARGET)
         return None if stated else RatingLine(ReportStatus.USED, cls.NO_BACKUP_HEATER_NOTE)
 
     @classmethod
@@ -1073,8 +1077,8 @@ class MeasureRegistry:
         ``electric_storage_heater`` writes ``heating.type_of_system: electric_heating``. The
         building's own generator keeps its year and its ratings (:attr:`STAGE_ZERO_HEATING`), which
         the translator reports. A planned one drops what described the generator it replaces, then
-        writes the ratings it states and reports each as :meth:`GeneratorRatings.line` says on the
-        new generator; a rating no generator of its kind takes is deferred to the list. For example,
+        writes the ratings the new generator takes and reports each as :meth:`GeneratorRatings.line`
+        says; a rating no generator of its kind takes is deferred to the list and not written. For example,
         a planned ``air_source_heat_pump`` with ``power_w55_in_watt: 8000`` writes
         ``heating.power_w55_in_watt: 8000``, reported ``approximated``.
         """
@@ -1097,16 +1101,22 @@ class MeasureRegistry:
 
     @classmethod
     def _planned_ratings(cls, context: MeasureContext, generator: HeatGenerator) -> None:
-        """Write the ratings a planned generator states, and record each option's line or defer it to the list."""
+        """Write the ratings a planned generator takes and record each option's line; defer the rest to the list.
+
+        A rating the new generator does not take (:meth:`GeneratorRatings.line` gives ``None``) is not
+        written to the house, so nothing downstream reads it as the new generator's: a planned heat
+        pump's ``power_in_watt`` leaves ``heating.power_in_watt`` unset. The translator completes each
+        recorded line with the house's numbers once the twin is written.
+        """
         for option, name in GeneratorRatings.HOUSE_FIELDS.items():
             value = context.option(option)
             if value is None:
                 continue
-            context.effects.set(f"{HousePaths.HEATING}.{name}", value)
             line = GeneratorRatings.line(option, generator, value)
             if line is None:
                 context.defer(f"{context.measure.id}.{option}", value, option)
                 continue
+            context.effects.set(f"{HousePaths.HEATING}.{name}", value)
             context.record(option, line.status, line.note)
             if line.target is not None:
                 context.target(line.target)

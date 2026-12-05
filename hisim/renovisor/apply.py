@@ -1447,7 +1447,7 @@ class MeasureRegistry:
         neither is sized as the frontend would size it, one day of the simulated household's
         electricity (:attr:`BatteryLaw.DAYS_TO_COVER_WHEN_UNSIZED`), and is ``approximated``.
         A stated ``state_of_health_in_percent`` goes into the block beside the rated capacity; the
-        translator writes the usable capacity, rated capacity times the share (``translate._battery``).
+        translator writes the usable capacity, rated capacity times the share (``translate._usable_capacity``).
         """
         rate = BatteryLaw.INVERTER_WATT_PER_KILOWATT_HOUR
         capacity = context.option("capacity_in_kwh")

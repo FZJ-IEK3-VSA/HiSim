@@ -77,8 +77,11 @@ from hisim.renovisor.whitelist import TranslatorError, Whitelist
 #: `fill_extent_in_percent`, temperature_setpoints its `cooling_setpoint_in_celsius` -- so a request
 #: stating it gets an approximated measure, and both move from `supported` to `approximated`
 #: (16 / 6 became 14 / 8). Route E step 4e (2026-12-05) reads a planned cavity fill's extent, and
-#: cavity_wall_insulation moves back to `supported` (14 / 8 became 15 / 7).
-EXPECTED_TALLY: Dict[str, int] = {"supported": 15, "approximated": 7, "not_implemented_yet": 28}
+#: cavity_wall_insulation moves back to `supported` (14 / 8 became 15 / 7). Step 4g models two of
+#: route E's new insulation measures: internal_thermal_plaster_insulation is `supported`, a layer like
+#: the dry lining's, and room_in_roof_insulation `approximated`, one layer on the whole roof (15 / 7 / 28
+#: became 16 / 8 / 26); external_foundation_insulation stays on the list.
+EXPECTED_TALLY: Dict[str, int] = {"supported": 16, "approximated": 8, "not_implemented_yet": 26}
 
 #: The measures the list carries at measure level, which is what the tally above counts.
 EXPECTED_NOT_IMPLEMENTED = {
@@ -93,9 +96,7 @@ EXPECTED_NOT_IMPLEMENTED = {
     "temperature_control_system",
     "optimize_behaviour_for_self_consumption_of_pv",
     # Contract 12da9bb's measures HiSim has no model for (MeasureRegistry.not_modelled).
-    "internal_thermal_plaster_insulation",
     "external_foundation_insulation",
-    "room_in_roof_insulation",
     "facade_surface",
     "roof_covering",
     "chimney_removal",

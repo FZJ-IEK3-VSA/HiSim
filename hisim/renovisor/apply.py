@@ -678,11 +678,16 @@ class InsulationSpec:
     Args:
         element: The envelope element the layer sits on.
         placement: The ``materials.yaml`` ``building_components`` value naming the build-up
-            position. Provenance in this release; it does not enter the arithmetic.
+            position. It does not enter the U-value arithmetic; it selects the cost-database asset
+            class the layer is priced under and its anyway share.
+        approximation: Why the layer on *element* is only an approximation of what the measure
+            insulates, or ``None`` when the layer is the measure. When set, the measure's line is
+            ``approximated`` and carries this sentence.
     """
 
     element: ThermalElement
     placement: str
+    approximation: Optional[str] = None
 
 
 class MeasureRegistry:
@@ -705,6 +710,11 @@ class MeasureRegistry:
             ThermalElement.FACADE, Placement.EXTERNAL_WALL_EXTERNAL.value
         ),
         "internal_dry_lining_insulation": InsulationSpec(
+            ThermalElement.FACADE, Placement.EXTERNAL_WALL_INTERNAL.value
+        ),
+        # A thermal plaster is a layer on the inside of the external wall, as a dry lining is
+        # (measures.yaml: envelope_element facade, subcategory wall insulation).
+        "internal_thermal_plaster_insulation": InsulationSpec(
             ThermalElement.FACADE, Placement.EXTERNAL_WALL_INTERNAL.value
         ),
         "cavity_wall_insulation": InsulationSpec(
@@ -730,6 +740,18 @@ class MeasureRegistry:
         ),
         "rafter_insulation": InsulationSpec(
             ThermalElement.ROOF, Placement.ROOF_BETWEEN_RAFTER.value
+        ),
+        # A room in the roof insulated as one measure: its sloping ceilings, knee walls, flat ceiling
+        # and gable walls (measures.yaml, after PAS 2035:2023 Figure D.1; envelope_element roof).
+        "room_in_roof_insulation": InsulationSpec(
+            ThermalElement.ROOF,
+            Placement.ROOF_BETWEEN_RAFTER.value,
+            approximation=(
+                "the room in the roof is one layer on the whole roof element, the TABULA row's roof or upper "
+                "ceiling; its gable and knee walls, where the row counts them as facade, keep the facade's "
+                "U-value. The layer is priced as insulation between the rafters (RoofInsulationBetweenJoists), "
+                "the nearest asset class of the cost database, which has none for a room in the roof"
+            ),
         ),
         "rolled_out_attic_insulation": InsulationSpec(
             ThermalElement.ROOF, Placement.TOP_FLOOR_CEILING.value
@@ -781,7 +803,7 @@ class MeasureRegistry:
             measure_id: A catalogue id.
 
         Returns:
-            The function; for the twelve insulation measures a closure over the layer table.
+            The function; for the insulation measures of :attr:`INSULATION` a closure over the layer table.
 
         Raises:
             KeyError: When no function is registered, which :meth:`assert_complete` rules out.
@@ -832,6 +854,9 @@ class MeasureRegistry:
         )
         context.effects.add_layer(layer)
         context.target(f"Building.config.{spec.element.value}_u_value_in_watt_per_m2_per_kelvin")
+        if spec.approximation is not None:
+            context.line.status = ReportStatus.worst_of(context.line.status, ReportStatus.APPROXIMATED)
+            context.line.note = spec.approximation
 
     @classmethod
     def _material_of(cls, context: MeasureContext) -> Material:
@@ -883,8 +908,9 @@ class MeasureRegistry:
         A supplied thickness is always a ``defaulted`` line naming the value, since rule 6 forbids
         using a default silently. Every insulation measure offers ``thickness_in_mm`` as an
         ``experts`` option since contract ``882a8c1`` (hisim-1h7f), so the line is the ordinary
-        used/defaulted pair for all twelve; an ``experts`` option never changes the measure's own
-        status (:class:`MeasureStatusRules`).
+        used/defaulted pair for all of them; an ``experts`` option never changes the measure's own
+        status (:class:`MeasureStatusRules`). A default the specification proposes for review
+        (:attr:`LayerDefaults.PROPOSED_FOR_REVIEW`) says so on its line.
 
         A planned cavity fill may state how far it fills the cavity, ``fill_extent_in_percent``: the
         share of the cavity's width the fill takes up (the catalogue's note; unset, the plan fills the
@@ -914,6 +940,8 @@ class MeasureRegistry:
             return thickness, False
         default = LayerDefaults.thickness_of(measure_id)
         note = f"absent from the request; the translator's default for {measure_id} is {default} mm"
+        if measure_id in LayerDefaults.PROPOSED_FOR_REVIEW:
+            note = f"{note} ({LayerDefaults.PROPOSED_FOR_REVIEW[measure_id]})"
         if extent is not None:
             filled = int(round(default * extent / cls.PERCENT))
             context.record("thickness_in_mm", ReportStatus.DEFAULTED, f"{note}, a full cavity; filled to {extent:g} % it is {filled} mm")
@@ -1510,9 +1538,7 @@ class MeasureRegistry:
 
     #: The measures of contract ``12da9bb`` HiSim has no model for: :meth:`not_modelled` applies each.
     NOT_MODELLED: ClassVar[Tuple[str, ...]] = (
-        "internal_thermal_plaster_insulation",
         "external_foundation_insulation",
-        "room_in_roof_insulation",
         "facade_surface",
         "roof_covering",
         "chimney_removal",

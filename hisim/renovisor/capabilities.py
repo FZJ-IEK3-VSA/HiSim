@@ -839,7 +839,7 @@ class ProbeSet:
         """
         if cls._BUILT_KEY not in cls._BUILT:
             cls._BUILT[cls._BUILT_KEY] = tuple(probe.read_only() for probe in cls._build())
-        return cls._BUILT[cls._BUILT_KEY]
+        return cast(Tuple[Probe, ...], cls._BUILT[cls._BUILT_KEY])
 
     @classmethod
     def forget(cls) -> None:
@@ -986,7 +986,7 @@ class ProbeSet:
             for generic, leaf in SchemaLeaves.settable():
                 plan[cls.concrete(generic)] = cls.points(generic, leaf)
             cls._BUILT[cls._PLAN_KEY] = read_only(plan)
-        return cls._BUILT[cls._PLAN_KEY]
+        return cast(Dict[str, Tuple[Tuple[Any, ...], FieldShape]], cls._BUILT[cls._PLAN_KEY])
 
     @classmethod
     def concrete(cls, path: str) -> str:
@@ -1475,7 +1475,8 @@ class Refusals:
     decision 2026-12-05): :meth:`assert_unconditional` stops the build on one, so that it is probed
     where it is accepted (:attr:`ProbeSet.VALUE_PRELUDE`). A field no accepted probe reached at all
     is an occurrence key whose ``none`` and null are both refused, the heat generator: :meth:`field`
-    lists it ``used`` with the two values ``unsupported``. Today: ``ES`` under the country
+    lists it ``used`` with the two values ``unsupported``, and :meth:`assert_announced` stops the build
+    on any other refused value the document does not list. Today: ``ES`` under the country
     (``location.country.unsupported``), a house's ``micro_chp`` and ``warm_air_heating``, the two
     ``none`` states HiSim has no model for (``inventory.state.unsupported``), a heat generator nobody
     stated (``required.missing``) and a planned ``micro_chp``.
@@ -1572,13 +1573,49 @@ class Refusals:
                 )
 
     @classmethod
+    def assert_announced(cls, results: Sequence["ProbeResult"], body: Mapping[str, Any]) -> None:
+        """Stop the build when a value the validation refuses at its own leaf is not listed ``unsupported`` in the document.
+
+        Every value probe refused at its own leaf (:meth:`own`) has to reach its field's or option's
+        ``values`` as ``unsupported``. One that does not is a refused probe point of a numeric or
+        free-text field, which lists no values, or a field none of whose probes is accepted (see
+        :meth:`field`); either way the document would be silent about a refusal. The aggregation
+        itself stays lenient, because the path verifier aggregates subsets of the probes.
+
+        Args:
+            results: Every probe's result.
+            body: The assembled document.
+
+        Raises:
+            ValueError: Naming the first such probe.
+        """
+        listed: Set[Tuple[str, Any]] = set()
+        for entry in body["fields"]:
+            listed.update((str(entry["path"]), value_key(item["value"])) for item in entry.get("values", []) if item["status"] == cls.UNSUPPORTED)
+        for measure in body["measures"]:
+            for option in measure["options"]:
+                listed.update(
+                    (f"{measure['measure_id']}.{option['name']}", value_key(item["value"]))
+                    for item in option.get("values", [])
+                    if item["status"] == cls.UNSUPPORTED
+                )
+        for result in results:
+            refusal = cls.own(result)
+            if refusal is not None and (str(result.probe.subject), value_key(result.probe.value)) not in listed:
+                raise ValueError(
+                    f"{result.probe.name} is refused ({refusal[0]}) and the document does not list its value unsupported: "
+                    "a numeric or free-text probe point has to lie inside what the validation accepts, and a field needs "
+                    "one accepted probe"
+                )
+
+    @classmethod
     def value(cls, value: Any, code: str, message: str) -> Dict[str, Any]:
         """Return the ``values`` entry of one refused value."""
         return {"value": value, "status": cls.UNSUPPORTED, "problem_code": code, "substitution": False, "note": message}
 
     @classmethod
-    def field(cls, path: str, refusals: Mapping[Any, Tuple[str, str]]) -> Dict[str, Any]:
-        """Return the entry of a field no accepted probe reached: an occurrence key that takes an occurrence object only.
+    def field(cls, path: str, refusals: Mapping[Any, Tuple[str, str]]) -> Optional[Dict[str, Any]]:
+        """Return the entry of a field no accepted probe reached, when it is an occurrence key that takes an occurrence object only.
 
         Example: the heat generator, ``home_inventory.already_performed_measures.heating_system``, is
         refused as ``none`` (``inventory.state.unsupported``) and as null (``required.missing``); it is
@@ -1590,18 +1627,13 @@ class Refusals:
             refusals: Per value key, the ``(code, message)`` of its probe's refusal.
 
         Returns:
-            The ``ImplementedField`` entry.
-
-        Raises:
-            ValueError: For any other field, whose every probe the validation refused: no probe
-                would then say what the document can promise for it.
+            The ``ImplementedField`` entry; ``None`` for any other field, which no probe says anything
+            about. The aggregation leaves such a field out, as the path verifier's subsets do on
+            purpose, and a document build stops on it (:meth:`assert_announced`).
         """
         item = InventoryPaths.measure_item(path)
         if item is None or "." in item:
-            raise ValueError(
-                f"every probe of {path} is refused ({', '.join(code for code, _ in refusals.values())}), so no probe "
-                "says what the document can announce for it; give its probes a prelude the validation accepts"
-            )
+            return None
         return {
             "path": path,
             "status": ReportStatus.USED.value,
@@ -2301,15 +2333,8 @@ class Aggregation:
         refused: Dict[str, Dict[Any, Tuple[str, str]]] = {}
         for result in results:
             refusal = Refusals.own(result) if result.probe.kind is ProbeKind.FIELD else None
-            if refusal is None:
-                continue
-            subject = str(result.probe.subject)
-            if shapes.get(subject) is not FieldShape.ENUMERATED:
-                raise ValueError(
-                    f"{result.probe.name} is refused ({refusal[0]}): a numeric or free-text field's probe point has to "
-                    "lie inside what the validation accepts"
-                )
-            refused.setdefault(subject, {})[value_key(result.probe.value)] = refusal
+            if refusal is not None and shapes.get(str(result.probe.subject)) is FieldShape.ENUMERATED:
+                refused.setdefault(str(result.probe.subject), {})[value_key(result.probe.value)] = refusal
         for result in results:
             worst_case = ProbeSet.WORST_CASE_PAIRS.get(result.probe.name)
             if worst_case is None or worst_case[0] not in result.fields:
@@ -2319,7 +2344,9 @@ class Aggregation:
         entries: List[Dict[str, Any]] = []
         for path in sorted(set(observed) | set(per_value) | set(refused)):
             if path not in observed and path not in per_value:
-                entries.append(Refusals.field(path, refused[path]))
+                occurrence = Refusals.field(path, refused[path])
+                if occurrence is not None:
+                    entries.append(occurrence)
                 continue
             observations = observed.get(path) or [
                 Observation(status, note) for status, note in per_value.get(path, {}).values()
@@ -2506,13 +2533,16 @@ class CapabilityDocument:
             AssertionError: When the frozen catalogue table does not equal the file (T-CAT).
             TranslatorError: When a probe hits an item that is neither mapped nor listed.
             ValueError: When a value the document would list ``unsupported`` is accepted beside
-                another leaf's value (:meth:`Refusals.assert_unconditional`).
+                another leaf's value (:meth:`Refusals.assert_unconditional`), or a value refused at
+                its own leaf is not listed ``unsupported`` (:meth:`Refusals.assert_announced`).
         """
         assert_catalogue_matches(measures_path)
         runner = ProbeRunner(base_files_directory)
         results = runner.run()
         Refusals.assert_unconditional(results)
-        return cls.assemble(results, runner.whitelist)
+        document = cls.assemble(results, runner.whitelist)
+        Refusals.assert_announced(results, document.body)
+        return document
 
     @classmethod
     def assemble(cls, results: Tuple[ProbeResult, ...], whitelist: Whitelist) -> "CapabilityDocument":

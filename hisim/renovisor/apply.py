@@ -39,7 +39,6 @@ hot-water heat pump can be modelled depends on the generator the *package* insta
 """
 
 import copy
-import re
 from dataclasses import dataclass, field
 from typing import Any, Callable, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple, cast
 
@@ -1411,9 +1410,10 @@ class InventoryHouse:
 
     The blocks outside ``already_performed_measures`` map field by field: the TABULA typology, the
     construction year, the floor area, the storeys and the retrofit status of ``general``, the
-    elements of ``envelope_details`` (an opening's area only), the residents, and the electric
-    vehicles' count and commute. Every stage-0 occurrence is then written by the measure function a
-    planned measure of that id runs (:class:`MeasureRegistry`), flagged :attr:`Measure.stage_zero`,
+    elements of ``envelope_details`` (an opening's area only) and the residents; the vehicles of
+    ``energy_system_config`` reach no target and are listed (``not_implemented_yet.yaml``). Every
+    stage-0 occurrence is then written by the measure function a planned measure of that id runs
+    (:class:`MeasureRegistry`), flagged :attr:`Measure.stage_zero`,
     in the request's own key order (no two of them write the same house path, so the order changes
     nothing). ``none`` and null write nothing: the translator says what HiSim takes for each (§4).
 
@@ -1434,10 +1434,6 @@ class InventoryHouse:
     #: The ``envelope_details`` fields each element's block carries into the house model.
     ELEMENT_FIELDS: ClassVar[Tuple[str, ...]] = ("u_value_in_watt_per_m2_per_kelvin", "area_in_m2", "installation_year", "shape")
 
-    #: The commute of a ``travel_route_set``, in km: its value names the LoadProfileGenerator's set,
-    #: ``Travel Route Set for 05km Commuting Distance``.
-    COMMUTE: ClassVar["re.Pattern[str]"] = re.compile(r"(\d+)km")
-
     @classmethod
     def of(cls, inventory: Mapping[str, Any]) -> Dict[str, Any]:
         """Return the house model of one validated inventory, as plain dictionaries.
@@ -1451,9 +1447,6 @@ class InventoryHouse:
         house: Dict[str, Any] = {HousePaths.BUILDING: cls._building(inventory)}
         residents = (inventory.get("occupancy_config") or {}).get("residents_count")
         house[HousePaths.OCCUPANCY] = {"number_of_residents": residents}
-        vehicles = cls._vehicles(inventory)
-        if vehicles:
-            house[HousePaths.ELECTRIC_VEHICLES] = vehicles
         effects = Effects(house, None)
         MeasureRegistry.assert_complete()
         for measure_id, occurrence in (inventory.get("already_performed_measures") or {}).items():
@@ -1477,22 +1470,6 @@ class InventoryHouse:
             block = envelope.get(block_name) or {}
             building[element.value] = {name: block[name] for name in cls.ELEMENT_FIELDS if block.get(name) is not None}
         return building
-
-    @classmethod
-    def _vehicles(cls, inventory: Mapping[str, Any]) -> Dict[str, Any]:
-        """Return the ``electric_vehicles`` block: the count and the commute, or nothing without a vehicle."""
-        listed = InventoryPaths.ELECTRIC_VEHICLES.split(".")[1:]
-        current: Any = inventory
-        for part in listed:
-            current = current.get(part) if isinstance(current, Mapping) else None
-        if not isinstance(current, list) or not current:
-            return {}
-        block: Dict[str, Any] = {"number": len(current)}
-        route = (inventory.get("occupancy_config") or {}).get("travel_route_set")
-        match = cls.COMMUTE.search(route) if isinstance(route, str) else None
-        if match is not None:
-            block["commuting_distance_in_km"] = int(match.group(1))
-        return block
 
 
 def apply(

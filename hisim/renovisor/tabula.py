@@ -136,23 +136,6 @@ class BuildingCode:
         return RetrofitStatus.of_variant(self.variant)
 
 
-class TabulaTypology:
-    """How a report sentence names each TABULA typology.
-
-    Since the calculation request's schema version 2 the inventory states the typology itself
-    (``building_config.general.tabula_building_type``), and the translator takes it verbatim; v1's
-    mapping from a homeowner's answer (detached, semi-detached, bungalow, ...) onto a typology is gone.
-    """
-
-    #: The typology code -> the kind of building a reader of the mapping report knows it as.
-    NAMES: ClassVar[Dict[str, str]] = {
-        "SFH": "detached house",
-        "TH": "terraced house",
-        "MFH": "multi-family house",
-        "AB": "apartment block",
-    }
-
-
 class TabulaIndex:
     """The ``(country, typology) -> age bands`` index over the processed TABULA table.
 

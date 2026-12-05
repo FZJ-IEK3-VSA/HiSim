@@ -22,7 +22,6 @@ from hisim.renovisor.tabula import (
     BuildingCode,
     BuildingCodeSelector,
     TabulaIndex,
-    TabulaTypology,
     TabulaUnresolvable,
 )
 from hisim.renovisor.vocabulary import RetrofitStatus, TabulaBuildingType, ThermalElement
@@ -88,10 +87,6 @@ class TestTheTypology:
         """Ireland has no MFH rows, which the request validation turns into ``tabula.unresolvable``."""
         with pytest.raises(TabulaUnresolvable, match="IE.N.MFH"):
             select(TabulaBuildingType.MFH, 1990)
-
-    def test_every_typology_has_a_name_for_the_report(self) -> None:
-        """A report sentence names the kind of building, not only the code."""
-        assert set(TabulaTypology.NAMES) == {member.value for member in TabulaBuildingType}
 
 
 @pytest.mark.base

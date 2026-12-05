@@ -250,18 +250,6 @@ class BatteryLaw:
     DAYS_TO_COVER_WHEN_UNSIZED: ClassVar[int] = 1
 
 
-class BoilerEfficiency:
-    """How a stated seasonal efficiency becomes a boiler's ``seasonal_efficiency``.
-
-    The request states the Ecodesign seasonal space heating efficiency ``eta_s`` in percent, on the
-    gross calorific value; the boiler takes it as a fraction and scales its sourced part-load curve
-    to it (owner decision of 2026-10-20, hisim-component-physics-4g9.66).
-    """
-
-    # Source: a percentage is a hundredth.
-    PERCENT: ClassVar[float] = 100.0
-
-
 class OccupancyMode(str, Enum):
     """Where the household's electricity profile comes from.
 

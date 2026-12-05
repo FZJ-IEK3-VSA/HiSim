@@ -87,7 +87,7 @@ class TestInventoryPaths:
         """A path the contract moved would name nothing; each constant has to resolve in the vendored inventory document."""
         for name in (
             "COUNTRY", "POSTCODE", "TABULA_BUILDING_TYPE", "CONSTRUCTION_YEAR", "CONDITIONED_FLOOR_AREA", "NUMBER_OF_APARTMENTS",
-            "NUMBER_OF_STOREYS", "RETROFIT_STATUS", "HEAT_CAPACITY_CLASS", "ROOF_SHAPE", "RESIDENTS", "TRAVEL_ROUTE_SET",
+            "NUMBER_OF_STOREYS", "RETROFIT_STATUS", "ROOF_SHAPE", "RESIDENTS", "TRAVEL_ROUTE_SET",
             "ELECTRIC_VEHICLES", "MEASURES", "GENERAL", "ENVELOPE", "LOCATION",
         ):
             path = getattr(InventoryPaths, name)

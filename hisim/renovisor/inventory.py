@@ -56,7 +56,6 @@ class InventoryPaths:
     NUMBER_OF_APARTMENTS: ClassVar[str] = "home_inventory.building_config.general.number_of_apartments"
     NUMBER_OF_STOREYS: ClassVar[str] = "home_inventory.building_config.general.number_of_storeys"
     RETROFIT_STATUS: ClassVar[str] = "home_inventory.building_config.general.retrofit_status"
-    HEAT_CAPACITY_CLASS: ClassVar[str] = "home_inventory.building_config.general.building_heat_capacity_class"
 
     #: ``building_config.envelope_details``.
     ENVELOPE: ClassVar[str] = "home_inventory.building_config.envelope_details"

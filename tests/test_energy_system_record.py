@@ -396,7 +396,7 @@ def test_the_record_of_a_configuration_without_fields_loads_and_re_runs(stem: st
     rerun = Fixtures.build(Path(record_path), tmp_path / "second", rerun=True)
     write_records(rerun, str(tmp_path / "second"))  # EF-61 when the re-run does not reproduce the record
 
-    assert controller.config_is_origin() and dict(controller.config) == {}
+    assert controller.config_is_origin() and not controller.config
     assert re.search(r"^    config: \{\}", Path(record_path).read_text(encoding="utf-8"), flags=re.MULTILINE)
 
 

@@ -70,7 +70,7 @@ from hisim.economics.subsidies import (
 )
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
-from hisim.renovisor.apply import MeasureRegistry
+from hisim.renovisor.apply import GeneratorRatings, MeasureRegistry
 from hisim.renovisor.constants import AnywayShareByPlacement, Placement
 from hisim.renovisor.layers import SimulatedEnvelope, positive_number
 from hisim.renovisor.report import MappingReport
@@ -1266,10 +1266,26 @@ class EconomicContextBuilder:
     #: context field rather than a request leaf, so it gets a path of its own.
     GENERATOR_SIZE_PATH: ClassVar[str] = "house.heating.nominal_power_in_kw"
 
-    #: What the mapping report says about that size.
+    #: The class of every heat-pump twin's generator, whose realized flow temperature decides which stated
+    #: output the run rates it with.
+    HEAT_PUMP_CLASS: ClassVar[str] = "MoreAdvancedHeatPumpHPLib"
+
+    #: What the mapping report says about that size when the request states no rated output the generator takes.
     GENERATOR_SIZE_NOTE: ClassVar[str] = (
         "sized from the building's design heat load, as the run sizes a new generator; the "
-        "request states no boiler rating"
+        "request states no rated output the generator takes"
+    )
+
+    #: What it says when the request states one: ``{option}`` is the option the size is read from.
+    STATED_GENERATOR_SIZE_NOTE: ClassVar[str] = (
+        "the rated output the request states, {option}, which the run's generator is pinned to as well"
+    )
+
+    #: The same for a heat pump, whose physics takes the output nearer the flow temperature hplib rates it at.
+    STATED_HEAT_PUMP_SIZE_NOTE: ClassVar[str] = (
+        "the rated output the request states, {option}, which the run's heat pump is rated with: of two stated "
+        "outputs the one nearer the flow temperature hplib rates the machine at ({flow:.1f} °C); the fiche "
+        "states it at -10 °C outside"
     )
 
     #: What the build refuses with when the load cannot be computed.
@@ -1527,19 +1543,22 @@ class EconomicContextBuilder:
         sunk cost and the anyway-cost credit the new generator is given. A nominal one kilowatt
         priced a fifteen-kilowatt boiler at a fifteenth of its cost, and nothing said so.
 
-        The request states no boiler rating, so the size is the building's **design heat load** --
+        Where the request states a rated output the generator takes, the size is that output, as the
+        run's generator takes it, so the physics and the costs size one machine
+        (:meth:`_stated_generator_size`). Otherwise the size is the building's **design heat load** --
         the same figure the run itself sizes a *new* generator from, so the two generators are
         compared at one capacity. It is computed here exactly as the ``Building`` component
         computes it, through :class:`~hisim.components.building.BuildingInformation` over the
-        translated configuration and the design temperature the translated ``Weather`` carries,
-        and it is published as an ``approximated`` line of the mapping report, because a
-        building's heat load is not a boiler's nameplate.
+        translated configuration and the design temperature the translated ``Weather`` carries.
+        Either is published as an ``approximated`` line of the mapping report, saying which: a
+        building's heat load is not a boiler's nameplate, and a heat pump's fiche output is stated at
+        -10 °C outside.
 
         Args:
             result: The result being assembled, for the approximation line.
 
         Returns:
-            The design heat load in kilowatts.
+            The stated rated output or the design heat load, in kilowatts.
 
         Raises:
             TranslatorError: If the translated configuration states neither the archetype nor the
@@ -1547,9 +1566,53 @@ class EconomicContextBuilder:
                 instead would put a plausible price on the wrong boiler, which is the failure this
                 method exists to end.
         """
+        stated = self._stated_generator_size()
+        if stated is not None:
+            result.approximations.append((self.GENERATOR_SIZE_PATH, stated[0], stated[1]))
+            return stated[0]
         load_in_kw = self._design_heat_load_in_kw()
         result.approximations.append((self.GENERATOR_SIZE_PATH, load_in_kw, self.GENERATOR_SIZE_NOTE))
         return load_in_kw
+
+    def _stated_generator_size(self) -> Optional[Tuple[float, str]]:
+        """The existing generator's rated output as the request states it and the run takes it, in kW, with its note.
+
+        A boiler, district heating and electric heating state ``power_in_watt``, which the run pins
+        the generator's rated power to (``translate._write_rating``). A heat pump states its output at
+        35 or 55 °C water; the run rates hplib with the one whose water temperature lies nearer the
+        flow temperature it rates the machine at (:meth:`GeneratorRatings.written_output`), which the
+        baseline twin's heat pump carries. For example, a gas boiler with ``power_in_watt: 30000`` is
+        30 kW, and a heat pump stating W35 9000 W and W55 8000 W, rated at 52 °C, is 8 kW.
+
+        Returns:
+            ``(size in kW, note)``, or ``None`` when the request states no rated output the
+            generator takes.
+
+        Raises:
+            TranslatorError: For a heat pump's stated output without a baseline twin, whose heat pump
+                carries the flow temperature that decides which output the run takes.
+        """
+        heating = self._original.heating
+        if heating.type_of_system not in HeatGenerator.heat_pumps():
+            if heating.power_in_watt is None:
+                return None
+            return heating.power_in_watt / self.WATT_PER_KILOWATT, self.STATED_GENERATOR_SIZE_NOTE.format(option="power_in_watt")
+        stated = {option: float(getattr(heating, option)) for option in GeneratorRatings.HEAT_PUMP_OUTPUTS if getattr(heating, option) is not None}
+        if not stated:
+            return None
+        heat_pump = next(
+            (config for _name, class_name, config in (self._baseline_twin.components if self._baseline_twin is not None else ())
+             if class_name == self.HEAT_PUMP_CLASS),
+            None,
+        )
+        if heat_pump is None:
+            raise TranslatorError(
+                "the existing heat pump's stated rated output is sized as the run takes it, at the flow temperature "
+                "its twin rates hplib at, and no baseline twin with a heat pump was given"
+            )
+        flow_in_celsius = float(heat_pump.flow_temperature_in_celsius)
+        option = GeneratorRatings.written_output(stated, flow_in_celsius)
+        return stated[option] / self.WATT_PER_KILOWATT, self.STATED_HEAT_PUMP_SIZE_NOTE.format(option=option, flow=flow_in_celsius)
 
     def _design_heat_load_in_kw(self) -> float:
         """The building's design heat load in kilowatts, as the ``Building`` component derives it.

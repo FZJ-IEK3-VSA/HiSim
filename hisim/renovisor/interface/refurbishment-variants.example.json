@@ -1,0 +1,639 @@
+{
+  "schema_version": 1,
+  "engine": "hisim",
+  "engine_version": "hisim-0000000",
+  "translator": {
+    "version": "3.0.0",
+    "commit": "0000000",
+    "hisim_commit": "0000000",
+    "request_schema_version": 2,
+    "contract": {
+      "commit": "12da9bb",
+      "home_inventory_version": "sha256:961203e045aeba4497d2ee260cc598a2946b4363dadbd74cd9bd9a4eed691514",
+      "measures_version": "sha256:eb0eda3e20486e6aeb39ae0b39962da3f4fc3b35038e9b5fcdebfc6b839748e0",
+      "materials_version": "sha256:91a55433c369f5f8dda81c2cf35bd21ddf8f39eaf18ef38050c137c719c9de80"
+    },
+    "tabula_dataset": {
+      "file": "hisim/inputs/housing/data_processed/episcope-tabula.csv",
+      "sha256": "sha256:71c29190fb2973c9915e74dd934840c4f4b368c683ce8354b169125c76804b49"
+    }
+  },
+  "countries": [
+    {
+      "country_code": "IE",
+      "typologies": [
+        {
+          "tabula_building_type": "SFH",
+          "bands": [
+            {
+              "band": "05",
+              "construction_year_from": 1967,
+              "construction_year_to": 1977,
+              "tabula_code_stem": "IE.N.SFH.05.Gen.ReEx.001",
+              "variants": {
+                "unrenovated": {
+                  "retrofit_status": "unrenovated",
+                  "tabula_variant": "001",
+                  "tabula_code": "IE.N.SFH.05.Gen.ReEx.001.001",
+                  "fallback": null,
+                  "air_infiltration_rate_per_hour": 0.4,
+                  "thermal_bridging_surcharge_in_watt_per_m2_per_kelvin": 0.15,
+                  "thermal_bridging_surcharge_origin": "tabula_row",
+                  "elements": {
+                    "roof": {
+                      "u_value_in_watt_per_m2_per_kelvin": 0.68,
+                      "u_value_origin": "TABULA row, area-weighted U_Actual_Roof_1 / U_Actual_Roof_2",
+                      "measures": []
+                    },
+                    "facade": {
+                      "u_value_in_watt_per_m2_per_kelvin": 1.78,
+                      "u_value_origin": "TABULA row, area-weighted U_Actual_Wall_1 / U_Actual_Wall_2 / U_Actual_Wall_3",
+                      "measures": []
+                    },
+                    "floor": {
+                      "u_value_in_watt_per_m2_per_kelvin": 1.38,
+                      "u_value_origin": "TABULA row, area-weighted U_Actual_Floor_1 / U_Actual_Floor_2",
+                      "measures": []
+                    },
+                    "window": {
+                      "u_value_in_watt_per_m2_per_kelvin": 5.700000000000001,
+                      "u_value_origin": "TABULA row, area-weighted U_Actual_Window_1 / U_Actual_Window_2",
+                      "measures": []
+                    },
+                    "door": {
+                      "u_value_in_watt_per_m2_per_kelvin": 2.872571428571429,
+                      "u_value_origin": "mean U_Actual_Door_1 of the IE national TABULA rows of variant 001 that state a door, because the row states none",
+                      "measures": []
+                    }
+                  },
+                  "already_performed_measures": {}
+                },
+                "usual_refurb": {
+                  "retrofit_status": "usual_refurb",
+                  "tabula_variant": "002",
+                  "tabula_code": "IE.N.SFH.05.Gen.ReEx.001.002",
+                  "fallback": null,
+                  "air_infiltration_rate_per_hour": 0.2,
+                  "thermal_bridging_surcharge_in_watt_per_m2_per_kelvin": 0.15,
+                  "thermal_bridging_surcharge_origin": "tabula_row",
+                  "elements": {
+                    "roof": {
+                      "u_value_in_watt_per_m2_per_kelvin": 0.13,
+                      "u_value_origin": "TABULA row, area-weighted U_Actual_Roof_1 / U_Actual_Roof_2",
+                      "measures": [
+                        {
+                          "id": "rolled_out_attic_insulation",
+                          "options": {
+                            "thickness_in_mm": 250,
+                            "declared_thermal_conductivity_in_w_per_m_k": 0.04
+                          },
+                          "tabula": {
+                            "sub_element": "Roof_1",
+                            "measure_code": "IE.Roof.Insulation25cm.01",
+                            "measure_type": "Add",
+                            "mapping_rule": "roof_type",
+                            "area_in_m2": 125.0,
+                            "insulation_thickness_in_mm": 250,
+                            "thickness_origin": "tabula_row",
+                            "added_thermal_resistance_in_m2_k_per_w": 6.25,
+                            "u_value_unrenovated_in_watt_per_m2_per_kelvin": 0.68,
+                            "u_value_in_watt_per_m2_per_kelvin": 0.13,
+                            "target_u_value_in_watt_per_m2_per_kelvin": null,
+                            "g_value": null
+                          }
+                        }
+                      ]
+                    },
+                    "facade": {
+                      "u_value_in_watt_per_m2_per_kelvin": 0.32,
+                      "u_value_origin": "TABULA row, area-weighted U_Actual_Wall_1 / U_Actual_Wall_2 / U_Actual_Wall_3",
+                      "measures": [
+                        {
+                          "id": "cavity_wall_insulation",
+                          "options": {
+                            "material": "eps_beads",
+                            "fill_extent_in_percent": 100,
+                            "declared_thermal_conductivity_in_w_per_m_k": 0.0391
+                          },
+                          "tabula": {
+                            "sub_element": "Wall_1",
+                            "measure_code": "IE.Wall.Fill Bead10cm.01",
+                            "measure_type": "Add",
+                            "mapping_rule": "code",
+                            "area_in_m2": 90.3,
+                            "insulation_thickness_in_mm": 100,
+                            "thickness_origin": "tabula_row",
+                            "added_thermal_resistance_in_m2_k_per_w": 2.56,
+                            "u_value_unrenovated_in_watt_per_m2_per_kelvin": 1.78,
+                            "u_value_in_watt_per_m2_per_kelvin": 0.32,
+                            "target_u_value_in_watt_per_m2_per_kelvin": null,
+                            "g_value": null
+                          }
+                        }
+                      ]
+                    },
+                    "floor": {
+                      "u_value_in_watt_per_m2_per_kelvin": 1.38,
+                      "u_value_origin": "TABULA row, area-weighted U_Actual_Floor_1 / U_Actual_Floor_2",
+                      "measures": []
+                    },
+                    "window": {
+                      "u_value_in_watt_per_m2_per_kelvin": 2.0,
+                      "u_value_origin": "TABULA row, area-weighted U_Actual_Window_1 / U_Actual_Window_2",
+                      "measures": [
+                        {
+                          "id": "windows",
+                          "options": {
+                            "glazing_panes": 2,
+                            "frame_material": "plastic",
+                            "low_emissivity_coating": true,
+                            "u_value_in_watt_per_m2_per_kelvin": 2.0
+                          },
+                          "tabula": {
+                            "sub_element": "Window_1",
+                            "measure_code": "IE.Window.PVC air 2G lowE  hard c.15, 16mm gap.01",
+                            "measure_type": "Replace",
+                            "mapping_rule": "code",
+                            "area_in_m2": 29.0,
+                            "insulation_thickness_in_mm": null,
+                            "thickness_origin": null,
+                            "added_thermal_resistance_in_m2_k_per_w": 0.5,
+                            "u_value_unrenovated_in_watt_per_m2_per_kelvin": 5.7,
+                            "u_value_in_watt_per_m2_per_kelvin": 2.0,
+                            "target_u_value_in_watt_per_m2_per_kelvin": null,
+                            "g_value": 0.72
+                          }
+                        }
+                      ]
+                    },
+                    "door": {
+                      "u_value_in_watt_per_m2_per_kelvin": 2.042857142857143,
+                      "u_value_origin": "mean U_Actual_Door_1 of the IE national TABULA rows of variant 002 that state a door, because the row states none",
+                      "measures": []
+                    }
+                  },
+                  "already_performed_measures": {
+                    "rolled_out_attic_insulation": {
+                      "thickness_in_mm": 250,
+                      "declared_thermal_conductivity_in_w_per_m_k": 0.04
+                    },
+                    "cavity_wall_insulation": {
+                      "material": "eps_beads",
+                      "fill_extent_in_percent": 100,
+                      "declared_thermal_conductivity_in_w_per_m_k": 0.0391
+                    },
+                    "windows": {
+                      "glazing_panes": 2,
+                      "frame_material": "plastic",
+                      "low_emissivity_coating": true,
+                      "u_value_in_watt_per_m2_per_kelvin": 2.0
+                    }
+                  }
+                },
+                "advanced_refurb": {
+                  "retrofit_status": "advanced_refurb",
+                  "tabula_variant": "003",
+                  "tabula_code": "IE.N.SFH.05.Gen.ReEx.001.003",
+                  "fallback": null,
+                  "air_infiltration_rate_per_hour": 0.1,
+                  "thermal_bridging_surcharge_in_watt_per_m2_per_kelvin": 0.1,
+                  "thermal_bridging_surcharge_origin": "tabula_row",
+                  "elements": {
+                    "roof": {
+                      "u_value_in_watt_per_m2_per_kelvin": 0.13,
+                      "u_value_origin": "TABULA row, area-weighted U_Actual_Roof_1 / U_Actual_Roof_2",
+                      "measures": [
+                        {
+                          "id": "rolled_out_attic_insulation",
+                          "options": {
+                            "thickness_in_mm": 250,
+                            "declared_thermal_conductivity_in_w_per_m_k": 0.04
+                          },
+                          "tabula": {
+                            "sub_element": "Roof_1",
+                            "measure_code": "IE.Roof.Insulation25cm.01",
+                            "measure_type": "Add",
+                            "mapping_rule": "roof_type",
+                            "area_in_m2": 125.0,
+                            "insulation_thickness_in_mm": 250,
+                            "thickness_origin": "tabula_row",
+                            "added_thermal_resistance_in_m2_k_per_w": 6.25,
+                            "u_value_unrenovated_in_watt_per_m2_per_kelvin": 0.68,
+                            "u_value_in_watt_per_m2_per_kelvin": 0.13,
+                            "target_u_value_in_watt_per_m2_per_kelvin": null,
+                            "g_value": null
+                          }
+                        }
+                      ]
+                    },
+                    "facade": {
+                      "u_value_in_watt_per_m2_per_kelvin": 0.204,
+                      "u_value_origin": "TABULA row, area-weighted U_Actual_Wall_1 / U_Actual_Wall_2 / U_Actual_Wall_3",
+                      "measures": [
+                        {
+                          "id": "external_insulation",
+                          "options": {
+                            "thickness_in_mm": 90,
+                            "declared_thermal_conductivity_in_w_per_m_k": 0.0207
+                          },
+                          "tabula": {
+                            "sub_element": "Wall_1",
+                            "measure_code": "IE.Wall.Ext cladding 90 mm .01",
+                            "measure_type": "Add",
+                            "mapping_rule": "code",
+                            "area_in_m2": 90.3,
+                            "insulation_thickness_in_mm": 100,
+                            "thickness_origin": "mapping_file",
+                            "added_thermal_resistance_in_m2_k_per_w": 4.35,
+                            "u_value_unrenovated_in_watt_per_m2_per_kelvin": 1.78,
+                            "u_value_in_watt_per_m2_per_kelvin": 0.204,
+                            "target_u_value_in_watt_per_m2_per_kelvin": null,
+                            "g_value": null
+                          }
+                        }
+                      ]
+                    },
+                    "floor": {
+                      "u_value_in_watt_per_m2_per_kelvin": 0.5,
+                      "u_value_origin": "TABULA row, area-weighted U_Actual_Floor_1 / U_Actual_Floor_2",
+                      "measures": [
+                        {
+                          "id": "solid_ground_floor_insulation",
+                          "options": {
+                            "material": "phenolic_rigid_board",
+                            "thickness_in_mm": 70,
+                            "declared_thermal_conductivity_in_w_per_m_k": 0.035
+                          },
+                          "tabula": {
+                            "sub_element": "Floor_1",
+                            "measure_code": "IE.Floor.70mm rigid phenolic board.01",
+                            "measure_type": "Replace",
+                            "mapping_rule": "cellar_condition",
+                            "area_in_m2": 125.0,
+                            "insulation_thickness_in_mm": 70,
+                            "thickness_origin": "tabula_row",
+                            "added_thermal_resistance_in_m2_k_per_w": 2.0,
+                            "u_value_unrenovated_in_watt_per_m2_per_kelvin": 1.38,
+                            "u_value_in_watt_per_m2_per_kelvin": 0.5,
+                            "target_u_value_in_watt_per_m2_per_kelvin": null,
+                            "g_value": null
+                          }
+                        }
+                      ]
+                    },
+                    "window": {
+                      "u_value_in_watt_per_m2_per_kelvin": 1.3,
+                      "u_value_origin": "TABULA row, area-weighted U_Actual_Window_1 / U_Actual_Window_2",
+                      "measures": [
+                        {
+                          "id": "windows",
+                          "options": {
+                            "glazing_panes": 3,
+                            "frame_material": "plastic",
+                            "low_emissivity_coating": true,
+                            "u_value_in_watt_per_m2_per_kelvin": 1.3
+                          },
+                          "tabula": {
+                            "sub_element": "Window_1",
+                            "measure_code": "IE.Window.PVC arg 3G lowE soft c 05, 16 mm gap.01",
+                            "measure_type": "Replace",
+                            "mapping_rule": "code",
+                            "area_in_m2": 29.0,
+                            "insulation_thickness_in_mm": null,
+                            "thickness_origin": null,
+                            "added_thermal_resistance_in_m2_k_per_w": 0.77,
+                            "u_value_unrenovated_in_watt_per_m2_per_kelvin": 5.7,
+                            "u_value_in_watt_per_m2_per_kelvin": 1.3,
+                            "target_u_value_in_watt_per_m2_per_kelvin": null,
+                            "g_value": 0.57
+                          }
+                        }
+                      ]
+                    },
+                    "door": {
+                      "u_value_in_watt_per_m2_per_kelvin": 2.03448275862069,
+                      "u_value_origin": "mean U_Actual_Door_1 of the IE national TABULA rows of variant 003 that state a door, because the row states none",
+                      "measures": []
+                    }
+                  },
+                  "already_performed_measures": {
+                    "rolled_out_attic_insulation": {
+                      "thickness_in_mm": 250,
+                      "declared_thermal_conductivity_in_w_per_m_k": 0.04
+                    },
+                    "external_insulation": {
+                      "thickness_in_mm": 90,
+                      "declared_thermal_conductivity_in_w_per_m_k": 0.0207
+                    },
+                    "solid_ground_floor_insulation": {
+                      "material": "phenolic_rigid_board",
+                      "thickness_in_mm": 70,
+                      "declared_thermal_conductivity_in_w_per_m_k": 0.035
+                    },
+                    "windows": {
+                      "glazing_panes": 3,
+                      "frame_material": "plastic",
+                      "low_emissivity_coating": true,
+                      "u_value_in_watt_per_m2_per_kelvin": 1.3
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "country_code": "NL",
+      "typologies": [
+        {
+          "tabula_building_type": "SFH",
+          "bands": [
+            {
+              "band": "06",
+              "construction_year_from": 2015,
+              "construction_year_to": null,
+              "tabula_code_stem": "NL.N.SFH.06.Gen.ReEx.001",
+              "variants": {
+                "unrenovated": {
+                  "retrofit_status": "unrenovated",
+                  "tabula_variant": "001",
+                  "tabula_code": "NL.N.SFH.06.Gen.ReEx.001.001",
+                  "fallback": null,
+                  "air_infiltration_rate_per_hour": 0.4,
+                  "thermal_bridging_surcharge_in_watt_per_m2_per_kelvin": 0.1,
+                  "thermal_bridging_surcharge_origin": "hisim_default_for_zero_row",
+                  "elements": {
+                    "roof": {
+                      "u_value_in_watt_per_m2_per_kelvin": 0.167,
+                      "u_value_origin": "TABULA row, area-weighted U_Actual_Roof_1 / U_Actual_Roof_2",
+                      "measures": []
+                    },
+                    "facade": {
+                      "u_value_in_watt_per_m2_per_kelvin": 0.222,
+                      "u_value_origin": "TABULA row, area-weighted U_Actual_Wall_1 / U_Actual_Wall_2 / U_Actual_Wall_3",
+                      "measures": []
+                    },
+                    "floor": {
+                      "u_value_in_watt_per_m2_per_kelvin": 0.286,
+                      "u_value_origin": "TABULA row, area-weighted U_Actual_Floor_1 / U_Actual_Floor_2",
+                      "measures": []
+                    },
+                    "window": {
+                      "u_value_in_watt_per_m2_per_kelvin": 1.8,
+                      "u_value_origin": "TABULA row, area-weighted U_Actual_Window_1 / U_Actual_Window_2",
+                      "measures": []
+                    },
+                    "door": {
+                      "u_value_in_watt_per_m2_per_kelvin": 1.65,
+                      "u_value_origin": "TABULA row, U_Actual_Door_1",
+                      "measures": []
+                    }
+                  },
+                  "already_performed_measures": {}
+                },
+                "usual_refurb": {
+                  "retrofit_status": "usual_refurb",
+                  "tabula_variant": "001",
+                  "tabula_code": "NL.N.SFH.06.Gen.ReEx.001.001",
+                  "fallback": {
+                    "retrofit_status": "unrenovated",
+                    "note": "the TABULA table has no variant 002 (usual_refurb) for NL.N.SFH.06; its existing state 001 is used, as in every band without it (BE.N.AB.05, BE.N.MFH.05, BE.N.SFH.05, BE.N.TH.05, IE.N.AB.10, IE.N.SFH.10, NL.N.AB.06, NL.N.MFH.06, NL.N.SFH.06, NL.N.TH.06)"
+                  },
+                  "air_infiltration_rate_per_hour": 0.4,
+                  "thermal_bridging_surcharge_in_watt_per_m2_per_kelvin": 0.1,
+                  "thermal_bridging_surcharge_origin": "hisim_default_for_zero_row",
+                  "elements": {
+                    "roof": {
+                      "u_value_in_watt_per_m2_per_kelvin": 0.167,
+                      "u_value_origin": "TABULA row, area-weighted U_Actual_Roof_1 / U_Actual_Roof_2",
+                      "measures": []
+                    },
+                    "facade": {
+                      "u_value_in_watt_per_m2_per_kelvin": 0.222,
+                      "u_value_origin": "TABULA row, area-weighted U_Actual_Wall_1 / U_Actual_Wall_2 / U_Actual_Wall_3",
+                      "measures": []
+                    },
+                    "floor": {
+                      "u_value_in_watt_per_m2_per_kelvin": 0.286,
+                      "u_value_origin": "TABULA row, area-weighted U_Actual_Floor_1 / U_Actual_Floor_2",
+                      "measures": []
+                    },
+                    "window": {
+                      "u_value_in_watt_per_m2_per_kelvin": 1.8,
+                      "u_value_origin": "TABULA row, area-weighted U_Actual_Window_1 / U_Actual_Window_2",
+                      "measures": []
+                    },
+                    "door": {
+                      "u_value_in_watt_per_m2_per_kelvin": 1.65,
+                      "u_value_origin": "TABULA row, U_Actual_Door_1",
+                      "measures": []
+                    }
+                  },
+                  "already_performed_measures": {}
+                },
+                "advanced_refurb": {
+                  "retrofit_status": "advanced_refurb",
+                  "tabula_variant": "003",
+                  "tabula_code": "NL.N.SFH.06.Gen.ReEx.001.003",
+                  "fallback": null,
+                  "air_infiltration_rate_per_hour": 0.1,
+                  "thermal_bridging_surcharge_in_watt_per_m2_per_kelvin": 0.1,
+                  "thermal_bridging_surcharge_origin": "hisim_default_for_zero_row",
+                  "elements": {
+                    "roof": {
+                      "u_value_in_watt_per_m2_per_kelvin": 0.083,
+                      "u_value_origin": "TABULA row, area-weighted U_Actual_Roof_1 / U_Actual_Roof_2",
+                      "measures": [
+                        {
+                          "id": "rafter_insulation",
+                          "options": {
+                            "thickness_in_mm": 210,
+                            "declared_thermal_conductivity_in_w_per_m_k": 0.035
+                          },
+                          "tabula": {
+                            "sub_element": "Roof_1",
+                            "measure_code": "NL.Roof.Ins.02",
+                            "measure_type": "ReplaceInsulation",
+                            "mapping_rule": "roof_type",
+                            "area_in_m2": 80.5,
+                            "insulation_thickness_in_mm": 210,
+                            "thickness_origin": "tabula_row",
+                            "added_thermal_resistance_in_m2_k_per_w": 6.0,
+                            "u_value_unrenovated_in_watt_per_m2_per_kelvin": 0.167,
+                            "u_value_in_watt_per_m2_per_kelvin": 0.083,
+                            "target_u_value_in_watt_per_m2_per_kelvin": null,
+                            "g_value": null
+                          }
+                        },
+                        {
+                          "id": "rafter_insulation",
+                          "options": {
+                            "thickness_in_mm": 210,
+                            "declared_thermal_conductivity_in_w_per_m_k": 0.035
+                          },
+                          "tabula": {
+                            "sub_element": "Roof_2",
+                            "measure_code": "NL.Roof.Ins.02",
+                            "measure_type": "ReplaceInsulation",
+                            "mapping_rule": "roof_type",
+                            "area_in_m2": 1.0,
+                            "insulation_thickness_in_mm": 210,
+                            "thickness_origin": "tabula_row",
+                            "added_thermal_resistance_in_m2_k_per_w": 6.0,
+                            "u_value_unrenovated_in_watt_per_m2_per_kelvin": 0.167,
+                            "u_value_in_watt_per_m2_per_kelvin": 0.083,
+                            "target_u_value_in_watt_per_m2_per_kelvin": null,
+                            "g_value": null
+                          }
+                        }
+                      ]
+                    },
+                    "facade": {
+                      "u_value_in_watt_per_m2_per_kelvin": 0.105,
+                      "u_value_origin": "TABULA row, area-weighted U_Actual_Wall_1 / U_Actual_Wall_2 / U_Actual_Wall_3",
+                      "measures": [
+                        {
+                          "id": "external_insulation",
+                          "options": {
+                            "thickness_in_mm": 130,
+                            "declared_thermal_conductivity_in_w_per_m_k": 0.026
+                          },
+                          "tabula": {
+                            "sub_element": "Wall_1",
+                            "measure_code": "NL.Wall.Ins.02",
+                            "measure_type": "Add",
+                            "mapping_rule": "code",
+                            "area_in_m2": 186.5,
+                            "insulation_thickness_in_mm": 130,
+                            "thickness_origin": "tabula_row",
+                            "added_thermal_resistance_in_m2_k_per_w": 5.0,
+                            "u_value_unrenovated_in_watt_per_m2_per_kelvin": 0.222,
+                            "u_value_in_watt_per_m2_per_kelvin": 0.105,
+                            "target_u_value_in_watt_per_m2_per_kelvin": null,
+                            "g_value": null
+                          }
+                        }
+                      ]
+                    },
+                    "floor": {
+                      "u_value_in_watt_per_m2_per_kelvin": 0.118,
+                      "u_value_origin": "TABULA row, area-weighted U_Actual_Floor_1 / U_Actual_Floor_2",
+                      "measures": [
+                        {
+                          "id": "solid_ground_floor_insulation",
+                          "options": {
+                            "thickness_in_mm": 130,
+                            "declared_thermal_conductivity_in_w_per_m_k": 0.026
+                          },
+                          "tabula": {
+                            "sub_element": "Floor_1",
+                            "measure_code": "NL.Floor.Ins.02",
+                            "measure_type": "Add",
+                            "mapping_rule": "cellar_condition",
+                            "area_in_m2": 61.5,
+                            "insulation_thickness_in_mm": 130,
+                            "thickness_origin": "tabula_row",
+                            "added_thermal_resistance_in_m2_k_per_w": 5.0,
+                            "u_value_unrenovated_in_watt_per_m2_per_kelvin": 0.286,
+                            "u_value_in_watt_per_m2_per_kelvin": 0.118,
+                            "target_u_value_in_watt_per_m2_per_kelvin": null,
+                            "g_value": null
+                          }
+                        }
+                      ]
+                    },
+                    "window": {
+                      "u_value_in_watt_per_m2_per_kelvin": 1.0,
+                      "u_value_origin": "TABULA row, area-weighted U_Actual_Window_1 / U_Actual_Window_2",
+                      "measures": [
+                        {
+                          "id": "windows",
+                          "options": {
+                            "glazing_panes": 3,
+                            "low_emissivity_coating": true,
+                            "u_value_in_watt_per_m2_per_kelvin": 1.0
+                          },
+                          "tabula": {
+                            "sub_element": "Window_1",
+                            "measure_code": "NL.Window.Ins.02",
+                            "measure_type": "Replace",
+                            "mapping_rule": "code",
+                            "area_in_m2": 41.5,
+                            "insulation_thickness_in_mm": null,
+                            "thickness_origin": null,
+                            "added_thermal_resistance_in_m2_k_per_w": 1.0,
+                            "u_value_unrenovated_in_watt_per_m2_per_kelvin": 1.8,
+                            "u_value_in_watt_per_m2_per_kelvin": 1.0,
+                            "target_u_value_in_watt_per_m2_per_kelvin": null,
+                            "g_value": 0.6
+                          }
+                        }
+                      ]
+                    },
+                    "door": {
+                      "u_value_in_watt_per_m2_per_kelvin": 1.4,
+                      "u_value_origin": "TABULA row, U_Actual_Door_1",
+                      "measures": [
+                        {
+                          "id": "external_doors",
+                          "options": {
+                            "u_value_in_watt_per_m2_per_kelvin": 1.4
+                          },
+                          "tabula": {
+                            "sub_element": "Door_1",
+                            "measure_code": "NL.Door.Ins.02",
+                            "measure_type": "Replace",
+                            "mapping_rule": "code",
+                            "area_in_m2": 2.4,
+                            "insulation_thickness_in_mm": null,
+                            "thickness_origin": null,
+                            "added_thermal_resistance_in_m2_k_per_w": 0.71,
+                            "u_value_unrenovated_in_watt_per_m2_per_kelvin": 1.65,
+                            "u_value_in_watt_per_m2_per_kelvin": 1.4,
+                            "target_u_value_in_watt_per_m2_per_kelvin": null,
+                            "g_value": null
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "already_performed_measures": {
+                    "rafter_insulation": {
+                      "thickness_in_mm": 210,
+                      "declared_thermal_conductivity_in_w_per_m_k": 0.035
+                    },
+                    "external_insulation": {
+                      "thickness_in_mm": 130,
+                      "declared_thermal_conductivity_in_w_per_m_k": 0.026
+                    },
+                    "solid_ground_floor_insulation": {
+                      "thickness_in_mm": 130,
+                      "declared_thermal_conductivity_in_w_per_m_k": 0.026
+                    },
+                    "windows": {
+                      "glazing_panes": 3,
+                      "low_emissivity_coating": true,
+                      "u_value_in_watt_per_m2_per_kelvin": 1.0
+                    },
+                    "external_doors": {
+                      "u_value_in_watt_per_m2_per_kelvin": 1.4
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "unsupported_countries": [
+    {
+      "country_code": "ES",
+      "problem_code": "location.country.unsupported",
+      "note": "'ES' has no TABULA '.N.' building typology, reviewed design temperature or weather station in HiSim, so no archetype can be chosen for a dwelling there"
+    }
+  ]
+}

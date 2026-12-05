@@ -18,9 +18,12 @@ How the run is driven:
   deterministic, pure-Python input vectors (a sinusoidal outdoor temperature, a fixed
   half-wave irradiance day curve with matching sun angles, constant occupancy and device
   heat gains, a stepped thermal-power delivery whose last block deliberately overheats the
-  building, a stepped CHP contribution and a windowed set-temperature modifier) through
-  hand-built ``SingleTimeStepValues``, wired to the exact input channels the component
-  declares. The profiles are stored in the golden alongside the outputs, so a golden that
+  building, a stepped CHP contribution, a windowed set-temperature modifier and a heating
+  season of 0, outside the season) through hand-built ``SingleTimeStepValues``, each wired
+  explicitly to the input channel it belongs to. Every channel the component declares is
+  wired except the two loop ports ``HeatReceivedInWatt`` and ``HeatRemovedByCoolingInWatt``,
+  which are optional and read 0 W unconnected; the delivered heat comes in on
+  ``ThermalPowerDelivered`` instead. The profiles are stored in the golden alongside the outputs, so a golden that
   goes red because somebody edited an input profile shows that in its own diff instead of
   looking like a physics change.
 * The solar part of that day reaches the component through a hand-built ``SimRepository``
@@ -130,6 +133,10 @@ class SyntheticDayProfiles:
     BUILDING_TEMPERATURE_MODIFIER_IN_KELVIN: float = 2.0
     BUILDING_TEMPERATURE_MODIFIER_FIRST_TIMESTEP: int = 40
     BUILDING_TEMPERATURE_MODIFIER_LAST_TIMESTEP: int = 55
+    #: The heating season the building reads (the heating curve's daily ``HeatingSeason``, 1 in the season, else 0):
+    #: 0 all day, outside the heating season, because the occupants open the windows only outside it, and the scaled
+    #: variant exists to reach the open-window branch.
+    HEATING_SEASON: float = 0.0
 
     @classmethod
     def solar_window_shape(cls, timestep: int) -> float:
@@ -204,9 +211,10 @@ class SyntheticDayProfiles:
 
     @classmethod
     def input_vectors(cls) -> Dict[str, List[float]]:
-        """Return one full-day vector per ``Building`` input channel.
+        """Return one full-day vector per ``Building`` input channel the harness drives.
 
-        The keys are the component's input-channel attribute names, which is how the wiring
+        That is every channel the component declares except the optional loop ports ``heat_received_channel`` and
+        ``heat_removed_by_cooling_channel``, which stay unconnected and read 0 W. The keys are the component's input-channel attribute names, which is how the wiring
         below connects a profile to the channel it belongs to. Listing them explicitly
         (rather than discovering channels by introspection) is deliberate: the mapping from
         physical quantity to channel must be stated by the harness, not guessed from
@@ -240,6 +248,7 @@ class SyntheticDayProfiles:
             "building_temperature_modifier_channel": [
                 cls.building_temperature_modifier_in_kelvin(step) for step in timesteps
             ],
+            "heating_season_channel": [cls.HEATING_SEASON for _ in timesteps],
         }
 
     @classmethod
@@ -334,11 +343,12 @@ class OneDaySnapshot:
         household system setup uses. The scaled variant enlarges the absolute conditioned
         floor area -- reaching the scaling branches of the area and conductance derivation.
         It additionally enables window opening and lowers the initial, heating and cooling set
-        temperatures (heating stays below cooling, as a building requires), because the branches guarded by them (the indoor-air override on an
-        open window, and the cooling side of the theoretical thermal demand) are unreachable
-        at the default setpoints on any synthetic winter day: the default building simply
-        never gets to 25 degrees. Lowering the setpoints buys both branches without adding a
-        third simulation run.
+        temperatures (heating stays below cooling, as a building requires), because the branches guarded by them (the
+        indoor-air override on an open window, and the cooling side of the theoretical thermal demand) are unreachable
+        at the default setpoints on any synthetic winter day: the default building simply never gets to 25 degrees.
+        Lowering the setpoints buys both branches without adding a third simulation run. The windows open only outside
+        the heating season, so the harness feeds a heating season of 0 all day
+        (:attr:`SyntheticDayProfiles.HEATING_SEASON`); with 1 the open-window branch would stay unreached.
         """
         config: BuildingConfig = BuildingConfig.preset_german_single_family_home("Building")
         # The snapshot drives the building with synthetic inputs and no weather component, so the

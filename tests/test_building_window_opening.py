@@ -21,7 +21,6 @@ from hisim import component as cp
 from hisim.caching import CacheSettings
 from hisim.components.building import Building
 from hisim.components.heating_curve import HeatingCurveController
-from hisim.config import ComponentID
 from tests import functions_for_testing as fft
 from tests.test_building_one_day_snapshot import OneDaySnapshot, SyntheticDayProfiles
 
@@ -140,15 +139,8 @@ class EmitterDay:
         )
         building.set_sim_repo(OneDaySnapshot.repository_with_synthetic_weather())
         source_outputs = OneDaySnapshot.wire_synthetic_inputs(building)
-        heating_season_source = cp.ComponentOutput(
-            OneDaySnapshot.SYNTHETIC_SOURCE_NAME,
-            Building.HeatingSeason,
-            building.heating_season_channel.loadtype,
-            building.heating_season_channel.unit,
-            component_id=ComponentID(name=OneDaySnapshot.SYNTHETIC_SOURCE_NAME),
-        )
-        building.heating_season_channel.source_output = heating_season_source
-        sources = [*source_outputs.values(), heating_season_source]
+        heating_season_source = source_outputs["heating_season_channel"]
+        sources = list(source_outputs.values())
         fft.add_global_index_of_components([*sources, building])
         stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*sources, building]))
         building.i_prepare_simulation()

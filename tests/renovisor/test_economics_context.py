@@ -62,10 +62,11 @@ from hisim.renovisor.economics import (
     TwinEquipment,
     UnknownAge,
 )
+from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.layers import ElementAreas, EnvelopeLayers, SimulatedEnvelope
-from hisim.renovisor.request import House, Request, SemanticChecks
+from hisim.renovisor.request import House, Material, Request, SemanticChecks
 from hisim.renovisor.simulation import EconomicSetup, SubsidyCatalogue
-from hisim.renovisor.vocabulary import BuildingType, HeatGenerator, ThermalElement
+from hisim.renovisor.vocabulary import HeatGenerator, TabulaBuildingType, ThermalElement
 from hisim.renovisor.translate import BaseFiles, Targets, Translator
 from hisim.renovisor.whitelist import TranslatorError, Whitelist
 
@@ -145,9 +146,9 @@ def _builder(document: Dict[str, Any], with_cost_block: bool = False) -> Economi
         The builder.
     """
     if with_cost_block:
-        for measure in document["measures"]:
+        for measure in document["package"]["measures"]:
             if measure.get("id") == "external_insulation":
-                measure["cost"] = {"min_in_euro_per_m2": 100.0, "max_in_euro_per_m2": 200.0, "source": "a test"}
+                measure["cost"] = {"min_in_euro_per_m2": 100.0, "max_in_euro_per_m2": 200.0, "source": "materials.yaml measure_costs IE, a test / a band"}
     request = Request.parse(document)
     applied = apply(request, request.measures, Whitelist.load())
     return EconomicContextBuilder(
@@ -181,7 +182,7 @@ class TestTheRegister:
         document = _mockup()
         register = _built(document).context.existing_assets
         boiler = register.find(ComponentType.GAS_HEATER)
-        assert boiler.installation_year == document["house"]["heating"]["installation_year"]
+        assert boiler.installation_year == document["home_inventory"]["already_performed_measures"]["heating_system"]["installation_year"]
 
     def test_an_undated_device_is_at_mid_life(self) -> None:
         """Owner decision 2026-09-26: the price basis year less half the service life.
@@ -191,34 +192,34 @@ class TestTheRegister:
         mapping report says why the year is what it is.
         """
         document = _mockup()
-        del document["house"]["heating"]["installation_year"]
+        del document["home_inventory"]["already_performed_measures"]["heating_system"]["installation_year"]
         built = _built(document)
         boiler = built.context.existing_assets.find(ComponentType.GAS_HEATER)
 
         # IE's price basis year is 2026 and a gas boiler lives 18 years: 2026 - round(18 / 2) = 2017.
         assert boiler.installation_year == 2017
         lines = {path: (value, note) for path, value, note in built.approximations}
-        assert lines["house.heating.installation_year"][0] == boiler.installation_year
-        assert "mid-life" in lines["house.heating.installation_year"][1]
-        assert all(path != "house.heating.installation_year" for path, _value, _note in built.defaults)
+        assert lines["home_inventory.already_performed_measures.heating_system.installation_year"][0] == boiler.installation_year
+        assert "mid-life" in lines["home_inventory.already_performed_measures.heating_system.installation_year"][1]
+        assert all(path != "home_inventory.already_performed_measures.heating_system.installation_year" for path, _value, _note in built.defaults)
 
     def test_an_undated_array_is_at_its_own_mid_life(self) -> None:
         """The devices of ``DeviceAssets`` follow the same rule, with their own service life."""
         document = _mockup()
-        document["house"]["pv_system"] = {"power_in_watt": 4000}
+        document["home_inventory"]["already_performed_measures"]["photovoltaic_system"] = {"arrays": [{"power_in_watt": 4000}]}
         built = _built(document)
         array = built.context.existing_assets.find(ComponentType.PV)
         # An IE array lives 25 years: 2026 - round(25 / 2) = 2026 - 12 = 2014 (half to even).
         assert array.installation_year == 2014
         lines = {path: (value, note) for path, value, note in built.approximations}
-        assert lines["house.pv_system.installation_year"][0] == 2014
-        assert "25-year service life" in lines["house.pv_system.installation_year"][1]
+        assert lines["home_inventory.already_performed_measures.photovoltaic_system.arrays[].installation_year"][0] == 2014
+        assert "25-year service life" in lines["home_inventory.already_performed_measures.photovoltaic_system.arrays[].installation_year"][1]
 
     def test_a_mid_life_year_is_never_before_the_house_was_built(self) -> None:
         """A device of a house built last year is as old as the house, not older."""
         document = _mockup()
-        del document["house"]["heating"]["installation_year"]
-        document["house"]["building"]["construction_year"] = 2024
+        del document["home_inventory"]["already_performed_measures"]["heating_system"]["installation_year"]
+        document["home_inventory"]["building_config"]["general"]["construction_year"] = 2024
         boiler = _built(document).context.existing_assets.find(ComponentType.GAS_HEATER)
         assert boiler.installation_year == 2024
 
@@ -257,15 +258,15 @@ class TestTheRegister:
     def test_a_dutch_request_translates_and_its_register_says_why_it_is_dated_as_it_is(self) -> None:
         """A regression of #832: an NL request failed to translate on the missing cost data."""
         document = _mockup()
-        document["location"]["country"] = "NL"
-        del document["house"]["heating"]["installation_year"]
+        document["home_inventory"]["location"]["country_code"] = "NL"
+        del document["home_inventory"]["already_performed_measures"]["heating_system"]["installation_year"]
         translated = _translated(document)
 
         register = translated.economic_context.existing_assets
         fabric = {EnvelopeAssets.of_element(element) for element in ThermalElement}
         devices = [asset for asset in register.assets if asset.asset_class not in fabric]
         assert devices and all(asset.installation_year == 2009 for asset in devices)
-        paths = ("economic_context.existing_assets.", "house.heating.installation_year")
+        paths = ("economic_context.existing_assets.", "home_inventory.already_performed_measures.heating_system.installation_year")
         dated = [line for line in translated.report.lines() if line.path.startswith(paths)]
         assert dated and all("the cost database has no device data for NL" in (line.note or "") for line in dated)
 
@@ -279,12 +280,12 @@ class TestTheRegister:
         built = _built(document)
         facade = built.context.existing_assets.find(ComponentType.WALL_EXTERNAL_INSULATION)
         year, note = UnknownAge.installation_year(
-            ComponentType.WALL_EXTERNAL_INSULATION, "IE", document["house"]["building"]["construction_year"]
+            ComponentType.WALL_EXTERNAL_INSULATION, "IE", document["home_inventory"]["building_config"]["general"]["construction_year"]
         )
-        assert facade.installation_year == year > document["house"]["building"]["construction_year"]
+        assert facade.installation_year == year > document["home_inventory"]["building_config"]["general"]["construction_year"]
         assert facade.installation_year_origin is InstallationYearOrigin.MID_LIFE_DEFAULT
-        assert ("house.building.facade.installation_year", year, note) in built.approximations
-        assert "house.building.facade.installation_year" not in [path for path, _value, _note in built.defaults]
+        assert ("home_inventory.building_config.envelope_details.facade.installation_year", year, note) in built.approximations
+        assert "home_inventory.building_config.envelope_details.facade.installation_year" not in [path for path, _value, _note in built.defaults]
 
     def test_a_stated_installation_year_wins_over_the_mid_life_default(self) -> None:
         """E-spec §7's additive field: read when present, defaulted to the mid-life year.
@@ -296,21 +297,21 @@ class TestTheRegister:
         # pylint: disable=protected-access
         assert builder._installation_year("building.facade", facade, block={"installation_year": 2008}) == 2008
         assert builder._installation_year("building.facade", facade, block={}) == (
-            UnknownAge.installation_year(facade, "IE", _mockup()["house"]["building"]["construction_year"])[0]
+            UnknownAge.installation_year(facade, "IE", _mockup()["home_inventory"]["building_config"]["general"]["construction_year"])[0]
         )
 
     def test_an_integral_float_year_is_the_same_year(self) -> None:
         """The schema's ``integer`` accepts ``2008.0``; it dates the boiler, not the building."""
         document = _mockup()
-        document["house"]["heating"]["installation_year"] = 2008.0
+        document["home_inventory"]["already_performed_measures"]["heating_system"]["installation_year"] = 2008.0
         built = _built(document)
 
         boiler = built.context.existing_assets.find(ComponentType.GAS_HEATER)
         assert boiler.installation_year == 2008 and isinstance(boiler.installation_year, int)
-        assert all(path != "house.heating.installation_year" for path, _value, _note in built.defaults)
+        assert all(path != "home_inventory.already_performed_measures.heating_system.installation_year" for path, _value, _note in built.defaults)
         leaves = {path: value for path, value, _note in EconomicContextBuilder.stated_leaves(document)}
-        assert leaves["house.heating.installation_year"] == 2008
-        assert isinstance(leaves["house.heating.installation_year"], int)
+        assert leaves["home_inventory.already_performed_measures.heating_system.installation_year"] == 2008
+        assert isinstance(leaves["home_inventory.already_performed_measures.heating_system.installation_year"], int)
 
     @pytest.mark.parametrize("value", [2008.5, True, "2008", None])
     def test_a_value_that_is_no_year_states_none(self, value: Any) -> None:
@@ -348,8 +349,8 @@ class TestTheRegister:
     def test_an_existing_photovoltaic_array_is_in_the_register_and_is_replaced(self) -> None:
         """A device that is there must not be bought again, and the measure that renews it says so."""
         document = _mockup()
-        document["house"]["pv_system"] = {"power_in_watt": 4000}
-        document["measures"] = [{"id": "photovoltaic_system", "options": {"size_in_percent_of_roof_area": 50}}]
+        document["home_inventory"]["already_performed_measures"]["photovoltaic_system"] = {"arrays": [{"power_in_watt": 4000}]}
+        document["package"]["measures"] = [{"id": "photovoltaic_system", "options": {"size_in_percent_of_roof_area": 50}}]
         register = _built(document).context.existing_assets
         array = register.find(ComponentType.PV)
         assert array is not None
@@ -369,7 +370,7 @@ class TestTheEnvelopeCostSubjects:
     def test_a_measure_without_a_cost_block_is_unpriced_rather_than_free(self) -> None:
         """Step 10 §1: the document says what it does not know instead of hiding the measure."""
         document = _mockup()
-        del document["measures"][2]["cost"]
+        del document["package"]["measures"][2]["cost"]
         built = _built(document)
         assert "external_insulation" in built.unpriced_subjects
         facts = {entry.subject: entry.facts for entry in built.context.extra_cost_facts}
@@ -385,7 +386,7 @@ class TestTheEnvelopeCostSubjects:
     def test_the_request_cost_block_prices_the_envelope_subject(self) -> None:
         """The mockup's facade band times the facade's area is the subject's investment."""
         document = _mockup()
-        band = next(measure for measure in document["measures"] if measure["id"] == "external_insulation")["cost"]
+        band = next(measure for measure in document["package"]["measures"] if measure["id"] == "external_insulation")["cost"]
         built = _builder(document).build()
 
         assert "external_insulation" not in built.unpriced_subjects
@@ -402,14 +403,14 @@ class TestTheEnvelopeCostSubjects:
             EnvelopeAssets.UNIT_REPLACEMENTS
         )
         document = _mockup()
-        for measure in document["measures"]:
-            measure.setdefault("cost", {"min_in_euro_per_m2": 1, "max_in_euro_per_m2": 2, "source": "a test"})
+        for measure in document["package"]["measures"]:
+            measure.setdefault("cost", {"min_in_euro_per_m2": 1, "max_in_euro_per_m2": 2, "source": "materials.yaml measure_costs IE, a test / a band"})
 
         read = {path: flag for path, _block, flag in EconomicContextBuilder.cost_blocks(document)}
 
         assert read == {
-            f"measures[{index}].cost": measure["id"] == "external_insulation"
-            for index, measure in enumerate(document["measures"])
+            f"package.measures[{index}].cost": measure["id"] == "external_insulation"
+            for index, measure in enumerate(document["package"]["measures"])
         }
 
     def test_the_subject_is_sized_in_square_metres_of_its_element(self) -> None:
@@ -421,19 +422,20 @@ class TestTheEnvelopeCostSubjects:
 
 
 def _without_element_areas(document: Dict[str, Any]) -> Dict[str, Any]:
-    """The request with every envelope element's area removed and a priced floor insulation added.
+    """The request with every envelope element's area removed and a priced floor insulation added, both of XPS board.
 
     calculation-request §3.4 allows the absent area: the Building then keeps the TABULA row's area
     scaled to the conditioned floor area.
     """
-    for element in ThermalElement:
-        document["house"]["building"].get(element.value, {}).pop("area_in_m2", None)
-    facade = next(measure for measure in document["measures"] if measure["id"] == "external_insulation")
-    document["measures"].append(
+    for block in document["home_inventory"]["building_config"]["envelope_details"].values():
+        block.pop("area_in_m2", None)
+    facade = next(measure for measure in document["package"]["measures"] if measure["id"] == "external_insulation")
+    facade["options"]["material"] = "xps_rigid_board"  # a board materials.yaml lists for the floor as well
+    document["package"]["measures"].append(
         {
             "id": "solid_ground_floor_insulation",
             "options": copy.deepcopy(facade["options"]),
-            "cost": {"min_in_euro_per_m2": 30, "max_in_euro_per_m2": 50, "source": "a test"},
+            "cost": {"min_in_euro_per_m2": 30, "max_in_euro_per_m2": 50, "source": "materials.yaml measure_costs IE, a test / a band"},
         }
     )
     return document
@@ -477,13 +479,13 @@ class TestTheEnvelopeSubjectsAreSizedAsTheBuildingSimulates:
 
         assert facade.size == 140.0
         assert facade.investment_cost_override_in_euro.minimum == pytest.approx(50.0 * 140.0)
-        assert "house.building.facade.area_in_m2" in facade.override_source
+        assert "home_inventory.building_config.envelope_details.facade.area_in_m2" in facade.override_source
         assert "as the request states it" in facade.override_source
 
     def test_a_measure_without_a_band_stays_unpriced_with_its_area_unstated(self) -> None:
         """No price is still no price: the area does not invent one (#60's path, unchanged)."""
         document = _without_element_areas(_mockup())
-        del next(measure for measure in document["measures"] if measure["id"] == "external_insulation")["cost"]
+        del next(measure for measure in document["package"]["measures"] if measure["id"] == "external_insulation")["cost"]
         built = _built(document, _building())
         facts = {entry.subject: entry.facts for entry in built.context.extra_cost_facts}
 
@@ -514,7 +516,7 @@ class TestTheEnvelopeSubjectsAreSizedAsTheBuildingSimulates:
         assert areas.area_of(ThermalElement.FACADE) == pytest.approx(building.facade_area_in_m2)
         assert areas.area_of(ThermalElement.FLOOR) == pytest.approx(building.floor_area_in_m2)
         assert "TABULA row" in areas.source_of(ThermalElement.FACADE)
-        footprint = document["measures"][2]["options"]["material"]["co2_footprint_a1_a3_c3_c4_kg_m2"]
+        footprint = Material.of(document["package"]["measures"][2]["options"]["material"]).co2_footprint_a1_a3_c3_c4_kg_m2
         assert layers.total_embodied_co2_in_kg() == pytest.approx(
             footprint * (building.facade_area_in_m2 + building.floor_area_in_m2)
         )
@@ -548,7 +550,7 @@ class TestTheEnvelopeSubjectsAreSizedAsTheBuildingSimulates:
         document = _without_element_areas(_mockup())
         if not priced:
             del next(
-                measure for measure in document["measures"] if measure["id"] == "solid_ground_floor_insulation"
+                measure for measure in document["package"]["measures"] if measure["id"] == "solid_ground_floor_insulation"
             )["cost"]
         request = Request.parse(document)
         builder = EconomicContextBuilder(
@@ -588,23 +590,12 @@ class TestTheMappingReportHalf:
             assert path and note
             assert value is not None
 
-    def test_a_stated_living_area_wins_and_an_unstated_one_falls_back(self) -> None:
-        """hisim-renovisor-translator-epc.14: the area the cost lines scale with, stated or defaulted with a line."""
-        document = _mockup()
-        document["house"]["building"]["living_area_in_m2"] = 128.0
-        built = _built(document)
-        assert built.context.living_area_in_m2 == 128.0
-        assert ("house.building.living_area_in_m2", 128.0, EconomicContextBuilder.LIVING_AREA_USED_NOTE) in (
-            EconomicContextBuilder.stated_leaves(document)
-        )
+    def test_the_living_area_is_the_conditioned_floor_area(self) -> None:
+        """The contract has no living area (calculation-request.md §5): the cost lines scale with the floor area, with no line of their own."""
+        built = _built(_mockup())
 
-        del document["house"]["building"]["living_area_in_m2"]
-        built = _built(document)
         assert built.context.living_area_in_m2 == 140.0
-        assert any(
-            path == "house.building.living_area_in_m2" and value == 140.0
-            for path, value, _note in built.defaults
-        )
+        assert all("living_area" not in path for path, _value, _note in built.defaults)
 
     def test_the_stated_leaves_carry_the_dated_boiler_and_the_applicant_the_mockup_states(self) -> None:
         """Covered before the fail-loud stage: the mockup's dated boiler and its main_residence answer."""
@@ -612,8 +603,8 @@ class TestTheMappingReportHalf:
 
         assert leaves == [
             (
-                "house.heating.installation_year",
-                _mockup()["house"]["heating"]["installation_year"],
+                "home_inventory.already_performed_measures.heating_system.installation_year",
+                _mockup()["home_inventory"]["already_performed_measures"]["heating_system"]["installation_year"],
                 EconomicContextBuilder.INSTALLATION_YEAR_USED_NOTE,
             ),
             ("applicant.main_residence", True, EconomicContextBuilder.APPLICANT_USED_NOTE),
@@ -622,15 +613,15 @@ class TestTheMappingReportHalf:
     def test_a_stated_installation_year_on_a_device_and_an_element_is_picked_up(self) -> None:
         """Every block the schema lets carry a year reaches the translator's early accounting."""
         document = _mockup()
-        document["house"]["building"]["facade"]["installation_year"] = 1995
-        document["house"]["pv_system"] = {"power_in_watt": 4000, "installation_year": 2015}
+        document["home_inventory"]["building_config"]["envelope_details"]["facade"]["installation_year"] = 1995
+        document["home_inventory"]["already_performed_measures"]["photovoltaic_system"] = {"arrays": [{"power_in_watt": 4000, "installation_year": 2015}]}
 
         paths = [path for path, _value, _note in EconomicContextBuilder.stated_leaves(document)]
 
         assert paths == [
-            "house.heating.installation_year",
-            "house.pv_system.installation_year",
-            "house.building.facade.installation_year",
+            "home_inventory.already_performed_measures.heating_system.installation_year",
+            "home_inventory.already_performed_measures.photovoltaic_system.arrays[0].installation_year",
+            "home_inventory.building_config.envelope_details.facade.installation_year",
             "applicant.main_residence",
         ]
 
@@ -660,13 +651,13 @@ class TestTheEnvelopeInstallationYears:
     def test_a_year_on_an_insulated_element_is_read(self) -> None:
         """The mockup insulates its facade, whose row carries the stated year and is replaced."""
         document = _mockup()
-        document["house"]["building"]["facade"]["installation_year"] = 1995
+        document["home_inventory"]["building_config"]["envelope_details"]["facade"]["installation_year"] = 1995
         built = _built(document)
 
         facade = built.context.existing_assets.find(EnvelopeAssets.of_element(ThermalElement.FACADE))
         assert facade is not None and facade.replaced_by_asset_classes
         assert facade.installation_year == 1995
-        assert "house.building.facade.installation_year" not in self._unread(built)
+        assert "home_inventory.building_config.envelope_details.facade.installation_year" not in self._unread(built)
 
     def test_a_year_on_a_kept_element_dates_its_renewal(self) -> None:
         """Without the facade measure the row keeps the year, and the facade's own subject reads it.
@@ -675,32 +666,32 @@ class TestTheEnvelopeInstallationYears:
         the kept facade had no subject. Now it is ``envelope_facade``, renewed from that year.
         """
         document = _mockup()
-        document["house"]["building"]["facade"]["installation_year"] = 1995
-        document["measures"] = [m for m in document["measures"] if m["id"] != "external_insulation"]
+        document["home_inventory"]["building_config"]["envelope_details"]["facade"]["installation_year"] = 1995
+        document["package"]["measures"] = [m for m in document["package"]["measures"] if m["id"] != "external_insulation"]
         built = _built(document)
 
         facade = built.context.existing_assets.find(EnvelopeAssets.of_element(ThermalElement.FACADE))
         assert facade is not None and not facade.replaced_by_asset_classes
         assert facade.installation_year == 1995
         assert "envelope_facade" in {facts.subject for facts in built.context.extra_cost_facts}
-        assert "house.building.facade.installation_year" not in self._unread(built)
+        assert "home_inventory.building_config.envelope_details.facade.installation_year" not in self._unread(built)
 
     def test_a_year_on_an_element_without_a_stated_area_dates_its_tabula_sized_row(self) -> None:
         """The mockup's window states no area, so its row carries the Building's own, and the year."""
         document = _mockup()
-        document["house"]["building"]["window"]["installation_year"] = 1990
-        document["measures"].append(self.WINDOW_REPLACEMENT)
+        document["home_inventory"]["already_performed_measures"]["windows"]["installation_year"] = 1990
+        document["package"]["measures"].append(self.WINDOW_REPLACEMENT)
         built = _built(document)
 
         window = built.context.existing_assets.find(EnvelopeAssets.of_element(ThermalElement.WINDOW))
         assert window is not None and window.size > 0.0
         assert window.installation_year == 1990
-        assert "house.building.window.installation_year" not in self._unread(built)
+        assert "home_inventory.already_performed_measures.windows.installation_year" not in self._unread(built)
 
     def test_a_year_on_an_element_without_an_area_lands_nowhere(self) -> None:
         """An element whose Building area is zero has no row, so the year has nothing to date."""
         document = _mockup()
-        document["house"]["building"]["window"]["installation_year"] = 1990
+        document["home_inventory"]["already_performed_measures"]["windows"]["installation_year"] = 1990
         request = Request.parse(document)
         builder = EconomicContextBuilder(
             request,
@@ -715,7 +706,7 @@ class TestTheEnvelopeInstallationYears:
         register = built.context.existing_assets
         assert register is not None
         assert register.find(EnvelopeAssets.of_element(ThermalElement.WINDOW)) is None
-        assert self._unread(built)["house.building.window.installation_year"] == (
+        assert self._unread(built)["home_inventory.already_performed_measures.windows.installation_year"] == (
             1990,
             EconomicContextBuilder.ENVELOPE_YEAR_UNREGISTERED_NOTE,
         )
@@ -723,19 +714,19 @@ class TestTheEnvelopeInstallationYears:
     def test_a_year_on_a_replaced_element_with_an_area_is_read(self) -> None:
         """A window replacement over a window with an area replaces the row that carries the year."""
         document = _mockup()
-        document["house"]["building"]["window"]["installation_year"] = 1990
-        document["measures"].append(self.WINDOW_REPLACEMENT)
+        document["home_inventory"]["already_performed_measures"]["windows"]["installation_year"] = 1990
+        document["package"]["measures"].append(self.WINDOW_REPLACEMENT)
         built = _built(document, _building(facade_area_in_m2=173.0, window_area_in_m2=29.0))
 
         window = built.context.existing_assets.find(EnvelopeAssets.of_element(ThermalElement.WINDOW))
         assert window is not None and window.replaced_by_asset_classes
         assert window.installation_year == 1990
-        assert "house.building.window.installation_year" not in self._unread(built)
+        assert "home_inventory.already_performed_measures.windows.installation_year" not in self._unread(built)
 
     def test_an_unstated_year_is_never_unread(self) -> None:
         """An omitted year is no request leaf, so there is nothing to call used or unread."""
         document = _mockup()
-        document["measures"] = []
+        document["package"]["measures"] = []
         assert not _built(document).unread
 
 
@@ -747,7 +738,7 @@ class TestTheSubsidyContext:
         """Construction year and floor area are facts the request already states."""
         document = _mockup()
         context = _built(document).context.subsidy_context
-        assert context.building.construction_year == document["house"]["building"]["construction_year"]
+        assert context.building.construction_year == document["home_inventory"]["building_config"]["general"]["construction_year"]
         assert context.building.heated_floor_area_in_m2 == 140.0
 
     def test_an_unanswered_applicant_field_stays_none(self) -> None:
@@ -872,30 +863,26 @@ class TestTheSubsidyContext:
         assert context.building.dwelling_type is DwellingType.DETACHED
 
     @pytest.mark.parametrize(
-        "building_type, expected",
+        "typology, expected",
         [
-            (BuildingType.DETACHED_SFH, DwellingType.DETACHED),
-            (BuildingType.BUNGALOW, DwellingType.DETACHED),
-            (BuildingType.SEMI_DETACHED_SFH, DwellingType.SEMI_DETACHED_OR_END_TERRACE),
-            (BuildingType.TERRACED_SFH, DwellingType.MID_TERRACE),
-            (BuildingType.APARTMENT, DwellingType.APARTMENT),
-            (BuildingType.OTHER, None),
+            (TabulaBuildingType.SFH, DwellingType.DETACHED),
+            (TabulaBuildingType.TH, None),
+            (TabulaBuildingType.MFH, DwellingType.APARTMENT),
+            (TabulaBuildingType.AB, DwellingType.APARTMENT),
+            (None, None),
         ],
     )
-    def test_every_building_type_maps_to_its_band(self, building_type, expected) -> None:
-        """``other`` gives ``None``, which the engine reads as a question rather than a denial."""
-        assert DwellingTypes.of(building_type) is expected
+    def test_every_typology_maps_to_its_band(self, typology: Optional[TabulaBuildingType], expected: Optional[DwellingType]) -> None:
+        """A terraced house and an unstated typology give ``None``, which the engine reads as a question rather than a denial."""
+        assert DwellingTypes.of(typology) is expected
 
-    def test_a_terraced_house_is_banded_as_mid_terrace_and_says_so(self) -> None:
-        """An end-of-terrace house is paid more and cannot be told apart, so it is approximated."""
+    def test_a_terraced_house_leaves_the_band_unanswered(self) -> None:
+        """Mid- and end-of-terrace pay differently and the inventory cannot tell them apart, so nothing guesses."""
         document = _mockup()
-        document["house"]["building"]["building_type"] = BuildingType.TERRACED_SFH.value
+        document["home_inventory"]["building_config"]["general"]["tabula_building_type"] = TabulaBuildingType.TH.value
         built = _built(document)
 
-        assert built.context.subsidy_context.building.dwelling_type is DwellingType.MID_TERRACE
-        paths = {path: note for path, _value, note in built.approximations}
-        assert EconomicContextBuilder.DWELLING_TYPE_PATH in paths
-        assert "approximated" in paths[EconomicContextBuilder.DWELLING_TYPE_PATH]
+        assert built.context.subsidy_context.building.dwelling_type is None
 
 
 #: The starting generators the existing-heating cases run over: what each one is in the register
@@ -913,7 +900,7 @@ EXISTING_HEATING_SCHEMES = ("IE_SEAI_HEAT_PUMP_CENTRAL_HEATING_HOUSE", "IE_SEAI_
 def _with_generator(generator: HeatGenerator) -> Dict[str, Any]:
     """The mockup, heated by ``generator`` before its package installs an air-source heat pump."""
     document = _mockup()
-    document["house"]["heating"]["type_of_system"] = generator.value
+    document["home_inventory"]["already_performed_measures"]["heating_system"]["type_of_system"] = generator.value
     return document
 
 
@@ -964,7 +951,7 @@ def _heat_pump_assessments(context: SubsidyContext) -> Dict[str, SchemeAssessmen
 class TestTheExistingHeating:
     """The generator the package replaces answers the subsidy questions about it (renovisorissues #50).
 
-    The request states what heats the house in ``house.heating.type_of_system``; the register
+    The request states what heats the house in ``home_inventory.already_performed_measures.heating_system.type_of_system``; the register
     already knew it, and the subsidy context now carries the same entry, so the heat-pump grants
     that ask what is being replaced no longer come back undetermined.
     """
@@ -1046,9 +1033,9 @@ class TestTheTechnicalAttributes:
         this attribute; it stays published as information for condition authors.
         """
         document = _mockup()
-        document["house"]["pv_system"] = {"power_in_watt": 3500}
-        document["measures"] = [
-            measure for measure in document["measures"] if measure["id"] != "photovoltaic_system"
+        document["home_inventory"]["already_performed_measures"]["photovoltaic_system"] = {"arrays": [{"power_in_watt": 3500}]}
+        document["package"]["measures"] = [
+            measure for measure in document["package"]["measures"] if measure["id"] != "photovoltaic_system"
         ]
         attributes = _built(document).context.technical_attributes_by_subject
         assert attributes[EconomicContextBuilder.PHOTOVOLTAIC_COMPONENT] == {
@@ -1062,11 +1049,11 @@ class TestTheTechnicalAttributes:
         is physics only and a scheme keyed on SCOP stays undetermined.
         """
         document = _mockup()
-        document["house"]["heating"]["type_of_system"] = "air_source_heat_pump"
-        document["house"]["heating"]["heatpump_scop_en14825_w35"] = 4.6
-        document["house"]["heating"]["heatpump_scop_en14825_w55"] = 3.4
+        document["home_inventory"]["already_performed_measures"]["heating_system"]["type_of_system"] = "air_source_heat_pump"
+        document["home_inventory"]["already_performed_measures"]["heating_system"]["scop_en14825_w35"] = 4.6
+        document["home_inventory"]["already_performed_measures"]["heating_system"]["scop_en14825_w55"] = 3.4
         # One envelope measure is kept, so the attributes below have a subject to be empty of SCOP.
-        document["measures"] = [measure for measure in document["measures"] if measure["id"] == "external_insulation"]
+        document["package"]["measures"] = [measure for measure in document["package"]["measures"] if measure["id"] == "external_insulation"]
         request = Request.parse(document)
         applied = apply(request, request.measures, Whitelist.load())
         attributes = EconomicContextBuilder(
@@ -1150,21 +1137,19 @@ class TestTheTables:
         """
         twins, assets = set(BaseFiles.BY_GENERATOR), set(GeneratorAssets.BY_GENERATOR)
 
-        assert twins == assets
-        for generator in HeatGenerator:
-            refused = generator in SemanticChecks.UNSUPPORTED_GENERATORS
-            assert refused is not (generator in twins), generator
+        assert twins == assets == set(HeatGenerator)
+        assert not set(SemanticChecks.UNSUPPORTED_GENERATORS) & {member.value for member in HeatGenerator}
 
-    @pytest.mark.parametrize("generator", list(SemanticChecks.UNSUPPORTED_GENERATORS))
-    def test_a_refused_generator_that_reaches_a_table_is_a_named_translator_error(
-        self, generator: HeatGenerator
-    ) -> None:
-        """Not a bare ``KeyError``: the message names the generator and says the validation was skipped."""
+    def test_a_generator_a_table_lacks_is_a_named_translator_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Not a bare ``KeyError``: the message names the generator and says the table lacks its row."""
+        generator = HeatGenerator.CONVENTIONAL_GAS_HEATING
+        for table in (BaseFiles, GeneratorAssets):
+            monkeypatch.setattr(table, "BY_GENERATOR", {key: value for key, value in table.BY_GENERATOR.items() if key is not generator})
         for lookup in (GeneratorAssets.of, lambda member: BaseFiles.select(member, with_solar_thermal=False)):
             with pytest.raises(TranslatorError) as caught:
                 lookup(generator)
             assert f"'{generator.value}'" in caught.value.message
-            assert "without Request.parse" in caught.value.message
+            assert "the table lacks a row" in caught.value.message
 
     def test_every_thermal_element_has_an_asset_class(self) -> None:
         """The register has an entry per element, so each needs a class the database knows."""
@@ -1219,7 +1204,7 @@ class TestTheTables:
         every request with an existing array.
         """
         document = _mockup()
-        document["house"]["pv_system"] = {"power_in_watt": 4000}
+        document["home_inventory"]["already_performed_measures"]["photovoltaic_system"] = {"arrays": [{"power_in_watt": 4000}]}
         register = _built(document).context.existing_assets
         array = next(asset for asset in register.assets if asset.asset_class is ComponentType.PV)
 
@@ -1314,8 +1299,8 @@ def _oil_house(*measure_ids: str) -> Dict[str, Any]:
         The request document.
     """
     document = _mockup()
-    document["house"]["heating"] = {"type_of_system": "conventional_oil_heating"}
-    document["measures"] = [measure for measure in document["measures"] if measure["id"] in measure_ids]
+    document["home_inventory"]["already_performed_measures"]["heating_system"] = {"type_of_system": "conventional_oil_heating"}
+    document["package"]["measures"] = [measure for measure in document["package"]["measures"] if measure["id"] in measure_ids]
     return document
 
 
@@ -1381,9 +1366,9 @@ class TestTheEquipmentTheHouseAlreadyHas:
     def test_the_vessels_and_the_emitters_share_the_heatings_stated_year(self) -> None:
         """Owner decision 2026-09-26: the heating's stated year dates the parts that go with it."""
         dated = _mockup()
-        dated["measures"] = []
+        dated["package"]["measures"] = []
         translated = _translated(dated)
-        stated = dated["house"]["heating"]["installation_year"]
+        stated = dated["home_inventory"]["already_performed_measures"]["heating_system"]["installation_year"]
         for asset_class in (
             ComponentType.SPACE_HEATING_STORAGE,
             ComponentType.DOMESTIC_HOT_WATER_STORAGE,
@@ -1414,11 +1399,11 @@ class TestTheEquipmentTheHouseAlreadyHas:
     def test_a_gas_house_has_its_gas_meter_and_an_electric_one_no_buffer_and_no_emitters(self) -> None:
         """The register holds what the house's twin carries, and nothing a twin does not."""
         gas = _mockup()
-        gas["measures"] = []
+        gas["package"]["measures"] = []
         assert _registered(_translated(gas), ComponentType.GAS_METER).size == 1.0
 
         electric = _oil_house()
-        electric["house"]["heating"] = {"type_of_system": "electric_heating"}
+        electric["home_inventory"]["already_performed_measures"]["heating_system"] = {"type_of_system": "electric_heating"}
         classes = {asset.asset_class for asset in _translated(electric).economic_context.existing_assets.assets}
         assert ComponentType.SPACE_HEATING_STORAGE not in classes
         assert ComponentType.HEAT_DISTRIBUTION_SYSTEM_RADIATOR not in classes
@@ -1472,7 +1457,7 @@ class TestTheEquipmentTheHouseAlreadyHas:
     def test_a_hot_water_system_measure_replaces_the_cylinder(self) -> None:
         """A new hot-water supply is a new cylinder, like-for-like."""
         document = _oil_house()
-        document["measures"] = [{"id": "hot_water_system", "options": {"type_of_system": "from_space_heating_cylinder"}}]
+        document["package"]["measures"] = [{"id": "hot_water_system", "options": {"type_of_system": "from_space_heating_cylinder"}}]
         translated = _translated(document)
 
         cylinder = _registered(translated, ComponentType.DOMESTIC_HOT_WATER_STORAGE)
@@ -1487,7 +1472,7 @@ class TestTheEquipmentTheHouseAlreadyHas:
         no booking for a removal without a successor, and the mapping report says so.
         """
         document = _oil_house()
-        document["measures"] = [{"id": "heating_system", "options": {"type_of_system": "electric_heating"}}]
+        document["package"]["measures"] = [{"id": "heating_system", "options": {"type_of_system": "electric_heating"}}]
         translated = _translated(document)
 
         assert _registered(translated, ComponentType.SPACE_HEATING_STORAGE).replaced_by_asset_classes == []
@@ -1529,11 +1514,11 @@ class TestTheEquipmentTheHouseAlreadyHas:
 def _battery_house(existing: bool, measure: bool) -> Dict[str, Any]:
     """The mockup without its package: a battery the house keeps, one the package installs, or both."""
     document = _mockup()
-    document["measures"] = []
+    document["package"]["measures"] = []
     if existing:
-        document["house"]["battery"] = {"custom_battery_capacity_generic_in_kilowatt_hour": 8}
+        document["home_inventory"]["already_performed_measures"]["battery_system"] = {"capacity_in_kwh": 8}
     if measure:
-        document["measures"] = [{"id": "battery_system", "options": {"capacity_in_kwh": 8}}]
+        document["package"]["measures"] = [{"id": "battery_system", "options": {"capacity_in_kwh": 8}}]
     return document
 
 
@@ -1577,7 +1562,7 @@ class TestTheControllerIsPartOfTheBattery:
         """Owner follow-up of 2026-09-28: it follows the battery's life, not a mid-life of its own."""
         document = _battery_house(existing=True, measure=False)
         if stated is not None:
-            document["house"]["battery"]["installation_year"] = stated
+            document["home_inventory"]["already_performed_measures"]["battery_system"]["installation_year"] = stated
         translated = _translated(document)
         battery = _registered(translated, ComponentType.BATTERY)
         controller = _registered(translated, ComponentType.ENERGY_MANAGEMENT_SYSTEM)
@@ -1711,7 +1696,7 @@ class TestAnUnpricedEnvelopeRowSaysWhy:
         )
 
         document = _mockup()
-        del next(measure for measure in document["measures"] if measure["id"] == "external_insulation")["cost"]
+        del next(measure for measure in document["package"]["measures"] if measure["id"] == "external_insulation")["cost"]
         translated = _translated(document)
         envelope = next(
             facts for facts in translated.economic_context.extra_cost_facts if facts.subject == "external_insulation"
@@ -1852,9 +1837,9 @@ class FabricPlan:
     def _document(cls, with_insulation: bool) -> Dict[str, Any]:
         document = _mockup()
         for element, year in cls.YEARS.items():
-            document["house"]["building"][element]["installation_year"] = year
-        document["measures"] = [
-            measure for measure in document["measures"] if with_insulation and measure["id"] == "external_insulation"
+            document["home_inventory"]["already_performed_measures"][InventoryPaths.OPENING_OCCURRENCES[ThermalElement(element)]]["installation_year"] = year
+        document["package"]["measures"] = [
+            measure for measure in document["package"]["measures"] if with_insulation and measure["id"] == "external_insulation"
         ]
         return document
 
@@ -2070,7 +2055,7 @@ class TestTheDoorIsPricedPerSquareMetre(FabricPlan):
     DOOR_COST_BLOCK: Dict[str, Any] = {
         "min_in_euro_per_m2": 600.0,
         "max_in_euro_per_m2": 1000.0,
-        "source": "a test band, unlike the cost database's",
+        "source": "materials.yaml measure_costs IE, a test band / unlike the cost database's",
     }
 
     #: The database's embodied CO2 of a door: 120 kg per door over IWU's mean front-door area of
@@ -2098,7 +2083,7 @@ class TestTheDoorIsPricedPerSquareMetre(FabricPlan):
         }
         if with_cost_block:
             door["cost"] = dict(cls.DOOR_COST_BLOCK)
-        document["measures"] = [door]
+        document["package"]["measures"] = [door]
         return document
 
     @classmethod

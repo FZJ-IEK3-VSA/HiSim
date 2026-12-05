@@ -1,39 +1,45 @@
-"""Applying one package of catalogue measures to one house, and saying what each of them did.
+"""Applying measure occurrences to one house -- the building's own and the plan's -- and saying what each did.
 
-``apply(request, measures)`` writes every measure into a **deep copy** of the request's house, in
-list order, and returns the renovated house together with one report line per measure and per
+``apply(request, measures)`` writes every measure into a **deep copy** of the request's house model,
+in list order, and returns the renovated house together with one report line per measure and per
 option. The original is never touched, which is what lets a test deep-diff the two and what lets
 the capability document run hundreds of probes off one anchor request.
 
-Three things are worth stating beyond the table of §4.2 of the calculation-request
-specification:
+The house model itself is built the same way (:class:`InventoryHouse`, route E). The home
+inventory states what a building already has as occurrences of the catalogue's measures under
+``already_performed_measures``; each is written into the house by the very function that writes a
+planned measure of that id, flagged as a stage-0 occurrence (:attr:`Measure.stage_zero`). So there
+is one reader for "the house has a condensing gas boiler" and "the plan installs one". Where the two
+differ the function says so: a planned generator drops the facts of the one it replaces, the
+building's keeps its year and its rated SCOP; a planned window without an expert U-value takes the
+translator's table, the building's keeps the TABULA row's.
 
-*Applying a measure is a plain overwrite.* The inventory field and the measure option that
-changes it share one vocabulary (rule 4), so ``heating_system.type_of_system =
-air_source_heat_pump`` is written into ``house.heating.type_of_system`` verbatim. Since contract
-``12da9bb`` (route E) the catalogue has values the request's house block cannot state yet -- the
-hot-water systems, ``warm_air_heating``, ``electric_storage_heater``, the new ventilation types
-and ``energy_management_system`` -- and the hot-water option has changed its form. Until the
-request carries the house in route E's form (bead hisim-route-e-request-wrapper-16cb), the few
-value maps that bridge the two live on :class:`MeasureRegistry` (``HOT_WATER_SUPPLY_BY_TYPE``,
-``GENERATOR_STAND_INS``), and a value the house block has no word for is not written.
+Three things are worth stating beyond the table of §7.7 of the calculation-request specification:
+
+*Applying a measure is a plain overwrite.* The occurrence's option and the house field it changes
+share one vocabulary, so ``heating_system.type_of_system = air_source_heat_pump`` is written into
+``heating.type_of_system`` verbatim. The few value maps that bridge the catalogue and HiSim's house
+model live on :class:`MeasureRegistry` (``HOT_WATER_SUPPLY_BY_TYPE``, ``GENERATOR_STAND_INS``), and
+a value the house model has no word for is not written.
 
 *Insulation layers stack.* ``added_insulation`` is a list on the element, and each layer is
 applied to the result of the one before it, so external insulation followed by cavity fill is
 one wall with two layers. The element's U-value is recomputed as each layer lands, which is what
-makes list order matter and what the note shows with its numbers.
+makes list order matter and what the note shows with its numbers. A layer the building already
+has is not applied (the contract's DRAFT rule, §3.3.3, is not implemented): a stated U-value
+includes it, and without one the TABULA variant's stands.
 
-*Nothing is refused here.* Every former refusal of this layer is now either a plain write or an
-entry of ``not_implemented_yet.yaml``. A measure this translator has no model for is written
-into the house like any other and produces its note in :mod:`hisim.renovisor.translate`; a
-measure, option or value that is neither mapped nor listed fails the translator's build, and the
-question is asked once, at the end, against the renovated house -- because whether a separate
-hot-water heat pump can be modelled depends on the generator the *package* installs.
+*Nothing is refused here.* A measure this translator has no model for is written into the house
+like any other and produces its note; a measure, option or value that is neither mapped nor listed
+fails the translator's build, and the question is asked once, at the end, against the renovated
+house -- because whether a separate hot-water heat pump can be modelled depends on the generator
+the *package* installs.
 """
 
 import copy
+import re
 from dataclasses import dataclass, field
-from typing import Any, Callable, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple, cast
 
 from hisim.renovisor.constants import (
     BatteryLaw,
@@ -42,6 +48,7 @@ from hisim.renovisor.constants import (
     Placement,
 )
 from hisim.renovisor.envelope import LayerNote, UValueComposer
+from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.request import CatalogueTable, Material, Measure, Request, SemanticChecks
 from hisim.renovisor.tabula import ArchetypeEnvelope, BuildingCode, BuildingCodeSelector
 from hisim.renovisor.vocabulary import (
@@ -260,11 +267,18 @@ class Effects:
         house: The working copy of the request's house. It is mutated in place; the caller has
             already deep-copied it.
         archetype: The envelope of the TABULA row the house is simulated as. An element the
-            request gives no U-value starts from the row's (§4.3's ``U_existing``).
+            request gives no U-value starts from the row's (§7.6's ``U_existing``); ``None`` while
+            the house model is built from the inventory.
     """
 
-    def __init__(self, house: Dict[str, Any], archetype: ArchetypeEnvelope) -> None:
-        """Store the working house and remember every element's U-value before any measure."""
+    def __init__(self, house: Dict[str, Any], archetype: Optional[ArchetypeEnvelope]) -> None:
+        """Store the working house and remember every element's U-value before any measure.
+
+        Args:
+            house: The working copy of the house model.
+            archetype: The TABULA row's envelope; ``None`` while the house model is being built from
+                the inventory (:class:`InventoryHouse`), whose occurrences add no layer.
+        """
         self._house = house
         self._archetype = archetype
         self._layers: List[AddedLayer] = []
@@ -276,7 +290,7 @@ class Effects:
             value = self.read(HousePaths.u_value(element))
             if isinstance(value, (int, float)) and not isinstance(value, bool):
                 self._original_u_values[element] = float(value)
-            else:
+            elif archetype is not None:
                 self._original_u_values[element] = archetype.u_value(element)
                 self._original_origins[element] = (
                     f"not in the request: TABULA {archetype.code}, {archetype.elements[element].origin}"
@@ -437,6 +451,11 @@ class MeasureContext:
         """Return one option value the request carried, or ``None`` when it did not."""
         return self.measure.options.get(name)
 
+    @property
+    def stage_zero(self) -> bool:
+        """Return whether the occurrence is what the building already has, rather than what a plan installs."""
+        return self.measure.stage_zero
+
     def record(self, name: str, status: ReportStatus, note: Optional[str] = None) -> None:
         """Add one option line to the measure's report entry."""
         self.line.options.append(OptionLine(name=name, status=status, note=note))
@@ -527,21 +546,39 @@ class MeasureRegistry:
         ),
     }
 
-    #: The note every ``material`` option carries: the conductivity is physics, the rest is data.
+    #: The note every ``material`` option carries: the row's conductivity is physics, the rest is data.
     MATERIAL_NOTE: ClassVar[str] = (
-        "conductivity used; heat capacity, density, CO2 footprint and lifespan recorded only"
+        "the materials.yaml row's conductivity used; heat capacity, density, CO2 footprint and lifespan recorded only"
+    )
+
+    #: The note of a ``material`` option beside a declared conductivity, which overrides the row's.
+    DECLARED_MATERIAL_NOTE: ClassVar[str] = (
+        "the declared conductivity used instead of the row's; heat capacity, density, CO2 footprint and lifespan "
+        "of the materials.yaml row recorded only"
     )
 
     #: The heating facts that described the generator a heating_system measure replaces. The rated
     #: SCOP is among them: it rates the unit in the house, and a new pump keeps hplib's fit.
     SUPERSEDED_BY_NEW_GENERATOR: ClassVar[Tuple[str, ...]] = (
         "heating.flow_temperature_in_celsius",
-        "heating.seasonal_efficiency_in_percent",
-        "heating.secondary",
-        "heating.cooking_range",
         "heating.installation_year",
         "heating.heatpump_scop_en14825_w35",
         "heating.heatpump_scop_en14825_w55",
+    )
+
+    #: The options of the building's own generator the house model keeps, with the house field each
+    #: writes: its year (the economics and the boiler's efficiency row read it) and its rated SCOPs
+    #: (hplib is calibrated to them). A planned generator states neither as HiSim reads them.
+    STAGE_ZERO_HEATING: ClassVar[Dict[str, str]] = {
+        "installation_year": "heating.installation_year",
+        "scop_en14825_w35": "heating.heatpump_scop_en14825_w35",
+        "scop_en14825_w55": "heating.heatpump_scop_en14825_w55",
+    }
+
+    #: The options of the building's own windows and doors the house model keeps: the U-value the
+    #: physics reads, the year the economics reads, and the panes, frame and coating as provenance.
+    STAGE_ZERO_OPENING: ClassVar[Tuple[str, ...]] = (
+        "u_value_in_watt_per_m2_per_kelvin", "glazing_panes", "frame_material", "low_emissivity_coating", "installation_year",
     )
 
     @classmethod
@@ -584,6 +621,11 @@ class MeasureRegistry:
     @classmethod
     def _insulation(cls, context: MeasureContext) -> None:
         """Add one insulation layer to its element, defaulting the thickness and the material."""
+        if context.stage_zero:
+            # A layer the building already has is not applied: a stated U-value of the element
+            # includes it, and without one the TABULA variant's stands (the DRAFT rule of §3.3.3 is
+            # not implemented); the whole key is an entry of not_implemented_yet.yaml.
+            return
         measure_id = context.measure.id
         spec = cls.INSULATION[measure_id]
         material = cls._material_of(context)
@@ -616,10 +658,18 @@ class MeasureRegistry:
         given = context.option(spec.name) if spec is not None else None
         if spec is None or not isinstance(given, Material):
             raise TranslatorError(
-                f"{context.measure.id} reached the translator without a material object "
+                f"{context.measure.id} reached the translator without a material row "
                 f"(got {given!r}); the request checks should have refused it"
             )
-        context.record(spec.name, ReportStatus.USED, cls.MATERIAL_NOTE)
+        if given.conductivity_declared:
+            context.record(spec.name, ReportStatus.USED, cls.DECLARED_MATERIAL_NOTE)
+            context.record(
+                Measure.DECLARED_CONDUCTIVITY,
+                ReportStatus.USED,
+                f"{given.thermal_conductivity_w_mk:g} W/(m K) overrides the typical conductivity of {given.asp_id}",
+            )
+        else:
+            context.record(spec.name, ReportStatus.USED, cls.MATERIAL_NOTE)
         return given
 
     @classmethod
@@ -668,6 +718,9 @@ class MeasureRegistry:
         :class:`OpeningUValues`: without an expert U-value the windows keep theirs, the coating's
         line says so, and the pane count's line is narrowed to ``not_implemented_yet`` by the list.
         """
+        if context.stage_zero:
+            cls._building_opening(context, ThermalElement.WINDOW)
+            return
         panes = int(context.option("glazing_panes"))
         coating = bool(context.option("low_emissivity_coating"))
         context.effects.set("building.window.glazing_panes", panes)
@@ -705,6 +758,9 @@ class MeasureRegistry:
         :class:`OpeningUValues`: without an expert U-value the door keeps its own, and the pane
         count's line is narrowed to ``not_implemented_yet`` by the list.
         """
+        if context.stage_zero:
+            cls._building_opening(context, ThermalElement.DOOR)
+            return
         panes = int(context.option("glazing_panes"))
         context.effects.set("building.door.glazing_panes", panes)
         context.effects.set("building.door.frame_material", context.option("frame_material"))
@@ -726,6 +782,20 @@ class MeasureRegistry:
                 f"{value:g} W/(m2K), comes from the translator's table"
             )
         context.target("Building.config.door_u_value_in_watt_per_m2_per_kelvin")
+
+    @classmethod
+    def _building_opening(cls, context: MeasureContext, element: ThermalElement) -> None:
+        """Write the building's own windows or doors: every option it states, as stated, and nothing else.
+
+        Without a stated U-value the element keeps the TABULA row's, which the translator reports
+        ``defaulted`` (§3.3.6): the translator's table of new windows applies to a plan only.
+        Example: ``windows: {glazing_panes: 2, u_value_in_watt_per_m2_per_kelvin: 3.7}`` writes
+        ``building.window.glazing_panes: 2`` and ``building.window.u_value_in_watt_per_m2_per_kelvin: 3.7``.
+        """
+        for name in cls.STAGE_ZERO_OPENING:
+            value = context.option(name)
+            if value is not None:
+                context.effects.set(f"{HousePaths.element(element)}.{name}", value)
 
     #: The prefix the ``window_shading`` types share that sit outside the glass, which is what the
     #: house block's ``building.window.outside_shading`` states.
@@ -810,27 +880,36 @@ class MeasureRegistry:
         """Replace the heat generator, and drop the facts that described the old one.
 
         The generator is written verbatim, or as its stand-in of :attr:`GENERATOR_STAND_INS`:
-        ``electric_storage_heater`` writes ``heating.type_of_system: electric_heating``.
+        ``electric_storage_heater`` writes ``heating.type_of_system: electric_heating``. The
+        building's own generator keeps its year and its rated SCOPs (:attr:`STAGE_ZERO_HEATING`);
+        a planned one drops what described the generator it replaces.
         """
         generator = context.option("type_of_system")
         context.effects.set("heating.type_of_system", cls.GENERATOR_STAND_INS.get(generator, generator))
         context.record("type_of_system", ReportStatus.USED)
+        context.target("the base file selected by heating.type_of_system")
+        if context.stage_zero:
+            for name, path in cls.STAGE_ZERO_HEATING.items():
+                if context.option(name) is not None:
+                    context.effects.set(path, context.option(name))
+            return
         removed = [path for path in cls.SUPERSEDED_BY_NEW_GENERATOR if context.effects.remove(path)]
         if removed:
             context.line.note = (
-                "removed " + ", ".join(f"house.{path}" for path in removed)
+                "removed the house's " + ", ".join(path for path in removed)
                 + ": they described the generator this measure replaces"
             )
-        context.target("the base file selected by heating.type_of_system")
 
     @classmethod
     def heat_distribution_system(cls, context: MeasureContext) -> None:
         """Replace the emitters, which is what the heat distribution controller is told.
 
         ``warm_air_heating`` (contract ``12da9bb``) has no HiSim emitter and no word in the house
-        block: the house is written with new emitters of the type it has, which is what the cost
+        model: a plan's is written as new emitters of the type the house has, which is what the cost
         engine buys for any emitter measure, and the list narrows the value's line to
-        ``not_implemented_yet`` with that sentence.
+        ``not_implemented_yet`` with that sentence; a building's is refused by the request checks.
+        The building's ``design_flow_temperature_in_celsius`` describes how its circuit is run and
+        is kept as the generator's flow temperature, v1's ``heating.flow_temperature_in_celsius``.
         """
         emitter = context.option("type_of_system")
         if emitter not in {member.value for member in HeatDistributionType}:
@@ -838,20 +917,23 @@ class MeasureRegistry:
         context.effects.set(HousePaths.EMITTER_TYPE, emitter)
         context.record("type_of_system", ReportStatus.USED)
         context.target("HeatDistributionController.config.heating_system")
+        flow = context.option("design_flow_temperature_in_celsius")
+        if context.stage_zero and flow is not None:
+            context.effects.set("heating.flow_temperature_in_celsius", flow)
 
     @classmethod
     def air_conditioners(cls, context: MeasureContext) -> None:
         """Install air conditioning; the measure is listed, and nothing is written.
 
-        Contract ``12da9bb`` replaced the unit's single ``power_in_watt`` by its type and its rating
-        points, which the house block's ``air_conditioning.power_in_watt`` cannot hold; HiSim has no
-        air-conditioner model either way, so the whole measure is ``not_implemented_yet``.
+        The rating points (contract ``12da9bb``) would size the unit by the cooling capacity nearest
+        35 °C (§3.3.6); no twin has an air-conditioner group yet, so the whole measure is
+        ``not_implemented_yet``, on the building and in a plan.
         """
         del context
 
     #: ``hot_water_system.type_of_system`` (contract ``12da9bb``) -> the ``hot_water.supply`` of the
-    #: request's house block that states the same thing, as the schema version 2 draft maps the
-    #: two (agent-tmp/schema-v2, calculation-request.v2.md §3.8): the two systems the space-heating
+    #: house model that states the same thing, v1's three-way supply (calculation-request.md
+    #: §3.3.6): the two systems the space-heating
     #: generator heats are ``together_with_heating_system``, the three heat pump water heaters a
     #: ``separate_heat_pump``, the electric storage water heater ``separate_direct_electric``. The
     #: other six -- gas and oil storage, electric, gas and LPG instantaneous, district heating -- have
@@ -873,9 +955,14 @@ class MeasureRegistry:
         ``outdoor_air_heat_pump_water_heater`` writes ``hot_water.supply: separate_heat_pump``.
         Every twin makes the hot water on its generator, so no value selects anything; the values
         the translator has no component for are narrowed to the list's entries afterwards, and a
-        type with no supply value is deferred to the list by itself.
+        type with no supply value is deferred to the list by itself. The building's store volume is
+        kept as the hot-water storage's (v1's ``hot_water.volume_heating_water_storage_in_liter``);
+        a plan's is listed.
         """
         system = context.option("type_of_system")
+        volume = context.option("storage_volume_in_liter")
+        if context.stage_zero and volume is not None:
+            context.effects.set("hot_water.volume_heating_water_storage_in_liter", volume)
         supply = cls.HOT_WATER_SUPPLY_BY_TYPE.get(system)
         if supply is None:
             context.defer(f"{context.measure.id}.type_of_system={system}", system, "type_of_system")
@@ -908,25 +995,94 @@ class MeasureRegistry:
         """Replace the large appliances; the precomputed profile has a fixed intensity."""
         context.effects.set("appliances.white_appliances", "new_efficient")
 
+    #: The fields of an ``arrays`` record the house model takes: the power is summed, the largest
+    #: record's orientation is the array's, and the building's oldest year dates the asset.
+    ARRAY_FIELDS: ClassVar[Tuple[str, ...]] = ("power_in_watt", "azimuth_in_degree", "tilt_in_degree")
+
+    #: The note on ``arrays`` when several records become one array (§3.3.6, until the twins carry
+    #: one ``PVSystem`` per array).
+    ARRAYS_SUMMED_NOTE: ClassVar[str] = (
+        "{count} arrays are simulated as one of their summed power, {power}, with the orientation of the "
+        "largest; one PVSystem per array is not implemented yet"
+    )
+
     @classmethod
     def photovoltaic_system(cls, context: MeasureContext) -> None:
-        """Install a photovoltaic array covering a share of the roof, replacing any existing one.
+        """Write the photovoltaic installation the occurrence describes, replacing any existing one.
 
-        Contract ``12da9bb`` moved the array's power, orientation, shading loss and year into the
-        records of its ``arrays`` option, which the request schema cannot carry yet (a list is no
-        option value there; ``SemanticChecks.ARRAY_REFUSAL``). So the measure states the roof share
-        only, which sizes the array, and the old array's azimuth and tilt are kept.
+        The records of ``arrays`` are the whole installation (§3.4): their summed power pins the
+        array and the largest record's azimuth and tilt orient it -- for one record, exactly that
+        array (v1's flat ``power_in_watt``, ``azimuth``, ``tilt``). Without records the roof share
+        sizes it, and a plan keeps the old array's orientation. A record's shading loss, remaining
+        performance and condition have no target; the building's oldest record year dates the asset.
+        Example: ``arrays: [{power_in_watt: 4000, azimuth_in_degree: 180, tilt_in_degree: 35}]`` writes
+        ``pv_system: {power_in_watt: 4000, azimuth: 180, tilt: 35}``.
         """
         existing = context.effects.read(HousePaths.PV_SYSTEM)
-        replacement: Dict[str, Any] = {
-            "size_in_percent_of_roof_area": context.option("size_in_percent_of_roof_area")
-        }
-        context.target("PVSystem.config.share_of_maximum_pv_potential")
-        context.record("size_in_percent_of_roof_area", ReportStatus.USED)
-        for key in ("azimuth", "tilt"):
-            if isinstance(existing, Mapping) and existing.get(key) is not None:
-                replacement[key] = existing[key]
+        records = [record for record in (context.option("arrays") or []) if isinstance(record, Mapping)]
+        share = context.option("size_in_percent_of_roof_area")
+        replacement: Dict[str, Any] = {}
+        if share is not None:
+            replacement["size_in_percent_of_roof_area"] = share
+            context.record("size_in_percent_of_roof_area", ReportStatus.USED)
+            context.target("PVSystem.config.share_of_maximum_pv_potential")
+        if records:
+            replacement.update(cls._arrays(context, records))
+        else:
+            for key in ("azimuth", "tilt"):
+                if isinstance(existing, Mapping) and existing.get(key) is not None:
+                    replacement[key] = existing[key]
         context.effects.replace_block(HousePaths.PV_SYSTEM, replacement)
+        if not context.line.targets:
+            context.target("PVSystem.config.power_in_watt")
+
+    @classmethod
+    def power_of(cls, record: Mapping[str, Any]) -> float:
+        """Return the ``power_in_watt`` one ``arrays`` record states, 0 when it states none.
+
+        The largest record orients the installation (:meth:`photovoltaic_system`); a record without a
+        power is never the largest of records that state one.
+        """
+        power = record.get("power_in_watt")
+        return float(cast(float, power)) if _is_number(power) else 0.0
+
+    @classmethod
+    def _arrays(cls, context: MeasureContext, records: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+        """Return the house model's array for the records of ``arrays``, recording the option's line.
+
+        Args:
+            context: The occurrence's context.
+            records: The records, each a mapping of the catalogue's record fields.
+
+        Returns:
+            ``power_in_watt`` (when every record states one), ``azimuth`` and ``tilt`` (where the
+            largest record states them) and, for the building, ``installation_year``.
+        """
+        block: Dict[str, Any] = {}
+        powers = [record.get("power_in_watt") for record in records]
+        if all(_is_number(power) for power in powers):
+            block["power_in_watt"] = float(sum(powers))  # type: ignore[arg-type]
+        largest = max(records, key=cls.power_of)
+        for record_field, key in (("azimuth_in_degree", "azimuth"), ("tilt_in_degree", "tilt")):
+            if largest.get(record_field) is not None:
+                block[key] = largest[record_field]
+        years = [record["installation_year"] for record in records if _is_number(record.get("installation_year"))]
+        if context.stage_zero and years:
+            block["installation_year"] = min(years)
+        if len(records) == 1:
+            context.record("arrays", ReportStatus.USED)
+        else:
+            power = f"{block['power_in_watt']:g} W" if "power_in_watt" in block else "unknown"
+            context.record("arrays", ReportStatus.APPROXIMATED, cls.ARRAYS_SUMMED_NOTE.format(count=len(records), power=power))
+        context.target("PVSystem.config.power_in_watt", "PVSystem.config.azimuth", "PVSystem.config.tilt")
+        unread = sorted(
+            {str(name) for record in records for name in record if name not in cls.ARRAY_FIELDS}
+            - ({"installation_year"} if context.stage_zero else set())
+        )
+        for name in unread:
+            values = [record[name] for record in records if name in record]
+            context.defer(f"{context.measure.id}.arrays.{name}", values[0], f"arrays.{name}")
+        return block
 
     #: The ``battery`` keys the measure writes: the request schema's own capacity field (HiSim's
     #: config field verbatim), a power the schema's house block does not offer yet, and the
@@ -976,6 +1132,8 @@ class MeasureRegistry:
                 "precomputed CHR01 profile the run itself uses; the formula and its numbers are in "
                 "the field's note"
             )
+        if context.stage_zero and _is_number(context.option("installation_year")):
+            block["installation_year"] = context.option("installation_year")
         if _is_number(power):
             block[cls.BATTERY_POWER_KEY] = float(power)
             context.record("power_in_watt", ReportStatus.USED)
@@ -992,15 +1150,27 @@ class MeasureRegistry:
             "Battery.config.custom_pv_inverter_power_generic_in_watt",
         )
 
+    #: The options of the building's own collector the house model keeps, with the house field each writes.
+    STAGE_ZERO_COLLECTOR: ClassVar[Dict[str, str]] = {"collector_area_in_m2": "area_m2", "installation_year": "installation_year"}
+
     @classmethod
     def solar_thermal_system(cls, context: MeasureContext) -> None:
-        """Install a solar thermal collector, keeping whatever the request said about it."""
+        """Install a solar thermal collector, keeping whatever the house said about it.
+
+        The building's collector keeps its area and its year (:attr:`STAGE_ZERO_COLLECTOR`); a
+        planned collector's area is listed, its size left to HiSim's law.
+        """
         existing = context.effects.read(HousePaths.SOLAR_THERMAL)
         block: Dict[str, Any] = dict(existing) if isinstance(existing, Mapping) else {}
-        block["supplies"] = context.option("supplies")
+        if context.option("supplies") is not None:
+            block["supplies"] = context.option("supplies")
+            # dhw_only is what every solar-thermal twin wires; dhw_and_space_heating is on the list.
+            context.record("supplies", ReportStatus.APPROXIMATED, SelectsNothing.SOLAR_THERMAL_DHW_ONLY)
+        if context.stage_zero:
+            for name, key in cls.STAGE_ZERO_COLLECTOR.items():
+                if context.option(name) is not None:
+                    block[key] = context.option(name)
         context.effects.replace_block(HousePaths.SOLAR_THERMAL, block)
-        # dhw_only is what every solar-thermal twin wires; dhw_and_space_heating is on the list.
-        context.record("supplies", ReportStatus.APPROXIMATED, SelectsNothing.SOLAR_THERMAL_DHW_ONLY)
         context.target("groups.solar_thermal.enabled")
 
     @classmethod
@@ -1019,11 +1189,13 @@ class MeasureRegistry:
         """Change the heating setpoint, which propagates to the heat distribution controller.
 
         The cooling setpoint the measure may state as well (contract ``12da9bb``) has no target and
-        is deferred to the list.
+        is deferred to the list. The building's occurrence may leave the heating setpoint out: the
+        ``Building``'s default then stands, reported ``defaulted``.
         """
         _measure_id, option = SemanticChecks.ROOM_TEMPERATURE_MEASURE
-        context.effects.set(HousePaths.SET_HEATING_TEMPERATURE, context.option(option))
-        context.record(option, ReportStatus.USED)
+        if context.option(option) is not None:
+            context.effects.set(HousePaths.SET_HEATING_TEMPERATURE, context.option(option))
+            context.record(option, ReportStatus.USED)
         context.target("Building.config.set_heating_temperature_in_celsius")
 
     @classmethod
@@ -1098,6 +1270,8 @@ class AppliedPackage:
         removed_paths: Every house path a measure removed.
         code: The TABULA code the house is simulated as, selected once from the request.
         archetype: That row's envelope, which every element without a U-value started from.
+        occurrences: The measures applied, in package order: the request's, or none for the house
+            as it stands.
     """
 
     house: Dict[str, Any]
@@ -1107,6 +1281,7 @@ class AppliedPackage:
     removed_paths: Tuple[str, ...]
     code: BuildingCode
     archetype: ArchetypeEnvelope
+    occurrences: Tuple[Measure, ...] = ()
 
     def element_note(self, element: ThermalElement) -> Optional[str]:
         """Return the U-value arithmetic note for one element, or ``None`` when it got no layer."""
@@ -1151,6 +1326,95 @@ class MeasureStatusRules:
         return status
 
 
+class InventoryHouse:
+    """Builds HiSim's house model from one home inventory (calculation-request.md §3.3, route E).
+
+    The blocks outside ``already_performed_measures`` map field by field: the TABULA typology, the
+    construction year, the floor area, the storeys and the retrofit status of ``general``, the
+    elements of ``envelope_details`` (an opening's area only), the residents, and the electric
+    vehicles' count and commute. Every stage-0 occurrence is then written by the measure function a
+    planned measure of that id runs (:class:`MeasureRegistry`), flagged :attr:`Measure.stage_zero`,
+    in the catalogue's order. ``none`` and null write nothing: the translator says what HiSim takes
+    for each (§4).
+
+    Example: the mockup's ``heating_system: {type_of_system: conventional_gas_heating,
+    installation_year: 2008}`` becomes ``heating: {type_of_system: conventional_gas_heating,
+    installation_year: 2008}``, exactly v1's ``house.heating``.
+    """
+
+    #: ``building_config.general`` field -> the house model's ``building`` field.
+    GENERAL_FIELDS: ClassVar[Dict[str, str]] = {
+        "tabula_building_type": "tabula_building_type",
+        "construction_year": "construction_year",
+        "conditioned_floor_area_in_m2": "absolute_conditioned_floor_area_in_m2",
+        "number_of_storeys": "number_of_storeys",
+        "retrofit_status": "retrofit_status",
+    }
+
+    #: The ``envelope_details`` fields each element's block carries into the house model.
+    ELEMENT_FIELDS: ClassVar[Tuple[str, ...]] = ("u_value_in_watt_per_m2_per_kelvin", "area_in_m2", "installation_year", "shape")
+
+    #: The commute of a ``travel_route_set``, in km: its value names the LoadProfileGenerator's set,
+    #: ``Travel Route Set for 05km Commuting Distance``.
+    COMMUTE: ClassVar["re.Pattern[str]"] = re.compile(r"(\d+)km")
+
+    @classmethod
+    def of(cls, inventory: Mapping[str, Any]) -> Dict[str, Any]:
+        """Return the house model of one validated inventory, as plain dictionaries.
+
+        Args:
+            inventory: The request's ``home_inventory``, which the request checks have accepted.
+
+        Returns:
+            The house model, which :class:`hisim.renovisor.request.House` types and ``apply`` copies.
+        """
+        house: Dict[str, Any] = {HousePaths.BUILDING: cls._building(inventory)}
+        residents = (inventory.get("occupancy_config") or {}).get("residents_count")
+        house[HousePaths.OCCUPANCY] = {"number_of_residents": residents}
+        vehicles = cls._vehicles(inventory)
+        if vehicles:
+            house[HousePaths.ELECTRIC_VEHICLES] = vehicles
+        effects = Effects(house, None)
+        MeasureRegistry.assert_complete()
+        for measure_id, occurrence in (inventory.get("already_performed_measures") or {}).items():
+            if not isinstance(occurrence, Mapping):
+                continue
+            measure = Measure.of_occurrence(str(measure_id), occurrence, stage_zero=True)
+            context = MeasureContext(measure=measure, effects=effects, line=MeasureLine(id=measure.id))
+            MeasureRegistry.function_for(measure.id)(context)
+        return effects.house
+
+    @classmethod
+    def _building(cls, inventory: Mapping[str, Any]) -> Dict[str, Any]:
+        """Return the ``building`` block: ``general``'s fields and each element's stated ones."""
+        config = inventory.get("building_config") or {}
+        general = config.get("general") or {}
+        building: Dict[str, Any] = {
+            target: general[source] for source, target in cls.GENERAL_FIELDS.items() if general.get(source) is not None
+        }
+        envelope = config.get("envelope_details") or {}
+        for element, block_name in InventoryPaths.ENVELOPE_BLOCKS.items():
+            block = envelope.get(block_name) or {}
+            building[element.value] = {name: block[name] for name in cls.ELEMENT_FIELDS if block.get(name) is not None}
+        return building
+
+    @classmethod
+    def _vehicles(cls, inventory: Mapping[str, Any]) -> Dict[str, Any]:
+        """Return the ``electric_vehicles`` block: the count and the commute, or nothing without a vehicle."""
+        listed = InventoryPaths.ELECTRIC_VEHICLES.split(".")[1:]
+        current: Any = inventory
+        for part in listed:
+            current = current.get(part) if isinstance(current, Mapping) else None
+        if not isinstance(current, list) or not current:
+            return {}
+        block: Dict[str, Any] = {"number": len(current)}
+        route = (inventory.get("occupancy_config") or {}).get("travel_route_set")
+        match = cls.COMMUTE.search(route) if isinstance(route, str) else None
+        if match is not None:
+            block["commuting_distance_in_km"] = int(match.group(1))
+        return block
+
+
 def apply(
     request: Request,
     measures: Sequence[Measure],
@@ -1161,10 +1425,10 @@ def apply(
 
     The house and its TABULA archetype both come from *request*, so they cannot come from two
     different requests: an insulation layer on an element without a stated U-value starts from
-    that archetype's U-value (§4.3's ``U_existing``).
+    that archetype's U-value (§7.6's ``U_existing``).
 
     Args:
-        request: The validated request. Its ``house`` is deep-copied and never mutated.
+        request: The validated request. Its house model is deep-copied and never mutated.
         measures: The package, in the order it is applied -- the request's own, or none for the
             house as it stands.
         whitelist: The parsed ``not_implemented_yet.yaml``, asked once at the end about every
@@ -1184,7 +1448,7 @@ def apply(
         code = building_code_of(request)
     archetype = archetype_of(request, code)
     MeasureRegistry.assert_complete()
-    working: Dict[str, Any] = copy.deepcopy(dict(request.document["house"]))
+    working: Dict[str, Any] = copy.deepcopy(dict(request.house_document))
     effects = Effects(working, archetype)
     contexts: List[MeasureContext] = []
     for measure in measures:
@@ -1207,6 +1471,7 @@ def apply(
         removed_paths=effects.removed_paths(),
         code=code,
         archetype=archetype,
+        occurrences=tuple(measures),
         _notes=notes,
     )
 
@@ -1216,9 +1481,8 @@ def building_code_of(request: Request) -> BuildingCode:
     building = request.house.building
     return BuildingCodeSelector.select(
         country=request.country.value,
-        building_type=building.building_type,
+        tabula_building_type=building.tabula_building_type,
         construction_year=building.construction_year,
-        requested_code=building.tabula_building_code,
         retrofit_status=building.retrofit_status,
     )
 

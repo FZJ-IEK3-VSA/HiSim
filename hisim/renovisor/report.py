@@ -1,19 +1,22 @@
 """``mapping_report.json``: what the translator did with every leaf of the request.
 
 A calculation is only as trustworthy as its account of itself, so the report accounts for the
-whole request: every leaf of ``location`` and ``house`` appears exactly once under ``fields``,
-every measure appears exactly once under ``measures`` with every option it carried, every
-default the translator applied is a line with the value it used, and every
-``not_implemented_yet`` line carries the note of its ``not_implemented_yet.yaml`` entry
-verbatim.
+whole request: every leaf of ``schema_version``, ``contract``, ``home_inventory`` and ``applicant``
+appears exactly once under ``fields``, in the request's spelling; every measure of the package
+appears exactly once under ``measures`` with every option it carried; every default the translator
+applied is a line with the value it used; every input the contract does not carry is a
+``defaulted`` line with ``missing_from_contract: true``; and every ``not_implemented_yet`` line
+carries the note of its ``not_implemented_yet.yaml`` entry verbatim.
 
-Its shape is §6 of the calculation-request specification::
+Its shape is §8 of the calculation-request specification (schema version 2)::
 
     {
-      "translator": {"version", "commit", "request_schema_version", "hisim_commit"},
+      "translator": {"version", "commit", "request_schema_version",
+                     "contract": {"commit", "home_inventory_version", "measures_version", "materials_version"},
+                     "hisim_commit", "legacy_factors"},
       "base_file": "household_gas_building_sizer.grouped.energy_system.yaml",
       "energy_system_file": "renovisor_<hash>.energy_system.yaml",
-      "fields": [{"path", "status", "target?", "value?", "note?"}],
+      "fields": [{"path", "status", "target?", "value?", "note?", "missing_from_contract?"}],
       "measures": [{"id", "status", "options": [{"name", "status", "note?"}], "targets"}],
       "subjects": {"<cost subject>": "<measure id or null>"},
       "unpriced_subjects": ["<cost subject>"],
@@ -23,7 +26,7 @@ Its shape is §6 of the calculation-request specification::
     }
 
 :meth:`MappingReport.assert_complete` is the invariant as a check rather than as a promise: it
-walks the request and raises when a leaf has no line or has two. That is what makes "nothing is
+walks the request and raises when a leaf has no line. That is what makes "nothing is
 approximated or defaulted silently" (rule 6) a property of the build rather than of anyone's
 discipline.
 """
@@ -33,6 +36,8 @@ from typing import Any, ClassVar, Dict, Iterator, List, Mapping, Optional, Seque
 
 from hisim.hisim_commit import HiSimCommit
 from hisim.renovisor import TRANSLATOR_VERSION
+from hisim.renovisor.contract import ContractFiles
+from hisim.renovisor.inventory import InventoryPaths, MissingFromContract
 from hisim.renovisor.vocabulary import ReportStatus
 
 
@@ -51,13 +56,16 @@ class FieldLine:
 
     Args:
         path: The leaf's dotted path in the request, e.g.
-            ``house.building.facade.u_value_in_watt_per_m2_per_kelvin``.
+            ``home_inventory.building_config.envelope_details.facade.u_value_in_watt_per_m2_per_kelvin``;
+            a derived line or an input missing from the contract keeps v1's spelling, the only name it has.
         status: What the translator did with it.
         target: The HiSim component and field it landed on, when it landed on one.
         value: The value used, which a ``defaulted`` line always carries and a ``used`` line
             carries when the value the request sent is not the value that was written.
         note: The sentence a person reads; for a ``not_implemented_yet`` line it is the
             whitelist entry's note, verbatim and nothing else.
+        missing_from_contract: Whether the line is an input the contract does not carry (§5), whose
+            default is always the value simulated.
     """
 
     path: str
@@ -65,16 +73,19 @@ class FieldLine:
     target: Optional[str] = None
     value: Any = None
     note: Optional[str] = None
+    missing_from_contract: bool = False
 
     def to_json(self) -> Dict[str, Any]:
         """Return the line as the report writes it, omitting the keys it does not carry."""
         row: Dict[str, Any] = {"path": self.path, "status": self.status.value}
         if self.target is not None:
             row["target"] = self.target
-        if self.value is not None:
+        if self.value is not None or self.missing_from_contract:
             row["value"] = self.value
         if self.note is not None:
             row["note"] = self.note
+        if self.missing_from_contract:
+            row[MissingFromContract.FLAG] = True
         return row
 
 
@@ -131,7 +142,7 @@ class MappingReport:
     LEGACY_REVIEWED: ClassVar[str] = "reviewed"
     LEGACY_PLACEHOLDER: ClassVar[str] = "placeholder"
 
-    def __init__(self, request_schema_version: int = 1, country: str = "DE") -> None:
+    def __init__(self, request_schema_version: int = 2, country: str = "DE") -> None:
         """Create an empty report for one request."""
         self._schema_version = request_schema_version
         self._country = country
@@ -179,6 +190,18 @@ class MappingReport:
     def not_implemented_yet(self, path: str, note: str, value: Any = None) -> None:
         """Record a leaf that was accepted and acted on by nothing, with its whitelist note."""
         self.field(path, ReportStatus.NOT_IMPLEMENTED_YET, value=value, note=note)
+
+    def missing(self, path: str, value: Any, note: str) -> None:
+        """Record an input the contract does not carry: ``defaulted``, flagged ``missing_from_contract`` (§8).
+
+        Args:
+            path: The input's v1 path, e.g. ``house.heating.seasonal_efficiency_in_percent``.
+            value: The default simulated.
+            note: The sentence naming the contract file and version the input is missing from.
+        """
+        self._fields[path] = FieldLine(
+            path=path, status=ReportStatus.DEFAULTED, value=value, note=note, missing_from_contract=True
+        )
 
     def has(self, path: str) -> bool:
         """Return whether a line has already been recorded for one path."""
@@ -282,6 +305,7 @@ class MappingReport:
                 "version": TRANSLATOR_VERSION,
                 "commit": HiSimCommit.of(),
                 "request_schema_version": self._schema_version,
+                "contract": self.contract_block(),
                 "hisim_commit": HiSimCommit.of(),
                 "legacy_factors": self.legacy_factors(),
             },
@@ -295,6 +319,11 @@ class MappingReport:
             self.SUBJECT_NOTES_FIELD: self.subject_notes(),
             self.REPLACES_SUBJECTS_FIELD: self.replaces_subjects(),
         }
+
+    @classmethod
+    def contract_block(cls) -> Dict[str, str]:
+        """Return the contract this release implements: the commit, for identification, and the triple a request states."""
+        return {"commit": ContractFiles.contract_commit(), **ContractFiles.contract_versions()}
 
     def legacy_factors(self) -> str:
         """Return whether this country's legacy factor tables are data or sentinel placeholders.
@@ -324,21 +353,24 @@ class MappingReport:
                 carry is allowed and expected -- that is what a ``defaulted`` line is -- so only
                 the missing direction is a fault.
         """
-        missing = [path for path in self.request_leaves(document) if not self._covers(path)]
+        missing = [path for path in self.request_leaves(document) if not self.covers(path)]
         if missing:
             raise ReportError(
                 "the mapping report does not account for " + ", ".join(sorted(missing))
             )
 
     #: The top-level request keys whose leaves the report accounts for one line each.
-    LEAF_BLOCKS: ClassVar[Tuple[str, ...]] = ("schema_version", "location", "house", "applicant")
+    LEAF_BLOCKS: ClassVar[Tuple[str, ...]] = (
+        InventoryPaths.SCHEMA_VERSION, InventoryPaths.CONTRACT, InventoryPaths.ROOT, InventoryPaths.APPLICANT,
+    )
 
     @classmethod
     def request_leaves(cls, document: Mapping[str, Any]) -> Tuple[str, ...]:
-        """Return the dotted path of every leaf of ``schema_version``, ``location``, ``house`` and ``applicant``.
+        """Return the dotted path of every leaf of ``schema_version``, ``contract``, ``home_inventory`` and ``applicant``.
 
-        The measures are not leaves here: they are accounted for one entry each under
-        ``measures``, which is a different invariant and a different test.
+        The package is not leaves here: its measures are accounted for one entry each under
+        ``measures``, which is a different invariant and a different test; a measure's ``cost`` block
+        has its own line (``package.measures[i].cost``).
         """
         leaves: List[str] = []
         for key in cls.LEAF_BLOCKS:
@@ -358,7 +390,7 @@ class MappingReport:
         else:
             yield prefix
 
-    def _covers(self, leaf: str) -> bool:
+    def covers(self, leaf: str) -> bool:
         """Return whether a leaf has a line of its own or lies under a line for its block."""
         if leaf in self._fields:
             return True

@@ -2105,9 +2105,22 @@ def _hot_water(state: _TranslationState) -> None:
     supply selects anything: ``together_with_heating_system`` is what the twin simulates and
     ``separate_heat_pump`` on a heat-pump house is modelled as that same machine, both
     ``approximated`` (hisim-7hq9). The other combinations have no component and are on the list.
+    A supply the request stated and a ``hot_water_system`` measure removed -- the plan installs a
+    type the house block has no supply value for -- is ``approximated``: the generator that heats
+    the rooms makes the hot water of the new system.
     """
     hot_water = state.house.hot_water
     component = BaseFiles.generator_component(state.base_file_name)
+    supply_path = f"house.{HousePaths.HOT_WATER_SUPPLY}"
+    if hot_water is not None and hot_water.supply is None and state.present(supply_path):
+        state.report.approximated(
+            supply_path,
+            "the hot_water_system measure replaced the system this value described by one the house block has no "
+            "supply value for; the generator that heats the rooms makes the hot water",
+            target=Targets.describe(component, Targets.DOMESTIC_HOT_WATER),
+        )
+        _hot_water_storage(state, hot_water)
+        return
     if hot_water is None or hot_water.supply is None:
         state.report.defaulted(
             "house.hot_water",

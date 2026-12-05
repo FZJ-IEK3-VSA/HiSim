@@ -470,11 +470,10 @@ class TestReplacementsAndRemovals:
     """The measures whose effect is "this is now a different device", and the one that removes."""
 
     def test_a_new_generator_removes_what_described_the_old_one(self) -> None:
-        """Flow temperature, installation year and rated SCOPs all go with it."""
+        """Installation year and rated SCOPs go with it."""
         house = anchor_house()
         house["heating"].update(
             {
-                "flow_temperature_in_celsius": 70,
                 "heatpump_scop_en14825_w35": 4.6,
                 "heatpump_scop_en14825_w55": 3.4,
             }
@@ -488,6 +487,63 @@ class TestReplacementsAndRemovals:
 
         assert applied.house["heating"] == {"type_of_system": "air_source_heat_pump"}
         assert "removed" in (applied.measures[0].note or "")
+
+    def test_a_new_generator_keeps_the_emitters_design_flow_temperature(self) -> None:
+        """The design flow temperature describes the emitters, which a new generator keeps (emitter spec D2)."""
+        house = anchor_house()
+        house["heat_distribution"]["design_flow_temperature_in_celsius"] = 55
+
+        applied = apply(
+            request_of(house),
+            measures_of({"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}}),
+            whitelist(),
+        )
+
+        assert applied.house["heat_distribution"]["design_flow_temperature_in_celsius"] == 55
+
+    def test_new_emitters_without_a_design_flow_temperature_remove_the_old_ones(self) -> None:
+        """The building's value described the emitters the measure replaces; the new ones keep their type's design supply."""
+        house = anchor_house()
+        house["heat_distribution"]["design_flow_temperature_in_celsius"] = 55
+
+        applied = apply(
+            request_of(house),
+            measures_of({"id": "heat_distribution_system", "options": {"type_of_system": "surface_heating"}}),
+            whitelist(),
+        )
+
+        assert applied.house["heat_distribution"] == {"type_of_system": "surface_heating"}
+        assert "heat_distribution.design_flow_temperature_in_celsius" in applied.removed_paths
+
+    def test_new_emitters_with_a_design_flow_temperature_write_it(self) -> None:
+        """A plan's value describes the new emitters; its line is used and names the field it rates."""
+        applied = apply(
+            anchor(),
+            measures_of(
+                {"id": "heat_distribution_system", "options": {"type_of_system": "surface_heating", "design_flow_temperature_in_celsius": 40}}
+            ),
+            whitelist(),
+        )
+        options = {option.name: option for option in applied.measures[0].options}
+
+        assert applied.house["heat_distribution"]["design_flow_temperature_in_celsius"] == 40
+        assert options["design_flow_temperature_in_celsius"].status is ReportStatus.USED
+        assert "outside" not in (options["design_flow_temperature_in_celsius"].note or "")
+        assert "HeatDistributionController.config.emitter_design_load_in_watt" in applied.measures[0].targets
+
+    def test_a_design_flow_temperature_outside_its_types_range_is_used_and_named(self) -> None:
+        """Surface heating at 55 °C lies above the 30-45 °C usual for it: used as stated, the mismatch in the note."""
+        applied = apply(
+            anchor(),
+            measures_of(
+                {"id": "heat_distribution_system", "options": {"type_of_system": "surface_heating", "design_flow_temperature_in_celsius": 55}}
+            ),
+            whitelist(),
+        )
+        option = next(option for option in applied.measures[0].options if option.name == "design_flow_temperature_in_celsius")
+
+        assert option.status is ReportStatus.USED
+        assert "55 °C lies outside the 30-45 °C usual for surface_heating emitters" in (option.note or "")
 
     def test_a_new_array_replaces_the_old_one_and_keeps_its_orientation(self) -> None:
         """The measure describes the new total, not an addition to what was there."""
@@ -818,11 +874,12 @@ class TestTheInventoryBuildsTheHouse:
 
         assert applied.house["building"]["window"]["u_value_in_watt_per_m2_per_kelvin"] == OpeningUValues.window(2, False)
 
-    def test_the_buildings_design_flow_temperature_is_the_generators_flow_temperature(self) -> None:
-        """v1's ``heating.flow_temperature_in_celsius``, now stated on the emitters the building has."""
+    def test_the_buildings_design_flow_temperature_describes_its_emitters(self) -> None:
+        """Stated on the emitters the building has, it is kept beside their type, not on the generator."""
         house = stage_zero_house(heat_distribution_system={"type_of_system": "conventional_radiator", "design_flow_temperature_in_celsius": 70})
 
-        assert house["heating"]["flow_temperature_in_celsius"] == 70
+        assert house["heat_distribution"] == {"type_of_system": "conventional_radiator", "design_flow_temperature_in_celsius": 70}
+        assert "flow_temperature_in_celsius" not in house["heating"]
 
     def test_one_array_record_is_the_array(self) -> None:
         """Its power, azimuth and tilt are v1's flat ``power_in_watt``, ``azimuth`` and ``tilt``."""

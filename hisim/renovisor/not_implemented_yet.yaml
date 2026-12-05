@@ -206,14 +206,6 @@
 
 # --- Heating --------------------------------------------------------------------------------
 
-# A heat pump is rated at the supply its emitters need on the design day, at least the twins' 52 °C
-# until hisim-heat-pump-model-rework-fpqz.5 (owner decision 2026-12-01), which follows from their
-# type and their rating (emitter spec roadmap/emitters_and_room_temperature_spec.md §4.3, §4.6,
-# translate.py `_flow_temperature`); a stated flow temperature describes how the old circuit was run.
-- path: home_inventory.already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius
-  note: "Not used: a heat pump is rated at the supply its emitters need on the design day (at least 52 °C), which follows from their type and size, and boilers have no flow-temperature field."
-  tracked: hisim-component-physics-4g9.4
-
 # The building's cylinder and emitters are dated by its heat generator's year (economics.py
 # DeviceAssets / Equipment dated_by heating), so their own years are not read.
 - path: home_inventory.already_performed_measures.hot_water_system.installation_year
@@ -338,10 +330,12 @@
   note: No warm-air heating in HiSim; modelled as new emitters of the type the house has.
   tracked: hisim-route-e-physics-options-2f38
 
+# The design flow temperature rates the emitters (translate.py `_emitter_rating`, emitters.py
+# StatedDesignFlow); beside direct electric heating there are none.
 - measure: heat_distribution_system.design_flow_temperature_in_celsius
-  note: Not read yet; the emitters are sized to the building's heating load at the supply temperature
-    their type stands for.
-  tracked: hisim-route-e-physics-options-2f38
+  when: heating.type_of_system == electric_heating
+  note: Not used because direct electric heating has no water circuit, so there are no emitters for it to rate.
+  tracked: hisim-mgsn
 
 - measure: heat_distribution_system.duct_insulation
   note: No warm-air ducts in HiSim.

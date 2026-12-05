@@ -665,11 +665,14 @@ class TestTheDocument:
         oil = [{"path": "home_inventory.already_performed_measures.heating_system.type_of_system", "in": ["conventional_oil_heating"]}]
         electric = [{"path": "home_inventory.already_performed_measures.heating_system.type_of_system", "in": ["electric_heating"]}]
 
-        # The design flow temperature is listed for every generator: a heat pump is rated at its emitters'
-        # design-day supply, so its pair reports what the field probe reports, and gives no condition.
+        # The design flow temperature rates the emitters, whatever generator heats them; direct electric
+        # heating has none, so the value is not used there.
         flow = fields["home_inventory.already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius"]
-        assert (flow["status"], "conditions" in flow) == ("not_implemented_yet", False)
-        assert "design day" in flow["note"]
+        assert flow["status"] == "used"
+        assert flow["conditions"] == [{
+            "when": electric, "status": "not_implemented_yet",
+            "note": "Not used because direct electric heating has no water circuit, so there are no emitters for it to rate.",
+        }]
         solar = measures["solar_thermal_system"]
         assert [(item["when"], item["status"]) for item in solar["conditions"]] == [(oil, "not_implemented_yet")]
         supplies = next(option for option in solar["options"] if option["name"] == "supplies")
@@ -724,8 +727,9 @@ class TestTheDocument:
         # v1's seasonal-efficiency conditions went with the field (missing from the contract); and the
         # unsupported condition of a rated SCOP beside a boiler (measure-capabilities 0.6.0); the
         # generator ratings a generator of another kind does not take (a heat pump's power_in_watt, a
-        # boiler's W35 and W55 outputs, a buffer beside district heating) and a heat pump's backup heater.
-        assert len(found) == 12
+        # boiler's W35 and W55 outputs, a buffer beside district heating) and a heat pump's backup heater;
+        # and the design flow temperature beside electric heating, which has no emitters for it to rate.
+        assert len(found) == 13
 
     @pytest.mark.base
     def test_a_term_is_matched_as_the_request_states_it(self) -> None:

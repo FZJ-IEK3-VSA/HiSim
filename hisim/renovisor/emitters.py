@@ -9,6 +9,10 @@ The decisions are D2, D3, D5 and D6 of ``roadmap/emitters_and_room_temperature_s
   renovation then leaves them oversized, and the heating curve derived from them runs cooler.
 * A package with the measure gets new emitters: the field stays ``AUTO`` and its rule sizes them at
   ``EmitterDesign.EMITTER_SIZING_MARGIN`` (1.1) times the package's own heating load (D3 amended).
+* A design flow temperature the request states for the emitters (``heat_distribution_system.
+  design_flow_temperature_in_celsius``, on the building for the emitters it has, in a plan for the new ones) takes
+  the place of their type's design supply: the translator writes the rating at the type's design point that gives
+  the heating curve the stated supply instead (:class:`StatedDesignFlow`).
 * The heat pump is rated at the supply its emitters need on the design day, ``T_dd`` (§4.3 of the spec), but not
   below the twins' 52 °C until hisim-heat-pump-model-rework-fpqz.5 (owner decision 2026-12-01): the translator
   writes max(T_dd, 52 °C) as its ``flow_temperature_in_celsius`` (§4.6).
@@ -103,29 +107,133 @@ class EmitterRating:
         "EMITTER_SIZING_MARGIN, emitter spec D3 amended 2026-11-07)"
     )
 
+    #: The report's note for kept emitters with a stated design flow temperature; ``{load}``, ``{flow}``,
+    #: ``{rating}``, ``{supply}`` and ``{ret}`` are the base case's heating load, the stated supply, the rating
+    #: written and the type's design point.
+    KEPT_STATED_NOTE: ClassVar[str] = (
+        "the package keeps the emitters of the house before any measure, rated at its heating load, {load:.0f} W, "
+        "at their stated {flow:g} °C design supply (emitter spec D2), which is {rating:.0f} W at the {supply:g}/{ret:g} "
+        "°C design point of their type"
+    )
+
+    #: The report's note for new emitters with a stated design flow temperature; ``{margin}``, ``{sized}``,
+    #: ``{load}``, ``{flow}``, ``{rating}``, ``{supply}`` and ``{ret}`` are the margin, the margin times the
+    #: package's load, that load, the stated supply, the rating written and the type's design point.
+    NEW_STATED_NOTE: ClassVar[str] = (
+        "the heat_distribution_system measure installs new emitters, sized at {margin:g} x the package's heating "
+        "load, {sized:.0f} W for {load:.0f} W, at their stated {flow:g} °C design supply (emitter spec D3 amended "
+        "2026-11-07), which is {rating:.0f} W at the {supply:g}/{ret:g} °C design point of their type"
+    )
+
     @staticmethod
     def in_watt(
         *,
         package_heating_load_in_watt: float,
         base_case_heating_load_in_watt: float,
         emitters_replaced: bool,
+        design_flow: Optional["StatedDesignFlow"] = None,
     ) -> float:
-        """Return the emitters' rating at their design point, in W.
+        """Return the emitters' rating at the design point of their type, in W.
 
         For example, the mockup's house of 9.6 kW insulated down to 6.0 kW keeps radiators of 9.6 kW without the
-        emitter measure, and gets new emitters of 6.6 kW with it.
+        emitter measure, and gets new emitters of 6.6 kW with it. Emitters with a stated design flow temperature are
+        rated so at that supply, and :meth:`StatedDesignFlow.rating_at_type_design_point_in_watt` restates the
+        rating at their type's design point, which is the one the components read.
 
         Args:
             package_heating_load_in_watt: The heating load of the house after the package, in W.
             base_case_heating_load_in_watt: The heating load of the house before any measure, in W.
             emitters_replaced: Whether the package carries the emitter measure.
+            design_flow: The design flow temperature the request states for these emitters, or ``None``.
 
         Returns:
-            The rating: the base case's load for kept emitters, the margin times the package's load for new ones.
+            The rating: the base case's load for kept emitters, the margin times the package's load for new ones,
+            each restated at the type's design point when the emitters have a stated design flow temperature.
         """
         if emitters_replaced:
-            return EmitterDesign.EMITTER_SIZING_MARGIN * package_heating_load_in_watt
-        return base_case_heating_load_in_watt
+            rating = EmitterDesign.EMITTER_SIZING_MARGIN * package_heating_load_in_watt
+        else:
+            rating = base_case_heating_load_in_watt
+        if design_flow is None:
+            return rating
+        return design_flow.rating_at_type_design_point_in_watt(rating)
+
+
+@dataclass(frozen=True)
+class StatedDesignFlow:
+    """A design flow temperature the request states for the emitters, as HiSim's emitter rating takes it.
+
+    The stated temperature is the supply the emitters were designed for on the design day
+    (``heat_distribution_system.design_flow_temperature_in_celsius``). It takes the place of the type's design
+    supply, T_sup,d, wherever the emitter rule of D2 and D3 and the heating curve of D5 read it (emitter spec §4.1,
+    §4.3): kept emitters are rated at the base case's load at that supply, new ones at 1.1 times the package's load,
+    and the curve runs up to it, ``T_room + (L / Q_n * 1.1) ** (1 / n) * (T_s - T_room)``.
+
+    The components rate every emitter at its type's design point (``EmitterDesign.for_type``) and have no field for
+    another, so the translator restates the rating there (:meth:`rating_at_type_design_point_in_watt`): the rating
+    for which the curve, drawn from the type's design point, sets the same supply on every day. The type's
+    exponent stays the emitter's. The request states no return temperature and the components read none; the
+    circuit's design flow is the rating over the type's design spread, and the return on any day follows from the
+    EN 442 law at that flow (§4.2).
+
+    Args:
+        design_flow_temperature_in_celsius: The stated design flow temperature, T_s, in °C.
+        room_set_temperature_in_celsius: The room temperature the heating curve heats to, in °C.
+        emitter_type: The emitter type written into the file.
+    """
+
+    design_flow_temperature_in_celsius: float
+    room_set_temperature_in_celsius: float
+    emitter_type: HeatDistributionSystemType
+
+    def rating_at_type_design_point_in_watt(self, rating_at_design_flow_temperature_in_watt: float) -> float:
+        """Return the rating at the type's design point of emitters rated so at the stated design flow temperature, in W.
+
+        The heating curve scales its load fraction by L / Q_n and draws the supply over the excess of the design
+        supply above the room (§4.3), so a rating Q at the stated supply T_s and a rating
+        ``Q * ((T_sup,d - T_room) / (T_s - T_room)) ** n`` at the type's design supply T_sup,d give the same curve.
+        For example, radiators rated at 9,600 W at a stated 55 °C in a 21 °C house are rated at
+        ``9600 * (49 / 34) ** 1.3 = 15,438 W`` at 70/55 °C; a stated 70 °C leaves the rating as it is.
+
+        Args:
+            rating_at_design_flow_temperature_in_watt: The emitters' rating at the stated design flow temperature,
+                in W.
+
+        Returns:
+            The rating at the type's design point, in W.
+
+        Raises:
+            ValueError: If the stated temperature or the type's design supply is not above the room temperature;
+                the request's bounds keep every stated temperature above every heating setpoint they accept.
+        """
+        design = EmitterDesign.for_type(self.emitter_type)
+        stated_excess_in_kelvin = self.design_flow_temperature_in_celsius - self.room_set_temperature_in_celsius
+        type_excess_in_kelvin = design.maximal_supply_temperature_in_celsius - self.room_set_temperature_in_celsius
+        if stated_excess_in_kelvin <= 0.0 or type_excess_in_kelvin <= 0.0:
+            raise ValueError(
+                f"the design flow temperature {self.design_flow_temperature_in_celsius:g} °C and the "
+                f"{self.emitter_type.name} design supply {design.maximal_supply_temperature_in_celsius:g} °C must both "
+                f"lie above the room temperature {self.room_set_temperature_in_celsius:g} °C"
+            )
+        return float(rating_at_design_flow_temperature_in_watt * (type_excess_in_kelvin / stated_excess_in_kelvin) ** design.exponent)
+
+    def note(self, template: str, **numbers: float) -> str:
+        """Return a rating note of :class:`EmitterRating` with the stated supply and the type's design point filled in.
+
+        Args:
+            template: :attr:`EmitterRating.KEPT_STATED_NOTE` or :attr:`EmitterRating.NEW_STATED_NOTE`.
+            **numbers: The template's other fields.
+
+        Returns:
+            The sentence.
+        """
+        design = EmitterDesign.for_type(self.emitter_type)
+        return template.format(
+            flow=self.design_flow_temperature_in_celsius,
+            supply=design.maximal_supply_temperature_in_celsius,
+            ret=design.maximal_return_temperature_in_celsius,
+            **numbers,
+        )
 
 
 @dataclass(frozen=True)

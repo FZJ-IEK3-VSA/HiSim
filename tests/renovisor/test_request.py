@@ -738,6 +738,10 @@ class TestTheBounds:
             ("home_inventory.occupancy_config.residents_count", 13, True),
             ("home_inventory.already_performed_measures.heating_system.installation_year", 1899, True),
             ("home_inventory.already_performed_measures.heating_system.installation_year", 2101, True),
+            ("home_inventory.already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius", 29, True),
+            ("home_inventory.already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius", 30, False),
+            ("home_inventory.already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius", 90, False),
+            ("home_inventory.already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius", 91, True),
         ],
     )
     def test_an_inventory_number_past_its_bound_is_refused_with_the_bound(self, path: str, value: Any, refused: bool) -> None:
@@ -791,6 +795,17 @@ class TestTheBounds:
             ("package.measures[2].options.size_in_percent_of_roof_area", ProblemCode.RANGE_EXCEEDED.value),
             ("package.measures[3].options.declared_thermal_conductivity_in_w_per_m_k", ProblemCode.RANGE_EXCEEDED.value),
         ]
+
+    @pytest.mark.parametrize("flow_in_celsius, refused", [(29.5, True), (30, False), (90, False), (90.5, True)])
+    def test_a_planned_design_flow_temperature_takes_the_same_bound(self, flow_in_celsius: float, refused: bool) -> None:
+        """From surface heating's lowest design supply, above every heating setpoint, to old 90/70 °C radiators."""
+        document = mockup()
+        document["package"]["measures"] = [
+            {"id": "heat_distribution_system", "options": {"type_of_system": "surface_heating", "design_flow_temperature_in_celsius": flow_in_celsius}},
+        ]
+
+        expected = [("package.measures[0].options.design_flow_temperature_in_celsius", ProblemCode.RANGE_EXCEEDED.value)]
+        assert codes_of(document) == (expected if refused else [])
 
     def test_a_record_field_past_its_bound_is_refused_at_the_record(self) -> None:
         """An array's azimuth is bounded per record, on the building and in the plan."""

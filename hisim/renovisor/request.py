@@ -1301,14 +1301,12 @@ class Occupancy:
 class Heating:
     """The heat generator and what is known about it.
 
-    ``flow_temperature_in_celsius`` and the ratings describe the generator the dwelling has; a
-    ``heating_system`` measure removes them, because they described the machine it replaced, and
-    writes the ratings it states for the new one.
+    The ratings describe the generator the dwelling has; a ``heating_system`` measure removes
+    them, because they described the machine it replaced, and writes the ratings it states for the
+    new one.
 
     Args:
         type_of_system: The generator, which selects the base file.
-        flow_temperature_in_celsius: The heating circuit's design flow temperature, the inventory's
-            ``heat_distribution_system.design_flow_temperature_in_celsius``.
         heatpump_scop_en14825_w35: The heat pump's rated SCOP for the low-temperature application.
         heatpump_scop_en14825_w55: The same for the medium-temperature application.
         power_in_watt: The rated thermal output of a generator that is no heat pump, in W.
@@ -1320,7 +1318,6 @@ class Heating:
     """
 
     type_of_system: HeatGenerator
-    flow_temperature_in_celsius: Optional[float] = None
     heatpump_scop_en14825_w35: Optional[float] = None
     heatpump_scop_en14825_w55: Optional[float] = None
     power_in_watt: Optional[float] = None
@@ -1334,7 +1331,6 @@ class Heating:
         """Build the heating block from the house model."""
         return cls(
             type_of_system=HeatGenerator(raw["type_of_system"]),
-            flow_temperature_in_celsius=_optional_float(raw.get("flow_temperature_in_celsius")),
             heatpump_scop_en14825_w35=_optional_float(raw.get("heatpump_scop_en14825_w35")),
             heatpump_scop_en14825_w55=_optional_float(raw.get("heatpump_scop_en14825_w55")),
             power_in_watt=_optional_float(raw.get("power_in_watt")),
@@ -1508,6 +1504,9 @@ class House:
         heat_distribution: How the heat reaches the rooms; ``None`` for a house without a water
             circuit (``heat_distribution_system: none`` beside electric heating) or one whose
             inventory says nothing (null), which the translator defaults.
+        emitter_design_flow_temperature_in_celsius: The supply the emitters were designed for on the
+            design day, in °C: the building's ``heat_distribution_system.design_flow_temperature_in_celsius``
+            for the emitters it has, or a plan's for the new ones; ``None`` when nobody states it.
         hot_water: How hot water is made; ``None`` means the translator's own default applies.
         ventilation, temperature_control, appliances: The three optional blocks that carry one or
             two fields each; the inventory states the ventilation type, a measure writes the rest.
@@ -1518,6 +1517,7 @@ class House:
     occupancy: Occupancy
     heating: Heating
     heat_distribution: Optional[HeatDistributionType] = None
+    emitter_design_flow_temperature_in_celsius: Optional[float] = None
     hot_water: Optional[HotWater] = None
     ventilation_type: Optional[VentilationType] = None
     air_tightness: Optional[AirTightness] = None
@@ -1544,11 +1544,13 @@ class House:
         ventilation = raw.get("ventilation") or {}
         control = raw.get("temperature_control") or {}
         appliances = raw.get("appliances") or {}
+        emitters = raw.get("heat_distribution") or {}
         return cls(
             building=Building.from_dict(raw["building"]),
             occupancy=Occupancy.from_dict(raw["occupancy"]),
             heating=Heating.from_dict(raw["heating"]),
-            heat_distribution=_member(HeatDistributionType, (raw.get("heat_distribution") or {}).get("type_of_system")),
+            heat_distribution=_member(HeatDistributionType, emitters.get("type_of_system")),
+            emitter_design_flow_temperature_in_celsius=_optional_float(emitters.get("design_flow_temperature_in_celsius")),
             hot_water=cls._block(HotWater, raw.get("hot_water")),
             ventilation_type=_member(VentilationType, ventilation.get("type_of_system")),
             air_tightness=_member(AirTightness, ventilation.get("air_tightness")),
@@ -1923,7 +1925,13 @@ class Bounds:
         "windows.u_value_in_watt_per_m2_per_kelvin": U_VALUE,
         "external_doors.u_value_in_watt_per_m2_per_kelvin": U_VALUE,
         "temperature_setpoints.heating_setpoint_in_celsius": Bound(12, 28),
-        "heat_distribution_system.design_flow_temperature_in_celsius": Bound(20, 90),
+        # From the lowest design supply of surface heating, which lies above the highest heating
+        # setpoint (28 °C), so the supply always exceeds the room the emitter rating divides by; to the
+        # 90/70 °C design of radiator systems built before the 1980s (DIN 4701), the hottest a
+        # hot-water heating circuit was designed for.
+        "heat_distribution_system.design_flow_temperature_in_celsius": Bound(
+            30, 90, origin="HiSim: surface heating's lowest design supply, above every heating setpoint, to old 90/70 °C radiators"
+        ),
         "heating_system.scop_en14825_w35": Bound(1, 10, low_exclusive=True),
         "heating_system.scop_en14825_w55": Bound(1, 10, low_exclusive=True),
         **{

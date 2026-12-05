@@ -229,8 +229,19 @@ line names.
   hplib's capacity surface is replaced, hisim-heat-pump-model-rework-fpqz.5; rated at W35 hplib's
   machine is 31 % smaller and left floor-heating houses underheated). T_dd is reported under
   `house.heating.design_day_supply_temperature_in_celsius`, its note naming the rating (a derived line,
-  in v1's spelling). A stated `heat_distribution_system.design_flow_temperature_in_celsius` is not used,
-  for any generator.
+  in v1's spelling).
+- **A stated `heat_distribution_system.design_flow_temperature_in_celsius` takes the place of the
+  emitter type's design supply** (`emitters.StatedDesignFlow`): the building's describes the emitters
+  it has, a plan's the new ones, and a plan with the emitter measure but no value drops the
+  building's. Kept emitters are rated at the base case's load at that supply, new ones at 1.1 × the
+  package's, and the translator writes the rating restated at the type's design point, for which the
+  heating curve runs up to the stated supply (new emitters reach it exactly on the design day; kept
+  ones the 1.1 curve margin above it). For example, the mockup's 16,781 W house with radiators stated
+  at 55 °C, in a 21 °C room: 16,781 · (49 / 34)^1.3 = 26,987 W at 70/55 °C. The request states no
+  return; it follows from the EN 442 law at the circuit's design flow. Bounds 30–90 °C; a value
+  outside the type's usual range (surface heating 30–45, low-temperature radiators 35–55,
+  conventional radiators 55–75 °C) is used and its line names it. Beside direct electric heating it
+  is listed: there are no emitters.
 - **A stated rating reaches the generator** (`apply.GeneratorRatings`, `translate._generator_ratings`), on
   the building's generator and a planned one: `power_in_watt` pins the boiler's, the substation's or the
   electric heater's sized power; a heat pump's `power_w35_in_watt` or `power_w55_in_watt` (of two, the one

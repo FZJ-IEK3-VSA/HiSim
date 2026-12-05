@@ -640,9 +640,11 @@ class ProbeSet:
             {"already_performed_measures.heating_system.type_of_system": "conventional_oil_heating"},
             [{"id": "solar_thermal_system", "options": {"supplies": "dhw_only"}}],
         ),
-        "pair:flow_temperature_on_heat_pump": (
-            {"already_performed_measures.heating_system.type_of_system": "air_source_heat_pump",
-             "already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius": 40},
+        # The design flow temperature rates the emitters; direct electric heating has none, so the
+        # stated value is not used there.
+        "pair:design_flow_temperature_on_electric_heating": (
+            {"already_performed_measures.heating_system.type_of_system": "electric_heating",
+             "already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius": 55},
             None,
         ),
         "pair:dhw_heat_pump_on_heat_pump": (

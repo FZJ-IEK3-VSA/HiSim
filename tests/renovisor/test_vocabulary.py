@@ -7,7 +7,7 @@ inventory document ``homeinventory.resolved.yaml`` and compare them member for m
 value added tomorrow is a failing test today, which is what "invent none" means in practice.
 """
 
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import pytest
 
@@ -130,6 +130,29 @@ class TestTheMappingsThatAreEnumDefinitions:
             is HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR
         )
         assert HeatDistributionType.CONVENTIONAL_RADIATOR.hisim_member is HeatDistributionSystemType.RADIATOR
+
+    @pytest.mark.parametrize(
+        "emitter, flow_in_celsius, mismatch",
+        [
+            (HeatDistributionType.SURFACE_HEATING, 30.0, None),
+            (HeatDistributionType.SURFACE_HEATING, 45.5, "45.5 °C lies outside the 30-45 °C usual for surface_heating emitters; it is used as stated"),
+            (HeatDistributionType.LOW_TEMPERATURE_RADIATOR, 55.0, None),
+            (HeatDistributionType.LOW_TEMPERATURE_RADIATOR, 34.0, "34 °C lies outside the 35-55 °C usual for low_temperature_radiator emitters; it is used as stated"),
+            (HeatDistributionType.CONVENTIONAL_RADIATOR, 75.0, None),
+            (HeatDistributionType.CONVENTIONAL_RADIATOR, 45.0, "45 °C lies outside the 55-75 °C usual for conventional_radiator emitters; it is used as stated"),
+        ],
+    )
+    def test_a_design_flow_temperature_outside_the_types_range_is_named(
+        self, emitter: HeatDistributionType, flow_in_celsius: float, mismatch: Optional[str]
+    ) -> None:
+        """Both ends of each range are usual; a value beyond either is named, not refused."""
+        assert emitter.design_flow_temperature_mismatch(flow_in_celsius) == mismatch
+
+    def test_every_emitter_type_has_an_ordered_range(self) -> None:
+        """The lowest usual design flow temperature lies below the highest, for every type."""
+        for emitter in HeatDistributionType:
+            lowest, highest = emitter.usual_design_flow_temperatures_in_celsius()
+            assert lowest < highest
 
     def test_every_member_name_is_hisims_own_spelling(self) -> None:
         """Decision D-B: the catalogue's case on the wire, HiSim's case in the code."""

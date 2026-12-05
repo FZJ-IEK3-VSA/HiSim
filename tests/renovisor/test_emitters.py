@@ -34,6 +34,7 @@ from hisim.renovisor.emitters import (
     GeneratorReach,
     HouseDesignCondition,
     RealizedDesignDay,
+    StatedDesignFlow,
 )
 from hisim.renovisor.apply import apply
 from hisim.renovisor.request import Request
@@ -49,6 +50,9 @@ HEAT_PUMP = "MoreAdvancedHeatPumpHPLib"
 #: The package entries the tests combine, the capability probe set's smallest ones.
 HEAT_PUMP_MEASURE = {"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}}
 NEW_RADIATORS = {"id": "heat_distribution_system", "options": {"type_of_system": "conventional_radiator"}}
+
+#: The building's design flow temperature, the request leaf the translator rates the emitters it has at.
+DESIGN_FLOW = "home_inventory.already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius"
 
 
 def translate(document: Mapping[str, Any]) -> TranslatedSystem:
@@ -117,6 +121,17 @@ def _all_entries(system: TranslatedSystem) -> Dict[str, Any]:
     return entries
 
 
+def stated_flow(document: Dict[str, Any], flow_in_celsius: Optional[float]) -> Dict[str, Any]:
+    """Return *document* with the building's emitters stating a design flow temperature (``None`` states null)."""
+    document["home_inventory"]["already_performed_measures"]["heat_distribution_system"]["design_flow_temperature_in_celsius"] = flow_in_celsius
+    return document
+
+
+def without_name(system: TranslatedSystem) -> str:
+    """Return the translated energy-system text without its ``name:`` line, which hashes the request."""
+    return "\n".join(text for text in system.yaml_text.splitlines() if not text.startswith("name: "))
+
+
 def line(system: TranslatedSystem, path: str) -> Any:
     """Return the mapping report's line for one path."""
     found = system.report.line(path)
@@ -175,6 +190,114 @@ class TestEmitterRating:
         assert EmitterRating.in_watt(
             package_heating_load_in_watt=6030.0, base_case_heating_load_in_watt=16270.0, emitters_replaced=True
         ) == pytest.approx(EmitterDesign.EMITTER_SIZING_MARGIN * 6030.0)
+
+    def test_a_stated_design_flow_restates_either_rating_at_the_types_design_point(self) -> None:
+        """Kept radiators at a stated 55 °C in a 21 °C house: the base case's load times (49 / 34) ** 1.3."""
+        design_flow = StatedDesignFlow(
+            design_flow_temperature_in_celsius=55.0,
+            room_set_temperature_in_celsius=21.0,
+            emitter_type=HeatDistributionSystemType.RADIATOR,
+        )
+
+        kept = EmitterRating.in_watt(
+            package_heating_load_in_watt=6030.0, base_case_heating_load_in_watt=16270.0, emitters_replaced=False,
+            design_flow=design_flow,
+        )
+        new = EmitterRating.in_watt(
+            package_heating_load_in_watt=6030.0, base_case_heating_load_in_watt=16270.0, emitters_replaced=True,
+            design_flow=design_flow,
+        )
+
+        assert kept == pytest.approx(16270.0 * (49.0 / 34.0) ** 1.3)
+        assert new == pytest.approx(EmitterDesign.EMITTER_SIZING_MARGIN * 6030.0 * (49.0 / 34.0) ** 1.3)
+
+
+@pytest.mark.base
+class TestStatedDesignFlow:
+    """A stated design flow temperature takes the place of the type's design supply in the rating and the curve."""
+
+    @staticmethod
+    def stated(flow_in_celsius: float, emitter_type: HeatDistributionSystemType, room_in_celsius: float = 21.0) -> StatedDesignFlow:
+        """Return a stated design flow temperature for one emitter type."""
+        return StatedDesignFlow(
+            design_flow_temperature_in_celsius=flow_in_celsius,
+            room_set_temperature_in_celsius=room_in_celsius,
+            emitter_type=emitter_type,
+        )
+
+    def test_the_docstrings_example(self) -> None:
+        """Radiators rated at 9,600 W at a stated 55 °C in a 21 °C house are rated at 15,438 W at 70/55 °C."""
+        rating = self.stated(55.0, HeatDistributionSystemType.RADIATOR).rating_at_type_design_point_in_watt(9600.0)
+
+        assert rating == pytest.approx(15438.4, abs=0.1)
+
+    @pytest.mark.parametrize("emitter_type", list(HeatDistributionSystemType))
+    def test_the_types_own_design_supply_leaves_the_rating_as_it_is(self, emitter_type: HeatDistributionSystemType) -> None:
+        """Stating the design supply the type already has changes nothing."""
+        supply = EmitterDesign.for_type(emitter_type).maximal_supply_temperature_in_celsius
+
+        assert self.stated(supply, emitter_type).rating_at_type_design_point_in_watt(9600.0) == 9600.0
+
+    @pytest.mark.parametrize(
+        "emitter_type, flow_in_celsius, load_over_rating",
+        [
+            (HeatDistributionSystemType.RADIATOR, 55.0, 1.0),
+            (HeatDistributionSystemType.RADIATOR, 80.0, 1.0 / 1.1),
+            (HeatDistributionSystemType.FLOORHEATING, 40.0, 0.5),
+            (HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR, 45.0, 1.0 / 1.1),
+        ],
+    )
+    def test_the_curve_drawn_from_the_type_runs_as_one_drawn_from_the_stated_supply(
+        self, emitter_type: HeatDistributionSystemType, flow_in_celsius: float, load_over_rating: float
+    ) -> None:
+        """T_dd of the restated rating at the type's design point is T_room + (L / Q * 1.1) ** (1 / n) * (T_s - T_room)."""
+        load_in_watt = 8000.0
+        rating_at_stated_supply_in_watt = load_in_watt / load_over_rating
+        design = EmitterDesign.for_type(emitter_type)
+        restated = self.stated(flow_in_celsius, emitter_type).rating_at_type_design_point_in_watt(rating_at_stated_supply_in_watt)
+
+        supply = DesignDay(
+            building_heating_load_in_watt=load_in_watt,
+            emitter_design_load_in_watt=restated,
+            room_set_temperature_in_celsius=21.0,
+            emitter_type=emitter_type,
+            emitters_kept=True,
+        ).supply_temperature_in_celsius()
+
+        expected = 21.0 + (load_over_rating * EmitterDesign.EMITTER_SIZING_MARGIN) ** (1.0 / design.exponent) * (flow_in_celsius - 21.0)
+        assert supply == pytest.approx(expected)
+
+    def test_new_emitters_sized_at_the_margin_reach_the_stated_supply_exactly(self) -> None:
+        """D3 amended with a stated 45 °C for surface heating: the curve sets 45 °C on the design day."""
+        rating = self.stated(45.0, HeatDistributionSystemType.FLOORHEATING).rating_at_type_design_point_in_watt(1.1 * 8000.0)
+
+        supply = DesignDay(
+            building_heating_load_in_watt=8000.0,
+            emitter_design_load_in_watt=rating,
+            room_set_temperature_in_celsius=21.0,
+            emitter_type=HeatDistributionSystemType.FLOORHEATING,
+            emitters_kept=False,
+        ).supply_temperature_in_celsius()
+
+        assert supply == pytest.approx(45.0)
+
+    @pytest.mark.parametrize("flow_in_celsius", [21.0, 15.0])
+    def test_a_supply_not_above_the_room_is_refused(self, flow_in_celsius: float) -> None:
+        """The request's bounds keep it above every setpoint; the function still refuses it by name."""
+        with pytest.raises(ValueError, match="above the room temperature"):
+            self.stated(flow_in_celsius, HeatDistributionSystemType.RADIATOR).rating_at_type_design_point_in_watt(9600.0)
+
+    def test_a_room_above_the_types_design_supply_is_refused(self) -> None:
+        """Floor heating's 35 °C below a 36 °C room would turn the restating ratio negative."""
+        with pytest.raises(ValueError, match="above the room temperature"):
+            self.stated(40.0, HeatDistributionSystemType.FLOORHEATING, room_in_celsius=36.0).rating_at_type_design_point_in_watt(9600.0)
+
+    def test_the_note_fills_in_the_supply_and_the_types_design_point(self) -> None:
+        """The kept note with the stated 55 °C and the radiator's 70/55 °C."""
+        note = self.stated(55.0, HeatDistributionSystemType.RADIATOR).note(EmitterRating.KEPT_STATED_NOTE, load=9600.0, rating=15438.0)
+
+        assert "9600 W, at their stated 55 °C design supply" in note
+        assert "15438 W at the 70/55 °C design point" in note
 
 
 @pytest.mark.base
@@ -448,26 +571,88 @@ class TestTheTranslatorRatesTheEmitters:
         assert EmitterRating.FIELD in selected_entry(kept, Targets.HEAT_DISTRIBUTION_CONTROLLER).config
         assert EmitterRating.FIELD not in selected_entry(new, Targets.HEAT_DISTRIBUTION_CONTROLLER).config
 
-    def test_a_stated_flow_temperature_is_listed_on_a_heat_pump(self) -> None:
-        """It described the old circuit; the heat pump is rated at the emitters' supply instead."""
-        document = mockup([])
-        document["home_inventory"]["already_performed_measures"]["heating_system"] = {"type_of_system": "air_source_heat_pump"}
-        document["home_inventory"]["already_performed_measures"]["heat_distribution_system"]["design_flow_temperature_in_celsius"] = 40
+    def test_the_buildings_design_flow_rates_the_emitters_it_has(self) -> None:
+        """A stated 55 °C on the unrenovated house's radiators: rated at its load at 55 °C, its curve reaching 55 °C plus the margin."""
+        system = translate(stated_flow(mockup([]), 55))
+        curve = realized(system)["HeatingCurveController"]
+        room = curve.set_heating_temperature_for_building_in_celsius
+        load = curve.building_heating_load_in_watt
+
+        assert curve.emitter_design_load_in_watt == pytest.approx(load * ((70.0 - room) / (55.0 - room)) ** 1.3)
+        supply = RealizedDesignDay.supply_temperature_in_celsius(dataclasses.asdict(curve))
+        assert supply == pytest.approx(room + EmitterDesign.EMITTER_SIZING_MARGIN ** (1 / 1.3) * (55.0 - room))
+        stated = line(system, DESIGN_FLOW)
+        assert (stated.status, stated.value, stated.target) == (
+            ReportStatus.USED, 55, Targets.describe(Targets.HEAT_DISTRIBUTION_CONTROLLER, EmitterRating.FIELD)
+        )
+        assert "outside" not in stated.note
+        assert "at their stated 55 °C design supply" in line(system, EmitterRating.REPORT_PATH).note
+
+    def test_the_types_own_design_supply_translates_as_no_statement(self) -> None:
+        """Conventional radiators stated at their 70 °C: the energy system is byte for byte the one without the option.
+
+        Only the document name differs, which is the request's hash.
+        """
+        assert without_name(translate(stated_flow(mockup([]), 70))) == without_name(translate(mockup([])))
+
+    def test_a_package_keeping_the_emitters_keeps_their_design_flow(self) -> None:
+        """A heat pump and insulation keep the base case's radiators at 55 °C: rated at the base case's load, a lower T_dd."""
+        base_case = realized(translate(stated_flow(mockup([]), 55)))["HeatingCurveController"]
+        system = translate(stated_flow(mockup([HEAT_PUMP_MEASURE, insulation()]), 55))
+        configs = realized(system)
+        curve = configs["HeatingCurveController"]
+
+        assert curve.emitter_design_load_in_watt == pytest.approx(base_case.emitter_design_load_in_watt)
+        supply = RealizedDesignDay.supply_temperature_in_celsius(dataclasses.asdict(curve))
+        assert supply < 55.0
+        assert configs[HEAT_PUMP].flow_temperature_in_celsius == pytest.approx(max(supply, 52.0))
+        assert line(system, DESIGN_FLOW).status is ReportStatus.USED
+
+    def test_a_planned_design_flow_sizes_the_new_emitters_to_reach_it(self) -> None:
+        """New radiators at a planned 50 °C: written, 1.1 times the package's load at 50 °C, and the curve sets exactly 50 °C."""
+        new_radiators = {"id": "heat_distribution_system", "options": {"type_of_system": "conventional_radiator", "design_flow_temperature_in_celsius": 50}}
+        system = translate(mockup([HEAT_PUMP_MEASURE, insulation(), new_radiators]))
+        curve = realized(system)["HeatingCurveController"]
+        room = curve.set_heating_temperature_for_building_in_celsius
+
+        written = selected_entry(system, Targets.HEAT_DISTRIBUTION_CONTROLLER).config[EmitterRating.FIELD]
+        assert written == pytest.approx(1.1 * curve.building_heating_load_in_watt * ((70.0 - room) / (50.0 - room)) ** 1.3)
+        assert RealizedDesignDay.supply_temperature_in_celsius(dataclasses.asdict(curve)) == pytest.approx(50.0)
+        assert line(system, DesignDay.REPORT_PATH).value == pytest.approx(50.0)
+        assert "at their stated 50 °C design supply" in line(system, EmitterRating.REPORT_PATH).note
+
+    def test_the_buildings_design_flow_goes_with_the_emitters_a_plan_replaces(self) -> None:
+        """New radiators without a planned value: sized at their type's design point, the building's value approximated."""
+        system = translate(stated_flow(mockup([HEAT_PUMP_MEASURE, insulation(), NEW_RADIATORS]), 55))
+
+        assert EmitterRating.FIELD not in selected_entry(system, Targets.HEAT_DISTRIBUTION_CONTROLLER).config
+        stated = line(system, DESIGN_FLOW)
+        assert (stated.status, stated.value) == (ReportStatus.APPROXIMATED, 55)
+        assert "their type's design supply" in stated.note
+
+    def test_a_stated_null_is_defaulted(self) -> None:
+        """Null states nothing: the emitters keep their type's design supply, and the file is the one without the option."""
+        system = translate(stated_flow(mockup([]), None))
+
+        assert line(system, DESIGN_FLOW).status is ReportStatus.DEFAULTED
+        assert without_name(system) == without_name(translate(mockup([])))
+
+    def test_a_design_flow_outside_its_types_range_is_used_and_named(self) -> None:
+        """Conventional radiators at 45 °C: below the 55-75 °C usual for them, used as stated."""
+        stated = line(translate(stated_flow(mockup([]), 45)), DESIGN_FLOW)
+
+        assert stated.status is ReportStatus.USED
+        assert "45 °C lies outside the 55-75 °C usual for conventional_radiator emitters" in stated.note
+
+    def test_direct_electric_heating_lists_the_design_flow(self) -> None:
+        """No water circuit, no emitters for the value to rate: the list's conditional entry."""
+        document = stated_flow(mockup([]), 55)
+        document["home_inventory"]["already_performed_measures"]["heating_system"] = {"type_of_system": "electric_heating"}
         system = translate(document)
 
-        stated = line(system, "home_inventory.already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius")
+        stated = line(system, DESIGN_FLOW)
         assert stated.status is ReportStatus.NOT_IMPLEMENTED_YET
-        assert "design day" in stated.note
-        assert realized(system)[HEAT_PUMP].flow_temperature_in_celsius != 40
-
-    def test_a_stated_flow_temperature_a_measure_removed_is_approximated(self) -> None:
-        """The old heat pump's value went with it; the new one is rated at its emitters' supply."""
-        document = mockup([HEAT_PUMP_MEASURE])
-        document["home_inventory"]["already_performed_measures"]["heating_system"] = {"type_of_system": "air_source_heat_pump"}
-        document["home_inventory"]["already_performed_measures"]["heat_distribution_system"]["design_flow_temperature_in_celsius"] = 40
-        system = translate(document)
-
-        assert line(system, "home_inventory.already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius").status is ReportStatus.APPROXIMATED
+        assert "no water circuit" in stated.note
 
     def test_direct_electric_heating_has_no_emitter_rating(self) -> None:
         """No water circuit, no rating and no design-day supply."""

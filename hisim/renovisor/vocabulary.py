@@ -122,6 +122,46 @@ class HeatDistributionType(str, Enum):
             return HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR
         return HeatDistributionSystemType.RADIATOR
 
+    def usual_design_flow_temperatures_in_celsius(self) -> Tuple[float, float]:
+        """Return the lowest and the highest design flow temperature usual for this emitter type, in °C.
+
+        Surface heating 30 to 45 °C: EN 1264-3 limits the floor surface to 29 °C in occupied zones,
+        which keeps a floor's design supply below about 45 °C. Low-temperature radiators 35 to 55 °C:
+        they are sized for heat-pump flow temperatures, which EN 14825 rates between its
+        low-temperature (W35) and its medium-temperature application (W55). Conventional radiators
+        55 to 75 °C, the catalogue's own note on them. A value outside its type's range is used as
+        stated, and the mapping report names the mismatch (:meth:`design_flow_temperature_mismatch`).
+
+        Returns:
+            ``(lowest, highest)``, both in °C.
+        """
+        if self is HeatDistributionType.SURFACE_HEATING:
+            return (30.0, 45.0)
+        if self is HeatDistributionType.LOW_TEMPERATURE_RADIATOR:
+            return (35.0, 55.0)
+        return (55.0, 75.0)
+
+    def design_flow_temperature_mismatch(self, design_flow_temperature_in_celsius: float) -> Optional[str]:
+        """Return the report's clause for a design flow temperature outside this type's usual range, or ``None``.
+
+        For example, conventional radiators stated at 45 °C give "45 °C lies outside the 55-75 °C
+        usual for conventional_radiator emitters; it is used as stated".
+
+        Args:
+            design_flow_temperature_in_celsius: The stated design flow temperature, in °C.
+
+        Returns:
+            The clause, or ``None`` when the value lies within
+            :meth:`usual_design_flow_temperatures_in_celsius`.
+        """
+        lowest, highest = self.usual_design_flow_temperatures_in_celsius()
+        if lowest <= design_flow_temperature_in_celsius <= highest:
+            return None
+        return (
+            f"{design_flow_temperature_in_celsius:g} °C lies outside the {lowest:g}-{highest:g} °C usual for "
+            f"{self.value} emitters; it is used as stated"
+        )
+
 
 class HotWaterSupply(str, Enum):
     """How domestic hot water is produced, as ``hot_water.supply`` names it.

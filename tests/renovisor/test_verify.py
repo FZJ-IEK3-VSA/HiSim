@@ -413,11 +413,11 @@ class TestConditionalStatuses:
         assert verdict.cells[Stage.MAPPING] is CellState.AS_LISTED
         assert not report.failures()
 
-    def test_a_stated_flow_temperature_is_not_used_on_a_heat_pump_either(self, runner: VerificationRunner) -> None:
-        """The heat pump is rated at its emitters' design-day supply, so the building's stated design flow is listed."""
-        name = "pair:flow_temperature_on_heat_pump"
+    def test_a_stated_design_flow_temperature_is_not_used_on_direct_electric_heating(self, runner: VerificationRunner) -> None:
+        """The design flow rates the emitters; direct electric heating has none, which the field's condition announces."""
+        name = "pair:design_flow_temperature_on_electric_heating"
         path = "home_inventory.already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius"
-        report = _run(runner, "field:already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius=20", name)
+        report = _run(runner, "field:already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius=30", name)
         line = next(line for line in _verdict(report, name).stage_two if line.path == path)
 
         assert (line.status, line.announced) == ("not_implemented_yet", "not_implemented_yet")

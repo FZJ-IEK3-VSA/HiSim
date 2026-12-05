@@ -47,7 +47,7 @@ from hisim.energy_system.model import (
 from hisim.renovisor import TRANSLATOR_VERSION
 from hisim.renovisor.apply import AppliedPackage, GeneratorRatings, HousePaths, MeasureRegistry, RatingLine, SelectsNothing, apply
 from hisim.renovisor.economics import EconomicContextBuilder, MeasureSubjects, RealizedTwin
-from hisim.renovisor.emitters import DesignDay, EmitterRating, HouseDesignCondition
+from hisim.renovisor.emitters import DesignDay, EmitterRating, HouseDesignCondition, StatedDesignFlow
 from hisim.renovisor.constants import (
     BatteryLaw,
     BuildingDefaults,
@@ -1722,7 +1722,6 @@ def _heating(state: _TranslationState) -> None:
     generator and a planned one take one entry (route E).
     """
     generator = state.house.heating.type_of_system
-    heating = state.house.heating
     path = InventoryPaths.occurrence_option(*SemanticChecks.HEATING_MEASURE)
     word = _catalogue_word(state, "heating_system", "type_of_system", generator.value)
     entry = state.whitelist.match(Unmapped.measure(f"heating_system.type_of_system={word}", word), state.raw)
@@ -1744,7 +1743,7 @@ def _heating(state: _TranslationState) -> None:
             note=f"the twin's boiler is re-typed as {boiler_type} for this generator",
         )
     _heat_distribution(state, generator)
-    _flow_temperature(state, generator, heating)
+    _flow_temperature(state, generator)
     _generator_ratings(state, generator)
     _boiler_installation_year(state, generator)
 
@@ -1898,8 +1897,12 @@ def _heat_distribution(state: _TranslationState, generator: HeatGenerator) -> No
     ):
         if state.present(path) or _writes(state, HousePaths.EMITTER_TYPE):
             state.listed(path, word)
+        flow_path = InventoryPaths.occurrence_option("heat_distribution_system", "design_flow_temperature_in_celsius")
+        if state.present(flow_path):
+            state.listed(flow_path, state.stated(flow_path))
         return
     _emitter_rating(state, member)
+    _design_flow_temperature(state, requested)
     if EmitterSubstitution.is_substituted(requested) and (state.present(path) or _writes(state, HousePaths.EMITTER_TYPE)):
         state.listed(path, word)
         return
@@ -1913,9 +1916,12 @@ def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSyst
     A package without the emitter measure keeps the emitters of the house before any measure: the
     translator writes that house's heating load as their rating, ``emitter_design_load_in_watt``. A
     package with it gets new emitters, and the field stays ``AUTO``: its rule sizes them at
-    ``EmitterDesign.EMITTER_SIZING_MARGIN`` times the package's own load. Either way the mapping
-    report states the rating under :attr:`~hisim.renovisor.emitters.EmitterRating.REPORT_PATH` and
-    says which rule gave it.
+    ``EmitterDesign.EMITTER_SIZING_MARGIN`` times the package's own load. Emitters with a stated
+    design flow temperature are rated so at that supply instead of their type's design supply, and
+    the translator writes the rating restated at the type's design point, kept or new
+    (:class:`~hisim.renovisor.emitters.StatedDesignFlow`). Either way the mapping report states the
+    rating under :attr:`~hisim.renovisor.emitters.EmitterRating.REPORT_PATH` and says which rule
+    gave it.
 
     Args:
         state: The translation, its envelope and weather written and the emitter type written onto
@@ -1935,13 +1941,40 @@ def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSyst
             "Translator._run_stages computes the design condition right after the weather stage",
         )
     replaced = HousePaths.EMITTER_TYPE in state.applied.written_paths
+    flow = state.house.emitter_design_flow_temperature_in_celsius
+    design_flow = (
+        None
+        if flow is None
+        else StatedDesignFlow(
+            design_flow_temperature_in_celsius=flow,
+            room_set_temperature_in_celsius=condition.room_set_temperature_in_celsius,
+            emitter_type=emitter_type,
+        )
+    )
     rating = EmitterRating.in_watt(
         package_heating_load_in_watt=condition.heating_load_in_watt,
         base_case_heating_load_in_watt=base_case_load,
         emitters_replaced=replaced,
+        design_flow=design_flow,
     )
     target = Targets.describe(Targets.HEAT_DISTRIBUTION_CONTROLLER, EmitterRating.FIELD)
-    if replaced:
+    if design_flow is not None:
+        state.write(
+            Targets.HEAT_DISTRIBUTION_CONTROLLER,
+            EmitterRating.FIELD,
+            rating,
+            source=InventoryPaths.occurrence_option("heat_distribution_system", "design_flow_temperature_in_celsius"),
+            note="the emitters rated at their stated design flow temperature, restated at their type's design point",
+        )
+        if replaced:
+            sized = EmitterDesign.EMITTER_SIZING_MARGIN * condition.heating_load_in_watt
+            note = design_flow.note(
+                EmitterRating.NEW_STATED_NOTE,
+                margin=EmitterDesign.EMITTER_SIZING_MARGIN, sized=sized, load=condition.heating_load_in_watt, rating=rating,
+            )
+        else:
+            note = design_flow.note(EmitterRating.KEPT_STATED_NOTE, load=base_case_load, rating=rating)
+    elif replaced:
         note = EmitterRating.NEW_NOTE.format(
             margin=EmitterDesign.EMITTER_SIZING_MARGIN, rating=rating, load=condition.heating_load_in_watt
         )
@@ -1964,23 +1997,66 @@ def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSyst
     )
 
 
-def _flow_temperature(state: _TranslationState, generator: HeatGenerator, heating: Any) -> None:
-    """Rate a heat pump at the supply its emitters need on the design day, and report the stated flow temperature.
+def _design_flow_temperature(state: _TranslationState, emitter: HeatDistributionType) -> None:
+    """Report the design flow temperature the building states for its emitters.
+
+    The value describes the emitters the building has. A package that keeps them rates them at it
+    (:func:`_emitter_rating`): ``used``, its note naming a value outside the type's usual range. A
+    package with the emitter measure replaced them: ``approximated``, saying what the new ones are
+    sized at. A stated null is ``defaulted``. A plan's value is reported on its measure line.
+
+    Args:
+        state: The translation, the emitters rated.
+        emitter: The catalogue's emitter type of the house written, before the substitution of
+            :class:`EmitterSubstitution`.
+    """
+    path = InventoryPaths.occurrence_option("heat_distribution_system", "design_flow_temperature_in_celsius")
+    if not state.present(path):
+        return
+    stated = state.stated(path)
+    if stated is None:
+        state.report.defaulted(path, None, note="not stated (null); the emitters keep their type's design supply")
+        return
+    if _writes(state, HousePaths.EMITTER_TYPE):
+        planned = state.house.emitter_design_flow_temperature_in_celsius
+        new = "their type's design supply" if planned is None else f"the plan's stated {planned:g} °C"
+        state.report.approximated(
+            path,
+            f"the package's heat_distribution_system measure replaces the emitters this value described; the new ones "
+            f"are sized at {new}",
+            value=stated,
+        )
+        return
+    note = (
+        "the emitters' design supply on the design day: it takes the place of their type's design supply, so they "
+        "keep the base case's heating load as their rating at this supply and the heating curve runs up to it "
+        "(emitter spec D2, D5; the rating restated at the type's design point is house.heat_distribution."
+        "emitter_design_load_in_watt); the return follows from the EN 442 law at the circuit's design flow, since "
+        "the request states none"
+    )
+    state.report.used(
+        path,
+        Targets.describe(Targets.HEAT_DISTRIBUTION_CONTROLLER, EmitterRating.FIELD),
+        value=stated,
+        note=_join(note, emitter.design_flow_temperature_mismatch(float(stated))),
+    )
+
+
+def _flow_temperature(state: _TranslationState, generator: HeatGenerator) -> None:
+    """Rate a heat pump at the supply its emitters need on the design day.
 
     The heat pump's ``flow_temperature_in_celsius`` is the outlet hplib rates the machine at: the
     translator writes the design-day supply of the emitters, T_dd (emitter spec §4.3, §4.6), but
     not below the twins' 52 °C until hisim-heat-pump-model-rework-fpqz.5
     (:meth:`~hisim.renovisor.emitters.DesignDay.heat_pump_rating_flow_temperature_in_celsius`), so
     the machine delivers the house's heating load at least at the supply the run's heating curve
-    asks for on the design day. A flow temperature the request states describes how the old circuit was run;
-    the curve now follows from the emitters, so the stated value is reported as
-    ``not_implemented_yet.yaml`` says, for a heat pump and for every other generator alike.
+    asks for on the design day. A stated design flow temperature reaches it through the emitters'
+    rating (:func:`_emitter_rating`).
 
     Raises:
         TranslateError: When a heat pump's twin has no water circuit to rate it at, which every
             recorded heat-pump twin has.
     """
-    path = InventoryPaths.occurrence_option("heat_distribution_system", "design_flow_temperature_in_celsius")
     if generator in BaseFiles.HEAT_PUMPS:
         design_day = state.design_day
         if design_day is None:
@@ -2003,17 +2079,6 @@ def _flow_temperature(state: _TranslationState, generator: HeatGenerator, heatin
             note=design_day.note(),
             target=Targets.describe(component, Targets.FLOW_TEMPERATURE),
         )
-    if not state.present(path):
-        return
-    if heating.flow_temperature_in_celsius is None:
-        state.report.approximated(
-            path,
-            "a measure of the package replaced the generator or the emitters this value described; a new heat "
-            "pump is rated at its emitters' design-day supply (at least 52 °C), and no other generator has a "
-            "flow-temperature field",
-        )
-        return
-    state.listed(path, heating.flow_temperature_in_celsius)
 
 
 def _generator_ratings(state: _TranslationState, generator: HeatGenerator) -> None:

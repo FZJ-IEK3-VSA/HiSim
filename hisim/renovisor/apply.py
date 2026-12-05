@@ -81,6 +81,9 @@ class HousePaths:
     #: The emitters' type, which only the ``heat_distribution_system`` measure writes: a package that
     #: wrote it has new emitters (emitter spec D3), one that did not keeps the base case's (D2).
     EMITTER_TYPE: ClassVar[str] = "heat_distribution.type_of_system"
+    #: The emitters' design flow temperature, which the building's occurrence states for the emitters it has
+    #: and the ``heat_distribution_system`` measure for the new ones; a new generator keeps it.
+    EMITTER_DESIGN_FLOW_TEMPERATURE: ClassVar[str] = "heat_distribution.design_flow_temperature_in_celsius"
     HOT_WATER: ClassVar[str] = "hot_water"
     VENTILATION: ClassVar[str] = "ventilation"
     TEMPERATURE_CONTROL: ClassVar[str] = "temperature_control"
@@ -747,12 +750,11 @@ class MeasureRegistry:
         "of the materials.yaml row recorded only"
     )
 
-    #: The heating facts that described the generator a heating_system measure replaces: its flow
-    #: temperature, its year and every rating (:attr:`GeneratorRatings.HOUSE_FIELDS`). The rated SCOP is
-    #: among them: it rates the unit in the house, and a new pump keeps hplib's fit unless the measure
-    #: states its own.
+    #: The heating facts that described the generator a heating_system measure replaces: its year and
+    #: every rating (:attr:`GeneratorRatings.HOUSE_FIELDS`). The rated SCOP is among them: it rates the
+    #: unit in the house, and a new pump keeps hplib's fit unless the measure states its own. The
+    #: emitters' design flow temperature is not: it describes the emitters, which a new generator keeps.
     SUPERSEDED_BY_NEW_GENERATOR: ClassVar[Tuple[str, ...]] = (
-        "heating.flow_temperature_in_celsius",
         "heating.installation_year",
         *(f"{HousePaths.HEATING}.{name}" for name in GeneratorRatings.HOUSE_FIELDS.values()),
     )
@@ -1111,6 +1113,15 @@ class MeasureRegistry:
             if line.target is not None:
                 context.target(line.target)
 
+    #: The note of a planned measure's ``design_flow_temperature_in_celsius``; the mapping report's
+    #: ``house.heat_distribution.emitter_design_load_in_watt`` carries the rating with this house's numbers.
+    DESIGN_FLOW_NOTE: ClassVar[str] = (
+        "the new emitters' design supply on the design day: it takes the place of their type's design supply, so "
+        "they are sized at 1.1 x the package's heating load at this supply and the heating curve runs up to it "
+        "(emitter spec D3, D5); the return follows from the EN 442 law at the circuit's design flow, since the "
+        "request states none"
+    )
+
     @classmethod
     def heat_distribution_system(cls, context: MeasureContext) -> None:
         """Replace the emitters, which is what the heat distribution controller is told.
@@ -1119,8 +1130,11 @@ class MeasureRegistry:
         model: a plan's is written as new emitters of the type the house has, which is what the cost
         engine buys for any emitter measure, and the list narrows the value's line to
         ``not_implemented_yet`` with that sentence; a building's is refused by the request checks.
-        The building's ``design_flow_temperature_in_celsius`` describes how its circuit is run and
-        is kept as the generator's flow temperature, v1's ``heating.flow_temperature_in_celsius``.
+        ``design_flow_temperature_in_celsius`` is the supply the emitters were designed for: the
+        building's describes the emitters it has, a plan's the new ones, and a plan that states none
+        removes the building's, which described the emitters it replaces. The translator rates the
+        emitters at it (:class:`~hisim.renovisor.emitters.StatedDesignFlow`). A value outside the
+        type's usual range is used as stated and its line names the mismatch.
         """
         emitter = context.option("type_of_system")
         if emitter not in {member.value for member in HeatDistributionType}:
@@ -1129,8 +1143,23 @@ class MeasureRegistry:
         context.record("type_of_system", ReportStatus.USED)
         context.target("HeatDistributionController.config.heating_system")
         flow = context.option("design_flow_temperature_in_celsius")
-        if context.stage_zero and flow is not None:
-            context.effects.set("heating.flow_temperature_in_celsius", flow)
+        if flow is None:
+            if not context.stage_zero:
+                context.effects.remove(HousePaths.EMITTER_DESIGN_FLOW_TEMPERATURE)
+            return
+        context.effects.set(HousePaths.EMITTER_DESIGN_FLOW_TEMPERATURE, flow)
+        stated = context.option("type_of_system")
+        mismatch = (
+            HeatDistributionType(stated).design_flow_temperature_mismatch(float(flow))
+            if stated in {member.value for member in HeatDistributionType}
+            else None
+        )
+        context.record(
+            "design_flow_temperature_in_celsius",
+            ReportStatus.USED,
+            cls.DESIGN_FLOW_NOTE if mismatch is None else f"{cls.DESIGN_FLOW_NOTE}; {mismatch}",
+        )
+        context.target("HeatDistributionController.config.emitter_design_load_in_watt")
 
     @classmethod
     def air_conditioners(cls, context: MeasureContext) -> None:

@@ -485,10 +485,14 @@ class InsulationSpec:
         element: The envelope element the layer sits on.
         placement: The ``materials.yaml`` ``building_components`` value naming the build-up
             position. Provenance in this release; it does not enter the arithmetic.
+        stand_in_note: Why the layer on *element* only stands in for the measure, which makes the
+            measure ``approximated`` with this note; ``None`` when the element is where the
+            measure puts its layer.
     """
 
     element: ThermalElement
     placement: str
+    stand_in_note: Optional[str] = None
 
 
 class MeasureRegistry:
@@ -505,6 +509,15 @@ class MeasureRegistry:
     test rather than a silently ignored request.
     """
 
+    #: The note of the two basement wall measures. The catalogue gives them ``envelope_element: none``
+    #: (the basement walls have no block), and HiSim's ``Building`` has no basement-wall element
+    #: either, so their layer goes on the floor, which separates the same heated rooms from the
+    #: ground; bead hisim-component-physics-4g9.135 asks for a basement-wall model.
+    BASEMENT_WALL_NOTE: ClassVar[str] = (
+        "modelled as a layer on the floor: HiSim's building has no basement-wall element, and the "
+        "catalogue gives the basement walls no envelope block (envelope_element: none)"
+    )
+
     #: Where each insulation measure's layer goes (calculation-request.md §4.2).
     INSULATION: ClassVar[Dict[str, InsulationSpec]] = {
         "external_insulation": InsulationSpec(
@@ -520,10 +533,10 @@ class MeasureRegistry:
             ThermalElement.FLOOR, Placement.BASEMENT_CEILING.value
         ),
         "basement_internal_insulation": InsulationSpec(
-            ThermalElement.FLOOR, Placement.BASEMENT_FLOOR_AND_WALLS_INSIDE.value
+            ThermalElement.FLOOR, Placement.BASEMENT_FLOOR_AND_WALLS_INSIDE.value, BASEMENT_WALL_NOTE
         ),
         "basement_external_insulation": InsulationSpec(
-            ThermalElement.FLOOR, Placement.BASEMENT_FLOOR_AND_WALLS_OUTSIDE.value
+            ThermalElement.FLOOR, Placement.BASEMENT_FLOOR_AND_WALLS_OUTSIDE.value, BASEMENT_WALL_NOTE
         ),
         "solid_ground_floor_insulation": InsulationSpec(
             ThermalElement.FLOOR, Placement.FLOOR_AND_CEILING.value
@@ -601,7 +614,11 @@ class MeasureRegistry:
 
     @classmethod
     def _insulation(cls, context: MeasureContext) -> None:
-        """Add one insulation layer to its element, defaulting the thickness and the material."""
+        """Add one insulation layer to its element, defaulting the thickness and the material.
+
+        A measure whose layer only stands in on its element (:attr:`InsulationSpec.stand_in_note`,
+        the two basement wall measures) is ``approximated`` with that note.
+        """
         measure_id = context.measure.id
         spec = cls.INSULATION[measure_id]
         material = cls._material_of(context)
@@ -616,6 +633,9 @@ class MeasureRegistry:
         )
         context.effects.add_layer(layer)
         context.target(f"Building.config.{spec.element.value}_u_value_in_watt_per_m2_per_kelvin")
+        if spec.stand_in_note is not None:
+            context.line.status = ReportStatus.APPROXIMATED
+            context.line.note = spec.stand_in_note
 
     @classmethod
     def _material_of(cls, context: MeasureContext) -> Material:

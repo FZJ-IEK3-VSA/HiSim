@@ -285,13 +285,20 @@ class TestInsulationLayers:
         assert (line.note or "").startswith("absent from the request")
         assert applied.layers[0].thickness_in_mm == LayerDefaults.thickness_of("warm_roof_insulation")
 
-    @pytest.mark.parametrize("measure_id", ["basement_internal_insulation", "top_floor_ceiling_insulation"])
-    def test_the_two_measures_that_gained_a_thickness_option_read_it(self, measure_id: str) -> None:
+    @pytest.mark.parametrize(
+        "measure_id, measure_status",
+        [
+            ("basement_internal_insulation", ReportStatus.APPROXIMATED),
+            ("top_floor_ceiling_insulation", ReportStatus.USED),
+        ],
+    )
+    def test_the_two_measures_that_gained_a_thickness_option_read_it(self, measure_id: str, measure_status: ReportStatus) -> None:
         """Since contract 882a8c1 these two offer ``thickness_in_mm`` too (hisim-1h7f), and it is read.
 
         A stated thickness is ``used`` and makes the layer; an absent one is the ordinary
-        ``defaulted`` line every other insulation measure reports. Either way the measure stays
-        ``used``, because the option is an ``experts`` one.
+        ``defaulted`` line every other insulation measure reports. Either way the measure keeps the
+        status it has without the option, because the option is an ``experts`` one: ``used``, or
+        ``approximated`` for the basement walls, whose layer goes on the floor.
         """
         assert CatalogueTable.option(measure_id, "thickness_in_mm") is not None
         stated = apply(
@@ -303,7 +310,7 @@ class TestInsulationLayers:
         assert line.status is ReportStatus.USED
         assert stated.layers[0].thickness_in_mm == 140
         assert not stated.layers[0].thickness_defaulted
-        assert stated.measures[0].status is ReportStatus.USED
+        assert stated.measures[0].status is measure_status
 
         absent = apply(anchor(), measures_of(ProbeSet.package(measure_id)), whitelist())
         default = LayerDefaults.thickness_of(measure_id)
@@ -312,7 +319,7 @@ class TestInsulationLayers:
         assert line.note == f"absent from the request; the translator's default for {measure_id} is {default} mm"
         assert absent.layers[0].thickness_in_mm == default
         assert absent.layers[0].thickness_defaulted
-        assert absent.measures[0].status is ReportStatus.USED
+        assert absent.measures[0].status is measure_status
 
     def test_a_cavity_deeper_than_the_cavity_is_capped_and_said_so(self) -> None:
         """A cavity cannot be filled deeper than it is wide; the cap is an approximation."""
@@ -336,8 +343,9 @@ class TestInsulationLayers:
 
         Until then none of the three had a ``material`` option (``cavity_wall_insulation`` had
         only ``thickness_in_mm``), and the translator used a fixed material and reported the
-        measure ``approximated``. The layer now carries the request's own material, the option
-        and the measure are ``used``, and nothing about it is approximated.
+        measure ``approximated``. The layer now carries the request's own material, the option is
+        ``used``, and the material is no approximation. The measure is ``used`` too, except the
+        basement wall measure, which is ``approximated`` for its element alone.
         """
         material = dict(ProbeSet.material(), asp_id="stone_wool", thermal_conductivity_w_mk=0.036)
         applied = apply(anchor(), measures_of({"id": measure_id, "options": {"material": material}}), whitelist())
@@ -346,8 +354,25 @@ class TestInsulationLayers:
         assert applied.layers[0].material.thermal_conductivity_w_mk == 0.036
         line = next(option for option in applied.measures[0].options if option.name == "material")
         assert line.status is ReportStatus.USED
-        assert applied.measures[0].status is ReportStatus.USED
         assert "translator uses" not in (applied.measures[0].note or "")
+        if MeasureRegistry.INSULATION[measure_id].stand_in_note is None:
+            assert applied.measures[0].status is ReportStatus.USED
+        else:
+            assert applied.measures[0].note == MeasureRegistry.BASEMENT_WALL_NOTE
+
+    @pytest.mark.parametrize("measure_id", ["basement_internal_insulation", "basement_external_insulation"])
+    def test_a_basement_wall_measure_is_a_floor_layer_reported_approximated(self, measure_id: str) -> None:
+        """The catalogue gives the basement walls no envelope block, and HiSim's building no element.
+
+        Example: ``basement_external_insulation`` lowers the floor's U-value as before, and its line
+        is ``approximated`` with the note that names the floor as the stand-in.
+        """
+        applied = apply(anchor(), measures_of(ProbeSet.package(measure_id)), whitelist())
+
+        assert applied.layers[0].element is ThermalElement.FLOOR
+        assert applied.measures[0].status is ReportStatus.APPROXIMATED
+        assert applied.measures[0].note == MeasureRegistry.BASEMENT_WALL_NOTE
+        assert applied.measures[0].targets == ["Building.config.floor_u_value_in_watt_per_m2_per_kelvin"]
 
     def test_a_material_that_is_not_an_object_is_a_translator_error(self) -> None:
         """The request checks refuse it first, so reaching the translator with one is exit 3."""

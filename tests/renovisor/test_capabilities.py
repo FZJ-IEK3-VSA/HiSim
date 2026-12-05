@@ -65,8 +65,10 @@ from hisim.renovisor.whitelist import TranslatorError, Whitelist
 #: measures gained an `everyone` option HiSim does not read -- cavity_wall_insulation its
 #: `fill_extent_in_percent`, temperature_setpoints its `cooling_setpoint_in_celsius` -- so a request
 #: stating it gets an approximated measure, and both move from `supported` to `approximated`
-#: (16 / 6 became 14 / 8).
-EXPECTED_TALLY: Dict[str, int] = {"supported": 14, "approximated": 8, "not_implemented_yet": 28}
+#: (16 / 6 became 14 / 8). The two basement wall measures keep their layer on the floor, since neither
+#: the catalogue (`envelope_element: none`) nor HiSim's building has a basement-wall element, and
+#: say so: both move from `supported` to `approximated` (14 / 8 became 12 / 10).
+EXPECTED_TALLY: Dict[str, int] = {"supported": 12, "approximated": 10, "not_implemented_yet": 28}
 
 #: The measures the list carries at measure level, which is what the tally above counts.
 EXPECTED_NOT_IMPLEMENTED = {

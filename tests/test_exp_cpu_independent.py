@@ -115,6 +115,7 @@ def test_the_heat_distribution_thermal_lag_is_math_exp(
     config = heat_distribution_system.HeatDistributionConfig.preset_building_derived("HeatDistributionSystem")
     config.water_mass_flow_rate_in_kg_per_second = 0.2
     config.absolute_conditioned_floor_area_in_m2 = 140.0
+    config.emitter_design_load_in_watt = 8800.0
     config.cooling_enabled = False
     config.heating_system = heat_distribution_system.HeatDistributionSystemType.FLOORHEATING
     my_heat_distribution_system = heat_distribution_system.HeatDistribution(

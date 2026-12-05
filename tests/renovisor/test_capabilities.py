@@ -191,7 +191,9 @@ class TestTheProbeSet:
     def test_every_material_probe_sends_a_second_real_row_for_its_measure(self) -> None:
         """hisim-8mjc: the row is one the measure's reverse lookup names, with another conductivity where the file has one.
 
-        A measure materials.yaml names a single row for (the thermal plaster) is probed with that row.
+        A measure materials.yaml names a single row for is probed with that row where its measure probe
+        leaves the material out, and not at all where the measure requires its material: the thermal
+        plaster since step 4g, whose measure probe already sends its one row.
         """
         probed = {
             str(probe.subject).split(".", maxsplit=1)[0]: probe.value
@@ -201,8 +203,15 @@ class TestTheProbeSet:
         with_material = [
             measure_id for measure_id in CatalogueTable.ids() if CatalogueTable.material_option(measure_id)
         ]
+        single_and_required = {
+            measure_id
+            for measure_id in with_material
+            if MaterialRows.alternative(measure_id, ProbeSet.material_for(measure_id)) is None
+            and CatalogueTable.MATERIAL in CatalogueTable.required(measure_id)
+        }
 
-        assert sorted(probed) == sorted(with_material)
+        assert single_and_required == {"internal_thermal_plaster_insulation"}
+        assert sorted(probed) == sorted(set(with_material) - single_and_required)
         for measure_id, material in probed.items():
             assert material in MaterialTable.ids_for(measure_id), measure_id
             base = ProbeSet.material_for(measure_id)

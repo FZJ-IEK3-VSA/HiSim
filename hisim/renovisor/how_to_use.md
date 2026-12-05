@@ -236,15 +236,18 @@ directory as the artifact **`path-verification-report`**.
 
 The translator speaks the measure catalogue of contract `12da9bb` (route E, 2026-12-04): 50 measures,
 frozen in `request.py` (`CatalogueTable`) and checked against the vendored `measures.yaml` on every
-build. Route E renamed nine ids and two options so that an id names the thing, not the work done on
-it (`windows`, `external_doors`, `temperature_setpoints` with `heating_setpoint_in_celsius`,
+build. Route E renamed seven ids and two options so that an id names the thing, not the work done on
+it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `windows`, `external_doors`, `temperature_setpoints` with `heating_setpoint_in_celsius`,
 `heat_distribution_system`, `white_appliances`, `window_thermal_covers`, ...); an old id is refused as
 `measure.unknown`, an old option as `measure.option.unknown`, and there are no aliases.
 
 - **Required options.** A package entry must state the catalogue's `required_when_stated` options and
   the ones the translator reads to act (`CatalogueTable.required`: an insulation's `material`, a
-  window's panes, frame and coating, the heating setpoint, the array's roof share, ...);
-  `everyone` now only says who the frontend shows an option to.
+  window's panes, frame and coating, the array's roof share, ...). Two options follow the catalogue's
+  rule for their absence instead: an unset `solar_thermal_system.supplies` is read as `dhw_only`, and
+  a `temperature_setpoints` entry without `heating_setpoint_in_celsius` keeps the house's setpoint;
+  both lines are `defaulted`. `everyone` no longer says what a request must state, but it still
+  decides a measure's status: a measure is `used` only when every `everyone` option it carries is.
 - **Where the house block cannot follow yet**, `apply.py` bridges the catalogue onto the request's
   house block: a hot-water `type_of_system` is written as the supply it states
   (`HOT_WATER_SUPPLY_BY_TYPE`), `electric_storage_heater` as direct electric heating, `warm_air_heating`

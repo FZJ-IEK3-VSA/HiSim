@@ -241,7 +241,7 @@ class TestTheSemanticChecks:
         ],
     )
     def test_a_measure_id_from_before_route_e_is_refused_as_unknown(self, old_id: str, options: Dict[str, Any]) -> None:
-        """Contract 12da9bb renamed nine ids and dropped outside_shading; no old id is an alias."""
+        """Contract 12da9bb renamed seven ids, outside_shading to window_shading among them; no old id is an alias."""
         document = mockup()
         document["measures"] = [{"id": old_id, "options": options}]
 

@@ -24,8 +24,9 @@ one wall with two layers. The element's U-value is recomputed as each layer land
 makes list order matter and what the note shows with its numbers.
 
 *Nothing is refused here.* Every former refusal of this layer is now either a plain write or an
-entry of ``not_implemented_yet.yaml``. A measure this translator has no model for is written
-into the house like any other and produces its note in :mod:`hisim.renovisor.translate`; a
+entry of ``not_implemented_yet.yaml``. A measure this translator has no model for
+(:attr:`MeasureRegistry.NOT_MODELLED`) writes nothing, and a measure whose value the house block
+has no word for writes only what the block can hold; either gets its note from the list. A
 measure, option or value that is neither mapped nor listed fails the translator's build, and the
 question is asked once, at the end, against the renovated house -- because whether a separate
 hot-water heat pump can be modelled depends on the generator the *package* installs.

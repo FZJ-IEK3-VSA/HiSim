@@ -18,12 +18,12 @@ from typing import Any, ClassVar, Dict, List, Mapping, Set, Tuple
 import pytest
 import yaml
 
-from hisim.renovisor.apply import InventoryHouse, MeasureRegistry, SelectsNothing, apply
+from hisim.renovisor.apply import GeneratorRatings, InventoryHouse, MeasureRegistry, SelectsNothing, apply
 from hisim.renovisor.capabilities import ProbeSet
 from hisim.renovisor.constants import BatteryLaw, LayerDefaults, OpeningUValues
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.request import CatalogueTable, House, Measure, Request
-from hisim.renovisor.vocabulary import ReportStatus, ThermalElement
+from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus, ThermalElement
 from hisim.renovisor.whitelist import TranslatorError, Whitelist
 
 
@@ -875,8 +875,8 @@ class TestTheInventoryBuildsTheHouse:
             "heatpump_scop_en14825_w55": 3.4,
         }
 
-    def test_a_planned_generator_drops_the_year_and_the_ratings_it_states(self) -> None:
-        """A plan's year and SCOPs describe nothing HiSim reads yet; the new generator is current and keeps hplib's fit."""
+    def test_a_planned_generator_drops_its_year_and_keeps_the_ratings_it_states(self) -> None:
+        """A plan's year describes nothing HiSim reads yet, so the new generator is current; its SCOP calibrates hplib."""
         applied = apply(
             anchor(),
             measures_of(
@@ -888,7 +888,10 @@ class TestTheInventoryBuildsTheHouse:
             whitelist(),
         )
 
-        assert applied.house["heating"] == {"type_of_system": "air_source_heat_pump"}
+        assert applied.house["heating"] == {"type_of_system": "air_source_heat_pump", "heatpump_scop_en14825_w35": 4.6}
+        options = {option.name: option for option in applied.measures[0].options}
+        assert options["scop_en14825_w35"].status is ReportStatus.USED
+        assert options["installation_year"].status is ReportStatus.NOT_IMPLEMENTED_YET
 
     def test_the_buildings_window_without_a_u_value_keeps_the_tabula_row(self) -> None:
         """An existing window stating only its panes writes no table U-value: the Building keeps its archetype's."""
@@ -1032,3 +1035,108 @@ class TestTheMaterialOptionLine:
         line = next(option for option in applied.measures[0].options if option.name == "material")
         assert (line.status, line.note) == (ReportStatus.USED, MeasureRegistry.DECLARED_MATERIAL_NOTE)
         assert applied.house["building"]["facade"]["u_value_in_watt_per_m2_per_kelvin"] == pytest.approx(1 / (1 / 1.78 + 0.12 / 0.031))
+
+
+@pytest.mark.base
+class TestTheGeneratorRatings:
+    """Which generator takes which rating option of heating_system, and with what status."""
+
+    @pytest.mark.parametrize(
+        "option, generator, value, status",
+        [
+            ("power_in_watt", HeatGenerator.CONDENSING_GAS_HEATING, 9000, ReportStatus.APPROXIMATED),
+            ("power_in_watt", HeatGenerator.DISTRICT_HEATING, 9000, ReportStatus.USED),
+            ("power_in_watt", HeatGenerator.AIR_SOURCE_HEAT_PUMP, 9000, None),
+            ("power_w35_in_watt", HeatGenerator.AIR_SOURCE_HEAT_PUMP, 9000, ReportStatus.APPROXIMATED),
+            ("power_w55_in_watt", HeatGenerator.PELLET_HEATING, 9000, None),
+            ("scop_en14825_w35", HeatGenerator.AIR_SOURCE_HEAT_PUMP, 4.6, ReportStatus.USED),
+            ("scop_en14825_w55", HeatGenerator.GROUND_SOURCE_HEAT_PUMP, 3.4, ReportStatus.APPROXIMATED),
+            ("storage_volume_in_liter", HeatGenerator.HYDROGEN_HEATING, 300, ReportStatus.USED),
+            ("storage_volume_in_liter", HeatGenerator.ELECTRIC_HEATING, 300, None),
+            ("electric_backup_heater", HeatGenerator.HYBRID_HEAT_PUMP, False, ReportStatus.USED),
+            ("electric_backup_heater", HeatGenerator.CONDENSING_OIL_HEATING, False, ReportStatus.USED),
+            ("electric_backup_heater", HeatGenerator.CONDENSING_OIL_HEATING, True, None),
+        ],
+    )
+    def test_the_line_follows_the_generators_kind(
+        self, option: str, generator: HeatGenerator, value: Any, status: Any
+    ) -> None:
+        """None is a value the list carries; a boiler's output and a heat pump's are approximations."""
+        line = GeneratorRatings.line(option, generator, value)
+
+        assert (line.status if line is not None else None) is status
+
+    def test_every_option_has_a_house_field_and_a_line_rule(self) -> None:
+        """The seven options are the catalogue's experts options of the generator besides its year and condition."""
+        catalogue = {spec.name for spec in CatalogueTable.options_of("heating_system")}
+
+        assert set(GeneratorRatings.HOUSE_FIELDS) == catalogue - {"type_of_system", "installation_year", "condition"}
+        for option in GeneratorRatings.HOUSE_FIELDS:
+            GeneratorRatings.line(option, HeatGenerator.AIR_SOURCE_HEAT_PUMP, 1)
+
+    def test_an_option_that_is_no_rating_is_refused_by_name(self) -> None:
+        """A caller asking about another option is a fault, not a silent None."""
+        with pytest.raises(KeyError, match="condition"):
+            GeneratorRatings.line("condition", HeatGenerator.AIR_SOURCE_HEAT_PUMP, "good")
+
+    @pytest.mark.parametrize(
+        "stated, flow, written",
+        [
+            ({"power_w35_in_watt": 9000.0, "power_w55_in_watt": 8000.0}, 52.0, "power_w55_in_watt"),
+            ({"power_w35_in_watt": 9000.0, "power_w55_in_watt": 8000.0}, 40.0, "power_w35_in_watt"),
+            ({"power_w35_in_watt": 9000.0}, 70.0, "power_w35_in_watt"),
+        ],
+    )
+    def test_the_output_nearest_the_rating_flow_temperature_is_written(
+        self, stated: Dict[str, float], flow: float, written: str
+    ) -> None:
+        """Of two ratings the nearer application wins; one rating is written whatever the flow temperature."""
+        assert GeneratorRatings.written_output(stated, flow) == written
+
+    def test_no_stated_output_is_refused(self) -> None:
+        """Choosing among nothing is a caller's fault."""
+        with pytest.raises(ValueError, match="at least one"):
+            GeneratorRatings.written_output({}, 52.0)
+
+    def test_the_air_machine_note_is_none_for_the_air_source_heat_pump(self) -> None:
+        """Only a ground-source or hybrid unit's rating lands on a machine of another kind."""
+        assert GeneratorRatings.air_machine_note(HeatGenerator.AIR_SOURCE_HEAT_PUMP) is None
+        assert "hisim-ztt7" in str(GeneratorRatings.air_machine_note(HeatGenerator.GROUND_SOURCE_HEAT_PUMP))
+
+    def test_the_buildings_generator_writes_every_rating_into_the_house(self) -> None:
+        """The stage-0 occurrence keeps its ratings, which the translator reports and writes."""
+        house = stage_zero_house(
+            heating_system={
+                "type_of_system": "air_source_heat_pump", "power_w55_in_watt": 8000, "storage_volume_in_liter": 200,
+                "electric_backup_heater": False,
+            }
+        )
+
+        assert house["heating"] == {
+            "type_of_system": "air_source_heat_pump", "power_w55_in_watt": 8000, "buffer_storage_volume_in_liter": 200,
+            "electric_backup_heater": False,
+        }
+
+    def test_a_planned_generator_replaces_the_old_ratings_with_its_own(self) -> None:
+        """The old boiler's output goes; the planned heat pump's output and buffer are written, a power_in_watt deferred."""
+        house = anchor_house()
+        house["heating"].update({"power_in_watt": 24000, "buffer_storage_volume_in_liter": 150})
+
+        applied = apply(
+            request_of(house),
+            measures_of(
+                {
+                    "id": "heating_system",
+                    "options": {"type_of_system": "air_source_heat_pump", "power_w55_in_watt": 9000, "storage_volume_in_liter": 300},
+                }
+            ),
+            whitelist(),
+        )
+
+        assert applied.house["heating"] == {
+            "type_of_system": "air_source_heat_pump", "power_w55_in_watt": 9000, "buffer_storage_volume_in_liter": 300,
+        }
+        options = {option.name: option.status for option in applied.measures[0].options}
+        assert options == {
+            "type_of_system": ReportStatus.USED, "power_w55_in_watt": ReportStatus.APPROXIMATED, "storage_volume_in_liter": ReportStatus.USED,
+        }

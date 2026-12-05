@@ -1327,8 +1327,9 @@ class Occupancy:
 class Heating:
     """The heat generator and what is known about it.
 
-    ``flow_temperature_in_celsius`` and the two rated SCOPs describe the generator the dwelling
-    has; a ``heating_system`` measure removes them, because they described the machine it replaced.
+    ``flow_temperature_in_celsius`` and the ratings describe the generator the dwelling has; a
+    ``heating_system`` measure removes them, because they described the machine it replaced, and
+    writes the ratings it states for the new one.
 
     Args:
         type_of_system: The generator, which selects the base file.
@@ -1336,12 +1337,23 @@ class Heating:
             ``heat_distribution_system.design_flow_temperature_in_celsius``.
         heatpump_scop_en14825_w35: The heat pump's rated SCOP for the low-temperature application.
         heatpump_scop_en14825_w55: The same for the medium-temperature application.
+        power_in_watt: The rated thermal output of a generator that is no heat pump, in W.
+        power_w35_in_watt: A heat pump's rated heat output at -10 °C outside and 35 °C water, in W.
+        power_w55_in_watt: The same at 55 °C water, in W.
+        buffer_storage_volume_in_liter: The space-heating buffer's volume, ``heating_system``'s
+            ``storage_volume_in_liter``, in l.
+        electric_backup_heater: Whether an electric backup heater stands beside the generator.
     """
 
     type_of_system: HeatGenerator
     flow_temperature_in_celsius: Optional[float] = None
     heatpump_scop_en14825_w35: Optional[float] = None
     heatpump_scop_en14825_w55: Optional[float] = None
+    power_in_watt: Optional[float] = None
+    power_w35_in_watt: Optional[float] = None
+    power_w55_in_watt: Optional[float] = None
+    buffer_storage_volume_in_liter: Optional[float] = None
+    electric_backup_heater: Optional[bool] = None
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> "Heating":
@@ -1351,6 +1363,11 @@ class Heating:
             flow_temperature_in_celsius=_optional_float(raw.get("flow_temperature_in_celsius")),
             heatpump_scop_en14825_w35=_optional_float(raw.get("heatpump_scop_en14825_w35")),
             heatpump_scop_en14825_w55=_optional_float(raw.get("heatpump_scop_en14825_w55")),
+            power_in_watt=_optional_float(raw.get("power_in_watt")),
+            power_w35_in_watt=_optional_float(raw.get("power_w35_in_watt")),
+            power_w55_in_watt=_optional_float(raw.get("power_w55_in_watt")),
+            buffer_storage_volume_in_liter=_optional_float(raw.get("buffer_storage_volume_in_liter")),
+            electric_backup_heater=_boolean(raw.get("electric_backup_heater")),
         )
 
 
@@ -1947,6 +1964,11 @@ class Bounds:
         "heat_distribution_system.design_flow_temperature_in_celsius": Bound(20, 90),
         "heating_system.scop_en14825_w35": Bound(1, 10, low_exclusive=True),
         "heating_system.scop_en14825_w55": Bound(1, 10, low_exclusive=True),
+        **{
+            f"heating_system.{name}": Bound(0, None, low_exclusive=True, origin="HiSim: a rated output is a power above 0 W")
+            for name in ("power_in_watt", "power_w35_in_watt", "power_w55_in_watt")
+        },
+        "heating_system.storage_volume_in_liter": Bound(0, None, low_exclusive=True, origin="HiSim: a buffer holds a volume above 0 l"),
         "hot_water_system.storage_volume_in_liter": Bound(5, 500, origin="the catalogue's note"),
         "ventilation_system.heat_recovery_efficiency_in_percent": Bound(0, 100, origin="the catalogue's note"),
         "photovoltaic_system.size_in_percent_of_roof_area": Bound(1, 100),
@@ -2411,7 +2433,7 @@ class SemanticChecks:
         problems.extend(cls._country(inventory))
         problems.extend(cls._states(inventory))
         problems.extend(cls._unsupported(inventory, measures))
-        problems.extend(cls._heat_pump_scop(inventory))
+        problems.extend(cls._heat_pump_scop(inventory, measures))
         problems.extend(cls._inventory_materials(inventory))
         problems.extend(cls._measures(measures))
         problems.extend(cls._array_powers(inventory, measures))
@@ -2661,50 +2683,62 @@ class SemanticChecks:
         return problems
 
     @classmethod
-    def _heat_pump_scop(cls, inventory: Mapping[str, Any]) -> List[Problem]:
+    def _heat_pump_scop(cls, inventory: Mapping[str, Any], measures: Sequence[Any]) -> List[Problem]:
         """Refuse a SCOP that is not a finite number, one on a generator that is no heat pump, and a W55 above W35.
 
         The first is a hole JSON leaves open: Python's ``json`` reads ``NaN``, and every comparison
         with it is false. The other two are contradictions inside the occurrence (renovisorissues
         #8): a SCOP rates a heat pump, and a unit rated for 55 °C water cannot outperform its own
-        35 °C rating. Only the building's generator is checked, as v1 checked the house's: a planned
-        generator's SCOP is accepted and not read.
+        35 °C rating. The building's generator and a planned one are checked alike, since the
+        translator calibrates the heat pump to either (:class:`hisim.renovisor.apply.GeneratorRatings`).
         """
+        statements: List[Tuple[Mapping[str, Any], str]] = []
         heating = (inventory.get("already_performed_measures") or {}).get("heating_system")
-        if not isinstance(heating, Mapping):
-            return []
+        if isinstance(heating, Mapping):
+            statements.append((heating, InventoryPaths.occurrence("heating_system")))
+        for index, measure in enumerate(measures):
+            if isinstance(measure, Mapping) and measure.get("id") == "heating_system" and isinstance(measure.get("options"), Mapping):
+                statements.append((measure["options"], f"{InventoryPaths.package_measure(index)}.options"))
+        problems: List[Problem] = []
+        for options, prefix in statements:
+            problems.extend(cls._scop_of(options, prefix))
+        return problems
+
+    @classmethod
+    def _scop_of(cls, options: Mapping[str, Any], prefix: str) -> List[Problem]:
+        """Return the SCOP problems of one ``heating_system`` occurrence, its options' paths under *prefix*."""
         w35_key, w55_key = cls.SCOP_KEYS
-        stated = [key for key in cls.SCOP_KEYS if heating.get(key) is not None]
+        stated = [key for key in cls.SCOP_KEYS if options.get(key) is not None]
         if not stated:
             return []
         problems = [
             Problem(
-                path=InventoryPaths.occurrence_option("heating_system", key),
+                path=f"{prefix}.{key}",
                 code=ProblemCode.HEATING_SCOP_NOT_FINITE,
-                message=f"a rated SCOP is a finite number, and {key} is {heating[key]!r}",
+                message=f"a rated SCOP is a finite number, and {key} is {options[key]!r}",
             )
             for key in stated
-            if not math.isfinite(float(heating[key]))
+            if not math.isfinite(float(options[key]))
         ]
-        generator = heating.get("type_of_system")
+        generator = options.get("type_of_system")
         if generator not in {member.value for member in HeatGenerator.heat_pumps()}:
             return problems + [
                 Problem(
-                    path=InventoryPaths.occurrence_option("heating_system", key),
+                    path=f"{prefix}.{key}",
                     code=ProblemCode.HEATING_SCOP_NOT_A_HEAT_PUMP,
                     message=(
                         f"a rated SCOP describes a heat pump, and the generator is {generator!r}; leave it out, "
-                        "or state the heat pump the house has"
+                        "or state the heat pump"
                     ),
                 )
                 for key in stated
             ]
-        w35, w55 = heating.get(w35_key), heating.get(w55_key)
+        w35, w55 = options.get(w35_key), options.get(w55_key)
         if problems or w35 is None or w55 is None or float(w55) <= float(w35):
             return problems
         return [
             Problem(
-                path=InventoryPaths.occurrence_option("heating_system", w55_key),
+                path=f"{prefix}.{w55_key}",
                 code=ProblemCode.HEATING_SCOP_W55_ABOVE_W35,
                 message=(
                     f"the W55 rating {w55} is above the W35 rating {w35}; a unit rated for 55 °C water cannot "

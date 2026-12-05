@@ -47,6 +47,7 @@ from referencing.jsonschema import DRAFT202012
 
 from hisim import loadtypes as lt
 from hisim.components.generic_boiler import BoilerType
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.vocabulary import (
@@ -1818,8 +1819,14 @@ class Bound:
     origin: str = "v1's request schema"
 
     def holds(self, value: float) -> bool:
-        """Return whether a value lies within the bound; ``NaN`` never does."""
-        if math.isnan(value):
+        """Return whether a value lies within the bound; ``NaN`` and an infinite value never do.
+
+        Python's ``json`` reads ``NaN``, ``Infinity`` and ``-Infinity``, and YAML reads ``.nan`` and
+        ``.inf``, so a request can state them. No quantity HiSim takes is infinite, and an open end
+        (``high=None``) means "no upper bound HiSim knows of", not "infinity included": a boiler of
+        ``inf`` W would otherwise pass to the run and fail there.
+        """
+        if not math.isfinite(value):
             return False
         if self.low is not None and (value < self.low or (self.low_exclusive and value == self.low)):
             return False
@@ -1926,9 +1933,14 @@ class Bounds:
         "heat_distribution_system.design_flow_temperature_in_celsius": Bound(20, 90),
         "heating_system.scop_en14825_w35": Bound(1, 10, low_exclusive=True),
         "heating_system.scop_en14825_w55": Bound(1, 10, low_exclusive=True),
+        "heating_system.power_in_watt": Bound(0, None, low_exclusive=True, origin="HiSim: a rated output is a power above 0 W"),
         **{
-            f"heating_system.{name}": Bound(0, None, low_exclusive=True, origin="HiSim: a rated output is a power above 0 W")
-            for name in ("power_in_watt", "power_w35_in_watt", "power_w55_in_watt")
+            f"heating_system.{name}": Bound(
+                MoreAdvancedHeatPumpHPLib.MINIMAL_SET_THERMAL_OUTPUT_POWER_IN_WATT,
+                None,
+                origin="hplib: it takes the rated output in whole watts, at least MINIMAL_SET_THERMAL_OUTPUT_POWER_IN_WATT",
+            )
+            for name in ("power_w35_in_watt", "power_w55_in_watt")
         },
         "heating_system.storage_volume_in_liter": Bound(0, None, low_exclusive=True, origin="HiSim: a buffer holds a volume above 0 l"),
         "hot_water_system.storage_volume_in_liter": Bound(5, 500, origin="the catalogue's note"),

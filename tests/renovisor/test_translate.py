@@ -529,6 +529,31 @@ class TestTheBuildingsDevices:
             assert line is not None and (line.status, line.value) == (ReportStatus.USED, record["installation_year"])
             assert line.target == Translator.ECONOMICS_TARGET
 
+    def test_a_device_stated_as_present_is_simulated_and_booked_at_one_size(self) -> None:
+        """``{}`` for the array and the battery: the costs book the size the run simulates, and the report states it.
+
+        The roof-area law sizes the array and one day of the household's electricity the battery
+        (owner decision of 2026-12-05); the register used to book 1 kW and 1 kWh beside them.
+        """
+        system = translate(
+            baseline({"already_performed_measures.photovoltaic_system": {}, "already_performed_measures.battery_system": {}})
+        )
+        twin = RealizedTwin.of(system.model)
+        register = system.economic_context.existing_assets  # type: ignore[union-attr]
+
+        for component, asset_class in ((Targets.PV, ComponentType.PV), (Targets.BATTERY, ComponentType.BATTERY)):
+            facts = twin.facts_of_component(component)
+            asset = register.find(asset_class)
+            assert facts is not None and asset is not None
+            assert asset.size == pytest.approx(facts.size) and facts.size > 1.0, component
+            line = system.report.line(f"economic_context.existing_assets.{component}")
+            assert line is not None and line.status is ReportStatus.APPROXIMATED
+            assert line.value["size"] == pytest.approx(facts.size), component
+        capacity = system.report.line("home_inventory.already_performed_measures.battery_system.capacity_in_kwh")
+        assert capacity is not None and capacity.value == pytest.approx(register.find(ComponentType.BATTERY).size)
+        array = system.report.line(self.ARRAY)
+        assert array is not None and "economic_context.existing_assets.PVSystem" in (array.note or "")
+
     def test_a_house_array_with_power_and_share_is_sized_by_the_power(self) -> None:
         """Both may be given; the power sizes the array and the share is recorded, as for the measure."""
         system = translate(

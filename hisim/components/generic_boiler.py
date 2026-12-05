@@ -2745,20 +2745,24 @@ class GenericBoilerControllerConfig(ConfigBase):
     #: If used as secondary heat generator for DHW in hybrid mode.
     secondary_mode: Optional[bool] = False
     hysteresis_water_temperature_offset: float = 10.0
-    #: How far above the heating curve's supply temperature the controller charges the space-heating buffer, in K. The
-    #: buffer's set temperature is the curve's supply temperature plus this offset: space heating lifts the buffer to it,
-    #: modulates against it, and asks for heat below it plus :attr:`hysteresis_water_temperature_offset`. For example,
-    #: a 45 °C curve and a 5 K offset charge the buffer to 50 °C. Why: a hot-water charge has the boiler to itself for
-    #: up to :attr:`maximum_hot_water_priority_time_in_seconds`, and the house lives on the buffer meanwhile; a buffer
-    #: charged only to the curve falls below it at once, and the emitters deliver less from the colder water
-    #: (hisim-component-physics-4g9.128). The heating curve, the hot-water charge and the distribution system are not
-    #: changed. 0 charges to the curve, as before; a negative or non-finite value is refused. The default is 5 K, the
-    #: owner's decision of 2026-12-01 from the measurement on household_gas_building_sizer (January week at 60 s and
-    #: 900 s, full year 2021 at 900 s; offsets 0 / 3 / 5 / 7 / 10 K) against the comfort target of
-    #: hisim-room-air-dhw-dip-a5by (the room's shortfall below its set point grows at most 0.5 K per 15 min and at most
-    #: 1 K per hot-water charge): 5 K meets the target at 60 s and leaves one 0.70 K quarter-hour in the year at 900 s
-    #: (quarter-hours below 19.5 °C 64 / 2 / 1 / 0 / 0), for 1.7 % more gas a year, about half of it the buffer's
-    #: standby loss and half the lower condensing efficiency.
+    #: How far above the heating curve's supply temperature the controller charges the space-heating buffer, in K, when
+    #: it prepares hot water (:attr:`with_domestic_hot_water_preparation`). The buffer's set temperature is then the
+    #: curve's supply temperature plus this offset: space heating lifts the buffer to it, modulates against it, and asks
+    #: for heat below it plus :attr:`hysteresis_water_temperature_offset`. For example, a 45 °C curve and a 5 K offset
+    #: charge the buffer to 50 °C. Why: a hot-water charge has the boiler to itself for up to
+    #: :attr:`maximum_hot_water_priority_time_in_seconds`, and the house lives on the buffer meanwhile; a buffer charged
+    #: only to the curve falls below it at once, and the emitters deliver less from the colder water
+    #: (hisim-component-physics-4g9.128). Without hot-water preparation that charge does not exist, so the controller
+    #: ignores the offset and charges the buffer to the curve: the offset would only raise the emitters' supply above
+    #: the designed curve and burn more fuel for no comfort. The heating curve and the hot-water set temperature are
+    #: not changed; the emitters see the buffer's higher temperature in every step, and the moved space-heating request
+    #: also decides when a hot-water charge yields to space heating. 0 charges to the curve, as before; a negative or
+    #: non-finite value is refused. The default is 5 K, the owner's decision of 2026-12-01 against the comfort target
+    #: of hisim-room-air-dhw-dip-a5by (the room's shortfall below its set point grows at most 0.5 K per 15 min and at
+    #: most 1 K per hot-water charge). On household_gas_building_sizer, full year 2021 at 900 s, 5 K raises the room
+    #: minimum from 18.38 °C to 19.61 °C and takes the degree-hours more than 1 K below the set point from 0.15 to 0,
+    #: for 1.7 % more gas a year, a little more than half of it the buffer's standby loss (310 to 452 kWh) and the
+    #: rest the lower condensing efficiency.
     buffer_charge_offset_above_heating_curve_in_kelvin: float = field(default=5.0, metadata={"unit": lt.Units.KELVIN})
     #: How long a hot-water charge has priority over space heating before it is interrupted for
     #: :attr:`space_heating_interval_after_hot_water_priority_in_seconds`, in s; 0 means absolute priority
@@ -2873,7 +2877,7 @@ class GenericBoilerControllerState(NamedTuple):
     #: The fraction of the step the space-heating charge runs, from 0 to 1.
     requested_part_load_ratio_sh: float
     #: The buffer temperature a space-heating charge aims at, the heating curve's supply temperature plus the buffer's
-    #: charge offset, in °C.
+    #: charge offset (0 K without hot-water preparation), in °C.
     target_temperature_sh_in_celsius: float
     #: The control signal of a space-heating charge in the rest of a hot-water step, from 0 to 1.
     control_signal_for_space_heating_remainder: float
@@ -2934,7 +2938,8 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
     #: reports it.
     ActualPartLoadRatioSh = "ActualPartLoadRatioSh"
 
-    # The heating curve's signals: the space-heating supply temperature to aim at, and the heating season.
+    # The heating curve's signals: the space-heating supply temperature the aim is raised from by the buffer's charge
+    # offset, and the heating season.
     SpaceHeatingSupplyTemperatureSetInCelsius = "SpaceHeatingSupplyTemperatureSetInCelsius"
     HeatingSeason = "HeatingSeason"
 
@@ -2951,7 +2956,7 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
     #: The requested part-load ratio of the boiler's space-heating charge: the fraction of the step it is to run.
     RequestedPartLoadRatioSh = "RequestedPartLoadRatioSh"
     #: The buffer temperature a space-heating charge aims at: the heating curve's supply temperature plus the buffer's
-    #: charge offset.
+    #: charge offset (0 K without hot-water preparation).
     TargetTemperatureShInCelsius = "TargetTemperatureShInCelsius"
     #: The control signal and the lift of a space-heating charge in the rest of a hot-water step.
     ControlSignalForSpaceHeatingRemainder = "ControlSignalForSpaceHeatingRemainder"
@@ -2991,6 +2996,15 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         # the supply temperature a hot-water charge aims at: the warm-water aim plus the hysteresis
         self.hot_water_supply_temperature_set_in_celsius: float = (
             self.warm_water_temperature_aim_in_celsius + self.config.hysteresis_water_temperature_offset
+        )
+
+        # the buffer's charge offset above the heating curve applies only with hot-water preparation, the one case in
+        # which a hot-water charge takes the boiler while the house lives on the buffer (the configuration's
+        # buffer_charge_offset_above_heating_curve_in_kelvin); without it the buffer is charged to the curve
+        self.buffer_charge_offset_above_heating_curve_in_kelvin: float = (
+            self.config.buffer_charge_offset_above_heating_curve_in_kelvin
+            if self.config.with_domestic_hot_water_preparation
+            else 0.0
         )
 
         self.minimum_runtime_in_timesteps = self.whole_timesteps(
@@ -3279,10 +3293,13 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         For example, a tank that starts at 45 °C, below its 50 °C switch-on point, gives a hot-water charge at the
         lift to the 70 °C supply set temperature. Space heating aims at the buffer's set temperature, the heating
         curve's supply temperature plus the configured
-        :attr:`~GenericBoilerControllerConfig.buffer_charge_offset_above_heating_curve_in_kelvin`: every space-heating
-        decision below (the mode, the lift, the modulation, the part-load target) reads that set temperature where it
-        read the curve before, so the offset moves the whole space-heating band and nothing else. The decision is returned as a new state and published by
-        :meth:`publish`; a forced pass publishes the state of the last unforced pass (:meth:`publish_forced`).
+        :attr:`~GenericBoilerControllerConfig.buffer_charge_offset_above_heating_curve_in_kelvin` with hot-water
+        preparation, and the curve's supply temperature alone without it. Every space-heating decision below (the
+        mode, the lift, the modulation, the part-load target) reads that set temperature. So the offset moves the whole
+        space-heating band, the supply the emitters see, and the space-heating request that decides when a hot-water
+        charge yields to space heating; the heating curve and the hot-water set temperature stay as they are. The
+        decision is returned as a new state and published by :meth:`publish`; a forced pass publishes the state of the
+        last unforced pass (:meth:`publish_forced`).
 
         Args:
             timestep: The step.
@@ -3296,10 +3313,10 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         tank_start_temperature_in_celsius: Optional[float] = None
         if self.config.with_domestic_hot_water_preparation:
             tank_start_temperature_in_celsius = stsv.get_input_value(self.water_temperature_dhw_input_channel)
-        # the buffer's set temperature: the heating curve's supply temperature plus the buffer's charge offset
+        # the buffer's set temperature: the heating curve's supply temperature plus the buffer's charge offset, which is
+        # 0 K without hot-water preparation
         supply_temperature_set_in_celsius = (
-            stsv.get_input_value(self.supply_temperature_set_channel)
-            + self.config.buffer_charge_offset_above_heating_curve_in_kelvin
+            stsv.get_input_value(self.supply_temperature_set_channel) + self.buffer_charge_offset_above_heating_curve_in_kelvin
         )
         is_heating_season = stsv.get_input_value(self.heating_season_channel) > 0.5
 
@@ -3417,7 +3434,7 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
           lift of its own (:attr:`ASKED_LIFT_OF_A_CHARGE_ABOVE_THE_TARGET_IN_KELVIN`).
         * **The rest of a hot-water step.** A hot-water charge that ends inside the step (requested ratio below 1)
           leaves the rest of the step; in the heating season the space-heating charge may run in it, at most that rest,
-          at full power, with the lift to the supply temperature.
+          at full power, with the lift to the buffer's set temperature.
 
         Args:
             stsv: The step's values, to read the part-load inputs from.

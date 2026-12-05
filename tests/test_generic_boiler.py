@@ -784,12 +784,16 @@ class WholeStepControllerPass:
     """One unforced pass of a modulating 2-20 kW boiler controller at 60 s whose every input is a fake output."""
 
     @staticmethod
-    def outputs(*, buffer_charge_offset_in_kelvin: float, values: Dict[str, float]) -> Dict[str, float]:
+    def outputs(
+        *, buffer_charge_offset_in_kelvin: float, values: Dict[str, float], with_domestic_hot_water_preparation: bool = True
+    ) -> Dict[str, float]:
         """Run one pass of a controller with the given charge offset, its inputs set from ``values`` by field name.
 
         Args:
             buffer_charge_offset_in_kelvin: The configuration's charge offset of the buffer above the heating curve.
             values: The value of every input, by field name; an input left out reads 0.
+            with_domestic_hot_water_preparation: Whether the controller prepares hot water, which the charge offset
+                needs to apply; with it the hot-water tank's temperature input exists.
 
         Returns:
             Every output of the controller by field name.
@@ -800,7 +804,7 @@ class WholeStepControllerPass:
         config = GenericBoilerControllerConfig.preset_modulating("BoilerController").resolve(
             SizingContext(maximal_thermal_power_in_watt=20000, minimal_thermal_power_in_watt=2000)
         )
-        config.with_domestic_hot_water_preparation = True
+        config.with_domestic_hot_water_preparation = with_domestic_hot_water_preparation
         config.buffer_charge_offset_above_heating_curve_in_kelvin = buffer_charge_offset_in_kelvin
         controller = GenericBoilerController(SimulationParameters.one_day_only(2021, 60), config, DisplayConfig())
         fakes = []
@@ -865,6 +869,38 @@ def test_space_heating_asks_for_heat_below_the_curve_plus_the_offset_plus_the_hy
         },
     )
     assert outputs[GenericBoilerController.OperatingMode] == expected_mode.value
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("buffer_temperature_in_celsius", "expected_mode", "expected_lift_in_kelvin", "expected_control_signal"),
+    [
+        (42.0, HeatingMode.SPACE_HEATING, 3.0, 0.6),  # 3 K below the 45 °C curve; 8 K and 1.0 if the offset applied
+        (57.0, HeatingMode.OFF, 0.0, 0.0),  # above 45 + 10 °C; below 50 + 10 °C, so heating, if the offset applied
+    ],
+)
+def test_a_controller_without_hot_water_preparation_charges_the_buffer_to_the_curve_whatever_its_offset(
+    buffer_temperature_in_celsius: float, expected_mode: HeatingMode, expected_lift_in_kelvin: float, expected_control_signal: float
+) -> None:
+    """Without hot-water preparation a 5 K offset is ignored: a 45 °C curve sets the buffer to 45 °C, not 50 °C.
+
+    The offset's reason, a hot-water charge that takes the boiler while the house lives on the buffer, does not exist
+    there (gas_boiler_household, basic_household_only_heating). A buffer at 42 °C is lifted 3 K at signal 0.6, as with
+    a 0 K offset, and one at 57 °C, above the curve plus the 10 K hysteresis, asks for no space heating.
+    """
+    outputs = WholeStepControllerPass.outputs(
+        buffer_charge_offset_in_kelvin=5.0,
+        with_domestic_hot_water_preparation=False,
+        values={
+            GenericBoilerController.WaterTemperatureInputFromWaterStorage: buffer_temperature_in_celsius,
+            GenericBoilerController.SpaceHeatingSupplyTemperatureSetInCelsius: 45.0,
+            GenericBoilerController.HeatingSeason: 1.0,
+        },
+    )
+    assert outputs[GenericBoilerController.OperatingMode] == expected_mode.value
+    assert outputs[GenericBoilerController.TargetTemperatureShInCelsius] == 45.0
+    assert outputs[GenericBoilerController.TemperatureDelta] == pytest.approx(expected_lift_in_kelvin)
+    assert outputs[GenericBoilerController.ControlSignalToGenericBoiler] == pytest.approx(expected_control_signal)
 
 
 @pytest.mark.base

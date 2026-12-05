@@ -20,6 +20,7 @@ from hisim import log
 from hisim import utils
 from hisim.config import ComponentID, SizingContext
 from hisim.setup_rules.kinds import SetupKind
+from tests.heating_season_rig import heating_season_into
 from tests.idealized_heater_rig import controller_between, heat_into
 
 
@@ -404,6 +405,8 @@ def house_with_idealized_electric_heater_for_testing_u_values(
     my_sim.add_component(my_weather)
     my_sim.add_component(my_occupancy)
     my_sim.add_component(my_building)
+    # The building reads its heating season from a heating curve, which only serves that here.
+    my_sim.add_component(heating_season_into(my_building, my_weather))
     my_sim.add_component(controller_between(my_building, my_idealized_electric_heater))
     my_sim.add_component(my_idealized_electric_heater)
     # The electricity of the occupancy and the heater passes a meter: with the weather exempt, no component of this

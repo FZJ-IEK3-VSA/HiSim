@@ -2578,7 +2578,8 @@ class SemanticChecks:
         ``heating.power.w55_above_w35`` at the W55 option; either value alone, a value that is no
         finite number, and W55 equal to W35 are no problem here.
         """
-        w35, w55 = options.get(w35_key), options.get(w55_key)
+        w35: Any = options.get(w35_key)
+        w55: Any = options.get(w55_key)
         if not (_is_number(w35) and _is_number(w55)) or not float(w55) > float(w35):
             return []
         return [

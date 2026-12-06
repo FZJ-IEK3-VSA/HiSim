@@ -1392,15 +1392,15 @@ class TestTheVersionSixDocument:
 
     @pytest.mark.renovisor_probes
     def test_a_refused_combination_is_an_unsupported_condition(self, document: CapabilityDocument) -> None:
-        """A rated SCOP beside a boiler is ``heating.scop.not_a_heat_pump``, announced on the SCOP field."""
+        """A rated SCOP beside any generator but a heat pump is ``heating.scop.not_a_heat_pump``, announced on the SCOP field."""
         fields = {entry["path"]: entry for entry in document.body["fields"]}
         conditions = fields["home_inventory.already_performed_measures.heating_system.scop_en14825_w35"]["conditions"]
+        [refused] = [item for item in conditions if item["status"] == "unsupported"]
 
-        assert {
-            "when": [{"path": "home_inventory.already_performed_measures.heating_system.type_of_system", "in": ["conventional_gas_heating"]}],
-            "status": "unsupported",
-            "problem_code": "heating.scop.not_a_heat_pump",
-        }.items() <= conditions[0].items()
+        assert refused["problem_code"] == "heating.scop.not_a_heat_pump"
+        [term] = refused["when"]
+        assert term["path"] == "home_inventory.already_performed_measures.heating_system.type_of_system"
+        assert "conventional_gas_heating" in term["in"] and not set(term["in"]) & {"air_source_heat_pump", "ground_source_heat_pump", "hybrid_heat_pump"}
 
     @pytest.mark.base
     def test_a_fields_values_keep_the_order_its_probes_vary_them_in(self) -> None:

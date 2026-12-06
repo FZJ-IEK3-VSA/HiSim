@@ -22,16 +22,29 @@ exist for the verification harness and the end-to-end tests. `translate` stops a
 energy-system file and the mapping report. `validate` prints the problems JSON and writes
 nothing. `capabilities` writes the document the backend serves as `GET /measures` for this
 image; where a pair probe (two changes at once) reports a leaf differently from its unconditional
-status, the leaf carries a `conditions` entry (measure-capabilities 0.5.0) whose terms are the pair's
+status, the leaf carries a `conditions` entry (measure-capabilities 0.6.0) whose terms are the pair's
 other change — an emitter is `not_implemented_yet` where the building heats with `electric_heating`,
 which has no water circuit. The probe set varies every leaf of the inventory, including every key of
 `already_performed_measures` (`none`, null) and every option of its occurrence. A numeric field or option
 publishes HiSim's own bound (`request.Bounds`, the table the validation enforces), or, where that table
 has no entry, the bound the schemas declare and steps 1 and 2 enforce (the applicant's household size and
-income, the facade's cavity width); a value the validation refuses is left out of its field's `values` (`ES`, a house's
-`micro_chp`), and a measure's option value it refuses out of the option's (`micro_chp`). The shared
-schema's condition terms still spell v1 paths, so the document is checked against it with that one
-pattern replaced (`capabilities.CapabilitySchema`, bead hisim-capability-term-paths-5d1a). `map` regenerates `roadmap/renovisor/translation_map.html`. `verify` runs tier 1 of the
+income, the facade's cavity width). What the validation refuses in every request is listed `unsupported` with the
+`problem_code` its refusal carries and its sentence as note (0.6.0): a value (`ES`, a house's `micro_chp`,
+`warm_air_heating` and the `none` states HiSim has no model for, a planned `micro_chp`), and a combination as a
+`conditions` entry (a rated SCOP beside each generator that is no heat pump, `heating.scop.not_a_heat_pump`);
+a field the validation bounds by another leaf carries the bound at the value a pair states (a W55 rating at most
+the W35 rating beside it, `heating.scop.w55_above_w35`). A value refused only beside
+another leaf's value -- `MFH` on an Irish house, a house without emitters unless direct electric heating needs none --
+is listed as accepted, and `problems.json` states the dependency; the build stops on such a refusal until the
+value's probe states what it is accepted beside (`capabilities.Refusals.assert_unconditional`). A refused value stays
+out of an option's `accepted_values`. Every option says its catalogue `access_level` and whether a request
+holding the measure must state it (`required`: what the validation refuses a measure without); a measure of
+which a request states one option of a group, none required alone, names the group in `required_one_of`
+(`photovoltaic_system`: `[["arrays", "size_in_percent_of_roof_area"]]`), and a client checks a request against
+both. The document is checked against the vendored schema with HiSim's changes (`capabilities.CapabilitySchema`)
+until HiSim's interface bundle carries them (bead hisim-renovisor-translator-epc.31): the condition terms'
+pattern spells v2 paths (bead hisim-capability-term-paths-5d1a), `ImplementedMeasure` admits
+`required_one_of`, and a `problem_code` may carry digits (`heating.scop.w55_above_w35`). `map` regenerates `roadmap/renovisor/translation_map.html`. `verify` runs tier 1 of the
 path verification (below).
 
 ## The files

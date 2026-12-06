@@ -15,16 +15,18 @@ battery.
 """
 
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 
 import copy
 import json
+import re
 import pytest
 
 from hisim.renovisor.apply import MeasureRegistry
 from hisim.renovisor.capabilities import (
     Aggregation,
     CapabilityDocument,
+    CapabilitySchema,
     Conditions,
     FieldShape,
     MaterialRows,
@@ -36,6 +38,7 @@ from hisim.renovisor.capabilities import (
     ProbeResult,
     ProbeRunner,
     ProbeSet,
+    Refusals,
     ResultsSection,
     SchemaLeaves,
     unlisted_lines,
@@ -53,11 +56,14 @@ from hisim.renovisor.request import (
     InventorySchema,
     Material,
     MaterialTable,
+    ProblemCode,
+    Request,
+    RequestError,
     SchemaProblems,
     SemanticChecks,
     ValueType,
 )
-from hisim.renovisor.vocabulary import Provenance, ReportStatus
+from hisim.renovisor.vocabulary import HeatGenerator, Provenance, ReportStatus
 from hisim.renovisor.whitelist import TranslatorError, Whitelist
 
 #: The tally of §4.2 as decision D-D leaves it. The frontend side's spec counted 16 / 9 / 7;
@@ -404,7 +410,7 @@ class TestTheDocument:
 
     @pytest.mark.renovisor_probes
     def test_every_option_of_every_measure_appears_exactly_once(self, document: CapabilityDocument) -> None:
-        """Option names and, for an enum, every one of its values but the ones the request refuses."""
+        """Option names and, for an enum, every one of its values: the refused ones listed, not offered (0.6.0)."""
         refused = {(*SemanticChecks.HEATING_MEASURE, value) for value in SemanticChecks.UNSUPPORTED_GENERATORS}
         for entry in document.body["measures"]:
             measure_id = str(entry["measure_id"])
@@ -414,11 +420,11 @@ class TestTheDocument:
                 if spec.values is not None:
                     offered = [value for value in spec.values if (measure_id, spec.name, value) not in refused]
                     assert option["accepted_values"] == offered
-                    assert [value["value"] for value in option["values"]] == offered
+                    assert [value["value"] for value in option["values"]] == list(spec.values)
 
     @pytest.mark.renovisor_probes
     def test_a_refused_option_value_is_not_offered(self, document: CapabilityDocument) -> None:
-        """A micro CHP plan is refused by name, so the document leaves the value out (§8 step 4)."""
+        """A micro CHP plan is refused by name: not offered, listed ``unsupported`` with its code and sentence (0.6.0)."""
         [result] = [
             result for result in document.results if result.probe.name == "option:heating_system.type_of_system=micro_chp"
         ]
@@ -427,7 +433,9 @@ class TestTheDocument:
 
         assert result.refused == ("heating.type_of_system.unsupported",)
         assert "micro_chp" not in generator["accepted_values"]
-        assert "micro_chp" not in [value["value"] for value in generator["values"]]
+        [listed] = [value for value in generator["values"] if value["value"] == "micro_chp"]
+        assert listed["status"] == "unsupported" and listed["problem_code"] == "heating.type_of_system.unsupported"
+        assert listed["substitution"] is False and "micro CHP" in listed["note"]
 
     @pytest.mark.renovisor_probes
     def test_an_option_of_records_is_probed_and_announced_like_any_other(self, document: CapabilityDocument) -> None:
@@ -435,11 +443,11 @@ class TestTheDocument:
         measures = {entry["measure_id"]: entry for entry in document.body["measures"]}
         arrays = next(option for option in measures["photovoltaic_system"]["options"] if option["name"] == "arrays")
 
-        assert arrays == {"name": "arrays", "status": ReportStatus.USED.value}
+        assert arrays == {"name": "arrays", "status": ReportStatus.USED.value, "access_level": "everyone", "required": False}
         for name in ("cooling_rating_points", "heating_rating_points"):
             option = next(option for option in measures["air_conditioners"]["options"] if option["name"] == name)
             assert option == {
-                "name": name, "status": ReportStatus.NOT_IMPLEMENTED_YET.value,
+                "name": name, "status": ReportStatus.NOT_IMPLEMENTED_YET.value, "access_level": "experts", "required": False,
                 "note": "No air-conditioner group in the recorded base files yet.",
             }, name
 
@@ -459,7 +467,7 @@ class TestTheDocument:
             spec = CatalogueTable.material_option(measure_id)
             assert spec is not None, measure_id
             option = next(option for option in entries[measure_id]["options"] if option["name"] == spec.name)
-            assert set(option) == {"name", "status", "note"}, measure_id
+            assert set(option) == {"name", "status", "access_level", "required", "note"}, measure_id
             assert (option["name"], option["status"]) == (CatalogueTable.MATERIAL, ReportStatus.USED.value), measure_id
             assert MeasureRegistry.MATERIAL_NOTE in option["note"], measure_id
 
@@ -719,8 +727,11 @@ class TestTheDocument:
                     found.append(condition)
         # The collector on oil (the measure and its value), the hot-water heat pump beside a heat pump
         # (the field's value and the option's value) and the two wet emitters beside electric heating;
-        # v1's seasonal-efficiency conditions went with the field (missing from the contract).
-        assert len(found) == 6
+        # v1's seasonal-efficiency conditions went with the field (missing from the contract); per SCOP
+        # key, the unsupported condition beside each of the fifteen generators that are no heat pump
+        # (measure-capabilities 0.6.0) and the approximated one beside the ground-source and the hybrid
+        # heat pump (ProbeSet.prelude_pairs); and the W55 rating's bound beside the W35 rating.
+        assert len(found) == 6 + 2 * (15 + 2) + 1
 
     @pytest.mark.base
     def test_a_term_is_matched_as_the_request_states_it(self) -> None:
@@ -806,7 +817,7 @@ class TestTheRunner:
 
     @pytest.mark.renovisor_probes
     def test_the_micro_chp_probes_are_refused_by_name(self, document: CapabilityDocument) -> None:
-        """The value is probed on the building and in a plan, refused, and so left out of both (contract 12da9bb)."""
+        """The value is probed on the building and in a plan, refused, and listed ``unsupported`` in both (0.6.0)."""
         refused = {
             result.probe.name: result.refused
             for result in document.results
@@ -815,7 +826,11 @@ class TestTheRunner:
         fields = {entry["path"]: entry for entry in document.body["fields"]}
 
         assert set(refused.values()) == {("heating.type_of_system.unsupported",)} and len(refused) == 2
-        assert "micro_chp" not in [value["value"] for value in fields["home_inventory.already_performed_measures.heating_system.type_of_system"]["values"]]
+        [listed] = [
+            value for value in fields["home_inventory.already_performed_measures.heating_system.type_of_system"]["values"]
+            if value["value"] == "micro_chp"
+        ]
+        assert (listed["status"], listed["problem_code"]) == ("unsupported", "heating.type_of_system.unsupported")
 
     @pytest.mark.renovisor_probes
     def test_every_value_a_building_can_state_is_offered(self, document: CapabilityDocument) -> None:
@@ -1040,6 +1055,16 @@ class TestTheSchemaIsStrict:
         with pytest.raises(ValidationError):
             CapabilityDocument(body=body, results=document.results, whitelist=document.whitelist).validate()
 
+    def test_an_either_or_group_of_one_option_is_refused(self, document: CapabilityDocument) -> None:
+        """The ``required_one_of`` HiSim adds (CapabilitySchema) holds groups of two or more options; a group of one is a ``required`` option."""
+        from jsonschema import ValidationError
+
+        body = copy.deepcopy(document.body)
+        [entry] = [entry for entry in body["measures"] if entry["measure_id"] == "photovoltaic_system"]
+        entry["required_one_of"] = [["arrays"]]
+        with pytest.raises(ValidationError):
+            CapabilityDocument(body=body, results=document.results, whitelist=document.whitelist).validate()
+
     @pytest.mark.parametrize("key", ["fields", "results", "translator"])
     def test_a_missing_section_is_refused(self, document: CapabilityDocument, key: str) -> None:
         """What the document always carries is required, so a consumer can rely on it."""
@@ -1216,14 +1241,15 @@ class TestNumericFields:
 
     @pytest.mark.renovisor_probes
     def test_an_enumerated_field_lists_every_value_but_the_refused_ones(self, document: CapabilityDocument) -> None:
-        """Every value of an enumerated field is listed in the plan's order; a value the request validation refused is left out."""
+        """Every value of an enumerated field is listed in the plan's order, a value the validation refused as ``unsupported`` (0.6.0)."""
         fields = {entry["path"]: entry for entry in document.body["fields"]}
         refused = _refused_values(document)
         for path, (values, shape) in ProbeSet.field_plan().items():
             if shape is not FieldShape.ENUMERATED or path not in fields or "values" not in fields[path]:
                 continue
-            expected = [value_key(value) for value in values if value_key(value) not in refused.get(path, [])]
-            assert [value_key(value["value"]) for value in fields[path]["values"]] == expected, path
+            assert [value_key(value["value"]) for value in fields[path]["values"]] == [value_key(value) for value in values], path
+            unsupported = [value_key(value["value"]) for value in fields[path]["values"] if value["status"] == "unsupported"]
+            assert sorted(map(str, unsupported)) == sorted(map(str, refused.get(path, []))), path
             assert "minimum" not in fields[path] and "maximum" not in fields[path], path
 
     @pytest.mark.renovisor_probes
@@ -1238,13 +1264,15 @@ class TestNumericFields:
                 assert accepted == [value for value in leaf["enum"] if value in accepted], entry["path"]
 
     @pytest.mark.renovisor_probes
-    def test_a_country_without_a_typology_is_left_out_of_the_countrys_values(
+    def test_a_country_without_a_typology_is_listed_unsupported(
         self, document: CapabilityDocument
     ) -> None:
-        """``ES`` is refused (``location.country.unsupported``), so the document lists the two that run."""
+        """``ES`` is refused (``location.country.unsupported``): listed with that code beside the two that run (0.6.0)."""
         fields = {entry["path"]: entry for entry in document.body["fields"]}
+        values = {value["value"]: value for value in fields["home_inventory.location.country_code"]["values"]}
 
-        assert [value["value"] for value in fields["home_inventory.location.country_code"]["values"]] == ["IE", "NL"]
+        assert list(values) == ["IE", "NL", "ES"]
+        assert (values["ES"]["status"], values["ES"]["problem_code"]) == ("unsupported", "location.country.unsupported")
 
     @pytest.mark.renovisor_probes
     def test_a_free_text_field_publishes_neither_values_nor_bounds(self, document: CapabilityDocument) -> None:
@@ -1344,3 +1372,333 @@ class TestNumericFields:
         assert Bounds.of_path(InventoryPaths.CONDITIONED_FLOOR_AREA) == Bound(20, 1000, origin="renovisorissues #75")
         assert (conditioned["minimum"], conditioned["maximum"]) == (20, 1000)
         assert "exclusiveMinimum" not in conditioned and "exclusiveMaximum" not in conditioned
+
+
+class TestTheVersionSixDocument:
+    """What measure-capabilities 0.6.0 adds (beads hisim-capability-refused-values-d3a8, hisim-capability-option-scope-27c4)."""
+
+    @pytest.mark.renovisor_probes
+    def test_every_option_says_its_access_level_and_whether_a_request_must_state_it(self, document: CapabilityDocument) -> None:
+        """``access_level`` is the catalogue's; ``required`` and ``required_one_of`` are what the validation refuses a measure without.
+
+        Read from the validation, not from the expression the document is built with: a package
+        stating exactly what the document asks for is accepted, and one that leaves out a
+        ``required`` option, or every option of a ``required_one_of`` group, is refused for it.
+        """
+        for entry in document.body["measures"]:
+            measure_id = str(entry["measure_id"])
+            specs = {spec.name: spec for spec in CatalogueTable.options_of(measure_id)}
+            for option in entry["options"]:
+                assert option["access_level"] == specs[option["name"]].access_level.value
+            required = [str(option["name"]) for option in entry["options"] if option["required"]]
+            groups = entry.get("required_one_of", [])
+            complete = {name: ProbeSet.first_value(measure_id, specs[name]) for name in required + [group[0] for group in groups]}
+            assert not _missing_options(measure_id, complete), measure_id
+            for name in required:
+                assert name in _missing_options(measure_id, {key: value for key, value in complete.items() if key != name}), (measure_id, name)
+            for group in groups:
+                without = {key: value for key, value in complete.items() if key not in group}
+                assert group[0] in _missing_options(measure_id, without), (measure_id, group)
+
+    @pytest.mark.renovisor_probes
+    def test_a_required_option_hisim_does_not_act_on_says_so_in_its_note(self, document: CapabilityDocument) -> None:
+        """0.6.0: a ``required`` and ``not_implemented_yet`` option's note says it is required; a window's frame material is one."""
+        flagged = [
+            (entry["measure_id"], option["name"])
+            for entry in document.body["measures"]
+            for option in entry["options"]
+            if option["required"] and option["status"] == "not_implemented_yet"
+        ]
+        options = {(entry["measure_id"], option["name"]): option for entry in document.body["measures"] for option in entry["options"]}
+
+        assert ("windows", "frame_material") in flagged and ("external_doors", "frame_material") in flagged
+        assert all(options[key]["note"].endswith(Aggregation.REQUIRED_ANYWAY) for key in flagged)
+        assert not any(
+            option.get("note", "").endswith(Aggregation.REQUIRED_ANYWAY) for key, option in options.items() if key not in flagged
+        )
+
+    @pytest.mark.renovisor_probes
+    def test_a_planned_array_states_its_records_or_its_roof_share(self, document: CapabilityDocument) -> None:
+        """Neither option is ``required`` alone; the measure's either-or group names both (owner decision 2026-12-05)."""
+        [entry] = [entry for entry in document.body["measures"] if entry["measure_id"] == "photovoltaic_system"]
+        options = {option["name"]: option for option in entry["options"]}
+
+        assert entry["required_one_of"] == [["arrays", "size_in_percent_of_roof_area"]]
+        assert not options["arrays"]["required"] and not options["size_in_percent_of_roof_area"]["required"]
+        assert all("required_one_of" not in other for other in document.body["measures"] if other is not entry)
+
+    @pytest.mark.renovisor_probes
+    def test_every_refused_value_is_listed_with_its_problem_code(self, document: CapabilityDocument) -> None:
+        """The country ES, the building's unsupported states and generators each carry the code the validation refuses them with."""
+        fields = {entry["path"]: entry for entry in document.body["fields"]}
+        expected = {
+            ("home_inventory.location.country_code", "ES"): "location.country.unsupported",
+            ("home_inventory.already_performed_measures.heating_system.type_of_system", "micro_chp"): "heating.type_of_system.unsupported",
+            ("home_inventory.already_performed_measures.heat_distribution_system.type_of_system", "warm_air_heating"): (
+                "heat_distribution.type_of_system.unsupported"
+            ),
+            ("home_inventory.already_performed_measures.heating_system", "none"): "inventory.state.unsupported",
+            ("home_inventory.already_performed_measures.hot_water_system", "none"): "inventory.state.unsupported",
+        }
+        for (path, value), code in expected.items():
+            [listed] = [item for item in fields[path]["values"] if item["value"] == value]
+            assert (listed["status"], listed["problem_code"], listed["substitution"]) == ("unsupported", code, False)
+
+    @pytest.mark.renovisor_probes
+    @pytest.mark.parametrize("key", ["scop_en14825_w35", "scop_en14825_w55"])
+    def test_a_rated_scop_is_announced_unsupported_beside_every_generator_that_is_no_heat_pump(
+        self, document: CapabilityDocument, key: str
+    ) -> None:
+        """Both SCOP keys carry ``heating.scop.not_a_heat_pump`` beside each of the fifteen generators the validation refuses them on."""
+        generator = "home_inventory.already_performed_measures.heating_system.type_of_system"
+        fields = {entry["path"]: entry for entry in document.body["fields"]}
+        refused_beside = {
+            term["in"][0]
+            for condition in fields[f"home_inventory.already_performed_measures.heating_system.{key}"]["conditions"]
+            if (condition["status"], condition.get("problem_code")) == ("unsupported", "heating.scop.not_a_heat_pump")
+            for term in condition["when"]
+            if term["path"] == generator
+        }
+        heat_pumps = {member.value for member in HeatGenerator.heat_pumps()}
+
+        assert refused_beside == set(ProbeSet.field_plan()[generator][0]) - heat_pumps
+        assert len(refused_beside) == 15
+
+    @pytest.mark.renovisor_probes
+    def test_a_w55_rating_is_bounded_by_the_w35_rating_beside_it(self, document: CapabilityDocument) -> None:
+        """``heating.scop.w55_above_w35`` is a bound at the W35 rating the pair states, not the field refused (Conditions.BOUNDED_BY)."""
+        fields = {entry["path"]: entry for entry in document.body["fields"]}
+        w55 = fields["home_inventory.already_performed_measures.heating_system.scop_en14825_w55"]
+        [bounded] = [condition for condition in w55["conditions"] if condition.get("problem_code") == "heating.scop.w55_above_w35"]
+
+        assert (bounded["status"], bounded["maximum"]) == (w55["status"], 3.5)
+        assert {"path": "home_inventory.already_performed_measures.heating_system.scop_en14825_w35", "in": [3.5]} in bounded["when"]
+
+    @pytest.mark.base
+    def test_a_fields_values_keep_the_order_its_probes_vary_them_in(self) -> None:
+        """A refused value is listed where the schema declares it, not after the accepted ones; an unplanned value goes last."""
+        values = [{"value": "AB"}, {"value": "MFH"}, {"value": "SFH"}, {"value": "XX"}]
+
+        assert [item["value"] for item in Aggregation.in_plan_order(values, ["SFH", "TH", "MFH", "AB"])] == ["SFH", "MFH", "AB", "XX"]
+
+
+def _missing_options(measure_id: str, options: Dict[str, Any]) -> Set[str]:
+    """Return the options the validation names ``measure.option.missing`` for a package of one measure stating *options*."""
+    request = ProbeSet.anchor()
+    request["package"] = {"measures": [{"id": measure_id, "options": options}]}
+    try:
+        Request.parse(request)
+    except RequestError as error:
+        prefix = "package.measures[0].options."
+        return {
+            problem.path[len(prefix):]
+            for problem in error.problems
+            if problem.code is ProblemCode.MEASURE_OPTION_MISSING and problem.path.startswith(prefix) and "." not in problem.path[len(prefix):]
+        }
+    return set()
+
+
+def _validated(probe: Probe) -> ProbeResult:
+    """Return a probe's result from the request validation alone: refused with its problems, or accepted with no lines."""
+    try:
+        Request.parse(probe.document(ProbeSet.anchor()))
+    except RequestError as error:
+        return ProbeResult.of_problems(probe, error.problems)
+    return ProbeResult(probe=probe)
+
+
+def _bare_field_probe(path: str, value: Any) -> ProbeResult:
+    """Return the validated probe of one inventory value on the anchor, without the value's prelude."""
+    return _validated(ProbeSet._field_probe(Probe(name="no prelude", kind=ProbeKind.FIELD), path, value))  # pylint: disable=protected-access
+
+
+@pytest.mark.base
+class TestTheSchemaHiSimChecksAgainst:
+    """The vendored capability schema with HiSim's changes (CapabilitySchema, bead hisim-renovisor-translator-epc.31)."""
+
+    def test_every_problem_code_matches_the_pattern_an_unsupported_entry_is_held_to(self) -> None:
+        """A code the pattern refused would fail the whole build the first time a probe is refused with it."""
+        pattern = re.compile(CapabilitySchema.loaded()["components"]["schemas"]["ProblemCode"]["pattern"])
+
+        assert [code.value for code in ProblemCode if not pattern.match(code.value)] == []
+        assert pattern.match("heating.scop.w55_above_w35")
+
+    def test_a_measure_admits_its_either_or_groups(self) -> None:
+        """``ImplementedMeasure`` declares ``required_one_of``, which the shared 0.6.0 schema lacks."""
+        measure = CapabilitySchema.loaded()["components"]["schemas"]["ImplementedMeasure"]
+
+        assert measure["properties"]["required_one_of"] == CapabilitySchema.REQUIRED_ONE_OF_SCHEMA
+        assert "required_one_of" not in ContractFiles.capabilities_schema()["components"]["schemas"]["ImplementedMeasure"]["properties"]
+
+
+@pytest.mark.base
+class TestAFieldNoAcceptedProbeReached:
+    """Refusals.field lists the heat generator's key by its occurrence object; any other refusal the document misses stops the build."""
+
+    #: The refusals of the heat generator's two probes.
+    GENERATOR_REFUSALS: Dict[Any, Any] = {
+        "none": ("inventory.state.unsupported", "HiSim has no model for a house without a heat generator"),
+        None: ("required.missing", "the heat generator has to be stated"),
+    }
+
+    def test_an_occurrence_key_is_used_with_its_refused_values(self) -> None:
+        """Its options have entries of their own, so the key says it takes an occurrence object only."""
+        entry = Refusals.field("home_inventory.already_performed_measures.heating_system", self.GENERATOR_REFUSALS)
+
+        assert (entry["status"], entry["note"]) == ("used", Refusals.OCCURRENCE_ONLY_NOTE)
+        assert [(value["value"], value["status"], value["problem_code"]) for value in entry["values"]] == [
+            ("none", "unsupported", "inventory.state.unsupported"), (None, "unsupported", "required.missing"),
+        ]
+
+    @pytest.mark.parametrize(
+        "path",
+        ["home_inventory.location.country_code", "home_inventory.already_performed_measures.heating_system.type_of_system"],
+    )
+    def test_any_other_field_is_left_out(self, path: str) -> None:
+        """A field all of whose probes are refused has no probe saying what the document can promise: no entry."""
+        assert Refusals.field(path, {"XX": ("location.country.unsupported", "no typology")}) is None
+
+    def test_a_field_whose_every_probe_is_refused_stops_the_build(self) -> None:
+        """ES alone: the aggregation leaves the country out, and the build check names the probe."""
+        spain = _bare_field_probe("home_inventory.location.country_code", "ES")
+        body = {"fields": Aggregation.fields([spain]), "measures": []}
+
+        assert not body["fields"]
+        with pytest.raises(ValueError, match="field:location.country_code=ES is refused"):
+            Refusals.assert_announced([spain], body)
+
+    def test_a_refused_value_of_a_field_other_probes_carry_is_listed_beside_its_status(self) -> None:
+        """The anchor reports the country used; ES, its only value probe, is refused: the field lists ES ``unsupported``."""
+        path = "home_inventory.location.country_code"
+        anchor = ProbeResult(probe=Probe(name="anchor", kind=ProbeKind.ANCHOR), fields={path: (ReportStatus.USED, None)})
+        spain = _bare_field_probe(path, "ES")
+
+        [entry] = [entry for entry in Aggregation.fields([anchor, spain]) if entry["path"] == path]
+
+        assert entry["status"] == "used"
+        assert [(value["value"], value["status"]) for value in entry["values"]] == [("ES", "unsupported")]
+        Refusals.assert_announced([anchor, spain], {"fields": [entry], "measures": []})
+
+    def test_a_refused_probe_point_of_a_numeric_field_stops_the_build(self) -> None:
+        """A numeric field's probe points lie inside what the validation accepts, or its bounds would be wrong."""
+        path = "home_inventory.building_config.general.construction_year"
+        probe = Probe(name="field:construction_year=1", kind=ProbeKind.FIELD, subject=path, value=1)
+        result = ProbeResult(probe=probe, refused=("range.exceeded",), refusals=((path, "range.exceeded", "too early"),))
+
+        body = {"fields": Aggregation.fields([result]), "measures": []}
+
+        assert not body["fields"]
+        with pytest.raises(ValueError, match="field:construction_year=1 is refused"):
+            Refusals.assert_announced([result], body)
+
+
+class TestAnUnsupportedValueIsRefusedInEveryRequest:
+    """``unsupported`` is a value the validation refuses whatever else a request states (owner decision 2026-12-05)."""
+
+    #: The two values refused beside the anchor only, each with the change beside which it is accepted.
+    CONDITIONAL: Dict[str, Any] = {
+        "MFH on a Dutch house": (
+            "home_inventory.building_config.general.tabula_building_type", "MFH", "home_inventory.location.country_code", "NL",
+        ),
+        "no emitters beside direct electric heating": (
+            "home_inventory.already_performed_measures.heat_distribution_system", InventorySchema.NOT_PERFORMED,
+            "home_inventory.already_performed_measures.heating_system.type_of_system", "electric_heating",
+        ),
+    }
+
+    @pytest.mark.base
+    @pytest.mark.parametrize("case", sorted(CONDITIONAL))
+    def test_a_value_refused_beside_the_anchor_only_stops_the_build(self, case: str) -> None:
+        """Probed without its prelude, the value is refused on the anchor and accepted beside the other change: no unsupported value."""
+        path, value, other, other_value = self.CONDITIONAL[case]
+        refused = _bare_field_probe(path, value)
+        context = _validated(ProbeSet._field_probe(ProbeSet.prelude(other, other_value), other, other_value))  # pylint: disable=protected-access
+
+        assert Refusals.own(refused) is not None and not context.refused
+        with pytest.raises(ValueError, match=f"accepted beside {re.escape(context.probe.name)}"):
+            Refusals.assert_unconditional([refused, context])
+
+    @pytest.mark.base
+    @pytest.mark.parametrize("case", sorted(CONDITIONAL))
+    def test_its_probe_states_the_change_it_is_accepted_beside(self, case: str) -> None:
+        """The value's field probe carries its prelude, so the validation accepts it and the document lists its translated status."""
+        path, value, _, _ = self.CONDITIONAL[case]
+        [probe] = [probe for probe in ProbeSet.build() if probe.kind is ProbeKind.FIELD and probe.subject == path and probe.value == value]
+
+        assert not _validated(probe).refused
+
+    @pytest.mark.base
+    def test_a_value_refused_beside_every_other_change_passes(self) -> None:
+        """``ES`` stays refused beside another typology, so it remains ``unsupported``."""
+        refused = _bare_field_probe("home_inventory.location.country_code", "ES")
+        context = _bare_field_probe("home_inventory.building_config.general.tabula_building_type", "TH")
+
+        Refusals.assert_unconditional([refused, context])
+
+    @pytest.mark.renovisor_probes
+    @pytest.mark.parametrize("case", sorted(CONDITIONAL))
+    def test_the_document_lists_it_as_an_accepted_value(self, document: CapabilityDocument, case: str) -> None:
+        """MFH and a house without emitters carry the status their probe was translated with, never ``unsupported``."""
+        path, value, _, _ = self.CONDITIONAL[case]
+        fields = {entry["path"]: entry for entry in document.body["fields"]}
+        [listed] = [item for item in fields[path]["values"] if item["value"] == value]
+
+        assert listed["status"] != "unsupported" and "problem_code" not in listed
+
+
+@pytest.mark.base
+class TestARefusedPair:
+    """A refused pair's problems become ``unsupported`` conditions on the leaves they name, or the build stops."""
+
+    #: A pair that plans a generator on a house of a stated construction year.
+    PAIR: Probe = Probe(
+        name="pair:planned_generator_in_a_year",
+        kind=ProbeKind.PAIR,
+        inventory={"building_config.general.construction_year": 1990},
+        measures=[{"id": "heating_system", "options": {"type_of_system": "micro_chp"}}],
+    )
+
+    @staticmethod
+    def _measure() -> Dict[str, Any]:
+        """Return a measure entry whose generator option lists two values, both used."""
+        return {
+            "measure_id": "heating_system",
+            "status": "supported",
+            "options": [{"name": "type_of_system", "status": "used", "values": [
+                {"value": "air_source_heat_pump", "status": "used", "substitution": False},
+                {"value": "micro_chp", "status": "used", "substitution": False},
+            ]}],
+        }
+
+    def test_a_package_position_is_read_as_the_entrys_id(self) -> None:
+        """problems.json spells the package by position, a term by id."""
+        assert Conditions.by_id("package.measures[0].options.type_of_system", self.PAIR) == (
+            "package.measures[id=heating_system].options.type_of_system"
+        )
+        assert Conditions.by_id("home_inventory.location.country_code", self.PAIR) == "home_inventory.location.country_code"
+
+    def test_a_refused_option_value_carries_the_condition(self) -> None:
+        """The refusal at ``package.measures[0]`` lands on the planned value's entry, its terms the inventory change."""
+        measure = self._measure()
+        result = ProbeResult(
+            probe=self.PAIR, refused=("heating.type_of_system.unsupported",),
+            refusals=(("package.measures[0].options.type_of_system", "heating.type_of_system.unsupported", "no micro CHP"),),
+        )
+
+        Conditions.attach([measure], [], [result])
+
+        [value] = [item for item in measure["options"][0]["values"] if item["value"] == "micro_chp"]
+        assert value["conditions"] == [{
+            "when": [{"path": "home_inventory.building_config.general.construction_year", "in": [1990]}],
+            "status": "unsupported", "problem_code": "heating.type_of_system.unsupported", "note": "no micro CHP",
+        }]
+
+    def test_a_refusal_announced_nowhere_stops_the_build(self) -> None:
+        """A problem at a leaf the pair did not change would leave the refused combination unannounced."""
+        result = ProbeResult(
+            probe=self.PAIR, refused=("required.missing",),
+            refusals=(("home_inventory.building_config.general.tabula_building_type", "required.missing", "missing"),),
+        )
+
+        with pytest.raises(ValueError, match="pair:planned_generator_in_a_year is refused"):
+            Conditions.attach([self._measure()], [], [result])

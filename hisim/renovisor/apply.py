@@ -895,26 +895,33 @@ class MeasureRegistry:
 
     # ------------------------------------------------------------------ envelope: openings
 
-    #: The note on a window's coating when the pane count has no row in the translator's table
-    #: (single glazing, contract ``12da9bb``) and no expert U-value was given.
-    NO_TABLE_ROW_NOTE: ClassVar[str] = (
-        "with {panes} pane(s) it selects no U-value: the translator's table has no such {unit}, so the "
-        "{unit} keeps its U-value; state u_value_in_watt_per_m2_per_kelvin to set one"
+    #: The note on a window's coating when its pane count and coating have no row in the
+    #: translator's table and no expert U-value was given: single glazing with a coating, which the
+    #: source of the single-glazing row gives no value for. ``{value}`` is the uncoated row the
+    #: translator writes in its place.
+    COATED_SINGLE_PANE_NOTE: ClassVar[str] = (
+        "with 1 pane it selects the uncoated single-pane U-value {value:g} W/(m2K) as a stand-in: SEAI DEAP Table 2.28, "
+        "the source of the translator's single-glazing row, gives no coated single pane, and a coating only lowers the "
+        "U-value, so {value:g} W/(m2K) is an upper bound; state u_value_in_watt_per_m2_per_kelvin to set one"
     )
 
     @classmethod
     def windows(cls, context: MeasureContext) -> None:
         """Replace the windows: panes, frame, coating, and the U-value the three imply.
 
-        Single glazing (``glazing_panes`` 1, a value of contract ``12da9bb``) has no row in
-        :class:`OpeningUValues`: without an expert U-value the windows keep theirs, the coating's
-        line says so, and the pane count's line is narrowed to ``not_implemented_yet`` by the list.
+        Single glazing (``glazing_panes`` 1, a value of contract ``12da9bb``) without a coating has a
+        row in :class:`OpeningUValues`; with a coating it has none, because the row's source, SEAI
+        DEAP Table 2.28, gives none. Without an expert U-value such a window takes the uncoated row as
+        a stand-in, an upper bound since a coating only lowers the U-value, and the coating's line,
+        approximated, says so. Example: ``glazing_panes: 1`` writes the window U-value 4.8 W/(m2K),
+        approximated, with or without a coating; a stated ``u_value_in_watt_per_m2_per_kelvin`` wins.
         """
         if context.stage_zero:
             cls._building_opening(context, ThermalElement.WINDOW)
             return
         panes = int(context.option("glazing_panes"))
         coating = bool(context.option("low_emissivity_coating"))
+        in_words = "1 pane" if panes == 1 else f"{panes} panes"
         context.effects.set("building.window.glazing_panes", panes)
         context.effects.set("building.window.frame_material", context.option("frame_material"))
         context.effects.set("building.window.low_emissivity_coating", coating)
@@ -925,20 +932,18 @@ class MeasureRegistry:
             context.effects.set(HousePaths.u_value(ThermalElement.WINDOW), float(expert))
             context.record("u_value_in_watt_per_m2_per_kelvin", ReportStatus.USED)
             context.record("low_emissivity_coating", ReportStatus.USED)
-        elif (panes, coating) not in OpeningUValues.WINDOW:
-            context.record(
-                "low_emissivity_coating", ReportStatus.APPROXIMATED, cls.NO_TABLE_ROW_NOTE.format(panes=panes, unit="window")
-            )
-            context.line.status = ReportStatus.worst_of(context.line.status, ReportStatus.APPROXIMATED)
         else:
-            value = OpeningUValues.window(panes, coating)
+            if (panes, coating) in OpeningUValues.WINDOW:
+                value = OpeningUValues.window(panes, coating)
+                note = (
+                    f"with {in_words} it selects the whole-window U-value {value:g} W/(m2K) from the "
+                    "translator's table; no expert u_value_in_watt_per_m2_per_kelvin was given"
+                )
+            else:
+                value = OpeningUValues.window(panes, False)
+                note = cls.COATED_SINGLE_PANE_NOTE.format(value=value)
             context.effects.set(HousePaths.u_value(ThermalElement.WINDOW), value)
-            context.record(
-                "low_emissivity_coating",
-                ReportStatus.APPROXIMATED,
-                f"with {panes} panes it selects the whole-window U-value {value:g} W/(m2K) from the "
-                "translator's table; no expert u_value_in_watt_per_m2_per_kelvin was given",
-            )
+            context.record("low_emissivity_coating", ReportStatus.APPROXIMATED, note)
             context.line.status = ReportStatus.worst_of(context.line.status, ReportStatus.APPROXIMATED)
         context.target("Building.config.window_u_value_in_watt_per_m2_per_kelvin")
 
@@ -946,9 +951,9 @@ class MeasureRegistry:
     def external_doors(cls, context: MeasureContext) -> None:
         """Replace the door: panes, frame, and the U-value the panes imply.
 
-        A single-glazed door (``glazing_panes`` 1, contract ``12da9bb``) has no row in
-        :class:`OpeningUValues`: without an expert U-value the door keeps its own, and the pane
-        count's line is narrowed to ``not_implemented_yet`` by the list.
+        Every pane count the catalogue offers has a row in :class:`OpeningUValues`, the single-glazed
+        door (``glazing_panes`` 1, a value of contract ``12da9bb``) included. Example:
+        ``glazing_panes: 1`` writes the door U-value 4.8 W/(m2K), approximated.
         """
         if context.stage_zero:
             cls._building_opening(context, ThermalElement.DOOR)
@@ -962,9 +967,6 @@ class MeasureRegistry:
         if isinstance(expert, (int, float)) and not isinstance(expert, bool):
             context.effects.set(HousePaths.u_value(ThermalElement.DOOR), float(expert))
             context.record("u_value_in_watt_per_m2_per_kelvin", ReportStatus.USED)
-        elif panes not in OpeningUValues.DOOR:
-            context.line.status = ReportStatus.worst_of(context.line.status, ReportStatus.APPROXIMATED)
-            context.line.note = cls.NO_TABLE_ROW_NOTE.format(panes=panes, unit="door")
         else:
             value = OpeningUValues.door(panes)
             context.effects.set(HousePaths.u_value(ThermalElement.DOOR), value)

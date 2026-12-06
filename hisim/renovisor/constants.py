@@ -125,7 +125,9 @@ class OpeningUValues:
     a ``used`` rather than an ``approximated`` line out of an opening replacement. The frame
     material selects no row (bead hisim-hxaj): every row is the value of the opening whatever its
     frame. Single glazing with a low-emissivity coating has no row, because the source of the
-    single-glazing rows gives none; such a window keeps its U-value unless one is stated.
+    single-glazing rows gives none; unless a U-value is stated, the translator writes the uncoated
+    single-glazed row for such a window as a stand-in, approximated: an upper bound, since a coating
+    only lowers the U-value.
     """
 
     # Source: calculation-request.md §4.2, window_replacement (the ``windows`` measure since contract 12da9bb). Typical certified whole-window

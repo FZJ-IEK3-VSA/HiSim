@@ -331,9 +331,10 @@ it (`windows`, `external_doors`, `temperature_setpoints` with `heating_setpoint_
 - **Single glazing** (`glazing_panes: 1`). A planned `windows` or `external_doors` measure with one pane
   and no stated U-value writes 4.8 W/(m²·K), the wood/PVC-U value of SEAI DEAP Table 2.28
   (`constants.OpeningUValues`), approximated. That table has no coated single pane, so single-glazed
-  windows with `low_emissivity_coating: true` keep their U-value unless the measure states one, and the
-  coating's line says so. On the building's own windows and doors the panes stay provenance: without a
-  stated U-value the variant's row stands, whatever the pane count.
+  windows with `low_emissivity_coating: true` take the same 4.8 as a stand-in, an upper bound since a
+  coating only lowers the U-value, and the coating's line says so. A stated U-value wins. On the
+  building's own windows and doors the panes stay provenance: without a stated U-value the variant's
+  row stands, whatever the pane count.
 - **Options whose value is a list of records** (`photovoltaic_system.arrays`, the rating points of
   `air_conditioners`) are accepted, record by record: the arrays size the PV (above), the air
   conditioner is listed as a whole until the twins have its group.

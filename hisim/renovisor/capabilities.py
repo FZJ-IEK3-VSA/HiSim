@@ -618,7 +618,7 @@ class ProbeSet:
     #: The value a package or an occurrence carries for an option, by ``measure_id.option``, where
     #: the catalogue's first value is one HiSim does not act on or stands in for: the catalogue lists
     #: single glazing and the combi boiler first (contract ``12da9bb``), and every probe of the
-    #: measure's other options would otherwise measure a window that keeps its U-value (single
+    #: measure's other options would otherwise measure a window whose U-value is a stand-in (single
     #: glazing with the coating a probe sends, which the translator's table has no row for) or a
     #: combi modelled as a cylinder.
     BASE_VALUES: ClassVar[Dict[str, Any]] = {
@@ -671,8 +671,8 @@ class ProbeSet:
         ),
         # Single glazing has a row in the translator's U-value table without a coating only
         # (constants.OpeningUValues); the probe of glazing_panes 1 sends the coating every windows
-        # probe carries, so this pair is the one that reaches the row. It reports what the single
-        # changes report, so it gives no condition.
+        # probe carries and so writes the row as a stand-in, and this pair is the one that reaches
+        # the row itself. It reports what the single changes report, so it gives no condition.
         "pair:single_glazing_without_a_coating": (
             {},
             [{"id": "windows", "options": {"glazing_panes": 1, "frame_material": "wood", "low_emissivity_coating": False}}],

@@ -744,8 +744,9 @@ class TestTheDocument:
         # unsupported condition of a rated SCOP beside a boiler (measure-capabilities 0.6.0); the
         # generator ratings a generator of another kind does not take (a heat pump's power_in_watt, a
         # boiler's W35 and W55 outputs, a buffer beside district heating) and a heat pump's backup heater;
-        # and the design flow temperature beside electric heating, which has no emitters for it to rate.
-        assert len(found) == 13
+        # and the building's design flow temperature beside electric heating, on the building or in a plan,
+        # which has no emitters for it to rate, and beside new emitters, which replace the ones it described.
+        assert len(found) == 15
 
     @pytest.mark.base
     def test_a_term_is_matched_as_the_request_states_it(self) -> None:

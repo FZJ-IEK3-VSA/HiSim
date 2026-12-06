@@ -432,11 +432,14 @@ occurred.
   D2, D3 and D5: kept emitters are rated at the base case's load at the stated supply T_s, new ones at 1.1 × the
   package's, and the curve is drawn from T_s with its 1.1 margin: new emitters reach T_s on the design day, kept ones
   reach more while the house keeps the base case's load and less after an envelope measure (radiators stated at 55 °C
-  in a 21 °C house: 57.6 °C unrenovated, 48.5 °C after an insulation to 11,587 W). The components rate every emitter at its type's design point, so the
-  translator writes Q_n · ((T_sup,d − T_room) / (T_s − T_room))^n there (`StatedDesignFlow`,
+  in a 21 °C house: 57.6 °C unrenovated, 48.5 °C after an insulation to 11,587 W). The components rate every emitter
+  at its type's design point, so the translator writes Q_n · ((T_sup,d − T_room) / (T_s − T_room))^n there (`StatedDesignFlow`,
   `hisim/renovisor/emitters.py`), which draws the same curve; the circuit's design flow is that rating over the type's
-  spread, and the return follows from the EN 442 law. A stated T_s equal to the type's design supply translates as no
-  statement. An exact model with a stated design point on the components is bead
+  spread, and the return follows from the EN 442 law. A stated T_s equal to the design supply of the emitter type
+  written translates as no statement. A low-temperature radiator is written as surface heating (35/28 °C, D9), so
+  stating its own 55 °C does change it: the mockup's house is rated at 16,781 W without a statement and 6,323 W at
+  55 °C (T_dd 36.3 °C against 58.1 °C); taking an unstated one as stated at 55 °C is bead
+  hisim-renovisor-translator-epc.33. An exact model with a stated design point on the components is bead
   hisim-emitter-stated-design-point-b7d1.
 - The mapping report carries two derived lines: `house.heat_distribution.emitter_design_load_in_watt` (Q_n, with the
   rule or the base-case load that gave it) and `house.heating.design_day_supply_temperature_in_celsius` (T_dd, its note

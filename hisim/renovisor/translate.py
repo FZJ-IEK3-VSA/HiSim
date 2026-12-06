@@ -2272,28 +2272,43 @@ def _standing_rating(state: _TranslationState, twin: RealizedTwin, option: str, 
         source = "which HiSim sizes from the heating load" if writer is None else f"{origin} {writer}"
         return _StandingRating(power, Targets.describe(component, field_name), f"a rated power of {power:.0f} W, {source}")
     if option in GeneratorRatings.SCOPS:
-        if not heat_pump:
-            return _StandingRating(None, None, "no SCOP, being no heat pump")
-        written = [name for name in GeneratorRatings.SCOPS if _rating_written_by(state, component, _scop_field(name)) is not None]
-        scop = round(_heat_pump_scop_of(config, option), 2)
-        source = f"hplib's fit calibrated to {origin} {' and '.join(written)}" if written else "hplib's generic fit"
-        return _StandingRating(scop, None, f"an EN 14825 {option[-3:].upper()} SCOP of {scop:g}, {source}")
+        return _standing_scop(state, config, option, origin) if heat_pump else _StandingRating(None, None, "no SCOP, being no heat pump")
     if option == "storage_volume_in_liter":
-        buffer = next((config for name, _class, config in twin.components if name == Targets.BUFFER_STORAGE), None)
-        if buffer is None:
-            return _StandingRating(None, None, "no space-heating buffer, which its twin does not carry")
-        volume = float(concrete(getattr(buffer, Targets.STORAGE_VOLUME)))
-        source = "which HiSim sizes from the generator" if _rating_written_by(state, Targets.BUFFER_STORAGE, Targets.STORAGE_VOLUME) is None else f"{origin} {option}"
-        return _StandingRating(volume, Targets.describe(Targets.BUFFER_STORAGE, Targets.STORAGE_VOLUME), f"a {volume:g} l buffer, {source}")
+        return _standing_buffer(state, twin, origin)
     if option == "electric_backup_heater":
-        if not heat_pump:
-            return _StandingRating(False, None, "no electric backup heater, which is what its twin simulates")
-        rod = float(concrete(getattr(config, Targets.HEATING_ROD_POWER)))
-        target = Targets.describe(component, Targets.HEATING_ROD_POWER)
-        if _rating_written_by(state, component, Targets.HEATING_ROD_POWER) is not None:
-            return _StandingRating(rod > 0, target, f"no backup heating rod, {origin} {option}")
-        return _StandingRating(rod > 0, target, f"its backup heating rod of {rod:.0f} W, which HiSim sizes (9 kW or the rated output, the smaller)")
+        return _standing_backup(state, component, config, origin) if heat_pump else _StandingRating(
+            False, None, "no electric backup heater, which is what its twin simulates"
+        )
     raise KeyError(f"{option!r} is not a rating option of heating_system")
+
+
+def _standing_scop(state: _TranslationState, config: Any, option: str, origin: str) -> _StandingRating:
+    """Return the SCOP the run's heat pump has for one rated-SCOP option, with the SCOPs that calibrate it."""
+    component = BaseFiles.generator_component(state.base_file_name)
+    written = [name for name in GeneratorRatings.SCOPS if _rating_written_by(state, component, _scop_field(name)) is not None]
+    scop = round(_heat_pump_scop_of(config, option), 2)
+    source = f"hplib's fit calibrated to {origin} {' and '.join(written)}" if written else "hplib's generic fit"
+    return _StandingRating(scop, None, f"an EN 14825 {option[-3:].upper()} SCOP of {scop:g}, {source}")
+
+
+def _standing_buffer(state: _TranslationState, twin: RealizedTwin, origin: str) -> _StandingRating:
+    """Return the space-heating buffer the run's twin carries, or none beside district or electric heating."""
+    buffer = next((config for name, _class, config in twin.components if name == Targets.BUFFER_STORAGE), None)
+    if buffer is None:
+        return _StandingRating(None, None, "no space-heating buffer, which its twin does not carry")
+    volume = float(concrete(getattr(buffer, Targets.STORAGE_VOLUME)))
+    written = _rating_written_by(state, Targets.BUFFER_STORAGE, Targets.STORAGE_VOLUME) is not None
+    source = f"{origin} storage_volume_in_liter" if written else "which HiSim sizes from the generator"
+    return _StandingRating(volume, Targets.describe(Targets.BUFFER_STORAGE, Targets.STORAGE_VOLUME), f"a {volume:g} l buffer, {source}")
+
+
+def _standing_backup(state: _TranslationState, component: str, config: Any, origin: str) -> _StandingRating:
+    """Return whether the run's heat pump keeps its backup heating rod, and its size or who removed it."""
+    rod = float(concrete(getattr(config, Targets.HEATING_ROD_POWER)))
+    target = Targets.describe(component, Targets.HEATING_ROD_POWER)
+    if _rating_written_by(state, component, Targets.HEATING_ROD_POWER) is not None:
+        return _StandingRating(rod > 0, target, f"no backup heating rod, {origin} electric_backup_heater")
+    return _StandingRating(rod > 0, target, f"its backup heating rod of {rod:.0f} W, which HiSim sizes (9 kW or the rated output, the smaller)")
 
 
 def _realized(twin: RealizedTwin, component: str) -> Tuple[str, Any]:

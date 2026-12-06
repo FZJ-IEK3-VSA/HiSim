@@ -647,6 +647,18 @@ class ProbeSet:
              "already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius": 55},
             None,
         ),
+        # The building's design flow temperature describes the emitters it has: a plan replacing them
+        # sizes the new ones at their own supply (approximated), and a plan installing direct electric
+        # heating leaves no water circuit for it (not_implemented_yet). The condition names the one
+        # emitter the pair installs.
+        "pair:design_flow_temperature_with_new_emitters": (
+            {"already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius": 55},
+            [{"id": "heat_distribution_system", "options": {"type_of_system": "conventional_radiator"}}],
+        ),
+        "pair:design_flow_temperature_with_planned_electric_heating": (
+            {"already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius": 55},
+            [{"id": "heating_system", "options": {"type_of_system": "electric_heating"}}],
+        ),
         "pair:dhw_heat_pump_on_heat_pump": (
             {"already_performed_measures.heating_system.type_of_system": "air_source_heat_pump",
              "already_performed_measures.hot_water_system.type_of_system": "outdoor_air_heat_pump_water_heater"},

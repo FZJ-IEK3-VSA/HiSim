@@ -666,13 +666,29 @@ class TestTheDocument:
         electric = [{"path": "home_inventory.already_performed_measures.heating_system.type_of_system", "in": ["electric_heating"]}]
 
         # The design flow temperature rates the emitters, whatever generator heats them; direct electric
-        # heating has none, so the value is not used there.
+        # heating has none, on the building or in a plan, so the value is not used there; new emitters a
+        # plan installs replace the ones it described.
         flow = fields["home_inventory.already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius"]
+        no_water_circuit = "Not used because direct electric heating has no water circuit, so there are no emitters for it to rate."
         assert flow["status"] == "used"
-        assert flow["conditions"] == [{
-            "when": electric, "status": "not_implemented_yet",
-            "note": "Not used because direct electric heating has no water circuit, so there are no emitters for it to rate.",
-        }]
+        assert flow["conditions"] == [
+            {"when": electric, "status": "not_implemented_yet", "note": no_water_circuit},
+            {
+                "when": [{"path": "package.measures[id=heat_distribution_system].options.type_of_system", "in": ["conventional_radiator"]}],
+                "status": "approximated",
+                "note": (
+                    "the package's heat_distribution_system measure replaces the emitters this value described; the new ones are "
+                    "sized at their type's design supply"
+                ),
+            },
+            {
+                "when": [{"path": "package.measures[id=heating_system].options.type_of_system", "in": ["electric_heating"]}],
+                "status": "not_implemented_yet",
+                "note": no_water_circuit,
+            },
+        ]
+        assert "less than 5 K above the heating setpoint is refused" in flow["note"]
+        assert (flow["minimum"], flow["maximum"]) == (20, 90)
         solar = measures["solar_thermal_system"]
         assert [(item["when"], item["status"]) for item in solar["conditions"]] == [(oil, "not_implemented_yet")]
         supplies = next(option for option in solar["options"] if option["name"] == "supplies")

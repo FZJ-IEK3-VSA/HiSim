@@ -1902,7 +1902,7 @@ def _heat_distribution(state: _TranslationState, generator: HeatGenerator) -> No
             state.listed(flow_path, state.stated(flow_path))
         return
     _emitter_rating(state, member)
-    _design_flow_temperature(state, requested)
+    _design_flow_temperature(state, requested, member)
     if EmitterSubstitution.is_substituted(requested) and (state.present(path) or _writes(state, HousePaths.EMITTER_TYPE)):
         state.listed(path, word)
         return
@@ -1997,25 +1997,28 @@ def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSyst
     )
 
 
-def _design_flow_temperature(state: _TranslationState, emitter: HeatDistributionType) -> None:
+def _design_flow_temperature(state: _TranslationState, emitter: HeatDistributionType, written: HeatDistributionSystemType) -> None:
     """Report the design flow temperature the building states for its emitters.
 
     The value describes the emitters the building has. A package that keeps them rates them at it
     (:func:`_emitter_rating`): ``used``, its note naming a value outside the type's usual range. A
     package with the emitter measure replaced them: ``approximated``, saying what the new ones are
-    sized at. A stated null is ``defaulted``. A plan's value is reported on its measure line.
+    sized at. A stated null is ``defaulted`` to the supply the emitters are sized at
+    (:func:`_unstated_design_flow_temperature`). A plan's value is reported on its measure line.
 
     Args:
         state: The translation, the emitters rated.
         emitter: The catalogue's emitter type of the house written, before the substitution of
             :class:`EmitterSubstitution`.
+        written: The emitter type written into the file, after that substitution.
     """
     path = InventoryPaths.occurrence_option("heat_distribution_system", "design_flow_temperature_in_celsius")
     if not state.present(path):
         return
     stated = state.stated(path)
     if stated is None:
-        state.report.defaulted(path, None, note="not stated (null); the emitters keep their type's design supply")
+        value, note = _unstated_design_flow_temperature(state, written)
+        state.report.defaulted(path, value, note=note)
         return
     if _writes(state, HousePaths.EMITTER_TYPE):
         planned = state.house.emitter_design_flow_temperature_in_celsius
@@ -2040,6 +2043,36 @@ def _design_flow_temperature(state: _TranslationState, emitter: HeatDistribution
         value=stated,
         note=_join(note, emitter.design_flow_temperature_mismatch(float(stated))),
     )
+
+
+def _unstated_design_flow_temperature(state: _TranslationState, written: HeatDistributionSystemType) -> Tuple[float, str]:
+    """Return the design supply the emitters are sized at when the building states its design flow as null, with its note.
+
+    A plan whose ``heat_distribution_system`` measure states a design flow temperature installs new emitters at it;
+    otherwise the emitters, kept or new, are sized at the design supply of the type written
+    (``EmitterDesign.for_type``): 70 °C for conventional radiators, 55 °C for low-temperature radiators, 35 °C for
+    surface heating, and for a low-temperature radiator written as surface heating (:class:`EmitterSubstitution`)
+    35 °C. For example, the mockup's radiators stated as null without an emitter measure give
+    ``(70.0, "not stated (null); the emitters are kept and sized at the 70 °C design supply of the RADIATOR type
+    written")``.
+
+    Args:
+        state: The translation, the package applied.
+        written: The emitter type written into the file.
+
+    Returns:
+        The supply in °C and the mapping report's note saying where it comes from.
+    """
+    planned = state.house.emitter_design_flow_temperature_in_celsius
+    if planned is not None:
+        return planned, f"not stated (null); the package's heat_distribution_system measure installs new emitters at its stated {planned:g} °C"
+    supply = EmitterDesign.for_type(written).maximal_supply_temperature_in_celsius
+    if _writes(state, HousePaths.EMITTER_TYPE):
+        return supply, (
+            f"not stated (null); the package's heat_distribution_system measure installs new emitters, sized at the "
+            f"{supply:g} °C design supply of the {written.name} type written"
+        )
+    return supply, f"not stated (null); the emitters are kept and sized at the {supply:g} °C design supply of the {written.name} type written"
 
 
 def _flow_temperature(state: _TranslationState, generator: HeatGenerator) -> None:

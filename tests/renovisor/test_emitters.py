@@ -631,11 +631,33 @@ class TestTheTranslatorRatesTheEmitters:
         assert "their type's design supply" in stated.note
 
     def test_a_stated_null_is_defaulted(self) -> None:
-        """Null states nothing: the emitters keep their type's design supply, and the file is the one without the option."""
+        """Null states nothing: the kept radiators are sized at their type's 70 °C, and the file is the one without the option."""
         system = translate(stated_flow(mockup([]), None))
 
-        assert line(system, DESIGN_FLOW).status is ReportStatus.DEFAULTED
+        stated = line(system, DESIGN_FLOW)
+        assert (stated.status, stated.value) == (ReportStatus.DEFAULTED, 70.0)
+        assert stated.note == "not stated (null); the emitters are kept and sized at the 70 °C design supply of the RADIATOR type written"
         assert without_name(system) == without_name(translate(mockup([])))
+
+    def test_a_stated_null_beside_a_substituted_emitter_names_the_written_types_supply(self) -> None:
+        """A low-temperature radiator is written as surface heating: the null is defaulted to its 35 °C."""
+        document = stated_flow(mockup([]), None)
+        document["home_inventory"]["already_performed_measures"]["heat_distribution_system"]["type_of_system"] = "low_temperature_radiator"
+        stated = line(translate(document), DESIGN_FLOW)
+
+        assert (stated.status, stated.value) == (ReportStatus.DEFAULTED, 35.0)
+        assert "35 °C design supply of the FLOORHEATING type written" in stated.note
+
+    def test_a_stated_null_beside_new_emitters_names_their_supply(self) -> None:
+        """New radiators without a planned value are sized at their type's 70 °C; with one, at the plan's value."""
+        unstated = line(translate(stated_flow(mockup([HEAT_PUMP_MEASURE, NEW_RADIATORS]), None)), DESIGN_FLOW)
+        at_fifty = {"id": "heat_distribution_system", "options": {"type_of_system": "conventional_radiator", "design_flow_temperature_in_celsius": 50}}
+        planned = line(translate(stated_flow(mockup([HEAT_PUMP_MEASURE, at_fifty]), None)), DESIGN_FLOW)
+
+        assert (unstated.status, unstated.value) == (ReportStatus.DEFAULTED, 70.0)
+        assert "installs new emitters, sized at the 70 °C design supply of the RADIATOR type written" in unstated.note
+        assert (planned.status, planned.value) == (ReportStatus.DEFAULTED, 50)
+        assert planned.note == "not stated (null); the package's heat_distribution_system measure installs new emitters at its stated 50 °C"
 
     def test_a_design_flow_outside_its_types_range_is_used_and_named(self) -> None:
         """Conventional radiators at 45 °C: below the 55-75 °C usual for them, used as stated."""

@@ -499,33 +499,37 @@ class TestOpenings:
         assert panes.status is ReportStatus.USED
         assert applied.measures[0].status is ReportStatus.APPROXIMATED
 
-    def test_single_glazing_with_a_coating_keeps_the_u_value_and_says_so(self) -> None:
-        """The table's source has no coated single pane, so nothing is invented and the coating's line says why."""
-        before = anchor_house()["building"]["window"]["u_value_in_watt_per_m2_per_kelvin"]
-
+    def test_single_glazing_with_a_coating_takes_the_uncoated_row_as_a_stand_in_and_says_so(self) -> None:
+        """The table's source has no coated single pane; the uncoated 4.8 W/(m2K) stands in as an upper bound, approximated."""
         applied = apply(
             anchor(),
             measures_of({"id": "windows", "options": {"glazing_panes": 1, "frame_material": "wood", "low_emissivity_coating": True}}),
             whitelist(),
         )
 
-        assert applied.house["building"]["window"]["u_value_in_watt_per_m2_per_kelvin"] == before
-        coating = next(option for option in applied.measures[0].options if option.name == "low_emissivity_coating")
-        assert coating.status is ReportStatus.APPROXIMATED
-        assert "gives no coated single pane), so the window keeps its U-value" in (coating.note or "")
+        assert applied.house["building"]["window"]["u_value_in_watt_per_m2_per_kelvin"] == 4.8
+        options = {option.name: option for option in applied.measures[0].options}
+        assert options["glazing_panes"].status is ReportStatus.USED
+        assert options["low_emissivity_coating"].status is ReportStatus.APPROXIMATED
+        assert "gives no coated single pane, and a coating only lowers the U-value, so 4.8 W/(m2K) is an upper bound" in (
+            options["low_emissivity_coating"].note or ""
+        )
         assert applied.measures[0].status is ReportStatus.APPROXIMATED
 
-    def test_single_glazing_with_an_expert_value_takes_the_value(self) -> None:
-        """The stated U-value carries the whole window, whatever the pane count."""
+    @pytest.mark.parametrize("coating", [False, True])
+    def test_single_glazing_with_an_expert_value_takes_the_value(self, coating: bool) -> None:
+        """The stated U-value carries the whole window, whatever the pane count; 5.7 differs from the table's 4.8."""
         applied = apply(
             anchor(),
             measures_of({"id": "windows", "options": {
-                "glazing_panes": 1, "frame_material": "wood", "low_emissivity_coating": False,
-                "u_value_in_watt_per_m2_per_kelvin": 4.8}}),
+                "glazing_panes": 1, "frame_material": "wood", "low_emissivity_coating": coating,
+                "u_value_in_watt_per_m2_per_kelvin": 5.7}}),
             whitelist(),
         )
 
-        assert applied.house["building"]["window"]["u_value_in_watt_per_m2_per_kelvin"] == 4.8
+        assert applied.house["building"]["window"]["u_value_in_watt_per_m2_per_kelvin"] == 5.7
+        coating_line = next(option for option in applied.measures[0].options if option.name == "low_emissivity_coating")
+        assert coating_line.status is ReportStatus.USED
 
 
 @pytest.mark.base

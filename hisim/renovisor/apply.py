@@ -943,11 +943,12 @@ class MeasureRegistry:
 
     #: The note on a window's coating when its pane count and coating have no row in the
     #: translator's table and no expert U-value was given: single glazing with a coating, which the
-    #: source of the single-glazing row gives no value for.
-    NO_TABLE_ROW_NOTE: ClassVar[str] = (
-        "with {panes} it selects no U-value: the translator's table has no such window (SEAI DEAP Table 2.28, "
-        "the source of its single-glazing row, gives no coated single pane), so the window keeps its U-value; "
-        "state u_value_in_watt_per_m2_per_kelvin to set one"
+    #: source of the single-glazing row gives no value for. ``{value}`` is the uncoated row the
+    #: translator writes in its place.
+    COATED_SINGLE_PANE_NOTE: ClassVar[str] = (
+        "with 1 pane it selects the uncoated single-pane U-value {value:g} W/(m2K) as a stand-in: SEAI DEAP Table 2.28, "
+        "the source of the translator's single-glazing row, gives no coated single pane, and a coating only lowers the "
+        "U-value, so {value:g} W/(m2K) is an upper bound; state u_value_in_watt_per_m2_per_kelvin to set one"
     )
 
     @classmethod
@@ -955,13 +956,11 @@ class MeasureRegistry:
         """Replace the windows: panes, frame, coating, and the U-value the three imply.
 
         Single glazing (``glazing_panes`` 1, a value of contract ``12da9bb``) without a coating has a
-        row in :class:`OpeningUValues`; with a coating it has none, because the row's source gives
-        none. Without an expert U-value such windows keep theirs and the coating's line, approximated,
-        says so. The combination is no entry of ``not_implemented_yet.yaml``: the capability document
-        cannot condition one option of a planned measure on another (``Conditions.terms``), so an entry
-        would announce every coating, or every single pane, as not implemented. Example:
-        ``glazing_panes: 1, low_emissivity_coating: false`` writes the window U-value 4.8 W/(m2K),
-        approximated.
+        row in :class:`OpeningUValues`; with a coating it has none, because the row's source, SEAI
+        DEAP Table 2.28, gives none. Without an expert U-value such a window takes the uncoated row as
+        a stand-in, an upper bound since a coating only lowers the U-value, and the coating's line,
+        approximated, says so. Example: ``glazing_panes: 1`` writes the window U-value 4.8 W/(m2K),
+        approximated, with or without a coating; a stated ``u_value_in_watt_per_m2_per_kelvin`` wins.
         """
         if context.stage_zero:
             cls._building_opening(context, ThermalElement.WINDOW)
@@ -979,18 +978,18 @@ class MeasureRegistry:
             context.effects.set(HousePaths.u_value(ThermalElement.WINDOW), float(expert))
             context.record("u_value_in_watt_per_m2_per_kelvin", ReportStatus.USED)
             context.record("low_emissivity_coating", ReportStatus.USED)
-        elif (panes, coating) not in OpeningUValues.WINDOW:
-            context.record("low_emissivity_coating", ReportStatus.APPROXIMATED, cls.NO_TABLE_ROW_NOTE.format(panes=in_words))
-            context.line.status = ReportStatus.worst_of(context.line.status, ReportStatus.APPROXIMATED)
         else:
-            value = OpeningUValues.window(panes, coating)
+            if (panes, coating) in OpeningUValues.WINDOW:
+                value = OpeningUValues.window(panes, coating)
+                note = (
+                    f"with {in_words} it selects the whole-window U-value {value:g} W/(m2K) from the "
+                    "translator's table; no expert u_value_in_watt_per_m2_per_kelvin was given"
+                )
+            else:
+                value = OpeningUValues.window(panes, False)
+                note = cls.COATED_SINGLE_PANE_NOTE.format(value=value)
             context.effects.set(HousePaths.u_value(ThermalElement.WINDOW), value)
-            context.record(
-                "low_emissivity_coating",
-                ReportStatus.APPROXIMATED,
-                f"with {in_words} it selects the whole-window U-value {value:g} W/(m2K) from the "
-                "translator's table; no expert u_value_in_watt_per_m2_per_kelvin was given",
-            )
+            context.record("low_emissivity_coating", ReportStatus.APPROXIMATED, note)
             context.line.status = ReportStatus.worst_of(context.line.status, ReportStatus.APPROXIMATED)
         context.target("Building.config.window_u_value_in_watt_per_m2_per_kelvin")
 

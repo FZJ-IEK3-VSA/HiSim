@@ -413,14 +413,23 @@ class TestConditionalStatuses:
         assert verdict.cells[Stage.MAPPING] is CellState.AS_LISTED
         assert not report.failures()
 
-    def test_a_stated_design_flow_temperature_is_not_used_on_direct_electric_heating(self, runner: VerificationRunner) -> None:
-        """The design flow rates the emitters; direct electric heating has none, which the field's condition announces."""
-        name = "pair:design_flow_temperature_on_electric_heating"
+    @pytest.mark.parametrize(
+        "name, status",
+        [
+            ("pair:design_flow_temperature_on_electric_heating", "not_implemented_yet"),
+            ("pair:design_flow_temperature_with_new_emitters", "approximated"),
+            ("pair:design_flow_temperature_with_planned_electric_heating", "not_implemented_yet"),
+        ],
+    )
+    def test_a_stated_design_flow_temperature_reports_what_its_conditions_announce(
+        self, runner: VerificationRunner, name: str, status: str
+    ) -> None:
+        """The design flow rates the emitters the building has: direct electric heating has none, new ones replace them."""
         path = "home_inventory.already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius"
-        report = _run(runner, "field:already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius=30", name)
+        report = _run(runner, "field:already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius=90", name)
         line = next(line for line in _verdict(report, name).stage_two if line.path == path)
 
-        assert (line.status, line.announced) == ("not_implemented_yet", "not_implemented_yet")
+        assert (line.status, line.announced) == (status, status)
         assert not report.failures()
 
     def test_without_its_condition_the_same_pair_fails(

@@ -238,7 +238,11 @@ line names.
   heating curve runs up to the stated supply (new emitters reach it exactly on the design day; kept
   ones the 1.1 curve margin above it). For example, the mockup's 16,781 W house with radiators stated
   at 55 °C, in a 21 °C room: 16,781 · (49 / 34)^1.3 = 26,987 W at 70/55 °C. The request states no
-  return; it follows from the EN 442 law at the circuit's design flow. Bounds 30–90 °C; a value
+  return; it follows from the EN 442 law at the circuit's design flow. Bounds 20–90 °C, and a value less
+  than 5 K above the run's heating setpoint is refused
+  (`heat_distribution.design_flow_temperature.too_close_to_setpoint`; beside a 28 °C setpoint a stated
+  30 °C would ask 3.97 × the house's load of surface heating); one beside `warm_air_heating` is refused
+  too (`heat_distribution.design_flow_temperature.beside_warm_air`). A value
   outside the type's usual range (surface heating 30–45, low-temperature radiators 35–55,
   conventional radiators 55–75 °C) is used and its line names it. Beside direct electric heating it
   is listed: there are no emitters.

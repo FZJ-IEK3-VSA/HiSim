@@ -204,7 +204,8 @@ class StatedDesignFlow:
 
         Raises:
             ValueError: If the stated temperature or the type's design supply is not above the room temperature;
-                the request's bounds keep every stated temperature above every heating setpoint they accept.
+                the request's checks keep every stated temperature at least
+                ``SemanticChecks.MINIMAL_DESIGN_FLOW_GAP_IN_KELVIN`` above the run's heating setpoint.
         """
         design = EmitterDesign.for_type(self.emitter_type)
         stated_excess_in_kelvin = self.design_flow_temperature_in_celsius - self.room_set_temperature_in_celsius

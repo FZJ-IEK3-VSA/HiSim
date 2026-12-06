@@ -738,10 +738,6 @@ class TestTheBounds:
             ("home_inventory.occupancy_config.residents_count", 13, True),
             ("home_inventory.already_performed_measures.heating_system.installation_year", 1899, True),
             ("home_inventory.already_performed_measures.heating_system.installation_year", 2101, True),
-            ("home_inventory.already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius", 29, True),
-            ("home_inventory.already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius", 30, False),
-            ("home_inventory.already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius", 90, False),
-            ("home_inventory.already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius", 91, True),
         ],
     )
     def test_an_inventory_number_past_its_bound_is_refused_with_the_bound(self, path: str, value: Any, refused: bool) -> None:
@@ -796,17 +792,6 @@ class TestTheBounds:
             ("package.measures[3].options.declared_thermal_conductivity_in_w_per_m_k", ProblemCode.RANGE_EXCEEDED.value),
         ]
 
-    @pytest.mark.parametrize("flow_in_celsius, refused", [(29.5, True), (30, False), (90, False), (90.5, True)])
-    def test_a_planned_design_flow_temperature_takes_the_same_bound(self, flow_in_celsius: float, refused: bool) -> None:
-        """From surface heating's lowest design supply, above every heating setpoint, to old 90/70 °C radiators."""
-        document = mockup()
-        document["package"]["measures"] = [
-            {"id": "heat_distribution_system", "options": {"type_of_system": "surface_heating", "design_flow_temperature_in_celsius": flow_in_celsius}},
-        ]
-
-        expected = [("package.measures[0].options.design_flow_temperature_in_celsius", ProblemCode.RANGE_EXCEEDED.value)]
-        assert codes_of(document) == (expected if refused else [])
-
     def test_a_record_field_past_its_bound_is_refused_at_the_record(self) -> None:
         """An array's azimuth is bounded per record, on the building and in the plan."""
         document = mockup()
@@ -823,6 +808,69 @@ class TestTheBounds:
         document = set_at(mockup(), "home_inventory.energy_system_config", {"vehicles": {"electric_vehicles": [{}, {}, {}]}})
 
         assert codes_of(document) == [(InventoryPaths.ELECTRIC_VEHICLES, ProblemCode.RANGE_EXCEEDED.value)]
+
+
+@pytest.mark.base
+class TestTheDesignFlowTemperature:
+    """The emitters' design flow temperature: 20 to 90 °C, at least 5 K above the run's setpoint, never beside warm air."""
+
+    DESIGN_FLOW: ClassVar[str] = "home_inventory.already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius"
+    SETPOINT: ClassVar[str] = "home_inventory.already_performed_measures.temperature_setpoints.heating_setpoint_in_celsius"
+
+    @pytest.mark.parametrize("flow_in_celsius, refused", [(19.5, True), (20, False), (90, False), (90.5, True)])
+    def test_a_design_flow_temperature_is_bounded_alike_on_the_building_and_in_the_plan(self, flow_in_celsius: float, refused: bool) -> None:
+        """20 to 90 °C, the house heated to 12 °C so that the gap above the setpoint holds at the low end."""
+        on_building = set_at(mockup(), self.DESIGN_FLOW, flow_in_celsius)
+        set_at(on_building, self.SETPOINT, 12)
+        in_plan = set_at(mockup(), self.SETPOINT, 12)
+        in_plan["package"]["measures"] = [
+            {"id": "heat_distribution_system", "options": {"type_of_system": "surface_heating", "design_flow_temperature_in_celsius": flow_in_celsius}},
+        ]
+
+        assert codes_of(on_building) == ([(self.DESIGN_FLOW, ProblemCode.RANGE_EXCEEDED.value)] if refused else [])
+        expected = [("package.measures[0].options.design_flow_temperature_in_celsius", ProblemCode.RANGE_EXCEEDED.value)]
+        assert codes_of(in_plan) == (expected if refused else [])
+
+    @pytest.mark.parametrize("flow_in_celsius, refused", [(25.9, True), (26, False)])
+    def test_a_design_flow_temperature_lies_five_kelvin_above_the_buildings_setpoint(self, flow_in_celsius: float, refused: bool) -> None:
+        """The mockup heats to 21 °C: 26 °C is the lowest design flow temperature its emitters may state."""
+        document = set_at(mockup(), self.DESIGN_FLOW, flow_in_celsius)
+
+        assert codes_of(document) == ([(self.DESIGN_FLOW, ProblemCode.DESIGN_FLOW_TEMPERATURE_TOO_CLOSE_TO_SETPOINT.value)] if refused else [])
+
+    def test_the_gap_is_held_to_the_plans_setpoint_and_names_both_temperatures(self) -> None:
+        """A plan heating to 28 °C makes 32 °C on the building too close, and the refusal says so; 33 °C is not."""
+        document = set_at(mockup(), self.DESIGN_FLOW, 32)
+        document["package"]["measures"].append({"id": "temperature_setpoints", "options": {"heating_setpoint_in_celsius": 28}})
+        [problem] = refusal_of(document).problems
+        set_at(document, self.DESIGN_FLOW, 33)
+
+        assert (problem.path, problem.code) == (self.DESIGN_FLOW, ProblemCode.DESIGN_FLOW_TEMPERATURE_TOO_CLOSE_TO_SETPOINT)
+        assert "32 °C lies less than 5 K above the heating setpoint 28 °C" in problem.message
+        assert codes_of(document) == []
+
+    def test_the_gap_is_held_to_the_building_config_default_when_nobody_states_a_setpoint(self) -> None:
+        """No setpoint on the building or in the plan: the run heats to the BuildingConfig default, 20 °C."""
+        document = mockup()
+        del stage_zero(document)["temperature_setpoints"]
+        document["package"]["measures"][1]["options"]["design_flow_temperature_in_celsius"] = 24.5
+
+        assert SemanticChecks.heating_setpoint_in_celsius(document["home_inventory"], document["package"]["measures"]) == 20.0
+        assert codes_of(document) == [
+            ("package.measures[1].options.design_flow_temperature_in_celsius", ProblemCode.DESIGN_FLOW_TEMPERATURE_TOO_CLOSE_TO_SETPOINT.value)
+        ]
+
+    def test_a_design_flow_temperature_beside_warm_air_heating_is_refused(self) -> None:
+        """The catalogue does not state it for warm-air heating, on the building (already unsupported) or in a plan."""
+        document = mockup()
+        stage_zero(document)["heat_distribution_system"] = {"type_of_system": "warm_air_heating", "design_flow_temperature_in_celsius": 40}
+        document["package"]["measures"][1]["options"] = {"type_of_system": "warm_air_heating", "design_flow_temperature_in_celsius": 40}
+
+        assert codes_of(document) == [
+            ("home_inventory.already_performed_measures.heat_distribution_system.type_of_system", ProblemCode.HEAT_DISTRIBUTION_TYPE_UNSUPPORTED.value),
+            (self.DESIGN_FLOW, ProblemCode.DESIGN_FLOW_TEMPERATURE_BESIDE_WARM_AIR.value),
+            ("package.measures[1].options.design_flow_temperature_in_celsius", ProblemCode.DESIGN_FLOW_TEMPERATURE_BESIDE_WARM_AIR.value),
+        ]
 
 
 @pytest.mark.base

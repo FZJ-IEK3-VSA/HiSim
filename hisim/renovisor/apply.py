@@ -49,7 +49,7 @@ from hisim.renovisor.constants import (
 )
 from hisim.renovisor.envelope import LayerNote, UValueComposer
 from hisim.renovisor.inventory import InventoryPaths
-from hisim.renovisor.request import CatalogueTable, Material, Measure, Request, SemanticChecks
+from hisim.renovisor.request import CatalogueTable, Material, Measure, ProblemCode, Request, SemanticChecks
 from hisim.renovisor.tabula import ArchetypeEnvelope, BuildingCode, BuildingCodeSelector
 from hisim.renovisor.vocabulary import (
     HeatDistributionType,
@@ -1119,7 +1119,8 @@ class MeasureRegistry:
         "the new emitters' design supply on the design day: it takes the place of their type's design supply, so "
         "they are sized at 1.1 x the package's heating load at this supply and the heating curve runs up to it "
         "(emitter spec D3, D5); the return follows from the EN 442 law at the circuit's design flow, since the "
-        "request states none"
+        f"request states none; a value less than {SemanticChecks.MINIMAL_DESIGN_FLOW_GAP_IN_KELVIN:g} K above the "
+        f"heating setpoint is refused ({ProblemCode.DESIGN_FLOW_TEMPERATURE_TOO_CLOSE_TO_SETPOINT.value})"
     )
 
     @classmethod
@@ -1134,7 +1135,9 @@ class MeasureRegistry:
         building's describes the emitters it has, a plan's the new ones, and a plan that states none
         removes the building's, which described the emitters it replaces. The translator rates the
         emitters at it (:class:`~hisim.renovisor.emitters.StatedDesignFlow`). A value outside the
-        type's usual range is used as stated and its line names the mismatch.
+        type's usual range is used as stated and its line names the mismatch; one beside
+        ``warm_air_heating`` is refused by the request checks, so a stated value always has the
+        measure's own emitter type beside it.
         """
         emitter = context.option("type_of_system")
         if emitter not in {member.value for member in HeatDistributionType}:
@@ -1148,12 +1151,7 @@ class MeasureRegistry:
                 context.effects.remove(HousePaths.EMITTER_DESIGN_FLOW_TEMPERATURE)
             return
         context.effects.set(HousePaths.EMITTER_DESIGN_FLOW_TEMPERATURE, flow)
-        stated = context.option("type_of_system")
-        mismatch = (
-            HeatDistributionType(stated).design_flow_temperature_mismatch(float(flow))
-            if stated in {member.value for member in HeatDistributionType}
-            else None
-        )
+        mismatch = HeatDistributionType(emitter).design_flow_temperature_mismatch(float(flow))
         context.record(
             "design_flow_temperature_in_celsius",
             ReportStatus.USED,

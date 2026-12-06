@@ -36,7 +36,7 @@ import functools
 import json
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from enum import Enum
 from typing import Any, ClassVar, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple, Union, cast
 
@@ -46,6 +46,7 @@ from referencing import Registry
 from referencing.jsonschema import DRAFT202012
 
 from hisim import loadtypes as lt
+from hisim.components.building.config import BuildingConfig
 from hisim.components.generic_boiler import BoilerType
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.inventory import InventoryPaths
@@ -104,6 +105,8 @@ class ProblemCode(str, Enum):
     HEATING_SCOP_NOT_FINITE = "heating.scop.not_finite"
     HEATING_TYPE_UNSUPPORTED = "heating.type_of_system.unsupported"
     HEAT_DISTRIBUTION_TYPE_UNSUPPORTED = "heat_distribution.type_of_system.unsupported"
+    DESIGN_FLOW_TEMPERATURE_BESIDE_WARM_AIR = "heat_distribution.design_flow_temperature.beside_warm_air"
+    DESIGN_FLOW_TEMPERATURE_TOO_CLOSE_TO_SETPOINT = "heat_distribution.design_flow_temperature.too_close_to_setpoint"
 
 
 @dataclass(frozen=True)
@@ -1925,13 +1928,10 @@ class Bounds:
         "windows.u_value_in_watt_per_m2_per_kelvin": U_VALUE,
         "external_doors.u_value_in_watt_per_m2_per_kelvin": U_VALUE,
         "temperature_setpoints.heating_setpoint_in_celsius": Bound(12, 28),
-        # From the lowest design supply of surface heating, which lies above the highest heating
-        # setpoint (28 °C), so the supply always exceeds the room the emitter rating divides by; to the
-        # 90/70 °C design of radiator systems built before the 1980s (DIN 4701), the hottest a
-        # hot-water heating circuit was designed for.
-        "heat_distribution_system.design_flow_temperature_in_celsius": Bound(
-            30, 90, origin="HiSim: surface heating's lowest design supply, above every heating setpoint, to old 90/70 °C radiators"
-        ),
+        # Up to the 90/70 °C design of radiator systems built before the 1980s (DIN 4701), the hottest
+        # a hot-water heating circuit was designed for. The lower end that matters is a gap above the
+        # heating setpoint, which a bound of one leaf cannot state: SemanticChecks.MINIMAL_DESIGN_FLOW_GAP_IN_KELVIN.
+        "heat_distribution_system.design_flow_temperature_in_celsius": Bound(20, 90),
         "heating_system.scop_en14825_w35": Bound(1, 10, low_exclusive=True),
         "heating_system.scop_en14825_w55": Bound(1, 10, low_exclusive=True),
         **{
@@ -2314,6 +2314,23 @@ class SemanticChecks:
         "warm_air_heating": "HiSim has no warm-air emitter, and a house heated by warm air has no water circuit to model",
     }
 
+    #: The emitters' design flow temperature, as ``(measure, option)``: the building's occurrence states it for the
+    #: emitters it has, a planned measure for the new ones.
+    DESIGN_FLOW_OPTION: ClassVar[Tuple[str, str]] = ("heat_distribution_system", "design_flow_temperature_in_celsius")
+
+    #: The ``heat_distribution_system`` values that deliver heat through air, beside which a design flow temperature
+    #: is refused (``heat_distribution.design_flow_temperature.beside_warm_air``): the catalogue's note on the option
+    #: says it is not stated for them (contract ``12da9bb``, measures.yaml).
+    AIR_EMITTERS: ClassVar[Tuple[str, ...]] = ("warm_air_heating",)
+
+    #: The smallest gap, in K, between a stated design flow temperature and the heating setpoint of the run
+    #: (``heat_distribution.design_flow_temperature.too_close_to_setpoint``). Source: owner decision 2026-12-06. The
+    #: translator rates the emitters at the stated supply with the EN 442 law, whose rating grows as
+    #: ``(type excess / stated excess) ** n``: surface heating's own 35 °C design lies 7 K above the highest setpoint
+    #: the request accepts (28 °C), and 2 K above it, a stated 30 °C, the law asks 3.97 times the house's load,
+    #: 66,572 W and 2.28 kg/s for the mockup's 16,781 W house. Below about 5 K no emitter is designed so.
+    MINIMAL_DESIGN_FLOW_GAP_IN_KELVIN: ClassVar[float] = 5.0
+
     #: The generators beside which ``heat_distribution_system: none`` is the house without a water circuit.
     WITHOUT_WATER_CIRCUIT: ClassVar[Tuple[str, ...]] = ("electric_heating", "electric_storage_heater")
 
@@ -2372,6 +2389,7 @@ class SemanticChecks:
         problems.extend(cls._states(inventory))
         problems.extend(cls._unsupported(inventory, measures))
         problems.extend(cls._heat_pump_scop(inventory, measures))
+        problems.extend(cls._design_flow_temperatures(inventory, measures))
         problems.extend(cls._inventory_materials(inventory))
         problems.extend(cls._measures(measures))
         problems.extend(cls._cost_bands(measures))
@@ -2551,6 +2569,80 @@ class SemanticChecks:
                 ),
             )
         ]
+
+    @classmethod
+    def _design_flow_temperatures(cls, inventory: Mapping[str, Any], measures: Sequence[Any]) -> List[Problem]:
+        """Refuse a design flow temperature beside warm-air heating, and one too close above the heating setpoint.
+
+        The building's occurrence and a planned ``heat_distribution_system`` are checked alike, each against its own
+        ``type_of_system``. A design flow temperature describes water emitters, and the catalogue does not state
+        it for warm-air heating (:attr:`AIR_EMITTERS`). The translator rates the emitters at the stated supply,
+        which has to lie at least :attr:`MINIMAL_DESIGN_FLOW_GAP_IN_KELVIN` above the run's heating setpoint
+        (:meth:`heating_setpoint_in_celsius`). For example, 30 °C beside a 28 °C setpoint is refused, 33 °C is not.
+        """
+        measure_id, option = cls.DESIGN_FLOW_OPTION
+        statements: List[Tuple[Mapping[str, Any], str]] = []
+        occurrence = (inventory.get("already_performed_measures") or {}).get(measure_id)
+        if isinstance(occurrence, Mapping):
+            statements.append((occurrence, InventoryPaths.occurrence_option(measure_id, option)))
+        for index, measure in enumerate(measures):
+            if isinstance(measure, Mapping) and measure.get("id") == measure_id and isinstance(measure.get("options"), Mapping):
+                statements.append((measure["options"], f"{InventoryPaths.package_measure(index)}.options.{option}"))
+        setpoint = cls.heating_setpoint_in_celsius(inventory, measures)
+        problems: List[Problem] = []
+        for options, path in statements:
+            flow = options.get(option)
+            if flow is None:
+                continue
+            emitter = options.get("type_of_system")
+            if emitter in cls.AIR_EMITTERS:
+                problems.append(
+                    Problem(
+                        path=path,
+                        code=ProblemCode.DESIGN_FLOW_TEMPERATURE_BESIDE_WARM_AIR,
+                        message=(
+                            f"a design flow temperature describes water emitters, and '{emitter}' delivers its heat "
+                            "through air; the catalogue does not state it there, so leave it out"
+                        ),
+                    )
+                )
+                continue
+            if setpoint is None or not (_is_number(flow) and math.isfinite(flow)) or float(flow) - setpoint >= cls.MINIMAL_DESIGN_FLOW_GAP_IN_KELVIN:
+                continue
+            problems.append(
+                Problem(
+                    path=path,
+                    code=ProblemCode.DESIGN_FLOW_TEMPERATURE_TOO_CLOSE_TO_SETPOINT,
+                    message=(
+                        f"the design flow temperature {flow:g} °C lies less than {cls.MINIMAL_DESIGN_FLOW_GAP_IN_KELVIN:g} K "
+                        f"above the heating setpoint {setpoint:g} °C; emitters designed so would have to be several "
+                        "times the house's heating load"
+                    ),
+                )
+            )
+        return problems
+
+    @classmethod
+    def heating_setpoint_in_celsius(cls, inventory: Mapping[str, Any], measures: Sequence[Any]) -> Optional[float]:
+        """Return the heating setpoint the run heats to, in °C, or ``None`` when a stated one is not a finite number.
+
+        A planned ``temperature_setpoints`` measure wins over the building's occurrence, as the package is applied
+        after it; a request that states neither runs at the ``BuildingConfig`` default, which the twins keep (none
+        of them records a setpoint of its own). For example, the mockup states 21 °C on the building, and a plan
+        lowering it to 19 °C makes it 19 °C. A value that is not a number is refused by other checks, and this
+        returns ``None`` for it.
+        """
+        measure_id, option = cls.ROOM_TEMPERATURE_MEASURE
+        stated: Any = None
+        occurrence = (inventory.get("already_performed_measures") or {}).get(measure_id)
+        if isinstance(occurrence, Mapping):
+            stated = occurrence.get(option)
+        for measure in measures:
+            if isinstance(measure, Mapping) and measure.get("id") == measure_id and isinstance(measure.get("options"), Mapping):
+                stated = measure["options"].get(option, stated)
+        if stated is None:
+            return float(next(entry.default for entry in fields(BuildingConfig) if entry.name == "set_heating_temperature_in_celsius"))
+        return float(stated) if _is_number(stated) and math.isfinite(stated) else None
 
     @classmethod
     def _inventory_materials(cls, inventory: Mapping[str, Any]) -> List[Problem]:

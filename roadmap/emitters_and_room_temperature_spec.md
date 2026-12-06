@@ -430,7 +430,9 @@ occurred.
   value is now the emitters' own, `heat_distribution_system.design_flow_temperature_in_celsius`, on the building for
   the emitters it has and in a plan for the new ones, and it takes the place of the type's design supply T_sup,d in
   D2, D3 and D5: kept emitters are rated at the base case's load at the stated supply T_s, new ones at 1.1 × the
-  package's, and the curve runs up to T_s. The components rate every emitter at its type's design point, so the
+  package's, and the curve is drawn from T_s with its 1.1 margin: new emitters reach T_s on the design day, kept ones
+  reach more while the house keeps the base case's load and less after an envelope measure (radiators stated at 55 °C
+  in a 21 °C house: 57.6 °C unrenovated, 48.5 °C after an insulation to 11,587 W). The components rate every emitter at its type's design point, so the
   translator writes Q_n · ((T_sup,d − T_room) / (T_s − T_room))^n there (`StatedDesignFlow`,
   `hisim/renovisor/emitters.py`), which draws the same curve; the circuit's design flow is that rating over the type's
   spread, and the return follows from the EN 442 law. A stated T_s equal to the type's design supply translates as no

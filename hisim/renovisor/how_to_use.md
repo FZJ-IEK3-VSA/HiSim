@@ -235,8 +235,9 @@ line names.
   it has, a plan's the new ones, and a plan with the emitter measure but no value drops the
   building's. Kept emitters are rated at the base case's load at that supply, new ones at 1.1 × the
   package's, and the translator writes the rating restated at the type's design point, for which the
-  heating curve runs up to the stated supply (new emitters reach it exactly on the design day; kept
-  ones the 1.1 curve margin above it). For example, the mockup's 16,781 W house with radiators stated
+  heating curve is drawn from the stated supply with its 1.1 margin: new emitters reach it exactly on
+  the design day; kept ones reach more while the house keeps the base case's load and less after an
+  envelope measure (stated 55 °C: 57.6 °C unrenovated, 48.5 °C after insulation to 11,587 W). For example, the mockup's 16,781 W house with radiators stated
   at 55 °C, in a 21 °C room: 16,781 · (49 / 34)^1.3 = 26,987 W at 70/55 °C. The request states no
   return; it follows from the EN 442 law at the circuit's design flow. Bounds 20–90 °C, and a value less
   than 5 K above the run's heating setpoint is refused

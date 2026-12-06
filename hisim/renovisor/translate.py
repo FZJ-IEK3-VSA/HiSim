@@ -2032,8 +2032,9 @@ def _design_flow_temperature(state: _TranslationState, emitter: HeatDistribution
         return
     note = (
         "the emitters' design supply on the design day: it takes the place of their type's design supply, so they "
-        "keep the base case's heating load as their rating at this supply and the heating curve runs up to it "
-        "(emitter spec D2, D5; the rating restated at the type's design point is house.heat_distribution."
+        "keep the base case's heating load as their rating at this supply, and the heating curve, drawn from it with "
+        "its 1.1 margin, asks for more than it on the design day while the house keeps that load and less after an "
+        "envelope measure (emitter spec D2, D5; the rating restated at the type's design point is house.heat_distribution."
         "emitter_design_load_in_watt); the return follows from the EN 442 law at the circuit's design flow, since "
         f"the request states none; a value less than {SemanticChecks.MINIMAL_DESIGN_FLOW_GAP_IN_KELVIN:g} K above the "
         f"heating setpoint is refused ({ProblemCode.DESIGN_FLOW_TEMPERATURE_TOO_CLOSE_TO_SETPOINT.value})"

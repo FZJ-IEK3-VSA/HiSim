@@ -167,7 +167,11 @@ class StatedDesignFlow:
     (``heat_distribution_system.design_flow_temperature_in_celsius``). It takes the place of the type's design
     supply, T_sup,d, wherever the emitter rule of D2 and D3 and the heating curve of D5 read it (emitter spec §4.1,
     §4.3): kept emitters are rated at the base case's load at that supply, new ones at 1.1 times the package's load,
-    and the curve runs up to it, ``T_room + (L / Q_n * 1.1) ** (1 / n) * (T_s - T_room)``.
+    and the curve is drawn from it: on the design day it sets ``T_room + (L / Q_n * 1.1) ** (1 / n) * (T_s - T_room)``,
+    with L the package's heating load and Q_n the rating at T_s. New emitters reach T_s exactly; kept ones reach more
+    while the house keeps the base case's load and less after an envelope measure. For example, radiators stated at
+    55 °C in a 21 °C house: 57.6 °C unrenovated, 48.5 °C after an insulation that takes the load from 16,781 W to
+    11,587 W.
 
     The components rate every emitter at its type's design point (``EmitterDesign.for_type``) and have no field for
     another, so the translator restates the rating there (:meth:`rating_at_type_design_point_in_watt`): the rating

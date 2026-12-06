@@ -743,11 +743,12 @@ class TestTheGeneratorRatings:
         document["package"]["measures"] = [{"id": "heating_system", "options": {"type_of_system": "district_heating"}}]
         system = translate(document)
 
+        assert system.economic_context is not None
         old = system.economic_context.existing_assets.find(asset_class)
         assert old is not None and old.size == pytest.approx(size_in_kw)
         line = system.report.line("house.heating.nominal_power_in_kw")
-        assert line.value == pytest.approx(size_in_kw)
-        assert f"the rated output the request states, {option}" in line.note
+        assert line is not None and line.value == pytest.approx(size_in_kw)
+        assert f"the rated output the request states, {option}" in (line.note or "")
 
     @pytest.mark.parametrize("generator", list(HeatGenerator))
     def test_a_request_without_ratings_writes_none_of_their_fields(self, generator: HeatGenerator) -> None:

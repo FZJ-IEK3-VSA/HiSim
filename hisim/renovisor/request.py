@@ -36,7 +36,7 @@ import functools
 import json
 import math
 import re
-from dataclasses import dataclass, fields
+from dataclasses import dataclass
 from enum import Enum
 from typing import Any, ClassVar, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple, Union, cast
 
@@ -2641,7 +2641,7 @@ class SemanticChecks:
             if isinstance(measure, Mapping) and measure.get("id") == measure_id and isinstance(measure.get("options"), Mapping):
                 stated = measure["options"].get(option, stated)
         if stated is None:
-            return float(next(entry.default for entry in fields(BuildingConfig) if entry.name == "set_heating_temperature_in_celsius"))
+            return float(BuildingConfig.set_heating_temperature_in_celsius)
         return float(stated) if _is_number(stated) and math.isfinite(stated) else None
 
     @classmethod

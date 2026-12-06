@@ -2777,7 +2777,7 @@ class SemanticChecks:
         """
         w35: Any = options.get(w35_key)
         w55: Any = options.get(w55_key)
-        if not (_is_number(w35) and _is_number(w55)) or not float(w55) > float(w35):
+        if not (_is_number(w35) and _is_number(w55) and float(w55) > float(w35)):
             return []
         return [
             Problem(

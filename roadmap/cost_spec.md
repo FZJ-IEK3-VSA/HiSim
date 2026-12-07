@@ -1795,6 +1795,13 @@ data-file CI (schema + coverage matrix) green; sign-off on the audited discrepan
 found by parity are documented, and it is decided per case whether the new engine reproduces or fixes
 them — fixes become explicit, reviewed KPI deltas).
 
+*Amendment (owner, 2026-12-07):* the legacy battery capex is fixed before Phase 7, an exception to
+rules 1, 2 and 6. `Battery.get_cost_capex` multiplied the capacity, already in kWh, by 1e-3, so the
+legacy investment, device CO2 footprint and maintenance of every battery were a thousandth of their
+value. The fix changes the legacy cost KPIs of every setup with a battery and is re-blessed in the
+goldens; the new engine already sized the battery in kWh. This settles the battery entry of the
+audited discrepancy list.
+
 ### 10.1 Phases
 
 **Phase 1 — parallel core engine + data, no component changes.**

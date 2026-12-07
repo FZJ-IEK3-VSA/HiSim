@@ -197,7 +197,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 2864.9
+    "value": 2866.38
   },
   "BUI1.Costs.Investment costs for equipment per simulated period minus subsidies": {
     "building": "BUI1",
@@ -205,7 +205,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 2838.65
+    "value": 2840.13
   },
   "BUI1.Costs.Investment costs for equipment without heatpump per simulated period": {
     "building": "BUI1",
@@ -213,7 +213,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 2864.9
+    "value": 2866.38
   },
   "BUI1.Costs.Investment costs for equipment without heatpump per simulated period minus subsidies": {
     "building": "BUI1",
@@ -221,7 +221,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 2838.65
+    "value": 2840.13
   },
   "BUI1.Costs.Investment costs upfront for equipment period minus subsidies": {
     "building": "BUI1",
@@ -229,7 +229,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 44227.29
+    "value": 52409.1
   },
   "BUI1.Costs.Maintenance costs for simulated period": {
     "building": "BUI1",
@@ -237,7 +237,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 970.7
+    "value": 1232.52
   },
   "BUI1.Costs.Maintenance costs only heatpump for simulated period": {
     "building": "BUI1",
@@ -253,7 +253,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 970.7
+    "value": 1232.52
   },
   "BUI1.Costs.Total costs for simulated period": {
     "building": "BUI1",
@@ -261,7 +261,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 3536.302251
+    "value": 3799.6022510000003
   },
   "BUI1.Costs.Total costs only heatpump for simulated period": {
     "building": "BUI1",
@@ -277,7 +277,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 3536.302251
+    "value": 3799.6022510000003
   },
   "BUI1.Electricity Meter.CO2 footprint of electricity consumption from grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -443,7 +443,7 @@
     "source": null,
     "tag": "Emissions",
     "unit": "kg",
-    "value": 305.98
+    "value": 306.33
   },
   "BUI1.Emissions.CO2 footprint for equipment without heatpump per simulated period": {
     "building": "BUI1",
@@ -451,7 +451,7 @@
     "source": null,
     "tag": "Emissions",
     "unit": "kg",
-    "value": 305.98
+    "value": 306.33
   },
   "BUI1.Emissions.CO2 footprint of grid electricity for simulated period": {
     "building": "BUI1",
@@ -483,7 +483,7 @@
     "source": null,
     "tag": "Emissions",
     "unit": "kg",
-    "value": 1020.1220999999999
+    "value": 1020.4721
   },
   "BUI1.Emissions.Total CO2 emissions only heatpump for simulated period": {
     "building": "BUI1",
@@ -499,7 +499,7 @@
     "source": null,
     "tag": "Emissions",
     "unit": "kg",
-    "value": 1020.1220999999999
+    "value": 1020.4721
   },
   "BUI1.Energy Management System.Priority for Input_Battery1_AcBatteryPowerUsed_3 (L2EMSElectricityController)": {
     "building": "BUI1",

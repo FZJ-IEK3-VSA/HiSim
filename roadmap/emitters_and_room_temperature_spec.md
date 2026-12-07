@@ -2,8 +2,9 @@
 
 Status: decided (owner, 2026-11-03), amended 2026-11-07 (D3 and D5: the 1.1 margin sits on the new emitters' size as
 well as on the curve; D10: Q1 of §9 decided, the energy manager's raise is decided with information about its own
-effect), nothing is built. The step-length dependence of case B (§7, Appendix A.7) is understood and does not
-block this spec (owner, 2026-11-07). Owner: Noah. Epics: hisim-hydronics-fxix (bead hisim-s9h7),
+effect), amended 2026-12-05 (D3: the rating reads the controller's own heating load), PR 1 of §6 built (#1310).
+The step-length dependence of case B (§7, Appendix A.7) is understood and does not block this spec (owner,
+2026-11-07). Owner: Noah. Epics: hisim-hydronics-fxix (bead hisim-s9h7),
 hisim-renovisor-translator-epc (hisim-renovisor-base-emitters-dwm9, hisim-renovisor-translator-epc.1),
 hisim-component-physics-4g9 (hisim-component-physics-4g9.37, hisim-airing-books-no-heat-uws3,
 hisim-ems-raise-within-step-er89), hisim-heat-pump-model-rework-fpqz (hisim-heat-pump-outlet-limit-2vq7,
@@ -231,8 +232,9 @@ a fact, `emitter_design_load_in_watt`, in `SIZING_CONTRIBUTIONS` beside the emit
 The design flow follows from Q_n, not from the building's load: `water_mass_flow_rate_for(heating_load_in_watt=Q_n,
 emitter_design=...)` in `HeatDistributionControllerInformation`; the contributed fact
 `water_mass_flow_rate_in_kg_per_second` is that flow. `HeatDistribution` keeps reading the flow as a sized field.
-`heating_load_of_building_in_watt` stays on the controller: it is the building's load L, which the curve and the
-generators size on.
+`heating_load_of_building_in_watt` stays on the controller: left `AUTO` it is the building's load L. Amended
+2026-12-05: the emitters' rating reads it (below); the curve and the generators do not read this field, they size on
+the building's load themselves.
 
 *Amendment (owner, 2026-11-07, D3 amended):* the rule of `emitter_design_load_in_watt` is
 `EmitterDesign.EMITTER_SIZING_MARGIN * Size.HEATING_LOAD_IN_WATT` (a law scaled by a constant, `hisim/config/laws.py`),
@@ -245,6 +247,11 @@ sizer twins' and every energy-system file's or Python setup's that writes no Q_n
 taken as it is, so the kept emitters of D2 (the translator writes the base-case heating load) and any setup that states
 its emitters' rating get no margin on the size. `describe` prints the law as `1.1 * heating_load_in_watt`. The heat
 pump and the boiler keep sizing on L, not on Q_n.
+
+*Amendment (owner, 2026-12-05, D3):* the rule reads the controller's own `heating_load_of_building_in_watt`,
+`1.1 * Self("heating_load_of_building_in_watt")`, which is the building's load when left `AUTO`, so a load written on
+the controller sizes the emitters and their design flow; the curve and the generators do not read that field.
+`describe` prints the law as `1.1 * Self("heating_load_of_building_in_watt")`.
 
 The emitter's law constants are built once, in a frozen subcomponent (`component_design_principles.md` C) in the
 heat-distribution module (one user): Q_n, ΔT_lm,n, n, K = Q_n / ΔT_lm,n^n, and m_d. Refused when built: Q_n ≤ 0, a
@@ -467,7 +474,7 @@ not 5 K below it).
 
 | PR | Bead | Content | Tests | Results |
 |---|---|---|---|---|
-| 1 | hisim-s9h7 (components, P1) | the emitter design load sized field and its fact (§4.1), its rule `EMITTER_SIZING_MARGIN * Size.HEATING_LOAD_IN_WATT` on `EmitterDesign` (amended 2026-11-07); the EN 442 capped delivery in `HeatDistribution` (§4.2); the derived heating curve with the 1.1 margin (§4.3); the underheating KPIs and KPIs (b), (c) (§4.5) | an undersized emitter gives a colder room; the oversized case gives the derived supply; the law against a bracketed reference root (error < 1e-12, the dead zone, the return between room and supply, the design point reproduces Q_n); the table-generated tests of the curve's scale; an emitter left `AUTO` is sized at 1.1 · L and its curve gives exactly the type's design supply on the design day (amended 2026-11-07) | goldens re-blessed once |
+| 1 | hisim-s9h7 (components, P1) | the emitter design load sized field and its fact (§4.1), its rule `EMITTER_SIZING_MARGIN * Size.HEATING_LOAD_IN_WATT` on `EmitterDesign` (amended 2026-11-07; amended 2026-12-05: `EMITTER_SIZING_MARGIN * Self("heating_load_of_building_in_watt")`, the controller's own load); the EN 442 capped delivery in `HeatDistribution` (§4.2); the derived heating curve with the 1.1 margin (§4.3); the underheating KPIs and KPIs (b), (c) (§4.5) | an undersized emitter gives a colder room; the oversized case gives the derived supply; the law against a bracketed reference root (error < 1e-12, the dead zone, the return between room and supply, the design point reproduces Q_n); the table-generated tests of the curve's scale; an emitter left `AUTO` is sized at 1.1 · L and its curve gives exactly the type's design supply on the design day (amended 2026-11-07) | goldens re-blessed once |
 | 2 | hisim-renovisor-base-emitters-dwm9 (renovisor, P1) | the base-case heating load in the translator; `_flow_temperature` writes T_dd; result.json fields, flag (a) and KPI (d); probes and the translation map (§4.6) | the probe pair with and without the emitter measure; the flag set for a heat pump on base-case 70/55 °C radiators in an unrenovated house; T-CAP, the mapping report and the map agree | RenoVisor results change; heads-up |
 | independent | hisim-ems-raise-within-step-er89 (components, P2) | D10 in one PR, all three steps (owner decision), independent of PR 1 and 2, built on main: the heat pump publishes its electrical power in W at full and at minimum load from the step's start temperatures; the space-heating controller publishes its own need in W and the hot-water controller whether its charge would run without the raise; the energy manager's budget, the PV-mode enable with the 100 W margin and hysteresis, and the electrical power target; the L1 space-heating controller combines the target with its own ratio | a surplus smaller than the raise's extra draw gives one converged decision (the limit cycle is gone); the own need is the same with and without the raise; PV mode stays off below P_min + 100 W and holds with hysteresis across steps; the target is clamped to [P_min, P_max] and the ratio to the raised buffer limit; a PV run cut short continues until the heat pump's minimum run time ends | the heat-pump twins with PV and the energy manager move; goldens re-blessed |
 | later | hisim-renovisor-translator-epc.1 (P2) | the low-temperature radiator's cost row; the substitution goes (D9) | the blocker test turns into the positive case | |
@@ -572,7 +579,7 @@ power of its own) and the Carnot COP shape of hisim-heat-pump-model-rework-fpqz.
 | hisim-component-physics-4g9.128 (P1, components) | prerequisite of PR 1: the boiler's buffer 5 K above the curve | #1311 |
 | hisim-6ehm (P1, components) | prerequisite of PR 1: the 900 s buffer swing of the modulating boiler | #1314 |
 | hisim-component-physics-4g9.129 (P1, components) | prerequisite of PR 1: the heat pump switches on at the curve | #1312 |
-| hisim-s9h7 (P1, components) | PR 1 of §6: sizing, capped delivery, derived curve, KPIs | – |
+| hisim-s9h7 (P1, components) | PR 1 of §6: sizing, capped delivery, derived curve, KPIs | #1310 |
 | hisim-renovisor-base-emitters-dwm9 (P1, renovisor) | PR 2 of §6: base-case load, T_dd, result fields, flag, probes | – |
 | hisim-renovisor-translator-epc.1 (P2, renovisor) | D9: the low-temperature radiator's cost row, the substitution goes | – |
 | hisim-heat-pump-outlet-limit-2vq7 (P2, components) | the heat pump's maximal space-heating supply and rod power | – |

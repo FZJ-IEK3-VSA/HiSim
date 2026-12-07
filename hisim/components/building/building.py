@@ -7,7 +7,7 @@ moved verbatim from the former single-module ``building.py``.
 """
 
 import importlib
-from typing import Any, ClassVar, List, NamedTuple, Optional, Tuple
+from typing import Any, ClassVar, List, NamedTuple, Optional, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -46,7 +46,7 @@ SECONDS_PER_HOUR = 3600
 
 
 def degree_hours_below(
-    temperatures_in_celsius: pd.Series, threshold_in_celsius: float, seconds_per_timestep: int
+    temperatures_in_celsius: pd.Series, threshold_in_celsius: Union[float, np.ndarray], seconds_per_timestep: int
 ) -> float:
     """Return the degree-hours, in K*h, a temperature series spent below a threshold.
 
@@ -56,7 +56,8 @@ def degree_hours_below(
 
     Args:
         temperatures_in_celsius: One temperature per time step.
-        threshold_in_celsius: The temperature below which a step counts.
+        threshold_in_celsius: The temperature below which a step counts: one for the whole series, or one per
+            step, in the order of the series.
         seconds_per_timestep: The length of one step.
 
     Returns:
@@ -246,6 +247,10 @@ class Building(DynamicComponent, cp.PhysicsComponent):
     #: value no pass of the step moves, for components that decide on the room temperature within the step.
     #: On the first step it is the configured initial indoor temperature.
     TemperatureIndoorAirAtStartOfStepInCelsius = "TemperatureIndoorAirAtStartOfStepInCelsius"
+    #: The heating set temperature the building heats to in this step, in °C: the configured one plus
+    #: :attr:`BuildingTemperatureModifierInKelvin` (0 K when nothing feeds that input). The underheating KPIs read it
+    #: (:meth:`lowered_heating_set_temperatures_in_celsius`).
+    SetHeatingTemperatureOfStepInCelsius = "SetHeatingTemperatureOfStepInCelsius"
     TotalThermalPowerToResidence = "TotalThermalPowerToResidence"
     SolarGainThroughWindows = "SolarGainThroughWindows"
     InternalHeatGainsFromOccupancy = "InternalHeatGainsFromOccupancy"
@@ -292,7 +297,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
     #: How far below its heating set temperature the room air has to be before a heating-season step counts as
     #: underheated, in K: 0.5 K keeps a converged controller's ripple out and counts every step an emitter or a
     #: generator falls visibly short (owner decision 2026-11-03: 19.5 °C for the 20 °C set point, the energy manager's
-    #: raise not counted).
+    #: raise not counted; 2026-12-07: below a night setback's lowered set point, 15.5 °C under a 4 K setback).
     HEATING_SEASON_UNDERHEATING_TOLERANCE_IN_KELVIN: ClassVar[float] = 0.5
     #: The percentile of the heating-season air temperature reported as its cold tail, in %.
     HEATING_SEASON_AIR_TEMPERATURE_PERCENTILE: ClassVar[float] = 5.0
@@ -665,6 +670,17 @@ class Building(DynamicComponent, cp.PhysicsComponent):
                 "dynamic inputs, each reading an output with the port PRODUCTION of ROOM_HEAT, such as a tank's "
                 "HeatToHeatedZoneInWatt. It enters the internal gains beside the occupancy's. The occupancy's appliances are not "
                 f"part of it; they arrive on {self.HeatingByDevices}. The inputs carry the energy ports."
+            ),
+        )
+        self.set_heating_temperature_of_step_channel: cp.ComponentOutput = self.add_output(
+            self.component_name,
+            self.SetHeatingTemperatureOfStepInCelsius,
+            lt.LoadTypes.TEMPERATURE,
+            lt.Units.CELSIUS,
+            output_description=(
+                "The heating set temperature the building heats to in this step, in °C: the configured set temperature "
+                f"plus {self.BuildingTemperatureModifierInKelvin}, which an energy manager raises and a night setback "
+                "lowers; without that input it is the configured set temperature."
             ),
         )
         self.add_energy_port_outputs()
@@ -1152,6 +1168,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             ),
         )
         stsv.set_output_value(self.heat_released_by_devices_channel, heat_released_by_devices_in_watt)
+        stsv.set_output_value(self.set_heating_temperature_of_step_channel, set_heating_temperature_modified_in_celsius)
         self.state.indoor_air_temperature_in_celsius = indoor_air_temperature_in_celsius
 
         stsv.set_output_value(self.total_thermal_power_to_residence_channel, total_thermal_power_to_residence_in_watt)
@@ -1729,6 +1746,9 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         list_of_kpi_entries: List[KpiEntry] = self.get_building_kpis_from_building_information(
             list_of_kpi_entries=[]
         )
+        lowered_heating_set_temperatures_in_celsius = self.lowered_heating_set_temperatures_in_celsius(
+            all_outputs=all_outputs, postprocessing_results=postprocessing_results
+        )
         for index, output in enumerate(all_outputs):
             if output.component_name == self.component_name:
                 list_of_kpi_entries = self.get_building_kpis_from_outputs(
@@ -1742,27 +1762,67 @@ class Building(DynamicComponent, cp.PhysicsComponent):
                     index=index,
                     postprocessing_results=postprocessing_results,
                     list_of_kpi_entries=list_of_kpi_entries,
+                    lowered_heating_set_temperatures_in_celsius=lowered_heating_set_temperatures_in_celsius,
                 )
         list_of_kpi_entries.extend(
-            self.heating_season_comfort_kpi_entries(all_outputs=all_outputs, postprocessing_results=postprocessing_results)
+            self.heating_season_comfort_kpi_entries(
+                all_outputs=all_outputs,
+                postprocessing_results=postprocessing_results,
+                lowered_heating_set_temperatures_in_celsius=lowered_heating_set_temperatures_in_celsius,
+            )
         )
 
         return list_of_kpi_entries
 
-    def heating_season_comfort_kpi_entries(
+    def lowered_heating_set_temperatures_in_celsius(
         self, *, all_outputs: List[cp.ComponentOutput], postprocessing_results: pd.DataFrame
+    ) -> np.ndarray:
+        """Return per step the heating set temperature the underheating KPIs measure against, in °C.
+
+        That is the configured set temperature lowered by a negative :attr:`BuildingTemperatureModifierInKelvin`, but
+        not raised by a positive one: ``set_heating_temperature + min(modifier, 0)``, read from the building's own
+        :attr:`SetHeatingTemperatureOfStepInCelsius`. A room held at a night setback's lowered set temperature is not
+        cold, while the energy manager's raise stores surplus electricity as heat and a room that misses it is not
+        cold either (spec ``roadmap/emitters_and_room_temperature_spec.md`` §4.5, amendment of 2026-12-07). For
+        example, a 20 °C set temperature with a -4 K setback gives 16 °C, with a +2 K raise 20 °C.
+
+        Args:
+            all_outputs: Every output of the run, in the order of the result columns.
+            postprocessing_results: The run's results, one column per output.
+
+        Returns:
+            One set temperature per step, in °C.
+        """
+        set_temperature_index = next(
+            index
+            for index, output in enumerate(all_outputs)
+            if output.component_name == self.component_name and output.field_name == self.SetHeatingTemperatureOfStepInCelsius
+        )
+        set_temperatures_of_step_in_celsius = postprocessing_results.iloc[:, set_temperature_index].to_numpy(dtype=float)
+        lowered: np.ndarray = np.minimum(set_temperatures_of_step_in_celsius, self.set_heating_temperature_in_celsius)
+        return lowered
+
+    def heating_season_comfort_kpi_entries(
+        self,
+        *,
+        all_outputs: List[cp.ComponentOutput],
+        postprocessing_results: pd.DataFrame,
+        lowered_heating_set_temperatures_in_celsius: np.ndarray,
     ) -> List[KpiEntry]:
         """Return the KPIs of how cold the room air got in the heating season, the days the heating curve heats.
 
         Four entries (:meth:`heating_season_comfort`): the hours and the degree-hours with the air more than
-        :attr:`HEATING_SEASON_UNDERHEATING_TOLERANCE_IN_KELVIN` below the heating set temperature, the lowest air
-        temperature and its 5th percentile. The heating season is read from the building's heating curve
+        :attr:`HEATING_SEASON_UNDERHEATING_TOLERANCE_IN_KELVIN` below the step's heating set temperature, lowered by a
+        night setback but not raised by the energy manager (:meth:`lowered_heating_set_temperatures_in_celsius`), the
+        lowest air temperature and its 5th percentile. The heating season is read from the building's heating curve
         (:meth:`HeatingCurveController.curve_column_of_building`); a building without one has no heating season, and
         the entries are left out.
 
         Args:
             all_outputs: Every output of the run, in the order of the result columns.
             postprocessing_results: The run's results, one column per output.
+            lowered_heating_set_temperatures_in_celsius: The heating set temperature per step, in °C, lowered by a
+                negative modifier and not raised by a positive one.
 
         Returns:
             The entries, or none for a building without a heating curve.
@@ -1780,11 +1840,10 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             for index, output in enumerate(all_outputs)
             if output.component_name == self.component_name and output.field_name == self.TemperatureIndoorAir
         )
-        threshold_in_celsius = self.set_heating_temperature_in_celsius - self.HEATING_SEASON_UNDERHEATING_TOLERANCE_IN_KELVIN
         comfort = self.heating_season_comfort(
             air_temperatures_in_celsius=postprocessing_results.iloc[:, air_index].to_numpy(dtype=float),
             is_heating_season=heating_season.to_numpy(dtype=float) > 0.5,
-            threshold_in_celsius=threshold_in_celsius,
+            thresholds_in_celsius=lowered_heating_set_temperatures_in_celsius - self.HEATING_SEASON_UNDERHEATING_TOLERANCE_IN_KELVIN,
             seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
         )
         below = f"more than {self.HEATING_SEASON_UNDERHEATING_TOLERANCE_IN_KELVIN:.1f} K below its heating set temperature"
@@ -1827,22 +1886,22 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         *,
         air_temperatures_in_celsius: np.ndarray,
         is_heating_season: np.ndarray,
-        threshold_in_celsius: float,
+        thresholds_in_celsius: np.ndarray,
         seconds_per_timestep: int,
     ) -> HeatingSeasonComfort:
         """Return how cold the room air got in the heating season: hours and degree-hours below a threshold, in h and K*h.
 
-        Only the heating-season steps count. A step with the air below the threshold adds its length to the hours and
+        Only the heating-season steps count. A step with the air below its threshold adds its length to the hours and
         its distance to the threshold times its length to the degree-hours. The minimum and the 5th percentile
         (:attr:`Building.HEATING_SEASON_AIR_TEMPERATURE_PERCENTILE`, linear interpolation) are taken over the
         heating-season steps; without such a step they are None. For example, four 900 s heating-season steps at
-        20.0, 19.0, 19.5 and 18.5 °C against 19.5 °C give 0.5 h and 0.375 K*h, a minimum of 18.5 °C and a 5th
-        percentile of 18.575 °C.
+        20.0, 19.0, 19.5 and 18.5 °C against 19.5 °C each give 0.5 h and 0.375 K*h, a minimum of 18.5 °C and a 5th
+        percentile of 18.575 °C; against 15.5 °C in the second and fourth step (a 4 K setback) they give 0 h.
 
         Args:
             air_temperatures_in_celsius: The room air temperature per step, in °C.
             is_heating_season: Whether each step lies in the heating season.
-            threshold_in_celsius: The air temperature below which a step counts, in °C.
+            thresholds_in_celsius: The air temperature below which each step counts, in °C.
             seconds_per_timestep: The length of one step, in s.
 
         Returns:
@@ -1851,7 +1910,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         season_temperatures_in_celsius = air_temperatures_in_celsius[is_heating_season]
         if season_temperatures_in_celsius.size == 0:
             return HeatingSeasonComfort(0.0, 0.0, None, None)
-        shortfall_in_kelvin = np.clip(threshold_in_celsius - season_temperatures_in_celsius, 0.0, None)
+        shortfall_in_kelvin = np.clip(thresholds_in_celsius[is_heating_season] - season_temperatures_in_celsius, 0.0, None)
         hours_per_step = seconds_per_timestep / SECONDS_PER_HOUR
         return HeatingSeasonComfort(
             hours_below_threshold_in_hours=float(np.count_nonzero(shortfall_in_kelvin > 0.0) * hours_per_step),
@@ -1928,13 +1987,24 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         return list_of_kpi_entries
 
     def get_building_temperature_deviation_from_set_temperatures(
-        self, output: Any, index: int, postprocessing_results: pd.DataFrame, list_of_kpi_entries: List[KpiEntry]
+        self,
+        output: Any,
+        index: int,
+        postprocessing_results: pd.DataFrame,
+        list_of_kpi_entries: List[KpiEntry],
+        *,
+        lowered_heating_set_temperatures_in_celsius: np.ndarray,
     ) -> List[KpiEntry]:
         """Check building temperatures.
 
         Check for all timesteps and count the
         time when the temperature is outside of the building set temperatures
         in order to verify if energy system provides enough heating and cooling.
+        The underheating degree-hours (:attr:`UNDERHEATING_DEGREE_HOURS_KPI`) count against the step's set temperature
+        lowered by a night setback and not raised by the energy manager,
+        ``lowered_heating_set_temperatures_in_celsius`` (:meth:`lowered_heating_set_temperatures_in_celsius`), like
+        the heating-season comfort KPIs; the temperature deviations named after the set temperatures count against the
+        configured ones.
         """
 
         temperature_difference_of_building_being_below_heating_set_temperature = 0
@@ -2021,7 +2091,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             # of an air conditioner the house may not have.
             underheating_degree_hours = degree_hours_below(
                 indoor_temperatures_in_celsius,
-                self.set_heating_temperature_in_celsius - self.UNDERHEATING_TOLERANCE_IN_KELVIN,
+                lowered_heating_set_temperatures_in_celsius - self.UNDERHEATING_TOLERANCE_IN_KELVIN,
                 self.seconds_per_timestep,
             )
             overheating_degree_hours = degree_hours_above(

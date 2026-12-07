@@ -358,6 +358,13 @@ Building KPIs, every run, in the heating season:
 | minimum air temperature | the lowest air temperature | °C |
 | 5th percentile of the air temperature | over the heating-season steps | °C |
 
+*Amendment (owner, 2026-12-07):* the threshold is the step's set temperature lowered by a negative temperature
+modifier, `set_heating_temperature + min(modifier, 0) − 0.5 K`, so a night setback held exactly (the
+`NightSetbackController`, −4 K from 22:00 to 06:00) is not underheating, and the energy manager's raise is still not
+counted. The Building publishes the set temperature it heats to per step, `SetHeatingTemperatureOfStepInCelsius`, and
+the KPIs read it after the run; a Building without the modifier input publishes its configured set temperature. The
+whole-run KPI "more than 1.0 K below its heating set temperature" measures the same way.
+
 "Generator cannot reach" KPIs and flag:
 
 | ID | What | Where | Unit |

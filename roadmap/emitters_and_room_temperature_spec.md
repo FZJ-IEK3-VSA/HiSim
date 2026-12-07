@@ -253,6 +253,11 @@ pump and the boiler keep sizing on L, not on Q_n.
 the controller sizes the emitters and their design flow; the curve and the generators do not read that field.
 `describe` prints the law as `1.1 * Self("heating_load_of_building_in_watt")`.
 
+*Follow-up (owner, 2026-12-07, D3):* Q_n is rated at a 20 °C room, so in a warmer room new emitters give less than
+1.1 · L on the design day (new floor heating falls short from about 21.3 °C); bead
+hisim-emitter-rating-at-set-point-9win rates an `AUTO` emitter for its room's set temperature,
+Q_n = 1.1 · L · (ΔT_lm,n at 20 °C / ΔT_lm,n at T_set)^n, before PR 2.
+
 The emitter's law constants are built once, in a frozen subcomponent (`component_design_principles.md` C) in the
 heat-distribution module (one user): Q_n, ΔT_lm,n, n, K = Q_n / ΔT_lm,n^n, and m_d. Refused when built: Q_n ≤ 0, a
 design point whose return is not above the room or not below the supply.
@@ -587,6 +592,7 @@ power of its own) and the Carnot COP shape of hisim-heat-pump-model-rework-fpqz.
 | hisim-6ehm (P1, components) | prerequisite of PR 1: the 900 s buffer swing of the modulating boiler | #1314 |
 | hisim-component-physics-4g9.129 (P1, components) | prerequisite of PR 1: the heat pump switches on at the curve | #1312 |
 | hisim-s9h7 (P1, components) | PR 1 of §6: sizing, capped delivery, derived curve, KPIs | #1310 |
+| hisim-emitter-rating-at-set-point-9win (P1, components) | an `AUTO` emitter rated for its room's set temperature, so new emitters give 1.1 · L above 20 °C too (§4.1, follow-up of 2026-12-07); blocks PR 2 | – |
 | hisim-renovisor-base-emitters-dwm9 (P1, renovisor) | PR 2 of §6: base-case load, T_dd, result fields, flag, probes | – |
 | hisim-renovisor-translator-epc.1 (P2, renovisor) | D9: the low-temperature radiator's cost row, the substitution goes | – |
 | hisim-heat-pump-outlet-limit-2vq7 (P2, components) | the heat pump's maximal space-heating supply and rod power | – |

@@ -267,6 +267,7 @@ components:
       - weather
       - occupancy
       - hds
+      - heating_curve
   heating_curve:
     class: hisim.components.heating_curve.HeatingCurveController
     preset: building_derived

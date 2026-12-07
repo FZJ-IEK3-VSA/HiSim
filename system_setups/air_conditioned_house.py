@@ -12,6 +12,7 @@ from hisim.components import loadprofilegenerator_utsp_connector
 from hisim.components import weather
 from hisim.components import generic_pv_system
 from hisim.components import building
+from hisim.components import heating_curve
 from hisim.components import air_conditioner
 from hisim.components import electricity_meter
 from hisim import loadtypes
@@ -44,6 +45,7 @@ def setup_function(
         - Weather
         - Photovoltaic System
         - Building
+        - Heating curve (the building's heating season only)
         - Air conditioner and controller
         - Electricity meter
 
@@ -144,6 +146,26 @@ def setup_function(
     )
     my_sim.add_component(my_weather)
 
+    """Heating curve"""
+    # The heating curve serves only as the building's season source: the building's theoretical demand heats only in
+    # the heating season and cools only outside it. Nothing reads its supply temperature, because the air conditioner
+    # follows its own controller and the house has no water circuit, so the emitter type is pinned by the preset.
+    my_heating_curve_config = heating_curve.HeatingCurveControllerConfig.preset_direct_room_heating(
+        "HeatingCurveController"
+    ).resolve(
+        SizingContext(
+            heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
+            conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
+            heating_reference_temperature_in_celsius=my_weather_config.heating_reference_temperature_in_celsius,
+            set_heating_temperature_in_celsius=my_building_information.set_heating_temperature_for_building_in_celsius,
+        )
+    )
+    my_heating_curve = heating_curve.HeatingCurveController(
+        my_simulation_parameters=my_simulation_parameters, config=my_heating_curve_config
+    )
+    my_heating_curve.connect_only_predefined_connections(my_weather)
+    my_sim.add_component(my_heating_curve)
+
     """Photovoltaic System"""
     pv_system_power_in_watt = 4e3
     pv_co2_footprint = pv_system_power_in_watt * 1e-3 * 130.7
@@ -197,6 +219,11 @@ def setup_function(
 
     """Building (2/2)"""
     my_building.connect_only_predefined_connections(my_weather, my_occupancy)
+    my_building.connect_input(
+        my_building.HeatingSeason,
+        my_heating_curve.component_name,
+        my_heating_curve.HeatingSeason,
+    )
     my_building.connect_input(
         my_building.ThermalPowerDelivered,
         my_air_conditioner.component_name,

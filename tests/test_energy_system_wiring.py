@@ -67,12 +67,21 @@ class Systems:
     preset: aachen
 """
 
-    #: A building taking the weather through its declared defaults. Its remaining inputs — the
-    #: occupancy's heat gains, the heat distribution's delivered power — are optional, so this
-    #: pair is a complete, wireable system on its own.
+    #: A building taking the weather and the heating curve's heating season through its declared defaults. Its
+    #: remaining inputs — the occupancy's heat gains, the heat distribution's delivered power — are optional, so with
+    #: the weather and a heating curve it is a complete, wireable system.
     BUILDING: ClassVar[str] = """  building:
     class: hisim.components.building.Building
     preset: german_single_family_home
+    inputs:
+      - weather
+      - heating_curve
+"""
+
+    #: The heating curve of a house without a water circuit, the building's heating-season source.
+    HEATING_CURVE: ClassVar[str] = """  heating_curve:
+    class: hisim.components.heating_curve.HeatingCurveController
+    preset: direct_room_heating
     inputs:
       - weather
 """
@@ -145,12 +154,13 @@ def test_a_bare_item_expands_through_the_consumers_declared_defaults(tmp_path: P
     weather and gets eight ports. If the expansion silently produced fewer wires, the building
     would run on default-initialised irradiance and still produce a plausible-looking year.
     """
-    wired = Systems.build(Systems.WEATHER + Systems.BUILDING, tmp_path)
+    wired = Systems.build(Systems.WEATHER + Systems.HEATING_CURVE + Systems.BUILDING, tmp_path)
 
     names = Systems.wire_names(wired)
     assert "weather.TemperatureOutside -> building.TemperatureOutside" in names
     assert "weather.GlobalHorizontalIrradiance -> building.GlobalHorizontalIrradiance" in names
-    assert all(wire.source_name == "weather" for wire in wired.wires)
+    assert "heating_curve.HeatingSeason -> building.HeatingSeason" in names
+    assert all(wire.source_name == "weather" for wire in wired.wires if wire.target_input != "HeatingSeason")
 
 
 @pytest.mark.base
@@ -415,6 +425,7 @@ def test_a_mandatory_input_nothing_feeds_is_rejected(tmp_path: Path) -> None:
     """
     entries = (
         Systems.WEATHER
+        + Systems.HEATING_CURVE
         + Systems.BUILDING
         + """  hds_controller:
     class: hisim.components.heat_distribution_system.HeatDistributionController

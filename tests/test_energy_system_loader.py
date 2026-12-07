@@ -91,7 +91,7 @@ def test_the_minimal_mockup_classifies_its_input_items() -> None:
     """
     model = load_energy_system(Mockups.path("energy_system_mockup_minimal.yaml"))
     building = model.all_components()["building"]
-    assert [item.source for item in building.inputs] == ["weather", "occupancy", "hds"]
+    assert [item.source for item in building.inputs] == ["weather", "occupancy", "hds", "heating_curve"]
     assert all(isinstance(item, DefaultInputs) for item in building.inputs)
     boiler_items = model.all_components()["boiler"].inputs
     assert [type(item).__name__ for item in boiler_items] == ["DefaultInputs", "ExplicitWire", "ExplicitWire"]

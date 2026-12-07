@@ -94,8 +94,14 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig(ConfigBase):
     #: system asks for before the machine switches off, in kelvin.
     upper_temperature_offset_for_state_conditions_in_celsius: float = 5.0
     #: How far it may fall below that flow temperature before the machine switches on, in
-    #: kelvin. Together with the upper offset this is the hysteresis band.
-    lower_temperature_offset_for_state_conditions_in_celsius: float = 5.0
+    #: kelvin. Together with the upper offset this is the hysteresis band. In control mode 2 cooling also ends this far
+    #: below the flow temperature. The default is 0 K: the machine switches on as soon as the buffer falls below the
+    #: flow temperature the curve asks for, the owner's decision of 2026-12-01 (hisim-component-physics-4g9.129). Why:
+    #: with 5 K the buffer coasted to 5 K below the curve before the machine started again, and the emitters deliver
+    #: less than the building needs from water below the curve; on household_heatpump_building_sizer (full year 2021,
+    #: 900 s, with EN 442 emitters) the room spent 228 quarter-hours below 19.5 °C at 5 K and 3 at 0 K, for 0.1 % more
+    #: electricity and 10 % more starts (477 to 527 a year).
+    lower_temperature_offset_for_state_conditions_in_celsius: float = 0.0
     #: Which emitter the circuit this controller heats into feeds, copied from the emitter
     #: circuit. Sizable: left ``AUTO`` it is the heat distribution controller's own emitter
     #: type. The component reads it to decide whether ``mode`` 2 is admissible at all.
@@ -132,8 +138,8 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig(ConfigBase):
         """The one space-heating controller the fleet runs, taking its limits from the emitter circuit.
 
         The field defaults are that controller: the plain on/off law, a five-kelvin
-        hysteresis band either side of the requested flow temperature, and no cooling below
-        20 °C outside. What the preset does not fix is the emitter type and the room setpoint,
+        hysteresis band from the requested flow temperature up (switch on below it, off five
+        kelvin above it), and no cooling below 20 °C outside. What the preset does not fix is the emitter type and the room setpoint,
         which stay ``AUTO`` so that they are copied from the heat distribution controller and the
         building instead of repeating their choices here, nor the buffer's heat capacity and the
         heat pump's minimum running and idle times, copied from the buffer and the heat pump for
@@ -708,7 +714,7 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
     ) -> HeatPumpSpaceHeatingControllerState:
         """Decide heating, cooling or off on the buffer's start temperature, the requested ratio and the own need.
 
-        For example, a controller that is off, with the buffer at 29 °C below the 30 °C switch-on point of a 35 °C
+        For example, a controller that is off, with the buffer at 29 °C below the 35 °C switch-on point of a 35 °C
         supply temperature, returns heating with the ratio that ends the buffer at its 37.5 °C target. Control mode 1
         switches between heating and off (:meth:`conditions_on_off`), mode 2 also cools
         (:meth:`conditions_heating_cooling_off`). The same law decides a second time at the switch points without the

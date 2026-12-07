@@ -459,6 +459,12 @@ Replaced parts of the old spec, one line each:
 
 Pull requests on main, in this order, one bead each (AGENTS.md):
 
+Prerequisites of PR 1 (amended 2026-12-07): the EN 442 cap brings out cold dips that ideal delivery hid, so three
+fixes merged before it (beads PR #1309): hisim-component-physics-4g9.128 (#1311, a boiler that prepares hot water
+charges the buffer 5 K above the curve), hisim-6ehm (#1314, the modulating boiler lands the buffer above 600 s, so
+it no longer swings at 900 s) and hisim-component-physics-4g9.129 (#1312, the heat pump switches on at the curve,
+not 5 K below it).
+
 | PR | Bead | Content | Tests | Results |
 |---|---|---|---|---|
 | 1 | hisim-s9h7 (components, P1) | the emitter design load sized field and its fact (§4.1), its rule `EMITTER_SIZING_MARGIN * Size.HEATING_LOAD_IN_WATT` on `EmitterDesign` (amended 2026-11-07); the EN 442 capped delivery in `HeatDistribution` (§4.2); the derived heating curve with the 1.1 margin (§4.3); the underheating KPIs and KPIs (b), (c) (§4.5) | an undersized emitter gives a colder room; the oversized case gives the derived supply; the law against a bracketed reference root (error < 1e-12, the dead zone, the return between room and supply, the design point reproduces Q_n); the table-generated tests of the curve's scale; an emitter left `AUTO` is sized at 1.1 · L and its curve gives exactly the type's design supply on the design day (amended 2026-11-07) | goldens re-blessed once |
@@ -563,6 +569,9 @@ power of its own) and the Carnot COP shape of hisim-heat-pump-model-rework-fpqz.
 
 | Bead | Content | PR |
 |---|---|---|
+| hisim-component-physics-4g9.128 (P1, components) | prerequisite of PR 1: the boiler's buffer 5 K above the curve | #1311 |
+| hisim-6ehm (P1, components) | prerequisite of PR 1: the 900 s buffer swing of the modulating boiler | #1314 |
+| hisim-component-physics-4g9.129 (P1, components) | prerequisite of PR 1: the heat pump switches on at the curve | #1312 |
 | hisim-s9h7 (P1, components) | PR 1 of §6: sizing, capped delivery, derived curve, KPIs | – |
 | hisim-renovisor-base-emitters-dwm9 (P1, renovisor) | PR 2 of §6: base-case load, T_dd, result fields, flag, probes | – |
 | hisim-renovisor-translator-epc.1 (P2, renovisor) | D9: the low-temperature radiator's cost row, the substitution goes | – |

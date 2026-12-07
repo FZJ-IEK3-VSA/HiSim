@@ -5,10 +5,11 @@ is simulated over 2 to 4 January at 900 s, days with mean outside temperatures o
 emitters' rating is written into its file, and in both cases the heating curve is drawn for radiators sized to the
 house, so the curve asks for the same supply in both:
 
-* radiators rated at 0.6 times the house's heating load fall short of the building's ideal demand in 211 of the 288
-  steps (64 kWh), and the room is below its set point in each of them, down to 18.3 °C. In every one of those steps the
-  supply lies at least 2.2 K above the curve, since without hot water the boiler never interrupts the space heating to
-  charge a cylinder; the radiators' cap is the only reason the room falls short;
+* radiators rated at 0.6 times the house's heating load fall short of the building's ideal demand in 233 of the 288
+  steps (148.6 kWh), and the room drops to 16.8 °C. It is below its set point in 231 steps, and in every one of them
+  the radiators fell short; the two shortfall steps left out, of 11 W and 5 W, leave the room within 0.01 K of its set
+  point. The supply lies at the curve (median +0.03 K over the run), since without hot water the boiler charges the
+  buffer to the curve (#1311); the radiators' cap is the reason the room falls short;
 * radiators sized to the house, 1.1 times its load, give the whole demand in every step, and the room holds its set
   point in the steps where the smaller radiators left it cold.
 
@@ -27,7 +28,6 @@ import yaml
 from hisim.calculation_scope import CalculationScope
 from hisim.components.building.building import Building
 from hisim.components.heat_distribution_system import EmitterDesign, HeatDistribution
-from hisim.components.heating_curve import HeatingCurveController
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
 
 
@@ -74,8 +74,7 @@ class EmitterTwin:
                 circuit's emitters and flow; None leaves it to the sizing law, 1.1 times the heating load.
 
         Returns:
-            The room air temperature, the circuit's supply, the emitters' shortfall and the curve's supply set point per
-            step, by short name.
+            The room air temperature and the emitters' shortfall per step, by short name.
         """
         model = yaml.safe_load((cls.ROOT / "energy_systems" / f"{cls.TWIN}.energy_system.yaml").read_text(encoding="utf-8"))
         components = model["components"]
@@ -114,18 +113,15 @@ class EmitterTwin:
             components_built = [wrapped.my_component for wrapped in simulator.wrapped_components]
             (building,) = [component for component in components_built if isinstance(component, Building)]
             (distribution,) = [component for component in components_built if isinstance(component, HeatDistribution)]
-            (curve,) = [component for component in components_built if isinstance(component, HeatingCurveController)]
             assert building.my_building_information.max_thermal_building_demand_in_watt == pytest.approx(cls.HEATING_LOAD_IN_WATT)
             assert building.set_heating_temperature_in_celsius == cls.SET_HEATING_TEMPERATURE_IN_CELSIUS
-            names = (building.component_name, distribution.component_name, curve.component_name)
+            names = (building.component_name, distribution.component_name)
             simulator.run_all_timesteps()
             results = simulator.results_data_frame
-        building_name, distribution_name, curve_name = names
+        building_name, distribution_name = names
         return {
             "air": cls.column(results, f"{building_name} - {Building.TemperatureIndoorAir}"),
-            "supply": cls.column(results, f"{distribution_name} - {HeatDistribution.WaterTemperatureInlet}"),
             "shortfall": cls.column(results, f"{distribution_name} - {HeatDistribution.EmitterShortfallInWatt}"),
-            "curve": cls.column(results, f"{curve_name} - {HeatingCurveController.SpaceHeatingSupplyTemperatureSetInCelsius}"),
         }
 
     @classmethod
@@ -158,16 +154,14 @@ def fixture_twin_runs(tmp_path_factory: pytest.TempPathFactory) -> Dict[str, Dic
 def test_radiators_rated_below_the_load_leave_the_room_below_its_set_point(twin_runs: Dict[str, Dict[str, np.ndarray]]) -> None:
     """Catches emitters whose size does not reach the room: ideal delivery would hold it at its set point.
 
-    In every step the radiators fall short the supply lies no more than 2 K below the curve, so the boiler delivered
-    what the curve asks for, and the room is below its set point.
+    The room is below its set point in 231 of the 288 steps, and every one of them is a step in which the radiators
+    fell short of the building's ideal demand, so the cold comes from the radiators. That the curve and the boiler
+    would hold the room is the second test's run: the same curve and boiler with radiators sized to the house.
     """
     undersized = twin_runs["undersized"]
-    short = undersized["shortfall"] > 0.0
-    assert np.count_nonzero(short) > 0
-    assert np.all(
-        undersized["supply"][short] >= undersized["curve"][short] - HeatDistribution.SUPPLY_BELOW_CURVE_TOLERANCE_IN_KELVIN
-    )
-    assert np.all(EmitterTwin.is_cold(undersized["air"][short]))
+    cold = EmitterTwin.is_cold(undersized["air"])
+    assert np.count_nonzero(cold) > 0
+    assert not np.any(cold & ~(undersized["shortfall"] > 0.0))
 
 
 @pytest.mark.extendedbase2

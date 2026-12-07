@@ -672,7 +672,7 @@ class TestEmitterKpis:
         """Catches a KPI read from the wrong column, the curve's season ignored, or the shortfall's energy in other units.
 
         Two of the four heating-season steps lie more than 2 K below the curve, 0.5 h; the emitters fall short in two
-        steps, 0.5 h, by 300 W for a quarter hour each, 0.075 kWh.
+        steps, 0.5 h, by 100 W and 200 W for a quarter hour each, 0.075 kWh.
         """
         assert self.emitter_kpis(with_curve=True) == {
             "Hours of heat distribution supply more than 2.0 K below the heating curve in the heating season": ("h", pytest.approx(0.5)),

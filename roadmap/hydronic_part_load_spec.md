@@ -8,6 +8,8 @@ pump and the electric heater) and #917 (the collector), and to drop #918 (the bu
 owner brought #917 back on its own, directly on #915 (decision 20); #916 stays parked. On 2026-10-15 the owner
 extended the mechanism to the space-heating buffer, a start-of-step store since stage D, for the boiler and
 district-heating chain (decision 21, amending decision 7), and then to the heat pump's space heating (decision 22).
+On 2026-12-01 the owner amended decision 21 for the modulating boiler, which lands the buffer by its control signal
+instead of a fraction (bead hisim-6ehm, #1314), and on 2026-12-05 made that law the one shared raising rule.
 Builds on the hydronic coupling (`roadmap/hydronic_coupling_spec.md`, stages A to C), the simulator warm start
 (hisim-component-physics-4g9.23, #914) and the simulator's kind order (#922, §4.3). This document describes the design of all four parts and marks what is
 built; the measured results are in §11.
@@ -110,7 +112,21 @@ Owner, 2026-10-15, after stage D made the space-heating buffer a start-of-step s
     controller lowers its ratio so that the buffer ends no lower than the room's start-of-step temperature, in forced
     passes too; in the heating season the rest of a hot-water part-load step charges the buffer. The hot-water cylinder
     keeps decision 11's rule. District heating feeds its distribution system without a buffer, so in its chain every
-    ratio is 1.
+    ratio is 1. *Amendment (owner, 2026-12-01, bead hisim-6ehm):* above the threshold a modulating boiler's controller
+    no longer charges the buffer at its start-of-step proportional signal (`modulate_power`, full power 5 K below the
+    target), whose loop gain on a start-of-step buffer is 2.2 per step for the gas twin at 900 s and 8.7 at 3600 s, so
+    the buffer swung about 4.5 K between full power and the minimum on every other step. It sends the control signal
+    that ends the buffer at its aim within the step: the signal-step (signal times ratio) the boiler reports it ran,
+    scaled by the rise still needed over the rise it gave, for the whole step, and below the burner's minimal power the
+    minimal signal for the fraction of the step that gives the same signal-step. The boiler publishes the signal its
+    space-heating charge burnt at (`ActualControlSignalShAsFraction`). An on/off boiler keeps the fraction at full
+    power; the hot-water charge, the rest of a hot-water step and every step at and below the threshold are unchanged.
+    *Amendment (owner, 2026-12-05, review of #1314):* that landing law is the shared raising rule,
+    `part_load.StartOfStepPartLoadRule.raising_signal_and_ratio`, not a second copy in the boiler: a generator that
+    runs only at full power (the heat pump, an on/off boiler) passes 1 as its signal and its minimal signal and gets
+    this decision's fraction unchanged. A modulating controller above the threshold with a buffer connected declares
+    the boiler's actual signal and actual ratio mandatory inputs, so a setup that leaves either unconnected is refused
+    before the first step (setup rule CB-06); without a buffer it reads neither, and both stay optional.
 22. **The heat pump's space heating runs the mode too** (owner, 2026-10-15, after the heat-pump assemblies failed
     with whole steps into the start-of-step buffer). Its space-heating controller sets the exact fraction of
     decision 21 against the heating curve's supply temperature plus the energy manager's raise, charges a buffer at
@@ -139,8 +155,11 @@ Owner, 2026-10-17, with the decisions on its open questions of 2026-10-18 (`road
     there and whole steps overcharge it. The 60 s reference is the iterated buffer's.
 
 For the devices this is a hybrid by design: one model whose controllers set a run fraction above the threshold, not
-two models. The space-heating buffer alone runs two models (decision 23). The cost is a small, documented jump in
-results at the threshold itself, a step length nobody runs.
+two models. *Amendment (owner, 2026-12-01 and 2026-12-05, decision 21):* a modulating boiler's controller sets its
+control signal for the whole step instead, and a fraction only below the burner's minimal power; it is still one
+model, with one rule for every generator (`StartOfStepPartLoadRule.raising_signal_and_ratio`). The space-heating buffer
+alone runs two models (decision 23). The cost is a small, documented jump in results at the threshold itself, a step
+length nobody runs.
 
 ## 3. Terms
 
@@ -550,5 +569,6 @@ Epic hisim-hydronics-fxix.
 | hisim-hhj2 (P1, closed) | the buffer-less distribution loop: on the kind order it needs no quasi-steady path | #918, dropped |
 | hisim-bq3h (P3) | solar priority as a control strategy | – |
 | hisim-ign9 (P2) | the space-heating buffer, after stage D (hisim-hydronics-fxix.5): the boiler and district heating with decision 21, the heat pump's space heating with decision 22 | stage D |
+| hisim-6ehm (P1, closed) | the modulating boiler's swing above 600 s: it lands the buffer by its control signal (decision 21, amended 2026-12-01 and 2026-12-05) | #1314 |
 | hisim-3y10 (P2) | the open points of decision 5 | measured on the old stack (#915 to #918) |
 | hisim-w510 (P4) | room-temperature devices (parent hisim-component-physics-4g9) | – |

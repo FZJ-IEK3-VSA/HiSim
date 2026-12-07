@@ -18,6 +18,9 @@ every part-load ratio is exactly 0 or 1 with the iterated buffer, so the heat pu
 boiler's held burner behave as without part load. Every run simulates a whole energy system and so runs in the
 ``extendedbase2`` shard; only the check that every file with a buffer is listed stays in ``base``. Every file except
 the car twin replaces its load-profile generator by the shipped predefined profile.
+
+The gas twin's modulating boiler is also run at 900 s and 3600 s to show that it ends its buffer at the target in
+every space-heating step it modulates, so the buffer no longer swings from step to step (bead hisim-6ehm).
 """
 
 from pathlib import Path
@@ -31,11 +34,13 @@ import yaml
 from hisim import hydronics
 from hisim.calculation_scope import CalculationScope
 from hisim.components.building.building import Building
-from hisim.components.generic_boiler import GenericBoiler
+from hisim.components.dual_circuit_system import HeatingMode
+from hisim.components.generic_boiler import GenericBoiler, GenericBoilerController
 from hisim.components.heat_distribution_system import HeatDistribution
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.components.simple_water_storage import SimpleHotWaterStorage
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
+from hisim.part_load import PartLoadRule
 
 
 class BufferTwins:
@@ -435,3 +440,37 @@ def test_at_the_threshold_every_part_load_ratio_is_0_or_1_and_1_while_the_genera
     if generator == "MoreAdvancedHeatPumpHPLib":
         published_space_heating = BufferTwins.column(results, f"{generator} - OnOffStateHeatpump") == 1.0
         assert np.array_equal(published_space_heating, actual_ratio == 1.0)
+
+
+@pytest.mark.extendedbase2
+@pytest.mark.parametrize("seconds_per_timestep", [900, 3600])
+def test_a_modulating_boiler_lands_its_buffer_on_the_target_in_every_space_heating_step(
+    seconds_per_timestep: int, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    """Above the threshold the gas twin's buffer ends every space-heating step the boiler modulates at its target.
+
+    The controller sends the signal that ends the buffer at the aim, its set temperature plus half the 0.05 K target
+    band, from the buffer's end temperatures and the signal the boiler reports it ran
+    (:meth:`hisim.part_load.StartOfStepPartLoadRule.raising_signal_and_ratio`). The start-of-step proportional law it
+    replaced has a loop gain of about 2.2 per step on this twin at 900 s and 8.7 at 3600 s, so it alternated between
+    full power and its minimum and the buffer swung about 4.5 K from step to step (bead hisim-6ehm). Two consecutive
+    steps that both end at the target cannot swing.
+
+    Fails if a space-heating step whose signal lies strictly between 0 and full power ends the buffer more than
+    0.05 K from the aim, or if fewer than ten pairs of consecutive such steps are in the day.
+    """
+    results, buffer_name, *_ = BufferTwins.run(
+        "household_gas_building_sizer", str(tmp_path_factory.mktemp(f"landing_{seconds_per_timestep}")), seconds_per_timestep
+    )
+    controller = "ModulatingBoilerController"
+    mode = BufferTwins.column(results, f"{controller} - {GenericBoilerController.OperatingMode}")
+    signal = BufferTwins.column(results, f"{controller} - {GenericBoilerController.ControlSignalToGenericBoiler}")
+    target_in_celsius = BufferTwins.column(results, f"{controller} - {GenericBoilerController.TargetTemperatureShInCelsius}")
+    end_in_celsius = BufferTwins.column(
+        results, f"{buffer_name} - {SimpleHotWaterStorage.WaterTemperatureAtEndOfStepInCelsius}"
+    )
+    modulated = (mode == HeatingMode.SPACE_HEATING.value) & (signal > 0.0) & (signal < 1.0)
+    aim_in_celsius = target_in_celsius + PartLoadRule.TARGET_BAND_IN_KELVIN / 2.0
+    deviation_in_kelvin = np.abs(end_in_celsius - aim_in_celsius)[modulated]
+    assert np.all(deviation_in_kelvin <= 0.05), np.max(deviation_in_kelvin)
+    assert np.count_nonzero(modulated[1:] & modulated[:-1]) >= 10

@@ -188,7 +188,7 @@ line names.
   (space heating and hot water together). A generator that cannot reach T_dd runs anyway (D6).
 - **A Dutch heat-pump request fails at the run** (exit 5): hplib cannot rate the generic
   air/water machine below -7 °C ("COP too low!"), and NL sizes at -10 °C. The translation and the
-  capability document are unaffected; bead hisim-component-physics-4g9.127 tracks it. (Every NL
+  capability document are unaffected; bead hisim-component-physics-4g9.136 tracks it. (Every NL
   run also stops at exit 5 today for the missing NL cost data.)
 
 ## Path verification, tier 1

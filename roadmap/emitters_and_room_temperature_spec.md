@@ -513,7 +513,7 @@ occurred.
   at the country's temperature since.
 - An NL heat-pump request fails at the heat pump's build: hplib cannot rate the generic air/water machine below −7 °C
   (`get_parameters` raises "COP too low!" at −8 °C and colder; NL sizes at −10 °C). Fail loudly, exit 5; bead
-  hisim-component-physics-4g9.127 (P2, components). NL is not live: every NL run already stops at exit 5 for the missing
+  hisim-component-physics-4g9.136 (P2, components). NL is not live: every NL run already stops at exit 5 for the missing
   NL cost data.
 - The translator version becomes 2.2.0 (`TRANSLATOR_VERSION`, `hisim/renovisor/__init__.py`): the design temperature,
   the kept emitters, the heat pump's rating point and the two result.json fields.
@@ -610,7 +610,7 @@ not 5 K below it).
 | later | hisim-renovisor-translator-epc.1 (P2) | the low-temperature radiator's cost row; the substitution goes (D9) | the blocker test turns into the positive case | |
 | later | hisim-heat-pump-outlet-limit-2vq7 (P2) | a maximal space-heating supply and a rated rod power; flag (a) reads the limit | a heat pump on undersized emitters delivers less and the room falls | |
 | later | hisim-component-physics-4g9.130 (P3, components) | KPI (d) as decided: the rod's share of the space-heating electricity, its space-heating hours and its maximal space-heating outlet as KPIs of their own; result.json reads them | | |
-| later | hisim-component-physics-4g9.127 (P2, components) | the air/water heat pump built below −7 °C, so an NL request runs | | |
+| later | hisim-component-physics-4g9.136 (P2, components) | the air/water heat pump built below −7 °C, so an NL request runs | | |
 | later | hisim-component-physics-4g9.37 (P1) | the room thermostat (§4.7), after uws3 and er89 | | every hydronic twin moves again |
 
 ## 7. Verification
@@ -722,7 +722,7 @@ hisim-heat-pump-outlet-limit-2vq7 (a configured outlet limit and a rod power of 
 | hisim-renovisor-base-emitters-dwm9 (P1, renovisor) | PR 2 of §6: base-case load, T_dd, result fields, flag, probes | #1315 |
 | hisim-renovisor-design-temperature-8e0f (P1, renovisor) | the country's design temperature reaches the sizing (§4.6); folded into PR 2 | #1315 |
 | hisim-component-physics-4g9.130 (P3, components) | KPI (d) for space heating alone (§4.5) | – |
-| hisim-component-physics-4g9.127 (P2, components) | the air/water heat pump cannot be built below −7 °C, so an NL heat-pump request fails at its build (§4.6) | – |
+| hisim-component-physics-4g9.136 (P2, components) | the air/water heat pump cannot be built below −7 °C, so an NL heat-pump request fails at its build (§4.6) | – |
 | hisim-renovisor-translator-epc.1 (P2, renovisor) | D9: the low-temperature radiator's cost row, the substitution goes | – |
 | hisim-heat-pump-outlet-limit-2vq7 (P2, components) | the heat pump's maximal space-heating supply and rod power; replaces the compressor's maximal outlet in flag (a) | – |
 | hisim-heat-pump-model-rework-fpqz.2 (P1, components) | the Carnot COP shape, on main; with 2vq7 it answers the limitation of §9 (the line below −7 °C) | – |

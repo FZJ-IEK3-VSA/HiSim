@@ -321,7 +321,7 @@ class TestGeneratorReach:
         assert small == pytest.approx(large)
 
     def test_a_machine_hplib_cannot_rate_below_minus_seven_fails_loudly(self) -> None:
-        """The Dutch -10 °C: hplib refuses the generic air/water machine, as the run's heat pump does (4g9.127)."""
+        """The Dutch -10 °C: hplib refuses the generic air/water machine, as the run's heat pump does (4g9.136)."""
         with pytest.raises(ValueError, match="COP too low"):
             GeneratorReach.heat_pump_maximal_supply_temperature_in_celsius(
                 model="Generic", group_id=1, heating_reference_temperature_in_celsius=-10.0,
@@ -548,7 +548,7 @@ class TestTheTranslatorRatesTheEmitters:
         assert system.report.line(DesignDay.REPORT_PATH) is None
 
     def test_a_dutch_heat_pump_translates_at_minus_ten_and_is_left_to_fail_at_its_build(self) -> None:
-        """Decision 3 of 2026-11-30: the translation does not hide the -10 °C hplib cannot rate (4g9.127)."""
+        """Decision 3 of 2026-11-30: the translation does not hide the -10 °C hplib cannot rate (4g9.136)."""
         system = translate(mockup([HEAT_PUMP_MEASURE], country="NL"))
 
         assert realized(system)[HEAT_PUMP].heating_reference_temperature_in_celsius == -10.0

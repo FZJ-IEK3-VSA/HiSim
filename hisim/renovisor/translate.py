@@ -1009,8 +1009,8 @@ class Translator:
                 house itself.
 
         Returns:
-            The recorded twin, the editor holding the written house, the report, the edit log and
-            the house's heating load.
+            The recorded twin, the editor holding the written house, the report, the edit log, the
+            house's heating load and whether the twin has a water circuit (``has_water_circuit``).
         """
         house = House.from_dict(applied.house)
         raw = applied.house
@@ -1065,22 +1065,26 @@ class Translator:
     def _base_case_stages(self, request: Request, code: BuildingCode) -> "_Stages":
         """The twin of the request's house as it stands, before any measure of its package.
 
-        Two things read it. Its heating load rates the emitters a package without the emitter
+        Three things read it. Its heating load rates the emitters a package without the emitter
         measure keeps (emitter spec D2): they were sized for this house, through the same building
-        sizing as the package. And the equipment the house already has -- its buffer, its
-        cylinder, its emitters, its meters -- is registered at the size this twin gives it, which
-        is not the plan twin's: a heat pump's twin buffers at fifty litres per kilowatt, an oil
-        boiler's at twenty, and insulation shrinks the load every generator is sized from. It is the
-        same twin the reference stage of a plan runs, written by the same stages, so the two stages
-        register one and the same equipment. Nothing of it reaches the file or the report this
-        calculation writes.
+        sizing as the package. Whether it has a water circuit decides whether such a package keeps
+        the base case's emitters or gets new ones: a directly electrically heated house has no
+        emitters to keep, so a package that brings its first water circuit gets new emitters (owner
+        decision 2026-12-05, ``EmitterOrigin.FIRST_WATER_CIRCUIT``). And the equipment the house
+        already has -- its buffer, its cylinder, its emitters, its meters -- is registered at the
+        size this twin gives it, which is not the plan twin's: a heat pump's twin buffers at fifty
+        litres per kilowatt, an oil boiler's at twenty, and insulation shrinks the load every
+        generator is sized from. It is the same twin the reference stage of a plan runs, written by
+        the same stages, so the two stages register one and the same equipment. Nothing of it
+        reaches the file or the report this calculation writes.
 
         Args:
             request: The validated request, whose ``house`` is written without its measures.
             code: The TABULA code the translation already selected for *request*.
 
         Returns:
-            The stages of the unrenovated house: its edited twin and its heating load.
+            The stages of the unrenovated house: its edited twin, its heating load and whether it
+            has a water circuit.
         """
         original = apply(request, (), self._whitelist, code=code)
         return self._run_stages(request, original)

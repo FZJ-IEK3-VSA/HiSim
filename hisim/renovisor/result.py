@@ -177,7 +177,8 @@ class RealizedRecord:
             output_directory: The calculation's output directory.
 
         Returns:
-            The parsed ``EnergySystemFile``, or ``None`` with the reason.
+            A :class:`RecordReading`: its ``model`` is the parsed ``EnergySystemFile`` and its ``unread_reason``
+            ``None`` when the record loads; otherwise ``model`` is ``None`` and ``unread_reason`` says why.
         """
         from hisim.energy_system.errors import EnergySystemError  # pylint: disable=import-outside-toplevel
         from hisim.energy_system.loader import load_energy_system  # pylint: disable=import-outside-toplevel

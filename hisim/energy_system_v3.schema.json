@@ -4403,6 +4403,16 @@
                       }
                     ]
                   },
+                  "set_heating_temperature_for_building_in_celsius": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
                   "emitter_design_load_in_watt": {
                     "anyOf": [
                       {
@@ -4422,7 +4432,8 @@
                 "$ref": "#/$defs/sizing_sources",
                 "propertyNames": {
                   "enum": [
-                    "heating_load_in_watt"
+                    "heating_load_in_watt",
+                    "set_heating_temperature_in_celsius"
                   ]
                 }
               }

@@ -104,13 +104,15 @@ components:
     config: # built from preset: building_derived
       heating_system: FLOORHEATING
       heating_load_of_building_in_watt: 7780.75 # sized from building.heating_load_in_watt=7780.752200000001
-      emitter_design_load_in_watt: 8558.825 # sized from self.heating_load_of_building_in_watt=7780.75
+      set_heating_temperature_for_building_in_celsius: 20.0 # sized from building.set_heating_temperature_in_celsius=20.0
+      emitter_design_load_in_watt: 8558.825 # sized from self.heating_load_of_building_in_watt=7780.75, self.set_heating_temperature_for_building_in_celsius=20.0, self.heating_system=FLOORHEATING
       cooling_enabled: false
     inputs:
       - building
       - heating_curve
     sizing_sources:
       heating_load_in_watt: building.heating_load_in_watt # unique provider, written for re-execution
+      set_heating_temperature_in_celsius: building.set_heating_temperature_in_celsius # unique provider, written for re-execution
   hds:
     class: hisim.components.heat_distribution_system.HeatDistribution
     config: # built from preset: building_derived

@@ -13,7 +13,7 @@ from hisim.components import heat_distribution_system, building
 from hisim.components.heating_curve import HeatingCurveController
 from hisim import loadtypes as lt
 from hisim.simulationparameters import SimulationParameters
-from hisim.config import ComponentID, SizingContext
+from hisim.config import ComponentID, SizingContext, concrete
 from tests.part_load_rigs import AllInputsRig
 
 
@@ -93,7 +93,12 @@ def simulate_hds_for_a_given_theoretical_heating_demand_from_building(
 
     my_hds_controller_config = heat_distribution_system.HeatDistributionControllerConfig.preset_building_derived(
         "HeatDistributionController"
-    ).resolve(SizingContext(heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt))
+    ).resolve(
+        SizingContext(
+            heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
+            set_heating_temperature_in_celsius=my_building_information.set_heating_temperature_for_building_in_celsius,
+        )
+    )
     my_hds_controller_config.heating_system = heat_distribution_system.HeatDistributionSystemType.RADIATOR
     my_hds_controller_information = heat_distribution_system.HeatDistributionControllerInformation(
         config=my_hds_controller_config
@@ -258,6 +263,7 @@ class TestValveState:
         config = heat_distribution_system.HeatDistributionControllerConfig(
             component_id=ComponentID(name="HeatDistributionController"),
             heating_load_of_building_in_watt=8000.0,
+            set_heating_temperature_for_building_in_celsius=20.0,
             emitter_design_load_in_watt=8800.0,
             cooling_enabled=cooling_enabled,
         )
@@ -370,6 +376,13 @@ class TestEmitterLaw:
         )
 
     @staticmethod
+    def design_flow_of(law: heat_distribution_system.EmitterLaw) -> float:
+        """Return the flow that carries the law's rating at its design spread, in kg/s: the design flow in a 20 °C room."""
+        return heat_distribution_system.HeatDistributionControllerInformation.water_mass_flow_rate_for(
+            heating_load_in_watt=law.emitter_design_load_in_watt, emitter_design=law.emitter_design
+        )
+
+    @staticmethod
     def reference_heat_in_watt(
         law: heat_distribution_system.EmitterLaw, excess_in_kelvin: float, heat_capacity_flow_in_watt_per_kelvin: float
     ) -> float:
@@ -402,17 +415,16 @@ class TestEmitterLaw:
         """Catches constants that do not reproduce the rating at the design supply, a 20 °C room and the design flow."""
         law = self.law_of(emitter)
         excess_in_kelvin = law.emitter_design.maximal_supply_temperature_in_celsius - 20.0
-        assert self.heat_in_watt(law, excess_in_kelvin, law.design_mass_flow_in_kg_per_second) == pytest.approx(
+        assert self.heat_in_watt(law, excess_in_kelvin, self.design_flow_of(law)) == pytest.approx(
             law.emitter_design_load_in_watt, rel=1e-12
         )
 
     @pytest.mark.base
     def test_the_radiator_constants_match_the_worked_example(self) -> None:
-        """Catches a log-mean excess, coefficient or design flow computed with a wrong room or spread."""
+        """Catches a log-mean excess or coefficient computed with a wrong room or spread."""
         law = self.law_of(heat_distribution_system.HeatDistributionSystemType.RADIATOR)
         assert law.design_log_mean_excess_in_kelvin == pytest.approx(42.05509878085694, rel=1e-12)
         assert law.coefficient_in_watt_per_kelvin_to_the_exponent == pytest.approx(126.01530598860204, rel=1e-12)
-        assert law.design_mass_flow_in_kg_per_second == pytest.approx(16270.0 / (4180.0 * 15.0), rel=1e-12)
 
     @pytest.mark.base
     @pytest.mark.parametrize("emitter", list(heat_distribution_system.HeatDistributionSystemType))
@@ -422,7 +434,7 @@ class TestEmitterLaw:
         worst_relative_error = 0.0
         for excess_in_kelvin in (0.05, 0.5, 2.0, 5.0, 10.0, 20.0, 35.0, 50.0, 60.0):
             for flow_fraction in (0.01, 0.05, 0.2, 0.5, 1.0, 2.0):
-                mass_flow_in_kg_per_second = law.design_mass_flow_in_kg_per_second * flow_fraction
+                mass_flow_in_kg_per_second = self.design_flow_of(law) * flow_fraction
                 solved = self.heat_in_watt(law, excess_in_kelvin, mass_flow_in_kg_per_second)
                 reference = self.reference_heat_in_watt(law, excess_in_kelvin, mass_flow_in_kg_per_second * 4180.0)
                 worst_relative_error = max(worst_relative_error, abs(solved - reference) / reference)
@@ -435,7 +447,7 @@ class TestEmitterLaw:
     def test_water_not_warmer_than_the_room_gives_no_heat(self, excess_in_kelvin: float) -> None:
         """Catches heat from water at or below the room's temperature: the dead zone of the law."""
         law = self.law_of(heat_distribution_system.HeatDistributionSystemType.FLOORHEATING)
-        assert self.heat_in_watt(law, excess_in_kelvin, law.design_mass_flow_in_kg_per_second) == 0.0
+        assert self.heat_in_watt(law, excess_in_kelvin, self.design_flow_of(law)) == 0.0
 
     @pytest.mark.base
     def test_a_solve_that_does_not_converge_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -443,7 +455,7 @@ class TestEmitterLaw:
         monkeypatch.setattr(heat_distribution_system.EmitterLaw, "MAXIMAL_NEWTON_ITERATIONS", 1)
         law = self.law_of(heat_distribution_system.HeatDistributionSystemType.RADIATOR)
         with pytest.raises(heat_distribution_system.EmitterLawDidNotConvergeError, match="no root"):
-            self.heat_in_watt(law, 30.0, law.design_mass_flow_in_kg_per_second)
+            self.heat_in_watt(law, 30.0, self.design_flow_of(law))
 
     @pytest.mark.base
     @pytest.mark.parametrize("rating_in_watt", [0.0, -100.0, math.nan])
@@ -532,7 +544,7 @@ class TestEmitterSizing:
         """Return the controller's preset, resolved for a building of a heating load, with radiators."""
         config = heat_distribution_system.HeatDistributionControllerConfig.preset_building_derived(
             "HeatDistributionController"
-        ).resolve(SizingContext(heating_load_in_watt=heating_load_in_watt))
+        ).resolve(SizingContext(heating_load_in_watt=heating_load_in_watt, set_heating_temperature_in_celsius=20.0))
         config.heating_system = heat_distribution_system.HeatDistributionSystemType.RADIATOR
         return config
 
@@ -559,7 +571,7 @@ class TestEmitterSizing:
             "HeatDistributionController"
         )
         config.emitter_design_load_in_watt = 16270.0
-        resolved = config.resolve(SizingContext(heating_load_in_watt=6030.0))
+        resolved = config.resolve(SizingContext(heating_load_in_watt=6030.0, set_heating_temperature_in_celsius=20.0))
         assert resolved.emitter_design_load_in_watt == 16270.0
         assert resolved.heating_load_of_building_in_watt == 6030.0
         facts = heat_distribution_system.HeatDistributionControllerConfig.sizing_facts(resolved, SizingContext())
@@ -573,16 +585,131 @@ class TestEmitterSizing:
             "HeatDistributionController"
         )
         config.heating_load_of_building_in_watt = 5000.0
-        resolved = config.resolve(SizingContext(heating_load_in_watt=6030.0))
+        resolved = config.resolve(SizingContext(heating_load_in_watt=6030.0, set_heating_temperature_in_celsius=20.0))
         assert resolved.emitter_design_load_in_watt == pytest.approx(1.1 * 5000.0, rel=1e-15)
 
     @pytest.mark.base
-    def test_the_law_reads_as_the_margin_times_the_controllers_heating_load(self) -> None:
+    def test_the_law_reads_as_the_margin_times_the_load_converted_from_the_room_to_20_celsius(self) -> None:
         """Catches a sizing law that describe would print differently from the one the controller applies."""
-        assert (
-            heat_distribution_system.HeatDistributionControllerConfig.EMITTER_DESIGN_LOAD_LAW.describe()
-            == '1.1 * Self("heating_load_of_building_in_watt")'
+        assert heat_distribution_system.HeatDistributionControllerConfig.EMITTER_DESIGN_LOAD_LAW.describe() == (
+            '1.1 * Self("heating_load_of_building_in_watt") * (ΔT_lm,n at 20 °C / ΔT_lm,n at '
+            'Self("set_heating_temperature_for_building_in_celsius")) ** n of Self("heating_system")'
         )
+
+    @pytest.mark.base
+    @pytest.mark.parametrize(("set_point_in_celsius", "expected_rating_in_watt"), [(20.0, 6633.000000000001), (22.0, 8329.26)])
+    def test_new_floor_heating_is_rated_at_20_celsius_for_the_heat_it_gives_in_its_room(
+        self, set_point_in_celsius: float, expected_rating_in_watt: float
+    ) -> None:
+        """Catches a rating not converted from the room to 20 °C, or converted the wrong way: smaller in a warmer room."""
+        assert heat_distribution_system.HeatDistributionControllerConfig.emitter_design_load_for(
+            heating_load_of_building_in_watt=6030.0,
+            set_heating_temperature_for_building_in_celsius=set_point_in_celsius,
+            heating_system=heat_distribution_system.HeatDistributionSystemType.FLOORHEATING,
+        ) == pytest.approx(expected_rating_in_watt, abs=0.005)
+
+    #: The set points of the design-day table, in °C: the EN 442 room and three warmer houses.
+    SET_POINTS_IN_CELSIUS = [20.0, 21.0, 22.0, 24.0]
+
+    @staticmethod
+    def resolved_at(
+        emitter: heat_distribution_system.HeatDistributionSystemType,
+        set_point_in_celsius: float,
+        emitter_design_load_in_watt: Optional[float] = None,
+    ) -> heat_distribution_system.HeatDistributionControllerConfig:
+        """Return the controller's preset for an emitter type in a house of 6,030 W at a set point, its rating AUTO or written."""
+        config = heat_distribution_system.HeatDistributionControllerConfig.preset_building_derived("HeatDistributionController")
+        config.heating_system = emitter
+        if emitter_design_load_in_watt is not None:
+            config.emitter_design_load_in_watt = emitter_design_load_in_watt
+        return config.resolve(SizingContext(heating_load_in_watt=6030.0, set_heating_temperature_in_celsius=set_point_in_celsius))
+
+    @staticmethod
+    def design_day_heat_in_watt(config: heat_distribution_system.HeatDistributionControllerConfig) -> float:
+        """Return the heat the emitters give on the design day at the curve's supply and the design flow, in W.
+
+        The supply is the heating curve's on the design day for the controller's emitters and set point; the flow is
+        the controller's unrounded design flow, since the distribution system's configured flow is rounded to two
+        decimals (``Size.WATER_MASS_FLOW_RATE_IN_KG_PER_SECOND.rounded(2)``) and would miss 1e-6 by that alone.
+        """
+        emitter_design = heat_distribution_system.EmitterDesign.for_type(config.heating_system)
+        set_point_in_celsius = concrete(config.set_heating_temperature_for_building_in_celsius)
+        law = heat_distribution_system.EmitterLaw(
+            emitter_design_load_in_watt=concrete(config.emitter_design_load_in_watt), emitter_design=emitter_design
+        )
+        supply_in_celsius = HeatingCurveController.design_day_supply_temperature_in_celsius(
+            building_heating_load_in_watt=concrete(config.heating_load_of_building_in_watt),
+            emitter_design_load_in_watt=concrete(config.emitter_design_load_in_watt),
+            room_set_temperature_in_celsius=set_point_in_celsius,
+            emitter_design=emitter_design,
+        )
+        flow_in_kg_per_second = heat_distribution_system.HeatDistributionControllerInformation(
+            config=config
+        ).water_mass_flow_rate_in_kg_per_second
+        return heat_distribution_system.EmitterLaw.heat_in_watt(
+            excess_temperature_in_kelvin=supply_in_celsius - set_point_in_celsius,
+            heat_capacity_flow_in_watt_per_kelvin=flow_in_kg_per_second * 4180.0,
+            coefficient_in_watt_per_kelvin_to_the_exponent=law.coefficient_in_watt_per_kelvin_to_the_exponent,
+            exponent=emitter_design.exponent,
+        )
+
+    @pytest.mark.base
+    @pytest.mark.parametrize("set_point_in_celsius", SET_POINTS_IN_CELSIUS)
+    @pytest.mark.parametrize("emitter", list(heat_distribution_system.HeatDistributionSystemType))
+    def test_a_new_emitter_gives_the_margin_times_the_load_on_the_design_day_at_every_set_point(
+        self, emitter: heat_distribution_system.HeatDistributionSystemType, set_point_in_celsius: float
+    ) -> None:
+        """Catches new emitters that give less than 1.1 times the load in a room warmer than 20 °C (owner decision 2026-12-08).
+
+        Rated at 20 °C alone, new floor heating gave 0.944 times the load on the design day of a 22 °C house; with the
+        rating, the curve's scale and the design flow all taken in the house's own room it gives 1.1 times the load
+        at the type's design supply and return, for every type and set point.
+        """
+        config = self.resolved_at(emitter, set_point_in_celsius)
+        assert self.design_day_heat_in_watt(config) == pytest.approx(1.1 * 6030.0, abs=1e-6 * 6030.0)
+
+    @pytest.mark.base
+    @pytest.mark.parametrize("emitter", list(heat_distribution_system.HeatDistributionSystemType))
+    def test_at_20_celsius_the_rating_and_the_flow_are_bit_identical_to_the_margin_times_the_load(
+        self, emitter: heat_distribution_system.HeatDistributionSystemType
+    ) -> None:
+        """Catches a conversion that moves anything at 20 °C, where every twin and golden stands."""
+        config = self.resolved_at(emitter, 20.0)
+        emitter_design = heat_distribution_system.EmitterDesign.for_type(emitter)
+        assert config.emitter_design_load_in_watt == 6030.0 * heat_distribution_system.EmitterDesign.EMITTER_SIZING_MARGIN
+        assert heat_distribution_system.HeatDistributionControllerInformation(
+            config=config
+        ).water_mass_flow_rate_in_kg_per_second == heat_distribution_system.HeatDistributionControllerInformation.water_mass_flow_rate_for(
+            heating_load_in_watt=6030.0 * heat_distribution_system.EmitterDesign.EMITTER_SIZING_MARGIN, emitter_design=emitter_design
+        )
+
+    @pytest.mark.base
+    @pytest.mark.parametrize("set_point_in_celsius", SET_POINTS_IN_CELSIUS)
+    def test_a_written_rating_stays_as_stated_at_every_set_point(self, set_point_in_celsius: float) -> None:
+        """Catches a written rating, an EN 442 catalogue value at 20 °C, converted or given a margin by the set point."""
+        config = self.resolved_at(heat_distribution_system.HeatDistributionSystemType.RADIATOR, set_point_in_celsius, 16270.0)
+        assert config.emitter_design_load_in_watt == 16270.0
+
+    @pytest.mark.base
+    def test_a_written_rating_in_a_22_celsius_house_gets_the_scale_and_flow_of_its_heat_in_that_room(self) -> None:
+        """Catches kept radiators whose curve and flow are taken at 20 °C in a warmer house, which leaves it too cool.
+
+        Radiators rated 16,270 W at 20 °C give 15,260 W at 70/55 °C in a 22 °C room: the curve scales by
+        6030 / 15260 x 1.1 and the design flow carries 15,260 W at the 15 K spread.
+        """
+        config = self.resolved_at(heat_distribution_system.HeatDistributionSystemType.RADIATOR, 22.0, 16270.0)
+        radiator = heat_distribution_system.EmitterDesign.for_type(heat_distribution_system.HeatDistributionSystemType.RADIATOR)
+        heat_in_the_room_in_watt = 16270.0 * (radiator.log_mean_excess_in_kelvin(22.0) / radiator.log_mean_excess_in_kelvin(20.0)) ** 1.3
+        assert heat_in_the_room_in_watt == pytest.approx(15260.3, abs=0.05)
+        assert HeatingCurveController.emitter_load_scale(
+            building_heating_load_in_watt=6030.0,
+            emitter_design_load_in_watt=16270.0,
+            room_set_temperature_in_celsius=22.0,
+            emitter_design=radiator,
+        ) == pytest.approx(6030.0 / heat_in_the_room_in_watt * 1.1, rel=1e-14)
+        assert heat_distribution_system.HeatDistributionControllerInformation(
+            config=config
+        ).water_mass_flow_rate_in_kg_per_second == pytest.approx(heat_in_the_room_in_watt / (4180.0 * 15.0), rel=1e-14)
 
 
 class TestEmitterKpis:

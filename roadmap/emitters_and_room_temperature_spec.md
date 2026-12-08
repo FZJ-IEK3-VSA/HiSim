@@ -633,7 +633,7 @@ power of its own) and the Carnot COP shape of hisim-heat-pump-model-rework-fpqz.
 | hisim-6ehm (P1, components) | prerequisite of PR 1: the 900 s buffer swing of the modulating boiler | #1314 |
 | hisim-component-physics-4g9.129 (P1, components) | prerequisite of PR 1: the heat pump switches on at the curve | #1312 |
 | hisim-s9h7 (P1, components) | PR 1 of §6: sizing, capped delivery, derived curve, KPIs | #1310 |
-| hisim-emitter-rating-at-set-point-9win (P1, components) | an `AUTO` emitter rated for its room's set temperature, so new emitters give 1.1 · L above 20 °C too (§4.1, follow-up of 2026-12-07); blocks PR 2 | – |
+| hisim-emitter-rating-at-set-point-9win (P1, components) | an `AUTO` emitter rated for its room's set temperature, so new emitters give 1.1 · L above 20 °C too (§4.1, follow-up of 2026-12-07); blocks PR 2 | #1339 |
 | hisim-renovisor-base-emitters-dwm9 (P1, renovisor) | PR 2 of §6: base-case load, T_dd, result fields, flag, probes | – |
 | hisim-renovisor-translator-epc.1 (P2, renovisor) | D9: the low-temperature radiator's cost row, the substitution goes | – |
 | hisim-heat-pump-outlet-limit-2vq7 (P2, components) | the heat pump's maximal space-heating supply and rod power | – |

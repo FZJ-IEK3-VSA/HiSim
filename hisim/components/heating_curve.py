@@ -80,13 +80,18 @@ class EmitterDesign(Subcomponent):
     """
 
     #: The installer's margin on an emitter's size and on the heating curve, dimensionless. An emitter sized to its
-    #: house is rated at this factor times the building's heating load, and the heating curve scales its load fraction
-    #: by the building's heating load over the emitter's rating times this factor. For a new emitter the two cancel on
-    #: the design day, so the curve reaches exactly the type's design supply with 10 % emitter surface in reserve; an
-    #: emitter with a written rating, such as radiators kept from before a renovation, keeps the margin on the curve
+    #: house gives this factor times the building's heating load in the house's own room at the type's design supply
+    #: and return, and the heating curve scales its load fraction by the building's heating load over that heat
+    #: (:meth:`rating_for_room_in_watt`) times this factor. For a new emitter the two cancel on the design day, so the
+    #: curve reaches exactly the type's design supply with 10 % emitter heat in reserve at any room set temperature;
+    #: an emitter with a written rating, such as radiators kept from before a renovation, keeps the margin on the curve
     #: alone. Source: owner decisions D3 and D5 of 2026-11-03, amended 2026-11-07 (the margin on the emitter size as
-    #: well as on the curve, as installers size new emitters).
+    #: well as on the curve, as installers size new emitters) and 2026-12-08 (sized and scaled for the room's set
+    #: temperature).
     EMITTER_SIZING_MARGIN: ClassVar[float] = 1.1
+    #: The room temperature of an emitter's rating, in °C: the standard rating conditions of EN 442-2 (air at 20 °C).
+    #: A rating ``Q_n`` is the heat at the type's design supply and return in a room at this temperature.
+    DESIGN_ROOM_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 20.0
 
     maximal_supply_temperature_in_celsius: float
     maximal_return_temperature_in_celsius: float
@@ -120,6 +125,67 @@ class EmitterDesign(Subcomponent):
                 )
             case _:
                 assert_never(heat_distribution_system_type)
+
+    def log_mean_excess_in_kelvin(self, room_temperature_in_celsius: float) -> float:
+        """Return the log-mean excess of the design supply and return over a room, ``ΔT_lm,n``, in K.
+
+        The excess is the water's temperature above the room's; the log-mean excess of a supply excess ``θ_sup`` and a
+        return excess ``θ_ret`` is ``(θ_sup - θ_ret) / ln(θ_sup / θ_ret)`` (EN 442-2). For example, 70/55 °C radiators
+        in a 20 °C room have 42.06 K, in a 22 °C room 40.03 K.
+
+        Args:
+            room_temperature_in_celsius: The room temperature, in °C.
+
+        Returns:
+            The log-mean excess, in K, above 0.
+
+        Raises:
+            ValueError: If the design return is not above the room or not below the design supply, where the
+                log-mean excess is undefined: a floor heating returning at 28 °C cannot heat a room at 28 °C.
+        """
+        supply_excess_in_kelvin = self.maximal_supply_temperature_in_celsius - room_temperature_in_celsius
+        return_excess_in_kelvin = self.maximal_return_temperature_in_celsius - room_temperature_in_celsius
+        if not 0.0 < return_excess_in_kelvin < supply_excess_in_kelvin:
+            raise ValueError(
+                f"An emitter's design return must lie above the room of {room_temperature_in_celsius} °C and below "
+                f"its design supply, got {self.maximal_supply_temperature_in_celsius} / "
+                f"{self.maximal_return_temperature_in_celsius} °C."
+            )
+        return (supply_excess_in_kelvin - return_excess_in_kelvin) / math.log(
+            supply_excess_in_kelvin / return_excess_in_kelvin
+        )
+
+    def rating_for_room_in_watt(
+        self, *, rating_in_watt: float, rated_room_temperature_in_celsius: float, room_temperature_in_celsius: float
+    ) -> float:
+        """Return the heat an emitter gives at its design supply and return in one room, from its heat in another, in W.
+
+        By the characteristic equation of EN 442-2 the heat at the same supply and return follows the log-mean excess
+        to the power of the exponent: ``Q = Q_rated * (ΔT_lm,n(T_room) / ΔT_lm,n(T_rated)) ** n``. From a catalogue
+        rating at :attr:`DESIGN_ROOM_TEMPERATURE_IN_CELSIUS` it gives the emitter's heat in the house's own room, and
+        back. For example, floor heating 35/28 °C rated 7,000 W at 20 °C gives 5,574 W in a 22 °C room, and 7,000 W
+        in a 22 °C room needs a rating of 8,790 W. Between equal rooms it returns the heat unchanged, so nothing moves
+        at 20 °C.
+
+        Args:
+            rating_in_watt: The heat at the design supply and return in the rated room, in W.
+            rated_room_temperature_in_celsius: The room temperature of that heat, in °C.
+            room_temperature_in_celsius: The room temperature to convert to, in °C.
+
+        Returns:
+            The heat at the design supply and return in the room, in W.
+
+        Raises:
+            ValueError: If either room is not below the design return (:meth:`log_mean_excess_in_kelvin`).
+        """
+        return float(
+            rating_in_watt
+            * (
+                self.log_mean_excess_in_kelvin(room_temperature_in_celsius)
+                / self.log_mean_excess_in_kelvin(rated_room_temperature_in_celsius)
+            )
+            ** self.exponent
+        )
 
 
 @dataclass_json
@@ -203,7 +269,7 @@ class HeatingCurveControllerConfig(ConfigBase):
         rule=Size.SET_HEATING_TEMPERATURE_IN_CELSIUS
     )
     #: The building's heating load on the design day, in W; the curve scales its load fraction by it over the
-    #: emitters' rating (:meth:`HeatingCurveController.emitter_load_scale`).
+    #: emitters' heat in the house's room (:meth:`HeatingCurveController.emitter_load_scale`).
     building_heating_load_in_watt: Sizable[float] = sized_field(rule=Size.HEATING_LOAD_IN_WATT)
     #: The emitters' rating at their design point, in W, the heat-distribution controller's emitter design load. A
     #: house without a heat-distribution controller uses :meth:`preset_direct_room_heating`, which sizes it as an
@@ -240,8 +306,11 @@ class HeatingCurveControllerConfig(ConfigBase):
         :attr:`EmitterDesign.EMITTER_SIZING_MARGIN` times the building's heating load: an electric room heater hands
         its heat to the room air the way a radiator does, and it is the emitter of the curve's table that a reader
         expects for heating that is not a floor heating. Nothing reads the supply temperature in such a house; its
-        controllers read only the heating season, which neither the emitter type nor its rating changes. The threshold,
-        the design day and the room temperature still come from the building and the place.
+        controllers read only the heating season, which neither the emitter type nor its rating changes. So the rating
+        is not converted to the room's set temperature, as the heat-distribution controller's law converts it: in a
+        room warmer than 20 °C the curve's design-day supply then lies above the radiator's design supply, which
+        nothing reads and which has no water circuit to be wrong about. The threshold, the design day and the room
+        temperature still come from the building and the place.
 
         Args:
             name: The instance name, which becomes the configuration's component identity.
@@ -266,7 +335,8 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
     - ``SpaceHeatingSupplyTemperatureSetInCelsius``, the supply temperature the space-heating circuit needs
       (:meth:`supply_temperature_set_in_celsius`), which the generators' L1 controllers aim at. The curve is drawn for
       the emitters the house has: its load fraction is scaled by the building's heating load over the emitters'
-      rating times the sizing margin (:meth:`emitter_load_scale`), so oversized emitters get a cooler supply;
+      heat in the house's room, times the sizing margin (:meth:`emitter_load_scale`), so oversized emitters get a
+      cooler supply;
     - ``HeatingSeason``, 1 on a day whose mean outside temperature is at or below the heating threshold and 0 otherwise
       (:meth:`is_heating_season`), which every L1 controller of space heating obeys.
 
@@ -306,8 +376,8 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
             ValueError: If the heating threshold, the design day or the room set temperature is not finite: a NaN
                 threshold would make every day silently fall outside the heating season, an infinite one inside it.
                 If the design day is not colder than the room set temperature, which would make the curve divide by
-                zero or rise without bound. If the building's heating load or the emitters' rating is not above 0 W
-                (:meth:`emitter_load_scale`).
+                zero or rise without bound. If the building's heating load or the emitters' rating is not above 0 W,
+                or the room set temperature not below the emitter's design return (:meth:`emitter_load_scale`).
         """
         self.config = config
         self.my_simulation_parameters = my_simulation_parameters
@@ -321,11 +391,6 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
         self.heating_reference_temperature_in_celsius = float(concrete(config.heating_reference_temperature_in_celsius))
         self.room_set_temperature_in_celsius = float(concrete(config.set_heating_temperature_for_building_in_celsius))
         self.heating_threshold_in_celsius = float(concrete(config.set_heating_threshold_outside_temperature_in_celsius))
-        #: The factor the curve scales its load fraction by, for the emitters the house has, dimensionless.
-        self.load_fraction_scale = self.emitter_load_scale(
-            building_heating_load_in_watt=float(concrete(config.building_heating_load_in_watt)),
-            emitter_design_load_in_watt=float(concrete(config.emitter_design_load_in_watt)),
-        )
         for field_name, temperature_in_celsius in (
             ("set_heating_threshold_outside_temperature_in_celsius", self.heating_threshold_in_celsius),
             ("heating_reference_temperature_in_celsius", self.heating_reference_temperature_in_celsius),
@@ -342,6 +407,14 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
                 f"temperature is {self.heating_reference_temperature_in_celsius} °C and the room set temperature "
                 f"{self.room_set_temperature_in_celsius} °C."
             )
+        #: The factor the curve scales its load fraction by, for the emitters the house has in its own room,
+        #: dimensionless.
+        self.load_fraction_scale = self.emitter_load_scale(
+            building_heating_load_in_watt=float(concrete(config.building_heating_load_in_watt)),
+            emitter_design_load_in_watt=float(concrete(config.emitter_design_load_in_watt)),
+            room_set_temperature_in_celsius=self.room_set_temperature_in_celsius,
+            emitter_design=self.emitter_design,
+        )
 
         self.daily_average_outside_temperature_channel: ComponentInput = self.add_input(
             self.component_name, self.DailyAverageOutsideTemperature, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, True
@@ -422,32 +495,47 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
         return daily_average_outside_temperature_in_celsius <= heating_threshold_in_celsius
 
     @staticmethod
-    def emitter_load_scale(*, building_heating_load_in_watt: float, emitter_design_load_in_watt: float) -> float:
+    def emitter_load_scale(
+        *,
+        building_heating_load_in_watt: float,
+        emitter_design_load_in_watt: float,
+        room_set_temperature_in_celsius: float,
+        emitter_design: EmitterDesign,
+    ) -> float:
         """Return the factor the heating curve scales its load fraction by for the emitters a house has, dimensionless.
 
-        The factor is the building's heating load over the emitters' rating, times
+        The factor is the building's heating load over the emitters' heat at their design supply and return in the
+        house's own room (:meth:`EmitterDesign.rating_for_room_in_watt` of the rating at 20 °C), times
         :attr:`EmitterDesign.EMITTER_SIZING_MARGIN`. An emitter larger than the house needs runs cooler: 16,270 W
-        radiators in a house of 6,030 W give 6030 / 16270 x 1.1 = 0.408. An emitter sized to its house is rated at
-        the margin times the load, so its factor is exactly 1 and the curve reaches the emitter type's design supply on
-        the design day.
+        radiators in a 20 °C house of 6,030 W give 6030 / 16270 x 1.1 = 0.408. An emitter sized to its house gives the
+        margin times the load in its room, so its factor is exactly 1 and the curve reaches the emitter type's design
+        supply on the design day. A rating at 20 °C gives less heat in a warmer room, so a written rating there gets a
+        larger factor and a hotter supply (owner decision of 2026-12-08).
 
         Args:
             building_heating_load_in_watt: The building's heating load on the design day, in W.
-            emitter_design_load_in_watt: The emitters' rating at their design point, in W.
+            emitter_design_load_in_watt: The emitters' rating at their design point, in W, at 20 °C (EN 442-2).
+            room_set_temperature_in_celsius: The room temperature the building is heated to, in °C.
+            emitter_design: The design point of the emitter.
 
         Returns:
             The factor, dimensionless.
 
         Raises:
             ValueError: If the heating load or the rating is not above 0 W, which would give a curve without heat or
-                a division by zero.
+                a division by zero, or if the room is not below the emitter's design return.
         """
         if not (building_heating_load_in_watt > 0.0 and emitter_design_load_in_watt > 0.0):
             raise ValueError(
                 "The heating curve needs a building heating load and an emitter rating above 0 W, got "
                 f"{building_heating_load_in_watt} W and {emitter_design_load_in_watt} W."
             )
-        return building_heating_load_in_watt / emitter_design_load_in_watt * EmitterDesign.EMITTER_SIZING_MARGIN
+        emitter_heat_in_the_room_in_watt = emitter_design.rating_for_room_in_watt(
+            rating_in_watt=emitter_design_load_in_watt,
+            rated_room_temperature_in_celsius=EmitterDesign.DESIGN_ROOM_TEMPERATURE_IN_CELSIUS,
+            room_temperature_in_celsius=room_set_temperature_in_celsius,
+        )
+        return building_heating_load_in_watt / emitter_heat_in_the_room_in_watt * EmitterDesign.EMITTER_SIZING_MARGIN
 
     @staticmethod
     def supply_temperature_for_load_fraction_in_celsius(
@@ -489,11 +577,11 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
         ``T_room + s ** (1 / n) * (T_max - T_room)`` with ``s`` the emitters' scale (:meth:`emitter_load_scale`). It
         is the hottest supply the curve asks for on the days it is designed for, which a generator has to reach. For
         example, 70/55 °C radiators of 16,270 W in a 20 °C house of 6,030 W need 45.1 °C; 55/45 °C radiators sized to
-        their house, at 1.1 times its load, need exactly 55 °C.
+        their house, which give 1.1 times its load in its room, need exactly 55 °C at any room set temperature.
 
         Args:
             building_heating_load_in_watt: The building's heating load on the design day, in W.
-            emitter_design_load_in_watt: The emitters' rating at their design point, in W.
+            emitter_design_load_in_watt: The emitters' rating at their design point, in W, at 20 °C (EN 442-2).
             room_set_temperature_in_celsius: The room temperature the building is heated to, in °C.
             emitter_design: The design point of the emitter.
 
@@ -501,12 +589,15 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
             The design-day supply temperature, in °C.
 
         Raises:
-            ValueError: If the heating load or the rating is not above 0 W.
+            ValueError: If the heating load or the rating is not above 0 W, or the room is not below the emitter's
+                design return.
         """
         return HeatingCurveController.supply_temperature_for_load_fraction_in_celsius(
             scaled_load_fraction=HeatingCurveController.emitter_load_scale(
                 building_heating_load_in_watt=building_heating_load_in_watt,
                 emitter_design_load_in_watt=emitter_design_load_in_watt,
+                room_set_temperature_in_celsius=room_set_temperature_in_celsius,
+                emitter_design=emitter_design,
             ),
             room_temperature_in_celsius=room_set_temperature_in_celsius,
             emitter_design=emitter_design,

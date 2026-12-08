@@ -43,9 +43,9 @@ Today the emitters have no size and the heating curve ignores how big they are.
 | D0 | Whether the distribution circuit flows is decided by the room thermostat in the heat-distribution L1 controller; the generator decides only how hot | Noah | 2026-10-20 |
 | D1 | The emitter has a rating, the emitter design load, a sized field defaulting to the building's heating load; the design flow follows from it | Noah | 2026-11-03 |
 | D2 | A RenoVisor package without the emitter measure keeps the base-case emitters: the translator writes the base-case heating load as the emitter design load | Noah | 2026-11-03 |
-| D3 | A package with the emitter measure sizes the new emitters to the package's own load at the new type's design point; amended 2026-11-07: at 1.1 × the package's load | Noah | 2026-11-03, 2026-11-07 |
+| D3 | A package with the emitter measure sizes the new emitters to the package's own load at the new type's design point; amended 2026-11-07: at 1.1 × the package's load; amended 2026-12-08: 1.1 × the load in the room at its set temperature, and the curve's scale and the design flow take every emitter's heat in that room | Noah | 2026-11-03, 2026-11-07, 2026-12-08 |
 | D4 | The circuit delivers the building's ideal demand, capped by the EN 442 law at full flow with the actual supply temperature | Noah | 2026-11-03 |
-| D5 | The heating curve is derived from the emitter: the load fraction is scaled by (building heating load / emitter design load) × 1.1; amended 2026-11-07: the same 1.1 also sizes every new emitter, so a new emitter runs at its design point on the design day | Noah | 2026-11-03, 2026-11-07 |
+| D5 | The heating curve is derived from the emitter: the load fraction is scaled by (building heating load / emitter design load) × 1.1; amended 2026-11-07: the same 1.1 also sizes every new emitter, so a new emitter runs at its design point on the design day; amended 2026-12-08: the scale divides by the emitter's heat in the room at its set temperature, Q_n,set (§4.1) | Noah | 2026-11-03, 2026-11-07, 2026-12-08 |
 | D6 | A generator that cannot reach the emitters' need runs anyway, and the result flags it; underheating is a KPI | Noah | 2026-11-03 |
 | D7 | The delivered heat enters the building's air node, for every emitter type | Noah | 2026-11-03 |
 | D8 | The room thermostat (P/PI valve in the heat-distribution controller) is a later step, bead hisim-component-physics-4g9.37 | Noah | 2026-11-03 |
@@ -196,7 +196,11 @@ retyped from a question to the feature (§10).
 - **Design day**: the day at the heating reference temperature T_ref (°C), the outside temperature the emitter is
   designed for (−7 °C in the sizer twins).
 - **Design flow, m_d** (kg/s): Q_n / (c · (T_sup,d − T_ret,d)), with c = 4180 J/(kg K) water's specific heat
-  (`hydronics.Water`). Example: 16,270 W radiators at 70/55 °C: 0.259 kg/s.
+  (`hydronics.Water`). Example: 16,270 W radiators at 70/55 °C: 0.259 kg/s. *Amended 2026-12-08:* Q_n,set /
+  (c · (T_sup,d − T_ret,d)), the same at 20 °C (§4.1).
+- **Heat in the room, Q_n,set** (W): the emitter's heat at its design supply and return in a room at the set
+  temperature T_set, Q_n · (ΔT_lm,n(T_set) / ΔT_lm,n(20 °C))^n by the EN 442 law; Q_n itself at 20 °C. Example:
+  16,270 W radiators at 70/55 °C in a 22 °C room: 15,260 W.
 - **Excess, θ** (K): T_sup − T_room, the supply above the room.
 - **Log-mean excess, ΔT_lm** (K): (θ_sup − θ_ret) / ln(θ_sup / θ_ret), the EN 442-2 temperature difference of an
   emitter. At the design point: radiator 42.06 K, low-temperature radiator 29.72 K, floor heating 11.14 K.
@@ -234,7 +238,8 @@ emitter_design=...)` in `HeatDistributionControllerInformation`; the contributed
 `water_mass_flow_rate_in_kg_per_second` is that flow. `HeatDistribution` keeps reading the flow as a sized field.
 `heating_load_of_building_in_watt` stays on the controller: left `AUTO` it is the building's load L. Amended
 2026-12-05: the emitters' rating reads it (below); the curve and the generators do not read this field, they size on
-the building's load themselves.
+the building's load themselves. *Amended 2026-12-08:* the flow is Q_n,set / (c · (T_sup,d − T_ret,d)), the flow that
+carries the emitters' heat in the house's own room (below).
 
 *Amendment (owner, 2026-11-07, D3 amended):* the rule of `emitter_design_load_in_watt` is
 `EmitterDesign.EMITTER_SIZING_MARGIN * Size.HEATING_LOAD_IN_WATT` (a law scaled by a constant, `hisim/config/laws.py`),
@@ -253,14 +258,42 @@ pump and the boiler keep sizing on L, not on Q_n.
 the controller sizes the emitters and their design flow; the curve and the generators do not read that field.
 `describe` prints the law as `1.1 * Self("heating_load_of_building_in_watt")`.
 
-*Follow-up (owner, 2026-12-07, D3):* Q_n is rated at a 20 °C room, so in a warmer room new emitters give less than
-1.1 · L on the design day (new floor heating falls short from about 21.3 °C); bead
-hisim-emitter-rating-at-set-point-9win rates an `AUTO` emitter for its room's set temperature,
-Q_n = 1.1 · L · (ΔT_lm,n at 20 °C / ΔT_lm,n at T_set)^n, before PR 2.
+*Amendment (owner, 2026-12-07 and 2026-12-08, D3, bead hisim-emitter-rating-at-set-point-9win):* Q_n is rated at a
+20 °C room (EN 442-2), so in a warmer room new emitters gave less than 1.1 · L on the design day (new floor heating fell
+short from about 21.3 °C; 0.944 · L at 22 °C). The rating alone does not fix it: rated for the room, new floor heating
+at 22 °C gives 0.950 · L, since the curve's scale L / Q_n · 1.1 then drops below 1 and lowers the supply as much as the
+larger rating raises the heat, and the design flow Q_n / (c · (T_sup,d − T_ret,d)) grows with the rating. As built, three parts, each
+reducing to the previous rule at 20 °C:
+
+- **The rating.** The controller holds its own copy of the room set temperature,
+  `set_heating_temperature_for_building_in_celsius` (rule `Size.SET_HEATING_TEMPERATURE_IN_CELSIUS`, as the heating
+  curve's field of that name), and the rule of `emitter_design_load_in_watt` is the function law
+  `HeatDistributionControllerConfig.emitter_design_load_for` over its own load, set temperature and emitter type:
+  Q_n = 1.1 · L · (ΔT_lm,n(20 °C) / ΔT_lm,n(T_set))^n, so new emitters give 1.1 · L in their own room at the type's
+  design supply and return, as an installer sizes them for the design room temperature. A written Q_n stays as stated:
+  an EN 442 catalogue value at 20 °C. `describe` prints the law as `1.1 * Self("heating_load_of_building_in_watt") *
+  (ΔT_lm,n at 20 °C / ΔT_lm,n at Self("set_heating_temperature_for_building_in_celsius")) ** n of
+  Self("heating_system")`.
+- **(a) The curve's scale** divides by the heat in the room, L / Q_n,set · 1.1 (§4.3), for every emitter, sized or
+  written: a new emitter gets the scale 1 and the type's design supply at any set point; kept radiators in a warmer
+  house get a larger scale and a hotter supply.
+- **(b) The design flow** carries the heat in the room, m_d = Q_n,set / (c · (T_sup,d − T_ret,d)), for every emitter, sized or
+  written: a new emitter returns at the type's design return in its room on the design day, with the flow it has at
+  20 °C.
+
+Together, new emitters of every type give 1.1 · L on the design day at 20, 21, 22 and 24 °C (`TestEmitterSizing` in
+`tests/test_heat_distribution_system.py`, at the controller's unrounded flow). The conversion Q_n ↔ Q_n,set is one
+function, `EmitterDesign.rating_for_room_in_watt` (`hisim/components/heating_curve.py`, beside
+`EmitterDesign.DESIGN_ROOM_TEMPERATURE_IN_CELSIUS` = 20 °C and `EmitterDesign.log_mean_excess_in_kelvin`), which the
+rating law, the curve and the controller's flow call; it lives on `EmitterDesign` rather than on the law's subcomponent
+because the curve's module cannot import the heat-distribution module. Between equal rooms it returns its input
+unchanged, so every twin, golden and Python setup, all at 20 °C, stays bit-identical. A room not below the design
+return (floor heating returning at 28 °C in a 28 °C room) is refused.
 
 The emitter's law constants are built once, in a frozen subcomponent (`component_design_principles.md` C) in the
-heat-distribution module (one user): Q_n, ΔT_lm,n, n, K = Q_n / ΔT_lm,n^n, and m_d. Refused when built: Q_n ≤ 0, a
-design point whose return is not above the room or not below the supply.
+heat-distribution module (one user): Q_n, ΔT_lm,n, n and K = Q_n / ΔT_lm,n^n; m_d moved to the controller's flow with
+the amendment of 2026-12-08. Refused when built: Q_n ≤ 0, a design point whose return is not above the room or not
+below the supply.
 
 RenoVisor (bead hisim-renovisor-base-emitters-dwm9):
 
@@ -344,8 +377,16 @@ measurement of Appendix A ran with Q_n = L and no curve margin, x · 1 · 1, whi
 x · (1 / 1.1) · 1.1 for a new emitter: its curve temperatures are the amended rule's for new emitters, and the amendment
 only adds 10 % emitter surface at the same supply.
 
-The design-day supply T_dd = T_room + (L / Q_n · 1.1)^(1/n) · (T_sup,d − T_room) is a pure function the translator
-and the flag of §4.5 call; it is the curve at T_out,day = T_ref.
+*Amendment (owner, 2026-12-08, D5 with D3):* the scale is L / Q_n,set · 1.1, the building's load over the emitters'
+heat at their design supply and return in the room at its set temperature (§4.1), for every emitter, sized or written;
+`HeatingCurveController.emitter_load_scale` takes the curve's own set temperature and emitter type for it. At 20 °C
+Q_n,set = Q_n and nothing changes; the table above is at 20 °C. A new emitter sized for a warmer room gets the scale 1
+and the type's design supply on the design day. Kept 70/55 °C radiators of 16,270 W in a 22 °C house of 6,030 W give
+15,260 W in that room, so the scale is 0.435 instead of 0.408. The house without a water circuit
+(`preset_direct_room_heating`) keeps its rating 1.1 · L unconverted: nothing reads its supply temperature.
+
+The design-day supply T_dd = T_room + (L / Q_n,set · 1.1)^(1/n) · (T_sup,d − T_room) is a pure function the
+translator and the flag of §4.5 call; it is the curve at T_out,day = T_ref.
 
 ### 4.4 Heat entry (D7)
 
@@ -592,7 +633,7 @@ power of its own) and the Carnot COP shape of hisim-heat-pump-model-rework-fpqz.
 | hisim-6ehm (P1, components) | prerequisite of PR 1: the 900 s buffer swing of the modulating boiler | #1314 |
 | hisim-component-physics-4g9.129 (P1, components) | prerequisite of PR 1: the heat pump switches on at the curve | #1312 |
 | hisim-s9h7 (P1, components) | PR 1 of §6: sizing, capped delivery, derived curve, KPIs | #1310 |
-| hisim-emitter-rating-at-set-point-9win (P1, components) | an `AUTO` emitter rated for its room's set temperature, so new emitters give 1.1 · L above 20 °C too (§4.1, follow-up of 2026-12-07); blocks PR 2 | – |
+| hisim-emitter-rating-at-set-point-9win (P1, components) | an `AUTO` emitter rated for its room's set temperature, so new emitters give 1.1 · L above 20 °C too (§4.1, follow-up of 2026-12-07); blocks PR 2 | #1339 |
 | hisim-renovisor-base-emitters-dwm9 (P1, renovisor) | PR 2 of §6: base-case load, T_dd, result fields, flag, probes | – |
 | hisim-renovisor-translator-epc.1 (P2, renovisor) | D9: the low-temperature radiator's cost row, the substitution goes | – |
 | hisim-heat-pump-outlet-limit-2vq7 (P2, components) | the heat pump's maximal space-heating supply and rod power | – |

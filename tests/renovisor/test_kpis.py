@@ -574,7 +574,7 @@ def _generator_reach_document() -> KpiDocument:
 def _flagged() -> DesignDaySupply:
     """Return flag (a) of a heat pump on the mockup's unrenovated radiators at -3 °C."""
     return DesignDaySupply(
-        required_supply_temperature_in_celsius=73.73,
+        required_supply_temperature_in_celsius=75.03,
         maximal_supply_temperature_in_celsius=63.76,
         generator="MoreAdvancedHeatPumpHPLib",
         source="realized.energy_system.yaml: a test",
@@ -602,7 +602,7 @@ def test_a_flagged_heat_pump_publishes_its_supply_its_reach_and_the_flag() -> No
     ).build()
 
     reach = block.values[KpiField.GENERATOR_REACH.value]
-    assert reach[HeatingAdequacySources.REQUIRED_SUPPLY]["value"] == 73.73
+    assert reach[HeatingAdequacySources.REQUIRED_SUPPLY]["value"] == 75.03
     assert reach[HeatingAdequacySources.MAXIMAL_SUPPLY]["value"] == 63.76
     assert reach[HeatingAdequacySources.CANNOT_REACH]["value"] is True
     assert set(HeatingAdequacySources.GENERATOR_REACH_KPIS) <= set(reach)
@@ -662,7 +662,7 @@ def test_a_realized_record_that_does_not_load_is_read_as_the_loaders_error(tmp_p
 def test_a_generator_without_a_maximal_supply_publishes_the_required_supply_only() -> None:
     """District heating: T_dd stands, the reach and the flag are missing with the substation's name."""
     supply = DesignDaySupply(
-        required_supply_temperature_in_celsius=73.73, maximal_supply_temperature_in_celsius=None,
+        required_supply_temperature_in_celsius=75.03, maximal_supply_temperature_in_celsius=None,
         generator="DistrictHeating", source="a test",
     )
     block = KpiBuilder(

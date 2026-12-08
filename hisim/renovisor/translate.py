@@ -1856,8 +1856,10 @@ def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSyst
     A package without the emitter measure keeps the emitters of the house before any measure: the
     translator writes that house's heating load as their rating, ``emitter_design_load_in_watt``. A
     package with it, or one that gives a house without a water circuit its first one, gets new
-    emitters, and the field stays ``AUTO``: its rule sizes them at
-    ``EmitterDesign.EMITTER_SIZING_MARGIN`` times the package's own load. A request without
+    emitters, and the field stays ``AUTO``: its rule sizes them to give
+    ``EmitterDesign.EMITTER_SIZING_MARGIN`` times the package's own load in rooms at the house's
+    set temperature, a rating stated at 20 °C, and the translator states that rating by calling the
+    rule's own function (:meth:`~hisim.renovisor.emitters.EmitterRating.in_watt`). A request without
     measures keeps its own emitters at its own load. Either way the mapping report states the
     rating under :attr:`~hisim.renovisor.emitters.EmitterRating.REPORT_PATH` and says which rule
     gave it (:class:`~hisim.renovisor.emitters.EmitterOrigin`).
@@ -1890,6 +1892,8 @@ def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSyst
         base_case_heating_load_in_watt=(
             base_case.heating_load_in_watt if base_case is not None else condition.heating_load_in_watt
         ),
+        room_set_temperature_in_celsius=condition.room_set_temperature_in_celsius,
+        emitter_type=emitter_type,
     )
     if not origin.is_new():
         state.write(
@@ -1902,7 +1906,9 @@ def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSyst
     state.report.defaulted(
         EmitterRating.REPORT_PATH,
         rating,
-        note=EmitterRating.note(origin, rating, condition.heating_load_in_watt),
+        note=EmitterRating.note(
+            origin, rating, condition.heating_load_in_watt, condition.room_set_temperature_in_celsius
+        ),
         target=Targets.describe(Targets.HEAT_DISTRIBUTION_CONTROLLER, EmitterRating.FIELD),
     )
     state.design_day = DesignDay(

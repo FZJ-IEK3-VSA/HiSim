@@ -490,7 +490,10 @@ occurred.
   `house.heating.flow_temperature_in_celsius` is listed `not_implemented_yet` for every generator: it describes how the
   old circuit was run, and the curve now follows from the emitters. *Amended (owner, 2026-12-05):* on a heat pump the
   entry is `deliberate` (the machine is rated at max(T_dd, 52 °C)); on every other generator it stays tracked by
-  hisim-component-physics-4g9.4.
+  hisim-component-physics-4g9.4. *Amended (owner, 2026-12-08):* only on the boilers; on district heating it is
+  `deliberate` (the substation's secondary side follows the heating curve), and on direct electric heating it is
+  `deliberate` (no water circuit, so there is no flow temperature to read). The capability document announces
+  each generator's reason as a condition of its own.
 - *Amended (owner, 2026-12-05):* a package that gives a house without a water circuit its first one (the base case
   is direct electric heating, the package brings a heat pump without the emitter measure) gets new emitters, rated
   at 1.1 × the package's own load as under D3, not "kept" emitters at the base case's load: the base case ran no

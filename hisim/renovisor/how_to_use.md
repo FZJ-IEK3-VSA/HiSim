@@ -175,7 +175,8 @@ line names.
   `house.heating.design_day_supply_temperature_in_celsius`, without a target, its note naming the
   heat pump's field and the rating written there. A stated `house.heating.flow_temperature_in_celsius`
   is not used, for any generator: on a heat pump by design (`deliberate`), on a boiler until bead
-  hisim-component-physics-4g9.4.
+  hisim-component-physics-4g9.4, on district heating by design (the substation follows the heating
+  curve) and on direct electric heating because it has no water circuit (both `deliberate`).
 - `result.json` carries two nested KPI fields. `kpis.underheating` holds the Building's
   heating-season KPIs: hours and degree-hours more than 0.5 K below the set temperature, the
   minimum and the 5th percentile of the air temperature. `kpis.generator_reach` holds flag (a):

@@ -525,6 +525,24 @@ class TestTheTranslatorRatesTheEmitters:
         assert "design day" in stated.note
         assert realized(system)[HEAT_PUMP].flow_temperature_in_celsius != 40
 
+    @pytest.mark.parametrize(
+        "generator, reason",
+        [
+            ("conventional_oil_heating", "boilers follow the heating curve"),
+            ("district_heating", "substation supplies the house's water circuit at the heating curve's temperature"),
+            ("electric_heating", "direct electric heating has no water circuit"),
+        ],
+    )
+    def test_a_stated_flow_temperature_is_listed_with_its_generators_own_reason(self, generator: str, reason: str) -> None:
+        """Catches the boilers' sentence given to district heating or direct electric heating (owner decision 2026-12-08)."""
+        document = mockup([])
+        document["house"]["heating"] = {"type_of_system": generator, "flow_temperature_in_celsius": 40}
+
+        stated = line(translate(document), "house.heating.flow_temperature_in_celsius")
+
+        assert stated.status is ReportStatus.NOT_IMPLEMENTED_YET
+        assert reason in stated.note
+
     def test_a_stated_flow_temperature_a_measure_removed_is_approximated(self) -> None:
         """The old heat pump's value went with it; the new one is rated at its emitters' supply."""
         document = mockup([HEAT_PUMP_MEASURE])

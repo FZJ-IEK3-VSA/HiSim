@@ -969,6 +969,19 @@ class ProbeSet:
              "heating.flow_temperature_in_celsius": 40},
             None,
         ),
+        # District heating follows the heating curve and direct electric heating has no water
+        # circuit; each does not read a stated flow temperature for its own reason, announced as a
+        # condition of its own.
+        "pair:flow_temperature_on_district_heating": (
+            {"heating.type_of_system": "district_heating",
+             "heating.flow_temperature_in_celsius": 40},
+            None,
+        ),
+        "pair:flow_temperature_on_electric_heating": (
+            {"heating.type_of_system": "electric_heating",
+             "heating.flow_temperature_in_celsius": 40},
+            None,
+        ),
         "pair:dhw_heat_pump_on_heat_pump": (
             {"heating.type_of_system": "air_source_heat_pump",
              "hot_water": {"supply": "separate_heat_pump"}},

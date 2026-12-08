@@ -126,12 +126,32 @@
   deliberate: The heat pump is rated at the design-day supply of its emitters, max(T_dd, 52 °C), so the
     flow temperature the old circuit ran at is rightly not read.
 
+# On every other generator a stated flow temperature is not read either, for the generator's own
+# reason (owner decision 2026-12-08), so the four entries cover every generator a translation meets
+# exactly once: the three heat pumps above, the eleven boilers (vocabulary.py `HeatGenerator.boilers`),
+# district heating and direct electric heating. solid_fuel_heating is on none of them: the request
+# validation refuses it by name (see `house.heating.type_of_system` above).
+#
 # Boilers follow the heating curve and have no flow-temperature field; bead 4g9.4 makes the boiler's
 # design flow temperature configurable.
 - path: house.heating.flow_temperature_in_celsius
-  when: heating.type_of_system not in [air_source_heat_pump, ground_source_heat_pump, hybrid_heat_pump]
+  when: heating.type_of_system in [condensing_gas_heating, conventional_gas_heating, conventional_lpg_heating,
+    condensing_lpg_heating, conventional_oil_heating, condensing_oil_heating, hvo_heating, pellet_heating,
+    biomass_heating, woodchip_heating, hydrogen_heating]
   note: "Not used: boilers follow the heating curve and have no flow-temperature field."
   tracked: hisim-component-physics-4g9.4
+
+- path: house.heating.flow_temperature_in_celsius
+  when: heating.type_of_system == district_heating
+  note: "Not used: the district-heating substation supplies the house's water circuit at the heating curve's temperature, so the flow temperature the old circuit ran at is not read."
+  deliberate: The substation's secondary side follows the heating curve, so the flow temperature the
+    old circuit ran at is rightly not read.
+
+- path: house.heating.flow_temperature_in_celsius
+  when: heating.type_of_system == electric_heating
+  note: "Not used: direct electric heating has no water circuit, so there is no flow temperature to read."
+  deliberate: A direct electric heater warms the rooms without a water circuit, so a flow temperature
+    describes nothing in the house.
 
 # A seasonal efficiency is written onto a boiler's `seasonal_efficiency`, which scales its sourced
 # part-load curve (approximated, translate.py `_efficiency`). A boiler whose curve is on the net calorific

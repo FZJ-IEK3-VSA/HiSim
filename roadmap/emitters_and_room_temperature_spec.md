@@ -314,6 +314,7 @@ RenoVisor (bead hisim-renovisor-base-emitters-dwm9):
 | without the emitter measure | the base-case heating load: the request's house without measures, sized by the same path as the package | the base case's | lower than the type's design supply (D5) |
 | with the emitter measure | nothing: the field stays `AUTO`, the package's own load | the package's | the type's design supply × the margin |
 | with the emitter measure, amended 2026-11-07 | nothing: the field stays `AUTO`, its rule gives 1.1 × the package's own load; the mapping report states the rating and the margin | 1.1 × the package's | the type's design supply exactly |
+| with the emitter measure, amended 2026-12-08 | nothing: the field stays `AUTO`, its rule gives 1.1 × the package's load in the room at its set temperature, stated at 20 °C; the mapping report states the rating the translator gets by calling that rule's function (§4.6) | Q_n,set / (c · spread) | the type's design supply exactly, at any set point |
 
 Example (TABULA 02.002, 6,030 W, radiators sized for 02.001 at 16,270 W): L / Q_n = 0.37, design flow 0.259 kg/s.
 Example with the emitter measure (amended): 02.002 with new 55/45 °C radiators: Q_n = 1.1 · 6,030 W = 6,633 W, design flow
@@ -476,6 +477,15 @@ occurred.
   *Amended 2026-11-07:* with the measure the field stays `AUTO` and its rule sizes the new emitters at 1.1 × the
   package's load (§4.1); the mapping report states the rating Q_n it resolved to, the margin 1.1 and its source (D3
   amended), beside the "base-case load kept" note of the other case.
+- *Amended (owner, 2026-12-08, with D3's amendment of that day):* the translator copies no law. The Q_n it reports for
+  new emitters is `HeatDistributionControllerConfig.emitter_design_load_for` of the package's load, the house's set
+  temperature (the `Building`'s `set_heating_temperature_in_celsius`, which the run's controller and curve resolve) and
+  the emitter type (`EmitterRating.in_watt`), and every T_dd it reports or writes, for kept and new emitters, is
+  `HeatingCurveController.design_day_supply_temperature_in_celsius` with that set temperature and emitter design. The
+  Q_n note names the room. On the mockup's house in its 21 °C rooms at −3 °C: new 70/55 °C radiators after the
+  mockup's package 12,583 → 12,987 W at 70.0 °C; the first water circuit of a directly electrically heated house
+  18,459 → 19,052 W at 70.0 °C; kept 70/55 °C radiators 60.3 → 61.2 °C after the mockup's package and 73.7 → 75.0 °C
+  in the unrenovated house, which moves the heat pump's rating point with them; flag (a) changes for neither.
 - `_flow_temperature` (`hisim/renovisor/translate.py`) writes T_dd of §4.3 as the heat pump's
   `flow_temperature_in_celsius`, instead of the request's old generator's flow temperature. *Amended (owner,
   2026-12-01):* it writes max(T_dd, 52 °C): T_dd of §4.3, but not below the recorded twins' 52 °C rating point
@@ -519,7 +529,8 @@ occurred.
   hisim-component-physics-4g9.136 (P2, components). NL is not live: every NL run already stops at exit 5 for the missing
   NL cost data.
 - The translator version becomes 2.2.0 (`TRANSLATOR_VERSION`, `hisim/renovisor/__init__.py`): the design temperature,
-  the kept emitters, the heat pump's rating point and the two result.json fields.
+  the kept emitters, the heat pump's rating point and the two result.json fields; *amended 2026-12-08:* 2.2.0 also
+  covers the rating and T_dd at the room's set temperature, since 2.2.0 had not shipped.
 - Afterwards (D9): the cost database gets the low-temperature radiator's row, `EmitterSubstitution` and the
   `not_implemented_yet.yaml` line go, and `LOW_TEMPERATURE_RADIATOR` is written as itself.
 

@@ -160,8 +160,10 @@ line names.
   as the package and writes it as `HeatDistributionController.config.emitter_design_load_in_watt`.
   An envelope renovation then leaves the radiators oversized, and the heating curve derived from
   them runs cooler. A request without measures is its own base case.
-- **A package with it gets new emitters**: the field stays `AUTO`, and its rule sizes them at 1.1 ×
-  the package's own heating load (`EmitterDesign.EMITTER_SIZING_MARGIN`). So does a package that
+- **A package with it gets new emitters**: the field stays `AUTO`, and its rule sizes them to give
+  1.1 × the package's own heating load in rooms at the house's set temperature, a rating stated at
+  20 °C (`HeatDistributionControllerConfig.emitter_design_load_for`, which the translator calls to
+  report it; T_dd comes from the run's heating curve the same way). So does a package that
   gives a house without a water circuit its first one (a heat pump in a directly electrically heated
   house), with or without the measure (owner decision 2026-12-05).
 - The mapping report states the rating under the derived path

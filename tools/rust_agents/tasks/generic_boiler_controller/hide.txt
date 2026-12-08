@@ -1,2 +1,0 @@
-# Nothing is hidden: the crate is a placeholder that refuses every hand-over, and the task writes the
-# component in it whole from the start (D18 of roadmap/rust_ideas/renovisor_rust_engine_spec.md).

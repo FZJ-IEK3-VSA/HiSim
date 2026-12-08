@@ -21,6 +21,7 @@ import hisim.dynamic_component as dcp
 from hisim import log
 from hisim.simulationparameters import SimulationParameters
 from hisim import utils
+from hisim import engine_extensions
 from hisim import postprocessingoptions
 from hisim.loadtypes import OutputAggregation
 from hisim.result_path_provider import ResultPathProviderSingleton
@@ -466,7 +467,7 @@ class Simulator:
         """The error of a time step that has not converged within the pass limit.
 
         The message names the step, the step length, the limit and every output that still changed on the last pass;
-        the Rust loop raises the same one (:mod:`hisim.rust_engine.rust_loop`).
+        an engine extension's loop raises the same one (:mod:`hisim.engine_extensions`).
         """
         list_of_changed_values = stsv.get_differences_for_error_msg(previous_values, self.all_outputs)
         return ValueError(
@@ -750,11 +751,9 @@ class Simulator:
         # input left unconnected, a wiring that is no fluid loop or breaks a rule of the energy ports fail now, not
         # after the run
         registry.run(RuleStage.BUILD, self.built_system(), self.setup_kind)
-        # The Rust twins switched on by HISIM_TWINS and the trace recorders HISIM_TRACE_COMPONENTS asks for; neither
-        # variable set, nothing changes (hisim/rust_engine/)
-        from hisim import rust_engine  # pylint: disable=import-outside-toplevel
-
-        rust_engine.prepare_run(self)
+        # The installed engine extensions (hisim-rust: its twins, trace recorders and loop) take part from here; none
+        # installed, nothing changes (hisim/engine_extensions.py)
+        extensions = engine_extensions.prepare_run(self)
         log.information(
             f"finished connecting all components. A total of {len(self.wrapped_components)} "
             f"components were defined. They have a total of {len(self.all_outputs)} outputs."
@@ -767,7 +766,7 @@ class Simulator:
             sum(1 for passes in self.pass_counts if passes > self.MAXIMUM_PASSES_PER_60_S_OF_STEP_LENGTH),
             max(self.pass_counts, default=0),
         )
-        rust_engine.finish_run()
+        engine_extensions.finish_run(extensions)
         # The loop is done; what follows, up to the finished flag, is postprocessing.
         self._notify_progress(ProgressEvent.LOOP_END, self._simulation_parameters.timesteps, 0.0)
         postprocessing_datatransfer = self.prepare_post_processing(all_result_lines, start_counter)
@@ -795,7 +794,7 @@ class Simulator:
         All values start at zero for the first step only; every later step starts from the values the step before it
         converged to (the warm start). A progress message is logged at most every 5 s of wall time
         (:meth:`show_progress`). An engine may replace this method on the instance and must then give the same rows
-        and pass counts: the Rust loop (:mod:`hisim.rust_engine.rust_loop`) does.
+        and pass counts: an engine extension's loop (:mod:`hisim.engine_extensions`) does.
 
         Returns:
             One row of values per time step, in the order of ``all_outputs``, and the number of passes of each step.

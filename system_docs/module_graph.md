@@ -26,8 +26,7 @@ a file that moves to another package changes group with it. `hisim.components.sh
 | component_model | component, dynamic_component, energy_port, sim_repository, part_load, explicit_state_controller, fluid_loops | the foundation |
 | components | `hisim.components` | the foundation, component_model, subcomponents, shared_code |
 | postprocessing, economics | their packages | leaves, parameters, contracts, infrastructure |
-| rust_engine | `hisim.rust_engine` (the Python half of the Rust twins) | the foundation but contracts, component_model |
-| simulator | simulator, component_wrapper, evaluation_order | the foundation, component_model, rust_engine, postprocessing, economics |
+| simulator | simulator, component_wrapper, evaluation_order, engine_extensions | the foundation, component_model, postprocessing, economics |
 | setup_rules | `hisim.setup_rules` | the foundation but infrastructure, component_model, postprocessing |
 | energy_system | `hisim.energy_system` | the foundation, component_model, simulator, setup_rules |
 | building_sizer_utils | building_sizer_utils, system_setup_configuration | leaves, config, parameters, components |

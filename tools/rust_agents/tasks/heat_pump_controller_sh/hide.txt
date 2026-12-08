@@ -1,2 +1,0 @@
-# Nothing is hidden: the task makes the accepted twin of the step a whole component (D18 of
-# roadmap/rust_ideas/renovisor_rust_engine_spec.md), so the agent works on the crate's committed source.

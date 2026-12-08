@@ -159,7 +159,8 @@ class SimulationParameters:
                 :attr:`PART_LOAD_ABOVE_SECONDS_DEFAULT`, 600 s; a number at least 0 otherwise, anything else raises
                 :class:`PartLoadThresholdError`.
 
-            rust_twins: Which components run their step on a Rust twin (``hisim/rust_engine/``): empty (the
+            rust_twins: Which components run their step on a Rust twin of the installed engine extension, hisim-rust
+                (:mod:`hisim.engine_extensions`; a run naming any without it is refused): empty (the
                 default) runs every component in Python; ``["*"]`` runs every component whose twin is registered and
                 installed on its twin and the rest in Python; names (``["heat_pump"]``) run exactly those, and a run
                 whose named twin is not installed fails. The environment variable ``HISIM_TWINS`` overrides it.
@@ -213,7 +214,7 @@ class SimulationParameters:
         # reason as the four above: at its default, every key, record and file this object produces stays
         # byte-identical.
         self.part_load_above_seconds: float = self.validated_part_load_above_seconds(part_load_above_seconds)
-        # The components that run on Rust twins (hisim/rust_engine/). A plain attribute for the same round-trip reason
+        # The components that run on Rust twins (hisim-rust, hisim/engine_extensions.py). A plain attribute for the same round-trip reason
         # as the five above: empty, every key, record and file this object produces stays byte-identical.
         self.rust_twins: List[str] = self.validated_rust_twins(rust_twins)
 
@@ -221,7 +222,7 @@ class SimulationParameters:
     def validated_rust_twins(rust_twins: Optional[Sequence[str]]) -> List[str]:
         """Return the twin names as a list, refusing a bare string, which would read as one name per letter.
 
-        Whether a name is a registered twin is checked when the run attaches them (``hisim.rust_engine.twins``).
+        Whether a name is a registered twin is checked when the engine extension attaches them (:mod:`hisim.engine_extensions`).
 
         Raises:
             TypeError: If ``rust_twins`` is a string or holds anything but strings.

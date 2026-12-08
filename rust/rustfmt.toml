@@ -1,4 +1,0 @@
-# The line width of the Rust twins (HiSim's Python uses 170; rustfmt's default of 100 wraps most expressions of a
-# ported formula over several lines).
-max_width = 120
-use_small_heuristics = "Max"

@@ -1,1 +1,0 @@
-# Nothing is hidden: the task adds the post-processing of a record's run to the executor.

@@ -486,6 +486,10 @@ occurred.
   mockup's package 12,583 → 12,987 W at 70.0 °C; the first water circuit of a directly electrically heated house
   18,459 → 19,052 W at 70.0 °C; kept 70/55 °C radiators 60.3 → 61.2 °C after the mockup's package and 73.7 → 75.0 °C
   in the unrenovated house, which moves the heat pump's rating point with them; flag (a) changes for neither.
+  *Amended (owner, 2026-12-08, "refuse as a request problem"):* a room set point not below the design return of the
+  emitters that heat it, in the house as stated or after the package, is refused by the request check
+  `heating.set_point.not_below_emitter_return` (exit 2, `SemanticChecks._set_point_below_emitter_return`) instead of
+  stopping the translation at exit 5; within the schema's 12 to 28 °C only floor heating at 28 °C reaches it.
 - `_flow_temperature` (`hisim/renovisor/translate.py`) writes T_dd of §4.3 as the heat pump's
   `flow_temperature_in_celsius`, instead of the request's old generator's flow temperature. *Amended (owner,
   2026-12-01):* it writes max(T_dd, 52 °C): T_dd of §4.3, but not below the recorded twins' 52 °C rating point

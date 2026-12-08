@@ -146,6 +146,22 @@ class TestEveryGenerator:
         boiler_type = BoilerType(dict(entry.config).get(Targets.BOILER_TYPE, preset.boiler_type.value))
         assert SemanticChecks.BOILER_FUEL_AND_TYPE[generator] == (preset.energy_carrier, boiler_type)
 
+    @pytest.mark.parametrize(
+        "generator", [member for member in HeatGenerator if member not in SemanticChecks.UNSUPPORTED_GENERATORS]
+    )
+    def test_the_request_checks_generators_without_a_water_circuit_are_the_translated_twins(
+        self, generator: HeatGenerator
+    ) -> None:
+        """``SemanticChecks.GENERATORS_WITHOUT_WATER_CIRCUIT`` lists exactly the twins without a heat distribution controller.
+
+        The set-point check skips those houses, because they have no emitters; it needs the set before anything is
+        translated.
+        """
+        system = translate(baseline(heating__type_of_system=generator.value))
+
+        has_water_circuit = _entry(system, Targets.HEAT_DISTRIBUTION_CONTROLLER) is not None
+        assert has_water_circuit is (generator not in SemanticChecks.GENERATORS_WITHOUT_WATER_CIRCUIT)
+
     def test_a_solar_thermal_house_runs_the_twin_that_wires_a_collector(self) -> None:
         """Only gas and the heat pump have one, which is why the others are on the list."""
         system = translate(

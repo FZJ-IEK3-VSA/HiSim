@@ -168,6 +168,9 @@ line names.
   house), with or without the measure (owner decision 2026-12-05).
 - The mapping report states the rating under the derived path
   `house.heat_distribution.emitter_design_load_in_watt` (`defaulted`, with the rule that gave it).
+- A room set point not below the design return of the emitters that heat the room, in the house as
+  stated or after the package, is refused (`heating.set_point.not_below_emitter_return`, exit 2):
+  floor heating, and the low-temperature radiator written as it, return at 28 °C.
 - **A heat pump is rated at the supply its emitters need on the design day**, T_dd, the heating
   curve at the design temperature, but not below the twins' 52 °C: the translator writes
   max(T_dd, 52 °C) as its `flow_temperature_in_celsius` (owner decision 2026-12-01, interim until

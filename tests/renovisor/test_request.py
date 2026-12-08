@@ -49,6 +49,35 @@ def codes_of(document: Any) -> List[Tuple[str, str]]:
     return []
 
 
+#: The package entries the set-point checks combine.
+HEAT_PUMP: Dict[str, Any] = {"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}}
+FLOOR_HEATING: Dict[str, Any] = {"id": "heating_installation", "options": {"type_of_system": "surface_heating"}}
+RADIATORS: Dict[str, Any] = {"id": "heating_installation", "options": {"type_of_system": "conventional_radiator"}}
+
+
+def room_temperature(set_point: float) -> Dict[str, Any]:
+    """Return a ``change_room_temperature`` entry to *set_point*, in °C."""
+    return {"id": "change_room_temperature", "options": {"new_room_temperature_in_celsius": set_point}}
+
+
+def house_heated_to(set_point: float, emitters: str, generator: str, measures: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Return the mockup with the given set point, emitters, generator and package."""
+    document = mockup()
+    document["house"]["building"]["set_heating_temperature_in_celsius"] = set_point
+    document["house"]["heat_distribution"] = {"type_of_system": emitters}
+    document["house"]["heating"] = {"type_of_system": generator}
+    document["measures"] = copy.deepcopy(measures)
+    return document
+
+
+def refused_message(document: Any) -> str:
+    """Return the message of the one problem of a refused document."""
+    with pytest.raises(RequestError) as caught:
+        Request.parse(document)
+    (problem,) = caught.value.problems
+    return problem.message
+
+
 def objects_of(document: Any, prefix: str = "") -> Iterator[Tuple[str, Dict[str, Any]]]:
     """Yield every object of a document with its dotted path, for the mutation corpus."""
     if isinstance(document, dict):
@@ -713,6 +742,91 @@ class TestTheSemanticChecks:
             ) in codes_of(document)
             assert refused is (generator in SemanticChecks.UNSUPPORTED_GENERATORS), generator
 
+    @pytest.mark.parametrize(
+        "set_point, emitters, generator, measures, path",
+        [
+            (28, "surface_heating", "conventional_gas_heating", [], SemanticChecks.SET_POINT_PATH),
+            (28, "surface_heating", "air_source_heat_pump", [], SemanticChecks.SET_POINT_PATH),
+            (28, "surface_heating", "district_heating", [], SemanticChecks.SET_POINT_PATH),
+            (28, "low_temperature_radiator", "conventional_gas_heating", [], SemanticChecks.SET_POINT_PATH),
+            (28, "surface_heating", "conventional_gas_heating", [HEAT_PUMP], SemanticChecks.SET_POINT_PATH),
+            (28, "conventional_radiator", "conventional_gas_heating", [HEAT_PUMP, FLOOR_HEATING],
+             SemanticChecks.SET_POINT_PATH),
+            (28, "surface_heating", "conventional_gas_heating", [RADIATORS], SemanticChecks.SET_POINT_PATH),
+            (28, "surface_heating", "conventional_gas_heating", [room_temperature(21)], SemanticChecks.SET_POINT_PATH),
+            (28, "surface_heating", "electric_heating", [HEAT_PUMP], SemanticChecks.SET_POINT_PATH),
+            (21, "conventional_radiator", "conventional_gas_heating", [HEAT_PUMP, FLOOR_HEATING, room_temperature(28)],
+             "measures[2].options.new_room_temperature_in_celsius"),
+        ],
+        ids=[
+            "own floor heating, gas",
+            "own floor heating, heat pump",
+            "own floor heating, district heating",
+            "own low-temperature radiators, simulated as floor heating",
+            "kept floor heating",
+            "new floor heating",
+            "floor heating of the base case, replaced by radiators",
+            "floor heating of the base case, set point lowered by a measure",
+            "the first water circuit of an electrically heated house",
+            "a measure raising the set point over new floor heating",
+        ],
+    )
+    def test_a_set_point_not_below_the_emitters_design_return_is_refused(
+        self, set_point: float, emitters: str, generator: str, measures: List[Dict[str, Any]], path: str
+    ) -> None:
+        """Floor heating returning at 28 °C cannot heat a 28 °C room, in the house as stated or after the package.
+
+        Owner decision 2026-12-08: a request problem (exit 2), not a ValueError of the emitter law at exit 5.
+        """
+        document = house_heated_to(set_point, emitters, generator, measures)
+
+        problems = codes_of(document)
+
+        assert problems == [(path, ProblemCode.HEATING_SET_POINT_NOT_BELOW_EMITTER_RETURN.value)]
+        message = refused_message(document)
+        assert "the room set point of 28 °C is not below the design return of 28 °C" in message
+        assert "surface_heating emitters" in message or "low_temperature_radiator emitters, simulated as surface_heating" in message
+
+    @pytest.mark.parametrize(
+        "set_point, emitters, generator, measures",
+        [
+            (27, "surface_heating", "conventional_gas_heating", []),
+            (27, "surface_heating", "air_source_heat_pump", [room_temperature(27)]),
+            (28, "conventional_radiator", "air_source_heat_pump", []),
+            (28, "conventional_radiator", "conventional_gas_heating", [HEAT_PUMP]),
+            (28, "surface_heating", "electric_heating", []),
+        ],
+        ids=[
+            "floor heating at 27 °C",
+            "floor heating with a measure to 27 °C",
+            "radiators at 28 °C",
+            "kept radiators at 28 °C",
+            "floor heating stated in an electrically heated house, which runs no water circuit",
+        ],
+    )
+    def test_a_room_colder_than_the_emitters_design_return_passes(
+        self, set_point: float, emitters: str, generator: str, measures: List[Dict[str, Any]]
+    ) -> None:
+        """Below the design return, or without a water circuit, the check says nothing."""
+        problems = codes_of(house_heated_to(set_point, emitters, generator, measures))
+
+        assert ProblemCode.HEATING_SET_POINT_NOT_BELOW_EMITTER_RETURN.value not in [code for _path, code in problems]
+
+    def test_every_generator_but_direct_electric_heating_runs_a_water_circuit(self) -> None:
+        """Only the generators the check lists skip it; the twins are pinned by test_translate.py."""
+        assert SemanticChecks.GENERATORS_WITHOUT_WATER_CIRCUIT == frozenset({HeatGenerator.ELECTRIC_HEATING})
+
+    def test_a_measure_option_is_found_with_its_path(self) -> None:
+        """The first entry of the package that states the option, and None when none does."""
+        measures = [HEAT_PUMP, room_temperature(24)]
+
+        assert SemanticChecks._measure_option(  # pylint: disable=protected-access
+            measures, SemanticChecks.ROOM_TEMPERATURE_MEASURE
+        ) == ("measures[1].options.new_room_temperature_in_celsius", 24)
+        assert SemanticChecks._measure_option(  # pylint: disable=protected-access
+            measures, SemanticChecks.EMITTER_MEASURE
+        ) is None
+
 
 @pytest.mark.base
 class TestTheFrozenCatalogue:
@@ -786,7 +900,12 @@ class TestTheFrozenCatalogue:
 
     @pytest.mark.parametrize(
         "pair",
-        [SemanticChecks.ROOM_TEMPERATURE_MEASURE, SemanticChecks.VEHICLE_MEASURE],
+        [
+            SemanticChecks.ROOM_TEMPERATURE_MEASURE,
+            SemanticChecks.VEHICLE_MEASURE,
+            SemanticChecks.EMITTER_MEASURE,
+            SemanticChecks.GENERATOR_MEASURE,
+        ],
     )
     def test_the_measure_option_pairs_the_checks_name_are_in_the_table(self, pair: Tuple[str, str]) -> None:
         """A renamed option, like ``new_room_temperature_in_celsius`` in contract PR #10, fails here."""

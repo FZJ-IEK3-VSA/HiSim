@@ -602,12 +602,16 @@ class TestTheDocument:
         assert "100 %" in efficiency["conditions"][4]["note"]
         # The flow temperature is listed for every generator, for two reasons (owner decision 2026-12-05): a boiler
         # has no flow-temperature field (tracked), a heat pump is rated at max(T_dd, 52 °C) (deliberate). The pair's
-        # status is the field's, but its note is its own, so it is a condition.
+        # status is the field's, but its note is its own, so it is a condition -- one per heat pump, so a
+        # ground-source or hybrid heat pump is not announced with the boilers' sentence.
         flow = fields["house.heating.flow_temperature_in_celsius"]
         assert flow["status"] == "not_implemented_yet"
         assert "boilers" in flow["note"]
-        assert [(item["when"], item["status"]) for item in flow["conditions"]] == [(heat_pump, "not_implemented_yet")]
-        assert "max(T_dd, 52 °C)" in flow["conditions"][0]["note"]
+        assert [(item["when"], item["status"]) for item in flow["conditions"]] == [
+            ([{"path": "house.heating.type_of_system", "in": [generator]}], "not_implemented_yet")
+            for generator in ("air_source_heat_pump", "ground_source_heat_pump", "hybrid_heat_pump")
+        ]
+        assert all("max(T_dd, 52 °C)" in item["note"] for item in flow["conditions"])
         solar = measures["solar_thermal_system"]
         assert [(item["when"], item["status"]) for item in solar["conditions"]] == [(oil, "not_implemented_yet")]
         supplies = next(option for option in solar["options"] if option["name"] == "supplies")
@@ -654,9 +658,9 @@ class TestTheDocument:
                     assert any(name.startswith("pair:") for name in holding), condition
                     found.append(condition)
         # Eight, plus the four generators besides the air-source heat pump whose seasonal efficiency
-        # is listed (renovisorissues #72), plus the flow temperature on a heat pump, listed for another
-        # reason than on a boiler (owner decision 2026-12-05).
-        assert len(found) == 13
+        # is listed (renovisorissues #72), plus the flow temperature on each of the three heat pumps,
+        # listed for another reason than on a boiler (owner decision 2026-12-05).
+        assert len(found) == 15
 
     @pytest.mark.base
     def test_a_pair_with_the_entrys_status_but_its_own_note_is_a_condition(self) -> None:

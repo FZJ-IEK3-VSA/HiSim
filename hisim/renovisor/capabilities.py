@@ -957,6 +957,18 @@ class ProbeSet:
              "heating.flow_temperature_in_celsius": 40},
             None,
         ),
+        # Every heat pump is rated at its emitters' design-day supply rather than at a stated flow
+        # temperature, and each announces that sentence as a condition of its own.
+        "pair:flow_temperature_on_ground_source_heat_pump": (
+            {"heating.type_of_system": "ground_source_heat_pump",
+             "heating.flow_temperature_in_celsius": 40},
+            None,
+        ),
+        "pair:flow_temperature_on_hybrid_heat_pump": (
+            {"heating.type_of_system": "hybrid_heat_pump",
+             "heating.flow_temperature_in_celsius": 40},
+            None,
+        ),
         "pair:dhw_heat_pump_on_heat_pump": (
             {"heating.type_of_system": "air_source_heat_pump",
              "hot_water": {"supply": "separate_heat_pump"}},

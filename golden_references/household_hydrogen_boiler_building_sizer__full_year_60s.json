@@ -23,6 +23,21 @@
     "unit": "kWh",
     "value": 716.1629202787581
   },
+  "BUI1.Building.5th percentile of building indoor air temperature in the heating season (Building)": {
+    "building": "BUI1",
+    "name": "5th percentile of building indoor air temperature in the heating season",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "Building",
+      "name": "Building",
+      "path": []
+    },
+    "tag": "Building",
+    "unit": "\u00b0C",
+    "value": 19.999999999999993
+  },
   "BUI1.Building.Building heating load (Building)": {
     "building": "BUI1",
     "name": "Building heating load",
@@ -68,6 +83,21 @@
     "unit": "\u00b0C*h",
     "value": 256.4308107376304
   },
+  "BUI1.Building.Degree-hours of building indoor air temperature more than 0.5 K below its heating set temperature in the heating season (Building)": {
+    "building": "BUI1",
+    "name": "Degree-hours of building indoor air temperature more than 0.5 K below its heating set temperature in the heating season",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "Building",
+      "name": "Building",
+      "path": []
+    },
+    "tag": "Building",
+    "unit": "\u00b0C*h",
+    "value": 0.0
+  },
   "BUI1.Building.Degree-hours of building indoor air temperature more than 1.0 K below its heating set temperature (Building)": {
     "building": "BUI1",
     "name": "Degree-hours of building indoor air temperature more than 1.0 K below its heating set temperature",
@@ -81,6 +111,21 @@
     },
     "tag": "Building",
     "unit": "\u00b0C*h",
+    "value": 0.0
+  },
+  "BUI1.Building.Hours of building indoor air temperature more than 0.5 K below its heating set temperature in the heating season (Building)": {
+    "building": "BUI1",
+    "name": "Hours of building indoor air temperature more than 0.5 K below its heating set temperature in the heating season",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "Building",
+      "name": "Building",
+      "path": []
+    },
+    "tag": "Building",
+    "unit": "h",
     "value": 0.0
   },
   "BUI1.Building.Internal energy gains (Building)": {
@@ -112,6 +157,21 @@
     "tag": "Building",
     "unit": "\u00b0C",
     "value": 31.93943167302219
+  },
+  "BUI1.Building.Minimum building indoor air temperature in the heating season (Building)": {
+    "building": "BUI1",
+    "name": "Minimum building indoor air temperature in the heating season",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "Building",
+      "name": "Building",
+      "path": []
+    },
+    "tag": "Building",
+    "unit": "\u00b0C",
+    "value": 19.60507824908212
   },
   "BUI1.Building.Minimum building indoor air temperature reached (Building)": {
     "building": "BUI1",
@@ -216,7 +276,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C*h",
-    "value": 1.7600194966237988
+    "value": 1.8045327436977847
   },
   "BUI1.Building.Theoretical cooling demand (Building)": {
     "building": "BUI1",
@@ -246,7 +306,7 @@
     },
     "tag": "Building",
     "unit": "kWh",
-    "value": 10950.528386628728
+    "value": 10950.571878245653
   },
   "BUI1.Costs.Costs of grid electricity for simulated period": {
     "building": "BUI1",
@@ -262,7 +322,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 3863.169716251844
+    "value": 3863.1675934072427
   },
   "BUI1.Costs.Costs of other heating fuels for simulated period": {
     "building": "BUI1",
@@ -278,7 +338,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 2404.2498822518437
+    "value": 2404.2477594072425
   },
   "BUI1.Costs.Investment costs for equipment only heatpump per simulated period": {
     "building": "BUI1",
@@ -366,7 +426,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 4369.099882251843
+    "value": 4369.097759407243
   },
   "BUI1.Costs.Total costs only heatpump for simulated period": {
     "building": "BUI1",
@@ -382,7 +442,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 4369.099882251843
+    "value": 4369.097759407243
   },
   "BUI1.Electricity Meter.CO2 footprint of electricity consumption from grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -679,7 +739,7 @@
     },
     "tag": "Gas Meter",
     "unit": "Euro",
-    "value": 3863.169716251844
+    "value": 3863.1675934072427
   },
   "BUI1.Gas Meter.Total gas consumption (GasMeter)": {
     "building": "BUI1",
@@ -847,6 +907,51 @@
     "unit": "kWh",
     "value": 0.0
   },
+  "BUI1.Heat Distribution System.Energy of emitter heat below the building's ideal heating demand (HeatDistributionSystem)": {
+    "building": "BUI1",
+    "name": "Energy of emitter heat below the building's ideal heating demand",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "HeatDistributionSystem",
+      "name": "HeatDistributionSystem",
+      "path": []
+    },
+    "tag": "Heat Distribution System",
+    "unit": "kWh",
+    "value": 0.05281118925154981
+  },
+  "BUI1.Heat Distribution System.Hours of emitter heat below the building's ideal heating demand (HeatDistributionSystem)": {
+    "building": "BUI1",
+    "name": "Hours of emitter heat below the building's ideal heating demand",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "HeatDistributionSystem",
+      "name": "HeatDistributionSystem",
+      "path": []
+    },
+    "tag": "Heat Distribution System",
+    "unit": "h",
+    "value": 0.2833333333333333
+  },
+  "BUI1.Heat Distribution System.Hours of heat distribution supply more than 2.0 K below the heating curve in the heating season (HeatDistributionSystem)": {
+    "building": "BUI1",
+    "name": "Hours of heat distribution supply more than 2.0 K below the heating curve in the heating season",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "HeatDistributionSystem",
+      "name": "HeatDistributionSystem",
+      "path": []
+    },
+    "tag": "Heat Distribution System",
+    "unit": "h",
+    "value": 5.116666666666666
+  },
   "BUI1.Heat Distribution System.Max flow temperature of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
     "name": "Max flow temperature of heat distribution system",
@@ -860,7 +965,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 36.64388561109389
+    "value": 36.64388933256285
   },
   "BUI1.Heat Distribution System.Max return temperature of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -875,7 +980,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 36.49082771884955
+    "value": 36.490830451043884
   },
   "BUI1.Heat Distribution System.Max temperature difference of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -890,7 +995,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 4.546423279672883
+    "value": 4.232876846591999
   },
   "BUI1.Heat Distribution System.Mean flow temperature of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -905,7 +1010,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 29.521396999823846
+    "value": 29.52140701597777
   },
   "BUI1.Heat Distribution System.Mean return temperature of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -920,7 +1025,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 28.41377665771123
+    "value": 28.49017516130842
   },
   "BUI1.Heat Distribution System.Mean temperature difference of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -935,7 +1040,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 1.1076203421126178
+    "value": 1.0312318546693466
   },
   "BUI1.Heat Distribution System.Min flow temperature of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -995,7 +1100,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "kWh",
-    "value": 10950.528386628715
+    "value": 10950.51906705639
   },
   "BUI1.Hydrogen Boiler.CAPEX - CO2 Footprint (CondensingHydrogenBoiler)": {
     "building": "BUI1",

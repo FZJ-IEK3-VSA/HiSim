@@ -32,6 +32,21 @@ system only as another partner's requirement:
 - ``{controls: <class name>}`` — the controller ranking a ``controllable: {target_input}`` output of a
   member of that class (§4.4).
 
+A partner's site entry may depend on another partner standing in the same system: ``beside`` maps the name of
+another registered partner to the site entry this partner takes in a system that also holds that partner, of the same
+class. The real library's heating curve is the example: alone beside a house, which then has no water circuit, it is
+written with the preset ``direct_room_heating``; beside the ``HeatDistributionController`` it reads the emitter type
+and rating that controller states, with the preset ``building_derived``::
+
+    HeatingCurveController:
+      serves: {partner: HeatingCurveController}
+      component: {class: hisim.components.heating_curve.HeatingCurveController, preset: direct_room_heating}
+      beside:
+        HeatDistributionController:
+          {class: hisim.components.heating_curve.HeatingCurveController, preset: building_derived}
+
+A system holding two partners a ``beside`` names is refused, as there is no one entry to choose.
+
 A requirement is met by the assembly under test when one of its members has the required partner's class (by the
 short class name of the partner's component): the partner then does not join, as a need binds the partner of its
 class the assembly's own circuit end brings. For example, the real library's ``Grid`` meter requires the
@@ -42,13 +57,13 @@ read and is refused with the site's error.
 
 One thing is served by one partner, every name a ``requires`` lists is a partner, and no partner
 requires itself through others; a file that breaks this, or a site entry that does not read, is
-refused whole (:class:`TestPartnerRegistryError`). A port no partner serves is refused when its
+refused whole (:class:`TestPartnerRegistryError`), as is a ``beside`` naming no partner or another class. A port no partner serves is refused when its
 isolation system is built (:class:`TestPartnerMissingError`), naming the class, circuit, carrier or fact.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar, Collection, Dict, List, Mapping, Sequence, Tuple
 
@@ -80,7 +95,11 @@ class TestPartnerMissingError(Exception):
 
 @dataclass(frozen=True)
 class TestPartner:
-    """One registered test partner: its site name, what it serves, the partners it reads and its site entry."""
+    """One registered test partner: its site name, what it serves, the partners it reads and its site entry.
+
+    ``beside`` maps the name of another partner to the site entry this partner takes in a system that holds that
+    partner too (see the module docstring); empty for a partner whose entry is the same in every system.
+    """
 
     __test__: ClassVar[bool] = False
 
@@ -89,6 +108,7 @@ class TestPartner:
     requires: Tuple[str, ...]
     component: Mapping[str, Any]
     origin: str
+    beside: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
 
 
 class TestPartnerRegistry:
@@ -115,7 +135,8 @@ class TestPartnerRegistry:
 
         Raises:
             TestPartnerRegistryError: For a partner or a served thing registered twice, an unknown
-                requirement, a cycle of requirements, or a site entry that does not read.
+                requirement, a cycle of requirements, a site entry that does not read, or a ``beside`` naming an
+                unknown partner or an entry of another class.
         """
         self.files = tuple(files)
         self.partners: Dict[str, TestPartner] = {}
@@ -143,6 +164,18 @@ class TestPartnerRegistry:
                 )
         for partner in self.partners.values():
             self.document([partner.name], partner.origin)
+            for other, component in partner.beside.items():
+                if other not in self.partners:
+                    raise TestPartnerRegistryError(
+                        f"the test partner '{partner.name}' ({partner.origin}) has an entry beside {other}, which is no "
+                        f"registered partner (registered: {', '.join(sorted(self.partners))})."
+                    )
+                if component["class"] != partner.component["class"]:
+                    raise TestPartnerRegistryError(
+                        f"the test partner '{partner.name}' ({partner.origin}) has an entry beside {other} of the class "
+                        f"{component['class']}, not {partner.component['class']}: its class decides what it serves."
+                    )
+                self.check_reads({partner.name: dict(component)}, f"{partner.origin}.beside.{other}")
 
     @classmethod
     def from_directories(cls, directories: Sequence[Path]) -> "TestPartnerRegistry":
@@ -173,17 +206,34 @@ class TestPartnerRegistry:
             where = f"{path}: partners.{name}"
             if not isinstance(name, str) or not name.isidentifier():
                 raise TestPartnerRegistryError(f"{where}: a partner's name is an identifier.")
-            if not isinstance(entry, Mapping) or not set(entry) <= {"serves", "requires", "component"}:
-                raise TestPartnerRegistryError(f"{where}: an entry has 'component', 'serves' and 'requires', no more.")
+            if not isinstance(entry, Mapping) or not set(entry) <= {"serves", "requires", "component", "beside"}:
+                raise TestPartnerRegistryError(
+                    f"{where}: an entry has 'component', 'serves', 'requires' and 'beside', no more."
+                )
             if not isinstance(entry.get("component"), Mapping) or "class" not in entry["component"]:
                 raise TestPartnerRegistryError(f"{where}: 'component' is a site entry with a 'class'.")
+            beside = entry.get("beside", {})
+            if not isinstance(beside, Mapping) or not all(
+                isinstance(other, str) and isinstance(component, Mapping) and "class" in component
+                for other, component in beside.items()
+            ):
+                raise TestPartnerRegistryError(f"{where}: 'beside' maps partner names to site entries with a 'class'.")
             requires = entry.get("requires", [])
             if not isinstance(requires, list) or not all(isinstance(item, str) for item in requires):
                 raise TestPartnerRegistryError(f"{where}: 'requires' is a list of partner names.")
             serves = entry.get("serves", [])
             serves = serves if isinstance(serves, list) else [serves]
             keys = tuple(cls.key_of(item, where) for item in serves)
-            partners.append(TestPartner(name, keys, tuple(requires), dict(entry["component"]), where))
+            partners.append(
+                TestPartner(
+                    name,
+                    keys,
+                    tuple(requires),
+                    dict(entry["component"]),
+                    where,
+                    {other: dict(component) for other, component in beside.items()},
+                )
+            )
         return partners
 
     @classmethod
@@ -309,10 +359,61 @@ class TestPartnerRegistry:
             visit(name)
         return ordered
 
+    def component_in(self, name: str, present: Collection[str]) -> Mapping[str, Any]:
+        """The site entry a partner takes in a system holding the given partners.
+
+        Example: the real library's ``HeatingCurveController`` takes its ``beside: HeatDistributionController`` entry,
+        the preset ``building_derived``, in a system holding that controller, and its own entry, the preset
+        ``direct_room_heating``, in every other system.
+
+        Args:
+            name: The partner.
+            present: Every partner of the system.
+
+        Returns:
+            Its ``beside`` entry for the one partner of ``present`` it names, else its ``component``.
+
+        Raises:
+            TestPartnerRegistryError: When ``present`` holds two partners its ``beside`` names.
+        """
+        partner = self.partners[name]
+        chosen = [other for other in partner.beside if other in present]
+        if len(chosen) > 1:
+            raise TestPartnerRegistryError(
+                f"the test partner '{name}' ({partner.origin}) has an entry beside each of {' and '.join(chosen)}, "
+                "which stand in one system: there is no one entry to choose."
+            )
+        return partner.beside[chosen[0]] if chosen else partner.component
+
+    @staticmethod
+    def check_reads(components: Mapping[str, Mapping[str, Any]], origin: str) -> None:
+        """Check that site entries read as the components of a file.
+
+        Args:
+            components: The site entries by name.
+            origin: Where the entries come from, for the message.
+
+        Raises:
+            TestPartnerRegistryError: When they do not read.
+        """
+        document = {
+            "schema_version": EnergySystemFile.ASSEMBLIES_SCHEMA_VERSION,
+            "name": "test_partners",
+            "setup_kind": SetupKind.DEMO.value,
+            "components": dict(components),
+        }
+        text = yaml.safe_dump(document, sort_keys=False)
+        try:
+            EnergySystemReader.build(RawDocument.parse_text(text, origin), origin)
+        except EnergySystemError as error:
+            raise TestPartnerRegistryError(f"{origin}: the site entry does not read: {error}") from error
+
     def document(
         self, names: Sequence[str], origin: str, member_classes: Collection[str] = ()
     ) -> Dict[str, Dict[str, Any]]:
         """The site entries of the partners and their requirements, checked to read as a site.
+
+        Each partner takes the entry for the partners beside it (:meth:`component_in`).
 
         Args:
             names: The partners the assembly's ports need.
@@ -321,18 +422,10 @@ class TestPartnerRegistry:
                 met by the member and does not join (:meth:`closure`).
 
         Raises:
-            TestPartnerRegistryError: When the entries do not read as the components of a file.
+            TestPartnerRegistryError: When the entries do not read as the components of a file, or a partner has an
+                entry beside two partners of the system.
         """
-        components = {name: dict(self.partners[name].component) for name in self.closure(names, member_classes)}
-        document = {
-            "schema_version": EnergySystemFile.ASSEMBLIES_SCHEMA_VERSION,
-            "name": "test_partners",
-            "setup_kind": SetupKind.DEMO.value,
-            "components": components,
-        }
-        text = yaml.safe_dump(document, sort_keys=False)
-        try:
-            EnergySystemReader.build(RawDocument.parse_text(text, origin), origin)
-        except EnergySystemError as error:
-            raise TestPartnerRegistryError(f"{origin}: the site entry does not read: {error}") from error
+        present = self.closure(names, member_classes)
+        components = {name: dict(self.component_in(name, present)) for name in present}
+        self.check_reads(components, origin)
         return components

@@ -385,6 +385,33 @@ def test_the_isolation_system_partners_every_port_that_changes_what_the_assembly
 
 
 @pytest.mark.assemblies
+def test_the_heating_curve_reads_the_emitters_of_the_heat_distribution_controller_beside_it_and_else_the_house() -> None:
+    """Catches a partner curve whose emitter rating nobody provides, and a hydronic curve not reading its emitters.
+
+    Beside a boiler the heat distribution controller stands, which states the emitter type and rating: the curve
+    takes its ``beside`` entry, the preset ``building_derived``. Beside a battery the house has no water circuit and
+    no such controller: the curve takes its own entry, the preset ``direct_room_heating``, which sizes the rating
+    from the building. A registry in which two partners a ``beside`` names stand in one system is refused whole.
+    """
+    registry = TestPartnerRegistry.from_directories([Real.LIBRARY])
+    for path, preset in (
+        ("heating/gas_condensing_boiler", "building_derived"),
+        ("storage/battery", "direct_room_heating"),
+    ):
+        assembly, space = mock(path, Real.LIBRARY)
+        curve = isolation_document(assembly, space.defaults(), registry)["components"]["HeatingCurveController"]
+        assert (curve["preset"], "config" in curve) == (preset, False), path
+    doubled = [
+        dataclasses.replace(partner, beside={**partner.beside, "Weather": partner.beside["HeatDistributionController"]})
+        if name == "HeatingCurveController"
+        else partner
+        for name, partner in registry.partners.items()
+    ]
+    with pytest.raises(TestPartnerRegistryError, match="beside each of HeatDistributionController and Weather"):
+        TestPartnerRegistry(doubled, registry.files)
+
+
+@pytest.mark.assemblies
 @pytest.mark.parametrize(
     ("member_classes", "partner_classes", "expected"),
     [
@@ -929,10 +956,18 @@ def test_a_port_without_a_registered_test_partner_refuses_naming_the_class() -> 
         ("A: {serves: {class: MockWeather}, component: W}", "write one of {partner: …}"),
         ("A: {serves: {carrier: steam}, component: W}", "'steam' is no energy carrier"),
         ("A: {serves: {partner: MockWeather}, component: {class: x.Y, bogus: 1}}", "does not read"),
+        ("A: {serves: {partner: MockWeather}, beside: {Nobody: W}, component: W}", "beside Nobody, which is no"),
+        (
+            "A: {serves: {partner: MockWeather}, beside: {B: {class: x.Y}}, component: W}\n  B: {component: W}",
+            "has an entry beside B of the class x.Y, not",
+        ),
     ],
 )
 def test_a_registry_that_does_not_read_is_refused_whole(tmp_path: Path, text: str, message: str) -> None:
-    """A duplicate, an unknown requirement, a malformed serves, an unknown carrier, a site entry that does not read."""
+    """A duplicate, an unknown requirement, a malformed serves, an unknown carrier, a site entry that does not read.
+
+    Also a ``beside`` entry naming no partner, or of another class than the partner's own entry.
+    """
     weather = f"{{class: {Mocks.CLASSES}.MockWeather, preset: standard}}"
     (tmp_path / TestPartnerRegistry.FILENAME).write_text(f"partners:\n  {text.replace(': W}', f': {weather}}}')}\n")
     with pytest.raises(TestPartnerRegistryError, match=re.escape(message)):

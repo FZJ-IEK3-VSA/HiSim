@@ -328,6 +328,7 @@ class PilotWireFormat:
         ),
         "HeatDistributionControllerConfig": (
             "water_mass_flow_rate_in_kg_per_second",
+            "emitter_design_load_in_watt",
             "heat_distribution_system_type",
             "heat_distribution_cooling_enabled",
         ),

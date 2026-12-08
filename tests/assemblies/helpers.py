@@ -48,7 +48,8 @@ class Real:
     ``WEATHER``, ``OCCUPANCY``, ``BUILDING`` and ``HEATING_CURVE_BESIDE_BUILDING`` are written as the composed files
     and ``energy_systems/assemblies/test_partners.yaml`` write them, so a build constructs what a composed
     file constructs; a test holds them equal to the partners. A built building reads its heating season, so a site
-    that builds one holds ``HEATING_CURVE_BESIDE_BUILDING`` too. ``BUILDING_FOR_EXPANSION``,
+    that builds one holds ``HEATING_CURVE_BESIDE_BUILDING`` too: the curve of a house without a water circuit, as
+    every built site here is. ``BUILDING_FOR_EXPANSION``,
     ``HEAT_DISTRIBUTION_CONTROLLER`` and ``HEAT_DISTRIBUTION`` are reduced for expansion only: they read no other
     site entry, so a site of them expands but does not build. A build of
     a PV array states its power: at its default the array is sized from the building's roof, which needs
@@ -86,11 +87,13 @@ class Real:
         "buffer_heat: {partner: SimpleHotWaterStorage, optional: true}, "
         "cylinder_heat: {partner: SimpleDHWStorage, optional: true}}}"
     )
-    #: The heating curve beside a built building, its heating-season source, written as the partner
-    #: ``HeatingCurveController`` writes it: its emitter type is pinned, since no heat distribution controller states it.
+    #: The heating curve beside a built building without a water circuit, its heating-season source, written as the
+    #: partner ``HeatingCurveController`` writes it where no heat distribution controller stands: the preset
+    #: ``direct_room_heating`` pins the emitter type and sizes the emitters' rating from the building, since no heat
+    #: distribution controller states them.
     HEATING_CURVE_BESIDE_BUILDING: ClassVar[str] = (
-        "HeatingCurveController: {class: hisim.components.heating_curve.HeatingCurveController, preset: building_derived, "
-        "config: {heat_distribution_system_type: FLOORHEATING}, inputs: [Weather]}"
+        "HeatingCurveController: {class: hisim.components.heating_curve.HeatingCurveController, "
+        "preset: direct_room_heating, inputs: [Weather]}"
     )
     #: The building reduced for expansion only, the partner of every tank's ``surroundings`` need: it reads no other
     #: site entry, so it binds no port of its own.
@@ -104,7 +107,9 @@ class Real:
         "HeatDistributionController: "
         "{class: hisim.components.heat_distribution_system.HeatDistributionController, preset: building_derived}"
     )
-    #: The heating curve, the partner of every heating assembly's ``heating_curve`` need.
+    #: The heating curve beside :attr:`HEAT_DISTRIBUTION_CONTROLLER`, the partner of every heating assembly's
+    #: ``heating_curve`` need in :meth:`heating_site`: it reads the emitter type and rating that controller states, as
+    #: the partner ``HeatingCurveController`` does beside the heat distribution controller.
     HEATING_CURVE: ClassVar[str] = (
         "HeatingCurveController: "
         "{class: hisim.components.heating_curve.HeatingCurveController, preset: building_derived}"

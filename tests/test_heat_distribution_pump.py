@@ -43,6 +43,9 @@ class HdsRig:
     #: The floor area the rig's circuit heats, in m².
     FLOOR_AREA_IN_M2: ClassVar[float] = 121.2
 
+    #: The rating of the rig's floor heating, in W: the heat its design flow carries at the design spread of 7 K.
+    EMITTER_DESIGN_LOAD_IN_WATT: ClassVar[float] = 0.27 * 4180.0 * 7.0
+
     def __init__(
         self, position: PositionHotWaterStorageInSystemSetup, seconds_per_timestep: int = 900, *, cooling_enabled: bool = False
     ) -> None:
@@ -58,6 +61,7 @@ class HdsRig:
             water_mass_flow_rate_in_kg_per_second=self.DESIGN_MASS_FLOW_IN_KG_PER_SECOND,
             position_hot_water_storage_in_system=position,
             absolute_conditioned_floor_area_in_m2=self.FLOOR_AREA_IN_M2,
+            emitter_design_load_in_watt=self.EMITTER_DESIGN_LOAD_IN_WATT,
             heating_system=heat_distribution_system.HeatDistributionSystemType.FLOORHEATING,
             cooling_enabled=cooling_enabled,
         )
@@ -167,6 +171,7 @@ def test_a_circuit_that_pumps_its_own_design_flow_refuses_a_design_flow_of_zero(
         water_mass_flow_rate_in_kg_per_second=0.0,
         position_hot_water_storage_in_system=position,
         absolute_conditioned_floor_area_in_m2=HdsRig.FLOOR_AREA_IN_M2,
+        emitter_design_load_in_watt=HdsRig.EMITTER_DESIGN_LOAD_IN_WATT,
         heating_system=heat_distribution_system.HeatDistributionSystemType.FLOORHEATING,
         cooling_enabled=False,
     )
@@ -296,6 +301,7 @@ def test_the_distribution_loop_is_tagged_whole_in_every_position_and_pumps_where
         water_mass_flow_rate_in_kg_per_second=HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND,
         position_hot_water_storage_in_system=position,
         absolute_conditioned_floor_area_in_m2=HdsRig.FLOOR_AREA_IN_M2,
+        emitter_design_load_in_watt=HdsRig.EMITTER_DESIGN_LOAD_IN_WATT,
         heating_system=heat_distribution_system.HeatDistributionSystemType.FLOORHEATING,
         cooling_enabled=False,
         pumps_the_distribution_loop=pumps,

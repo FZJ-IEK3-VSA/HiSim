@@ -354,8 +354,8 @@ Peaks: a wall quarter under 836 W/m² gains 99 W, a 45° roof quarter under 1022
 - **Results:** every building moves, because every TABULA row has exposed walls. The sky term raises the heating
   demand in every hour of the heating season; the absorbed radiation lowers it in sunny hours and raises the indoor
   temperature and the cooling demand in summer. The default house gets about 190 W of sky loss and 1.5 MWh/a of
-  absorbed radiation (§4.7); the KPI deltas of the twins are measured when the change is built (§7). 60 s results are
-  not bit-identical; with α = 0 and Δθ_er = 0 they are.
+  absorbed radiation (§4.7); the KPI deltas of the twins and of every TABULA building are measured when the change is
+  built (§6, §7). 60 s results are not bit-identical; with α = 0 and Δθ_er = 0 they are.
 - **Public interfaces:** two outputs and two configuration fields on `BuildingConfig`, one field on
   `BuildingDescription` (D4), one more column of the TABULA row read (`F_sh_hor`, D7), a second column in the
   solar-gains cache entry, a new module `building/envelope.py`. Nothing is renamed. RenoVisor gets the heads-up for
@@ -394,12 +394,34 @@ Peaks: a wall quarter under 836 W/m² gains 99 W, a 45° roof quarter under 1022
 - The heated zone's energy balance closes with the two new ports in every step (`tests/test_building_energy_ports.py`,
   `tests/test_energy_balance_building.py`), the sky term as a loss and the absorbed radiation as a gain.
 - The golden gate, with the KPI deltas per twin in the pull request.
+- Every TABULA building before and after, on the cluster (owner, 2026-12-09): each building code the characterization
+  sweep builds (`tests/test_building_characterization.py`, about 2850 codes), less the 21 that D12 refuses, runs a full
+  year on the commit the second pull request starts from and on its head, through the HPC harness
+  (`scripts/hpc_harness`, runner `hisim`). The comparison lists per code the change of the building's KPIs (theoretical
+  heating and cooling demand of C.4, minimum and maximum indoor air temperature, degree hours below the heating and
+  above the cooling set point) and of the heat the heating system delivers, beside the sky loss and the absorbed
+  radiation of the year, which the run after reports for that building. Whether a change is plausible is the owner's
+  judgement; no limit is set here. A code whose run fails in either batch is listed with its error, not dropped.
+  Proposed set-up: the twin `household_gas_building_sizer` with the code as `building_code` and the row's own number
+  of apartments; the Aachen reference year for every code, so that only the building differs; 60 s.
+- The weather's sky temperature against the constant (owner, 2026-12-09), run after the second pull request as a
+  measurement, not as a feature; D11 stands. The default house under the Aachen reference year runs a full year with
+  Δθ_er = 11 K and with the hourly Δθ_er(t) = θ_e(t) − θ_sky(t) of the same file, θ_sky = (A/σ)^¼ from its column A
+  (D11), brought to the timestep as the weather producer brings the air temperature. Φ_sky is linear in Δθ_er, so the
+  second run takes Φ_sky · Δθ_er(t) / 11 K in place of the one number; h_r stays 4.5 W/(m²K) (D10), so the two runs
+  differ by D11 alone. The series enters through the measurement script, outside the package; the weather producer and
+  the configuration read no longwave column. Compared: the KPIs of the comparison above, the largest theoretical
+  heating demand of a timestep and the sky loss of the year. Proposed: the twin and step length of the comparison
+  above, and a third run with the constant at the mean of the series (12.7 K), which separates the level of Δθ_er
+  from its course in time.
 
 ## 7. Measured results
 
 None yet. To be reported here when built: the KPI deltas of the household twins (heating demand, cooling demand,
-hours above the cooling set point) at 60 s and 15 min, and the ASHRAE 140 base cases and the in-depth cases with
-α 0.1 and 0.9 of the verification suite before and after, against their reference ranges.
+hours above the cooling set point) at 60 s and 15 min; the ASHRAE 140 base cases and the in-depth cases with
+α 0.1 and 0.9 of the verification suite before and after, against their reference ranges; the comparison of every
+TABULA building before and after as the distribution of each change over the catalogue, with the table per code
+attached to the pull request; and the runs with the weather's sky temperature against the constant (§6).
 
 ## 8. Open questions
 
@@ -419,13 +441,16 @@ Three pull requests, one bead each. The first adds no configuration field and ch
 with the constants of D2, the KPI goldens and the twins stay, and the characterization golden gains the attributes. Its
 one behaviour change is D12's refusal: the 21 rows the golden pins with numbers today get a refusal entry in their
 place, listed in the pull request; everything else in it is verifiable as unchanged, as D9 of the description spec does
-it. The second adds the two configuration fields and carries the one result change and the whole golden gate; the third
-waits for `BuildingDescription` on `main` and holds neither of the first two. A surface carries its own α_k from the
-first pull request on, so the third adds a field and no rule. The epic and its beads are created once the draft is
-agreed; until then the table names them.
+it. The second adds the two configuration fields and carries the one result change, the whole golden gate and the
+comparison of every TABULA building before and after (§6); the third waits for `BuildingDescription` on `main` and
+holds neither of the first two. A surface carries its own α_k from the first pull request on, so the third adds a
+field and no rule. A fourth bead holds the measurement with the weather's sky temperature (§6), which follows the
+second pull request and adds no code to the package. The epic and its beads are created once the draft is agreed;
+until then the table names them.
 
 | Bead | Content | PR |
 |---|---|---|
 | to be created (P2) | the first pull request: `envelope.py` with its tests; the TABULA derivation with the surface list and the sky term as attributes, with tests on named rows and the refusals (§6); the report lines; the golden's regeneration (new attributes, the 21 refusals) | – |
-| to be created (P2) | the second pull request: the two configuration fields; the producer column and the shared planes; the composition in `i_simulate`; the outputs and ports; the energy-balance and switch-off tests; the goldens and twins; the RenoVisor heads-up | – |
+| to be created (P2) | the second pull request: the two configuration fields; the producer column and the shared planes; the composition in `i_simulate`; the outputs and ports; the energy-balance and switch-off tests; the goldens and twins; the RenoVisor heads-up; the comparison of every TABULA building before and after on the cluster (§6) | – |
 | to be created (P2) | the third pull request: `sky_facing_surfaces` on `BuildingDescription`; after the description spec's first pull request | – |
+| to be created (P2) | the measurement with the weather's sky temperature against the constant (§6): the measurement script with its tests, the runs and their numbers in §7; after the second pull request | – |

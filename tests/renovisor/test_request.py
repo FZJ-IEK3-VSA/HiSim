@@ -240,7 +240,7 @@ class TestTheContractVersion:
 
     def test_the_implemented_triple_has_no_problem(self) -> None:
         """The mockup states the triple PINNED.yaml records, which is the one this release reads."""
-        assert ContractVersion.problems(mockup()["contract"]) == ()
+        assert not ContractVersion.problems(mockup()["contract"])
         assert mockup()["contract"] == ContractFiles.contract_versions()
 
     def test_one_differing_field_is_one_problem_accepting_the_implemented_hash(self) -> None:
@@ -572,8 +572,8 @@ class TestTheInventoryRules:
 
     def test_an_inventory_that_states_nothing_contradicts_nothing(self) -> None:
         """What the inventory leaves unstated is never read as a contradiction."""
-        assert InventoryRules.of({}) == ()
-        assert InventoryRules.of(mockup()["home_inventory"]) == ()
+        assert not InventoryRules.of({})
+        assert not InventoryRules.of(mockup()["home_inventory"])
 
     def test_every_rule_runs_and_every_contradiction_is_reported(self) -> None:
         """Two broken rules are two problems: the rules do not stop at the first."""

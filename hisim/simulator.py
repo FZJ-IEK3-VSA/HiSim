@@ -408,8 +408,8 @@ class Simulator:
 
         Raises:
             ValueError: If the step has not converged after more than
-                ``maximum_passes_per_timestep`` passes (:meth:`maximum_passes_for_step_length`). The message names
-                the step, the step length, the limit and every output that still changed on the last pass.
+                ``maximum_passes_per_timestep`` passes (:meth:`maximum_passes_for_step_length`); the error is the one
+                :meth:`pass_limit_error` builds.
         """
 
         # Save states of all components
@@ -465,8 +465,9 @@ class Simulator:
     ) -> ValueError:
         """The error of a time step that has not converged within the pass limit.
 
-        The message names the step, the step length, the limit and every output that still changed on the last pass;
-        an engine that replaces the loop raises the same one (``roadmap/rust_ideas/renovisor_rust_engine_spec.md``, §4.7).
+        The message names the step, the step length, the limit and every output that still changed on the last pass.
+        An engine that replaces :meth:`run_timestep_loop` raises the error this method builds, so a run that stops at
+        the pass limit says the same whichever loop ran it.
         """
         list_of_changed_values = stsv.get_differences_for_error_msg(previous_values, self.all_outputs)
         return ValueError(
@@ -788,8 +789,9 @@ class Simulator:
 
         All values start at zero for the first step only; every later step starts from the values the step before it
         converged to (the warm start). A progress message is logged at most every 5 s of wall time
-        (:meth:`show_progress`). An engine may replace this method on the instance and must then give the same rows
-        and pass counts, as the planned Rust loop does (``roadmap/rust_ideas/renovisor_rust_engine_spec.md``, §4.7).
+        (:meth:`show_progress`). An engine may replace this method on the instance. It must then give the same rows
+        and pass counts and raise :meth:`pass_limit_error` for a step over its limit, so that nothing after the loop
+        can tell which loop ran.
 
         Returns:
             One row of values per time step, in the order of ``all_outputs``, and the number of passes of each step.

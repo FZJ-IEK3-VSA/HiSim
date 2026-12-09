@@ -51,13 +51,13 @@ def codes_of(document: Any) -> List[Tuple[str, str]]:
 
 #: The package entries the set-point checks combine.
 HEAT_PUMP: Dict[str, Any] = {"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}}
-FLOOR_HEATING: Dict[str, Any] = {"id": "heating_installation", "options": {"type_of_system": "surface_heating"}}
-RADIATORS: Dict[str, Any] = {"id": "heating_installation", "options": {"type_of_system": "conventional_radiator"}}
+FLOOR_HEATING: Dict[str, Any] = {"id": "heat_distribution_system", "options": {"type_of_system": "surface_heating"}}
+RADIATORS: Dict[str, Any] = {"id": "heat_distribution_system", "options": {"type_of_system": "conventional_radiator"}}
 
 
 def room_temperature(set_point: float) -> Dict[str, Any]:
-    """Return a ``change_room_temperature`` entry to *set_point*, in °C."""
-    return {"id": "change_room_temperature", "options": {"new_room_temperature_in_celsius": set_point}}
+    """Return a ``temperature_setpoints`` entry to *set_point*, in °C."""
+    return {"id": "temperature_setpoints", "options": {"heating_setpoint_in_celsius": set_point}}
 
 
 def house_heated_to(set_point: float, emitters: str, generator: str, measures: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -848,7 +848,7 @@ class TestTheSemanticChecks:
             (28, "surface_heating", "conventional_gas_heating", [room_temperature(21)], SemanticChecks.SET_POINT_PATH),
             (28, "surface_heating", "electric_heating", [HEAT_PUMP], SemanticChecks.SET_POINT_PATH),
             (21, "conventional_radiator", "conventional_gas_heating", [HEAT_PUMP, FLOOR_HEATING, room_temperature(28)],
-             "measures[2].options.new_room_temperature_in_celsius"),
+             "measures[2].options.heating_setpoint_in_celsius"),
         ],
         ids=[
             "own floor heating, gas",
@@ -914,7 +914,7 @@ class TestTheSemanticChecks:
 
         assert SemanticChecks._measure_option(  # pylint: disable=protected-access
             measures, SemanticChecks.ROOM_TEMPERATURE_MEASURE
-        ) == ("measures[1].options.new_room_temperature_in_celsius", 24)
+        ) == ("measures[1].options.heating_setpoint_in_celsius", 24)
         assert SemanticChecks._measure_option(  # pylint: disable=protected-access
             measures, SemanticChecks.EMITTER_MEASURE
         ) is None

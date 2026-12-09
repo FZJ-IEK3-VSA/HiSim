@@ -1594,13 +1594,13 @@ class SemanticChecks:
 
     #: The measure whose option installs new emitters, and the option's name; pinned to
     #: :class:`CatalogueTable` by the same test.
-    EMITTER_MEASURE: ClassVar[Tuple[str, str]] = ("heating_installation", "type_of_system")
+    EMITTER_MEASURE: ClassVar[Tuple[str, str]] = ("heat_distribution_system", "type_of_system")
 
     #: The measure whose option replaces the heat generator, and the option's name; pinned to
     #: :class:`CatalogueTable` by the same test.
     GENERATOR_MEASURE: ClassVar[Tuple[str, str]] = ("heating_system", "type_of_system")
 
-    #: The request path of the house's room set point, which a ``change_room_temperature`` measure
+    #: The request path of the house's room set point, which a ``temperature_setpoints`` measure
     #: (:attr:`ROOM_TEMPERATURE_MEASURE`) replaces.
     SET_POINT_PATH: ClassVar[str] = "house.building.set_heating_temperature_in_celsius"
 
@@ -1656,7 +1656,7 @@ class SemanticChecks:
 
         Two houses are translated, and each is checked: the house as the request states it, which the translation
         runs as the base case of a package and as itself without one, and the house after the package, whose set
-        point a ``change_room_temperature`` measure, whose emitters a ``heating_installation`` measure and whose
+        point a ``temperature_setpoints`` measure, whose emitters a ``heat_distribution_system`` measure and whose
         generator a ``heating_system`` measure replaces, as :func:`~hisim.renovisor.apply.apply` writes them. A house
         whose generator has no water circuit (:attr:`GENERATORS_WITHOUT_WATER_CIRCUIT`) has no emitters and is not
         checked. The emitters are the ones the translator writes, after its substitution
@@ -1724,8 +1724,8 @@ class SemanticChecks:
     def _measure_option(measures: Sequence[Any], pair: Tuple[str, str]) -> Optional[Tuple[str, Any]]:
         """Return the path and the value of one measure's option in the package, or ``None`` without it.
 
-        For example, ``("change_room_temperature", "new_room_temperature_in_celsius")`` of a package whose third
-        entry sets 24 °C gives ``("measures[2].options.new_room_temperature_in_celsius", 24)``. A duplicated
+        For example, ``("temperature_setpoints", "heating_setpoint_in_celsius")`` of a package whose third
+        entry sets 24 °C gives ``("measures[2].options.heating_setpoint_in_celsius", 24)``. A duplicated
         measure is refused by :meth:`_measures`; the first one is read.
 
         Args:

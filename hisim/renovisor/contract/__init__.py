@@ -1,15 +1,29 @@
 """The vendored copies of the RenoVisor contract that this HiSim speaks.
 
-The contract lives in two repositories. ``measures.yaml`` (the catalogue of renovation measures)
-and ``materials.yaml`` (the material database the catalogue's ``material`` options are generated
-from) come from ``climatemedia/renovisor-api-contract``, which is co-owned by the RenoVisor teams
-and holds only contract files at its root. ``calculation-request.schema.json`` (the request
-the translator validates against), ``calculation-request.mockup-1.yaml`` (the worked example every
-probe set anchors on) and ``measure-capabilities.openapi.yaml`` (the shape of the capability
-document the translator generates) come from ``specs/`` of the ``renovisorissues`` project on
-jugit, where the shared specifications live since 2026-09-23 beside the packages' issues. This
-package holds a copy of each, together with ``PINNED.yaml``, which records the repository, the
-commit and the content hash every copy had when it was taken.
+The contract lives in two repositories. From ``climatemedia/renovisor-api-contract``, which is
+co-owned by the RenoVisor teams and holds only contract files at its root, come ``measures.yaml``
+(the catalogue of renovation measures), ``materials.yaml`` (the material database the catalogue's
+``material`` options are generated from), ``homeinventory.yaml`` (what a home inventory may state)
+and ``.github/scripts/resolve_inventory_measures.py``, the resolver that expands the inventory's one
+reference to the catalogue into a self-contained document. The resolver is vendored byte for byte
+under the name ``resolve_inventory_measures.py.vendored``: it is the contract's code, not HiSim's,
+so no linter of this repository should read it, and it runs as a script
+(``python resolve_inventory_measures.py.vendored ...``) whatever its name.
+``calculation-request.schema.json`` (the request the translator validates against),
+``calculation-request.mockup-1.yaml`` (the worked example every probe set anchors on) and
+``measure-capabilities.openapi.yaml`` (the shape of the capability document the translator
+generates) come from ``specs/`` of the ``renovisorissues`` project on jugit, where the shared
+specifications live since 2026-09-23 beside the packages' issues. This package holds a copy of each,
+together with ``PINNED.yaml``, which records the repository, the commit and the content hash every
+copy had when it was taken.
+
+One file is generated rather than copied: ``homeinventory.resolved.yaml``, which the vendored
+resolver writes from the vendored ``homeinventory.yaml`` and ``measures.yaml`` when the copies are
+refreshed, and which ``tests/renovisor/test_contract.py`` checks with the resolver's ``--check``, so
+it cannot go stale. ``homeinventory.yaml`` and the resolved document are vendored for the calculation
+request's coming schema version 2, whose ``home_inventory`` is the contract's inventory and is
+validated against the resolved document (calculation-request.md §6 step 2); the request of schema
+version 1 this translator reads does not use them yet.
 
 The translator still reads no material data at run time: rule 5 of the contract has the request
 carry a material's physical properties and its ``asp_id`` as provenance only, so
@@ -27,11 +41,12 @@ to change these files, and by ``tests/renovisor/test_contract.py``, which fails 
 longer matches the hash ``PINNED.yaml`` records -- so a hand edit of a vendored copy, or a refresh
 that forgot to update the pin, is a failing build rather than silent drift.
 
-The contract repository's ``openapi.yaml`` and ``homeinventory.yaml`` are not vendored either
-(owner decision 2026-09-25, hisim-4p3n). They are the v0.3 draft written before the energy-system
-redesign, superseded by ``calculation-request.schema.json``, and were kept here for the record
-only; the one thing HiSim read from them, the example values of the three mocked KPIs, are
-HiSim's own constants now (:class:`hisim.renovisor.kpis.MockedKpis`).
+The contract repository's ``openapi.yaml`` is not vendored (owner decision 2026-09-25,
+hisim-4p3n): it is the v0.3 draft written before the energy-system redesign, superseded by
+``calculation-request.schema.json``, and was kept here for the record only; the one thing HiSim read
+from it, the example values of the three mocked KPIs, are HiSim's own constants now
+(:class:`hisim.renovisor.kpis.MockedKpis`). ``homeinventory.yaml``, dropped with it, came back on
+2026-12-04 as the schema of the coming request's ``home_inventory``.
 
 Reading the copies::
 
@@ -46,7 +61,7 @@ Reading the copies::
 Refreshing them from local clones of the two repositories. ``--specs`` is required and has no
 default: it names the ``renovisorissues`` clone to refresh the three spec copies from (on the
 machine the agents share, ``/home/renovisorissues/repo``), or is ``''`` to keep them and their
-pins while only the contract repository is refreshed::
+pins while only the contract repository is refreshed; ``--keep FILE`` holds one file at its pin::
 
     python -m hisim.renovisor.contract.refresh ~/renovisor-api-contract --specs /home/renovisorissues/repo
     python -m hisim.renovisor.contract.refresh ~/renovisor-api-contract --specs ''
@@ -71,9 +86,12 @@ class ContractFiles:
     #: The directory holding the vendored copies: the directory of this module.
     DIRECTORY: ClassVar[Path] = Path(__file__).resolve().parent
 
-    #: File names of the five vendored contract files and the pin record.
+    #: File names of the vendored contract files, the generated inventory document and the pin record.
     MEASURES_FILENAME: ClassVar[str] = "measures.yaml"
     MATERIALS_FILENAME: ClassVar[str] = "materials.yaml"
+    HOME_INVENTORY_FILENAME: ClassVar[str] = "homeinventory.yaml"
+    RESOLVER_FILENAME: ClassVar[str] = "resolve_inventory_measures.py.vendored"
+    RESOLVED_INVENTORY_FILENAME: ClassVar[str] = "homeinventory.resolved.yaml"
     REQUEST_SCHEMA_FILENAME: ClassVar[str] = "calculation-request.schema.json"
     REQUEST_MOCKUP_FILENAME: ClassVar[str] = "calculation-request.mockup-1.yaml"
     CAPABILITIES_SCHEMA_FILENAME: ClassVar[str] = "measure-capabilities.openapi.yaml"

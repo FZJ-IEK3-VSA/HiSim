@@ -6,18 +6,19 @@ pin, so a hand edit or a half-done refresh fails the build. They also parse each
 that is not valid YAML or JSON -- or a request schema that lost the definitions the validator
 resolves -- is caught before any translation code reads it.
 
-Two of the five pinned files come from the contract repository -- the measure catalogue and the
-material database, vendored again since 2026-09-26 for the capability probes (hisim-8mjc) -- and
-three from the specs repository (``renovisorissues``, where the shared specifications live since
-2026-09-23), each at a named commit. The contract repository's superseded v0.3 draft,
-``openapi.yaml``, and the ``homeinventory.yaml`` it references are not vendored since 2026-09-25
-(hisim-4p3n). Every file in the directory is a pinned copy:
-HiSim's former proposal for the capability document's ``results`` section is part of the shared
-``measure-capabilities.openapi.yaml`` since 2026-09-23.
+Four of the pinned files come from the contract repository -- the measure catalogue, the material
+database, the home inventory schema and the resolver script that expands it -- and three from the
+specs repository (``renovisorissues``, where the shared specifications live since 2026-09-23), each
+at a named commit. One more is generated: the resolved inventory document, which the vendored
+resolver writes from the vendored pair and whose currency the resolver's own ``--check`` proves.
+The contract repository's ``openapi.yaml`` is not vendored (hisim-4p3n). Every file in the directory
+is pinned: HiSim's former proposal for the capability document's ``results`` section is part of the
+shared ``measure-capabilities.openapi.yaml`` since 2026-09-23.
 """
 
 import hashlib
 import subprocess
+import sys
 
 from pathlib import Path
 from typing import ClassVar, Tuple
@@ -50,9 +51,11 @@ class TestVendoredContract:
             )
 
     def test_every_file_records_its_repository_and_a_full_commit(self) -> None:
-        """Both repositories are read at a git revision, so every pin names an immutable one."""
+        """Both repositories are read at a git revision, so every copied file's pin names an immutable one."""
         repositories = {ContractSources.CONTRACT_REPOSITORY, ContractSources.SPECS_REPOSITORY}
         for filename, entry in ContractFiles.pinned()["files"].items():
+            if filename in ContractSources.GENERATED:
+                continue
             assert entry["repository"] in repositories, f"{filename}: unknown repository {entry.get('repository')}"
             assert len(entry["commit"]) == 40, f"{filename}: no full commit hash"
             assert entry["commit_date"], f"{filename}: no commit date"
@@ -64,7 +67,10 @@ class TestVendoredContract:
         Every pin entry has a source in ``CONTRACT_BY_FILENAME`` or ``SPECS_BY_FILENAME`` with the
         same repository, ref and path, and every source has a pin entry.
         """
-        pinned = ContractFiles.pinned()["files"]
+        pinned = {
+            filename: entry for filename, entry in ContractFiles.pinned()["files"].items()
+            if filename not in ContractSources.GENERATED
+        }
         sources = {
             filename: (repository, ref, path)
             for table, repository in (
@@ -87,7 +93,7 @@ class TestVendoredContract:
         pinned = set(ContractFiles.pinned()["files"])
         present = {
             path.name
-            for pattern in ("*.yaml", "*.json")
+            for pattern in ("*.yaml", "*.json", "*.vendored")
             for path in ContractFiles.DIRECTORY.glob(pattern)
         } - {ContractFiles.PINNED_FILENAME}
         assert present == pinned, f"unpinned or missing contract files: {present ^ pinned}"
@@ -104,6 +110,30 @@ class TestVendoredContract:
         """Route E opens the file with ``value_types``; a type HiSim does not handle fails here, by name."""
         declared = set(ContractFiles.measures()["value_types"])
         assert declared <= {member.value for member in ValueType} - {ValueType.MATERIAL.value}
+
+    def test_the_generated_inventory_document_is_pinned_with_its_generator_and_inputs(self) -> None:
+        """The resolved document names the vendored resolver and the two vendored files it was written from."""
+        entry = ContractFiles.pinned()["files"][ContractFiles.RESOLVED_INVENTORY_FILENAME]
+        assert entry[ContractRefresher.GENERATOR_KEY] == ContractFiles.RESOLVER_FILENAME
+        assert entry[ContractRefresher.INPUTS_KEY] == [ContractFiles.HOME_INVENTORY_FILENAME, ContractFiles.MEASURES_FILENAME]
+
+    def test_the_resolved_inventory_document_is_what_the_vendored_pair_resolves_to(self) -> None:
+        """The contract's own resolver, run with ``--check``, finds the shipped document current (T-CONTRACT)."""
+        directory = ContractFiles.DIRECTORY
+        completed = subprocess.run(
+            [
+                sys.executable,
+                str(directory / ContractFiles.RESOLVER_FILENAME),
+                "--inventory", str(directory / ContractFiles.HOME_INVENTORY_FILENAME),
+                "--measures", str(directory / ContractFiles.MEASURES_FILENAME),
+                "--check", str(directory / ContractFiles.RESOLVED_INVENTORY_FILENAME),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=ContractRefresher.RESOLVER_TIMEOUT_SECONDS,
+        )
+        assert completed.returncode == 0, completed.stderr
 
     def test_the_mockup_still_names_the_ids_it_is_renamed_from(self) -> None:
         """Once the specs repository's mockup follows route E, ``MOCKUP_MEASURE_RENAMES`` goes.
@@ -174,18 +204,20 @@ class TestTheMaterialDatabase:
 
 @pytest.mark.base
 class TestTheSupersededDraftIsNotVendored:
-    """Neither ``openapi.yaml`` nor ``homeinventory.yaml`` is vendored, and the pin records neither.
+    """``openapi.yaml`` is not vendored, and the pin records it nowhere.
 
-    Both are the contract repository's v0.3 draft, which ``calculation-request.schema.json``
-    supersedes. They were kept here with ``authoritative: false`` for the record only, and the one
-    thing HiSim read from them -- the example values of the three mocked KPIs -- became HiSim's own
+    It is the contract repository's v0.3 draft, which ``calculation-request.schema.json``
+    supersedes. It was kept here with ``authoritative: false`` for the record only, and the one
+    thing HiSim read from it -- the example values of the three mocked KPIs -- became HiSim's own
     constants (``hisim.renovisor.kpis.MockedKpis``), so the owner's decision of 2026-09-25
-    (hisim-4p3n) dropped the copies. This test is what would notice a refresh bringing them back.
+    (hisim-4p3n) dropped the copy; this test is what would notice a refresh bringing it back.
+    ``homeinventory.yaml``, dropped with it, came back on 2026-12-04 as the schema of the coming
+    request's ``home_inventory``.
     """
 
     #: The file names this package deliberately does not hold, spelled out because there is no
-    #: ``ContractFiles`` attribute for them any more.
-    SUPERSEDED_FILENAMES: ClassVar[Tuple[str, ...]] = ("openapi.yaml", "homeinventory.yaml")
+    #: ``ContractFiles`` attribute for them.
+    SUPERSEDED_FILENAMES: ClassVar[Tuple[str, ...]] = ("openapi.yaml",)
 
     def test_the_vendored_directory_holds_neither_file(self) -> None:
         """No copy of the draft beside the other vendored files."""
@@ -193,7 +225,7 @@ class TestTheSupersededDraftIsNotVendored:
             assert not (ContractFiles.DIRECTORY / filename).exists(), f"{filename} is vendored again"
 
     def test_neither_the_pin_nor_the_sources_name_them(self) -> None:
-        """``PINNED.yaml`` has no entry and :class:`ContractSources` no source for either file."""
+        """``PINNED.yaml`` has no entry and :class:`ContractSources` no source for it."""
         pinned = ContractFiles.pinned()["files"]
         for filename in self.SUPERSEDED_FILENAMES:
             assert filename not in pinned
@@ -239,7 +271,11 @@ class TestTheSpecsCheckout:
         # ``git rev-parse --git-dir`` rather than a look for a ``.git`` directory: in a worktree it is a file.
         if not checkout.is_dir() or self._git(checkout, "rev-parse", "--git-dir").returncode != 0:
             pytest.skip(f"{checkout} is not a git clone on this machine; CI and the image vendor the files instead")
+        pinned = ContractFiles.pinned()["files"]
         for filename, (ref, path) in ContractSources.SPECS_BY_FILENAME.items():
+            # A copy held at its pin (refresh --keep) is compared with the commit it is held at.
+            if pinned[filename].get(ContractRefresher.HELD_KEY):
+                ref = pinned[filename]["commit"]
             shown = self._git(checkout, "show", f"{ref}:{path}")
             assert shown.returncode == 0, f"{filename} is vendored from {ref}:{path}, which the clone does not have"
             assert ContractFiles.path(filename).read_bytes() == shown.stdout, (

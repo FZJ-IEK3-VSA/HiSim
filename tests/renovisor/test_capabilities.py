@@ -1523,8 +1523,8 @@ class TestTheVersionSixDocument:
         decision 2026-12-09, bead hisim-capability-relational-rules-9ba5).
         """
         relational = {ProblemCode.HEATING_SCOP_W55_ABOVE_W35.value, ProblemCode.HEATING_SET_POINT_NOT_BELOW_EMITTER_RETURN.value}
-        codes = set()
-        bounded = []
+        codes: Set[Any] = set()
+        bounded: List[Dict[str, Any]] = []
         for entry in [*document.body["fields"], *document.body["measures"]]:
             nested = [entry, *entry.get("values", [])]
             for option in entry.get("options", []):
@@ -1541,8 +1541,8 @@ class TestTheVersionSixDocument:
     def test_every_value_a_schema_enum_declares_is_listed_null_included(self, document: CapabilityDocument) -> None:
         """0.6.0: a declared value missing from ``values`` makes the document invalid, so ``climate_type`` lists null as well."""
         fields = {entry["path"]: entry for entry in document.body["fields"]}
-        missing = []
-        nullable = []
+        missing: List[Any] = []
+        nullable: List[str] = []
         for generic, leaf in SchemaLeaves.settable():
             if "enum" not in leaf or "x-occurrence" in leaf or "x-option" in leaf:
                 continue
@@ -1627,6 +1627,7 @@ class TestAFieldNoAcceptedProbeReached:
         """Its options have entries of their own, so the key says it takes an occurrence object only."""
         entry = Refusals.field("home_inventory.already_performed_measures.heating_system", self.GENERATOR_REFUSALS)
 
+        assert entry is not None
         assert (entry["status"], entry["note"]) == ("used", Refusals.OCCURRENCE_ONLY_NOTE)
         assert [(value["value"], value["status"], value["problem_code"]) for value in entry["values"]] == [
             ("none", "unsupported", "inventory.state.unsupported"), (None, "unsupported", "required.missing"),
@@ -1934,7 +1935,7 @@ class TestEveryConditionHolds:
         else:
             status, note = result.fields[owner]
         word = level.word(status)
-        return word == condition["status"] and (note or f"{word} when the request also states {Conditions.describe(condition['when'])}") == condition["note"]
+        return bool(word == condition["status"] and (note or f"{word} when the request also states {Conditions.describe(condition['when'])}") == condition["note"])
 
     def test_every_condition_holds_for_its_terms_and_needs_each_of_them(self, document: CapabilityDocument) -> None:
         """All 34 + 11 conditions hold on the probe they qualify plus their terms, and none holds with a term left out."""

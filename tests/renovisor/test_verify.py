@@ -348,6 +348,14 @@ class TestTheThreeStages:
 class TestRefusals:
     """A probe the request schema refuses is broken; one a semantic check refuses is refused on purpose."""
 
+    def test_a_subset_of_one_refused_pair_is_verified(self, runner: VerificationRunner) -> None:
+        """A SCOP beside a gas boiler is refused, and its field has no entry in the subset; the run gives a verdict all the same."""
+        [pair] = [probe for probe in ProbeSet.build() if probe.name.endswith("scop_en14825_w35=1.009,type_of_system=conventional_gas_heating")]
+        report = runner.run([pair])
+
+        assert [verdict.probe.name for verdict in report.verdicts] == [pair.name]
+        assert report.verdicts[0].tested.refusal is not None
+
     def test_a_probe_the_schema_refuses_is_a_failure_naming_the_schema_error(self) -> None:
         """A construction year that is not a number: ✖ and probe_refused_by_schema, with the code and the path."""
         broken = Probe(

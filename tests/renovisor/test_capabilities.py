@@ -140,6 +140,15 @@ class TestTheProbeSet:
         assert anchor["package"]["measures"] == []
         assert anchor["home_inventory"]["already_performed_measures"]["heating_system"]["type_of_system"] == "conventional_gas_heating"
 
+    def test_a_null_a_schema_enum_declares_is_probed_as_an_explicit_null(self) -> None:
+        """``null`` in an enum is a declared value, so it is probed (as :attr:`Probe.NULL`) after the strings beside it."""
+        leaf = {"type": ["string", "null"], "enum": ["heating_dominated", "cooling_dominated", "mixed", None]}
+
+        assert ProbeSet.schema_points("home_inventory.location.climate_type", leaf) == (
+            ("heating_dominated", "cooling_dominated", "mixed", Probe.NULL), FieldShape.ENUMERATED,
+        )
+        assert ProbeSet.varied_fields()["home_inventory.location.climate_type"][-1] == Probe.NULL
+
     def test_the_probe_material_is_the_mockups_external_insulation_row(self) -> None:
         """No material is typed twice: the mockup's row is what every measure probe carries where its measure takes it."""
         mockup = ContractFiles.request_mockup()
@@ -289,7 +298,9 @@ class TestTheProbeSet:
     def test_a_new_schema_leaf_is_probed_or_named(self) -> None:
         """A boolean a schema adds is probed at both values, an occurrence key at its two statements; a string nobody chose values for stops the build."""
         assert ProbeSet.points("applicant.owns_a_dog", {"type": "boolean"}) == ((True, False), FieldShape.ENUMERATED)
-        assert ProbeSet.points("home_inventory.x.kind", {"type": ["string", "null"], "enum": ["a", "b", None]}) == (("a", "b"), FieldShape.ENUMERATED)
+        assert ProbeSet.points("home_inventory.x.kind", {"type": ["string", "null"], "enum": ["a", "b", None]}) == (
+            ("a", "b", Probe.NULL), FieldShape.ENUMERATED
+        )
         assert ProbeSet.points("home_inventory.already_performed_measures.battery_system", {"x-occurrence": "battery_system"}) == (
             ("none", Probe.NULL), FieldShape.ENUMERATED
         )
@@ -1526,6 +1537,25 @@ class TestTheVersionSixDocument:
         assert not codes & relational
         assert not bounded
 
+    @pytest.mark.renovisor_probes
+    def test_every_value_a_schema_enum_declares_is_listed_null_included(self, document: CapabilityDocument) -> None:
+        """0.6.0: a declared value missing from ``values`` makes the document invalid, so ``climate_type`` lists null as well."""
+        fields = {entry["path"]: entry for entry in document.body["fields"]}
+        missing = []
+        nullable = []
+        for generic, leaf in SchemaLeaves.settable():
+            if "enum" not in leaf or "x-occurrence" in leaf or "x-option" in leaf:
+                continue
+            path = ProbeSet.concrete(generic)
+            listed = {value_key(item["value"]) for item in fields[path].get("values", [])}
+            missing.extend((path, value) for value in leaf["enum"] if value_key(value) not in listed)
+            if None in leaf["enum"]:
+                nullable.append(path.rsplit(".", 1)[1])
+
+        assert not missing
+        assert {"climate_type", "attic", "basement", "shape", "wall_type", "travel_route_set"} <= set(nullable)
+        assert len(nullable) == 9
+
     @pytest.mark.base
     def test_a_fields_values_keep_the_order_its_probes_vary_them_in(self) -> None:
         """A refused value is listed where the schema declares it, not after the accepted ones; an unplanned value goes last."""
@@ -1745,15 +1775,41 @@ class TestARefusedPair:
             "status": "unsupported", "problem_code": "heating.type_of_system.unsupported", "note": "no micro CHP",
         }]
 
-    def test_a_refusal_announced_nowhere_stops_the_build(self) -> None:
-        """A problem at a leaf the pair did not change would leave the refused combination unannounced."""
+    def test_a_refusal_announced_nowhere_stops_the_build_and_not_the_aggregation(self) -> None:
+        """A problem at a leaf the pair did not change would leave the refused combination unannounced: the build check says so."""
         result = ProbeResult(
             probe=self.PAIR, refused=("required.missing",),
             refusals=(("home_inventory.building_config.general.tabula_building_type", "required.missing", "missing"),),
         )
+        measure = self._measure()
 
+        Conditions.attach([measure], [], [result])
+        assert not Conditions.landings(result, {"heating_system": measure}, {})
         with pytest.raises(ValueError, match="pair:planned_generator_in_a_year is refused"):
-            Conditions.attach([self._measure()], [], [result])
+            Conditions.assert_landed([result], {"measures": [measure], "fields": []})
+
+    def test_a_landing_problem_names_its_leaf_and_entry(self) -> None:
+        """The refusal at ``package.measures[0]`` lands on the planned option's entry, read by the entry's id."""
+        result = ProbeResult(
+            probe=self.PAIR, refused=("heating.type_of_system.unsupported",),
+            refusals=(("package.measures[0].options.type_of_system", "heating.type_of_system.unsupported", "no micro CHP"),),
+        )
+        measure = self._measure()
+
+        landed = Conditions.landings(result, {"heating_system": measure}, {})
+        assert [landing[:3] for landing in landed] == [
+            ("package.measures[id=heating_system].options.type_of_system", "heating.type_of_system.unsupported", "no micro CHP"),
+        ]
+        assert landed[0][3] is measure["options"][0]
+        Conditions.assert_landed([result], {"measures": [measure], "fields": []})
+
+    def test_a_subset_holding_a_real_refused_pair_aggregates(self) -> None:
+        """The path verifier's subsets pass through the aggregation: a SCOP beside a gas boiler alone, its field without an entry."""
+        [pair] = [probe for probe in ProbeSet.build() if probe.name.endswith("scop_en14825_w35=1.009,type_of_system=conventional_gas_heating")]
+        result = _validated(pair)
+
+        assert result.refused == ("heating.scop.not_a_heat_pump",)
+        Aggregation.entries([result])
 
 
 @pytest.mark.base

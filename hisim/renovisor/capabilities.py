@@ -25,9 +25,12 @@ image ``broken`` on that, and the point of the document is that it cannot.
 
 The document's shape is ``measure-capabilities.openapi.yaml``'s
 ``components.schemas.ImplementedMeasures``, and :meth:`CapabilityDocument.validate` checks it
-against that vendored schema before writing. The schema is strict since 0.3.0 (2026-09-23): every
-key written here is declared there and no other key is admitted, so a key this module starts to
-emit fails the build until the shared spec declares it. 0.4.0 (2026-09-24) added a numeric field's
+before writing against that vendored schema with the changes :class:`CapabilitySchema` makes. The
+schema is strict since 0.3.0 (2026-09-23): no key it does not declare is admitted, so a key this
+module starts to emit fails the build until the shared spec declares it or :class:`CapabilitySchema`
+patches it in. Today the document validates only with two of those patches: a condition term spells
+a v2 request path, and a measure may carry ``required_one_of``; the third admits a ``problem_code``
+with digits, which no entry carries at present. 0.4.0 (2026-09-24) added a numeric field's
 ``exclusiveMinimum``/``exclusiveMaximum``, 0.5.0 (2026-09-26) the optional ``conditions``, 0.6.0
 (2026-11-25) the status ``unsupported`` for what the request validation refuses -- a value, a field,
 a combination, each with its ``problem_code`` (:class:`Refusals`) -- and every option's
@@ -1066,7 +1069,11 @@ class ProbeSet:
             leaf: The leaf's schema keywords, alternatives merged.
 
         Returns:
-            As :meth:`points` for a leaf the schemas, not the catalogue, describe.
+            As :meth:`points` for a leaf the schemas, not the catalogue, describe. A ``null`` in a
+            schema enum is probed as :attr:`Probe.NULL`, an explicit null, so the field lists it
+            with its own status, as every declared value is listed (measure-capabilities 0.6.0).
+            Example: ``climate_type`` is probed at ``heating_dominated``, ``cooling_dominated``,
+            ``mixed`` and null.
 
         Raises:
             KeyError: When a leaf is of a kind no rule and no table decides.
@@ -1074,7 +1081,7 @@ class ProbeSet:
         if path in cls.FIELD_VALUES:
             return tuple(cls.FIELD_VALUES[path]), FieldShape.ENUMERATED
         if "enum" in leaf:
-            return tuple(value for value in leaf["enum"] if value is not None), FieldShape.ENUMERATED
+            return tuple(Probe.NULL if value is None else value for value in leaf["enum"]), FieldShape.ENUMERATED
         types = SchemaLeaves.types(leaf)
         if "boolean" in types:
             return (True, False), FieldShape.ENUMERATED
@@ -1979,28 +1986,19 @@ class Conditions:
         """Give every leaf a refused pair's problems name an ``unsupported`` condition (measure-capabilities 0.6.0).
 
         Each problem names the leaf it refuses. Where that leaf is one of the pair's own changes and has
-        an entry in the document -- the value's entry where its field or option lists values
-        (:meth:`_target`) -- the entry carries a condition whose terms are the pair's other changes
-        (outside the package entry, for an option), with the refusal's ``problem_code`` and sentence.
-        A problem spells a package entry by position, ``package.measures[0].options.<name>``, which
-        is read as the entry's id (:meth:`by_id`). An entry that is already ``unsupported`` takes no
-        condition, as :meth:`add` writes none equal to the unconditional status. Example: a rated
-        SCOP on a house heated by a gas boiler is ``heating.scop.not_a_heat_pump`` on the SCOP field.
-        A refusal that depends on two values together is not written at all (see the class docstring).
-
-        Raises:
-            ValueError: When no problem of the pair lands on one of its changes with an entry, since
-                the refused combination would then be announced nowhere.
+        an entry in the document (:meth:`landings`) -- the value's entry where its field or option
+        lists values (:meth:`_target`) -- the entry carries a condition whose terms are the pair's other
+        changes (outside the package entry, for an option), with the refusal's ``problem_code`` and
+        sentence. An entry that is already ``unsupported`` takes no condition, as :meth:`add` writes
+        none equal to the unconditional status. Example: a rated SCOP on a house heated by a gas boiler
+        is ``heating.scop.not_a_heat_pump`` on the SCOP field. A refusal that depends on two values
+        together is not written at all (see the class docstring). A problem that lands nowhere is left
+        out here, since the path verifier aggregates subsets of the probes, in which the leaf may have
+        no entry; :meth:`assert_landed` stops a document build on one.
         """
         probe = result.probe
         changes = cls.changes(probe)
-        landed = False
-        for path, code, message in result.refusals:
-            leaf = cls.by_id(path, probe)
-            entry = cls._entry(leaf, by_measure, by_path) if leaf in changes else None
-            if entry is None:
-                continue
-            landed = True
+        for leaf, code, message, entry in cls.landings(result, by_measure, by_path):
             target, _ = cls._target(entry, changes[leaf], ConditionLevel.OPTION)
             if target["status"] == Refusals.UNSUPPORTED:
                 continue
@@ -2014,12 +2012,62 @@ class Conditions:
             existing = target.setdefault("conditions", [])
             if condition not in existing:
                 existing.append(condition)
-        if not landed:
-            raise ValueError(
-                f"{probe.name} is refused ({', '.join(result.refused)}) at "
-                f"{', '.join(path for path, _, _ in result.refusals)}, none of them a leaf the pair changes and the "
-                "document lists, so the refused combination would be announced nowhere"
-            )
+
+    @classmethod
+    def landings(
+        cls, result: "ProbeResult", by_measure: Mapping[str, Dict[str, Any]], by_path: Mapping[str, Dict[str, Any]]
+    ) -> List[Tuple[str, str, str, Dict[str, Any]]]:
+        """Return each problem of a refused pair that names one of the pair's changes with a document entry.
+
+        A problem spells a package entry by position, ``package.measures[0].options.<name>``, which
+        is read as the entry's id (:meth:`by_id`). Example: the pair of a W35 rating beside a gas
+        boiler lands its ``heating.scop.not_a_heat_pump`` on the field
+        ``home_inventory.already_performed_measures.heating_system.scop_en14825_w35``.
+
+        Args:
+            result: The refused pair's result.
+            by_measure: The document's measure entries by id.
+            by_path: The document's field entries by path.
+
+        Returns:
+            ``(leaf, code, message, entry)`` per landing problem, in the order ``problems.json`` lists them.
+        """
+        changes = cls.changes(result.probe)
+        landed: List[Tuple[str, str, str, Dict[str, Any]]] = []
+        for path, code, message in result.refusals:
+            leaf = cls.by_id(path, result.probe)
+            entry = cls._entry(leaf, by_measure, by_path) if leaf in changes else None
+            if entry is not None:
+                landed.append((leaf, code, message, entry))
+        return landed
+
+    @classmethod
+    def assert_landed(cls, results: Sequence["ProbeResult"], body: Mapping[str, Any]) -> None:
+        """Stop the build when a refused pair's problems land on none of its changes the document lists.
+
+        Such a refused combination would be announced nowhere. It is a build check over the whole
+        probe set, beside :meth:`Refusals.assert_announced`, and not part of the aggregation, which a
+        subset of the probes passes through too (:class:`hisim.renovisor.verify.runner.Announcements`).
+
+        Args:
+            results: Every probe's result.
+            body: The assembled document.
+
+        Raises:
+            ValueError: Naming the first such pair and where its problems sit.
+        """
+        by_measure = {str(entry["measure_id"]): entry for entry in body["measures"]}
+        by_path = {str(entry["path"]): entry for entry in body["fields"]}
+        for result in results:
+            probe = result.probe
+            if probe.kind is not ProbeKind.PAIR or probe.name in ProbeSet.WORST_CASE_PAIRS or not result.refused:
+                continue
+            if not cls.landings(result, by_measure, by_path):
+                raise ValueError(
+                    f"{probe.name} is refused ({', '.join(result.refused)}) at "
+                    f"{', '.join(path for path, _, _ in result.refusals)}, none of them a leaf the pair changes and the "
+                    "document lists, so the refused combination would be announced nowhere"
+                )
 
     #: A package entry's position at the start of a problem's path.
     PACKAGE_POSITION: ClassVar["re.Pattern[str]"] = re.compile(r"^package\.measures\[(\d+)\]")
@@ -2570,8 +2618,9 @@ class CapabilityDocument:
             AssertionError: When the frozen catalogue table does not equal the file (T-CAT).
             TranslatorError: When a probe hits an item that is neither mapped nor listed.
             ValueError: When a value the document would list ``unsupported`` is accepted beside
-                another leaf's value (:meth:`Refusals.assert_unconditional`), or a value refused at
-                its own leaf is not listed ``unsupported`` (:meth:`Refusals.assert_announced`).
+                another leaf's value (:meth:`Refusals.assert_unconditional`), a value refused at
+                its own leaf is not listed ``unsupported`` (:meth:`Refusals.assert_announced`), or a
+                refused pair's problems land on no leaf the document lists (:meth:`Conditions.assert_landed`).
         """
         assert_catalogue_matches(measures_path)
         runner = ProbeRunner(base_files_directory)
@@ -2579,6 +2628,7 @@ class CapabilityDocument:
         Refusals.assert_unconditional(results)
         document = cls.assemble(results, runner.whitelist)
         Refusals.assert_announced(results, document.body)
+        Conditions.assert_landed(results, document.body)
         return document
 
     @classmethod

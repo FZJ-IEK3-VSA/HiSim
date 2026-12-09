@@ -533,6 +533,31 @@ class TestTheBuildingsDevices:
         note = system.report.line(f"{self.ARRAY}.arrays[0].power_in_watt").note  # type: ignore[union-attr]
         assert note is not None and "2 arrays are simulated as one of their summed power, 4000 W" in note
 
+    def test_array_records_of_equal_power_give_one_array_and_one_report_in_either_order(self) -> None:
+        """``arrays`` is unordered: listed both ways, the array is the same and each record gets the same lines."""
+        east = {"power_in_watt": 4000, "azimuth_in_degree": 90, "tilt_in_degree": 20}
+        west = {"power_in_watt": 4000, "azimuth_in_degree": 270, "tilt_in_degree": 40}
+        arrays = []
+        lines = []
+        for records in ([east, west], [west, east]):
+            system = translate(baseline({"already_performed_measures.photovoltaic_system": {"arrays": records}}))
+            config = config_of(system, Targets.PV)
+            arrays.append((config[Targets.POWER_IN_WATT], config[Targets.AZIMUTH], config[Targets.TILT]))
+            lines.append(
+                {
+                    (record["azimuth_in_degree"], name): (line.status, line.value, line.note)
+                    for index, record in enumerate(records)
+                    for name in record
+                    for line in [system.report.line(f"{self.ARRAY}.arrays[{index}].{name}")]
+                    if line is not None
+                }
+            )
+
+        assert arrays[0] == arrays[1] == (8000, 90, 20)
+        assert lines[0] == lines[1]
+        assert lines[0][(90, "azimuth_in_degree")][0] is ReportStatus.USED
+        assert lines[0][(270, "azimuth_in_degree")][0] is ReportStatus.APPROXIMATED
+
     def test_the_oldest_array_record_dates_the_array(self) -> None:
         """Each record states its year, and every year is a used line of the economics stage."""
         records = [{"power_in_watt": 3000, "installation_year": 2018}, {"power_in_watt": 1000, "installation_year": 2012}]

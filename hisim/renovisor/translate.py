@@ -2362,9 +2362,9 @@ def _report_kept_orientation(state: _TranslationState, array: Any) -> None:
     """Report the building's array orientation a planned array without records keeps (§7.7).
 
     A ``photovoltaic_system`` measure that states only a roof share keeps the old array's azimuth and
-    tilt (:meth:`MeasureRegistry.photovoltaic_system`), so the building's largest record's two values
-    are still the ones simulated, ``used``; every other record leaf describes the array the measure
-    replaced.
+    tilt (:meth:`MeasureRegistry.photovoltaic_system`), so the two values of the building's largest
+    record (:meth:`MeasureRegistry.largest_array_index`) are still the ones simulated, ``used``; every
+    other record leaf describes the array the measure replaced.
     """
     planned = next((measure for measure in state.applied.occurrences if measure.id == "photovoltaic_system"), None)
     if planned is None or planned.options.get("arrays"):
@@ -2373,8 +2373,7 @@ def _report_kept_orientation(state: _TranslationState, array: Any) -> None:
     records = state.stated(f"{key}.arrays") or []
     if not isinstance(records, list) or not records:
         return
-    powers = [MeasureRegistry.power_of(record) if isinstance(record, Mapping) else 0.0 for record in records]
-    largest = max(range(len(records)), key=powers.__getitem__)
+    largest = MeasureRegistry.largest_array_index(records)
     for name, field_name, value in (("azimuth_in_degree", Targets.AZIMUTH, array.azimuth), ("tilt_in_degree", Targets.TILT, array.tilt)):
         if isinstance(records[largest], Mapping) and name in records[largest]:
             state.report.used(
@@ -2387,15 +2386,15 @@ def _report_arrays(state: _TranslationState, array: Any) -> None:
     """Report the building's ``arrays`` records: each one's power and the largest one's orientation.
 
     One record is exactly the array simulated. Several are one array of their summed power with the
-    largest record's orientation (§3.3.6, until the twins carry one ``PVSystem`` per array), so each
-    record's power is ``approximated`` and so is the orientation of every record but the largest.
+    largest record's orientation (§3.3.6, until the twins carry one ``PVSystem`` per array;
+    :meth:`MeasureRegistry.largest_array_index` picks it), so each record's power is ``approximated``
+    and so is the orientation of every record but the largest.
     """
     key = InventoryPaths.occurrence("photovoltaic_system")
     records = state.stated(f"{key}.arrays") or []
-    if not isinstance(records, list):
+    if not isinstance(records, list) or not records:
         return
-    powers = [MeasureRegistry.power_of(record) if isinstance(record, Mapping) else 0.0 for record in records]
-    largest = max(range(len(records)), key=powers.__getitem__, default=0)
+    largest = MeasureRegistry.largest_array_index(records)
     single = len(records) == 1
     summed = MeasureRegistry.ARRAYS_SUMMED_NOTE.format(
         count=len(records), power=f"{array.power_in_watt:g} W" if array.power_in_watt is not None else "unknown"

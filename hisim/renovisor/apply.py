@@ -1051,6 +1051,10 @@ class MeasureRegistry:
         "largest; one PVSystem per array is not implemented yet"
     )
 
+    #: The record fields that decide between ``arrays`` records of equal power, compared in this
+    #: order (:meth:`largest_array_index`).
+    ARRAY_TIE_BREAK_FIELDS: ClassVar[Tuple[str, ...]] = ("azimuth_in_degree", "tilt_in_degree", "installation_year")
+
     @classmethod
     def photovoltaic_system(cls, context: MeasureContext) -> None:
         """Write the photovoltaic installation the occurrence describes, replacing any existing one.
@@ -1092,6 +1096,38 @@ class MeasureRegistry:
         return float(cast(float, power)) if _is_number(power) else 0.0
 
     @classmethod
+    def largest_array_index(cls, records: Sequence[Any]) -> int:
+        """Return the position of the ``arrays`` record that orients the summed array.
+
+        That is the record with the most power (:meth:`power_of`). Among records of equal power it is
+        the one with the smallest azimuth, then the smallest tilt, then the earliest installation year;
+        a record that does not state one of these values comes after every record that does. An entry
+        that is not a mapping counts as a record stating nothing.
+        Example: ``[{power_in_watt: 4000, azimuth_in_degree: 270}, {power_in_watt: 4000,
+        azimuth_in_degree: 90}]`` gives 1, the east-facing record; listed the other way round, it gives 0,
+        the same record.
+        The contract declares ``arrays`` unordered, so the choice must not depend on the order of the
+        list: the same records in another order are the same home inventory and give the same array.
+
+        Args:
+            records: The ``arrays`` records, at least one.
+
+        Returns:
+            The index of the largest record in ``records``.
+
+        Raises:
+            ValueError: When ``records`` is empty.
+        """
+
+        def rank(index: int) -> Tuple[Any, ...]:
+            """Return the sort key of the record at ``index``: the smallest key is the largest record."""
+            record = records[index] if isinstance(records[index], Mapping) else {}
+            stated = [record.get(name) for name in cls.ARRAY_TIE_BREAK_FIELDS]
+            return (-cls.power_of(record), *((0, float(cast(float, value))) if _is_number(value) else (1, 0.0) for value in stated))
+
+        return min(range(len(records)), key=rank)
+
+    @classmethod
     def _arrays(cls, context: MeasureContext, records: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
         """Return the house model's array for the records of ``arrays``, recording the option's line.
 
@@ -1102,11 +1138,11 @@ class MeasureRegistry:
         Returns:
             ``power_in_watt`` (the records' summed power; every record states one, which
             :meth:`hisim.renovisor.request.SemanticChecks._array_powers` enforces), ``azimuth`` and
-            ``tilt`` (where the largest record states them) and, for the building,
+            ``tilt`` (where the largest record, :meth:`largest_array_index`, states them) and, for the building,
             ``installation_year``.
         """
         block: Dict[str, Any] = {"power_in_watt": float(sum(cls.power_of(record) for record in records))}
-        largest = max(records, key=cls.power_of)
+        largest = records[cls.largest_array_index(records)]
         for record_field, key in (("azimuth_in_degree", "azimuth"), ("tilt_in_degree", "tilt")):
             if largest.get(record_field) is not None:
                 block[key] = largest[record_field]

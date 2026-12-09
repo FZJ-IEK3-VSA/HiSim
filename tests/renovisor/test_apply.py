@@ -940,6 +940,35 @@ class TestTheInventoryBuildsTheHouse:
         assert stage_zero_house(photovoltaic_system={"arrays": records})["pv_system"]["installation_year"] == 2009
         assert "installation_year" not in applied.house["pv_system"]
 
+    def test_the_largest_array_index_breaks_a_power_tie_on_azimuth_tilt_and_year(self) -> None:
+        """The most power wins; on a tie the smaller azimuth, tilt and year, a value not stated coming last."""
+        east = {"power_in_watt": 4000, "azimuth_in_degree": 90, "tilt_in_degree": 20}
+        west = {"power_in_watt": 4000, "azimuth_in_degree": 270, "tilt_in_degree": 40}
+
+        assert MeasureRegistry.largest_array_index([east, west]) == 0
+        assert MeasureRegistry.largest_array_index([west, east]) == 1
+        assert MeasureRegistry.largest_array_index([east, {**west, "power_in_watt": 5000}]) == 1
+        assert MeasureRegistry.largest_array_index([{**east, "tilt_in_degree": 30}, east]) == 1
+        assert MeasureRegistry.largest_array_index([{**east, "installation_year": 2015}, {**east, "installation_year": 2010}]) == 1
+        assert MeasureRegistry.largest_array_index([{"power_in_watt": 4000}, east]) == 1
+        assert MeasureRegistry.largest_array_index(["not a record", {"tilt_in_degree": 30}]) == 1
+        with pytest.raises(ValueError):
+            MeasureRegistry.largest_array_index([])
+
+    def test_array_records_of_equal_power_give_one_house_model_in_either_order(self) -> None:
+        """``arrays`` is unordered: the building's and a plan's records listed both ways give the same array."""
+        east = {"power_in_watt": 4000, "azimuth_in_degree": 90, "tilt_in_degree": 20}
+        west = {"power_in_watt": 4000, "azimuth_in_degree": 270, "tilt_in_degree": 40}
+
+        buildings = [stage_zero_house(photovoltaic_system={"arrays": records})["pv_system"] for records in ([east, west], [west, east])]
+        plans = [
+            apply(anchor(), measures_of({"id": "photovoltaic_system", "options": {"arrays": records}}), whitelist()).house["pv_system"]
+            for records in ([east, west], [west, east])
+        ]
+
+        assert buildings[0] == buildings[1] == {"power_in_watt": 8000.0, "azimuth": 90, "tilt": 20}
+        assert plans[0] == plans[1] == {"power_in_watt": 8000.0, "azimuth": 90, "tilt": 20}
+
     def test_the_largest_record_is_the_one_stating_the_most_power(self) -> None:
         """A record without a power is never the largest of records that state one."""
         assert MeasureRegistry.power_of({"power_in_watt": 2500}) == 2500.0

@@ -1,36 +1,50 @@
 # Written by `python -m hisim.renovisor.contract.refresh`; do not edit by hand.
 # Records which repository revision each vendored file was copied from and the
 # SHA-256 it had; tests/renovisor/test_contract.py recomputes the hashes.
-refreshed_at: '2026-09-27T13:50:10+00:00'
+refreshed_at: '2026-12-04T19:21:34+00:00'
 files:
   measures.yaml:
     repository: https://github.com/climatemedia/renovisor-api-contract
     ref: origin/main
     path: measures.yaml
-    commit: 882a8c1f7d7d402ec360b500c672b200f9a017e8
-    commit_date: '2026-09-25T18:55:31+02:00'
-    sha256: 35d8d65003835d2d954213b0fbd4affeb753e63a6038c1098790524693a58471
+    commit: 12da9bb6890b0f70a577c99e4d2b7bfeec18a14a
+    commit_date: '2026-12-04T18:56:58+01:00'
+    sha256: eb0eda3e20486e6aeb39ae0b39962da3f4fc3b35038e9b5fcdebfc6b839748e0
   materials.yaml:
     repository: https://github.com/climatemedia/renovisor-api-contract
     ref: origin/main
     path: materials.yaml
-    commit: 882a8c1f7d7d402ec360b500c672b200f9a017e8
-    commit_date: '2026-09-25T18:55:31+02:00'
-    sha256: e772bd042afb2780db9a1b193a0b0ec26ff8159ac424af4f09ec23025a5c05ae
+    commit: 12da9bb6890b0f70a577c99e4d2b7bfeec18a14a
+    commit_date: '2026-12-04T18:56:58+01:00'
+    sha256: 91a55433c369f5f8dda81c2cf35bd21ddf8f39eaf18ef38050c137c719c9de80
+  homeinventory.yaml:
+    repository: https://github.com/climatemedia/renovisor-api-contract
+    ref: origin/main
+    path: homeinventory.yaml
+    commit: 12da9bb6890b0f70a577c99e4d2b7bfeec18a14a
+    commit_date: '2026-12-04T18:56:58+01:00'
+    sha256: 961203e045aeba4497d2ee260cc598a2946b4363dadbd74cd9bd9a4eed691514
+  resolve_inventory_measures.py.vendored:
+    repository: https://github.com/climatemedia/renovisor-api-contract
+    ref: origin/main
+    path: .github/scripts/resolve_inventory_measures.py
+    commit: 12da9bb6890b0f70a577c99e4d2b7bfeec18a14a
+    commit_date: '2026-12-04T18:56:58+01:00'
+    sha256: 0adb9dc08959a48caaec93f6acf92ceb4c4bc3716ebc372d2e877458cb0aeb19
   calculation-request.schema.json:
     repository: https://jugit.fz-juelich.de/iek-3/groups/urbanmodels/renovisorissues
     ref: origin/main
     path: specs/calculation-request.schema.json
-    commit: 15bf5762bc42dfcff114576390b0cd41218a3d53
-    commit_date: '2026-09-27T12:57:02Z'
-    sha256: 6a1f8eb45f22577a344467e830db5eb46fd1580488a200081971688df4f5a9fc
+    commit: d44f78b50d6dad5a80e58dd6f8b01fde8acde6b7
+    commit_date: '2026-12-04T19:10:52Z'
+    sha256: 2745dfed5719775648647118688c1af49872086f7f89e135bc8bc75fbc5b9a97
   calculation-request.mockup-1.yaml:
     repository: https://jugit.fz-juelich.de/iek-3/groups/urbanmodels/renovisorissues
     ref: origin/main
     path: specs/calculation-request.mockup-1.yaml
-    commit: 15bf5762bc42dfcff114576390b0cd41218a3d53
-    commit_date: '2026-09-27T12:57:02Z'
-    sha256: 81e583524ecbe502ec2be8e9829fd8446dd46f84ffdbd7b0016a6b991c475a50
+    commit: d44f78b50d6dad5a80e58dd6f8b01fde8acde6b7
+    commit_date: '2026-12-04T19:10:52Z'
+    sha256: a48235a3523a1aba29ae6956fa07e3f5e7968bc978e5bbc1a644d87bb60c50a0
   measure-capabilities.openapi.yaml:
     repository: https://jugit.fz-juelich.de/iek-3/groups/urbanmodels/renovisorissues
     ref: origin/main
@@ -38,3 +52,10 @@ files:
     commit: 15bf5762bc42dfcff114576390b0cd41218a3d53
     commit_date: '2026-09-27T12:57:02Z'
     sha256: 6b618058e6f0c84bea1957cbaef939e97f08e5dad2bc054d1862774148399300
+    held_at_pin: true
+  homeinventory.resolved.yaml:
+    generated_by: resolve_inventory_measures.py.vendored
+    generated_from:
+    - homeinventory.yaml
+    - measures.yaml
+    sha256: 77434fd817397af920d9408bf858bd9291d9f908763125d50860e8a7a97f2aa5

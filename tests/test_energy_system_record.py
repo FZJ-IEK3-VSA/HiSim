@@ -267,6 +267,7 @@ components:
       - weather
       - occupancy
       - hds
+      - heating_curve
   heating_curve:
     class: hisim.components.heating_curve.HeatingCurveController
     preset: building_derived
@@ -371,6 +372,33 @@ def chain_fixture(tmp_path_factory: pytest.TempPathFactory) -> List[Path]:
         )
         sources.append(directory / AnnotatedEmitter.RECORD_FILENAME)
     return directories
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    "stem",
+    ["household_heatpump_solar_thermal_building_sizer.grouped", "household_gas_solar_thermal_building_sizer.grouped"],
+)
+def test_the_record_of_a_configuration_without_fields_loads_and_re_runs(stem: str, tmp_path: Path) -> None:
+    """Catches a record whose entry for a field-less configuration says nothing about how it is configured.
+
+    The solar thermal controller's configuration has no field but the component's identity, which the entry's key
+    carries. Its record entry therefore writes ``config: {}``; before, the writer dropped the empty block, ``EF-12``
+    refused the record on load, and RenoVisor lost flag (a) of every package that keeps a solar collector. The
+    occupancy reads its predefined profile, as the build alone needs no new load profile.
+    """
+    source = Path(__file__).resolve().parent.parent / "energy_systems" / f"{stem}.energy_system.yaml"
+    twin = tmp_path / source.name
+    twin.write_text(source.read_text(encoding="utf-8").replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
+
+    record_path = write_records(Fixtures.build(twin, tmp_path / "first"), str(tmp_path / "first"))[0]
+    reloaded = load_energy_system(record_path)
+    controller = reloaded.all_components()["SolarThermalSystemController"]
+    rerun = Fixtures.build(Path(record_path), tmp_path / "second", rerun=True)
+    write_records(rerun, str(tmp_path / "second"))  # EF-61 when the re-run does not reproduce the record
+
+    assert controller.config_is_origin() and not controller.config
+    assert re.search(r"^    config: \{\}", Path(record_path).read_text(encoding="utf-8"), flags=re.MULTILINE)
 
 
 @pytest.mark.base

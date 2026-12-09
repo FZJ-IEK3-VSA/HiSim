@@ -15,6 +15,7 @@ components:
     inputs:
       - Weather
       - UTSPConnector
+      - HeatingCurveController
       - input: HeatRemovedByCoolingInWatt
         from: SimpleAirConditioner.HeatDrawnForCoolingInWatt
       - input: ThermalPowerDelivered
@@ -32,6 +33,11 @@ components:
       data_source: DWD_TRY
       heating_reference_temperature_in_celsius: -7.0
       predictive_control: false
+  HeatingCurveController:
+    class: hisim.components.heating_curve.HeatingCurveController
+    preset: direct_room_heating
+    inputs:
+      - Weather
   SimpleAirConditioner:
     class: hisim.components.simple_air_conditioner.SimpleAirConditioner
     preset: standard

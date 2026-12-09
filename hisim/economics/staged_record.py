@@ -19,7 +19,7 @@ Example::
      "unpriced_subjects": [], "costless_subjects": [], "subject_notes": {},
      "replaces_subjects": {"HeatPump": ["GenericBoiler"]},
      "catalogue": {"measure_ids": ["heating_system", "..."],
-                   "costless_measure_ids": ["change_room_temperature"],
+                   "costless_measure_ids": ["temperature_setpoints"],
                    "main_subjects": {"heating_system": {"rule": "asset_class", "asset_classes": ["HeatPump"]}}}}
 
 The format belongs to the cost engine, which reads it; the translator (`hisim.renovisor`) builds and writes it. The

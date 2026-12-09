@@ -1,9 +1,10 @@
 """Heat Distribution Module."""
 
 import importlib
+import math
 from enum import Enum, unique
-from typing import Any, ClassVar, List, Optional, Tuple, assert_never
-from dataclasses import dataclass
+from typing import Any, ClassVar, List, NamedTuple, Optional, Tuple, assert_never
+from dataclasses import dataclass, field
 from dataclasses_json import dataclass_json
 
 import pandas as pd
@@ -30,13 +31,17 @@ from hisim.config import (
     Sizable,
     Size,
     SizingContext,
+    SizingLaw,
     concrete,
+    law,
     preset,
     sized_field,
 )
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
 from hisim.economics.facts import CostRelevance
+from hisim.hydronics import Water
+from hisim.subcomponents.base import Subcomponent
 from hisim.subcomponents.pumps import ConstantFlowPump
 
 
@@ -65,14 +70,149 @@ class PositionHotWaterStorageInSystemSetup(str, Enum):
     NO_STORAGE_MASS_FLOW_FIX = "NO_STORAGE_MASS_FLOW_FIX"
 
 
+class EmitterLawDidNotConvergeError(ArithmeticError):
+    """The Newton iteration of the emitter law found no root within its iteration limit."""
+
+
+@dataclass(frozen=True)
+class EmitterLaw(Subcomponent):
+    """The heat an emitter gives the room by EN 442-2: its rating at its design point and its characteristic equation.
+
+    Terms: the excess is the water's temperature above the room's, in K. The log-mean excess of an emitter is
+    ``(θ_sup - θ_ret) / ln(θ_sup / θ_ret)`` of its supply and return excess. The characteristic equation of EN 442-2
+    gives the heat as ``Q = Q_n * (ΔT_lm / ΔT_lm,n) ** n = K * ΔT_lm ** n``, ``Q_n`` being the rating at the design
+    point, ``ΔT_lm,n`` the design point's log-mean excess, ``n`` the emitter exponent and ``K = Q_n / ΔT_lm,n ** n``.
+    The design point is the emitter type's supply and return temperature (:class:`EmitterDesign`) in a room at
+    :attr:`EmitterDesign.DESIGN_ROOM_TEMPERATURE_IN_CELSIUS`. The circuit's design mass flow is not the law's: the
+    heat-distribution controller sizes it for the emitters' heat in the house's own room
+    (:class:`HeatDistributionControllerInformation`).
+
+    For example, 70/55 °C radiators rated 16,270 W have a design log-mean excess of 42.06 K and ``K`` = 126.0 W/K^1.3;
+    at 0.259 kg/s, the flow that carries their rating at the 15 K spread, a 43.3 °C supply in a 20 °C room gives
+    6,296 W.
+
+    Why: without a size, a circuit 5 K above the room delivered the building's whole demand; a real radiator gives a
+    few per cent of its rating there, so a too-small emitter or a too-cool supply leaves the room colder.
+
+    Args:
+        emitter_design_load_in_watt: The rating ``Q_n`` at the design point, in W.
+        emitter_design: The emitter type's design point.
+
+    Raises:
+        ValueError: When built, if the rating is not above 0 W, or the design point's return is not above the design
+            room or not below its supply.
+    """
+
+    #: The most Newton steps the law takes before it fails. The solve needs 2.8 to 3.5 on average over the emitter
+    #: types (measured 2026-11-03 against a bracketed root finder); 20 leaves room for extreme flows.
+    MAXIMAL_NEWTON_ITERATIONS: ClassVar[int] = 20
+    #: The Newton step in ln u below which the solve has converged, dimensionless; the result then agrees with a
+    #: bracketed root finder to a relative 2e-14 (measured 2026-11-03).
+    NEWTON_STEP_TOLERANCE: ClassVar[float] = 1e-10
+    #: The largest Newton step in ln u, dimensionless: a clamp that keeps the first steps from a poor start inside the
+    #: range where the function's slope holds.
+    MAXIMAL_NEWTON_STEP: ClassVar[float] = 2.0
+
+    emitter_design_load_in_watt: float
+    emitter_design: EmitterDesign
+    #: The log-mean excess of the design point, in K.
+    design_log_mean_excess_in_kelvin: float = field(init=False)
+    #: ``K`` of the characteristic equation, in W/K^n.
+    coefficient_in_watt_per_kelvin_to_the_exponent: float = field(init=False)
+
+    def __post_init__(self) -> None:
+        """Refuse an invalid rating or design point, and derive the law's constants from them."""
+        if not math.isfinite(self.emitter_design_load_in_watt) or self.emitter_design_load_in_watt <= 0.0:
+            raise ValueError(
+                f"The emitter design load must be above 0 W, got {self.emitter_design_load_in_watt} W: an emitter "
+                "without a rating gives the room no heat."
+            )
+        design_log_mean_excess_in_kelvin = self.emitter_design.log_mean_excess_in_kelvin(
+            EmitterDesign.DESIGN_ROOM_TEMPERATURE_IN_CELSIUS
+        )
+        object.__setattr__(self, "design_log_mean_excess_in_kelvin", design_log_mean_excess_in_kelvin)
+        object.__setattr__(
+            self,
+            "coefficient_in_watt_per_kelvin_to_the_exponent",
+            self.emitter_design_load_in_watt / design_log_mean_excess_in_kelvin**self.emitter_design.exponent,
+        )
+
+    @staticmethod
+    def heat_in_watt(
+        *,
+        excess_temperature_in_kelvin: float,
+        heat_capacity_flow_in_watt_per_kelvin: float,
+        coefficient_in_watt_per_kelvin_to_the_exponent: float,
+        exponent: float,
+    ) -> float:
+        """Return the heat an emitter exchanges with the room at a supply excess and a water flow, in W.
+
+        The emitter gives ``Q = K * ΔT_lm ** n`` (EN 442-2), and the water gives up ``Q = m c (T_sup - T_ret)``. With
+        the number of transfer units ``u = ln(θ_sup / θ_ret)`` the return excess is ``θ e^-u``, the heat ``m c θ
+        (1 - e^-u)`` and the log-mean excess ``θ (1 - e^-u) / u``. Setting the two heats equal gives one equation,
+        ``f(u) = n ln u + (1 - n) ln(1 - e^-u) - ln R = 0`` with ``R = K θ ** (n - 1) / (m c)``, which rises strictly
+        in ``u``, so its root is unique. Newton runs on ``ln u`` from ``u = R`` (exact for ``n`` = 1), each step
+        clamped to :attr:`MAXIMAL_NEWTON_STEP`, until a step is below :attr:`NEWTON_STEP_TOLERANCE`. The heat stays
+        below the flow's capacity ``m c θ``, so the return never crosses the room. An excess at or below 0 K (water
+        not warmer than the room) exchanges nothing. For example, ``K`` = 126.0 W/K^1.3, n = 1.3, 50 K and
+        0.259 kg/s x 4180 J/(kg K) give 16,270 W, the radiators' rating at 70/55 °C.
+
+        Args:
+            excess_temperature_in_kelvin: The supply's excess over the room, ``θ``, in K.
+            heat_capacity_flow_in_watt_per_kelvin: The water's mass flow times its specific heat, ``m c``, in W/K;
+                above 0.
+            coefficient_in_watt_per_kelvin_to_the_exponent: ``K`` of the characteristic equation, in W/K^n.
+            exponent: The emitter exponent ``n``, dimensionless.
+
+        Returns:
+            The heat, in W, at least 0.
+
+        Raises:
+            EmitterLawDidNotConvergeError: If Newton takes :attr:`MAXIMAL_NEWTON_ITERATIONS` steps without
+                converging.
+        """
+        if excess_temperature_in_kelvin <= 0.0:
+            return 0.0
+        log_ratio = math.log(
+            coefficient_in_watt_per_kelvin_to_the_exponent
+            * excess_temperature_in_kelvin ** (exponent - 1.0)
+            / heat_capacity_flow_in_watt_per_kelvin
+        )
+        transfer_units = math.exp(log_ratio)
+        for _ in range(EmitterLaw.MAXIMAL_NEWTON_ITERATIONS):
+            one_minus_decay = -math.expm1(-transfer_units)
+            residual = exponent * math.log(transfer_units) + (1.0 - exponent) * math.log(one_minus_decay) - log_ratio
+            slope = exponent + (1.0 - exponent) * transfer_units * math.exp(-transfer_units) / one_minus_decay
+            step = residual / slope
+            transfer_units *= math.exp(-max(-EmitterLaw.MAXIMAL_NEWTON_STEP, min(EmitterLaw.MAXIMAL_NEWTON_STEP, step)))
+            if abs(step) < EmitterLaw.NEWTON_STEP_TOLERANCE:
+                return heat_capacity_flow_in_watt_per_kelvin * excess_temperature_in_kelvin * -math.expm1(-transfer_units)
+        raise EmitterLawDidNotConvergeError(
+            f"The emitter law found no root in {EmitterLaw.MAXIMAL_NEWTON_ITERATIONS} Newton steps for an excess of "
+            f"{excess_temperature_in_kelvin} K, a heat capacity flow of {heat_capacity_flow_in_watt_per_kelvin} W/K, "
+            f"K = {coefficient_in_watt_per_kelvin_to_the_exponent} W/K^n and n = {exponent}."
+        )
+
+
+class EmitterExchange(NamedTuple):
+    """What the circuit exchanges with the building in one pass: its return, its heat and the emitters' shortfall."""
+
+    #: The water's temperature leaving the emitters, in °C.
+    return_temperature_in_celsius: float
+    #: The heat the circuit gives the building, in W: positive while it heats, negative while it cools.
+    thermal_power_delivered_in_watt: float
+    #: The heat the emitters at this flow fall short of the building's ideal heating demand, in W, at least 0.
+    shortfall_in_watt: float
+
+
 @dataclass_json
 @dataclass
 class HeatDistributionConfig(ConfigBase):
     """Configuration of the HeatDistribution class, the water circuit between generator and rooms.
 
     Every value it needs is a property of the building it serves or a choice of its controller — the emitter type,
-    the mass flow the circuit carries, the floor area it heats and whether the circuit may cool — so these four fields
-    are sizable and :meth:`preset_building_derived` pins none of them.
+    the emitters' rating, the mass flow the circuit carries, the floor area it heats and whether the circuit may cool —
+    so these five fields are sizable and :meth:`preset_building_derived` pins none of them.
     """
 
     MAIN_CLASS = "hisim.components.heat_distribution_system.HeatDistribution"
@@ -85,6 +225,9 @@ class HeatDistributionConfig(ConfigBase):
         rule=Size.WATER_MASS_FLOW_RATE_IN_KG_PER_SECOND.rounded(2)
     )
     absolute_conditioned_floor_area_in_m2: Sizable[float] = sized_field(rule=Size.CONDITIONED_FLOOR_AREA_IN_M2)
+    #: The emitters' rating at their design point, in W, the heat-distribution controller's emitter design load; the
+    #: emitter law (:class:`EmitterLaw`) caps the heat the circuit gives the building by it.
+    emitter_design_load_in_watt: Sizable[float] = sized_field(rule=Size.EMITTER_DESIGN_LOAD_IN_WATT)
     #: Whether the circuit may cool, copied from the heat distribution controller's ``cooling_enabled``. Sizable: left
     #: ``AUTO`` it is the controller's own choice. The system refuses a cooling command (``State`` -1) when it is false.
     cooling_enabled: Sizable[bool] = sized_field(rule=Size.HEAT_DISTRIBUTION_COOLING_ENABLED)
@@ -116,11 +259,13 @@ class HeatDistributionConfig(ConfigBase):
 
 @dataclass
 class HeatDistributionSystemState:
-    """HeatDistributionSystemState class."""
+    """The heat distribution system's values of the latest pass: its temperatures, its heat and the emitters' shortfall."""
 
     water_output_temperature_in_celsius: float = 25.0
     water_input_temperature_in_celsius: float = 25.0
     thermal_power_delivered_in_watt: float = 0.0
+    #: The heat the emitters at full flow fall short of the building's ideal heating demand, in W.
+    emitter_shortfall_in_watt: float = 0.0
 
     def self_copy(self) -> "HeatDistributionSystemState":
         """Copy the Heat Distribution State."""
@@ -128,6 +273,7 @@ class HeatDistributionSystemState:
             self.water_output_temperature_in_celsius,
             self.water_input_temperature_in_celsius,
             self.thermal_power_delivered_in_watt,
+            self.emitter_shortfall_in_watt,
         )
 
 
@@ -154,6 +300,12 @@ class HeatDistribution(cp.PhysicsComponent):
     The circuit cools only where its configuration allows it (``cooling_enabled``, copied from its controller's
     configuration and off in every preset): a cooling command (``State`` -1) received while cooling is not enabled
     is refused with a ``ValueError``, since only a controller that may cool sends one.
+
+    The emitters have a size, their rating at their design point (``emitter_design_load_in_watt``). While water flows
+    the circuit gives the building its ideal demand, capped by what the emitters give at that flow, the supply
+    temperature and the room's start-of-step temperature by EN 442-2 (:class:`EmitterLaw`,
+    :meth:`exchange_with_the_building`). A too-small emitter or a too-cool supply therefore leaves the room colder;
+    ``EmitterShortfallInWatt`` reports by how much the emitters fell short of the ideal heating demand.
     """
 
     cost_relevance = CostRelevance.PRICED
@@ -180,6 +332,24 @@ class HeatDistribution(cp.PhysicsComponent):
     WaterMassFlowHDS = "WaterMassFlowHDS"
     #: The actual part-load ratio: the fraction of the step the circuit ran, reported back to the controller.
     ActualPartLoadRatio = "ActualPartLoadRatio"
+    #: The heat the emitters at full flow fall short of the building's ideal heating demand, in W.
+    EmitterShortfallInWatt = "EmitterShortfallInWatt"
+
+    #: How far below the heating curve's set supply the circuit's supply may be before an hour counts in the KPI of
+    #: hours below the curve, in K. Source: owner decision 2026-11-03 (spec section 4.5 (b)). The generators aim at or
+    #: above the curve: the heat pump switches on when the buffer falls to the curve, a boiler with hot-water
+    #: preparation charges the buffer 5 K above it, and a boiler without hot-water preparation charges it to the curve.
+    #: The 2 K are a margin for a boiler of the last kind, whose buffer settles a little below the curve between
+    #: charges, so the KPI marks a supply that stays well below the curve, not that control band.
+    SUPPLY_BELOW_CURVE_TOLERANCE_IN_KELVIN: ClassVar[float] = 2.0
+    #: The names of the three emitter KPIs (:meth:`emitter_kpi_entries`), spelled from their constants so a changed
+    #: tolerance renames its KPI with it; RenoVisor's result reads them.
+    SUPPLY_BELOW_CURVE_HOURS_KPI: ClassVar[str] = (
+        f"Hours of heat distribution supply more than {SUPPLY_BELOW_CURVE_TOLERANCE_IN_KELVIN:.1f} K below the heating "
+        "curve in the heating season"
+    )
+    EMITTER_SHORTFALL_HOURS_KPI: ClassVar[str] = "Hours of emitter heat below the building's ideal heating demand"
+    EMITTER_SHORTFALL_ENERGY_KPI: ClassVar[str] = "Energy of emitter heat below the building's ideal heating demand"
 
     #: The positions in which the heat distribution system pumps its own design flow, because the component at the
     #: other end of its circuit (a buffer, or a district-heating substation without a pump) moves no water itself.
@@ -232,6 +402,11 @@ class HeatDistribution(cp.PhysicsComponent):
         )
         self.refuse_a_pumping_flag_the_position_contradicts()
         self.refuse_a_design_flow_that_moves_no_water()
+        #: The emitters' law, which caps the heat the circuit gives the building.
+        self.emitter_law = EmitterLaw(
+            emitter_design_load_in_watt=float(concrete(self.heat_distribution_system_config.emitter_design_load_in_watt)),
+            emitter_design=EmitterDesign.for_type(concrete(self.heat_distribution_system_config.heating_system)),
+        )
         #: The circuit's own pump, a constant pump at the design flow, where it pumps that flow itself; None where it
         #: reads the flow its heat generator pumps.
         self.pump: Optional[ConstantFlowPump] = (
@@ -389,6 +564,19 @@ class HeatDistribution(cp.PhysicsComponent):
                 "WaterMassFlowInput, passed on."
             ),
             fluid_loop=self.distribution_loop.flow_out,
+        )
+
+        self.emitter_shortfall_channel: cp.ComponentOutput = self.add_output(
+            self.component_name,
+            self.EmitterShortfallInWatt,
+            lt.LoadTypes.HEATING,
+            lt.Units.WATT,
+            output_description=(
+                "The heat the emitters fall short of the building's ideal heating demand while the circuit heats, in W, "
+                ">= 0: the demand less what the emitters give at the circuit's full flow, its supply temperature and the "
+                "room's start-of-step temperature (EN 442-2); 0 while the emitters can give the demand, while the valve "
+                "is shut and while no water flows. It is not multiplied by the part-load ratio."
+            ),
         )
 
         self.part_load_command = PartLoadCommand(
@@ -558,10 +746,11 @@ class HeatDistribution(cp.PhysicsComponent):
 
         Behind a buffer (``PARALLEL``) the circuit publishes this step's heat and temperatures: the buffer sends its
         start-of-step temperature as the supply, the circuit returns it less what the building takes, and both ends
-        book ``m c (T_sup - T_ret)`` from the same values. Without a buffer the outputs still lag one step. The
-        return is clamped at the room temperature the building reports at the start of the step: while heating it does
-        not fall below it, while cooling it does not rise above it. A supply on the wrong side of that temperature, for
-        example 16 °C while heating a room at 20 °C, returns unchanged and delivers no heat. Behind a buffer the
+        book ``m c (T_sup - T_ret)`` from the same values. Without a buffer the outputs still lag one step. The heat
+        is the building's ideal demand, capped by the emitters' law at the circuit's flow, its supply and the room's
+        start-of-step temperature (:meth:`exchange_with_the_building`), so the return stays between the supply and the
+        room. A supply on the wrong side of the room, for example 16 °C while heating a room at 20 °C, returns
+        unchanged and delivers no heat. Behind a buffer the
         circuit runs the requested ratio, the fraction of the step its controller commands (``RequestedPartLoadRatio``):
         it publishes that fraction of its flow and of its heat, and reports the actual ratio, the fraction it ran
         (``ActualPartLoadRatio``).
@@ -595,6 +784,7 @@ class HeatDistribution(cp.PhysicsComponent):
                 self.water_mass_flow_rate_hp_in_kg_per_second_channel
             )
 
+        emitter_shortfall_in_watt = 0.0
         if pump_stands:
             # the valve is shut and the pump stands: no water moves, no heat is exchanged
             water_temperature_input_in_celsius = stsv.get_input_value(self.water_temperature_input_channel)
@@ -613,15 +803,16 @@ class HeatDistribution(cp.PhysicsComponent):
             water_temperature_input_in_celsius = stsv.get_input_value(self.water_temperature_input_channel)
 
             if state_controller in (1, -1):
-                (
-                    water_temperature_output_in_celsius,
-                    thermal_power_delivered_in_watt,
-                ) = self.determine_water_temperature_output_after_heat_exchange_with_building_and_effective_thermal_power(
-                    water_temperature_input_in_celsius=water_temperature_input_in_celsius,
-                    water_mass_flow_in_kg_per_second=water_mass_flow_rate_in_kg_per_second,
-                    theoretical_thermal_buiding_demand_in_watt=theoretical_thermal_building_demand_in_watt,
-                    residence_temperature_in_celsius=residence_temperature_input_in_celsius,
+                exchange = self.exchange_with_the_building(
+                    emitter_law=self.emitter_law,
+                    supply_temperature_in_celsius=water_temperature_input_in_celsius,
+                    room_temperature_in_celsius=residence_temperature_input_in_celsius,
+                    mass_flow_in_kg_per_second=water_mass_flow_rate_in_kg_per_second,
+                    ideal_demand_in_watt=theoretical_thermal_building_demand_in_watt,
                 )
+                water_temperature_output_in_celsius = exchange.return_temperature_in_celsius
+                thermal_power_delivered_in_watt = exchange.thermal_power_delivered_in_watt
+                emitter_shortfall_in_watt = exchange.shortfall_in_watt
 
             elif state_controller == 0:
                 thermal_power_delivered_in_watt = 0.0
@@ -652,6 +843,7 @@ class HeatDistribution(cp.PhysicsComponent):
                 water_output_temperature_in_celsius=water_temperature_output_in_celsius,
                 water_input_temperature_in_celsius=water_temperature_input_in_celsius,
                 thermal_power_delivered_in_watt=thermal_power_delivered_in_watt,
+                emitter_shortfall_in_watt=emitter_shortfall_in_watt,
             )
         else:
             # without a buffer the outputs still lag one step
@@ -669,11 +861,13 @@ class HeatDistribution(cp.PhysicsComponent):
             self.water_mass_flow_channel,
             water_mass_flow_rate_in_kg_per_second,
         )
+        stsv.set_output_value(self.emitter_shortfall_channel, published.emitter_shortfall_in_watt)
 
         # write values to state
         self.state.water_output_temperature_in_celsius = water_temperature_output_in_celsius
         self.state.water_input_temperature_in_celsius = water_temperature_input_in_celsius
         self.state.thermal_power_delivered_in_watt = thermal_power_delivered_in_watt
+        self.state.emitter_shortfall_in_watt = emitter_shortfall_in_watt
 
     def port_sets_in_the_energy_balance(self) -> Tuple[cp.FluidLoopPortSet, ...]:
         """Return the distribution loop where the system declares its energy ports, behind a buffer; else none.
@@ -778,14 +972,14 @@ class HeatDistribution(cp.PhysicsComponent):
 
         water_temperature_input_in_celsius = residence_temperature_in_celsius + (
             (self.state.water_input_temperature_in_celsius - residence_temperature_in_celsius)
-            * np.exp(-(self.my_simulation_parameters.seconds_per_timestep) / time_constant_hds)
+            * math.exp(-(self.my_simulation_parameters.seconds_per_timestep) / time_constant_hds)
         )
         water_temperature_output_in_celsius = residence_temperature_in_celsius + (
             (self.state.water_output_temperature_in_celsius - residence_temperature_in_celsius)
-            * np.exp(-(self.my_simulation_parameters.seconds_per_timestep) / time_constant_hds)
+            * math.exp(-(self.my_simulation_parameters.seconds_per_timestep) / time_constant_hds)
         )
 
-        thermal_power_delivered_effective_in_watt = self.state.thermal_power_delivered_in_watt * np.exp(
+        thermal_power_delivered_effective_in_watt = self.state.thermal_power_delivered_in_watt * math.exp(
             -(self.my_simulation_parameters.seconds_per_timestep) / time_constant_hds
         )
 
@@ -795,71 +989,55 @@ class HeatDistribution(cp.PhysicsComponent):
             thermal_power_delivered_effective_in_watt,
         )
 
-    def determine_water_temperature_output_after_heat_exchange_with_building_and_effective_thermal_power(
-        self,
-        water_mass_flow_in_kg_per_second: float,
-        water_temperature_input_in_celsius: float,
-        theoretical_thermal_buiding_demand_in_watt: float,
-        residence_temperature_in_celsius: float,
-    ) -> Any:
-        """Calculate cooled or heated water temperature after heat exchange between heat distribution system and building."""
-        # Tout = Tin -  Q/(c * m)
-        water_temperature_output_in_celsius = (
-            water_temperature_input_in_celsius
-            - theoretical_thermal_buiding_demand_in_watt
-            / (
-                water_mass_flow_in_kg_per_second
-                * self.specific_heat_capacity_of_water_in_joule_per_kilogram_per_celsius
-            )
+    @staticmethod
+    def exchange_with_the_building(
+        *,
+        emitter_law: EmitterLaw,
+        supply_temperature_in_celsius: float,
+        room_temperature_in_celsius: float,
+        mass_flow_in_kg_per_second: float,
+        ideal_demand_in_watt: float,
+    ) -> EmitterExchange:
+        """Return the circuit's return temperature, its heat to the building and the emitters' shortfall, in °C and W.
+
+        The ideal demand is the heat that would hold the room at its set point: positive for heating, negative for
+        cooling. The circuit gives the building that demand, capped by the heat its emitters exchange at this flow by
+        EN 442-2 (:meth:`EmitterLaw.heat_in_watt`): for heating with the supply's excess over the room, for cooling
+        with the room's excess over the supply. Water on the wrong side of the room exchanges nothing (the dead zone).
+        The return is ``T_sup - Q / (m c)``, so sender and receiver book the same ``m c (T_sup - T_ret)``. The
+        shortfall is the heating demand the emitters could not give, 0 for a cooling demand. For example, 16,270 W
+        radiators at 0.26 kg/s with a 43.3 °C supply in a 20 °C room give 6,298 W; a demand of 6,000 W is met in full
+        and returns 37.8 °C, a demand of 7,000 W gets 6,298 W and leaves a shortfall of 702 W.
+
+        Args:
+            emitter_law: The emitters' law.
+            supply_temperature_in_celsius: The water's temperature entering the emitters, in °C.
+            room_temperature_in_celsius: The room's temperature, in °C.
+            mass_flow_in_kg_per_second: The circuit's mass flow, in kg/s, above 0.
+            ideal_demand_in_watt: The building's ideal demand, in W: positive for heating, negative for cooling.
+
+        Returns:
+            The return temperature, the heat to the building and the shortfall.
+        """
+        heat_capacity_flow_in_watt_per_kelvin = mass_flow_in_kg_per_second * Water.SPECIFIC_HEAT_J_PER_KG_K
+        # the excess that drives the heat: water above the room for heating, the room above the water for cooling
+        excess_temperature_in_kelvin = (
+            supply_temperature_in_celsius - room_temperature_in_celsius
+            if ideal_demand_in_watt >= 0.0
+            else room_temperature_in_celsius - supply_temperature_in_celsius
         )
-
-        if theoretical_thermal_buiding_demand_in_watt > 0:
-            # water in hds must be warmer than the building in order to exchange heat
-            if water_temperature_input_in_celsius > residence_temperature_in_celsius:
-                # prevent that water output temperature in hds gets colder than residence temperature in building when heating
-                water_temperature_output_in_celsius = max(
-                    water_temperature_output_in_celsius,
-                    residence_temperature_in_celsius,
-                )
-                thermal_power_delivered_effective_in_watt = (
-                    self.specific_heat_capacity_of_water_in_joule_per_kilogram_per_celsius
-                    * water_mass_flow_in_kg_per_second
-                    * (water_temperature_input_in_celsius - water_temperature_output_in_celsius)
-                )
-            else:
-                # water in hds is not warmer than the building, therefore heat exchange is not possible
-                water_temperature_output_in_celsius = water_temperature_input_in_celsius
-                thermal_power_delivered_effective_in_watt = 0
-
-        elif theoretical_thermal_buiding_demand_in_watt < 0:
-            # water in hds must be cooler than the building in order to cool building down
-            if water_temperature_input_in_celsius < residence_temperature_in_celsius:
-                # prevent that water output temperature in hds gets hotter than residence temperature in building when cooling
-                water_temperature_output_in_celsius = min(
-                    water_temperature_output_in_celsius,
-                    residence_temperature_in_celsius,
-                )
-                thermal_power_delivered_effective_in_watt = (
-                    self.specific_heat_capacity_of_water_in_joule_per_kilogram_per_celsius
-                    * water_mass_flow_in_kg_per_second
-                    * (water_temperature_input_in_celsius - water_temperature_output_in_celsius)
-                )
-            else:
-                # water in hds is not colder than building and therefore cooling is not possible
-                water_temperature_output_in_celsius = water_temperature_input_in_celsius
-                thermal_power_delivered_effective_in_watt = 0
-
-        # in case no heating or cooling needed, water output is equal to water input
-        elif theoretical_thermal_buiding_demand_in_watt == 0:
-            water_temperature_output_in_celsius = water_temperature_input_in_celsius
-            thermal_power_delivered_effective_in_watt = 0
-        else:
-            raise ValueError(
-                f"Theoretical thermal demand has unacceptable value here {theoretical_thermal_buiding_demand_in_watt}."
-            )
-        return (
-            water_temperature_output_in_celsius,
-            thermal_power_delivered_effective_in_watt,
+        emitter_heat_in_watt = EmitterLaw.heat_in_watt(
+            excess_temperature_in_kelvin=excess_temperature_in_kelvin,
+            heat_capacity_flow_in_watt_per_kelvin=heat_capacity_flow_in_watt_per_kelvin,
+            coefficient_in_watt_per_kelvin_to_the_exponent=emitter_law.coefficient_in_watt_per_kelvin_to_the_exponent,
+            exponent=emitter_law.emitter_design.exponent,
+        )
+        delivered_in_watt = math.copysign(min(abs(ideal_demand_in_watt), emitter_heat_in_watt), ideal_demand_in_watt)
+        return EmitterExchange(
+            return_temperature_in_celsius=supply_temperature_in_celsius
+            - delivered_in_watt / heat_capacity_flow_in_watt_per_kelvin,
+            thermal_power_delivered_in_watt=delivered_in_watt,
+            shortfall_in_watt=max(0.0, ideal_demand_in_watt - emitter_heat_in_watt),
         )
 
     @staticmethod
@@ -935,6 +1113,7 @@ class HeatDistribution(cp.PhysicsComponent):
         max_temperature_difference_between_flow_and_return_in_celsius: Optional[float] = None
         flow_temperature_list_in_celsius: pd.Series = pd.Series([])
         return_temperature_list_in_celsius: pd.Series = pd.Series([])
+        emitter_shortfall_in_watt: pd.Series = pd.Series([])
 
         list_of_kpi_entries: List[KpiEntry] = []
         for index, output in enumerate(all_outputs):
@@ -966,6 +1145,8 @@ class HeatDistribution(cp.PhysicsComponent):
                     flow_temperature_list_in_celsius = postprocessing_results.iloc[:, index]
                 elif output.field_name == self.WaterTemperatureOutput:
                     return_temperature_list_in_celsius = postprocessing_results.iloc[:, index]
+                elif output.field_name == self.EmitterShortfallInWatt:
+                    emitter_shortfall_in_watt = postprocessing_results.iloc[:, index]
 
         # get mean, max and min values of flow and return temperatures
         temperature_diff_flow_and_return_in_celsius = (
@@ -1072,27 +1253,218 @@ class HeatDistribution(cp.PhysicsComponent):
             description=self.component_name,
         )
         list_of_kpi_entries.append(min_temperature_difference_hds_entry)
+        list_of_kpi_entries.extend(
+            self.emitter_kpi_entries(
+                all_outputs=all_outputs,
+                postprocessing_results=postprocessing_results,
+                supply_temperatures_in_celsius=flow_temperature_list_in_celsius,
+                emitter_shortfall_in_watt=emitter_shortfall_in_watt,
+            )
+        )
 
         return list_of_kpi_entries
+
+    def emitter_kpi_entries(
+        self,
+        *,
+        all_outputs: List[cp.ComponentOutput],
+        postprocessing_results: pd.DataFrame,
+        supply_temperatures_in_celsius: pd.Series,
+        emitter_shortfall_in_watt: pd.Series,
+    ) -> List[KpiEntry]:
+        """Return the KPIs of how well the emitters and the supply met the building's need.
+
+        Three entries: the hours of the heating season in which the circuit's supply was more than
+        :attr:`SUPPLY_BELOW_CURVE_TOLERANCE_IN_KELVIN` below the heating curve's set supply
+        (:meth:`hours_of_supply_below_the_curve`), a generator that did not reach the curve; and the hours and the
+        energy in which the emitters at full flow gave less than the building's ideal heating demand
+        (``EmitterShortfallInWatt``), emitters too small for their supply. The first is left out for a building
+        without a heating curve.
+
+        Args:
+            all_outputs: Every output of the run, in the order of the result columns.
+            postprocessing_results: The run's results, one column per output.
+            supply_temperatures_in_celsius: The circuit's supply temperature per step, in °C.
+            emitter_shortfall_in_watt: The emitters' shortfall per step, in W.
+
+        Returns:
+            The entries.
+        """
+        seconds_per_timestep = self.my_simulation_parameters.seconds_per_timestep
+        entries: List[KpiEntry] = []
+        building_label = self.component_id.building_label
+        heating_season = HeatingCurveController.curve_column_of_building(
+            all_outputs=all_outputs,
+            postprocessing_results=postprocessing_results,
+            field_name=HeatingCurveController.HeatingSeason,
+            building_label=building_label,
+        )
+        if heating_season is not None:
+            curve_supply_in_celsius = HeatingCurveController.curve_column_of_building(
+                all_outputs=all_outputs,
+                postprocessing_results=postprocessing_results,
+                field_name=HeatingCurveController.SpaceHeatingSupplyTemperatureSetInCelsius,
+                building_label=building_label,
+            )
+            entries.append(
+                KpiEntry(
+                    name=self.SUPPLY_BELOW_CURVE_HOURS_KPI,
+                    unit="h",
+                    value=self.hours_of_supply_below_the_curve(
+                        supply_temperatures_in_celsius=supply_temperatures_in_celsius.to_numpy(),
+                        curve_supply_temperatures_in_celsius=np.asarray(curve_supply_in_celsius),
+                        is_heating_season=np.asarray(heating_season) > 0.5,
+                        seconds_per_timestep=seconds_per_timestep,
+                    ),
+                    tag=KpiTagEnumClass.HEAT_DISTRIBUTION_SYSTEM,
+                    description=self.component_name,
+                )
+            )
+        entries.append(
+            KpiEntry(
+                name=self.EMITTER_SHORTFALL_HOURS_KPI,
+                unit="h",
+                value=float((emitter_shortfall_in_watt > 0.0).sum() * seconds_per_timestep / 3600),
+                tag=KpiTagEnumClass.HEAT_DISTRIBUTION_SYSTEM,
+                description=self.component_name,
+            )
+        )
+        entries.append(
+            KpiEntry(
+                name=self.EMITTER_SHORTFALL_ENERGY_KPI,
+                unit="kWh",
+                value=KpiHelperClass.compute_total_energy_from_power_timeseries(
+                    power_timeseries_in_watt=emitter_shortfall_in_watt,
+                    time_resolution_in_seconds=seconds_per_timestep,
+                ),
+                tag=KpiTagEnumClass.HEAT_DISTRIBUTION_SYSTEM,
+                description=self.component_name,
+            )
+        )
+        return entries
+
+    @staticmethod
+    def hours_of_supply_below_the_curve(
+        *,
+        supply_temperatures_in_celsius: np.ndarray,
+        curve_supply_temperatures_in_celsius: np.ndarray,
+        is_heating_season: np.ndarray,
+        seconds_per_timestep: int,
+    ) -> float:
+        """Return the hours of the heating season in which a circuit's supply stayed well below the heating curve, in h.
+
+        A step counts when it lies in the heating season and its supply is more than
+        :attr:`SUPPLY_BELOW_CURVE_TOLERANCE_IN_KELVIN` below the curve's set supply: the generator did not reach the
+        temperature the emitters need. For example, at 900 s steps a supply of 40 °C against a curve of 43 °C in four
+        heating-season steps counts 1 h; 41.5 °C against 43 °C counts nothing, and so does any step outside the season.
+
+        Args:
+            supply_temperatures_in_celsius: The circuit's supply temperature per step, in °C.
+            curve_supply_temperatures_in_celsius: The heating curve's set supply per step, in °C.
+            is_heating_season: Whether each step lies in the heating season.
+            seconds_per_timestep: The length of one step, in s.
+
+        Returns:
+            The hours, at least 0.
+        """
+        below_the_curve = supply_temperatures_in_celsius < (
+            curve_supply_temperatures_in_celsius - HeatDistribution.SUPPLY_BELOW_CURVE_TOLERANCE_IN_KELVIN
+        )
+        return float(np.count_nonzero(below_the_curve & is_heating_season) * seconds_per_timestep / 3600)
 
 
 @dataclass_json
 @dataclass
 class HeatDistributionControllerConfig(ConfigBase):
-    """Configuration of the heat-distribution controller: the emitter of the water circuit and the load it is sized for.
+    """Configuration of the heat-distribution controller: the emitters of the water circuit and the load they serve.
 
     The controller switches the circuit's valve; what it contributes to the components around it at configuration
-    time is the emitter type, the water mass flow the circuit carries at the building's heating load and whether the
-    circuit may cool. The emitter and the cooling are the author's choices, the heating load a property of the
-    building, so :meth:`preset_building_derived` pins nothing.
+    time is the emitter type, the emitters' rating, the water mass flow the circuit carries for them and whether
+    the circuit may cool. The emitter and the cooling are the author's choices, the heating load and the room set
+    temperature properties of the building and the rating sized from them, so :meth:`preset_building_derived` pins
+    nothing.
     """
 
     MAIN_CLASS = "hisim.components.heat_distribution_system.HeatDistributionController"
 
+    @staticmethod
+    def emitter_design_load_for(
+        *,
+        heating_load_of_building_in_watt: float,
+        set_heating_temperature_for_building_in_celsius: float,
+        heating_system: HeatDistributionSystemType,
+    ) -> float:
+        """Return the rating at 20 °C of new emitters sized to their house, in W.
+
+        An installer sizes new emitters to give the margin (:attr:`EmitterDesign.EMITTER_SIZING_MARGIN`) times the
+        heating load at the type's design supply and return in the house's own room. The rating is stated at the
+        EN 442-2 room of 20 °C, so that heat is converted back to it (:meth:`EmitterDesign.rating_for_room_in_watt`):
+        ``Q_n = 1.1 * L * (ΔT_lm,n(20 °C) / ΔT_lm,n(T_set)) ** n``. For example, floor heating 35/28 °C for a house
+        of 6,030 W gives 6,633 W at 20 °C and 8,329 W at 22 °C, since a warmer room takes less heat from the same
+        water (owner decision D3, amended 2026-12-08).
+
+        Args:
+            heating_load_of_building_in_watt: The building's heating load on the design day, in W.
+            set_heating_temperature_for_building_in_celsius: The room temperature the building is heated to, in °C.
+            heating_system: The emitter type.
+
+        Returns:
+            The rating at the design point and 20 °C, in W.
+
+        Raises:
+            ValueError: If the room is not below the emitter's design return.
+        """
+        return EmitterDesign.for_type(heating_system).rating_for_room_in_watt(
+            rating_in_watt=heating_load_of_building_in_watt * EmitterDesign.EMITTER_SIZING_MARGIN,
+            rated_room_temperature_in_celsius=set_heating_temperature_for_building_in_celsius,
+            room_temperature_in_celsius=EmitterDesign.DESIGN_ROOM_TEMPERATURE_IN_CELSIUS,
+        )
+
+    #: Sizing law of the emitters' rating, :meth:`emitter_design_load_for` of this configuration's own heating load,
+    #: room set temperature and emitter type: new emitters give the installer's margin times the load in the house's
+    #: room, so a load written on the controller sizes the emitters.
+    EMITTER_DESIGN_LOAD_LAW: ClassVar[SizingLaw] = law(
+        lambda ctx, own: HeatDistributionControllerConfig.emitter_design_load_for(
+            heating_load_of_building_in_watt=own.value_of("heating_load_of_building_in_watt"),
+            set_heating_temperature_for_building_in_celsius=own.value_of("set_heating_temperature_for_building_in_celsius"),
+            heating_system=own.value_of("heating_system"),
+        ),
+        reads=(),
+        fields=("heating_load_of_building_in_watt", "set_heating_temperature_for_building_in_celsius", "heating_system"),
+        description=(
+            f'{EmitterDesign.EMITTER_SIZING_MARGIN} * Self("heating_load_of_building_in_watt") * (ΔT_lm,n at '
+            f'{EmitterDesign.DESIGN_ROOM_TEMPERATURE_IN_CELSIUS:g} °C / ΔT_lm,n at '
+            'Self("set_heating_temperature_for_building_in_celsius")) ** n of Self("heating_system")'
+        ),
+    )
+
     component_id: ComponentID
     #: Which emitter the water circuit feeds; an author choice, contributed onwards as a fact.
     heating_system: HeatDistributionSystemType = HeatDistributionSystemType.FLOORHEATING
+    #: The building's heating load on the design day, in W, from which the emitters' rating is sized
+    #: (:attr:`EMITTER_DESIGN_LOAD_LAW`); left ``AUTO`` it is the building's load. The heating curve and the generators
+    #: do not read this field: they read the building's load themselves.
     heating_load_of_building_in_watt: Sizable[float] = sized_field(rule=Size.HEATING_LOAD_IN_WATT.rounded(2))
+    #: The room temperature the building is heated to, in °C, the room the emitters are sized for
+    #: (:attr:`EMITTER_DESIGN_LOAD_LAW`) and the design flow is sized in (:class:`HeatDistributionControllerInformation`);
+    #: left ``AUTO`` it is the building's set temperature.
+    set_heating_temperature_for_building_in_celsius: Sizable[float] = sized_field(
+        rule=Size.SET_HEATING_TEMPERATURE_IN_CELSIUS
+    )
+    #: The emitters' rating at their design point, in W: the heat the radiators or the floor heating give a 20 °C room
+    #: at the emitter type's design supply and return temperatures (EN 442-2). Left ``AUTO`` the emitters are new and
+    #: sized to the house, to give :attr:`EmitterDesign.EMITTER_SIZING_MARGIN` times its heating load in its own room,
+    #: as an installer sizes them (owner decisions D1 and D3 of 2026-11-03, amended 2026-11-07 and 2026-12-08). A
+    #: written rating describes emitters that were sized for another load, such as radiators kept from before a
+    #: renovation, and gets no margin on its size; the heating curve still applies the margin
+    #: (:attr:`EmitterDesign.EMITTER_SIZING_MARGIN`).
+    emitter_design_load_in_watt: Sizable[float] = sized_field(
+        rule=EMITTER_DESIGN_LOAD_LAW,
+        note=(
+            "1.1 times heating_load_of_building_in_watt in the room at set_heating_temperature_for_building_in_celsius, "
+            "stated at 20 °C: new emitters sized to the house with the installer's margin"
+        ),
+    )
     #: Whether the controller may open the valve for cooling on a negative theoretical demand of the building; an
     #: author choice, contributed onwards as a fact, so the distribution system refuses a cooling command when it is
     #: false. Off by default and in every preset (owner decision, 2026-10-27): cooling through the circuit needs a
@@ -1102,33 +1474,36 @@ class HeatDistributionControllerConfig(ConfigBase):
 
     @staticmethod
     def sizing_facts(config: "HeatDistributionControllerConfig", ctx: SizingContext) -> dict:
-        """Return the facts the emitter circuit decides for the components around it: mass flow, emitter and cooling.
+        """Return the facts the emitter circuit decides for the components around it: mass flow, emitters and cooling.
 
         The water mass flow is the one :class:`HeatDistributionControllerInformation` derives, the flow that carries
-        the building's heating load at the emitter's design temperature difference. The emitter type and whether the
-        circuit may cool are copied from the configuration.
+        the emitters' heat in the house's room at the emitter type's design temperature difference. The emitter type,
+        the emitters' rating and whether the circuit may cool are copied from the configuration.
 
         Args:
             config: This controller's configuration, fully resolved.
-            ctx: The sizing context; unused, the configuration carries the heating load itself.
+            ctx: The sizing context; unused, the configuration carries the rating itself.
 
         Returns:
-            The three facts named in :attr:`SIZING_CONTRIBUTIONS`.
+            The four facts named in :attr:`SIZING_CONTRIBUTIONS`.
         """
         del ctx
         information = HeatDistributionControllerInformation(config=config)
         return {
             "water_mass_flow_rate_in_kg_per_second": information.water_mass_flow_rate_in_kg_per_second,
+            "emitter_design_load_in_watt": information.emitter_design_load_in_watt,
             "heat_distribution_system_type": config.heating_system,
             "heat_distribution_cooling_enabled": config.cooling_enabled,
         }
 
     #: Sizing facts this config contributes: the water mass flow it derives via
-    #: :class:`HeatDistributionControllerInformation`, the emitter type and whether the circuit may cool.
+    #: :class:`HeatDistributionControllerInformation`, the emitters' rating, the emitter type and whether the circuit
+    #: may cool.
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
         FactContribution(
             facts=(
                 "water_mass_flow_rate_in_kg_per_second",
+                "emitter_design_load_in_watt",
                 "heat_distribution_system_type",
                 "heat_distribution_cooling_enabled",
             ),
@@ -1514,29 +1889,48 @@ class HeatDistributionController(cp.L1ControllerComponent):
 
 
 class HeatDistributionControllerInformation:
-    """The emitter circuit's facts a setup passes to the components around it: the emitter type and the mass flow."""
+    """The emitter circuit's facts a setup passes to the components around it: the emitters and the mass flow."""
 
     def __init__(self, config: HeatDistributionControllerConfig) -> None:
-        """Derive the emitter type and the circuit's water mass flow from a resolved configuration.
+        """Derive the emitter type, the emitters' rating and the circuit's design mass flow from a resolved configuration.
+
+        The design flow carries the emitters' heat at their design supply and return in the house's own room
+        (:meth:`EmitterDesign.rating_for_room_in_watt` of the rating at 20 °C), not the building's heating load, at the
+        emitter type's design temperature difference: oversized emitters have a larger flow than the house needs, and
+        new emitters return at the type's design return in their room on the design day (owner decision of
+        2026-12-08). For example, floor heating sized to a 22 °C house of 6,030 W is rated 8,329 W at 20 °C and gives
+        6,633 W in its room, which 0.227 kg/s carries at the 7 K spread, as at 20 °C.
 
         Args:
-            config: The heat-distribution controller's configuration, its heating load resolved.
+            config: The heat-distribution controller's configuration, its emitter design load and room set
+                temperature resolved.
+
+        Raises:
+            ValueError: If the room is not below the emitter's design return.
         """
         self.hds_controller_config: HeatDistributionControllerConfig = config
         self.heat_distribution_system_type: HeatDistributionSystemType = config.heating_system
+        #: The emitters' rating at their design point, in W.
+        self.emitter_design_load_in_watt: float = float(concrete(config.emitter_design_load_in_watt))
+        emitter_design = EmitterDesign.for_type(config.heating_system)
         self.water_mass_flow_rate_in_kg_per_second: float = self.water_mass_flow_rate_for(
-            heating_load_in_watt=concrete(config.heating_load_of_building_in_watt),
-            emitter_design=EmitterDesign.for_type(config.heating_system),
+            heating_load_in_watt=emitter_design.rating_for_room_in_watt(
+                rating_in_watt=self.emitter_design_load_in_watt,
+                rated_room_temperature_in_celsius=EmitterDesign.DESIGN_ROOM_TEMPERATURE_IN_CELSIUS,
+                room_temperature_in_celsius=float(concrete(config.set_heating_temperature_for_building_in_celsius)),
+            ),
+            emitter_design=emitter_design,
         )
 
     @staticmethod
     def water_mass_flow_rate_for(*, heating_load_in_watt: float, emitter_design: EmitterDesign) -> float:
-        """Return the water mass flow that carries the heating load at the emitter's design temperature lift, in kg/s.
+        """Return the water mass flow that carries a heat at the emitter's design temperature lift, in kg/s.
 
         For example, 7000 W through a floor heating designed for 35/28 °C (7 K) needs 7000 / (4180 x 7) = 0.24 kg/s.
 
         Args:
-            heating_load_in_watt: The building's heating load, in W.
+            heating_load_in_watt: The heat to carry, in W: the emitters' heat in the house's room for the circuit's
+                design flow.
             emitter_design: The design point of the emitter.
 
         Returns:

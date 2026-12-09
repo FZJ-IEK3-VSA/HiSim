@@ -303,17 +303,17 @@ class DeclaredPortRenamings:
         # and the hot-water tank's standby heat, then the house battery's (#1233), all after the building's static
         # inputs. The twins write these feeds as bare items, which test_p3_parity's cross-check accepts by their source.
         "Building": {
-            "Input_PVSystem_HeatToHeatedZoneInWatt_15": "HeatToHeatedZoneInWattFromPVSystem",
-            # The tanks in the order a sizer adds them: the buffer first in the two solar-thermal sizers (16, 17), the
-            # hot-water tank first in the other sizers with a buffer (16, 17), the hot-water tank alone at 16 in the
+            "Input_PVSystem_HeatToHeatedZoneInWatt_16": "HeatToHeatedZoneInWattFromPVSystem",
+            # The tanks in the order a sizer adds them: the buffer first in the two solar-thermal sizers (17, 18), the
+            # hot-water tank first in the other sizers with a buffer (17, 18), the hot-water tank alone at 17 in the
             # electric-heating and the district-heating sizer, which have no buffer.
-            "Input_SimpleHotWaterStorage_HeatToHeatedZoneInWatt_16": "HeatToHeatedZoneInWattFromSimpleHotWaterStorage",
             "Input_SimpleHotWaterStorage_HeatToHeatedZoneInWatt_17": "HeatToHeatedZoneInWattFromSimpleHotWaterStorage",
-            "Input_DHWStorage_HeatToHeatedZoneInWatt_16": "HeatToHeatedZoneInWattFromDHWStorage",
+            "Input_SimpleHotWaterStorage_HeatToHeatedZoneInWatt_18": "HeatToHeatedZoneInWattFromSimpleHotWaterStorage",
             "Input_DHWStorage_HeatToHeatedZoneInWatt_17": "HeatToHeatedZoneInWattFromDHWStorage",
-            # The house battery's heat after the tanks': 17 in the sizers without a buffer, 18 in the others.
-            "Input_Battery_HeatToHeatedZoneInWatt_17": "HeatToHeatedZoneInWattFromBattery",
+            "Input_DHWStorage_HeatToHeatedZoneInWatt_18": "HeatToHeatedZoneInWattFromDHWStorage",
+            # The house battery's heat after the tanks': 18 in the sizers without a buffer, 19 in the others.
             "Input_Battery_HeatToHeatedZoneInWatt_18": "HeatToHeatedZoneInWattFromBattery",
+            "Input_Battery_HeatToHeatedZoneInWatt_19": "HeatToHeatedZoneInWattFromBattery",
         },
         # The fuel meter, which plays the same role for the solid-fuel and district-heating
         # sizers as the gas meter does for the gas ones.

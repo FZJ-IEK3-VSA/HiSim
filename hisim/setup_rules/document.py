@@ -371,10 +371,13 @@ class OneConfigurationOrigin(DocumentRule):
 
 
 class ConfigurationStated(DocumentRule):
-    """What it checks: every entry names a ``preset``, a ``constructor`` or a non-empty ``config`` block.
+    """What it checks: every entry names a ``preset`` or a ``constructor``, or writes a ``config`` block.
 
     Whether a ``config`` block alone is complete depends on the class and is decided by the build; this rule makes
-    the weaker check that something is written at all.
+    the weaker check that something is written at all. An empty ``config: {}`` is written: it states a configuration
+    that has no field but the component's identity, and a realized record writes it so for such a class (for example
+    ``SolarThermalSystemControllerConfig``). Leaving ``config`` out, or writing ``config:`` with nothing under it, is
+    not.
 
     Why: an entry that names none of the three says nothing about how its component is configured.
 
@@ -389,10 +392,10 @@ class ConfigurationStated(DocumentRule):
     ENFORCED = True
 
     def check(self, subject: LoadedDocument) -> Sequence[Fault]:
-        """Return one fault per declared entry with no preset, no constructor and an empty config."""
+        """Return one fault per declared entry with no preset, no constructor and no written config block."""
         faults: List[Fault] = []
         for entry in subject.model.declared_entries():
-            if entry.preset is None and entry.constructor is None and not entry.config:
+            if entry.preset is None and entry.constructor is None and not entry.config_is_origin():
                 refusal = EnergySystemFormatError(
                     EnergySystemErrorId.NO_CONFIGURATION_SOURCE,
                     f"components.{entry.name}",

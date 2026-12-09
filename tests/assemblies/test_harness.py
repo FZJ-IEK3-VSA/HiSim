@@ -332,7 +332,7 @@ def test_the_isolation_system_partners_every_port_that_changes_what_the_assembly
         Real.LIBRARY: TestPartnerRegistry.from_directories(real.directories),
         Mocks.LIBRARY: TestPartnerRegistry.from_directories([Mocks.LIBRARY]),
     }
-    heating_site = ["Weather", "UTSPConnector", "Building", "HeatingCurveController"]
+    heating_site = ["Weather", "UTSPConnector", "HeatingCurveController", "Building"]
     for path, root, components, verbs in (
         (
             "heating/gas_condensing_boiler",
@@ -363,7 +363,12 @@ def test_the_isolation_system_partners_every_port_that_changes_what_the_assembly
             ],
             {},
         ),
-        ("storage/battery", Real.LIBRARY, ["Weather", "UTSPConnector", "Building", "PVArray", "EnergyManager"], {}),
+        (
+            "storage/battery",
+            Real.LIBRARY,
+            ["Weather", "UTSPConnector", "HeatingCurveController", "Building", "PVArray", "EnergyManager"],
+            {},
+        ),
         ("supply/electricity_grid", Real.LIBRARY, ["UTSPConnector"], {}),
         (
             "mock/variant_heater",
@@ -377,6 +382,33 @@ def test_the_isolation_system_partners_every_port_that_changes_what_the_assembly
         assert list(document["components"]) == components, path
         entry = document["imports"][SUBJECT]
         assert {verb: entry[verb] for verb in ("bind", "optional-bind") if verb in entry} == verbs, path
+
+
+@pytest.mark.assemblies
+def test_the_heating_curve_reads_the_emitters_of_the_heat_distribution_controller_beside_it_and_else_the_house() -> None:
+    """Catches a partner curve whose emitter rating nobody provides, and a hydronic curve not reading its emitters.
+
+    Beside a boiler the heat distribution controller stands, which states the emitter type and rating: the curve
+    takes its ``beside`` entry, the preset ``building_derived``. Beside a battery the house has no water circuit and
+    no such controller: the curve takes its own entry, the preset ``direct_room_heating``, which sizes the rating
+    from the building. A registry in which two partners a ``beside`` names stand in one system is refused whole.
+    """
+    registry = TestPartnerRegistry.from_directories([Real.LIBRARY])
+    for path, preset in (
+        ("heating/gas_condensing_boiler", "building_derived"),
+        ("storage/battery", "direct_room_heating"),
+    ):
+        assembly, space = mock(path, Real.LIBRARY)
+        curve = isolation_document(assembly, space.defaults(), registry)["components"]["HeatingCurveController"]
+        assert (curve["preset"], "config" in curve) == (preset, False), path
+    doubled = [
+        dataclasses.replace(partner, beside={**partner.beside, "Weather": partner.beside["HeatDistributionController"]})
+        if name == "HeatingCurveController"
+        else partner
+        for name, partner in registry.partners.items()
+    ]
+    with pytest.raises(TestPartnerRegistryError, match="beside each of HeatDistributionController and Weather"):
+        TestPartnerRegistry(doubled, registry.files)
 
 
 @pytest.mark.assemblies
@@ -521,8 +553,8 @@ def test_the_test_building_reading_no_heat_beside_the_electric_heater_fails_both
     real = TestPartnerRegistry.from_directories(resolver.directories)
     unheated = dict(real.partners["Building"].component)
     unheated["inputs"] = [
-        "Weather", "UTSPConnector", {"$port": "battery_heat"}, {"$port": "pv_heat"}, {"$port": "buffer_heat"},
-        {"$port": "cylinder_heat"}
+        "Weather", "UTSPConnector", "HeatingCurveController", {"$port": "battery_heat"}, {"$port": "pv_heat"},
+        {"$port": "buffer_heat"}, {"$port": "cylinder_heat"}
     ]
     unheated["ports"] = {name: port for name, port in unheated["ports"].items() if name != "heating"}
     registry = TestPartnerRegistry(
@@ -586,7 +618,7 @@ def test_the_isolation_system_binds_a_single_provider_fact_need_to_its_partner(t
 
 @pytest.mark.assemblies
 def test_the_real_site_entries_of_the_test_helpers_equal_the_real_test_partners() -> None:
-    """Catches ``Real.WEATHER``, ``Real.OCCUPANCY`` or ``Real.BUILDING`` drifting from the partner it copies.
+    """Catches ``Real.WEATHER``, ``Real.OCCUPANCY``, ``Real.BUILDING`` or ``Real.HEATING_CURVE_BESIDE_BUILDING`` drifting from its partner.
 
     Example: ``Real.BUILDING`` parsed as YAML is ``{"Building": {"class": ..., "preset": ..., "config": ...,
     "inputs": [...]}}``, and the real library's ``test_partners.yaml`` registers the partner ``Building`` with
@@ -594,7 +626,7 @@ def test_the_real_site_entries_of_the_test_helpers_equal_the_real_test_partners(
     must be among them; a test built from a helper then constructs what an isolation run constructs.
     """
     registry = TestPartnerRegistry.from_directories([Real.LIBRARY])
-    for text in (Real.WEATHER, Real.OCCUPANCY, Real.BUILDING):
+    for text in (Real.WEATHER, Real.OCCUPANCY, Real.BUILDING, Real.HEATING_CURVE_BESIDE_BUILDING):
         ((name, entry),) = yaml.safe_load(text).items()
         partner = dict(registry.partners[name].component)
         shared = set(entry) & set(partner)
@@ -924,10 +956,18 @@ def test_a_port_without_a_registered_test_partner_refuses_naming_the_class() -> 
         ("A: {serves: {class: MockWeather}, component: W}", "write one of {partner: …}"),
         ("A: {serves: {carrier: steam}, component: W}", "'steam' is no energy carrier"),
         ("A: {serves: {partner: MockWeather}, component: {class: x.Y, bogus: 1}}", "does not read"),
+        ("A: {serves: {partner: MockWeather}, beside: {Nobody: W}, component: W}", "beside Nobody, which is no"),
+        (
+            "A: {serves: {partner: MockWeather}, beside: {B: {class: x.Y}}, component: W}\n  B: {component: W}",
+            "has an entry beside B of the class x.Y, not",
+        ),
     ],
 )
 def test_a_registry_that_does_not_read_is_refused_whole(tmp_path: Path, text: str, message: str) -> None:
-    """A duplicate, an unknown requirement, a malformed serves, an unknown carrier, a site entry that does not read."""
+    """A duplicate, an unknown requirement, a malformed serves, an unknown carrier, a site entry that does not read.
+
+    Also a ``beside`` entry naming no partner, or of another class than the partner's own entry.
+    """
     weather = f"{{class: {Mocks.CLASSES}.MockWeather, preset: standard}}"
     (tmp_path / TestPartnerRegistry.FILENAME).write_text(f"partners:\n  {text.replace(': W}', f': {weather}}}')}\n")
     with pytest.raises(TestPartnerRegistryError, match=re.escape(message)):

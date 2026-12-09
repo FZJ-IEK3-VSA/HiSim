@@ -76,7 +76,8 @@ from hisim.renovisor.layers import SimulatedEnvelope, positive_number
 from hisim.renovisor.report import MappingReport
 from hisim.renovisor.request import CatalogueTable, House, Measure, Request, SemanticChecks
 from hisim.renovisor.simulation import SimulationSetup
-from hisim.renovisor.vocabulary import BuildingType, HeatGenerator, ReportStatus, ThermalElement
+from hisim.renovisor.inventory import InventoryPaths
+from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus, TabulaBuildingType, ThermalElement
 from hisim.renovisor.whitelist import TranslatorError
 
 
@@ -192,8 +193,8 @@ class EnvelopeAssets:
 
     #: The two measures that replace a whole unit rather than adding a layer -> its element.
     UNIT_REPLACEMENTS: ClassVar[Dict[str, ThermalElement]] = {
-        "window_replacement": ThermalElement.WINDOW,
-        "door_replacement": ThermalElement.DOOR,
+        "windows": ThermalElement.WINDOW,
+        "external_doors": ThermalElement.DOOR,
     }
 
     #: The cost subject an existing element the package keeps is filed under (hisim-ryw1): the
@@ -340,7 +341,7 @@ class TwinEquipment:
     extractor so the register and the engine can never describe one vessel two ways.
 
     Owner decisions of 2026-09-26: ``heating_system`` replaces the buffer like-for-like as part of
-    the new heating and keeps the cylinder, the emitters and the meters; ``heating_installation``
+    the new heating and keeps the cylinder, the emitters and the meters; ``heat_distribution_system``
     replaces the emitters and ``hot_water_system`` the cylinder, each the same way. The buffer,
     the cylinder and the emitters take ``house.heating.installation_year`` and the controller
     ``house.battery.installation_year`` (it goes with the battery it runs) when the request states
@@ -391,7 +392,7 @@ class TwinEquipment:
     ALL: ClassVar[Tuple["TwinEquipment.Equipment", ...]] = (
         Equipment(component_class="SimpleHotWaterStorage", measure_id="heating_system", dated_by="heating"),
         Equipment(component_class="SimpleDHWStorage", measure_id="hot_water_system", dated_by="heating"),
-        Equipment(component_class="HeatDistribution", measure_id="heating_installation", dated_by="heating"),
+        Equipment(component_class="HeatDistribution", measure_id="heat_distribution_system", dated_by="heating"),
         Equipment(component_class="ElectricityMeter", measure_id=None, dated_by=None),
         Equipment(component_class="GasMeter", measure_id=None, dated_by=None),
         Equipment(
@@ -466,6 +467,29 @@ class RealizedTwin:
                 classes[name] = facts.asset_class
         return classes
 
+    def facts_of_component(self, component_name: str) -> Optional[ComponentCostFacts]:
+        """The cost facts of the component of one name, as the cost adapter extracts them.
+
+        Where :meth:`cost_facts` finds a component by its class, this finds it by the name the
+        energy-system file gives it, which is how :class:`DeviceAssets` names a device. Example:
+        ``facts_of_component("PVSystem")`` of a twin whose array the roof-area law sized at
+        20 kWp has ``size == 20.0`` and ``size_unit is Units.KILOWATT``.
+
+        Args:
+            component_name: The component's name in the energy-system file.
+
+        Returns:
+            The facts, or ``None`` when the twin has no component of that name, when the adapter
+            prices no variant of its class, or when it is configured at zero size.
+        """
+        for name, class_name, config in self.components:
+            if name != component_name:
+                continue
+            extractor = FactsExtractors.BY_CLASS_NAME.get(class_name)
+            facts = extractor(config) if extractor is not None else None
+            return None if facts is None or facts.is_not_installed() else facts
+        return None
+
     def cost_facts(self, component_class: str) -> Optional[Tuple[str, ComponentCostFacts]]:
         """The component of one class and its cost facts, as the cost adapter extracts them.
 
@@ -474,7 +498,7 @@ class RealizedTwin:
 
         Returns:
             ``(component name, facts)`` for the first component of that class, or ``None`` when the
-            twin has none, when the adapter prices no variant of it (a low-temperature radiator)
+            twin has none, when the adapter prices no variant of it
             or when it is configured at zero size, i.e. not installed.
         """
         extractor = FactsExtractors.BY_CLASS_NAME[component_class]
@@ -511,8 +535,8 @@ class MeasureSubjects:
 
     #: Measures that cost nothing to carry out -> the note their row carries.
     COSTLESS: ClassVar[Dict[str, str]] = {
-        "change_room_temperature": (
-            "a setting, not a purchase: changing the room set point costs nothing to carry out, and "
+        "temperature_setpoints": (
+            "a setting, not a purchase: changing the heating setpoint costs nothing to carry out, and "
             "its effect is in the energy bill"
         ),
     }
@@ -677,7 +701,7 @@ class MainSubjects:
       measure HiSim holds no price for (:attr:`MeasureSubjects.UNPRICED`) -- has that subject;
     * every other priced measure names the **asset classes** its main subject is priced as: the
       generator for ``heating_system`` (not the buffer it installs with it), the array, the
-      battery, the collector, the emitters for ``heating_installation``, the cylinder for
+      battery, the collector, the emitters for ``heat_distribution_system``, the cylinder for
       ``hot_water_system``.
 
     A measure that costs nothing (:attr:`MeasureSubjects.COSTLESS`) has no main subject and takes
@@ -700,7 +724,7 @@ class MainSubjects:
     #: Measure -> the asset classes its main subject is priced as.
     BY_ASSET_CLASS: ClassVar[Dict[str, FrozenSet[ComponentType]]] = {
         "heating_system": frozenset(asset_class for asset_class, _carrier in GeneratorAssets.BY_GENERATOR.values()),
-        "heating_installation": frozenset(
+        "heat_distribution_system": frozenset(
             {
                 ComponentType.HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING,
                 ComponentType.HEAT_DISTRIBUTION_SYSTEM_RADIATOR,
@@ -932,55 +956,40 @@ class UnknownAge:
 
 
 class DwellingTypes:
-    """What the request's ``building_type`` is to a subsidy programme that bands its amounts.
+    """What the inventory's TABULA typology is to a subsidy programme that bands its amounts.
 
     Ireland's SEAI grants pay a different fixed amount per measure for a detached house, a
     semi-detached or end-of-terrace house, a mid-terrace house and an apartment, so the engine's
-    eligibility context carries a :class:`~hisim.economics.subsidies.DwellingType` and this table
-    is where the frontend's own vocabulary is translated into it.
-
-    Two rows are worth a reader's attention. A bungalow is a detached house for this purpose —
-    the band is about how many walls are shared, not about how many storeys there are. And a
-    terraced house is mapped to ``MID_TERRACE`` although the request cannot say whether it is at
-    the end of its terrace, which would be the better-paid band; the mapping report says so with
-    the word ``approximated``, and nothing guesses in the other direction. ``other`` maps to
-    nothing at all, which the engine reads as *unanswered* and reports as a question.
+    eligibility context carries a :class:`~hisim.economics.subsidies.DwellingType`. The contract
+    has no field for it (calculation-request.md §5, item 7), so the band follows from
+    ``tabula_building_type``: a single-family house is detached, an apartment block and a
+    multi-family house are apartments, and a terraced house maps to nothing at all, which the
+    engine reads as *unanswered* and reports as a question -- a terraced house may stand mid- or
+    end-of-terrace, which pay differently, and nothing guesses.
     """
 
-    #: The request's building type -> the band the eligibility context uses, or None for "unknown".
-    BY_BUILDING_TYPE: ClassVar[Dict[BuildingType, Optional[DwellingType]]] = {
-        BuildingType.DETACHED_SFH: DwellingType.DETACHED,
-        BuildingType.BUNGALOW: DwellingType.DETACHED,
-        BuildingType.SEMI_DETACHED_SFH: DwellingType.SEMI_DETACHED_OR_END_TERRACE,
-        BuildingType.TERRACED_SFH: DwellingType.MID_TERRACE,
-        BuildingType.APARTMENT: DwellingType.APARTMENT,
-        BuildingType.OTHER: None,
+    #: The typology -> the band the eligibility context uses, or None for "unknown".
+    BY_TYPOLOGY: ClassVar[Dict[TabulaBuildingType, Optional[DwellingType]]] = {
+        TabulaBuildingType.SFH: DwellingType.DETACHED,
+        TabulaBuildingType.TH: None,
+        TabulaBuildingType.MFH: DwellingType.APARTMENT,
+        TabulaBuildingType.AB: DwellingType.APARTMENT,
     }
 
-    #: The building types whose band is an approximation rather than a translation.
-    APPROXIMATED: ClassVar[Tuple[BuildingType, ...]] = (BuildingType.TERRACED_SFH,)
-
-    #: What the mapping report says about an approximated band.
-    APPROXIMATION_NOTE: ClassVar[str] = (
-        "approximated: a terraced house is banded as mid-terrace because the request cannot say "
-        "whether it stands at the end of its terrace, which several grants pay more for"
-    )
-
     @classmethod
-    def of(cls, building_type: Optional[BuildingType]) -> Optional[DwellingType]:
-        """The band one building type falls into, or ``None`` when it falls into none.
+    def of(cls, typology: Optional[TabulaBuildingType]) -> Optional[DwellingType]:
+        """The band one typology falls into, or ``None`` when it falls into none.
 
         Args:
-            building_type: The request's ``house.building.building_type``, or ``None`` when the
-                request does not state one.
+            typology: The inventory's ``tabula_building_type``.
 
         Returns:
-            The :class:`~hisim.economics.subsidies.DwellingType`, or ``None`` for ``other`` and
-            for an unstated building type — both of which the engine treats as unanswered.
+            The :class:`~hisim.economics.subsidies.DwellingType`, or ``None`` for a terraced house,
+            which the engine treats as unanswered.
         """
-        if building_type is None:
+        if typology is None:
             return None
-        return cls.BY_BUILDING_TYPE.get(building_type)
+        return cls.BY_TYPOLOGY.get(typology)
 
 
 @dataclass
@@ -1112,8 +1121,9 @@ class EconomicContextBuilder:
     )
 
     #: The per-measure price block the frontend writes out of the contract's material table
-    #: (E-spec §7, the vendored schema's ``measures[i].cost``). Only an envelope measure is
-    #: priced from it so far (:attr:`PRICED_FROM_REQUEST`).
+    #: (calculation-request.md §3.4, ``package.measures[i].cost``). Only an envelope measure is
+    #: priced from it so far (:attr:`PRICED_FROM_REQUEST`), in euro per square metre; the array's
+    #: band in euro per kWp is not read yet.
     COST_KEY: ClassVar[str] = "cost"
 
     #: Its two price fields and the provenance string beside them.
@@ -1131,10 +1141,7 @@ class EconomicContextBuilder:
 
     #: The ``not_implemented_yet.yaml`` item for a cost block on a measure outside that set. It is
     #: one entry for every measure of the package, which the ``[]`` stands for.
-    UNREAD_COST_ITEM: ClassVar[str] = "measures[].cost"
-
-    #: The request field holding the dwelling's living area (E-spec §7).
-    LIVING_AREA_KEY: ClassVar[str] = "living_area_in_m2"
+    UNREAD_COST_ITEM: ClassVar[str] = "package.measures[].cost"
 
     #: The request field holding one envelope element's area. The translator writes a stated one
     #: onto the ``Building`` config, which is where :meth:`_element_area` reads it.
@@ -1204,17 +1211,6 @@ class EconomicContextBuilder:
         "the sunk cost and the anyway-cost credit of a measure that replaces or insulates it"
     )
 
-    #: The note a defaulted living area carries.
-    LIVING_AREA_NOTE: ClassVar[str] = (
-        "the request states no living area, so the conditioned floor area is used for the cost "
-        "lines that scale with it"
-    )
-
-    #: The note a stated living area carries.
-    LIVING_AREA_USED_NOTE: ClassVar[str] = (
-        "the living area the cost lines that scale with it are taken over, as the request states it"
-    )
-
     #: The note a cost block on an envelope measure carries.
     COST_USED_NOTE: ClassVar[str] = (
         "the price band of the envelope subject this measure creates, in euro per square metre of "
@@ -1235,7 +1231,7 @@ class EconomicContextBuilder:
     #: measure on it is a wrong request, not something to book at a made-up size.
     ELEMENT_AREA_MESSAGE: ClassVar[str] = (
         "the envelope measure '{measure_id}' acts on the element '{element}', but the house has "
-        "none of it: the request states no area for it (house.building.{element}.area_in_m2) and "
+        "none of it: the request states no area for it (building_config.envelope_details.{element}.area_in_m2) and "
         "the Building's TABULA row gives it an area of zero. A measure on an element the house "
         "does not have is a wrong request: drop the measure, or state the element's area."
     )
@@ -1287,11 +1283,6 @@ class EconomicContextBuilder:
     #: subject the array's technical attributes are published for.
     PHOTOVOLTAIC_COMPONENT: ClassVar[str] = "PVSystem"
 
-    #: The mapping-report path the dwelling-type band is reported under. It is a derived context
-    #: field rather than a request leaf, so it gets a path of its own and leaves the line the
-    #: request's own ``house.building.building_type`` already carries untouched.
-    DWELLING_TYPE_PATH: ClassVar[str] = "economic_context.building.dwelling_type"
-
     def __init__(
         self,
         request: Request,
@@ -1311,8 +1302,8 @@ class EconomicContextBuilder:
         self._generator_component = generator_component
         self._heating_reference_temperature = heating_reference_temperature_in_celsius
         self._house = House.from_dict(applied.house)
-        self._original = House.from_dict(dict(request.document["house"]))
-        self._raw_original: Mapping[str, Any] = request.document["house"]
+        self._original = House.from_dict(dict(request.house_document))
+        self._raw_original: Mapping[str, Any] = request.house_document
         self._measure_ids = {measure.id for measure in request.measures}
         # The Building the run builds: its design heat load sizes the existing generator and its
         # element areas size the envelope subjects -- the one rule the result payload uses too.
@@ -1348,36 +1339,65 @@ class EconomicContextBuilder:
 
     # ------------------------------------------------------------------ the stated leaves
 
-    #: The ``house`` blocks whose installation year the register reads, beside the building's
-    #: five envelope elements.
-    DATED_HOUSE_BLOCKS: ClassVar[Tuple[str, ...]] = (
-        "heating",
-        *(device.house_block for device in DeviceAssets.ALL),
+    #: The house-model blocks whose installation year the register reads, each with the occurrence
+    #: of ``already_performed_measures`` the inventory states it in.
+    DATED_OCCURRENCES: ClassVar[Dict[str, str]] = {
+        "heating": "heating_system",
+        "pv_system": "photovoltaic_system",
+        "battery": "battery_system",
+        "solar_thermal_system": "solar_thermal_system",
+    }
+
+    #: The array's records, each of which states its own year; the oldest dates the asset (§3.3.6).
+    ARRAY_YEARS_NOTE: ClassVar[str] = (
+        "the oldest array's installation year dates the photovoltaic asset, for its replacement price and "
+        "the sunk-cost credit"
     )
+
+    @classmethod
+    def year_path(cls, block: str) -> str:
+        """Return the request path a house-model block's installation year is stated at.
+
+        Example: ``year_path("heating")`` is ``…already_performed_measures.heating_system.installation_year``,
+        ``year_path("building.roof")`` is ``…envelope_details.roof.installation_year`` and
+        ``year_path("pv_system")`` is ``…photovoltaic_system.arrays[].installation_year``, one year per record.
+
+        Args:
+            block: The house-model block, ``building.<element>`` for an envelope element.
+
+        Returns:
+            The path.
+        """
+        if block.startswith("building."):
+            return InventoryPaths.element_field(ThermalElement(block.split(".", 1)[1]), cls.INSTALLATION_YEAR_KEY)
+        occurrence = cls.DATED_OCCURRENCES[block]
+        if block == "pv_system":
+            return f"{InventoryPaths.occurrence(occurrence)}.arrays[].{cls.INSTALLATION_YEAR_KEY}"
+        return InventoryPaths.occurrence_option(occurrence, cls.INSTALLATION_YEAR_KEY)
 
     @classmethod
     def stated_leaves(cls, document: Mapping[str, Any]) -> List[Tuple[str, Any, str]]:
         """The economics-only leaves one request states, with the value and the report note.
 
-        The installation years, the living area and the ``applicant`` block feed the economic
-        context and no simulation component. The heat pump's rated SCOP is not one of them: it
-        describes the pump in the house, which no subsidy is ever decided for, and it is physics
-        (renovisorissues #8). The translator records them *before* its stages run — the fail-loud
-        stage that accounts for every leftover leaf runs inside the translation, while the builder,
-        which needs the translated model for its subjects, runs after it — and both spellings live
-        here so they cannot drift.
+        The installation years and the ``applicant`` block feed the economic context and no
+        simulation component. The heat pump's rated SCOP is not one of them: it describes the pump
+        in the house, which no subsidy is ever decided for, and it is physics (renovisorissues #8).
+        The translator records them *before* its stages run -- the fail-loud stage that accounts for
+        every leftover leaf runs inside the translation, while the builder, which needs the
+        translated model for its subjects, runs after it -- and both spellings live here so they
+        cannot drift.
 
         Args:
             document: The validated request.
 
         Returns:
-            One ``(request path, value, sentence)`` per stated leaf: the house's in path order,
+            One ``(request path, value, sentence)`` per stated leaf: the inventory's in path order,
             then the applicant's in :attr:`APPLICANT_ROLE_KEY`, :attr:`APPLICANT_FIELDS` order.
         """
         leaves: List[Tuple[str, Any, str]] = []
-        house = document.get("house", {})
-        if isinstance(house, Mapping):
-            leaves.extend(cls._stated_house_leaves(house))
+        inventory = document.get(InventoryPaths.ROOT, {})
+        if isinstance(inventory, Mapping):
+            leaves.extend(cls._stated_inventory_years(inventory))
         applicant = document.get(cls.APPLICANT_KEY)
         if isinstance(applicant, Mapping):
             for name in (cls.APPLICANT_ROLE_KEY, *cls.APPLICANT_FIELDS):
@@ -1389,41 +1409,39 @@ class EconomicContextBuilder:
         return leaves
 
     @classmethod
-    def _stated_house_leaves(cls, house: Mapping[str, Any]) -> List[Tuple[str, Any, str]]:
-        """The installation years and the living area one ``house`` block states, in path order."""
+    def _stated_inventory_years(cls, inventory: Mapping[str, Any]) -> List[Tuple[str, Any, str]]:
+        """The installation years one inventory states, for the register, in path order."""
         leaves: List[Tuple[str, Any, str]] = []
-        for block in cls.DATED_HOUSE_BLOCKS:
-            year = cls._stated_year(house.get(block))
+        measures = inventory.get("already_performed_measures") or {}
+        for block, occurrence in cls.DATED_OCCURRENCES.items():
+            stated = measures.get(occurrence)
+            if not isinstance(stated, Mapping):
+                continue
+            if block == "pv_system":
+                for index, record in enumerate(stated.get("arrays") or []):
+                    year = cls._stated_year(record)
+                    if year is not None:
+                        path = f"{InventoryPaths.occurrence(occurrence)}.arrays[{index}].{cls.INSTALLATION_YEAR_KEY}"
+                        leaves.append((path, year, cls.ARRAY_YEARS_NOTE))
+                continue
+            year = cls._stated_year(stated)
             if year is not None:
-                leaves.append(
-                    (f"house.{block}.{cls.INSTALLATION_YEAR_KEY}", year, cls.INSTALLATION_YEAR_USED_NOTE)
-                )
-        building = house.get("building")
-        if isinstance(building, Mapping):
-            for element in ThermalElement:
-                year = cls._stated_year(building.get(element.value))
-                if year is not None:
-                    leaves.append(
-                        (
-                            f"house.building.{element.value}.{cls.INSTALLATION_YEAR_KEY}",
-                            year,
-                            cls.INSTALLATION_YEAR_USED_NOTE,
-                        )
-                    )
-            stated = cls._as_positive_float(building.get(cls.LIVING_AREA_KEY))
-            if stated is not None:
-                leaves.append(
-                    (
-                        f"house.building.{cls.LIVING_AREA_KEY}",
-                        stated,
-                        cls.LIVING_AREA_USED_NOTE,
-                    )
-                )
+                leaves.append((cls.year_path(block), year, cls.INSTALLATION_YEAR_USED_NOTE))
+        envelope = (inventory.get("building_config") or {}).get("envelope_details") or {}
+        for element in ThermalElement:
+            source = (
+                measures.get(InventoryPaths.OPENING_OCCURRENCES[element])
+                if element in InventoryPaths.OPENING_OCCURRENCES
+                else envelope.get(InventoryPaths.ENVELOPE_BLOCKS[element])
+            )
+            year = cls._stated_year(source)
+            if year is not None:
+                leaves.append((cls.year_path(f"building.{element.value}"), year, cls.INSTALLATION_YEAR_USED_NOTE))
         return leaves
 
     @classmethod
     def cost_blocks(cls, document: Mapping[str, Any]) -> List[Tuple[str, Mapping[str, Any], bool]]:
-        """Every ``measures[i].cost`` block one request carries, and whether the builder reads it.
+        """Every ``package.measures[i].cost`` block one request carries, and whether the builder reads it.
 
         The translator reports each: a block on a measure of :attr:`PRICED_FROM_REQUEST` as used
         by the economic context, any other as ``not_implemented_yet`` under
@@ -1437,11 +1455,15 @@ class EconomicContextBuilder:
             order.
         """
         blocks: List[Tuple[str, Mapping[str, Any], bool]] = []
-        for index, raw in enumerate(document.get("measures") or []):
+        for index, raw in enumerate((document.get(InventoryPaths.PACKAGE) or {}).get("measures") or []):
             if not isinstance(raw, Mapping) or not isinstance(raw.get(cls.COST_KEY), Mapping):
                 continue
             blocks.append(
-                (f"measures[{index}].{cls.COST_KEY}", raw[cls.COST_KEY], raw.get("id") in cls.PRICED_FROM_REQUEST)
+                (
+                    f"{InventoryPaths.package_measure(index)}.{cls.COST_KEY}",
+                    raw[cls.COST_KEY],
+                    raw.get("id") in cls.PRICED_FROM_REQUEST,
+                )
             )
         return blocks
 
@@ -1557,12 +1579,25 @@ class EconomicContextBuilder:
         load = self._envelope.information().max_thermal_building_demand_in_watt
         return float(load) / self.WATT_PER_KILOWATT
 
+    #: What the mapping report says of a device the request carries without its size, under
+    #: :attr:`EQUIPMENT_PATH`; the line's value is the size the register books, the one the twin realizes.
+    DEVICE_SIZE_NOTE: ClassVar[str] = (
+        "in the house before the package, and the request does not state its size: booked at the size the twin "
+        "of the unrenovated house realizes, the size the reference simulates, so the costs price the device the "
+        "physics runs"
+    )
+    DEVICE_NOT_REALIZED_NOTE: ClassVar[str] = (
+        "in the house before the package, and the request does not state its size; the twin of the unrenovated "
+        "house realizes it at zero size, so the reference simulates none and nothing is booked"
+    )
+
     def _device_assets(self, result: Optional[EconomicContextResult] = None) -> List[ExistingAsset]:
         """One register entry per inventory device the request carries.
 
         A block the request does not carry is a device the building does not have, so it produces
         no entry at all — which is what makes the difference between "there is no battery" and "a
-        battery of unknown size" visible in the register rather than in a comment.
+        battery of unknown size" visible in the register rather than in a comment. A stated size is
+        booked as stated; an unstated one at the size the run simulates (:meth:`_unstated_size`).
         """
         assets = []
         for device in DeviceAssets.ALL:
@@ -1572,9 +1607,10 @@ class EconomicContextBuilder:
             stated = self._as_positive_float(block.get(device.size_key) if device.size_key else None)
             # The request's unit is not always the register's: the array's field is in watts and
             # the cost database prices photovoltaics per kilowatt, so the row carries the factor
-            # between them. A device the request carries without a size is still a device that is
-            # there, and one is the size that says "present, size unstated".
-            size = stated * device.to_register_size if stated is not None else 1.0
+            # between them.
+            size = stated * device.to_register_size if stated is not None else self._unstated_size(device, result)
+            if size is None:
+                continue
             assets.append(
                 ExistingAsset(
                     asset_class=device.asset_class,
@@ -1589,6 +1625,50 @@ class EconomicContextBuilder:
                 )
             )
         return assets
+
+    def _unstated_size(self, device: "DeviceAssets.Device", result: Optional[EconomicContextResult]) -> Optional[float]:
+        """Return the register size of a device the request carries without its size, as the baseline twin realizes it.
+
+        ``photovoltaic_system: {}`` is an array whose power HiSim's roof-area law decides, and
+        ``battery_system: {}`` a battery sized from one day of the household's electricity; the
+        twin of the unrenovated house resolves both, exactly as the run builds them. Booking that
+        size makes the sunk cost and the write-off price the device the reference simulates, and
+        the mapping report states it (:attr:`EQUIPMENT_PATH`). Example: on the mockup with
+        ``photovoltaic_system: {}`` and no package, the array is booked at the 20.05 kWp the roof
+        law gives.
+
+        Args:
+            device: The device's row.
+            result: The result being assembled, for the report line; ``None`` writes none.
+
+        Returns:
+            The size in the register's unit, or ``None`` when the twin realizes the device at zero
+            size: the reference then simulates none, and nothing is booked.
+
+        Raises:
+            TranslatorError: When the builder has no baseline twin to read the size from, which only
+                a unit test of the other register rows constructs.
+        """
+        if self._baseline_twin is None:
+            raise TranslatorError(
+                f"the request carries a {device.house_block} without its {device.size_key}, and the economic context "
+                "was built without the baseline twin that sizes it"
+            )
+        facts = self._baseline_twin.facts_of_component(device.component)
+        path = self.EQUIPMENT_PATH.format(component=device.component)
+        if facts is None:
+            if result is not None:
+                result.approximations.append((path, 0.0, self.DEVICE_NOT_REALIZED_NOTE))
+            return None
+        if result is not None:
+            result.approximations.append(
+                (
+                    path,
+                    {"asset_class": facts.asset_class.name, "size": facts.size, "size_unit": facts.size_unit.name},
+                    self.DEVICE_SIZE_NOTE,
+                )
+            )
+        return float(facts.size)
 
     #: The mapping-report path each registered piece of equipment is reported under. It is a
     #: derived context field rather than a request leaf, like the generator's size.
@@ -1618,7 +1698,7 @@ class EconomicContextBuilder:
         its successor, and the anyway credit compares like with like.
 
         An entry is replaced when its row's measure is in the package, by the class the plan twin
-        installs in its place (the new emitters of ``heating_installation`` may be of another
+        installs in its place (the new emitters of ``heat_distribution_system`` may be of another
         class than the old ones). Everything else is kept, and a kept entry is what keeps the
         reference from buying it.
 
@@ -1668,7 +1748,7 @@ class EconomicContextBuilder:
                 )
             elif stated is not None:
                 year = stated
-                dated = f"house.{equipment.dated_by}.{self.INSTALLATION_YEAR_KEY} as the request states it"
+                dated = f"{self.year_path(str(equipment.dated_by))} as the request states it"
             else:
                 year, dated = UnknownAge.installation_year(
                     facts.asset_class, self._request.country.value, self._original.building.construction_year
@@ -1759,9 +1839,7 @@ class EconomicContextBuilder:
         """
         year = self._stated_year(self._raw_element(element))
         if result is not None and year is not None:
-            result.unread.append(
-                (f"house.building.{element.value}.{self.INSTALLATION_YEAR_KEY}", year, note)
-            )
+            result.unread.append((self.year_path(f"building.{element.value}"), year, note))
 
     def _replacement_of(self, element: ThermalElement) -> Tuple[List[ComponentType], float]:
         """What supersedes one envelope element, and at what anyway share.
@@ -1954,7 +2032,7 @@ class EconomicContextBuilder:
         row supplied it. A measure without a price stays unpriced whatever its area.
 
         **A measure on an element the house does not have is refused**, priced or not (owner
-        decision of 2026-10-18, hisim-nrg3). Example: a ``window_replacement`` on a TABULA row
+        decision of 2026-10-18, hisim-nrg3). Example: a ``windows`` measure on a TABULA row
         without windows, with no window area in the request, fails the translation with
         :attr:`ELEMENT_AREA_MESSAGE`. Such a measure used to be booked over a surrogate 1 m² when
         it carried no price; that square metre of an element the house lacks was made up, and
@@ -1964,7 +2042,7 @@ class EconomicContextBuilder:
         Its carbon is treated like its money and like a kept element's renewal
         (:meth:`_kept_element_facts`): unknown, booked as exactly zero, and named in
         :attr:`UNPRICED_NOTE` -- never the cost database's per-m² estimate for the class. Example:
-        a ``door_replacement`` without a cost block on 2.7 m² of door books 0 kg, where the
+        an ``external_doors`` measure without a cost block on 2.7 m² of door books 0 kg, where the
         database's 43.0 kg/m² would have booked 116.1 kg; the same door with a cost block books
         the 116.1 kg. A priced measure sets no carbon override, so the engine takes the
         database's figure over the area.
@@ -2054,7 +2132,7 @@ class EconomicContextBuilder:
         :class:`~hisim.renovisor.request.Measure` carries a measure's id and options only, so the
         block is looked for on the raw document, which is what "read when present" means here.
         """
-        for raw in self._request.document.get("measures", []):
+        for raw in self._request.document[InventoryPaths.PACKAGE]["measures"]:
             if isinstance(raw, Mapping) and raw.get("id") == measure.id:
                 return raw.get(self.COST_KEY)
         return None
@@ -2185,12 +2263,7 @@ class EconomicContextBuilder:
         for name in self.APPLICANT_FIELDS:
             if name in raw:
                 setattr(profile, name, raw[name])
-        building_type = self._original.building.building_type
-        dwelling_type = DwellingTypes.of(building_type)
-        if building_type in DwellingTypes.APPROXIMATED and dwelling_type is not None:
-            result.approximations.append(
-                (self.DWELLING_TYPE_PATH, dwelling_type.value, DwellingTypes.APPROXIMATION_NOTE)
-            )
+        dwelling_type = DwellingTypes.of(self._original.building.tabula_building_type)
         return SubsidyContext(
             applicant=profile,
             building=SubsidyBuildingContext(
@@ -2297,7 +2370,7 @@ class EconomicContextBuilder:
             asset_class, self._request.country.value, self._original.building.construction_year
         )
         if result is not None:
-            result.approximations.append((f"house.{block_name}.{self.INSTALLATION_YEAR_KEY}", year, note))
+            result.approximations.append((self.year_path(block_name), year, note))
         return year
 
     def _installation_year(
@@ -2339,7 +2412,7 @@ class EconomicContextBuilder:
             asset_class, self._request.country.value, self._original.building.construction_year
         )
         if result is not None:
-            result.approximations.append((f"house.{block_name}.{self.INSTALLATION_YEAR_KEY}", year, note))
+            result.approximations.append((self.year_path(block_name), year, note))
         return year
 
     @classmethod
@@ -2409,34 +2482,25 @@ class EconomicContextBuilder:
 
     def _area_origin(self, element: ThermalElement) -> str:
         """Where one element's area came from, in the words an ``override_source`` carries."""
-        path = f"house.building.{element.value}.{self.ELEMENT_AREA_KEY}"
+        path = InventoryPaths.element_field(element, self.ELEMENT_AREA_KEY)
         stated = self._envelope.stated_area(element) is not None
         return (self.AREA_STATED_ORIGIN if stated else self.AREA_TABULA_ORIGIN).format(path=path)
 
     def _living_area(self, result: Optional[EconomicContextResult] = None) -> Optional[float]:
-        """The dwelling's living area: the request's own, else the conditioned floor area.
+        """The dwelling's living area: the conditioned floor area, which stands in for it.
 
-        A fallen-back area is recorded on the result's ``defaults`` list, so the mapping report
-        says which figure the cost lines scale with; a stated one is covered by the translator's
-        own early recording (:meth:`stated_leaves`).
+        The contract has no living-area field (calculation-request.md §5, item 6): every mapping
+        report says so with its ``missing_from_contract`` line, and the cost lines that scale with
+        the living area scale with the conditioned floor area.
 
         Args:
-            result: The result being assembled, for the ``defaulted`` line.
+            result: Unused; the line is the translator's ``missing_from_contract`` one.
 
         Returns:
             The living area in square metres, when one is known.
         """
-        building = self._raw_original.get("building")
-        if isinstance(building, Mapping):
-            stated = self._as_positive_float(building.get(self.LIVING_AREA_KEY))
-            if stated is not None:
-                return stated
-        area = self._floor_area()
-        if area is not None and result is not None:
-            result.defaults.append(
-                (f"house.building.{self.LIVING_AREA_KEY}", area, self.LIVING_AREA_NOTE)
-            )
-        return area
+        del result
+        return self._floor_area()
 
     def _floor_area(self) -> Optional[float]:
         """The conditioned floor area the translated building carries, or ``None``."""

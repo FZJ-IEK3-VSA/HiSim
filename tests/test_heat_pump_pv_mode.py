@@ -27,6 +27,7 @@ from hisim.components.more_advanced_heat_pump.heat_pump import (
     MoreAdvancedHeatPumpHPLib,
     PositionHotWaterStorageInSystemSetup,
 )
+from hisim.components.more_advanced_heat_pump.hplib_operation import HeatPumpStepConditions
 from hisim.config import ComponentID, SizingContext
 from hisim.part_load import StartOfStepPartLoadRule
 from hisim.simulationparameters import SimulationParameters
@@ -112,14 +113,15 @@ def test_the_power_range_follows_the_buffer_s_start_temperature_not_the_return_o
 
 
 @pytest.mark.parametrize(("return_temperature_in_celsius", "rod_runs"), [(35.0, False), (66.0, True)])
-def test_the_full_load_is_the_compressor_s_draw_of_a_full_load_step_without_the_rod(
+def test_the_full_load_is_the_compressor_s_draw_at_its_capacity_without_the_rod(
     return_temperature_in_celsius: float, rod_runs: bool
 ) -> None:
-    """Catches a full load that counts the backup heating rod, or one that differs from what a full-load step books.
+    """Catches a full load that counts the backup heating rod, or one taken at another operating point.
 
-    A parallel-buffer heat pump runs a whole space-heating step with the buffer's start temperature as its return. At
-    0 °C outside its compressor stops at about 69 °C, so a 66 °C return asking for 71 °C needs the rod; the published
-    full load is then still the compressor's ``ElectricalInputPowerSH`` alone, the part the controller's ratio scales.
+    The full load is a whole step at the compressor's capacity at hplib's 5 K lift above the buffer's start
+    temperature, at hplib's flow. At 0 °C outside the compressor stops at about 69 °C, so a 66 °C start asking for
+    71 °C needs the rod; the published full load is then still the compressor's share alone, the part the
+    controller's ratio scales.
     """
     heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL)
     outputs = SingleStep.step(
@@ -132,9 +134,27 @@ def test_the_full_load_is_the_compressor_s_draw_of_a_full_load_step_without_the_
             MoreAdvancedHeatPumpHPLib.SpaceHeatingStorageTemperatureAtStartOfStepInCelsius: return_temperature_in_celsius,
         },
     )
-    assert (outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod] > 0.0) == rod_runs
+    conditions = HeatPumpStepConditions(
+        source_temperature_in_celsius=0.0,
+        ambient_temperature_in_celsius=0.0,
+        space_heating_return_temperature_in_celsius=return_temperature_in_celsius,
+        hot_water_return_temperature_in_celsius=0.0,
+        space_heating_set_temperature_in_celsius=0.0,
+        hot_water_supply_set_temperature_in_celsius=None,
+    )
+    outlet_in_celsius = return_temperature_in_celsius + MoreAdvancedHeatPumpHPLib.NOMINAL_LIFT_IN_KELVIN
+    results = heat_pump.capacity_at_outlet(conditions, outlet_temperature_in_celsius=outlet_in_celsius)
+    full_load = heat_pump.rod_assisted_heating(
+        conditions,
+        results,
+        part_load_ratio=1.0,
+        mass_flow_in_kg_per_second=results.mass_flow_in_kg_per_second,
+        return_temperature_in_celsius=return_temperature_in_celsius,
+        required_outlet_temperature_in_celsius=outlet_in_celsius,
+    )
+    assert (full_load.heating_rod_electrical_power_in_watt > 0.0) == rod_runs
     assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalPowerAtFullLoadSpaceHeatingInWatt] == pytest.approx(
-        outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH]
+        full_load.compressor_electrical_power_in_watt, rel=1e-12
     )
 
 
@@ -212,7 +232,7 @@ class SpaceHeatingControllerPasses:
     FULL_LOAD_IN_WATT = 2000.0
 
     #: The inputs of a pass unless a test names others: a 35 °C supply temperature in the heating season, the buffer
-    #: starting at 29 °C, below the 30 °C switch-on point, and a buffer that a whole step of the heat pump would end at
+    #: starting at 29 °C, 6 K below the 35 °C switch-on point, and a buffer that a whole step of the heat pump would end at
     #: 38 °C and would end at 30 °C without it.
     VALUES: Dict[str, float] = {
         MoreAdvancedHeatPumpHPLibControllerSpaceHeating.WaterTemperatureInput: 29.0,
@@ -266,8 +286,8 @@ class TestOwnNeed:
     def test_at_60_s_the_own_need_is_the_full_load_while_the_unraised_hysteresis_heats(self) -> None:
         """Catches an own need that ignores the controller's own hysteresis, or follows the raised one.
 
-        A buffer at 29 °C below the 30 °C switch-on point heats without a raise: the own need is the full load. A
-        buffer at 38 °C with a 10 K raise heats only because of the raise (raised switch-on at 40 °C): the own need is
+        A buffer at 29 °C, 6 K below the 35 °C switch-on point, heats without a raise: the own need is the full load. A
+        buffer at 38 °C with a 10 K raise heats only because of the raise (raised switch-on at 45 °C): the own need is
         0, and a 600 W target runs the heat pump at 0.3 of the step.
         """
         assert SpaceHeatingControllerPasses(60).one_pass()[self.OWN_NEED] == SpaceHeatingControllerPasses.FULL_LOAD_IN_WATT
@@ -292,11 +312,13 @@ class TestOwnNeed:
         end_temperature_field = MoreAdvancedHeatPumpHPLibControllerSpaceHeating.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius
         assert passes.one_pass(**{end_temperature_field: 40.0})[self.OWN_NEED] == full_load_in_watt
         passes.controller.i_save_state()
-        expected_ratio = StartOfStepPartLoadRule.raising_ratio(
+        _, expected_ratio = StartOfStepPartLoadRule.raising_signal_and_ratio(
+            actual_signal=1.0,
             actual_ratio=1.0,
             end_temperature_in_celsius=40.0,
             end_temperature_without_circuit_in_celsius=30.0,
             target_temperature_in_celsius=37.5,
+            minimal_signal=1.0,
         )
         assert 0.0 < expected_ratio < 1.0
         for end_temperature_in_celsius in (38.0, 45.0):
@@ -315,11 +337,13 @@ class TestOwnNeed:
         assert passes.one_pass(ElectricalPowerTargetFromEnergyManagerInWatt=600.0, **modifier)[self.RATIO] == 1.0
         passes.controller.state_at_step_start = passes.controller.state_at_step_start._replace(part_load_ratio_without_raise_sh=0.25)
         outputs = passes.one_pass(ElectricalPowerTargetFromEnergyManagerInWatt=1200.0, **modifier)
-        raised_ratio = StartOfStepPartLoadRule.raising_ratio(
+        _, raised_ratio = StartOfStepPartLoadRule.raising_signal_and_ratio(
+            actual_signal=1.0,
             actual_ratio=1.0,
             end_temperature_in_celsius=38.0,
             end_temperature_without_circuit_in_celsius=30.0,
             target_temperature_in_celsius=47.5,
+            minimal_signal=1.0,
         )
         assert outputs[self.OWN_NEED] == pytest.approx(0.25 * SpaceHeatingControllerPasses.FULL_LOAD_IN_WATT)
         assert outputs[self.RATIO] == pytest.approx(max(0.25, min(0.6, raised_ratio)))

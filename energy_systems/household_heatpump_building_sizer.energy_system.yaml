@@ -17,6 +17,7 @@ components:
       - L2EMSElectricityController
       - HeatDistributionSystem
       - UTSPConnector
+      - HeatingCurveController
       - Battery
       - DHWStorage
       - PVSystem
@@ -68,6 +69,7 @@ components:
     class: hisim.components.more_advanced_heat_pump.controller_dhw.MoreAdvancedHeatPumpHPLibControllerDHW
     preset: standard
     inputs:
+      - MoreAdvancedHeatPumpHPLib
       - L2EMSElectricityController
       - MoreAdvancedHeatPumpHPLibControllerSH
       - DHWStorage
@@ -77,8 +79,8 @@ components:
     config:
       with_domestic_hot_water_preparation: true
     inputs:
-      - HeatPumpControllerDHW
       - MoreAdvancedHeatPumpHPLibControllerSH
+      - HeatPumpControllerDHW
       - DHWStorage
       - SimpleHotWaterStorage
       - input: TemperatureAmbient

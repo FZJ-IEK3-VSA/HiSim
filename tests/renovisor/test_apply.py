@@ -5,21 +5,24 @@ the house. These tests hold it to that: for each measure a deep diff between the
 and the house after is compared against the fields the contract's table names, so a measure that
 quietly writes a sixth field fails, and so does one that stops writing a fifth.
 
-Two behaviours need their own tests beyond the table: layers stack in list order, and
-``hot_water_system.supply=separate_heat_pump`` depends on the generator the *package* installs
+Two behaviours need their own tests beyond the table: layers stack in list order, and a heat pump
+water heater (``hot_water_system.type_of_system``) depends on the generator the *package* installs
 rather than on the one it replaced.
 """
 
 import copy
-from typing import Any, Dict, Mapping, Set, Tuple
+import dataclasses
+from pathlib import Path
+from typing import Any, ClassVar, Dict, List, Mapping, Set, Tuple
 
 import pytest
+import yaml
 
-from hisim.renovisor.apply import MeasureRegistry, SelectsNothing, apply
+from hisim.renovisor.apply import InventoryHouse, MeasureRegistry, SelectsNothing, apply
 from hisim.renovisor.capabilities import ProbeSet
 from hisim.renovisor.constants import BatteryLaw, LayerDefaults, OpeningUValues
 from hisim.renovisor.contract import ContractFiles
-from hisim.renovisor.request import CatalogueTable, Measure, Request
+from hisim.renovisor.request import CatalogueTable, House, Measure, Request
 from hisim.renovisor.vocabulary import ReportStatus, ThermalElement
 from hisim.renovisor.whitelist import TranslatorError, Whitelist
 
@@ -30,18 +33,24 @@ def whitelist() -> Whitelist:
 
 
 def anchor_house() -> Dict[str, Any]:
-    """Return the house of the vendored mockup, with no package applied."""
-    return copy.deepcopy(ContractFiles.request_mockup()["house"])
+    """Return the house model of the vendored mockup, built from its inventory, with no package applied."""
+    return copy.deepcopy(dict(Request.parse(ContractFiles.request_mockup()).house_document))
 
 
 def request_of(house: Mapping[str, Any]) -> Request:
-    """Return the vendored mockup validated with *house* in place of its own, as ``apply`` takes it."""
-    return Request.parse(dict(copy.deepcopy(ContractFiles.request_mockup()), house=copy.deepcopy(dict(house))))
+    """Return the vendored mockup validated, with *house* as its house model in place of the inventory's.
+
+    A house model is what ``apply`` reads (``Request.house_document``, typed as ``Request.house``),
+    so a test of a measure function states the house it starts from directly, including states the
+    inventory reaches only through a stage-0 occurrence.
+    """
+    stated = copy.deepcopy(dict(house))
+    return dataclasses.replace(Request.parse(ContractFiles.request_mockup()), house=House.from_dict(stated), house_document=stated)
 
 
 def anchor() -> Request:
     """Return the vendored mockup as a validated request, whose house is :func:`anchor_house`."""
-    return request_of(anchor_house())
+    return Request.parse(ContractFiles.request_mockup())
 
 
 def measures_of(*entries: Mapping[str, Any]) -> Tuple[Measure, ...]:
@@ -88,29 +97,29 @@ TOUCHED: Dict[str, Set[str]] = {
     "rafter_insulation": {"building.roof"},
     "rolled_out_attic_insulation": {"building.roof"},
     "top_floor_ceiling_insulation": {"building.roof"},
-    "window_replacement": {
+    "windows": {
         "building.window.glazing_panes",
         "building.window.frame_material",
         "building.window.low_emissivity_coating",
         "building.window.u_value_in_watt_per_m2_per_kelvin",
     },
-    "door_replacement": {
+    "external_doors": {
         "building.door.glazing_panes",
         "building.door.frame_material",
         "building.door.u_value_in_watt_per_m2_per_kelvin",
     },
-    "outside_shading": {"building.window.outside_shading"},
-    "thermocover_for_the_windows": {"building.window.thermocover"},
+    "window_shading": {"building.window.outside_shading"},
+    "window_thermal_covers": {"building.window.thermocover"},
     "ventilation_system": {"ventilation.type_of_system"},
     "shallow_air_tightness_measures": {"ventilation.air_tightness"},
     "diy_sealing_of_air_leaks": {"ventilation.air_tightness"},
     "hot_water_tank_and_pipe_insulation": {"hot_water.tank_and_pipe_insulated"},
     "heating_system": {"heating.type_of_system", "heating.installation_year"},
-    "heating_installation": {"heat_distribution.type_of_system"},
-    "air_conditioners": {"air_conditioning.power_in_watt"},
+    "heat_distribution_system": {"heat_distribution.type_of_system"},
+    "air_conditioners": set(),
     "hot_water_system": {"hot_water.supply"},
     "temperature_control_system": {"temperature_control.type_of_system"},
-    "replace_white_appliances": {"appliances.white_appliances"},
+    "white_appliances": {"appliances.white_appliances"},
     "photovoltaic_system": {
         "pv_system.size_in_percent_of_roof_area",
         "pv_system.power_in_watt",
@@ -124,8 +133,19 @@ TOUCHED: Dict[str, Set[str]] = {
     },
     "solar_thermal_system": {"solar_thermal_system.supplies"},
     "electric_vehicle": {"electric_vehicles.number"},
-    "change_room_temperature": {"building.set_heating_temperature_in_celsius"},
+    "temperature_setpoints": {"building.set_heating_temperature_in_celsius"},
     "optimize_behaviour_for_self_consumption_of_pv": {"occupancy.pv_self_consumption_optimised"},
+    # The measures of contract 12da9bb HiSim has no model for write nothing (MeasureRegistry.not_modelled).
+    **{measure_id: set() for measure_id in MeasureRegistry.NOT_MODELLED},
+}
+
+
+#: measure id -> the options it needs beyond its smallest package to write anything: a shading type
+#: is no required option, and only one outside the glass has a house field (contract 12da9bb); a plan
+#: that leaves the heating setpoint unset keeps it.
+WRITES_ONLY_WITH: Dict[str, Dict[str, Any]] = {
+    "window_shading": {"type_of_system": "outside_manual_exterior"},
+    "temperature_setpoints": {"heating_setpoint_in_celsius": 19.5},
 }
 
 
@@ -167,12 +187,21 @@ class TestEveryRowOfTheTable:
     def test_a_measure_writes_something_unless_it_writes_what_was_already_there(
         self, measure_id: str
     ) -> None:
-        """Every measure leaves a mark on the house, or the value it wrote was already set."""
-        before = anchor_house()
+        """Every measure leaves a mark on the house, or the value it wrote was already set.
 
-        applied = apply(request_of(before), measures_of(ProbeSet.package(measure_id)), whitelist())
+        A measure the table gives no field -- air conditioning since contract 12da9bb, and every
+        measure HiSim has no model for -- writes nothing at all.
+        """
+        before = anchor_house()
+        entry = ProbeSet.package(measure_id)
+        entry["options"].update(WRITES_ONLY_WITH.get(measure_id, {}))
+
+        applied = apply(request_of(before), measures_of(entry), whitelist())
 
         changed = collapse(difference(before, applied.house))
+        if not TOUCHED[measure_id]:
+            assert not changed, f"{measure_id} has no house field and wrote {sorted(changed)}"
+            return
         already = {path for path in TOUCHED[measure_id] if path in leaves(before)}
         assert changed or already, f"{measure_id} wrote nothing anywhere"
 
@@ -180,11 +209,11 @@ class TestEveryRowOfTheTable:
     def test_the_original_house_is_never_mutated(self, measure_id: str) -> None:
         """``apply`` works on a deep copy; the probe set depends on it and so does the caller."""
         request = anchor()
-        untouched = copy.deepcopy(request.document["house"])
+        untouched = copy.deepcopy(request.house_document)
 
         apply(request, measures_of(ProbeSet.package(measure_id)), whitelist())
 
-        assert request.document["house"] == untouched
+        assert request.house_document == untouched
 
     @pytest.mark.parametrize("measure_id", sorted(CatalogueTable.ids()))
     def test_every_measure_produces_exactly_one_report_entry(self, measure_id: str) -> None:
@@ -234,9 +263,11 @@ class TestInsulationLayers:
             whitelist(),
         )
 
+        alone = apply(anchor(), measures_of(ProbeSet.package("external_insulation")), whitelist())
+
         facade = applied.house["building"]["facade"]
         assert len(facade["added_insulation"]) == 2
-        assert facade["u_value_in_watt_per_m2_per_kelvin"] < 0.2
+        assert facade["u_value_in_watt_per_m2_per_kelvin"] < alone.house["building"]["facade"]["u_value_in_watt_per_m2_per_kelvin"]
         assert len(applied.layers) == 2
 
     def test_the_list_order_is_the_order_the_layers_were_added(self) -> None:
@@ -265,13 +296,20 @@ class TestInsulationLayers:
         assert (line.note or "").startswith("absent from the request")
         assert applied.layers[0].thickness_in_mm == LayerDefaults.thickness_of("warm_roof_insulation")
 
-    @pytest.mark.parametrize("measure_id", ["basement_internal_insulation", "top_floor_ceiling_insulation"])
-    def test_the_two_measures_that_gained_a_thickness_option_read_it(self, measure_id: str) -> None:
+    @pytest.mark.parametrize(
+        "measure_id, measure_status",
+        [
+            ("basement_internal_insulation", ReportStatus.APPROXIMATED),
+            ("top_floor_ceiling_insulation", ReportStatus.USED),
+        ],
+    )
+    def test_the_two_measures_that_gained_a_thickness_option_read_it(self, measure_id: str, measure_status: ReportStatus) -> None:
         """Since contract 882a8c1 these two offer ``thickness_in_mm`` too (hisim-1h7f), and it is read.
 
         A stated thickness is ``used`` and makes the layer; an absent one is the ordinary
-        ``defaulted`` line every other insulation measure reports. Either way the measure stays
-        ``used``, because the option is an ``experts`` one.
+        ``defaulted`` line every other insulation measure reports. Either way the measure keeps the
+        status it has without the option, because the option is an ``experts`` one: ``used``, or
+        ``approximated`` for the basement walls, whose layer goes on the floor.
         """
         assert CatalogueTable.option(measure_id, "thickness_in_mm") is not None
         stated = apply(
@@ -283,7 +321,7 @@ class TestInsulationLayers:
         assert line.status is ReportStatus.USED
         assert stated.layers[0].thickness_in_mm == 140
         assert not stated.layers[0].thickness_defaulted
-        assert stated.measures[0].status is ReportStatus.USED
+        assert stated.measures[0].status is measure_status
 
         absent = apply(anchor(), measures_of(ProbeSet.package(measure_id)), whitelist())
         default = LayerDefaults.thickness_of(measure_id)
@@ -292,7 +330,7 @@ class TestInsulationLayers:
         assert line.note == f"absent from the request; the translator's default for {measure_id} is {default} mm"
         assert absent.layers[0].thickness_in_mm == default
         assert absent.layers[0].thickness_defaulted
-        assert absent.measures[0].status is ReportStatus.USED
+        assert absent.measures[0].status is measure_status
 
     def test_a_cavity_deeper_than_the_cavity_is_capped_and_said_so(self) -> None:
         """A cavity cannot be filled deeper than it is wide; the cap is an approximation."""
@@ -316,26 +354,43 @@ class TestInsulationLayers:
 
         Until then none of the three had a ``material`` option (``cavity_wall_insulation`` had
         only ``thickness_in_mm``), and the translator used a fixed material and reported the
-        measure ``approximated``. The layer now carries the request's own material, the option
-        and the measure are ``used``, and nothing about it is approximated.
+        measure ``approximated``. The layer now carries the request's own material, the option is
+        ``used``, and the material is no approximation. The measure is ``used`` too, except the
+        basement wall measure, which is ``approximated`` for its element alone.
         """
-        material = dict(ProbeSet.material(), asp_id="stone_wool", thermal_conductivity_w_mk=0.036)
-        applied = apply(anchor(), measures_of({"id": measure_id, "options": {"material": material}}), whitelist())
+        applied = apply(anchor(), measures_of({"id": measure_id, "options": {"material": "stone_wool"}}), whitelist())
 
         assert applied.layers[0].material.asp_id == "stone_wool"
-        assert applied.layers[0].material.thermal_conductivity_w_mk == 0.036
+        assert applied.layers[0].material.thermal_conductivity_w_mk == 0.0425, "the midpoint of the row's 0.035-0.050"
         line = next(option for option in applied.measures[0].options if option.name == "material")
         assert line.status is ReportStatus.USED
-        assert applied.measures[0].status is ReportStatus.USED
         assert "translator uses" not in (applied.measures[0].note or "")
+        if MeasureRegistry.INSULATION[measure_id].stand_in_note is None:
+            assert applied.measures[0].status is ReportStatus.USED
+        else:
+            assert applied.measures[0].note == MeasureRegistry.BASEMENT_WALL_NOTE
 
-    def test_a_material_that_is_not_an_object_is_a_translator_error(self) -> None:
-        """The request checks refuse it first, so reaching the translator with one is exit 3."""
+    @pytest.mark.parametrize("measure_id", ["basement_internal_insulation", "basement_external_insulation"])
+    def test_a_basement_wall_measure_is_a_floor_layer_reported_approximated(self, measure_id: str) -> None:
+        """The catalogue gives the basement walls no envelope block, and HiSim's building no element.
+
+        Example: ``basement_external_insulation`` lowers the floor's U-value as before, and its line
+        is ``approximated`` with the note that names the floor as the stand-in.
+        """
+        applied = apply(anchor(), measures_of(ProbeSet.package(measure_id)), whitelist())
+
+        assert applied.layers[0].element is ThermalElement.FLOOR
+        assert applied.measures[0].status is ReportStatus.APPROXIMATED
+        assert applied.measures[0].note == MeasureRegistry.BASEMENT_WALL_NOTE
+        assert applied.measures[0].targets == ["Building.config.floor_u_value_in_watt_per_m2_per_kelvin"]
+
+    def test_a_material_that_names_no_row_is_a_translator_error(self) -> None:
+        """The request checks refuse it first (``material.unknown``), so reaching the translator with one is exit 3."""
         measure = Measure(id="external_insulation", options={CatalogueTable.MATERIAL: "EPS"})
 
         with pytest.raises(TranslatorError) as raised:
             apply(anchor(), (measure,), whitelist())
-        assert "without a material object" in raised.value.message
+        assert "without a material row (got 'EPS')" in raised.value.message
 
     def test_the_element_note_carries_the_arithmetic_with_its_numbers(self) -> None:
         """A reader has to be able to redo the division, which is what the note is for."""
@@ -361,7 +416,7 @@ class TestOpenings:
             anchor(),
             measures_of(
                 {
-                    "id": "window_replacement",
+                    "id": "windows",
                     "options": {"glazing_panes": 3, "frame_material": "wood", "low_emissivity_coating": True},
                 }
             ),
@@ -378,7 +433,7 @@ class TestOpenings:
             anchor(),
             measures_of(
                 {
-                    "id": "window_replacement",
+                    "id": "windows",
                     "options": {
                         "glazing_panes": 3,
                         "frame_material": "wood",
@@ -402,11 +457,41 @@ class TestOpenings:
         """A solid door and a glazed one are different doors, which the table knows."""
         applied = apply(
             anchor(),
-            measures_of({"id": "door_replacement", "options": {"glazing_panes": 0, "frame_material": "wood"}}),
+            measures_of({"id": "external_doors", "options": {"glazing_panes": 0, "frame_material": "wood"}}),
             whitelist(),
         )
 
         assert applied.house["building"]["door"]["u_value_in_watt_per_m2_per_kelvin"] == OpeningUValues.door(0)
+
+    @pytest.mark.parametrize("measure_id, element", [("windows", "window"), ("external_doors", "door")])
+    def test_single_glazing_without_an_expert_value_keeps_the_u_value_and_says_so(
+        self, measure_id: str, element: str
+    ) -> None:
+        """Contract 12da9bb added one pane; the table has no row for it, so nothing is invented."""
+        options: Dict[str, Any] = {"glazing_panes": 1, "frame_material": "wood"}
+        if measure_id == "windows":
+            options["low_emissivity_coating"] = False
+        before = anchor_house()["building"][element]["u_value_in_watt_per_m2_per_kelvin"]
+
+        applied = apply(anchor(), measures_of({"id": measure_id, "options": options}), whitelist())
+
+        assert applied.house["building"][element]["u_value_in_watt_per_m2_per_kelvin"] == before
+        panes = next(option for option in applied.measures[0].options if option.name == "glazing_panes")
+        assert panes.status is ReportStatus.NOT_IMPLEMENTED_YET
+        assert "single-glazed" in (panes.note or "")
+        assert applied.measures[0].status is ReportStatus.APPROXIMATED
+
+    def test_single_glazing_with_an_expert_value_takes_the_value(self) -> None:
+        """The stated U-value carries the whole window, whatever the pane count."""
+        applied = apply(
+            anchor(),
+            measures_of({"id": "windows", "options": {
+                "glazing_panes": 1, "frame_material": "wood", "low_emissivity_coating": False,
+                "u_value_in_watt_per_m2_per_kelvin": 4.8}}),
+            whitelist(),
+        )
+
+        assert applied.house["building"]["window"]["u_value_in_watt_per_m2_per_kelvin"] == 4.8
 
 
 @pytest.mark.base
@@ -414,14 +499,13 @@ class TestReplacementsAndRemovals:
     """The measures whose effect is "this is now a different device", and the one that removes."""
 
     def test_a_new_generator_removes_what_described_the_old_one(self) -> None:
-        """Flow temperature, efficiency, secondary heater and range cooker all go with it."""
+        """Flow temperature, installation year and rated SCOPs all go with it."""
         house = anchor_house()
         house["heating"].update(
             {
                 "flow_temperature_in_celsius": 70,
-                "seasonal_efficiency_in_percent": 80,
-                "secondary": "wood_stove",
-                "cooking_range": True,
+                "heatpump_scop_en14825_w35": 4.6,
+                "heatpump_scop_en14825_w55": 3.4,
             }
         )
 
@@ -451,47 +535,32 @@ class TestReplacementsAndRemovals:
             "tilt": 25,
         }
 
-    def test_the_array_s_own_figures_replace_the_old_ones_and_the_power_wins(self) -> None:
-        """Contract 882a8c1: power, azimuth and tilt are written; the share is kept and recorded."""
-        house = anchor_house()
-        house["pv_system"] = {"power_in_watt": 3000, "azimuth": 200, "tilt": 25}
-
-        applied = apply(
-            request_of(house),
-            measures_of({"id": "photovoltaic_system", "options": {
-                "size_in_percent_of_roof_area": 60, "power_in_watt": 5500,
-                "azimuth_in_degree": 170, "tilt_in_degree": 35}}),
-            whitelist(),
-        )
-
-        assert applied.house["pv_system"] == {
-            "size_in_percent_of_roof_area": 60,
-            "power_in_watt": 5500.0,
-            "azimuth": 170.0,
-            "tilt": 35.0,
-        }
-        options = {option.name: option for option in applied.measures[0].options}
-        for name in ("power_in_watt", "azimuth_in_degree", "tilt_in_degree"):
-            assert options[name].status is ReportStatus.USED
-        share = options["size_in_percent_of_roof_area"]
-        assert share.status is ReportStatus.USED
-        assert "power_in_watt sizes the array" in (share.note or "")
-        assert applied.measures[0].status is ReportStatus.USED
-
-    def test_the_shading_loss_is_copied_into_the_array_and_not_implemented(self) -> None:
-        """§4.2: the measure writes the loss into pv_system; the array is simulated unshaded all the same."""
+    def test_a_storage_heater_is_written_as_its_stand_in_and_says_so(self) -> None:
+        """Contract 12da9bb: the house block has no electric_storage_heater, so direct electric heating stands in."""
         applied = apply(
             anchor(),
-            measures_of({"id": "photovoltaic_system", "options": {
-                "size_in_percent_of_roof_area": 60, "shading_losses_in_percent": 8}}),
+            measures_of({"id": "heating_system", "options": {"type_of_system": "electric_storage_heater"}}),
             whitelist(),
         )
 
-        line = next(option for option in applied.measures[0].options if option.name == "shading_losses_in_percent")
+        assert applied.house["heating"]["type_of_system"] == "electric_heating"
+        line = next(option for option in applied.measures[0].options if option.name == "type_of_system")
         assert line.status is ReportStatus.NOT_IMPLEMENTED_YET
-        assert "unshaded" in (line.note or "")
-        assert applied.house["pv_system"]["shading_losses_in_percent"] == 8.0
-        assert [option.name for option in applied.measures[0].options].count("shading_losses_in_percent") == 1
+        assert "modelled as direct electric heating" in (line.note or "")
+
+    def test_warm_air_heating_renews_the_emitters_the_house_has(self) -> None:
+        """No warm-air emitter: the house keeps its type and gets new emitters of it, as the cost engine buys."""
+        applied = apply(
+            anchor(),
+            measures_of({"id": "heat_distribution_system", "options": {"type_of_system": "warm_air_heating"}}),
+            whitelist(),
+        )
+
+        assert applied.house["heat_distribution"]["type_of_system"] == anchor_house()["heat_distribution"]["type_of_system"]
+        assert "heat_distribution.type_of_system" in applied.written_paths
+        line = next(option for option in applied.measures[0].options if option.name == "type_of_system")
+        assert line.status is ReportStatus.NOT_IMPLEMENTED_YET
+        assert "modelled as new emitters" in (line.note or "")
 
     def test_a_new_battery_replaces_the_old_one_entirely(self) -> None:
         """The measure states the new battery; nothing of the old one survives."""
@@ -565,13 +634,14 @@ class TestTheWhitelistIsAskedOfTheRenovatedHouse:
             anchor(),
             measures_of(
                 {"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}},
-                {"id": "hot_water_system", "options": {"supply": "separate_heat_pump"}},
+                {"id": "hot_water_system", "options": {"type_of_system": "exhaust_air_heat_pump_water_heater"}},
             ),
             whitelist(),
         )
 
+        assert applied.house["hot_water"]["supply"] == "separate_heat_pump"
         supply = next(
-            option for option in applied.measures[1].options if option.name == "supply"
+            option for option in applied.measures[1].options if option.name == "type_of_system"
         )
         assert supply.status is ReportStatus.APPROXIMATED
         assert supply.note == SelectsNothing.HOT_WATER_SEPARATE_HEAT_PUMP
@@ -582,26 +652,84 @@ class TestTheWhitelistIsAskedOfTheRenovatedHouse:
         """No separate domestic-hot-water heat pump component exists for a boiler."""
         applied = apply(
             anchor(),
-            measures_of({"id": "hot_water_system", "options": {"supply": "separate_heat_pump"}}),
+            measures_of({"id": "hot_water_system", "options": {"type_of_system": "outdoor_air_heat_pump_water_heater"}}),
             whitelist(),
         )
 
-        supply = next(option for option in applied.measures[0].options if option.name == "supply")
+        supply = next(option for option in applied.measures[0].options if option.name == "type_of_system")
         assert supply.status is ReportStatus.NOT_IMPLEMENTED_YET
         assert supply.note == "No separate domestic-hot-water heat pump component."
 
     def test_the_supply_every_twin_simulates_selects_nothing(self) -> None:
-        """``together_with_heating_system`` is what every twin does anyway, so it is no ``used``."""
+        """A cylinder the generator heats is what every twin does anyway, so it is no ``used``."""
         applied = apply(
             anchor(),
-            measures_of({"id": "hot_water_system", "options": {"supply": "together_with_heating_system"}}),
+            measures_of({"id": "hot_water_system", "options": {"type_of_system": "from_space_heating_cylinder"}}),
             whitelist(),
         )
 
-        supply = next(option for option in applied.measures[0].options if option.name == "supply")
+        assert applied.house["hot_water"]["supply"] == "together_with_heating_system"
+        supply = next(option for option in applied.measures[0].options if option.name == "type_of_system")
         assert supply.status is ReportStatus.APPROXIMATED
         assert supply.note == SelectsNothing.HOT_WATER_TOGETHER
         assert "modelled as" not in supply.note
+
+    def test_a_combi_boiler_is_modelled_as_a_cylinder(self) -> None:
+        """The twin heats a store; a combi heats the tap water as it flows, so it is a stand-in."""
+        applied = apply(
+            anchor(),
+            measures_of({"id": "hot_water_system", "options": {"type_of_system": "from_space_heating_combi"}}),
+            whitelist(),
+        )
+
+        assert applied.house["hot_water"]["supply"] == "together_with_heating_system"
+        supply = next(option for option in applied.measures[0].options if option.name == "type_of_system")
+        assert (supply.status, supply.note) == (ReportStatus.APPROXIMATED, SelectsNothing.HOT_WATER_COMBI)
+
+    @pytest.mark.parametrize("system", sorted(
+        set(CatalogueTable.option("hot_water_system", "type_of_system").values or ())  # type: ignore[union-attr]
+        - set(MeasureRegistry.HOT_WATER_SUPPLY_BY_TYPE)
+    ))
+    def test_a_hot_water_system_with_no_supply_value_writes_nothing_and_is_listed(self, system: str) -> None:
+        """Gas and oil storage, the instantaneous heaters and district heating have no supply value.
+
+        The house loses the supply its own system stated, which the planned one replaces, and keeps the rest of its
+        hot-water block.
+        """
+        applied = apply(
+            anchor(),
+            measures_of({"id": "hot_water_system", "options": {"type_of_system": system}}),
+            whitelist(),
+        )
+
+        assert applied.house["hot_water"] == {key: value for key, value in anchor_house()["hot_water"].items() if key != "supply"}
+        line = next(option for option in applied.measures[0].options if option.name == "type_of_system")
+        assert line.status is ReportStatus.NOT_IMPLEMENTED_YET
+        assert line.note
+        assert applied.measures[0].targets == []
+
+    def test_a_hot_water_system_with_no_supply_value_removes_the_old_supply(self) -> None:
+        """The old supply described the system the plan removes, so it does not stay in the house.
+
+        Example: an air-source heat-pump house with a ``separate_heat_pump`` that installs a
+        ``gas_storage_water_heater`` loses ``hot_water.supply``, and the measure says so.
+        """
+        house = anchor_house()
+        house["heating"]["type_of_system"] = "air_source_heat_pump"
+        house["hot_water"] = {"supply": "separate_heat_pump"}
+
+        applied = apply(
+            request_of(house),
+            measures_of({"id": "hot_water_system", "options": {"type_of_system": "gas_storage_water_heater"}}),
+            whitelist(),
+        )
+
+        assert applied.house["hot_water"] == {}
+        assert applied.removed_paths == ("hot_water.supply",)
+        assert applied.measures[0].note == (
+            "removed the house's hot_water.supply: it described the hot-water system this measure replaces"
+        )
+        assert applied.measures[0].targets == []
 
     @pytest.mark.parametrize(
         "supplies, status, note",
@@ -626,8 +754,42 @@ class TestTheWhitelistIsAskedOfTheRenovatedHouse:
         assert (line.status, line.note) == (status, note)
         assert applied.measures[0].status is ReportStatus.APPROXIMATED
 
+    def test_a_collector_without_supplies_is_read_as_dhw_only(self) -> None:
+        """The catalogue's default: "Unset, it is read as dhw_only"; the line is ``defaulted``."""
+        applied = apply(anchor(), measures_of({"id": "solar_thermal_system", "options": {}}), whitelist())
+
+        assert applied.house["solar_thermal_system"]["supplies"] == "dhw_only"
+        line = next(option for option in applied.measures[0].options if option.name == "supplies")
+        assert line.status is ReportStatus.DEFAULTED
+        assert line.note == MeasureRegistry.SOLAR_THERMAL_DEFAULT_NOTE.format(default="dhw_only")
+        assert applied.measures[0].targets == ["groups.solar_thermal.enabled"]
+
+    def test_a_plan_without_a_heating_setpoint_keeps_the_houses(self) -> None:
+        """The catalogue: "A plan that leaves it unset keeps the heating setpoint in place".
+
+        Nothing is written and no target is named; the line is ``defaulted`` with the setpoint the
+        house keeps, and the cooling setpoint the plan states is listed as before.
+        """
+        before = anchor_house()
+
+        applied = apply(
+            request_of(before),
+            measures_of({"id": "temperature_setpoints", "options": {"cooling_setpoint_in_celsius": 25}}),
+            whitelist(),
+        )
+
+        assert applied.house == before
+        assert applied.measures[0].targets == []
+        lines = {option.name: option for option in applied.measures[0].options}
+        heating = lines["heating_setpoint_in_celsius"]
+        assert heating.status is ReportStatus.DEFAULTED
+        assert heating.note == MeasureRegistry.SETPOINT_KEPT_NOTE.format(
+            kept=before["building"]["set_heating_temperature_in_celsius"]
+        )
+        assert lines["cooling_setpoint_in_celsius"].status is ReportStatus.NOT_IMPLEMENTED_YET
+
     def test_an_installation_year_is_recorded_and_carries_its_note(self) -> None:
-        """Six measures have it and no HiSim parameter takes it."""
+        """Most measures have it and no HiSim parameter takes it."""
         applied = apply(
             anchor(),
             measures_of(
@@ -647,7 +809,7 @@ class TestTheWhitelistIsAskedOfTheRenovatedHouse:
         empty = Whitelist([])
 
         with pytest.raises(TranslatorError):
-            apply(anchor(), measures_of(ProbeSet.package("outside_shading")), empty)
+            apply(anchor(), measures_of(ProbeSet.package("window_shading")), empty)
 
 
 @pytest.mark.base
@@ -668,3 +830,205 @@ class TestTheRegistryAndTheCatalogueAgree:
             measure.id for measure in request.measures
         ]
         assert applied.house["heating"]["type_of_system"] == "air_source_heat_pump"
+
+
+def stage_zero_house(**occurrences: Any) -> Dict[str, Any]:
+    """Return the house model the mockup's inventory builds with the given ``already_performed_measures`` keys replaced."""
+    inventory = copy.deepcopy(ContractFiles.request_mockup()["home_inventory"])
+    inventory["already_performed_measures"].update(occurrences)
+    return InventoryHouse.of(inventory)
+
+
+@pytest.mark.base
+class TestTheInventoryBuildsTheHouse:
+    """Stage 0: every ``already_performed_measures`` occurrence is written by the measure function a plan of that id runs."""
+
+    #: The v1 mockup, the house block the v2 mockup restates as an inventory.
+    V1_MOCKUP: ClassVar[Path] = Path(__file__).resolve().parent / "v1_mockup" / "calculation-request.mockup-1.yaml"
+
+    def test_the_mockups_inventory_is_v1s_house_block(self) -> None:
+        """Heating with its year, emitters, residents, the envelope and the set point are v1's values, at v1's house paths."""
+        v1 = yaml.safe_load(self.V1_MOCKUP.read_text(encoding="utf-8"))["house"]
+        house = InventoryHouse.of(ContractFiles.request_mockup()["home_inventory"])
+
+        assert house["heating"] == v1["heating"]
+        assert house["heat_distribution"] == v1["heat_distribution"]
+        assert house["occupancy"] == v1["occupancy"]
+        for key in ("construction_year", "absolute_conditioned_floor_area_in_m2", "set_heating_temperature_in_celsius", "roof", "facade", "floor"):
+            assert house["building"][key] == v1["building"][key], key
+        assert house["building"]["window"] == v1["building"]["window"]
+        assert house["building"]["door"] == v1["building"]["door"]
+        assert house["building"]["tabula_building_type"] == "SFH"
+        assert house["hot_water"] == {"supply": "together_with_heating_system"}, "v1's default supply, which the cylinder states"
+        assert "pv_system" not in house and "battery" not in house, "none states no device"
+
+    def test_the_buildings_generator_keeps_its_year_and_its_ratings(self) -> None:
+        """The building's own heat pump: its installation year dates it and its SCOPs calibrate hplib."""
+        house = stage_zero_house(
+            heating_system={"type_of_system": "air_source_heat_pump", "installation_year": 2015, "scop_en14825_w35": 4.6, "scop_en14825_w55": 3.4}
+        )
+
+        assert house["heating"] == {
+            "type_of_system": "air_source_heat_pump",
+            "installation_year": 2015,
+            "heatpump_scop_en14825_w35": 4.6,
+            "heatpump_scop_en14825_w55": 3.4,
+        }
+
+    def test_a_planned_generator_drops_the_year_and_the_ratings_it_states(self) -> None:
+        """A plan's year and SCOPs describe nothing HiSim reads yet; the new generator is current and keeps hplib's fit."""
+        applied = apply(
+            anchor(),
+            measures_of(
+                {
+                    "id": "heating_system",
+                    "options": {"type_of_system": "air_source_heat_pump", "installation_year": 2027, "scop_en14825_w35": 4.6},
+                }
+            ),
+            whitelist(),
+        )
+
+        assert applied.house["heating"] == {"type_of_system": "air_source_heat_pump"}
+
+    def test_the_buildings_window_without_a_u_value_keeps_the_tabula_row(self) -> None:
+        """An existing window stating only its panes writes no table U-value: the Building keeps its archetype's."""
+        house = stage_zero_house(windows={"glazing_panes": 2})
+
+        assert house["building"]["window"] == {"glazing_panes": 2}
+
+    def test_a_planned_window_without_a_u_value_writes_the_tables(self) -> None:
+        """The same panes in a plan are a new window, whose U-value the translator's table gives."""
+        applied = apply(
+            anchor(),
+            measures_of({"id": "windows", "options": {"glazing_panes": 2, "frame_material": "wood", "low_emissivity_coating": False}}),
+            whitelist(),
+        )
+
+        assert applied.house["building"]["window"]["u_value_in_watt_per_m2_per_kelvin"] == OpeningUValues.window(2, False)
+
+    def test_the_buildings_design_flow_temperature_is_the_generators_flow_temperature(self) -> None:
+        """v1's ``heating.flow_temperature_in_celsius``, now stated on the emitters the building has."""
+        house = stage_zero_house(heat_distribution_system={"type_of_system": "conventional_radiator", "design_flow_temperature_in_celsius": 70})
+
+        assert house["heating"]["flow_temperature_in_celsius"] == 70
+
+    def test_one_array_record_is_the_array(self) -> None:
+        """Its power, azimuth and tilt are v1's flat ``power_in_watt``, ``azimuth`` and ``tilt``."""
+        house = stage_zero_house(photovoltaic_system={"arrays": [{"power_in_watt": 4000, "azimuth_in_degree": 180, "tilt_in_degree": 35}]})
+
+        assert house["pv_system"] == {"power_in_watt": 4000.0, "azimuth": 180, "tilt": 35}
+
+    def test_several_array_records_are_summed_and_oriented_as_the_largest(self) -> None:
+        """Two arrays are one of their summed power with the orientation of the bigger one, and the option says so."""
+        records = [
+            {"power_in_watt": 1000, "azimuth_in_degree": 260, "tilt_in_degree": 20, "installation_year": 2018},
+            {"power_in_watt": 3000, "azimuth_in_degree": 170, "tilt_in_degree": 35, "installation_year": 2012},
+        ]
+        house = stage_zero_house(photovoltaic_system={"arrays": records})
+        applied = apply(anchor(), measures_of({"id": "photovoltaic_system", "options": {"arrays": records}}), whitelist())
+
+        assert house["pv_system"] == {"power_in_watt": 4000.0, "azimuth": 170, "tilt": 35, "installation_year": 2012}
+        line = next(option for option in applied.measures[0].options if option.name == "arrays")
+        assert line.status is ReportStatus.APPROXIMATED
+        assert line.note == MeasureRegistry.ARRAYS_SUMMED_NOTE.format(count=2, power="4000 W")
+
+    def test_the_oldest_array_dates_the_buildings_installation_and_a_plans_does_not(self) -> None:
+        """The building's records carry their years into the house model; a plan's array is new whatever the records say."""
+        records = [{"power_in_watt": 2000, "installation_year": 2019}, {"power_in_watt": 2000, "installation_year": 2009}]
+        applied = apply(anchor(), measures_of({"id": "photovoltaic_system", "options": {"arrays": records}}), whitelist())
+
+        assert stage_zero_house(photovoltaic_system={"arrays": records})["pv_system"]["installation_year"] == 2009
+        assert "installation_year" not in applied.house["pv_system"]
+
+    def test_the_largest_array_index_breaks_a_power_tie_on_azimuth_tilt_and_year(self) -> None:
+        """The most power wins; on a tie the smaller azimuth, tilt and year, a value not stated coming last."""
+        east = {"power_in_watt": 4000, "azimuth_in_degree": 90, "tilt_in_degree": 20}
+        west = {"power_in_watt": 4000, "azimuth_in_degree": 270, "tilt_in_degree": 40}
+
+        assert MeasureRegistry.largest_array_index([east, west]) == 0
+        assert MeasureRegistry.largest_array_index([west, east]) == 1
+        assert MeasureRegistry.largest_array_index([east, {**west, "power_in_watt": 5000}]) == 1
+        assert MeasureRegistry.largest_array_index([{**east, "tilt_in_degree": 30}, east]) == 1
+        assert MeasureRegistry.largest_array_index([{**east, "installation_year": 2015}, {**east, "installation_year": 2010}]) == 1
+        assert MeasureRegistry.largest_array_index([{"power_in_watt": 4000}, east]) == 1
+        assert MeasureRegistry.largest_array_index(["not a record", {"tilt_in_degree": 30}]) == 1
+        with pytest.raises(ValueError):
+            MeasureRegistry.largest_array_index([])
+
+    def test_array_records_of_equal_power_give_one_house_model_in_either_order(self) -> None:
+        """``arrays`` is unordered: the building's and a plan's records listed both ways give the same array."""
+        east = {"power_in_watt": 4000, "azimuth_in_degree": 90, "tilt_in_degree": 20}
+        west = {"power_in_watt": 4000, "azimuth_in_degree": 270, "tilt_in_degree": 40}
+
+        buildings = [stage_zero_house(photovoltaic_system={"arrays": records})["pv_system"] for records in ([east, west], [west, east])]
+        plans = [
+            apply(anchor(), measures_of({"id": "photovoltaic_system", "options": {"arrays": records}}), whitelist()).house["pv_system"]
+            for records in ([east, west], [west, east])
+        ]
+
+        assert buildings[0] == buildings[1] == {"power_in_watt": 8000.0, "azimuth": 90, "tilt": 20}
+        assert plans[0] == plans[1] == {"power_in_watt": 8000.0, "azimuth": 90, "tilt": 20}
+
+    def test_the_largest_record_is_the_one_stating_the_most_power(self) -> None:
+        """A record without a power is never the largest of records that state one."""
+        assert MeasureRegistry.power_of({"power_in_watt": 2500}) == 2500.0
+        assert MeasureRegistry.power_of({"tilt_in_degree": 30}) == 0.0
+        assert MeasureRegistry.power_of({"power_in_watt": True}) == 0.0
+
+    def test_none_and_null_write_nothing(self) -> None:
+        """A building without a battery and one nobody described have the same house model: no battery block."""
+        assert "battery" not in stage_zero_house(battery_system="none")
+        assert "battery" not in stage_zero_house(battery_system=None)
+        assert stage_zero_house(battery_system={"capacity_in_kwh": 8})["battery"] == {"custom_battery_capacity_generic_in_kilowatt_hour": 8.0}
+
+    def test_every_occurrence_is_applied_flagged_stage_zero(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The measure functions see a building's occurrence as stage 0, so they read it as what the house has."""
+        seen: List[Tuple[str, bool]] = []
+        original = MeasureRegistry.function_for
+
+        def recording(measure_id: str) -> Any:
+            function = original(measure_id)
+
+            def wrapped(context: Any) -> None:
+                seen.append((context.measure.id, context.measure.stage_zero))
+                function(context)
+
+            return wrapped
+
+        monkeypatch.setattr(MeasureRegistry, "function_for", recording)
+        InventoryHouse.of(ContractFiles.request_mockup()["home_inventory"])
+
+        stated = [key for key, value in ContractFiles.request_mockup()["home_inventory"]["already_performed_measures"].items() if isinstance(value, dict)]
+        assert seen == [(key, True) for key in stated]
+
+
+@pytest.mark.base
+class TestTheMaterialOptionLine:
+    """A material is its materials.yaml row; the option's line says whose conductivity the layer uses."""
+
+    def test_the_rows_conductivity_is_used_and_the_line_says_so(self) -> None:
+        """``eps_rigid_board``: the layer conducts 0.0355 W/(m·K), and the line names the row as the source."""
+        applied = apply(anchor(), measures_of({"id": "external_insulation", "options": {"material": "eps_rigid_board"}}), whitelist())
+
+        assert applied.layers[0].material.thermal_conductivity_w_mk == pytest.approx(0.0355)
+        line = next(option for option in applied.measures[0].options if option.name == "material")
+        assert (line.status, line.note) == (ReportStatus.USED, MeasureRegistry.MATERIAL_NOTE)
+
+    def test_a_declared_conductivity_overrides_the_row_and_the_line_says_so(self) -> None:
+        """The catalogue: a declared conductivity replaces the material's typical one in the U-value arithmetic."""
+        applied = apply(
+            anchor(),
+            measures_of(
+                {
+                    "id": "external_insulation",
+                    "options": {"material": "eps_rigid_board", "thickness_in_mm": 120, "declared_thermal_conductivity_in_w_per_m_k": 0.031},
+                }
+            ),
+            whitelist(),
+        )
+
+        assert applied.layers[0].material.thermal_conductivity_w_mk == 0.031
+        assert applied.layers[0].material.conductivity_declared
+        line = next(option for option in applied.measures[0].options if option.name == "material")
+        assert (line.status, line.note) == (ReportStatus.USED, MeasureRegistry.DECLARED_MATERIAL_NOTE)
+        assert applied.house["building"]["facade"]["u_value_in_watt_per_m2_per_kelvin"] == pytest.approx(1 / (1 / 1.78 + 0.12 / 0.031))

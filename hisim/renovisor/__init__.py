@@ -2,8 +2,9 @@
 
 RenoVisor is a renovation-advice product whose backend asks HiSim what a given renovation of a
 given dwelling would do to its energy use, its emissions and its costs. This package is the
-layer that turns its vocabulary into HiSim's. One request is one house inventory plus one list
-of catalogue measures, and the baseline is the same request with an empty list.
+layer that turns its vocabulary into HiSim's. One request (schema version 2) is one home inventory
+plus one package of catalogue measures, both in the RenoVisor contract's own form, and the
+baseline is the same request with an empty package.
 
 The pipeline, and the module that owns each step::
 
@@ -15,14 +16,19 @@ The pipeline, and the module that owns each step::
 may carry, spelled as the measure catalogue spells it and named as HiSim would name it.
 
 *the contract* (:mod:`hisim.renovisor.contract`) -- vendored copies of the measure catalogue,
-the material database, the request schema, the worked mockup and the capability document's own
-shape, each pinned to the revision it was taken from.
+the material database, the home inventory schema with its resolver and resolved document, the
+request's wrapper schema, the worked mockup and the capability document's own shape, each pinned
+to the revision it was taken from.
 
-*the pure layers* -- :mod:`~hisim.renovisor.request` (the schema, the frozen catalogue table and
-every semantic check), :mod:`~hisim.renovisor.apply` (one function per measure, over a deep copy
-of the house), :mod:`~hisim.renovisor.envelope` (the insulation arithmetic),
+*the pure layers* -- :mod:`~hisim.renovisor.inventory` (every request path, and the inputs the
+contract lacks), :mod:`~hisim.renovisor.request` (the two schemas, the contract triple, the
+contract's cross-statement rules, the frozen catalogue table and every semantic check),
+:mod:`~hisim.renovisor.apply` (one function per measure, which builds the house model from the
+inventory's occurrences and applies the package to a deep copy of it), :mod:`~hisim.renovisor.envelope` (the insulation arithmetic),
 :mod:`~hisim.renovisor.tabula` (which archetype a dwelling is simulated as),
 :mod:`~hisim.renovisor.translate` (the house into one recorded twin),
+:mod:`~hisim.renovisor.emitters` (the emitters a package keeps or replaces, the heat pump's rating
+at their design-day supply, and the result's flag of a generator that cannot reach it),
 :mod:`~hisim.renovisor.report` (the account of every leaf) and
 :mod:`~hisim.renovisor.whitelist` (the one list of what is accepted and not acted on). Nothing
 here runs a simulation.
@@ -55,6 +61,19 @@ the translator's own build rather than a user's request.
 #: ``2.0.0`` the v2 request and outputs of the frontend spec; ``2.1.0`` every run writes the three
 #: economics artifacts (``economic_inputs.json``, ``lifecycle_costs.json``,
 #: ``cost_provenance.json``) also inside a container, because post-processing no longer strips
-#: options there (shared todo H2). The backend reads no version and requires no artifact (owner
-#: decision of 2026-09-20); the step is a changelog marker, nothing keys off it.
-TRANSLATOR_VERSION: str = "2.1.0"
+#: options there (shared todo H2); ``2.2.0`` the emitter spec's PR 2 (bead
+#: hisim-renovisor-base-emitters-dwm9): the country's design temperature reaches the sizing, a
+#: package without the emitter measure keeps the base case's emitters, a heat pump is rated at
+#: max(T_dd, 52 °C), and ``result.json`` gains ``kpis.underheating`` and ``kpis.generator_reach``;
+#: with the amendment of 2026-12-08, before 2.2.0 shipped, new emitters are rated and T_dd is derived
+#: for the room's set temperature.
+#: ``3.0.0`` the measure catalogue of contract ``12da9bb`` (route E, bead hisim-route-e-catalogue-90f4):
+#: seven measures renamed with no alias (32 ids became 50: seven gone, 25 new), so a request naming
+#: an old id is refused, eighteen measures added, and the envelope cost subjects named by the new ids (``windows``, ``external_doors``);
+#: ``4.0.0`` the calculation request's schema version 2 (bead hisim-route-e-request-wrapper-16cb):
+#: the request wraps the contract's home inventory and package, states the contract triple it is
+#: written against, and a v1 body is refused (``schema_version.unsupported``); the mapping report
+#: speaks the request's new paths and flags the inputs the contract lacks (``missing_from_contract``).
+#: The backend reads no version and requires no artifact (owner decision of 2026-09-20); the step
+#: is a changelog marker, nothing keys off it.
+TRANSLATOR_VERSION: str = "4.0.0"

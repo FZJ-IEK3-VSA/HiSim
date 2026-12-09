@@ -68,6 +68,8 @@ setup(
             # without acting on it, and the page of usage the image ships beside them:
             "renovisor/contract/*.yaml",
             "renovisor/contract/*.json",
+            # the contract's inventory resolver, vendored byte for byte under a name no linter reads:
+            "renovisor/contract/*.vendored",
             "renovisor/not_implemented_yet.yaml",
             "renovisor/how_to_use.md",
         ]

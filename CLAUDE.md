@@ -41,7 +41,8 @@ Test markers: `base`, `buildingtest`, `system_setups`, `mpc`, `utsp`, `assemblie
 `tests/assemblies/` but the nightly tier; needs the local LPG; its own CI job), `nightly` (the assembly
 Latin hypercube tier; run daily at 02:00 UTC by `.github/workflows/assemblies-nightly.yml`, not per PR), `renovisor_probes` (the
 tests that read RenoVisor's capability document or translation map; its own CI job, one process, so the
-document is built once)
+document is built once), `verification` (the building-model verification suite; skips unless
+`HISIM_VERIFICATION_DATA` names the private reference-data folder)
 
 ### Run an energy system (declarative YAML — the declarative input)
 ```bash
@@ -175,7 +176,7 @@ hungrier, jobs near the 16 GB runner limit — into its own job summary. Nothing
 See `.github/ci-monitoring.md`; the probe never fails the job it measures.
 
 ### RenoVisor translation layer (`hisim/renovisor/`)
-Turns one **calculation request** — a house inventory plus a list of catalogue measures — into one
+Turns one **calculation request** (schema version 2) — the contract's home inventory plus a package of catalogue measures — into one
 runnable energy-system file, runs it, and writes a result payload beside it. The contract it implements is
 the frontend side's `calculation-request` specification; the decision register is
 `roadmap/renovisor/challenges.md` (§9, §12 and the decisions of §13), and the implementation specs are
@@ -189,17 +190,21 @@ of the path verification (`hisim/renovisor/verify/`): every capability probe tra
 its base (request, mapping report, energy system), written as `report.json` + an HTML matrix; it exits 4 when
 the report lists a failure. CI uploads it as the artifact `path-verification-report`.
 
-Layers: `contract/` (vendored measure catalogue, material database `materials.yaml` (read by the capability
-probes only), request schema, worked mockup and capability-document schema, each pinned to a commit in
+Layers: `contract/` (vendored measure catalogue, material database `materials.yaml`, home inventory schema
+`homeinventory.yaml` with the contract's resolver and the resolved document it writes, request wrapper schema,
+worked mockup and capability-document schema, each pinned to a commit in
 `PINNED.yaml`; refresh with
 `python -m hisim.renovisor.contract.refresh <contract checkout> --specs <renovisorissues clone>` (`--specs` is
-required; `--specs ''` keeps the spec copies and their pins); the shared
+required; `--specs ''` keeps the spec copies and their pins; `--keep FILE` holds one copy at its pin); the shared
 specs live in `specs/` of https://jugit.fz-juelich.de/iek-3/groups/urbanmodels/renovisorissues), `vocabulary.py` (closed enums
-whose *values* are the catalogue's lowercase strings and whose *names* are HiSim's), `request.py` (the
-JSON Schema itself plus the frozen catalogue table and every semantic check), `apply.py` (one function per
-measure, over a deep copy of the house; never names a HiSim component), `envelope.py` (the U-value
+whose *values* are the catalogue's lowercase strings and whose *names* are HiSim's), `inventory.py` (every
+request path, and the inputs the contract lacks), `request.py` (the two schemas, the contract triple, the
+contract's cross-statement rules, the frozen catalogue table and every semantic check), `apply.py` (one function
+per measure, which builds the house model from the inventory's occurrences and applies the package to a deep
+copy of it; never names a HiSim component), `envelope.py` (the U-value
 arithmetic), `tabula.py` (the archetype, every `.N.` country), `translate.py` (the house into one recorded
-`*_building_sizer.grouped` twin), `report.py` (`mapping_report.json`), `whitelist.py` +
+`*_building_sizer.grouped` twin), `emitters.py` (the emitters a package keeps or replaces, the heat pump's rating
+at their design-day supply, and flag (a) of the result), `report.py` (`mapping_report.json`), `whitelist.py` +
 `not_implemented_yet.yaml` (the one list of what is accepted and not acted on), `simulation.py`, `run.py`,
 `result.py`/`kpis.py`/`costs.py`/`layers.py`/`provenance.py` (`result.json`), `capabilities.py` (the probe
 set and the document the backend serves per image), `map.py` (generates the committed

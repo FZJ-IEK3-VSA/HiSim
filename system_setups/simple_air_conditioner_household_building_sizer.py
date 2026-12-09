@@ -23,6 +23,7 @@ from hisim.components import weather
 from hisim.components import loadprofilegenerator_utsp_connector
 from hisim.config import SizingContext
 from hisim.components import building
+from hisim.components import heating_curve
 from hisim.components import simple_air_conditioner
 from hisim.components import electricity_meter
 from hisim.result_path_provider import ResultPathProviderSingleton, SortingOptionEnum
@@ -145,6 +146,28 @@ def setup_function(
     )
 
     # =================================================================================================================================
+    # Build Heating Curve
+    # The heating curve serves only as the building's season source: the building's theoretical demand heats only in
+    # the heating season and cools only outside it, and the occupants open the windows only outside it. Nothing reads
+    # its supply temperature, because the house has no space heating and no water circuit, so the emitter type is
+    # pinned by the preset.
+    my_building_information = my_building.my_building_information
+    my_heating_curve_config = heating_curve.HeatingCurveControllerConfig.preset_direct_room_heating(
+        "HeatingCurveController"
+    ).resolve(
+        SizingContext(
+            heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
+            conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
+            heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
+            set_heating_temperature_in_celsius=my_building_information.set_heating_temperature_for_building_in_celsius,
+        )
+    )
+    my_heating_curve = heating_curve.HeatingCurveController(
+        my_simulation_parameters=my_simulation_parameters, config=my_heating_curve_config
+    )
+    my_heating_curve.connect_only_predefined_connections(my_weather)
+
+    # =================================================================================================================================
     # Build Simple Air Conditioner
     my_air_conditioner_config = simple_air_conditioner.SimpleAirConditionerConfig.preset_standard(
         "SimpleAirConditioner"
@@ -167,8 +190,9 @@ def setup_function(
     # =================================================================================================================================
     # Wire and add components
 
-    # Building: connect weather defaults, then add; connecting automatically also wires the residents' heat gains
-    my_building.connect_only_predefined_connections(my_weather)
+    # Building: connect weather and heating-season defaults, then add; connecting automatically also wires the
+    # residents' heat gains
+    my_building.connect_only_predefined_connections(my_weather, my_heating_curve)
     my_sim.add_component(my_building, connect_automatically=True)
 
     # Occupancy: add (no inputs)
@@ -176,6 +200,9 @@ def setup_function(
 
     # Weather: add (no auto-connect needed)
     my_sim.add_component(my_weather)
+
+    # Heating curve: add (wired to the weather above)
+    my_sim.add_component(my_heating_curve)
 
     # AC: add with auto-connect (connects to Weather, Building, Controller via default connections)
     my_sim.add_component(my_air_conditioner, connect_automatically=True)

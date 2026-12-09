@@ -25,6 +25,7 @@ components:
       - Weather
       - HeatDistributionSystem
       - UTSPConnector
+      - HeatingCurveController
       - DHWStorage
       - PVSystem
       - SimpleHotWaterStorage
@@ -34,8 +35,8 @@ components:
     config:
       with_domestic_hot_water_preparation: true
     inputs:
-      - HeatPumpControllerDHW
       - MoreAdvancedHeatPumpHPLibControllerSH
+      - HeatPumpControllerDHW
       - DHWStorage
       - SimpleHotWaterStorage
       - input: TemperatureAmbient
@@ -46,6 +47,7 @@ components:
     class: hisim.components.more_advanced_heat_pump.controller_dhw.MoreAdvancedHeatPumpHPLibControllerDHW
     preset: standard
     inputs:
+      - MoreAdvancedHeatPumpHPLib
       - MoreAdvancedHeatPumpHPLibControllerSH
       - DHWStorage
   MoreAdvancedHeatPumpHPLibControllerSH:

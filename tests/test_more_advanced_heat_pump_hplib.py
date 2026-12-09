@@ -1,15 +1,18 @@
 """Test for advanced heat pump hplib."""
 
+import numpy as np
 import pandas as pd
 import pytest
 from tests import functions_for_testing as fft
 from hisim import component as cp
 from hisim.components.more_advanced_heat_pump.heat_pump import (
+    CompressorControl,
     PositionHotWaterStorageInSystemSetup,
     MoreAdvancedHeatPumpHPLib,
     MoreAdvancedHeatPumpHPLibConfig,
     MoreAdvancedHeatPumpHPLibState,
 )
+from hisim.components.more_advanced_heat_pump.hplib_operation import HeatPumpRunTimers
 from hisim import loadtypes as lt
 from hisim.simulationparameters import SimulationParameters
 from hisim.config import ComponentID, SizingContext
@@ -33,6 +36,9 @@ def _eight_kilowatt_heat_pump_config() -> MoreAdvancedHeatPumpHPLibConfig:
     config = MoreAdvancedHeatPumpHPLibConfig.preset_air_water("MoreAdvancedHeatPumpHPLib")
     config.set_thermal_output_power_in_watt = 8000.0
     config.heating_rod_rated_electrical_power_in_watt = 8000.0
+    config.compressor_control = CompressorControl.INVERTER
+    config.minimum_thermal_output_power_in_watt = 1800.0
+    config.massflow_nominal_secondary_side_in_kg_per_s = 0.333
     config.heating_reference_temperature_in_celsius = -7.0
     return config
 
@@ -160,6 +166,9 @@ def test_heat_pump_hplib_new() -> None:
     t_amb = cp.ComponentOutput(
         "Fake_t_amb", "Fake_t_amb", lt.LoadTypes.ANY, lt.Units.ANY, component_id=ComponentID("Fake_t_amb")
     )
+    set_point_space_heating = cp.ComponentOutput(
+        "Fake_set_point", "Fake_set_point", lt.LoadTypes.ANY, lt.Units.ANY, component_id=ComponentID("Fake_set_point")
+    )
 
     # Initialize component
     heatpump_config = MoreAdvancedHeatPumpHPLibConfig(
@@ -174,6 +183,7 @@ def test_heat_pump_hplib_new() -> None:
         cycling_mode=True,
         minimum_idle_time_in_seconds=600,
         minimum_running_time_in_seconds=600,
+        compressor_control=CompressorControl.INVERTER,
         minimum_thermal_output_power_in_watt=1500,
         position_hot_water_storage_in_system=PositionHotWaterStorageInSystemSetup.PARALLEL,
         with_domestic_hot_water_preparation=with_domestic_hot_water_preparation,
@@ -189,11 +199,11 @@ def test_heat_pump_hplib_new() -> None:
     )
     heatpump = MoreAdvancedHeatPumpHPLib(config=heatpump_config, my_simulation_parameters=simpars)
     heatpump.state = MoreAdvancedHeatPumpHPLibState(
-        time_on_heating=0,
+        time_on_heating=3600,
         time_off=0,
         time_on_cooling=0,
         on_off_previous=1,
-        published_time_on_heating=0,
+        published_time_on_heating=3600,
         published_time_off=0,
         published_on_off_previous=1,
         cumulative_electrical_energy_tot_in_watt_hour=0,
@@ -218,6 +228,7 @@ def test_heat_pump_hplib_new() -> None:
             t_in_secondary_space_heating,
             t_in_secondary_dhw,
             t_amb,
+            set_point_space_heating,
             heatpump,
         ]
     )
@@ -230,6 +241,7 @@ def test_heat_pump_hplib_new() -> None:
     heatpump.t_in_secondary_space_heating.source_output = t_in_secondary_space_heating
     heatpump.t_in_secondary_dhw.source_output = t_in_secondary_dhw
     heatpump.t_amb.source_output = t_amb
+    heatpump.set_temperature_hp_space_heating.source_output = set_point_space_heating
 
     # Add Global Index and set values for fake Inputs
     fft.add_global_index_of_components(
@@ -241,6 +253,7 @@ def test_heat_pump_hplib_new() -> None:
             t_in_secondary_space_heating,
             t_in_secondary_dhw,
             t_amb,
+            set_point_space_heating,
             heatpump,
         ]
     )
@@ -251,102 +264,61 @@ def test_heat_pump_hplib_new() -> None:
     stsv.values[t_in_secondary_space_heating.global_index] = 47.0
     stsv.values[t_in_secondary_dhw.global_index] = 55.0
     stsv.values[t_amb.global_index] = -7
+    stsv.values[set_point_space_heating.global_index] = 52.0
 
     # Simulation
     heatpump.i_simulate(timestep=timestep, stsv=stsv, force_convergence=force_convergence)
     # Check
-    # hplib answers 10 kW with the flow its own 4200 J/(kg K) gives over 5 K, 10 kW / (4200 * 5) = 0.47619 kg/s;
-    # the heat pump books the heat that flow carries at 4180 J/(kg K), 0.47619 * 4180 * 5 = 9952.38 W
-    # (10 kW * 4180 / 4200), and its electricity at the Carnot-efficiency COP, 0.451 * 325.15 / (59 + 4.45) = 2.3112
-    # (hplib's own COP plane gave 1.41 here).
-    assert 9952.380952380952 == stsv.values[heatpump.p_th_space_heating.global_index]
-    assert stsv.values[heatpump.p_el_space_heating.global_index] == pytest.approx(4306.24086122674)
+    # The machine, started up an hour ago, holds its outlet at the 52 °C set point over its nominal 0.333 kg/s: the
+    # 5 K from the 47 °C return carry 0.333 * 4180 * 5 = 6959.7 W, within its capacity at 52 °C, and it draws them
+    # at the Carnot-efficiency COP at that outlet, 0.451 * 325.15 / (59 + 4.45) = 2.3112.
+    assert stsv.values[heatpump.p_th_space_heating.global_index] == pytest.approx(6959.7, rel=1e-9)
+    assert stsv.values[heatpump.p_el_space_heating.global_index] == pytest.approx(6959.7 / 2.311152876280536, rel=1e-9)
     assert stsv.values[heatpump.cop.global_index] == pytest.approx(2.311152876280536)
-    assert t_out == stsv.values[heatpump.t_out_space_heating.global_index]
-    assert 0.47619047619047616 == stsv.values[heatpump.m_dot_space_heating.global_index]
-    assert 60 == stsv.values[heatpump.time_on_heating.global_index]
+    assert stsv.values[heatpump.t_out_space_heating.global_index] == pytest.approx(t_out, abs=1e-9)
+    assert 0.333 == stsv.values[heatpump.m_dot_space_heating.global_index]
+    assert 3660 == stsv.values[heatpump.time_on_heating.global_index]
     assert 0 == stsv.values[heatpump.time_off.global_index]
 
 
 @pytest.mark.base
-def test_get_heatpump_cycles_counts_transitions() -> None:
-    """get_heatpump_cycles counts off->on transitions and refuses any column other than TimeOff.
+def test_heat_pump_starts_are_the_growth_of_the_start_counter() -> None:
+    """The starts are the published ``CounterOnOff`` at the end less at the start: a start in the first step is not one.
 
-    A start is registered when the current ``TimeOff`` value is non-zero and the
-    following value is zero (i.e. the heat pump turns back on). A one-step series
-    has no transition. Any other output raises instead of counting a silent 0.
+    The counter 0, 0, 0, 1, 1, 2 holds two starts; 1, 1, 1 none, its start being the first step's; a one-step series
+    none. Catches a count that includes the first step's start or reads anything but the counter's growth.
     """
-    simpars = SimulationParameters.one_day_only(2017, 60)
-    config = _eight_kilowatt_heat_pump_config()
-    heatpump = MoreAdvancedHeatPumpHPLib(config=config, my_simulation_parameters=simpars)
-
-    time_off_output = cp.ComponentOutput(
-        "HeatPump", heatpump.TimeOff, lt.LoadTypes.ANY, lt.Units.ANY, component_id=ComponentID("HeatPump")
-    )
-    other_output = cp.ComponentOutput(
-        "HeatPump",
-        heatpump.ThermalOutputPowerSH,
-        lt.LoadTypes.HEATING,
-        lt.Units.WATT,
-        component_id=ComponentID("HeatPump"),
-    )
-
-    # Column 0 holds the TimeOff series; an unrelated column sits at index 1.
-    # Series: 0, 60, 60, 0, 120, 0  -> transitions at indices 2->3 and 4->5 => 2 cycles.
-    postprocessing_results = pd.DataFrame(
-        {
-            heatpump.TimeOff: [0, 60, 60, 0, 120, 0],
-            "other": [1, 2, 3, 4, 5, 6],
-        }
-    )
-    cycles = heatpump.get_heatpump_cycles(
-        output=time_off_output, index=0, postprocessing_results=postprocessing_results
-    )
-    assert cycles == 2
-
-    # Single-element series: the only element has no successor, so no start.
-    single = pd.DataFrame({heatpump.TimeOff: [60]})
-    assert heatpump.get_heatpump_cycles(output=time_off_output, index=0, postprocessing_results=single) == 0
-
-    # No transitions when the series never returns to zero after a non-zero value.
-    always_on_then_off = pd.DataFrame({heatpump.TimeOff: [0, 60, 60, 60]})
-    assert heatpump.get_heatpump_cycles(output=time_off_output, index=0, postprocessing_results=always_on_then_off) == 0
-
-    # Any output other than TimeOff is refused: it would otherwise count a silent 0.
-    with pytest.raises(ValueError, match="TimeOff"):
-        heatpump.get_heatpump_cycles(output=other_output, index=1, postprocessing_results=postprocessing_results)
+    assert MoreAdvancedHeatPumpHPLib.heat_pump_starts(np.array([0.0, 0.0, 0.0, 1.0, 1.0, 2.0])) == 2
+    assert MoreAdvancedHeatPumpHPLib.heat_pump_starts(np.array([1.0, 1.0, 1.0])) == 0
+    assert MoreAdvancedHeatPumpHPLib.heat_pump_starts(np.array([1.0])) == 0
 
 
 @pytest.mark.base
 def test_the_start_kpis_count_every_start_and_the_space_heating_starts_whatever_output_comes_after_them() -> None:
     """Catches a start KPI that ends as the count of the component's last output, or counts hot-water starts as SH.
 
-    The KPI entries walk every output of the heat pump. The cycle count used to be assigned for each of them, and every
-    output but ``TimeOff`` counted 0, so the KPI read 0 whenever an output came after ``TimeOff``, which it does in
-    every simulation. The published modes 0, 1, 1, 0, 2, 2, 0, 1, 2, 1, 0, -1, 0, 1 (1 space heating, 2 hot water,
-    -1 cooling, 0 off) hold five starts: into space heating at steps 1, 7 and 13, into hot water at step 4 and into
-    cooling at step 11. The switch from hot water to space heating at step 9 is no start: the machine did not stop.
-    The ``TimeOff`` column follows the same modes, so "Number of heat pump starts" is 5 and "Number of space-heating
-    starts" is 3.
+    The KPI entries walk every output of the heat pump; the starts are computed once all of them are read. The
+    published modes 0, 1, 1, 0, 2, 2, 0, 1, 2, 1, 0, -1, 0, 1 (1 space heating, 2 hot water, -1 cooling, 0 off) hold
+    five starts: into space heating at steps 1, 7 and 13, into hot water at step 4 and into cooling at step 11. The
+    switch from hot water to space heating at step 9 is no start: the machine did not stop. ``CounterOnOff`` grows at
+    exactly these steps, so "Number of heat pump starts" is 5 and "Number of space-heating starts" is 3.
     """
     simpars = SimulationParameters.one_day_only(2017, 60)
     heatpump = MoreAdvancedHeatPumpHPLib(config=_eight_kilowatt_heat_pump_config(), my_simulation_parameters=simpars)
     published_modes = [0, 1, 1, 0, 2, 2, 0, 1, 2, 1, 0, -1, 0, 1]
-    time_off_in_seconds = []
-    off_streak_in_seconds = 0
-    for mode in published_modes:
-        off_streak_in_seconds = off_streak_in_seconds + 60 if mode == 0 else 0
-        time_off_in_seconds.append(off_streak_in_seconds)
+    counter = [0]
+    for previous, mode in zip(published_modes[:-1], published_modes[1:]):
+        counter.append(counter[-1] + (1 if previous == 0 and mode != 0 else 0))
     postprocessing_results = pd.DataFrame(
         {
             heatpump.HeatPumpOnOffState: published_modes,
-            heatpump.TimeOff: time_off_in_seconds,
+            heatpump.CounterOnOff: counter,
             heatpump.TimeOnHeating: [60 if mode in (1, 2) else 0 for mode in published_modes],
         }
     )
 
     kpi_entries = heatpump.get_component_kpi_entries(
-        all_outputs=[heatpump.heatpump_state, heatpump.time_off, heatpump.time_on_heating],
+        all_outputs=[heatpump.heatpump_state, heatpump.counter_on_off_channel, heatpump.time_on_heating],
         postprocessing_results=postprocessing_results,
     )
 
@@ -354,18 +326,6 @@ def test_the_start_kpis_count_every_start_and_the_space_heating_starts_whatever_
     assert values["Number of heat pump starts"] == 5
     assert values["Number of space-heating starts"] == 3
     assert "Number of SH heat pump cycles" not in values
-
-
-@pytest.mark.base
-def test_get_space_heating_starts_refuses_any_column_but_the_published_state() -> None:
-    """Catches the space-heating start count reading a column that cannot tell space heating from hot water."""
-    simpars = SimulationParameters.one_day_only(2017, 60)
-    heatpump = MoreAdvancedHeatPumpHPLib(config=_eight_kilowatt_heat_pump_config(), my_simulation_parameters=simpars)
-    postprocessing_results = pd.DataFrame({heatpump.TimeOff: [60, 0, 0]})
-    with pytest.raises(ValueError, match="OnOffStateHeatpump"):
-        heatpump.get_space_heating_starts(
-            output=heatpump.time_off, index=0, postprocessing_results=postprocessing_results
-        )
 
 
 def _running_streak_counter(is_active_profile: list, seconds_per_timestep: int) -> list:
@@ -389,19 +349,25 @@ def _running_streak_counter(is_active_profile: list, seconds_per_timestep: int) 
     ids=["never_active", "always_active", "two_active_periods"],
 )
 def test_get_component_kpi_entries_heating_and_cooling_hours_match_active_time(is_active_profile: list) -> None:
-    """Heating/cooling hours must equal the actual time the heat pump was on."""
+    """Heating/cooling hours must equal the actual time the heat pump was on.
+
+    At 60 s a step the published state shows heating is a whole step of heating time; cooling counts the steps of its
+    running ``TimeOnCooling`` streak.
+    """
     simpars = SimulationParameters.one_day_only(2017, 60)
     config = _eight_kilowatt_heat_pump_config()
     heatpump = MoreAdvancedHeatPumpHPLib(config=config, my_simulation_parameters=simpars)
 
     streak = _running_streak_counter(is_active_profile, simpars.seconds_per_timestep)
     # The component's own output objects, so the test cannot drift from how they are declared.
-    heating_output = heatpump.time_on_heating
+    state_output = heatpump.heatpump_state
     cooling_output = heatpump.time_on_cooling
-    postprocessing_results = pd.DataFrame({heatpump.TimeOnHeating: streak, heatpump.TimeOnCooling: streak})
+    postprocessing_results = pd.DataFrame(
+        {heatpump.HeatPumpOnOffState: [1 if active else 0 for active in is_active_profile], heatpump.TimeOnCooling: streak}
+    )
 
     kpi_entries = heatpump.get_component_kpi_entries(
-        all_outputs=[heating_output, cooling_output], postprocessing_results=postprocessing_results
+        all_outputs=[state_output, cooling_output], postprocessing_results=postprocessing_results
     )
     heating_hours = next(e for e in kpi_entries if e.name == "Heating hours of SH heat pump").value
     cooling_hours = next(e for e in kpi_entries if e.name == "Cooling hours of SH heat pump").value
@@ -409,3 +375,82 @@ def test_get_component_kpi_entries_heating_and_cooling_hours_match_active_time(i
     expected_hours = sum(is_active_profile) * simpars.seconds_per_timestep / 3600
     assert heating_hours == pytest.approx(expected_hours)
     assert cooling_hours == pytest.approx(expected_hours)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("mode_before", "seconds_in_mode", "expected_mode"),
+    [(1, 540, 1), (1, 600, 0), (2, 540, 2), (2, 600, 0), (-1, 540, -1), (-1, 600, 0)],
+    ids=[
+        "space_heating_540_s_keeps_heating",
+        "space_heating_600_s_stops",
+        "hot_water_540_s_keeps_heating",
+        "hot_water_600_s_stops",
+        "cooling_540_s_keeps_cooling",
+        "cooling_600_s_stops",
+    ],
+)
+def test_a_machine_asked_to_stop_runs_on_until_the_default_minimum_running_time_of_600_s(
+    mode_before: int, seconds_in_mode: int, expected_mode: int
+) -> None:
+    """The preset's minimum running time is 600 s, and a stop is obeyed exactly at it, not one step later.
+
+    A machine that has heated (1 space heating, 2 hot water) or cooled (-1) for 540 s and is asked to stop (0) keeps
+    its mode; at 600 s it stops. Catches a default that drifts from the sourced 600 s (it was 3600 s, which held
+    every 60 s run on for an hour) and a comparison at the edge that cuts the minimum short or holds it one step longer.
+    """
+    config = MoreAdvancedHeatPumpHPLibConfig.preset_air_water("HeatPump")
+    minimum_running_time_in_seconds = config.minimum_running_time_in_seconds
+    minimum_idle_time_in_seconds = config.minimum_idle_time_in_seconds
+    assert minimum_running_time_in_seconds == 600 and minimum_idle_time_in_seconds == 600
+    heating_seconds = seconds_in_mode if mode_before in (1, 2) else 0
+    cooling_seconds = seconds_in_mode if mode_before == -1 else 0
+    timers = HeatPumpRunTimers(
+        time_on_heating_in_seconds=heating_seconds, time_on_cooling_in_seconds=cooling_seconds, time_off_in_seconds=0
+    )
+    mode = MoreAdvancedHeatPumpHPLib.on_off_after_minimum_times(
+        on_off=0,
+        on_off_previous=mode_before,
+        timers=timers,
+        minimum_running_time_in_seconds=minimum_running_time_in_seconds,
+        minimum_idle_time_in_seconds=minimum_idle_time_in_seconds,
+    )
+    assert mode == expected_mode
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("requested_mode", "seconds_off", "expected_mode"),
+    [(1, 540, 0), (1, 600, 1), (2, 540, 0), (2, 600, 2), (-1, 540, 0), (-1, 600, -1)],
+    ids=[
+        "space_heating_after_540_s_stays_off",
+        "space_heating_after_600_s_starts",
+        "hot_water_after_540_s_stays_off",
+        "hot_water_after_600_s_starts",
+        "cooling_after_540_s_stays_off",
+        "cooling_after_600_s_starts",
+    ],
+)
+def test_a_machine_asked_to_start_rests_until_the_default_minimum_idle_time_of_600_s(
+    requested_mode: int, seconds_off: int, expected_mode: int
+) -> None:
+    """The preset's minimum idle time is 600 s, and a start is obeyed exactly at it, not one step later.
+
+    A machine that has been off for 540 s and is asked to heat space (1), heat water (2) or cool (-1) stays off; at
+    600 s it starts in the requested mode. Catches a default that drifts from the sourced 600 s (it was 3600 s, which
+    held the machine off through the evening's hot-water draws at 60 s) and a comparison at the edge that cuts the
+    rest short or holds it one step longer.
+    """
+    config = MoreAdvancedHeatPumpHPLibConfig.preset_air_water("HeatPump")
+    minimum_running_time_in_seconds = config.minimum_running_time_in_seconds
+    minimum_idle_time_in_seconds = config.minimum_idle_time_in_seconds
+    assert minimum_running_time_in_seconds == 600 and minimum_idle_time_in_seconds == 600
+    timers = HeatPumpRunTimers(time_on_heating_in_seconds=0, time_on_cooling_in_seconds=0, time_off_in_seconds=seconds_off)
+    mode = MoreAdvancedHeatPumpHPLib.on_off_after_minimum_times(
+        on_off=requested_mode,
+        on_off_previous=0,
+        timers=timers,
+        minimum_running_time_in_seconds=minimum_running_time_in_seconds,
+        minimum_idle_time_in_seconds=minimum_idle_time_in_seconds,
+    )
+    assert mode == expected_mode

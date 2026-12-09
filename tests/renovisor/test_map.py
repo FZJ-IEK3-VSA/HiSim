@@ -94,8 +94,8 @@ class TestWhatThePageShows:
 
     @pytest.mark.renovisor_probes
     def test_a_measure_with_no_model_is_marked_as_a_gap(self, page: str) -> None:
-        """``outside_shading`` has no Building parameter at all, so it is not a substitution."""
-        row = page[page.index("<code>outside_shading</code>"):][:400]
+        """``window_shading`` has no Building parameter at all, so it is not a substitution."""
+        row = page[page.index("<code>window_shading</code>"):][:400]
         assert "not_implemented_yet" in row
 
     @pytest.mark.renovisor_probes
@@ -109,8 +109,8 @@ class TestWhatThePageShows:
     @pytest.mark.renovisor_probes
     def test_the_inventory_table_names_request_paths(self, page: str) -> None:
         """A reader looking for one field looks for its own path, not for a HiSim name."""
-        assert "house.building.facade.u_value_in_watt_per_m2_per_kelvin" in page
-        assert "house.occupancy.number_of_residents" in page
+        assert "home_inventory.building_config.envelope_details.facade.u_value_in_watt_per_m2_per_kelvin" in page
+        assert "home_inventory.occupancy_config.residents_count" in page
 
     @pytest.mark.base
     @pytest.mark.parametrize(

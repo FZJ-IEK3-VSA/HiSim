@@ -2898,6 +2898,9 @@
                   "hysteresis_water_temperature_offset": {
                     "type": "number"
                   },
+                  "buffer_charge_offset_above_heating_curve_in_kelvin": {
+                    "type": "number"
+                  },
                   "maximum_hot_water_priority_time_in_seconds": {
                     "type": "number"
                   },
@@ -4259,6 +4262,16 @@
                       }
                     ]
                   },
+                  "emitter_design_load_in_watt": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
                   "cooling_enabled": {
                     "anyOf": [
                       {
@@ -4337,6 +4350,7 @@
                 "propertyNames": {
                   "enum": [
                     "conditioned_floor_area_in_m2",
+                    "emitter_design_load_in_watt",
                     "heat_distribution_cooling_enabled",
                     "heat_distribution_system_type",
                     "water_mass_flow_rate_in_kg_per_second"
@@ -4389,6 +4403,26 @@
                       }
                     ]
                   },
+                  "set_heating_temperature_for_building_in_celsius": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
+                  "emitter_design_load_in_watt": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
                   "cooling_enabled": {
                     "type": "boolean"
                   }
@@ -4398,7 +4432,8 @@
                 "$ref": "#/$defs/sizing_sources",
                 "propertyNames": {
                   "enum": [
-                    "heating_load_in_watt"
+                    "heating_load_in_watt",
+                    "set_heating_temperature_in_celsius"
                   ]
                 }
               }
@@ -4475,6 +4510,26 @@
                         "const": "AUTO"
                       }
                     ]
+                  },
+                  "building_heating_load_in_watt": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
+                  "emitter_design_load_in_watt": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
                   }
                 }
               },
@@ -4483,6 +4538,7 @@
                 "propertyNames": {
                   "enum": [
                     "conditioned_floor_area_in_m2",
+                    "emitter_design_load_in_watt",
                     "heat_distribution_system_type",
                     "heating_load_in_watt",
                     "heating_reference_temperature_in_celsius",
@@ -4882,6 +4938,45 @@
                         "const": "AUTO"
                       }
                     ]
+                  },
+                  "storage_heat_capacity_in_joule_per_kelvin": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
+                  "heat_pump_minimum_running_time_in_seconds": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
+                  "heat_pump_minimum_idle_time_in_seconds": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
                   }
                 }
               },
@@ -4890,7 +4985,10 @@
                 "propertyNames": {
                   "enum": [
                     "heat_distribution_system_type",
-                    "set_heating_temperature_in_celsius"
+                    "minimum_idle_time_in_seconds",
+                    "minimum_running_time_in_seconds",
+                    "set_heating_temperature_in_celsius",
+                    "storage_heat_capacity_in_joule_per_kelvin"
                   ]
                 }
               }
@@ -4981,8 +5079,28 @@
                       }
                     ]
                   },
+                  "compressor_control": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "INVERTER",
+                          "ON_OFF"
+                        ]
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
                   "minimum_thermal_output_power_in_watt": {
-                    "type": "number"
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
                   },
                   "position_hot_water_storage_in_system": {
                     "enum": [
@@ -5008,7 +5126,14 @@
                     ]
                   },
                   "massflow_nominal_secondary_side_in_kg_per_s": {
-                    "type": "number"
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
                   },
                   "specific_heat_capacity_of_primary_fluid": {
                     "anyOf": [
@@ -6288,7 +6413,8 @@
                           "ES",
                           "DK",
                           "NL",
-                          "BG"
+                          "BG",
+                          "DENVER_INTL_AP"
                         ]
                       },
                       "heating_reference_temperature_in_celsius": {
@@ -6303,7 +6429,8 @@
                               "NSRDB_15MIN",
                               "DWD_10MIN",
                               "ERA5",
-                              "DWD_15MIN"
+                              "DWD_15MIN",
+                              "EPW"
                             ]
                           },
                           {
@@ -6332,7 +6459,8 @@
                           "NSRDB_15MIN",
                           "DWD_10MIN",
                           "ERA5",
-                          "DWD_15MIN"
+                          "DWD_15MIN",
+                          "EPW"
                         ]
                       },
                       "heating_reference_temperature_in_celsius": {
@@ -6360,7 +6488,8 @@
                       "NSRDB_15MIN",
                       "DWD_10MIN",
                       "ERA5",
-                      "DWD_15MIN"
+                      "DWD_15MIN",
+                      "EPW"
                     ]
                   },
                   "heating_reference_temperature_in_celsius": {

@@ -60,6 +60,10 @@ class SizingContext:
     number_of_apartments: FactValue = None
     conditioned_floor_area_in_m2: FactValue = None
     water_mass_flow_rate_in_kg_per_second: FactValue = None
+    #: The emitters' rating at their design point, in W: the heat the radiators or the floor heating give the room at
+    #: the emitter type's design supply and return temperatures and a 20 °C room. The heat-distribution controller
+    #: contributes it; the distribution system and the heating curve read it.
+    emitter_design_load_in_watt: FactValue = None
     heat_distribution_system_type: Optional["HeatDistributionSystemType"] = None
     #: Whether the heat distribution controller may open the circuit's valve for cooling; the distribution system
     #: refuses a cooling command when it is false.
@@ -71,6 +75,14 @@ class SizingContext:
     set_cooling_temperature_in_celsius: FactValue = None
     roof_area_in_m2: FactValue = None
     pv_peak_power_in_watt: FactValue = None
+    #: The heat a water store takes per kelvin it warms, its water mass times water's specific heat, in J/K. The
+    #: space-heating buffer contributes it; the heat pump's space-heating controller reads it to estimate how often
+    #: the machine cycles on the buffer's hysteresis band where a step is longer than a cycle.
+    storage_heat_capacity_in_joule_per_kelvin: FactValue = None
+    #: The shortest run a heat generator keeps once it started, in s, its device protection; 0 for none.
+    minimum_running_time_in_seconds: FactValue = None
+    #: The shortest pause a heat generator keeps once it stopped, in s, its device protection; 0 for none.
+    minimum_idle_time_in_seconds: FactValue = None
     #: Where the building's technical room is, the heated zone or an unheated space: the place every device stands
     #: unless its own configuration names another one. The building derives it from its TABULA row's cellar code.
     technical_room_location: Optional["InstallationLocation"] = None
@@ -165,6 +177,7 @@ class Size:
     CONDITIONED_FLOOR_AREA_IN_M2: ClassVar[_FactTerm] = _FactTerm("conditioned_floor_area_in_m2")
     WATER_MASS_FLOW_RATE_IN_KG_PER_SECOND: ClassVar[_FactTerm] = _FactTerm(
         "water_mass_flow_rate_in_kg_per_second")
+    EMITTER_DESIGN_LOAD_IN_WATT: ClassVar[_FactTerm] = _FactTerm("emitter_design_load_in_watt")
     HEAT_DISTRIBUTION_SYSTEM_TYPE: ClassVar[_FactTerm] = _FactTerm("heat_distribution_system_type")
     HEAT_DISTRIBUTION_COOLING_ENABLED: ClassVar[_FactTerm] = _FactTerm("heat_distribution_cooling_enabled")
     NUMBER_OF_RESIDENTS: ClassVar[_FactTerm] = _FactTerm("number_of_residents")
@@ -174,6 +187,10 @@ class Size:
     SET_COOLING_TEMPERATURE_IN_CELSIUS: ClassVar[_FactTerm] = _FactTerm("set_cooling_temperature_in_celsius")
     ROOF_AREA_IN_M2: ClassVar[_FactTerm] = _FactTerm("roof_area_in_m2")
     PV_PEAK_POWER_IN_WATT: ClassVar[_FactTerm] = _FactTerm("pv_peak_power_in_watt")
+    STORAGE_HEAT_CAPACITY_IN_JOULE_PER_KELVIN: ClassVar[_FactTerm] = _FactTerm(
+        "storage_heat_capacity_in_joule_per_kelvin")
+    MINIMUM_RUNNING_TIME_IN_SECONDS: ClassVar[_FactTerm] = _FactTerm("minimum_running_time_in_seconds")
+    MINIMUM_IDLE_TIME_IN_SECONDS: ClassVar[_FactTerm] = _FactTerm("minimum_idle_time_in_seconds")
     TECHNICAL_ROOM_LOCATION: ClassVar[_FactTerm] = _FactTerm("technical_room_location")
     ENERGY_CARRIER: ClassVar[_FactTerm] = _FactTerm("energy_carrier")
     HEATING_VALUE_OF_FUEL_IN_KWH_PER_LITER: ClassVar[_FactTerm] = _FactTerm(

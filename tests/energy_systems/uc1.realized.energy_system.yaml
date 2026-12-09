@@ -77,6 +77,7 @@ components:
       - weather
       - occupancy
       - hds
+      - heating_curve
     sizing_sources:
       heating_reference_temperature_in_celsius: weather.heating_reference_temperature_in_celsius # unique provider, written for re-execution
       weather_identity: weather.weather_identity # unique provider, written for re-execution
@@ -87,6 +88,8 @@ components:
       heat_distribution_system_type: FLOORHEATING # sized from hds_controller.heat_distribution_system_type=FLOORHEATING
       heating_reference_temperature_in_celsius: -7.0 # sized from weather.heating_reference_temperature_in_celsius=-7.0
       set_heating_temperature_for_building_in_celsius: 20.0 # sized from building.set_heating_temperature_in_celsius=20.0
+      building_heating_load_in_watt: 7780.752200000001 # sized from building.heating_load_in_watt=7780.752200000001
+      emitter_design_load_in_watt: 8558.825 # sized from hds_controller.emitter_design_load_in_watt=8558.825
     inputs:
       - weather
     sizing_sources:
@@ -95,23 +98,28 @@ components:
       heat_distribution_system_type: hds_controller.heat_distribution_system_type # unique provider, written for re-execution
       heating_reference_temperature_in_celsius: weather.heating_reference_temperature_in_celsius # unique provider, written for re-execution
       set_heating_temperature_in_celsius: building.set_heating_temperature_in_celsius # unique provider, written for re-execution
+      emitter_design_load_in_watt: hds_controller.emitter_design_load_in_watt # unique provider, written for re-execution
   hds_controller:
     class: hisim.components.heat_distribution_system.HeatDistributionController
     config: # built from preset: building_derived
       heating_system: FLOORHEATING
       heating_load_of_building_in_watt: 7780.75 # sized from building.heating_load_in_watt=7780.752200000001
+      set_heating_temperature_for_building_in_celsius: 20.0 # sized from building.set_heating_temperature_in_celsius=20.0
+      emitter_design_load_in_watt: 8558.825 # sized from self.heating_load_of_building_in_watt=7780.75, self.set_heating_temperature_for_building_in_celsius=20.0, self.heating_system=FLOORHEATING
       cooling_enabled: false
     inputs:
       - building
       - heating_curve
     sizing_sources:
       heating_load_in_watt: building.heating_load_in_watt # unique provider, written for re-execution
+      set_heating_temperature_in_celsius: building.set_heating_temperature_in_celsius # unique provider, written for re-execution
   hds:
     class: hisim.components.heat_distribution_system.HeatDistribution
     config: # built from preset: building_derived
       heating_system: FLOORHEATING # sized from hds_controller.heat_distribution_system_type=FLOORHEATING
-      water_mass_flow_rate_in_kg_per_second: 0.27 # sized from hds_controller.water_mass_flow_rate_in_kg_per_second=0.2659176349965824
+      water_mass_flow_rate_in_kg_per_second: 0.29 # sized from hds_controller.water_mass_flow_rate_in_kg_per_second=0.29250939849624064
       absolute_conditioned_floor_area_in_m2: 121.2 # sized from building.conditioned_floor_area_in_m2=121.2
+      emitter_design_load_in_watt: 8558.825 # sized from hds_controller.emitter_design_load_in_watt=8558.825
       cooling_enabled: false # sized from hds_controller.heat_distribution_cooling_enabled=False
       position_hot_water_storage_in_system: NO_STORAGE_MASS_FLOW_FIX # overrides preset default PARALLEL
       pumps_the_distribution_loop: true
@@ -131,6 +139,7 @@ components:
       heat_distribution_system_type: hds_controller.heat_distribution_system_type # unique provider, written for re-execution
       water_mass_flow_rate_in_kg_per_second: hds_controller.water_mass_flow_rate_in_kg_per_second # unique provider, written for re-execution
       conditioned_floor_area_in_m2: building.conditioned_floor_area_in_m2 # unique provider, written for re-execution
+      emitter_design_load_in_watt: hds_controller.emitter_design_load_in_watt # unique provider, written for re-execution
       heat_distribution_cooling_enabled: hds_controller.heat_distribution_cooling_enabled # unique provider, written for re-execution
   boiler:
     class: hisim.components.generic_boiler.GenericBoiler
@@ -172,6 +181,7 @@ components:
       with_domestic_hot_water_preparation: false
       secondary_mode: false
       hysteresis_water_temperature_offset: 10.0
+      buffer_charge_offset_above_heating_curve_in_kelvin: 5.0
       maximum_hot_water_priority_time_in_seconds: 900.0
       space_heating_interval_after_hot_water_priority_in_seconds: 900.0
     inputs:

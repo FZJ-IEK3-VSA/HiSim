@@ -30,14 +30,15 @@ from hisim.components.heating_curve import HeatDistributionSystemType
 
 
 class HeatGenerator(str, Enum):
-    """The device that produces space heat, as ``heating.type_of_system`` names it.
+    """The device that produces space heat, as the house model's ``heating.type_of_system`` names it.
 
-    These are the sixteen values of the catalogue's ``heating_system.type_of_system`` option plus
-    ``SOLID_FUEL_HEATING``, which the request schema adds because a building's *existing*
-    generator has to be expressible even when nobody would newly install it (F-spec §3.6). The
-    list is therefore wider than the set of outcomes a package can produce. It is wider than what
-    HiSim simulates, too: the request validation refuses ``SOLID_FUEL_HEATING`` by name until a coal
-    or peat carrier exists (``SemanticChecks.UNSUPPORTED_GENERATORS``).
+    These are sixteen of the eighteen values of the catalogue's ``heating_system.type_of_system``
+    option, which a home inventory states under ``already_performed_measures.heating_system`` and a
+    package installs with the ``heating_system`` measure (route E: one vocabulary for both). The two
+    the catalogue added with contract ``12da9bb`` are no member: ``electric_storage_heater`` is
+    written as its stand-in (``MeasureRegistry.GENERATOR_STAND_INS``), and ``micro_chp`` is refused
+    (``SemanticChecks.UNSUPPORTED_GENERATORS``). v1's ``solid_fuel_heating`` is gone with the v1
+    request: the catalogue has no such value.
 
     Not every member has its own model. Which ones are approximated by another and which are
     accepted without acting on them is not decided here but in ``not_implemented_yet.yaml``; this
@@ -60,7 +61,6 @@ class HeatGenerator(str, Enum):
     CONDENSING_GAS_HEATING = "condensing_gas_heating"
     CONDENSING_OIL_HEATING = "condensing_oil_heating"
     CONDENSING_LPG_HEATING = "condensing_lpg_heating"
-    SOLID_FUEL_HEATING = "solid_fuel_heating"
 
     @classmethod
     def heat_pumps(cls) -> Tuple["HeatGenerator", ...]:
@@ -75,10 +75,8 @@ class HeatGenerator(str, Enum):
     def boilers(cls) -> Tuple["HeatGenerator", ...]:
         """Return the eleven generators that burn a fuel in a boiler HiSim simulates.
 
-        The translator runs them on a boiler twin and writes a stated seasonal efficiency only to
-        them; a request may state an Ecodesign seasonal efficiency of at most 97 % only for them
-        (hisim-component-physics-4g9.66). ``SOLID_FUEL_HEATING`` is not among them: it is refused by
-        name.
+        The translator runs them on a boiler twin, whose installation year picks the boiler's
+        efficiency row (``translate._boiler_installation_year``).
         """
         return (
             cls.CONDENSING_GAS_HEATING,
@@ -181,7 +179,7 @@ class WhiteAppliances(str, Enum):
     """The state of the large household appliances, as ``appliances.white_appliances`` names it.
 
     ``EXISTING`` keeps whatever the household has; ``NEW_EFFICIENT`` is the replacement the
-    catalogue's ``replace_white_appliances`` measure describes.
+    catalogue's ``white_appliances`` measure describes.
     """
 
     EXISTING = "existing"
@@ -209,20 +207,18 @@ class CollectorType(str, Enum):
     EVACUATED_TUBE = "evacuated_tube"
 
 
-class BuildingType(str, Enum):
-    """The kind of dwelling, as ``building.building_type`` names it.
+class TabulaBuildingType(str, Enum):
+    """The TABULA typology of the building, as ``building_config.general.tabula_building_type`` states it.
 
-    This is the homeowner's answer, not a TABULA typology code: the translator derives the
-    typology from it together with the country (:mod:`hisim.renovisor.tabula`), so no form field
-    asks a homeowner for ``SFH`` or ``AB``. ``OTHER`` is the escape the form offers.
+    The inventory names the typology itself (contract ``12da9bb``), and the translator takes it
+    verbatim (calculation-request.md §7.3): single-family house, terraced house, multi-family house
+    and apartment block.
     """
 
-    DETACHED_SFH = "detached_sfh"
-    SEMI_DETACHED_SFH = "semi_detached_sfh"
-    TERRACED_SFH = "terraced_sfh"
-    BUNGALOW = "bungalow"
-    APARTMENT = "apartment"
-    OTHER = "other"
+    SFH = "SFH"
+    TH = "TH"
+    MFH = "MFH"
+    AB = "AB"
 
 
 class RetrofitStatus(str, Enum):

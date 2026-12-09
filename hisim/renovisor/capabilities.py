@@ -773,14 +773,6 @@ class ProbeSet:
              {"id": "external_insulation"},
              {"id": "heat_distribution_system", "options": {"type_of_system": "conventional_radiator"}}],
         ),
-        # A unit rated for 55 °C water cannot outperform its own 35 °C rating (heating.scop.w55_above_w35),
-        # which the W55 field announces as its bound beside the W35 rating (Conditions.BOUNDED_BY).
-        "pair:scop_w55_above_w35": (
-            {"already_performed_measures.heating_system.type_of_system": "air_source_heat_pump",
-             "already_performed_measures.heating_system.scop_en14825_w35": 3.5,
-             "already_performed_measures.heating_system.scop_en14825_w55": 4.0},
-            None,
-        ),
         # A cost block on a measure HiSim prices from its own cost database, which is read on an
         # envelope measure only.
         "pair:cost_on_heating_system": (
@@ -1798,20 +1790,18 @@ class Conditions:
     A pair of :attr:`ProbeSet.WORST_CASE_PAIRS` is not a condition: it counts towards the value it
     names, by owner decision (a construction-year range is not a term the schema can state).
     :meth:`holds` evaluates a ``when`` against a request, as the frontend and the path verifier do.
+
+    Two refusals depend on two values together and are not announced: a term states one value, and
+    neither a field's bound nor a refused pair can say "below the other leaf's value". A W55 rating
+    above the W35 rating beside it (``heating.scop.w55_above_w35``) is refused whatever the two
+    numbers are, and a room set point not below the design return of the emitters
+    (``heating.set_point.not_below_emitter_return``) is refused at 28 °C beside floor heating and
+    low-temperature radiators, while 27 °C passes. Such a request comes back with the problem in
+    ``problems.json``; announcing them is bead hisim-capability-relational-rules-9ba5.
     """
 
     #: The prefix of a term that names an option of a package entry.
     MEASURE_PREFIX: ClassVar[str] = "package.measures[id="
-
-    #: The numeric fields the validation bounds by another leaf's value, as ``field -> (bound keyword,
-    #: other leaf)``: a W55 rating is at most the W35 rating (``heating.scop.w55_above_w35``). A
-    #: refused pair stating both announces the field's bound at the other leaf's value, not the field
-    #: ``unsupported`` (:meth:`_refused_pair`).
-    BOUNDED_BY: ClassVar[Dict[str, Tuple[str, str]]] = {
-        "home_inventory.already_performed_measures.heating_system.scop_en14825_w55": (
-            "maximum", "home_inventory.already_performed_measures.heating_system.scop_en14825_w35",
-        ),
-    }
 
     @classmethod
     def term_pattern(cls) -> "re.Pattern[str]":
@@ -1980,11 +1970,9 @@ class Conditions:
         (outside the package entry, for an option), with the refusal's ``problem_code`` and sentence.
         A problem spells a package entry by position, ``package.measures[0].options.<name>``, which
         is read as the entry's id (:meth:`by_id`). An entry that is already ``unsupported`` takes no
-        condition, as :meth:`add` writes none equal to the unconditional status. A field of
-        :attr:`BOUNDED_BY` beside its bounding leaf takes the bound at that leaf's value instead, with
-        its own status: what the validation accepts there. Example: a rated SCOP on a house heated
-        by a gas boiler is ``heating.scop.not_a_heat_pump`` on the SCOP field, and a W55 rating
-        beside a W35 rating of 3.5 is at most 3.5 (``heating.scop.w55_above_w35``).
+        condition, as :meth:`add` writes none equal to the unconditional status. Example: a rated
+        SCOP on a house heated by a gas boiler is ``heating.scop.not_a_heat_pump`` on the SCOP field.
+        A refusal that depends on two values together is not written at all (see the class docstring).
 
         Raises:
             ValueError: When no problem of the pair lands on one of its changes with an entry, since
@@ -2003,11 +1991,12 @@ class Conditions:
             if target["status"] == Refusals.UNSUPPORTED:
                 continue
             own = leaf.split("]")[0] if leaf.startswith(cls.MEASURE_PREFIX) else leaf
-            bounded = cls.BOUNDED_BY.get(leaf)
-            condition: Dict[str, Any] = {"when": cls.terms(changes, own, probe.name), "status": Refusals.UNSUPPORTED}
-            if bounded is not None and bounded[1] in changes:
-                condition.update({"status": target["status"], bounded[0]: changes[bounded[1]]})
-            condition.update({"problem_code": code, "note": message})
+            condition = {
+                "when": cls.terms(changes, own, probe.name),
+                "status": Refusals.UNSUPPORTED,
+                "problem_code": code,
+                "note": message,
+            }
             existing = target.setdefault("conditions", [])
             if condition not in existing:
                 existing.append(condition)

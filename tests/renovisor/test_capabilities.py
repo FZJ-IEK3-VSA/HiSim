@@ -750,8 +750,9 @@ class TestTheDocument:
         # and 2026-12-08); v1's seasonal-efficiency conditions went with the field (missing from the contract); per SCOP
         # key, the unsupported condition beside each of the fifteen generators that are no heat pump
         # (measure-capabilities 0.6.0) and the approximated one beside the ground-source and the hybrid
-        # heat pump (ProbeSet.prelude_pairs); and the W55 rating's bound beside the W35 rating.
-        assert len(found) == 11 + 2 * (15 + 2) + 1
+        # heat pump (ProbeSet.prelude_pairs). A refusal that depends on two values is not announced
+        # (owner decision 2026-12-09, bead hisim-capability-relational-rules-9ba5).
+        assert len(found) == 11 + 2 * (15 + 2)
 
     @pytest.mark.base
     def test_a_pair_with_the_entrys_status_but_its_own_note_is_a_condition(self) -> None:
@@ -1503,14 +1504,26 @@ class TestTheVersionSixDocument:
         assert len(refused_beside) == 15
 
     @pytest.mark.renovisor_probes
-    def test_a_w55_rating_is_bounded_by_the_w35_rating_beside_it(self, document: CapabilityDocument) -> None:
-        """``heating.scop.w55_above_w35`` is a bound at the W35 rating the pair states, not the field refused (Conditions.BOUNDED_BY)."""
-        fields = {entry["path"]: entry for entry in document.body["fields"]}
-        w55 = fields["home_inventory.already_performed_measures.heating_system.scop_en14825_w55"]
-        [bounded] = [condition for condition in w55["conditions"] if condition.get("problem_code") == "heating.scop.w55_above_w35"]
+    def test_a_refusal_that_depends_on_two_values_is_announced_nowhere(self, document: CapabilityDocument) -> None:
+        """W55 above W35 and a set point at the emitters' return are problems only: no entry, condition or bound announces them.
 
-        assert (bounded["status"], bounded["maximum"]) == (w55["status"], 3.5)
-        assert {"path": "home_inventory.already_performed_measures.heating_system.scop_en14825_w35", "in": [3.5]} in bounded["when"]
+        A term states one value, so the document cannot say "below the other leaf's value" (owner
+        decision 2026-12-09, bead hisim-capability-relational-rules-9ba5).
+        """
+        relational = {ProblemCode.HEATING_SCOP_W55_ABOVE_W35.value, ProblemCode.HEATING_SET_POINT_NOT_BELOW_EMITTER_RETURN.value}
+        codes = set()
+        bounded = []
+        for entry in [*document.body["fields"], *document.body["measures"]]:
+            nested = [entry, *entry.get("values", [])]
+            for option in entry.get("options", []):
+                nested.extend([option, *option.get("values", [])])
+            for item in nested:
+                for announcement in [item, *item.get("conditions", [])]:
+                    codes.add(announcement.get("problem_code"))
+                bounded.extend(condition for condition in item.get("conditions", []) if "minimum" in condition or "maximum" in condition)
+
+        assert not codes & relational
+        assert not bounded
 
     @pytest.mark.base
     def test_a_fields_values_keep_the_order_its_probes_vary_them_in(self) -> None:

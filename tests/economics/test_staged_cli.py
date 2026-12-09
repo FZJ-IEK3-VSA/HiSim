@@ -834,7 +834,7 @@ class TestTheStageMeasuresComeFromTheReport:
 class TestAMeasureWithoutAPricedSubject:
     """A stage's setting or unpriced measure reaches ``by_subject`` through its report (#58)."""
 
-    MEASURE = "change_room_temperature"
+    MEASURE = "temperature_setpoints"
     NOTE = "a setting, not a purchase"
 
     def _report(self, workspace: Path, declared: bool) -> None:

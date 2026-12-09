@@ -10,8 +10,13 @@ specification:
 
 *Applying a measure is a plain overwrite.* The inventory field and the measure option that
 changes it share one vocabulary (rule 4), so ``heating_system.type_of_system =
-air_source_heat_pump`` is written into ``house.heating.type_of_system`` verbatim, with no value
-map anywhere.
+air_source_heat_pump`` is written into ``house.heating.type_of_system`` verbatim. Since contract
+``12da9bb`` (route E) the catalogue has values the request's house block cannot state yet -- the
+hot-water systems, ``warm_air_heating``, ``electric_storage_heater``, the new ventilation types
+and ``energy_management_system`` -- and the hot-water option has changed its form. Until the
+request carries the house in route E's form (bead hisim-route-e-request-wrapper-16cb), the few
+value maps that bridge the two live on :class:`MeasureRegistry` (``HOT_WATER_SUPPLY_BY_TYPE``,
+``GENERATOR_STAND_INS``), and a value the house block has no word for is not written.
 
 *Insulation layers stack.* ``added_insulation`` is a list on the element, and each layer is
 applied to the result of the one before it, so external insulation followed by cavity fill is
@@ -19,8 +24,9 @@ one wall with two layers. The element's U-value is recomputed as each layer land
 makes list order matter and what the note shows with its numbers.
 
 *Nothing is refused here.* Every former refusal of this layer is now either a plain write or an
-entry of ``not_implemented_yet.yaml``. A measure this translator has no model for is written
-into the house like any other and produces its note in :mod:`hisim.renovisor.translate`; a
+entry of ``not_implemented_yet.yaml``. A measure this translator has no model for
+(:attr:`MeasureRegistry.NOT_MODELLED`) writes nothing, and a measure whose value the house block
+has no word for writes only what the block can hold; either gets its note from the list. A
 measure, option or value that is neither mapped nor listed fails the translator's build, and the
 question is asked once, at the end, against the renovated house -- because whether a separate
 hot-water heat pump can be modelled depends on the generator the *package* installs.
@@ -39,7 +45,15 @@ from hisim.renovisor.constants import (
 from hisim.renovisor.envelope import LayerNote, UValueComposer
 from hisim.renovisor.request import CatalogueTable, Material, Measure, Request, SemanticChecks
 from hisim.renovisor.tabula import ArchetypeEnvelope, BuildingCode, BuildingCodeSelector
-from hisim.renovisor.vocabulary import ReportStatus, ThermalElement
+from hisim.renovisor.vocabulary import (
+    HeatDistributionType,
+    HotWaterSupply,
+    ReportStatus,
+    SolarThermalSupplies,
+    TemperatureControl,
+    ThermalElement,
+    VentilationType,
+)
 from hisim.renovisor.whitelist import TranslatorError, Unmapped, Whitelist, WhitelistEntry
 
 
@@ -58,10 +72,12 @@ class HousePaths:
     OCCUPANCY: ClassVar[str] = "occupancy"
     HEATING: ClassVar[str] = "heating"
     HEAT_DISTRIBUTION: ClassVar[str] = "heat_distribution"
-    #: The emitters' type, which only the ``heating_installation`` measure writes: a package that
+    #: The emitters' type, which only the ``heat_distribution_system`` measure writes: a package that
     #: wrote it has new emitters (emitter spec D3), one that did not keeps the base case's (D2).
     EMITTER_TYPE: ClassVar[str] = "heat_distribution.type_of_system"
     HOT_WATER: ClassVar[str] = "hot_water"
+    #: How the hot water is made, which the ``hot_water_system`` measure writes or removes.
+    HOT_WATER_SUPPLY: ClassVar[str] = "hot_water.supply"
     VENTILATION: ClassVar[str] = "ventilation"
     TEMPERATURE_CONTROL: ClassVar[str] = "temperature_control"
     AIR_CONDITIONING: ClassVar[str] = "air_conditioning"
@@ -199,10 +215,18 @@ class SelectsNothing:
     them says "modelled as", because the run simulates what was asked and is no substitution.
     """
 
-    #: ``hot_water.supply`` / ``hot_water_system.supply`` = ``together_with_heating_system``.
+    #: ``hot_water.supply`` = ``together_with_heating_system``, and the two ``hot_water_system``
+    #: types that state it (``from_space_heating_combi``, ``from_space_heating_cylinder``).
     HOT_WATER_TOGETHER: ClassVar[str] = (
         "every twin makes the hot water on the generator that heats the rooms, which is what this "
         "value states; the value selects nothing"
+    )
+
+    #: ``hot_water_system.type_of_system`` = ``from_space_heating_combi``: the twin heats a store,
+    #: a combi boiler heats the tap water as it flows, so it is a stand-in and says "modelled as".
+    HOT_WATER_COMBI: ClassVar[str] = (
+        "modelled as a cylinder the space-heating generator heats; HiSim has no combi boiler without a "
+        "store yet"
     )
 
     #: ``separate_heat_pump`` on a heat-pump house: a stand-in, so it does say "modelled as".
@@ -406,12 +430,15 @@ class MeasureContext:
         effects: The accumulator it writes through.
         line: Its report line, which it fills in as it goes.
         unmapped: The items it could not map, asked of the whitelist once the package is done.
+        no_target_declared: Whether the function said that this occurrence leaves every HiSim
+            target as it was (:meth:`declare_no_target`).
     """
 
     measure: Measure
     effects: Effects
     line: MeasureLine
     unmapped: List[Tuple[Unmapped, OptionLine]] = field(default_factory=list)
+    no_target_declared: bool = False
 
     def option(self, name: str) -> Any:
         """Return one option value the request carried, or ``None`` when it did not."""
@@ -424,6 +451,18 @@ class MeasureContext:
     def target(self, *targets: str) -> None:
         """Record the HiSim components and fields this measure caused to be written."""
         self.line.targets.extend(targets)
+
+    def declare_no_target(self) -> None:
+        """Say that this occurrence leaves every HiSim target as it was, on purpose.
+
+        A measure that records no target fails the build unless the list carries it at measure
+        level (:func:`_resolve`), so that a forgotten target cannot drop a measure silently. Some
+        occurrences change no target by design: a ``temperature_setpoints`` entry without a heating
+        setpoint keeps the setpoint by the catalogue's own rule, and a hot-water type the house
+        block has no supply value for has its option line narrowed by the list. Their functions
+        call this instead of naming a target they did not write; the option lines say why.
+        """
+        self.no_target_declared = True
 
     def defer(self, item: str, value: Any, name: str) -> None:
         """Record an option the translator has no target for, to be matched against the list.
@@ -447,10 +486,14 @@ class InsulationSpec:
         element: The envelope element the layer sits on.
         placement: The ``materials.yaml`` ``building_components`` value naming the build-up
             position. Provenance in this release; it does not enter the arithmetic.
+        stand_in_note: Why the layer on *element* only stands in for the measure, which makes the
+            measure ``approximated`` with this note; ``None`` when the element is where the
+            measure puts its layer.
     """
 
     element: ThermalElement
     placement: str
+    stand_in_note: Optional[str] = None
 
 
 class MeasureRegistry:
@@ -460,12 +503,21 @@ class MeasureRegistry:
     one option line per option it saw. It never names a HiSim component or a config field: the
     ``targets`` it records are strings for the report and the capability document, and the
     actual writing into an energy-system file is :mod:`hisim.renovisor.translate`'s job. That
-    separation is what makes a HiSim rename a change in one binding rather than in 32 functions.
+    separation is what makes a HiSim rename a change in one binding rather than in 50 functions.
 
     ``BY_ID`` is checked against the frozen catalogue table at import time by
     :meth:`assert_complete`, so a measure added to the catalogue and forgotten here is a failing
     test rather than a silently ignored request.
     """
+
+    #: The note of the two basement wall measures. The catalogue gives them ``envelope_element: none``
+    #: (the basement walls have no block), and HiSim's ``Building`` has no basement-wall element
+    #: either, so their layer goes on the floor, which separates the same heated rooms from the
+    #: ground; bead hisim-component-physics-4g9.135 asks for a basement-wall model.
+    BASEMENT_WALL_NOTE: ClassVar[str] = (
+        "modelled as a layer on the floor: HiSim's building has no basement-wall element, and the "
+        "catalogue gives the basement walls no envelope block (envelope_element: none)"
+    )
 
     #: Where each insulation measure's layer goes (calculation-request.md §4.2).
     INSULATION: ClassVar[Dict[str, InsulationSpec]] = {
@@ -482,10 +534,10 @@ class MeasureRegistry:
             ThermalElement.FLOOR, Placement.BASEMENT_CEILING.value
         ),
         "basement_internal_insulation": InsulationSpec(
-            ThermalElement.FLOOR, Placement.BASEMENT_FLOOR_AND_WALLS_INSIDE.value
+            ThermalElement.FLOOR, Placement.BASEMENT_FLOOR_AND_WALLS_INSIDE.value, BASEMENT_WALL_NOTE
         ),
         "basement_external_insulation": InsulationSpec(
-            ThermalElement.FLOOR, Placement.BASEMENT_FLOOR_AND_WALLS_OUTSIDE.value
+            ThermalElement.FLOOR, Placement.BASEMENT_FLOOR_AND_WALLS_OUTSIDE.value, BASEMENT_WALL_NOTE
         ),
         "solid_ground_floor_insulation": InsulationSpec(
             ThermalElement.FLOOR, Placement.FLOOR_AND_CEILING.value
@@ -563,7 +615,11 @@ class MeasureRegistry:
 
     @classmethod
     def _insulation(cls, context: MeasureContext) -> None:
-        """Add one insulation layer to its element, defaulting the thickness and the material."""
+        """Add one insulation layer to its element, defaulting the thickness and the material.
+
+        A measure whose layer only stands in on its element (:attr:`InsulationSpec.stand_in_note`,
+        the two basement wall measures) is ``approximated`` with that note.
+        """
         measure_id = context.measure.id
         spec = cls.INSULATION[measure_id]
         material = cls._material_of(context)
@@ -578,8 +634,9 @@ class MeasureRegistry:
         )
         context.effects.add_layer(layer)
         context.target(f"Building.config.{spec.element.value}_u_value_in_watt_per_m2_per_kelvin")
-        if "air_barrier" in context.measure.options:
-            context.defer(f"{measure_id}.air_barrier", context.option("air_barrier"), "air_barrier")
+        if spec.stand_in_note is not None:
+            context.line.status = ReportStatus.APPROXIMATED
+            context.line.note = spec.stand_in_note
 
     @classmethod
     def _material_of(cls, context: MeasureContext) -> Material:
@@ -635,21 +692,38 @@ class MeasureRegistry:
 
     # ------------------------------------------------------------------ envelope: openings
 
+    #: The note on a window's coating when the pane count has no row in the translator's table
+    #: (single glazing, contract ``12da9bb``) and no expert U-value was given.
+    NO_TABLE_ROW_NOTE: ClassVar[str] = (
+        "with {panes} pane(s) it selects no U-value: the translator's table has no such {unit}, so the "
+        "{unit} keeps its U-value; state u_value_in_watt_per_m2_per_kelvin to set one"
+    )
+
     @classmethod
-    def window_replacement(cls, context: MeasureContext) -> None:
-        """Replace the windows: panes, frame, coating, and the U-value the three imply."""
+    def windows(cls, context: MeasureContext) -> None:
+        """Replace the windows: panes, frame, coating, and the U-value the three imply.
+
+        Single glazing (``glazing_panes`` 1, a value of contract ``12da9bb``) has no row in
+        :class:`OpeningUValues`: without an expert U-value the windows keep theirs, the coating's
+        line says so, and the pane count's line is narrowed to ``not_implemented_yet`` by the list.
+        """
         panes = int(context.option("glazing_panes"))
         coating = bool(context.option("low_emissivity_coating"))
         context.effects.set("building.window.glazing_panes", panes)
         context.effects.set("building.window.frame_material", context.option("frame_material"))
         context.effects.set("building.window.low_emissivity_coating", coating)
         context.record("glazing_panes", ReportStatus.USED)
-        context.defer("window_replacement.frame_material", context.option("frame_material"), "frame_material")
+        context.defer(f"{context.measure.id}.frame_material", context.option("frame_material"), "frame_material")
         expert = context.option("u_value_in_watt_per_m2_per_kelvin")
         if isinstance(expert, (int, float)) and not isinstance(expert, bool):
             context.effects.set(HousePaths.u_value(ThermalElement.WINDOW), float(expert))
             context.record("u_value_in_watt_per_m2_per_kelvin", ReportStatus.USED)
             context.record("low_emissivity_coating", ReportStatus.USED)
+        elif (panes, coating) not in OpeningUValues.WINDOW:
+            context.record(
+                "low_emissivity_coating", ReportStatus.APPROXIMATED, cls.NO_TABLE_ROW_NOTE.format(panes=panes, unit="window")
+            )
+            context.line.status = ReportStatus.worst_of(context.line.status, ReportStatus.APPROXIMATED)
         else:
             value = OpeningUValues.window(panes, coating)
             context.effects.set(HousePaths.u_value(ThermalElement.WINDOW), value)
@@ -663,17 +737,25 @@ class MeasureRegistry:
         context.target("Building.config.window_u_value_in_watt_per_m2_per_kelvin")
 
     @classmethod
-    def door_replacement(cls, context: MeasureContext) -> None:
-        """Replace the door: panes, frame, and the U-value the panes imply."""
+    def external_doors(cls, context: MeasureContext) -> None:
+        """Replace the door: panes, frame, and the U-value the panes imply.
+
+        A single-glazed door (``glazing_panes`` 1, contract ``12da9bb``) has no row in
+        :class:`OpeningUValues`: without an expert U-value the door keeps its own, and the pane
+        count's line is narrowed to ``not_implemented_yet`` by the list.
+        """
         panes = int(context.option("glazing_panes"))
         context.effects.set("building.door.glazing_panes", panes)
         context.effects.set("building.door.frame_material", context.option("frame_material"))
         context.record("glazing_panes", ReportStatus.USED)
-        context.defer("door_replacement.frame_material", context.option("frame_material"), "frame_material")
+        context.defer(f"{context.measure.id}.frame_material", context.option("frame_material"), "frame_material")
         expert = context.option("u_value_in_watt_per_m2_per_kelvin")
         if isinstance(expert, (int, float)) and not isinstance(expert, bool):
             context.effects.set(HousePaths.u_value(ThermalElement.DOOR), float(expert))
             context.record("u_value_in_watt_per_m2_per_kelvin", ReportStatus.USED)
+        elif panes not in OpeningUValues.DOOR:
+            context.line.status = ReportStatus.worst_of(context.line.status, ReportStatus.APPROXIMATED)
+            context.line.note = cls.NO_TABLE_ROW_NOTE.format(panes=panes, unit="door")
         else:
             value = OpeningUValues.door(panes)
             context.effects.set(HousePaths.u_value(ThermalElement.DOOR), value)
@@ -684,13 +766,35 @@ class MeasureRegistry:
             )
         context.target("Building.config.door_u_value_in_watt_per_m2_per_kelvin")
 
-    @classmethod
-    def outside_shading(cls, context: MeasureContext) -> None:
-        """Fit external shading to the windows; ``Building`` has no shading parameter."""
-        context.effects.set("building.window.outside_shading", True)
+    #: The prefix the ``window_shading`` types share that sit outside the glass, which is what the
+    #: house block's ``building.window.outside_shading`` states.
+    OUTSIDE_SHADING_PREFIX: ClassVar[str] = "outside_"
 
     @classmethod
-    def thermocover_for_the_windows(cls, context: MeasureContext) -> None:
+    def window_shading(cls, context: MeasureContext) -> None:
+        """Fit shading to the windows; ``Building`` has no shading parameter.
+
+        It replaces the former ``outside_shading`` measure (contract ``12da9bb``). A shading type
+        outside the glass sets ``building.window.outside_shading`` as that measure did; one inside
+        it, or no type, writes nothing, because the house block has no word for it. Example:
+        ``type_of_system: outside_manual_exterior`` writes ``outside_shading: true``.
+        """
+        shading = context.option("type_of_system")
+        if isinstance(shading, str) and shading.startswith(cls.OUTSIDE_SHADING_PREFIX):
+            context.effects.set("building.window.outside_shading", True)
+
+    @classmethod
+    def not_modelled(cls, context: MeasureContext) -> None:
+        """Apply a measure HiSim has no model for: write nothing, and leave every option to the list.
+
+        The measures of contract ``12da9bb`` that describe something no request field and no HiSim
+        parameter holds -- the assessments and surveys, a chimney removed, a dehumidifier -- are
+        listed in ``not_implemented_yet.yaml`` at measure level, which is what their report line says.
+        """
+        del context
+
+    @classmethod
+    def window_thermal_covers(cls, context: MeasureContext) -> None:
         """Fit removable night covers to the windows; ``Building`` has no parameter for them."""
         context.effects.set("building.window.thermocover", True)
 
@@ -698,9 +802,15 @@ class MeasureRegistry:
 
     @classmethod
     def ventilation_system(cls, context: MeasureContext) -> None:
-        """Install a ventilation system; HiSim reads the air-change rate from the TABULA row."""
-        context.effects.set("ventilation.type_of_system", context.option("type_of_system"))
-        context.defer("ventilation_system.type_of_system", context.option("type_of_system"), "type_of_system")
+        """Install a ventilation system; HiSim reads the air-change rate from the TABULA row.
+
+        A type the house block has no word for (``intermittent_extract_ventilation``,
+        ``passive_stack_ventilation``, contract ``12da9bb``) is not written; the measure is listed.
+        """
+        ventilation = context.option("type_of_system")
+        if ventilation in {member.value for member in VentilationType}:
+            context.effects.set("ventilation.type_of_system", ventilation)
+        context.defer(f"{context.measure.id}.type_of_system", ventilation, "type_of_system")
 
     @classmethod
     def shallow_air_tightness_measures(cls, context: MeasureContext) -> None:
@@ -727,11 +837,22 @@ class MeasureRegistry:
 
     # ------------------------------------------------------------------ heating
 
+    #: The ``heating_system`` values the house block has no word for, each with the generator the
+    #: house is written with in its place. ``electric_storage_heater`` (contract ``12da9bb``) turns
+    #: electricity into heat at the point of use as direct electric heating does; its off-peak
+    #: charging and its tariff are the difference, and the list says so on the value's line.
+    #: ``micro_chp`` has no stand-in and is refused (``SemanticChecks.UNSUPPORTED_MEASURE_GENERATORS``).
+    GENERATOR_STAND_INS: ClassVar[Dict[str, str]] = {"electric_storage_heater": "electric_heating"}
+
     @classmethod
     def heating_system(cls, context: MeasureContext) -> None:
-        """Replace the heat generator, and drop the facts that described the old one."""
+        """Replace the heat generator, and drop the facts that described the old one.
+
+        The generator is written verbatim, or as its stand-in of :attr:`GENERATOR_STAND_INS`:
+        ``electric_storage_heater`` writes ``heating.type_of_system: electric_heating``.
+        """
         generator = context.option("type_of_system")
-        context.effects.set("heating.type_of_system", generator)
+        context.effects.set("heating.type_of_system", cls.GENERATOR_STAND_INS.get(generator, generator))
         context.record("type_of_system", ReportStatus.USED)
         removed = [path for path in cls.SUPERSEDED_BY_NEW_GENERATOR if context.effects.remove(path)]
         if removed:
@@ -742,99 +863,115 @@ class MeasureRegistry:
         context.target("the base file selected by heating.type_of_system")
 
     @classmethod
-    def heating_installation(cls, context: MeasureContext) -> None:
-        """Replace the emitters, which is what the heat distribution controller is told."""
-        context.effects.set("heat_distribution.type_of_system", context.option("type_of_system"))
+    def heat_distribution_system(cls, context: MeasureContext) -> None:
+        """Replace the emitters, which is what the heat distribution controller is told.
+
+        ``warm_air_heating`` (contract ``12da9bb``) has no HiSim emitter and no word in the house
+        block: the house is written with new emitters of the type it has, which is what the cost
+        engine buys for any emitter measure, and the list narrows the value's line to
+        ``not_implemented_yet`` with that sentence.
+        """
+        emitter = context.option("type_of_system")
+        if emitter not in {member.value for member in HeatDistributionType}:
+            emitter = context.effects.read(HousePaths.EMITTER_TYPE)
+        context.effects.set(HousePaths.EMITTER_TYPE, emitter)
         context.record("type_of_system", ReportStatus.USED)
         context.target("HeatDistributionController.config.heating_system")
 
     @classmethod
     def air_conditioners(cls, context: MeasureContext) -> None:
-        """Install air conditioning of a stated power."""
-        context.effects.set("air_conditioning.power_in_watt", context.option("power_in_watt"))
-        context.defer("air_conditioners.power_in_watt", context.option("power_in_watt"), "power_in_watt")
+        """Install air conditioning; the measure is listed, and nothing is written.
+
+        Contract ``12da9bb`` replaced the unit's single ``power_in_watt`` by its type and its rating
+        points, which the house block's ``air_conditioning.power_in_watt`` cannot hold; HiSim has no
+        air-conditioner model either way, so the whole measure is ``not_implemented_yet``.
+        """
+        del context
+
+    #: ``hot_water_system.type_of_system`` (contract ``12da9bb``) -> the ``hot_water.supply`` of the
+    #: request's house block that states the same thing, as the schema version 2 draft maps the
+    #: two (agent-tmp/schema-v2, calculation-request.v2.md §3.8): the two systems the space-heating
+    #: generator heats are ``together_with_heating_system``, the three heat pump water heaters a
+    #: ``separate_heat_pump``, the electric storage water heater ``separate_direct_electric``. The
+    #: other six -- gas and oil storage, electric, gas and LPG instantaneous, district heating -- have
+    #: no supply value and are not written; the list carries each of them.
+    HOT_WATER_SUPPLY_BY_TYPE: ClassVar[Dict[str, HotWaterSupply]] = {
+        "from_space_heating_combi": HotWaterSupply.TOGETHER_WITH_HEATING_SYSTEM,
+        "from_space_heating_cylinder": HotWaterSupply.TOGETHER_WITH_HEATING_SYSTEM,
+        "outdoor_air_heat_pump_water_heater": HotWaterSupply.SEPARATE_HEAT_PUMP,
+        "indoor_air_heat_pump_water_heater": HotWaterSupply.SEPARATE_HEAT_PUMP,
+        "exhaust_air_heat_pump_water_heater": HotWaterSupply.SEPARATE_HEAT_PUMP,
+        "electric_storage_water_heater": HotWaterSupply.SEPARATE_DIRECT_ELECTRIC,
+    }
 
     @classmethod
     def hot_water_system(cls, context: MeasureContext) -> None:
-        """Change how domestic hot water is made."""
-        supply = context.option("supply")
-        context.effects.set("hot_water.supply", supply)
-        # Every twin makes the hot water on its generator, so no value selects anything; the two
-        # the translator has no component for are narrowed to the list's entries afterwards.
-        context.record("supply", ReportStatus.APPROXIMATED, SelectsNothing.hot_water_supply(supply))
+        """Change how domestic hot water is made.
+
+        The type is written as the house block's supply (:attr:`HOT_WATER_SUPPLY_BY_TYPE`):
+        ``outdoor_air_heat_pump_water_heater`` writes ``hot_water.supply: separate_heat_pump``.
+        Every twin makes the hot water on its generator, so no value selects anything; the values
+        the translator has no component for are narrowed to the list's entries afterwards. A type
+        with no supply value, e.g. ``gas_storage_water_heater``, is deferred to the list by itself
+        and names no target: it removes the house's old ``hot_water.supply``, which described the
+        system the measure replaces, and the translator reports that removal.
+        """
+        system = context.option("type_of_system")
+        supply = cls.HOT_WATER_SUPPLY_BY_TYPE.get(system)
+        if supply is None:
+            context.defer(f"{context.measure.id}.type_of_system={system}", system, "type_of_system")
+            if context.effects.remove(HousePaths.HOT_WATER_SUPPLY):
+                context.line.note = (
+                    f"removed house.{HousePaths.HOT_WATER_SUPPLY}: it described the hot-water system this measure replaces"
+                )
+            context.declare_no_target()
+            return
+        context.effects.set(HousePaths.HOT_WATER_SUPPLY, supply.value)
+        note = (
+            SelectsNothing.HOT_WATER_COMBI
+            if system == "from_space_heating_combi"
+            else SelectsNothing.hot_water_supply(supply.value)
+        )
+        context.record("type_of_system", ReportStatus.APPROXIMATED, note)
         context.target("the generator's with_domestic_hot_water_preparation")
 
     @classmethod
     def temperature_control_system(cls, context: MeasureContext) -> None:
-        """Install a heating control; the recorded base files have no night-setback group."""
-        context.effects.set("temperature_control.type_of_system", context.option("type_of_system"))
-        context.defer(
-            "temperature_control_system.type_of_system", context.option("type_of_system"), "type_of_system"
-        )
+        """Install a heating control; the recorded base files have no night-setback group.
+
+        A type the house block has no word for (``energy_management_system``, contract
+        ``12da9bb``) is not written; the measure is listed either way.
+        """
+        control = context.option("type_of_system")
+        if control in {member.value for member in TemperatureControl}:
+            context.effects.set("temperature_control.type_of_system", control)
+        context.defer(f"{context.measure.id}.type_of_system", control, "type_of_system")
 
     # ------------------------------------------------------------------ appliances and renewables
 
     @classmethod
-    def replace_white_appliances(cls, context: MeasureContext) -> None:
+    def white_appliances(cls, context: MeasureContext) -> None:
         """Replace the large appliances; the precomputed profile has a fixed intensity."""
         context.effects.set("appliances.white_appliances", "new_efficient")
 
-    #: The photovoltaic measure's two orientation options, each with the ``pv_system`` key it
-    #: writes: the house block keeps HiSim's own field names, ``azimuth`` and ``tilt``.
-    PV_ORIENTATION: ClassVar[Tuple[Tuple[str, str], ...]] = (
-        ("azimuth_in_degree", "azimuth"),
-        ("tilt_in_degree", "tilt"),
-    )
-
-    #: The photovoltaic measure's shading option, which is also the ``pv_system`` key it writes.
-    PV_SHADING_LOSSES: ClassVar[str] = "shading_losses_in_percent"
-
-    #: The note on the roof share when a stated power sizes the array instead. The catalogue's own
-    #: reason (measures.yaml at contract 882a8c1): both are carried because they answer
-    #: different questions.
-    PV_SHARE_RECORDED_NOTE: ClassVar[str] = (
-        "recorded as the share of the roof the array covers; the stated power_in_watt sizes the "
-        "array, because the share is about future potential and the watts are what a yield "
-        "calculation reads"
-    )
-
     @classmethod
     def photovoltaic_system(cls, context: MeasureContext) -> None:
-        """Install a photovoltaic array, replacing any existing one; a stated power sizes it.
+        """Install a photovoltaic array covering a share of the roof, replacing any existing one.
 
-        The roof share is the ``everyone`` option and is always written. ``power_in_watt``, when
-        the request states it, is written beside it and wins for the simulation: the translator
-        pins the array's power and the share is recorded. A stated azimuth or tilt replaces the old
-        array's; an absent one keeps it. A stated ``shading_losses_in_percent`` is copied into the
-        block as the spec's §4.2 row says, and deferred to the whitelist: ``PVSystem`` has no
-        shading loss, so the option's own line is ``not_implemented_yet`` and no house line repeats
-        it (the renovated block's value is the package's, not a request leaf).
+        Contract ``12da9bb`` moved the array's power, orientation, shading loss and year into the
+        records of its ``arrays`` option, which the request schema cannot carry yet (a list is no
+        option value there; ``SemanticChecks.ARRAY_REFUSAL``). So the measure states the roof share
+        only, which sizes the array, and the old array's azimuth and tilt are kept.
         """
         existing = context.effects.read(HousePaths.PV_SYSTEM)
         replacement: Dict[str, Any] = {
             "size_in_percent_of_roof_area": context.option("size_in_percent_of_roof_area")
         }
         context.target("PVSystem.config.share_of_maximum_pv_potential")
-        power = context.option("power_in_watt")
-        if _is_number(power):
-            replacement["power_in_watt"] = float(power)
-            context.record("size_in_percent_of_roof_area", ReportStatus.USED, cls.PV_SHARE_RECORDED_NOTE)
-            context.record("power_in_watt", ReportStatus.USED)
-            context.target("PVSystem.config.power_in_watt")
-        else:
-            context.record("size_in_percent_of_roof_area", ReportStatus.USED)
-        for option, key in cls.PV_ORIENTATION:
-            stated = context.option(option)
-            if _is_number(stated):
-                replacement[key] = float(stated)
-                context.record(option, ReportStatus.USED)
-                context.target(f"PVSystem.config.{key}")
-            elif isinstance(existing, Mapping) and existing.get(key) is not None:
+        context.record("size_in_percent_of_roof_area", ReportStatus.USED)
+        for key in ("azimuth", "tilt"):
+            if isinstance(existing, Mapping) and existing.get(key) is not None:
                 replacement[key] = existing[key]
-        shading = context.option(cls.PV_SHADING_LOSSES)
-        if _is_number(shading):
-            replacement[cls.PV_SHADING_LOSSES] = float(shading)
-            context.defer(f"{context.measure.id}.{cls.PV_SHADING_LOSSES}", shading, cls.PV_SHADING_LOSSES)
         context.effects.replace_block(HousePaths.PV_SYSTEM, replacement)
 
     #: The ``battery`` keys the measure writes: the request schema's own capacity field (HiSim's
@@ -903,14 +1040,29 @@ class MeasureRegistry:
 
     @classmethod
     def solar_thermal_system(cls, context: MeasureContext) -> None:
-        """Install a solar thermal collector, keeping whatever the request said about it."""
+        """Install a solar thermal collector, keeping whatever the request said about it.
+
+        An unset ``supplies`` is the catalogue's ``default``, ``dhw_only`` ("Unset, it is read as
+        dhw_only", contract ``12da9bb``): it is written as such and reported ``defaulted``.
+        """
         existing = context.effects.read(HousePaths.SOLAR_THERMAL)
         block: Dict[str, Any] = dict(existing) if isinstance(existing, Mapping) else {}
-        block["supplies"] = context.option("supplies")
+        supplies = context.option("supplies")
+        if supplies is None:
+            supplies = SolarThermalSupplies.DHW_ONLY.value
+            context.record("supplies", ReportStatus.DEFAULTED, cls.SOLAR_THERMAL_DEFAULT_NOTE.format(default=supplies))
+        else:
+            # dhw_only is what every solar-thermal twin wires; dhw_and_space_heating is on the list.
+            context.record("supplies", ReportStatus.APPROXIMATED, SelectsNothing.SOLAR_THERMAL_DHW_ONLY)
+        block["supplies"] = supplies
         context.effects.replace_block(HousePaths.SOLAR_THERMAL, block)
-        # dhw_only is what every solar-thermal twin wires; dhw_and_space_heating is on the list.
-        context.record("supplies", ReportStatus.APPROXIMATED, SelectsNothing.SOLAR_THERMAL_DHW_ONLY)
         context.target("groups.solar_thermal.enabled")
+
+    #: The note of a collector whose ``supplies`` the request leaves unset.
+    SOLAR_THERMAL_DEFAULT_NOTE: ClassVar[str] = (
+        "absent from the request; the catalogue reads an unset supplies as {default}, which is what every "
+        "solar-thermal twin wires: the collector feeds the hot-water storage only"
+    )
 
     @classmethod
     def electric_vehicle(cls, context: MeasureContext) -> None:
@@ -924,44 +1076,85 @@ class MeasureRegistry:
     # ------------------------------------------------------------------ behaviour
 
     @classmethod
-    def change_room_temperature(cls, context: MeasureContext) -> None:
-        """Change the room set point, which propagates to the heat distribution controller."""
+    def temperature_setpoints(cls, context: MeasureContext) -> None:
+        """Change the heating setpoint, which propagates to the heat distribution controller.
+
+        The cooling setpoint the measure may state as well (contract ``12da9bb``) has no target and
+        is deferred to the list. A plan that leaves the heating setpoint unset keeps it in place, as
+        the catalogue says: nothing is written, no target is named, and the option is reported
+        ``defaulted`` with the setpoint the house keeps.
+        """
         _measure_id, option = SemanticChecks.ROOM_TEMPERATURE_MEASURE
-        context.effects.set(HousePaths.SET_HEATING_TEMPERATURE, context.option(option))
+        setpoint = context.option(option)
+        if setpoint is None:
+            kept_in_celsius = context.effects.read(HousePaths.SET_HEATING_TEMPERATURE)
+            context.record(option, ReportStatus.DEFAULTED, cls.SETPOINT_KEPT_NOTE.format(kept=kept_in_celsius))
+            context.declare_no_target()
+            return
+        context.effects.set(HousePaths.SET_HEATING_TEMPERATURE, setpoint)
         context.record(option, ReportStatus.USED)
         context.target("Building.config.set_heating_temperature_in_celsius")
+
+    #: The note of a ``temperature_setpoints`` entry that leaves the heating setpoint unset.
+    SETPOINT_KEPT_NOTE: ClassVar[str] = (
+        "absent from the request; a plan that leaves it unset keeps the heating setpoint in place, "
+        "the house's {kept} °C"
+    )
 
     @classmethod
     def optimize_behaviour_for_self_consumption_of_pv(cls, context: MeasureContext) -> None:
         """Shift the household's loads into the sunshine; the twins have no EMS without a battery."""
         context.effects.set("occupancy.pv_self_consumption_optimised", True)
 
+    #: The measures of contract ``12da9bb`` HiSim has no model for: :meth:`not_modelled` applies each.
+    NOT_MODELLED: ClassVar[Tuple[str, ...]] = (
+        "internal_thermal_plaster_insulation",
+        "external_foundation_insulation",
+        "room_in_roof_insulation",
+        "facade_surface",
+        "roof_covering",
+        "chimney_removal",
+        "dehumidifier",
+        "hydraulic_balancing",
+        "radiator_reflector_panels",
+        "low_energy_lighting",
+        "consumer_unit",
+        "other_electricity_generation",
+        "hygrothermal_assessment",
+        "ventilation_concept",
+        "wooden_beam_end_survey",
+        "airtightness_test",
+        "overheating_risk_assessment",
+        "electrical_grid_capacity_check",
+    )
+
     #: catalogue id -> the function that applies it, for every measure that is not insulation.
     BY_ID: ClassVar[Dict[str, Callable[[MeasureContext], None]]] = {}
 
 
 MeasureRegistry.BY_ID = {
-    "window_replacement": MeasureRegistry.window_replacement,
-    "door_replacement": MeasureRegistry.door_replacement,
-    "outside_shading": MeasureRegistry.outside_shading,
-    "thermocover_for_the_windows": MeasureRegistry.thermocover_for_the_windows,
+    "windows": MeasureRegistry.windows,
+    "window_shading": MeasureRegistry.window_shading,
+    "external_doors": MeasureRegistry.external_doors,
+    "window_thermal_covers": MeasureRegistry.window_thermal_covers,
     "ventilation_system": MeasureRegistry.ventilation_system,
     "shallow_air_tightness_measures": MeasureRegistry.shallow_air_tightness_measures,
     "diy_sealing_of_air_leaks": MeasureRegistry.diy_sealing_of_air_leaks,
     "hot_water_tank_and_pipe_insulation": MeasureRegistry.hot_water_tank_and_pipe_insulation,
     "heating_system": MeasureRegistry.heating_system,
-    "heating_installation": MeasureRegistry.heating_installation,
+    "heat_distribution_system": MeasureRegistry.heat_distribution_system,
     "air_conditioners": MeasureRegistry.air_conditioners,
     "hot_water_system": MeasureRegistry.hot_water_system,
     "temperature_control_system": MeasureRegistry.temperature_control_system,
-    "replace_white_appliances": MeasureRegistry.replace_white_appliances,
+    "white_appliances": MeasureRegistry.white_appliances,
     "photovoltaic_system": MeasureRegistry.photovoltaic_system,
     "battery_system": MeasureRegistry.battery_system,
     "solar_thermal_system": MeasureRegistry.solar_thermal_system,
     "electric_vehicle": MeasureRegistry.electric_vehicle,
-    "change_room_temperature": MeasureRegistry.change_room_temperature,
+    "temperature_setpoints": MeasureRegistry.temperature_setpoints,
     "optimize_behaviour_for_self_consumption_of_pv":
         MeasureRegistry.optimize_behaviour_for_self_consumption_of_pv,
+    **{measure_id: MeasureRegistry.not_modelled for measure_id in MeasureRegistry.NOT_MODELLED},
 }
 
 
@@ -1006,8 +1199,8 @@ class MeasureStatusRules:
     ``used``; ``approximated`` when it is mapped and an ``everyone`` option is worse than that;
     and ``not_implemented_yet`` only when the measure *itself* is on the list. ``experts``
     options and individual values carry their own status and never change the measure's, which
-    is what keeps ``heating_system`` ``used`` although four of its sixteen values are not
-    implemented.
+    is what keeps ``heating_system`` ``used`` although six of its eighteen values are stood in for
+    or listed and ``micro_chp`` is refused.
     """
 
     @classmethod
@@ -1121,7 +1314,7 @@ def _is_number(value: Any) -> bool:
 def _record_unseen_options(context: MeasureContext) -> None:
     """Add a line for every option the request carried that the measure function said nothing about.
 
-    ``installation_year`` is the expected case -- six measures have it and none of them has a
+    ``installation_year`` is the expected case -- most measures have it and none of them has a
     HiSim parameter for it -- but the rule is general: an option nobody recorded is deferred to
     the whitelist, so forgetting one in a measure function fails the build instead of dropping a
     value silently.
@@ -1138,7 +1331,9 @@ def _resolve(contexts: Sequence[MeasureContext], house: Mapping[str, Any], white
 
     Three questions per measure, in this order. Every deferred option gets its note or fails the
     build. Every measure that wrote no target, and every measure the list conditions on the
-    renovated house, is asked at measure level. Every option value is asked about last, because
+    renovated house, is asked at measure level; a measure with no target and no entry fails the
+    build unless its function declared that the occurrence changes no target
+    (:meth:`MeasureContext.declare_no_target`). Every option value is asked about last, because
     an unimplemented value narrows one run's report line without changing what the measure is.
     """
     for context in contexts:
@@ -1148,7 +1343,7 @@ def _resolve(contexts: Sequence[MeasureContext], house: Mapping[str, Any], white
         if entry is not None:
             context.line.status = ReportStatus.NOT_IMPLEMENTED_YET
             context.line.note = entry.note
-        elif not context.line.targets:
+        elif not context.line.targets and not context.no_target_declared:
             raise _no_entry(context.measure.id)
         _resolve_values(context, house, whitelist)
 
@@ -1173,5 +1368,6 @@ def _no_entry(measure_id: str) -> Exception:
     """Return the translator error for a measure that wrote nothing and is not on the list."""
     return TranslatorError(
         f"the measure '{measure_id}' writes no HiSim target and not_implemented_yet.yaml does not list it",
-        "Either give the measure a target, or add an entry with the sentence a user should read.",
+        "Either give the measure a target, add an entry with the sentence a user should read, or, for an "
+        "occurrence that changes no target by design, call MeasureContext.declare_no_target.",
     )

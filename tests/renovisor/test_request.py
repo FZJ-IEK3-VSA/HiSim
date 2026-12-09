@@ -51,13 +51,13 @@ def codes_of(document: Any) -> List[Tuple[str, str]]:
 
 #: The package entries the set-point checks combine.
 HEAT_PUMP: Dict[str, Any] = {"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}}
-FLOOR_HEATING: Dict[str, Any] = {"id": "heating_installation", "options": {"type_of_system": "surface_heating"}}
-RADIATORS: Dict[str, Any] = {"id": "heating_installation", "options": {"type_of_system": "conventional_radiator"}}
+FLOOR_HEATING: Dict[str, Any] = {"id": "heat_distribution_system", "options": {"type_of_system": "surface_heating"}}
+RADIATORS: Dict[str, Any] = {"id": "heat_distribution_system", "options": {"type_of_system": "conventional_radiator"}}
 
 
 def room_temperature(set_point: float) -> Dict[str, Any]:
-    """Return a ``change_room_temperature`` entry to *set_point*, in °C."""
-    return {"id": "change_room_temperature", "options": {"new_room_temperature_in_celsius": set_point}}
+    """Return a ``temperature_setpoints`` entry to *set_point*, in °C."""
+    return {"id": "temperature_setpoints", "options": {"heating_setpoint_in_celsius": set_point}}
 
 
 def house_heated_to(set_point: float, emitters: str, generator: str, measures: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -235,7 +235,7 @@ class TestTheSchemaIsTheTruth:
     def test_an_any_of_over_types_stays_a_type_fault(self) -> None:
         """Only a choice between required keys is ``oneof.violated``; an option value of no admitted type is not."""
         document = mockup()
-        document["measures"] = [{"id": "outside_shading", "options": {"colour": None}}]
+        document["measures"] = [{"id": "window_shading", "options": {"colour": None}}]
 
         assert ("measures[0].options.colour", ProblemCode.TYPE_INVALID.value) in codes_of(document)
 
@@ -245,7 +245,7 @@ class TestTheSemanticChecks:
     """T-VAL: every code of §7 is reachable, and all of them are reported at once."""
 
     def test_an_unknown_measure_is_refused_with_the_catalogue(self) -> None:
-        """A measure id the catalogue does not have is a refusal naming the 32 that it does."""
+        """A measure id the catalogue does not have is a refusal naming the 50 that it does."""
         document = mockup()
         document["measures"] = [{"id": "install_a_wind_turbine"}]
 
@@ -255,14 +255,95 @@ class TestTheSemanticChecks:
         except RequestError as error:
             problem = error.problems[0]
             assert problem.code is ProblemCode.MEASURE_UNKNOWN
-            assert problem.accepted is not None and len(problem.accepted) == 32
+            assert problem.accepted is not None and len(problem.accepted) == 50
+
+    @pytest.mark.parametrize(
+        "old_id, options",
+        [
+            ("window_replacement", {"glazing_panes": 2, "frame_material": "wood", "low_emissivity_coating": True}),
+            ("door_replacement", {"glazing_panes": 0, "frame_material": "wood"}),
+            ("heating_installation", {"type_of_system": "conventional_radiator"}),
+            ("change_room_temperature", {"new_room_temperature_in_celsius": 20}),
+            ("replace_white_appliances", {}),
+            ("thermocover_for_the_windows", {}),
+            ("outside_shading", {}),
+        ],
+    )
+    def test_a_measure_id_from_before_route_e_is_refused_as_unknown(self, old_id: str, options: Dict[str, Any]) -> None:
+        """Contract 12da9bb renamed seven ids, outside_shading to window_shading among them; no old id is an alias."""
+        document = mockup()
+        document["measures"] = [{"id": old_id, "options": options}]
+
+        assert codes_of(document) == [("measures[0].id", ProblemCode.MEASURE_UNKNOWN.value)]
+
+    def test_an_option_from_before_route_e_is_refused_as_unknown(self) -> None:
+        """The array's power moved into ``arrays`` and the hot-water ``supply`` became ``type_of_system``."""
+        document = mockup()
+        document["measures"] = [
+            {"id": "photovoltaic_system", "options": {"size_in_percent_of_roof_area": 60, "power_in_watt": 4000}},
+            {"id": "hot_water_system", "options": {"supply": "together_with_heating_system"}},
+        ]
+
+        problems = codes_of(document)
+
+        assert ("measures[0].options.power_in_watt", ProblemCode.MEASURE_OPTION_UNKNOWN.value) in problems
+        assert ("measures[1].options.supply", ProblemCode.MEASURE_OPTION_UNKNOWN.value) in problems
+        assert ("measures[1].options.type_of_system", ProblemCode.MEASURE_OPTION_MISSING.value) in problems
+
+    def test_a_micro_chp_plan_is_refused_by_name(self) -> None:
+        """No generator stands in for a micro CHP's electricity, so the plan is refused (contract 12da9bb)."""
+        document = mockup()
+        document["measures"] = [{"id": "heating_system", "options": {"type_of_system": "micro_chp"}}]
+
+        try:
+            Request.parse(document)
+            raise AssertionError("expected a refusal")
+        except RequestError as error:
+            [problem] = error.problems
+            assert (problem.path, problem.code) == (
+                "measures[0].options.type_of_system",
+                ProblemCode.HEATING_TYPE_UNSUPPORTED,
+            )
+            assert problem.accepted is not None and "micro_chp" not in problem.accepted
+            assert "electric_storage_heater" in problem.accepted
+
+    def test_an_unknown_generator_is_refused_without_offering_micro_chp(self) -> None:
+        """Catches an unknown value's accepted list that offers micro_chp, which the next check refuses."""
+        document = mockup()
+        document["measures"] = [{"id": "heating_system", "options": {"type_of_system": "cast_iron"}}]
+
+        try:
+            Request.parse(document)
+            raise AssertionError("expected a refusal")
+        except RequestError as error:
+            [problem] = error.problems
+            assert problem.code is ProblemCode.MEASURE_OPTION_VALUE_UNKNOWN
+            assert problem.accepted is not None and "micro_chp" not in problem.accepted
+            assert "electric_storage_heater" in problem.accepted
+
+    def test_a_list_of_records_never_reaches_the_translator(self) -> None:
+        """The schema refuses a list as an option value, and the semantic check would refuse it as well."""
+        document = mockup()
+        document["measures"] = [
+            {"id": "photovoltaic_system", "options": {"size_in_percent_of_roof_area": 60, "arrays": [{"power_in_watt": 4000}]}}
+        ]
+
+        with pytest.raises(RequestError) as raised:
+            Request.parse(document)
+
+        assert raised.value.structural
+        problems = [problem for problem in SemanticChecks.of(document) if problem.path == "measures[0].options.arrays"]
+        assert [(problem.code, problem.message) for problem in problems] == [(
+            ProblemCode.TYPE_INVALID,
+            SemanticChecks.ARRAY_REFUSAL.format(option="arrays", measure_id="photovoltaic_system"),
+        )]
 
     def test_one_measure_twice_is_refused_naming_both_positions(self) -> None:
         """A package applies each measure at most once; two of them is a contradiction."""
         document = mockup()
         document["measures"] = [
-            {"id": "outside_shading"},
-            {"id": "outside_shading"},
+            {"id": "window_shading"},
+            {"id": "window_shading"},
         ]
 
         problems = codes_of(document)
@@ -272,28 +353,51 @@ class TestTheSemanticChecks:
     def test_an_option_the_measure_does_not_have_is_refused(self) -> None:
         """The frozen table knows every option of every measure, so a typo is named."""
         document = mockup()
-        document["measures"] = [{"id": "outside_shading", "options": {"colour": "blue"}}]
+        document["measures"] = [{"id": "window_shading", "options": {"colour": "blue"}}]
 
         assert (
             "measures[0].options.colour",
             ProblemCode.MEASURE_OPTION_UNKNOWN.value,
         ) in codes_of(document)
 
-    def test_a_missing_everyone_option_is_refused(self) -> None:
-        """An ``experts`` option may be absent; an ``everyone`` option may not."""
+    def test_a_missing_required_option_is_refused(self) -> None:
+        """A ``required_when_stated`` option, or one the translator needs to act, may not be absent."""
         document = mockup()
-        document["measures"] = [{"id": "heating_system", "options": {}}]
+        document["measures"] = [
+            {"id": "heating_system", "options": {}},
+            {"id": "external_doors", "options": {"glazing_panes": 2}},
+        ]
 
-        assert (
-            "measures[0].options.type_of_system",
-            ProblemCode.MEASURE_OPTION_MISSING.value,
-        ) in codes_of(document)
+        problems = codes_of(document)
+
+        assert ("measures[0].options.type_of_system", ProblemCode.MEASURE_OPTION_MISSING.value) in problems
+        assert ("measures[1].options.frame_material", ProblemCode.MEASURE_OPTION_MISSING.value) in problems
+
+    def test_an_option_the_catalogue_gives_an_absence_rule_may_be_absent(self) -> None:
+        """An unset ``supplies`` reads as ``dhw_only``, an unset heating setpoint is kept: neither is refused."""
+        document = mockup()
+        document["measures"] = [
+            {"id": "solar_thermal_system", "options": {}},
+            {"id": "temperature_setpoints", "options": {"cooling_setpoint_in_celsius": 25}},
+        ]
+
+        assert codes_of(document) == []
+
+    def test_an_everyone_option_the_translator_does_not_need_may_be_absent(self) -> None:
+        """Since route E ``everyone`` says who sees an option: a plan may leave the cooling setpoint unset."""
+        document = mockup()
+        document["measures"] = [
+            {"id": "temperature_setpoints", "options": {"heating_setpoint_in_celsius": 20.5}},
+            {"id": "window_shading", "options": {}},
+        ]
+
+        assert codes_of(document) == []
 
     def test_an_option_value_outside_the_catalogue_is_refused_with_the_list(self) -> None:
         """The catalogue's ``values`` are the accepted set, and the answer says what they are."""
         document = mockup()
         document["measures"] = [
-            {"id": "heating_installation", "options": {"type_of_system": "cast_iron"}}
+            {"id": "heat_distribution_system", "options": {"type_of_system": "cast_iron"}}
         ]
 
         try:
@@ -302,7 +406,9 @@ class TestTheSemanticChecks:
         except RequestError as error:
             problem = error.problems[0]
             assert problem.code is ProblemCode.MEASURE_OPTION_VALUE_UNKNOWN
-            assert problem.accepted == ("surface_heating", "low_temperature_radiator", "conventional_radiator")
+            assert problem.accepted == (
+                "surface_heating", "low_temperature_radiator", "conventional_radiator", "warm_air_heating",
+            )
 
     def test_added_insulation_in_a_request_is_refused(self) -> None:
         """``added_insulation`` is written by ``apply``; a request states the U-value instead."""
@@ -417,14 +523,14 @@ class TestTheSemanticChecks:
         document = mockup()
         document["measures"] = [
             {"id": "electric_vehicle", "options": {"number": 5}},
-            {"id": "change_room_temperature", "options": {"new_room_temperature_in_celsius": 40}},
+            {"id": "temperature_setpoints", "options": {"heating_setpoint_in_celsius": 40}},
         ]
 
         problems = codes_of(document)
 
         assert ("measures[0].options.number", ProblemCode.RANGE_EXCEEDED.value) in problems
         assert (
-            "measures[1].options.new_room_temperature_in_celsius",
+            "measures[1].options.heating_setpoint_in_celsius",
             ProblemCode.RANGE_EXCEEDED.value,
         ) in problems
 
@@ -479,7 +585,7 @@ class TestTheSemanticChecks:
         """A frontend fixing one field per round trip is the slow way to learn a form is wrong."""
         document = mockup()
         document["location"]["country"] = "ES"
-        document["measures"] = [{"id": "no_such_measure"}, {"id": "outside_shading"}, {"id": "outside_shading"}]
+        document["measures"] = [{"id": "no_such_measure"}, {"id": "window_shading"}, {"id": "window_shading"}]
 
         problems = codes_of(document)
         codes = {code for _, code in problems}
@@ -756,7 +862,7 @@ class TestTheSemanticChecks:
             (28, "surface_heating", "conventional_gas_heating", [room_temperature(21)], SemanticChecks.SET_POINT_PATH),
             (28, "surface_heating", "electric_heating", [HEAT_PUMP], SemanticChecks.SET_POINT_PATH),
             (21, "conventional_radiator", "conventional_gas_heating", [HEAT_PUMP, FLOOR_HEATING, room_temperature(28)],
-             "measures[2].options.new_room_temperature_in_celsius"),
+             "measures[2].options.heating_setpoint_in_celsius"),
         ],
         ids=[
             "own floor heating, gas",
@@ -822,7 +928,7 @@ class TestTheSemanticChecks:
 
         assert SemanticChecks._measure_option(  # pylint: disable=protected-access
             measures, SemanticChecks.ROOM_TEMPERATURE_MEASURE
-        ) == ("measures[1].options.new_room_temperature_in_celsius", 24)
+        ) == ("measures[1].options.heating_setpoint_in_celsius", 24)
         assert SemanticChecks._measure_option(  # pylint: disable=protected-access
             measures, SemanticChecks.EMITTER_MEASURE
         ) is None
@@ -904,11 +1010,11 @@ class TestTheFrozenCatalogue:
             SemanticChecks.ROOM_TEMPERATURE_MEASURE,
             SemanticChecks.VEHICLE_MEASURE,
             SemanticChecks.EMITTER_MEASURE,
-            SemanticChecks.GENERATOR_MEASURE,
+            SemanticChecks.HEATING_MEASURE,
         ],
     )
     def test_the_measure_option_pairs_the_checks_name_are_in_the_table(self, pair: Tuple[str, str]) -> None:
-        """A renamed option, like ``new_room_temperature_in_celsius`` in contract PR #10, fails here."""
+        """A renamed option, like ``heating_setpoint_in_celsius`` in contract 12da9bb, fails here."""
         assert CatalogueTable.option(*pair) is not None
 
     def test_every_catalogue_id_has_options_of_the_two_access_levels_only(self) -> None:
@@ -917,6 +1023,23 @@ class TestTheFrozenCatalogue:
             for option in CatalogueTable.options_of(measure_id):
                 assert option.access_level in (AccessLevel.EVERYONE, AccessLevel.EXPERTS)
                 assert option.value_type in tuple(ValueType)
+
+    def test_every_option_the_translator_requires_is_one_the_catalogue_declares(self) -> None:
+        """A renamed option in ``REQUIRED_BY_THE_TRANSLATOR`` would require nothing, silently."""
+        for measure_id, names in CatalogueTable.REQUIRED_BY_THE_TRANSLATOR.items():
+            for name in names:
+                spec = CatalogueTable.option(measure_id, name)
+                assert spec is not None, (measure_id, name)
+                assert spec.access_level is AccessLevel.EVERYONE, (measure_id, name)
+
+    def test_the_required_options_are_the_catalogues_and_the_translators(self) -> None:
+        """Example values: the generator's type is required by the catalogue, a window's panes by the translator."""
+        assert CatalogueTable.required("heating_system") == ("type_of_system",)
+        assert CatalogueTable.required("windows") == ("glazing_panes", "frame_material", "low_emissivity_coating")
+        assert not CatalogueTable.required("temperature_setpoints")
+        assert not CatalogueTable.required("solar_thermal_system")
+        assert CatalogueTable.required("cavity_wall_insulation") == ("material",)
+        assert not CatalogueTable.required("chimney_removal")
 
 
 @pytest.mark.base

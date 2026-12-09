@@ -65,9 +65,10 @@ def bare_document() -> Dict[str, Any]:
 
 
 def package_document() -> Dict[str, Any]:
-    """Return the vendored mockup verbatim: its five-measure package, nothing edited.
+    """Return the vendored mockup: its five-measure package, nothing edited but the route E id.
 
-    Nothing is edited any more. The mockup asks for ``heating_installation:
+    Nothing is edited here; ``ContractFiles.request_mockup`` renames the mockup's
+    ``heating_installation`` to its route E id. The mockup asks for ``heat_distribution_system:
     low_temperature_radiator``, which the translator writes as surface heating and reports as
     ``not_implemented_yet`` with its sentence, so the one example both sides of the contract
     point at is the one that runs here.
@@ -283,10 +284,10 @@ class TestTheLowTemperatureRadiatorBlocker:
             entry.item: entry.note
             for entry in Whitelist.load().entries()
             if entry.item
-            in ("house.heat_distribution.type_of_system", "heating_installation.type_of_system")
-            or entry.item.startswith("heating_installation.type_of_system=")
+            in ("house.heat_distribution.type_of_system", "heat_distribution_system.type_of_system")
+            or entry.item.startswith("heat_distribution_system.type_of_system=")
         }
-        sentence = notes["heating_installation.type_of_system=low_temperature_radiator"]
+        sentence = notes["heat_distribution_system.type_of_system=low_temperature_radiator"]
 
         assert "no cost row" in sentence.lower()
         assert "modelled as surface heating" in sentence.lower()

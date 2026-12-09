@@ -65,9 +65,10 @@ class Placement(str, Enum):
 class LayerDefaults:
     """How thick an insulation layer is when the request states no thickness.
 
-    ``thickness_in_mm`` is an ``experts`` option of all twelve insulation measures (of
+    ``thickness_in_mm`` is an ``experts`` option of every insulation measure (of
     ``basement_internal_insulation`` and ``top_floor_ceiling_insulation`` too since contract
-    ``882a8c1``, hisim-1h7f), so most requests leave it out and the translator supplies one. Each
+    ``882a8c1``, hisim-1h7f), so most requests leave it out and the translator supplies one; this
+    table holds the twelve the translator models. Each
     number is the typical installed thickness of that build-up as the frontend side's
     specification §4.2 tabulates it; every use is a ``defaulted`` line in the mapping report
     naming the value.
@@ -125,7 +126,7 @@ class OpeningUValues:
     a ``used`` rather than an ``approximated`` line out of an opening replacement.
     """
 
-    # Source: calculation-request.md §4.2, window_replacement. Typical certified whole-window
+    # Source: calculation-request.md §4.2, window_replacement (the ``windows`` measure since contract 12da9bb). Typical certified whole-window
     # U-values by pane count and low-emissivity coating; not measured, not from materials.yaml
     # (the window rows do not exist yet, §12 blocker (b)). TO BE REVIEWED.
     WINDOW: ClassVar[Dict[Tuple[int, bool], float]] = {
@@ -135,7 +136,7 @@ class OpeningUValues:
         (3, True): 0.7,
     }
 
-    # Source: calculation-request.md §4.2, door_replacement. Zero panes is a solid door, two and
+    # Source: calculation-request.md §4.2, door_replacement (the ``external_doors`` measure since contract 12da9bb). Zero panes is a solid door, two and
     # three are glazed doors whose glazing dominates the unit value. TO BE REVIEWED.
     DOOR: ClassVar[Dict[int, float]] = {0: 1.4, 2: 1.8, 3: 1.2}
 

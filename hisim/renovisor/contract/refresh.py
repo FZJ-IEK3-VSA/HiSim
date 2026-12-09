@@ -45,12 +45,12 @@ vendored copy stops being recorded the moment it stops being a source. That is w
 ``openapi.yaml`` on 2026-09-25 (hisim-4p3n), when HiSim stopped vendoring the v0.3 draft: a copy
 kept only for the record is a file nothing reads, and the record is the contract repository's own
 history. ``materials.yaml`` went the same way on 2026-09-20 and came back on 2026-09-26
-(hisim-8mjc). ``homeinventory.yaml`` came back on 2026-12-04 for the calculation request's coming schema
+(hisim-8mjc). ``homeinventory.yaml`` came back on 2026-12-04 with the calculation request's schema
 version 2, whose ``home_inventory`` is the contract's inventory, together with the contract's
 resolver script, vendored byte for byte as ``resolve_inventory_measures.py.vendored`` (a name no
 linter takes for HiSim code). After the copies are written, the resolver writes
-``homeinventory.resolved.yaml``, the document a schema-version-2 request's inventory is validated
-against; its pin entry names its generator and its two inputs instead of a repository.
+``homeinventory.resolved.yaml``, the document an inventory is validated against; its pin entry
+names its generator and its two inputs instead of a repository.
 """
 
 import argparse

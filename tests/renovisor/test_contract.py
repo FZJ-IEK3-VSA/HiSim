@@ -11,9 +11,7 @@ database, the home inventory schema and the resolver script that expands it -- a
 specs repository (``renovisorissues``, where the shared specifications live since 2026-09-23), each
 at a named commit. One more is generated: the resolved inventory document, which the vendored
 resolver writes from the vendored pair and whose currency the resolver's own ``--check`` proves.
-The contract repository's ``openapi.yaml`` is not vendored (hisim-4p3n). Every file in the directory
-is pinned: HiSim's former proposal for the capability document's ``results`` section is part of the
-shared ``measure-capabilities.openapi.yaml`` since 2026-09-23.
+The contract repository's ``openapi.yaml`` is not vendored (hisim-4p3n).
 """
 
 import hashlib
@@ -135,17 +133,19 @@ class TestVendoredContract:
         )
         assert completed.returncode == 0, completed.stderr
 
-    def test_the_mockup_still_names_the_ids_it_is_renamed_from(self) -> None:
-        """Once the specs repository's mockup follows route E, ``MOCKUP_MEASURE_RENAMES`` goes.
+    def test_the_contract_triple_is_the_pinned_hashes_and_the_mockups(self) -> None:
+        """The triple a request must state is ``sha256:`` and the pin of each file, and the vendored mockup states it."""
+        versions = ContractFiles.contract_versions()
+        files = ContractFiles.pinned()["files"]
+        for field_name, filename in ContractFiles.CONTRACT_VERSION_FILES.items():
+            assert versions[field_name] == f"sha256:{files[filename]['sha256']}"
+        assert ContractFiles.request_mockup()["contract"] == versions
 
-        The vendored bytes keep the old id; :meth:`ContractFiles.request_mockup` hands out the new one.
-        """
-        raw = yaml.safe_load(ContractFiles.path(ContractFiles.REQUEST_MOCKUP_FILENAME).read_text(encoding="utf-8"))
-        vendored = {measure["id"] for measure in raw["measures"]}
-        handed_out = {measure["id"] for measure in ContractFiles.request_mockup()["measures"]}
-        for old, new in ContractFiles.MOCKUP_MEASURE_RENAMES.items():
-            assert old in vendored, f"the mockup no longer names {old}: delete it from MOCKUP_MEASURE_RENAMES"
-            assert new in handed_out and old not in handed_out
+    def test_the_held_capability_schema_is_still_version_0_5_0(self) -> None:
+        """``measure-capabilities.openapi.yaml`` stays at 0.5.0 until the change that implements 0.6.0 moves it."""
+        entry = ContractFiles.pinned()["files"][ContractFiles.CAPABILITIES_SCHEMA_FILENAME]
+        assert entry.get(ContractRefresher.HELD_KEY) is True
+        assert ContractFiles.capabilities_schema()["info"]["version"] == "0.5.0"
 
     def test_the_request_schema_and_the_mockup_are_readable_and_agree(self) -> None:
         """The vendored mockup validates against the vendored schema, which is the whole point."""
@@ -153,6 +153,7 @@ class TestVendoredContract:
 
         schema = ContractFiles.request_schema()
         assert schema["$schema"].endswith("2020-12/schema")
+        assert schema["properties"]["schema_version"] == {"const": 2}
         Draft202012Validator(schema).validate(ContractFiles.request_mockup())
 
     def test_the_capability_schema_carries_the_shape_the_document_is_checked_against(self) -> None:
@@ -206,13 +207,11 @@ class TestTheMaterialDatabase:
 class TestTheSupersededDraftIsNotVendored:
     """``openapi.yaml`` is not vendored, and the pin records it nowhere.
 
-    It is the contract repository's v0.3 draft, which ``calculation-request.schema.json``
-    supersedes. It was kept here with ``authoritative: false`` for the record only, and the one
-    thing HiSim read from it -- the example values of the three mocked KPIs -- became HiSim's own
-    constants (``hisim.renovisor.kpis.MockedKpis``), so the owner's decision of 2026-09-25
-    (hisim-4p3n) dropped the copy; this test is what would notice a refresh bringing it back.
-    ``homeinventory.yaml``, dropped with it, came back on 2026-12-04 as the schema of the coming
-    request's ``home_inventory``.
+    It is the contract repository's API description, which does not bind the request (its own
+    ``Measure`` schema says so; calculation-request.md, normative files). It was kept here for the
+    record only until the owner's decision of 2026-09-25 (hisim-4p3n) dropped the copy; this test is
+    what would notice a refresh bringing it back. ``homeinventory.yaml``, dropped with it, came back
+    on 2026-12-04 as the schema of the request's ``home_inventory``.
     """
 
     #: The file names this package deliberately does not hold, spelled out because there is no
@@ -220,7 +219,7 @@ class TestTheSupersededDraftIsNotVendored:
     SUPERSEDED_FILENAMES: ClassVar[Tuple[str, ...]] = ("openapi.yaml",)
 
     def test_the_vendored_directory_holds_neither_file(self) -> None:
-        """No copy of the draft beside the other vendored files."""
+        """No copy of the API description beside the other vendored files."""
         for filename in self.SUPERSEDED_FILENAMES:
             assert not (ContractFiles.DIRECTORY / filename).exists(), f"{filename} is vendored again"
 
@@ -272,6 +271,13 @@ class TestTheSpecsCheckout:
         if not checkout.is_dir() or self._git(checkout, "rev-parse", "--git-dir").returncode != 0:
             pytest.skip(f"{checkout} is not a git clone on this machine; CI and the image vendor the files instead")
         pinned = ContractFiles.pinned()["files"]
+        stale = sorted(
+            {entry["commit"] for name, entry in pinned.items() if name in ContractSources.SPECS_BY_FILENAME}
+            - {commit for commit in (entry["commit"] for entry in pinned.values() if "commit" in entry)
+               if self._git(checkout, "cat-file", "-e", f"{commit}^{{commit}}").returncode == 0}
+        )
+        if stale:
+            pytest.skip(f"{checkout} has not fetched {', '.join(stale)}, which the copies are pinned at; it is behind them")
         for filename, (ref, path) in ContractSources.SPECS_BY_FILENAME.items():
             # A copy held at its pin (refresh --keep) is compared with the commit it is held at.
             if pinned[filename].get(ContractRefresher.HELD_KEY):

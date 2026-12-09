@@ -783,6 +783,9 @@ class TestEmitterKpis:
             component_name="HDS",
             my_simulation_parameters=SimpleNamespace(seconds_per_timestep=900),
             SUPPLY_BELOW_CURVE_TOLERANCE_IN_KELVIN=heat_distribution_system.HeatDistribution.SUPPLY_BELOW_CURVE_TOLERANCE_IN_KELVIN,
+            SUPPLY_BELOW_CURVE_HOURS_KPI=heat_distribution_system.HeatDistribution.SUPPLY_BELOW_CURVE_HOURS_KPI,
+            EMITTER_SHORTFALL_HOURS_KPI=heat_distribution_system.HeatDistribution.EMITTER_SHORTFALL_HOURS_KPI,
+            EMITTER_SHORTFALL_ENERGY_KPI=heat_distribution_system.HeatDistribution.EMITTER_SHORTFALL_ENERGY_KPI,
             hours_of_supply_below_the_curve=heat_distribution_system.HeatDistribution.hours_of_supply_below_the_curve,
         )
         entries = heat_distribution_system.HeatDistribution.emitter_kpi_entries(

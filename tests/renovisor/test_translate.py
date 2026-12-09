@@ -146,6 +146,22 @@ class TestEveryGenerator:
         boiler_type = BoilerType(dict(entry.config).get(Targets.BOILER_TYPE, preset.boiler_type.value))
         assert SemanticChecks.BOILER_FUEL_AND_TYPE[generator] == (preset.energy_carrier, boiler_type)
 
+    @pytest.mark.parametrize(
+        "generator", [member for member in HeatGenerator if member not in SemanticChecks.UNSUPPORTED_GENERATORS]
+    )
+    def test_the_request_checks_generators_without_a_water_circuit_are_the_translated_twins(
+        self, generator: HeatGenerator
+    ) -> None:
+        """``SemanticChecks.GENERATORS_WITHOUT_WATER_CIRCUIT`` lists exactly the twins without a heat distribution controller.
+
+        The set-point check skips those houses, because they have no emitters; it needs the set before anything is
+        translated.
+        """
+        system = translate(baseline(heating__type_of_system=generator.value))
+
+        has_water_circuit = _entry(system, Targets.HEAT_DISTRIBUTION_CONTROLLER) is not None
+        assert has_water_circuit is (generator not in SemanticChecks.GENERATORS_WITHOUT_WATER_CIRCUIT)
+
     def test_a_solar_thermal_house_runs_the_twin_that_wires_a_collector(self) -> None:
         """Only gas and the heat pump have one, which is why the others are on the list."""
         system = translate(
@@ -184,6 +200,26 @@ class TestEveryTargetReceivesItsValue:
         arguments = constructor_of(system, Targets.WEATHER)
         assert arguments is not None
         assert arguments["heating_reference_temperature_in_celsius"] == DesignTemperatures.BY_COUNTRY["IE"]
+
+    @pytest.mark.parametrize("country", sorted(DesignTemperatures.BY_COUNTRY))
+    def test_every_sized_reference_temperature_is_the_countrys(self, country: str) -> None:
+        """Bead hisim-renovisor-design-temperature-8e0f: the twin's recorded -7 °C no longer overrides the country's.
+
+        The weather, the building, the heating curve and the heat pump all size at the design temperature the
+        mapping report names.
+        """
+        document = baseline()
+        document["location"]["country"] = country
+        document["measures"] = [{"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}}]
+        system = translate(document)
+        configs = {name: config for name, _, config in RealizedTwin.of(system.model).components}
+        expected = DesignTemperatures.BY_COUNTRY[country]
+
+        assert "heating_reference_temperature_in_celsius" not in config_of(system, Targets.WEATHER)
+        for name in ("Weather", "Building", "HeatingCurveController", "MoreAdvancedHeatPumpHPLib"):
+            assert configs[name].heating_reference_temperature_in_celsius == expected, name
+        line = system.report.line("house.building.heating_reference_temperature_in_celsius")
+        assert line is not None and line.value == expected
 
     def test_the_recorded_weather_identity_is_removed(self) -> None:
         """Finding F1: a recorded value on a sized field pins it, and Aachen is not Dublin."""

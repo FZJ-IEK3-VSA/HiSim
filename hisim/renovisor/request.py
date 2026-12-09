@@ -17,7 +17,8 @@ validates, and a corpus of one-key mutations of it is rejected with the expected
 **Semantic validation** is everything the schema cannot express: that a measure id is one of the
 catalogue's 32, that an option belongs to its measure, that an ``everyone`` option is present,
 that the country has a TABULA typology, that two blocks do not state two different hot-water
-storage volumes, and that a TABULA row can be found. The catalogue facts those checks need are a
+storage volumes, that a TABULA row can be found, and that every room the translation heats through
+a water circuit is colder than its emitters' design return. The catalogue facts those checks need are a
 frozen table in this module (:class:`CatalogueTable`), not a YAML read at request time, so a
 catalogue edit fails the build by name (T-CAT) and never a user's request.
 
@@ -31,13 +32,14 @@ import math
 import re
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple, Union
 
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError as SchemaValidationError
 
 from hisim import loadtypes as lt
 from hisim.components.generic_boiler import BoilerEfficiencySources, BoilerType
+from hisim.components.heating_curve import EmitterDesign
 from hisim.renovisor.constants import BoilerEfficiency
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.vocabulary import (
@@ -88,6 +90,7 @@ class ProblemCode(str, Enum):
     HEATING_SCOP_W55_ABOVE_W35 = "heating.scop.w55_above_w35"
     HEATING_SCOP_NOT_FINITE = "heating.scop.not_finite"
     HEATING_TYPE_UNSUPPORTED = "heating.type_of_system.unsupported"
+    HEATING_SET_POINT_NOT_BELOW_EMITTER_RETURN = "heating.set_point.not_below_emitter_return"
 
 
 @dataclass(frozen=True)
@@ -1334,6 +1337,25 @@ class SemanticChecks:
     #: :class:`CatalogueTable` by the same test.
     VEHICLE_MEASURE: ClassVar[Tuple[str, str]] = ("electric_vehicle", "number")
 
+    #: The measure whose option installs new emitters, and the option's name; pinned to
+    #: :class:`CatalogueTable` by the same test.
+    EMITTER_MEASURE: ClassVar[Tuple[str, str]] = ("heating_installation", "type_of_system")
+
+    #: The measure whose option replaces the heat generator, and the option's name; pinned to
+    #: :class:`CatalogueTable` by the same test.
+    GENERATOR_MEASURE: ClassVar[Tuple[str, str]] = ("heating_system", "type_of_system")
+
+    #: The request path of the house's room set point, which a ``change_room_temperature`` measure
+    #: (:attr:`ROOM_TEMPERATURE_MEASURE`) replaces.
+    SET_POINT_PATH: ClassVar[str] = "house.building.set_heating_temperature_in_celsius"
+
+    #: The generators whose twin has no water circuit: direct electric heating heats the room air, so
+    #: the house has no emitters whose design return bounds the room set point
+    #: (:meth:`_set_point_below_emitter_return`). The check runs before anything is translated, so it
+    #: cannot read the twin; ``tests/renovisor/test_translate.py`` pins this set to the translated
+    #: twins' heat distribution controllers.
+    GENERATORS_WITHOUT_WATER_CIRCUIT: ClassVar[FrozenSet[HeatGenerator]] = frozenset({HeatGenerator.ELECTRIC_HEATING})
+
     #: The per-measure price block of E-spec §7 and its two price fields. They are spelled here
     #: as well as on the translator's :class:`~hisim.renovisor.economics.EconomicContextBuilder`
     #: because the check has to run before anything is translated, and
@@ -1363,8 +1385,106 @@ class SemanticChecks:
         problems.extend(cls._unsupported_generator(house))
         problems.extend(cls._measures(document["measures"], house))
         problems.extend(cls._cost_bands(document["measures"]))
+        problems.extend(cls._set_point_below_emitter_return(document["measures"], house))
         problems.extend(cls._tabula(document))
         return tuple(problems)
+
+    @classmethod
+    def _set_point_below_emitter_return(cls, measures: Sequence[Any], house: Mapping[str, Any]) -> List[Problem]:
+        """Refuse a room set point not below the design return of the emitters that heat the room.
+
+        Emitters give heat only from water warmer than the room, and the emitter law HiSim sizes and runs them by
+        (EN 442-2, :meth:`EmitterDesign.log_mean_excess_in_kelvin`) is undefined when the design return is not above
+        the room: floor heating returning at 28 °C cannot heat a room at 28 °C. The translation, and the run, would
+        stop on it with exit 5 (owner decision of 2026-12-08: refuse it as a request problem instead).
+
+        Two houses are translated, and each is checked: the house as the request states it, which the translation
+        runs as the base case of a package and as itself without one, and the house after the package, whose set
+        point a ``change_room_temperature`` measure, whose emitters a ``heating_installation`` measure and whose
+        generator a ``heating_system`` measure replaces, as :func:`~hisim.renovisor.apply.apply` writes them. A house
+        whose generator has no water circuit (:attr:`GENERATORS_WITHOUT_WATER_CIRCUIT`) has no emitters and is not
+        checked. The emitters are the ones the translator writes, after its substitution
+        (:class:`~hisim.renovisor.translate.EmitterSubstitution`: a low-temperature radiator runs as floor heating),
+        and the design return is that emitter's :meth:`EmitterDesign.for_type`. Only floor heating, returning at
+        28 °C, is reachable inside the schema's set points of 12 to 28 °C. For example, surface heating at 28 °C is
+        refused on ``house.building.set_heating_temperature_in_celsius``; at 27 °C, or radiators at 28 °C, it passes.
+
+        Args:
+            measures: The request's package, as the schema accepted it.
+            house: The request's house, as the schema accepted it.
+
+        Returns:
+            One problem per refused set point, on the leaf that states it: the inventory field, or the measure's
+            option when a measure sets it. A set point both houses refuse on the same leaf is reported once.
+        """
+        # Function-local: the translator imports this module, and the substitution is the translator's.
+        from hisim.renovisor.translate import EmitterSubstitution  # pylint: disable=import-outside-toplevel
+
+        stated_set_point = (cls.SET_POINT_PATH, house["building"]["set_heating_temperature_in_celsius"])
+        stated_emitter = house["heat_distribution"]["type_of_system"]
+        stated_generator = house["heating"]["type_of_system"]
+        houses = [(stated_set_point, stated_emitter, stated_generator)]
+        if measures:
+            set_point = cls._measure_option(measures, cls.ROOM_TEMPERATURE_MEASURE) or stated_set_point
+            emitter = cls._measure_option(measures, cls.EMITTER_MEASURE)
+            generator = cls._measure_option(measures, cls.GENERATOR_MEASURE)
+            houses.append(
+                (
+                    set_point,
+                    stated_emitter if emitter is None else emitter[1],
+                    stated_generator if generator is None else generator[1],
+                )
+            )
+        problems: Dict[str, Problem] = {}
+        for (path, set_point_in_celsius), emitter_value, generator_value in houses:
+            # A value outside its vocabulary or range is refused by its own check; this one does not guess.
+            if emitter_value not in {member.value for member in HeatDistributionType}:
+                continue
+            if generator_value not in {member.value for member in HeatGenerator}:
+                continue
+            if HeatGenerator(generator_value) in cls.GENERATORS_WITHOUT_WATER_CIRCUIT:
+                continue
+            if not isinstance(set_point_in_celsius, (int, float)) or isinstance(set_point_in_celsius, bool):
+                continue
+            requested = HeatDistributionType(emitter_value)
+            written = EmitterSubstitution.written_as(requested)
+            design_return_in_celsius = EmitterDesign.for_type(written.hisim_member).maximal_return_temperature_in_celsius
+            if set_point_in_celsius < design_return_in_celsius or path in problems:
+                continue
+            simulated_as = "" if written is requested else f", simulated as {written.value}"
+            problems[path] = Problem(
+                path=path,
+                code=ProblemCode.HEATING_SET_POINT_NOT_BELOW_EMITTER_RETURN,
+                message=(
+                    f"the room set point of {set_point_in_celsius:g} °C is not below the design return of "
+                    f"{design_return_in_celsius:g} °C of the {requested.value} emitters{simulated_as}: emitters "
+                    "heat a room only from water warmer than the room, so state a set point below "
+                    f"{design_return_in_celsius:g} °C or other emitters"
+                ),
+            )
+        return list(problems.values())
+
+    @staticmethod
+    def _measure_option(measures: Sequence[Any], pair: Tuple[str, str]) -> Optional[Tuple[str, Any]]:
+        """Return the path and the value of one measure's option in the package, or ``None`` without it.
+
+        For example, ``("change_room_temperature", "new_room_temperature_in_celsius")`` of a package whose third
+        entry sets 24 °C gives ``("measures[2].options.new_room_temperature_in_celsius", 24)``. A duplicated
+        measure is refused by :meth:`_measures`; the first one is read.
+
+        Args:
+            measures: The request's package, as the schema accepted it.
+            pair: The measure id and the option's name.
+
+        Returns:
+            The option's request path and value, or ``None`` when no entry of the package states it.
+        """
+        measure_id, option = pair
+        for index, entry in enumerate(measures):
+            options = entry.get("options") or {}
+            if str(entry["id"]) == measure_id and option in options:
+                return f"measures[{index}].options.{option}", options[option]
+        return None
 
     @classmethod
     def _cost_bands(cls, measures: Sequence[Any]) -> List[Problem]:

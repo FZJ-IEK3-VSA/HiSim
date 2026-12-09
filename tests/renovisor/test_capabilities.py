@@ -26,6 +26,7 @@ from hisim.renovisor.apply import MeasureRegistry
 from hisim.renovisor.capabilities import (
     Aggregation,
     CapabilityDocument,
+    ConditionLevel,
     Conditions,
     FieldShape,
     MaterialRows,
@@ -599,11 +600,25 @@ class TestTheDocument:
         assert [item["note"] for item in efficiency["conditions"][:3]] == [hplib] * 3
         assert "no efficiency parameter" in efficiency["conditions"][3]["note"]
         assert "100 %" in efficiency["conditions"][4]["note"]
-        # Better than the unconditional status, too: the flow temperature is a heat pump's input.
+        # The flow temperature is listed for every generator, each for its own reason (owner decisions 2026-12-05
+        # and 2026-12-08): a boiler has no flow-temperature field (tracked), a heat pump is rated at max(T_dd, 52 °C),
+        # district heating follows the heating curve and direct electric heating has no water circuit (deliberate).
+        # The pair's status is the field's, but its note is its own, so it is a condition -- one per generator, so no
+        # heat pump, district heating or electric heating is announced with the boilers' sentence.
         flow = fields["house.heating.flow_temperature_in_celsius"]
-        assert (flow["status"], [(item["when"], item["status"]) for item in flow["conditions"]]) == (
-            "not_implemented_yet", [(heat_pump, "used")]
-        )
+        assert flow["status"] == "not_implemented_yet"
+        assert "boilers" in flow["note"]
+        assert [(item["when"], item["status"]) for item in flow["conditions"]] == [
+            ([{"path": "house.heating.type_of_system", "in": [generator]}], "not_implemented_yet")
+            for generator in (
+                "air_source_heat_pump", "ground_source_heat_pump", "hybrid_heat_pump", "district_heating",
+                "electric_heating",
+            )
+        ]
+        assert all("max(T_dd, 52 °C)" in item["note"] for item in flow["conditions"][:3])
+        assert "heating curve" in flow["conditions"][3]["note"]
+        assert "no water circuit" in flow["conditions"][4]["note"]
+        assert not any("boilers" in item["note"] for item in flow["conditions"])
         solar = measures["solar_thermal_system"]
         assert [(item["when"], item["status"]) for item in solar["conditions"]] == [(oil, "not_implemented_yet")]
         supplies = next(option for option in solar["options"] if option["name"] == "supplies")
@@ -649,9 +664,23 @@ class TestTheDocument:
                     ]
                     assert any(name.startswith("pair:") for name in holding), condition
                     found.append(condition)
-        # Nine, plus the four generators besides the air-source heat pump whose seasonal efficiency
-        # is listed (renovisorissues #72).
-        assert len(found) == 13
+        # Eight, plus the four generators besides the air-source heat pump whose seasonal efficiency
+        # is listed (renovisorissues #72), plus the flow temperature on each of the three heat pumps,
+        # on district heating and on direct electric heating, each listed for another reason than on a
+        # boiler (owner decisions 2026-12-05 and 2026-12-08).
+        assert len(found) == 17
+
+    @pytest.mark.base
+    def test_a_pair_with_the_entrys_status_but_its_own_note_is_a_condition(self) -> None:
+        """The note is what the document publishes, so a combination listed for another reason says so."""
+        terms = [{"path": "house.heating.type_of_system", "in": ["air_source_heat_pump"]}]
+        entry: Dict[str, Any] = {"status": "not_implemented_yet", "note": "Boilers have no field."}
+
+        Conditions.add(entry, ConditionLevel.OPTION, (ReportStatus.NOT_IMPLEMENTED_YET, "Boilers have no field."), lambda: terms)
+        Conditions.add(entry, ConditionLevel.OPTION, (ReportStatus.NOT_IMPLEMENTED_YET, None), lambda: terms)
+        assert "conditions" not in entry
+        Conditions.add(entry, ConditionLevel.OPTION, (ReportStatus.NOT_IMPLEMENTED_YET, "Rated elsewhere."), lambda: terms)
+        assert entry["conditions"] == [{"when": terms, "status": "not_implemented_yet", "note": "Rated elsewhere."}]
 
     @pytest.mark.base
     def test_a_term_is_matched_as_the_request_states_it(self) -> None:

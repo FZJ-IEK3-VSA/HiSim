@@ -107,8 +107,8 @@ def irish_1950s_gas_house() -> Dict[str, Any]:
     from hisim.renovisor.contract import ContractFiles
 
     document = copy.deepcopy(ContractFiles.request_mockup())
-    document["house"]["building"]["construction_year"] = 1960  # TABULA IE.N.SFH.04.Gen.ReEx.001.001
-    document["measures"] = []
+    document["home_inventory"]["building_config"]["general"]["construction_year"] = 1960  # TABULA IE.N.SFH.04.Gen.ReEx.001.001
+    document["package"]["measures"] = []
     return document
 
 

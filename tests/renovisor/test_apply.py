@@ -691,14 +691,18 @@ class TestTheWhitelistIsAskedOfTheRenovatedHouse:
         - set(MeasureRegistry.HOT_WATER_SUPPLY_BY_TYPE)
     ))
     def test_a_hot_water_system_with_no_supply_value_writes_nothing_and_is_listed(self, system: str) -> None:
-        """Gas and oil storage, the instantaneous heaters and district heating have no supply value: the house keeps its own."""
+        """Gas and oil storage, the instantaneous heaters and district heating have no supply value.
+
+        The house loses the supply its own system stated, which the planned one replaces, and keeps the rest of its
+        hot-water block.
+        """
         applied = apply(
             anchor(),
             measures_of({"id": "hot_water_system", "options": {"type_of_system": system}}),
             whitelist(),
         )
 
-        assert applied.house["hot_water"] == anchor_house()["hot_water"]
+        assert applied.house["hot_water"] == {key: value for key, value in anchor_house()["hot_water"].items() if key != "supply"}
         line = next(option for option in applied.measures[0].options if option.name == "type_of_system")
         assert line.status is ReportStatus.NOT_IMPLEMENTED_YET
         assert line.note
@@ -723,7 +727,7 @@ class TestTheWhitelistIsAskedOfTheRenovatedHouse:
         assert applied.house["hot_water"] == {}
         assert applied.removed_paths == ("hot_water.supply",)
         assert applied.measures[0].note == (
-            "removed house.hot_water.supply: it described the hot-water system this measure replaces"
+            "removed the house's hot_water.supply: it described the hot-water system this measure replaces"
         )
         assert applied.measures[0].targets == []
 

@@ -911,7 +911,7 @@ class MeasureRegistry:
     #: house is written with in its place. ``electric_storage_heater`` (contract ``12da9bb``) turns
     #: electricity into heat at the point of use as direct electric heating does; its off-peak
     #: charging and its tariff are the difference, and the list says so on the value's line.
-    #: ``micro_chp`` has no stand-in and is refused (``SemanticChecks.UNSUPPORTED_MEASURE_GENERATORS``).
+    #: ``micro_chp`` has no stand-in and is refused (``SemanticChecks.UNSUPPORTED_GENERATORS``).
     GENERATOR_STAND_INS: ClassVar[Dict[str, str]] = {"electric_storage_heater": "electric_heating"}
 
     @classmethod

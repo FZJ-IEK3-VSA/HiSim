@@ -159,7 +159,7 @@ class TestEveryGenerator:
         The set-point check skips those houses, because they have no emitters; it needs the set before anything is
         translated.
         """
-        system = translate(baseline(heating__type_of_system=generator.value))
+        system = translate(baseline({"already_performed_measures.heating_system.type_of_system": generator.value}))
 
         has_water_circuit = _entry(system, Targets.HEAT_DISTRIBUTION_CONTROLLER) is not None
         assert has_water_circuit is (generator not in SemanticChecks.GENERATORS_WITHOUT_WATER_CIRCUIT)
@@ -714,22 +714,25 @@ class TestAValueThatSelectsNothingIsNotUsed:
         assert line.note == SelectsNothing.HOT_WATER_SEPARATE_HEAT_PUMP
 
     def test_a_supply_the_plan_removed_explains_the_new_system_not_the_old(self) -> None:
-        """A planned type with no supply value replaces the stated supply; the line says so.
+        """A planned type with no supply value replaces the building's; the line explains the planned one.
 
-        Example: the air-source heat-pump house with a ``separate_heat_pump`` installs a
-        ``gas_storage_water_heater``. The line no longer explains the removed heat pump, and the
-        energy system is the one the house with no supply at all runs.
+        Example: the air-source heat-pump house with an outdoor-air heat-pump water heater installs a
+        ``gas_storage_water_heater``. The line no longer explains the removed heat pump water heater but carries the
+        planned type's list note, and the energy system is the one the heat-pump house with its cylinder runs.
         """
-        document = baseline(heating__type_of_system="air_source_heat_pump", hot_water={"supply": "separate_heat_pump"})
-        document["measures"] = [{"id": "hot_water_system", "options": {"type_of_system": "gas_storage_water_heater"}}]
+        heat_pump = {"already_performed_measures.heating_system.type_of_system": "air_source_heat_pump"}
+        document = baseline(
+            {**heat_pump, "already_performed_measures.hot_water_system.type_of_system": "outdoor_air_heat_pump_water_heater"}
+        )
+        document["package"]["measures"] = [{"id": "hot_water_system", "options": {"type_of_system": "gas_storage_water_heater"}}]
 
         system = translate(document)
 
-        line = system.report.line("house.hot_water.supply")
-        assert line is not None and line.status is ReportStatus.APPROXIMATED
-        assert line.note is not None and line.note.startswith("the hot_water_system measure replaced the system")
-        assert line.value is None
-        unstated = translate(baseline(heating__type_of_system="air_source_heat_pump"))
+        line = system.report.line(InventoryPaths.occurrence_option("hot_water_system", "type_of_system"))
+        assert line is not None and line.status is ReportStatus.NOT_IMPLEMENTED_YET
+        assert line.value == "gas_storage_water_heater"
+        assert line.note is not None and "heat pump" not in line.note
+        unstated = translate(baseline(heat_pump))
         assert system.model.components == unstated.model.components
 
 

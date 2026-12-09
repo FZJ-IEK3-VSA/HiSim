@@ -8,9 +8,9 @@ under v2, except where an owner decision or the spec says otherwise.
 The worked mockup is stated in both forms. Its v1 form is the vendored mockup of renovisorissues
 ``15bf576`` as HiSim vendored it until the switch (``v1_mockup/calculation-request.mockup-1.yaml``,
 ``git show ae07d9832:hisim/renovisor/contract/calculation-request.mockup-1.yaml``), and the v1
-translator's two files for it -- the package and the baseline -- were written by that commit's
-translator (``python -m hisim.renovisor translate``) and are kept beside it, since the v1 translator
-no longer exists. The v2 form is the vendored mockup of renovisorissues ``d44f78b``. Two differences are allowed and
+translator's two files for it -- the package and the baseline -- were written by the last v1
+translator, main's ``10aa67133`` (translator 3.0.0 with the emitter rating of #1339 and #1315), and are
+kept beside it, since the v1 translator no longer exists. The v2 form is the vendored mockup of renovisorissues ``d44f78b``. Two differences are allowed and
 none else: the document's ``name``, the hash of the request body, which differs because the body
 does, and the translator version its ``description`` names (3.0.0 then, 4.0.0 now).
 """

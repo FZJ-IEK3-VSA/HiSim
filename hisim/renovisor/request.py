@@ -2438,9 +2438,9 @@ class SemanticChecks:
         problems: Dict[str, Problem] = {}
         for (path, set_point_in_celsius), emitter_value, generator_value in houses:
             # A value outside its vocabulary or range is refused by its own check; this one does not guess.
-            if emitter_value not in {member.value for member in HeatDistributionType}:
+            if not isinstance(emitter_value, str) or emitter_value not in {member.value for member in HeatDistributionType}:
                 continue
-            if generator_value not in {member.value for member in HeatGenerator}:
+            if not isinstance(generator_value, str) or generator_value not in {member.value for member in HeatGenerator}:
                 continue
             if HeatGenerator(generator_value) in cls.GENERATORS_WITHOUT_WATER_CIRCUIT:
                 continue

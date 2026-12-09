@@ -525,7 +525,7 @@ class TestTheTranslatorRatesTheEmitters:
         case's 16,781 W. The inventory states conventional radiators, which the base case's electric twin never ran.
         """
         document = mockup([HEAT_PUMP_MEASURE])
-        document["house"]["heating"] = {"type_of_system": "electric_heating"}
+        document["home_inventory"]["already_performed_measures"]["heating_system"] = {"type_of_system": "electric_heating"}
         system = translate(document)
         package = realized(system)
         load = package["HeatingCurveController"].building_heating_load_in_watt
@@ -598,9 +598,11 @@ class TestTheTranslatorRatesTheEmitters:
     def test_a_stated_flow_temperature_is_listed_with_its_generators_own_reason(self, generator: str, reason: str) -> None:
         """Catches the boilers' sentence given to district heating or direct electric heating (owner decision 2026-12-08)."""
         document = mockup([])
-        document["house"]["heating"] = {"type_of_system": generator, "flow_temperature_in_celsius": 40}
+        stage_zero = document["home_inventory"]["already_performed_measures"]
+        stage_zero["heating_system"] = {"type_of_system": generator}
+        stage_zero["heat_distribution_system"]["design_flow_temperature_in_celsius"] = 40
 
-        stated = line(translate(document), "house.heating.flow_temperature_in_celsius")
+        stated = line(translate(document), "home_inventory.already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius")
 
         assert stated.status is ReportStatus.NOT_IMPLEMENTED_YET
         assert reason in stated.note
@@ -647,7 +649,7 @@ class TestTheResultReadsFlagAFromTheWrittenRecord:
         The occupancy reads its predefined profile, as the build alone needs no new load profile.
         """
         document = mockup([HEAT_PUMP_MEASURE, insulation()])
-        document["house"]["solar_thermal_system"] = {"supplies": "dhw_only"}
+        document["home_inventory"]["already_performed_measures"]["solar_thermal_system"] = {"supplies": "dhw_only"}
         whitelist = Whitelist.load()
         request = Request.parse(document)
         applied = apply(request, request.measures, whitelist)

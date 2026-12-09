@@ -297,7 +297,7 @@
   tracked: hisim-renovisor-translator-epc.19
 
 # Contract 12da9bb. The house is written with electric_heating (MeasureRegistry.GENERATOR_STAND_INS);
-# micro_chp has no stand-in and is refused (SemanticChecks.UNSUPPORTED_MEASURE_GENERATORS).
+# micro_chp has no stand-in and is refused (SemanticChecks.UNSUPPORTED_GENERATORS).
 - measure: heating_system.type_of_system=electric_storage_heater
   note: No night-storage heater in HiSim; modelled as direct electric heating, without the off-peak
     charging and the night tariff.

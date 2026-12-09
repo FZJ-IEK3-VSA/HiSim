@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Set
 
 import copy
+import dataclasses
 import json
 import re
 import pytest
@@ -1753,3 +1754,148 @@ class TestARefusedPair:
 
         with pytest.raises(ValueError, match="pair:planned_generator_in_a_year is refused"):
             Conditions.attach([self._measure()], [], [result])
+
+
+@pytest.mark.base
+class TestAPairsSetupIsNoTerm:
+    """A pair's prelude, set only so that its change is legal, is no term of the conditions it gives."""
+
+    #: A pair stating a W35 rating beside a storage heater, whose hot water it states first.
+    PAIR: Probe = Probe(
+        name="pair:scop_beside_a_storage_heater",
+        kind=ProbeKind.PAIR,
+        inventory={
+            "already_performed_measures.hot_water_system": {"type_of_system": "electric_storage_water_heater"},
+            "already_performed_measures.heating_system.type_of_system": "electric_storage_heater",
+            "already_performed_measures.heating_system.scop_en14825_w35": 3.0,
+        },
+        setup=("already_performed_measures.hot_water_system",),
+    )
+
+    def test_the_changes_leave_the_setup_out(self) -> None:
+        """Only the generator and the rating are changes; the hot water block is not flattened into one."""
+        assert Conditions.changes(self.PAIR) == {
+            "home_inventory.already_performed_measures.heating_system.type_of_system": "electric_storage_heater",
+            "home_inventory.already_performed_measures.heating_system.scop_en14825_w35": 3.0,
+        }
+
+    def test_a_scop_pair_beside_a_storage_heater_states_its_hot_water_as_setup(self) -> None:
+        """The value's own prelude (ProbeSet.VALUE_PRELUDE) is the pair's setup, the generator a term."""
+        [pair] = [
+            probe for probe in ProbeSet.prelude_pairs()
+            if probe.name.endswith("scop_en14825_w35=1.009,type_of_system=electric_storage_heater")
+        ]
+
+        assert pair.setup == ("already_performed_measures.hot_water_system",)
+        assert pair.inventory["already_performed_measures.hot_water_system"] == {"type_of_system": "electric_storage_water_heater"}
+        assert Conditions.terms(Conditions.changes(pair), "home_inventory.already_performed_measures.heating_system.scop_en14825_w35", pair.name) == [
+            {"path": "home_inventory.already_performed_measures.heating_system.type_of_system", "in": ["electric_storage_heater"]},
+        ]
+
+
+@pytest.mark.renovisor_probes
+class TestEveryConditionHolds:
+    """Each announced condition is what a request stating its terms gets, and needs every term it names.
+
+    For each condition the request is the probe the document measured the entry with -- the field's
+    or option's value probe, the measure's probe -- with the condition's terms written on top, and
+    nothing else: no prelude of a term's value. The pipeline is the probe set's (validation, apply,
+    translate). A condition holds when that request is refused with its ``problem_code`` at the
+    entry's leaf (``unsupported``), or translated with the entry's line in its status and note. With
+    any one term left out, the condition must no longer hold: a term that changes nothing, such as
+    a key the probe set only states to make the other change legal (:attr:`Probe.setup`), would narrow
+    the announcement to requests that state it.
+    """
+
+    @staticmethod
+    def _cases(document: CapabilityDocument) -> List[Any]:
+        """Return ``(probe, level, leaf, condition)`` per announced condition, the probe the entry was measured with."""
+        probes = list(ProbeSet.build())
+
+        def field_probe(subject: str, value: Any = None) -> Probe:
+            return next(
+                probe for probe in probes
+                if probe.kind in (ProbeKind.FIELD, ProbeKind.OPTION) and probe.subject == subject
+                and (value is None or value_key(probe.value) == value_key(value))
+            )
+
+        cases: List[Any] = []
+        for entry in document.body["fields"]:
+            path = str(entry["path"])
+            for condition in entry.get("conditions", []):
+                cases.append((field_probe(path), ConditionLevel.OPTION, (path, None), condition))
+            for item in entry.get("values", []):
+                for condition in item.get("conditions", []):
+                    cases.append((field_probe(path, item["value"]), ConditionLevel.VALUE, (path, None), condition))
+        for entry in document.body["measures"]:
+            measure_id = str(entry["measure_id"])
+            measure = next(probe for probe in probes if probe.name == f"measure:{measure_id}")
+            for condition in entry.get("conditions", []):
+                cases.append((measure, ConditionLevel.MEASURE, (measure_id, None), condition))
+            for option in entry["options"]:
+                subject = f"{measure_id}.{option['name']}"
+                for condition in option.get("conditions", []):
+                    cases.append((field_probe(subject), ConditionLevel.OPTION, (measure_id, option["name"]), condition))
+                for item in option.get("values", []):
+                    for condition in item.get("conditions", []):
+                        cases.append((field_probe(subject, item["value"]), ConditionLevel.VALUE, (measure_id, option["name"]), condition))
+        return cases
+
+    @staticmethod
+    def _with_terms(probe: Probe, terms: List[Dict[str, Any]]) -> Probe:
+        """Return *probe* with each term's value written on top: an inventory leaf by its path, a package option in its entry."""
+        inventory = dict(probe.inventory)
+        measures = [copy.deepcopy(dict(entry)) for entry in probe.measures or []]
+        for term in terms:
+            path, value = str(term["path"]), term["in"][0]
+            if path.startswith(Conditions.MEASURE_PREFIX):
+                measure_id, _, rest = path[len(Conditions.MEASURE_PREFIX):].partition("]")
+                entry = next((entry for entry in measures if entry["id"] == measure_id), None)
+                if entry is None:
+                    entry = ProbeSet.package(measure_id)
+                    measures.append(entry)
+                entry["options"][rest[len(".options."):]] = value
+            else:
+                inventory[path[len(ProbeSet.INVENTORY_PREFIX):]] = value
+        return dataclasses.replace(probe, name=f"{probe.name}+terms", inventory=inventory, measures=measures or probe.measures)
+
+    @staticmethod
+    def _holds(result: ProbeResult, level: ConditionLevel, leaf: Any, condition: Dict[str, Any]) -> bool:
+        """Return whether one request's outcome is what *condition* announces for the entry at *leaf*."""
+        owner, option = leaf
+        if condition["status"] == Refusals.UNSUPPORTED:
+            path = f".options.{option}" if option is not None else owner
+            return any(
+                code == condition["problem_code"] and (problem_path.endswith(path) if option is not None else problem_path == path)
+                for problem_path, code, _ in result.refusals
+            )
+        if result.refused:
+            return False
+        if level is ConditionLevel.MEASURE:
+            status, note = result.measures[owner][:2]
+        elif option is not None:
+            status, note = result.measures[owner][2][option]
+        else:
+            status, note = result.fields[owner]
+        word = level.word(status)
+        return word == condition["status"] and (note or f"{word} when the request also states {Conditions.describe(condition['when'])}") == condition["note"]
+
+    def test_every_condition_holds_for_its_terms_and_needs_each_of_them(self, document: CapabilityDocument) -> None:
+        """All 34 + 11 conditions hold on the probe they qualify plus their terms, and none holds with a term left out."""
+        runner = ProbeRunner()
+        measured = {result.probe.name: result for result in document.results}
+        failures = []
+        cases = self._cases(document)
+        for probe, level, leaf, condition in cases:
+            terms = list(condition["when"])
+            [stated] = runner.run([self._with_terms(probe, terms)])
+            if not self._holds(stated, level, leaf, condition):
+                failures.append(("does not hold", probe.name, condition))
+            for index, term in enumerate(terms):
+                rest = terms[:index] + terms[index + 1:]
+                [without] = [measured[probe.name]] if not rest else runner.run([self._with_terms(probe, rest)])
+                if self._holds(without, level, leaf, condition):
+                    failures.append((f"holds without {term}", probe.name, condition))
+
+        assert len(cases) == 11 + 2 * (15 + 2)
+        assert not failures

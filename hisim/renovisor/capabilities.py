@@ -196,6 +196,10 @@ class Probe:
         subject: The measure id or request path the probe is about, for the aggregation.
         value: The value it set, for a per-value status.
         applicant: What to write into the anchor's ``applicant``, by key.
+        setup: The keys of *inventory* a pair sets only so that another of its changes is legal at all,
+            which no condition names as a term (:meth:`Conditions.changes`). Example: the pair of a rated
+            SCOP beside ``electric_storage_heater`` states that generator's hot water first
+            (:attr:`ProbeSet.VALUE_PRELUDE`), and the validation refuses the SCOP whatever the hot water is.
     """
 
     name: str
@@ -205,6 +209,7 @@ class Probe:
     subject: Optional[str] = None
     value: Any = None
     applicant: Mapping[str, Any] = field(default_factory=dict)
+    setup: Tuple[str, ...] = ()
 
     #: The patch value that writes an explicit null rather than removing the key.
     NULL: ClassVar[str] = "<null>"
@@ -898,7 +903,7 @@ class ProbeSet:
             )
         probes.extend(cls._measure_probes())
         probes.extend(cls._field_probes())
-        for name, (inventory, measures) in {**cls.PAIRS, **cls.prelude_pairs()}.items():
+        for name, (inventory, measures) in cls.PAIRS.items():
             probes.append(
                 Probe(
                     name=name,
@@ -909,10 +914,11 @@ class ProbeSet:
                     ],
                 )
             )
+        probes.extend(cls.prelude_pairs())
         return tuple(probes)
 
     @classmethod
-    def prelude_pairs(cls) -> Dict[str, Tuple[Dict[str, Any], None]]:
+    def prelude_pairs(cls) -> List[Probe]:
         """Return the pairs that state a field of :attr:`FIELD_PRELUDE` beside each other value of its prelude's leaves.
 
         A field that needs a prelude is refused, or reported differently, without it, so it is
@@ -921,30 +927,35 @@ class ProbeSet:
         ``scop_en14825_w35`` beside each of the fifteen generators that are no heat pump is refused
         with ``heating.scop.not_a_heat_pump``, which the field announces as one ``unsupported``
         condition per generator (:meth:`Conditions._refused_pair`); beside the other two heat pumps
-        it is translated, and announced only where its line differs.
+        it is translated, and announced only where its line differs. The value's own prelude is the
+        pair's :attr:`Probe.setup`, so a condition names the generator alone: the SCOP beside
+        ``electric_storage_heater`` is refused with whatever hot water, not only with the electric
+        storage water heater that generator's probe states.
 
         Returns:
-            ``name -> (inventory changes, None)``, as :attr:`PAIRS` holds them, named
-            ``pair:<field>=<point>,<leaf's last key>=<value>``.
+            One ``PAIR`` probe per field, leaf and value, named ``pair:<field>=<point>,<leaf's last key>=<value>``.
         """
         plan = cls.field_plan()
-        pairs: Dict[str, Tuple[Dict[str, Any], None]] = {}
+        pairs: List[Probe] = []
         for own, prelude in cls.FIELD_PRELUDE.items():
             point = plan[f"{cls.INVENTORY_PREFIX}{own}"][0][0]
             for leaf, chosen in prelude.items():
                 values, shape = plan[f"{cls.INVENTORY_PREFIX}{leaf}"]
                 if shape is not FieldShape.ENUMERATED:
                     continue
+                stated = {key: item for key, item in prelude.items() if key != leaf}
                 for value in values:
                     if value == chosen:
                         continue
-                    inventory = {
-                        **{key: item for key, item in prelude.items() if key != leaf},
-                        **cls.prelude(f"{cls.INVENTORY_PREFIX}{leaf}", value).inventory,
-                        leaf: value,
-                        own: point,
-                    }
-                    pairs[f"pair:{own}={cls.label(point)},{leaf.rsplit('.', 1)[-1]}={cls.label(value)}"] = (inventory, None)
+                    setup = cls.prelude(f"{cls.INVENTORY_PREFIX}{leaf}", value).inventory
+                    pairs.append(
+                        Probe(
+                            name=f"pair:{own}={cls.label(point)},{leaf.rsplit('.', 1)[-1]}={cls.label(value)}",
+                            kind=ProbeKind.PAIR,
+                            inventory={**stated, **setup, leaf: value, own: point},
+                            setup=tuple(key for key in setup if key not in stated and key not in (leaf, own)),
+                        )
+                    )
         return pairs
 
     @classmethod
@@ -1819,11 +1830,14 @@ class Conditions:
 
         A block is flattened into its leaves (``house.solar_thermal_system.supplies``); an option's
         value is one leaf even when it is an object (a material); a removal is ``None``; a package
-        entry's cost block is one leaf, ``measures[id=<id>].cost``.
+        entry's cost block is one leaf, ``measures[id=<id>].cost``. A key of the probe's
+        :attr:`Probe.setup` is no change a condition names, and is left out.
         """
         leaves: Dict[str, Any] = {}
         for prefix, patch in ((InventoryPaths.ROOT, probe.inventory), (InventoryPaths.APPLICANT, probe.applicant)):
             for path, value in patch.items():
+                if prefix == InventoryPaths.ROOT and path in probe.setup:
+                    continue
                 cls._flatten(f"{prefix}.{path}", None if value == Probe.NULL else value, leaves)
         for entry in probe.measures or []:
             for name, value in (entry.get("options") or {}).items():

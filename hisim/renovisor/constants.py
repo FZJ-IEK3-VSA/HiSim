@@ -65,9 +65,10 @@ class Placement(str, Enum):
 class LayerDefaults:
     """How thick an insulation layer is when the request states no thickness.
 
-    ``thickness_in_mm`` is an ``experts`` option of all twelve insulation measures (of
+    ``thickness_in_mm`` is an ``experts`` option of every insulation measure (of
     ``basement_internal_insulation`` and ``top_floor_ceiling_insulation`` too since contract
-    ``882a8c1``, hisim-1h7f), so most requests leave it out and the translator supplies one. Each
+    ``882a8c1``, hisim-1h7f), so most requests leave it out and the translator supplies one; this
+    table holds the twelve the translator models. Each
     number is the typical installed thickness of that build-up as the frontend side's
     specification §4.2 tabulates it; every use is a ``defaulted`` line in the mapping report
     naming the value.

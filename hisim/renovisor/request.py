@@ -155,8 +155,9 @@ class AccessLevel(str, Enum):
     a request must state the option -- the catalogue's ``required_when_stated`` and the translator's
     own needs do (:meth:`CatalogueTable.required`) -- but it still decides a measure's status: a
     measure is ``used`` when every ``everyone`` option it carries is (:class:`hisim.renovisor.apply.MeasureStatusRules`),
-    as ``measure-capabilities.openapi.yaml`` defines it. An absent ``experts`` option takes the
-    translator's default and a ``defaulted`` line.
+    as ``measure-capabilities.openapi.yaml`` defines it. An absent ``experts`` option the translator has a
+    default for (an insulation's ``thickness_in_mm``) takes it and gets a ``defaulted`` line; any other absent
+    option gets no line.
     """
 
     EVERYONE = "everyone"
@@ -1569,7 +1570,8 @@ class SemanticChecks:
         ),
     }
 
-    #: The measure that installs a heat generator, and its option naming the generator.
+    #: The measure that installs a heat generator, and its option naming the generator; pinned to
+    #: :class:`CatalogueTable` by ``tests/renovisor/test_request.py``.
     HEATING_MEASURE: ClassVar[Tuple[str, str]] = ("heating_system", "type_of_system")
 
     #: The measure whose option writes the heating setpoint, and the option's name.
@@ -1595,10 +1597,6 @@ class SemanticChecks:
     #: The measure whose option installs new emitters, and the option's name; pinned to
     #: :class:`CatalogueTable` by the same test.
     EMITTER_MEASURE: ClassVar[Tuple[str, str]] = ("heat_distribution_system", "type_of_system")
-
-    #: The measure whose option replaces the heat generator, and the option's name; pinned to
-    #: :class:`CatalogueTable` by the same test.
-    GENERATOR_MEASURE: ClassVar[Tuple[str, str]] = ("heating_system", "type_of_system")
 
     #: The request path of the house's room set point, which a ``temperature_setpoints`` measure
     #: (:attr:`ROOM_TEMPERATURE_MEASURE`) replaces.
@@ -1683,7 +1681,7 @@ class SemanticChecks:
         if measures:
             set_point = cls._measure_option(measures, cls.ROOM_TEMPERATURE_MEASURE) or stated_set_point
             emitter = cls._measure_option(measures, cls.EMITTER_MEASURE)
-            generator = cls._measure_option(measures, cls.GENERATOR_MEASURE)
+            generator = cls._measure_option(measures, cls.HEATING_MEASURE)
             houses.append(
                 (
                     set_point,
@@ -2205,7 +2203,8 @@ class SemanticChecks:
 
         A material is checked as an object (:meth:`_material`), a list of records is refused
         (:attr:`ARRAY_REFUSAL`), a value outside the option's list is unknown, and any other value
-        must be of the Python type :attr:`PYTHON_TYPES` names for its value type.
+        must be of the Python type :attr:`PYTHON_TYPES` names for its value type. The values an unknown
+        value's problem offers leave out the ones a later check refuses (:attr:`UNSUPPORTED_MEASURE_GENERATORS`).
         """
         if spec.value_type is ValueType.MATERIAL:
             return cls._material(value, path)
@@ -2218,12 +2217,13 @@ class SemanticChecks:
                 )
             ]
         if spec.values is not None and value not in spec.values:
+            refused = cls.UNSUPPORTED_MEASURE_GENERATORS if (measure_id, spec.name) == cls.HEATING_MEASURE else {}
             return [
                 Problem(
                     path=path,
                     code=ProblemCode.MEASURE_OPTION_VALUE_UNKNOWN,
                     message=f"'{value}' is not a value of '{spec.name}' of '{measure_id}'",
-                    accepted=spec.values,
+                    accepted=tuple(accepted for accepted in spec.values if accepted not in refused),
                 )
             ]
         accepted, description = cls.PYTHON_TYPES.get(spec.value_type, (object, "any value"))

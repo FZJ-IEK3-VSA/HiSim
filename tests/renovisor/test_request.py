@@ -307,6 +307,20 @@ class TestTheSemanticChecks:
             assert problem.accepted is not None and "micro_chp" not in problem.accepted
             assert "electric_storage_heater" in problem.accepted
 
+    def test_an_unknown_generator_is_refused_without_offering_micro_chp(self) -> None:
+        """Catches an unknown value's accepted list that offers micro_chp, which the next check refuses."""
+        document = mockup()
+        document["measures"] = [{"id": "heating_system", "options": {"type_of_system": "cast_iron"}}]
+
+        try:
+            Request.parse(document)
+            raise AssertionError("expected a refusal")
+        except RequestError as error:
+            [problem] = error.problems
+            assert problem.code is ProblemCode.MEASURE_OPTION_VALUE_UNKNOWN
+            assert problem.accepted is not None and "micro_chp" not in problem.accepted
+            assert "electric_storage_heater" in problem.accepted
+
     def test_a_list_of_records_never_reaches_the_translator(self) -> None:
         """The schema refuses a list as an option value, and the semantic check would refuse it as well."""
         document = mockup()
@@ -996,7 +1010,7 @@ class TestTheFrozenCatalogue:
             SemanticChecks.ROOM_TEMPERATURE_MEASURE,
             SemanticChecks.VEHICLE_MEASURE,
             SemanticChecks.EMITTER_MEASURE,
-            SemanticChecks.GENERATOR_MEASURE,
+            SemanticChecks.HEATING_MEASURE,
         ],
     )
     def test_the_measure_option_pairs_the_checks_name_are_in_the_table(self, pair: Tuple[str, str]) -> None:

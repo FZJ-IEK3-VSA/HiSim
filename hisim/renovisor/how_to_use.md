@@ -258,7 +258,9 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   rule for their absence instead: an unset `solar_thermal_system.supplies` is read as `dhw_only`, and
   a `temperature_setpoints` entry without `heating_setpoint_in_celsius` keeps the house's setpoint;
   both lines are `defaulted`. `everyone` no longer says what a request must state, but it still
-  decides a measure's status: a measure is `used` only when every `everyone` option it carries is.
+  decides a measure's status: a measure is `used` when its `everyone` options are mapped, while a
+  single value of one, such as `warm_air_heating`, carries its own status and leaves the measure's
+  as it is.
 - **Where the house block cannot follow yet**, `apply.py` bridges the catalogue onto the request's
   house block: a hot-water `type_of_system` is written as the supply it states
   (`HOT_WATER_SUPPLY_BY_TYPE`), `electric_storage_heater` as direct electric heating, `warm_air_heating`

@@ -222,8 +222,7 @@
 
 # --- Photovoltaics ------------------------------------------------------------------------------
 
-# The house's own array and the photovoltaic_system measure (below) state the same annual loss; the
-# measure copies its value into pv_system and is reported on its option line, the house's on its path.
+# The house's own array's annual loss; the measure's lives in photovoltaic_system.arrays (below).
 - path: house.pv_system.shading_losses_in_percent
   note: No shading-loss parameter on PVSystem; the array is simulated unshaded.
   tracked: hisim-8ik8

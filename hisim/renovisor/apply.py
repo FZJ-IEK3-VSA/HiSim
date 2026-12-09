@@ -1199,8 +1199,8 @@ class MeasureStatusRules:
     ``used``; ``approximated`` when it is mapped and an ``everyone`` option is worse than that;
     and ``not_implemented_yet`` only when the measure *itself* is on the list. ``experts``
     options and individual values carry their own status and never change the measure's, which
-    is what keeps ``heating_system`` ``used`` although four of its sixteen values are not
-    implemented.
+    is what keeps ``heating_system`` ``used`` although six of its eighteen values are stood in for
+    or listed and ``micro_chp`` is refused.
     """
 
     @classmethod

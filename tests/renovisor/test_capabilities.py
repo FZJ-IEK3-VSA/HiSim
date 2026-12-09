@@ -15,7 +15,7 @@ battery.
 """
 
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 import copy
 import json
@@ -1092,11 +1092,6 @@ class TestTheSchemaIsStrict:
             CapabilityDocument(body=body, results=document.results, whitelist=document.whitelist).validate()
 
 
-def _shape(path: str) -> Optional[FieldShape]:
-    """Return what the probe set varies one request path as, or ``None`` when it does not vary it."""
-    return ProbeSet.field_shapes().get(path)
-
-
 def _published(document: CapabilityDocument) -> List[str]:
     """Return the varied request paths some probe of the document's run translated, cost lines aside.
 
@@ -1226,7 +1221,8 @@ class TestNumericFields:
     def test_a_numeric_field_publishes_exactly_the_bounds_table(self, document: CapabilityDocument) -> None:
         """T-CAP: each bound keyword of the table's entry, under its own name; nothing invented, no ``values``."""
         fields = {entry["path"]: entry for entry in document.body["fields"]}
-        numeric = [path for path in _published(document) if _shape(path) is FieldShape.NUMERIC and path in fields]
+        shapes = ProbeSet.field_shapes()  # about 3 s a call: read once, not per path
+        numeric = [path for path in _published(document) if shapes.get(path) is FieldShape.NUMERIC and path in fields]
         assert numeric
         for path in numeric:
             entry = fields[path]
@@ -1271,10 +1267,11 @@ class TestNumericFields:
     def test_every_enum_declared_inventory_field_is_probed_per_value(self, document: CapabilityDocument) -> None:
         """An inventory enum the document lists without ``values`` would hide which values run."""
         enums = {ProbeSet.concrete(path): leaf for path, leaf in SchemaLeaves.settable() if "enum" in leaf}
+        shapes = ProbeSet.field_shapes()
         for entry in document.body["fields"]:
             leaf = enums.get(entry["path"])
             if leaf is not None:
-                assert _shape(entry["path"]) is FieldShape.ENUMERATED, entry["path"]
+                assert shapes.get(entry["path"]) is FieldShape.ENUMERATED, entry["path"]
                 accepted = [value["value"] for value in entry["values"]]
                 assert accepted == [value for value in leaf["enum"] if value in accepted], entry["path"]
 

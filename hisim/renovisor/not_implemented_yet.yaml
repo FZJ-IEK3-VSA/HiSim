@@ -1,11 +1,16 @@
 # Everything the translator accepts and does not act on. An entry is a promise that the omission
 # is known; anything the translator cannot map that is NOT here fails its build (exit 3), never
 # the user's request. The format and the semantics are section 4.4 of the calculation-request
-# specification:
+# specification (§7.8 of schema version 2):
 #
-#   path:    a request path, optionally narrowed by `except` (values that ARE implemented) and
-#            by `when` (a condition on the RENOVATED house). A path covers its own subtree.
-#   measure: a catalogue measure id, `id.option`, or `id.option=value`.
+#   path:    a request path (`home_inventory.…`, `package.measures[].cost`), optionally narrowed by
+#            `except` (values that ARE implemented) and by `when` (a condition on the RENOVATED
+#            house, spelled in HiSim's house model: `heating.type_of_system`). A path covers its subtree.
+#   measure: a catalogue measure id, `id.option`, `id.option.field` (a record field of an array
+#            option), or `id.option=value`. A measure entry covers a planned measure AND the
+#            building's occurrence of it under `home_inventory.already_performed_measures` (route E:
+#            one object). A `path:` entry on an occurrence leaf takes precedence, where the
+#            building's occurrence means something a planned one does not.
 #   note:    the sentence the mapping report and the capability document carry, verbatim.
 #
 # and every entry says what becomes of it, with exactly one of two keys (the loader refuses an
@@ -23,96 +28,183 @@
 
 # --- The building ---------------------------------------------------------------------------
 
-- path: house.building.number_of_storeys
+- path: home_inventory.building_config.general.number_of_storeys
   note: "Not used yet: the building keeps the shape of its TABULA archetype -- that row's own number of storeys and its roof, floor and facade areas, scaled to the floor area -- so two houses that differ only in their storeys are simulated alike."
   tracked: hisim-9b0m
 
-- path: house.building.window.outside_shading
-  note: No shading parameter on Building.
-  tracked: hisim-l77d
+- path: home_inventory.building_config.general.number_of_apartments
+  note: The translator simulates one dwelling for every building type, the AB archetype included.
+  tracked: hisim-renovisor-translator-epc.6
 
-- path: house.building.window.thermocover
-  note: No window parameter for a removable cover on Building.
-  tracked: hisim-l77d
+- path: home_inventory.building_config.general.attic
+  note: "Not used: the building keeps the geometry of its TABULA archetype."
+  tracked: hisim-9b0m
 
-- path: house.building.window.frame_material
-  note: No frame parameter on Building; the U-value carries the whole window.
-  tracked: hisim-hxaj
+- path: home_inventory.building_config.general.basement
+  note: "Not used: the building keeps the geometry of its TABULA archetype."
+  tracked: hisim-9b0m
 
-- path: house.building.window.glazing_panes
+- path: home_inventory.building_config.general.building_heat_capacity_class
+  note: "Not used yet: the Building is simulated with a medium heat capacity."
+  tracked: hisim-route-e-inventory-targets-6c1e
+
+- path: home_inventory.building_config.general.max_thermal_building_demand_in_watt
+  note: "Not used yet: the generators are sized from HiSim's own heating load of the building."
+  tracked: hisim-route-e-inventory-targets-6c1e
+
+- path: home_inventory.building_config.envelope_details.roof.pv_potential
+  note: "Not used yet: a roof share is sized against HiSim's own roof-area law."
+  tracked: hisim-route-e-inventory-targets-6c1e
+
+- path: home_inventory.building_config.envelope_details.facade.cavity_width_in_mm
+  note: "Not used yet: an existing cavity fill is not applied to the facade's U-value."
+  tracked: hisim-route-e-inventory-targets-6c1e
+
+# Planning-rule inputs (the P1 engine's preconditions), not simulation ones.
+- path: home_inventory.building_config.envelope_details.dampness_issues_present
+  note: A planning-rule input; the simulation has no damp fabric.
+  deliberate: It decides which measures fit the building, not how much energy it uses.
+
+- path: home_inventory.building_config.envelope_details.floor.suspended
+  note: A planning-rule input; the floor's U-value carries the floor.
+  deliberate: It decides which floor measure fits, not how much energy the building uses.
+
+- path: home_inventory.building_config.envelope_details.facade.wall_type
+  note: A planning-rule input; the facade's U-value carries the wall.
+  deliberate: It decides which wall measure fits, not how much energy the building uses.
+
+- path: home_inventory.building_config.envelope_details.facade.cavity_wall_exists
+  note: A planning-rule input; the facade's U-value carries the wall.
+  deliberate: It decides whether a cavity fill fits, not how much energy the building uses.
+
+- path: home_inventory.building_config.envelope_details.roof.worst_u_value_in_watt_per_m2_per_kelvin
+  note: A planning-rule input; the transmission uses the element's average U-value.
+  deliberate: It decides whether an element is worth insulating; the physics reads the average.
+
+- path: home_inventory.building_config.envelope_details.facade.worst_u_value_in_watt_per_m2_per_kelvin
+  note: A planning-rule input; the transmission uses the element's average U-value.
+  deliberate: It decides whether an element is worth insulating; the physics reads the average.
+
+- path: home_inventory.building_config.envelope_details.floor.worst_u_value_in_watt_per_m2_per_kelvin
+  note: A planning-rule input; the transmission uses the element's average U-value.
+  deliberate: It decides whether an element is worth insulating; the physics reads the average.
+
+- path: home_inventory.condition_assessment
+  note: The condition of the building elements is not read; the cost engine renews them on their lifetime.
+  tracked: hisim-asset-condition-remaining-life-32e9
+
+- path: home_inventory.selected_grant_schemes
+  note: The grant selections are recorded; the economics read the applicant's facts.
+  tracked: hisim-route-e-inventory-targets-6c1e
+
+# The building's windows and doors: the U-value is the physics, the year the economics, the rest
+# is provenance (a planned window's panes and coating select its U-value; the building's do not).
+- path: home_inventory.already_performed_measures.windows.glazing_panes
   note: No pane-count parameter on Building; the U-value carries the whole window.
   tracked: hisim-hxaj
 
-- path: house.building.window.low_emissivity_coating
+- path: home_inventory.already_performed_measures.windows.low_emissivity_coating
   note: No coating parameter on Building; the U-value carries the whole window.
   tracked: hisim-hxaj
 
-- path: house.building.door.frame_material
-  note: No frame parameter on Building; the U-value carries the whole door.
-  tracked: hisim-hxaj
-
-- path: house.building.door.glazing_panes
+- path: home_inventory.already_performed_measures.external_doors.glazing_panes
   note: No pane-count parameter on Building; the U-value carries the whole door.
   tracked: hisim-hxaj
 
-# The `air_barrier` option of an insulation measure is listed under `measure:` below. There is
-# no `path:` entry for it: a request may not carry `added_insulation` at all (it is refused with
-# `added_insulation.not_allowed`), so no request leaf ever names one and a path entry could
-# never be reached by a probe.
+# The building's existing insulation layers: the contract's DRAFT rule (calculation-request.md
+# §3.3.3) that lowers an element's typology U-value by them is not implemented. The three insulation
+# measures HiSim has no model for at all take their measure entries below.
+- path: home_inventory.already_performed_measures.external_insulation
+  note: "Not applied: an existing layer counts only through the element's stated U-value; without one the TABULA variant's U-value stands."
+  tracked: hisim-route-e-existing-layers-8b5d
+
+- path: home_inventory.already_performed_measures.internal_dry_lining_insulation
+  note: "Not applied: an existing layer counts only through the element's stated U-value; without one the TABULA variant's U-value stands."
+  tracked: hisim-route-e-existing-layers-8b5d
+
+- path: home_inventory.already_performed_measures.cavity_wall_insulation
+  note: "Not applied: an existing layer counts only through the element's stated U-value; without one the TABULA variant's U-value stands."
+  tracked: hisim-route-e-existing-layers-8b5d
+
+- path: home_inventory.already_performed_measures.basement_ceiling_insulation
+  note: "Not applied: an existing layer counts only through the element's stated U-value; without one the TABULA variant's U-value stands."
+  tracked: hisim-route-e-existing-layers-8b5d
+
+- path: home_inventory.already_performed_measures.basement_internal_insulation
+  note: "Not applied: an existing layer counts only through the element's stated U-value; without one the TABULA variant's U-value stands."
+  tracked: hisim-route-e-existing-layers-8b5d
+
+- path: home_inventory.already_performed_measures.basement_external_insulation
+  note: "Not applied: an existing layer counts only through the element's stated U-value; without one the TABULA variant's U-value stands."
+  tracked: hisim-route-e-existing-layers-8b5d
+
+- path: home_inventory.already_performed_measures.solid_ground_floor_insulation
+  note: "Not applied: an existing layer counts only through the element's stated U-value; without one the TABULA variant's U-value stands."
+  tracked: hisim-route-e-existing-layers-8b5d
+
+- path: home_inventory.already_performed_measures.suspended_ground_floor_insulation
+  note: "Not applied: an existing layer counts only through the element's stated U-value; without one the TABULA variant's U-value stands."
+  tracked: hisim-route-e-existing-layers-8b5d
+
+- path: home_inventory.already_performed_measures.warm_roof_insulation
+  note: "Not applied: an existing layer counts only through the element's stated U-value; without one the TABULA variant's U-value stands."
+  tracked: hisim-route-e-existing-layers-8b5d
+
+- path: home_inventory.already_performed_measures.rafter_insulation
+  note: "Not applied: an existing layer counts only through the element's stated U-value; without one the TABULA variant's U-value stands."
+  tracked: hisim-route-e-existing-layers-8b5d
+
+- path: home_inventory.already_performed_measures.rolled_out_attic_insulation
+  note: "Not applied: an existing layer counts only through the element's stated U-value; without one the TABULA variant's U-value stands."
+  tracked: hisim-route-e-existing-layers-8b5d
+
+- path: home_inventory.already_performed_measures.top_floor_ceiling_insulation
+  note: "Not applied: an existing layer counts only through the element's stated U-value; without one the TABULA variant's U-value stands."
+  tracked: hisim-route-e-existing-layers-8b5d
+
+# --- Location ---------------------------------------------------------------------------------
+
+- path: home_inventory.location.eircode_or_postcode
+  note: One weather station per country; the postcode is recorded and has no target.
+  tracked: hisim-ek1w
+
+- path: home_inventory.location.region
+  note: One weather station per country; the region is recorded and has no target.
+  tracked: hisim-ek1w
+
+- path: home_inventory.location
+  note: A planning-rule input (heritage, exposure, climate zone, grid connections); recorded, no simulation target.
+  deliberate: These are preconditions of the planning rules, not inputs of the simulation.
 
 # --- Occupancy: the MVP image ships one precomputed profile and no LoadProfileGenerator -------
 
 # Decision D-C (challenges.md): the image ships the precomputed CHR01 couple; hisim-renovisor-translator-epc.6 puts the
 # LoadProfileGenerator in it and takes residents, appliances and cars off this list.
-- path: house.occupancy.number_of_residents
+- path: home_inventory.occupancy_config.residents_count
   note: Every household is simulated as a working couple (CHR01) until the LoadProfileGenerator is in the image.
   tracked: hisim-renovisor-translator-epc.6
 
-- path: house.occupancy.home_office_days_per_week
-  note: No LoadProfileGenerator parameter.
-  tracked: hisim-w9vg
-
-# Decision D-D (challenges.md): the twins have no group for these yet; each has its bead.
-- path: house.occupancy.pv_self_consumption_optimised
-  note: No EMS-without-battery option in the recorded base files yet.
-  tracked: hisim-renovisor-translator-epc.3
-
-- path: house.appliances.white_appliances
-  note: The precomputed occupancy profile has a fixed appliance intensity.
+- path: home_inventory.occupancy_config.residents_type
+  note: No LoadProfileGenerator parameter the translator sets.
   tracked: hisim-renovisor-translator-epc.6
 
-- path: house.electric_vehicles
+- path: home_inventory.occupancy_config.residents_employment_status
+  note: No LoadProfileGenerator parameter the translator sets.
+  tracked: hisim-renovisor-translator-epc.6
+
+- path: home_inventory.occupancy_config.travel_route_set
+  note: The travel routes drive the electric vehicles, which need a computed driving profile; the image has no LoadProfileGenerator.
+  tracked: [hisim-component-physics-4g9.8, hisim-renovisor-translator-epc.6]
+
+- path: home_inventory.energy_system_config.vehicles.electric_vehicles
   note: A car needs a computed driving profile; the image has no LoadProfileGenerator.
   tracked: [hisim-component-physics-4g9.8, hisim-renovisor-translator-epc.6]
 
+- path: home_inventory.energy_system_config.vehicles.fossil_vehicles
+  note: A fuel car does not touch the building simulation; recorded.
+  deliberate: The frontend prices fuel cars; they draw nothing from the building's energy system.
+
 # --- Heating --------------------------------------------------------------------------------
-
-# solid_fuel_heating (peat, coal) is on neither side of this entry: HiSim has no coal or peat
-# carrier yet, so the request validation refuses it by name (`heating.type_of_system.unsupported`,
-# request.py SemanticChecks.UNSUPPORTED_GENERATORS) and no translation ever meets it.
-- path: house.heating.type_of_system
-  except:
-    - air_source_heat_pump
-    - electric_heating
-    - biomass_heating
-    - pellet_heating
-    - woodchip_heating
-    - district_heating
-    - hydrogen_heating
-    - conventional_gas_heating
-    - conventional_oil_heating
-    - condensing_gas_heating
-    - condensing_oil_heating
-  note: No brine/water heat-pump preset, no hybrid twin and no LPG or HVO fuel in HiSim; modelled as the nearest implemented generator.
-  tracked: [hisim-ztt7, hisim-renovisor-translator-epc.20, hisim-kdvg, hisim-renovisor-translator-epc.19]
-
-- path: house.heating.cooking_range
-  note: No HiSim component for a range cooker.
-  tracked: hisim-6clg
-
-- path: house.heating.secondary
-  note: No HiSim component for a secondary heater.
-  tracked: hisim-zrsv
 
 # A heat pump is rated at max(T_dd, 52 °C): the supply its emitters need on the design day, which
 # follows from their type and their rating, but at least the twins' 52 °C until
@@ -120,7 +212,7 @@
 # roadmap/emitters_and_room_temperature_spec.md §4.3, §4.6, translate.py `_flow_temperature`). A stated
 # flow temperature describes how the old circuit was run, so not reading it is the design (owner
 # decision 2026-12-05).
-- path: house.heating.flow_temperature_in_celsius
+- path: home_inventory.already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius
   when: heating.type_of_system in [air_source_heat_pump, ground_source_heat_pump, hybrid_heat_pump]
   note: "Not used: the heat pump is rated at max(T_dd, 52 °C), the supply its emitters need on the design day but at least 52 °C, which follows from their type and size."
   deliberate: The heat pump is rated at the design-day supply of its emitters, max(T_dd, 52 °C), so the
@@ -129,142 +221,49 @@
 # On every other generator a stated flow temperature is not read either, for the generator's own
 # reason (owner decision 2026-12-08), so the four entries cover every generator a translation meets
 # exactly once: the three heat pumps above, the eleven boilers (vocabulary.py `HeatGenerator.boilers`),
-# district heating and direct electric heating. solid_fuel_heating is on none of them: the request
-# validation refuses it by name (see `house.heating.type_of_system` above).
+# district heating and direct electric heating (electric_storage_heater is written as it). micro_chp
+# is on none of them: the request validation refuses it by name (request.py
+# `SemanticChecks.UNSUPPORTED_GENERATORS`).
 #
 # Boilers follow the heating curve and have no flow-temperature field; bead 4g9.4 makes the boiler's
 # design flow temperature configurable.
-- path: house.heating.flow_temperature_in_celsius
+- path: home_inventory.already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius
   when: heating.type_of_system in [condensing_gas_heating, conventional_gas_heating, conventional_lpg_heating,
     condensing_lpg_heating, conventional_oil_heating, condensing_oil_heating, hvo_heating, pellet_heating,
     biomass_heating, woodchip_heating, hydrogen_heating]
   note: "Not used: boilers follow the heating curve and have no flow-temperature field."
   tracked: hisim-component-physics-4g9.4
 
-- path: house.heating.flow_temperature_in_celsius
+- path: home_inventory.already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius
   when: heating.type_of_system == district_heating
   note: "Not used: the district-heating substation supplies the house's water circuit at the heating curve's temperature, so the flow temperature the old circuit ran at is not read."
   deliberate: The substation's secondary side follows the heating curve, so the flow temperature the
     old circuit ran at is rightly not read.
 
-- path: house.heating.flow_temperature_in_celsius
+- path: home_inventory.already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius
   when: heating.type_of_system == electric_heating
   note: "Not used: direct electric heating has no water circuit, so there is no flow temperature to read."
   deliberate: A direct electric heater warms the rooms without a water circuit, so a flow temperature
     describes nothing in the house.
 
-# A seasonal efficiency is written onto a boiler's `seasonal_efficiency`, which scales its sourced
-# part-load curve (approximated, translate.py `_efficiency`). A boiler whose curve is on the net calorific
-# value -- conventional gas, LPG, oil and HVO, pellets, logs and wood chips -- takes at most its own
-# ceiling (`BoilerEfficiencySources.highest_seasonal_efficiency`), above which its curve exceeds 100 %
-# there: the request is refused (exit 2, `SemanticChecks._boiler_seasonal_efficiency`; owner decision
-# of 2026-10-21). That includes the frontend's 90 % default for every one of them but a conventional
-# oil or HVO boiler from 1990 on or with no year (ceilings with no year: gas 86.82 %, pellets and logs 86.78 %,
-# wood chips 86.23 %, oil 90.49 %). The generators below have no efficiency parameter to write it to (renovisorissues
-# #72); a frontend that keeps its 90 % default for them must not lose the whole calculation.
-- path: house.heating.seasonal_efficiency_in_percent
-  when: heating.type_of_system in [air_source_heat_pump, ground_source_heat_pump, hybrid_heat_pump]
-  note: The heat pump follows its hplib model curve.
-  tracked: hisim-f79l
+# The building's cylinder and emitters are dated by its heat generator's year (economics.py
+# DeviceAssets / Equipment dated_by heating), so their own years are not read.
+- path: home_inventory.already_performed_measures.hot_water_system.installation_year
+  note: "Not read: the building's hot-water storage is dated by its heat generator's installation year."
+  tracked: hisim-9mma
 
-- path: house.heating.seasonal_efficiency_in_percent
-  when: heating.type_of_system == district_heating
-  note: The district-heating substation has no efficiency parameter; the house is billed for the heat
-    it draws from the network.
-  deliberate: District heat is metered and priced as heat delivered at the substation, so a
-    generation efficiency is the network's business and not the house's.
+- path: home_inventory.already_performed_measures.heat_distribution_system.installation_year
+  note: "Not read: the building's emitters are dated by its heat generator's installation year."
+  tracked: hisim-9mma
 
-- path: house.heating.seasonal_efficiency_in_percent
-  when: heating.type_of_system == electric_heating
-  note: Direct electric heating turns every kilowatt-hour into heat at the point of use (100 %), so it
-    has no efficiency parameter.
-  deliberate: A resistance heater's efficiency at the point of use is 1 by physics; there is nothing
-    to calibrate.
-
-- path: house.heat_distribution.type_of_system
-  when: heating.type_of_system == electric_heating
-  note: The emitter is not used because direct electric heating has no water circuit.
-  tracked: hisim-mgsn
-
-# The emitter itself is modelled -- HiSim has a LOW_TEMPERATURE_RADIATOR member -- but the Irish cost
-# database has no row for it, and an unpriced subject aborts the whole lifecycle evaluation
-# (cost specification D7, `devices_IE.json`). So the translator writes
-# floor heating instead, which is the heat pump's other low-temperature emitter and is priced.
-# Direct electric heating has no water circuit, so on it every emitter takes the entry above.
-- path: house.heat_distribution.type_of_system
-  except: [surface_heating, conventional_radiator]
-  when: heating.type_of_system != electric_heating
-  note: No cost row for a low-temperature radiator in the cost database yet; modelled as surface
-    heating (floor heating), the heat pump's other low-temperature emitter.
-  tracked: hisim-renovisor-translator-epc.1
-
-- path: house.hot_water.supply
-  except: [together_with_heating_system]
-  when: heating.type_of_system != air_source_heat_pump
-  note: No separate domestic-hot-water heat pump or immersion component.
-  tracked: [hisim-lenz, hisim-renovisor-translator-epc.21]
-
-- path: house.hot_water.supply
-  except: [together_with_heating_system, separate_heat_pump]
-  note: No immersion-heater component.
-  tracked: hisim-renovisor-translator-epc.21
-
-- path: house.temperature_control.type_of_system
-  except: [traditional_thermostats]
-  note: No night-setback group in the recorded base files yet.
-  tracked: hisim-renovisor-translator-epc.4
-
-# The whole block, its power and (since the shared schema of 2026-09-25) its installation_year:
-# neither the simulation nor the economics has an air-conditioner asset.
-- path: house.air_conditioning
-  note: No air-conditioner group in the recorded base files yet.
-  tracked: hisim-renovisor-translator-epc.5
-
-# --- Photovoltaics ------------------------------------------------------------------------------
-
-# The house's own array's annual loss; the measure's lives in photovoltaic_system.arrays (below).
-- path: house.pv_system.shading_losses_in_percent
-  note: No shading-loss parameter on PVSystem; the array is simulated unshaded.
-  tracked: hisim-8ik8
-
-# --- Ventilation ------------------------------------------------------------------------------
-
-# roadmap/simulation_issues.md item 8 is hisim-component-physics-4g9.6: an infiltration rate (n50) and heat recovery on Building.
-
-- path: house.ventilation.type_of_system
-  except: [natural]
-  note: Ventilation is not configurable in HiSim; the Building reads the air-change rate from the TABULA row.
-  tracked: hisim-component-physics-4g9.6
-
-- path: house.ventilation.air_tightness
-  except: [as_built]
-  note: No infiltration parameter on Building; the air infiltration is the TABULA row's of the variant building.retrofit_status selects.
-  tracked: hisim-component-physics-4g9.6
-
-# --- Solar thermal ----------------------------------------------------------------------------
-
-- path: house.solar_thermal_system
-  when: heating.type_of_system not in [conventional_gas_heating, condensing_gas_heating, air_source_heat_pump]
-  note: No recorded solar-thermal wiring for this generator; the collector is left out.
-  tracked: hisim-component-physics-4g9.7
-
-# Both solar-thermal twins wire the collector into the hot-water storage alone and have no variant
-# for the space-heating buffer (hisim-l56w), so dhw_only is reported approximated, not used.
-- path: house.solar_thermal_system.supplies
-  except: [dhw_only]
-  note: The collector is wired to the hot-water storage only; modelled as dhw_only.
-  tracked: hisim-k02k
-
-- path: house.solar_thermal_system.collector_type
-  except: [flat_plate]
-  note: No evacuated-tube preset; modelled as flat_plate.
-  tracked: hisim-k1wd
-
-# --- Location -----------------------------------------------------------------------------------
-
-- path: location.postcode
-  note: One weather station per country; the postcode is recorded and has no target.
-  tracked: hisim-ek1w
+# A measure's `cost` block prices the envelope subject an insulation measure or a window or door
+# replacement creates (EconomicContextBuilder.PRICED_FROM_REQUEST). On every other measure it is
+# accepted and not read; on the array it is in euro per kWp. The report line sits at the block's own
+# `package.measures[i].cost` path; the `[]` here stands for every measure of the package.
+- path: package.measures[].cost
+  note: HiSim prices this measure from its cost database; a request's cost block is used for envelope
+    measures only so far.
+  tracked: hisim-5j3h
 
 # --- Measures -------------------------------------------------------------------------------
 #
@@ -273,15 +272,6 @@
 # beads hisim-route-e-physics-options-2f38 (new options of measures HiSim models) and
 # hisim-route-e-new-measures-0a81 (new measures HiSim has no model for) collect what would take
 # them off the list.
-
-# A measure's `cost` block prices the envelope subject an insulation measure or a window or door
-# replacement creates (EconomicContextBuilder.PRICED_FROM_REQUEST). On every other measure it is
-# accepted and not read. The report line sits at the block's own `measures[i].cost` path; the `[]`
-# here stands for every measure of the package, which is the one item the translator asks about.
-- path: measures[].cost
-  note: HiSim prices this measure from its cost database; a request's cost block is used for envelope
-    measures only so far.
-  tracked: hisim-5j3h
 
 # --- heating_system
 
@@ -307,7 +297,7 @@
   tracked: hisim-renovisor-translator-epc.19
 
 # Contract 12da9bb. The house is written with electric_heating (MeasureRegistry.GENERATOR_STAND_INS);
-# micro_chp has no stand-in and is refused (SemanticChecks.UNSUPPORTED_MEASURE_GENERATORS).
+# micro_chp has no stand-in and is refused (SemanticChecks.UNSUPPORTED_GENERATORS).
 - measure: heating_system.type_of_system=electric_storage_heater
   note: No night-storage heater in HiSim; modelled as direct electric heating, without the off-peak
     charging and the night tariff.
@@ -321,7 +311,7 @@
   tracked: hisim-9mma
 
 - measure: heating_system.condition
-  note: The condition of new work is not read; the cost engine renews equipment on its lifetime.
+  note: The condition is not read; the cost engine renews equipment on its lifetime.
   tracked: hisim-asset-condition-remaining-life-32e9
 
 - measure: heating_system.storage_volume_in_liter
@@ -354,7 +344,18 @@
 
 # --- heat_distribution_system (heating_installation before contract 12da9bb)
 
+- measure: heat_distribution_system.type_of_system
+  when: heating.type_of_system == electric_heating
+  note: The emitter is not used because direct electric heating has no water circuit.
+  tracked: hisim-mgsn
+
+# The emitter itself is modelled -- HiSim has a LOW_TEMPERATURE_RADIATOR member -- but the Irish cost
+# database has no row for it, and an unpriced subject aborts the whole lifecycle evaluation
+# (cost specification D7, `devices_IE.json`). So the translator writes
+# floor heating instead, which is the heat pump's other low-temperature emitter and is priced.
+# Direct electric heating has no water circuit, so on it every emitter takes the entry above.
 - measure: heat_distribution_system.type_of_system=low_temperature_radiator
+  when: heating.type_of_system != electric_heating
   note: No cost row for a low-temperature radiator in the cost database yet; modelled as surface
     heating (floor heating), the heat pump's other low-temperature emitter.
   tracked: hisim-renovisor-translator-epc.1
@@ -379,7 +380,7 @@
   tracked: hisim-9mma
 
 - measure: heat_distribution_system.condition
-  note: The condition of new work is not read; the cost engine renews equipment on its lifetime.
+  note: The condition is not read; the cost engine renews equipment on its lifetime.
   tracked: hisim-asset-condition-remaining-life-32e9
 
 # --- hot_water_system (its option `supply` became `type_of_system` with contract 12da9bb)
@@ -448,7 +449,7 @@
   tracked: hisim-9mma
 
 - measure: hot_water_system.condition
-  note: The condition of new work is not read; the cost engine renews equipment on its lifetime.
+  note: The condition is not read; the cost engine renews equipment on its lifetime.
   tracked: hisim-asset-condition-remaining-life-32e9
 
 - measure: hot_water_system.shower_waste_water_heat_recovery
@@ -465,16 +466,32 @@
 
 # --- photovoltaic_system, battery_system, solar_thermal_system
 
-# Contract 12da9bb moved the array's power, orientation, shading loss and year into the records of
-# `arrays`, which no request can carry yet (the capability document says so on the option); the
-# measure sizes the array by its roof share alone.
+# The records of `arrays` give the array its power (summed) and its orientation (the largest
+# record's), on the building and in a plan (MeasureRegistry.photovoltaic_system); their other fields
+# have no target. The building's record years date the asset (the oldest); a plan's are not read.
+- measure: photovoltaic_system.arrays.shading_losses_in_percent
+  note: No shading-loss parameter on PVSystem; the array is simulated unshaded.
+  tracked: hisim-8ik8
+
+- measure: photovoltaic_system.arrays.remaining_performance_in_percent
+  note: Not read; the array is simulated at its full rated performance.
+  tracked: hisim-route-e-physics-options-2f38
+
+- measure: photovoltaic_system.arrays.condition
+  note: The condition is not read; the cost engine renews equipment on its lifetime.
+  tracked: hisim-asset-condition-remaining-life-32e9
+
+- measure: photovoltaic_system.arrays.installation_year
+  note: No HiSim parameter for the age of a new array.
+  tracked: hisim-9mma
+
 
 - measure: battery_system.installation_year
   note: No HiSim parameter for the age of a new battery.
   tracked: hisim-9mma
 
 - measure: battery_system.condition
-  note: The condition of new work is not read; the cost engine renews equipment on its lifetime.
+  note: The condition is not read; the cost engine renews equipment on its lifetime.
   tracked: hisim-asset-condition-remaining-life-32e9
 
 - measure: battery_system.state_of_health_in_percent
@@ -496,7 +513,7 @@
   tracked: hisim-9mma
 
 - measure: solar_thermal_system.condition
-  note: The condition of new work is not read; the cost engine renews equipment on its lifetime.
+  note: The condition is not read; the cost engine renews equipment on its lifetime.
   tracked: hisim-asset-condition-remaining-life-32e9
 
 - measure: solar_thermal_system.collector_area_in_m2
@@ -528,7 +545,7 @@
   tracked: hisim-9mma
 
 - measure: windows.condition
-  note: The condition of new work is not read; the cost engine renews equipment on its lifetime.
+  note: The condition is not read; the cost engine renews equipment on its lifetime.
   tracked: hisim-asset-condition-remaining-life-32e9
 
 - measure: external_doors.frame_material
@@ -545,101 +562,53 @@
   tracked: hisim-9mma
 
 - measure: external_doors.condition
-  note: The condition of new work is not read; the cost engine renews equipment on its lifetime.
+  note: The condition is not read; the cost engine renews equipment on its lifetime.
   tracked: hisim-asset-condition-remaining-life-32e9
 
 # The twelve insulation measures HiSim models; each entry names every measure with the option.
-- measure: external_insulation.declared_thermal_conductivity_in_w_per_m_k
-  note: Not read yet; the layer takes the material's conductivity.
-  tracked: hisim-18xl
-
 - measure: external_insulation.installation_year
   note: No HiSim parameter for the age of a new insulation layer.
   tracked: hisim-9mma
-
-- measure: internal_dry_lining_insulation.declared_thermal_conductivity_in_w_per_m_k
-  note: Not read yet; the layer takes the material's conductivity.
-  tracked: hisim-18xl
 
 - measure: internal_dry_lining_insulation.installation_year
   note: No HiSim parameter for the age of a new insulation layer.
   tracked: hisim-9mma
 
-- measure: cavity_wall_insulation.declared_thermal_conductivity_in_w_per_m_k
-  note: Not read yet; the layer takes the material's conductivity.
-  tracked: hisim-18xl
-
 - measure: cavity_wall_insulation.installation_year
   note: No HiSim parameter for the age of a new insulation layer.
   tracked: hisim-9mma
-
-- measure: basement_ceiling_insulation.declared_thermal_conductivity_in_w_per_m_k
-  note: Not read yet; the layer takes the material's conductivity.
-  tracked: hisim-18xl
 
 - measure: basement_ceiling_insulation.installation_year
   note: No HiSim parameter for the age of a new insulation layer.
   tracked: hisim-9mma
 
-- measure: basement_internal_insulation.declared_thermal_conductivity_in_w_per_m_k
-  note: Not read yet; the layer takes the material's conductivity.
-  tracked: hisim-18xl
-
 - measure: basement_internal_insulation.installation_year
   note: No HiSim parameter for the age of a new insulation layer.
   tracked: hisim-9mma
-
-- measure: basement_external_insulation.declared_thermal_conductivity_in_w_per_m_k
-  note: Not read yet; the layer takes the material's conductivity.
-  tracked: hisim-18xl
 
 - measure: basement_external_insulation.installation_year
   note: No HiSim parameter for the age of a new insulation layer.
   tracked: hisim-9mma
 
-- measure: solid_ground_floor_insulation.declared_thermal_conductivity_in_w_per_m_k
-  note: Not read yet; the layer takes the material's conductivity.
-  tracked: hisim-18xl
-
 - measure: solid_ground_floor_insulation.installation_year
   note: No HiSim parameter for the age of a new insulation layer.
   tracked: hisim-9mma
-
-- measure: suspended_ground_floor_insulation.declared_thermal_conductivity_in_w_per_m_k
-  note: Not read yet; the layer takes the material's conductivity.
-  tracked: hisim-18xl
 
 - measure: suspended_ground_floor_insulation.installation_year
   note: No HiSim parameter for the age of a new insulation layer.
   tracked: hisim-9mma
 
-- measure: warm_roof_insulation.declared_thermal_conductivity_in_w_per_m_k
-  note: Not read yet; the layer takes the material's conductivity.
-  tracked: hisim-18xl
-
 - measure: warm_roof_insulation.installation_year
   note: No HiSim parameter for the age of a new insulation layer.
   tracked: hisim-9mma
-
-- measure: rafter_insulation.declared_thermal_conductivity_in_w_per_m_k
-  note: Not read yet; the layer takes the material's conductivity.
-  tracked: hisim-18xl
 
 - measure: rafter_insulation.installation_year
   note: No HiSim parameter for the age of a new insulation layer.
   tracked: hisim-9mma
 
-- measure: rolled_out_attic_insulation.declared_thermal_conductivity_in_w_per_m_k
-  note: Not read yet; the layer takes the material's conductivity.
-  tracked: hisim-18xl
-
 - measure: rolled_out_attic_insulation.installation_year
   note: No HiSim parameter for the age of a new insulation layer.
   tracked: hisim-9mma
-
-- measure: top_floor_ceiling_insulation.declared_thermal_conductivity_in_w_per_m_k
-  note: Not read yet; the layer takes the material's conductivity.
-  tracked: hisim-18xl
 
 - measure: top_floor_ceiling_insulation.installation_year
   note: No HiSim parameter for the age of a new insulation layer.

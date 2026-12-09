@@ -113,7 +113,7 @@ class TestExitZero:
 
     def test_translate_writes_the_file_and_the_report_and_stops(self, tmp_path: Path) -> None:
         """``translate`` is what the verification harness and every probe use."""
-        request = write_request(tmp_path / "request.json", measures=[])
+        request = write_request(tmp_path / "request.json", package={"measures": []})
         out = tmp_path / "out"
 
         assert calculation(request, out).translate_only() == ExitCode.FINISHED
@@ -125,7 +125,7 @@ class TestExitZero:
 
     def test_run_writes_the_records_and_the_manifest(self, tmp_path: Path) -> None:
         """The manifest says which options ran and which image, so a result can be traced."""
-        request = write_request(tmp_path / "request.json", measures=[])
+        request = write_request(tmp_path / "request.json", package={"measures": []})
         out = tmp_path / "out"
 
         assert calculation(request, out).run() == ExitCode.FINISHED
@@ -139,7 +139,7 @@ class TestExitZero:
 
     def test_the_mapping_report_is_readable_json_with_the_contracts_shape(self, tmp_path: Path) -> None:
         """A person has to be able to read it without a tool, and a machine without a schema."""
-        request = write_request(tmp_path / "request.json", measures=[])
+        request = write_request(tmp_path / "request.json", package={"measures": []})
         out = tmp_path / "out"
         calculation(request, out).translate_only()
 
@@ -201,7 +201,7 @@ class TestProgress:
 
     def test_run_writes_the_five_phases_in_order(self, tmp_path: Path, capsys) -> None:
         """reading, preparing, simulating, evaluating, writing; days from simulating on."""
-        request = write_request(tmp_path / "request.json", measures=[])
+        request = write_request(tmp_path / "request.json", package={"measures": []})
         out = tmp_path / "out"
         progress = ProgressWriter()
         run = Calculation(
@@ -225,7 +225,7 @@ class TestProgress:
 
     def test_a_runner_that_reports_no_loop_still_gets_the_phases_in_order(self, tmp_path: Path, capsys) -> None:
         """No days are invented: the manifest says none were simulated."""
-        request = write_request(tmp_path / "request.json", measures=[])
+        request = write_request(tmp_path / "request.json", package={"measures": []})
         out = tmp_path / "out"
 
         assert calculation(request, out).run() == ExitCode.FINISHED
@@ -237,7 +237,7 @@ class TestProgress:
 
     def test_a_run_with_standard_output_closed_still_finishes(self, tmp_path: Path) -> None:
         """Progress is informational: a line that cannot be written is dropped (spec §6)."""
-        request = write_request(tmp_path / "request.json", measures=[])
+        request = write_request(tmp_path / "request.json", package={"measures": []})
         closed = io.StringIO()
         closed.close()
         progress = ProgressWriter(stream=closed)
@@ -252,7 +252,7 @@ class TestProgress:
 
     def test_translate_writes_no_progress(self, tmp_path: Path, capsys) -> None:
         """Only ``run`` and ``staged`` report progress."""
-        request = write_request(tmp_path / "request.json", measures=[])
+        request = write_request(tmp_path / "request.json", package={"measures": []})
         assert calculation(request, tmp_path / "out").translate_only() == ExitCode.FINISHED
         assert not progress_lines(capsys.readouterr().out)
 
@@ -264,7 +264,7 @@ class TestExitTwo:
     def test_a_bad_value_is_exit_two_with_the_problems_file(self, tmp_path: Path) -> None:
         """Every fault at once, by path and code, which is what a frontend acts on."""
         document = copy.deepcopy(ContractFiles.request_mockup())
-        document["house"]["heating"]["type_of_system"] = "coal_fired_dragon"
+        document["home_inventory"]["already_performed_measures"]["heating_system"]["type_of_system"] = "coal_fired_dragon"
         request = tmp_path / "request.json"
         request.write_text(json.dumps(document), encoding="utf-8")
         out = tmp_path / "out"
@@ -273,7 +273,7 @@ class TestExitTwo:
 
         assert {path.name for path in out.iterdir()} == {Outputs.PROBLEMS}
         problems = json.loads((out / Outputs.PROBLEMS).read_text(encoding="utf-8"))["problems"]
-        assert problems[0]["path"] == "house.heating.type_of_system"
+        assert problems[0]["path"] == "home_inventory.already_performed_measures.heating_system.type_of_system"
         assert problems[0]["code"] == "enum.unknown"
 
     @pytest.mark.parametrize(
@@ -309,7 +309,7 @@ class TestExitTwo:
     def test_validate_agrees_with_run_and_writes_nothing(self, tmp_path: Path, capsys: Any) -> None:
         """``run`` validates as its first step, so the two can never disagree."""
         document = copy.deepcopy(ContractFiles.request_mockup())
-        document["location"]["country"] = "ES"
+        document["home_inventory"]["location"]["country_code"] = "ES"
         request = tmp_path / "request.json"
         request.write_text(json.dumps(document), encoding="utf-8")
 
@@ -339,7 +339,7 @@ class TestExitThree:
         from hisim.renovisor.whitelist import Whitelist
 
         monkeypatch.setattr(run_module, "Whitelist", type("Empty", (), {"load": staticmethod(lambda: Whitelist([]))}))
-        request = write_request(tmp_path / "request.json", measures=[])
+        request = write_request(tmp_path / "request.json", package={"measures": []})
         out = tmp_path / "out"
 
         assert calculation(request, out).run() == ExitCode.TRANSLATOR_ERROR
@@ -356,7 +356,7 @@ class TestExitFive:
 
     def test_a_crashing_simulation_is_exit_five(self, tmp_path: Path, capsys: Any) -> None:
         """The file and the report are already on disk, which is when they are worth the most."""
-        request = write_request(tmp_path / "request.json", measures=[])
+        request = write_request(tmp_path / "request.json", package={"measures": []})
         out = tmp_path / "out"
 
         assert calculation(request, out, CrashingRunner()).run() == ExitCode.SIMULATION_ERROR
@@ -375,7 +375,7 @@ class TestExitFive:
         this proves both halves: the RenoVisor run requires the lifecycle costs, and a required
         engine that raises fails the run with its error named (owner decision 2026-09-27).
         """
-        request = write_request(tmp_path / "request.json", measures=[])
+        request = write_request(tmp_path / "request.json", package={"measures": []})
         out = tmp_path / "out"
 
         assert calculation(request, out, FailingCostEngineRunner()).run() == ExitCode.SIMULATION_ERROR
@@ -388,7 +388,7 @@ class TestExitFive:
 
     def test_a_run_without_a_cost_export_is_exit_five(self, tmp_path: Path, capsys: Any) -> None:
         """A simulation that never reached the engine is no finished calculation either."""
-        request = write_request(tmp_path / "request.json", measures=[])
+        request = write_request(tmp_path / "request.json", package={"measures": []})
         out = tmp_path / "out"
 
         assert calculation(request, out, CostlessRunner()).run() == ExitCode.SIMULATION_ERROR

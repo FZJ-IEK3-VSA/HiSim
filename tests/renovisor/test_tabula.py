@@ -1,9 +1,8 @@
 """T-TABULA: which archetype a dwelling is simulated as, and what that approximated.
 
-Three rules. The typology comes from the kind of dwelling (three of the six answers have no
-typology of their own and are approximations); the age band is the one whose year range contains
-the construction year, clamped at both ends; the variant is the one ``building.retrofit_status``
-selects (``001`` when absent, ``001`` with a note where the band lacks it). Every generic-example
+Three rules. The typology is the inventory's ``tabula_building_type``, taken verbatim; the age band
+is the one whose year range contains the construction year, clamped at both ends; the variant is the
+one ``building_config.general.retrofit_status`` selects (``001`` when absent, ``001`` with a note where the band lacks it). Every generic-example
 row is selectable: the ``Building`` component guards a zero door or window area and gives a row
 without a door area TABULA's estimated door (hisim-component-physics-4g9.1), so the former usable-row workaround --
 a row without door or window geometry was skipped for the nearest band that had one -- is gone.
@@ -23,26 +22,22 @@ from hisim.renovisor.tabula import (
     BuildingCode,
     BuildingCodeSelector,
     TabulaIndex,
-    TabulaTypology,
     TabulaUnresolvable,
-    TabulaVariantConflict,
 )
-from hisim.renovisor.vocabulary import BuildingType, RetrofitStatus, ThermalElement
+from hisim.renovisor.vocabulary import RetrofitStatus, TabulaBuildingType, ThermalElement
 
 
 def select(
-    building_type: BuildingType,
+    tabula_building_type: TabulaBuildingType,
     year: int,
     country: str = "IE",
-    requested_code: Optional[str] = None,
     retrofit_status: Optional[RetrofitStatus] = None,
-):
+) -> BuildingCode:
     """Return the selection for one dwelling, with the arguments named for readability."""
     return BuildingCodeSelector.select(
         country=country,
-        building_type=building_type,
+        tabula_building_type=tabula_building_type,
         construction_year=year,
-        requested_code=requested_code,
         retrofit_status=retrofit_status,
     )
 
@@ -61,8 +56,8 @@ class TestTheIndex:
         """``ES`` is in the request schema and not in the table, which is a refusal, not a gap."""
         assert "ES" not in TabulaIndex.countries()
 
-    def test_ireland_carries_the_three_typologies_the_request_can_name(self) -> None:
-        """Detached and bungalow are SFH, semi-detached and terraced TH, apartment AB."""
+    def test_ireland_carries_three_of_the_four_typologies_the_inventory_can_name(self) -> None:
+        """SFH, TH and AB; Ireland has no generic MFH rows."""
         assert TabulaIndex.typologies("IE") >= {"SFH", "TH", "AB"}
 
     def test_every_simulable_country_has_a_reviewed_design_temperature(self) -> None:
@@ -77,57 +72,21 @@ class TestTheIndex:
 
 @pytest.mark.base
 class TestTheTypology:
-    """Three of the six kinds of dwelling have no typology of their own."""
+    """The inventory names the typology itself, so the selection takes it verbatim."""
 
-    @pytest.mark.parametrize(
-        "building_type, typology, approximated",
-        [
-            (BuildingType.DETACHED_SFH, "SFH", False),
-            (BuildingType.TERRACED_SFH, "TH", False),
-            (BuildingType.APARTMENT, "AB", False),
-            (BuildingType.SEMI_DETACHED_SFH, "TH", True),
-            (BuildingType.BUNGALOW, "SFH", True),
-            (BuildingType.OTHER, "SFH", True),
-        ],
-    )
-    def test_each_kind_of_dwelling_maps_as_the_contract_says(
-        self, building_type: BuildingType, typology: str, approximated: bool
-    ) -> None:
-        """§3.3's table, and which three of the six the report has to call approximated."""
-        assert TabulaTypology.of(building_type) == (typology, approximated)
+    @pytest.mark.parametrize("typology", [TabulaBuildingType.SFH, TabulaBuildingType.TH, TabulaBuildingType.AB])
+    def test_the_stated_typology_is_the_codes_typology_with_no_note(self, typology: TabulaBuildingType) -> None:
+        """No mapping and no approximation: ``SFH`` is ``IE.N.SFH.…``."""
+        selection = select(typology, 1990)
 
-    def test_an_approximated_typology_is_said_out_loud(self) -> None:
-        """A bungalow simulated as a single-family house is a note, not a silent substitution."""
-        selection = select(BuildingType.BUNGALOW, 1990)
+        assert selection.typology == typology.value
+        assert selection.code.startswith(f"IE.N.{typology.value}.")
+        assert not selection.is_approximated()
 
-        assert selection.is_approximated()
-        assert any("bungalow" in note for note in selection.notes)
-
-    @pytest.mark.parametrize(
-        "building_type, note",
-        [
-            (
-                BuildingType.BUNGALOW,
-                "a bungalow has no TABULA typology of its own and is simulated as a detached house (TABULA SFH), "
-                "with that archetype's storeys and shape",
-            ),
-            (
-                BuildingType.OTHER,
-                "a dwelling of type 'other' has no TABULA typology of its own and is simulated as a detached house "
-                "(TABULA SFH), with that archetype's storeys and shape",
-            ),
-            (
-                BuildingType.SEMI_DETACHED_SFH,
-                "a semi-detached house has no TABULA typology of its own and is simulated as a terraced house "
-                "(TABULA TH)",
-            ),
-        ],
-    )
-    def test_the_approximation_names_the_typology_in_words(
-        self, building_type: BuildingType, note: str
-    ) -> None:
-        """The report names the kind of house, not only the code; only bungalow and other mention the shape."""
-        assert select(building_type, 1990).notes[0] == note
+    def test_a_typology_the_country_has_no_rows_of_is_refused(self) -> None:
+        """Ireland has no MFH rows, which the request validation turns into ``tabula.unresolvable``."""
+        with pytest.raises(TabulaUnresolvable, match="IE.N.MFH"):
+            select(TabulaBuildingType.MFH, 1990)
 
 
 @pytest.mark.base
@@ -140,29 +99,29 @@ class TestTheBand:
     )
     def test_the_boundaries_of_the_irish_single_family_bands(self, year: int, band: str) -> None:
         """A year on a boundary belongs to the band whose range contains it, not to its neighbour."""
-        assert select(BuildingType.DETACHED_SFH, year).code == f"IE.N.SFH.{band}.Gen.ReEx.001.001"
+        assert select(TabulaBuildingType.SFH, year).code == f"IE.N.SFH.{band}.Gen.ReEx.001.001"
 
     @pytest.mark.parametrize("year, band", [(1950, "04"), (1978, "06"), (1983, "07")])
     def test_the_german_single_family_bands_are_indexed_too(self, year: int, band: str) -> None:
         """The index is not Irish: every ``.N.`` country resolves the same way."""
-        code = select(BuildingType.DETACHED_SFH, year, country="DE").code
+        code = select(TabulaBuildingType.SFH, year, country="DE").code
         assert code.startswith(f"DE.N.SFH.{band}.")
 
     def test_a_year_before_every_band_is_clamped_with_a_note(self) -> None:
         """Outside the covered range the nearest band is used, and the note says which."""
-        selection = select(BuildingType.APARTMENT, 1700)
+        selection = select(TabulaBuildingType.AB, 1700)
 
         assert selection.is_approximated()
         assert any("nearest band" in note for note in selection.notes)
 
     def test_without_a_retrofit_status_the_variant_is_the_existing_state(self) -> None:
         """Absent, ``retrofit_status`` is ``unrenovated``: variant ``001``."""
-        assert select(BuildingType.DETACHED_SFH, 1990).code.endswith(".Gen.ReEx.001.001")
+        assert select(TabulaBuildingType.SFH, 1990).code.endswith(".Gen.ReEx.001.001")
 
 
 @pytest.mark.base
 class TestTheVariant:
-    """``building.retrofit_status`` selects the TABULA variant, the code's last three digits (§5.3 step 3)."""
+    """``building_config.general.retrofit_status`` selects the TABULA variant, the code's last three digits (§5.3 step 3)."""
 
     @pytest.mark.parametrize(
         "status, variant",
@@ -174,7 +133,7 @@ class TestTheVariant:
     )
     def test_each_status_selects_its_variant(self, status: RetrofitStatus, variant: str) -> None:
         """The mockup's band carries all three variants, so each is used exactly, with no note."""
-        selection = select(BuildingType.DETACHED_SFH, 1975, retrofit_status=status)
+        selection = select(TabulaBuildingType.SFH, 1975, retrofit_status=status)
 
         assert selection.code == f"IE.N.SFH.05.Gen.ReEx.001.{variant}"
         assert selection.variant == variant
@@ -190,13 +149,13 @@ class TestTheVariant:
         assert "003" in bands["10"].variants
 
     @pytest.mark.parametrize(
-        "country, building_type", [("IE", BuildingType.DETACHED_SFH), ("NL", BuildingType.TERRACED_SFH)]
+        "country, tabula_building_type", [("IE", TabulaBuildingType.SFH), ("NL", TabulaBuildingType.TH)]
     )
     def test_a_band_without_the_wanted_variant_takes_the_existing_state_with_a_note(
-        self, country: str, building_type: BuildingType
+        self, country: str, tabula_building_type: TabulaBuildingType
     ) -> None:
         """IE SFH band 10 and NL TH band 06 have no ``002``: ``001`` stands in, and the note names the gap."""
-        selection = select(building_type, 2015, country=country, retrofit_status=RetrofitStatus.USUAL_REFURB)
+        selection = select(tabula_building_type, 2015, country=country, retrofit_status=RetrofitStatus.USUAL_REFURB)
 
         assert selection.code.endswith(".Gen.ReEx.001.001")
         assert selection.variant_note is not None
@@ -213,43 +172,15 @@ class TestTheVariant:
 
         assert TabulaIndex.bands_without("002") == expected
         assert not TabulaIndex.bands_without("001")
-        note = select(BuildingType.DETACHED_SFH, 2015, retrofit_status=RetrofitStatus.USUAL_REFURB).variant_note
+        note = select(TabulaBuildingType.SFH, 2015, retrofit_status=RetrofitStatus.USUAL_REFURB).variant_note
         assert note is not None and all(stem in note for stem in expected)
 
     def test_an_advanced_refurbishment_of_the_newest_band_has_its_own_variant(self) -> None:
         """``003`` is present wherever ``002`` is, and in the newest Irish band without it."""
-        selection = select(BuildingType.DETACHED_SFH, 2015, retrofit_status=RetrofitStatus.ADVANCED_REFURB)
+        selection = select(TabulaBuildingType.SFH, 2015, retrofit_status=RetrofitStatus.ADVANCED_REFURB)
 
         assert selection.code == "IE.N.SFH.10.Gen.ReEx.001.003"
         assert selection.variant_note is None
-
-    def test_a_code_contradicting_the_stated_status_is_refused(self) -> None:
-        """The code's variant and the status's must agree when both are stated."""
-        with pytest.raises(TabulaVariantConflict, match="002.*003|003.*002"):
-            select(
-                BuildingType.DETACHED_SFH,
-                1975,
-                requested_code="IE.N.SFH.05.Gen.ReEx.001.002",
-                retrofit_status=RetrofitStatus.ADVANCED_REFURB,
-            )
-
-    def test_a_code_agreeing_with_the_stated_status_is_accepted(self) -> None:
-        """Stating both is redundant, not wrong."""
-        selection = select(
-            BuildingType.DETACHED_SFH,
-            1975,
-            requested_code="IE.N.SFH.05.Gen.ReEx.001.002",
-            retrofit_status=RetrofitStatus.USUAL_REFURB,
-        )
-
-        assert selection.code == "IE.N.SFH.05.Gen.ReEx.001.002"
-
-    def test_without_a_status_the_codes_own_variant_stands(self) -> None:
-        """Absent, the status does not override the expert's code with ``001``."""
-        selection = select(BuildingType.DETACHED_SFH, 1975, requested_code="IE.N.SFH.05.Gen.ReEx.001.003")
-
-        assert selection.variant == "003"
-        assert selection.retrofit_status is RetrofitStatus.ADVANCED_REFURB
 
 
 @pytest.mark.base
@@ -360,59 +291,21 @@ class TestEveryRowIsSelectable:
 
     def test_the_mockups_house_lands_on_its_own_band(self) -> None:
         """1975 is band 05's range, and band 05 is used exactly, with no substitution note."""
-        selection = select(BuildingType.DETACHED_SFH, 1975)
+        selection = select(TabulaBuildingType.SFH, 1975)
 
         assert selection.code == "IE.N.SFH.05.Gen.ReEx.001.001"
         assert not selection.is_approximated()
 
-    def test_an_expert_code_for_the_row_without_a_door_area_is_accepted(self) -> None:
-        """The expert override used to refuse this row as unusable; there is nothing to refuse."""
-        selection = select(
-            BuildingType.DETACHED_SFH, 1975, requested_code="IE.N.SFH.05.Gen.ReEx.001.001"
-        )
-
-        assert selection.code == "IE.N.SFH.05.Gen.ReEx.001.001"
-        assert not selection.notes
-
-    def test_an_expert_code_skips_the_derivation_entirely(self) -> None:
-        """``tabula_building_code`` is an override: it is used as it stands, with no notes."""
-        selection = select(
-            BuildingType.APARTMENT, 1900, requested_code="IE.N.SFH.08.Gen.ReEx.001.001"
-        )
-
-        assert selection.code == "IE.N.SFH.08.Gen.ReEx.001.001"
-        assert not selection.notes
-
-    def test_a_code_the_table_does_not_carry_is_refused(self) -> None:
-        """An override still has to name a row that exists."""
-        with pytest.raises(TabulaUnresolvable):
-            select(BuildingType.DETACHED_SFH, 1975, requested_code="IE.N.SFH.99.Gen.ReEx.001.001")
-
-    def test_an_unknown_variant_of_an_existing_band_is_refused(self) -> None:
-        """The whole code is looked up: band 05 exists, its variant ``009`` does not.
-
-        Accepted, the code would only fail later, inside the simulation, when the ``Building``
-        finds no row for it.
-        """
-        with pytest.raises(TabulaUnresolvable, match="IE.N.SFH.05.Gen.ReEx.001.009"):
-            select(BuildingType.DETACHED_SFH, 1975, requested_code="IE.N.SFH.05.Gen.ReEx.001.009")
-
-    def test_a_code_of_a_band_without_an_existing_state_row_is_refused(self) -> None:
-        """``IE.N.TH.10`` has only variants 031-053 and no ``001``, so it is no band of the index."""
+    def test_a_band_without_an_existing_state_row_is_never_selected(self) -> None:
+        """``IE.N.TH.10`` has only variants 031-053 and no ``001``, so a 2015 terraced house takes band 09 with a note."""
         assert "IE.N.TH.10.Gen.ReEx.001.031" in TabulaIndex.codes()
 
-        with pytest.raises(TabulaUnresolvable, match="no age band"):
-            select(BuildingType.TERRACED_SFH, 2015, requested_code="IE.N.TH.10.Gen.ReEx.001.031")
+        selection = select(TabulaBuildingType.TH, 2015)
 
-    def test_an_existing_refurbishment_variant_is_accepted(self) -> None:
-        """The lookup is by whole code, so a variant the table does carry stays an override."""
-        selection = select(
-            BuildingType.DETACHED_SFH, 1975, requested_code="IE.N.SFH.05.Gen.ReEx.001.002"
-        )
-
-        assert selection.code == "IE.N.SFH.05.Gen.ReEx.001.002"
+        assert selection.code == "IE.N.TH.09.Gen.ReEx.001.001"
+        assert any("nearest band 09" in note for note in selection.notes)
 
     def test_a_country_with_no_typology_is_refused(self) -> None:
         """Spain has no ``.N.`` codes, which the request validation turns into a named problem."""
         with pytest.raises(TabulaUnresolvable):
-            select(BuildingType.DETACHED_SFH, 1990, country="ES")
+            select(TabulaBuildingType.SFH, 1990, country="ES")

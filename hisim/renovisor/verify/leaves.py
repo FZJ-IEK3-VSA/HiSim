@@ -4,11 +4,11 @@ A diff a person can read is a list of ``path: before -> after`` lines, so every 
 harness compares is first flattened into a table of leaves, and two tables are compared leaf by
 leaf. The flattening is where the granularity is decided:
 
-* **the request** (:class:`RequestLeaves`): one leaf per scalar of ``location``, ``house``,
+* **the request** (:class:`RequestLeaves`): one leaf per scalar of ``contract``, ``home_inventory``,
   ``applicant`` and ``schema_version``, spelled as the mapping report spells them
-  (``house.building.facade.u_value_in_watt_per_m2_per_kelvin``); the package is keyed by measure
+  (``home_inventory.building_config.envelope_details.facade.u_value_in_watt_per_m2_per_kelvin``); the package is keyed by measure
   id rather than by position, in the spelling of the path-verification spec,
-  ``measures[id=external_insulation].options.thickness_in_mm``, so adding a measure in front of
+  ``package.measures[id=external_insulation].options.thickness_in_mm``, so adding a measure in front of
   another does not show as a change of every later one;
 * **the energy system** (:class:`SystemLeaves`): one leaf per configuration field and per
   constructor argument, ``Building.config.facade_u_value_in_watt_per_m2_per_kelvin``; the wiring
@@ -158,10 +158,10 @@ class RequestLeaves:
     """A calculation request as a flat table, in the spelling the report and the spec use."""
 
     #: The request blocks whose leaves are spelled as the mapping report spells them.
-    BLOCKS: ClassVar[Tuple[str, ...]] = ("schema_version", "location", "house", "applicant")
+    BLOCKS: ClassVar[Tuple[str, ...]] = ("schema_version", "contract", "home_inventory", "applicant")
 
-    #: The key of the package.
-    MEASURES: ClassVar[str] = "measures"
+    #: The path of the package's measures, which a measure's leaves are spelled under.
+    MEASURES: ClassVar[str] = "package.measures"
 
     @classmethod
     def of(cls, document: Mapping[str, Any]) -> Dict[str, Any]:
@@ -171,14 +171,14 @@ class RequestLeaves:
             document: The request body.
 
         Returns:
-            ``path -> value``; a measure is ``measures[id=<id>]`` followed by its options and its
-            cost block, and a measure with nothing but its id is one leaf of value ``{}``.
+            ``path -> value``; a measure is ``package.measures[id=<id>]`` followed by its options and
+            its cost block, and a measure with nothing but its id is one leaf of value ``{}``.
         """
         leaves: Dict[str, Any] = {}
         for key in cls.BLOCKS:
             if key in document:
                 flatten(document[key], key, leaves)
-        for entry in document.get(cls.MEASURES) or []:
+        for entry in (document.get("package") or {}).get("measures") or []:
             prefix = cls.measure_path(str(entry.get("id")))
             flatten({key: value for key, value in entry.items() if key != "id"}, prefix, leaves)
         return leaves

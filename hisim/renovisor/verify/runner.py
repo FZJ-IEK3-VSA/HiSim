@@ -24,7 +24,7 @@ raised, a probe the request *schema* refuses (the probe is broken), and a base t
 translate. The announced status is the one the document's ``conditions`` give for the probe's own
 request, as the frontend reads it (measure-capabilities 0.5.0), so a pair probe is held to the
 condition its combination announces and every other probe to the unconditional status. A probe a
-*semantic* check refuses (``added_insulation.not_allowed``, ``location.country.unsupported``) is
+*semantic* check refuses (``inventory.contradiction``, ``location.country.unsupported``) is
 refused on purpose: its ``map`` cell is ◐ with the problem code. What does not fail the run is a
 finding: "no effect".
 """
@@ -369,8 +369,9 @@ class StatusLine:
         note: The line's sentence.
         announced: The status the capability document announces for the leaf at this value in this
             request, its ``conditions`` applied.
-        removed: Whether the probe removes the leaf rather than setting it; a removed leaf is
-            expected to be ``defaulted`` and is not held to the announcement.
+        removed: Whether the probe removes the leaf or states it null rather than setting it (null and
+            absent say the same, rule 3); a removed leaf is expected to be ``defaulted`` and is not
+            held to the announcement.
         conditions: The document's conditions that hold for this request and gave *announced*;
             empty when the unconditional status did.
 
@@ -454,7 +455,8 @@ class StatusLines:
         fields = {row["path"]: row for row in report.get("fields", [])}
         measures = {row["id"]: row for row in report.get("measures", [])}
         positions = {
-            str(entry.get("id")): index for index, entry in enumerate(document.get("measures") or [])
+            str(entry.get("id")): index
+            for index, entry in enumerate((document.get("package") or {}).get("measures") or [])
         }
         lines: Dict[str, StatusLine] = {}
         for change in changes:
@@ -477,7 +479,8 @@ class StatusLines:
     ) -> StatusLine:
         """Return the report line one changed leaf reaches, beside what is announced for it in this request."""
         announcements, document = announcing
-        removed = change.after is ABSENT
+        # An explicit null is a removal (rule 3 of the request: null and absent both say "nobody has said").
+        removed = change.after is ABSENT or change.after is None
         path = change.path
         if not path.startswith(f"{RequestLeaves.MEASURES}[id="):
             row = cls._nearest(path, fields)
@@ -544,7 +547,18 @@ class StatusLines:
 
     @staticmethod
     def _nearest(path: str, fields: Mapping[str, Mapping[str, Any]]) -> Optional[Mapping[str, Any]]:
-        """Return the line of *path*, or of the nearest block above it that carries one."""
+        """Return the line of *path*, else the worst line below it, else that of the nearest block above it.
+
+        A leaf of the request diff can be a container the report accounts for leaf by leaf: a list
+        (``residents_type``, the records of ``arrays``) is one leaf of the diff and one line per item
+        in the report, so its lines below it stand for it, the worst of them.
+        """
+        if path in fields:
+            return fields[path]
+        below = [row for key, row in fields.items() if RequestLeaves.is_under(key, path)]
+        if below:
+            worst = ReportStatus.worst_of(*(ReportStatus(str(row["status"])) for row in below))
+            return next(row for row in below if row["status"] == worst.value)
         candidate = path
         while candidate:
             if candidate in fields:
@@ -844,7 +858,7 @@ class VerificationRunner:
     ) -> Tuple[CellState, str]:
         """Stage 1: exactly the probe's change, and for the anchor an empty package."""
         if probe.base_document is None:
-            if probe.document.get(RequestLeaves.MEASURES):
+            if (probe.document.get("package") or {}).get("measures"):
                 return CellState.FAILED, "the anchor carries measures; it must be the mockup with an empty package"
             return CellState.AS_EXPECTED, "the anchor: the vendored mockup with an empty measure list"
         if stray:

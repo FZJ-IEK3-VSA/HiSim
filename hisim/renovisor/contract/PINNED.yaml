@@ -35,16 +35,16 @@ files:
     repository: https://jugit.fz-juelich.de/iek-3/groups/urbanmodels/renovisorissues
     ref: origin/main
     path: specs/calculation-request.schema.json
-    commit: 15bf5762bc42dfcff114576390b0cd41218a3d53
-    commit_date: '2026-09-27T12:57:02Z'
-    sha256: 6a1f8eb45f22577a344467e830db5eb46fd1580488a200081971688df4f5a9fc
+    commit: d44f78b50d6dad5a80e58dd6f8b01fde8acde6b7
+    commit_date: '2026-12-04T19:10:52Z'
+    sha256: 2745dfed5719775648647118688c1af49872086f7f89e135bc8bc75fbc5b9a97
   calculation-request.mockup-1.yaml:
     repository: https://jugit.fz-juelich.de/iek-3/groups/urbanmodels/renovisorissues
     ref: origin/main
     path: specs/calculation-request.mockup-1.yaml
-    commit: 15bf5762bc42dfcff114576390b0cd41218a3d53
-    commit_date: '2026-09-27T12:57:02Z'
-    sha256: 81e583524ecbe502ec2be8e9829fd8446dd46f84ffdbd7b0016a6b991c475a50
+    commit: d44f78b50d6dad5a80e58dd6f8b01fde8acde6b7
+    commit_date: '2026-12-04T19:10:52Z'
+    sha256: a48235a3523a1aba29ae6956fa07e3f5e7968bc978e5bbc1a644d87bb60c50a0
   measure-capabilities.openapi.yaml:
     repository: https://jugit.fz-juelich.de/iek-3/groups/urbanmodels/renovisorissues
     ref: origin/main
@@ -52,6 +52,7 @@ files:
     commit: 15bf5762bc42dfcff114576390b0cd41218a3d53
     commit_date: '2026-09-27T12:57:02Z'
     sha256: 6b618058e6f0c84bea1957cbaef939e97f08e5dad2bc054d1862774148399300
+    held_at_pin: true
   homeinventory.resolved.yaml:
     generated_by: resolve_inventory_measures.py.vendored
     generated_from:

@@ -1,9 +1,10 @@
 # The RenoVisor translation layer, in one page
 
-One **calculation request** in, one directory of results out. A request is one house inventory
-plus one list of catalogue measures; the baseline is the same request with `measures: []`. There
-is no variant switch, and nothing in the body identifies the submission: the body is the cache
-key.
+One **calculation request** in, one directory of results out. A request (schema version 2,
+renovisorissues `specs/calculation-request.md`, revision of 2026-12-04) is one home inventory plus one
+package of catalogue measures, both in the RenoVisor contract's own form; the baseline is the same
+request with `package.measures: []`. There is no variant switch, and nothing in the body identifies
+the submission: the body is the cache key.
 
 ## The six commands
 
@@ -22,19 +23,23 @@ energy-system file and the mapping report. `validate` prints the problems JSON a
 nothing. `capabilities` writes the document the backend serves as `GET /measures` for this
 image; where a pair probe (two changes at once) reports a leaf differently from its unconditional
 status, the leaf carries a `conditions` entry (measure-capabilities 0.5.0) whose terms are the pair's
-other change — the seasonal efficiency is `approximated` (a boiler's efficiency), and `not_implemented_yet`
-when the request also states a `house.heating.type_of_system` with no efficiency parameter: any heat pump,
-`district_heating` or `electric_heating`. A numeric field publishes the request schema's bounds, except the
-two floor areas, which publish the 20–1,000 m² the request validation enforces (below); a value the
-validation refuses is left out of its field's `values` (`ES`, `solid_fuel_heating`), and a measure's
-option value it refuses out of the option's (`micro_chp`). `map` regenerates `roadmap/renovisor/translation_map.html`. `verify` runs tier 1 of the
+other change — an emitter is `not_implemented_yet` where the building heats with `electric_heating`,
+which has no water circuit. The probe set varies every leaf of the inventory, including every key of
+`already_performed_measures` (`none`, null) and every option of its occurrence. A numeric field or option
+publishes HiSim's own bound (`request.Bounds`, the table the validation enforces), or, where that table
+has no entry, the bound the schemas declare and steps 1 and 2 enforce (the applicant's household size and
+income, the facade's cavity width); a value the validation refuses is left out of its field's `values` (`ES`, a house's
+`micro_chp`), and a measure's option value it refuses out of the option's (`micro_chp`). The shared
+schema's condition terms still spell v1 paths, so the document is checked against it with that one
+pattern replaced (`capabilities.CapabilitySchema`, bead hisim-capability-term-paths-5d1a). `map` regenerates `roadmap/renovisor/translation_map.html`. `verify` runs tier 1 of the
 path verification (below).
 
 ## The files
 
-**In:** one request, JSON or YAML, conforming to
-`hisim/renovisor/contract/calculation-request.schema.json`. The vendored
-`calculation-request.mockup-1.yaml` beside it is a complete worked example.
+**In:** one request, JSON or YAML: the wrapper conforms to
+`hisim/renovisor/contract/calculation-request.schema.json`, its `home_inventory` to
+`homeinventory.resolved.yaml` beside it (see "The request" below). The vendored
+`calculation-request.mockup-1.yaml` is a complete worked example.
 
 **Out**, in `--out`:
 
@@ -121,21 +126,76 @@ The time loop's side is generic: `Simulator.add_progress_callback` (`hisim/simul
 callable with a `SimulationProgress` at the loop's start, with every progress message and at its
 end; the translator registers the one that writes these lines.
 
+## The request
+
+A body has five keys: `schema_version: 2`, `contract`, `home_inventory`, `package` and `applicant`.
+`hisim/renovisor/request.py` checks it in four steps and reports every problem of a step at once:
+
+1. **The wrapper** against `calculation-request.schema.json`. A body of any other `schema_version` — a
+   v1 body with `house` and `location` — is refused with that one problem, `schema_version.unsupported`.
+   Then the `contract` block: the three `sha256:` hashes of `homeinventory.yaml`, `measures.yaml` and
+   `materials.yaml` must be the ones this release vendors (`contract/PINNED.yaml`, renovisor-api-contract
+   `12da9bb`), else `contract.version.unsupported` per differing field, and nothing further is checked.
+2. **The inventory** against `homeinventory.resolved.yaml`, which the contract's own resolver
+   (`resolve_inventory_measures.py.vendored`) writes from the vendored pair when the copies are refreshed;
+   `tests/renovisor/test_contract.py` runs its `--check`. Paths are the request's
+   (`home_inventory.already_performed_measures.heating_system.type_of_system`).
+3. **The contract's cross-statement rules** (`InventoryRules`): `inventory.contradiction`, naming both
+   statements — a combi beside a heat pump, a cavity fill without a stated cavity wall, an insulation the
+   stated attic contradicts, two rating points at one temperature, ...
+4. **HiSim's own checks** (`SemanticChecks`): its required leaves (the country, the TABULA typology, the
+   construction year, the conditioned floor area, the residents and a stated heat generator), its bounds
+   table (`Bounds`, `range.exceeded`), the country, the states it has no model for
+   (`inventory.state.unsupported`: no heat generator, no hot water, no emitters beside a wet generator),
+   the generators and emitters it cannot simulate, the package against the catalogue, and a material that
+   is no `materials.yaml` row naming its measure (`material.unknown`).
+
+**Route E.** HiSim's house model is built from the inventory (`apply.InventoryHouse`): the blocks outside
+`already_performed_measures` field by field, and every occurrence under it by the very measure function a
+planned measure of that id runs, flagged as the building's (`Measure.stage_zero`). Where the two differ the
+function says so: the building's generator keeps its year and its rated SCOP, a planned one drops what
+described the one it replaces. `none` and null write nothing. The mockup's v2 package and baseline
+translate to the v1 translator's files but for the name and the translator version the description
+names (`tests/renovisor/test_request_v1_to_v2.py`).
+
+**Null and absent say the same**: nobody has said. HiSim fills the default — the TABULA row's, or the
+type's — and the mapping report says so with the value used. `none` is a statement: the array pinned to
+zero, the plain meter, the twin without a collector (`used`), or a value that selects nothing
+(`approximated`).
+
+**Inputs the contract lacks.** Thirteen inputs the v1 request carried have no place in contract `12da9bb`
+(`inventory.MissingFromContract`, spec §5: a boiler's seasonal efficiency, the living area, the dwelling
+type, ...). Every mapping report carries one `defaulted` line per input with `"missing_from_contract": true`,
+the input's v1 path, the default simulated and a note naming the contract file and version. A body that
+states one is refused (`key.unknown`); bead hisim-route-e-missing-inputs-db0d tracks them.
+
+**The array.** The records of `photovoltaic_system.arrays` — the building's or a plan's — size and orient
+the one PV system every twin carries: their summed power and the largest record's azimuth and tilt, so one
+record is exactly v1's flat power, azimuth and tilt. Several records are `approximated` until each is its
+own PV system (bead hisim-pv-system-per-array-3e71). A plan states `arrays` or `size_in_percent_of_roof_area`.
+Every record states its `power_in_watt`, on the building and in a plan: the catalogue leaves it optional,
+HiSim refuses a record without it (`measure.option.missing` at the record's `power_in_watt`), because the
+records' summed power is what pins the array.
+
 ## The envelope
 
 The house is one TABULA row (`hisim/renovisor/tabula.py`): its country, typology and age band
-come from `location.country`, `building.building_type` and `building.construction_year`, and its
-refurbishment variant — the code's last three digits — from `building.retrofit_status`:
+come from `home_inventory.location.country_code`, `building_config.general.tabula_building_type` (taken
+verbatim) and `construction_year`, and its refurbishment variant — the code's last three digits — from
+`retrofit_status`:
 `unrenovated` → `001`, `usual_refurb` → `002`, `advanced_refurb` → `003`, absent → `001`. A band
 without the wanted variant (IE SFH and AB band 10, NL band 06 and BE band 05 have no `002`) takes `001`,
 reported `approximated` with the missing variant and every band without it named; since a request cannot know
 which band it lands in, the capability document announces `usual_refurb` `approximated` everywhere
-(not a condition: a construction-year range is no term a condition can state). An
-expert `tabula_building_code` skips the derivation; its variant stands when `retrofit_status` is absent
-(a variant none of the three statuses selects, such as `011`, is reported as it is, with a note saying
-so), and a stated status that names another variant is refused (`tabula.variant_conflict`).
+(not a condition: a construction-year range is no term a condition can state). The
+TABULA code cannot be named (the contract has no field for v1's expert override).
 
-Every element's `u_value_in_watt_per_m2_per_kelvin` is optional. A stated one is written to
+Every element's `u_value_in_watt_per_m2_per_kelvin` is optional: the roof's, the facade's and the
+floor's in `building_config.envelope_details`, the windows' and the doors' in their occurrences
+(`already_performed_measures.windows`, `.external_doors`). An insulation layer the building already has
+is not applied: the contract's DRAFT rule, which derives a lower U-value from the stated layers, is not
+implemented (bead hisim-route-e-existing-layers-8b5d), so a stated U-value includes the layer, and without
+one the variant's stands. A stated one is written to
 `Building.config.<element>_u_value_in_watt_per_m2_per_kelvin` and fixes the element's transmission
 adjustment factor (floor 0.5, others 1). A missing one leaves that field unset, so the `Building`
 keeps the row's area-weighted U-value and adjustment factor (for a row whose door U-value is `0`,
@@ -144,7 +204,7 @@ insulation measure on such an element starts from the row's U-value (§4.3's `U_
 arithmetic note says so; the written U-value then switches the adjustment factor from the row's
 `b_Transmission` to the fixed one, and the note names both numbers. The variant is its whole row: the `Building` also reads the row's air
 infiltration and thermal-bridge surcharge, so `retrofit_status` changes the house even when every
-U-value is stated, and the `house.building.retrofit_status` line names both numbers.
+U-value is stated, and the `retrofit_status` line names both numbers.
 
 The house is sized at its country's outside design temperature, `DesignTemperatures.BY_COUNTRY`
 (IE -3 °C, NL -10 °C): the weather's `for_location` constructor carries it, and the recorded
@@ -179,10 +239,11 @@ line names.
   machine is 23.5 % smaller than at W52 for the same house at −3 °C, and left floor-heating houses
   underheated). T_dd is reported under
   `house.heating.design_day_supply_temperature_in_celsius`, without a target, its note naming the
-  heat pump's field and the rating written there. A stated `house.heating.flow_temperature_in_celsius`
-  is not used, for any generator: on a heat pump by design (`deliberate`), on a boiler until bead
-  hisim-component-physics-4g9.4, on district heating by design (the substation follows the heating
-  curve) and on direct electric heating because it has no water circuit (both `deliberate`).
+  heat pump's field and the rating written there (a derived line, in v1's spelling). A stated
+  `heat_distribution_system.design_flow_temperature_in_celsius` is not used, for any generator: on a
+  heat pump by design (`deliberate`), on a boiler until bead hisim-component-physics-4g9.4, on district
+  heating by design (the substation follows the heating curve) and on direct electric heating because
+  it has no water circuit (both `deliberate`).
 - `result.json` carries two nested KPI fields. `kpis.underheating` holds the Building's
   heating-season KPIs: hours and degree-hours more than 0.5 K below the set temperature, the
   minimum and the 5th percentile of the air temperature. `kpis.generator_reach` holds flag (a):
@@ -203,9 +264,10 @@ line names.
 `verify` answers, for every probe of the capability probe set, whether a setting reaches the right
 HiSim field and nothing else — without a simulation (renovisorissues
 `specs/path_verification_spec.md`, §9 step 1). Each probe is translated together with its **base**,
-the request it is diffed against: the anchor (the vendored mockup with `measures: []`) for a
-measure, a block or a pair; `measure:<id>` for an option; the anchor with the field's block (and,
-for a SCOP, the heat pump) for an inventory field; and, where the probe sends the value its base
+the request it is diffed against: the anchor (the vendored mockup with `package.measures: []`) for a
+measure, an occurrence or a pair; `measure:<id>` for an option; the anchor with what the field needs
+(the occurrence an option lives in, the heat pump a SCOP needs, the cavity wall a fill needs, the
+extract ventilation an exhaust-air water heater needs) for an inventory field; and, where the probe sends the value its base
 already carries, the sibling probe with another value (one the request validation accepts, where
 there is one). Translations are cached by request hash.
 Three stages per probe, one matrix column each:
@@ -213,7 +275,7 @@ Three stages per probe, one matrix column each:
 | Column | Stage | ● | ◐ | ○ | ✖ | – |
 | --- | --- | --- | --- | --- | --- | --- |
 | `req` | the request diff | exactly the probe's change | | | a stray or an empty change | |
-| `map` | the mapping report's line for each changed leaf | every changed leaf's line says `used` (a leaf the probe removes is expected to be `defaulted` and is not counted; the anchor, which changes nothing, is ● by definition) | a line `approximated` / `defaulted` / `not_implemented_yet` no worse than the capability document announces; a request a semantic check refuses on purpose (`added_insulation.not_allowed`, `location.country.unsupported`), with the problem code | | no line, a raise, a request the schema refuses, or a status below the announced one: `approximated`/`defaulted`/`not_implemented_yet` where `used` is announced, `defaulted`/`not_implemented_yet` where `approximated` is | the request is identical to its base |
+| `map` | the mapping report's line for each changed leaf (for a list, the worst of its items' lines) | every changed leaf's line says `used` (a leaf the probe removes or states null is expected to be `defaulted` and is not counted; the anchor, which changes nothing, is ● by definition) | a line `approximated` / `defaulted` / `not_implemented_yet` no worse than the capability document announces; a request a semantic check refuses on purpose (`location.country.unsupported`, `tabula.unresolvable`), with the problem code | | no line, a raise, a request the schema refuses, or a status below the announced one: `approximated`/`defaulted`/`not_implemented_yet` where `used` is announced, `defaulted`/`not_implemented_yet` where `approximated` is | the request is identical to its base |
 | `sys` | the energy-system (and economic-context) diff, per config field | something changed — shown, not judged | nothing changed, nothing `used` | nothing changed although a leaf is `used` (a finding) | the translation raised, the schema refuses the request, or the base did not translate | the anchor (no base), a request identical to its base, or a request a semantic check refused (nothing translated) |
 
 So a ● in `map` means `used`, never merely "as announced": an `approximated` line the document
@@ -226,7 +288,7 @@ the status the capability document announces — with the refusal's problems or 
 full traceback where there is no line; stages 4–5 read "not run (tier 2)") and `DIR/logs/` (HiSim's
 own log of the run; the logger buffers what it is told until a directory is named, and this is it).
 It exits **4** when the report lists a failure — a settable leaf, enum value, range end, measure or
-option value of the request schema or the catalogue that no probe changes (`missing_probe`), a
+option value of the request's schemas, HiSim's bounds table or the catalogue that no probe changes (`missing_probe`), a
 stage-1 diff that is not the probe's change (`request_diff`), a status below the announced one
 (`status_below_announced`; for a pair probe, the status the document's `conditions` announce for its
 combination, since the announcement is always read for the probe's own request), a translation that raised (`translation_error`, with
@@ -235,8 +297,8 @@ naming the schema's problems) and a base that did not translate (`base_not_trans
 raised or that the schema refuses, or a base a semantic check refuses under a probe that translates)
 — and **0** otherwise; findings never fail it. A finding is a leaf reported `used` whose probe
 leaves the energy system unchanged (`no_effect`). The `announced` column of a probe page names the
-conditions that gave the status, e.g. `not_implemented_yet (where house.heating.type_of_system =
-"air_source_heat_pump")`.
+conditions that gave the status, e.g. `not_implemented_yet (where
+home_inventory.already_performed_measures.heating_system.type_of_system = "electric_heating")`.
 
 CI runs it (`.github/workflows/path-verification.yml`) on every push to `main`, on every pull
 request that targets `main`, and by hand (`workflow_dispatch`); a stacked pull request, whose base
@@ -254,38 +316,30 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
 
 - **Required options.** A package entry must state the catalogue's `required_when_stated` options and
   the ones the translator reads to act (`CatalogueTable.required`: an insulation's `material`, a
-  window's panes, frame and coating, the array's roof share, ...). Two options follow the catalogue's
-  rule for their absence instead: an unset `solar_thermal_system.supplies` is read as `dhw_only`, and
-  a `temperature_setpoints` entry without `heating_setpoint_in_celsius` keeps the house's setpoint;
-  both lines are `defaulted`. `everyone` no longer says what a request must state, but it still
-  decides a measure's status: a measure is `used` when its `everyone` options are mapped, while a
-  single value of one, such as `warm_air_heating`, carries its own status and leaves the measure's
-  as it is.
-- **Where the house block cannot follow yet**, `apply.py` bridges the catalogue onto the request's
-  house block: a hot-water `type_of_system` is written as the supply it states
-  (`HOT_WATER_SUPPLY_BY_TYPE`), `electric_storage_heater` as direct electric heating, `warm_air_heating`
-  as new emitters of the type the house has; each says so in the report. `micro_chp` is refused
-  (`heating.type_of_system.unsupported`).
+  window's panes, frame and coating, ...); a planned array states its records or its roof share, and
+  every record its power (`SemanticChecks`). Two options follow the catalogue's rule for their absence
+  instead: an unset `solar_thermal_system.supplies` is read as `dhw_only`, and a `temperature_setpoints`
+  entry without `heating_setpoint_in_celsius` keeps the house's setpoint; both lines are `defaulted`.
+  `everyone` no longer says what a request must state, but it still decides a measure's status: a
+  measure is `used` when its `everyone` options are mapped, while a single value of one, such as
+  `warm_air_heating`, carries its own status and leaves the measure's as it is.
+- **The house model's vocabulary.** `apply.py` writes a hot-water `type_of_system` as the house model's
+  supply (`HOT_WATER_SUPPLY_BY_TYPE`), `electric_storage_heater` as direct electric heating, and a plan's
+  `warm_air_heating` as new emitters of the type the house has; each says so in the report. `micro_chp`
+  is refused on the building and in a plan, a building's `warm_air_heating` too.
 - **Options whose value is a list of records** (`photovoltaic_system.arrays`, the rating points of
-  `air_conditioners`) cannot be sent: the request schema admits no list as an option value, so the
-  array is sized by its roof share alone and the capability document announces those options as not
-  accepted yet. The request in route E's form (the house as `building_config` plus
-  `already_performed_measures`) is bead hisim-route-e-request-wrapper-16cb.
-- Every other new measure, option and value of route E is an entry of `not_implemented_yet.yaml`.
-
-`calculation-request.mockup-1.yaml` still names `heating_installation`;
-`ContractFiles.request_mockup` hands it out as `heat_distribution_system` until the specs repository's
-mockup follows route E.
+  `air_conditioners`) are accepted, record by record: the arrays size the PV (above), the air
+  conditioner is listed as a whole until the twins have its group.
+- Every other new measure, option and value of route E is an entry of `not_implemented_yet.yaml`, whose
+  `measure:` entries hold for a planned measure and the building's occurrence alike.
 
 ## The one rule worth knowing
 
 **Fail loudly, except for what is written down.** An unknown key, an unknown value, a value out
-of range — including an `absolute_conditioned_floor_area_in_m2` outside the 20–1,000 m² HiSim
-simulates, for every building type, and a `living_area_in_m2` larger than the conditioned floor area
-(`range.exceeded`) —, a heat generator HiSim cannot simulate yet (`heating.type_of_system.unsupported`:
-`solid_fuel_heating`, since there is no coal or peat fuel, and a `micro_chp` measure), a measure named twice, a country with no
-TABULA typology, a `tabula_building_code` whose variant contradicts the stated `retrofit_status`, a
-`measures[i].cost` price
+of range — including a `conditioned_floor_area_in_m2` outside the 20–1,000 m² HiSim simulates, for every
+typology (`range.exceeded`) —, a heat generator HiSim cannot simulate yet
+(`heating.type_of_system.unsupported`: `micro_chp`), a measure named twice, a country with no TABULA
+typology, a contradiction between two statements of the inventory, a `package.measures[i].cost` price
 band whose cheap end is above its expensive end or whose prices are negative: each is a refusal
 (exit 2) naming every problem at once. A feature the translator has not implemented is a **note**
 in the mapping report and the calculation runs — but only if it is an entry of

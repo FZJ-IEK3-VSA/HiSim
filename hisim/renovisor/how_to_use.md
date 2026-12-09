@@ -264,7 +264,7 @@ line names.
 `verify` answers, for every probe of the capability probe set, whether a setting reaches the right
 HiSim field and nothing else — without a simulation (renovisorissues
 `specs/path_verification_spec.md`, §9 step 1). Each probe is translated together with its **base**,
-the request it is diffed against: the anchor (the vendored mockup with `measures: []`) for a
+the request it is diffed against: the anchor (the vendored mockup with `package.measures: []`) for a
 measure, an occurrence or a pair; `measure:<id>` for an option; the anchor with what the field needs
 (the occurrence an option lives in, the heat pump a SCOP needs, the cavity wall a fill needs, the
 extract ventilation an exhaust-air water heater needs) for an inventory field; and, where the probe sends the value its base

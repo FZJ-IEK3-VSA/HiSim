@@ -44,6 +44,7 @@ from hisim.renovisor.request import (
     SchemaProblems,
     SemanticChecks,
     ValueType,
+    _as_float,
 )
 from hisim.renovisor.vocabulary import HeatGenerator, TabulaBuildingType
 
@@ -722,13 +723,19 @@ class TestTheRequiredLeavesAndStates:
 class TestTheBounds:
     """HiSim's own table of numeric bounds: the inventory leaves, the building's occurrences and the plan's options."""
 
-    def test_a_bound_holds_inside_and_not_outside_and_never_for_nan(self) -> None:
-        """Both ends inclusive unless stated exclusive; NaN compares false with everything and is refused."""
+    def test_a_bound_holds_inside_and_not_outside_and_never_for_nan_or_infinity(self) -> None:
+        """Both ends inclusive unless stated exclusive; NaN compares false with everything and infinity is no number to compute with."""
         bound = Bound(0, 10, low_exclusive=True)
         assert bound.holds(10) and bound.holds(0.001)
         assert not bound.holds(0) and not bound.holds(10.5) and not bound.holds(math.nan)
+        assert not Bound(0, None).holds(math.inf) and not Bound(None, 0).holds(-math.inf) and not Bound(0, None).holds(10**400)
         assert Bound(None, 2).holds(-100) and not Bound(None, 2).holds(3)
         assert Bound(1, None).holds(1e9) and not Bound(1, 5, high_exclusive=True).holds(5)
+
+    def test_a_number_too_large_for_a_float_reads_as_infinity_of_its_sign(self) -> None:
+        """``float()`` raises on an integer of more than about 308 digits; the checks read it as infinite and refuse it."""
+        assert _as_float(3) == 3.0 and _as_float(2.5) == 2.5
+        assert _as_float(10**400) == math.inf and _as_float(-(10**400)) == -math.inf
 
     def test_a_bound_is_described_as_a_reader_writes_it(self) -> None:
         """``0 < x <= 10``, ``x <= 2`` and ``1 <= x``: the message names the bound, not the keywords."""
@@ -786,6 +793,25 @@ class TestTheBounds:
         [problem] = refusal_of(document).problems
         assert (problem.path, problem.code) == (path, ProblemCode.RANGE_EXCEEDED)
         assert f"is {value:g}, outside HiSim's bound" in problem.message
+
+    @pytest.mark.parametrize(
+        "path, value, message",
+        [
+            ("home_inventory.building_config.general.construction_year", 10**400, "an integer too large for a floating-point number"),
+            ("home_inventory.building_config.envelope_details.facade.area_in_m2", math.inf, "is inf; HiSim accepts only finite numbers"),
+            (
+                "home_inventory.already_performed_measures.temperature_setpoints.heating_setpoint_in_celsius",
+                10**400,
+                "an integer too large for a floating-point number",
+            ),
+        ],
+    )
+    def test_a_number_that_is_not_finite_as_a_float_is_refused_at_its_leaf(self, path: str, value: Any, message: str) -> None:
+        """A 400-digit integer used to crash the bound check and the set-point check, and an infinite area passed its open-ended bound."""
+        [problem] = refusal_of(set_at(mockup(), path, value)).problems
+
+        assert (problem.path, problem.code) == (path, ProblemCode.RANGE_EXCEEDED)
+        assert message in problem.message
 
     @pytest.mark.parametrize("typology", ["SFH", "TH", "AB"])
     def test_the_floor_area_range_holds_for_every_typology(self, typology: str) -> None:
@@ -1394,7 +1420,6 @@ class TestTheFrozenCatalogue:
         "pair",
         [
             SemanticChecks.ROOM_TEMPERATURE_MEASURE,
-            SemanticChecks.VEHICLE_MEASURE,
             SemanticChecks.EMITTER_MEASURE,
             SemanticChecks.HEATING_MEASURE,
         ],
@@ -1511,9 +1536,10 @@ class TestTheMeasurePriceBand:
         assert "negative" in problems[0].message
         assert [code for _path, code in codes_of(document)] == [ProblemCode.RANGE_EXCEEDED.value]
 
-    def test_a_non_finite_price_is_refused(self) -> None:
-        """``inf`` survives JSON in Python and would make every total infinite."""
-        problems = SemanticChecks.of(self._with_cost({"min_in_euro_per_m2": 0.0, "max_in_euro_per_m2": float("inf")}))
+    @pytest.mark.parametrize("price", [float("inf"), 10**400], ids=["infinity", "400 digits"])
+    def test_a_non_finite_price_is_refused(self, price: Any) -> None:
+        """``inf`` survives JSON in Python and would make every total infinite; a 400-digit integer is no float either."""
+        problems = SemanticChecks.of(self._with_cost({"min_in_euro_per_m2": 0.0, "max_in_euro_per_m2": price}))
 
         assert [problem.code for problem in problems] == [ProblemCode.MEASURE_COST_BAND_INVALID]
         assert "finite" in problems[0].message

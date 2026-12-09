@@ -1464,24 +1464,14 @@ class ElectricVehicles:
 
     Args:
         number: How many cars are charged at the dwelling; one or two.
-        commuting_distance_in_km: The one-way commute the driving profile is built from.
-        charging_power_in_watt: The wallbox's power, which only a v1 request stated (§5, item 8).
     """
 
     number: int
-    commuting_distance_in_km: Optional[int] = None
-    charging_power_in_watt: Optional[int] = None
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> "ElectricVehicles":
         """Build the vehicle block from the renovated house."""
-        distance = raw.get("commuting_distance_in_km")
-        power = raw.get("charging_power_in_watt")
-        return cls(
-            number=int(raw["number"]),
-            commuting_distance_in_km=None if distance is None else int(distance),
-            charging_power_in_watt=None if power is None else int(power),
-        )
+        return cls(number=int(raw["number"]))
 
 
 @dataclass(frozen=True)
@@ -1790,6 +1780,19 @@ def _is_number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+def _as_float(value: Union[int, float]) -> float:
+    """Return a number of the request as a float, an integer too large for one as infinity of its sign.
+
+    Example: ``_as_float(3)`` is ``3.0``, ``_as_float(-10**400)`` is ``-inf``.
+    Python reads any number of digits into an ``int``, and ``float()`` raises ``OverflowError`` on one
+    of more than about 308 digits; the checks that read a number refuse a non-finite one instead.
+    """
+    try:
+        return float(value)
+    except OverflowError:
+        return math.inf if value > 0 else -math.inf
+
+
 @dataclass(frozen=True)
 class Bound:
     """One numeric bound of HiSim's own table, with the reason it is there.
@@ -1809,9 +1812,14 @@ class Bound:
     high_exclusive: bool = False
     origin: str = "v1's request schema"
 
-    def holds(self, value: float) -> bool:
-        """Return whether a value lies within the bound; ``NaN`` never does."""
-        if math.isnan(value):
+    def holds(self, value: Union[int, float]) -> bool:
+        """Return whether a number lies within the bound.
+
+        Infinity, ``NaN`` and an integer too large for a float never do: none of them is a number the
+        translator can compute with, whatever the bound.
+        """
+        value = _as_float(value)
+        if not math.isfinite(value):
             return False
         if self.low is not None and (value < self.low or (self.low_exclusive and value == self.low)):
             return False
@@ -1987,14 +1995,14 @@ class Bounds:
                 continue
             item = InventoryPaths.measure_item(path)
             bound = cls.of_item(item, stage_zero=True) if item is not None else cls.of_path(path)
-            problems.extend(cls._check(path, float(value), bound))
+            problems.extend(cls._check(path, value, bound))
         for index, entry in enumerate(document[InventoryPaths.PACKAGE]["measures"]):
             prefix = f"{InventoryPaths.package_measure(index)}.options"
             for path, value in _leaves(entry.get("options") or {}, prefix):
                 if not _is_number(value):
                     continue
                 item = InventoryPaths.INDEX.sub("", f"{entry['id']}.{path[len(prefix) + 1:]}")
-                problems.extend(cls._check(path, float(value), cls.of_item(item, stage_zero=False)))
+                problems.extend(cls._check(path, value, cls.of_item(item, stage_zero=False)))
         vehicles = _read(document, InventoryPaths.ELECTRIC_VEHICLES)
         if isinstance(vehicles, list) and len(vehicles) > cls.MAXIMUM_VEHICLES:
             problems.append(
@@ -2007,15 +2015,34 @@ class Bounds:
         return problems
 
     @classmethod
-    def _check(cls, path: str, value: float, bound: Optional[Bound]) -> List[Problem]:
-        """Return the one problem of a value outside its bound, or nothing."""
-        if bound is None or bound.holds(value):
+    def _check(cls, path: str, value: Union[int, float], bound: Optional[Bound]) -> List[Problem]:
+        """Return the one problem of a number outside its bound or not finite, or nothing.
+
+        A number that is infinite or ``NaN``, or an integer too large for a float (more than about
+        308 digits), is refused whether or not its leaf has a bound: no bound can be compared with
+        it, and the translator computes in floats.
+        Example: a ``construction_year`` of ``10**400`` and an area of ``1.0e+400``, which YAML reads
+        as infinity, are both ``range.exceeded``.
+
+        Args:
+            path: The request path of the number.
+            value: The number, an ``int`` or a ``float`` as the parser read it.
+            bound: The leaf's bound, or ``None`` when the table has none.
+
+        Returns:
+            The one ``range.exceeded`` problem, or an empty list.
+        """
+        number = _as_float(value)
+        if not math.isfinite(number):
+            described = "an integer too large for a floating-point number" if isinstance(value, int) else f"{number}"
+            return [Problem(path=path, code=ProblemCode.RANGE_EXCEEDED, message=f"{path} is {described}; HiSim accepts only finite numbers")]
+        if bound is None or bound.holds(number):
             return []
         return [
             Problem(
                 path=path,
                 code=ProblemCode.RANGE_EXCEEDED,
-                message=f"{path} is {value:g}, outside HiSim's bound {bound.describe()} ({bound.origin})",
+                message=f"{path} is {number:g}, outside HiSim's bound {bound.describe()} ({bound.origin})",
             )
         ]
 
@@ -2317,9 +2344,6 @@ class SemanticChecks:
     #: ``tests/renovisor/test_request.py`` asserts that :class:`CatalogueTable` declares the pair.
     ROOM_TEMPERATURE_MEASURE: ClassVar[Tuple[str, str]] = ("temperature_setpoints", "heating_setpoint_in_celsius")
 
-    #: The measure whose option writes the number of vehicles, and the option's name.
-    VEHICLE_MEASURE: ClassVar[Tuple[str, str]] = ("electric_vehicle", "number")
-
     #: The measure whose option installs new emitters, and the option's name; pinned to
     #: :class:`CatalogueTable` by the same test.
     EMITTER_MEASURE: ClassVar[Tuple[str, str]] = ("heat_distribution_system", "type_of_system")
@@ -2447,7 +2471,7 @@ class SemanticChecks:
             if not _is_number(set_point_in_celsius):
                 continue
             bound = Bounds.of_item(".".join(cls.ROOM_TEMPERATURE_MEASURE), stage_zero=path.startswith(InventoryPaths.MEASURES))
-            if bound is not None and not bound.holds(float(set_point_in_celsius)):
+            if bound is not None and not bound.holds(set_point_in_celsius):
                 continue
             requested = HeatDistributionType(emitter_value)
             written = EmitterSubstitution.written_as(requested)
@@ -2963,7 +2987,7 @@ class SemanticChecks:
                 low, high = block.get(low_key), block.get(high_key)
                 if not (_is_number(low) and _is_number(high)):
                     continue
-                fault = cls._band_fault(float(cast(float, low)), float(cast(float, high)))
+                fault = cls._band_fault(_as_float(cast(float, low)), _as_float(cast(float, high)))
                 if fault is None:
                     continue
                 problems.append(

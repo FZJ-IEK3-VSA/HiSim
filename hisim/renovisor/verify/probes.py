@@ -21,10 +21,10 @@ measure    the anchor; the change is the measure switched on with its required o
 option     the probe ``measure:<id>``, the smallest package carrying the measure, so the
            change is the one option
 field      the anchor with the field's *prelude* (``ProbeSet.prelude``) -- the occurrence it needs
-           present (``ProbeSet.occurrence``), the heat pump a SCOP needs and the cavity wall a fill
-           needs (``ProbeSet.FIELD_PRELUDE``), the priced package entry a cost leaf lives in -- read
-           from those tables rather than from the probe; mostly another probe of the set
-           (``block:<key>``) or the anchor itself
+           present (``ProbeSet.occurrence``), the heat pump a SCOP needs (``ProbeSet.FIELD_PRELUDE``)
+           and the cavity wall a fill needs (``ProbeSet.OCCURRENCE_PRELUDE``), the priced package
+           entry a cost leaf lives in -- read from those tables rather than from the probe; mostly
+           another probe of the set (``block:<key>``) or the anchor itself
 pair       the anchor; a pair is the spec's §7 combination, two changes on purpose
 ========== =============================================================================
 

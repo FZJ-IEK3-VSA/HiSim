@@ -114,6 +114,16 @@ class TestTheAnchorAndTheBases:
         assert verdict.cells[Stage.REQUEST] is CellState.AS_EXPECTED
         assert verdict.tested.finished
 
+    def test_an_anchor_that_carries_measures_fails_stage_one(self) -> None:
+        """The guard reads the nested ``package.measures``; it used to look the dotted path up as one key and never fired."""
+        anchor = ProbeBases.build(_probes("anchor"))[0]
+        document = dict(anchor.document, package={"measures": [{"id": "external_insulation"}]})
+
+        # pylint: disable=protected-access
+        state, remark = VerificationRunner._request_cell(dataclasses.replace(anchor, document=document), (), ())
+        assert state is CellState.FAILED and "carries measures" in remark
+        assert VerificationRunner._request_cell(anchor, (), ())[0] is CellState.AS_EXPECTED
+
     def test_an_option_is_measured_from_its_measure(self) -> None:
         """The option probe's base switches the measure on, so the diff is the option alone."""
         probe = ProbeBases.build(_probes(THICKNESS))[0]

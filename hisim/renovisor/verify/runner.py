@@ -858,7 +858,7 @@ class VerificationRunner:
     ) -> Tuple[CellState, str]:
         """Stage 1: exactly the probe's change, and for the anchor an empty package."""
         if probe.base_document is None:
-            if probe.document.get(RequestLeaves.MEASURES):
+            if (probe.document.get("package") or {}).get("measures"):
                 return CellState.FAILED, "the anchor carries measures; it must be the mockup with an empty package"
             return CellState.AS_EXPECTED, "the anchor: the vendored mockup with an empty measure list"
         if stray:

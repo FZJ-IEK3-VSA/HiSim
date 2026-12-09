@@ -102,6 +102,9 @@ class BuildingInformation:
     #: Average living area per apartment in Germany in 2021 [m2], from the table at
     #: https://www.umweltbundesamt.de/daten/private-haushalte-konsum/wohnen/wohnflaeche#zahl-der-wohnungen-gestiegen
     AVERAGE_LIVING_AREA_PER_APARTMENT_IN_2021_IN_M2: float = 92.1
+    #: The fewest apartments a residential building has. The count derived from the floor area is truncated, which
+    #: gives 0 below one average apartment; such a house still has one, and the sizing laws need at least one.
+    MINIMUM_NUMBER_OF_APARTMENTS: int = 1
     #: Conversion factor between joule and watt-hour: 1 Wh = 3600 J.
     JOULE_PER_WATT_HOUR: float = 3.6e3
     #: Fallback conditioned floor area [m2] used when TABULA's A_C_Ref is 0 and the config
@@ -621,13 +624,16 @@ class BuildingInformation:
         self.reduction_factor_for_external_vertical_shading = self.buildingdata_ref["F_sh_vert"].values[0]
         self.total_solar_energy_transmittance_for_perpedicular_radiation = self.buildingdata_ref["g_gl_n"].values[0]
 
-        # Get number of apartments
-        self.number_of_apartments = int(
-            self.get_number_of_apartments(
-                conditioned_floor_area_in_m2=self.scaled_conditioned_floor_area_in_m2,
-                scaling_factor=self.scaling_factor_according_to_conditioned_living_area,
-                buildingdata=self.buildingdata_ref,
-            )
+        # Get number of apartments; below one average apartment the truncation gives 0, and a house has at least one
+        self.number_of_apartments = max(
+            self.MINIMUM_NUMBER_OF_APARTMENTS,
+            int(
+                self.get_number_of_apartments(
+                    conditioned_floor_area_in_m2=self.scaled_conditioned_floor_area_in_m2,
+                    scaling_factor=self.scaling_factor_according_to_conditioned_living_area,
+                    buildingdata=self.buildingdata_ref,
+                )
+            ),
         )
 
     def get_building_area_parameters(self):

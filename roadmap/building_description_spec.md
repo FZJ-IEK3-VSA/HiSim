@@ -123,6 +123,15 @@ record sets the description alone. Consequences: §4.8. A record that is run aga
 `tabula_ref_*` KPI, which the first run still writes; RenoVisor's result payload reads the element areas from the
 record's description, in PR 2.
 
+**D16 — The TABULA building derivation gives a building at least one apartment** (owner, 2026-12-09). A TABULA
+building with a scaled floor area and no stated apartment count gets A_f / 92.1 m², truncated by `int()`, which is 0
+below 92.1 m²: `DE.N.SFH.05.Gen.ReEx.001.002` at 60, 80 and 92 m² has no apartment (measured 2026-12-09). The range of
+§4.2 would refuse such a building although its configuration is valid, and today it sizes from zero apartments, for
+example a solar-thermal collector of 0 m². The fault is the derivation's, not the input's. Consequence: the TABULA
+building derivation returns at least one apartment, a result change for exactly these buildings in its own commit of
+PR 1; the characterization golden holds no such entry, and the committed energy systems state 121.2 m² or one
+apartment.
+
 ## 3. Terms
 
 - **Building description**: a `BuildingDescription`, every quantity the model parameters need, in final form, with units
@@ -172,8 +181,8 @@ door estimate, windows per direction, class table                │
   `get_building_heat_transfer_parameters`, the class table of `get_constants`, `get_number_of_apartments`), behind one
   function that returns a `BuildingDescription`. The flat overrides act here and only here. The rule "a configured
   U-value fixes b" with the floor's 0.5, the door estimate for `A_Door_1 = 0`, the thermal-bridging surcharge 0 read as
-  0.1, the window rescaling over the reference window area and the apartment count derived from the row and truncated by
-  `int()` stay here and reach no explicit building.
+  0.1, the window rescaling over the reference window area and the apartment count derived from the row, truncated by
+  `int()` and at least one (D16), stay here and reach no explicit building.
 - The model parameters read the description and the behaviour fields of the configuration (set temperatures, initial
   temperature, the maximum-demand override, the heating reference temperature); nothing else.
 - The switch is one line in `BuildingInformation.__init__`: the configuration's description, or the TABULA building
@@ -403,7 +412,9 @@ The realized record states the building of every run as a description (D15):
 
 - **Results**: none intended. A TABULA building computes the same numbers, with three possible exceptions that the
   catalogue sweep of PR 1 measures: the last bit of H_ve where the association changes (D11), codes that D7 now refuses
-  (D13; three today, §7), and codes the ranges of §4.2 refuse (none expected after the pre-measurement of §7). The 5R1C
+  (D13; three today, §7), and codes the ranges of §4.2 refuse (none expected after the pre-measurement of §7). One
+  intended change: a TABULA building below 92.1 m² without a stated apartment count has one apartment instead of none
+  (D16). The 5R1C
   physics, h_ms and h_is, the window geometries of a TABULA building and with them the solar-gains cache key do not
   change.
 - **Public interfaces**: `building_code` and `building_heat_capacity_class` become `Optional` with the refusals of §4.6;

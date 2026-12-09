@@ -666,7 +666,7 @@ class TestTheRequiredLeavesAndStates:
             assert "electric_storage_heater" in problem.accepted
 
     def test_warm_air_emitters_on_the_building_are_refused_by_name(self) -> None:
-        """HiSim has no warm-air emitter and a house heated by warm air has no water circuit to model."""
+        """There is no warm-air emitter in HiSim, and a house heated by warm air has no water circuit to model."""
         document = mockup()
         stage_zero(document)["heat_distribution_system"] = {"type_of_system": "warm_air_heating"}
 

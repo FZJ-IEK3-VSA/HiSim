@@ -385,7 +385,12 @@ class GeneratorRatings:
 
     @classmethod
     def _heat_pump_line(cls, option: str, generator: HeatGenerator) -> RatingLine:
-        """Return the line of a rated output or SCOP on a heat pump; a ground-source or hybrid unit's is approximated."""
+        """Return the line of a rated output or SCOP on a heat pump.
+
+        A SCOP is used on an air-source unit and approximated on a ground-source or hybrid one, whose
+        rating calibrates the air machine (:meth:`air_machine_note`). An output is approximated on
+        every heat pump, since hplib takes it at another rating point (:attr:`HEAT_PUMP_OUTPUT_NOTE`).
+        """
         air = cls.air_machine_note(generator)
         if option in cls.SCOPS:
             return RatingLine(ReportStatus.USED if air is None else ReportStatus.APPROXIMATED, air, cls.SCOPS[option])
@@ -1852,7 +1857,12 @@ def _resolve(contexts: Sequence[MeasureContext], house: Mapping[str, Any], white
 
 
 def _resolve_values(context: MeasureContext, house: Mapping[str, Any], whitelist: Whitelist) -> None:
-    """Narrow an option line to ``not_implemented_yet`` when the value it carried is listed."""
+    """Narrow an option line to ``not_implemented_yet`` when the value it carried is listed.
+
+    The value is asked with the item, so an entry's ``except`` holds as it does for the building's
+    occurrence: ``electric_backup_heater: false`` beside a planned boiler is excepted from the entry
+    that lists ``true`` there, and its line stays ``used``.
+    """
     for line in context.line.options:
         if line.status is ReportStatus.NOT_IMPLEMENTED_YET:
             continue
@@ -1860,7 +1870,7 @@ def _resolve_values(context: MeasureContext, house: Mapping[str, Any], whitelist
         if value is None or isinstance(value, Material):
             continue
         entry: Optional[WhitelistEntry] = whitelist.match(
-            Unmapped.measure(f"{context.measure.id}.{line.name}={value}"), house
+            Unmapped.measure(f"{context.measure.id}.{line.name}={value}", value), house
         )
         if entry is not None:
             line.status = ReportStatus.NOT_IMPLEMENTED_YET

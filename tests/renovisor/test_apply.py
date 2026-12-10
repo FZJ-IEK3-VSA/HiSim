@@ -1154,9 +1154,25 @@ class TestTheGeneratorRatings:
         line = next(option for option in applied.measures[0].options if option.name == "power_in_watt")
         assert line.status is ReportStatus.NOT_IMPLEMENTED_YET
 
+    @pytest.mark.parametrize(
+        "stated, status, note",
+        [(False, ReportStatus.USED, GeneratorRatings.NO_BACKUP_HEATER_NOTE), (True, ReportStatus.NOT_IMPLEMENTED_YET, "No electric backup heater beside")],
+    )
+    def test_a_planned_boilers_backup_heater_is_used_when_false_and_listed_when_true(self, stated: bool, status: ReportStatus, note: str) -> None:
+        """The list's entry excepts false, which is what the boiler's twin simulates, so a plan's line is the building's: used, true listed."""
+        applied = apply(
+            anchor(),
+            measures_of({"id": "heating_system", "options": {"type_of_system": "condensing_gas_heating", "electric_backup_heater": stated}}),
+            whitelist(),
+        )
+
+        line = next(option for option in applied.measures[0].options if option.name == "electric_backup_heater")
+        assert line.status is status
+        assert line.note is not None and line.note.startswith(note)
+
     @pytest.mark.parametrize("stated, target", [(True, None), (False, GeneratorRatings.BACKUP_ROD_TARGET)])
     def test_a_heat_pumps_backup_heater_names_a_target_only_when_it_writes_one(self, stated: bool, target: Any) -> None:
-        """true is the rod the twin carries, so nothing is written; false writes the rod's power as 0 W."""
+        """A true value is the rod the twin carries, so nothing is written; false writes the rod's power as 0 W."""
         line = GeneratorRatings.line("electric_backup_heater", HeatGenerator.AIR_SOURCE_HEAT_PUMP, stated)
 
         assert line is not None and (line.status, line.target) == (ReportStatus.USED, target)

@@ -2728,6 +2728,16 @@ class SemanticChecks:
             problems.extend(cls._ratings_of(options, prefix))
         return problems
 
+    @staticmethod
+    def catalogue_generators() -> Tuple[str, ...]:
+        """Return every catalogue value of ``heating_system.type_of_system``, the ones HiSim refuses included.
+
+        Example: ``air_source_heat_pump``, ``electric_storage_heater`` and ``micro_chp`` are among them,
+        ``air_source_heat_pmp`` is not.
+        """
+        spec = CatalogueTable.option("heating_system", "type_of_system")
+        return tuple(str(value) for value in (spec.values if spec is not None and spec.values else ()))
+
     @classmethod
     def _ratings_of(cls, options: Mapping[str, Any], prefix: str) -> List[Problem]:
         """Return the rating problems of one ``heating_system`` occurrence, its options' paths under *prefix*.
@@ -2736,10 +2746,14 @@ class SemanticChecks:
         wrong type is left to that check: a SCOP or an output that is no number is not read here, and
         a ``type_of_system`` that is no string (``[{}]``, which the wrapper schema admits for any
         option) skips the occurrence, as :meth:`_unsupported` skips it. Both are then refused with
-        ``type.invalid``, not with a traceback.
+        ``type.invalid``, not with a traceback. So is a ``type_of_system`` that is missing or no
+        catalogue value (``air_source_heat_pmp``): the option check refuses it by name
+        (``measure.option.missing``, ``measure.option.value.unknown``), and a rating beside it gets no
+        second problem saying the generator is no heat pump. A number too large for a float is read
+        as infinity (:func:`_as_float`), so a SCOP of ``10**400`` is ``heating.scop.not_finite``.
         """
         generator = options.get("type_of_system")
-        if generator is not None and not isinstance(generator, str):
+        if generator not in cls.catalogue_generators():
             return []
         stated = [key for key in cls.SCOP_KEYS if _is_number(options.get(key))]
         problems = [
@@ -2749,7 +2763,7 @@ class SemanticChecks:
                 message=f"a rated SCOP is a finite number, and {key} is {options[key]!r}",
             )
             for key in stated
-            if not math.isfinite(float(options[key]))
+            if not math.isfinite(_as_float(options[key]))
         ]
         if generator not in {member.value for member in HeatGenerator.heat_pumps()}:
             return problems + [
@@ -2773,11 +2787,15 @@ class SemanticChecks:
 
         Example: ``power_w35_in_watt: 8000`` with ``power_w55_in_watt: 12000`` is
         ``heating.power.w55_above_w35`` at the W55 option; either value alone, a value that is no
-        finite number, and W55 equal to W35 are no problem here.
+        finite number (``10**400``, which its bound or ``heating.scop.not_finite`` refuses), and W55
+        equal to W35 are no problem here.
         """
         w35: Any = options.get(w35_key)
         w55: Any = options.get(w55_key)
-        if not (_is_number(w35) and _is_number(w55) and float(w55) > float(w35)):
+        if not (_is_number(w35) and _is_number(w55)):
+            return []
+        w35_value, w55_value = _as_float(w35), _as_float(w55)
+        if not (math.isfinite(w35_value) and math.isfinite(w55_value) and w55_value > w35_value):
             return []
         return [
             Problem(

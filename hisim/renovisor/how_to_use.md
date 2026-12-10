@@ -32,9 +32,13 @@ has no entry, the bound the schemas declare and steps 1 and 2 enforce (the appli
 income, the facade's cavity width). What the validation refuses in every request is listed `unsupported` with the
 `problem_code` its refusal carries and its sentence as note (0.6.0): a value (`ES`, a house's `micro_chp`,
 `warm_air_heating` and the `none` states HiSim has no model for, a planned `micro_chp`), and a combination as a
-`conditions` entry (a rated SCOP beside each generator that is no heat pump, `heating.scop.not_a_heat_pump`).
+`conditions` entry (a rated SCOP beside each generator that is no heat pump, on the building and in a plan,
+`heating.scop.not_a_heat_pump`). Every rating option of `heating_system` carries one condition per generator
+whose line differs from the generator it was probed on, in status or note, each condition naming that generator
+alone, on the building's occurrence and in a plan (`capabilities.ProbeSet.prelude_pairs`, `rating_pairs`).
 Some refusals depend on two values together; the document does not announce them, and they come back as
-problems: a W55 rating above the W35 rating beside it (`heating.scop.w55_above_w35`), and a room set point not
+problems: a W55 SCOP or rated output above the W35 one beside it, on the building's generator or a planned one
+(`heating.scop.w55_above_w35`, `heating.power.w55_above_w35`), and a room set point not
 below the design return of the emitters (`heating.set_point.not_below_emitter_return`: floor heating and
 low-temperature radiators return at 28 °C, so 28 °C is refused beside them and 27 °C passes). A condition's term
 states one value, so neither a field's bound nor a refused pair can say "below the other leaf's value"; a
@@ -49,7 +53,9 @@ which a request states one option of a group, none required alone, names the gro
 both. The document is checked against the vendored schema with HiSim's changes (`capabilities.CapabilitySchema`)
 until HiSim's interface bundle carries them (bead hisim-renovisor-translator-epc.31): the condition terms'
 pattern spells v2 paths (bead hisim-capability-term-paths-5d1a), `ImplementedMeasure` admits
-`required_one_of`, and a `problem_code` may carry digits (`heating.scop.w55_above_w35`). `map` regenerates `roadmap/renovisor/translation_map.html`. `verify` runs tier 1 of the
+`required_one_of`, a `problem_code` may carry digits (`heating.scop.w55_above_w35`), and the descriptions of an
+option's `conditions` and of a term say that a term may name a sibling option of the same package entry (a planned
+rating beside `package.measures[id=heating_system].options.type_of_system`). `map` regenerates `roadmap/renovisor/translation_map.html`. `verify` runs tier 1 of the
 path verification (below).
 
 ## The files
@@ -271,9 +277,11 @@ line names.
   An output below the heating load runs and its line says so, the building's and a plan's. What a generator of
   the stated kind does not take is listed with a condition in `not_implemented_yet.yaml`, and a plan does not
   write it to the house. A rating stated as null is `defaulted` with the value the run uses (the size the
-  generator's sizing law gives, the output a rating beside it pinned, the SCOP of hplib's fit, or `none`); one
-  a planned generator replaced is `approximated`, its line naming what the new generator runs with. A W55
-  output or SCOP above the W35 one is refused (`heating.power.w55_above_w35`, `heating.scop.w55_above_w35`).
+  generator's sizing law gives, the output a rating beside it pinned, the SCOP of hplib's fit, or `none` where
+  the generator has no such quantity, such as a boiler's W35 output), also beside a plan that replaces the
+  generator; a stated one a planned generator replaced is `approximated`, its line naming what the new generator
+  runs with. A W55 output or SCOP above the W35 one is refused (`heating.power.w55_above_w35`,
+  `heating.scop.w55_above_w35`).
 - `result.json` carries two nested KPI fields. `kpis.underheating` holds the Building's
   heating-season KPIs: hours and degree-hours more than 0.5 K below the set temperature, the
   minimum and the 5th percentile of the air temperature. `kpis.generator_reach` holds flag (a):

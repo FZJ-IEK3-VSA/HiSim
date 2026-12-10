@@ -763,8 +763,17 @@ class TestTheDocument:
         # key, the unsupported condition beside each of the fifteen generators that are no heat pump
         # (measure-capabilities 0.6.0) and the approximated one beside the ground-source and the hybrid
         # heat pump (ProbeSet.prelude_pairs). A refusal that depends on two values is not announced
-        # (owner decision 2026-12-09, bead hisim-capability-relational-rules-9ba5).
-        assert len(found) == 11 + 2 * (15 + 2)
+        # (owner decision 2026-12-09, bead hisim-capability-relational-rules-9ba5). The generator
+        # ratings, one condition per generator (owner decision 2026-12-09, ProbeSet.rating_pairs): on the
+        # building, per W35 and W55 output not_implemented_yet beside the fourteen accepted generators that
+        # are no heat pump and approximated beside the other two heat pumps (prelude_pairs); power_in_watt
+        # beside the three heat pumps and the three generators it is used on; the buffer beside the three
+        # without one; the backup heater, true and false, beside the three heat pumps. In a plan, the same
+        # for power_in_watt and the buffer; per output and per SCOP the fourteen and the other two heat pumps,
+        # a SCOP refused beside the fourteen; the backup heater, true and false, beside the fourteen.
+        building = 2 * (14 + 2) + 6 + 3 + 2 * 3
+        plan = 6 + 2 * (14 + 2) + 2 * (14 + 2) + 3 + 2 * 14
+        assert len(found) == 11 + 2 * (15 + 2) + building + plan == 193
 
     @pytest.mark.base
     def test_a_pair_with_the_entrys_status_but_its_own_note_is_a_condition(self) -> None:
@@ -788,35 +797,40 @@ class TestTheDocument:
         assert "conditions" not in entry
 
     @pytest.mark.renovisor_probes
-    def test_a_rating_is_announced_per_generator_family_on_the_building_and_in_a_plan(self, document: CapabilityDocument) -> None:
-        """The rating conditions name the whole family the translator's table treats alike, and a plan's names its own type_of_system."""
+    def test_a_rating_is_announced_per_generator_on_the_building_and_in_a_plan(self, document: CapabilityDocument) -> None:
+        """Every rating condition names one generator, the building's or the plan's type_of_system, with that generator's own note."""
         fields = {entry["path"]: entry for entry in document.body["fields"]}
         heating = next(entry for entry in document.body["measures"] if entry["measure_id"] == "heating_system")
         options = {option["name"]: option for option in heating["options"]}
         building = "home_inventory.already_performed_measures.heating_system"
         plan = "package.measures[id=heating_system].options"
         heat_pumps = ["air_source_heat_pump", "ground_source_heat_pump", "hybrid_heat_pump"]
-        without_buffer = ["electric_heating", "electric_storage_heater", "district_heating"]
+        used = ["electric_heating", "electric_storage_heater", "district_heating"]
 
         def conditions(entry: Dict[str, Any]) -> List[Tuple[Any, ...]]:
             return [(tuple((term["path"], tuple(term["in"])) for term in item["when"]), item["status"]) for item in entry.get("conditions", [])]
 
-        for path, entry, type_path in ((building, fields[f"{building}.power_in_watt"], f"{building}.type_of_system"),
-                                       (plan, options["power_in_watt"], f"{plan}.type_of_system")):
-            assert entry["status"] == "approximated", path
-            assert conditions(entry) == [
-                (((type_path, tuple(heat_pumps)),), "not_implemented_yet"),
-                (((type_path, tuple(without_buffer)),), "used"),
-            ], path
-        assert conditions(options["storage_volume_in_liter"]) == [(((f"{plan}.type_of_system", tuple(without_buffer)),), "not_implemented_yet")]
-        # A plan's SCOP beside no heat pump is refused, which the option announces with the refusal's code.
+        for entry, type_path in ((fields[f"{building}.power_in_watt"], f"{building}.type_of_system"), (options["power_in_watt"], f"{plan}.type_of_system")):
+            assert entry["status"] == "approximated", type_path
+            assert conditions(entry) == [(((type_path, (name,)),), "not_implemented_yet") for name in heat_pumps] + [
+                (((type_path, (name,)),), "used") for name in used
+            ], type_path
+        assert conditions(options["storage_volume_in_liter"]) == [
+            (((f"{plan}.type_of_system", (name,)),), "not_implemented_yet") for name in ["electric_heating", "electric_storage_heater", "district_heating"]
+        ]
+        # A plan's SCOP beside a generator that is no heat pump is refused, each condition with its own generator's sentence.
         refused = [item for item in options["scop_en14825_w35"]["conditions"] if item["status"] == "unsupported"]
-        assert [item["problem_code"] for item in refused] == ["heating.scop.not_a_heat_pump"]
-        assert "air_source_heat_pump" not in refused[0]["when"][0]["in"] and "condensing_gas_heating" in refused[0]["when"][0]["in"]
-        # true beside no heat pump is listed and false is used, so the option's condition names its own value too.
+        assert len(refused) == 14 and {item["problem_code"] for item in refused} == {"heating.scop.not_a_heat_pump"}
+        for item in refused:
+            [term] = item["when"]
+            assert term["path"] == f"{plan}.type_of_system" and f"the generator is '{term['in'][0]}'" in item["note"]
+        # true beside no heat pump is listed and false is used with the twin's sentence, so each condition names its value too.
         backup = conditions(options["electric_backup_heater"])
-        assert len(backup) == 1 and backup[0][0][0] == (f"{plan}.electric_backup_heater", (True,))
-        assert backup[0][1] == "not_implemented_yet"
+        assert {(terms[0], status) for terms, status in backup} == {
+            ((f"{plan}.electric_backup_heater", (True,)), "not_implemented_yet"),
+            ((f"{plan}.electric_backup_heater", (False,)), "used"),
+        }
+        assert len(backup) == 2 * 14
 
     @pytest.mark.base
     def test_a_term_is_matched_as_the_request_states_it(self) -> None:
@@ -1548,12 +1562,17 @@ class TestTheVersionSixDocument:
 
     @pytest.mark.renovisor_probes
     def test_a_refusal_that_depends_on_two_values_is_announced_nowhere(self, document: CapabilityDocument) -> None:
-        """W55 above W35 and a set point at the emitters' return are problems only: no entry, condition or bound announces them.
+        """A W55 SCOP or output above W35 and a set point at the emitters' return are problems only: nothing announces them.
 
+        No entry, condition or bound carries their codes, on the building's generator or a planned one.
         A term states one value, so the document cannot say "below the other leaf's value" (owner
         decision 2026-12-09, bead hisim-capability-relational-rules-9ba5).
         """
-        relational = {ProblemCode.HEATING_SCOP_W55_ABOVE_W35.value, ProblemCode.HEATING_SET_POINT_NOT_BELOW_EMITTER_RETURN.value}
+        relational = {
+            ProblemCode.HEATING_SCOP_W55_ABOVE_W35.value,
+            ProblemCode.HEATING_POWER_W55_ABOVE_W35.value,
+            ProblemCode.HEATING_SET_POINT_NOT_BELOW_EMITTER_RETURN.value,
+        }
         codes: Set[Any] = set()
         bounded: List[Dict[str, Any]] = []
         for entry in [*document.body["fields"], *document.body["measures"]]:
@@ -1642,6 +1661,18 @@ class TestTheSchemaHiSimChecksAgainst:
 
         assert measure["properties"]["required_one_of"] == CapabilitySchema.REQUIRED_ONE_OF_SCHEMA
         assert "required_one_of" not in ContractFiles.capabilities_schema()["components"]["schemas"]["ImplementedMeasure"]["properties"]
+
+    def test_a_term_may_name_a_sibling_option_beside_the_other_changes(self) -> None:
+        """The sibling-option sentence is appended to two descriptions, beside the pattern, required_one_of and the code pattern."""
+        schemas = CapabilitySchema.loaded()["components"]["schemas"]
+        vendored = ContractFiles.capabilities_schema()["components"]["schemas"]
+
+        for loaded, original in ((schemas["ConditionTerm"], vendored["ConditionTerm"]),
+                                 (schemas["ImplementedOption"]["properties"]["conditions"], vendored["ImplementedOption"]["properties"]["conditions"])):
+            assert loaded["description"].endswith(CapabilitySchema.SIBLING_OPTION_TERM)
+            assert loaded["description"].startswith(str(original.get("description", "")).rstrip())
+        assert schemas["ConditionTerm"]["properties"]["path"]["pattern"] == CapabilitySchema.TERM_PATTERN
+        assert schemas["ProblemCode"]["pattern"] == CapabilitySchema.PROBLEM_CODE_PATTERN
 
 
 @pytest.mark.base
@@ -1837,7 +1868,8 @@ class TestARefusedPair:
 
     def test_a_subset_holding_a_real_refused_pair_aggregates(self) -> None:
         """The path verifier's subsets pass through the aggregation: a SCOP beside a gas boiler alone, its field without an entry."""
-        [pair] = [probe for probe in ProbeSet.build() if probe.name.endswith("scop_en14825_w35=1.009,type_of_system=conventional_gas_heating")]
+        name = "pair:already_performed_measures.heating_system.scop_en14825_w35=1.009,type_of_system=conventional_gas_heating"
+        [pair] = [probe for probe in ProbeSet.build() if probe.name == name]
         result = _validated(pair)
 
         assert result.refused == ("heating.scop.not_a_heat_pump",)
@@ -1881,18 +1913,61 @@ class TestAPairsSetupIsNoTerm:
         ]
 
 
+@pytest.mark.base
+class TestTheRatingPairs:
+    """Each rating option of heating_system is probed beside every generator whose line differs, one generator per pair."""
+
+    @pytest.mark.parametrize(
+        "option, value, probed, expected",
+        [
+            ("power_in_watt", 30000, HeatGenerator.CONVENTIONAL_GAS_HEATING,
+             ["air_source_heat_pump", "ground_source_heat_pump", "hybrid_heat_pump", "electric_heating", "electric_storage_heater", "district_heating"]),
+            ("storage_volume_in_liter", 300, HeatGenerator.AIR_SOURCE_HEAT_PUMP, ["electric_heating", "electric_storage_heater", "district_heating"]),
+        ],
+    )
+    def test_every_generator_whose_line_differs_in_status_is_returned(self, option: str, value: Any, probed: HeatGenerator, expected: List[str]) -> None:
+        """A boiler's power_in_watt is approximated, a heat pump's listed, the substation's used; a buffer is listed beside three generators."""
+        assert sorted(ProbeSet.rating_generators(ProbeSet.generator_values(), option, value, probed)) == sorted(expected)
+
+    def test_a_generator_with_the_probed_status_but_its_own_note_is_returned(self) -> None:
+        """A SCOP on a ground-source or hybrid unit is approximated with its own sentence; false beside a boiler is used with the twin's."""
+        generators = ProbeSet.generator_values()
+        heat_pumps = {member.value for member in HeatGenerator.heat_pumps()}
+
+        scop = ProbeSet.rating_generators(generators, "scop_en14825_w35", 4.0, HeatGenerator.AIR_SOURCE_HEAT_PUMP)
+        backup = ProbeSet.rating_generators(generators, "electric_backup_heater", False, HeatGenerator.AIR_SOURCE_HEAT_PUMP)
+        assert scop == [name for name in generators if name != "air_source_heat_pump"]
+        assert backup == [name for name in generators if name not in heat_pumps]
+
+    def test_a_pair_names_one_generator_and_states_a_storage_heaters_hot_water_as_setup(self) -> None:
+        """A building's pair states the generator's prelude as setup; a plan's pair states the generator in its package entry."""
+        pairs = {probe.name: probe for probe in ProbeSet.rating_pairs()}
+        building = pairs["pair:power_in_watt=2000,type_of_system=electric_storage_heater"]
+        plan = pairs["pair:heating_system.scop_en14825_w55=1.009,type_of_system=pellet_heating"]
+
+        assert building.setup == ("already_performed_measures.hot_water_system",)
+        assert Conditions.terms(Conditions.changes(building), "home_inventory.already_performed_measures.heating_system.power_in_watt", building.name) == [
+            {"path": "home_inventory.already_performed_measures.heating_system.type_of_system", "in": ["electric_storage_heater"]},
+        ]
+        assert plan.measures is not None and dict(plan.measures[0]["options"]) == {"type_of_system": "pellet_heating", "scop_en14825_w55": 1.009}
+        assert not [name for name in pairs if name.startswith("pair:scop_en14825") or name.startswith("pair:power_w")], "prelude_pairs covers those fields"
+
+
 @pytest.mark.renovisor_probes
 class TestEveryConditionHolds:
     """Each announced condition is what a request stating its terms gets, and needs every term it names.
 
     For each condition the request is the probe the document measured the entry with -- the field's
     or option's value probe, the measure's probe -- with the condition's terms written on top, and
-    nothing else: no prelude of a term's value. The pipeline is the probe set's (validation, apply,
-    translate). A condition holds when that request is refused with its ``problem_code`` at the
-    entry's leaf (``unsupported``), or translated with the entry's line in its status and note. With
-    any one term left out, the condition must no longer hold: a term that changes nothing, such as
-    a key the probe set only states to make the other change legal (:attr:`Probe.setup`), would narrow
-    the announcement to requests that state it.
+    nothing else but what makes a term's value legal at all, the setup a pair states for it
+    (:attr:`Probe.setup`: ``electric_storage_heater`` is stated with its own hot water, which no term
+    names). An option whose condition names the option's own value (a boolean, which has no value
+    entries) is measured with its probe of another value, so that the term is written over it. The
+    pipeline is the probe set's (validation, apply, translate). A condition holds when that request
+    is refused with its ``problem_code`` at the entry's leaf (``unsupported``), or translated with
+    the entry's line in its status and note. With any one term left out, the condition must no
+    longer hold: a term that changes nothing, such as a key the probe set only states to make the
+    other change legal, would narrow the announcement to requests that state it.
     """
 
     @staticmethod
@@ -1900,11 +1975,12 @@ class TestEveryConditionHolds:
         """Return ``(probe, level, leaf, condition)`` per announced condition, the probe the entry was measured with."""
         probes = list(ProbeSet.build())
 
-        def field_probe(subject: str, value: Any = None) -> Probe:
+        def field_probe(subject: str, value: Any = None, other_than: Optional[List[Any]] = None) -> Probe:
             return next(
                 probe for probe in probes
                 if probe.kind in (ProbeKind.FIELD, ProbeKind.OPTION) and probe.subject == subject
                 and (value is None or value_key(probe.value) == value_key(value))
+                and (other_than is None or value_key(probe.value) != value_key(other_than[0]))
             )
 
         cases: List[Any] = []
@@ -1922,8 +1998,10 @@ class TestEveryConditionHolds:
                 cases.append((measure, ConditionLevel.MEASURE, (measure_id, None), condition))
             for option in entry["options"]:
                 subject = f"{measure_id}.{option['name']}"
+                own = f"{Conditions.MEASURE_PREFIX}{measure_id}].options.{option['name']}"
                 for condition in option.get("conditions", []):
-                    cases.append((field_probe(subject), ConditionLevel.OPTION, (measure_id, option["name"]), condition))
+                    stated = next((term["in"] for term in condition["when"] if term["path"] == own), None)
+                    cases.append((field_probe(subject, other_than=stated), ConditionLevel.OPTION, (measure_id, option["name"]), condition))
                 for item in option.get("values", []):
                     for condition in item.get("conditions", []):
                         cases.append((field_probe(subject, item["value"]), ConditionLevel.VALUE, (measure_id, option["name"]), condition))
@@ -1931,9 +2009,18 @@ class TestEveryConditionHolds:
 
     @staticmethod
     def _with_terms(probe: Probe, terms: List[Dict[str, Any]]) -> Probe:
-        """Return *probe* with each term's value written on top: an inventory leaf by its path, a package option in its entry."""
+        """Return *probe* with each term's value written on top: an inventory leaf by its path, a package option in its entry.
+
+        An inventory term's value comes with its setup, what :meth:`ProbeSet.prelude` states first for
+        it and neither the probe nor another term states, as a pair carries it (:attr:`Probe.setup`).
+        """
         inventory = dict(probe.inventory)
         measures = [copy.deepcopy(dict(entry)) for entry in probe.measures or []]
+        leaves = {str(term["path"])[len(ProbeSet.INVENTORY_PREFIX):] for term in terms}
+        for term in terms:
+            if str(term["path"]).startswith(ProbeSet.INVENTORY_PREFIX):
+                setup = ProbeSet.prelude(str(term["path"]), term["in"][0]).inventory
+                inventory.update({key: value for key, value in setup.items() if key not in probe.inventory and key not in leaves})
         for term in terms:
             path, value = str(term["path"]), term["in"][0]
             if path.startswith(Conditions.MEASURE_PREFIX):
@@ -1969,7 +2056,7 @@ class TestEveryConditionHolds:
         return bool(word == condition["status"] and (note or f"{word} when the request also states {Conditions.describe(condition['when'])}") == condition["note"])
 
     def test_every_condition_holds_for_its_terms_and_needs_each_of_them(self, document: CapabilityDocument) -> None:
-        """All 34 + 11 conditions hold on the probe they qualify plus their terms, and none holds with a term left out."""
+        """All 193 conditions hold on the probe they qualify plus their terms, and none holds with a term left out."""
         runner = ProbeRunner()
         measured = {result.probe.name: result for result in document.results}
         failures = []
@@ -1985,5 +2072,5 @@ class TestEveryConditionHolds:
                 if self._holds(without, level, leaf, condition):
                     failures.append((f"holds without {term}", probe.name, condition))
 
-        assert len(cases) == 11 + 2 * (15 + 2)
+        assert len(cases) == 193
         assert not failures

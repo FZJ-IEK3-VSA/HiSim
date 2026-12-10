@@ -350,7 +350,8 @@ class TestRefusals:
 
     def test_a_subset_of_one_refused_pair_is_verified(self, runner: VerificationRunner) -> None:
         """A SCOP beside a gas boiler is refused, and its field has no entry in the subset; the run gives a verdict all the same."""
-        [pair] = [probe for probe in ProbeSet.build() if probe.name.endswith("scop_en14825_w35=1.009,type_of_system=conventional_gas_heating")]
+        name = "pair:already_performed_measures.heating_system.scop_en14825_w35=1.009,type_of_system=conventional_gas_heating"
+        [pair] = [probe for probe in ProbeSet.build() if probe.name == name]
         report = runner.run([pair])
 
         assert [verdict.probe.name for verdict in report.verdicts] == [pair.name]

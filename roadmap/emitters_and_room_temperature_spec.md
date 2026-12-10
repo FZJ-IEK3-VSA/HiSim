@@ -5,7 +5,9 @@ well as on the curve; D10: Q1 of §9 decided, the energy manager's raise is deci
 effect), amended 2026-11-30 and 2026-12-01 with PR 2 (flag (a) compares against the compressor's maximal outlet, there
 is no rod-only switch any more; the heat pump is rated at max(T_dd, 52 °C); the country's design temperature reaches
 the sizing; KPI (d) as built; the result.json names; §4.5, §4.6, §6), amended 2026-12-05 (D3: the rating reads the
-controller's own heating load). PR 1 (#1310) is merged, PR 2 (#1315) is built and open. The step-length dependence of
+controller's own heating load), amended 2026-12-10 (D1 and D2: the design point is the emitter type's and the heat
+generator's, kept emitters keep theirs; `roadmap/emitter_design_point_by_generator_spec.md`). PR 1 (#1310) is merged,
+PR 2 (#1315) is built and open. The step-length dependence of
 case B (§7, Appendix A.7) is understood and does not block this spec (owner, 2026-11-07). Owner: Noah. Epics:
 hisim-hydronics-fxix (bead hisim-s9h7),
 hisim-renovisor-translator-epc (hisim-renovisor-base-emitters-dwm9, hisim-renovisor-translator-epc.1),
@@ -66,9 +68,20 @@ point** (owner, 2026-11-03). The heat distribution is sized properly for the bas
 measure. Consequence: an emitter has a size the room can run short of, and the circuit's flow is the emitter's design
 flow, not the house's.
 
+*Amendment (owner, 2026-12-10):* the design point is the emitter type's and the heat generator's, not the type's alone:
+radiators 70/55 °C under a boiler or district heating and 55/45 °C under a heat pump, low-temperature radiators 55/45
+and 45/35 °C, floor heating 35/28 °C under both. The generator publishes its design-supply class as a sizing fact and
+the heat-distribution controller resolves the design point from it. Decisions D1 to D4, the table with its sources, the
+design and the measured effect are in `roadmap/emitter_design_point_by_generator_spec.md`.
+
 **D2 — a RenoVisor package without `heating_installation.type_of_system` keeps the base-case emitters: the translator
 writes the base-case heating load as the emitter design load** (owner, 2026-11-03). Consequence: an envelope
 renovation leaves the radiators oversized, and the derived curve (D5) lowers their supply.
+
+*Amendment (owner, 2026-12-10):* the kept emitters keep the design point they were rated at as well as their rating:
+a gas house renovated to a heat pump keeps its 70/55 °C radiators, and the translator writes that design point
+explicitly beside the rating, since a rule keyed to the package's generator would reinterpret the same rating in W at
+55/45 °C, a 1.57× larger radiator (`roadmap/emitter_design_point_by_generator_spec.md`, D2).
 
 **D3 — a package with the measure sizes the new emitters to the package's own load at the new type's design point**
 (owner, 2026-11-03). That is standard practice: the load by EN 12831, the output by EN 442. Consequence, stated plainly:
@@ -750,6 +763,8 @@ hisim-heat-pump-outlet-limit-2vq7 (a configured outlet limit and a rod power of 
 | hisim-ems-raise-within-step-er89 (P2, components) | D10, the er89 row of §6: the raise decided with information about its own effect (Q1 of §9, decided); prerequisite of 4g9.37 | – |
 | hisim-floor-heating-60s-underheats-so91 (P3, components) | the floor-heating house underheats at 60 s with ideal delivery (Appendix A.9) | – |
 | hisim-pnw7 (P3) | the generator's cue without a buffer; takes the old spec's Q7 | – |
+| hisim-emitter-design-point-by-generator-f3c5 (P2, components) | amendment of 2026-12-10 to D1: the generator's design-supply class fact and the controller's design point from it (`roadmap/emitter_design_point_by_generator_spec.md`, PR 1) | – |
+| hisim-renovisor-kept-emitter-design-point-f080 (P2, renovisor) | amendment of 2026-12-10 to D2: the translator writes the kept emitters' design point (that spec's PR 2) | – |
 
 ## Appendix A. Measurement of 2026-11-03
 

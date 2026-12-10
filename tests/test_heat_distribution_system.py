@@ -337,9 +337,26 @@ class TestValveState:
         controller.i_restore_state()
         controller.i_simulate(0, stsv, True)
         assert stsv.values[controller.state_channel.global_index] == 1
-        assert controller.end_of_step_state.valve_mode == heat_distribution_system.HeatDistributionValveMode.HEATING
+        heating = heat_distribution_system.HeatDistributionValveMode.HEATING
+        assert controller.state_of_last_free_pass.valve_mode == heating
         controller.i_save_state()
         assert self.published_state(controller, demand, stsv, -300.0) == 1  # the open heating valve stays open
+
+    @pytest.mark.base
+    def test_a_forced_pass_reads_its_held_state_not_the_step_values(self) -> None:
+        """Catches a forced pass that reads the valve's state back from the step's value vector (bead 4g9.74).
+
+        A free pass opens the valve for heating. A forced pass on step values whose ``State`` holds NaN, as a replay
+        of the step from the controller's state and inputs gives it, publishes the held state 1; reading the value
+        vector raised ``cannot convert float NaN to integer``.
+        """
+        controller, demand, stsv = self.controller_with_inputs(cooling_enabled=False)
+        controller.i_save_state()
+        assert self.published_state(controller, demand, stsv, 300.0) == 1
+        stsv.values[controller.state_channel.global_index] = math.nan
+        controller.i_restore_state()
+        controller.i_simulate(0, stsv, True)
+        assert stsv.values[controller.state_channel.global_index] == 1
 
     @pytest.mark.base
     def test_without_the_cooling_option_a_cooling_demand_leaves_the_valve_closed(self) -> None:
@@ -353,7 +370,7 @@ class TestValveState:
         assert self.published_state(controller, demand, stsv, -300.0) == 0
         controller.i_save_state()
         assert self.published_state(controller, demand, stsv, -300.0) == 0
-        assert controller.end_of_step_state.valve_mode == heat_distribution_system.HeatDistributionValveMode.OFF
+        assert controller.state_of_last_free_pass.valve_mode == heat_distribution_system.HeatDistributionValveMode.OFF
         assert self.published_state(controller, demand, stsv, 300.0) == 1
 
 

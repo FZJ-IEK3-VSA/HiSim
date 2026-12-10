@@ -387,7 +387,7 @@ its hand-over. **What comes back**: the results matrix and the pass counts; the 
 (bead 4fhq.31).
 
 **A Python component inside the Rust loop** is called back once per pass with the values of its input sources and
-of its own output slots (`HeatDistributionController` reads its own output past its ports), against a value store
+of its own output slots (no component reads past its ports since bead hisim-component-physics-4g9.74 closed), against a value store
 over a preallocated list, and its output slots are copied back. That is exact only if every value a component
 publishes is a float: the Rust vector holds `f64`.
 
@@ -399,7 +399,8 @@ publishes is a float: the Rust vector holds `f64`.
   totals while no gas flows); pandas makes such a column `int64`.
 - 11 classes read unconnected inputs, which `get_input_value` returns as the int `0`.
 - No component writes another component's outputs; only `HeatDistributionController` reads the values past its
-  ports, its own output (bead hisim-component-physics-4g9.74). Gathering a component's input sources and its own
+  ports since `HeatDistributionController` keeps its forced pass's state in its own declared state (bead
+  hisim-component-physics-4g9.74, closed). Gathering a component's input sources and its own
   output slots is therefore enough.
 
 **The float-only loop.** With `set_output_value` storing `float(value)` and an unconnected input reading `0.0`, all

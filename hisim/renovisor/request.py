@@ -50,6 +50,7 @@ from referencing.jsonschema import DRAFT202012
 from hisim import loadtypes as lt
 from hisim.components.generic_boiler import BoilerType
 from hisim.components.heating_curve import EmitterDesign
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.vocabulary import (
@@ -105,6 +106,7 @@ class ProblemCode(str, Enum):
     HEATING_SCOP_NOT_A_HEAT_PUMP = "heating.scop.not_a_heat_pump"
     HEATING_SCOP_W55_ABOVE_W35 = "heating.scop.w55_above_w35"
     HEATING_SCOP_NOT_FINITE = "heating.scop.not_finite"
+    HEATING_POWER_W55_ABOVE_W35 = "heating.power.w55_above_w35"
     HEATING_TYPE_UNSUPPORTED = "heating.type_of_system.unsupported"
     HEATING_SET_POINT_NOT_BELOW_EMITTER_RETURN = "heating.set_point.not_below_emitter_return"
     HEAT_DISTRIBUTION_TYPE_UNSUPPORTED = "heat_distribution.type_of_system.unsupported"
@@ -1327,8 +1329,9 @@ class Occupancy:
 class Heating:
     """The heat generator and what is known about it.
 
-    ``flow_temperature_in_celsius`` and the two rated SCOPs describe the generator the dwelling
-    has; a ``heating_system`` measure removes them, because they described the machine it replaced.
+    ``flow_temperature_in_celsius`` and the ratings describe the generator the dwelling has; a
+    ``heating_system`` measure removes them, because they described the machine it replaced, and
+    writes the ratings it states for the new one.
 
     Args:
         type_of_system: The generator, which selects the base file.
@@ -1336,12 +1339,23 @@ class Heating:
             ``heat_distribution_system.design_flow_temperature_in_celsius``.
         heatpump_scop_en14825_w35: The heat pump's rated SCOP for the low-temperature application.
         heatpump_scop_en14825_w55: The same for the medium-temperature application.
+        power_in_watt: The rated thermal output of a generator that is no heat pump, in W.
+        power_w35_in_watt: A heat pump's rated heat output at -10 °C outside and 35 °C water, in W.
+        power_w55_in_watt: The same at 55 °C water, in W.
+        buffer_storage_volume_in_liter: The space-heating buffer's volume, ``heating_system``'s
+            ``storage_volume_in_liter``, in l.
+        electric_backup_heater: Whether an electric backup heater stands beside the generator.
     """
 
     type_of_system: HeatGenerator
     flow_temperature_in_celsius: Optional[float] = None
     heatpump_scop_en14825_w35: Optional[float] = None
     heatpump_scop_en14825_w55: Optional[float] = None
+    power_in_watt: Optional[float] = None
+    power_w35_in_watt: Optional[float] = None
+    power_w55_in_watt: Optional[float] = None
+    buffer_storage_volume_in_liter: Optional[float] = None
+    electric_backup_heater: Optional[bool] = None
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> "Heating":
@@ -1351,6 +1365,11 @@ class Heating:
             flow_temperature_in_celsius=_optional_float(raw.get("flow_temperature_in_celsius")),
             heatpump_scop_en14825_w35=_optional_float(raw.get("heatpump_scop_en14825_w35")),
             heatpump_scop_en14825_w55=_optional_float(raw.get("heatpump_scop_en14825_w55")),
+            power_in_watt=_optional_float(raw.get("power_in_watt")),
+            power_w35_in_watt=_optional_float(raw.get("power_w35_in_watt")),
+            power_w55_in_watt=_optional_float(raw.get("power_w55_in_watt")),
+            buffer_storage_volume_in_liter=_optional_float(raw.get("buffer_storage_volume_in_liter")),
+            electric_backup_heater=_boolean(raw.get("electric_backup_heater")),
         )
 
 
@@ -1947,6 +1966,16 @@ class Bounds:
         "heat_distribution_system.design_flow_temperature_in_celsius": Bound(20, 90),
         "heating_system.scop_en14825_w35": Bound(1, 10, low_exclusive=True),
         "heating_system.scop_en14825_w55": Bound(1, 10, low_exclusive=True),
+        "heating_system.power_in_watt": Bound(0, None, low_exclusive=True, origin="HiSim: a rated output is a power above 0 W"),
+        **{
+            f"heating_system.{name}": Bound(
+                MoreAdvancedHeatPumpHPLib.MINIMAL_SET_THERMAL_OUTPUT_POWER_IN_WATT,
+                None,
+                origin="hplib: it takes the rated output in whole watts, at least MINIMAL_SET_THERMAL_OUTPUT_POWER_IN_WATT",
+            )
+            for name in ("power_w35_in_watt", "power_w55_in_watt")
+        },
+        "heating_system.storage_volume_in_liter": Bound(0, None, low_exclusive=True, origin="HiSim: a buffer holds a volume above 0 l"),
         "hot_water_system.storage_volume_in_liter": Bound(5, 500, origin="the catalogue's note"),
         "ventilation_system.heat_recovery_efficiency_in_percent": Bound(0, 100, origin="the catalogue's note"),
         "photovoltaic_system.size_in_percent_of_roof_area": Bound(1, 100),
@@ -2393,6 +2422,22 @@ class SemanticChecks:
     #: The two rated-SCOP options of ``heating_system``, low- then medium-temperature application.
     SCOP_KEYS: ClassVar[Tuple[str, str]] = ("scop_en14825_w35", "scop_en14825_w55")
 
+    #: A heat pump's two ratings of one quantity, low- then medium-temperature application, whose W55
+    #: value cannot lie above the W35 value: the problem code and why, by quantity. At one outdoor
+    #: temperature a unit heating water to 55 °C works against a larger temperature lift than one
+    #: heating it to 35 °C, so it delivers less heat at a lower COP; a W55 value above the W35 one is
+    #: a swapped pair.
+    W55_NOT_ABOVE_W35: ClassVar[Tuple[Tuple[str, str, ProblemCode, str], ...]] = (
+        (
+            "scop_en14825_w35", "scop_en14825_w55", ProblemCode.HEATING_SCOP_W55_ABOVE_W35,
+            "a unit rated for 55 °C water cannot outperform its 35 °C rating",
+        ),
+        (
+            "power_w35_in_watt", "power_w55_in_watt", ProblemCode.HEATING_POWER_W55_ABOVE_W35,
+            "at -10 °C outside a unit delivers less heat into 55 °C water than into 35 °C water",
+        ),
+    )
+
     @classmethod
     def of(cls, document: Mapping[str, Any]) -> Tuple[Problem, ...]:
         """Return every semantic problem of one request whose wrapper, contract and inventory are valid.
@@ -2411,7 +2456,7 @@ class SemanticChecks:
         problems.extend(cls._country(inventory))
         problems.extend(cls._states(inventory))
         problems.extend(cls._unsupported(inventory, measures))
-        problems.extend(cls._heat_pump_scop(inventory))
+        problems.extend(cls._heat_pump_ratings(inventory, measures))
         problems.extend(cls._inventory_materials(inventory))
         problems.extend(cls._measures(measures))
         problems.extend(cls._array_powers(inventory, measures))
@@ -2661,55 +2706,102 @@ class SemanticChecks:
         return problems
 
     @classmethod
-    def _heat_pump_scop(cls, inventory: Mapping[str, Any]) -> List[Problem]:
-        """Refuse a SCOP that is not a finite number, one on a generator that is no heat pump, and a W55 above W35.
+    def _heat_pump_ratings(cls, inventory: Mapping[str, Any], measures: Sequence[Any]) -> List[Problem]:
+        """Refuse a SCOP that is not a finite number, one on a generator that is no heat pump, and a W55 rating above W35.
 
         The first is a hole JSON leaves open: Python's ``json`` reads ``NaN``, and every comparison
-        with it is false. The other two are contradictions inside the occurrence (renovisorissues
-        #8): a SCOP rates a heat pump, and a unit rated for 55 °C water cannot outperform its own
-        35 °C rating. Only the building's generator is checked, as v1 checked the house's: a planned
-        generator's SCOP is accepted and not read.
+        with it is false. The others are contradictions inside the occurrence (renovisorissues
+        #8): a SCOP rates a heat pump, and a unit rated for 55 °C water can neither outperform its
+        own 35 °C rating nor deliver more heat into it (:attr:`W55_NOT_ABOVE_W35`). The building's
+        generator and a planned one are checked alike, since the translator rates the heat pump
+        with either (:class:`hisim.renovisor.apply.GeneratorRatings`).
         """
+        statements: List[Tuple[Mapping[str, Any], str]] = []
         heating = (inventory.get("already_performed_measures") or {}).get("heating_system")
-        if not isinstance(heating, Mapping):
+        if isinstance(heating, Mapping):
+            statements.append((heating, InventoryPaths.occurrence("heating_system")))
+        for index, measure in enumerate(measures):
+            if isinstance(measure, Mapping) and measure.get("id") == "heating_system" and isinstance(measure.get("options"), Mapping):
+                statements.append((measure["options"], f"{InventoryPaths.package_measure(index)}.options"))
+        problems: List[Problem] = []
+        for options, prefix in statements:
+            problems.extend(cls._ratings_of(options, prefix))
+        return problems
+
+    @staticmethod
+    def catalogue_generators() -> Tuple[str, ...]:
+        """Return every catalogue value of ``heating_system.type_of_system``, the ones HiSim refuses included.
+
+        Example: ``air_source_heat_pump``, ``electric_storage_heater`` and ``micro_chp`` are among them,
+        ``air_source_heat_pmp`` is not.
+        """
+        spec = CatalogueTable.option("heating_system", "type_of_system")
+        return tuple(str(value) for value in (spec.values if spec is not None and spec.values else ()))
+
+    @classmethod
+    def _ratings_of(cls, options: Mapping[str, Any], prefix: str) -> List[Problem]:
+        """Return the rating problems of one ``heating_system`` occurrence, its options' paths under *prefix*.
+
+        A planned measure's options are type-checked only later (:meth:`_measures`), so a value of the
+        wrong type is left to that check: a SCOP or an output that is no number is not read here, and
+        a ``type_of_system`` that is no string (``[{}]``, which the wrapper schema admits for any
+        option) skips the occurrence, as :meth:`_unsupported` skips it. Both are then refused with
+        ``type.invalid``, not with a traceback. So is a ``type_of_system`` that is missing or no
+        catalogue value (``air_source_heat_pmp``): the option check refuses it by name
+        (``measure.option.missing``, ``measure.option.value.unknown``), and a rating beside it gets no
+        second problem saying the generator is no heat pump. A number too large for a float is read
+        as infinity (:func:`_as_float`), so a SCOP of ``10**400`` is ``heating.scop.not_finite``.
+        """
+        generator = options.get("type_of_system")
+        if generator not in cls.catalogue_generators():
             return []
-        w35_key, w55_key = cls.SCOP_KEYS
-        stated = [key for key in cls.SCOP_KEYS if heating.get(key) is not None]
-        if not stated:
-            return []
+        stated = [key for key in cls.SCOP_KEYS if _is_number(options.get(key))]
         problems = [
             Problem(
-                path=InventoryPaths.occurrence_option("heating_system", key),
+                path=f"{prefix}.{key}",
                 code=ProblemCode.HEATING_SCOP_NOT_FINITE,
-                message=f"a rated SCOP is a finite number, and {key} is {heating[key]!r}",
+                message=f"a rated SCOP is a finite number, and {key} is {options[key]!r}",
             )
             for key in stated
-            if not math.isfinite(float(heating[key]))
+            if not math.isfinite(_as_float(options[key]))
         ]
-        generator = heating.get("type_of_system")
         if generator not in {member.value for member in HeatGenerator.heat_pumps()}:
             return problems + [
                 Problem(
-                    path=InventoryPaths.occurrence_option("heating_system", key),
+                    path=f"{prefix}.{key}",
                     code=ProblemCode.HEATING_SCOP_NOT_A_HEAT_PUMP,
                     message=(
                         f"a rated SCOP describes a heat pump, and the generator is {generator!r}; leave it out, "
-                        "or state the heat pump the house has"
+                        "or state the heat pump"
                     ),
                 )
                 for key in stated
             ]
-        w35, w55 = heating.get(w35_key), heating.get(w55_key)
-        if problems or w35 is None or w55 is None or float(w55) <= float(w35):
+        if problems:
             return problems
+        return [problem for pair in cls.W55_NOT_ABOVE_W35 for problem in cls._w55_above_w35(options, prefix, *pair)]
+
+    @staticmethod
+    def _w55_above_w35(options: Mapping[str, Any], prefix: str, w35_key: str, w55_key: str, code: ProblemCode, reason: str) -> List[Problem]:
+        """Return the problem of one W35/W55 pair of a heat pump whose W55 value lies above the W35 one, or nothing.
+
+        Example: ``power_w35_in_watt: 8000`` with ``power_w55_in_watt: 12000`` is
+        ``heating.power.w55_above_w35`` at the W55 option; either value alone, a value that is no
+        finite number (``10**400``, which its bound or ``heating.scop.not_finite`` refuses), and W55
+        equal to W35 are no problem here.
+        """
+        w35: Any = options.get(w35_key)
+        w55: Any = options.get(w55_key)
+        if not (_is_number(w35) and _is_number(w55)):
+            return []
+        w35_value, w55_value = _as_float(w35), _as_float(w55)
+        if not (math.isfinite(w35_value) and math.isfinite(w55_value) and w55_value > w35_value):
+            return []
         return [
             Problem(
-                path=InventoryPaths.occurrence_option("heating_system", w55_key),
-                code=ProblemCode.HEATING_SCOP_W55_ABOVE_W35,
-                message=(
-                    f"the W55 rating {w55} is above the W35 rating {w35}; a unit rated for 55 °C water cannot "
-                    "outperform its 35 °C rating, so the two are likely swapped"
-                ),
+                path=f"{prefix}.{w55_key}",
+                code=code,
+                message=f"the W55 rating {w55} is above the W35 rating {w35}; {reason}, so the two are likely swapped",
             )
         ]
 

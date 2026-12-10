@@ -32,9 +32,13 @@ has no entry, the bound the schemas declare and steps 1 and 2 enforce (the appli
 income, the facade's cavity width). What the validation refuses in every request is listed `unsupported` with the
 `problem_code` its refusal carries and its sentence as note (0.6.0): a value (`ES`, a house's `micro_chp`,
 `warm_air_heating` and the `none` states HiSim has no model for, a planned `micro_chp`), and a combination as a
-`conditions` entry (a rated SCOP beside each generator that is no heat pump, `heating.scop.not_a_heat_pump`).
+`conditions` entry (a rated SCOP beside each generator that is no heat pump, on the building and in a plan,
+`heating.scop.not_a_heat_pump`). Every rating option of `heating_system` carries one condition per generator
+whose line differs from the generator it was probed on, in status or note, each condition naming that generator
+alone, on the building's occurrence and in a plan (`capabilities.ProbeSet.prelude_pairs`, `rating_pairs`).
 Some refusals depend on two values together; the document does not announce them, and they come back as
-problems: a W55 rating above the W35 rating beside it (`heating.scop.w55_above_w35`), and a room set point not
+problems: a W55 SCOP or rated output above the W35 one beside it, on the building's generator or a planned one
+(`heating.scop.w55_above_w35`, `heating.power.w55_above_w35`), and a room set point not
 below the design return of the emitters (`heating.set_point.not_below_emitter_return`: floor heating and
 low-temperature radiators return at 28 °C, so 28 °C is refused beside them and 27 °C passes). A condition's term
 states one value, so neither a field's bound nor a refused pair can say "below the other leaf's value"; a
@@ -49,7 +53,9 @@ which a request states one option of a group, none required alone, names the gro
 both. The document is checked against the vendored schema with HiSim's changes (`capabilities.CapabilitySchema`)
 until HiSim's interface bundle carries them (bead hisim-renovisor-translator-epc.31): the condition terms'
 pattern spells v2 paths (bead hisim-capability-term-paths-5d1a), `ImplementedMeasure` admits
-`required_one_of`, and a `problem_code` may carry digits (`heating.scop.w55_above_w35`). `map` regenerates `roadmap/renovisor/translation_map.html`. `verify` runs tier 1 of the
+`required_one_of`, a `problem_code` may carry digits (`heating.scop.w55_above_w35`), and the descriptions of an
+option's `conditions` and of a term say that a term may name a sibling option of the same package entry (a planned
+rating beside `package.measures[id=heating_system].options.type_of_system`). `map` regenerates `roadmap/renovisor/translation_map.html`. `verify` runs tier 1 of the
 path verification (below).
 
 ## The files
@@ -171,10 +177,10 @@ A body has five keys: `schema_version: 2`, `contract`, `home_inventory`, `packag
 **Route E.** HiSim's house model is built from the inventory (`apply.InventoryHouse`): the blocks outside
 `already_performed_measures` field by field, and every occurrence under it by the very measure function a
 planned measure of that id runs, flagged as the building's (`Measure.stage_zero`). Where the two differ the
-function says so: the building's generator keeps its year and its rated SCOP, a planned one drops what
-described the one it replaces. `none` and null write nothing. The mockup's v2 package and baseline
-translate to the v1 translator's files but for the name and the translator version the description
-names (`tests/renovisor/test_request_v1_to_v2.py`).
+function says so: the building's generator keeps its year and its ratings, a planned one drops what
+described the one it replaces and states its own ratings. `none` and null write nothing. The mockup's v2
+package and baseline translate to the v1 translator's files but for the name and the translator version the
+description names (`tests/renovisor/test_request_v1_to_v2.py`).
 
 **Null and absent say the same**: nobody has said. HiSim fills the default — the TABULA row's, or the
 type's — and the mapping report says so with the value used. `none` is a statement: the array pinned to
@@ -262,6 +268,20 @@ line names.
   heat pump by design (`deliberate`), on a boiler until bead hisim-component-physics-4g9.4, on district
   heating by design (the substation follows the heating curve) and on direct electric heating because
   it has no water circuit (both `deliberate`).
+- **A stated rating reaches the generator** (`apply.GeneratorRatings`, `translate._generator_ratings`), on
+  the building's generator and a planned one: `power_in_watt` pins the boiler's, the substation's or the
+  electric heater's sized power; a heat pump's `power_w35_in_watt` or `power_w55_in_watt` (of two, the one
+  nearer the flow temperature it is rated at) pins hplib's `set_thermal_output_power_in_watt`, reported
+  `approximated` since hplib rates it at the design temperature, not at -10 °C; the SCOPs calibrate hplib;
+  `storage_volume_in_liter` pins the buffer; `electric_backup_heater: false` removes the heat pump's rod.
+  An output below the heating load runs and its line says so, the building's and a plan's. What a generator of
+  the stated kind does not take is listed with a condition in `not_implemented_yet.yaml`, and a plan does not
+  write it to the house. A rating stated as null is `defaulted` with the value the run uses (the size the
+  generator's sizing law gives, the output a rating beside it pinned, the SCOP of hplib's fit, or `none` where
+  the generator has no such quantity, such as a boiler's W35 output), also beside a plan that replaces the
+  generator; a stated one a planned generator replaced is `approximated`, its line naming what the new generator
+  runs with. A W55 output or SCOP above the W35 one is refused (`heating.power.w55_above_w35`,
+  `heating.scop.w55_above_w35`).
 - `result.json` carries two nested KPI fields. `kpis.underheating` holds the Building's
   heating-season KPIs: hours and degree-hours more than 0.5 K below the set temperature, the
   minimum and the 5th percentile of the air temperature. `kpis.generator_reach` holds flag (a):

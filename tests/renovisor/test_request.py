@@ -874,7 +874,7 @@ class TestTheBounds:
 
 @pytest.mark.base
 class TestTheHeatPumpRating:
-    """The rated SCOP pair on the building's heat generator (renovisorissues #8)."""
+    """The rated SCOP and output pairs on the building's and a planned heat generator (renovisorissues #8), and the outputs' bounds."""
 
     @staticmethod
     def _with_heating(**options: Any) -> Dict[str, Any]:
@@ -904,6 +904,42 @@ class TestTheHeatPumpRating:
             ("home_inventory.already_performed_measures.heating_system.scop_en14825_w55", ProblemCode.HEATING_SCOP_NOT_A_HEAT_PUMP.value)
         ]
 
+    def test_a_planned_generators_scop_is_checked_as_the_buildings(self) -> None:
+        """The translator calibrates a planned heat pump too, so a SCOP on a planned boiler or a swapped pair is refused."""
+        document = mockup()
+        document["package"]["measures"] = [
+            {"id": "heating_system", "options": {"type_of_system": "condensing_gas_heating", "scop_en14825_w35": 4.0}},
+        ]
+        swapped = mockup()
+        swapped["package"]["measures"] = [
+            {"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump", "scop_en14825_w35": 3.4, "scop_en14825_w55": 4.6}},
+        ]
+
+        assert codes_of(document) == [("package.measures[0].options.scop_en14825_w35", ProblemCode.HEATING_SCOP_NOT_A_HEAT_PUMP.value)]
+        assert codes_of(swapped) == [("package.measures[0].options.scop_en14825_w55", ProblemCode.HEATING_SCOP_W55_ABOVE_W35.value)]
+
+    @pytest.mark.parametrize("option", ["power_in_watt", "power_w35_in_watt", "power_w55_in_watt", "storage_volume_in_liter"])
+    def test_a_rated_output_or_buffer_of_zero_is_refused(self, option: str) -> None:
+        """The generators and the buffer of HiSim refuse no power and no volume, so the request is refused before the run."""
+        document = self._with_heating(type_of_system="air_source_heat_pump", **{option: 0})
+
+        assert codes_of(document) == [(f"home_inventory.already_performed_measures.heating_system.{option}", ProblemCode.RANGE_EXCEEDED.value)]
+
+    @pytest.mark.parametrize(
+        "generator, option, value",
+        [
+            ("air_source_heat_pump", "power_w55_in_watt", 0.5),
+            ("air_source_heat_pump", "power_w35_in_watt", float("inf")),
+            ("condensing_gas_heating", "power_in_watt", float("inf")),
+            ("condensing_gas_heating", "power_in_watt", float("-inf")),
+        ],
+    )
+    def test_a_rating_hisim_cannot_run_is_refused_before_the_run(self, generator: str, option: str, value: float) -> None:
+        """The hplib model takes at least 1 W, and no bound admits an infinite value: refused with exit 2, not failing the run with exit 5."""
+        document = self._with_heating(type_of_system=generator, **{option: value})
+
+        assert codes_of(document) == [(f"home_inventory.already_performed_measures.heating_system.{option}", ProblemCode.RANGE_EXCEEDED.value)]
+
     def test_a_w55_rating_above_w35_is_refused_by_name(self) -> None:
         """A unit rated for 55 °C water cannot outperform its 35 °C rating; the pair is swapped."""
         document = self._with_heating(type_of_system="hybrid_heat_pump", scop_en14825_w35=3.4, scop_en14825_w55=4.6)
@@ -921,16 +957,123 @@ class TestTheHeatPumpRating:
 
         assert codes_of(document) == [(path, ProblemCode.RANGE_EXCEEDED.value), (path, ProblemCode.HEATING_SCOP_NOT_FINITE.value)]
         # pylint: disable=protected-access
-        assert [(problem.path, problem.code) for problem in SemanticChecks._heat_pump_scop(document["home_inventory"])] == [
+        assert [(problem.path, problem.code) for problem in SemanticChecks._heat_pump_ratings(document["home_inventory"], document["package"]["measures"])] == [
             (path, ProblemCode.HEATING_SCOP_NOT_FINITE)
         ]
 
-    def test_a_planned_generators_scop_is_not_checked(self) -> None:
-        """Only the building's generator is checked: a plan's SCOP on a heat pump is accepted and not read."""
+    def test_a_planned_heat_pumps_valid_scop_is_accepted(self) -> None:
+        """A plan's SCOP on a heat pump is checked as the building's and, valid, accepted: the translator calibrates hplib to it."""
         document = mockup()
         document["package"]["measures"][0]["options"]["scop_en14825_w35"] = 4.0
 
         assert codes_of(document) == []
+
+    @pytest.mark.parametrize(
+        "options",
+        [
+            {"type_of_system": "air_source_heat_pump", "scop_en14825_w35": "high"},
+            {"type_of_system": "air_source_heat_pump", "power_w35_in_watt": "big", "power_w55_in_watt": 9000},
+        ],
+    )
+    def test_a_planned_rating_of_the_wrong_type_is_refused_by_the_option_check(self, options: Dict[str, Any]) -> None:
+        """The plan's options are type-checked after the rating checks, which leave a value of the wrong type to that check."""
+        document = mockup()
+        document["package"]["measures"] = [{"id": "heating_system", "options": options}]
+
+        codes = codes_of(document)
+        assert codes and {code for _path, code in codes} == {ProblemCode.TYPE_INVALID.value}
+
+    def test_a_planned_generator_of_the_wrong_type_skips_the_rating_checks(self) -> None:
+        """``type_of_system: [{}]`` beside a SCOP is left to the option check, as the unsupported-generator lookup leaves it."""
+        measures = [{"id": "heating_system", "options": {"type_of_system": [{}], "scop_en14825_w35": 4.0}}]
+
+        # pylint: disable=protected-access
+        assert not SemanticChecks._heat_pump_ratings({}, measures)
+
+    @pytest.mark.parametrize("where", ["building", "plan"])
+    def test_a_w55_output_above_the_w35_output_is_refused_by_name(self, where: str) -> None:
+        """At -10 °C outside a unit delivers less heat into 55 °C water than into 35 °C water: the pair is swapped."""
+        ratings = {"type_of_system": "air_source_heat_pump", "power_w35_in_watt": 8000, "power_w55_in_watt": 12000}
+        if where == "building":
+            document = self._with_heating(**ratings)
+            path = "home_inventory.already_performed_measures.heating_system.power_w55_in_watt"
+        else:
+            document = mockup()
+            document["package"]["measures"] = [{"id": "heating_system", "options": ratings}]
+            path = "package.measures[0].options.power_w55_in_watt"
+
+        assert codes_of(document) == [(path, ProblemCode.HEATING_POWER_W55_ABOVE_W35.value)]
+
+    def test_equal_w35_and_w55_outputs_are_accepted(self) -> None:
+        """Only a W55 output above the W35 one is a contradiction."""
+        document = self._with_heating(type_of_system="air_source_heat_pump", power_w35_in_watt=9000, power_w55_in_watt=9000)
+
+        assert codes_of(document) == []
+
+    @pytest.mark.parametrize("where", ["building", "plan"])
+    @pytest.mark.parametrize(
+        "options, codes",
+        [
+            ({"power_in_watt": 10**400}, [("power_in_watt", ProblemCode.RANGE_EXCEEDED)]),
+            ({"power_w35_in_watt": 10**400, "power_w55_in_watt": 9000}, [("power_w35_in_watt", ProblemCode.RANGE_EXCEEDED)]),
+            ({"power_w35_in_watt": 9000, "power_w55_in_watt": 10**400}, [("power_w55_in_watt", ProblemCode.RANGE_EXCEEDED)]),
+            (
+                {"scop_en14825_w35": 10**400},
+                [("scop_en14825_w35", ProblemCode.RANGE_EXCEEDED), ("scop_en14825_w35", ProblemCode.HEATING_SCOP_NOT_FINITE)],
+            ),
+        ],
+        ids=["power", "w35 output", "w55 output", "scop"],
+    )
+    def test_a_rating_of_400_digits_is_refused_rather_than_crashing(self, where: str, options: Dict[str, Any], codes: List[Any]) -> None:
+        """No float holds such a number: its bound refuses it, a SCOP is named not finite, and no W55 comparison is made."""
+        generator = "condensing_gas_heating" if "power_in_watt" in options else "air_source_heat_pump"
+        ratings = {"type_of_system": generator, **options}
+        if where == "building":
+            document = self._with_heating(**ratings)
+            prefix = "home_inventory.already_performed_measures.heating_system"
+        else:
+            document = mockup()
+            document["package"]["measures"] = [{"id": "heating_system", "options": ratings}]
+            prefix = "package.measures[0].options"
+
+        assert codes_of(document) == [(f"{prefix}.{key}", code.value) for key, code in codes]
+
+    @pytest.mark.parametrize(
+        "options, generator",
+        [({"type_of_system": "air_source_heat_pmp"}, "air_source_heat_pmp"), ({}, None)],
+        ids=["misspelled", "missing"],
+    )
+    def test_a_planned_rating_beside_no_catalogue_generator_is_left_to_the_option_check(self, options: Dict[str, Any], generator: Optional[str]) -> None:
+        """A misspelled or missing type_of_system is refused by the option check alone, not also as a generator that is no heat pump."""
+        document = mockup()
+        document["package"]["measures"] = [{"id": "heating_system", "options": {**options, "scop_en14825_w35": 4.0}}]
+
+        codes = {code for _path, code in codes_of(document)}
+        assert ProblemCode.HEATING_SCOP_NOT_A_HEAT_PUMP.value not in codes
+        assert codes == {ProblemCode.MEASURE_OPTION_VALUE_UNKNOWN.value if generator else ProblemCode.MEASURE_OPTION_MISSING.value}
+
+    def test_the_catalogue_generators_are_the_catalogues_values(self) -> None:
+        """Every catalogue value of type_of_system, the refused micro_chp and the stand-in electric_storage_heater among them."""
+        generators = SemanticChecks.catalogue_generators()
+        spec = CatalogueTable.option("heating_system", "type_of_system")
+
+        assert spec is not None and generators == tuple(spec.values or ())
+        assert {"air_source_heat_pump", "electric_storage_heater", "micro_chp"} <= set(generators)
+        assert "air_source_heat_pmp" not in generators
+
+    @pytest.mark.parametrize(
+        "w35, w55, swapped",
+        [(8000, 12000, True), (9000, 9000, False), (12000, 8000, False), (9000, 10**400, False), (10**400, 9000, False), (9000, None, False), (9000, "big", False)],
+    )
+    def test_a_w55_value_above_the_w35_value_is_one_problem(self, w35: Any, w55: Any, swapped: bool) -> None:
+        """Only two finite numbers with W55 above W35 are a problem; a number no float holds is left to its bound."""
+        options = {"power_w35_in_watt": w35, "power_w55_in_watt": w55}
+
+        # pylint: disable=protected-access
+        problems = SemanticChecks._w55_above_w35(
+            options, "prefix", "power_w35_in_watt", "power_w55_in_watt", ProblemCode.HEATING_POWER_W55_ABOVE_W35, "a reason"
+        )
+        assert [(problem.path, problem.code) for problem in problems] == ([("prefix.power_w55_in_watt", ProblemCode.HEATING_POWER_W55_ABOVE_W35)] if swapped else [])
 
 
 @pytest.mark.base

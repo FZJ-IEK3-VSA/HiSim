@@ -948,7 +948,8 @@ class MeasureRegistry:
     COATED_SINGLE_PANE_NOTE: ClassVar[str] = (
         "with 1 pane it selects the uncoated single-pane U-value {value:g} W/(m2K) as a stand-in: SEAI DEAP Table 2.28, "
         "the source of the translator's single-glazing row, gives no coated single pane, and a coating only lowers the "
-        "U-value, so {value:g} W/(m2K) is an upper bound; state u_value_in_watt_per_m2_per_kelvin to set one"
+        "U-value, so for a wood or PVC-U frame {value:g} W/(m2K) is an upper bound; the frame selects no row yet "
+        "(hisim-hxaj); state u_value_in_watt_per_m2_per_kelvin to set one"
     )
 
     @classmethod
@@ -958,7 +959,8 @@ class MeasureRegistry:
         Single glazing (``glazing_panes`` 1, a value of contract ``12da9bb``) without a coating has a
         row in :class:`OpeningUValues`; with a coating it has none, because the row's source, SEAI
         DEAP Table 2.28, gives none. Without an expert U-value such a window takes the uncoated row as
-        a stand-in, an upper bound since a coating only lowers the U-value, and the coating's line,
+        a stand-in (for a wood or PVC-U frame an upper bound, since a coating only lowers the U-value;
+        the frame selects no row yet, hisim-hxaj), and the coating's line,
         approximated, says so. Example: ``glazing_panes: 1`` writes the window U-value 4.8 W/(m2K),
         approximated, with or without a coating; a stated ``u_value_in_watt_per_m2_per_kelvin`` wins.
         """

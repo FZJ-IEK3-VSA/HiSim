@@ -773,7 +773,8 @@ class TestTheDocument:
         # a SCOP refused beside the fourteen; the backup heater, true and false, beside the fourteen.
         building = 2 * (14 + 2) + 6 + 3 + 2 * 3
         plan = 6 + 2 * (14 + 2) + 2 * (14 + 2) + 3 + 2 * 14
-        assert len(found) == 11 + 2 * (15 + 2) + building + plan == 193
+        # And the single-glazing pair's condition on windows.low_emissivity_coating (the uncoated row).
+        assert len(found) == 11 + 2 * (15 + 2) + building + plan + 1 == 194
 
     @pytest.mark.base
     def test_a_pair_with_the_entrys_status_but_its_own_note_is_a_condition(self) -> None:
@@ -2056,7 +2057,7 @@ class TestEveryConditionHolds:
         return bool(word == condition["status"] and (note or f"{word} when the request also states {Conditions.describe(condition['when'])}") == condition["note"])
 
     def test_every_condition_holds_for_its_terms_and_needs_each_of_them(self, document: CapabilityDocument) -> None:
-        """All 193 conditions hold on the probe they qualify plus their terms, and none holds with a term left out."""
+        """All 194 conditions hold on the probe they qualify plus their terms, and none holds with a term left out."""
         runner = ProbeRunner()
         measured = {result.probe.name: result for result in document.results}
         failures = []
@@ -2072,5 +2073,5 @@ class TestEveryConditionHolds:
                 if self._holds(without, level, leaf, condition):
                     failures.append((f"holds without {term}", probe.name, condition))
 
-        assert len(cases) == 193
+        assert len(cases) == 194
         assert not failures

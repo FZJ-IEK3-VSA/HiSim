@@ -772,7 +772,8 @@ class ProbeSet:
         # Single glazing has a row in the translator's U-value table without a coating only
         # (constants.OpeningUValues); the probe of glazing_panes 1 sends the coating every windows
         # probe carries and so writes the row as a stand-in, and this pair is the one that reaches
-        # the row itself. It reports what the single changes report, so it gives no condition.
+        # the row itself. Its coating line keeps the entry's status, approximated, with the row's own
+        # note, so it gives the coating one condition: when glazing_panes is 1 and the coating false.
         "pair:single_glazing_without_a_coating": (
             {},
             [{"id": "windows", "options": {"glazing_panes": 1, "frame_material": "wood", "low_emissivity_coating": False}}],

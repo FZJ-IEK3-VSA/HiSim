@@ -500,7 +500,7 @@ class TestOpenings:
         assert applied.measures[0].status is ReportStatus.APPROXIMATED
 
     def test_single_glazing_with_a_coating_takes_the_uncoated_row_as_a_stand_in_and_says_so(self) -> None:
-        """The table's source has no coated single pane; the uncoated 4.8 W/(m2K) stands in as an upper bound, approximated."""
+        """The table's source has no coated single pane; the uncoated 4.8 W/(m2K) stands in, approximated, a bound only for wood or PVC-U."""
         applied = apply(
             anchor(),
             measures_of({"id": "windows", "options": {"glazing_panes": 1, "frame_material": "wood", "low_emissivity_coating": True}}),
@@ -511,7 +511,7 @@ class TestOpenings:
         options = {option.name: option for option in applied.measures[0].options}
         assert options["glazing_panes"].status is ReportStatus.USED
         assert options["low_emissivity_coating"].status is ReportStatus.APPROXIMATED
-        assert "gives no coated single pane, and a coating only lowers the U-value, so 4.8 W/(m2K) is an upper bound" in (
+        assert "gives no coated single pane, and a coating only lowers the U-value, so for a wood or PVC-U frame 4.8 W/(m2K) is an upper bound" in (
             options["low_emissivity_coating"].note or ""
         )
         assert applied.measures[0].status is ReportStatus.APPROXIMATED

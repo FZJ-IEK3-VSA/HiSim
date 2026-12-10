@@ -127,8 +127,9 @@ class OpeningUValues:
     material selects no row (bead hisim-hxaj): every row is the value of the opening whatever its
     frame. Single glazing with a low-emissivity coating has no row, because the source of the
     single-glazing rows gives none; unless a U-value is stated, the translator writes the uncoated
-    single-glazed row for such a window as a stand-in, approximated: an upper bound, since a coating
-    only lowers the U-value.
+    single-glazed row for such a window as a stand-in, approximated: for a wood or PVC-U frame an
+    upper bound, since a coating only lowers the U-value; a metal frame's own uncoated value is
+    5.7 W/(m2K), and the frame selects no row yet (hisim-hxaj).
     """
 
     # Source: calculation-request.md §4.2, window_replacement (the ``windows`` measure since contract 12da9bb). Typical certified whole-window

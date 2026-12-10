@@ -12,6 +12,9 @@ For a large new subsystem with a separate requirements phase, `requirements_temp
 tags (`[decided YYYY-MM-DD]`, `[superseded YYYY-MM-DD]`) and a decision log, and their `D1, D2 …` are derived
 requirements, not owner decisions. The rules below apply to specs written from this template.
 
+What an existing component does is not a spec: it is a component record, written from
+`component_record_template.md` and kept beside the component's module.
+
 ## When a spec is needed
 
 A spec is written, and agreed with the owner, before the first pull request when the work:

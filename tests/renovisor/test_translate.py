@@ -570,7 +570,7 @@ class TestTheGeneratorRatings:
 
     @pytest.mark.parametrize("backup, rod", [(False, 0.0), (True, None)])
     def test_a_heat_pumps_backup_heater_keeps_or_removes_its_rod(self, backup: bool, rod: Optional[float]) -> None:
-        """false sets the rod to 0 W and names the field; true keeps the twin's rod, which its sizing law sizes, and names none."""
+        """A false value sets the rod to 0 W and names the field; true keeps the twin's rod, which its sizing law sizes, and names none."""
         system = translate(baseline({"already_performed_measures.heating_system": {"type_of_system": "air_source_heat_pump", "electric_backup_heater": backup}}))
         component = BaseFiles.generator_component(system.base_file_name)
 
@@ -603,19 +603,36 @@ class TestTheGeneratorRatings:
         assert line.value == pytest.approx(3.6, abs=0.01), "the calibrated machine's own SCOP is the measure's"
 
     def test_a_replaced_generators_output_does_not_reach_the_new_one(self) -> None:
-        """A planned generator stating no output is sized from the load; the building's output line says so."""
+        """A planned boiler stating no output is sized from the load; the building's output line names that size."""
         document = baseline({"already_performed_measures.heating_system": {"type_of_system": "condensing_gas_heating", "power_in_watt": 24000}})
-        document["package"]["measures"] = [{"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}}]
+        document["package"]["measures"] = [{"id": "heating_system", "options": {"type_of_system": "condensing_oil_heating"}}]
         system = translate(document)
         component = BaseFiles.generator_component(system.base_file_name)
 
-        assert "set_thermal_output_power_in_watt" not in config_of(system, component)
+        assert "maximal_thermal_power_in_watt" not in config_of(system, component)
         line = self.line(system, "power_in_watt")
         assert line.status is ReportStatus.APPROXIMATED and "replaced the generator this value described" in line.note
-        assert line.target == f"{component}.config.set_thermal_output_power_in_watt"
+        assert line.target == f"{component}.config.maximal_thermal_power_in_watt"
         realized = next(config for name, _class, config in RealizedTwin.of(system.model).components if name == component)
-        assert line.value == pytest.approx(realized.set_thermal_output_power_in_watt)
+        assert line.value == pytest.approx(realized.maximal_thermal_power_in_watt) and line.value != 24000
         assert "which HiSim sizes from the heating load" in line.note
+
+    @pytest.mark.parametrize(
+        "building, planned, option, sentence",
+        [
+            ("condensing_gas_heating", "air_source_heat_pump", "power_in_watt",
+             "no power_in_watt, being a heat pump; its rated outputs are power_w35_in_watt and power_w55_in_watt"),
+            ("air_source_heat_pump", "condensing_gas_heating", "power_w55_in_watt", "no power_w55_in_watt, being no heat pump; its rated output is power_in_watt"),
+        ],
+    )
+    def test_a_replaced_output_the_new_generator_has_no_such_quantity_for_names_none(self, building: str, planned: str, option: str, sentence: str) -> None:
+        """A heat pump has no power_in_watt and a boiler no W55 output: the line names no other quantity, such as the boiler's burner power."""
+        document = baseline({"already_performed_measures.heating_system": {"type_of_system": building, option: 9000}})
+        document["package"]["measures"] = [{"id": "heating_system", "options": {"type_of_system": planned}}]
+
+        line = self.line(translate(document), option)
+        assert (line.status, line.value, line.target) == (ReportStatus.APPROXIMATED, None, None)
+        assert line.note.endswith(f"the new {planned} has {sentence}")
 
     def test_a_replaced_output_names_the_plans_output_of_the_other_application(self) -> None:
         """The building's W35 output and a plan's W55 output: the twin is rated with the plan's, and the old W35 line says so."""
@@ -636,7 +653,8 @@ class TestTheGeneratorRatings:
 
         assert "set_thermal_output_power_in_watt" not in config_of(system, component)
         line = self.line(system, "power_in_watt")
-        assert "which HiSim sizes from the heating load" in line.note
+        assert (line.value, line.target) == (None, None)
+        assert "the new air_source_heat_pump has no power_in_watt, being a heat pump" in line.note
         assert "the measure's own power_in_watt is not read for it (its measure line says not_implemented_yet)" in line.note
         row = next(row for row in system.report.measures()[0]["options"] if row["name"] == "power_in_watt")
         assert row["status"] == "not_implemented_yet"
@@ -666,7 +684,7 @@ class TestTheGeneratorRatings:
         assert "below the house's heating load" in row["note"]
 
     def test_a_planned_heat_pumps_backup_heater_true_names_no_target(self) -> None:
-        """true keeps the twin's rod, so nothing is written and the measure claims no target for it."""
+        """A true value keeps the twin's rod, so nothing is written and the measure claims no target for it."""
         document = baseline()
         document["package"]["measures"] = [{"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump", "electric_backup_heater": True}}]
         system = translate(document)
@@ -707,16 +725,40 @@ class TestTheGeneratorRatings:
             ("condensing_gas_heating", "electric_backup_heater", False),
             ("district_heating", "storage_volume_in_liter", "none"),
             ("condensing_gas_heating", "scop_en14825_w35", "none"),
+            ("condensing_gas_heating", "power_w35_in_watt", "none"),
+            ("district_heating", "power_w55_in_watt", "none"),
+            ("air_source_heat_pump", "power_in_watt", "none"),
         ],
     )
     def test_a_stated_null_names_what_the_generator_has(self, generator: str, option: str, value: Any) -> None:
-        """A heat pump keeps its rod, a boiler has none, the substation no buffer and a boiler no SCOP: each default names it."""
+        """A heat pump keeps its rod, a boiler has none, the substation no buffer, a boiler no SCOP or W35 output and a heat pump no power_in_watt."""
         document = baseline({"already_performed_measures.heating_system": {"type_of_system": generator}})
         document["home_inventory"]["already_performed_measures"]["heating_system"][option] = None
 
         line = self.line(translate(document), option)
         assert (line.status, line.value) == (ReportStatus.DEFAULTED, value)
         assert line.note.startswith("not stated (null); the run's generator has ")
+        if value == "none":
+            assert line.target is None, "no field of the generator stands for a quantity it does not have"
+
+    @pytest.mark.parametrize(
+        "option, value",
+        [("power_in_watt", "none"), ("storage_volume_in_liter", None), ("scop_en14825_w35", None)],
+    )
+    def test_a_stated_null_beside_a_plan_that_replaces_the_generator_is_a_null(self, option: str, value: Any) -> None:
+        """Nobody stated a value the plan could replace: the line is defaulted with what the new heat pump runs with."""
+        document = baseline({"already_performed_measures.heating_system": {"type_of_system": "condensing_gas_heating"}})
+        document["home_inventory"]["already_performed_measures"]["heating_system"][option] = None
+        document["package"]["measures"] = [{"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}}]
+
+        line = self.line(translate(document), option)
+        assert line.status is ReportStatus.DEFAULTED
+        assert line.note.startswith("not stated (null); the new air_source_heat_pump has ")
+        assert "replaced" not in line.note
+        if value is None:
+            assert isinstance(line.value, float) and line.value > 0
+        else:
+            assert line.value == value
 
     def test_a_stated_null_scop_is_the_scop_of_hplibs_fit(self) -> None:
         """A null SCOP beside a stated one names the SCOP the calibrated machine has at the other application."""

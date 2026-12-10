@@ -2228,8 +2228,8 @@ class _StandingRating:
 
     Args:
         value: The value the run uses -- a power in W, a SCOP, a volume in l, whether a backup rod is
-            there -- or ``None`` when the generator has no such quantity (a boiler's SCOP, the buffer
-            beside district heating).
+            there -- or ``None`` when the generator has no such quantity (a boiler's SCOP or W35 output,
+            the buffer beside district heating).
         target: The component field the value is read from, as ``Component.config.field``, or ``None``.
         sentence: The value in words with where it comes from, e.g. ``"a rated power of 11000 W, the measure's
             power_w55_in_watt"``.
@@ -2248,7 +2248,9 @@ def _standing_ratings(state: _TranslationState) -> None:
     fit has, read from the twin realized as the run builds it (:class:`~hisim.renovisor.economics.RealizedTwin`,
     so it runs after every stage that writes the twin). A null is ``defaulted`` with that value, or
     with ``none`` where the generator has no such quantity, as a key stated as null is; every default
-    names the value HiSim used. A rating a planned generator replaced is ``approximated``: its line
+    names the value HiSim used. A null beside a plan that replaces the generator is decided as a null
+    first: nobody stated a value the plan could replace, so it is ``defaulted`` with the new
+    generator's value. A stated rating a planned generator replaced is ``approximated``: its line
     says what the new generator runs with instead, and that the measure's own value of the option is
     not read where the new generator does not take it. Example: the building's ``power_w35_in_watt:
     9000`` on a heat pump that a planned heat pump with ``power_w55_in_watt: 11000`` replaces stands at
@@ -2267,9 +2269,10 @@ def _standing_ratings(state: _TranslationState) -> None:
     planned = next((measure.options for measure in state.applied.occurrences if measure.id == "heating_system"), {})
     for option, path in pending.items():
         standing = _standing_rating(state, twin, option, replaced)
-        if not replaced:
+        if state.stated(path) is None:
             value = InventorySchema.NOT_PERFORMED if standing.value is None else standing.value
-            state.report.defaulted(path, value, note=f"not stated (null); the run's generator has {standing.sentence}", target=standing.target)
+            holder = f"the new {generator.value}" if replaced else "the run's generator"
+            state.report.defaulted(path, value, note=f"not stated (null); {holder} has {standing.sentence}", target=standing.target)
             continue
         note = f"the heating_system measure replaced the generator this value described; the new {generator.value} has {standing.sentence}"
         if planned.get(option) is not None and GeneratorRatings.line(option, generator, planned[option]) is None:
@@ -2289,8 +2292,11 @@ def _standing_rating(state: _TranslationState, twin: RealizedTwin, option: str, 
     """
     component = BaseFiles.generator_component(state.base_file_name)
     class_name, config = _realized(twin, component)
-    heat_pump = state.house.heating.type_of_system in BaseFiles.HEAT_PUMPS
+    generator = state.house.heating.type_of_system
+    heat_pump = generator in BaseFiles.HEAT_PUMPS
     origin = "the measure's" if replaced else "the building's"
+    if (option == "power_in_watt" or option in GeneratorRatings.HEAT_PUMP_OUTPUTS) and GeneratorRatings.line(option, generator, None) is None:
+        return _StandingRating(None, None, _no_such_output(option, heat_pump))
     if option == "power_in_watt" or option in GeneratorRatings.HEAT_PUMP_OUTPUTS:
         field_name = Targets.RATED_POWER_BY_CLASS[class_name]
         power = float(concrete(getattr(config, field_name)))
@@ -2306,6 +2312,19 @@ def _standing_rating(state: _TranslationState, twin: RealizedTwin, option: str, 
             False, None, "no electric backup heater, which is what its twin simulates"
         )
     raise KeyError(f"{option!r} is not a rating option of heating_system")
+
+
+def _no_such_output(option: str, heat_pump: bool) -> str:
+    """Return the sentence for a rated output the generator does not have, so no other quantity is reported in its place.
+
+    A heat pump states its outputs at 35 and 55 °C water, every other generator one ``power_in_watt``
+    (:meth:`GeneratorRatings.line`). Example: ``_no_such_output("power_w35_in_watt", False)`` is
+    ``"no power_w35_in_watt, being no heat pump; its rated output is power_in_watt"``; a boiler's burner
+    power is not a 35 °C rating, so the line names none.
+    """
+    if heat_pump:
+        return f"no {option}, being a heat pump; its rated outputs are power_w35_in_watt and power_w55_in_watt"
+    return f"no {option}, being no heat pump; its rated output is power_in_watt"
 
 
 def _standing_scop(state: _TranslationState, config: Any, option: str, origin: str) -> _StandingRating:

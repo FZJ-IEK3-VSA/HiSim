@@ -1761,7 +1761,10 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
     def decide(
         self, *, timestep: int, stsv: cp.SingleTimeStepValues, state: HeatDistributionControllerState
     ) -> HeatDistributionControllerState:
-        """Set the valve from the building's demand and the heating season, starting from the step's start mode.
+        """Set the valve from the building's demand, starting from the step's start mode, and the state it publishes.
+
+        The valve follows the demand alone (:meth:`next_valve_mode`); the heating season decides only the published
+        state (:meth:`valve_state`): a valve open for heating outside the season publishes 0.
 
         Args:
             timestep: The step.
@@ -1785,7 +1788,11 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
         )
 
     def publish(self, *, stsv: cp.SingleTimeStepValues, state: HeatDistributionControllerState) -> None:
-        """Write ``State`` and the requested ratio, which the floor rule sets from this pass's buffer temperatures.
+        """Write ``State`` and the requested ratio for the state's valve (:meth:`publish_fraction`).
+
+        Heating: the largest fraction that keeps the buffer at or above the room's start-of-step temperature, from this
+        pass's buffer temperatures, or the whole step without a store or at and below the part-load threshold. Cooling:
+        the whole step. Shut: nothing.
 
         A forced pass publishes the state of the last unforced pass through this method too: the valve's state is held,
         and the fraction is still set by the floor rule from it. Why: the floor is a limit of the water, not a decision

@@ -43,12 +43,15 @@ class ControllerPass:
     TIMESTEP: ClassVar[int] = 50
 
     @classmethod
-    def outputs(cls, controller: cp.Component, values: Dict[str, float]) -> Dict[str, float]:
+    def outputs(
+        cls, controller: cp.Component, values: Dict[str, float], *, force_convergence: bool = False
+    ) -> Dict[str, float]:
         """Run one pass of ``controller`` with its inputs set from ``values`` by field name and return its outputs.
 
         Args:
             controller: The controller, its mode set as the test needs it.
             values: The value of every input, by field name; an input left out reads 0.
+            force_convergence: Whether the pass is forced.
 
         Returns:
             Every output of the controller by field name.
@@ -64,7 +67,7 @@ class ControllerPass:
         stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*fakes, controller]))
         for fake in fakes:
             stsv.values[fake.global_index] = values.get(fake.field_name, 0.0)
-        controller.i_simulate(timestep=cls.TIMESTEP, stsv=stsv, force_convergence=False)
+        controller.i_simulate(timestep=cls.TIMESTEP, stsv=stsv, force_convergence=force_convergence)
         return {output.field_name: stsv.values[output.global_index] for output in controller.outputs}
 
     @classmethod
@@ -304,3 +307,48 @@ def test_the_distribution_controller_cuts_the_draw_at_the_room_temperature() -> 
     )
     assert outputs[controller_class.State] == 1
     assert outputs[controller_class.RequestedPartLoadRatio] == pytest.approx(10.0 / 18.0)
+
+
+def test_a_forced_distribution_pass_cuts_the_draw_from_its_held_state() -> None:
+    """Catches a forced pass that holds the last ratio, or decides afresh, instead of applying the floor rule to its held state.
+
+    A free pass opens the valve for heating. A forced pass then sees no demand, which would close a free valve, and a
+    buffer that a whole step's draw ends at 16 °C, 30 °C without it, with the room at 20 °C. It keeps the held state 1
+    and cuts the draw by the floor rule on this pass's temperatures: ``(30 − 20) / (30 − 16) = 0.714``.
+    """
+    controller_class = heat_distribution_system.HeatDistributionController
+    controller = controller_class(
+        my_simulation_parameters=SimulationParameters.one_day_only(2021, ControllerPass.SECONDS_PER_TIMESTEP),
+        config=heat_distribution_system.HeatDistributionControllerConfig(
+            component_id=ComponentID(name="HeatDistributionController"),
+            heating_load_of_building_in_watt=8000.0,
+            set_heating_temperature_for_building_in_celsius=20.0,
+            emitter_design_load_in_watt=8800.0,
+        ),
+    )
+    buffer = {
+        controller_class.HeatingSeason: 1.0,
+        controller_class.TemperatureIndoorAirAtStartOfStepInCelsius: 20.0,
+        controller_class.ActualPartLoadRatio: 1.0,
+    }
+    ControllerPass.outputs(
+        controller,
+        {
+            **buffer,
+            controller_class.TheoreticalThermalBuildingDemand: 3000.0,
+            controller_class.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius: 12.0,
+            controller_class.WaterTemperatureAtEndOfStepWithoutHeatDistributionFromWaterStorageInCelsius: 30.0,
+        },
+    )
+    forced = ControllerPass.outputs(
+        controller,
+        {
+            **buffer,
+            controller_class.TheoreticalThermalBuildingDemand: 0.0,
+            controller_class.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius: 16.0,
+            controller_class.WaterTemperatureAtEndOfStepWithoutHeatDistributionFromWaterStorageInCelsius: 30.0,
+        },
+        force_convergence=True,
+    )
+    assert forced[controller_class.State] == 1
+    assert forced[controller_class.RequestedPartLoadRatio] == pytest.approx(10.0 / 14.0)

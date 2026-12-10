@@ -16,7 +16,9 @@ First divergence: one heat-pump SH on/off decision resolving the other way (step
 2. DHW controller i_restore_state (:3333-3338) overwrites its saved state -> restores the previous PASS, not the step start.
    *Fixed 2026-10-28 (hisim-component-physics-4g9.24):* the controller is an `ExplicitStateController`; every unforced
    pass decides from the state at the start of the step, so a decision taken on the step-0 zero does not last.
-3. HeatDistributionController i_restore_state assigns the mode to itself (heat_distribution_system.py:1178-1180): no restore.
+3. HeatDistributionController i_restore_state assigns the mode to itself (heat_distribution_system.py:1178-1180 at the
+   time of the audit): no restore. The self-assignment was already gone before 4g9.74 (a no-op `i_restore_state` with an
+   `end_of_step_state`), so 4g9.25 closes with it.
    *Fixed 2026-11-29 (hisim-component-physics-4g9.25, 4g9.74):* the controller is an `ExplicitStateController`; its
    state holds the valve's mode and the published `State`, and a forced pass republishes that state instead of reading
    `State` back from the step's value vector.

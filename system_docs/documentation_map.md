@@ -59,6 +59,10 @@ good is written into a guideline in `system_docs/`.
   `scripts/hpc_harness/README.md`, `roadmap/renovisor/README.md`, and the data provenance notes under
   `hisim/inputs/`.
 - **Package usage pages** stay in their package: `hisim/renovisor/how_to_use.md`.
+- **A component record** stands beside the module of its component class, `RECORD_<ClassName>.md`: what the
+  existing class does at its ports, the acceptance criteria its tests prove, and its open findings, written from
+  `roadmap/templates/component_record_template.md` and kept current with the code. It is not a spec: a spec is a
+  design agreed before the work, a record describes the code that exists. Records are not packaged.
 - **CI documentation** stays beside the workflows: `.github/ci-monitoring.md`.
 - **`docs/`** is the Sphinx documentation published on Read the Docs, built by `.github/workflows/docs-build.yml`.
 - **`paper/`** is the JOSS paper. **`obsolete/`** is frozen text, never edited.

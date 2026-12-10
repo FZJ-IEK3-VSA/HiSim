@@ -1314,6 +1314,18 @@ class TestTheRetrofitStatus:
         assert line.value == pytest.approx(realized_building(system).door_u_value_in_watt_per_m2_per_kelvin)
         assert "mean U_Actual_Door_1" in str(line.note)
 
+    @pytest.mark.parametrize("key", ["windows", "external_doors"])
+    def test_the_buildings_single_glazing_is_provenance_and_keeps_the_variants_u_value(self, key: str) -> None:
+        """The translator's table of new openings applies to a plan only (§3.3.6): one pane on the building writes what two do."""
+        single = translate(undescribed({f"already_performed_measures.{key}.glazing_panes": 1}))
+        double = translate(undescribed({f"already_performed_measures.{key}.glazing_panes": 2}))
+
+        assert config_of(single, Targets.BUILDING) == config_of(double, Targets.BUILDING)
+        # The file's name is the request's hash, so it differs; nothing else does.
+        assert single.yaml_text.split("\n", 2)[2] == double.yaml_text.split("\n", 2)[2]
+        line = single.report.line(f"home_inventory.already_performed_measures.{key}.glazing_panes")
+        assert line is not None and line.status is ReportStatus.NOT_IMPLEMENTED_YET
+
     def test_stated_u_values_override_the_variant_but_the_row_still_changes_the_house(self) -> None:
         """Every U-value stated: the config carries them whatever the variant, and the code and the air change."""
         unrenovated = translate(baseline())

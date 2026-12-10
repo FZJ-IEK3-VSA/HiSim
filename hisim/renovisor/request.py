@@ -1444,12 +1444,13 @@ class Battery:
     household's electricity (calculation-request.md §3.3.6).
 
     Args:
-        custom_battery_capacity_generic_in_kilowatt_hour: The battery's usable capacity.
+        custom_battery_capacity_generic_in_kilowatt_hour: The battery's rated capacity, the size bought
+            and priced; a stated state of health scales it to the usable capacity the simulation runs with.
         days_to_cover: How many days of household electricity a battery sized by days should hold.
         power_in_watt: The battery's charging and discharging power, when the house or a measure
             states it; 0.5 C of the capacity otherwise.
         state_of_health_in_percent: The usable capacity as a percent of the rated capacity, which
-            the two fields above state; ``None`` for a battery as new (100).
+            the capacity or the days to cover state; ``None`` for a battery as new (100).
     """
 
     custom_battery_capacity_generic_in_kilowatt_hour: Optional[float] = None

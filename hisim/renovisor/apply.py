@@ -1447,7 +1447,8 @@ class MeasureRegistry:
         neither is sized as the frontend would size it, one day of the simulated household's
         electricity (:attr:`BatteryLaw.DAYS_TO_COVER_WHEN_UNSIZED`), and is ``approximated``.
         A stated ``state_of_health_in_percent`` goes into the block beside the rated capacity; the
-        translator writes the usable capacity, rated capacity times the share (``translate._usable_capacity``).
+        translator writes the usable capacity, rated capacity times the share (``translate._usable_capacity``),
+        and the cost engine prices the rated one (``EconomicContextBuilder._purchased_sizes``).
         """
         rate = BatteryLaw.INVERTER_WATT_PER_KILOWATT_HOUR
         capacity = context.option("capacity_in_kwh")
@@ -1504,7 +1505,8 @@ class MeasureRegistry:
     #: The note of a stated ``state_of_health_in_percent``: what it scales, and what it leaves alone.
     HEALTH_NOTE: ClassVar[str] = (
         "the usable capacity is the rated capacity times this share, as the catalogue defines the state of health; "
-        "the charging and discharging power stays that of the rated battery"
+        "the charging and discharging power stays that of the rated battery, and the cost engine prices the rated "
+        "capacity, the size bought"
     )
 
     #: The options of the building's own collector the house model keeps, with the house field each writes.

@@ -857,6 +857,35 @@ class TestTheBuildingsDevices:
         line = system.report.line("home_inventory.already_performed_measures.battery_system.state_of_health_in_percent")
         assert line is not None and (line.status, line.value) == (ReportStatus.USED, 80)
         assert "10 kWh rated x 80 / 100 = 8 kWh" in (line.note or "")
+        assert "the cost engine prices the rated 10 kWh" in (line.note or "")
+
+    def test_a_house_batterys_capacity_line_carries_the_usable_capacity_the_file_holds(self) -> None:
+        """FieldLine.value of a used line is the value written when it is not the value sent: 8, not 10."""
+        system = translate(baseline({"already_performed_measures.battery_system": {"capacity_in_kwh": 10, "state_of_health_in_percent": 80}}))
+
+        line = system.report.line("home_inventory.already_performed_measures.battery_system.capacity_in_kwh")
+        assert line is not None and (line.status, line.value) == (ReportStatus.USED, pytest.approx(8.0))
+        assert line.target == Targets.describe(Targets.BATTERY, Targets.BATTERY_CAPACITY)
+        assert "rated capacity times the state of health: 10 kWh rated x 80 / 100 = 8 kWh" in (line.note or "")
+
+    def test_a_house_batterys_state_of_health_stated_as_null_is_a_battery_as_new(self) -> None:
+        """A null states no fade: the run holds the rated capacity, and the line is defaulted with 100, not a translator error."""
+        system = translate(baseline({"already_performed_measures.battery_system": {"capacity_in_kwh": 8, "state_of_health_in_percent": None}}))
+
+        assert config_of(system, Targets.BATTERY)[Targets.BATTERY_CAPACITY] == 8
+        line = system.report.line("home_inventory.already_performed_measures.battery_system.state_of_health_in_percent")
+        assert line is not None and (line.status, line.value) == (ReportStatus.DEFAULTED, 100.0)
+        assert (line.note or "").startswith("not stated (null)")
+
+    def test_a_planned_batterys_state_of_health_scales_its_usable_capacity_and_not_its_power(self) -> None:
+        """A plan's 10 kWh at 80 %: Battery holds 8 kWh, and its inverter stays the rated battery's 5000 W."""
+        document = baseline()
+        document["package"]["measures"] = [{"id": "battery_system", "options": {"capacity_in_kwh": 10, "state_of_health_in_percent": 80}}]
+        system = translate(document)
+
+        config = config_of(system, Targets.BATTERY)
+        assert config[Targets.BATTERY_CAPACITY] == pytest.approx(8.0)
+        assert config[Targets.BATTERY_INVERTER] == pytest.approx(5000.0)
 
     def test_a_planned_battery_replaces_the_buildings_faded_one_with_one_as_new(self) -> None:
         """The measure describes the new battery: without a state of health it holds its whole capacity."""

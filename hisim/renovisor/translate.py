@@ -2779,21 +2779,23 @@ def _battery(state: _TranslationState) -> None:
     )
     replaced = _writes(state, HousePaths.BATTERY)
     capacity_path = InventoryPaths.occurrence_option("battery_system", "capacity_in_kwh")
+    capacity_target = Targets.describe(Targets.BATTERY, Targets.BATTERY_CAPACITY)
     if battery.custom_battery_capacity_generic_in_kilowatt_hour is not None:
         capacity = battery.custom_battery_capacity_generic_in_kilowatt_hour
-        if not replaced:
-            if state.present(capacity_path):
-                state.report.used(capacity_path, Targets.describe(Targets.BATTERY, Targets.BATTERY_CAPACITY), value=capacity)
-            else:
-                state.report.defaulted(
-                    capacity_path, capacity, target=Targets.describe(Targets.BATTERY, Targets.BATTERY_CAPACITY),
-                    note=f"absent from the request; read back from the stated power at {BatteryLaw.INVERTER_WATT_PER_KILOWATT_HOUR:g} W per kWh",
-                )
+        rule = None if state.present(capacity_path) else (
+            f"absent from the request; read back from the stated power at {BatteryLaw.INVERTER_WATT_PER_KILOWATT_HOUR:g} W per kWh"
+        )
     else:
-        capacity, note = BatteryCapacityLaw.capacity_of(int(battery.days_to_cover or 0))
-        if not replaced:
-            state.report.approximated(capacity_path, note, target=Targets.describe(Targets.BATTERY, Targets.BATTERY_CAPACITY), value=capacity)
-    _usable_capacity(state, capacity, battery.state_of_health_in_percent, replaced)
+        capacity, rule = BatteryCapacityLaw.capacity_of(int(battery.days_to_cover or 0))
+    usable, fade = _usable_capacity(state, capacity, battery.state_of_health_in_percent, replaced)
+    if not replaced:
+        # Each line carries the capacity the file holds, which the state of health may have faded.
+        if battery.custom_battery_capacity_generic_in_kilowatt_hour is None:
+            state.report.approximated(capacity_path, "; ".join(filter(None, (rule, fade))), target=capacity_target, value=usable)
+        elif rule is not None:
+            state.report.defaulted(capacity_path, usable, target=capacity_target, note="; ".join(filter(None, (rule, fade))))
+        else:
+            state.report.used(capacity_path, capacity_target, value=usable, note=fade)
     # The power is the building's own battery_system.power_in_watt or the battery_system measure's.
     # The measure reports its power, stated or defaulted, on its own option line; the house's here.
     path = InventoryPaths.occurrence_option("battery_system", "power_in_watt")
@@ -2814,36 +2816,55 @@ def _battery(state: _TranslationState) -> None:
         state.report.defaulted(path, power, note=rule, target=target)
 
 
-def _usable_capacity(state: _TranslationState, rated_capacity_in_kilowatt_hour: float, health_in_percent: Optional[float], replaced: bool) -> None:
-    """Write the battery's usable capacity: the rated capacity, times the state of health where one is stated.
+def _usable_capacity(
+    state: _TranslationState, rated_capacity_in_kilowatt_hour: float, health_in_percent: Optional[float], replaced: bool
+) -> Tuple[float, Optional[str]]:
+    """Write the battery's usable capacity, the rated capacity times the state of health, and report the state of health.
 
     The catalogue defines ``state_of_health_in_percent`` as the current usable capacity in percent of
     the rated capacity, 100 being as new: the remaining capacity, the first of the parameters
     Regulation (EU) 2023/1542, Annex VII, Part A, determines a stationary battery's state of health by,
-    beside its remaining power capability. ``Battery`` has no parameter of its own for it, and its
-    capacity field is the usable capacity, so the translator writes the product there. Only the
-    capacity fades: the charging and discharging power stays the one of the rated battery, and the cost
-    engine reads the rated capacity from the house model. Example: 10 kWh at 80 % writes 8 kWh.
+    beside its remaining power capability. ``Battery`` has no parameter of its own for it, and the
+    simulation runs its capacity field as the capacity it can use, so the translator writes the
+    product there. Only the capacity fades: the charging and discharging power stays the one of the
+    rated battery. The cost engine prices the battery at the rated capacity, the size bought: the
+    economic context declares it (:meth:`~hisim.renovisor.economics.EconomicContextBuilder._purchased_sizes`).
+    Example: 10 kWh at 80 % writes 8 kWh, priced as 10 kWh. A building's battery stating the state of
+    health as null is simulated as new, at 100 %, and reported ``defaulted`` with that value.
 
     Args:
         state: The translation.
         rated_capacity_in_kilowatt_hour: The capacity the occurrence states or the translator sized.
         health_in_percent: The stated state of health, or ``None`` for a battery as new.
         replaced: Whether a planned battery replaced the building's, whose own line is then not reported here.
+
+    Returns:
+        The capacity written, in kWh, and the sentence of its arithmetic, or ``None`` when the
+        battery is simulated at its rated capacity.
     """
     key = InventoryPaths.occurrence("battery_system")
+    path = InventoryPaths.occurrence_option("battery_system", "state_of_health_in_percent")
+    target = Targets.describe(Targets.BATTERY, Targets.BATTERY_CAPACITY)
     if health_in_percent is None:
         state.write(Targets.BATTERY, Targets.BATTERY_CAPACITY, rated_capacity_in_kilowatt_hour, source=key, note="the usable capacity")
-        return
+        if state.present(path) and not replaced:
+            state.report.defaulted(
+                path, BatteryLaw.STATE_OF_HEALTH_AS_NEW_IN_PERCENT, target=target,
+                note=f"not stated (null); the battery is simulated as new, at its rated {rated_capacity_in_kilowatt_hour:g} kWh",
+            )
+        return rated_capacity_in_kilowatt_hour, None
     usable = rated_capacity_in_kilowatt_hour * health_in_percent / Targets.PERCENT
     arithmetic = f"{rated_capacity_in_kilowatt_hour:g} kWh rated x {health_in_percent:g} / 100 = {usable:.4g} kWh"
-    path = InventoryPaths.occurrence_option("battery_system", "state_of_health_in_percent")
     state.write(Targets.BATTERY, Targets.BATTERY_CAPACITY, usable, source=path, note=f"the usable capacity: {arithmetic}")
     if not replaced:
         state.report.used(
-            path, Targets.describe(Targets.BATTERY, Targets.BATTERY_CAPACITY), value=health_in_percent,
-            note=f"the usable capacity is the rated capacity times the state of health: {arithmetic}",
+            path, target, value=health_in_percent,
+            note=(
+                f"the usable capacity is the rated capacity times the state of health: {arithmetic}; "
+                f"the cost engine prices the rated {rated_capacity_in_kilowatt_hour:g} kWh, the size bought"
+            ),
         )
+    return usable, f"the file holds the usable capacity, the rated capacity times the state of health: {arithmetic}"
 
 
 #: The sentence of a collector the twin records as flat plate, the preset every solar-thermal twin has.

@@ -357,7 +357,8 @@ class ArchetypeEnvelope:
     :py:meth:`~hisim.components.building.BuildingInformation.element_values`, so each value here is
     the one the simulation will use for an element the request does not describe: the area-weighted
     average of the row's sub-element U-values with the adjustment factor the ``Building`` pairs it
-    with, and for a row whose door U-value is ``0`` the ``Building``'s estimated door (§3.4).
+    with. A row whose refurbished door U-value is ``0`` gets the row's own unrefurbished ``U_Door_1``
+    when that is positive, otherwise the ``Building``'s estimated door U-value.
 
     Args:
         code: The TABULA code.

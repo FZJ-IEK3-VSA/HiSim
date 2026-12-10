@@ -10,18 +10,24 @@ U-value of the country's national rows of the same refurbishment variant that st
 unrefurbished house must not get a partly refurbished door), else that mean over all their
 variants, else a named default of 3.0 W/(m2 K) (TABULA's Irish door construction
 ``IE.Door.ReEx.01.01``; to be reviewed). The Building's report
-says which of these the door came from. A row that has a door is untouched: its area and its
+says which of these the door came from.
+
+A row that states a door area and a positive ``U_Actual_Door_1`` is untouched: its area and its
 pinned ``(u * area) / area`` U-value are bit-identical to before, which the characterization
-golden holds for every such code.
+golden holds for every such code. The 55 selectable generic-example rows that state a door area
+but leave ``U_Actual_Door_1`` at 0 (every Dutch usual-refurbishment row, among others) take the
+row's own ``U_Door_1`` when that is positive, and the same estimate as a doorless row otherwise,
+so every door with an area conducts heat (hisim-component-physics-4g9.133).
 """
 
-from typing import Optional
+from typing import Optional, Tuple
 
 import pandas as pd
 import pytest
 
 from hisim.config import ComponentID
 from hisim.components.building import BuildingConfig, BuildingInformation
+from hisim.renovisor.tabula import TabulaIndex
 
 #: An Irish terraced house with no door area and no door U-value in its row.
 IRISH_ROW_WITHOUT_A_DOOR = "IE.N.TH.04.Gen.ReEx.001.001"
@@ -40,6 +46,21 @@ BELGIAN_ROW_DOOR_U_VALUE = 4.0
 
 #: An ordinary German single-family home with a door of its own: 2.1 m2 at 3.0 W/(m2 K).
 GERMAN_ROW_WITH_A_DOOR = "DE.N.SFH.05.Gen.ReEx.001.001"
+
+#: A Dutch usual-refurbishment row with a door area of 1.9 m2, an unrefurbished door U-value
+#: of 3.5 W/(m2 K) and no refurbished one (``U_Actual_Door_1`` is 0).
+DUTCH_ROW_WITHOUT_A_REFURBISHED_DOOR_U_VALUE = "NL.N.SFH.03.Gen.ReEx.001.002"
+DUTCH_UNREFURBISHED_DOOR_U_VALUE = 3.5
+DUTCH_DOOR_U_VALUE_ORIGIN = "TABULA row, U_Door_1, because U_Actual_Door_1 is 0 and the row states no door measure"
+#: Its existing-state row, whose refurbished door U-value is stated as 3.5 W/(m2 K).
+DUTCH_ROW_WITH_A_REFURBISHED_DOOR_U_VALUE = "NL.N.SFH.03.Gen.ReEx.001.001"
+
+#: Rows with a door area but neither a refurbished nor an unrefurbished door U-value of their own.
+FRENCH_ROW_WITHOUT_ANY_DOOR_U_VALUE = "FR.N.AB.08.Gen.ReEx.001.001"
+AUSTRIAN_ROW_WITHOUT_ANY_DOOR_U_VALUE = "AT.N.SFH.03.Gen.ReEx.001.001"
+
+#: The number of selectable generic-example rows that state a door area but no refurbished U-value.
+ROWS_WITHOUT_A_REFURBISHED_DOOR_U_VALUE_COUNT = 55
 
 
 def _minimal_config(
@@ -69,6 +90,22 @@ def _minimal_config(
         set_heating_temperature_in_celsius=20.0,
         set_cooling_temperature_in_celsius=25.0,
         enable_opening_windows=False,
+    )
+
+
+def _generic_example_rows_without_a_refurbished_door_u_value() -> pd.DataFrame:
+    """Return the selectable generic-example rows that state a door area but a refurbished door U-value of 0."""
+    frame = BuildingInformation.read_housing_reference_dataframe()
+    generic_examples = frame.loc[frame["Code_BuildingVariant"].isin(TabulaIndex.codes())]
+    door_area_column = BuildingInformation.DOOR_ELEMENT.area_columns[0]
+    door_u_value_column = BuildingInformation.DOOR_ELEMENT.u_value_columns[0]
+    return generic_examples.loc[(generic_examples[door_area_column] > 0) & (generic_examples[door_u_value_column] == 0)]
+
+
+def _estimated_door_u_value_and_origin(information: BuildingInformation) -> Tuple[float, str]:
+    """Return the Building's estimated door U-value [W/(m2 K)] for a row that states none, and its origin."""
+    return information._door_u_value_and_origin_the_row_does_not_state(  # pylint: disable=protected-access  # the private estimate is the value under test
+        "U_Actual_Door_1"
     )
 
 
@@ -242,3 +279,63 @@ class TestARowWithADoorIsUnchanged:
         assert (door_area, door_u_value) == (2.1, 3.0), "the test row is an ordinary one"
         assert information.door_area_in_m2 == door_area
         assert information.door_u_value_in_watt_per_m2_per_kelvin == (door_u_value * door_area) / door_area
+
+
+@pytest.mark.base
+class TestADoorAreaWithoutARefurbishedUValue:
+    """A row that leaves ``U_Actual_Door_1`` at 0 gets ``U_Door_1`` or the estimated U-value."""
+
+    def test_the_dutch_usual_refurbishment_takes_its_own_u_door_1(self) -> None:
+        """The Dutch row used to run with a door of 0 W/(m2 K); its own 3.5 W/(m2 K) is named as the origin."""
+        information = BuildingInformation(config=_minimal_config(DUTCH_ROW_WITHOUT_A_REFURBISHED_DOOR_U_VALUE))
+
+        assert information.door_area_in_m2 == 1.9
+        assert information.door_u_value_in_watt_per_m2_per_kelvin == DUTCH_UNREFURBISHED_DOOR_U_VALUE
+        assert information.heat_conductance_door_in_watt_per_kelvin == 1.9 * DUTCH_UNREFURBISHED_DOOR_U_VALUE
+        assert information.door_report_lines[1] == f"Door U-Value [W/m2K]: 3.50 ({DUTCH_DOOR_U_VALUE_ORIGIN})"
+
+    @pytest.mark.parametrize("building_code", [FRENCH_ROW_WITHOUT_ANY_DOOR_U_VALUE, AUSTRIAN_ROW_WITHOUT_ANY_DOOR_U_VALUE])
+    def test_a_row_without_any_door_u_value_of_its_own_takes_the_estimate(self, building_code: str) -> None:
+        """The French and Austrian rows have no U_Door_1 either, so the national mean stands in."""
+        information = BuildingInformation(config=_minimal_config(building_code))
+        expected_u_value, expected_origin = _estimated_door_u_value_and_origin(information)
+
+        assert float(information.buildingdata_ref["U_Door_1"].values[0]) == 0.0, "the row states no U_Door_1"
+        assert expected_u_value > 0
+        assert information.door_u_value_in_watt_per_m2_per_kelvin == expected_u_value
+        assert information.door_report_lines[1].endswith(f"({expected_origin})")
+
+    def test_every_generic_example_row_with_the_defect_has_a_conducting_door(self) -> None:
+        """None of the 55 selectable rows with a door area may keep a door U-value of 0."""
+        rows = _generic_example_rows_without_a_refurbished_door_u_value()
+
+        assert len(rows) == ROWS_WITHOUT_A_REFURBISHED_DOOR_U_VALUE_COUNT
+        for building_code in rows["Code_BuildingVariant"]:
+            information = BuildingInformation(config=_minimal_config(building_code))
+
+            assert information.door_area_in_m2 > 0, building_code
+            assert information.door_u_value_in_watt_per_m2_per_kelvin > 0, building_code
+            assert information.heat_conductance_door_in_watt_per_kelvin > 0, building_code
+
+    @pytest.mark.parametrize("building_code", [DUTCH_ROW_WITH_A_REFURBISHED_DOOR_U_VALUE, GERMAN_ROW_WITH_A_DOOR])
+    def test_a_row_with_a_positive_u_actual_door_1_is_unchanged(self, building_code: str) -> None:
+        """The pinned ``(u * area) / area`` round trip and its origin survive the new fallback."""
+        information = BuildingInformation(config=_minimal_config(building_code))
+
+        row = information.buildingdata_ref
+        door_area_in_m2 = float(row["A_Door_1"].values[0])
+        door_u_value = float(row["U_Actual_Door_1"].values[0])
+        assert door_area_in_m2 > 0 and door_u_value > 0, "the test row is an ordinary one"
+        assert information.door_u_value_in_watt_per_m2_per_kelvin == (door_u_value * door_area_in_m2) / door_area_in_m2
+        assert information.door_report_lines[1].endswith("(TABULA row, U_Actual_Door_1)")
+
+    @pytest.mark.parametrize("configured_u_value", [0.0, 1.4])
+    def test_a_configured_door_u_value_is_returned_unchanged(self, configured_u_value: float) -> None:
+        """A configured U-value, including a configured 0, wins over both new fallbacks."""
+        config = _minimal_config(DUTCH_ROW_WITHOUT_A_REFURBISHED_DOOR_U_VALUE)
+        config.door_u_value_in_watt_per_m2_per_kelvin = configured_u_value
+
+        information = BuildingInformation(config=config)
+
+        assert information.door_u_value_in_watt_per_m2_per_kelvin == configured_u_value
+        assert information.door_report_lines[1].endswith("(configured)")

@@ -823,6 +823,35 @@ class TestTheBuildingsCavityFill:
 
 
 @pytest.mark.base
+class TestAPlannedCavityFill:
+    """A planned fill without a stated thickness is the facade's cavity width times its extent (the catalogue's note)."""
+
+    @staticmethod
+    def _filled(width_in_mm: int) -> TranslatedSystem:
+        """Translate a cavity wall of one stated width and a planned fill to 50 %."""
+        document = baseline(
+            {
+                "building_config.envelope_details.facade.cavity_wall_exists": True,
+                "building_config.envelope_details.facade.cavity_width_in_mm": width_in_mm,
+            }
+        )
+        document["package"]["measures"] = [
+            {"id": "cavity_wall_insulation", "options": {"material": ProbeSet.material_for("cavity_wall_insulation"), "fill_extent_in_percent": 50}}
+        ]
+        return translate(document)
+
+    def test_the_extent_of_a_wide_cavity_is_a_thicker_layer_than_of_a_narrow_one(self) -> None:
+        """150 mm x 50 % is a 75 mm layer and 60 mm x 50 % a 30 mm one, so the two facades differ."""
+        wide, narrow = self._filled(150), self._filled(60)
+
+        facade = Targets.element_u_value(ThermalElement.FACADE)
+        assert config_of(wide, Targets.BUILDING)[facade] < config_of(narrow, Targets.BUILDING)[facade]
+        line = wide.report.line("home_inventory.building_config.envelope_details.facade.cavity_width_in_mm")
+        assert line is not None and (line.status, line.value) == (ReportStatus.USED, 150)
+        assert line.target == Targets.describe(Targets.BUILDING, facade)
+
+
+@pytest.mark.base
 class TestTheBuildingsDevices:
     """The building's own array, battery and air conditioner, as ``already_performed_measures`` states them."""
 
@@ -942,6 +971,25 @@ class TestTheBuildingsDevices:
         assert area is not None and area.status is ReportStatus.APPROXIMATED
         azimuth = system.report.line(f"{prefix}.azimuth_in_degree")
         assert azimuth is not None and azimuth.status is ReportStatus.USED
+
+    def test_the_buildings_collector_values_stated_as_null_are_defaulted_with_the_values_the_run_uses(self) -> None:
+        """A null states nothing: each line names the twin's value, the sized area, due south and the pitched roof's tilt."""
+        nulls = {"collector_area_in_m2": None, "azimuth_in_degree": None, "tilt_in_degree": None}
+        document = baseline({"already_performed_measures.heating_system.type_of_system": "condensing_gas_heating"})
+        document["home_inventory"]["already_performed_measures"]["solar_thermal_system"] = {"supplies": "dhw_only", **nulls}
+        system = translate(document)
+
+        sized = {name: config for name, _, config in RealizedTwin.of(system.model).components}[Targets.SOLAR_THERMAL]
+        expected = {
+            "collector_area_in_m2": (Targets.COLLECTOR_AREA, sized.area_m2),
+            "azimuth_in_degree": (Targets.AZIMUTH, RoofDefaults.AZIMUTH),
+            "tilt_in_degree": (Targets.TILT, RoofDefaults.TILT_BY_ROOF_SHAPE["pitched"]),
+        }
+        for name, (field_name, value) in expected.items():
+            line = system.report.line(f"home_inventory.already_performed_measures.solar_thermal_system.{name}")
+            assert line is not None and (line.status, line.value) == (ReportStatus.DEFAULTED, pytest.approx(value)), name
+            assert line.target == Targets.describe(Targets.SOLAR_THERMAL, field_name)
+            assert (line.note or "").startswith("not stated (null)"), name
 
     def test_a_collector_stating_south_at_the_roofs_tilt_writes_what_one_stating_neither_writes(self) -> None:
         """The translator's own orientation is due south at the roof's tilt, so stating it changes nothing in the file."""

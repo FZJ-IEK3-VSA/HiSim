@@ -50,7 +50,7 @@ from hisim.renovisor.constants import (
 )
 from hisim.renovisor.envelope import LayerNote, UValueComposer
 from hisim.renovisor.inventory import InventoryPaths
-from hisim.renovisor.request import CatalogueTable, Material, Measure, Request, SemanticChecks
+from hisim.renovisor.request import CatalogueTable, Material, Measure, Request, SemanticChecks, _as_float
 from hisim.renovisor.tabula import ArchetypeEnvelope, BuildingCode, BuildingCodeSelector
 from hisim.renovisor.vocabulary import (
     HeatDistributionType,
@@ -100,6 +100,9 @@ class HousePaths:
 
     #: The element key carrying the value the physics reads.
     U_VALUE: ClassVar[str] = "u_value_in_watt_per_m2_per_kelvin"
+
+    #: The facade's stated cavity width, which a planned cavity fill without a stated thickness fills.
+    CAVITY_WIDTH: ClassVar[str] = "building.facade.cavity_width_in_mm"
 
     @classmethod
     def element(cls, element: ThermalElement) -> str:
@@ -922,6 +925,9 @@ class MeasureRegistry:
     #: Percent in a whole, for turning a fill extent into a share.
     PERCENT: ClassVar[float] = 100.0
 
+    #: The thinnest layer a fill writes, in mm: the catalogue's "at least 1" for a fill's thickness.
+    MINIMUM_FILL_IN_MM: ClassVar[int] = 1
+
     @classmethod
     def _thickness_of(cls, context: MeasureContext, measure_id: str) -> Tuple[int, bool]:
         """Return the layer's thickness and whether the translator supplied it.
@@ -932,18 +938,15 @@ class MeasureRegistry:
         used/defaulted pair for all twelve; an ``experts`` option never changes the measure's own
         status (:class:`MeasureStatusRules`).
 
-        A planned cavity fill may state how far it fills the cavity, ``fill_extent_in_percent``: the
-        share of the cavity's width the fill takes up (the catalogue's note; unset, the plan fills the
-        cavity). A stated thickness is the fill itself (calculation-request.md §7.6), so the extent
-        leaves it alone. The translator's default stands for a full cavity, so the extent scales it to
-        the nearest millimetre: a series layer of that thickness, by the same arithmetic as every other
-        layer (:class:`hisim.renovisor.envelope.UValueComposer`). Example: the default 100 mm at
-        ``fill_extent_in_percent: 40`` is a 40 mm layer.
+        A planned cavity fill without a stated thickness fills the cavity: the catalogue defines the
+        fill's thickness as ``facade.cavity_width_in_mm`` times ``fill_extent_in_percent`` / 100, unset
+        being a full cavity (:meth:`_cavity_fill_of`). A stated thickness is the fill itself
+        (calculation-request.md §7.6), so the extent leaves it alone.
         """
         given = context.option("thickness_in_mm")
         capped = measure_id == "cavity_wall_insulation"
         stated_extent = context.option(cls.FILL_EXTENT) if capped else None
-        extent: Optional[float] = float(cast(float, stated_extent)) if _is_number(stated_extent) else None
+        extent: Optional[float] = _as_float(cast(float, stated_extent)) if _is_number(stated_extent) else None
         if isinstance(given, int) and not isinstance(given, bool):
             thickness = min(given, LayerDefaults.CAVITY_MAXIMUM_IN_MM) if capped else given
             if thickness != given:
@@ -958,19 +961,52 @@ class MeasureRegistry:
             if extent is not None:
                 context.record(cls.FILL_EXTENT, ReportStatus.USED, cls.FILL_EXTENT_WITH_THICKNESS_NOTE)
             return thickness, False
+        if capped:
+            return cls._cavity_fill_of(context, extent), True
         default = LayerDefaults.thickness_of(measure_id)
-        note = f"absent from the request; the translator's default for {measure_id} is {default} mm"
-        if extent is not None:
-            filled = int(round(default * extent / cls.PERCENT))
-            context.record("thickness_in_mm", ReportStatus.DEFAULTED, f"{note}, a full cavity; filled to {extent:g} % it is {filled} mm")
-            context.record(
-                cls.FILL_EXTENT, ReportStatus.USED,
-                f"the fill takes up {extent:g} % of the cavity the default thickness stands for: "
-                f"{default} mm x {extent:g} / 100 = {filled} mm, a series layer like every other",
-            )
-            return filled, True
-        context.record("thickness_in_mm", ReportStatus.DEFAULTED, note)
+        context.record("thickness_in_mm", ReportStatus.DEFAULTED, f"absent from the request; the translator's default for {measure_id} is {default} mm")
         return default, True
+
+    @classmethod
+    def _cavity_fill_of(cls, context: MeasureContext, extent: Optional[float]) -> int:
+        """Return the thickness of a planned cavity fill that states none: the cavity's width times the fill's share.
+
+        The catalogue's note on ``fill_extent_in_percent``: the share of the cavity's width the fill
+        takes up, unset being a full cavity, "the fill's thickness is ``facade.cavity_width_in_mm``
+        times that share". The width is the facade's stated one (:attr:`HousePaths.CAVITY_WIDTH`),
+        else the translator's default for ``cavity_wall_insulation``, which stands for a full cavity.
+        The product is rounded to the millimetre, at least :attr:`MINIMUM_FILL_IN_MM`, the catalogue's
+        "at least 1", so a fill is never a layer of nothing. The layer is a series layer like every
+        other (:class:`hisim.renovisor.envelope.UValueComposer`). Example: a 150 mm cavity filled to
+        50 % is a 75 mm layer, a 60 mm one 30 mm; the default 100 mm at 0.4 % is 1 mm.
+
+        Args:
+            context: The measure, whose ``thickness_in_mm`` and ``fill_extent_in_percent`` lines this writes.
+            extent: The stated ``fill_extent_in_percent``, or ``None`` for a full cavity.
+
+        Returns:
+            The layer's thickness in millimetres.
+        """
+        stated_width = context.effects.read(HousePaths.CAVITY_WIDTH)
+        default = LayerDefaults.thickness_of("cavity_wall_insulation")
+        if _is_number(stated_width):
+            width = _as_float(cast(float, stated_width))
+            basis = f"absent from the request; the facade's stated cavity_width_in_mm is {width:g} mm"
+        else:
+            width = float(default)
+            basis = f"absent from the request; the translator's default for cavity_wall_insulation is {default} mm"
+        if extent is None:
+            filled = max(cls.MINIMUM_FILL_IN_MM, int(round(width)))
+            context.record("thickness_in_mm", ReportStatus.DEFAULTED, f"{basis}, which the plan fills" if _is_number(stated_width) else basis)
+            return filled
+        filled = max(cls.MINIMUM_FILL_IN_MM, int(round(width * extent / cls.PERCENT)))
+        context.record("thickness_in_mm", ReportStatus.DEFAULTED, f"{basis}, a full cavity; filled to {extent:g} % it is {filled} mm")
+        context.record(
+            cls.FILL_EXTENT, ReportStatus.USED,
+            f"the fill takes up {extent:g} % of the cavity's width: {width:g} mm x {extent:g} / 100 = {filled} mm, "
+            f"at least {cls.MINIMUM_FILL_IN_MM} mm, a series layer like every other",
+        )
+        return filled
 
     # ------------------------------------------------------------------ envelope: openings
 
@@ -1762,7 +1798,9 @@ class InventoryHouse:
     }
 
     #: The ``envelope_details`` fields each element's block carries into the house model.
-    ELEMENT_FIELDS: ClassVar[Tuple[str, ...]] = ("u_value_in_watt_per_m2_per_kelvin", "area_in_m2", "installation_year", "shape")
+    ELEMENT_FIELDS: ClassVar[Tuple[str, ...]] = (
+        "u_value_in_watt_per_m2_per_kelvin", "area_in_m2", "installation_year", "shape", "cavity_width_in_mm",
+    )
 
     @classmethod
     def of(cls, inventory: Mapping[str, Any]) -> Dict[str, Any]:

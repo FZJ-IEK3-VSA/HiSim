@@ -598,7 +598,8 @@
   note: No HiSim parameter for the age of a new insulation layer.
   tracked: hisim-9mma
 
-# A planned cavity fill's fill_extent_in_percent scales the default thickness (MeasureRegistry._thickness_of);
+# A planned cavity fill's fill_extent_in_percent scales the facade's stated cavity width, else the default
+# thickness (MeasureRegistry._cavity_fill_of);
 # the building's fill, its extent included, is the path entry of its key above (hisim-route-e-existing-layers-8b5d).
 
 # The former outside_shading measure; an outside type sets building.window.outside_shading.

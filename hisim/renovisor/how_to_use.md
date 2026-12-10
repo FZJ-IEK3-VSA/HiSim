@@ -378,16 +378,18 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   in a plan, `solar_thermal_system`'s `collector_area_in_m2`, `azimuth_in_degree` and `tilt_in_degree` pin
   `SolarThermalSystem`'s `area_m2`, `azimuth` and `tilt` (degrees clockwise from north, as for the arrays); a
   planned collector keeps the building's values it leaves out, and where nobody states them the twin's law
-  sizes the area and the collector faces south at the roof's tilt. `battery_system.state_of_health_in_percent`
-  is, by the catalogue's definition, the usable capacity in percent of the rated one: the translator writes
-  rated capacity × share into `Battery`'s capacity, which the capacity line reports as its value, and keeps the
+  sizes the area and the collector faces south at the roof's tilt. A building's value stated as null is
+  `defaulted` with the value the run's collector has. `battery_system.state_of_health_in_percent` is, by the
+  catalogue's definition, the usable capacity in percent of the rated one: the translator writes rated
+  capacity × share into `Battery`'s capacity, which the capacity line reports as its value, and keeps the
   inverter at the rated battery's 0.5 C. The battery is priced, and its embodied CO2 counted, at the rated
   capacity, the size bought: the economic context declares it to the engine (`purchased_sizes_by_subject`),
   for a battery the plan installs and for the building's own. A building's battery stating it as null is
-  simulated as new, `defaulted` with 100. A planned `cavity_wall_insulation` without a
-  `thickness_in_mm` is the default 100 mm, a full cavity, times `fill_extent_in_percent` / 100 (rounded to the
-  millimetre); a stated thickness is the fill itself (§7.6) and the extent leaves it alone. The building's own
-  fill, its extent included, stays listed with the other existing layers (§3.3.3).
+  simulated as new, `defaulted` with 100. A planned `cavity_wall_insulation` without a `thickness_in_mm` is
+  the facade's `cavity_width_in_mm` (else the default 100 mm, a full cavity) times `fill_extent_in_percent` /
+  100 (unset: the whole width), rounded to the millimetre and at least 1 mm; the width's line is then `used`.
+  A stated thickness is the fill itself (§7.6) and the extent leaves it alone. The building's own fill, its
+  extent included, stays listed with the other existing layers (§3.3.3).
 - **Options whose value is a list of records** (`photovoltaic_system.arrays`, the rating points of
   `air_conditioners`) are accepted, record by record: the arrays size the PV (above), the air
   conditioner is listed as a whole until the twins have its group.

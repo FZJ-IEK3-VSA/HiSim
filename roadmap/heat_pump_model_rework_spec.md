@@ -287,8 +287,9 @@ Key references (the full 2020-2026 review of 41 entries with DOIs is in the rese
 
 * **Goldens.** Every golden of a setup with `MoreAdvancedHeatPumpHPLib` moves at steps a, b (start-up loss), c
   and d. The coordinator blesses them per step; the PR lists which. At step a they move with the uncalibrated
-  default, the pooled Keymark unit (decision 13). The PV-surplus correction of decision 8 moves the full-year
-  heat-pump goldens with an energy manager slightly; its PR lists the leaves it re-blesses.
+  default, the pooled Keymark unit (decision 13). The PV-surplus correction of decision 8 moves four full-year
+  heat-pump goldens with an energy manager: `household_heatpump_building_sizer` and
+  `household_heatpump_car_building_sizer`, each at 60 s and 900 s; its PR lists the leaves it re-blesses.
 * **RenoVisor.** Every heat-pump calculation's electricity, SPF and costs move at steps a, c and d (b mostly for
   brine). Each such PR carries a heads-up note for the frontend (renovisorissues). The stated SCOP pair still
   rates exactly; the range of SCOP pairs the calibration can reach changes with the new shape, so a pair refused

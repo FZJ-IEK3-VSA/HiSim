@@ -14,6 +14,7 @@ Sign convention (matching the existing ``AirConditioner``):
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import ClassVar, Tuple
 
 import pandas as pd
 from dataclasses_json import dataclass_json
@@ -23,7 +24,7 @@ from hisim.component import (
     CapexCostDataClass,
     OpexCostDataClass,
 )
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, preset
+from hisim.config import ConfigBase, ComponentID, DisplayConfig, FactContribution, SizingContext, preset
 from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
 from hisim.postprocessing.kpi_computation.kpi_structure import (
     KpiEntry,
@@ -34,6 +35,7 @@ from hisim.postprocessing.cost_and_emission_computation.capex_computation import
 from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, Units
 from hisim.components.weather import Weather
 from hisim.components.building import Building
+from hisim.components.room_set_points import RoomSetPointDefaults, RoomSetPointOutputs, configured_room_set_points
 from hisim import utils
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
@@ -587,6 +589,34 @@ class SimpleAirConditionerControllerConfig(ConfigBase):
     setpoint_temperature_c: float = 24.0
     #: Half-width of the hysteresis band around the setpoint, in kelvin.
     deadband_k: float = 0.5
+    #: The building's heating set point this room thermostat owns, in °C.
+    set_heating_temperature_in_celsius: float = RoomSetPointDefaults.SET_HEATING_TEMPERATURE_IN_CELSIUS
+    #: The building's cooling set point this room thermostat owns, in °C.
+    set_cooling_temperature_in_celsius: float = RoomSetPointDefaults.SET_COOLING_TEMPERATURE_IN_CELSIUS
+
+    @staticmethod
+    def sizing_facts(config: "SimpleAirConditionerControllerConfig", ctx: SizingContext) -> dict:
+        """Return the heating set point this thermostat contributes to the house, in °C.
+
+        Args:
+            config: This controller's configuration.
+            ctx: The sizing context; unused, the configuration owns both values.
+
+        Returns:
+            The fact named in :attr:`SIZING_CONTRIBUTIONS`.
+        """
+        del ctx
+        return {
+            "set_heating_temperature_in_celsius": config.set_heating_temperature_in_celsius,
+        }
+
+    #: Sizing facts this config contributes: the building's comfort band belongs to this L1 controller.
+    SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
+        FactContribution(
+            facts=("set_heating_temperature_in_celsius",),
+            compute=sizing_facts,
+        ),
+    )
 
     @preset
     @classmethod
@@ -692,6 +722,8 @@ class SimpleAirConditionerController(cp.L1ControllerComponent):
             Units.PERCENT,
             output_description="Modulating power signal for the simple air conditioner (-1.0 = cooling, 0.0 = off).",
         )
+        #: The configured and effective room band this thermostat owns and publishes every pass.
+        self.room_set_point_outputs = RoomSetPointOutputs(self)
 
         # --- Default connections ---
         self.add_default_connections(self.get_default_connections_from_building())
@@ -739,7 +771,14 @@ class SimpleAirConditionerController(cp.L1ControllerComponent):
     def i_simulate(
         self, timestep: int, stsv: cp.SingleTimeStepValues, force_convergence: bool
     ) -> None:
-        """Simulate one controller timestep using hysteresis control."""
+        """Publish the room band and simulate one controller timestep using hysteresis control."""
+        self.room_set_point_outputs.publish(
+            stsv,
+            configured_room_set_points(
+                set_heating_temperature_in_celsius=self.config.set_heating_temperature_in_celsius,
+                set_cooling_temperature_in_celsius=self.config.set_cooling_temperature_in_celsius,
+            ),
+        )
         if force_convergence:
             return
 

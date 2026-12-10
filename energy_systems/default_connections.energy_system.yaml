@@ -14,6 +14,8 @@ components:
   HeatingCurveController:
     class: hisim.components.heating_curve.HeatingCurveController
     preset: direct_room_heating
+    config:
+      set_heating_temperature_for_building_in_celsius: 20.0 # pinned: no provider of set_heating_temperature_in_celsius in this system yet
     inputs:
       - Weather
   Building:

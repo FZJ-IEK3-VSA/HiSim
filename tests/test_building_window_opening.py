@@ -138,20 +138,22 @@ class EmitterDay:
             The windows, the air temperature in °C and the pass count of every step.
         """
         building = Building(
-            config=dataclasses.replace(
-                OneDaySnapshot.config_for(OneDaySnapshot.SCALED_VARIANT_NAME),
-                set_heating_temperature_in_celsius=cls.SET_HEATING_TEMPERATURE_IN_CELSIUS,
-            ),
+            config=OneDaySnapshot.config_for(OneDaySnapshot.SCALED_VARIANT_NAME),
             my_simulation_parameters=OneDaySnapshot.simulation_parameters(),
         )
         building.set_sim_repo(OneDaySnapshot.repository_with_synthetic_weather())
-        source_outputs = OneDaySnapshot.wire_synthetic_inputs(building)
+        source_outputs = OneDaySnapshot.wire_synthetic_inputs(building, OneDaySnapshot.SCALED_VARIANT_NAME)
         heating_season_source = source_outputs["heating_season_channel"]
         sources = list(source_outputs.values())
         fft.add_global_index_of_components([*sources, building])
         stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*sources, building]))
         building.i_prepare_simulation()
-        input_vectors = SyntheticDayProfiles.input_vectors()
+        input_vectors = {
+            **SyntheticDayProfiles.input_vectors(),
+            **OneDaySnapshot.room_set_point_input_vectors(OneDaySnapshot.SCALED_VARIANT_NAME),
+        }
+        for channel_name in ("set_heating_temperature_channel", "effective_set_heating_temperature_channel"):
+            input_vectors[channel_name] = [cls.SET_HEATING_TEMPERATURE_IN_CELSIUS] * SyntheticDayProfiles.TIMESTEPS
         day = AiredDay([], [], [], [], [])
         for timestep in range(SyntheticDayProfiles.TIMESTEPS):
             for channel_name, source_output in source_outputs.items():
@@ -308,12 +310,24 @@ def test_a_building_heated_above_its_cooling_set_temperature_builds(redirected_s
     Catches: a refusal of overlapping set points, which the owner's rule of 2026-12-05 allows.
     """
     del redirected_solar_gain_cache
-    config = dataclasses.replace(
-        OneDaySnapshot.config_for(OneDaySnapshot.DEFAULT_VARIANT_NAME),
-        set_heating_temperature_in_celsius=28.0,
-        set_cooling_temperature_in_celsius=25.0,
+    building = Building(
+        config=OneDaySnapshot.config_for(OneDaySnapshot.DEFAULT_VARIANT_NAME),
+        my_simulation_parameters=OneDaySnapshot.simulation_parameters(),
     )
-    building = Building(config=config, my_simulation_parameters=OneDaySnapshot.simulation_parameters())
+    building.set_sim_repo(OneDaySnapshot.repository_with_synthetic_weather())
+    source_outputs = OneDaySnapshot.wire_synthetic_inputs(building)
+    input_vectors = {
+        **SyntheticDayProfiles.input_vectors(),
+        **OneDaySnapshot.room_set_point_input_vectors(OneDaySnapshot.DEFAULT_VARIANT_NAME),
+    }
+    for channel_name in ("set_heating_temperature_channel", "effective_set_heating_temperature_channel"):
+        input_vectors[channel_name] = [28.0] * SyntheticDayProfiles.TIMESTEPS
+    fft.add_global_index_of_components([*source_outputs.values(), building])
+    stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*source_outputs.values(), building]))
+    building.i_prepare_simulation()
+    for channel_name, source_output in source_outputs.items():
+        stsv.values[source_output.global_index] = input_vectors[channel_name][0]
+    building.i_simulate(0, stsv, False)
 
     assert building.set_heating_temperature_in_celsius > building.set_cooling_temperature_in_celsius
 
@@ -359,11 +373,14 @@ class RaisedDay:
             my_simulation_parameters=OneDaySnapshot.simulation_parameters(),
         )
         building.set_sim_repo(OneDaySnapshot.repository_with_synthetic_weather())
-        source_outputs = OneDaySnapshot.wire_synthetic_inputs(building)
+        source_outputs = OneDaySnapshot.wire_synthetic_inputs(building, OneDaySnapshot.SCALED_VARIANT_NAME)
         fft.add_global_index_of_components([*source_outputs.values(), building])
         stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*source_outputs.values(), building]))
         building.i_prepare_simulation()
-        input_vectors = SyntheticDayProfiles.input_vectors()
+        input_vectors = {
+            **SyntheticDayProfiles.input_vectors(),
+            **OneDaySnapshot.room_set_point_input_vectors(OneDaySnapshot.SCALED_VARIANT_NAME),
+        }
         passes_per_step: List[int] = []
         for timestep in range(SyntheticDayProfiles.TIMESTEPS):
             for channel_name, source_output in source_outputs.items():

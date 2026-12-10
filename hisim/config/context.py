@@ -137,8 +137,9 @@ class SizingContext:
 
         The outside design temperature is not among the facts returned: it is a property of
         the place and ``WeatherConfig`` contributes it, the building itself being one of its
-        readers (D-21). A caller that needs it in the same context adds it with
-        :meth:`with_facts`, taking the number from the weather.
+        readers (D-21). Neither are the room set points: the L1 thermostat contributes them,
+        so a config that reads them sizes from the controller rather than from the building.
+        A caller that needs a fact the seed omits adds it with :meth:`with_facts`.
 
         Args:
             building_config: The building whose derived facts the returned context carries.
@@ -155,8 +156,6 @@ class SizingContext:
             heating_load_in_watt=information.max_thermal_building_demand_in_watt,
             number_of_apartments=information.number_of_apartments,
             conditioned_floor_area_in_m2=information.scaled_conditioned_floor_area_in_m2,
-            set_heating_temperature_in_celsius=building_config.set_heating_temperature_in_celsius,
-            set_cooling_temperature_in_celsius=building_config.set_cooling_temperature_in_celsius,
         )
 
 

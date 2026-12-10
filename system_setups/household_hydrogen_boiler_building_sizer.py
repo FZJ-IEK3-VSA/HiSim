@@ -132,8 +132,8 @@ def setup_function(
         raise ValueError("Heating system needs to be hydrogen heating for this system setup.")
 
     heating_reference_temperature_in_celsius = -7.0
-    building_set_heating_temperature_in_celsius = 20.0
-    building_set_cooling_temperature_in_celsius = 25.0
+    set_heating_temperature_in_celsius = 20.0
+    set_cooling_temperature_in_celsius = 25.0
 
     # Set Weather
     weather_location = arche_type_config_.weather_location
@@ -189,8 +189,6 @@ def setup_function(
 
     my_building_config = building.BuildingConfig.preset_german_single_family_home("Building")
     my_building_config.max_thermal_building_demand_in_watt = max_thermal_building_demand_in_watt
-    my_building_config.set_heating_temperature_in_celsius = building_set_heating_temperature_in_celsius
-    my_building_config.set_cooling_temperature_in_celsius = building_set_cooling_temperature_in_celsius
     my_building_config.building_code = building_code
     my_building_config.total_base_area_in_m2 = total_base_area_in_m2
     my_building_config.absolute_conditioned_floor_area_in_m2 = absolute_conditioned_floor_area_in_m2
@@ -291,8 +289,8 @@ def setup_function(
             heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
             conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
             heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
-            set_heating_temperature_in_celsius=my_building_information.set_heating_temperature_for_building_in_celsius,
-            set_cooling_temperature_in_celsius=my_building_information.set_cooling_temperature_for_building_in_celsius,
+            set_heating_temperature_in_celsius=set_heating_temperature_in_celsius,
+            set_cooling_temperature_in_celsius=set_cooling_temperature_in_celsius,
         )
     )
     # The emitter is the author's choice, not a property of the building, so it stays a plain field.
@@ -317,7 +315,7 @@ def setup_function(
             heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
             conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
             heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
-            set_heating_temperature_in_celsius=my_building_information.set_heating_temperature_for_building_in_celsius,
+            set_heating_temperature_in_celsius=set_heating_temperature_in_celsius,
             heat_distribution_system_type=my_hds_controller_information.heat_distribution_system_type,
             emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
         )

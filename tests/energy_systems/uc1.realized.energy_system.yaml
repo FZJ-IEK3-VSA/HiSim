@@ -62,8 +62,6 @@ components:
       window_area_in_m2: null
       door_u_value_in_watt_per_m2_per_kelvin: null
       door_area_in_m2: null
-      set_heating_temperature_in_celsius: 20.0
-      set_cooling_temperature_in_celsius: 25.0
       enable_opening_windows: false
       device_co2_footprint_in_kg: null
       investment_costs_in_euro: null
@@ -87,7 +85,7 @@ components:
       set_heating_threshold_outside_temperature_in_celsius: 18.0 # sized from building.heating_load_in_watt=7780.752200000001, building.conditioned_floor_area_in_m2=121.2
       heat_distribution_system_type: FLOORHEATING # sized from hds_controller.heat_distribution_system_type=FLOORHEATING
       heating_reference_temperature_in_celsius: -7.0 # sized from weather.heating_reference_temperature_in_celsius=-7.0
-      set_heating_temperature_for_building_in_celsius: 20.0 # sized from building.set_heating_temperature_in_celsius=20.0
+      set_heating_temperature_for_building_in_celsius: 20.0 # sized from hds_controller.set_heating_temperature_in_celsius=20.0
       building_heating_load_in_watt: 7780.752200000001 # sized from building.heating_load_in_watt=7780.752200000001
       emitter_design_load_in_watt: 8558.825 # sized from hds_controller.emitter_design_load_in_watt=8558.825
     inputs:
@@ -97,22 +95,22 @@ components:
       conditioned_floor_area_in_m2: building.conditioned_floor_area_in_m2 # unique provider, written for re-execution
       heat_distribution_system_type: hds_controller.heat_distribution_system_type # unique provider, written for re-execution
       heating_reference_temperature_in_celsius: weather.heating_reference_temperature_in_celsius # unique provider, written for re-execution
-      set_heating_temperature_in_celsius: building.set_heating_temperature_in_celsius # unique provider, written for re-execution
+      set_heating_temperature_in_celsius: hds_controller.set_heating_temperature_in_celsius # unique provider, written for re-execution
       emitter_design_load_in_watt: hds_controller.emitter_design_load_in_watt # unique provider, written for re-execution
   hds_controller:
     class: hisim.components.heat_distribution_system.HeatDistributionController
     config: # built from preset: building_derived
       heating_system: FLOORHEATING
       heating_load_of_building_in_watt: 7780.75 # sized from building.heating_load_in_watt=7780.752200000001
-      set_heating_temperature_for_building_in_celsius: 20.0 # sized from building.set_heating_temperature_in_celsius=20.0
-      emitter_design_load_in_watt: 8558.825 # sized from self.heating_load_of_building_in_watt=7780.75, self.set_heating_temperature_for_building_in_celsius=20.0, self.heating_system=FLOORHEATING
+      set_heating_temperature_in_celsius: 20.0
+      set_cooling_temperature_in_celsius: 25.0
+      emitter_design_load_in_watt: 8558.825 # sized from self.heating_load_of_building_in_watt=7780.75, self.set_heating_temperature_in_celsius=20.0, self.heating_system=FLOORHEATING
       cooling_enabled: false
     inputs:
       - building
       - heating_curve
     sizing_sources:
       heating_load_in_watt: building.heating_load_in_watt # unique provider, written for re-execution
-      set_heating_temperature_in_celsius: building.set_heating_temperature_in_celsius # unique provider, written for re-execution
   hds:
     class: hisim.components.heat_distribution_system.HeatDistribution
     config: # built from preset: building_derived

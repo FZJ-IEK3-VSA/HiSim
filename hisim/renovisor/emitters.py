@@ -51,7 +51,10 @@ class HouseDesignCondition(NamedTuple):
 
     @staticmethod
     def of(
-        building_config: Mapping[str, Any], heating_reference_temperature_in_celsius: float
+        building_config: Mapping[str, Any],
+        heating_reference_temperature_in_celsius: float,
+        *,
+        room_set_temperature_in_celsius: float,
     ) -> "HouseDesignCondition":
         """Return the design condition of the house a translated ``Building`` entry describes.
 
@@ -65,6 +68,7 @@ class HouseDesignCondition(NamedTuple):
             building_config: The ``Building`` configuration fields, the config block merged with the constructor
                 arguments.
             heating_reference_temperature_in_celsius: The outside design temperature the weather carries, in °C.
+            room_set_temperature_in_celsius: The heating set point the L1 thermostat owns, in °C.
 
         Returns:
             The heating load and the room set temperature.
@@ -75,7 +79,7 @@ class HouseDesignCondition(NamedTuple):
         information = SimulatedEnvelope(building_config, heating_reference_temperature_in_celsius).information()
         return HouseDesignCondition(
             heating_load_in_watt=float(information.max_thermal_building_demand_in_watt),
-            room_set_temperature_in_celsius=float(information.buildingconfig.set_heating_temperature_in_celsius),
+            room_set_temperature_in_celsius=room_set_temperature_in_celsius,
         )
 
 
@@ -206,7 +210,7 @@ class EmitterRating:
         if origin.is_new():
             return HeatDistributionControllerConfig.emitter_design_load_for(
                 heating_load_of_building_in_watt=package_heating_load_in_watt,
-                set_heating_temperature_for_building_in_celsius=room_set_temperature_in_celsius,
+                set_heating_temperature_in_celsius=room_set_temperature_in_celsius,
                 heating_system=emitter_type,
             )
         if origin is EmitterOrigin.KEPT:

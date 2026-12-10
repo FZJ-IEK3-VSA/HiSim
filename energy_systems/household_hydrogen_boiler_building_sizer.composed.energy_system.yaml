@@ -30,6 +30,7 @@ components:
     inputs:
       - Weather
       - {$port: temperature_modifier}
+      - HeatDistributionController
       - HeatDistributionSystem
       - UTSPConnector
       - HeatingCurveController

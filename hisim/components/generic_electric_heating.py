@@ -45,6 +45,7 @@ from hisim.config import (
 )
 from hisim.components.building import Building
 from hisim.components.heating_curve import HeatingCurveController
+from hisim.components.room_set_points import RoomSetPointDefaults, RoomSetPointOutputs, configured_room_set_points
 from hisim.components.simple_water_storage import SimpleDHWStorage
 from hisim.components.configuration import (
     EmissionFactorsAndCostsForFuelsConfig,
@@ -898,6 +899,34 @@ class ElectricHeatingControllerConfig(ConfigBase):
     #: Whether space heating and hot water may be served in the same time step. False makes the
     #: two exclusive, with hot water taking precedence.
     parallel_space_heating_and_dhw_option: bool = False
+    #: The heating set point this room thermostat owns, in °C.
+    set_heating_temperature_in_celsius: float = RoomSetPointDefaults.SET_HEATING_TEMPERATURE_IN_CELSIUS
+    #: The cooling set point this room thermostat owns, in °C.
+    set_cooling_temperature_in_celsius: float = RoomSetPointDefaults.SET_COOLING_TEMPERATURE_IN_CELSIUS
+
+    @staticmethod
+    def sizing_facts(config: "ElectricHeatingControllerConfig", ctx: SizingContext) -> dict:
+        """Return the heating set point this thermostat contributes to the house, in °C.
+
+        Args:
+            config: This controller's configuration.
+            ctx: The sizing context; unused, the configuration owns both values.
+
+        Returns:
+            The fact named in :attr:`SIZING_CONTRIBUTIONS`.
+        """
+        del ctx
+        return {
+            "set_heating_temperature_in_celsius": config.set_heating_temperature_in_celsius,
+        }
+
+    #: Sizing fact this config contributes: the heating set point belongs to the direct heater's L1 controller.
+    SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
+        FactContribution(
+            facts=("set_heating_temperature_in_celsius",),
+            compute=sizing_facts,
+        ),
+    )
 
     @preset
     @classmethod
@@ -1010,6 +1039,9 @@ class ElectricHeatingController(L1ControllerComponent):
             aggregation=OutputAggregation.NONE,
         )
 
+        #: The configured and effective room band this thermostat owns and publishes every pass.
+        self.room_set_point_outputs = RoomSetPointOutputs(self)
+
         self.add_default_connections(self.get_default_connections_from_heating_curve())
 
         if self.config.with_domestic_hot_water_preparation:
@@ -1098,8 +1130,15 @@ class ElectricHeatingController(L1ControllerComponent):
         stsv: SingleTimeStepValues,
         force_convergence: bool,
     ) -> None:
-        """Decide the heater's mode on the tank's start-of-step temperature and the heating season."""
+        """Publish the room band and decide the heater's mode on the tank and the heating season."""
 
+        self.room_set_point_outputs.publish(
+            stsv,
+            configured_room_set_points(
+                set_heating_temperature_in_celsius=self.config.set_heating_temperature_in_celsius,
+                set_cooling_temperature_in_celsius=self.config.set_cooling_temperature_in_celsius,
+            ),
+        )
         if force_convergence:
             return
 

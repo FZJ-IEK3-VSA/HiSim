@@ -78,8 +78,12 @@ class BuildingDay:
             my_simulation_parameters=OneDaySnapshot.simulation_parameters(),
         )
         building.set_sim_repo(OneDaySnapshot.repository_with_synthetic_weather())
-        source_outputs = OneDaySnapshot.wire_synthetic_inputs(building)
-        input_vectors = {**SyntheticDayProfiles.input_vectors(), **replaced_inputs}
+        source_outputs = OneDaySnapshot.wire_synthetic_inputs(building, variant_name)
+        input_vectors = {
+            **SyntheticDayProfiles.input_vectors(),
+            **OneDaySnapshot.room_set_point_input_vectors(variant_name),
+            **replaced_inputs,
+        }
         received, removed = cls.directions_in_watt(input_vectors["thermal_power_delivered_channel"])
         input_vectors.update({"heat_received_channel": received, "heat_removed_by_cooling_channel": removed})
         for channel_name in ("heat_received_channel", "heat_removed_by_cooling_channel"):

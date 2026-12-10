@@ -91,10 +91,10 @@ components:
     config:
       building_code: ES.ME.SFH.04.Gen.ReEx.001.003
       absolute_conditioned_floor_area_in_m2: null
-      set_cooling_temperature_in_celsius: 24.0
       weather_identity: Seville/NSRDB/weather/NSRDB/Seville/Seville
     inputs:
       - Weather
+      - AirConditionerControllerConfig
       - UTSPConnector
       - HeatingCurveController
       - PVSystem

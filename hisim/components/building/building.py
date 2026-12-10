@@ -24,6 +24,7 @@ from hisim.components.building.information import BuildingInformation
 from hisim.components.building import solar_gains
 from hisim.components.building.solar_gains import SolarGainsInputs, WindowGeometry, produce_solar_gains
 from hisim.components.heating_curve import HeatingCurveController
+from hisim.components.room_set_points import RoomSetPointDefaults, RoomSetPointInputs
 from hisim.components.loadprofilegenerator_utsp_connector import UtspLpgConnector
 from hisim.components.weather import Weather
 from hisim.loadtypes import OutputPostprocessingRules
@@ -126,6 +127,8 @@ class BuildingState:
         thermal_mass_temperature_in_celsius: float,
         thermal_capacitance_in_joule_per_kelvin: float,
         indoor_air_temperature_in_celsius: float,
+        set_heating_temperature_in_celsius: float = RoomSetPointDefaults.SET_HEATING_TEMPERATURE_IN_CELSIUS,
+        set_cooling_temperature_in_celsius: float = RoomSetPointDefaults.SET_COOLING_TEMPERATURE_IN_CELSIUS,
     ) -> None:
         """Construct all the neccessary attributes for the BuildingState object.
 
@@ -138,6 +141,8 @@ class BuildingState:
                 in °C.
             thermal_capacitance_in_joule_per_kelvin: The thermal mass's heat capacity, in J/K.
             indoor_air_temperature_in_celsius: The indoor air temperature the state carries into the next step, in °C.
+            set_heating_temperature_in_celsius: The thermostat's configured heating set point, in °C.
+            set_cooling_temperature_in_celsius: The thermostat's configured cooling set point, in °C.
         """
         # this is labeled as t_m in the paper [1] (** Check header)
         self.thermal_mass_temperature_in_celsius: float = thermal_mass_temperature_in_celsius
@@ -145,6 +150,8 @@ class BuildingState:
 
         # this is labeled as c_m in the paper [1] (** Check header)
         self.thermal_capacitance_in_joule_per_kelvin: float = thermal_capacitance_in_joule_per_kelvin
+        self.set_heating_temperature_in_celsius: float = set_heating_temperature_in_celsius
+        self.set_cooling_temperature_in_celsius: float = set_cooling_temperature_in_celsius
 
     def calc_stored_thermal_power_in_watt(
         self,
@@ -160,6 +167,8 @@ class BuildingState:
             thermal_mass_temperature_in_celsius=self.thermal_mass_temperature_in_celsius,
             thermal_capacitance_in_joule_per_kelvin=self.thermal_capacitance_in_joule_per_kelvin,
             indoor_air_temperature_in_celsius=self.indoor_air_temperature_in_celsius,
+            set_heating_temperature_in_celsius=self.set_heating_temperature_in_celsius,
+            set_cooling_temperature_in_celsius=self.set_cooling_temperature_in_celsius,
         )
 
 
@@ -198,6 +207,16 @@ class Building(DynamicComponent, cp.PhysicsComponent):
     """
 
     cost_relevance = CostRelevance.FREE_OF_COST
+
+    @property
+    def set_heating_temperature_in_celsius(self) -> float:
+        """Return the thermostat's configured heating set point the building last read, in °C."""
+        return self.state.set_heating_temperature_in_celsius
+
+    @property
+    def set_cooling_temperature_in_celsius(self) -> float:
+        """Return the thermostat's configured cooling set point the building last read, in °C."""
+        return self.state.set_cooling_temperature_in_celsius
 
     # Inputs -> heating device
     ThermalPowerDelivered = "ThermalPowerDelivered"
@@ -363,8 +382,6 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         # =================================================================================================================================
         # Initialization of variables
 
-        self.set_heating_temperature_in_celsius = self.buildingconfig.set_heating_temperature_in_celsius
-        self.set_cooling_temperature_in_celsius = self.buildingconfig.set_cooling_temperature_in_celsius
         self.window_open: int = 0
 
         #: The produced solar-gain series, one value per timestep. ``None`` until the first
@@ -520,6 +537,8 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             lt.Units.KELVIN,
             mandatory=False,
         )
+        #: The configured and effective room set points, read from the L1 thermostat that owns them.
+        self.room_set_point_inputs = RoomSetPointInputs(self)
         self.heating_season_channel: cp.ComponentInput = self.add_input(
             self.component_name,
             self.HeatingSeason,
@@ -695,9 +714,8 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
             output_description=(
-                "The heating set temperature the building heats to in this step, in °C: the configured set temperature "
-                f"plus {self.BuildingTemperatureModifierInKelvin}, which an energy manager raises and a night setback "
-                "lowers; without that input it is the configured set temperature."
+                "The heating set temperature effective in this step, in °C: the thermostat's effective set point plus "
+                "the energy manager's raise or night setback while the building still reads that signal."
             ),
         )
         self.add_energy_port_outputs()
@@ -711,6 +729,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         self.add_default_connections(self.get_default_connections_from_electric_heater())
         self.add_default_connections(self.get_default_connections_from_energy_management_system())
         self.add_default_connections(self.get_default_connections_from_heating_curve())
+        self.add_room_set_point_default_connections()
 
     def add_energy_port_outputs(self) -> None:
         """Add the outputs that state the heated zone's losses and stored heat, each with its energy port.
@@ -968,6 +987,28 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             ),
         ]
 
+    def add_room_set_point_default_connections(self) -> None:
+        """Declare the L1 controller whose four set-point outputs the building reads.
+
+        Every room thermostat imports the Building, so the classes are imported here rather than at module level. A
+        system has one of them; the simulator connects the one it finds. A building with no thermostat reads the
+        shared reference band and cannot express a custom one.
+        """
+        from hisim.components.heat_distribution_system import HeatDistributionController  # pylint: disable=import-outside-toplevel
+        from hisim.components.generic_electric_heating import ElectricHeatingController  # pylint: disable=import-outside-toplevel
+        from hisim.components.air_conditioner import AirConditionerController  # pylint: disable=import-outside-toplevel
+        from hisim.components.simple_air_conditioner import SimpleAirConditionerController  # pylint: disable=import-outside-toplevel
+        from hisim.components.idealized_electric_heater import IdealizedElectricHeaterController  # pylint: disable=import-outside-toplevel
+
+        for controller_class in (
+            HeatDistributionController,
+            ElectricHeatingController,
+            AirConditionerController,
+            SimpleAirConditionerController,
+            IdealizedElectricHeaterController,
+        ):
+            self.add_default_connections(RoomSetPointInputs.connections_from(controller_class.get_classname()))
+
     def declares_default_connections(self) -> bool:
         """Whether the building declares dynamic default connections: always, since it reads every room-heat port it finds."""
         return True
@@ -1043,6 +1084,9 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         temperature_outside_in_celsius = stsv.get_input_value(self.temperature_outside_channel)
 
         building_temperature_modifier_in_kelvin = stsv.get_input_value(self.building_temperature_modifier_channel)
+        room_set_points = self.room_set_point_inputs.read(stsv)
+        self.state.set_heating_temperature_in_celsius = room_set_points.set_heating_temperature_in_celsius
+        self.state.set_cooling_temperature_in_celsius = room_set_points.set_cooling_temperature_in_celsius
 
         thermal_power_delivered_in_watt = 0.0
         if self.thermal_power_delivered_channel.source_output is not None:
@@ -1125,15 +1169,15 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         else:
             self.window_open = 0
 
-        # increase set_heating_temperature when connected to EnergyManagementSystem and surplus electricity available
+        # increase the thermostat's effective heating set temperature when connected to an energy management system
         set_heating_temperature_modified_in_celsius = (
-            self.set_heating_temperature_in_celsius + building_temperature_modifier_in_kelvin
+            room_set_points.effective_set_heating_temperature_in_celsius + building_temperature_modifier_in_kelvin
         )
 
         theoretical_thermal_building_demand_in_watt = self.calc_theoretical_thermal_building_demand_for_building(
             is_heating_season=is_heating_season,
             set_heating_temperature_in_celsius=set_heating_temperature_modified_in_celsius,
-            set_cooling_temperature_in_celsius=self.set_cooling_temperature_in_celsius,
+            set_cooling_temperature_in_celsius=room_set_points.effective_set_cooling_temperature_in_celsius,
             previous_thermal_mass_temperature_in_celsius=previous_thermal_mass_temperature_in_celsius,
             outside_temperature_in_celsius=temperature_outside_in_celsius,
             next_thermal_mass_temperature_in_celsius=next_thermal_mass_temperature_in_celsius,
@@ -1677,6 +1721,8 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         )
 
         lines.append(f"Total Window Area [m2]: {self.total_scaled_windows_area:.2f}")
+        lines.append(f"Set heating temperature in celsius: {self.set_heating_temperature_in_celsius}")
+        lines.append(f"Set cooling temperature in celsius: {self.set_cooling_temperature_in_celsius}")
         lines.extend(self.my_building_information.door_report_lines)
 
         lines.append("-------------------------------------------------------------------------------------------")

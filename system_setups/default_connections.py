@@ -1,6 +1,7 @@
 """Default Connections Module."""
 
 from typing import Optional
+from hisim.components.room_set_points import RoomSetPointDefaults
 from hisim.simulator import SimulationParameters, Simulator
 from hisim.components import loadprofilegenerator_utsp_connector
 from hisim.components import weather
@@ -48,6 +49,8 @@ def setup_function(
             year=year, seconds_per_timestep=seconds_per_timestep
         )
     my_sim.set_simulation_parameters(my_simulation_parameters)
+    set_heating_temperature_in_celsius = RoomSetPointDefaults.SET_HEATING_TEMPERATURE_IN_CELSIUS
+    set_cooling_temperature_in_celsius = RoomSetPointDefaults.SET_COOLING_TEMPERATURE_IN_CELSIUS
 
     # Build Building
     # The weather config is created first: the building and PV configs copy its identity
@@ -91,7 +94,7 @@ def setup_function(
             heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
             conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
             heating_reference_temperature_in_celsius=my_weather_config.heating_reference_temperature_in_celsius,
-            set_heating_temperature_in_celsius=my_building_information.set_heating_temperature_for_building_in_celsius,
+            set_heating_temperature_in_celsius=set_heating_temperature_in_celsius,
         )
     )
     my_heating_curve = heating_curve.HeatingCurveController(

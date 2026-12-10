@@ -15,6 +15,7 @@ components:
     inputs:
       - Weather
       - L2EMSElectricityController
+      - HeatDistributionController
       - HeatDistributionSystem
       - UTSPConnector
       - HeatingCurveController

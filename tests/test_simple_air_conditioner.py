@@ -35,12 +35,12 @@ def _make_simulation_parameters() -> SimulationParameters:
 def _wire_controller_inputs(controller: SimpleAirConditionerController, t_indoor_c: float) -> cp.SingleTimeStepValues:
     """Wire a fake indoor-temperature output into the controller and return a stsv.
 
-    Creates a one-slot ``SingleTimeStepValues``, wires a fake
+    Creates a five-slot ``SingleTimeStepValues``, wires a fake
     ``ComponentOutput`` for the indoor air temperature to the controller's
-    input channel, assigns the modulating-signal output index, populates
-    ``stsv.values[0]`` with ``t_indoor_c``, and returns the ``stsv``.
+    input channel, assigns the modulating-signal output index to slot 0 and the four room-set-point outputs to the
+    remaining slots, populates ``stsv.values[0]`` with ``t_indoor_c``, and returns the ``stsv``.
     """
-    stsv: cp.SingleTimeStepValues = cp.SingleTimeStepValues(1)
+    stsv: cp.SingleTimeStepValues = cp.SingleTimeStepValues(5)
 
     t_indoor_output = cp.ComponentOutput(
         "FakeBuilding",
@@ -52,6 +52,11 @@ def _wire_controller_inputs(controller: SimpleAirConditionerController, t_indoor
     t_indoor_output.global_index = 0
     controller.indoor_air_temperature_channel.source_output = t_indoor_output
     controller.operation_modulating_signal_channel.global_index = 0
+    outputs = controller.room_set_point_outputs
+    outputs.set_heating_temperature_channel.global_index = 1
+    outputs.set_cooling_temperature_channel.global_index = 2
+    outputs.effective_set_heating_temperature_channel.global_index = 3
+    outputs.effective_set_cooling_temperature_channel.global_index = 4
     stsv.values[0] = t_indoor_c
 
     return stsv

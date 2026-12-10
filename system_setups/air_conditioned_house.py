@@ -110,8 +110,8 @@ def setup_function(
     my_building_config.building_code = "ES.ME.SFH.04.Gen.ReEx.001.003"
     my_building_config.absolute_conditioned_floor_area_in_m2 = None
     my_building_config.initial_internal_temperature_in_celsius = 22
-    my_building_config.set_heating_temperature_in_celsius = 20
-    my_building_config.set_cooling_temperature_in_celsius = 24
+    set_heating_temperature_in_celsius = 20
+    set_cooling_temperature_in_celsius = 24
     my_building_config.enable_opening_windows = False
     my_building_config.weather_identity = my_weather_config.identity()
     # The design outside temperature is the weather's, not the building's: the building reads
@@ -157,7 +157,7 @@ def setup_function(
             heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
             conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
             heating_reference_temperature_in_celsius=my_weather_config.heating_reference_temperature_in_celsius,
-            set_heating_temperature_in_celsius=my_building_information.set_heating_temperature_for_building_in_celsius,
+            set_heating_temperature_in_celsius=set_heating_temperature_in_celsius,
         )
     )
     my_heating_curve = heating_curve.HeatingCurveController(

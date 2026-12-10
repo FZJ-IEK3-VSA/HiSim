@@ -275,11 +275,12 @@ class TestEveryTargetReceivesItsValue:
 
         assert config_of(system, Targets.HEAT_DISTRIBUTION_CONTROLLER)[Targets.HEATING_SYSTEM] == "FLOORHEATING"
 
-    def test_a_stated_room_set_point_reaches_the_building(self) -> None:
-        """It propagates to the heat distribution controller as a fact, which is why it is written."""
+    def test_a_stated_room_set_point_reaches_the_thermostat(self) -> None:
+        """The L1 controller owns the set point and contributes it as a sizing fact."""
         system = translate(baseline({"already_performed_measures.temperature_setpoints.heating_setpoint_in_celsius": 23}))
 
-        assert config_of(system, Targets.BUILDING)[Targets.SET_HEATING_TEMPERATURE] == 23
+        assert config_of(system, Targets.HEAT_DISTRIBUTION_CONTROLLER)[Targets.SET_HEATING_TEMPERATURE] == 23
+        assert Targets.SET_HEATING_TEMPERATURE not in config_of(system, Targets.BUILDING)
 
     def test_a_kept_heat_pumps_rated_scop_reaches_hplib(self) -> None:
         """hisim-component-physics-4g9.15: both ratings land on the hplib config, which calibrates its fit to them."""

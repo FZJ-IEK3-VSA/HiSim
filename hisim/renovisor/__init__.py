@@ -74,6 +74,8 @@ the translator's own build rather than a user's request.
 #: the request wraps the contract's home inventory and package, states the contract triple it is
 #: written against, and a v1 body is refused (``schema_version.unsupported``); the mapping report
 #: speaks the request's new paths and flags the inputs the contract lacks (``missing_from_contract``).
-#: The backend reads no version and requires no artifact (owner decision of 2026-09-20); the step
-#: is a changelog marker, nothing keys off it.
-TRANSLATOR_VERSION: str = "4.0.0"
+#: ``4.1.0`` the room set point moves from the ``Building`` to the L1 room thermostat (bead
+#: hisim-component-physics-4g9.37): the mapping report names the controller as the target and the
+#: sizing facts come from it. The backend reads no version and requires no artifact (owner decision
+#: of 2026-09-20); the step is a changelog marker, nothing keys off it.
+TRANSLATOR_VERSION: str = "4.1.0"

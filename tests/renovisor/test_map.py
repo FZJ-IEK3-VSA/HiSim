@@ -13,6 +13,7 @@ document announces for it.
 import html
 import re
 from pathlib import Path
+from typing import Set
 
 import pytest
 
@@ -125,6 +126,21 @@ class TestWhatThePageShows:
     def test_a_range_open_at_one_end_is_shown_as_such(self, entry: dict, shown: str) -> None:
         """A field publishes only the schema's inclusive bounds, so either end can be missing."""
         assert TranslationMap._bounds(entry) == shown  # pylint: disable=protected-access
+
+    @pytest.mark.renovisor_probes
+    def test_every_status_the_document_carries_has_a_colour_and_a_legend_word(self, capability_document: CapabilityDocument) -> None:
+        """A status word without a palette entry would be drawn grey and left out of the legend."""
+        words: Set[str] = set()
+        for entry in [*capability_document.body["fields"], *capability_document.body["measures"]]:
+            nested = [entry, *entry.get("values", [])]
+            for option in entry.get("options", []):
+                nested.extend([option, *option.get("values", [])])
+            for item in nested:
+                words.add(str(item["status"]))
+                words.update(str(condition["status"]) for condition in item.get("conditions", []))
+
+        assert "unsupported" in words
+        assert words <= set(MapPalette.BY_STATUS)
 
 
 @pytest.mark.renovisor_probes

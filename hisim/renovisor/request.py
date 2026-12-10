@@ -588,10 +588,9 @@ class CatalogueTable:
     #: insulation measures it models, the panes, frame and coating of a window, the panes and frame
     #: of a door, a temperature control's type and the number of cars. A measure HiSim does not act on
     #: requires nothing of its own. An array needs its records or its roof share, either one
-    #: (:attr:`SemanticChecks.PHOTOVOLTAIC_SIZE`, enforced in :meth:`SemanticChecks._options`). Two
-    #: former entries follow an absence rule of the catalogue instead: an unset ``supplies`` is read as
-    #: ``dhw_only``, and an unset ``heating_setpoint_in_celsius`` keeps the house's setpoint
-    #: (:class:`hisim.renovisor.apply.MeasureRegistry`).
+    #: (:attr:`REQUIRED_ONE_OF`). Two former entries follow an absence rule of the catalogue instead:
+    #: an unset ``supplies`` is read as ``dhw_only``, and an unset ``heating_setpoint_in_celsius``
+    #: keeps the house's setpoint (:class:`hisim.renovisor.apply.MeasureRegistry`).
     REQUIRED_BY_THE_TRANSLATOR: ClassVar[Dict[str, Tuple[str, ...]]] = {
         **{
             measure_id: ("material",)
@@ -615,6 +614,24 @@ class CatalogueTable:
         "temperature_control_system": ("type_of_system",),
         "electric_vehicle": ("number",),
     }
+
+    #: measure id -> the groups of its options of which a package entry states at least one
+    #: (:meth:`required_one_of`): a planned array states its records or its roof share. A package
+    #: entry stating none of a group is refused with ``measure.option.missing`` at the group's first
+    #: option (:meth:`SemanticChecks._options`), and the capability document publishes the groups as
+    #: the measure's ``required_one_of``, since no option of a group is ``required`` on its own.
+    REQUIRED_ONE_OF: ClassVar[Dict[str, Tuple[Tuple[str, ...], ...]]] = {
+        "photovoltaic_system": (("arrays", "size_in_percent_of_roof_area"),),
+    }
+
+    @classmethod
+    def required_one_of(cls, measure_id: str) -> Tuple[Tuple[str, ...], ...]:
+        """Return the groups of options of which a package entry of one measure states at least one.
+
+        Example: ``required_one_of("photovoltaic_system")`` is ``(("arrays", "size_in_percent_of_roof_area"),)``;
+        a measure without such a group returns ``()``.
+        """
+        return cls.REQUIRED_ONE_OF.get(measure_id, ())
 
     @classmethod
     def ids(cls) -> Tuple[str, ...]:
@@ -2355,9 +2372,6 @@ class SemanticChecks:
     #: twins' heat distribution controllers.
     GENERATORS_WITHOUT_WATER_CIRCUIT: ClassVar[FrozenSet[HeatGenerator]] = frozenset({HeatGenerator.ELECTRIC_HEATING})
 
-    #: The two options of which a planned array states at least one: its records, or its roof share.
-    PHOTOVOLTAIC_SIZE: ClassVar[Tuple[str, str, str]] = ("photovoltaic_system", "arrays", "size_in_percent_of_roof_area")
-
     #: The measure, its record option and the record field every record states, on the building and in
     #: the plan (:meth:`_array_powers`). The catalogue leaves ``power_in_watt`` optional; HiSim refuses
     #: a record without it (owner decision of 2026-12-05), because the records' summed power is what
@@ -2793,8 +2807,9 @@ class SemanticChecks:
         """Check one measure's options: unknown names, missing required options, bad values.
 
         An option is required when :meth:`CatalogueTable.required` names it: the catalogue marks it
-        ``required_when_stated``, or the translator reads it to act. A planned array states its
-        records or its roof share (:attr:`PHOTOVOLTAIC_SIZE`).
+        ``required_when_stated``, or the translator reads it to act. Of each group of
+        :meth:`CatalogueTable.required_one_of` at least one option is stated: a planned array states
+        its records or its roof share, and one stating neither is refused at ``arrays``.
         """
         problems: List[Problem] = []
         specs = {option.name: option for option in CatalogueTable.options_of(measure_id)}
@@ -2811,11 +2826,15 @@ class SemanticChecks:
                 )
                 continue
             problems.extend(cls._value(measure_id, spec, value, f"{path}.options.{name}"))
-        missing = [name for name in CatalogueTable.required(measure_id) if name not in options]
-        sized_by = cls.PHOTOVOLTAIC_SIZE
-        if measure_id == sized_by[0] and not any(name in options for name in sized_by[1:]):
-            missing.append(sized_by[1])
-        for name in missing:
+        missing: List[Tuple[str, Tuple[str, ...]]] = [
+            (name, ()) for name in CatalogueTable.required(measure_id) if name not in options
+        ]
+        missing.extend(
+            (group[0], group[1:])
+            for group in CatalogueTable.required_one_of(measure_id)
+            if not any(name in options for name in group)
+        )
+        for name, alternatives in missing:
             problems.append(
                 Problem(
                     path=f"{path}.options.{name}",
@@ -2823,7 +2842,7 @@ class SemanticChecks:
                     message=(
                         f"'{name}' is an option of '{measure_id}' the translator needs, and every request that "
                         "carries the measure has to state it"
-                        + (f" (or '{sized_by[2]}')" if name == sized_by[1] and measure_id == sized_by[0] else "")
+                        + "".join(f" (or '{alternative}')" for alternative in alternatives)
                     ),
                 )
             )

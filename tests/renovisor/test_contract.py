@@ -29,6 +29,32 @@ from hisim.renovisor.request import ValueType
 
 
 @pytest.mark.base
+class TestThePinRecordIsReadOnce:
+    """``ContractFiles.pinned`` parses ``PINNED.yaml`` once per process and hands out copies."""
+
+    def test_a_second_read_parses_nothing_and_a_change_to_the_copy_stays_with_its_caller(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Every validation reads the pin twice; the cache serves it, and no caller can change it for the next."""
+        first = ContractFiles.pinned()
+        loads = []
+        monkeypatch.setattr(ContractFiles, "_load", classmethod(lambda cls, filename: loads.append(filename)))
+        first["files"].clear()
+
+        second = ContractFiles.pinned()
+        assert not loads
+        assert second["files"] and second == ContractFiles.pinned()
+
+    def test_a_changed_file_is_read_again(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        """A refresh during a long session is not hidden: a pin record whose size changed is parsed anew."""
+        monkeypatch.setattr(ContractFiles, "DIRECTORY", tmp_path)
+        record = tmp_path / ContractFiles.PINNED_FILENAME
+        record.write_text("refreshed_at: one\nfiles: {}\n", encoding="utf-8")
+        assert ContractFiles.pinned()["refreshed_at"] == "one"
+
+        record.write_text("refreshed_at: three\nfiles: {}\n", encoding="utf-8")
+        assert ContractFiles.pinned()["refreshed_at"] == "three"
+
+
+@pytest.mark.base
 class TestVendoredContract:
     """Checks on the copies under ``hisim/renovisor/contract/``."""
 
@@ -140,11 +166,11 @@ class TestVendoredContract:
             assert versions[field_name] == f"sha256:{files[filename]['sha256']}"
         assert ContractFiles.request_mockup()["contract"] == versions
 
-    def test_the_held_capability_schema_is_still_version_0_5_0(self) -> None:
-        """``measure-capabilities.openapi.yaml`` stays at 0.5.0 until the change that implements 0.6.0 moves it."""
-        entry = ContractFiles.pinned()["files"][ContractFiles.CAPABILITIES_SCHEMA_FILENAME]
-        assert entry.get(ContractRefresher.HELD_KEY) is True
-        assert ContractFiles.capabilities_schema()["info"]["version"] == "0.5.0"
+    def test_the_capability_schema_is_version_0_6_0_and_no_copy_is_held(self) -> None:
+        """``measure-capabilities.openapi.yaml`` follows the specs repository again, at 0.6.0, the version the document implements."""
+        files = ContractFiles.pinned()["files"]
+        assert not any(entry.get(ContractRefresher.HELD_KEY) for entry in files.values())
+        assert ContractFiles.capabilities_schema()["info"]["version"] == "0.6.0"
 
     def test_the_request_schema_and_the_mockup_are_readable_and_agree(self) -> None:
         """The vendored mockup validates against the vendored schema, which is the whole point."""

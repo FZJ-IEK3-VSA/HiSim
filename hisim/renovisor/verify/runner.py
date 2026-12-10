@@ -38,7 +38,7 @@ from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Set, 
 
 from hisim.energy_system.emitter import EnergySystemEmitter
 from hisim.renovisor import TRANSLATOR_VERSION
-from hisim.renovisor.capabilities import Aggregation, Conditions, Probe, ProbeResult, ProbeRunner, value_key
+from hisim.renovisor.capabilities import Aggregation, Conditions, Probe, ProbeResult, ProbeRunner, Refusals, value_key
 from hisim.hisim_commit import HiSimCommit
 from hisim.renovisor.request import Problem, Request, RequestError
 from hisim.renovisor.verify.leaves import ABSENT, Change, RequestLeaves, SystemLeaves, edit_sources
@@ -309,7 +309,8 @@ class Announcements:
     included. Every lookup takes the request it is asked for and applies the entry's ``conditions``
     to it as the shared spec says a consumer does: when one or more hold, the worst of their
     statuses; otherwise the unconditional status. The measure-level word ``supported`` is read back
-    as the report's ``used``.
+    as the report's ``used``, and ``unsupported`` (measure-capabilities 0.6.0), which no mapping
+    report carries, is the worst of all: what the request validation refuses.
     """
 
     def __init__(self, results: Sequence[ProbeResult]) -> None:
@@ -346,11 +347,13 @@ class Announcements:
 
     @staticmethod
     def _resolve(entry: Mapping[str, Any], document: Mapping[str, Any]) -> Announced:
-        """Apply an entry's conditions to one request."""
+        """Apply an entry's conditions to one request: ``unsupported`` where one that holds says so, else the worst report status."""
         holding = tuple(
             condition for condition in entry.get("conditions", []) if Conditions.holds(condition["when"], document)
         )
         words = [str(condition["status"]) for condition in holding] or [str(entry["status"])]
+        if Refusals.UNSUPPORTED in words:
+            return Announced(Refusals.UNSUPPORTED, holding)
         statuses = [ReportStatus.USED if word == "supported" else ReportStatus(word) for word in words]
         return Announced(ReportStatus.worst_of(*statuses).value, holding)
 
@@ -378,7 +381,9 @@ class StatusLine:
     A line is below its announcement (:attr:`below_announcement`) when its status ranks under the
     announced one in :attr:`RANK`: ``approximated``, ``defaulted`` or ``not_implemented_yet`` under
     an announced ``used`` (the approximated case by owner decision, 2026-09-26), ``defaulted`` or
-    ``not_implemented_yet`` under an announced ``approximated``.
+    ``not_implemented_yet`` under an announced ``approximated``, and every line under an announced
+    ``unsupported``: the document says the validation refuses the leaf, and a line exists only in a
+    request that was translated.
     """
 
     path: str
@@ -392,7 +397,9 @@ class StatusLine:
     conditions: Tuple[Mapping[str, Any], ...] = ()
 
     #: How much of a leaf a status acts on; an announcement not ranked here promises nothing.
+    #: ``unsupported`` ranks above every report status, so a translated line is always below it.
     RANK: ClassVar[Dict[str, int]] = {
+        Refusals.UNSUPPORTED: 3,
         ReportStatus.USED.value: 2,
         ReportStatus.APPROXIMATED.value: 1,
         ReportStatus.DEFAULTED.value: 0,
@@ -795,7 +802,7 @@ class VerificationRunner:
         for probe in verification_probes:
             artefacts = cache.get(probe.document, probe.request_hash)
             if artefacts.refusal is not None:
-                results.append(ProbeResult(probe=probe.probe, refused=artefacts.refusal.codes))
+                results.append(ProbeResult.of_problems(probe.probe, artefacts.refusal.problems))
             elif artefacts.report is not None:
                 results.append(ProbeResult.of_report(probe.probe, artefacts.report, artefacts.hits))
         announcements = Announcements(results)

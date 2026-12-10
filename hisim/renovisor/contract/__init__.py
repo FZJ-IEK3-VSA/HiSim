@@ -57,9 +57,10 @@ pins while only the contract repository is refreshed; ``--keep FILE`` holds one 
     python -m hisim.renovisor.contract.refresh ~/renovisor-api-contract --specs ''
 """
 
+import copy
 import json
 from pathlib import Path
-from typing import Any, ClassVar, Dict, cast
+from typing import Any, ClassVar, Dict, Tuple, cast
 
 import yaml
 
@@ -68,9 +69,10 @@ class ContractFiles:
     """Locates and parses the vendored contract files.
 
     Every accessor reads the file beside this module and returns the parsed YAML as plain
-    dictionaries and lists, exactly as ``yaml.safe_load`` produces them. Nothing is cached,
-    because the files are small and a cache would hide a refresh that happened during a long
-    test session.
+    dictionaries and lists, exactly as ``yaml.safe_load`` produces them. Only ``PINNED.yaml`` is
+    cached (:meth:`pinned`), because every request validation reads it; it is read again when the
+    file changes, so a refresh during a long test session is not hidden. The other files are read
+    by callers that keep what they parse.
     """
 
     #: The directory holding the vendored copies: the directory of this module.
@@ -121,6 +123,10 @@ class ContractFiles:
         """
         return cast(Dict[str, Any], cls._load(cls.MATERIALS_FILENAME))
 
+    #: The parsed ``PINNED.yaml`` by the file's path, modification time and size, at most one entry
+    #: (:meth:`pinned`).
+    _PINNED: ClassVar[Dict[Tuple[str, int, int], Dict[str, Any]]] = {}
+
     @classmethod
     def pinned(cls) -> Dict[str, Any]:
         """Return the parsed ``PINNED.yaml``: ``refreshed_at`` and the ``files`` mapping.
@@ -129,8 +135,19 @@ class ContractFiles:
         ``commit``, ``commit_date`` and ``sha256``, plus a ``note`` where
         :mod:`hisim.renovisor.contract.refresh` sets one. There is no top-level repository;
         each file records its own, since the copies come from two.
+
+        The file is parsed once per process, and again only when its path, modification time or
+        size changes: every request validation reads the contract triple from it twice, and parsing
+        it each time took four fifths of a validation's time (about 2 ms per read). Each call returns
+        a deep copy, so a caller that changes what it gets cannot change what the next caller gets.
         """
-        return cast(Dict[str, Any], cls._load(cls.PINNED_FILENAME))
+        path = cls.path(cls.PINNED_FILENAME)
+        status = path.stat()
+        stamp = (str(path), status.st_mtime_ns, status.st_size)
+        if stamp not in cls._PINNED:
+            cls._PINNED.clear()
+            cls._PINNED[stamp] = cast(Dict[str, Any], cls._load(cls.PINNED_FILENAME))
+        return copy.deepcopy(cls._PINNED[stamp])
 
     @classmethod
     def request_schema(cls) -> Dict[str, Any]:

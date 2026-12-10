@@ -22,16 +22,34 @@ exist for the verification harness and the end-to-end tests. `translate` stops a
 energy-system file and the mapping report. `validate` prints the problems JSON and writes
 nothing. `capabilities` writes the document the backend serves as `GET /measures` for this
 image; where a pair probe (two changes at once) reports a leaf differently from its unconditional
-status, the leaf carries a `conditions` entry (measure-capabilities 0.5.0) whose terms are the pair's
+status, the leaf carries a `conditions` entry (measure-capabilities 0.6.0) whose terms are the pair's
 other change — an emitter is `not_implemented_yet` where the building heats with `electric_heating`,
 which has no water circuit. The probe set varies every leaf of the inventory, including every key of
-`already_performed_measures` (`none`, null) and every option of its occurrence. A numeric field or option
+`already_performed_measures` (`none`, null), every option of its occurrence, and null wherever a field's schema
+enum declares it (`climate_type`, `attic`, `roof.shape`, ...), so every declared value is listed with its status. A numeric field or option
 publishes HiSim's own bound (`request.Bounds`, the table the validation enforces), or, where that table
 has no entry, the bound the schemas declare and steps 1 and 2 enforce (the applicant's household size and
-income, the facade's cavity width); a value the validation refuses is left out of its field's `values` (`ES`, a house's
-`micro_chp`), and a measure's option value it refuses out of the option's (`micro_chp`). The shared
-schema's condition terms still spell v1 paths, so the document is checked against it with that one
-pattern replaced (`capabilities.CapabilitySchema`, bead hisim-capability-term-paths-5d1a). `map` regenerates `roadmap/renovisor/translation_map.html`. `verify` runs tier 1 of the
+income, the facade's cavity width). What the validation refuses in every request is listed `unsupported` with the
+`problem_code` its refusal carries and its sentence as note (0.6.0): a value (`ES`, a house's `micro_chp`,
+`warm_air_heating` and the `none` states HiSim has no model for, a planned `micro_chp`), and a combination as a
+`conditions` entry (a rated SCOP beside each generator that is no heat pump, `heating.scop.not_a_heat_pump`).
+Some refusals depend on two values together; the document does not announce them, and they come back as
+problems: a W55 rating above the W35 rating beside it (`heating.scop.w55_above_w35`), and a room set point not
+below the design return of the emitters (`heating.set_point.not_below_emitter_return`: floor heating and
+low-temperature radiators return at 28 °C, so 28 °C is refused beside them and 27 °C passes). A condition's term
+states one value, so neither a field's bound nor a refused pair can say "below the other leaf's value"; a
+relational rule in HiSim's capability schema is bead hisim-capability-relational-rules-9ba5. A value refused only beside
+another leaf's value -- `MFH` on an Irish house, a house without emitters unless direct electric heating needs none --
+is listed as accepted, and `problems.json` states the dependency; the build stops on such a refusal until the
+value's probe states what it is accepted beside (`capabilities.Refusals.assert_unconditional`). A refused value stays
+out of an option's `accepted_values`. Every option says its catalogue `access_level` and whether a request
+holding the measure must state it (`required`: what the validation refuses a measure without); a measure of
+which a request states one option of a group, none required alone, names the group in `required_one_of`
+(`photovoltaic_system`: `[["arrays", "size_in_percent_of_roof_area"]]`), and a client checks a request against
+both. The document is checked against the vendored schema with HiSim's changes (`capabilities.CapabilitySchema`)
+until HiSim's interface bundle carries them (bead hisim-renovisor-translator-epc.31): the condition terms'
+pattern spells v2 paths (bead hisim-capability-term-paths-5d1a), `ImplementedMeasure` admits
+`required_one_of`, and a `problem_code` may carry digits (`heating.scop.w55_above_w35`). `map` regenerates `roadmap/renovisor/translation_map.html`. `verify` runs tier 1 of the
 path verification (below).
 
 ## The files
@@ -275,7 +293,7 @@ Three stages per probe, one matrix column each:
 | Column | Stage | ● | ◐ | ○ | ✖ | – |
 | --- | --- | --- | --- | --- | --- | --- |
 | `req` | the request diff | exactly the probe's change | | | a stray or an empty change | |
-| `map` | the mapping report's line for each changed leaf (for a list, the worst of its items' lines) | every changed leaf's line says `used` (a leaf the probe removes or states null is expected to be `defaulted` and is not counted; the anchor, which changes nothing, is ● by definition) | a line `approximated` / `defaulted` / `not_implemented_yet` no worse than the capability document announces; a request a semantic check refuses on purpose (`location.country.unsupported`, `tabula.unresolvable`), with the problem code | | no line, a raise, a request the schema refuses, or a status below the announced one: `approximated`/`defaulted`/`not_implemented_yet` where `used` is announced, `defaulted`/`not_implemented_yet` where `approximated` is | the request is identical to its base |
+| `map` | the mapping report's line for each changed leaf (for a list, the worst of its items' lines) | every changed leaf's line says `used` (a leaf the probe removes or states null is expected to be `defaulted` and is not counted; the anchor, which changes nothing, is ● by definition) | a line `approximated` / `defaulted` / `not_implemented_yet` no worse than the capability document announces; a request a semantic check refuses on purpose (`location.country.unsupported`, `tabula.unresolvable`), with the problem code | | no line, a raise, a request the schema refuses, or a status below the announced one: `approximated`/`defaulted`/`not_implemented_yet` where `used` is announced, `defaulted`/`not_implemented_yet` where `approximated` is, and any translated line where `unsupported` is announced (the document says the validation refuses that request) | the request is identical to its base |
 | `sys` | the energy-system (and economic-context) diff, per config field | something changed — shown, not judged | nothing changed, nothing `used` | nothing changed although a leaf is `used` (a finding) | the translation raised, the schema refuses the request, or the base did not translate | the anchor (no base), a request identical to its base, or a request a semantic check refused (nothing translated) |
 
 So a ● in `map` means `used`, never merely "as announced": an `approximated` line the document
@@ -291,7 +309,8 @@ It exits **4** when the report lists a failure — a settable leaf, enum value, 
 option value of the request's schemas, HiSim's bounds table or the catalogue that no probe changes (`missing_probe`), a
 stage-1 diff that is not the probe's change (`request_diff`), a status below the announced one
 (`status_below_announced`; for a pair probe, the status the document's `conditions` announce for its
-combination, since the announcement is always read for the probe's own request), a translation that raised (`translation_error`, with
+combination, since the announcement is always read for the probe's own request; a line under an announced
+`unsupported` is always below it), a translation that raised (`translation_error`, with
 its traceback in `report.json`), a probe the request schema refuses (`probe_refused_by_schema`,
 naming the schema's problems) and a base that did not translate (`base_not_translated`: a base that
 raised or that the schema refuses, or a base a semantic check refuses under a probe that translates)

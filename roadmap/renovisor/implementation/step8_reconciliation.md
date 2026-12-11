@@ -29,7 +29,7 @@ The decisions this step implements, in one line each:
 - **D-F** `result.py` stays the result payload; `COMPUTE_LIFECYCLE_COSTS` is added to the
   post-processing options.
 
-Ground rules are those of step 3 §0 (worktree `/home/noah/hisim/HiSim-renovisor`, interpreter,
+Ground rules are those of step 3 §0 (worktree `HiSim-renovisor`, interpreter,
 `PYTHONPATH`, no commits, class-scope constants, plain complete docstrings, flake8 + mypy clean,
 `@pytest.mark.base` unless stated). One addition: **every enum value the request may carry is a
 string the catalogue or the F-spec spells; invent none.**

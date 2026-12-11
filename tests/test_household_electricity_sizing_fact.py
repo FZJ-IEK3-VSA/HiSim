@@ -611,7 +611,9 @@ def test_a_reader_before_the_occupancy_is_registered_loads_the_profile_without_k
     )
     assert occupancy.car_data_dict == {"car_states": [], "car_locations": [], "driving_distances": []}
     assert loads.shipped_files_parsed == 1
-    assert occupancy.car_data_dict is occupancy.car_data_dict, "a second read loads nothing"
+    first_report = occupancy.car_data_dict
+    assert occupancy.car_data_dict is first_report
+    assert loads.shipped_files_parsed == 1, "a second read loads nothing"
     repository = SimRepository()
     occupancy.set_sim_repo(repository)
     occupancy.i_prepare_simulation()

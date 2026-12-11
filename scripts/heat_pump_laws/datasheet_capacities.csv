@@ -1,0 +1,16 @@
+manufacturer,model,source_temperature_in_celsius,outlet_temperature_in_celsius,thermal_power_in_watt,source
+Viessmann,Vitocal 251 (Keymark W35 population example),-7.0,35.0,6470,roadmap/heat_pump_model_rework_spec.md section 1
+Viessmann,Vitocal 251 (Keymark W35 population example),2.0,35.0,6790,roadmap/heat_pump_model_rework_spec.md section 1
+Viessmann,Vitocal 251 (Keymark W35 population example),7.0,35.0,8000,roadmap/heat_pump_model_rework_spec.md section 1
+Viessmann,Vitocal 250-A 251.A10,-7.0,35.0,9700,roadmap/heat_pump_modulation_spec.md section 4.4 (Viessmann datasheet 2023-07)
+Viessmann,Vitocal 250-A 251.A10,7.0,35.0,12000,roadmap/heat_pump_modulation_spec.md section 4.4 (Viessmann datasheet 2023-07)
+Viessmann,Vitocal 250-A 251.A13,-7.0,35.0,11100,roadmap/heat_pump_modulation_spec.md section 4.4 (Viessmann datasheet 2023-07)
+Viessmann,Vitocal 250-A 251.A13,7.0,35.0,13400,roadmap/heat_pump_modulation_spec.md section 4.4 (Viessmann datasheet 2023-07)
+Viessmann,Vitocal 250-A 251.A08,-7.0,35.0,6500,roadmap/heat_pump_modulation_spec.md section 4.4 (Viessmann datasheet 2023-07)
+Viessmann,Vitocal 250-A 251.A08,7.0,35.0,8000,roadmap/heat_pump_modulation_spec.md section 4.4 (Viessmann datasheet 2023-07)
+Viessmann,Vitocal 250-A 251.A06,-7.0,35.0,5600,roadmap/heat_pump_modulation_spec.md section 4.4 (Viessmann datasheet 2023-07)
+Viessmann,Vitocal 250-A 251.A06,7.0,35.0,6000,roadmap/heat_pump_modulation_spec.md section 4.4 (Viessmann datasheet 2023-07)
+Viessmann,Vitocal 250-A 251.A04,-7.0,35.0,3800,roadmap/heat_pump_modulation_spec.md section 4.4 (Viessmann datasheet 2023-07)
+Viessmann,Vitocal 250-A 251.A04,7.0,35.0,4000,roadmap/heat_pump_modulation_spec.md section 4.4 (Viessmann datasheet 2023-07)
+Bosch,Compress 7000i AW 9 OR-S,-7.0,35.0,6210,roadmap/heat_pump_modulation_spec.md section 4.4 (installation manual 6721830633)
+Bosch,Compress 7000i AW 9 OR-S,7.0,35.0,8300,roadmap/heat_pump_modulation_spec.md section 4.4 (installation manual 6721830633)

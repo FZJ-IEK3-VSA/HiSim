@@ -1,0 +1,9 @@
+start_date: "2021-04-01T00:00:00"
+end_date: "2021-05-01T00:00:00"
+seconds_per_timestep: 60
+country: "DE"
+logging_level: 3
+post_processing_options:
+  - COMPUTE_KPIS
+  - COMPUTE_CAPEX
+  - WRITE_KPIS_TO_JSON

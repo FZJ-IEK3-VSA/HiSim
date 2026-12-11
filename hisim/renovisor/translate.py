@@ -1070,6 +1070,7 @@ class Translator:
         _comfort(state)
         _devices(state)
         _standing_ratings(state)
+        _standing_collector(state)
         _unstated_keys(state)
         _missing_from_contract(state)
         _unmodelled(state)
@@ -1426,7 +1427,29 @@ def _envelope(state: _TranslationState) -> None:
     _report_variant(state, code, archetype)
     for element in ThermalElement:
         _element(state, element, archetype)
+    _cavity_width(state)
     _set_point(state)
+
+
+def _cavity_width(state: _TranslationState) -> None:
+    """Report the facade's cavity width ``used`` where a planned cavity fill without a stated thickness filled it.
+
+    Such a fill is the width times ``fill_extent_in_percent`` / 100, the whole width without one
+    (:meth:`MeasureRegistry._cavity_fill_of`), so the width reaches the facade's U-value through the
+    layer. Without such a fill the width is on the list: the building's own fill is not applied to the
+    facade (hisim-route-e-existing-layers-8b5d). Example: a 60 mm cavity and a planned fill of
+    ``fill_extent_in_percent: 50`` write a 30 mm layer, and the width's line is ``used``, value 60.
+    """
+    path = f"{InventoryPaths.ENVELOPE}.facade.cavity_width_in_mm"
+    width = state.stated(path)
+    filled = any(layer.measure_id == "cavity_wall_insulation" and layer.thickness_defaulted for layer in state.applied.layers)
+    if width is None or not filled:
+        return
+    state.report.used(
+        path, Targets.describe(Targets.BUILDING, Targets.element_u_value(ThermalElement.FACADE)), value=width,
+        note="the planned cavity fill states no thickness_in_mm, so it is this width times its fill_extent_in_percent / 100, "
+        "the whole width without one",
+    )
 
 
 def _set_point(state: _TranslationState) -> None:
@@ -2779,21 +2802,23 @@ def _battery(state: _TranslationState) -> None:
     )
     replaced = _writes(state, HousePaths.BATTERY)
     capacity_path = InventoryPaths.occurrence_option("battery_system", "capacity_in_kwh")
+    capacity_target = Targets.describe(Targets.BATTERY, Targets.BATTERY_CAPACITY)
     if battery.custom_battery_capacity_generic_in_kilowatt_hour is not None:
         capacity = battery.custom_battery_capacity_generic_in_kilowatt_hour
-        if not replaced:
-            if state.present(capacity_path):
-                state.report.used(capacity_path, Targets.describe(Targets.BATTERY, Targets.BATTERY_CAPACITY), value=capacity)
-            else:
-                state.report.defaulted(
-                    capacity_path, capacity, target=Targets.describe(Targets.BATTERY, Targets.BATTERY_CAPACITY),
-                    note=f"absent from the request; read back from the stated power at {BatteryLaw.INVERTER_WATT_PER_KILOWATT_HOUR:g} W per kWh",
-                )
+        rule = None if state.present(capacity_path) else (
+            f"absent from the request; read back from the stated power at {BatteryLaw.INVERTER_WATT_PER_KILOWATT_HOUR:g} W per kWh"
+        )
     else:
-        capacity, note = BatteryCapacityLaw.capacity_of(int(battery.days_to_cover or 0))
-        if not replaced:
-            state.report.approximated(capacity_path, note, target=Targets.describe(Targets.BATTERY, Targets.BATTERY_CAPACITY), value=capacity)
-    state.write(Targets.BATTERY, Targets.BATTERY_CAPACITY, capacity, source=key, note="the usable capacity")
+        capacity, rule = BatteryCapacityLaw.capacity_of(int(battery.days_to_cover or 0))
+    usable, fade = _usable_capacity(state, capacity, battery.state_of_health_in_percent, replaced)
+    if not replaced:
+        # Each line carries the capacity the file holds, which the state of health may have faded.
+        if battery.custom_battery_capacity_generic_in_kilowatt_hour is None:
+            state.report.approximated(capacity_path, "; ".join(filter(None, (rule, fade))), target=capacity_target, value=usable)
+        elif rule is not None:
+            state.report.defaulted(capacity_path, usable, target=capacity_target, note="; ".join(filter(None, (rule, fade))))
+        else:
+            state.report.used(capacity_path, capacity_target, value=usable, note=fade)
     # The power is the building's own battery_system.power_in_watt or the battery_system measure's.
     # The measure reports its power, stated or defaulted, on its own option line; the house's here.
     path = InventoryPaths.occurrence_option("battery_system", "power_in_watt")
@@ -2812,6 +2837,57 @@ def _battery(state: _TranslationState) -> None:
     state.write(Targets.BATTERY, Targets.BATTERY_INVERTER, power, source=key, note=f"{rule}, pinned so that the two move together")
     if not replaced:
         state.report.defaulted(path, power, note=rule, target=target)
+
+
+def _usable_capacity(
+    state: _TranslationState, rated_capacity_in_kilowatt_hour: float, health_in_percent: Optional[float], replaced: bool
+) -> Tuple[float, Optional[str]]:
+    """Write the battery's usable capacity, the rated capacity times the state of health, and report the state of health.
+
+    The catalogue defines ``state_of_health_in_percent`` as the current usable capacity in percent of
+    the rated capacity, 100 being as new: the remaining capacity, the first of the parameters
+    Regulation (EU) 2023/1542, Annex VII, Part A, determines a stationary battery's state of health by,
+    beside its remaining power capability. ``Battery`` has no parameter of its own for it, and the
+    simulation runs its capacity field as the capacity it can use, so the translator writes the
+    product there. Only the capacity fades: the charging and discharging power stays the one of the
+    rated battery. The cost engine prices the battery at the rated capacity, the size bought: the
+    economic context declares it (:meth:`~hisim.renovisor.economics.EconomicContextBuilder._purchased_sizes`).
+    Example: 10 kWh at 80 % writes 8 kWh, priced as 10 kWh. A building's battery stating the state of
+    health as null is simulated as new, at 100 %, and reported ``defaulted`` with that value.
+
+    Args:
+        state: The translation.
+        rated_capacity_in_kilowatt_hour: The capacity the occurrence states or the translator sized.
+        health_in_percent: The stated state of health, or ``None`` for a battery as new.
+        replaced: Whether a planned battery replaced the building's, whose own line is then not reported here.
+
+    Returns:
+        The capacity written, in kWh, and the sentence of its arithmetic, or ``None`` when the
+        battery is simulated at its rated capacity.
+    """
+    key = InventoryPaths.occurrence("battery_system")
+    path = InventoryPaths.occurrence_option("battery_system", "state_of_health_in_percent")
+    target = Targets.describe(Targets.BATTERY, Targets.BATTERY_CAPACITY)
+    if health_in_percent is None:
+        state.write(Targets.BATTERY, Targets.BATTERY_CAPACITY, rated_capacity_in_kilowatt_hour, source=key, note="the usable capacity")
+        if state.present(path) and not replaced:
+            state.report.defaulted(
+                path, BatteryLaw.STATE_OF_HEALTH_AS_NEW_IN_PERCENT, target=target,
+                note=f"not stated (null); the battery is simulated as new, at its rated {rated_capacity_in_kilowatt_hour:g} kWh",
+            )
+        return rated_capacity_in_kilowatt_hour, None
+    usable = rated_capacity_in_kilowatt_hour * health_in_percent / Targets.PERCENT
+    arithmetic = f"{rated_capacity_in_kilowatt_hour:g} kWh rated x {health_in_percent:g} / 100 = {usable:.4g} kWh"
+    state.write(Targets.BATTERY, Targets.BATTERY_CAPACITY, usable, source=path, note=f"the usable capacity: {arithmetic}")
+    if not replaced:
+        state.report.used(
+            path, target, value=health_in_percent,
+            note=(
+                f"the usable capacity is the rated capacity times the state of health: {arithmetic}; "
+                f"the cost engine prices the rated {rated_capacity_in_kilowatt_hour:g} kWh, the size bought"
+            ),
+        )
+    return usable, f"the file holds the usable capacity, the rated capacity times the state of health: {arithmetic}"
 
 
 #: The sentence of a collector the twin records as flat plate, the preset every solar-thermal twin has.
@@ -2852,13 +2928,85 @@ def _solar_thermal(state: _TranslationState) -> None:
     if collector.area_m2 is not None:
         area_path = InventoryPaths.occurrence_option("solar_thermal_system", "collector_area_in_m2")
         state.write(Targets.SOLAR_THERMAL, Targets.COLLECTOR_AREA, collector.area_m2, source=area_path, note="the stated absorber area")
-        state.report.used(area_path, Targets.describe(Targets.SOLAR_THERMAL, Targets.COLLECTOR_AREA), value=collector.area_m2)
     roof = state.house.building.roof
     shape = roof.shape.value if roof.shape is not None else RoofDefaults.SHAPE
-    state.write(Targets.SOLAR_THERMAL, Targets.AZIMUTH, RoofDefaults.AZIMUTH,
-                source=InventoryPaths.ENVELOPE, note="due south, as for the array")
-    state.write(Targets.SOLAR_THERMAL, Targets.TILT, RoofDefaults.TILT_BY_ROOF_SHAPE[shape],
-                source=InventoryPaths.ROOF_SHAPE, note=f"the tilt of a {shape} roof")
+    if collector.azimuth is not None:
+        state.write(Targets.SOLAR_THERMAL, Targets.AZIMUTH, collector.azimuth,
+                    source=InventoryPaths.occurrence_option("solar_thermal_system", "azimuth_in_degree"), note="the stated orientation")
+    else:
+        state.write(Targets.SOLAR_THERMAL, Targets.AZIMUTH, RoofDefaults.AZIMUTH,
+                    source=InventoryPaths.ENVELOPE, note="due south, as for the array")
+    if collector.tilt is not None:
+        state.write(Targets.SOLAR_THERMAL, Targets.TILT, collector.tilt,
+                    source=InventoryPaths.occurrence_option("solar_thermal_system", "tilt_in_degree"), note="the stated inclination")
+    else:
+        state.write(Targets.SOLAR_THERMAL, Targets.TILT, RoofDefaults.TILT_BY_ROOF_SHAPE[shape],
+                    source=InventoryPaths.ROOF_SHAPE, note=f"the tilt of a {shape} roof")
+    _report_collector(state, collector)
+
+
+def _report_collector(state: _TranslationState, collector: Any) -> None:
+    """Report the building's collector area, azimuth and tilt: ``used``, unless a planned collector states its own.
+
+    A ``solar_thermal_system`` measure keeps the building's values it leaves out
+    (:meth:`MeasureRegistry.solar_thermal_system`), so those are still simulated, ``used``. One it
+    states describes the new collector, and the building's value it took the place of is
+    ``approximated`` with a sentence saying so. A value stated as null is reported once the twin is
+    written, with the value the run uses (:func:`_standing_collector`).
+    """
+    planned = next((measure for measure in state.applied.occurrences if measure.id == "solar_thermal_system"), None)
+    for option, key in MeasureRegistry.COLLECTOR.items():
+        path = InventoryPaths.occurrence_option("solar_thermal_system", option)
+        if not state.present(path) or state.stated(path) is None:
+            continue
+        target = Targets.describe(Targets.SOLAR_THERMAL, key)
+        if planned is not None and planned.options.get(option) is not None:
+            state.report.approximated(
+                path, f"the solar_thermal_system measure states its own {option}, which the new collector is simulated with",
+                target=target, value=state.stated(path),
+            )
+        else:
+            state.report.used(path, target, value=getattr(collector, key))
+
+
+def _standing_collector(state: _TranslationState) -> None:
+    """Report the building's collector area, azimuth and tilt stated as null, with the value the run's collector has.
+
+    A null states no value, so the line is ``defaulted`` and names the twin's, as a generator rating
+    stated as null is (:func:`_standing_ratings`): read from the twin realized as the run builds it,
+    so it runs after every stage that writes the twin. Without a planned collector stating the
+    option, the area is the one the twin's sizing law gives, the azimuth due south and the tilt the
+    roof's; a planned collector's own value is decided as a null first, defaulted with the new
+    collector's value. Example: ``tilt_in_degree: null`` on a pitched roof is ``defaulted`` with 30.
+    """
+    collector = state.house.solar_thermal_system
+    if collector is None or not BaseFiles.has_solar_thermal_wiring(state.house.heating.type_of_system):
+        return
+    pending = {
+        option: key
+        for option, key in MeasureRegistry.COLLECTOR.items()
+        if state.present(InventoryPaths.occurrence_option("solar_thermal_system", option))
+        and state.stated(InventoryPaths.occurrence_option("solar_thermal_system", option)) is None
+    }
+    if not pending:
+        return
+    _class_name, config = _realized(RealizedTwin.of(state.editor.build()), Targets.SOLAR_THERMAL)
+    planned = next((measure.options for measure in state.applied.occurrences if measure.id == "solar_thermal_system"), {})
+    roof = state.house.building.roof
+    shape = roof.shape.value if roof.shape is not None else RoofDefaults.SHAPE
+    defaults = {
+        "collector_area_in_m2": "the area the twin's sizing law gives",
+        "azimuth_in_degree": "due south, as for the array",
+        "tilt_in_degree": f"the tilt of a {shape} roof",
+    }
+    for option, key in pending.items():
+        value = float(concrete(getattr(config, key)))
+        source = f"the solar_thermal_system measure's {option}" if planned.get(option) is not None else defaults[option]
+        state.report.defaulted(
+            InventoryPaths.occurrence_option("solar_thermal_system", option), value,
+            note=f"not stated (null); the run's collector has {key} {value:g}, {source}",
+            target=Targets.describe(Targets.SOLAR_THERMAL, key),
+        )
 
 
 class UnstatedKeys:

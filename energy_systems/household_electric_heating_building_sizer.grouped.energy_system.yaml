@@ -15,7 +15,7 @@ components:
       weather_identity: Aachen/DWD_TRY/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center
     inputs:
       - Weather
-      - L2EMSElectricityController
+      - ElectricHeatingController
       - ElectricHeating
       - UTSPConnector
       - HeatingCurveController
@@ -55,6 +55,7 @@ components:
       with_domestic_hot_water_preparation: true
       parallel_space_heating_and_dhw_option: true
     inputs:
+      - L2EMSElectricityController
       - HeatingCurveController
       - DHWStorage
   ElectricHeating:

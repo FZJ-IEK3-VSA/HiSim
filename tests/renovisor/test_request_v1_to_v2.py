@@ -12,7 +12,7 @@ translator's two files for it -- the package and the baseline -- were written by
 translator, main's ``10aa67133`` (translator 3.0.0 with the emitter rating of #1339 and #1315), and are
 kept beside it, since the v1 translator no longer exists. The v2 form is the vendored mockup of renovisorissues ``d44f78b``. Two differences are allowed and
 none else: the document's ``name``, the hash of the request body, which differs because the body
-does, and the translator version its ``description`` names (3.0.0 then, 4.0.0 now).
+does, and the translator version its ``description`` names (3.0.0 then, 4.1.0 now).
 """
 
 from pathlib import Path

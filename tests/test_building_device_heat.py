@@ -136,9 +136,17 @@ class HeatedZoneDay:
         self.source_outputs = OneDaySnapshot.wire_synthetic_inputs(self.building)
         for channel_name, source_output in self.source_outputs.items():
             # The balance finds an input port's column by the source the wiring recorded, as a run's connection does.
-            channel: cp.ComponentInput = getattr(self.building, channel_name)
+            channel: cp.ComponentInput = (
+                getattr(self.building.room_set_point_inputs, channel_name)
+                if channel_name in OneDaySnapshot.ROOM_SET_POINT_CHANNEL_NAMES
+                else getattr(self.building, channel_name)
+            )
             channel.src_object_name, channel.src_field_name = source_output.component_name, source_output.field_name
-        self.input_vectors = {**SyntheticDayProfiles.input_vectors(), **self.NO_HEATING, **replaced_inputs}
+        self.input_vectors = {
+            **OneDaySnapshot.input_vectors_for(OneDaySnapshot.DEFAULT_VARIANT_NAME),
+            **self.NO_HEATING,
+            **replaced_inputs,
+        }
         self.heater = RoomHeater(parameters, RoomHeaterConfig(component_id=ComponentID("RoomHeater")))
         self.components: List[cp.Component] = [self.building]
         if with_heater:

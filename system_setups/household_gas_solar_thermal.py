@@ -7,6 +7,7 @@ gas boiler with solar thermal as the primary DHW heat source.
 """
 
 from typing import Optional, Any
+from hisim.components.room_set_points import RoomSetPointDefaults
 from hisim.building_sizer_utils.interface_configs.modular_household_config import (
     ModularHouseholdConfig,
     read_in_configs,
@@ -89,6 +90,8 @@ def setup_function(
         # TODO: Set postprocessing options
 
     my_sim.set_simulation_parameters(my_simulation_parameters)
+    set_heating_temperature_in_celsius = RoomSetPointDefaults.SET_HEATING_TEMPERATURE_IN_CELSIUS
+    set_cooling_temperature_in_celsius = RoomSetPointDefaults.SET_COOLING_TEMPERATURE_IN_CELSIUS
 
     # =================================================================================================================================
     # Build Components
@@ -150,10 +153,10 @@ def setup_function(
                     my_weather_config.heating_reference_temperature_in_celsius
                 ),
                 set_heating_temperature_in_celsius=(
-                    my_building_information.set_heating_temperature_for_building_in_celsius
+                    set_heating_temperature_in_celsius
                 ),
                 set_cooling_temperature_in_celsius=(
-                    my_building_information.set_cooling_temperature_for_building_in_celsius
+                    set_cooling_temperature_in_celsius
                 ),
             )
         )
@@ -338,7 +341,7 @@ def setup_function(
             heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
             conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
             heating_reference_temperature_in_celsius=my_weather_config.heating_reference_temperature_in_celsius,
-            set_heating_temperature_in_celsius=my_building_information.set_heating_temperature_for_building_in_celsius,
+            set_heating_temperature_in_celsius=set_heating_temperature_in_celsius,
             heat_distribution_system_type=my_hds_controller_information.heat_distribution_system_type,
             emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
         )

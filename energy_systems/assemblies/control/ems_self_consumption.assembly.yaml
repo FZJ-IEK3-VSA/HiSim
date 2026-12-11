@@ -44,6 +44,7 @@ interface:
     flows:        {into: [EMS], default: declared}          # every electricity output its class declares; never its own
   provides:
     grid_balance: {output: EMS.TotalElectricityToOrFromGrid}
+    temperature_modifier: {output: EMS.BuildingTemperatureModifierInKelvin}   # read by every L1 room thermostat
 
 tests:
   # One day at 900 s beside the residents, the flow its observer selection finds in isolation (at most about 50 kW).

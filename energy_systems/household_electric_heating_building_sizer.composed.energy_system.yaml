@@ -31,7 +31,7 @@ components:
       weather_identity: Aachen/DWD_TRY/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center
     inputs:
       - Weather
-      - {$port: temperature_modifier}
+      - {$port: thermostat}
       - {$port: heating}
       - UTSPConnector
       - HeatingCurveController
@@ -39,12 +39,12 @@ components:
       - {$port: cylinder_heat}
       - {$port: pv_heat}
     ports:
-      temperature_modifier: {partner: L2GenericEnergyManagementSystem, optional: true}   # BuildingTemperatureModifierInKelvin
       pv_heat: {partner: PVSystem}                    # the inverter's HeatToHeatedZoneInWatt, 0 while it stands in an unheated cellar
       heating: {partner: ElectricHeating}                   # the heater's space-heating heat; no water circuit
+      thermostat: {partner: ElectricHeatingController}       # the four room set-point outputs
       battery_heat: {partner: Battery, optional: true}     # the battery's HeatToHeatedZoneInWatt, 0 while it stands in an unheated cellar
       cylinder_heat: {partner: SimpleDHWStorage}          # the cylinder's HeatToHeatedZoneInWatt, 0 while it stands in an unheated cellar
-    optional-bind: {temperature_modifier: control, battery_heat: battery}
+    optional-bind: {battery_heat: battery}
   UTSPConnector:
     order: 2
     class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
@@ -75,6 +75,7 @@ imports:
   heating:
     order: 6
     assembly: heating/electric_resistive
+    optional-bind: {ems_modifier: control}
   dhw:
     order: 7
     assembly: dhw/indirect_cylinder

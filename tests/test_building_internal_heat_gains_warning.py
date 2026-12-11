@@ -69,7 +69,8 @@ def run_building(wire_internal_heat_gains: bool, recorded_warnings: List[str]) -
     input_vectors = {
         channel_name: vector
         for channel_name, vector in SyntheticDayProfiles.input_vectors().items()
-        if wire_internal_heat_gains or channel_name not in INTERNAL_HEAT_GAIN_CHANNELS
+        if channel_name not in OneDaySnapshot.UNWIRED_INPUT_CHANNELS
+        and (wire_internal_heat_gains or channel_name not in INTERNAL_HEAT_GAIN_CHANNELS)
     }
     source_outputs: Dict[str, cp.ComponentOutput] = {}
     for channel_name in input_vectors:

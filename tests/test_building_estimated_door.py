@@ -66,8 +66,6 @@ def _minimal_config(
         window_area_in_m2=None,
         door_u_value_in_watt_per_m2_per_kelvin=None,
         door_area_in_m2=None,
-        set_heating_temperature_in_celsius=20.0,
-        set_cooling_temperature_in_celsius=25.0,
         enable_opening_windows=False,
     )
 

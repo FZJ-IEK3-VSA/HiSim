@@ -78,12 +78,30 @@ class Systems:
       - heating_curve
 """
 
+    #: The same building with its room thermostat named, so the bare item expands into the four set-point wires.
+    BUILDING_WITH_THERMOSTAT: ClassVar[str] = """  building:
+    class: hisim.components.building.Building
+    preset: german_single_family_home
+    inputs:
+      - weather
+      - heating_curve
+      - thermostat
+"""
+
     #: The heating curve of a house without a water circuit, the building's heating-season source.
     HEATING_CURVE: ClassVar[str] = """  heating_curve:
     class: hisim.components.heating_curve.HeatingCurveController
     preset: direct_room_heating
     inputs:
       - weather
+"""
+
+    #: The room thermostat: it owns the building's set points and provides the heating curve's room set temperature.
+    THERMOSTAT: ClassVar[str] = """  thermostat:
+    class: hisim.components.generic_electric_heating.ElectricHeatingController
+    preset: standard
+    inputs:
+      - heating_curve
 """
 
     #: An occupancy profile, the household's only electrical consumer and the meter's one
@@ -154,13 +172,18 @@ def test_a_bare_item_expands_through_the_consumers_declared_defaults(tmp_path: P
     weather and gets eight ports. If the expansion silently produced fewer wires, the building
     would run on default-initialised irradiance and still produce a plausible-looking year.
     """
-    wired = Systems.build(Systems.WEATHER + Systems.HEATING_CURVE + Systems.BUILDING, tmp_path)
+    wired = Systems.build(Systems.WEATHER + Systems.HEATING_CURVE + Systems.BUILDING_WITH_THERMOSTAT + Systems.THERMOSTAT, tmp_path)
 
     names = Systems.wire_names(wired)
     assert "weather.TemperatureOutside -> building.TemperatureOutside" in names
     assert "weather.GlobalHorizontalIrradiance -> building.GlobalHorizontalIrradiance" in names
     assert "heating_curve.HeatingSeason -> building.HeatingSeason" in names
-    assert all(wire.source_name == "weather" for wire in wired.wires if wire.target_input != "HeatingSeason")
+    assert "thermostat.SetHeatingTemperatureInCelsius -> building.SetHeatingTemperatureInCelsius" in names
+    assert all(
+        wire.source_name in ("weather", "thermostat")
+        for wire in wired.wires
+        if wire.target_input not in ("HeatingSeason",)
+    )
 
 
 @pytest.mark.base

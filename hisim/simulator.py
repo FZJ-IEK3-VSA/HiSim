@@ -538,10 +538,12 @@ class Simulator:
         """Return the positions of the components in the order a pass evaluates them, from their kinds and their wiring.
 
         The kinds are looked up with :meth:`hisim.component.ComponentKinds.of`; a component's sources are the positions
-        of the components whose outputs its inputs resolved to, so an input that stayed unconnected (an optional one,
-        or one the parameters allow to stay unconnected) adds no ordering constraint, and neither does an input that
-        resolved to an output no component of the list owns (the setup rule ``CB-10`` refuses such an input before
-        the first step). For example, a hot-water tank, its boiler and the boiler's controller, added in that order and
+        of the components whose command outputs its inputs resolved to, so an input that stayed unconnected (an optional
+        one, or one the parameters allow to stay unconnected) adds no ordering constraint, and neither does an input
+        that resolved to an output no component of the list owns (the setup rule ``CB-10`` refuses such an input before
+        the first step). A room set-point output is not a command, so it does not make the building a device of the
+        thermostat for the physics ordering rule. For example, a hot-water tank, its boiler and the boiler's controller,
+        added in that order and
         wired, give the positions (2, 1, 0). Both the plan of a run and the setup rules of the evaluation order read
         it, so that the order a run uses and the cycles the rules report cannot disagree.
 
@@ -561,7 +563,9 @@ class Simulator:
             frozenset(
                 position_of_output[component_input.source_output]
                 for component_input in component.inputs
-                if component_input.source_output is not None and component_input.source_output in position_of_output
+                if component_input.source_output is not None
+                and component_input.source_output in position_of_output
+                and component_input.source_output.is_command_to_a_device
             )
             for component in components
         ]

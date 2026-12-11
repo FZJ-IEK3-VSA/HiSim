@@ -8,6 +8,7 @@ import pytest
 from hisim import component as cp
 from hisim import loadtypes as lt
 from hisim.components import building
+from hisim.components.room_set_points import RoomSetPointDefaults
 from hisim.components.heating_curve import (
     EmitterDesign,
     HeatDistributionSystemType,
@@ -101,6 +102,7 @@ def test_the_heating_threshold_is_computed_from_the_building_it_serves() -> None
             heating_reference_temperature_in_celsius=-7.0,
             heat_distribution_system_type=HeatDistributionSystemType.FLOORHEATING,
             emitter_design_load_in_watt=8000.0,
+            set_heating_temperature_in_celsius=RoomSetPointDefaults.SET_HEATING_TEMPERATURE_IN_CELSIUS,
         )
     )
     assert resolved.set_heating_threshold_outside_temperature_in_celsius == 18.0

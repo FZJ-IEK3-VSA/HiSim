@@ -1017,12 +1017,6 @@
                       }
                     ]
                   },
-                  "set_heating_temperature_in_celsius": {
-                    "type": "number"
-                  },
-                  "set_cooling_temperature_in_celsius": {
-                    "type": "number"
-                  },
                   "enable_opening_windows": {
                     "type": "boolean"
                   },
@@ -3562,6 +3556,12 @@
                   },
                   "parallel_space_heating_and_dhw_option": {
                     "type": "boolean"
+                  },
+                  "set_heating_temperature_in_celsius": {
+                    "type": "number"
+                  },
+                  "set_cooling_temperature_in_celsius": {
+                    "type": "number"
                   }
                 }
               },
@@ -4403,15 +4403,11 @@
                       }
                     ]
                   },
-                  "set_heating_temperature_for_building_in_celsius": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "const": "AUTO"
-                      }
-                    ]
+                  "set_heating_temperature_in_celsius": {
+                    "type": "number"
+                  },
+                  "set_cooling_temperature_in_celsius": {
+                    "type": "number"
                   },
                   "emitter_design_load_in_watt": {
                     "anyOf": [
@@ -4432,8 +4428,7 @@
                 "$ref": "#/$defs/sizing_sources",
                 "propertyNames": {
                   "enum": [
-                    "heating_load_in_watt",
-                    "set_heating_temperature_in_celsius"
+                    "heating_load_in_watt"
                   ]
                 }
               }
@@ -4611,13 +4606,7 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
-                  "set_heating_temperature_for_building_in_celsius": {
-                    "type": "number"
-                  },
-                  "set_cooling_temperature_for_building_in_celsius": {
-                    "type": "number"
-                  }
+                  "component_id": {}
                 }
               },
               "sizing_sources": {
@@ -4654,7 +4643,13 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {}
+                  "component_id": {},
+                  "set_heating_temperature_in_celsius": {
+                    "type": "number"
+                  },
+                  "set_cooling_temperature_in_celsius": {
+                    "type": "number"
+                  }
                 }
               },
               "sizing_sources": {
@@ -5361,6 +5356,12 @@
                     "type": "number"
                   },
                   "deadband_k": {
+                    "type": "number"
+                  },
+                  "set_heating_temperature_in_celsius": {
+                    "type": "number"
+                  },
+                  "set_cooling_temperature_in_celsius": {
                     "type": "number"
                   }
                 }

@@ -3,7 +3,7 @@
 import math
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, ClassVar, Dict, List, Optional
+from typing import Any, ClassVar, Dict, List, Optional, Tuple
 from dataclasses_json import dataclass_json
 
 import numpy as np
@@ -15,7 +15,7 @@ from hisim.component import (
     CapexCostDataClass,
     OpexCostDataClass,
 )
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, constructor, preset
+from hisim.config import ConfigBase, ComponentID, DisplayConfig, FactContribution, SizingContext, constructor, preset
 from hisim.components.configuration import (
     EmissionFactorsAndCostsForFuelsConfig,
 )
@@ -28,6 +28,7 @@ from hisim.postprocessing.cost_and_emission_computation.capex_computation import
 from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, Units
 from hisim.components.weather import Weather
 from hisim.components.building import Building
+from hisim.components.room_set_points import RoomSetPointOutputs, RoomSetPointSignals
 from hisim import utils
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
@@ -968,6 +969,30 @@ class AirConditionerControllerConfig(ConfigBase):
     #: ramps down the same way.
     ramp_time_to_full_power_at_one_kelvin_s: float = 1800.0
 
+    @staticmethod
+    def sizing_facts(config: "AirConditionerControllerConfig", ctx: SizingContext) -> dict:
+        """Return the room set points this thermostat contributes to the house, in °C.
+
+        Args:
+            config: This controller's configuration.
+            ctx: The sizing context; unused, the configuration owns both values.
+
+        Returns:
+            The fact named in :attr:`SIZING_CONTRIBUTIONS`.
+        """
+        del ctx
+        return {
+            "set_heating_temperature_in_celsius": config.heating_set_temperature_deg_c,
+        }
+
+    #: Sizing fact this config contributes: the heating set point belongs to the air conditioner's L1 controller.
+    SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
+        FactContribution(
+            facts=("set_heating_temperature_in_celsius",),
+            compute=sizing_facts,
+        ),
+    )
+
     @preset
     @classmethod
     def preset_standard(cls, name: str) -> "AirConditionerControllerConfig":
@@ -1247,6 +1272,10 @@ class AirConditionerController(cp.L1ControllerComponent):
             Units.PERCENT,
             output_description="Power modulation signal for the air conditioner",
         )
+        #: The configured and effective room band this thermostat owns and publishes every pass.
+        self.room_set_point_outputs = RoomSetPointOutputs(self)
+        #: The energy manager's raise and the night setback, read by this thermostat alone.
+        self.room_set_point_signals = RoomSetPointSignals(self)
 
         self.add_default_connections(
             self.get_default_connections_from_building()
@@ -1344,6 +1373,14 @@ class AirConditionerController(cp.L1ControllerComponent):
         stsv.set_output_value(
             self.operation_modulating_signal_channel,
             self.get_signed_power_fraction(decided_state),
+        )
+        self.room_set_point_outputs.publish(
+            stsv,
+            self.room_set_point_signals.effective_values(
+                stsv,
+                set_heating_temperature_in_celsius=self.config.heating_set_temperature_deg_c,
+                set_cooling_temperature_in_celsius=self.config.cooling_set_temperature_deg_c,
+            ),
         )
 
     @staticmethod

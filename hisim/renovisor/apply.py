@@ -1509,7 +1509,7 @@ class MeasureRegistry:
 
     @classmethod
     def temperature_setpoints(cls, context: MeasureContext) -> None:
-        """Change the heating setpoint, which propagates to the heat distribution controller.
+        """Change the heating setpoint on the L1 room thermostat.
 
         The cooling setpoint the measure may state as well (contract ``12da9bb``) has no target and
         is deferred to the list. A plan that leaves the heating setpoint unset keeps it in place, as
@@ -1528,7 +1528,7 @@ class MeasureRegistry:
         if setpoint is not None:
             context.effects.set(HousePaths.SET_HEATING_TEMPERATURE, setpoint)
             context.record(option, ReportStatus.USED)
-        context.target("Building.config.set_heating_temperature_in_celsius")
+        context.target("HeatDistributionController.config.set_heating_temperature_in_celsius")
 
     #: The note of a ``temperature_setpoints`` entry that leaves the heating setpoint unset.
     SETPOINT_KEPT_NOTE: ClassVar[str] = (

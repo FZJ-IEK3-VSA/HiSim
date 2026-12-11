@@ -6,8 +6,8 @@
 # Building as its partner) and a need of the site's Building (this Heater as its partner), not a circuit. Control is
 # hardcoded here (D21): the Controller switches space heating on the heating season the site's HeatingCurveController
 # publishes (the one owner of the heating threshold; a house without a water circuit builds it with the preset
-# direct_room_heating) and the cylinder on its temperature; it reads no energy manager, so the assembly offers no
-# `ems_modifier`.
+# direct_room_heating) and the cylinder on its temperature; its `ems_modifier` need brings the energy manager's
+# raise to the room thermostat.
 #
 # The members expand as one block in the order their lines stand here, the twin's ElectricHeatingController,
 # ElectricHeating. The sizing facts the members read from the site (heating load, conditioned floor area) bind their one
@@ -37,6 +37,7 @@ components:
       with_domestic_hot_water_preparation: true             # it charges the cylinder of the dhw circuit
       parallel_space_heating_and_dhw_option: true           # space heating and hot water in the same step, as the twin
     inputs:
+      - {$port: ems_modifier}                               # EnergyManagerTemperatureModifierInKelvin
       - {$port: heating_curve}                              # HeatingSeason
       - {$port: dhw_temperature}                            # WaterTemperatureInputFromWarmWaterStorage
   Heater:
@@ -53,6 +54,8 @@ components:
 interface:
   needs:
     heating_curve:    {into: [Controller], partner: HeatingCurveController}       # a set-point need (G1): the heating season
+    ems_modifier:     {into: [Controller], partner: L2GenericEnergyManagementSystem, optional: true}
+                      # the L2 raise of the room set point, read by the thermostat
     dhw_temperature:  {into: [Controller], partner: SimpleDHWStorage}
                       # the controller's DHW measured variable, the cylinder temperature: a need, not a circuit end
     building:         {into: [Heater], partner: Building}

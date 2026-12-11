@@ -60,6 +60,7 @@ class ComponentOutput:  # noqa: too-few-public-methods
         may_be_non_finite: bool = False,
         aggregation: Optional[lt.OutputAggregation] = None,
         fluid_loop: Optional[FluidLoopChannel] = None,
+        is_command_to_a_device: bool = True,
     ):
         """Defines a component output.
 
@@ -101,6 +102,9 @@ class ComponentOutput:  # noqa: too-few-public-methods
         the unit: a power in W is averaged, an energy in Wh summed. A component declares it where
         that is wrong, e.g. ``LAST`` for a running total in Wh, whose monthly sum means nothing.
 
+        ``is_command_to_a_device`` says whether an L1 controller commands the receiving physics component with this
+        output. A room set-point signal is not a command and must not change the physics evaluation order.
+
         Raises:
             ValueError: If ``field_name`` or ``object_name`` is not a well-formed identifier.
                 The prefix is normally the already-validated component name, but a direct
@@ -128,6 +132,7 @@ class ComponentOutput:  # noqa: too-few-public-methods
         self.energy_port: Optional[EnergyPort] = energy_port
         #: The fluid loop this output is a leg of, and which quantity, or None.
         self.fluid_loop: Optional[FluidLoopChannel] = fluid_loop
+        self.is_command_to_a_device: bool = is_command_to_a_device
         self.output_description: Optional[str] = output_description
         self.source_component_class: Optional[str] = source_component_class
         self.component_id: cfg.ComponentID = component_id
@@ -642,6 +647,7 @@ class Component:
         may_be_non_finite: bool = False,
         aggregation: Optional[lt.OutputAggregation] = None,
         fluid_loop: Optional[FluidLoopChannel] = None,
+        is_command_to_a_device: bool = True,
     ) -> ComponentOutput:
         """Adds an output definition; ``energy_port`` declares its role in the energy balance.
 
@@ -650,7 +656,8 @@ class Component:
         infinity in any other. ``aggregation`` declares how its time steps are combined into monthly values and a
         run total; left out, the unit decides (:meth:`hisim.loadtypes.OutputAggregation.of_unit`). ``fluid_loop``
         tags the output as a leg of one of the component's fluid loops; an output takes it or ``energy_port``, never
-        both.
+        both. ``is_command_to_a_device`` says whether an L1 controller commands the receiving physics component with
+        this output; a set-point signal sets it to False so it cannot change the physics evaluation order.
 
         Raises:
             ValueError: If ``output_description`` is missing.
@@ -673,6 +680,7 @@ class Component:
             may_be_non_finite=may_be_non_finite,
             aggregation=aggregation,
             fluid_loop=fluid_loop,
+            is_command_to_a_device=is_command_to_a_device,
         )
         if fluid_loop is not None:
             self.refuse_a_repeated_fluid_loop_tag(fluid_loop, field_name)

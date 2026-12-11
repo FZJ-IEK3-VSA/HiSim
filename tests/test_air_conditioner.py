@@ -377,9 +377,10 @@ def given_wired_testee(
     config_overwrite: Optional[Dict[str, Any]] = None,
     seconds_per_timestep: int = 60,
 ) -> Tuple[AirConditionerController, component.SingleTimeStepValues]:
-    """Builds a controller whose input reads slot 0 of a two-slot step-values array.
+    """Builds a controller whose input reads slot 0 of a six-slot step-values array.
 
-    Slot 0 stands for the building's indoor air temperature, slot 1 is the controller's signal.
+    Slot 0 stands for the building's indoor air temperature, slot 1 is the controller's signal and slots 2 to 5
+    are the room set points the controller publishes.
 
     Args:
         config_overwrite: Configuration fields to set after the preset, by name.
@@ -399,7 +400,12 @@ def given_wired_testee(
     indoor_air_temperature_output.global_index = 0
     testee.indoor_air_temperature_channel.source_output = indoor_air_temperature_output
     testee.operation_modulating_signal_channel.global_index = 1
-    return testee, component.SingleTimeStepValues(2)
+    outputs = testee.room_set_point_outputs
+    outputs.set_heating_temperature_channel.global_index = 2
+    outputs.set_cooling_temperature_channel.global_index = 3
+    outputs.effective_set_heating_temperature_channel.global_index = 4
+    outputs.effective_set_cooling_temperature_channel.global_index = 5
+    return testee, component.SingleTimeStepValues(6)
 
 
 def run_one_pass(
@@ -422,7 +428,7 @@ def run_one_pass(
     stsv.values[0] = indoor_air_temperature_deg_c
     testee.i_restore_state()
     testee.i_simulate(timestep, stsv, False)
-    return stsv.values[1]
+    return stsv.values[testee.operation_modulating_signal_channel.global_index]
 
 
 @pytest.mark.base

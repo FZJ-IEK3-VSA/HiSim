@@ -73,6 +73,7 @@ def _build_components(
     weather.Weather,
     loadprofilegenerator_utsp_connector.UtspLpgConnector,
     idealized_electric_heater.IdealizedElectricHeater,
+    idealized_electric_heater.IdealizedHeaterControllerConfig,
 ]:
     """Construct the Building, Weather, Occupancy, and IdealizedElectricHeater components.
 
@@ -80,8 +81,8 @@ def _build_components(
     and ``IdealizedHeaterConfig`` construction so the orchestrator only wires and runs
     the assembled components.
     """
-    set_heating_temperature_for_building_in_celsius = 19.5
-    set_cooling_temperature_for_building_in_celsius = 20.5
+    set_heating_temperature_in_celsius = 19.5
+    set_cooling_temperature_in_celsius = 20.5
 
     # Build Building
     # The weather config is created first: the building and PV configs copy its identity
@@ -94,8 +95,6 @@ def _build_components(
     my_building_config.roof_u_value_in_watt_per_m2_per_kelvin = u_value_params.u_value_roof_in_watt_per_m2_per_kelvin
     my_building_config.window_u_value_in_watt_per_m2_per_kelvin = u_value_params.u_value_window_in_watt_per_m2_per_kelvin
     my_building_config.door_u_value_in_watt_per_m2_per_kelvin = u_value_params.u_value_door_in_watt_per_m2_per_kelvin
-    my_building_config.set_cooling_temperature_in_celsius = set_cooling_temperature_for_building_in_celsius
-    my_building_config.set_heating_temperature_in_celsius = set_heating_temperature_for_building_in_celsius
     my_building_config.weather_identity = my_weather_config.identity()
     # The design outside temperature is the weather's, not the building's: the building reads
     # it as a sized field (D-21), so it is resolved before the component is built.
@@ -116,17 +115,26 @@ def _build_components(
     # Build Weather
     my_weather = weather.Weather(config=my_weather_config, my_simulation_parameters=my_simulation_parameters)
     # Build Fake Heater Config
-    my_idealized_electric_heater_config = idealized_electric_heater.IdealizedHeaterConfig(
-        component_id=ComponentID(name="IdealizedElectricHeater"),
-        set_heating_temperature_for_building_in_celsius=set_heating_temperature_for_building_in_celsius,
-        set_cooling_temperature_for_building_in_celsius=set_cooling_temperature_for_building_in_celsius,
+    my_idealized_heater_controller_config = idealized_electric_heater.IdealizedHeaterControllerConfig(
+        component_id=ComponentID(name="IdealizedHeaterController"),
+        set_heating_temperature_in_celsius=set_heating_temperature_in_celsius,
+        set_cooling_temperature_in_celsius=set_cooling_temperature_in_celsius,
+    )
+    my_idealized_electric_heater_config = idealized_electric_heater.IdealizedHeaterConfig.preset_standard(
+        "IdealizedElectricHeater"
     )
     # Build Fake Heater
     my_idealized_electric_heater = idealized_electric_heater.IdealizedElectricHeater(
         my_simulation_parameters=my_simulation_parameters,
         config=my_idealized_electric_heater_config,
     )
-    return my_building, my_weather, my_occupancy, my_idealized_electric_heater
+    return (
+        my_building,
+        my_weather,
+        my_occupancy,
+        my_idealized_electric_heater,
+        my_idealized_heater_controller_config,
+    )
 
 
 def _connect_components(
@@ -387,7 +395,13 @@ def house_with_idealized_electric_heater_for_testing_u_values(
         u_value_door_in_watt_per_m2_per_kelvin=u_value_door_in_watt_per_m2_per_kelvin,
     )
 
-    my_building, my_weather, my_occupancy, my_idealized_electric_heater = _build_components(
+    (
+        my_building,
+        my_weather,
+        my_occupancy,
+        my_idealized_electric_heater,
+        my_idealized_heater_controller_config,
+    ) = _build_components(
         my_simulation_parameters=my_simulation_parameters,
         u_value_params=u_value_params,
     )
@@ -406,8 +420,14 @@ def house_with_idealized_electric_heater_for_testing_u_values(
     my_sim.add_component(my_occupancy)
     my_sim.add_component(my_building)
     # The building reads its heating season from a heating curve, which only serves that here.
-    my_sim.add_component(heating_season_into(my_building, my_weather))
-    my_sim.add_component(controller_between(my_building, my_idealized_electric_heater))
+    my_sim.add_component(
+        heating_season_into(
+            my_building,
+            my_weather,
+            my_idealized_heater_controller_config.set_heating_temperature_in_celsius,
+        )
+    )
+    my_sim.add_component(controller_between(my_building, my_idealized_electric_heater, my_idealized_heater_controller_config))
     my_sim.add_component(my_idealized_electric_heater)
     # The electricity of the occupancy and the heater passes a meter: with the weather exempt, no component of this
     # run is undeclared, so the energy balance fails an electricity port no meter reads (owner decision Q-H).

@@ -14,6 +14,7 @@ import hisim.component as cp
 from hisim.explicit_state_controller import ExplicitStateController
 from hisim.part_load import PartLoadCommand, StartOfStepPartLoadControl
 from hisim.components.building import Building
+from hisim.components.room_set_points import RoomSetPointDefaults, RoomSetPointOutputs, RoomSetPointSignals
 
 # HeatDistributionSystemType and EmitterDesign live in heating_curve, which this module imports; their old import
 # path through this module stays valid for the setups and tests that use it, but new code imports them from there.
@@ -1392,7 +1393,7 @@ class HeatDistributionControllerConfig(ConfigBase):
     def emitter_design_load_for(
         *,
         heating_load_of_building_in_watt: float,
-        set_heating_temperature_for_building_in_celsius: float,
+        set_heating_temperature_in_celsius: float,
         heating_system: HeatDistributionSystemType,
     ) -> float:
         """Return the rating at 20 °C of new emitters sized to their house, in W.
@@ -1406,7 +1407,7 @@ class HeatDistributionControllerConfig(ConfigBase):
 
         Args:
             heating_load_of_building_in_watt: The building's heating load on the design day, in W.
-            set_heating_temperature_for_building_in_celsius: The room temperature the building is heated to, in °C.
+            set_heating_temperature_in_celsius: The room temperature the building is heated to, in °C.
             heating_system: The emitter type.
 
         Returns:
@@ -1417,7 +1418,7 @@ class HeatDistributionControllerConfig(ConfigBase):
         """
         return EmitterDesign.for_type(heating_system).rating_for_room_in_watt(
             rating_in_watt=heating_load_of_building_in_watt * EmitterDesign.EMITTER_SIZING_MARGIN,
-            rated_room_temperature_in_celsius=set_heating_temperature_for_building_in_celsius,
+            rated_room_temperature_in_celsius=set_heating_temperature_in_celsius,
             room_temperature_in_celsius=EmitterDesign.DESIGN_ROOM_TEMPERATURE_IN_CELSIUS,
         )
 
@@ -1427,15 +1428,15 @@ class HeatDistributionControllerConfig(ConfigBase):
     EMITTER_DESIGN_LOAD_LAW: ClassVar[SizingLaw] = law(
         lambda ctx, own: HeatDistributionControllerConfig.emitter_design_load_for(
             heating_load_of_building_in_watt=own.value_of("heating_load_of_building_in_watt"),
-            set_heating_temperature_for_building_in_celsius=own.value_of("set_heating_temperature_for_building_in_celsius"),
+            set_heating_temperature_in_celsius=own.value_of("set_heating_temperature_in_celsius"),
             heating_system=own.value_of("heating_system"),
         ),
         reads=(),
-        fields=("heating_load_of_building_in_watt", "set_heating_temperature_for_building_in_celsius", "heating_system"),
+        fields=("heating_load_of_building_in_watt", "set_heating_temperature_in_celsius", "heating_system"),
         description=(
             f'{EmitterDesign.EMITTER_SIZING_MARGIN} * Self("heating_load_of_building_in_watt") * (ΔT_lm,n at '
             f'{EmitterDesign.DESIGN_ROOM_TEMPERATURE_IN_CELSIUS:g} °C / ΔT_lm,n at '
-            'Self("set_heating_temperature_for_building_in_celsius")) ** n of Self("heating_system")'
+            'Self("set_heating_temperature_in_celsius")) ** n of Self("heating_system")'
         ),
     )
 
@@ -1446,12 +1447,11 @@ class HeatDistributionControllerConfig(ConfigBase):
     #: (:attr:`EMITTER_DESIGN_LOAD_LAW`); left ``AUTO`` it is the building's load. The heating curve and the generators
     #: do not read this field: they read the building's load themselves.
     heating_load_of_building_in_watt: Sizable[float] = sized_field(rule=Size.HEATING_LOAD_IN_WATT.rounded(2))
-    #: The room temperature the building is heated to, in °C, the room the emitters are sized for
-    #: (:attr:`EMITTER_DESIGN_LOAD_LAW`) and the design flow is sized in (:class:`HeatDistributionControllerInformation`);
-    #: left ``AUTO`` it is the building's set temperature.
-    set_heating_temperature_for_building_in_celsius: Sizable[float] = sized_field(
-        rule=Size.SET_HEATING_TEMPERATURE_IN_CELSIUS
-    )
+    #: The heating set point the thermostat owns, in °C, the room the emitters are sized for
+    #: (:attr:`EMITTER_DESIGN_LOAD_LAW`) and the design flow is sized in (:class:`HeatDistributionControllerInformation`).
+    set_heating_temperature_in_celsius: float = RoomSetPointDefaults.SET_HEATING_TEMPERATURE_IN_CELSIUS
+    #: The cooling set point the thermostat owns, in °C.
+    set_cooling_temperature_in_celsius: float = RoomSetPointDefaults.SET_COOLING_TEMPERATURE_IN_CELSIUS
     #: The emitters' rating at their design point, in W: the heat the radiators or the floor heating give a 20 °C room
     #: at the emitter type's design supply and return temperatures (EN 442-2). Left ``AUTO`` the emitters are new and
     #: sized to the house, to give :attr:`EmitterDesign.EMITTER_SIZING_MARGIN` times its heating load in its own room,
@@ -1462,7 +1462,7 @@ class HeatDistributionControllerConfig(ConfigBase):
     emitter_design_load_in_watt: Sizable[float] = sized_field(
         rule=EMITTER_DESIGN_LOAD_LAW,
         note=(
-            "1.1 times heating_load_of_building_in_watt in the room at set_heating_temperature_for_building_in_celsius, "
+            "1.1 times heating_load_of_building_in_watt in the room at set_heating_temperature_in_celsius, "
             "stated at 20 °C: new emitters sized to the house with the installer's margin"
         ),
     )
@@ -1475,18 +1475,19 @@ class HeatDistributionControllerConfig(ConfigBase):
 
     @staticmethod
     def sizing_facts(config: "HeatDistributionControllerConfig", ctx: SizingContext) -> dict:
-        """Return the facts the emitter circuit decides for the components around it: mass flow, emitters and cooling.
+        """Return the facts the emitter circuit and its thermostat decide for the components around it.
 
         The water mass flow is the one :class:`HeatDistributionControllerInformation` derives, the flow that carries
         the emitters' heat in the house's room at the emitter type's design temperature difference. The emitter type,
-        the emitters' rating and whether the circuit may cool are copied from the configuration.
+        the emitters' rating, whether the circuit may cool and the heating set point is copied from the
+        configuration. The set points belong to this L1 controller, so every other component sizes from its facts.
 
         Args:
             config: This controller's configuration, fully resolved.
             ctx: The sizing context; unused, the configuration carries the rating itself.
 
         Returns:
-            The four facts named in :attr:`SIZING_CONTRIBUTIONS`.
+            The five facts named in :attr:`SIZING_CONTRIBUTIONS`.
         """
         del ctx
         information = HeatDistributionControllerInformation(config=config)
@@ -1495,11 +1496,12 @@ class HeatDistributionControllerConfig(ConfigBase):
             "emitter_design_load_in_watt": information.emitter_design_load_in_watt,
             "heat_distribution_system_type": config.heating_system,
             "heat_distribution_cooling_enabled": config.cooling_enabled,
+            "set_heating_temperature_in_celsius": config.set_heating_temperature_in_celsius,
         }
 
     #: Sizing facts this config contributes: the water mass flow it derives via
-    #: :class:`HeatDistributionControllerInformation`, the emitters' rating, the emitter type and whether the circuit
-    #: may cool.
+    #: :class:`HeatDistributionControllerInformation`, the emitters' rating, the emitter type, whether the circuit
+    #: may cool and the heating set point this thermostat owns.
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
         FactContribution(
             facts=(
@@ -1507,6 +1509,7 @@ class HeatDistributionControllerConfig(ConfigBase):
                 "emitter_design_load_in_watt",
                 "heat_distribution_system_type",
                 "heat_distribution_cooling_enabled",
+                "set_heating_temperature_in_celsius",
             ),
             compute=sizing_facts,
         ),
@@ -1654,6 +1657,10 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
             ),
             aggregation=lt.OutputAggregation.NONE,
         )
+        #: The configured and effective room band this thermostat owns and publishes every pass.
+        self.room_set_point_outputs = RoomSetPointOutputs(self)
+        #: The energy manager's raise and the night setback, read by this thermostat alone.
+        self.room_set_point_signals = RoomSetPointSignals(self)
 
         self.add_default_connections(self.get_default_connections_from_building())
         self.add_default_connections(self.get_default_connections_from_heating_curve())
@@ -1804,6 +1811,14 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
             state: The state whose outputs are written.
         """
         stsv.set_output_value(self.state_channel, state.state)
+        self.room_set_point_outputs.publish(
+            stsv,
+            self.room_set_point_signals.effective_values(
+                stsv,
+                set_heating_temperature_in_celsius=self.hsd_controller_config.set_heating_temperature_in_celsius,
+                set_cooling_temperature_in_celsius=self.hsd_controller_config.set_cooling_temperature_in_celsius,
+            ),
+        )
         self.publish_fraction(stsv, state.state)
 
     def publish_fraction(self, stsv: cp.SingleTimeStepValues, state: int) -> None:
@@ -1943,7 +1958,7 @@ class HeatDistributionControllerInformation:
             heating_load_in_watt=emitter_design.rating_for_room_in_watt(
                 rating_in_watt=self.emitter_design_load_in_watt,
                 rated_room_temperature_in_celsius=EmitterDesign.DESIGN_ROOM_TEMPERATURE_IN_CELSIUS,
-                room_temperature_in_celsius=float(concrete(config.set_heating_temperature_for_building_in_celsius)),
+                room_temperature_in_celsius=float(config.set_heating_temperature_in_celsius),
             ),
             emitter_design=emitter_design,
         )

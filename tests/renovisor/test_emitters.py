@@ -137,8 +137,8 @@ class TestHouseDesignCondition:
         config = {"building_code": "IE.N.SFH.05.Gen.ReEx.001.001", "absolute_conditioned_floor_area_in_m2": 140.0,
                   "number_of_apartments": 1, "set_heating_temperature_in_celsius": 21.0}
 
-        at_minus_three = HouseDesignCondition.of(config, -3.0)
-        at_minus_seven = HouseDesignCondition.of(config, -7.0)
+        at_minus_three = HouseDesignCondition.of(config, -3.0, room_set_temperature_in_celsius=21.0)
+        at_minus_seven = HouseDesignCondition.of(config, -7.0, room_set_temperature_in_celsius=21.0)
 
         assert 0.0 < at_minus_three.heating_load_in_watt < at_minus_seven.heating_load_in_watt
         assert at_minus_three.room_set_temperature_in_celsius == 21.0
@@ -150,7 +150,9 @@ class TestHouseDesignCondition:
             curve = realized(system)["HeatingCurveController"]
 
             condition = HouseDesignCondition.of(
-                _building_config(system), DesignTemperatures.BY_COUNTRY["IE"]
+                _building_config(system),
+                DesignTemperatures.BY_COUNTRY["IE"],
+                room_set_temperature_in_celsius=curve.set_heating_temperature_for_building_in_celsius,
             )
             assert condition.heating_load_in_watt == pytest.approx(curve.building_heating_load_in_watt)
             assert condition.room_set_temperature_in_celsius == curve.set_heating_temperature_for_building_in_celsius
@@ -208,7 +210,7 @@ class TestEmitterRating:
         assert rating == pytest.approx(rating_in_watt, abs=0.01)
         assert rating == HeatDistributionControllerConfig.emitter_design_load_for(
             heating_load_of_building_in_watt=load_in_watt,
-            set_heating_temperature_for_building_in_celsius=room_set_temperature_in_celsius,
+            set_heating_temperature_in_celsius=room_set_temperature_in_celsius,
             heating_system=emitter_type,
         )
 

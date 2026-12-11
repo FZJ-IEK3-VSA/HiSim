@@ -151,6 +151,13 @@ class InterchangeableProviders:
         "energy_carrier": {"GenericBoilerConfig", "DistrictHeatingConfig"},
         "heating_value_of_fuel_in_kwh_per_liter": {"GenericBoilerConfig", "DistrictHeatingConfig"},
         "fuel_density_in_kg_per_m3": {"GenericBoilerConfig", "DistrictHeatingConfig"},
+        "set_heating_temperature_in_celsius": {
+            "HeatDistributionControllerConfig",
+            "ElectricHeatingControllerConfig",
+            "AirConditionerControllerConfig",
+            "SimpleAirConditionerControllerConfig",
+            "IdealizedHeaterControllerConfig",
+        },
     }
 
 
@@ -212,6 +219,7 @@ class PilotWireFormat:
         "advanced_fuel_cell.CHPConfig": ("hydrogen",),
         "L1CHPControllerConfig": ("gas", "hydrogen", "gas_with_buffer", "hydrogen_with_buffer"),
         "IdealizedHeaterConfig": ("standard",),
+        "IdealizedHeaterControllerConfig": ("standard",),
         "SimpleHeatSourceConfig": (
             "constant_thermal_power",
             "constant_temperature",
@@ -278,6 +286,7 @@ class PilotWireFormat:
         "advanced_fuel_cell.CHPConfig": (),
         "L1CHPControllerConfig": (),
         "IdealizedHeaterConfig": (),
+        "IdealizedHeaterControllerConfig": (),
         "SimpleHeatSourceConfig": (),
         "SumBuilderConfig": (),
         "TransformerConfig": (),
@@ -331,14 +340,13 @@ class PilotWireFormat:
             "emitter_design_load_in_watt",
             "heat_distribution_system_type",
             "heat_distribution_cooling_enabled",
+            "set_heating_temperature_in_celsius",
         ),
         "BuildingConfig": (
             "heating_load_in_watt",
             "number_of_apartments",
             "conditioned_floor_area_in_m2",
             "roof_area_in_m2",
-            "set_heating_temperature_in_celsius",
-            "set_cooling_temperature_in_celsius",
             "technical_room_location",
         ),
         "PVSystemConfig": ("pv_peak_power_in_watt",),
@@ -366,14 +374,14 @@ class PilotWireFormat:
         "GenericBoilerControllerConfig": (),
         "GenericHeatPumpConfig": (),
         "GenericHeatPumpControllerConfig": (),
-        "ElectricHeatingControllerConfig": (),
+        "ElectricHeatingControllerConfig": ("set_heating_temperature_in_celsius",),
         "MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig": (),
         "MoreAdvancedHeatPumpHPLibControllerDHWConfig": (),
         "DistrictHeatingControllerConfig": (),
         "AirConditionerConfig": (),
-        "AirConditionerControllerConfig": (),
+        "AirConditionerControllerConfig": ("set_heating_temperature_in_celsius",),
         "SimpleAirConditionerConfig": (),
-        "SimpleAirConditionerControllerConfig": (),
+        "SimpleAirConditionerControllerConfig": ("set_heating_temperature_in_celsius",),
         "SolarThermalSystemConfig": (),
         "SolarThermalSystemControllerConfig": (),
         "NightSetbackConfig": (),
@@ -381,6 +389,7 @@ class PilotWireFormat:
         "advanced_fuel_cell.CHPConfig": (),
         "L1CHPControllerConfig": (),
         "IdealizedHeaterConfig": (),
+        "IdealizedHeaterControllerConfig": ("set_heating_temperature_in_celsius",),
         "SimpleHeatSourceConfig": (),
         "SumBuilderConfig": (),
         "TransformerConfig": (),
@@ -701,7 +710,7 @@ def test_the_preset_and_fact_names_are_the_stored_wire_format():
     )
     from hisim.components.generic_pv_system import PVSystemConfig
     from hisim.components.loadprofilegenerator_utsp_connector import UtspLpgConnectorConfig
-    from hisim.components.idealized_electric_heater import IdealizedHeaterConfig
+    from hisim.components.idealized_electric_heater import IdealizedHeaterConfig, IdealizedHeaterControllerConfig
     from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLibConfig
     from hisim.components.more_advanced_heat_pump.controller_dhw import MoreAdvancedHeatPumpHPLibControllerDHWConfig
     from hisim.components.more_advanced_heat_pump.controller_space_heating import MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig
@@ -776,6 +785,7 @@ def test_the_preset_and_fact_names_are_the_stored_wire_format():
         "advanced_fuel_cell.CHPConfig": FuelCellCHPConfig,
         "L1CHPControllerConfig": L1CHPControllerConfig,
         "IdealizedHeaterConfig": IdealizedHeaterConfig,
+        "IdealizedHeaterControllerConfig": IdealizedHeaterControllerConfig,
         "SimpleHeatSourceConfig": SimpleHeatSourceConfig,
         "SumBuilderConfig": SumBuilderConfig,
         "TransformerConfig": TransformerConfig,

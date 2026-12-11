@@ -43,7 +43,7 @@ partners:
     # It reads the heating season of the heating curve, as every building does: its demand heats only in the heating
     # season and cools only outside it, and its occupants open the windows only outside it.
     serves: [{partner: Building}, {fact: heating_load_in_watt}, {fact: number_of_apartments}, {fact: roof_area_in_m2},
-             {fact: set_heating_temperature_in_celsius}, {fact: technical_room_location}]
+             {fact: technical_room_location}]
     requires: [Weather, UTSPConnector, HeatingCurveController]
     component:
       class: hisim.components.building.building.Building
@@ -84,7 +84,8 @@ partners:
         preset: building_derived
         inputs: [Weather]
   HeatDistributionController:
-    serves: [{partner: HeatDistributionController}, {fact: heat_distribution_system_type}]
+    serves: [{partner: HeatDistributionController}, {fact: heat_distribution_system_type},
+             {fact: set_heating_temperature_in_celsius}]
     requires: [Building, HeatingCurveController]
     component:
       class: hisim.components.heat_distribution_system.HeatDistributionController

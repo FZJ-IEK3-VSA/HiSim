@@ -706,7 +706,12 @@ class InsulationSpec:
     Args:
         element: The envelope element the layer sits on.
         placement: The ``materials.yaml`` ``building_components`` value naming the build-up
-            position. Provenance in this release; it does not enter the arithmetic.
+            position. It does not enter the U-value arithmetic; it selects the cost-database asset
+            class the layer is priced under and its anyway share, and it is published as the
+            subject's ``placement`` technical attribute
+            (:attr:`hisim.renovisor.economics.EconomicContextBuilder.PLACEMENT_ATTRIBUTE`), which
+            subsidy conditions read: the SEAI internal-wall grants, for example, are paid for a
+            wall layer whose placement is not ``external_wall_cavity``.
         stand_in_note: Why the layer on *element* only stands in for the measure, which makes the
             measure ``approximated`` with this note; ``None`` when the element is where the
             measure puts its layer.
@@ -748,6 +753,11 @@ class MeasureRegistry:
         "internal_dry_lining_insulation": InsulationSpec(
             ThermalElement.FACADE, Placement.EXTERNAL_WALL_INTERNAL.value
         ),
+        # A thermal plaster is a layer on the inside of the external wall, as a dry lining is
+        # (measures.yaml: envelope_element facade, subcategory wall insulation).
+        "internal_thermal_plaster_insulation": InsulationSpec(
+            ThermalElement.FACADE, Placement.EXTERNAL_WALL_INTERNAL.value
+        ),
         "cavity_wall_insulation": InsulationSpec(
             ThermalElement.FACADE, Placement.EXTERNAL_WALL_CAVITY.value
         ),
@@ -771,6 +781,18 @@ class MeasureRegistry:
         ),
         "rafter_insulation": InsulationSpec(
             ThermalElement.ROOF, Placement.ROOF_BETWEEN_RAFTER.value
+        ),
+        # A room in the roof insulated as one measure: its sloping ceilings, knee walls, flat ceiling
+        # and gable walls (measures.yaml, after PAS 2035:2023 Figure D.1; envelope_element roof).
+        "room_in_roof_insulation": InsulationSpec(
+            ThermalElement.ROOF,
+            Placement.ROOF_BETWEEN_RAFTER.value,
+            stand_in_note=(
+                "modelled as one layer on the whole roof element, the TABULA row's roof or upper ceiling: the "
+                "room in the roof's gable and knee walls, where the row counts them as facade, keep the facade's "
+                "U-value. The layer is priced as insulation between the rafters (RoofInsulationBetweenJoists), "
+                "the nearest asset class of the cost database, which has none for a room in the roof"
+            ),
         ),
         "rolled_out_attic_insulation": InsulationSpec(
             ThermalElement.ROOF, Placement.TOP_FLOOR_CEILING.value
@@ -823,7 +845,7 @@ class MeasureRegistry:
             measure_id: A catalogue id.
 
         Returns:
-            The function; for the twelve insulation measures a closure over the layer table.
+            The function; for the insulation measures of :attr:`INSULATION` a closure over the layer table.
 
         Raises:
             KeyError: When no function is registered, which :meth:`assert_complete` rules out.
@@ -935,8 +957,9 @@ class MeasureRegistry:
         A supplied thickness is always a ``defaulted`` line naming the value, since rule 6 forbids
         using a default silently. Every insulation measure offers ``thickness_in_mm`` as an
         ``experts`` option since contract ``882a8c1`` (hisim-1h7f), so the line is the ordinary
-        used/defaulted pair for all twelve; an ``experts`` option never changes the measure's own
-        status (:class:`MeasureStatusRules`).
+        used/defaulted pair for all of them; an ``experts`` option never changes the measure's own
+        status (:class:`MeasureStatusRules`). A default the specification proposes for review
+        (:attr:`LayerDefaults.PROPOSED_FOR_REVIEW`) says so on its line.
 
         A planned cavity fill without a stated thickness fills the cavity: the catalogue defines the
         fill's thickness as ``facade.cavity_width_in_mm`` times ``fill_extent_in_percent`` / 100, unset
@@ -964,7 +987,10 @@ class MeasureRegistry:
         if capped:
             return cls._cavity_fill_of(context, extent), True
         default = LayerDefaults.thickness_of(measure_id)
-        context.record("thickness_in_mm", ReportStatus.DEFAULTED, f"absent from the request; the translator's default for {measure_id} is {default} mm")
+        note = f"absent from the request; the translator's default for {measure_id} is {default} mm"
+        if measure_id in LayerDefaults.PROPOSED_FOR_REVIEW:
+            note = f"{note} ({LayerDefaults.PROPOSED_FOR_REVIEW[measure_id]})"
+        context.record("thickness_in_mm", ReportStatus.DEFAULTED, note)
         return default, True
 
     @classmethod
@@ -1650,9 +1676,7 @@ class MeasureRegistry:
 
     #: The measures of contract ``12da9bb`` HiSim has no model for: :meth:`not_modelled` applies each.
     NOT_MODELLED: ClassVar[Tuple[str, ...]] = (
-        "internal_thermal_plaster_insulation",
         "external_foundation_insulation",
-        "room_in_roof_insulation",
         "facade_surface",
         "roof_covering",
         "chimney_removal",

@@ -21,7 +21,7 @@ import pytest
 from hisim.components.generic_boiler import BoilerType, GenericBoilerConfig
 from hisim.energy_system.loader import load_energy_system
 from hisim.loadtypes import ComponentType
-from hisim.renovisor.apply import SelectsNothing, apply
+from hisim.renovisor.apply import MeasureRegistry, SelectsNothing, apply
 from hisim.renovisor.capabilities import ProbeSet
 from hisim.renovisor.constants import BuildingDefaults, DesignTemperatures, RoofDefaults, StorageDefaults
 from hisim.renovisor.contract import ContractFiles
@@ -849,6 +849,65 @@ class TestAPlannedCavityFill:
         line = wide.report.line("home_inventory.building_config.envelope_details.facade.cavity_width_in_mm")
         assert line is not None and (line.status, line.value) == (ReportStatus.USED, 150)
         assert line.target == Targets.describe(Targets.BUILDING, facade)
+
+
+@pytest.mark.base
+class TestTheNewInsulationMeasures:
+    """Route E step 4g: the thermal plaster and the room in the roof add a layer, and act on nothing else."""
+
+    #: The two measures the step models, each with a material its materials.yaml rows offer.
+    MODELLED: ClassVar[Tuple[str, ...]] = ("internal_thermal_plaster_insulation", "room_in_roof_insulation")
+
+    @pytest.mark.parametrize("measure_id, element", [
+        ("internal_thermal_plaster_insulation", ThermalElement.FACADE), ("room_in_roof_insulation", ThermalElement.ROOF)])
+    def test_a_planned_layer_lowers_its_elements_u_value_on_the_building(self, measure_id: str, element: ThermalElement) -> None:
+        """The Building is simulated with the composed U-value the element's note shows."""
+        document = baseline()
+        document["package"]["measures"] = [ProbeSet.package(measure_id)]
+        request = Request.parse(document)
+        applied = apply(request, request.measures, Whitelist.load())
+
+        system = translate(document)
+
+        written = config_of(system, Targets.BUILDING)[f"{element.value}_u_value_in_watt_per_m2_per_kelvin"]
+        assert written == pytest.approx(applied.house["building"][element.value]["u_value_in_watt_per_m2_per_kelvin"])
+        assert written < config_of(translate(baseline()), Targets.BUILDING)[f"{element.value}_u_value_in_watt_per_m2_per_kelvin"]
+
+    @pytest.mark.parametrize("measure_id", MODELLED)
+    def test_the_buildings_own_layer_is_listed_and_leaves_the_building_alone(self, measure_id: str) -> None:
+        """An existing layer counts through a stated U-value only (hisim-route-e-existing-layers-8b5d), as for the other twelve."""
+        layer = {"material": ProbeSet.material_for(measure_id), "thickness_in_mm": 40}
+        stated = translate(baseline({f"already_performed_measures.{measure_id}": layer}))
+        unstated = translate(baseline({f"already_performed_measures.{measure_id}": "none"}))
+
+        assert config_of(stated, Targets.BUILDING) == config_of(unstated, Targets.BUILDING)
+        line = stated.report.line(f"home_inventory.already_performed_measures.{measure_id}.thickness_in_mm")
+        assert line is not None and line.status is ReportStatus.NOT_IMPLEMENTED_YET
+        assert "an existing layer counts only through the element's stated U-value" in (line.note or "")
+
+    @pytest.mark.parametrize(
+        "package",
+        [None, *sorted(set(MeasureRegistry.INSULATION).difference(MODELLED))],
+    )
+    def test_a_request_without_them_translates_as_before_they_were_modelled(self, package: Optional[str], monkeypatch) -> None:
+        """The behaviour rule: the two rows act only on a request naming their measure.
+
+        The mockup's own package (``None``) and every other insulation measure alone translate to the
+        same file and the same mapping report with the two rows taken out again, as they were until
+        step 4g: the measures back on ``MeasureRegistry.not_modelled``.
+        """
+        document = copy.deepcopy(ContractFiles.request_mockup())
+        if package is not None:
+            document["package"]["measures"] = [ProbeSet.package(package)]
+        modelled = translate(document)
+        for measure_id in self.MODELLED:
+            monkeypatch.delitem(MeasureRegistry.INSULATION, measure_id)
+            monkeypatch.setitem(MeasureRegistry.BY_ID, measure_id, MeasureRegistry.not_modelled)
+
+        unmodelled = translate(document)
+
+        assert modelled.yaml_text == unmodelled.yaml_text
+        assert modelled.report.to_json() == unmodelled.report.to_json()
 
 
 @pytest.mark.base

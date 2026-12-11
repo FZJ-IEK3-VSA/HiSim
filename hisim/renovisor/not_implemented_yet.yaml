@@ -112,13 +112,17 @@
   tracked: hisim-hxaj
 
 # The building's existing insulation layers: the contract's DRAFT rule (calculation-request.md
-# §3.3.3) that lowers an element's typology U-value by them is not implemented. The three insulation
-# measures HiSim has no model for at all take their measure entries below.
+# §3.3.3) that lowers an element's typology U-value by them is not implemented. The foundation edge,
+# which HiSim has no model for at all, takes its measure entry below.
 - path: home_inventory.already_performed_measures.external_insulation
   note: "Not applied: an existing layer counts only through the element's stated U-value; without one the TABULA variant's U-value stands."
   tracked: hisim-route-e-existing-layers-8b5d
 
 - path: home_inventory.already_performed_measures.internal_dry_lining_insulation
+  note: "Not applied: an existing layer counts only through the element's stated U-value; without one the TABULA variant's U-value stands."
+  tracked: hisim-route-e-existing-layers-8b5d
+
+- path: home_inventory.already_performed_measures.internal_thermal_plaster_insulation
   note: "Not applied: an existing layer counts only through the element's stated U-value; without one the TABULA variant's U-value stands."
   tracked: hisim-route-e-existing-layers-8b5d
 
@@ -151,6 +155,10 @@
   tracked: hisim-route-e-existing-layers-8b5d
 
 - path: home_inventory.already_performed_measures.rafter_insulation
+  note: "Not applied: an existing layer counts only through the element's stated U-value; without one the TABULA variant's U-value stands."
+  tracked: hisim-route-e-existing-layers-8b5d
+
+- path: home_inventory.already_performed_measures.room_in_roof_insulation
   note: "Not applied: an existing layer counts only through the element's stated U-value; without one the TABULA variant's U-value stands."
   tracked: hisim-route-e-existing-layers-8b5d
 
@@ -549,12 +557,16 @@
   note: The condition is not read; the cost engine renews equipment on its lifetime.
   tracked: hisim-asset-condition-remaining-life-32e9
 
-# The twelve insulation measures HiSim models; each entry names every measure with the option.
+# The fourteen insulation measures HiSim models; each entry names every measure with the option.
 - measure: external_insulation.installation_year
   note: No HiSim parameter for the age of a new insulation layer.
   tracked: hisim-9mma
 
 - measure: internal_dry_lining_insulation.installation_year
+  note: No HiSim parameter for the age of a new insulation layer.
+  tracked: hisim-9mma
+
+- measure: internal_thermal_plaster_insulation.installation_year
   note: No HiSim parameter for the age of a new insulation layer.
   tracked: hisim-9mma
 
@@ -587,6 +599,10 @@
   tracked: hisim-9mma
 
 - measure: rafter_insulation.installation_year
+  note: No HiSim parameter for the age of a new insulation layer.
+  tracked: hisim-9mma
+
+- measure: room_in_roof_insulation.installation_year
   note: No HiSim parameter for the age of a new insulation layer.
   tracked: hisim-9mma
 
@@ -651,17 +667,11 @@
 
 # --- The measures of contract 12da9bb HiSim has no model for (MeasureRegistry.not_modelled)
 
-- measure: internal_thermal_plaster_insulation
-  note: No layer of thermal plaster in the translator yet; the facade keeps its U-value.
-  tracked: hisim-route-e-new-measures-0a81
-
+# The foundation edge is no layer in series: EN ISO 13370 gives edge insulation as a perimeter correction
+# (a linear thermal transmittance) that needs inputs neither the request nor the Building has.
 - measure: external_foundation_insulation
-  note: No layer on the foundation in the translator yet; the floor keeps its U-value.
-  tracked: hisim-route-e-new-measures-0a81
-
-- measure: room_in_roof_insulation
-  note: No layer on a room in the roof in the translator yet; the roof keeps its U-value.
-  tracked: hisim-route-e-new-measures-0a81
+  note: "Not modelled: insulation at the foundation edge lowers the ground floor's heat loss along its perimeter only, by an amount EN ISO 13370 computes from the insulation's depth or width, the floor's perimeter and the ground's conductivity (and a skirting under a suspended floor changes the ventilation of the space beneath it). The request states no depth or width and HiSim's floor has no perimeter, so the floor keeps its U-value."
+  tracked: hisim-foundation-edge-insulation-d7c2
 
 - measure: facade_surface
   note: No facade surface in HiSim; its condition and finish change nothing the simulation models.

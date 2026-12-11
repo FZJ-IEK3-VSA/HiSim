@@ -38,8 +38,12 @@ A single bug fix, a refactoring or a new preset needs no spec: its bead and its 
   a spec as the source of an example or a decision. A spec may cite code by file path and
   name; line numbers are cited against a named commit, since they drift.
 - **A spec cites only committed files.** A measurement puts its setup, numbers and conclusion into the spec and
-  its reproduction material (scripts, patches, inputs, small result tables) under `roadmap/measurements/`; raw
-  output stays out of the repository.
+  its reproduction material (scripts, patches, inputs, small result tables) into the spec's git tag
+  `measurements/<spec-stem>`, never into main: an orphan commit holding the record folders
+  `<YYYY-MM-DD>-<name>/` and a README with the base commits, how to run each again and the obsolescence beads,
+  whose closing makes the tag obsolete. Raw output is kept nowhere. The pull request that closes the last
+  obsolescence bead deletes the tag and replaces the citation with "evidence tag `measurements/<spec-stem>` deleted
+  on <date>; the numbers above are the record" (AGENTS.md, "Specs and decisions").
 
 ## How a decision is taken, amended and recorded
 
@@ -105,8 +109,8 @@ reference and its tolerance, the golden gate.>
 
 ## 7. Measured results
 
-<Dated measurements: run, step length, commit, the numbers against the reference, as tables; the record under
-`roadmap/measurements/<YYYY-MM-DD>-<name>/` that reproduces them.>
+<Dated measurements: run, step length, commit, the numbers against the reference, as tables; the record that
+reproduces them, cited as tag `measurements/<spec-stem>`, `<YYYY-MM-DD>-<name>/README.md`.>
 
 ## 8. Open questions
 

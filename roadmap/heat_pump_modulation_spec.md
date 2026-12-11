@@ -5,7 +5,7 @@ the rejected one (§7), nothing built; §8 is empty. Owner: Noah Pflugradt. Epic
 and hisim-60i6, both P1; the alignment above 600 s is hisim-ef6u). Builds on: `roadmap/hydronic_part_load_spec.md`
 (decisions 11, 16, 21 to 23), `roadmap/two_mode_buffer_spec.md` (§1.1, Q2), `roadmap/heat_pump_model_rework_spec.md`
 (decisions 5 and 15, steps b and d), `hisim/part_load.py`, the backup rod of #1113 and the buffer-size study of
-2026-11-26 (§7.4, record `roadmap/measurements/2026-11-26-heat-pump-buffer-sizing/`, bead
+2026-11-26 (§7.4, tag `measurements/heat-pump-modulation`, `2026-11-26-heat-pump-buffer-sizing/README.md`, bead
 hisim-heat-pump-buffer-plan-7e58).
 
 Code is cited against the worktree branch `heat-pump-modulation-spec` at bad5fa8c2 (code identical to the
@@ -525,8 +525,8 @@ comparison.
 
 ## 7. Measured results
 
-Two throwaway prototypes of 2026-11-26 on the worktree at bad5fa8c2, never committed; patches and scripts in the
-record `roadmap/measurements/2026-11-26-heat-pump-modulation-prototypes/` (`apply_patch.py` for A, `apply_patch_c.py`
+Two throwaway prototypes of 2026-11-26 on the worktree at bad5fa8c2, never committed; patches and scripts in
+tag `measurements/heat-pump-modulation`, `2026-11-26-heat-pump-modulation-prototypes/` (`apply_patch.py` for A, `apply_patch_c.py`
 for C, `run_set.sh`, `analyse.py`, `results.csv`). Grouped heat-pump twin, variant `metered_directly` (no energy manager), floor heating,
 7.78 kW, buffers of 20 and 50 l/kW (155.6 and 389.0 l), January and April 2021, 60 s and 900 s. "Before" is the
 unpatched worktree. Starts are the KPI "Number of heat pump starts" (all modes); the mean run is of
@@ -661,7 +661,7 @@ twin (`household_heatpump_building_sizer.grouped`, the file RenoVisor translates
 default German single-family house of 1958-68 with a 7.78 kW heating load and floor heating, variant
 `metered_directly`, the buffer (`SimpleHotWaterStorage`, unheated technical room) pinned to 10, 20, 35 and 50 l/kW,
 the whole of 2021 at 900 s and 60 s, KPIs only. Starts are the KPI "Number of heat pump starts" (all modes); the mean
-run is of `OnOffStateHeatpump != 0` per heating day. Record: `roadmap/measurements/2026-11-26-heat-pump-buffer-sizing/`
+run is of `OnOffStateHeatpump != 0` per heating day. Record: tag `measurements/heat-pump-modulation`, `2026-11-26-heat-pump-buffer-sizing/README.md`
 (the energy-system copies, `run_case.py`, `analyse.py`, `results.csv` with the radiator and energy-manager side checks).
 
 | l/kW (l) | Step | Starts a year | Mean run, h | SPF SH | SH electricity, kWh | Rod, kWh | Buffer loss, kWh | Degree-h > 1 K below | Min room, °C | Buffer max, °C |

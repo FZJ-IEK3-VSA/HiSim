@@ -48,7 +48,7 @@ Three further gaps:
 
 Data and scripts: the model benchmark of 2026-10-21 (`keymark_eval/`: every model's error per rating point, the A2
 defrost dip, the EN 16147 hot-water check, the capacity at the bivalent point) and the defrost and closed-form fit
-checks are in the record `roadmap/measurements/2026-10-21-heat-pump-keymark-benchmark/`. The Keymark population it
+checks are in tag `measurements/heat-pump-model-rework`, `2026-10-21-heat-pump-keymark-benchmark/README.md`. The Keymark population it
 scores (1,743 air/water and 176 brine/water units prepared from hplib's raw Keymark exports in hisim-x2mu), its
 preparation scripts and the fit script of the step-(a) PR were not kept; η and d are decision 2. The literature is
 §4.

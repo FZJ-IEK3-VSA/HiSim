@@ -924,23 +924,23 @@ Deliberately not tested here: the solar priority (hisim-bq3h, D14); the charge-e
 ## 7. Measured results
 
 All measurements are the prototype's of 2026-11-28, full years, no post-processing. The tables below are their
-results; the records hold the prototype's diffs, the requests and the scripts, including the generators of every system
+results; the records in tag `measurements/stratified-water-storage` hold the prototype's diffs, the requests and the scripts, including the generators of every system
 and parameter file (the system files, the per-run columns, pass counts, timings and the working reports were not kept):
 
-- E1 `roadmap/measurements/2026-11-28-stratified-substep/` (`prototype.diff`, `scripts/`): the prototype, the Courant
+- E1 `2026-11-28-stratified-substep/` (`prototype.diff`, `scripts/`): the prototype, the Courant
   rule's failure, fixed 60 s sub-steps against the mixed cylinder on the twins, N = 5, code 230636791 (without the
   heat pump's hot-water part-load fraction; the `plr_` runs have it);
 - E2 the same record, `upward/` (`upward_rule.diff`): the upward-only rule, 300 s sub-steps, the layer convergence,
   N = 5 to 40;
 - E3 the same record, `combined/` (`combined_rule.diff`, `scripts/tables.py`): the combined rule at N = 20 on both twins and
   the six #94 cases, the n distribution, the cost, code f7405fae0 (with the part-load fraction);
-- E4 `roadmap/measurements/2026-11-28-stratified-solar-94/`: the six #94 cases at N = 5, mixed against stratified, the weather limit,
+- E4 `2026-11-28-stratified-solar-94/`: the six #94 cases at N = 5, mixed against stratified, the weather limit,
   the sensitivity tests;
-- E5 `roadmap/measurements/2026-11-28-stratified-substep/` (`scripts/time_variant.py`): the first cylinder timings (heat-pump twin, fixed 60 s
+- E5 `2026-11-28-stratified-substep/` (`scripts/time_variant.py`): the first cylinder timings (heat-pump twin, fixed 60 s
   sub-steps against mixed);
-- E6 `roadmap/measurements/2026-11-28-heat-pump-dhw-part-load/`: the heat pump's hot-water part-load fraction (PR #1299) and the
+- E6 `2026-11-28-heat-pump-dhw-part-load/`: the heat pump's hot-water part-load fraction (PR #1299) and the
   charge-end signal;
-- E7 `roadmap/measurements/2026-11-28-renovisor-weather-year/`: the Dublin weather file (D15 states its numbers).
+- E7 `2026-11-28-renovisor-weather-year/`: the Dublin weather file (D15 states its numbers).
 
 Definitions: **solar share** = collector heat / (collector heat + backup heat); **yield** = collector heat per m² of
 collector; **backup final** = the heat pump's hot-water electricity plus the heating rod in hot-water mode, or the

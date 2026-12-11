@@ -163,8 +163,8 @@ space-heating controller combines that target with its own ratio; no latch; the 
 stay in the heat pump** (owner, 2026-11-07, Q1 of §9, bead hisim-ems-raise-within-step-er89). Cause, stated plainly:
 the energy manager raised the set point on any positive surplus after the battery, but the raise makes the heat pump
 draw more; when the surplus is smaller than that extra draw, the decision undoes its own condition within the step, a
-limit cycle. Measured (the er89 measurement of 2026-11-07 on main d3a1ddc3c with the prototype of Appendix A, record
-`roadmap/measurements/2026-11-07-er89-pv-raise/`; three house-years at 900 s, the heat-pump sizer twin with PV,
+limit cycle. Measured (the er89 measurement of 2026-11-07 on main d3a1ddc3c with the prototype of Appendix A,
+tag `measurements/emitters-and-room-temperature`, `2026-11-07-er89-pv-raise/README.md`; three house-years at 900 s, the heat-pump sizer twin with PV,
 battery and the P-valve prototype): today 952 valve-moving forced steps, 2,383 real switching cycles and 38 kWh of grid electricity bought
 during the raise. The rule:
 
@@ -536,7 +536,7 @@ Before the amendment, T_dd = 57.9 °C would have flagged every heat pump on newl
 *Amendment (owner, 2026-11-30 and 2026-12-01), flag (a) as built:* the reachable supply is the compressor's maximal
 outlet at the house's own design temperature (row (a)), and RenoVisor sizes at the country's design temperature
 (§4.6), so the Irish cases of the mockup's house at −3 °C compare against 63.76 °C (measured 2026-12-01 on PR 2 against its
-base 48fe4a23d, record `roadmap/measurements/2026-12-01-emitter-heat-pump-rating-floor/`; 2019 Dublin weather, 900 s): the mockup's
+base 48fe4a23d, tag `measurements/emitters-and-room-temperature`, `2026-12-01-emitter-heat-pump-rating-floor/README.md`; 2019 Dublin weather, 900 s): the mockup's
 requested low-temperature radiators run as new floor heating, because RenoVisor writes that emitter as floor heating
 until D9, and need 35 °C (not flagged); kept 70/55 °C radiators in the unrenovated house, 16,781 W at L, need
 73.7 °C (flagged); kept 70/55 °C radiators after an envelope package, the 16,781 W of the base case in a house of
@@ -572,7 +572,7 @@ occurred.
   2026-12-01):* it writes max(T_dd, 52 °C): T_dd of §4.3, but not below the recorded twins' 52 °C rating point
   (`DesignDay.HEAT_PUMP_MINIMAL_RATING_FLOW_TEMPERATURE_IN_CELSIUS`, `hisim/renovisor/emitters.py`), an interim rule
   until hisim-heat-pump-model-rework-fpqz.5 replaces hplib's thermal-power surface. Reason, measured 2026-12-01
-  (`roadmap/measurements/2026-12-01-emitter-heat-pump-rating-floor/`): rated at W35, hplib's generic machine is 23.5 % smaller at
+  (tag `measurements/emitters-and-room-temperature`, `2026-12-01-emitter-heat-pump-rating-floor/README.md`): rated at W35, hplib's generic machine is 23.5 % smaller at
   every operating point than rated at W52 (11,439 W against 14,954 W at −3 °C for the same house, P_th_h_ref
   W35/W52 = 0.765; the W52 machine is 31 % larger; the ratio is 0.606 at −7 °C and 0.898 at 0 °C), and its capacity
   falls with the outdoor temperature, so the mockup's floor-heating package rated at T_dd = 35 °C underheated 160 h
@@ -962,7 +962,7 @@ new 55/45 °C radiator is 55 °C and the heat pump reaches about 57 °C, at the 
 below −7 °C the line falls (51.45 °C at −10 °C, Appendix A.4) while the curve rises (58.2 °C at −10 °C), so the rod
 runs on the coldest days although flag (a) is off. The 2021 measurement did not reach −7 °C. The line is hplib's
 generic fit, whose fitted COP is at or below 1 at W55/A−10. *Updated 2026-11-30 (measured on main 569e2f018,
-record `roadmap/measurements/2026-11-30-heat-pump-reachable-supply/`):* with the Carnot COP shape of
+tag `measurements/emitters-and-room-temperature`, `2026-11-30-heat-pump-reachable-supply/README.md`):* with the Carnot COP shape of
 hisim-heat-pump-model-rework-fpqz.2 on main the compressor's COP at the line is about 2.2, not 1, so the line is a fit
 artefact kept as the interim limit; the compressor still heats up to it and the rod adds only the lift above it at
 COP 1, up to min(9 kW, rated power) (the rod alone only when the return is at or above the line). So on a day at
@@ -1002,7 +1002,7 @@ hisim-heat-pump-outlet-limit-2vq7 (a configured outlet limit and a rod power of 
 
 - Date: 2026-11-03. Base: main at d3a1ddc3c (`HiSim runs on pandas 3.1.0 ...`, #1157), in a worktree with
   `prototype_emitter.patch` applied. **The prototype is not committed**; it lives in
-  the record `roadmap/measurements/2026-11-03-emitter-prototype/` with the patch, the inputs, the run script
+  tag `measurements/emitters-and-room-temperature`, `2026-11-03-emitter-prototype/`, with the patch, the inputs, the run script
   (`scripts/run_one.sh`, `scripts/matrix_*.txt`) and the analysis (`scripts/analyse.py`, `scripts/decompose.py`,
   `scripts/summary.py`); the 646 runs' step logs and the result tables were not kept. Every number below is from the
   tables `scripts/summary.py` wrote.
@@ -1070,8 +1070,8 @@ hplib, the machine sized at A−7/W52 (16,270 W): the outlet line of fitted COP 
 re-measurement of 2026-11-30). On the code of 2026-11-03, above the line the rod alone gave the full rated heat
 (16.5 kW) at COP 1, the "rod-only switch" of the earlier text.
 
-*Re-measured 2026-11-30 on main 569e2f018 (record `roadmap/measurements/2026-11-30-heat-pump-reachable-supply/`,
-`reachable_supply.py`; from the component's own functions, no simulation):* the line is the same and
+*Re-measured 2026-11-30 on main 569e2f018 (tag `measurements/emitters-and-room-temperature`,
+`2026-11-30-heat-pump-reachable-supply/reachable_supply.py`; from the component's own functions, no simulation):* the line is the same and
 is the compressor's maximal outlet (`CarnotCopHeatPump.maximal_outlet_temperature_in_celsius`), independent of the
 machine's size (6.03, 9 and 16.27 kW), of its rating temperature (−7, −5, 0 °C) and of a stated SCOP. The compressor's
 Carnot COP at the line is 2.18 at −7 °C (fpqz.2), so the line is hplib's fit artefact kept as the interim limit. Above
@@ -1303,7 +1303,7 @@ January 900 s pv ×0.99, pvpi ×1.05; year 900 s pv
 
 ## Appendix B. Measurement of 2026-12-10
 
-Base: main at b8f352d14, full year at 900 s. Record: `roadmap/measurements/2026-12-10-emitter-design-by-generator/`
+Base: main at b8f352d14, full year at 900 s. Record: tag `measurements/emitters-and-room-temperature`, `2026-12-10-emitter-design-by-generator/README.md`
 (the switch as `experiment.patch`, the requests, the twins' generator, the run scripts and `extract.py`); B.1 to B.3 hold
 the numbers the decision used. Measured with an 11-line switch in
 `EmitterDesign.for_type` that returns the heat-pump column process-wide; correct for every case whose emitters all

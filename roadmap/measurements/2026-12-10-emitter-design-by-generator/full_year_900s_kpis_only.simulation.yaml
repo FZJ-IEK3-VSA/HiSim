@@ -1,9 +1,0 @@
-# Full year 2021 at 900 s, KPIs only (no CAPEX/OPEX: DE has no cost row for LOW_TEMPERATURE_RADIATOR).
-start_date: "2021-01-01T00:00:00"
-end_date: "2022-01-01T00:00:00"
-seconds_per_timestep: 900
-country: "DE"
-logging_level: 3
-post_processing_options:
-  - COMPUTE_KPIS
-  - WRITE_KPIS_TO_JSON

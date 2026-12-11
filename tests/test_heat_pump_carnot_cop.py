@@ -52,8 +52,8 @@ class TestTheLaw:
     #: Per source type and rating point: the outdoor and outlet temperature in °C, the median certified COP of the
     #: Keymark units and the fit's mean absolute relative error at that point. Air: 1,743 units, brine: 176 units
     #: (brine at 0 °C), from hplib's raw Keymark exports as prepared in hisim-x2mu. The errors are the ``carnot_raw``
-    #: column of ``keymark_eval/summary.txt`` in roadmap/measurements/2026-10-21-heat-pump-keymark-benchmark/; the
-    #: fit script and the prepared data set were not kept.
+    #: column of ``2026-10-21-heat-pump-keymark-benchmark/keymark_eval/summary.txt`` in the git tag
+    #: ``measurements/heat-pump-model-rework``; the fit script and the prepared data set were not kept.
     KEYMARK_POINTS = [
         (HeatSourceType.AIR, -7, 34, 2.970, 0.082),
         (HeatSourceType.AIR, 2, 30, 4.500, 0.082),

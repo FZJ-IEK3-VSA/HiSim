@@ -830,7 +830,7 @@ Its own small PR right after 1a and before the building branch opens as a PR.
 Measured on main at 635404f30 (with #1117 and #1119), January week 2021-01-01 to 2021-01-08 at 900 s (672 steps),
 through `run_energy_system`, one run per recorded family (the `.grouped` and `.composed` twins have identical hydronic
 wiring, checked by the audit's script; the wiring of all 44 files plus the mockup and `uc1.realized` was dumped for
-the mass column). Scripts and outputs: the record `roadmap/measurements/2026-10-22-fluid-loops-dry-run/`
+the mass column). Scripts and outputs: tag `measurements/fluid-loops`, `2026-10-22-fluid-loops-dry-run/README.md`
 (`scripts/device_checks.py`, `device_checks.jsonl`; `scripts/wiring.py` and `scripts/circuits.py` rebuild the
 wiring dump); the runs were not kept.
 

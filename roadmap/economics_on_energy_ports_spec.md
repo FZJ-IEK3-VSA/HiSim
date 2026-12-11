@@ -512,7 +512,7 @@ Six full-year runs that were on disk, read again on 2026-11-25: the two RenoViso
 2026-10-21; the Irish mockup house, IE.N.SFH.05.Gen.ReEx.001.001, 2019 Dublin weather, 900 s; once without measures
 on its gas boiler, once with the mockup's heat pump, PV and insulation), the condensing gas boiler package of the
 boiler-basis runs (2026-11-13, same house and weather) and three building-sizer twins (German house, 2021, 900 s,
-main of 2026-11-04). Their inputs are in the record `roadmap/measurements/2026-11-25-delivered-heat-against-ideal/`;
+main of 2026-11-04). Their inputs are in tag `measurements/economics-on-energy-ports`, `2026-11-25-delivered-heat-against-ideal/README.md`;
 their outputs were not kept.
 
 | run | ideal room heat (kWh) | delivered (kWh) | delivered / ideal | LCOH from the denominator |

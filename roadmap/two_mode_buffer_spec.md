@@ -4,8 +4,8 @@ Implementation specification for the owner's decision of 2026-10-17. It records 
 is chosen, how a step is computed in each, the one port interface both share, the changes against the open stage D
 stack and against main, what to expect, how it is verified, and the pull-request order. It is a plan: every number
 is marked **measured** (from the buffer measurements of 2026-10-14 to 2026-10-17, whose notes and raw runs were not
-committed; the scripts, patches and inputs of M2 and M4 are the record
-`roadmap/measurements/2026-10-17-two-mode-buffer/`) or **expected** (derived here, not yet run). Earlier decisions: `roadmap/hydronic_coupling_spec.md` (§4 the mixed
+committed; the scripts, patches and inputs of M2 and M4 are in tag
+`measurements/two-mode-buffer`, `2026-10-17-two-mode-buffer/README.md`) or **expected** (derived here, not yet run). Earlier decisions: `roadmap/hydronic_coupling_spec.md` (§4 the mixed
 node, §6 convergence, §9.5 staging, §12 stage D as decided) and `roadmap/hydronic_part_load_spec.md` (decisions
 1–22, §9 thresholds).
 

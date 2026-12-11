@@ -37,6 +37,9 @@ A single bug fix, a refactoring or a new preset needs no spec: its bead and its 
   state the rule themselves (`system_docs/coding_style.md` §6). A guide states its rules itself too and may name
   a spec as the source of an example or a decision. A spec may cite code by file path and
   name; line numbers are cited against a named commit, since they drift.
+- **A spec cites only committed files.** A measurement puts its setup, numbers and conclusion into the spec and
+  its reproduction material (scripts, patches, inputs, small result tables) under `roadmap/measurements/`; raw
+  output stays out of the repository.
 
 ## How a decision is taken, amended and recorded
 
@@ -102,7 +105,8 @@ reference and its tolerance, the golden gate.>
 
 ## 7. Measured results
 
-<Dated measurements: run, step length, commit, the numbers against the reference, as tables.>
+<Dated measurements: run, step length, commit, the numbers against the reference, as tables; the record under
+`roadmap/measurements/<YYYY-MM-DD>-<name>/` that reproduces them.>
 
 ## 8. Open questions
 

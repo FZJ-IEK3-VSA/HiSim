@@ -18,10 +18,10 @@ Base commit: `d3a1ddc3c` (origin/main, 2026-11-03, `BASE_COMMIT.txt`), with `pro
   heat above ideal delivery split into the 5R1C loss terms), `scripts/summary.py` (`scripts/summary.md`).
 - `scripts/law_check.py`, `scripts/hplib_limits.py`, `scripts/house_table.py`, `scripts/house_conductances.py` with
   their outputs (`*.txt`, `house_conductances.json`): the law's check, hplib's limits and the house table of A.4/A.2.
-- `scripts/summary.md`, `decompose.csv`, `scripts/decompose_out.txt`: the result tables.
+- `scripts/summary.md`, `decompose.csv`, `scripts/decompose_out.txt`, `table_all.csv` (one row per run, written by
+  `scripts/analyse.py`): the result tables.
 
-Not kept: the run directories with their step logs (`runs/`) and the per-run table `table_all.csv` (247 KB), which
-`scripts/analyse.py` rebuilds from the runs.
+Not kept: the run directories with their step logs (`runs/`).
 
 ## Run again
 

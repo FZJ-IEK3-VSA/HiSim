@@ -20,10 +20,10 @@ Base commit: `d3a1ddc3c` with the emitter prototype of `../2026-11-03-emitter-pr
   `scripts/matrix_de.sh`: the run sets, two at a time (376 and 504 runs).
 - `scripts/analyse_er89.py`, `scripts/analyse_de.py`: per-run figures (they import the campaign's
   `scripts/analyse.py` of the 2026-11-03 record); `scripts/summary_er89.py`, `scripts/summary_de.py`: the tables.
-- `scripts/summary.md` (round 1), `scripts/summary_de.md` (round 2), `table_er89.csv` (round 1, one row per run).
+- `scripts/summary.md` (round 1), `scripts/summary_de.md` (round 2), `table_er89.csv` (round 1, one row per run),
+  `table_er89_de.csv` (round 2, one row per run, written by `scripts/analyse_de.py`).
 
-Not kept: the run directories and step logs, and round 2's per-run table `table_er89_de.csv` (236 KB), which
-`scripts/analyse_de.py` rebuilds from the runs.
+Not kept: the run directories and step logs.
 
 ## Run again
 

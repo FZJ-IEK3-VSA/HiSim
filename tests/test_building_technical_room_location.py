@@ -13,6 +13,7 @@ import pytest
 
 from hisim import loadtypes as lt
 from hisim.components.building import BuildingConfig, BuildingInformation, CellarCondition
+from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
 from hisim.config import AUTO, Size, SizingContext
 
 HEATED_ZONE = lt.InstallationLocation.HEATED_ZONE
@@ -59,7 +60,7 @@ class GermanClasses:
     @staticmethod
     def first_code(prefix: str) -> str:
         """Return the first building code of the TABULA file that starts with ``prefix``."""
-        codes = BuildingInformation.read_housing_reference_dataframe()["Code_BuildingVariant"].dropna()
+        codes = TabulaBuildingDerivation.read_housing_reference_dataframe()["Code_BuildingVariant"].dropna()
         return str(codes[codes.str.startswith(prefix)].iloc[0])
 
 

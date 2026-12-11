@@ -1,4 +1,4 @@
-"""The zero-window-area guards in ``BuildingInformation`` (hisim-component-physics-4g9.1).
+"""The zero-window-area guards of the TABULA building derivation (hisim-component-physics-4g9.1).
 
 A TABULA row whose reference window areas are both zero used to crash ``BuildingInformation``
 twice over: the per-direction window scaling divided by the reference window area (findings log
@@ -35,7 +35,8 @@ import pandas as pd
 import pytest
 
 from hisim.config import ComponentID
-from hisim.components.building import BuildingConfig, BuildingInformation, ZeroReferenceWindowAreaError
+from hisim.components.building import BuildingConfig, BuildingInformation, ElementDescription, ZeroReferenceWindowAreaError
+from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
 
 #: The Spanish multi-family archetype whose TABULA rows list no reference window area at all
 #: (``A_Window_1 == A_Window_2 == 0``) while their per-direction areas are filled in.
@@ -120,47 +121,50 @@ class TestARowWithNoWindowDataAnywhere:
     ``DE.DistrictMZLerch`` rows, crash on their zero floor next (hisim-component-physics-4g9.16). The synthetic row
     is the ordinary German row with every window column set to 0 and two distinct window
     U-values, which also shows that the guard keeps the *first* raw U-value rather than forming
-    some average of the two. It is run through the two derivation pipelines on an instance built
+    some average of the two. It is run through the derivation's pipeline steps on an instance built
     without ``__init__`` -- no monkeypatching of the shared TABULA cache, no fabricated columns.
     """
 
     @staticmethod
-    def _information_without_window_data(window_area_in_m2: Optional[float] = None) -> BuildingInformation:
-        """Run the two derivation pipelines over a synthetic row with every window column zero."""
-        frame = BuildingInformation.read_housing_reference_dataframe()
+    def _derivation_without_window_data(window_area_in_m2: Optional[float] = None) -> TabulaBuildingDerivation:
+        """Run the derivation's pipeline steps over a synthetic row with every window column zero."""
+        frame = TabulaBuildingDerivation.read_housing_reference_dataframe()
         synthetic_row: pd.DataFrame = frame.loc[frame["Code_BuildingVariant"] == NORMAL_GERMAN_CODE].copy()
         for window_column in [column for column in synthetic_row.columns if column.startswith("A_Window_")]:
             synthetic_row[window_column] = 0.0
         synthetic_row["U_Actual_Window_1"] = 2.0
         synthetic_row["U_Actual_Window_2"] = 1.0
 
-        information = BuildingInformation.__new__(BuildingInformation)
-        information.buildingconfig = _minimal_config(NORMAL_GERMAN_CODE)
-        information.buildingconfig.window_area_in_m2 = window_area_in_m2
-        information.buildingdata_ref = synthetic_row
-        information.get_building_area_parameters()
-        information.get_building_heat_transfer_parameters()
-        return information
+        derivation = TabulaBuildingDerivation.__new__(TabulaBuildingDerivation)
+        derivation.buildingconfig = _minimal_config(NORMAL_GERMAN_CODE)
+        derivation.buildingconfig.window_area_in_m2 = window_area_in_m2
+        derivation.buildingdata_ref = synthetic_row
+        derivation.buildingcode = NORMAL_GERMAN_CODE
+        derivation.get_building_area_parameters()
+        derivation.get_building_heat_transfer_parameters()
+        derivation.get_constants()
+        return derivation
 
     def test_the_scaling_factor_is_zero(self) -> None:
         """There is no reference distribution to rescale, so every direction scales to zero."""
-        information = self._information_without_window_data()
+        derivation = self._derivation_without_window_data()
 
-        assert information.window_area_in_m2 == 0.0
-        assert information.window_scaling_factor == 0.0
-        assert information.scaled_window_areas_in_m2 == [0.0, 0.0, 0.0, 0.0, 0.0]
+        assert derivation.window_area_in_m2 == 0.0
+        assert derivation.window_scaling_factor == 0.0
+        assert derivation.scaled_window_areas_in_m2 == [0.0, 0.0, 0.0, 0.0, 0.0]
 
     def test_the_guard_keeps_the_first_u_value_not_an_average(self) -> None:
         """With 2.0 and 1.0 over zero areas, the kept value is 2.0, unaveraged."""
-        information = self._information_without_window_data()
+        derivation = self._derivation_without_window_data()
 
-        assert information.window_u_value_in_watt_per_m2_per_kelvin == 2.0
+        assert derivation.window_u_value_in_watt_per_m2_per_kelvin == 2.0
 
-    def test_the_window_conductance_is_zero(self) -> None:
-        """A zero-area element contributes no heat loss, whatever its U-value."""
-        information = self._information_without_window_data()
+    def test_the_window_element_has_no_area_and_so_no_conductance(self) -> None:
+        """The description's window element is 0 m2 at the kept 2.0 W/(m2 K): no heat loss, whatever its U-value."""
+        description = self._derivation_without_window_data().building_description()
 
-        assert information.heat_conductance_window_in_watt_per_kelvin == 0.0
+        assert description.window == ElementDescription(area_in_m2=0.0, u_value_in_watt_per_m2_per_kelvin=2.0)
+        assert all(window.area_in_m2 == 0.0 for window in description.solar_windows)
 
     def test_a_configured_window_area_is_refused_by_name(self) -> None:
         """A configured area has no orientation to be distributed over, so the row is refused.
@@ -169,14 +173,14 @@ class TestARowWithNoWindowDataAnywhere:
         it from the solar gains; the building would be inconsistent, so it fails loudly instead.
         """
         with pytest.raises(ZeroReferenceWindowAreaError, match="a window area of 25.0 m2 is configured"):
-            self._information_without_window_data(window_area_in_m2=25.0)
+            self._derivation_without_window_data(window_area_in_m2=25.0)
 
     def test_a_configured_window_area_of_zero_is_consistent_and_accepted(self) -> None:
         """Zero configured over zero reference is the one configured value that needs no distribution."""
-        information = self._information_without_window_data(window_area_in_m2=0.0)
+        derivation = self._derivation_without_window_data(window_area_in_m2=0.0)
 
-        assert information.window_scaling_factor == 0.0
-        assert information.scaled_window_areas_in_m2 == [0.0, 0.0, 0.0, 0.0, 0.0]
+        assert derivation.window_scaling_factor == 0.0
+        assert derivation.scaled_window_areas_in_m2 == [0.0, 0.0, 0.0, 0.0, 0.0]
 
 
 @pytest.mark.base

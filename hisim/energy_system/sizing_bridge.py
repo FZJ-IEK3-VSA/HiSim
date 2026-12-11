@@ -21,6 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
+from hisim.config.context import SizingContext
 from hisim.config.engine import SizingFactEngine
 from hisim.config.laws import SizingError
 from hisim.config.report import ResolutionReport
@@ -82,7 +83,9 @@ def sizing_sources_bridge(model: EnergySystemFile) -> Dict[str, Dict[str, Kernel
     return bridge
 
 
-def resolve_sizing(configs: Sequence[Any], sources: Mapping[str, Mapping[str, KernelSourceValue]], names: Sequence[str]) -> SizingOutcome:
+def resolve_sizing(
+    configs: Sequence[Any], sources: Mapping[str, Mapping[str, KernelSourceValue]], names: Sequence[str], year: Optional[int] = None
+) -> SizingOutcome:
     """Runs the sizing kernel over the whole system and records what it resolved or the failure it stopped at.
 
     The engine is driven directly rather than through the module-level convenience function,
@@ -96,11 +99,14 @@ def resolve_sizing(configs: Sequence[Any], sources: Mapping[str, Mapping[str, Ke
         sources: The bridged ``sizing_sources`` mapping of the enabled set.
         names: The component names, in the same order as the configurations, used to name the
             file location of a failure that mentions one of them.
+        year: The calendar year the run simulates, seeded as the one fact no component provides
+            (``SizingContext.simulation_year``); ``None`` when sizing without a run, where a fact
+            computed from a profile is then refused as provided by nobody.
 
     Returns:
         The resolved configurations in input order and the report of the run, or the kernel's failure.
     """
-    engine = SizingFactEngine(seed=None, sources=sources)
+    engine = SizingFactEngine(seed=None if year is None else SizingContext(simulation_year=year), sources=sources)
     try:
         resolved = engine.resolve_all(list(configs))
     except SizingError as error:

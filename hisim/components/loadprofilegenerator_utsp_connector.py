@@ -158,11 +158,46 @@ class UtspLpgConnectorConfig(ConfigBase):
         del ctx
         return {"occupancy_identity": config.identity()}
 
+    #: The timestep the yearly sum is taken at, in s: the profile's own minute, so the sum is exact.
+    SECONDS_PER_TIMESTEP_OF_THE_YEARLY_SUM: ClassVar[int] = 60
+
+    @staticmethod
+    def household_electricity_facts(config: "UtspLpgConnectorConfig", ctx: Any) -> Dict[str, Any]:
+        """Provide the household's yearly electricity, the sum of its own profile over the run's calendar year, in kWh.
+
+        Registered in :attr:`SIZING_CONTRIBUTIONS` as an on-demand contribution: the sizing engine calls it only when a
+        law reads ``household_electricity_consumption_in_kwh_per_year``, because it loads the profile. The profile is
+        loaded for the whole year whatever the run's window, through :meth:`UtspLpgConnector.electricity_consumption_of`
+        and so through the run's own loading path: a household the LoadProfileGenerator computes is cached per
+        configuration and year, and the run then reads the entry this call warmed. A Python setup calls it with
+        ``SizingContext(simulation_year=my_simulation_parameters.year)``.
+
+        Example: the shipped CHR01 profile gives 2,972 kWh in 2021, for a one-day run of 2021 too.
+
+        Args:
+            config: this connector configuration.
+            ctx: the sizing context, carrying ``simulation_year``.
+
+        Returns:
+            Dict[str, Any]: ``{"household_electricity_consumption_in_kwh_per_year": <kWh>}``.
+        """
+        year = ctx.one("simulation_year")
+        seconds = UtspLpgConnectorConfig.SECONDS_PER_TIMESTEP_OF_THE_YEARLY_SUM
+        parameters = SimulationParameters.full_year(year=int(year), seconds_per_timestep=seconds)
+        watts = UtspLpgConnector.electricity_consumption_of(config, parameters)
+        return {"household_electricity_consumption_in_kwh_per_year": sum(watts) * seconds / 3_600_000}
+
     #: A scenario normally has one occupancy, so the bare fact ``occupancy_identity`` binds
     #: without the car naming a source; a scenario with several names the one its car belongs to
     #: in the car's ``sizing_sources``, which is exactly the case the engine refuses to guess.
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
         FactContribution(facts=("occupancy_identity",), compute=identity_facts),
+        FactContribution(
+            facts=("household_electricity_consumption_in_kwh_per_year",),
+            compute=household_electricity_facts,
+            reads=("simulation_year",),
+            on_demand=True,
+        ),
     )
 
     @preset(note="CHR01, a couple both at work, on the shipped predefined profile")

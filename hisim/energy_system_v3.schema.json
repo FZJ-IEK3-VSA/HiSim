@@ -4812,7 +4812,9 @@
               "sizing_sources": {
                 "$ref": "#/$defs/sizing_sources",
                 "propertyNames": {
-                  "enum": []
+                  "enum": [
+                    "simulation_year"
+                  ]
                 }
               }
             }

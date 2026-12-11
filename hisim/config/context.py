@@ -69,6 +69,11 @@ class SizingContext:
     #: refuses a cooling command when it is false.
     heat_distribution_cooling_enabled: Optional[bool] = None
     number_of_residents: FactValue = None
+    #: The household's yearly electricity consumption, in kWh: the sum of the configured occupancy's own load profile
+    #: over the whole calendar year the run simulates, even when the run's window is shorter. It is appliances and
+    #: lighting as the LoadProfileGenerator profile states them, without electric heating, domestic hot water or a car.
+    #: The occupancy contributes it, and only when some law reads it, because computing it loads the profile.
+    household_electricity_consumption_in_kwh_per_year: FactValue = None
     maximal_thermal_power_in_watt: FactValue = None
     minimal_thermal_power_in_watt: FactValue = None
     set_heating_temperature_in_celsius: FactValue = None
@@ -100,6 +105,13 @@ class SizingContext:
     # includes which upstream the result was computed with. See ``roadmap/pylpg_flakiness.md`` F7.
     weather_identity: Optional[str] = None
     occupancy_identity: Optional[str] = None
+
+    #: The calendar year the run simulates, which a contribution that sums a time-series profile reads. No component
+    #: provides it: the sizing step of an energy-system run seeds it from the run's simulation parameters, and a Python
+    #: setup passes ``SizingContext(simulation_year=my_simulation_parameters.year)``. Sizing without a run (``hisim
+    #: energy-system facts``, a recorded twin configured on its own) has no year, so a fact computed from it is refused
+    #: there as provided by nobody, naming this fact, and is computed when the system is run.
+    simulation_year: Optional[int] = None
 
     def one(self, fact: str) -> Any:
         """The value of a fact read from one provider.
@@ -181,6 +193,8 @@ class Size:
     HEAT_DISTRIBUTION_SYSTEM_TYPE: ClassVar[_FactTerm] = _FactTerm("heat_distribution_system_type")
     HEAT_DISTRIBUTION_COOLING_ENABLED: ClassVar[_FactTerm] = _FactTerm("heat_distribution_cooling_enabled")
     NUMBER_OF_RESIDENTS: ClassVar[_FactTerm] = _FactTerm("number_of_residents")
+    HOUSEHOLD_ELECTRICITY_CONSUMPTION_IN_KWH_PER_YEAR: ClassVar[_FactTerm] = _FactTerm(
+        "household_electricity_consumption_in_kwh_per_year")
     MAXIMAL_THERMAL_POWER_IN_WATT: ClassVar[_FactTerm] = _FactTerm("maximal_thermal_power_in_watt")
     MINIMAL_THERMAL_POWER_IN_WATT: ClassVar[_FactTerm] = _FactTerm("minimal_thermal_power_in_watt")
     SET_HEATING_TEMPERATURE_IN_CELSIUS: ClassVar[_FactTerm] = _FactTerm("set_heating_temperature_in_celsius")
@@ -198,3 +212,4 @@ class Size:
     FUEL_DENSITY_IN_KG_PER_M3: ClassVar[_FactTerm] = _FactTerm("fuel_density_in_kg_per_m3")
     WEATHER_IDENTITY: ClassVar[_FactTerm] = _FactTerm("weather_identity")
     OCCUPANCY_IDENTITY: ClassVar[_FactTerm] = _FactTerm("occupancy_identity")
+    SIMULATION_YEAR: ClassVar[_FactTerm] = _FactTerm("simulation_year")

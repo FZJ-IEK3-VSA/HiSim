@@ -400,7 +400,12 @@ class EnergySystemExecutor:
         try:
             bindings = validate_classes(expanded, file=file, source_map=imports.source_map)
             configured = configure_energy_system(
-                expanded, bindings=bindings, path_resolver=self.path_resolver, file=file, source_map=imports.source_map
+                expanded,
+                bindings=bindings,
+                path_resolver=self.path_resolver,
+                file=file,
+                source_map=imports.source_map,
+                year=self.simulation_parameters.year,
             )
             wired = wire_energy_system(
                 expanded,

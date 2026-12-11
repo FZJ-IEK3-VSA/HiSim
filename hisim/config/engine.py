@@ -245,7 +245,30 @@ class SizingFactEngine:
                     fact for contribution in contributions for fact in contribution.reads)),
                 contributions=contributions,
             ))
+        self._drop_unread_on_demand_contributions(nodes)
         return nodes
+
+    @staticmethod
+    def _drop_unread_on_demand_contributions(nodes: Sequence[_Node]) -> None:
+        """Keeps an ``on_demand`` contribution only where a configuration of the set reads one of its facts.
+
+        A fact is read when a law of a field still to be sized reads it, or a kept contribution does; the second is
+        followed until nothing more is kept. A dropped contribution's facts stay in the provider table, so binding is
+        unchanged, but they never enter the pool: nothing computes them, and nothing reports them as unread.
+        Example: an occupancy beside no battery keeps its identity fact and drops the yearly sum of its profile.
+        """
+        demanded = {fact for node in nodes for fact, _cardinality in node.needed_facts}
+        while True:
+            kept = [
+                tuple(c for c in node.contributions if not c.on_demand or demanded.intersection(c.facts)) for node in nodes
+            ]
+            reads = {fact for contributions in kept for contribution in contributions for fact in contribution.reads}
+            if reads <= demanded:
+                break
+            demanded |= reads
+        for node, contributions in zip(nodes, kept):
+            node.contributions = contributions
+            node.contribution_reads = tuple(dict.fromkeys(fact for contribution in contributions for fact in contribution.reads))
 
     def validate(self, nodes: Sequence[_Node]) -> None:
         """Phase 2: rejects facts nobody provides, before anything is computed.
@@ -258,10 +281,14 @@ class SizingFactEngine:
             needed = [fact for fact, _ in node.needed_facts] + list(node.contribution_reads)
             for fact in needed:
                 if not self._providers.get(fact):
+                    remedy = (
+                        "It is the run's year, which only a run knows: run the system with its simulation parameters."
+                        if fact == "simulation_year"
+                        else "Add the contributing component or seed the fact via the SizingContext."
+                    )
                     raise ConfigSizingError(
                         f"'{fact}' needed by '{node.name}' is provided by nobody; providers "
-                        f"of other facts: {self._describe_providers()}. Add the contributing "
-                        "component or seed the fact via the SizingContext."
+                        f"of other facts: {self._describe_providers()}. {remedy}"
                     )
 
     def _describe_providers(self) -> str:
@@ -575,10 +602,13 @@ class SizingFactEngine:
                 "or on facts nobody computed:\n" + "\n".join(lines)
                 + "\n\nResolution history up to the deadlock:\n" + self.report.render()
             )
+        # The seed is the caller's, not a component of the system: a seeded fact nobody reads (the run's year, in
+        # every run whose laws need no profile) is nothing an author could fix, so only contributed facts are listed.
         consumed = {(entry.source, entry.fact) for entry in self.report.lookups}
         self.report.unconsumed = sorted(
             (producer, fact)
             for producer, facts in self._pool.items()
+            if producer != self.SEED_PROVIDER
             for fact in facts
             if (producer, fact) not in consumed
         )

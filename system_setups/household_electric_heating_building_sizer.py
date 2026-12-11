@@ -135,7 +135,6 @@ def setup_function(
 
     heating_reference_temperature_in_celsius = -7.0
     set_heating_temperature_in_celsius = 20.0
-    set_cooling_temperature_in_celsius = 25.0
 
     # Set Weather
     weather_location = arche_type_config_.weather_location

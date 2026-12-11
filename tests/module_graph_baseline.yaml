@@ -319,7 +319,6 @@ type_checking_imports:
 - {importer: "hisim.setup_rules.wiring", imported: "hisim.energy_system.wiring", name: "WiredSystem", count: 1, bead: "hisim-seam-setup-rules-b4e9"}
 string_imports:
 - {importer: "hisim.components.advanced_ev_battery_bslib", imported: "hisim.components.controller_l1_generic_ev_charge", name: "*", count: 1, bead: "hisim-repo-cleanup-o6a.15"}
-- {importer: "hisim.components.building.building", imported: "hisim.components.controller_l2_energy_management_system", name: "*", count: 1, bead: "hisim-repo-cleanup-o6a.15"}
 - {importer: "hisim.components.building.building", imported: "hisim.components.generic_electric_heating", name: "*", count: 1, bead: "hisim-repo-cleanup-o6a.15"}
 - {importer: "hisim.components.building.building", imported: "hisim.components.heat_distribution_system", name: "*", count: 1, bead: "hisim-repo-cleanup-o6a.15"}
 - {importer: "hisim.components.generic_chp.controller", imported: "hisim.components.building", name: "*", count: 1, bead: "hisim-repo-cleanup-o6a.15"}

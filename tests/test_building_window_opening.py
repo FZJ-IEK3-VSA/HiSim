@@ -148,12 +148,9 @@ class EmitterDay:
         fft.add_global_index_of_components([*sources, building])
         stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*sources, building]))
         building.i_prepare_simulation()
-        input_vectors = {
-            **SyntheticDayProfiles.input_vectors(),
-            **OneDaySnapshot.room_set_point_input_vectors(OneDaySnapshot.SCALED_VARIANT_NAME),
-        }
-        for channel_name in ("set_heating_temperature_channel", "effective_set_heating_temperature_channel"):
-            input_vectors[channel_name] = [cls.SET_HEATING_TEMPERATURE_IN_CELSIUS] * SyntheticDayProfiles.TIMESTEPS
+        input_vectors = OneDaySnapshot.input_vectors_for(
+            OneDaySnapshot.SCALED_VARIANT_NAME, set_heating_temperature_in_celsius=cls.SET_HEATING_TEMPERATURE_IN_CELSIUS
+        )
         day = AiredDay([], [], [], [], [])
         for timestep in range(SyntheticDayProfiles.TIMESTEPS):
             for channel_name, source_output in source_outputs.items():
@@ -316,12 +313,9 @@ def test_a_building_heated_above_its_cooling_set_temperature_builds(redirected_s
     )
     building.set_sim_repo(OneDaySnapshot.repository_with_synthetic_weather())
     source_outputs = OneDaySnapshot.wire_synthetic_inputs(building)
-    input_vectors = {
-        **SyntheticDayProfiles.input_vectors(),
-        **OneDaySnapshot.room_set_point_input_vectors(OneDaySnapshot.DEFAULT_VARIANT_NAME),
-    }
-    for channel_name in ("set_heating_temperature_channel", "effective_set_heating_temperature_channel"):
-        input_vectors[channel_name] = [28.0] * SyntheticDayProfiles.TIMESTEPS
+    input_vectors = OneDaySnapshot.input_vectors_for(
+        OneDaySnapshot.DEFAULT_VARIANT_NAME, set_heating_temperature_in_celsius=28.0
+    )
     fft.add_global_index_of_components([*source_outputs.values(), building])
     stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*source_outputs.values(), building]))
     building.i_prepare_simulation()
@@ -377,15 +371,15 @@ class RaisedDay:
         fft.add_global_index_of_components([*source_outputs.values(), building])
         stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*source_outputs.values(), building]))
         building.i_prepare_simulation()
-        input_vectors = {
-            **SyntheticDayProfiles.input_vectors(),
-            **OneDaySnapshot.room_set_point_input_vectors(OneDaySnapshot.SCALED_VARIANT_NAME),
-        }
+        input_vectors = OneDaySnapshot.input_vectors_for(OneDaySnapshot.SCALED_VARIANT_NAME)
+        raised_set_point_in_celsius = OneDaySnapshot.room_set_points_for(OneDaySnapshot.SCALED_VARIANT_NAME)[0] + cls.RAISE_IN_KELVIN
+        input_vectors["effective_set_heating_temperature_channel"] = [
+            raised_set_point_in_celsius
+        ] * SyntheticDayProfiles.TIMESTEPS
         passes_per_step: List[int] = []
         for timestep in range(SyntheticDayProfiles.TIMESTEPS):
             for channel_name, source_output in source_outputs.items():
                 stsv.values[source_output.global_index] = input_vectors[channel_name][timestep]
-            stsv.values[source_outputs["building_temperature_modifier_channel"].global_index] = cls.RAISE_IN_KELVIN
             stsv.values[source_outputs["thermal_power_chp_channel"].global_index] = 0.0
             stsv.values[source_outputs["device_heat_gain_channel"].global_index] = cls.DEVICE_HEAT_GAIN_IN_WATT
             stsv.values[source_outputs["heating_season_channel"].global_index] = 1.0

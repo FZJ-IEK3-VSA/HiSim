@@ -110,7 +110,6 @@ def setup_function(
 
     my_building_config = building.BuildingConfig.preset_german_single_family_home("Building")
     set_heating_temperature_in_celsius = 20.0
-    set_cooling_temperature_in_celsius = 25.0
     my_building_config.building_code = building_code
     my_building_config.total_base_area_in_m2 = total_base_area_in_m2
     my_building_config.absolute_conditioned_floor_area_in_m2 = (

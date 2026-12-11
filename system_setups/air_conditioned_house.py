@@ -111,7 +111,6 @@ def setup_function(
     my_building_config.absolute_conditioned_floor_area_in_m2 = None
     my_building_config.initial_internal_temperature_in_celsius = 22
     set_heating_temperature_in_celsius = 20
-    set_cooling_temperature_in_celsius = 24
     my_building_config.enable_opening_windows = False
     my_building_config.weather_identity = my_weather_config.identity()
     # The design outside temperature is the weather's, not the building's: the building reads

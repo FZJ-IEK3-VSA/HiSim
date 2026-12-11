@@ -64,7 +64,7 @@ request and, during the cleanup, may only be justified by a metadata change.
 
 import dataclasses
 import math
-from typing import Any, ClassVar, Dict, List, Tuple
+from typing import Any, ClassVar, Dict, List, Optional, Tuple
 
 import pytest
 
@@ -340,6 +340,8 @@ class OneDaySnapshot:
         "effective_set_heating_temperature_channel",
         "effective_set_cooling_temperature_channel",
     )
+    #: The old L2 modifier vector stays in the pinned input profiles but is no longer a Building input.
+    UNWIRED_INPUT_CHANNELS: Tuple[str, ...] = ("building_temperature_modifier_channel",)
 
     @classmethod
     def variant_names(cls) -> List[str]:
@@ -363,6 +365,29 @@ class OneDaySnapshot:
             RoomSetPointDefaults.SET_HEATING_TEMPERATURE_IN_CELSIUS,
             RoomSetPointDefaults.SET_COOLING_TEMPERATURE_IN_CELSIUS,
         )
+
+    @classmethod
+    def input_vectors_for(cls, variant_name: str, *, set_heating_temperature_in_celsius: Optional[float] = None) -> Dict[str, List[float]]:
+        """Return the synthetic day's inputs with the thermostat's effective heating set point.
+
+        The pinned modifier profile is the energy manager's raise. The thermostat applies it before the building reads
+        the effective set point, so the harness adds it to that vector instead of wiring an L2 signal into physics.
+        """
+        vectors = {
+            **SyntheticDayProfiles.input_vectors(),
+            **cls.room_set_point_input_vectors(variant_name),
+        }
+        heating_in_celsius = (
+            set_heating_temperature_in_celsius
+            if set_heating_temperature_in_celsius is not None
+            else vectors["set_heating_temperature_channel"][0]
+        )
+        if set_heating_temperature_in_celsius is not None:
+            vectors["set_heating_temperature_channel"] = [heating_in_celsius] * SyntheticDayProfiles.TIMESTEPS
+        vectors["effective_set_heating_temperature_channel"] = [
+            heating_in_celsius + modifier for modifier in vectors["building_temperature_modifier_channel"]
+        ]
+        return vectors
 
     @classmethod
     def room_set_point_input_vectors(cls, variant_name: str) -> Dict[str, List[float]]:
@@ -450,6 +475,8 @@ class OneDaySnapshot:
             **cls.room_set_point_input_vectors(variant_name),
         }
         for channel_name in profiles:
+            if channel_name in cls.UNWIRED_INPUT_CHANNELS:
+                continue
             channel = (
                 getattr(building.room_set_point_inputs, channel_name)
                 if channel_name in cls.ROOM_SET_POINT_CHANNEL_NAMES
@@ -482,7 +509,7 @@ class OneDaySnapshot:
         )
         building.set_sim_repo(cls.repository_with_synthetic_weather())
         source_outputs = cls.wire_synthetic_inputs(building, variant_name)
-        input_vectors = {**SyntheticDayProfiles.input_vectors(), **cls.room_set_point_input_vectors(variant_name)}
+        input_vectors = cls.input_vectors_for(variant_name)
 
         fft.add_global_index_of_components([*source_outputs.values(), building])
         stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*source_outputs.values(), building]))

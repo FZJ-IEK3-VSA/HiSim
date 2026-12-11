@@ -247,7 +247,7 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
 
     TotalElectricityToOrFromGrid = "TotalElectricityToOrFromGrid"
     TotalElectricityConsumption = "TotalElectricityConsumption"
-    BuildingTemperatureModifierInKelvin = "BuildingTemperatureModifierInKelvin"  # read by Building, heating curve
+    BuildingTemperatureModifierInKelvin = "BuildingTemperatureModifierInKelvin"  # read by room thermostats, heating curve
     DomesticHotWaterStorageTemperatureModifier = (
         "DomesticHotWaterStorageTemperatureModifier"  # used for L1HeatPumpController  # Todo: change name?
     )

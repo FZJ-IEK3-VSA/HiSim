@@ -25,12 +25,14 @@ class RoomSetPointDefaults:
 
 
 class RoomSetPointPorts:
-    """The names of the four set-point ports every room thermostat publishes and the building reads."""
+    """The set-point ports and the two L2 modifier inputs of every room thermostat."""
 
     SET_HEATING_TEMPERATURE_IN_CELSIUS: ClassVar[str] = "SetHeatingTemperatureInCelsius"
     SET_COOLING_TEMPERATURE_IN_CELSIUS: ClassVar[str] = "SetCoolingTemperatureInCelsius"
     EFFECTIVE_SET_HEATING_TEMPERATURE_IN_CELSIUS: ClassVar[str] = "EffectiveSetHeatingTemperatureInCelsius"
     EFFECTIVE_SET_COOLING_TEMPERATURE_IN_CELSIUS: ClassVar[str] = "EffectiveSetCoolingTemperatureInCelsius"
+    ENERGY_MANAGER_TEMPERATURE_MODIFIER_IN_KELVIN: ClassVar[str] = "EnergyManagerTemperatureModifierInKelvin"
+    NIGHT_SETBACK_TEMPERATURE_MODIFIER_IN_KELVIN: ClassVar[str] = "NightSetbackTemperatureModifierInKelvin"
 
 
 class RoomSetPointValues(NamedTuple):
@@ -40,6 +42,13 @@ class RoomSetPointValues(NamedTuple):
     set_cooling_temperature_in_celsius: float
     effective_set_heating_temperature_in_celsius: float
     effective_set_cooling_temperature_in_celsius: float
+
+
+class RoomSetPointModifiers(NamedTuple):
+    """The two L2 shifts of the heating set point in one step, in K."""
+
+    energy_manager_modifier_in_kelvin: float
+    night_setback_modifier_in_kelvin: float
 
 
 def configured_room_set_points(
@@ -62,6 +71,128 @@ def configured_room_set_points(
     )
 
 
+def effective_room_set_points(
+    *,
+    set_heating_temperature_in_celsius: float,
+    set_cooling_temperature_in_celsius: float,
+    energy_manager_modifier_in_kelvin: float,
+    night_setback_modifier_in_kelvin: float,
+) -> RoomSetPointValues:
+    """Return the configured band and the band after the two L2 heating shifts, all in °C.
+
+    Both shifts change the heating set point only: the energy manager raises it on a PV surplus and the night setback
+    lowers it while its window is open. The cooling set point has no L2 signal in this model. For example, a 20 °C
+    heating set point with a +2 K raise and a -4 K setback gives an effective heating set point of 18 °C.
+
+    Args:
+        set_heating_temperature_in_celsius: The configured heating set point, in °C.
+        set_cooling_temperature_in_celsius: The configured cooling set point, in °C.
+        energy_manager_modifier_in_kelvin: The energy manager's raise, in K; 0 K when it sends none.
+        night_setback_modifier_in_kelvin: The night setback's lowering, in K; 0 K outside its window.
+
+    Returns:
+        The configured band and the same band with both shifts applied to its heating set point.
+    """
+    return RoomSetPointValues(
+        set_heating_temperature_in_celsius=set_heating_temperature_in_celsius,
+        set_cooling_temperature_in_celsius=set_cooling_temperature_in_celsius,
+        effective_set_heating_temperature_in_celsius=(
+            set_heating_temperature_in_celsius + energy_manager_modifier_in_kelvin + night_setback_modifier_in_kelvin
+        ),
+        effective_set_cooling_temperature_in_celsius=set_cooling_temperature_in_celsius,
+    )
+
+
+class RoomSetPointSignals:
+    """The two optional L2 modifier inputs of one L1 room thermostat and their default connections."""
+
+    def __init__(self, component: cp.Component) -> None:
+        """Declare the energy manager's and night setback's shifts and connect their default sources.
+
+        The classes are imported here because both signal sources live beside the thermostat in the component package
+        and the night setback imports the building; a module-level import would close that cycle.
+
+        Args:
+            component: The thermostat that owns the set points.
+        """
+        from hisim.components.controller_l2_energy_management_system import (  # pylint: disable=import-outside-toplevel
+            L2GenericEnergyManagementSystem,
+        )
+        from hisim.components.night_setback_controller import NightSetbackController  # pylint: disable=import-outside-toplevel
+
+        self.energy_manager_modifier_channel = component.add_input(
+            component.component_name,
+            RoomSetPointPorts.ENERGY_MANAGER_TEMPERATURE_MODIFIER_IN_KELVIN,
+            lt.LoadTypes.TEMPERATURE,
+            lt.Units.KELVIN,
+            False,
+        )
+        self.night_setback_modifier_channel = component.add_input(
+            component.component_name,
+            RoomSetPointPorts.NIGHT_SETBACK_TEMPERATURE_MODIFIER_IN_KELVIN,
+            lt.LoadTypes.TEMPERATURE,
+            lt.Units.KELVIN,
+            False,
+        )
+        component.add_default_connections(
+            [
+                cp.ComponentConnection(
+                    RoomSetPointPorts.ENERGY_MANAGER_TEMPERATURE_MODIFIER_IN_KELVIN,
+                    L2GenericEnergyManagementSystem.get_classname(),
+                    L2GenericEnergyManagementSystem.BuildingTemperatureModifierInKelvin,
+                )
+            ]
+        )
+        component.add_default_connections(
+            [
+                cp.ComponentConnection(
+                    RoomSetPointPorts.NIGHT_SETBACK_TEMPERATURE_MODIFIER_IN_KELVIN,
+                    NightSetbackController.get_classname(),
+                    NightSetbackController.BuildingTemperatureModifierInKelvin,
+                )
+            ]
+        )
+
+    def read(self, stsv: cp.SingleTimeStepValues) -> RoomSetPointModifiers:
+        """Return the energy manager's and night setback's shifts of one pass, in K.
+
+        Args:
+            stsv: The step's values.
+
+        Returns:
+            The two shifts; an unwired signal is 0 K.
+        """
+        return RoomSetPointModifiers(
+            energy_manager_modifier_in_kelvin=stsv.get_input_value(self.energy_manager_modifier_channel),
+            night_setback_modifier_in_kelvin=stsv.get_input_value(self.night_setback_modifier_channel),
+        )
+
+    def effective_values(
+        self,
+        stsv: cp.SingleTimeStepValues,
+        *,
+        set_heating_temperature_in_celsius: float,
+        set_cooling_temperature_in_celsius: float,
+    ) -> RoomSetPointValues:
+        """Return the thermostat's four set-point values of one pass, in °C.
+
+        Args:
+            stsv: The step's values.
+            set_heating_temperature_in_celsius: The configured heating set point, in °C.
+            set_cooling_temperature_in_celsius: The configured cooling set point, in °C.
+
+        Returns:
+            The configured band and the band after the two L2 heating shifts.
+        """
+        modifiers = self.read(stsv)
+        return effective_room_set_points(
+            set_heating_temperature_in_celsius=set_heating_temperature_in_celsius,
+            set_cooling_temperature_in_celsius=set_cooling_temperature_in_celsius,
+            energy_manager_modifier_in_kelvin=modifiers.energy_manager_modifier_in_kelvin,
+            night_setback_modifier_in_kelvin=modifiers.night_setback_modifier_in_kelvin,
+        )
+
+
 class RoomSetPointOutputs:
     """The four set-point outputs of one L1 room thermostat, declared and published once."""
 
@@ -77,6 +208,7 @@ class RoomSetPointOutputs:
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
             output_description="The heating set temperature the thermostat owns, in °C.",
+            is_command_to_a_device=False,
         )
         self.set_cooling_temperature_channel = component.add_output(
             component.component_name,
@@ -84,6 +216,7 @@ class RoomSetPointOutputs:
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
             output_description="The cooling set temperature the thermostat owns, in °C.",
+            is_command_to_a_device=False,
         )
         self.effective_set_heating_temperature_channel = component.add_output(
             component.component_name,
@@ -91,6 +224,7 @@ class RoomSetPointOutputs:
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
             output_description="The heating set temperature effective in this step, in °C.",
+            is_command_to_a_device=False,
         )
         self.effective_set_cooling_temperature_channel = component.add_output(
             component.component_name,
@@ -98,6 +232,7 @@ class RoomSetPointOutputs:
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
             output_description="The cooling set temperature effective in this step, in °C.",
+            is_command_to_a_device=False,
         )
 
     def publish(self, stsv: cp.SingleTimeStepValues, values: RoomSetPointValues) -> None:

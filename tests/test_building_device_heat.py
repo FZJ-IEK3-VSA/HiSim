@@ -143,8 +143,7 @@ class HeatedZoneDay:
             )
             channel.src_object_name, channel.src_field_name = source_output.component_name, source_output.field_name
         self.input_vectors = {
-            **SyntheticDayProfiles.input_vectors(),
-            **OneDaySnapshot.room_set_point_input_vectors(OneDaySnapshot.DEFAULT_VARIANT_NAME),
+            **OneDaySnapshot.input_vectors_for(OneDaySnapshot.DEFAULT_VARIANT_NAME),
             **self.NO_HEATING,
             **replaced_inputs,
         }

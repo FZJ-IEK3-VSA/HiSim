@@ -1,11 +1,10 @@
 # -*- coding: utf-8 -*-
 """Night setback controller.
 
-This component provides a temperature offset for the Building component.
+This component provides a temperature offset for a building's L1 room thermostat.
 It returns a configurable setback value during the configured night window
-and zero otherwise. The output is meant to be connected to
-``Building.BuildingTemperatureModifierInKelvin`` so that the heating set temperature
-is reduced during the night.
+and zero otherwise. Every room thermostat reads the offset through its night-setback
+input, which lowers the effective heating set temperature during the night.
 """
 
 from dataclasses import dataclass
@@ -19,7 +18,6 @@ from hisim import loadtypes as lt
 from hisim import utils
 from hisim.component import CapexCostDataClass, OpexCostDataClass
 from hisim.config import ConfigBase, ComponentID, DisplayConfig, preset
-from hisim.components.building import Building
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry
 from hisim.simulationparameters import SimulationParameters
 from hisim.economics.facts import CostRelevance
@@ -39,8 +37,8 @@ class NightSetbackConfig(ConfigBase):
 
     Three numbers describe the whole controller: how far the heating set temperature is
     lowered, and the two hours of the day between which that lowering applies. The
-    controller emits the offset during the window and zero outside it, which the Building
-    adds to its heating set temperature.
+    controller emits the offset during the window and zero outside it, which the room thermostat
+    adds to its configured heating set temperature.
 
     The named default is :meth:`preset_standard`::
 
@@ -85,9 +83,8 @@ class NightSetbackController(cp.L2ControllerComponent):
     """Generates a configurable night setback temperature modifier.
 
     The component emits a negative temperature offset during the configured
-    night window and zero otherwise. Connect the output to the Building input
-    ``BuildingTemperatureModifierInKelvin`` to reduce the heating set temperature
-    during the night.
+    night window and zero otherwise. Every L1 room thermostat connects the output
+    through its night-setback input to reduce the effective heating set temperature.
     """
 
     cost_relevance = CostRelevance.FREE_OF_COST
@@ -136,30 +133,17 @@ class NightSetbackController(cp.L2ControllerComponent):
             # Window wraps across midnight.
             self._night_mode = "wrap"
 
-        # The modifier is a temperature difference, so it is declared in kelvin, as
-        # Building.BuildingTemperatureModifierInKelvin declares its input.
+        # The modifier is a temperature difference, so it is declared in kelvin, as the thermostats' inputs are.
         self.building_temperature_modifier_channel: cp.ComponentOutput = self.add_output(
             self.component_name,
             self.BuildingTemperatureModifierInKelvin,
             lt.LoadTypes.TEMPERATURE,
             lt.Units.KELVIN,
             output_description=(
-                "The lowering of the building's heating set temperature, a temperature difference in K: "
+                "The lowering of the thermostat's heating set temperature, a temperature difference in K: "
                 "the configured setback delta (negative, setback_delta_in_kelvin) during the night window, else 0."
             ),
         )
-
-        self.add_default_connections(self.get_default_connections_to_building())
-
-    def get_default_connections_to_building(self) -> List[cp.ComponentConnection]:
-        """Connect the output to the building temperature modifier input."""
-        return [
-            cp.ComponentConnection(
-                NightSetbackController.BuildingTemperatureModifierInKelvin,
-                Building.get_classname(),
-                Building.BuildingTemperatureModifierInKelvin,
-            )
-        ]
 
     def i_save_state(self) -> None:
         """Save the current state."""

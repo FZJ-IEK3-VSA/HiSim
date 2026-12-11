@@ -45,7 +45,7 @@ from hisim.config import (
 )
 from hisim.components.building import Building
 from hisim.components.heating_curve import HeatingCurveController
-from hisim.components.room_set_points import RoomSetPointDefaults, RoomSetPointOutputs, configured_room_set_points
+from hisim.components.room_set_points import RoomSetPointDefaults, RoomSetPointOutputs, RoomSetPointSignals
 from hisim.components.simple_water_storage import SimpleDHWStorage
 from hisim.components.configuration import (
     EmissionFactorsAndCostsForFuelsConfig,
@@ -1041,6 +1041,8 @@ class ElectricHeatingController(L1ControllerComponent):
 
         #: The configured and effective room band this thermostat owns and publishes every pass.
         self.room_set_point_outputs = RoomSetPointOutputs(self)
+        #: The energy manager's raise and the night setback, read by this thermostat alone.
+        self.room_set_point_signals = RoomSetPointSignals(self)
 
         self.add_default_connections(self.get_default_connections_from_heating_curve())
 
@@ -1134,7 +1136,8 @@ class ElectricHeatingController(L1ControllerComponent):
 
         self.room_set_point_outputs.publish(
             stsv,
-            configured_room_set_points(
+            self.room_set_point_signals.effective_values(
+                stsv,
                 set_heating_temperature_in_celsius=self.config.set_heating_temperature_in_celsius,
                 set_cooling_temperature_in_celsius=self.config.set_cooling_temperature_in_celsius,
             ),

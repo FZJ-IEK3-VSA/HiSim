@@ -17,7 +17,7 @@ from hisim.component import OpexCostDataClass, CapexCostDataClass
 from hisim.config import ConfigBase, ComponentID, DisplayConfig, FactContribution, SizingContext, preset
 from hisim.simulationparameters import SimulationParameters
 from hisim import loadtypes as lt
-from hisim.components.room_set_points import RoomSetPointOutputs, configured_room_set_points
+from hisim.components.room_set_points import RoomSetPointOutputs, RoomSetPointSignals
 from hisim.energy_port import EnergyPort
 from hisim import utils
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry
@@ -167,12 +167,15 @@ class IdealizedElectricHeaterController(StatelessComponent, cp.L1ControllerCompo
         )
         #: The configured and effective room band this thermostat owns and publishes every pass.
         self.room_set_point_outputs = RoomSetPointOutputs(self)
+        #: The energy manager's raise and the night setback, read by this thermostat alone.
+        self.room_set_point_signals = RoomSetPointSignals(self)
 
     def i_simulate(self, timestep: int, stsv: cp.SingleTimeStepValues, force_convergence: bool) -> None:
         """Publish the room band and ask the heater for the building's theoretical demand."""
         self.room_set_point_outputs.publish(
             stsv,
-            configured_room_set_points(
+            self.room_set_point_signals.effective_values(
+                stsv,
                 set_heating_temperature_in_celsius=self.config.set_heating_temperature_in_celsius,
                 set_cooling_temperature_in_celsius=self.config.set_cooling_temperature_in_celsius,
             ),

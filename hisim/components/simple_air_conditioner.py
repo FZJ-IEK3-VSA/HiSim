@@ -35,7 +35,7 @@ from hisim.postprocessing.cost_and_emission_computation.capex_computation import
 from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, Units
 from hisim.components.weather import Weather
 from hisim.components.building import Building
-from hisim.components.room_set_points import RoomSetPointDefaults, RoomSetPointOutputs, configured_room_set_points
+from hisim.components.room_set_points import RoomSetPointDefaults, RoomSetPointOutputs, RoomSetPointSignals
 from hisim import utils
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
@@ -724,6 +724,8 @@ class SimpleAirConditionerController(cp.L1ControllerComponent):
         )
         #: The configured and effective room band this thermostat owns and publishes every pass.
         self.room_set_point_outputs = RoomSetPointOutputs(self)
+        #: The energy manager's raise and the night setback, read by this thermostat alone.
+        self.room_set_point_signals = RoomSetPointSignals(self)
 
         # --- Default connections ---
         self.add_default_connections(self.get_default_connections_from_building())
@@ -774,7 +776,8 @@ class SimpleAirConditionerController(cp.L1ControllerComponent):
         """Publish the room band and simulate one controller timestep using hysteresis control."""
         self.room_set_point_outputs.publish(
             stsv,
-            configured_room_set_points(
+            self.room_set_point_signals.effective_values(
+                stsv,
                 set_heating_temperature_in_celsius=self.config.set_heating_temperature_in_celsius,
                 set_cooling_temperature_in_celsius=self.config.set_cooling_temperature_in_celsius,
             ),

@@ -50,7 +50,6 @@ def setup_function(
         )
     my_sim.set_simulation_parameters(my_simulation_parameters)
     set_heating_temperature_in_celsius = RoomSetPointDefaults.SET_HEATING_TEMPERATURE_IN_CELSIUS
-    set_cooling_temperature_in_celsius = RoomSetPointDefaults.SET_COOLING_TEMPERATURE_IN_CELSIUS
 
     # Build Building
     # The weather config is created first: the building and PV configs copy its identity

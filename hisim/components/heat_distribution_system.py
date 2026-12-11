@@ -14,11 +14,7 @@ import hisim.component as cp
 from hisim.explicit_state_controller import ExplicitStateController
 from hisim.part_load import PartLoadCommand, StartOfStepPartLoadControl
 from hisim.components.building import Building
-from hisim.components.room_set_points import (
-    RoomSetPointDefaults,
-    RoomSetPointOutputs,
-    configured_room_set_points,
-)
+from hisim.components.room_set_points import RoomSetPointDefaults, RoomSetPointOutputs, RoomSetPointSignals
 
 # HeatDistributionSystemType and EmitterDesign live in heating_curve, which this module imports; their old import
 # path through this module stays valid for the setups and tests that use it, but new code imports them from there.
@@ -1663,6 +1659,8 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
         )
         #: The configured and effective room band this thermostat owns and publishes every pass.
         self.room_set_point_outputs = RoomSetPointOutputs(self)
+        #: The energy manager's raise and the night setback, read by this thermostat alone.
+        self.room_set_point_signals = RoomSetPointSignals(self)
 
         self.add_default_connections(self.get_default_connections_from_building())
         self.add_default_connections(self.get_default_connections_from_heating_curve())
@@ -1815,7 +1813,8 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
         stsv.set_output_value(self.state_channel, state.state)
         self.room_set_point_outputs.publish(
             stsv,
-            configured_room_set_points(
+            self.room_set_point_signals.effective_values(
+                stsv,
                 set_heating_temperature_in_celsius=self.hsd_controller_config.set_heating_temperature_in_celsius,
                 set_cooling_temperature_in_celsius=self.hsd_controller_config.set_cooling_temperature_in_celsius,
             ),

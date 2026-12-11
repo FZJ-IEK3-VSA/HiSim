@@ -188,7 +188,7 @@ components:
       door_u_value_in_watt_per_m2_per_kelvin: 3.0
     inputs:
       - Weather
-      - L2EMSElectricityController
+      - HeatDistributionController
       - HeatDistributionSystem
       - UTSPConnector
       - HeatingCurveController
@@ -231,6 +231,7 @@ components:
       heating_system: FLOORHEATING
     inputs:
       - HeatDistributionSystem
+      - L2EMSElectricityController
       - HeatingCurveController
       - Building
       - SimpleHotWaterStorage

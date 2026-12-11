@@ -1078,7 +1078,7 @@ class TestTheInventoryBuildsTheHouse:
         assert "pv_system" not in house and "battery" not in house, "none states no device"
 
     def test_the_buildings_generator_keeps_its_year_and_its_ratings(self) -> None:
-        """The building's own heat pump: its installation year dates it and its SCOPs calibrate hplib."""
+        """The building's own heat pump: its installation year dates it and its SCOPs calibrate the COP law."""
         house = stage_zero_house(
             heating_system={"type_of_system": "air_source_heat_pump", "installation_year": 2015, "scop_en14825_w35": 4.6, "scop_en14825_w55": 3.4}
         )
@@ -1091,7 +1091,7 @@ class TestTheInventoryBuildsTheHouse:
         }
 
     def test_a_planned_generator_drops_its_year_and_keeps_the_ratings_it_states(self) -> None:
-        """A plan's year describes nothing HiSim reads yet, so the new generator is current; its SCOP calibrates hplib."""
+        """A plan's year describes nothing HiSim reads yet, so the new generator is current; its SCOP calibrates the COP law."""
         applied = apply(
             anchor(),
             measures_of(

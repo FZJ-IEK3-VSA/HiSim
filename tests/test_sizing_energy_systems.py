@@ -27,7 +27,7 @@ def test_energy_system_scalability() -> None:
     """Verify energy-system components scale linearly with building floor area.
 
     Sizes the energy system with a scaling factor of 1 and again with 5, then asserts
-    that PV output, hplib thermal power, space-heating storage volume, and battery
+    that PV output, heat-pump thermal power, space-heating storage volume, and battery
     capacity scale by ~5×, while the DHW storage scales with the
     number of apartments (within 1 % relative tolerance).
     """
@@ -54,7 +54,7 @@ def test_energy_system_scalability() -> None:
     # simulation_for_one_timestep and one entry here -- no other edits needed.
     expected_scalings = [
         ("pv", scaling_factor),
-        ("hplib", scaling_factor),
+        ("heat_pump", scaling_factor),
         ("sh_storage", scaling_factor),
         ("battery", scaling_factor),
         ("dhw_storage", number_of_apartments),
@@ -107,7 +107,7 @@ def simulation_for_one_timestep(
     """Build a scaled energy system and return the sized component values for one timestep.
 
     Constructs a German single-family-home building scaled by the given factor, then
-    sizes the PV system, hplib heat pump, space-heating hot-water storage, battery,
+    sizes the PV system, heat pump, space-heating hot-water storage, battery,
     and DHW storage against the scaled building, returning the
     resulting component sizes without running a full simulation.
 
@@ -120,7 +120,7 @@ def simulation_for_one_timestep(
         A dict mapping component names to their sized values:
           "number_of_apartments": Number of apartments in the scaled building.
           "pv": Rated electric power of the scaled PV system [W].
-          "hplib": Thermal output power set for the hplib heat pump [W].
+          "heat_pump": Rated thermal power of the heat pump [W].
           "sh_storage": Volume of the space-heating water storage [L].
           "battery": Battery capacity [kWh].
           "dhw_storage": Volume of the DHW storage [L].
@@ -157,8 +157,8 @@ def simulation_for_one_timestep(
         )
     )
 
-    # Set hplib
-    my_hplib_config = MoreAdvancedHeatPumpHPLibConfig.preset_air_water(
+    # Set the heat pump
+    my_heat_pump_config = MoreAdvancedHeatPumpHPLibConfig.preset_air_water(
         "MoreAdvancedHeatPumpHPLib"
     ).resolve(
         SizingContext(
@@ -179,7 +179,7 @@ def simulation_for_one_timestep(
     # The sweep sizes volumes only, so where the vessels stand is stated rather than derived from the building.
     my_simple_hot_water_storage_config = my_simple_hot_water_storage_config.resolve(
         SizingContext(
-            maximal_thermal_power_in_watt=concrete(my_hplib_config.set_thermal_output_power_in_watt),
+            maximal_thermal_power_in_watt=concrete(my_heat_pump_config.set_thermal_output_power_in_watt),
             technical_room_location=lt.InstallationLocation.UNHEATED_SPACE,
         )
     )
@@ -202,7 +202,7 @@ def simulation_for_one_timestep(
 
     # Energy system sizes
     pv_power_in_watt = concrete(my_pv_config.power_in_watt)
-    hplib_thermal_power_in_watt = concrete(my_hplib_config.set_thermal_output_power_in_watt)
+    heat_pump_thermal_power_in_watt = concrete(my_heat_pump_config.set_thermal_output_power_in_watt)
     simple_hot_water_storage_size_in_liter = (
         my_simple_hot_water_storage_config.volume_heating_water_storage_in_liter
     )
@@ -214,7 +214,7 @@ def simulation_for_one_timestep(
     return {
         "number_of_apartments": my_residence_information.number_of_apartments,
         "pv": pv_power_in_watt,
-        "hplib": hplib_thermal_power_in_watt,
+        "heat_pump": heat_pump_thermal_power_in_watt,
         "sh_storage": simple_hot_water_storage_size_in_liter,
         "battery": battery_capacity_in_kilowatt_hours,
         "dhw_storage": water_storage_size_for_dhw_in_liter,

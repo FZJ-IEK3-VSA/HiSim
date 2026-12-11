@@ -101,7 +101,7 @@ class EmitterDesign(Subcomponent):
     def for_type(heat_distribution_system_type: HeatDistributionSystemType) -> "EmitterDesign":
         """Return the design point of an emitter type.
 
-        The values are the ones of the hplib heating-system table this repository has always used: floor heating
+        The values are the ones of the heating-system table this repository has always used: floor heating
         35/28 °C with exponent 1.1, low-temperature radiators 55/45 °C with 1.2, radiators 70/55 °C with 1.3.
 
         Args:

@@ -406,7 +406,7 @@ class TestEmitterScale:
     @staticmethod
     @pytest.mark.base
     def test_new_low_temperature_radiators_stay_below_the_heat_pump_rod_switch() -> None:
-        """Catches a design-day supply of new 55/45 °C radiators above hplib's rod-only switch of 56.8 °C at -7 °C.
+        """Catches a design-day supply of new 55/45 °C radiators above the former rod-only switch of 56.8 °C at -7 °C.
 
         Above that outlet temperature the heat pump runs on its rod alone; new low-temperature radiators sized with the
         margin must not ask for it on the design day.

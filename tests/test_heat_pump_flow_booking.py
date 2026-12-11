@@ -1,11 +1,10 @@
-"""The hplib heat pump books the heat its water carries: ``P_th = m c (T_out - T_in)`` and ``P_el = P_th / COP``.
+"""The heat pump books the heat its water carries: ``P_th = m c (T_out - T_in)`` and ``P_el = P_th / COP``.
 
-hplib answers a return temperature with a thermal power, a mass flow and an outlet temperature, interpolated
-between its 0.1 K grid points, the flow computed with hplib's own specific heat of water, 4200 J/(kg K). The storage
-at the other end of the circuit integrates that flow at the same return, so the heat pump books the heat the flow
-carries at HiSim's water ``c`` (:data:`hisim.hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K`), from the return temperature
-it read, and its electricity at the step's COP; in the parallel mode that heat is hplib's own times 4180/4200.
-The fixed-flow mode (a series storage or none) runs the pump at its nominal flow and books by the same rule.
+The compressor's laws answer an outlet temperature with a thermal capacity, a COP or an EER and the nominal flow,
+at water's specific heat of 4180 J/(kg K). The storage at the other end of the circuit integrates that flow at
+the same return, so the heat pump books the heat the flow carries at HiSim's water ``c``
+(:data:`hisim.hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K`), from the return temperature it read, and its
+electricity at the step's COP. Every arrangement runs the pump at its nominal flow and books by the same rule.
 
 The unit tests step the component once in each mode; the run tests simulate every recorded heat-pump twin, the
 grouped twins RenoVisor translates from and the composed heat-pump file for a winter day, and check every step.
@@ -27,7 +26,7 @@ from hisim.components.more_advanced_heat_pump.backup_rod import (
     BackupHeatingRod,
     RodAssistedHeating,
 )
-from hisim.components.more_advanced_heat_pump.hplib_operation import HplibResult
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import CompressorResult, HeatPumpStepConditions
 from hisim.components.more_advanced_heat_pump.controller_dhw import (
     HeatPumpDhwState,
     MoreAdvancedHeatPumpHPLibControllerDHW,
@@ -48,7 +47,7 @@ from tests import functions_for_testing as fft
 
 
 class HeatPumpTwins:
-    """The energy-system files with an hplib heat pump, and how their runs are read."""
+    """The energy-system files with a heat pump, and how their runs are read."""
 
     #: The directory of the recorded twins.
     ENERGY_SYSTEMS = Path(__file__).resolve().parents[1] / "energy_systems"
@@ -141,7 +140,7 @@ def check_every_step(outputs: Mapping[str, ArrayLike]) -> Dict[str, int]:
     The flow's heat is ``m c (T_out - T_in)`` from the heat pump's own mass-flow, outlet and return outputs, in the
     order :func:`hisim.hydronics.circuit_power_w` evaluates it. On every heating step (a flow and a COP above 0) the
     electricity of the compressor and the backup heating rod is that heat over the COP. On every cooling step (a negative booked heat) the electricity for
-    cooling is the heat drawn over hplib's EER, ``ElectricalInputPowerForCooling = -P_th / EER``. On a step without
+    cooling is the heat drawn over its EER, ``ElectricalInputPowerForCooling = -P_th / EER``. On a step without
     flow the booked heat and the electricity are zero.
 
     Args:
@@ -373,7 +372,7 @@ def test_active_cooling_without_a_positive_eer_is_refused(eer: float) -> None:
 def test_the_parallel_mode_books_the_heat_of_the_nominal_flow_at_an_unrounded_return() -> None:
     """A return of 47.04 °C held at 49.04 °C: the nominal flow books ``m c (T_out - T_in)`` of its own outputs.
 
-    Catches a booking that takes hplib's capacity or a return rounded to hplib's 0.1 K grid instead of the heat the
+    Catches a booking that takes the compressor's capacity or a return rounded to a grid instead of the heat the
     published flow carries. The machine has run for ten minutes, so it delivers 99.47 % of the 2783.9 W its outlet
     control asks for, and draws that heat over its COP.
     """
@@ -405,22 +404,23 @@ def test_the_parallel_mode_books_the_heat_of_the_nominal_flow_at_an_unrounded_re
 
 
 @pytest.mark.base
-def test_hplib_s_results_are_interpolated_linearly_between_its_grid_points() -> None:
-    """Between two 0.1 K grid points every result is the linear blend of the two: continuous in the return."""
+def test_the_capacity_law_is_continuous_in_the_outlet_without_a_grid() -> None:
+    """The closed-form law changes smoothly between two outlets: no 0.1 K grid, interpolation or result cache."""
     heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL)
+    conditions = HeatPumpStepConditions(
+        source_temperature_in_celsius=-7.0,
+        ambient_temperature_in_celsius=-7.0,
+        space_heating_return_temperature_in_celsius=47.0,
+        hot_water_return_temperature_in_celsius=0.0,
+        space_heating_set_temperature_in_celsius=52.0,
+        hot_water_supply_set_temperature_in_celsius=None,
+    )
 
-    def results(return_temperature_in_celsius: float) -> HplibResult:
-        """Return hplib's interpolated answer at this return, -7 °C outside."""
-        return heat_pump.get_cached_results_or_run_hplib_simulation(
-            source_temperature_in_celsius=-7.0,
-            return_temperature_in_celsius=return_temperature_in_celsius,
-            ambient_temperature_in_celsius=-7.0,
-            mode=1,
-            operation_mode="heating_building",
-            minimal_thermal_power_in_watt=1500.0,
-        )
+    def results(outlet_temperature_in_celsius: float) -> CompressorResult:
+        """Return the compressor's answer at this outlet, -7 °C outside."""
+        return heat_pump.compressor_result(conditions, outlet_temperature_in_celsius=outlet_temperature_in_celsius, mode=1)
 
-    lower, upper, between = results(47.0), results(47.1), results(47.04)
+    lower, upper, between = results(52.0), results(52.1), results(52.04)
     for field in (
         "outlet_temperature_in_celsius",
         "mass_flow_in_kg_per_second",
@@ -429,11 +429,12 @@ def test_hplib_s_results_are_interpolated_linearly_between_its_grid_points() -> 
         "cop",
     ):
         assert getattr(between, field) == pytest.approx(
-            0.6 * getattr(lower, field) + 0.4 * getattr(upper, field), rel=1e-12
+            0.6 * getattr(lower, field) + 0.4 * getattr(upper, field), rel=2e-5
         )
-    # on either side of a grid point the results meet: no step at 47.1 °C
-    assert results(47.1 - 1e-9).mass_flow_in_kg_per_second == pytest.approx(upper.mass_flow_in_kg_per_second, rel=1e-6)
-    assert results(47.1 + 1e-9).mass_flow_in_kg_per_second == pytest.approx(upper.mass_flow_in_kg_per_second, rel=1e-6)
+    assert lower.mass_flow_in_kg_per_second == upper.mass_flow_in_kg_per_second
+    assert not hasattr(heat_pump, "calculation_cache")
+    assert results(52.1 - 1e-9).mass_flow_in_kg_per_second == pytest.approx(upper.mass_flow_in_kg_per_second, rel=1e-6)
+    assert results(52.1 + 1e-9).mass_flow_in_kg_per_second == pytest.approx(upper.mass_flow_in_kg_per_second, rel=1e-6)
 
 
 @pytest.mark.base
@@ -565,7 +566,7 @@ def test_a_minimum_time_that_is_negative_or_not_finite_is_refused_when_the_heat_
 
 @pytest.mark.base
 def test_active_cooling_books_the_heat_its_flow_draws_and_that_heat_over_the_eer() -> None:
-    """Cooling at 30 °C outside from a 22.04 °C return: a negative flow heat, electricity at hplib's EER."""
+    """Cooling at 30 °C outside from a 22.04 °C return: a negative flow heat, electricity at the Carnot EER."""
     outputs = SingleStep.step(
         SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL),
         {
@@ -594,7 +595,7 @@ def test_the_run_check_holds_on_an_active_cooling_step() -> None:
     """The run tests' per-step check on one cooling step, the branch no recorded twin reaches (none cools).
 
     The step books a negative heat, has a COP of 0 and so is no heating step, and its electricity for cooling is
-    the heat drawn over hplib's EER. The check also fails when that electricity is off, so it checks something.
+    the heat drawn over its EER. The check also fails when that electricity is off, so it checks something.
     """
     outputs = SingleStep.step(
         SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL),
@@ -619,9 +620,9 @@ def test_the_run_check_holds_on_an_active_cooling_step() -> None:
 
 @pytest.mark.base
 def test_a_hot_water_outlet_above_the_maximal_supply_temperature_is_throttled() -> None:
-    """A 72.04 °C return: hplib's interpolated outlet, 77.04 °C, stops at the 75 °C limit; the flow books up to it.
+    """A 72.04 °C return: the nominal outlet, 77.04 °C, stops at the 75 °C limit; the flow books up to it.
 
-    The flow stays hplib's, so the circuit carries ``m c (75 - 72.04)`` and the electricity is that heat over the COP.
+    The flow stays nominal, so the circuit carries ``m c (75 - 72.04)`` and the electricity is that heat over the COP.
     """
     outputs = SingleStep.step(
         SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL),
@@ -655,7 +656,7 @@ def test_a_hot_water_outlet_above_the_maximal_supply_temperature_is_throttled() 
 def test_a_hot_water_outlet_above_the_controllers_set_temperature_stops_at_it() -> None:
     """With the controller's 60 °C set temperature, a 58 °C return's interpolated outlet stops at 60 °C.
 
-    The flow stays hplib's, so the circuit carries ``m c (60 - 58)`` and the electricity is that heat over the COP.
+    The flow stays nominal, so the circuit carries ``m c (60 - 58)`` and the electricity is that heat over the COP.
     """
     outputs = SingleStep.step(
         SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL),

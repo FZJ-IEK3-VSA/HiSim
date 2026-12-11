@@ -21,7 +21,7 @@ from hisim.config import ComponentID
 
 
 @pytest.mark.base
-def test_heat_pump_hplib_new() -> None:
+def test_heat_pump_new() -> None:
     """Verify MoreAdvancedHeatPumpHPLib outputs for a space-heating-only step.
 
     Constructs a Generic heat-pump config with domestic hot water preparation

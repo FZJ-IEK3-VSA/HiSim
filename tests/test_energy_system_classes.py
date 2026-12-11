@@ -87,7 +87,7 @@ class ExpectedFailures:
     decision for the batch that converts the heat-pump controllers, not for the sweep that
     retired a class nothing built.
 
-    The two hplib heat-pump controllers moved from ``EF-13`` to ``EF-43`` when they gained their
+    The two heat-pump controllers moved from ``EF-13`` to ``EF-43`` when they gained their
     ``standard`` preset: the preset they name now exists, and what is left is the
     ``sizing_sources`` block the mockups write for them. Neither controller reads
     ``maximal_thermal_power_in_watt`` -- the space-heating one reads the emitter type and the

@@ -294,7 +294,7 @@ class GeneratorRatings:
     ``not_implemented_yet.yaml``, whose entries carry the condition.
 
     Example: ``line("power_w55_in_watt", HeatGenerator.AIR_SOURCE_HEAT_PUMP, 8000)`` is
-    ``approximated``, written as hplib's rated output; on ``CONDENSING_GAS_HEATING`` it is ``None``.
+    ``approximated``, written as the machine's rated output; on ``CONDENSING_GAS_HEATING`` it is ``None``.
     """
 
     #: Option -> the field of the house model's ``heating`` block it writes.
@@ -330,12 +330,12 @@ class GeneratorRatings:
         "the boiler delivers its efficiency times that power (hisim-component-physics-4g9.29)"
     )
 
-    #: A heat pump's rated output: hplib rates the machine at the house's design temperature and the flow
+    #: A heat pump's rated output: the translator rates the machine at the house's design temperature and the flow
     #: temperature the translator rates it at, not at the fiche's -10 °C and 35 or 55 °C water.
     HEAT_PUMP_OUTPUT_NOTE: ClassVar[str] = (
-        "the fiche's output at -10 °C outside is written as hplib's rated output at the house's design "
+        "the fiche's output at -10 °C outside is written as the rated output at the house's design "
         "temperature and the flow temperature the heat pump is rated at; of two ratings, the one whose "
-        "water temperature lies nearer that flow temperature is written, and hplib's fit gives the output "
+        "water temperature lies nearer that flow temperature is written, and the capacity law gives the output "
         "elsewhere (until hisim-heat-pump-model-rework-fpqz.5)"
     )
 
@@ -391,7 +391,7 @@ class GeneratorRatings:
 
         A SCOP is used on an air-source unit and approximated on a ground-source or hybrid one, whose
         rating calibrates the air machine (:meth:`air_machine_note`). An output is approximated on
-        every heat pump, since hplib takes it at another rating point (:attr:`HEAT_PUMP_OUTPUT_NOTE`).
+        every heat pump, since the machine is rated at another rating point (:attr:`HEAT_PUMP_OUTPUT_NOTE`).
         """
         air = cls.air_machine_note(generator)
         if option in cls.SCOPS:
@@ -410,7 +410,7 @@ class GeneratorRatings:
     def air_machine_note(cls, generator: HeatGenerator) -> Optional[str]:
         """Return why a heat pump's rating only approximates its unit, or ``None`` when it is exact.
 
-        The heat-pump twin's hplib machine is air/water (group 1). A ground-source unit's rating was
+        The heat-pump twin's machine is air/water (group 1). A ground-source unit's rating was
         measured with brine entering at 0 °C, and a hybrid unit's heat pump works beside a boiler the
         twin does not have; either rating still calibrates the air machine, whose temperature
         dependence across the season is the air fit's.
@@ -422,19 +422,19 @@ class GeneratorRatings:
             The sentence for a ground-source or hybrid heat pump, ``None`` for an air-source one.
         """
         if generator is HeatGenerator.GROUND_SOURCE_HEAT_PUMP:
-            return "the rating calibrates hplib's air/water model; the twin has no brine/water machine yet (hisim-ztt7)"
+            return "the rating calibrates the air/water law; the twin has no brine/water machine yet (hisim-ztt7)"
         if generator is HeatGenerator.HYBRID_HEAT_PUMP:
             return (
-                "the rating calibrates hplib's air/water model, which heats alone; the twin has no hybrid "
+                "the rating calibrates the air/water law, which heats alone; the twin has no hybrid "
                 "heat pump and boiler yet"
             )
         return None
 
     @classmethod
     def written_output(cls, stated_in_watt: Mapping[str, float], rating_flow_temperature_in_celsius: float) -> str:
-        """Return which of a heat pump's stated rated outputs hplib is rated with: the one nearest its flow temperature.
+        """Return which of a heat pump's stated rated outputs the machine is rated with: the one nearest its flow temperature.
 
-        hplib rates the machine with one output at one flow temperature; of two ratings the one whose
+        The translator rates the machine with one output at one flow temperature; of two ratings the one whose
         application water temperature lies nearer the flow temperature it is rated at describes the
         machine there best. For example, W35 and W55 stated and a 52 °C rating give W55; W35 alone
         gives W35 whatever the flow temperature.
@@ -814,7 +814,7 @@ class MeasureRegistry:
 
     #: The heating facts that described the generator a heating_system measure replaces: its flow
     #: temperature, its year and every rating (:attr:`GeneratorRatings.HOUSE_FIELDS`). The rated SCOP is
-    #: among them: it rates the unit in the house, and a new pump keeps hplib's fit unless the measure
+    #: among them: it rates the unit in the house, and a new pump keeps the pooled law unless the measure
     #: states its own.
     SUPERSEDED_BY_NEW_GENERATOR: ClassVar[Tuple[str, ...]] = (
         "heating.flow_temperature_in_celsius",

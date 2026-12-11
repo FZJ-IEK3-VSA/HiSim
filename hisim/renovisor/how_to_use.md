@@ -299,10 +299,9 @@ line names.
   floor heating, and the low-temperature radiator written as it, return at 28 °C.
 - **A heat pump is rated at the supply its emitters need on the design day**, T_dd, the heating
   curve at the design temperature, but not below the twins' 52 °C: the translator writes
-  max(T_dd, 52 °C) as its `flow_temperature_in_celsius` (owner decision 2026-12-01, interim until
-  hplib's capacity surface is replaced, hisim-heat-pump-model-rework-fpqz.5; rated at W35 hplib's
-  machine is 23.5 % smaller than at W52 for the same house at −3 °C, and left floor-heating houses
-  underheated). T_dd is reported under
+  max(T_dd, 52 °C) as its `flow_temperature_in_celsius` (owner decision 2026-12-01, kept so that the
+  recorded twins' rating point does not move with the sourced capacity law; the former capacity surface
+  rated a machine at W35 23.5 % smaller than at W52 and left floor-heating houses underheated). T_dd is reported under
   `house.heating.design_day_supply_temperature_in_celsius`, without a target, its note naming the
   heat pump's field and the rating written there (a derived line, in v1's spelling). A stated
   `heat_distribution_system.design_flow_temperature_in_celsius` is not used, for any generator: on a
@@ -312,13 +311,14 @@ line names.
 - **A stated rating reaches the generator** (`apply.GeneratorRatings`, `translate._generator_ratings`), on
   the building's generator and a planned one: `power_in_watt` pins the boiler's, the substation's or the
   electric heater's sized power; a heat pump's `power_w35_in_watt` or `power_w55_in_watt` (of two, the one
-  nearer the flow temperature it is rated at) pins hplib's `set_thermal_output_power_in_watt`, reported
-  `approximated` since hplib rates it at the design temperature, not at -10 °C; the SCOPs calibrate hplib;
+  nearer the flow temperature it is rated at) pins `set_thermal_output_power_in_watt`, reported
+  `approximated` since the machine is rated at the design temperature, not at -10 °C; the SCOPs
+  calibrate the Carnot-efficiency COP law;
   `storage_volume_in_liter` pins the buffer; `electric_backup_heater: false` removes the heat pump's rod.
   An output below the heating load runs and its line says so, the building's and a plan's. What a generator of
   the stated kind does not take is listed with a condition in `not_implemented_yet.yaml`, and a plan does not
   write it to the house. A rating stated as null is `defaulted` with the value the run uses (the size the
-  generator's sizing law gives, the output a rating beside it pinned, the SCOP of hplib's fit, or `none` where
+  generator's sizing law gives, the output a rating beside it pinned, the SCOP of the pooled law, or `none` where
   the generator has no such quantity, such as a boiler's W35 output), also beside a plan that replaces the
   generator; a stated one a planned generator replaced is `approximated`, its line naming what the new generator
   runs with. A W55 output or SCOP above the W35 one is refused (`heating.power.w55_above_w35`,
@@ -333,10 +333,10 @@ line names.
   (b) the hours the supply stayed 2 K below the curve, (c) the hours and energy the emitters fell
   short of the demand, and (d) the backup rod's electricity and its share of the heat pump's heat
   (space heating and hot water together). A generator that cannot reach T_dd runs anyway (D6).
-- **A Dutch heat-pump request fails at the run** (exit 5): hplib cannot rate the generic
-  air/water machine below -7 °C ("COP too low!"), and NL sizes at -10 °C. The translation and the
-  capability document are unaffected; bead hisim-component-physics-4g9.136 tracks it. (Every NL
-  run also stops at exit 5 today for the missing NL cost data.)
+- **A Dutch heat-pump request runs**: the sourced capacity law rates the pooled air/water
+  machine at NL's -10 °C design temperature like any other, so the former "COP too low!" refusal
+  is gone (bead hisim-component-physics-4g9.136). Every NL run still stops at exit 5 today for
+  the missing NL cost data.
 
 ## Path verification, tier 1
 

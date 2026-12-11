@@ -1,4 +1,4 @@
-"""The hplib heat pump holds its outlet at the set point its controller gives it, modulating down to its minimum output.
+"""The heat pump holds its outlet at the set point its controller gives it, modulating down to its minimum output.
 
 In space heating the machine's secondary pump runs the nominal flow ``m`` and the compressor aims at ``P = max(m c
 (T_set - T_ret), P_min)``, up to its capacity at the outlet that power gives; the backup rod adds only the lift beyond
@@ -21,7 +21,7 @@ from hisim.components.more_advanced_heat_pump.heat_pump import (
     MoreAdvancedHeatPumpHPLibConfig,
     PositionHotWaterStorageInSystemSetup,
 )
-from hisim.components.more_advanced_heat_pump.hplib_operation import HeatPumpStepConditions
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions
 from hisim.component import ComponentConnection
 from hisim.config import SizingContext
 from hisim.simulationparameters import SimulationParameters
@@ -141,7 +141,7 @@ class TestTheOutletControlLaw:
     def test_inside_the_modulation_range_the_outlet_is_the_set_point(self) -> None:
         """A 31 °C return held at 33 °C: 2783.9 W, the outlet exactly 33 °C, the electricity at the COP of 33 °C.
 
-        Catches a law that still holds hplib's 5 K lift, or that draws the electricity at another outlet's COP.
+        Catches a law that still holds the rated 5 K lift, or that draws the electricity at another outlet's COP.
         """
         heat_pump = OutletControlCase.heat_pump()
         outputs = OutletControlCase.step(heat_pump, source_in_celsius=2.0, return_in_celsius=31.0, set_point_in_celsius=33.0)
@@ -175,7 +175,7 @@ class TestTheOutletControlLaw:
         """At -7 °C a 20 °C return asked for 45 °C gets the compressor's capacity, an outlet below 45 °C and no rod.
 
         Catches a rod that fills a cold return's request above the capacity (it runs only above the compressor's
-        maximal outlet, 56.7 °C here) and a capacity taken anywhere but at the outlet the step asks for.
+        maximal outlet, 75 °C here) and a capacity taken anywhere but at the outlet the step asks for.
         """
         heat_pump = OutletControlCase.heat_pump()
         outputs = OutletControlCase.step(heat_pump, source_in_celsius=-7.0, return_in_celsius=20.0, set_point_in_celsius=45.0)
@@ -221,7 +221,7 @@ class TestTheOutletControlLaw:
 
 
 class TestTheCapacityAtTheOutlet:
-    """:meth:`MoreAdvancedHeatPumpHPLib.capacity_at_outlet`: hplib's capacity cached per outlet, not per return."""
+    """:meth:`MoreAdvancedHeatPumpHPLib.capacity_at_outlet`: the capacity law evaluated per outlet, not per return."""
 
     def test_two_lifts_at_one_return_get_two_capacities(self) -> None:
         """A 30 °C return asked for 35 °C and for 40 °C: two outlets, two capacities and two COPs.
@@ -235,16 +235,16 @@ class TestTheCapacityAtTheOutlet:
         assert at_35.thermal_power_in_watt != pytest.approx(at_40.thermal_power_in_watt, rel=1e-3)
         assert at_35.cop > at_40.cop
 
-    def test_the_capacity_at_an_outlet_is_hplib_s_answer_five_kelvin_below_it(self) -> None:
-        """The capacity at a 40 °C outlet is hplib's answer at a 35 °C return and its 5 K lift, whatever the return."""
+    def test_the_capacity_at_an_outlet_is_the_same_whatever_the_return(self) -> None:
+        """The capacity at a 40 °C outlet is the capacity law at A2/W40, whatever the circuit's return.
+
+        Catches a grid or a cache keyed on the return: the law is closed-form in the outlet itself.
+        """
         heat_pump = OutletControlCase.heat_pump()
-        expected = heat_pump.get_cached_results_or_run_hplib_simulation(
-            source_temperature_in_celsius=2.0,
-            return_temperature_in_celsius=35.0,
-            ambient_temperature_in_celsius=2.0,
+        expected = heat_pump.compressor_result(
+            OutletControlCase.conditions(source_in_celsius=2.0, return_in_celsius=35.0),
+            outlet_temperature_in_celsius=40.0,
             mode=1,
-            operation_mode="heating_building",
-            minimal_thermal_power_in_watt=1500.0,
         )
         for return_in_celsius in (25.0, 38.0):
             at_40 = heat_pump.capacity_at_outlet(
@@ -281,7 +281,7 @@ class TestTheSetPointWiring:
 class TestTheSizedFields:
     """The compressor control, the minimum output and the nominal flow, sized from the machine's own fields."""
 
-    #: hplib groups and the compressor control each has by default.
+    #: Device groups and the compressor control each has by default.
     GROUPS: ClassVar[List[Tuple[int, CompressorControl]]] = [
         (1, CompressorControl.INVERTER),
         (2, CompressorControl.ON_OFF),
@@ -299,8 +299,8 @@ class TestTheSizedFields:
         assert MoreAdvancedHeatPumpHPLibConfig.compressor_control_of_group(group_id) == compressor_control
 
     @pytest.mark.parametrize("group_id", [0, 7])
-    def test_a_group_hplib_does_not_know_is_refused(self, group_id: int) -> None:
-        """Catches a group outside hplib's 1 to 6 that would silently be sized as on/off."""
+    def test_a_group_the_laws_do_not_know_is_refused(self, group_id: int) -> None:
+        """Catches a group outside 1 to 6 that would silently be sized as on/off."""
         with pytest.raises(ValueError, match="group is 1 to 6"):
             MoreAdvancedHeatPumpHPLibConfig.compressor_control_of_group(group_id)
 
@@ -370,18 +370,22 @@ class TestTheSizedFields:
         on_off = self.resolved(compressor_control=CompressorControl.ON_OFF)
         assert on_off.minimum_thermal_output_power_in_watt == pytest.approx(7780.75, rel=1e-12)
 
-    @pytest.mark.parametrize(
-        ("compressor_control", "hplib_minimal_thermal_power_in_watt"),
-        [(CompressorControl.INVERTER, 1500.0), (CompressorControl.ON_OFF, 0.0)],
-    )
-    def test_only_an_inverter_lets_hplib_raise_its_capacity_to_the_minimum_output(
-        self, compressor_control: CompressorControl, hplib_minimal_thermal_power_in_watt: float
-    ) -> None:
-        """Catches an on/off machine whose capacity hplib would raise to its whole rated power by speeding it up."""
+    @pytest.mark.parametrize("compressor_control", [CompressorControl.INVERTER, CompressorControl.ON_OFF])
+    def test_the_compressor_control_does_not_change_the_capacity_law(self, compressor_control: CompressorControl) -> None:
+        """Catches a compressor control that raises the capacity to its minimum output, as the old library did.
+
+        The minimum output belongs to the component's outlet control, not to the compressor's full-load capacity.
+        """
         config = OutletControlCase.config()
         config.compressor_control = compressor_control
         heat_pump = MoreAdvancedHeatPumpHPLib(config=config, my_simulation_parameters=SimulationParameters.one_day_only(2021, 60))
-        assert heat_pump.hplib_minimal_thermal_power_in_watt == hplib_minimal_thermal_power_in_watt
+        answer = heat_pump.heatpump.simulate(t_in_primary=2.0, t_in_secondary=30.0, t_amb=2.0, mode=1)
+        assert answer["P_th"] == pytest.approx(
+            heat_pump.capacity_at_outlet(
+                OutletControlCase.conditions(source_in_celsius=2.0, return_in_celsius=30.0),
+                outlet_temperature_in_celsius=35.0,
+            ).thermal_power_in_watt
+        )
 
     @pytest.mark.parametrize("minimum_output_in_watt", [-1.0, math.nan, math.inf])
     def test_a_minimum_output_that_is_negative_or_not_finite_is_refused_when_the_heat_pump_is_built(

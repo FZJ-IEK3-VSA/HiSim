@@ -1,4 +1,4 @@
-"""The domestic-hot-water L1 controller of the hplib heat pump.
+"""The domestic-hot-water L1 controller of the heat pump.
 
 :class:`MoreAdvancedHeatPumpHPLibControllerDHW` switches the heat pump's hot-water side on and off on the hot-water
 storage's temperature, sends the supply temperature for the hot-water charge and, above the part-load threshold, the
@@ -54,7 +54,7 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
 @dataclass_json
 @dataclass
 class MoreAdvancedHeatPumpHPLibControllerDHWConfig(ConfigBase):
-    """Configuration of the hplib heat pump's domestic-hot-water controller.
+    """Configuration of the heat pump's domestic-hot-water controller.
 
     The hysteresis in front of the machine's hot-water side: it switches the machine on
     when the DHW vessel has cooled to :attr:`t_min_dhw_storage_in_celsius` and off again
@@ -152,7 +152,7 @@ class MoreAdvancedHeatPumpHPLibControllerDHWConfig(ConfigBase):
 @unique
 class HeatPumpDhwState(int, Enum):
 
-    """The hot-water states of the hplib heat pump's hot-water controller, with the signal values it publishes.
+    """The hot-water states of the heat pump's hot-water controller, with the signal values it publishes.
 
     The heat pump reads the value as its hot-water switch: 2 asks for a hot-water charge, 0 for none.
     """

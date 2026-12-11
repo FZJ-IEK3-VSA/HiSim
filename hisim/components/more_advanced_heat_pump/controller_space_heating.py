@@ -1,4 +1,4 @@
-"""The space-heating L1 controller of the hplib heat pump.
+"""The space-heating L1 controller of the heat pump.
 
 :class:`MoreAdvancedHeatPumpHPLibControllerSpaceHeating` switches the heat pump's space-heating side on and off on the
 buffer's start-of-step water temperature against the supply temperature the heating curve asks for, heats only in the
@@ -55,7 +55,7 @@ from hisim.economics.facts import CostRelevance
 @dataclass_json
 @dataclass
 class MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig(ConfigBase):
-    """Configuration of the hplib heat pump's space-heating controller.
+    """Configuration of the heat pump's space-heating controller.
 
     The on/off logic in front of the machine's space-heating side: it compares the buffer
     vessel's water temperature with the supply temperature the heating curve asks for, and it
@@ -157,7 +157,7 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig(ConfigBase):
 
 @unique
 class HeatPumpSpaceHeatingMode(int, Enum):
-    """The modes of the hplib heat pump's space-heating controller, with the ``State_SH`` values it publishes.
+    """The modes of the heat pump's space-heating controller, with the ``State_SH`` values it publishes.
 
     The heat pump reads the value as its space-heating switch: 1 heats, -1 cools (control mode 2 with floor heating
     only), 0 does neither.

@@ -955,7 +955,7 @@ class TestTheHeatPumpRating:
         ],
     )
     def test_a_rating_hisim_cannot_run_is_refused_before_the_run(self, generator: str, option: str, value: float) -> None:
-        """The hplib model takes at least 1 W, and no bound admits an infinite value: refused with exit 2, not failing the run with exit 5."""
+        """The heat pump takes at least 1 W, and no bound admits an infinite value: refused with exit 2, not failing the run with exit 5."""
         document = self._with_heating(type_of_system=generator, **{option: value})
 
         assert codes_of(document) == [(f"home_inventory.already_performed_measures.heating_system.{option}", ProblemCode.RANGE_EXCEEDED.value)]
@@ -982,7 +982,7 @@ class TestTheHeatPumpRating:
         ]
 
     def test_a_planned_heat_pumps_valid_scop_is_accepted(self) -> None:
-        """A plan's SCOP on a heat pump is checked as the building's and, valid, accepted: the translator calibrates hplib to it."""
+        """A plan's SCOP on a heat pump is checked as the building's and, valid, accepted: the translator calibrates the COP law to it."""
         document = mockup()
         document["package"]["measures"][0]["options"]["scop_en14825_w35"] = 4.0
 

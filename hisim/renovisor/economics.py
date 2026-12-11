@@ -1281,10 +1281,10 @@ class EconomicContextBuilder:
         "the rated output the request states, {option}, which the run's generator is pinned to as well"
     )
 
-    #: The same for a heat pump, whose physics takes the output nearer the flow temperature hplib rates it at.
+    #: The same for a heat pump, whose physics takes the output nearer the flow temperature the translator rates it at.
     STATED_HEAT_PUMP_SIZE_NOTE: ClassVar[str] = (
         "the rated output the request states, {option}, which the run's heat pump is rated with: of two stated "
-        "outputs the one nearer the flow temperature hplib rates the machine at ({flow:.1f} °C); the fiche "
+        "outputs the one nearer the flow temperature the translator rates the machine at ({flow:.1f} °C); the fiche "
         "states it at -10 °C outside"
     )
 
@@ -1580,7 +1580,7 @@ class EconomicContextBuilder:
 
         A boiler, district heating and electric heating state ``power_in_watt``, which the run pins
         the generator's rated power to (``translate._write_rating``). A heat pump states its output at
-        35 or 55 °C water; the run rates hplib with the one whose water temperature lies nearer the
+        35 or 55 °C water; the run rates the machine with the one whose water temperature lies nearer the
         flow temperature it rates the machine at (:meth:`GeneratorRatings.written_output`), which the
         baseline twin's heat pump carries. For example, a gas boiler with ``power_in_watt: 30000`` is
         30 kW, and a heat pump stating W35 9000 W and W55 8000 W, rated at 52 °C, is 8 kW.
@@ -1609,7 +1609,7 @@ class EconomicContextBuilder:
         if heat_pump is None:
             raise TranslatorError(
                 "the existing heat pump's stated rated output is sized as the run takes it, at the flow temperature "
-                "its twin rates hplib at, and no baseline twin with a heat pump was given"
+                "its twin rates the machine at, and no baseline twin with a heat pump was given"
             )
         flow_in_celsius = float(heat_pump.flow_temperature_in_celsius)
         option = GeneratorRatings.written_output(stated, flow_in_celsius)

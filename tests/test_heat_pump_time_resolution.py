@@ -1,4 +1,4 @@
-"""The hplib heat pump's space heating gives the same energies at 60, 900 and 3600 s, and plausible starts.
+"""The heat pump's space heating gives the same energies at 60, 900 and 3600 s, and plausible starts.
 
 Since the heat pump holds its outlet at its controller's set point and modulates down to its minimum output, its 900 s
 part-load mode runs the same law as its 60 s steps: the outlet is the set point whenever the needed power lies in the

@@ -426,7 +426,7 @@ class WeatherConfig(ConfigBase):
 
         Registered in :attr:`SIZING_CONTRIBUTIONS`; the sizing engine calls it with the resolved
         config and hands the number on to the building, the heat-distribution controller and the
-        hplib heat pump, each of which reads it as a sized field.
+        heat pump, each of which reads it as a sized field.
 
         The value is the field's own, verbatim. It is a separate contribution from
         :meth:`identity_facts` rather than a second fact of that one because the two answer

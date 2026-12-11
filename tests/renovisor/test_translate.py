@@ -282,8 +282,8 @@ class TestEveryTargetReceivesItsValue:
 
         assert config_of(system, Targets.BUILDING)[Targets.SET_HEATING_TEMPERATURE] == 23
 
-    def test_a_kept_heat_pumps_rated_scop_reaches_hplib(self) -> None:
-        """hisim-component-physics-4g9.15: both ratings land on the hplib config, which calibrates its fit to them."""
+    def test_a_kept_heat_pumps_rated_scop_reaches_the_machine(self) -> None:
+        """hisim-component-physics-4g9.15: both ratings land on the heat pump config, which calibrates its COP law."""
         system = translate(
             baseline(
                 {
@@ -304,7 +304,7 @@ class TestEveryTargetReceivesItsValue:
         assert line is not None and line.status is ReportStatus.USED
 
     def test_a_replaced_heat_pumps_rating_does_not_reach_the_new_one(self) -> None:
-        """The SCOP rated the old unit; the heating_system measure's new pump keeps hplib's fit."""
+        """The SCOP rated the old unit; the heating_system measure's new pump keeps the pooled law."""
         document = baseline({"already_performed_measures.heating_system": {"type_of_system": "air_source_heat_pump", "scop_en14825_w55": 3.4}})
         document["package"]["measures"] = [{"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}}]
         system = translate(document)
@@ -313,7 +313,7 @@ class TestEveryTargetReceivesItsValue:
         assert config_of(system, component).get(Targets.STANDARDIZED_SCOP_W55) is None
         line = system.report.line("home_inventory.already_performed_measures.heating_system.scop_en14825_w55")
         assert line is not None and line.status is ReportStatus.APPROXIMATED
-        assert line.note is not None and line.note.endswith("hplib's generic fit")
+        assert line.note is not None and line.note.endswith("the pooled heat pump law")
         assert 1 < line.value < 3.4, "the line names the SCOP the new pump's generic fit has"
 
     def test_a_heat_pump_replaced_by_a_boiler_leaves_no_fit_to_keep(self) -> None:
@@ -332,7 +332,7 @@ class TestEveryTargetReceivesItsValue:
         [("ground_source_heat_pump", "no brine/water machine yet (hisim-ztt7)"), ("hybrid_heat_pump", "no hybrid")],
     )
     def test_a_ground_source_or_hybrid_rating_calibrates_the_air_machine(self, generator: str, note: str) -> None:
-        """The twin's hplib machine is air/water: the rating is written, and reported approximated."""
+        """The twin's machine is air/water: the rating is written, and reported approximated."""
         system = translate(
             baseline(
                 {
@@ -350,7 +350,7 @@ class TestEveryTargetReceivesItsValue:
         for request_key in ("scop_en14825_w35", "scop_en14825_w55"):
             line = system.report.line(f"home_inventory.already_performed_measures.heating_system.{request_key}")
             assert line is not None and line.status is ReportStatus.APPROXIMATED
-            assert line.note is not None and "calibrates hplib's air/water model" in line.note and note in line.note
+            assert line.note is not None and "calibrates the air/water law" in line.note and note in line.note
 
     def test_a_tank_insulation_measure_halves_the_storages_loss(self) -> None:
         """Half the class default, which is an approximation standing in for the pipes too."""
@@ -486,7 +486,7 @@ class TestTheGeneratorRatings:
         """Return the report line of one option of the building's generator."""
         return system.report.line(f"{self.GENERATOR}.{option}")
 
-    def test_a_heat_pumps_w55_output_is_hplibs_rated_output(self) -> None:
+    def test_a_heat_pumps_w55_output_is_its_rated_output(self) -> None:
         """The fiche's W55 output pins set_thermal_output_power_in_watt; the line says at which temperatures."""
         system = translate(baseline({"already_performed_measures.heating_system": {"type_of_system": "air_source_heat_pump", "power_w55_in_watt": 12000}}))
         component = BaseFiles.generator_component(system.base_file_name)
@@ -514,10 +514,10 @@ class TestTheGeneratorRatings:
         assert config_of(system, component)["set_thermal_output_power_in_watt"] == 12000
         line = self.line(system, "power_w35_in_watt")
         assert (line.status, line.target) == (ReportStatus.APPROXIMATED, None)
-        assert line.note.startswith("not written: hplib is rated with one output, the 55 °C rating")
+        assert line.note.startswith("not written: the machine is rated with one output, the 55 °C rating")
 
     def test_a_w35_output_alone_is_written(self) -> None:
-        """A low-temperature unit declares W35 only, which is then hplib's rated output."""
+        """A low-temperature unit declares W35 only, which is then its rated output."""
         system = translate(baseline({"already_performed_measures.heating_system": {"type_of_system": "air_source_heat_pump", "power_w35_in_watt": 14000}}))
         component = BaseFiles.generator_component(system.base_file_name)
 
@@ -600,7 +600,7 @@ class TestTheGeneratorRatings:
         options = {row["name"]: row["status"] for row in system.report.measures()[0]["options"]}
         assert options == {"type_of_system": "used", "power_w55_in_watt": "approximated", "scop_en14825_w55": "used"}
         line = self.line(system, "scop_en14825_w55")
-        assert line.status is ReportStatus.APPROXIMATED and "hplib's fit calibrated to the measure's scop_en14825_w55" in line.note
+        assert line.status is ReportStatus.APPROXIMATED and "the pooled law calibrated to the measure's scop_en14825_w55" in line.note
         assert line.value == pytest.approx(3.6, abs=0.01), "the calibrated machine's own SCOP is the measure's"
 
     def test_a_replaced_generators_output_does_not_reach_the_new_one(self) -> None:
@@ -646,7 +646,7 @@ class TestTheGeneratorRatings:
         assert line.note.endswith("the new air_source_heat_pump has a rated power of 11000 W, the measure's power_w55_in_watt")
 
     def test_a_replaced_output_the_new_generator_does_not_take_says_so(self) -> None:
-        """A boiler's power_in_watt replaced by a heat pump stating power_in_watt: neither reaches hplib, and both lines say not read."""
+        """A boiler's power_in_watt replaced by a heat pump stating power_in_watt: neither reaches the machine, and both lines say not read."""
         document = baseline({"already_performed_measures.heating_system": {"type_of_system": "condensing_gas_heating", "power_in_watt": 24000}})
         document["package"]["measures"] = [{"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump", "power_in_watt": 9000}}]
         system = translate(document)
@@ -671,7 +671,7 @@ class TestTheGeneratorRatings:
 
         assert config_of(system, component)["set_thermal_output_power_in_watt"] == 2000
         options = {row["name"]: row for row in system.report.measures()[0]["options"]}
-        assert options["power_w35_in_watt"]["note"].startswith("not written: hplib is rated with one output, the 55 °C rating")
+        assert options["power_w35_in_watt"]["note"].startswith("not written: the machine is rated with one output, the 55 °C rating")
         assert "below the house's heating load" in options["power_w55_in_watt"]["note"]
         assert "the 55 °C rating, 2000 W at -10 °C outside" in options["power_w55_in_watt"]["note"]
 
@@ -761,14 +761,14 @@ class TestTheGeneratorRatings:
         else:
             assert line.value == value
 
-    def test_a_stated_null_scop_is_the_scop_of_hplibs_fit(self) -> None:
+    def test_a_stated_null_scop_is_the_scop_of_the_pooled_law(self) -> None:
         """A null SCOP beside a stated one names the SCOP the calibrated machine has at the other application."""
         document = baseline({"already_performed_measures.heating_system": {"type_of_system": "air_source_heat_pump", "scop_en14825_w35": 4.6}})
         document["home_inventory"]["already_performed_measures"]["heating_system"]["scop_en14825_w55"] = None
 
         line = self.line(translate(document), "scop_en14825_w55")
         assert line.status is ReportStatus.DEFAULTED and 1 < line.value < 4.6
-        assert "hplib's fit calibrated to the building's scop_en14825_w35" in line.note
+        assert "the pooled law calibrated to the building's scop_en14825_w35" in line.note
 
     @pytest.mark.parametrize(
         "generator, ratings, asset_class, size_in_kw, option",

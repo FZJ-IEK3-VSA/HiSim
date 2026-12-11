@@ -26,7 +26,7 @@ from hisim.components.more_advanced_heat_pump.heat_pump import (
     PositionHotWaterStorageInSystemSetup,
 )
 from hisim.components.more_advanced_heat_pump.backup_rod import BackupHeatingRod
-from hisim.components.more_advanced_heat_pump.hplib_operation import (
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import (
     HeatPumpOperation,
     HeatPumpStepConditions,
 )

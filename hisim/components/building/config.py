@@ -132,7 +132,7 @@ class BuildingConfig(ConfigBase):
     #: Outside design temperature the heating load is computed against, sized from the weather
     #: by the sizing engine. The design condition belongs to the place the building stands in
     #: rather than to the building, so ``WeatherConfig`` states it and the building, the
-    #: heat-distribution controller and the hplib heat pump all read the one number (D-21).
+    #: heat-distribution controller and the heat pump all read the one number (D-21).
     heating_reference_temperature_in_celsius: Sizable[float] = sized_field(
         rule=Size.HEATING_REFERENCE_TEMPERATURE_IN_CELSIUS
     )

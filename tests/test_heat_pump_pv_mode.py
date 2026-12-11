@@ -1,4 +1,4 @@
-"""The hplib heat pump and its two controllers tell the energy manager what PV mode may use, and follow its target.
+"""The heat pump and its two controllers tell the energy manager what PV mode may use, and follow its target.
 
 The heat pump publishes its space-heating electricity at full and at minimum load, from the step's start temperatures.
 The space-heating controller publishes its own need, the electricity it would run without the energy manager's raise,
@@ -27,7 +27,7 @@ from hisim.components.more_advanced_heat_pump.heat_pump import (
     MoreAdvancedHeatPumpHPLib,
     PositionHotWaterStorageInSystemSetup,
 )
-from hisim.components.more_advanced_heat_pump.hplib_operation import HeatPumpStepConditions
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions
 from hisim.config import ComponentID, SizingContext
 from hisim.part_load import StartOfStepPartLoadRule
 from hisim.simulationparameters import SimulationParameters
@@ -112,15 +112,15 @@ def test_the_power_range_follows_the_buffer_s_start_temperature_not_the_return_o
     assert 0.0 < at_30["minimum"] < at_30["full"]
 
 
-@pytest.mark.parametrize(("return_temperature_in_celsius", "rod_runs"), [(35.0, False), (66.0, True)])
+@pytest.mark.parametrize(("return_temperature_in_celsius", "rod_runs"), [(35.0, False), (72.0, True)])
 def test_the_full_load_is_the_compressor_s_draw_at_its_capacity_without_the_rod(
     return_temperature_in_celsius: float, rod_runs: bool
 ) -> None:
     """Catches a full load that counts the backup heating rod, or one taken at another operating point.
 
-    The full load is a whole step at the compressor's capacity at hplib's 5 K lift above the buffer's start
-    temperature, at hplib's flow. At 0 °C outside the compressor stops at about 69 °C, so a 66 °C start asking for
-    71 °C needs the rod; the published full load is then still the compressor's share alone, the part the
+    The full load is a whole step at the compressor's capacity at the rated 5 K lift above the buffer's start
+    temperature, at the nominal flow. At 0 °C outside the compressor stops at 75 °C, so a 72 °C start asking for
+    77 °C needs the rod; the published full load is then still the compressor's share alone, the part the
     controller's ratio scales.
     """
     heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL)
@@ -158,8 +158,8 @@ def test_the_full_load_is_the_compressor_s_draw_at_its_capacity_without_the_rod(
     )
 
 
-def test_the_heat_pump_asks_hplib_once_per_step_for_its_power_range() -> None:
-    """Catches a power range recomputed in every pass, which costs an hplib lookup per pass for a value that cannot move.
+def test_the_heat_pump_computes_its_power_range_once_per_step() -> None:
+    """Catches a power range recomputed in every pass, which costs one more rating per pass for a value that cannot move.
 
     A second pass at the same temperatures returns the memo the first pass stored.
     """

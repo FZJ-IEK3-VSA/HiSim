@@ -308,7 +308,7 @@ class TestDesignDay:
     def test_a_heat_pump_is_rated_at_the_design_day_supply_but_not_below_52_degrees(
         self, supply: float, rating: float
     ) -> None:
-        """max(T_dd, 52 °C): never smaller than the twins' machine until fpqz.5 (owner decision 2026-12-01)."""
+        """max(T_dd, 52 °C): never smaller than the recorded twins' machine (owner decision 2026-12-01)."""
         assert DesignDay.HEAT_PUMP_MINIMAL_RATING_FLOW_TEMPERATURE_IN_CELSIUS == 52.0
         assert DesignDay.heat_pump_rating_flow_temperature_in_celsius(supply) == rating
 
@@ -347,9 +347,9 @@ class TestRealizedDesignDay:
 class TestGeneratorReach:
     """The hottest supply a generator delivers on the design day (owner decision 2026-11-30)."""
 
-    @pytest.mark.parametrize("design_temperature, maximal", [(-7.0, 56.72), (-3.0, 63.76), (0.0, 69.04)])
+    @pytest.mark.parametrize("design_temperature, maximal", [(-10.0, 75.0), (-7.0, 75.0), (-3.0, 75.0), (0.0, 75.0)])
     def test_the_generic_air_water_line(self, design_temperature: float, maximal: float) -> None:
-        """69.04 + 1.759 T_ref, hplib's COP-1 line of the Generic group 1 (RESULTS.md of hp-reachable-supply)."""
+        """The machine's own 75 °C outlet limit, the highest flow temperature of R290 units' datasheets."""
         reach = GeneratorReach.heat_pump_maximal_supply_temperature_in_celsius(
             model="Generic",
             group_id=1,
@@ -373,20 +373,20 @@ class TestGeneratorReach:
 
         assert small == pytest.approx(large)
 
-    def test_a_machine_hplib_cannot_rate_below_minus_seven_fails_loudly(self) -> None:
-        """The Dutch -10 °C: hplib refuses the generic air/water machine, as the run's heat pump does (4g9.136)."""
-        with pytest.raises(ValueError, match="COP too low"):
-            GeneratorReach.heat_pump_maximal_supply_temperature_in_celsius(
-                model="Generic", group_id=1, heating_reference_temperature_in_celsius=-10.0,
-                flow_temperature_in_celsius=35.0, thermal_power_in_watt=9000.0,
-            )
+    def test_a_machine_rated_at_minus_ten_reaches_its_maximal_outlet(self) -> None:
+        """The Dutch -10 °C now builds: the sourced capacity law has no rating floor (closes 4g9.136)."""
+        reach = GeneratorReach.heat_pump_maximal_supply_temperature_in_celsius(
+            model="Generic", group_id=1, heating_reference_temperature_in_celsius=-10.0,
+            flow_temperature_in_celsius=35.0, thermal_power_in_watt=9000.0,
+        )
+        assert reach == pytest.approx(75.0)
 
     def test_each_generator_class(self) -> None:
         """A heat pump's line, a boiler's configured maximum, and nothing for a substation."""
         heat_pump = {"model": "Generic", "group_id": 1, "heating_reference_temperature_in_celsius": -7.0,
                      "flow_temperature_in_celsius": 52.0, "set_thermal_output_power_in_watt": 9000.0}
 
-        assert GeneratorReach.maximal_supply_temperature_in_celsius(HEAT_PUMP, heat_pump) == pytest.approx(56.72, abs=0.01)
+        assert GeneratorReach.maximal_supply_temperature_in_celsius(HEAT_PUMP, heat_pump) == pytest.approx(75.0, abs=0.01)
         assert GeneratorReach.maximal_supply_temperature_in_celsius(
             "GenericBoiler", {"maximal_flow_temperature_in_celsius": 80.0}
         ) == 80.0
@@ -422,7 +422,7 @@ class TestDesignDaySupply:
 
         assert supply is not None
         assert supply.required_supply_temperature_in_celsius == pytest.approx(75.03, abs=0.01)
-        assert supply.maximal_supply_temperature_in_celsius == pytest.approx(63.76, abs=0.01)
+        assert supply.maximal_supply_temperature_in_celsius == pytest.approx(75.0, abs=0.01)
         assert supply.cannot_reach() is True
         assert "-3 °C outside" in supply.source
 
@@ -433,18 +433,23 @@ class TestDesignDaySupply:
         supply = DesignDaySupply.of_realized(realized_record(system), HEAT_PUMP)
 
         assert supply is not None
-        assert supply.required_supply_temperature_in_celsius < 63.76 < 70.0
+        assert supply.required_supply_temperature_in_celsius < 75.0
         assert supply.cannot_reach() is False
 
-    def test_a_heat_pump_on_new_70_55_radiators_is_flagged(self) -> None:
-        """New 70/55 °C radiators need exactly 70 °C (§4.5 amended), above the heat pump's line."""
+    def test_a_heat_pump_on_new_70_55_radiators_is_not_flagged(self) -> None:
+        """New 70/55 °C radiators need 70 °C, below the compressor's 75 °C limit (§4.5 amended).
+
+        The former COP-1 line reached only 63.8 °C at -3 °C, so this case was flagged; the machine's own
+        datasheet limit raises the reachable supply and clears the flag.
+        """
         system = translate(mockup([HEAT_PUMP_MEASURE, insulation(), NEW_RADIATORS]))
 
         supply = DesignDaySupply.of_realized(realized_record(system), HEAT_PUMP)
 
         assert supply is not None
         assert supply.required_supply_temperature_in_celsius == pytest.approx(70.0)
-        assert supply.cannot_reach() is True
+        assert supply.maximal_supply_temperature_in_celsius == pytest.approx(75.0)
+        assert supply.cannot_reach() is False
 
     def test_a_gas_boiler_reaches_the_kept_radiators(self) -> None:
         """The unrenovated house's own gas boiler and radiators: 75.0 °C against the boiler's 80 °C."""
@@ -630,8 +635,8 @@ class TestTheTranslatorRatesTheEmitters:
         assert system.report.line(EmitterRating.REPORT_PATH) is not None
         assert system.report.line(DesignDay.REPORT_PATH) is None
 
-    def test_a_dutch_heat_pump_translates_at_minus_ten_and_is_left_to_fail_at_its_build(self) -> None:
-        """Decision 3 of 2026-11-30: the translation does not hide the -10 °C hplib cannot rate (4g9.136)."""
+    def test_a_dutch_heat_pump_translates_at_minus_ten_and_builds(self) -> None:
+        """The -10 °C Dutch house translates, and its heat pump builds and reaches its limit (closes 4g9.136)."""
         system = translate(mockup([HEAT_PUMP_MEASURE], country="NL"))
 
         assert realized(system)[HEAT_PUMP].heating_reference_temperature_in_celsius == -10.0

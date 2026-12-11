@@ -256,13 +256,12 @@ class DesignDay:
     REPORT_PATH: ClassVar[str] = "house.heating.design_day_supply_temperature_in_celsius"
 
     #: The lowest flow temperature a heat pump is rated at, in °C: the rating point every recorded heat-pump twin
-    #: carries (``MoreAdvancedHeatPumpHPLibConfig.flow_temperature_in_celsius``, hplib's A-7/W52 point). Source: owner
-    #: decision 2026-12-01, an interim rule until hisim-heat-pump-model-rework-fpqz.5 replaces hplib's thermal
-    #: surface: rated at a lower design-day supply (W35 for floor heating) hplib's generic machine is 23.5 % smaller at
-    #: every operating point than rated at W52 for the same house at -3 °C (P_th_h_ref W35/W52 = 0.765; the W52 machine
-    #: is 31 % larger), and its capacity falling with the outdoor temperature left the mockup's floor-heating house
-    #: 160 h below its set temperature (emitter-pr2 measurement of 2026-12-01). Until then no heat pump is rated
-    #: smaller than today's twins.
+    #: carries (``MoreAdvancedHeatPumpHPLibConfig.flow_temperature_in_celsius``, the A-7/W52 point). Source: owner
+    #: decision 2026-12-01. The floor was introduced because the former capacity surface rated a machine at W35
+    #: 23.5 % smaller than at W52 and left the mockup's floor-heating house 160 h below its set temperature. The
+    #: sourced relative-capacity law now rates a W35 machine only about 6 % above its W52 rating, but the floor stays
+    #: so that the recorded twins' rating point, mapping reports and capability document do not move with this model
+    #: change; re-measuring it is a follow-up bead. No heat pump is rated smaller than today's twins.
     HEAT_PUMP_MINIMAL_RATING_FLOW_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 52.0
 
     #: The report's note; ``{emitter}``, ``{rating}``, ``{load}``, ``{room}``, ``{supply}``, ``{target}`` and
@@ -271,8 +270,7 @@ class DesignDay:
     NOTE: ClassVar[str] = (
         "the supply the {emitter} emitters of {rating:.0f} W need on the design day in a house of {load:.0f} W "
         "heated to {room:g} °C, {supply:.1f} °C, the heating curve at the heating reference temperature (emitter spec §4.3); {target} is "
-        "written as max(T_dd, 52 °C) = {flow:.1f} °C until hisim-heat-pump-model-rework-fpqz.5 (owner decision "
-        "2026-12-01)"
+        "written as max(T_dd, 52 °C) = {flow:.1f} °C (owner decision 2026-12-01)"
     )
 
     building_heating_load_in_watt: float
@@ -298,7 +296,7 @@ class DesignDay:
     def heat_pump_rating_flow_temperature_in_celsius(cls, design_day_supply_temperature_in_celsius: float) -> float:
         """Return the flow temperature a heat pump on these emitters is rated at, in °C: max(T_dd, 52 °C).
 
-        hplib rates the machine so that it delivers the house's heating load at this outlet and the design
+        The translator rates the machine so that it delivers the house's heating load at this outlet and the design
         temperature. Emitters that need more than 52 °C on the design day rate it there; emitters that need less keep
         the twins' 52 °C (:attr:`HEAT_PUMP_MINIMAL_RATING_FLOW_TEMPERATURE_IN_CELSIUS`, until fpqz.5). For example,
         kept 70/55 °C radiators needing 75.0 °C rate it at 75.0 °C; new floor heating needing 35 °C at 52 °C.
@@ -338,10 +336,11 @@ class DesignDay:
 class GeneratorReach:
     """The hottest supply a generator delivers on the design day, flag (a)'s reachable supply.
 
-    The heat pump: its compressor's maximal outlet from the machine's own law at the heating reference temperature
-    (``CarnotCopHeatPump.maximal_outlet_temperature_in_celsius``, hplib's COP-1 line; 56.72 °C at -7 °C for the
-    generic air/water machine, owner decision 2026-11-30). Above it the backup rod adds the lift at COP 1, so a
-    heat pump above the line still heats, with its rod; the flag marks that. The boiler: its configured
+    The heat pump: its compressor's maximal outlet, 75 °C, the highest flow temperature the residential propane
+    (R290) units' datasheets state (``CarnotCopHeatPump.MAXIMAL_OUTLET_TEMPERATURE_IN_CELSIUS``). Above it the
+    backup rod adds the lift at COP 1, so a heat pump above the limit still heats, with its rod; the flag marks that.
+    The limit is the machine's own and does not move with the design temperature, so a Dutch house rated at -10 °C
+    is rated like any other. The boiler: its configured
     ``maximal_flow_temperature_in_celsius``. A generator HiSim gives no maximal supply (a district-heating
     substation, electric heating) has none.
     """
@@ -380,40 +379,36 @@ class GeneratorReach:
     ) -> float:
         """Return the compressor's maximal outlet at the heating reference temperature, in °C.
 
-        The machine is built as ``MoreAdvancedHeatPumpHPLib`` builds it -- hplib's parameters at the whole-degree
-        reference temperature, flow temperature and power -- and asked for its maximal outlet with the outdoor air
-        at the reference temperature as source and ambient. For the generic air/water machine (group 1) it is
-        ``69.04 + 1.759 * T_ref``: 56.72 °C at -7 °C, 63.76 °C at -3 °C, independent of the size and the rating
-        point.
+        The machine is built as ``MoreAdvancedHeatPumpHPLib`` builds it, with its own capacity law rated at the
+        reference temperature, flow temperature and power, and asked for its maximal outlet with the outdoor air
+        at the reference temperature as source and ambient. The limit is 75 °C at every design temperature,
+        independent of the machine's size and rating point.
 
         Args:
-            model: hplib's model name, ``"Generic"`` for the fleet's fit.
-            group_id: hplib's group, 1 air/water.
+            model: The legacy model name, ``"Generic"`` for the pooled unit.
+            group_id: The device group, 1 air/water.
             heating_reference_temperature_in_celsius: The outside design temperature, in °C.
             flow_temperature_in_celsius: The flow temperature the machine is rated at, in °C.
             thermal_power_in_watt: The machine's rated thermal power, in W.
 
         Returns:
-            The maximal outlet, in °C; infinite for a machine whose COP plane does not fall with the outlet.
+            The maximal outlet, in °C.
 
         Raises:
-            ValueError: From hplib, when the machine cannot be rated at that point, as the run itself raises.
+            ValueError: When the configuration names a manufacturer's model, as the run itself refuses.
         """
-        # Function-local: hplib reads its database when imported, and the translator half of this module needs
-        # none of it.
+        # Function-local: the machine's module imports the component model, which the translator half of this
+        # module does not need.
         # pylint: disable=import-outside-toplevel
-        import hplib.hplib as hpl
+        from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 
-        from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotCopHeatPump
-
-        parameters = hpl.get_parameters(
-            model,
-            group_id,
-            int(heating_reference_temperature_in_celsius),
-            int(flow_temperature_in_celsius),
-            int(thermal_power_in_watt),
+        machine = MoreAdvancedHeatPumpHPLib.compressor_of(
+            model=model,
+            group_id=group_id,
+            heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
+            flow_temperature_in_celsius=flow_temperature_in_celsius,
+            rated_thermal_power_in_watt=thermal_power_in_watt,
         )
-        machine = CarnotCopHeatPump(hpl.HeatPump(parameters))
         return machine.maximal_outlet_temperature_in_celsius(
             heating_reference_temperature_in_celsius, heating_reference_temperature_in_celsius
         )

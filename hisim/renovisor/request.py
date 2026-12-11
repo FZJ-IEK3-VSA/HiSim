@@ -2003,7 +2003,7 @@ class Bounds:
             f"heating_system.{name}": Bound(
                 MoreAdvancedHeatPumpHPLib.MINIMAL_SET_THERMAL_OUTPUT_POWER_IN_WATT,
                 None,
-                origin="hplib: it takes the rated output in whole watts, at least MINIMAL_SET_THERMAL_OUTPUT_POWER_IN_WATT",
+                origin="HiSim: the rated capacity is a power of at least MINIMAL_SET_THERMAL_OUTPUT_POWER_IN_WATT",
             )
             for name in ("power_w35_in_watt", "power_w55_in_watt")
         },

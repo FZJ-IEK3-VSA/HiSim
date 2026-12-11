@@ -9,7 +9,7 @@ updates:
   # Most lines there are unpinned (numpy, matplotlib, pydantic, ...) and Dependabot will never
   # propose anything for them: an unpinned requirement already resolves to the newest release, so
   # there is no version in the file to raise. In practice this entry therefore covers the pinned
-  # handful only — pandas, hplib, bslib, utspclient, pyhumps and the timezonefinder<6.0 ceiling.
+  # handful only — pandas, bslib, utspclient, pyhumps and the timezonefinder<6.0 ceiling.
   # The commented-out wetterdienst line is not seen at all; that upgrade waits on the API
   # migration noted next to it.
   - package-ecosystem: "pip"

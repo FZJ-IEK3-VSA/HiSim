@@ -117,7 +117,7 @@ class FactsExtractors:
 
     BY_CLASS_NAME: Dict[str, Callable[[Any], Optional[ComponentCostFacts]]] = {
         # HeatPumpHplib has no entry: it is not a class in hisim.components, and the
-        # contract test refuses such a key. The hplib heat pump is MoreAdvancedHeatPumpHPLib below.
+        # contract test refuses such a key. The heat pump is MoreAdvancedHeatPumpHPLib below.
         "MoreAdvancedHeatPumpHPLib": lambda config: ComponentCostFacts(
             asset_class=ComponentType.HEAT_PUMP,
             size=_quantity_value(config.set_thermal_output_power_in_watt) * 1e-3,
@@ -472,7 +472,7 @@ class DeviceEnergySpecs:
         # device, or the arithmetic of one. The energy they refer to is metered at the device
         # that follows the instruction, and counting both would count it twice.
         "L2GenericEnergyManagementSystem": (),
-        # The hplib heat pump's space-heating controller publishes its own need, the electricity it would run the heat
+        # The heat pump's space-heating controller publishes its own need, the electricity it would run the heat
         # pump at without the energy manager's raise: a signal, metered at the heat pump.
         "MoreAdvancedHeatPumpHPLibControllerSpaceHeating": (),
         "FuelCellController": (),

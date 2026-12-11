@@ -1,10 +1,10 @@
-"""The seasonal COP of the hplib heat pump by EN 14825 and the calibration of its COP to a datasheet SCOP.
+"""The seasonal COP of the heat pump by EN 14825 and the calibration of its COP to a datasheet SCOP.
 
 :class:`StandardizedSeasonalCop` rates a machine by the bin method of EN 14825 (average climate) for the two
 applications of :class:`ScopApplication`, W35 and W55. :class:`ScopCalibration` finds the factors on the compressor's
 COP that make that rating give exactly the SCOPs a datasheet states, so a heat pump configured with a stated SCOP
 performs like it. For example, ``ScopCalibration.of(heatpump, scop_w35=4.6, scop_w55=3.4)`` returns the calibration the
-component applies to every hplib result.
+component applies to every compressor result.
 """
 
 import math
@@ -14,9 +14,6 @@ from typing import Any, Callable, ClassVar, Dict, Optional, Tuple
 import numpy as np
 
 from hisim.subcomponents.base import Subcomponent
-from hisim.components.more_advanced_heat_pump.carnot_cop import (
-    CarnotCopHeatPump,
-)
 
 
 @unique
@@ -31,8 +28,8 @@ class StandardizedSeasonalCop(Subcomponent):
     """The seasonal COP of a heat pump by the bin method of EN 14825, average climate.
 
     What a manufacturer states on the datasheet or ErP fiche is a SCOP rated this way, so
-    computing the same figure for the simulated machine (:class:`CarnotCopHeatPump`: hplib's thermal
-    power, the Carnot-efficiency COP) is what lets it be calibrated to it (:class:`ScopCalibration`).
+    computing the same figure for the simulated machine (:class:`CarnotCopHeatPump`: the sourced capacity
+    law, the Carnot-efficiency COP) is what lets it be calibrated to it (:class:`ScopCalibration`).
     The method, in the simplified form the calibration needs:
 
     * the heating season is :attr:`BINS`, one outdoor temperature per bin with its hours;
@@ -43,14 +40,14 @@ class StandardizedSeasonalCop(Subcomponent):
       reference sizing has it);
     * the outlet temperature follows the application's line, :attr:`FLOW_LINES`, through two
       points and extended beyond them;
-    * the machine modulates at the COP it has in the bin (hplib's own 25 % electrical floor is the
-      only part-load limit it knows), and whatever the demand exceeds its output is met by an
+    * the machine modulates at the COP it has in the bin (its rated capacity is the only part-load
+      limit the rating knows), and whatever the demand exceeds its output is met by an
       electric back-up heater at COP 1, as is a bin where the machine's COP is 1 or less.
 
     Source: EN 14825:2022, average climate (bins -10 to +15 °C, 4910 h) and the variable-outlet
     lines of its low- (W35) and medium-temperature (W55) applications. For a brine/water machine
-    (hplib group 2) the brine enters at :attr:`BRINE_TEMPERATURE` in every bin, EN 14825's rating
-    condition, while the ambient term still follows the bin. Any other hplib group is refused.
+    (group 2) the brine enters at :attr:`BRINE_TEMPERATURE` in every bin, EN 14825's rating
+    condition, while the ambient term still follows the bin. Any other device group is refused.
 
     Example::
 
@@ -82,10 +79,13 @@ class StandardizedSeasonalCop(Subcomponent):
     #: Brine temperature of every bin for a brine/water machine, °C.
     BRINE_TEMPERATURE: ClassVar[float] = 0.0
 
-    #: hplib's secondary-side temperature rise: the outlet is the inlet plus this, K.
+    #: The machine's rated secondary-side temperature rise: the outlet is the inlet plus this, K.
     SECONDARY_TEMPERATURE_RISE: ClassVar[float] = 5.0
 
-    #: The hplib groups the rating covers, by the kind of machine each is.
+    #: The coefficient of performance of the electric back-up heater, below which the rating uses it alone.
+    BACKUP_HEATER_COP: ClassVar[float] = 1.0
+
+    #: The device groups the rating covers, by the kind of machine each is.
     RATED_GROUPS: ClassVar[Dict[int, str]] = {1: "air/water", 2: "brine/water"}
 
     #: Outlet-temperature line per application, as two (outdoor °C, outlet °C) points.
@@ -126,8 +126,8 @@ class StandardizedSeasonalCop(Subcomponent):
         """Return the seasonal COP of one heat pump for one application.
 
         Args:
-            heatpump: A machine of hplib group 1 (air/water) or 2 (brine/water) that answers
-                ``simulate`` as ``hplib.HeatPump`` does, in HiSim a :class:`CarnotCopHeatPump`; it is
+            heatpump: A machine of device group 1 (air/water) or 2 (brine/water) that answers
+                ``simulate`` with its capacity and COP, in HiSim a :class:`CarnotCopHeatPump`; it is
                 only read, through pure ``simulate`` calls.
             application: The rating's application, which picks the outlet-temperature line.
             calibration: Applied to every call when given, so the calibrated machine is rated.
@@ -136,13 +136,13 @@ class StandardizedSeasonalCop(Subcomponent):
             Heat delivered over electricity drawn across the season.
 
         Raises:
-            ValueError: When the machine is of any other hplib group, for which the bins' source
+            ValueError: When the machine is of any other device group, for which the bins' source
                 temperature is not defined here.
         """
         if heatpump.group_id not in cls.RATED_GROUPS:
             raise ValueError(
-                "the EN 14825 rating here covers air/water (hplib group 1) and brine/water (group 2) "
-                f"machines only, and this one is hplib group {heatpump.group_id:g}."
+                "the EN 14825 rating here covers air/water (group 1) and brine/water (group 2) "
+                f"machines only, and this one is group {heatpump.group_id:g}."
             )
 
         def run(outdoor: float, flow: float) -> Tuple[float, float]:
@@ -165,7 +165,7 @@ class StandardizedSeasonalCop(Subcomponent):
         for outdoor, hours in cls.BINS:
             demand = design_load * cls.part_load(outdoor)
             output, cop = run(outdoor, cls.flow_temperature(application, outdoor))
-            by_heat_pump = min(demand, output) if cop > CarnotCopHeatPump.HPLIB_HEATING_ROD_ALONE_MAXIMAL_COP else 0.0
+            by_heat_pump = min(demand, output) if cop > cls.BACKUP_HEATER_COP else 0.0
             heat += hours * demand
             electricity += hours * ((by_heat_pump / cop if by_heat_pump else 0.0) + demand - by_heat_pump)
         return heat / electricity
@@ -189,9 +189,9 @@ class ScopCalibration(Subcomponent):
       the 55 °C factor to 0.2–0.5 for wide pairs (decision with Noah, 2026-09-23; the check against
       measured units is hisim-x2mu).
     * One stated: its factor everywhere.
-    * The machine has no heating rod (:class:`CarnotCopHeatPump`), so every heating call is the
-      compressor's and is scaled.
-    * Cooling (mode 2) is out of scope and left as hplib returns it.
+    * The compressor has no heating rod of its own (:class:`CarnotCopHeatPump`), so every heating
+      call is the compressor's and is scaled.
+    * Cooling (mode 2) is out of scope: the Carnot-efficiency EER is not calibrated.
 
     What the solve rests on: each rating is continuous and non-decreasing in each factor (a bin
     whose calibrated COP falls to 1 switches to the back-up heater at COP 1, which draws the same
@@ -242,8 +242,8 @@ class ScopCalibration(Subcomponent):
         One rating: its factor is the root of ``rated(factor) = stated`` (:meth:`solve`). Two
         ratings: for a given W55 factor the W35 factor that rates W35 exactly is solved, and the
         W55 rating of that pair rises with the W55 factor (the W55 factor moves the W55 line's hot
-        bins more than the W35 factor it displaces moves its mild ones; checked on hplib's Generic
-        air/water and brine/water fits for W35 ratings from 1.1 to 10 over the whole factor range,
+        bins more than the W35 factor it displaces moves its mild ones; checked on the pooled
+        air/water and brine/water laws for W35 ratings from 1.1 to 10 over the whole factor range,
         and on the Carnot-efficiency law of both source types for the pairs of the tests), so the
         W55 factor is solved on it in turn. A single ratio ``stated / rated`` is not exact:
         the back-up heater's share of the season is not scaled, and with two ratings each factor
@@ -251,7 +251,7 @@ class ScopCalibration(Subcomponent):
         of milliseconds.
 
         Args:
-            heatpump: A :class:`CarnotCopHeatPump` of hplib group 1 or 2, only read.
+            heatpump: A :class:`CarnotCopHeatPump` of device group 1 or 2, only read.
             scop_w35: The stated W35 rating, or ``None``.
             scop_w55: The stated W55 rating, or ``None``.
             machine: How a refusal names the machine, e.g. "the air/water Carnot-efficiency COP".

@@ -10,7 +10,7 @@ seasonal rating and the SCOP calibration read. None of the laws needs the compon
 import math
 from dataclasses import dataclass
 from enum import Enum, unique
-from typing import Any, ClassVar, Dict
+from typing import Any, ClassVar, Dict, Optional
 
 from hisim import hydronics
 from hisim.subcomponents.base import Subcomponent
@@ -280,6 +280,9 @@ class CarnotCopHeatPump(Subcomponent):
     rating_outlet_temperature_in_celsius: float
     #: The lift between the return and the outlet at the rating point, in K: the 5 K spread of EN 14511 W35.
     delta_t_in_kelvin: float = 5.0
+    #: The pump's constant nominal flow, in kg/s, when the surrounding configuration states one. Left unset it is
+    #: sized from the rated power over the rated lift.
+    stated_nominal_mass_flow_in_kg_per_second: Optional[float] = None
 
     #: The highest outlet the compressor reaches, in °C: the 70 to 75 °C the propane (R290) air/water units'
     #: datasheets state, also the hot-water supply cap of the component's configuration. Above it, and wherever
@@ -297,6 +300,9 @@ class CarnotCopHeatPump(Subcomponent):
             )
         if not (math.isfinite(self.delta_t_in_kelvin) and self.delta_t_in_kelvin > 0.0):
             raise ValueError(f"The heat pump's lift must be a finite temperature difference above 0 K, got {self.delta_t_in_kelvin!r} K.")
+        stated_flow = self.stated_nominal_mass_flow_in_kg_per_second
+        if stated_flow is not None and not (math.isfinite(stated_flow) and stated_flow > 0.0):
+            raise ValueError(f"The heat pump's nominal flow must be a finite mass flow above 0 kg/s, got {stated_flow!r} kg/s.")
 
     @property
     def source_type(self) -> HeatSourceType:
@@ -315,7 +321,10 @@ class CarnotCopHeatPump(Subcomponent):
 
     @property
     def nominal_mass_flow_in_kg_per_second(self) -> float:
-        """Return the water flow that carries the rated power over the rated lift, in kg/s."""
+        """Return the pump's constant nominal flow, in kg/s, stated or sized from the rated power over the lift."""
+        stated_flow = self.stated_nominal_mass_flow_in_kg_per_second
+        if stated_flow is not None:
+            return stated_flow
         return self.rated_thermal_power_in_watt / (
             hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K * self.delta_t_in_kelvin
         )

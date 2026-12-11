@@ -815,6 +815,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             heating_reference_temperature_in_celsius=float(concrete(config.heating_reference_temperature_in_celsius)),
             flow_temperature_in_celsius=float(config.flow_temperature_in_celsius),
             rated_thermal_power_in_watt=float(self.refuse_an_impossible_thermal_power(config)),
+            nominal_mass_flow_in_kg_per_second=self.m_dot_ref,
         )
         self.scop_calibration = self.calibration_of(config, self.heatpump)
         #: The backup heating rod inside the machine, which covers the compressor's shortfall at a COP of 1.
@@ -1631,6 +1632,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         heating_reference_temperature_in_celsius: float,
         flow_temperature_in_celsius: float,
         rated_thermal_power_in_watt: float,
+        nominal_mass_flow_in_kg_per_second: Optional[float] = None,
     ) -> CarnotCopHeatPump:
         """Return the machine that rates a heat pump of this configuration at its design point.
 
@@ -1644,6 +1646,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             heating_reference_temperature_in_celsius: The source temperature of the rating point, in °C.
             flow_temperature_in_celsius: The outlet temperature of the rating point, in °C.
             rated_thermal_power_in_watt: The machine's rated thermal power at the rating point, in W.
+            nominal_mass_flow_in_kg_per_second: A stated constant pump flow, in kg/s, or None to size it from the
+                rated power over the rated lift.
 
         Returns:
             The machine with HiSim's own capacity, COP and EER laws.
@@ -1663,6 +1667,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             rating_source_temperature_in_celsius=heating_reference_temperature_in_celsius,
             rating_outlet_temperature_in_celsius=flow_temperature_in_celsius,
             delta_t_in_kelvin=MoreAdvancedHeatPumpHPLib.NOMINAL_LIFT_IN_KELVIN,
+            stated_nominal_mass_flow_in_kg_per_second=nominal_mass_flow_in_kg_per_second,
         )
 
     @staticmethod

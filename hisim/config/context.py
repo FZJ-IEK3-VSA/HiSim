@@ -113,6 +113,11 @@ class SizingContext:
     #: there as provided by nobody, naming this fact, and is computed when the system is run.
     simulation_year: Optional[int] = None
 
+    #: The facts only a run knows and seeds into the sizing (``SizingContext(simulation_year=...)``): no component
+    #: provides them, so no ``sizing_sources`` line can name a provider for them and the schema offers none, a refusal
+    #: for want of one names the run as the remedy, and a seeded one nobody reads is not reported as unread.
+    RUN_SEEDED_FACTS: ClassVar[Tuple[str, ...]] = ("simulation_year",)
+
     def one(self, fact: str) -> Any:
         """The value of a fact read from one provider.
 

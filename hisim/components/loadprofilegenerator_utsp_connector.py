@@ -158,21 +158,26 @@ class UtspLpgConnectorConfig(ConfigBase):
         del ctx
         return {"occupancy_identity": config.identity()}
 
-    #: The timestep the yearly sum is taken at, in s: the profile's own minute, so the sum is exact.
-    SECONDS_PER_TIMESTEP_OF_THE_YEARLY_SUM: ClassVar[int] = 60
-
     @staticmethod
     def household_electricity_facts(config: "UtspLpgConnectorConfig", ctx: Any) -> Dict[str, Any]:
         """Provide the household's yearly electricity, the sum of its own profile over the run's calendar year, in kWh.
 
         Registered in :attr:`SIZING_CONTRIBUTIONS` as an on-demand contribution: the sizing engine calls it only when a
         law reads ``household_electricity_consumption_in_kwh_per_year``, because it loads the profile. The profile is
-        loaded for the whole year whatever the run's window, through :meth:`UtspLpgConnector.electricity_consumption_of`
-        and so through the run's own loading path: a household the LoadProfileGenerator computes is cached per
-        configuration and year, and the run then reads the entry this call warmed. A Python setup calls it with
-        ``SizingContext(simulation_year=my_simulation_parameters.year)``.
+        loaded through :meth:`UtspLpgConnector.electricity_consumption_of`, the run's own loading path, for the whole
+        calendar year whatever the run's window, clipped to the minutes the profile source delivers. A leap year
+        therefore sums what the source has: the shipped profiles have 365 days, so a leap year sums them from
+        1 January to 30 December, about the same kWh as any other year; a profile the LoadProfileGenerator computes
+        (UTSP or a local LoadProfileGenerator) covers the whole requested year and is summed over all its 366 days.
+        A Python setup calls it with ``SizingContext(simulation_year=my_simulation_parameters.year)``.
 
-        Example: the shipped CHR01 profile gives 2,972 kWh in 2021, for a one-day run of 2021 too.
+        The sizing loads the profile with the default cache locations, even when the run's simulation parameters name
+        their own ``cache_directories``. So the run reuses what this call loaded only in the two generator modes (UTSP
+        and a local LoadProfileGenerator) with the default cache locations, where it reads the cache entry this call
+        warmed; with its own cache directories the run looks in those instead, and the shipped profile
+        (``USE_PREDEFINED_PROFILE``) is never cached, so the run reads its files again.
+
+        Example: the shipped CHR01 profile gives 2,972 kWh in 2021, for a one-day run of 2021 too, and in 2024.
 
         Args:
             config: this connector configuration.
@@ -182,9 +187,9 @@ class UtspLpgConnectorConfig(ConfigBase):
             Dict[str, Any]: ``{"household_electricity_consumption_in_kwh_per_year": <kWh>}``.
         """
         year = ctx.one("simulation_year")
-        seconds = UtspLpgConnectorConfig.SECONDS_PER_TIMESTEP_OF_THE_YEARLY_SUM
+        seconds = lpg_local_time.LpgLocalTime.SECONDS_PER_MINUTE
         parameters = SimulationParameters.full_year(year=int(year), seconds_per_timestep=seconds)
-        watts = UtspLpgConnector.electricity_consumption_of(config, parameters)
+        watts = UtspLpgConnector.electricity_consumption_of(config, parameters, window_clipped_to_the_profile=True)
         return {"household_electricity_consumption_in_kwh_per_year": sum(watts) * seconds / 3_600_000}
 
     #: A scenario normally has one occupancy, so the bare fact ``occupancy_identity`` binds
@@ -519,6 +524,7 @@ class UtspLpgConnector(cp.DataSourceComponent):
         cls,
         config: UtspLpgConnectorConfig,
         my_simulation_parameters: SimulationParameters,
+        window_clipped_to_the_profile: bool = False,
     ) -> Tuple[float, ...]:
         """Return one household's electricity consumption in watt per timestep, without a simulation.
 
@@ -542,15 +548,20 @@ class UtspLpgConnector(cp.DataSourceComponent):
             config: The occupancy configuration, as the run's own energy-system file builds it.
             my_simulation_parameters: The parameters of the run, which decide the period and the
                 resolution the profile is loaded for.
+            window_clipped_to_the_profile: Whether the period ends where the profile ends, instead of being refused
+                when the profile ends earlier (see :meth:`series_of_the_run`).
 
         Returns:
-            The electrical power of the household, in watt, one value per timestep of the period.
+            The electrical power of the household, in watt, one value per timestep of the period, or of its part the
+            profile covers.
 
         Raises:
             ValueError: If the configured profile source cannot serve the requested household;
                 there is no fallback to a different household here either (see :meth:`build`).
         """
-        connector = cls(my_simulation_parameters=my_simulation_parameters, config=config)
+        connector = cls(
+            my_simulation_parameters=my_simulation_parameters, config=config, window_clipped_to_the_profile=window_clipped_to_the_profile
+        )
         return tuple(float(value) for value in connector.electricity_consumption)
 
     # Similar components to connect to:
@@ -561,8 +572,19 @@ class UtspLpgConnector(cp.DataSourceComponent):
         my_simulation_parameters: SimulationParameters,
         config: UtspLpgConnectorConfig,
         my_display_config: DisplayConfig = DisplayConfig(),
+        window_clipped_to_the_profile: bool = False,
     ) -> None:
-        """Initializes the component and retrieves the LPG data."""
+        """Initializes the component and retrieves the LPG data.
+
+        Args:
+            my_simulation_parameters: the run's parameters, which decide the window the series are cut from.
+            config: the occupancy configuration.
+            my_display_config: how the component is shown in the results.
+            window_clipped_to_the_profile: ``False`` for a run, which refuses a window the profile does not cover;
+                ``True`` only for a profile read outside a run, which ends the window where the profile ends
+                (:meth:`series_of_the_run`), so its series may be shorter than the window.
+        """
+        self.window_clipped_to_the_profile = window_clipped_to_the_profile
         self.utsp_config: UtspLpgConnectorConfig = config
         self.my_simulation_parameters = my_simulation_parameters
         self.config = config
@@ -1938,6 +1960,12 @@ class UtspLpgConnector(cp.DataSourceComponent):
         This runs on every read, of a profile just computed and of one from the cache alike, which is why the cache
         can serve every window and timestep of a year.
 
+        With :attr:`window_clipped_to_the_profile` the window ends at the profile's last whole timestep instead, when
+        the profile ends before the window does. This is the one place a window is clipped, for the yearly sum the
+        sizing reads (:meth:`UtspLpgConnectorConfig.household_electricity_facts`). Example: the shipped profile of
+        525 600 minutes, laid onto the leap year 2024, ends on 30 December 23:59, so the window of the whole year is
+        clipped to its first 365 days; a generated profile of 2024 runs to 1 January 2025 and is not clipped.
+
         Args:
             minute_profile: the household's profile as the LoadProfileGenerator wrote it.
 
@@ -1961,13 +1989,19 @@ class UtspLpgConnector(cp.DataSourceComponent):
         steps_desired = int(
             simulation_time_span.days * 24 * (3600 / self.my_simulation_parameters.seconds_per_timestep)
         )
+        minute_values = self.minute_values_of(minute_profile)
+        first_label = lpg_local_time.LpgLocalTime.first_label_in_year(minute_profile.start_time, self.my_simulation_parameters.year)
+        if self.window_clipped_to_the_profile:
+            # The standard-time labels are a gapless grid of minutes, so the profile covers as many minutes from the
+            # window's start as it has labels from there on.
+            _positions, labels = lpg_local_time.LpgLocalTime.standard_time_rows(first_label, len(minute_values))
+            minutes_covered = int((labels >= pd.Timestamp(self.my_simulation_parameters.start_date)).sum())
+            steps_desired = min(steps_desired, minutes_covered // minutes_per_timestep)
         steps_desired_in_minutes = steps_desired * minutes_per_timestep
 
         initial_data = lpg_local_time.LpgLocalTime.window_in_standard_time(
-            minute_values=self.minute_values_of(minute_profile),
-            first_label=lpg_local_time.LpgLocalTime.first_label_in_year(
-                minute_profile.start_time, self.my_simulation_parameters.year
-            ),
+            minute_values=minute_values,
+            first_label=first_label,
             window_start=self.my_simulation_parameters.start_date,
             window_minutes=steps_desired_in_minutes,
             source=(

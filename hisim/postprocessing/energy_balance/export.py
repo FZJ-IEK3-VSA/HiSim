@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, ClassVar, Dict, List, Optional, Sequence, Tuple
+from typing import Any, ClassVar, Dict, List, Optional, Sequence, Tuple, TypedDict
 
 import pandas as pd
 
@@ -53,6 +53,29 @@ from hisim.postprocessing.energy_balance.meters import MeterCheck
 from hisim.postprocessing.energy_balance.ports import DeclaredPorts
 from hisim.postprocessing.energy_balance.sankey import SankeyBuilder, SankeyDiagram, SankeyDrawing
 from hisim.postprocessing.energy_balance.statistics import LoopStatistics
+
+
+class LoopStatisticsEntry(TypedDict):
+    """The flow-weighted statistics of one fluid loop, as ``balance_report.json`` writes them."""
+
+    supplier: str
+    receiver: str
+    carrier: str
+    columns: Dict[str, str]
+    steps_with_flow: int
+    hours_with_flow: float
+    supply_mean_flow_weighted_in_celsius: Optional[float]
+    return_mean_flow_weighted_in_celsius: Optional[float]
+    supply_p99_flow_weighted_in_celsius: Optional[float]
+    supply_mean_time_average_in_celsius: Optional[float]
+
+
+class LoopStatisticsEntryWithLimit(LoopStatisticsEntry, total=False):
+    """A loop statistics entry with the three keys an emitter's design supply limit adds."""
+
+    design_supply_limit_in_celsius: float
+    design_limit_source: str
+    hours_above_design_supply: float
 
 
 class EnergyBalanceReport:
@@ -200,7 +223,7 @@ class EnergyBalanceReport:
             "statistics": {"loops": self.loop_statistics()},
         }
 
-    def loop_statistics(self) -> Dict[str, Dict[str, Any]]:
+    def loop_statistics(self) -> Dict[str, LoopStatisticsEntryWithLimit]:
         """Return the flow-weighted statistics of every fluid loop the balance resolved, keyed by the loop's label.
 
         Each entry names the two ends, the carrier and the three columns the statistics are computed from. A loop
@@ -211,12 +234,12 @@ class EnergyBalanceReport:
         Returns:
             One entry per resolved loop, keyed by ``loop <component>.<mass flow output>``.
         """
-        entries: Dict[str, Dict[str, Any]] = {}
+        entries: Dict[str, LoopStatisticsEntryWithLimit] = {}
         for loop in self.declared.resolved_loops:
             mass_flow = loop.mass_flow_in_kg_per_second
             supply = loop.supply_temperature_in_celsius
             returned = loop.return_temperature_in_celsius
-            entry: Dict[str, Any] = {
+            entry: LoopStatisticsEntryWithLimit = {
                 "supplier": loop.supplier,
                 "receiver": loop.receiver,
                 "carrier": loop.carrier,
@@ -238,8 +261,10 @@ class EnergyBalanceReport:
             }
             limit = loop.design_supply_temperature_in_celsius
             if limit is not None:
+                source = loop.design_limit_source
+                assert source is not None, f"The loop {loop.columns.label} declares a design supply limit without a source."
                 entry["design_supply_limit_in_celsius"] = limit
-                entry["design_limit_source"] = loop.design_limit_source
+                entry["design_limit_source"] = source
                 entry["hours_above_design_supply"] = LoopStatistics.hours_above_design_supply(
                     supply_temperature_in_celsius=supply,
                     mass_flow_in_kg_per_second=mass_flow,

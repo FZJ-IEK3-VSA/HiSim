@@ -1,0 +1,28 @@
+
+== air/water: Carnot fitted on non-cycling points only (n=10899): eta 0.389, d -1.27 K  (pooled on all: eta 0.451, d 4.45)
+  A-7/W34 pl   cycling n=  61 CR~0.91 Cd-factor~1.000: no penalty   +4% ( 7.0%)  EN14825 Cdh   +3% ( 6.8%)
+  A2/W30 pl    cycling n= 345 CR~0.91 Cd-factor~0.996: no penalty   -1% ( 7.1%)  EN14825 Cdh   -2% ( 7.3%)
+  A7/W27 pl    cycling n=1172 CR~0.72 Cd-factor~0.991: no penalty   +3% ( 8.4%)  EN14825 Cdh   +1% ( 8.0%)
+  A12/W24 pl   cycling n=1714 CR~0.34 Cd-factor~0.929: no penalty  +36% (40.0%)  EN14825 Cdh  +25% (28.5%)
+  A-7/W52 pl   cycling n=  53 CR~0.90 Cd-factor~0.999: no penalty   +4% ( 9.1%)  EN14825 Cdh   +3% ( 8.8%)
+  A2/W42 pl    cycling n= 288 CR~0.91 Cd-factor~0.997: no penalty   -3% ( 6.2%)  EN14825 Cdh   -3% ( 6.3%)
+  A7/W36 pl    cycling n=1187 CR~0.72 Cd-factor~0.992: no penalty   -4% ( 7.0%)  EN14825 Cdh   -6% ( 8.0%)
+  A12/W30 pl   cycling n=1710 CR~0.33 Cd-factor~0.932: no penalty  +13% (15.9%)  EN14825 Cdh   +4% (12.6%)
+  hot water (456 units): EN16147 COP_DHW median 2.85; EN14511 A7/W55 of the same units 2.81 (ratio 1.01); pooled Carnot at A7/W(Tref+5) 2.72 -> error -4% (mean|.| 30%)
+  COP A7/W36 pl over A7/W35 full, CR 0.00-0.50: n=96 median 0.974
+  COP A7/W36 pl over A7/W35 full, CR 0.50-0.95: n=1091 median 0.965
+  COP A7/W36 pl over A7/W35 full, CR 0.95-1.01: n=555 median 0.978
+
+== brine/water: Carnot fitted on non-cycling points only (n=886): eta 0.501, d -1.86 K  (pooled on all: eta 0.568, d 4.50)
+  A-7/W34 pl   cycling n=  46 CR~0.88 Cd-factor~0.988: no penalty   -1% ( 7.0%)  EN14825 Cdh   -2% ( 7.2%)
+  A2/W30 pl    cycling n= 104 CR~0.58 Cd-factor~0.945: no penalty   +8% (14.9%)  EN14825 Cdh   +3% (12.5%)
+  A7/W27 pl    cycling n= 124 CR~0.38 Cd-factor~0.947: no penalty  +12% (16.2%)  EN14825 Cdh   +1% (12.0%)
+  A12/W24 pl   cycling n= 168 CR~0.18 Cd-factor~0.946: no penalty  +17% (21.5%)  EN14825 Cdh   -4% (18.3%)
+  A-7/W52 pl   cycling n=  45 CR~0.88 Cd-factor~0.986: no penalty   +4% ( 9.8%)  EN14825 Cdh   +4% ( 9.3%)
+  A2/W42 pl    cycling n= 102 CR~0.59 Cd-factor~0.944: no penalty   +7% (10.8%)  EN14825 Cdh   +1% ( 8.1%)
+  A7/W36 pl    cycling n= 118 CR~0.38 Cd-factor~0.947: no penalty  +11% (14.2%)  EN14825 Cdh   -3% (11.3%)
+  A12/W30 pl   cycling n= 167 CR~0.17 Cd-factor~0.949: no penalty  +16% (19.8%)  EN14825 Cdh  -11% (19.3%)
+  hot water (29 units): EN16147 COP_DHW median 2.66; EN14511 A7/W55 of the same units 2.83 (ratio 0.88); pooled Carnot at A7/W(Tref+5) 3.12 -> error +13% (mean|.| 78%)
+  COP A7/W36 pl over A7/W35 full, CR 0.00-0.50: n=91 median 0.886
+  COP A7/W36 pl over A7/W35 full, CR 0.50-0.95: n=27 median 1.013
+  COP A7/W36 pl over A7/W35 full, CR 0.95-1.01: n=58 median 0.996

@@ -10,10 +10,11 @@ Base commit: origin/main `569e2f018`.
 
 ## Files
 
-- `reachable_supply.py` and its output `reachable_supply.txt`: the line, the compressor's COP on it, the rated power
-  up to the rating point and the rod's share, for three sizes and three rating temperatures.
-- `rating_below_minus7.py` and `rating_below_minus7.txt`: whether the preset builds for a heating reference
-  temperature below −7 °C.
+- `reachable_supply.py`: prints the line, the compressor's COP on it, the rated power up to the rating point and the
+  rod's share, for three sizes and three rating temperatures.
+- `rating_below_minus7.py`: prints whether the preset builds for a heating reference temperature below −7 °C.
+
+Their printed output was not kept: both run in seconds on the base commit, without a simulation.
 
 ## Run again
 

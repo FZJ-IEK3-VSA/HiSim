@@ -1,9 +1,0 @@
-{
- "cylinder_i_simulate_s": 14.736409968230873,
- "cylinder_calls": 69540,
- "layer_step_s": 14.04490259103477,
- "layer_step_calls": 69540,
- "substeps": 0,
- "loop_s": 31.248147492762655,
- "label": "hp_strat_3600"
-}

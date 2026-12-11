@@ -831,7 +831,8 @@ Measured on main at 635404f30 (with #1117 and #1119), January week 2021-01-01 to
 through `run_energy_system`, one run per recorded family (the `.grouped` and `.composed` twins have identical hydronic
 wiring, checked by the audit's script; the wiring of all 44 files plus the mockup and `uc1.realized` was dumped for
 the mass column). Scripts and outputs: the record `roadmap/measurements/2026-10-22-fluid-loops-dry-run/`
-(`scripts/device_checks.py`, `device_checks.jsonl`, `circuits_all.txt`); the runs were not kept.
+(`scripts/device_checks.py`, `device_checks.jsonl`; `scripts/wiring.py` and `scripts/circuits.py` rebuild the
+wiring dump); the runs were not kept.
 
 *Mass check (D14, per member):* from the wiring dump, whether each loop has exactly one flow output read by its
 other end, and, for the two members that already have both flow channels on one loop (the boiler on the HDS's flow,

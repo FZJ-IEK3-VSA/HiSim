@@ -6,17 +6,22 @@ heat. No run was made for it. Cited by `roadmap/economics_on_energy_ports_spec.m
 
 ## The runs and their inputs
 
-| run | inputs here | made on |
+| run | input | translated or run on |
 |---|---|---|
-| j27e baseline (IE gas boiler, no measure) | `j27e_baseline/request.yaml` and the energy-system file it translated to | main of 2026-10-21 |
-| j27e mockup (heat pump, PV, insulation) | `j27e_mockup/`: the energy-system file translated from the vendored mockup request | main of 2026-10-21 |
-| boiler-basis, condensing gas boiler package | `boiler_condensing_gas_after/`: request, translated energy-system file, `run1.sh` | 2026-11-13 |
-| `household_gas_building_sizer` | `energy_systems/household_gas_building_sizer.energy_system.yaml` at main of 2026-11-04 | 2026-11-04 |
-| `household_heatpump_building_sizer` | `energy_systems/household_heatpump_building_sizer.energy_system.yaml`, same | 2026-11-04 |
-| `household_heatpump_car_building_sizer` | `energy_systems/household_heatpump_car_building_sizer.energy_system.yaml`, same | 2026-11-04 |
+| j27e baseline (IE gas boiler, no measure) | `j27e_baseline_request.yaml` | main `b6517fafd` (2026-10-21) |
+| j27e mockup (heat pump, PV, insulation) | `hisim/renovisor/contract/calculation-request.mockup-1.yaml` at `b6517fafd` | main `b6517fafd` |
+| boiler-basis, condensing gas boiler package | `boiler_condensing_gas_after_request.json` | main `c3d1935e2` (2026-11-13) |
+| `household_gas_building_sizer` | `energy_systems/household_gas_building_sizer.energy_system.yaml` at main of 2026-11-04 | main of 2026-11-04 |
+| `household_heatpump_building_sizer` | `energy_systems/household_heatpump_building_sizer.energy_system.yaml`, same | same |
+| `household_heatpump_car_building_sizer` | `energy_systems/household_heatpump_car_building_sizer.energy_system.yaml`, same | same |
 
 The RenoVisor runs are the 2019 Dublin year at 900 s (`python -m hisim.renovisor run <request> --period full_year`);
 the twins ran with `full_year_900s_sankey.simulation.yaml` (2021, 900 s, energy balance exported).
+
+The energy-system files the three requests translated to were not kept: `python -m hisim.renovisor translate
+<request> --out <dir>` on the commit of the table writes them again byte for byte (checked on 2026-12-11:
+`renovisor_d56beac7a31fe7bb`, `renovisor_e0bbd79419af470e`, `renovisor_5675fa8cce18fcd9`). Commit `9b092df16`, the
+last of 2026-10-21, already adds `installation_year` to the baseline's boiler.
 
 ## Read the numbers again
 

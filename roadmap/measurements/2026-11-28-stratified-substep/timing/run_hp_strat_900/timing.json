@@ -1,9 +1,0 @@
-{
- "cylinder_i_simulate_s": 14.574634029529989,
- "cylinder_calls": 197101,
- "layer_step_s": 12.733218758832663,
- "layer_step_calls": 197101,
- "substeps": 0,
- "loop_s": 60.26961309602484,
- "label": "hp_strat_900"
-}

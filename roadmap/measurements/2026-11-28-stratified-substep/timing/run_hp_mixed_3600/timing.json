@@ -1,9 +1,0 @@
-{
- "cylinder_i_simulate_s": 1.9906869321130216,
- "cylinder_calls": 74963,
- "layer_step_s": 0.0,
- "layer_step_calls": 0,
- "substeps": 0,
- "loop_s": 18.049323367886245,
- "label": "hp_mixed_3600"
-}

@@ -1003,9 +1003,9 @@ hisim-heat-pump-outlet-limit-2vq7 (a configured outlet limit and a rod power of 
 - Date: 2026-11-03. Base: main at d3a1ddc3c (`HiSim runs on pandas 3.1.0 ...`, #1157), in a worktree with
   `prototype_emitter.patch` applied. **The prototype is not committed**; it lives in
   the record `roadmap/measurements/2026-11-03-emitter-prototype/` with the patch, the inputs, the run script
-  (`scripts/run_one.sh`), the analysis (`scripts/analyse.py`, `scripts/decompose.py`, `scripts/summary.py`) and the
-  tables (`decompose.csv`, `scripts/summary.md`); the 646 runs' step logs and the per-run table `table_all.csv` were
-  not kept. Every number below is from `scripts/summary.md`.
+  (`scripts/run_one.sh`, `scripts/matrix_*.txt`) and the analysis (`scripts/analyse.py`, `scripts/decompose.py`,
+  `scripts/summary.py`); the 646 runs' step logs and the result tables were not kept. Every number below is from the
+  tables `scripts/summary.py` wrote.
 - Twins: `household_gas_building_sizer` and `household_heatpump_building_sizer` (the heat pump behind a buffer with
   the energy manager's +2 K raise on PV surplus), the building code replaced per house, the emitter type on the
   controller, the emitter design load through the prototype's `EMITTER_DESIGN_LOAD_W`.
@@ -1049,9 +1049,9 @@ hp = the hplib heat pump sized at A−7/W52 (16,270 W → P_th,ref 16,544 W; 11,
 | suffix A | the valve reads the air temperature before the occupants' airing reset (uws3) |
 | pvsurf, pvpisurfA | floor heat into the surface node |
 | pvsb | pv with the bracketed secant step |
-| pvmix, pvmixsb, pvpimixsbA | exploratory: pv with a mixing valve that blends return water into the buffer's water so the emitter's supply is at most the heating curve's set point (`EMITTER_MIX` in `prototype_emitter.patch`, `scripts/run_one.sh`); pvmixsb adds the bracketed secant step; pvpimixsbA is the centred 2 K band with T_i = 1 h, the secant step, the mixing valve and the pre-airing air temperature. They are in `table_all.csv` and `decompose.csv` and left out of the tables below (added 2026-11-07) |
+| pvmix, pvmixsb, pvpimixsbA | exploratory: pv with a mixing valve that blends return water into the buffer's water so the emitter's supply is at most the heating curve's set point (`EMITTER_MIX` in `prototype_emitter.patch`, `scripts/run_one.sh`); pvmixsb adds the bracketed secant step; pvpimixsbA is the centred 2 K band with T_i = 1 h, the secant step, the mixing valve and the pre-airing air temperature. They are in the per-run tables the scripts write (`table_all.csv`, `decompose.csv`; not committed) and left out of the tables below (added 2026-11-07) |
 
-### A.4 The law and the heat pump's limits (`scripts/law_check.txt`, `scripts/hplib_limits.txt`)
+### A.4 The law and the heat pump's limits (printed by `scripts/law_check.py` and `scripts/hplib_limits.py`)
 
 | Emitter | Q_n W | ΔT_lm,n K | max. rel. error vs brentq | mean Newton iterations | cost per call |
 |---|---|---|---|---|---|
@@ -1071,7 +1071,7 @@ re-measurement of 2026-11-30). On the code of 2026-11-03, above the line the rod
 (16.5 kW) at COP 1, the "rod-only switch" of the earlier text.
 
 *Re-measured 2026-11-30 on main 569e2f018 (record `roadmap/measurements/2026-11-30-heat-pump-reachable-supply/`,
-`reachable_supply.py` and its output `reachable_supply.txt`; from the component's own functions, no simulation):* the line is the same and
+`reachable_supply.py`; from the component's own functions, no simulation):* the line is the same and
 is the compressor's maximal outlet (`CarnotCopHeatPump.maximal_outlet_temperature_in_celsius`), independent of the
 machine's size (6.03, 9 and 16.27 kW), of its rating temperature (−7, −5, 0 °C) and of a stated SCOP. The compressor's
 Carnot COP at the line is 2.18 at −7 °C (fpqz.2), so the line is hplib's fit artefact kept as the interim limit. Above
@@ -1304,7 +1304,7 @@ January 900 s pv ×0.99, pvpi ×1.05; year 900 s pv
 ## Appendix B. Measurement of 2026-12-10
 
 Base: main at b8f352d14, full year at 900 s. Record: `roadmap/measurements/2026-12-10-emitter-design-by-generator/`
-(the switch as `experiment.patch`, the requests, the twins, the run scripts and `measurements.json`); B.1 to B.3 hold
+(the switch as `experiment.patch`, the requests, the twins' generator, the run scripts and `extract.py`); B.1 to B.3 hold
 the numbers the decision used. Measured with an 11-line switch in
 `EmitterDesign.for_type` that returns the heat-pump column process-wide; correct for every case whose emitters all
 belong to a heat pump, wrong for `KEPT`, which was therefore run without the switch (under D12 its "after" is its

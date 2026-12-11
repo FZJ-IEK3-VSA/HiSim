@@ -11,14 +11,21 @@ Code: `f7405fae0` (the top of the heat-pump stack, with the hot-water part-load 
 
 ## Files
 
-- `systems/`: `<case>_mixed` is RenoVisor's translation of the request `st_<case>.json` unchanged
-  (`python -m hisim.renovisor translate`); `<case>_strat` swaps the cylinder's class for the prototype and moves the
-  collector's inlet sensor and the solar controller to the lower pocket (`scripts/make_variants.py`); the hp4 variants
-  are the sensitivity runs.
-- `params/`: the 2019 year at 900 s and 60 s, a week at 900 s.
-- `scripts/run.sh <system> <params> <label>` and `scripts/run_variant.py`: one run; `scripts/queue.sh`: the set;
-  `scripts/analyze.py`, `scripts/table.py`: the table; `scripts/window.py`, `scripts/diag.py`, `scripts/ceiling.py`:
-  the weather limit and the diagnostics.
 - `req/`: the six requests `st_<case>.json`.
+- `scripts/make_variants.py`: copies each translation to `systems/<case>_mixed` and writes `<case>_strat`, which
+  swaps the cylinder's class for the prototype and moves the collector's inlet sensor and the solar controller to the
+  lower pocket. The sensitivity variants `hp4_strat_n10`, `hp4_strat_300l` and `hp4_strat_top40` (N = 10; 300 l;
+  `primary_coil_outlet_height_as_fraction_of_height: 0.7`) are written by `make_more_variants.py` of the substep
+  record. Checked on 2026-12-11: translating the six requests on `f7405fae0`
+  (`python -m hisim.renovisor translate req/st_<case>.json --out translated/<case>`) and running both scripts
+  reproduces the 15 system files this record held, byte for byte.
+- `params/`: the 2019 year at 900 s and 60 s.
+- `scripts/run.sh <system> <params> <label>`: one run through the substep record's `scripts/run_variant.py`, with
+  `OUT` set to this record's `results/` and `"Weather"` added to `KEEP_COMPONENTS`.
+- `scripts/analyze.py`, `scripts/table.py`: the table; `scripts/window.py` (totals over a common window) and
+  `scripts/ceiling.py` (the weather-limited ceiling of the collector yield): the weather limit.
 
-Not kept: the per-run columns and logs, and the translations' mapping reports.
+The set: every case `mixed` and `strat` on `year2019_900s`, then the sensitivity runs named above.
+
+Not kept: the system files, the per-run columns and logs, the translations' mapping reports, the queue and the
+diagnostic script.

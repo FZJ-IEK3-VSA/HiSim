@@ -11,10 +11,23 @@ Commits: before = `46543c8e1` (the branch parent, on top of #1293, `WORKTREE_BEF
 `heat-pump-dhw-part-load` as merged with PR #1299 (`WORKTREE_AFTER`); the stratified runs on `f7405fae0` with the
 prototype (`WORKTREE_PLR`).
 
+## The runs
+
+One run is `scripts/run_variant.py <energy_system.yaml> <simulation.yaml> <label>` of
+`../2026-11-28-stratified-substep/`, with `PYTHONPATH` set to the worktree. The simulation parameters are that
+record's `year_60s`, `year_900s` and `year_3600s` (its `gen_variants.py`); `hp_strat_fix60_plr` is written by its
+`make_more_variants.py`.
+
+| label | worktree | energy system |
+|---|---|---|
+| `before_plain_{60,900,3600}` | before | `energy_systems/household_heatpump_building_sizer.energy_system.yaml` |
+| `after_plain_{900,3600}` | after | the same file |
+| `after_solar_{900,3600}` | after | `energy_systems/household_heatpump_solar_thermal_building_sizer.energy_system.yaml` |
+| `plr_hp_strat_fix60_{60,900,3600}` | PLR | `hp_strat_fix60_plr` |
+
 ## Files
 
-- `systems/`: the simulation parameters (a week at 60 s, the year at 60, 900 and 3600 s). The energy-system files are
-  the committed twins of those commits and the prototype's `hp_strat_fix60_plr` (`../2026-11-28-stratified-substep/`).
-- `scripts/run.sh <worktree> <energy_system.yaml> <simulation.yaml> <label>` and `scripts/run_variant.py`: one run;
-  `scripts/queue.sh`: every run; `scripts/measures.py`: the table; `scripts/bitcheck_run.py`, `scripts/bitcompare.py`:
-  the bit-identity check of every result column.
+- `scripts/measures.py`: the table; `scripts/bitcheck_run.py <energy_system.yaml> <simulation.yaml> <out.pkl>
+  <result dir>` and `scripts/bitcompare.py before.pkl after.pkl`: the bit-identity check of every result column.
+
+Not kept: the runs, the queue script.

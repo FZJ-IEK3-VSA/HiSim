@@ -13,8 +13,8 @@ Base commit: main `635404f30` (with #1117 and #1119).
 - `runs.txt`: the energy-system files run, one per family, with their labels; `w900.simulation.yaml`: the week.
 - `scripts/one.sh <energy_system.yaml> <label>`: one run through `scripts/run.py` (counts passes and forced steps).
 - `scripts/wiring.py`: builds every energy-system file without running it and dumps the hydronic wiring;
-  `scripts/circuits.py` prints every water loop of that dump; `circuits_all.txt` is its output for all 44 files plus
-  the mockup and `uc1.realized`.
+  `scripts/circuits.py` prints every water loop of that dump. Their output for all 44 files plus the mockup and
+  `uc1.realized` (the spec's mass column) was not kept: both scripts rebuild it from the base commit without a run.
 - `scripts/device_checks.py <run_dir>...`: the per-device energy check; `device_checks.jsonl` its output.
 
 The loop audit of the same day, whose circuit table `device_checks.py` names, was not kept; the check reads the

@@ -10,20 +10,26 @@ Base commit: origin/main `85d1c6b0b`.
 
 ## Files
 
-- `yaml/`: `base_grouped.energy_system.yaml` (the twin as it was) and its copies with the volume pinned
-  (`buffer_<l/kW>lpkw`), with radiators (`_radiator`) and with the energy manager and battery (`_ems`).
+- `make_variants.py <base> <out dir>`: writes the twin as it ran (`base_grouped`, the base file with the variant
+  `metered_directly` selected) and its copies with the volume pinned (`buffer_<l/kW>lpkw`: 77.81, 155.62, 272.33 and
+  389.04 l), with radiators (`_radiator`, 10, 20, 50 l/kW), with the energy manager and battery (`_ems`, 20 and
+  50 l/kW), and the copies of the modulation prototype C (`_c`, record `../2026-11-26-heat-pump-modulation-prototypes/`).
+  Checked on 2026-12-11: its output is byte for byte the 14 files the two records held before.
 - `params/`: the periods and step lengths, KPIs and CapEx only.
 - `run_case.py <energy_system.yaml> <simulation.yaml> <tag>`: one case; keeps the KPIs and twenty columns, deletes
-  the result directory. `run.sh <l/kW> <params>` and `run2.sh` call it.
-- `analyse.py`: writes `results.csv` and `results.json`, the tables of every case.
+  the result directory. `run.sh <case> <params>` calls it.
+- `analyse.py`: writes `results.csv` (and `results.json`, the same rows), the figures of every case.
+- `results.csv`: those figures, the source of the spec's §7.4 table.
 
-Not kept: the per-case KPI files, column extracts and logs (`raw/`).
+Not kept: the per-case KPI files, column extracts and logs (`raw/`), the variant files, `results.json`.
 
 ## Run again
 
 ```bash
 git worktree add WORKTREE 85d1c6b0b
-# set the paths (README of roadmap/measurements/), then per volume and period:
-./run.sh 20 year_900 && ./run.sh 20 year_60   # ... 10, 35, 50
+git show 85d1c6b0b:energy_systems/household_heatpump_building_sizer.grouped.energy_system.yaml > base.energy_system.yaml
+python make_variants.py base.energy_system.yaml yaml
+# set the paths (README of roadmap/measurements/), then per case and period:
+./run.sh 20lpkw year_900 && ./run.sh 20lpkw year_60   # ... 10lpkw, 35lpkw, 50lpkw, 20lpkw_radiator, 20lpkw_ems, ...
 python analyse.py
 ```

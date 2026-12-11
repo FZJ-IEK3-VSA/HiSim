@@ -1,8 +1,0 @@
-module	line	target	name
-hisim.energy_system.assemblies.parameters	28	hisim.config.sizing	_AutoSize
-hisim.energy_system.audit	41	hisim.config.sizing	_encode_sizable
-hisim.energy_system.codec	53	hisim.config.sizing	_AutoSize
-hisim.energy_system.record	36	hisim.config.sizing	_AutoSize
-hisim.energy_system.schema_classes	34	hisim.config.sizing	_AutoSize
-hisim.setup_rules.bindings	26	hisim.config.sizing	_AutoSize
-# total 6

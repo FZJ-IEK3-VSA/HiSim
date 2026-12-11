@@ -2,20 +2,20 @@
 
 Status: decided (owner, 2026-11-08; the open questions of the first draft decided the same day, D13 to D21; D2
 corrected the same day: the diagram is drawn with `matplotlib.sankey`), nothing merged. A first try of PRs 4 and 5
-exists on the local branch `sankey-mpl-auto-layout` (62eb94663, not pushed; its sweep scripts and per-file results in
-the record `roadmap/measurements/2026-11-08-sankey-matplotlib/auto-layout-try/`, one-week runs from 2021-01-01 at
-900 s): it laid out 41 of the 42 drawable energy-system files with 0 faults and 0 overlaps and matched the twelve hand
-layouts' chain, parents and orientations, but with its own rectangular band renderer, so the bends, notches and
-arrowheads of the hand figures were gone; its graph, role, chain, tree, orientation, routing and label modules carry
-over, its output switches to `matplotlib.sankey` parameters (§10), and its twenty corrections are worked into §3, §6
-and §7. Owner: Noah Pflugradt. Epic: hisim-energy-sankeys-9uoo. Builds on: `roadmap/complete_energy_sankeys_spec.md`
-(the graph model, §4; its D4 is amended here), `roadmap/fluid_loops_spec.md` (the loop columns of the balance report),
-#1122 (loop specs), the prototype of 2026-11-08 (record
-`roadmap/measurements/2026-11-08-sankey-matplotlib/hand-layouts/`, full-year runs at 900 s on origin/main a6654a818:
-twelve hand layouts of the building-sizer systems in one style drawn with `matplotlib.sankey` by `draw_sankey.py`, a
-trial with temperatures, specific values and plausibility checks, and a second trial with every warning in one box)
-and the May 2026 comparison (record `roadmap/measurements/2026-11-08-sankey-matplotlib/may-2026-comparison/`, the
-"unaccounted loss/gain" arrows).
+exists on the branch `origin/sankey-mpl-auto-layout` (62eb94663; its hand layouts converted to pins under
+`tests/sankey_inputs/`; the sweep over one-week runs from 2021-01-01 at 900 s was not kept): it laid out 41 of the 42
+drawable energy-system files with 0 faults and 0 overlaps and matched the twelve hand layouts' chain, parents and
+orientations, but with its own rectangular band renderer, so the bends, notches and arrowheads of the hand figures
+were gone; its graph, role, chain, tree, orientation, routing and label modules carry over, its output switches to
+`matplotlib.sankey` parameters (§10), and its twenty corrections are worked into §3, §6 and §7. Owner: Noah Pflugradt.
+Epic: hisim-energy-sankeys-9uoo. Builds on: `roadmap/complete_energy_sankeys_spec.md` (the graph model, §4; its D4 is
+amended here), `roadmap/fluid_loops_spec.md` (the loop columns of the balance report),
+#1122 (loop specs), the prototype of 2026-11-08 (full-year runs at 900 s on origin/main a6654a818: twelve hand
+layouts of the building-sizer systems in one style drawn with `matplotlib.sankey` by a prototype renderer, a trial
+with temperatures, specific values and plausibility checks, and a second trial with every warning in one box; the
+renderer is superseded by `hisim/postprocessing/energy_balance/figure/` of #1249, #1250 and #1259, and the hand
+layouts survive as the pin files of the branch above) and the May 2026 comparison (the heat-pump twin at `abf64e662`
+against a6654a818, the "unaccounted loss/gain" arrows; not kept).
 
 All code citations are against `origin/main` at 5fbd2c7ee; `matplotlib.sankey` citations against matplotlib 3.10.9.
 
@@ -671,9 +671,9 @@ by that order, and no step draws a random number.
 
 ### 6.7 Connectors (D4)
 
-Every cross-link is drawn as the prototype's connector (`draw_sankey.py`: `flatten_output_head`,
-`flatten_input_notch`, `route_points`, `rounded_centre_line`, `band_outline`, `draw_connectors`), in order of band
-width descending:
+Every cross-link is drawn as the prototype's connector (its `draw_sankey.py`, carried over, partly renamed, into
+`figure/drawing.py` and `figure/connectors.py` on main: `flatten_output_head`, `flatten_input_notch`, `route_points`,
+`rounded_centre_line`, `band_outline`, `draw_connectors`), in order of band width descending:
 
 1. **Stubs.** The link is a flow at both ends with path length 0.48 u. The source's stub is an output on the side
    the role table gives, the target's an input on its side. The source stub's arrowhead is cut flat (the head's tip
@@ -834,7 +834,8 @@ the title (not built in v1: `dynamic_components` shows two titles "Battery"; a l
 with `SankeyDrawing.words` as the fallback; a storage change has an `{in, out}` pair. Class-keyed colours and names
 are presentation, not a layout dependence; the layout engine reads roles only.
 
-The library's behaviour the engine works around, each recorded by the prototype (its README and `draw_sankey.py`):
+The library's behaviour the engine works around, each recorded by the prototype (its notes and `draw_sankey.py`, not kept;
+the workarounds are in `hisim/postprocessing/energy_balance/figure/`):
 
 | Quirk (`matplotlib.sankey`, 3.10.9) | What the engine does |
 |---|---|

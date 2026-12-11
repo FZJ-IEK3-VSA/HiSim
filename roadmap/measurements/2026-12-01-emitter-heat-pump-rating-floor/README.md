@@ -14,12 +14,15 @@ the twin's 52 °C rating point.
 
 ## Files
 
-- `requests/`: the three requests.
-- `run_set.sh <worktree> <label>`, `run_some.sh <worktree> <label> <request>...`: the runs,
+- `requests/`: the two requests written for it; `mockup.yaml` is the vendored mockup,
+  `hisim/renovisor/contract/calculation-request.mockup-1.yaml` at `48fe4a23d` (copy it into `requests/`).
+- `run_set.sh <worktree> <label>`: the three runs of one code version,
   `python -m hisim.renovisor run <request> --out <dir> --period full_year`.
-- `scripts/measure.py <runs dir> <label>...`: the before/after table; it computes T_dd and T_max with the PR's
-  `hisim.renovisor.emitters` from each run's realized record.
-- `tables.md`: the table it printed.
+- `scripts/measure.py <runs dir> <label>...`: the before/after table (design temperature, load, T_dd, T_max, rating,
+  SCOP, electricity, comfort hours, emitter shortfall, rod share, starts per request and version); it computes T_dd
+  and T_max with the PR's `hisim.renovisor.emitters` from each run's realized record.
+
+Not kept: the runs and the printed table; the spec's §4.5 and §4.6 state the numbers they use.
 
 ## Run again
 

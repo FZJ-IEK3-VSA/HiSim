@@ -1983,3 +1983,60 @@ def test_the_car_grid_kpi_refuses_a_draw_without_its_column() -> None:
 
     with pytest.raises(ValueError, match="global index"):
         manager.component_kpi_entries(all_outputs=[dispatch_output], postprocessing_results=results)
+
+
+@pytest.mark.base
+def test_the_energy_manager_state_is_iteration_safe() -> None:
+    """Catches a state that a pass writes into the start-of-step state, so restoring cannot replay a pass.
+
+    The manager keeps two frozen states: ``previous_state`` is read by every pass of a step and changed only by
+    ``i_save_state``. Save, simulate twice with different production, restore, then simulate the first production
+    again; the decision and every output must be the ones of the first pass.
+    """
+    manager = _energy_manager()
+    production_output = cp.ComponentOutput(
+        object_name="Source",
+        field_name="ElectricityOutput",
+        load_type=lt.LoadTypes.ELECTRICITY,
+        unit=lt.Units.WATT,
+        component_id=ComponentID(name="Source"),
+    )
+    production_output.global_index = len(manager.outputs)
+    manager.add_component_input_and_connect(
+        source_object_name="Source",
+        source_component_output="ElectricityOutput",
+        source_load_type=lt.LoadTypes.ELECTRICITY,
+        source_unit=lt.Units.WATT,
+        source_tags=[lt.InandOutputType.ELECTRICITY_PRODUCTION],
+        source_weight=999,
+    )
+    manager.inputs[-1].source_output = production_output
+    for index, output in enumerate(manager.outputs):
+        output.global_index = index
+
+    def step(production_in_watt: float, timestep: int) -> cp.SingleTimeStepValues:
+        """Return the values after one unforced pass with the given production, in W."""
+        values = cp.SingleTimeStepValues(len(manager.outputs) + 1)
+        values.set_output_value(production_output, production_in_watt)
+        manager.i_restore_state()
+        manager.i_simulate(timestep, values, False)
+        return values
+
+    manager.state = controller_l2_energy_management_system.EMSState(set_temperatures_are_raised=False)
+    manager.i_save_state()
+    assert manager.previous_state is not manager.state
+    saved_state = manager.previous_state
+
+    first = step(100.0, 0)
+    first_decision = manager.state
+    assert first_decision.set_temperatures_are_raised
+    step(-100.0, 1)
+    second_decision = manager.state
+    assert not second_decision.set_temperatures_are_raised
+    assert manager.previous_state == saved_state
+
+    manager.i_restore_state()
+    replayed = step(100.0, 2)
+    replayed_decision = manager.state
+    assert replayed_decision.set_temperatures_are_raised
+    assert replayed.values == first.values

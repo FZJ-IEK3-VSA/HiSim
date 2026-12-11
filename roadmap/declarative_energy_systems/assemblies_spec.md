@@ -11,7 +11,7 @@ hisim-9b0m (§15).
 
 All `file:line` citations are against `origin/main` at 0921f9bd, except those of the switch decisions of
 2026-12-11 (§10.1, §13 step 5, D33–D41 and the amendments dated that day), which are against `origin/main` at
-197871651, the commit their measurement was taken on. The hydronic coupling spec is cited from branch
+197871651, the commit their measurement was taken on; the measured plan and its scripts are in tag `measurements/assemblies`, `2026-12-11-translator-switch-plan/`. The hydronic coupling spec is cited from branch
 `docs/hydronic-coupling` (PR #878) by section.
 
 ## 1. Problem

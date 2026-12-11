@@ -1,6 +1,6 @@
 """Layer 2 of the building cleanup harness: a one-day Building simulation snapshot.
 
-Layer 1 (``tests/test_building_characterization.py``) pins what ``BuildingInformation``
+Layer 1 (``tests/test_building_characterization.py``) pins what ``BuildingModelParameters``
 derives from the TABULA catalogue; it says nothing about the ~2000-line ``Building``
 component that turns those parameters into temperatures and heat flows. This module
 closes that gap for the behavior-identical cleanup of that component (the package split
@@ -470,7 +470,7 @@ class OneDaySnapshot:
             save_restore_reproduced=not save_restore_report,
             save_restore_report=save_restore_report,
             scaled_conditioned_floor_area_in_m2=float(
-                building.my_building_information.scaled_conditioned_floor_area_in_m2
+                building.model_parameters.scaled_conditioned_floor_area_in_m2
             ),
         )
 

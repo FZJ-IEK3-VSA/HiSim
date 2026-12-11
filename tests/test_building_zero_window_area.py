@@ -1,6 +1,6 @@
 """The zero-window-area guards of the TABULA building derivation (hisim-component-physics-4g9.1).
 
-A TABULA row whose reference window areas are both zero used to crash ``BuildingInformation``
+A TABULA row whose reference window areas are both zero used to crash ``BuildingModelParameters``
 twice over: the per-direction window scaling divided by the reference window area (findings log
 entry 1), and the window U-value's area-weighted average divided by the same zero sum
 (``roadmap/simulation_issues.md`` item 2). Neither division runs for such a row any more, and what
@@ -35,7 +35,7 @@ import pandas as pd
 import pytest
 
 from hisim.config import ComponentID
-from hisim.components.building import BuildingConfig, BuildingInformation, ElementDescription, ZeroReferenceWindowAreaError
+from hisim.components.building import BuildingConfig, BuildingModelParameters, ElementDescription, ZeroReferenceWindowAreaError
 from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
 
 #: The Spanish multi-family archetype whose TABULA rows list no reference window area at all
@@ -96,7 +96,7 @@ class TestARowWithWindowsPerDirectionOnly:
     def test_the_row_is_refused_by_name(self, building_code: str) -> None:
         """Scaled by 0 the row would lose 153.69 m2 of windows; the error names code, columns and total."""
         with pytest.raises(ZeroReferenceWindowAreaError) as refusal:
-            BuildingInformation(config=_minimal_config(building_code))
+            BuildingModelParameters(config=_minimal_config(building_code))
 
         message = str(refusal.value)
         assert building_code in message
@@ -110,7 +110,7 @@ class TestARowWithWindowsPerDirectionOnly:
         config.window_area_in_m2 = 25.0
 
         with pytest.raises(ZeroReferenceWindowAreaError, match="only per direction"):
-            BuildingInformation(config=config)
+            BuildingModelParameters(config=config)
 
 
 @pytest.mark.base
@@ -189,7 +189,7 @@ class TestTheGuardChangesNothingElse:
 
     def test_a_normal_german_codes_window_u_value_is_unchanged(self) -> None:
         """With ``a1 + a2 > 0`` the weighted average is the same division it always was."""
-        information = BuildingInformation(config=_minimal_config(NORMAL_GERMAN_CODE))
+        information = BuildingModelParameters(config=_minimal_config(NORMAL_GERMAN_CODE))
 
         row = information.buildingdata_ref
         area_1 = float(row["A_Window_1"].values[0])
@@ -207,7 +207,7 @@ class TestTheGuardChangesNothingElse:
         Twice the reference floor area doubles the window area, so the factor is 2 over the
         row's reference window area of 27.1 m2, and every direction doubles with it.
         """
-        information = BuildingInformation(
+        information = BuildingModelParameters(
             config=_minimal_config(
                 NORMAL_GERMAN_CODE, absolute_conditioned_floor_area_in_m2=2 * NORMAL_GERMAN_REFERENCE_FLOOR_AREA_IN_M2
             )

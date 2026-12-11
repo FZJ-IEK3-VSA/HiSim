@@ -1,7 +1,7 @@
 # HiSim simulation — suggested fixes and improvements
 
 Open items are tracked in beads since 2026-09-20 (`br ready`); the ids below point at them. This file is no longer maintained as a list.
-The three items without a bead id are fixed (checked 2026-10-14): 1, the door (a TABULA row without a door area gets an estimated door, `hisim/components/building/information.py`); 3, the thermal bridging default (no longer written back into the TABULA data); 16, the module config (`read_in_configs` raises for a config that was given but cannot be read).
+The three items without a bead id are fixed (checked 2026-10-14): 1, the door (a TABULA row without a door area gets an estimated door, `hisim/components/building/model_parameters.py`); 3, the thermal bridging default (no longer written back into the TABULA data); 16, the module config (`read_in_configs` raises for a config that was given but cannot be read).
 
 Collected 2026-07-05 while building the RenoVisor translator (`hisim/renovisor/`). Each item is
 self-contained so it can be reviewed, implemented and tested one by one. Items 1–3 are bugs
@@ -14,7 +14,7 @@ directly measurable).
 
 ## 1. `ZeroDivisionError` in `Building` for TABULA rows without a door — **observed crash**
 
-**Where:** `hisim/components/building.py`, `BuildingInformation.set_door_heat_transfer_parameter`
+**Where:** `hisim/components/building.py`, `BuildingModelParameters.set_door_heat_transfer_parameter`
 (around line 2843).
 
 **What happens:** the door U-value is computed as
@@ -29,7 +29,7 @@ self.door_u_value_in_watt_per_m2_per_kelvin = (door_u_value_in_watt_per_m2_per_k
 `ZeroDivisionError`. Many TABULA rows list no separate door (`A_Door_1 = 0`): **22 of the 124
 Irish rows** (all of `IE.N.SFH.05.*`, `IE.N.TH.04.*`, `IE.N.TH.06.*`, `IE.N.AB.08–10.*`) and
 **146 German rows**. Any simulation using such a building code crashes during
-`BuildingInformation.__init__`, i.e. before the first timestep.
+`BuildingModelParameters.__init__`, i.e. before the first timestep.
 
 **Observed with:** `IE.N.SFH.05.Gen.ReEx.001.001` (a 1968 Irish detached house — a completely
 ordinary request).
@@ -46,7 +46,7 @@ self.door_u_value_in_watt_per_m2_per_kelvin = (
 `heat_conductance_door_in_watt_per_kelvin` (a few lines below) then evaluates to 0 as well
 because the scaled door area is 0 — consistent.
 
-**Testing:** unit test that constructs `BuildingInformation` with
+**Testing:** unit test that constructs `BuildingModelParameters` with
 `building_code="IE.N.SFH.05.Gen.ReEx.001.001"` and asserts it initializes with
 `door_u_value == 0`; plus a regression test with a normal German code asserting the U-value is
 unchanged by the fix (for `a > 0` the expression is algebraically identical).
@@ -86,7 +86,7 @@ if self.buildingdata_ref["delta_U_ThermalBridging"].values[0] == 0:
 
 This writes the default back into `buildingdata_ref`, which is a slice of the loaded TABULA
 dataframe. Depending on how the dataframe is cached/shared, this either mutates global state
-that outlives the component (affecting later `BuildingInformation` instances in the same
+that outlives the component (affecting later `BuildingModelParameters` instances in the same
 process, e.g. multi-building districts or batch runs in one interpreter) or triggers pandas'
 `SettingWithCopyWarning` undefined behavior. The intent is clearly a local default, not a data
 edit.
@@ -97,7 +97,7 @@ edit.
 delta_u_thermalbridging = float(self.buildingdata_ref["delta_U_ThermalBridging"].values[0]) or 0.1
 ```
 
-**Testing:** construct two `BuildingInformation` instances for a code whose
+**Testing:** construct two `BuildingModelParameters` instances for a code whose
 `delta_U_ThermalBridging` is 0 and assert the underlying dataframe still contains 0 afterwards.
 
 ## 4. Hard-coded cluster paths in the building-sizer setups → hisim-caching-hi1.1

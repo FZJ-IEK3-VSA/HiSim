@@ -127,7 +127,7 @@ def setup_function(
         config=my_building_config,
         my_simulation_parameters=my_simulation_parameters,
     )
-    my_building_information = building.BuildingInformation(config=my_building_config)
+    my_building_model_parameters = building.BuildingModelParameters(config=my_building_config)
 
     """ Occupancy Profile """
     my_occupancy_config = loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
@@ -154,10 +154,10 @@ def setup_function(
         "HeatingCurveController"
     ).resolve(
         SizingContext(
-            heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
-            conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
+            heating_load_in_watt=my_building_model_parameters.max_thermal_building_demand_in_watt,
+            conditioned_floor_area_in_m2=my_building_model_parameters.scaled_conditioned_floor_area_in_m2,
             heating_reference_temperature_in_celsius=my_weather_config.heating_reference_temperature_in_celsius,
-            set_heating_temperature_in_celsius=my_building_information.set_heating_temperature_for_building_in_celsius,
+            set_heating_temperature_in_celsius=my_building_model_parameters.set_heating_temperature_for_building_in_celsius,
         )
     )
     my_heating_curve = heating_curve.HeatingCurveController(
@@ -208,8 +208,8 @@ def setup_function(
     """Air Conditioner"""
     my_air_conditioner_config = air_conditioner.AirConditionerConfig.for_building_load(
         "AirConditioner",
-        heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
-        heating_reference_temperature_in_celsius=my_building_information.heating_reference_temperature_in_celsius,
+        heating_load_in_watt=my_building_model_parameters.max_thermal_building_demand_in_watt,
+        heating_reference_temperature_in_celsius=my_building_model_parameters.heating_reference_temperature_in_celsius,
     )
     my_air_conditioner = air_conditioner.AirConditioner(
         config=my_air_conditioner_config,

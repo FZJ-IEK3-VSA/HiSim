@@ -18,10 +18,10 @@ anywhere** — dead, an instance of the silent-fallback rot the engine replaces.
 
 | Fact | Source | Computed how |
 |---|---|---|
-| `heating_load_in_watt` | `BuildingInformation.max_thermal_building_demand_in_watt` | TABULA/EPISCOPE lookup + norm heating load calc; or overridden by the building sizer's `norm_heating_load_in_kilowatt` |
-| `number_of_apartments` | `BuildingInformation.number_of_apartments` (config `number_of_apartments`, else TABULA) | lookup |
-| `conditioned_floor_area_in_m2` | `BuildingInformation.scaled_conditioned_floor_area_in_m2` | TABULA × scaling |
-| `roof_area_in_m2` | `BuildingInformation.roof_area_in_m2` | TABULA geometry |
+| `heating_load_in_watt` | `BuildingModelParameters.max_thermal_building_demand_in_watt` | TABULA/EPISCOPE lookup + norm heating load calc; or overridden by the building sizer's `norm_heating_load_in_kilowatt` |
+| `number_of_apartments` | `BuildingModelParameters.number_of_apartments` (config `number_of_apartments`, else TABULA) | lookup |
+| `conditioned_floor_area_in_m2` | `BuildingModelParameters.scaled_conditioned_floor_area_in_m2` | TABULA × scaling |
+| `roof_area_in_m2` | `BuildingModelParameters.roof_area_in_m2` | TABULA geometry |
 | `heating_reference_temperature_in_celsius` | `BuildingConfig` field | hand-typed constant today; **should be derived from the weather** (see §1a) |
 | `set_heating_temperature_in_celsius`, `set_cooling_temperature_in_celsius` | `BuildingConfig` fields | constants |
 | `number_of_residents` | in the spike's registry; **no law reads it today** | — |
@@ -293,7 +293,7 @@ Three families of parameter recur across almost every module and account for mos
 | `EMSConfig` | `limit_to_shave` | NEW: grid connection limit; sum of generator powers | fn over many providers | many | low |
 | `EMSConfig` | `building_indoor_temperature_offset_value` | building set heating/cooling temperature span | ×k / fn | 1 | low |
 | `EMSConfig` | `domestic_hot_water_storage_temperature_offset_value`, `space_heating_…` | storage set temperatures / HDS ΔT | ×k | 2 | low |
-| `MpcControllerConfig` | `h_tr_w/ms/em/is_in_watt_per_kelvin`, `h_ve_adj_…`, `c_m_in_joule_per_kelvin` | NEW: Building 5R1C coefficients (`BuildingInformation.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin`, `heat_transfer_coeff_*`) | copy (6 fields, today literals) | 1 | high |
+| `MpcControllerConfig` | `h_tr_w/ms/em/is_in_watt_per_kelvin`, `h_ve_adj_…`, `c_m_in_joule_per_kelvin` | NEW: Building 5R1C coefficients (`BuildingModelParameters.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin`, `heat_transfer_coeff_*`) | copy (6 fields, today literals) | 1 | high |
 | `MpcControllerConfig` | `min_comfort_temp_in_celsius`, `max_comfort_temp_in_celsius`, `initial_temperature_in_celsius` | building set temperatures / `initial_internal_temperature_in_celsius` | copy | 1 | high |
 | `MpcControllerConfig` | `maximum/minimum_storage_capacity_in_watt_hour`, `maximum_charging/discharging_power_in_watt` | NEW: battery capacity + C-rate | copy / ×k | 1 | high |
 | `MpcControllerConfig` | `battery_efficiency`, `inverter_efficiency` | battery / inverter config | copy | 1 | medium |
@@ -320,7 +320,7 @@ Three families of parameter recur across almost every module and account for mos
 | `UtspLpgConnectorConfig` | `energy_intensity` | NEW: building code / renovation state | lookup | 1 | low |
 | `WeatherConfig` | `source_path` | own `location` + `data_source` | fn (path template) | 1 | high |
 | `BuildingConfig` | `heating_reference_temperature_in_celsius` | weather location | lookup (DIN norm outside temp per station) | 1 | high |
-| `BuildingConfig` | `number_of_apartments`, `absolute_conditioned_floor_area_in_m2` | `building_code` (TABULA) — already internal to `BuildingInformation` | lookup × scaling | 1 | high (done) |
+| `BuildingConfig` | `number_of_apartments`, `absolute_conditioned_floor_area_in_m2` | `building_code` (TABULA) — already internal to `BuildingModelParameters` | lookup × scaling | 1 | high (done) |
 | `BuildingConfig` | all `*_u_value_*` / `*_area_in_m2` overrides | `building_code` (TABULA element table) | lookup | 1 | high (done) |
 | `CSVLoaderConfig` | `multiplier` | conditioned_floor_area or number_of_apartments | ×k (scale a reference profile) | 1 | low |
 
@@ -337,16 +337,16 @@ Three families of parameter recur across almost every module and account for mos
 - `controller_l1_generic_ev_charge.py` (`battery_set_soc`) — user comfort choice
 - `advanced_fuel_cell_controller.py` — no `ConfigBase` at all
 - `weather_data_import.py` — data reader, no component config
-- `building/building.py`, `building/information.py`, `building/window.py` — fact *providers*, no own config
+- `building/building.py`, `building/model_parameters.py`, `building/window.py` — fact *providers*, no own config
 - `air_conditioner.py` (ref curves), `advanced_battery_bslib.py` — already sized today (§2); `generic_district_heating.py`, `generic_electric_heating.py` — sized today only setup-side (§2, §5.4), no further candidates beyond moving that into the class
 - All `device_co2_footprint_in_kg` / `investment_costs_in_euro` / `lifetime_in_years` / `maintenance_costs_*` / `subsidy_*` fields — economic metadata, better keyed off the resolved size in postprocessing than sized here
 
 ### New facts this would require
 
 - **HDS flow/return temperature band** (`max_flow_temperature_in_celsius`, `min_flow_temperature_in_celsius`, `max/min_return_temperature_in_celsius`) — provider `HeatDistributionControllerInformation` (already computes them; not yet a fact). Largest single unlock: both hplib `flow_temperature_in_celsius`, boiler ΔT, HP massflow, `L1HeatPumpConfig`/`L1CHPControllerConfig` hysteresis bands, `SetTemperatureConfig`, `WarmWaterStorageConfig.temperature_difference`.
-- **Building 5R1C coefficients** (`thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin`, `heat_transfer_coeff_*`, ventilation coefficient) — provider `BuildingInformation`; consumer `MpcControllerConfig` (six literals today).
-- **Maximum cooling load in watt** — provider `BuildingInformation`; consumer `SimpleAirConditionerConfig.nominal_cooling_power_w`.
-- **Roof tilt and azimuth (per roof plane)** — provider `BuildingInformation`/TABULA geometry; consumers `PVSystemConfig`, `SolarThermalSystemConfig`.
+- **Building 5R1C coefficients** (`thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin`, `heat_transfer_coeff_*`, ventilation coefficient) — provider `BuildingModelParameters`; consumer `MpcControllerConfig` (six literals today).
+- **Maximum cooling load in watt** — provider `BuildingModelParameters`; consumer `SimpleAirConditionerConfig.nominal_cooling_power_w`.
+- **Roof tilt and azimuth (per roof plane)** — provider `BuildingModelParameters`/TABULA geometry; consumers `PVSystemConfig`, `SolarThermalSystemConfig`.
 - **DHW demand (peak and daily)** and **annual electricity demand** — provider `UtspLpgConnector`; consumers DHW storage volume, `p_th_max_dhw_in_watt`, solar thermal area, CHP/fuel cell sizing.
 - **Number of residents / number of cars** — provider `UtspLpgConnector` (residents fact exists in the registry but has no reader); consumers `CarConfig` fan-out, DHW laws.
 - **DHW storage set temperature** — provider `SimpleDHWStorage`; consumers DHW controllers, `SetTemperatureConfig`.

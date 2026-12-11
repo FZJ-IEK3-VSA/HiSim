@@ -174,7 +174,7 @@ imports:
 - {importer: "hisim.components.transformer_rectifier", imported: "hisim.postprocessing.kpi_computation.kpi_structure", name: "KpiHelperClass", count: 1, bead: "hisim-seam-contracts-3f1a"}
 - {importer: "hisim.components.transformer_rectifier", imported: "hisim.postprocessing.kpi_computation.kpi_structure", name: "KpiTagEnumClass", count: 1, bead: "hisim-seam-contracts-3f1a"}
 - {importer: "hisim.components.weather.weather", imported: "hisim.economics.facts", name: "CostRelevance", count: 1, bead: "hisim-seam-contracts-3f1a"}
-- {importer: "hisim.config.context", imported: "hisim.components.building.information", name: "BuildingInformation", count: 1, bead: "hisim-repo-cleanup-o6a.4"}
+- {importer: "hisim.config.context", imported: "hisim.components.building.model_parameters", name: "BuildingModelParameters", count: 1, bead: "hisim-repo-cleanup-o6a.4"}
 - {importer: "hisim.economics.adapter", imported: "hisim.config", name: "concrete", count: 1, bead: "hisim-seam-economics-input-5d07"}
 - {importer: "hisim.economics.adapter", imported: "hisim.postprocessing.kpi_computation.kpi_structure", name: "KpiTagEnumClass", count: 1, bead: "hisim-seam-contracts-3f1a"}
 - {importer: "hisim.economics.bridge", imported: "hisim.postprocessing.kpi_computation.kpi_structure", name: "KpiSource", count: 1, bead: "hisim-seam-contracts-3f1a"}

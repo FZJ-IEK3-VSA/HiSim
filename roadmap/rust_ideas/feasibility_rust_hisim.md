@@ -127,7 +127,7 @@ This is where a Rust port stops being a translation and becomes a **redesign**:
 
 ## 4. Component Library I — Thermal / Building / Weather (~22,900 LOC)
 
-**Scope:** 22 files: `building/` (building.py 2096, information.py 791, window.py, config.py), `weather.py` (1453), heat pumps (`generic_heat_pump.py` 868, `more_advanced_heat_pump_hplib.py` 2754), `generic_boiler.py` (1647 — oil/pellets/wood-chips/H₂ are presets at :199–246, not separate files), `generic_district_heating.py` (1238), `simple_water_storage.py` (2160), `heat_distribution_system.py` (1571), `solar_thermal_system.py` (1087), heating controllers, electric heating, air conditioners, `simple_heat_source.py`, `building_sizer_utils/` (1570).
+**Scope:** 22 files: `building/` (building.py 2096, model_parameters.py 791, window.py, config.py), `weather.py` (1453), heat pumps (`generic_heat_pump.py` 868, `more_advanced_heat_pump_hplib.py` 2754), `generic_boiler.py` (1647 — oil/pellets/wood-chips/H₂ are presets at :199–246, not separate files), `generic_district_heating.py` (1238), `simple_water_storage.py` (2160), `heat_distribution_system.py` (1571), `solar_thermal_system.py` (1087), heating controllers, electric heating, air conditioners, `simple_heat_source.py`, `building_sizer_utils/` (1570).
 
 ### 4.1 The headline: the physics is easy, the plumbing is hard
 
@@ -141,7 +141,7 @@ This is where a Rust port stops being a translation and becomes a **redesign**:
 | **hplib** (==1.9) | `get_parameters` + `HeatPump.simulate` in 4 modes (more_advanced_heat_pump_hplib.py:369–370, 1528); HiSim *mutates* `heatpump.delta_t` across the boundary (:1020, :1049) | No equivalent; port the fit equations (~300–500 LOC) or precompute parameters offline in Python and ship as data | 🟠 Medium (M→L depending on approach) |
 | **oemof.thermal** | One function: `calc_eta_c_flate_plate` (solar_thermal:725) — a 10-line formula | Port verbatim | 🟢 |
 | **pygfunction** | Only `media.Fluid` for brine cp/ρ (simple_heat_source:407–412) | Correlation table | 🟢 |
-| **pandas** | Quirky CSV parsing (cp1252, `sep=";"`, `decimal=","` — information.py:274–280; fixed-width DWD `.dat` — weather.py:1228), tz-aware `resample().mean().interpolate("linear")` (weather:880–931, 1017–1031), KPI Series reductions | `csv`/`encoding_rs` + hand-written resample (~100 LOC) or `polars`; **DST bucket boundaries are the hazard** (`chrono-tz`) | 🟡 Low–Medium |
+| **pandas** | Quirky CSV parsing (cp1252, `sep=";"`, `decimal=","` — model_parameters.py:274–280; fixed-width DWD `.dat` — weather.py:1228), tz-aware `resample().mean().interpolate("linear")` (weather:880–931, 1017–1031), KPI Series reductions | `csv`/`encoding_rs` + hand-written resample (~100 LOC) or `polars`; **DST bucket boundaries are the hazard** (`chrono-tz`) | 🟡 Low–Medium |
 | **numpy** | polyfit/polyval, `np.exp`, `np.pi`, one `np.transpose` | Closed-form least squares (~20 LOC) or `argmin` | 🟢 |
 | **utspclient** | LPG household registry in building_sizer_utils (archetype_config:280–295) | Static name table; external coupling remains | 🟢 |
 
@@ -150,7 +150,7 @@ This is where a Rust port stops being a translation and becomes a **redesign**:
 - **`importlib` + `getattr` default connections — ~30 sites in 11 files** (building.py:498–540, more_advanced_heat_pump:892–928, ...). Exists solely to dodge circular imports; in Rust a static registry makes the dynamism evaporate. 🟡
 - **Optional-attribute duck typing**: `if hasattr(self, "solar_gain_through_windows") is False` (building.py:559, 588) → `Option<Vec<f64>>`. 🟢
 - **SingletonSimRepository data handoffs**: weather publishes 11 yearly forecast arrays (weather.py:976–1012) which the building reads at prepare time (building.py:795–806); AC publishes fit coefficients (air_conditioner:467–475) → typed context struct. 🟡
-- **Caches keyed by config hash** (class-level cached DataFrame — information.py:263–282; `lru_cache` on a method — window.py:103; sha256 result cache — more_advanced:1523) → `OnceLock`/HashMap; fine.
+- **Caches keyed by config hash** (class-level cached DataFrame — model_parameters.py:263–282; `lru_cache` on a method — window.py:103; sha256 result cache — more_advanced:1523) → `OnceLock`/HashMap; fine.
 - **Snapshot/rollback** via `self_copy`/clone → Rust `Clone` + swap. 🟢 (maps *better* than Python)
 - Thin inheritance only (`SimpleHotWaterStorage(SimpleWaterStorage)` — use composition). 🟢
 

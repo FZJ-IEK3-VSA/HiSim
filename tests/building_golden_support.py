@@ -3,7 +3,7 @@
 The building cleanup -- the split of the former 3,000-line ``building.py`` into a package
 and the removal of its ordering hazards -- is defined to be behavior-identical: no output
 value may change by so much as one mantissa bit. Its referee is a pair of committed golden files: one
-characterization snapshot of :py:class:`hisim.components.building.BuildingInformation`
+characterization snapshot of :py:class:`hisim.components.building.BuildingModelParameters`
 over the whole TABULA catalogue, and one snapshot of a synthetic one-day ``Building``
 simulation. Both layers need exactly the same three services -- an exact-float JSON
 encoding, a deterministic text layout for the golden file, and a single documented way
@@ -84,7 +84,7 @@ class GoldenPolicy:
     def golden_path(cls, file_name: str) -> Path:
         """Return the absolute path of one golden file inside the goldens directory.
 
-        Takes the bare file name (e.g. ``building_information.json``) so that callers
+        Takes the bare file name (e.g. ``building_model_parameters.json``) so that callers
         never spell out a directory, keeping every golden in one committed place.
         """
         return cls.golden_directory() / file_name

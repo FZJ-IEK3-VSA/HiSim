@@ -100,6 +100,12 @@ class FlagPortAgreement:
         "ElectricalInputPowerTotalHeatpump; a consumption flag here would count this share twice."
     )
 
+    #: The reason the start-up loss's consumption port carries no flag, like the per-mode ports.
+    START_UP_LOSS_REASON: ClassVar[str] = (
+        "a port and no flag: the start-up loss is part of ElectricalInputPowerTotalHeatpump, which the KPIs count; "
+        "the balance books it as a consumption and as an equal loss on StartUpLossPowerInWatt."
+    )
+
     #: Every output that carries one of the two tags without the other, as (component class, output name), with the
     #: reason. The list may only shrink.
     ONE_SIDED: ClassVar[Mapping[Tuple[type, str], str]] = {
@@ -108,6 +114,7 @@ class FlagPortAgreement:
         (MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLib.ElectricalInputPowerForCooling): HEAT_PUMP_MODE_REASON,
         (MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLib.ElectricalInputPowerBrinePump): HEAT_PUMP_MODE_REASON,
         (MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod): HEAT_PUMP_MODE_REASON,
+        (MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss): START_UP_LOSS_REASON,
         (MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLib.ElectricalInputPowerTotal): (
             "a flag and no port: the sum of the heat pump's electricity per mode, which the KPIs count; a port here "
             "would book that electricity twice in the heat pump's balance."

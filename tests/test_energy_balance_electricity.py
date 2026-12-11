@@ -70,6 +70,7 @@ class Expected:
         ("MoreAdvancedHeatPumpHPLib", "ElectricalInputPowerForCooling"),
         ("MoreAdvancedHeatPumpHPLib", "ElectricalInputPowerBrinePump"),
         ("MoreAdvancedHeatPumpHPLib", "ElectricalInputPowerHeatingRod"),
+        ("MoreAdvancedHeatPumpHPLib", "ElectricalInputPowerStartUpLoss"),
     }
 
     #: Links of the connected diagram as (carrier, source, target), in both households.

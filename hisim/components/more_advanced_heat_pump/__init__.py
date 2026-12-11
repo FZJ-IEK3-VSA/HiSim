@@ -15,12 +15,16 @@ the compressor cannot. What lives where:
   shared between the compressor and the rod (:class:`~.backup_rod.RodAssistedHeating`).
 - ``seasonal_cop.py`` -- the EN 14825 seasonal COP (:class:`~.seasonal_cop.StandardizedSeasonalCop`) and the
   calibration of the COP to a datasheet SCOP (:class:`~.seasonal_cop.ScopCalibration`).
+- ``cycling.py`` -- the compressor control (:class:`~.cycling.CompressorControl`), EN 14825's cycling term of a
+  rating (:class:`~.cycling.PartLoadRating`) and the start-up loss one Cdh test cycle implies
+  (:class:`~.cycling.En14825Cycling`).
 - ``hplib_operation.py`` -- hplib's result as a typed value (:class:`~.hplib_operation.HplibResult`), its cache key and
   the frozen values one step passes between the component's functions (:class:`~.hplib_operation.HeatPumpOperation`
   and its companions).
 
 The modules import each other in one direction only: ``backup_rod`` <- ``hplib_operation``, ``carnot_cop`` <-
-``seasonal_cop``, ``controller_space_heating`` <- ``controller_dhw``, and ``heat_pump`` imports all of them; the one
+``seasonal_cop``, ``cycling`` <- ``seasonal_cop`` and ``heat_pump``, ``controller_space_heating`` <- ``controller_dhw``,
+and ``heat_pump`` imports all of them; the one
 way back, the space-heating controller's default connection to the heat pump, imports ``heat_pump`` inside the method
 that needs it.
 

@@ -184,6 +184,7 @@ FAST_PORTS: Dict[str, Tuple[str, Dict[str, Tuple[str, str]]]] = {
             "HeatFromAmbientInWatt": ("consumption", "ambient_heat"),
             "HeatToAmbientInWatt": ("production", "ambient_heat"),
             "ElectricityLostInWatt": ("loss", "electricity"),
+            "DefrostHeatToAmbientInWatt": ("loss", "ambient_heat"),
             "loop MoreAdvancedHeatPumpHPLib.MassFlowOutputSH": ("production", "space_heating_heat"),
             "loop MoreAdvancedHeatPumpHPLib.MassFlowOutputDHW": ("production", "domestic_hot_water_heat"),
         },

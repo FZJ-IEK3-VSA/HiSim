@@ -93,8 +93,10 @@ interface:
     weather:          {into: [ControllerSH], partner: Weather}
     ambient:          {into: [HeatPump], partner: Weather,
                        wires: {TemperatureAmbient: DailyAverageOutsideTemperatures,
-                               TemperatureInputPrimary: DailyAverageOutsideTemperatures}}
-                      # the class's default connections from Weather are not these two (G2): named as the twin writes them
+                               TemperatureInputPrimary: DailyAverageOutsideTemperatures,
+                               RelativeHumidityOutsideInPercent: RelativeHumidity,
+                               PressureOutsideInPascal: Pressure}}
+                      # the class's default connections from Weather are not these four (G2): named as the twin writes them
     heating_curve:    {into: [ControllerSH], partner: HeatingCurveController}       # a set-point need (G1): supply set point and heating season
     electricity:      {carrier: electricity, outputs: [HeatPump.ElectricalInputPowerSH]}
     electricity_for_dhw: {carrier: electricity, outputs: [HeatPump.ElectricalInputPowerDHW]}

@@ -306,16 +306,19 @@ class TestADoorAreaWithoutARefurbishedUValue:
         assert information.door_report_lines[1].endswith(f"({expected_origin})")
 
     def test_every_generic_example_row_with_the_defect_has_a_conducting_door(self) -> None:
-        """None of the 55 selectable rows with a door area may keep a door U-value of 0."""
+        """None of the 55 selectable rows with a door area may keep a door U-value of 0.
+
+        The TABULA building derivation decides the door, so it is asked here: one of the rows,
+        ``AT.N.AB.05.Gen.ReEx.001.001``, has H_tr,op = 0 and is refused by the model parameters (R7).
+        """
         rows = _generic_example_rows_without_a_refurbished_door_u_value()
 
         assert len(rows) == ROWS_WITHOUT_A_REFURBISHED_DOOR_U_VALUE_COUNT
         for building_code in rows["Code_BuildingVariant"]:
-            information = BuildingInformation(config=_minimal_config(building_code))
+            derivation = TabulaBuildingDerivation(_minimal_config(building_code))
 
-            assert information.door_area_in_m2 > 0, building_code
-            assert information.door_u_value_in_watt_per_m2_per_kelvin > 0, building_code
-            assert information.heat_conductance_door_in_watt_per_kelvin > 0, building_code
+            assert derivation.door_area_in_m2 > 0, building_code
+            assert derivation.door_u_value_in_watt_per_m2_per_kelvin > 0, building_code
 
     @pytest.mark.parametrize("building_code", [DUTCH_ROW_WITH_A_REFURBISHED_DOOR_U_VALUE, GERMAN_ROW_WITH_A_DOOR])
     def test_a_row_with_a_positive_u_actual_door_1_is_unchanged(self, building_code: str) -> None:

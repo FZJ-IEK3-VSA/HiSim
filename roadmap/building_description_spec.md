@@ -1,6 +1,7 @@
 # Spec: An explicit building computes with the unchanged Building: BuildingInformation takes a BuildingDescription, and TABULA is one source of it
 
-Status: draft, design agreed (owner, 2026-11-26); nothing built. Owner: Nicolai Gölz. Epic:
+Status: draft, design agreed (owner, 2026-11-26); PR 1 built on branch `building/tabula-derivation`, PR 2 not
+started. Owner: Nicolai Gölz. Epic:
 hisim-building-description-eylt. Builds on: `roadmap/hisim_verification_agent_spec.md` (branch `verification_spec`,
 revision 6: FR2; D16 of revision 14 on branch `verification/step6-suite`), branch `verification/step2-building-overrides`
 (PR #1253, superseded by this spec).
@@ -438,7 +439,8 @@ The realized record states the building of every run as a description (D15):
 - **Goldens and records**: the characterization golden (`tests/goldens/building_information.json`) is regenerated in PR
   1 as a metadata change, because `description` is a new public attribute the harness cannot encode today
   (`tests/building_golden_support.py` is extended to encode dataclasses); its numbers stay, except what D11 and D13
-  allow, and the PR lists every moved value. In PR 2 the committed realized record
+  allow, and the PR lists every moved value. The one-day snapshot golden (`tests/goldens/building_one_day.json`) moves
+  where D11 moves H_ve (§7). In PR 2 the committed realized record
   (`tests/energy_systems/uc1.realized.energy_system.yaml`) is recorded again and states its building as a description
   (§4.8); the files recorded from the Python setups keep the code. The KPI goldens stay untouched unless D11 moves a
   sized value.
@@ -473,9 +475,18 @@ Pre-measurement on the characterization golden (`tests/goldens/building_informat
   differs from `window_area_in_m2` by more than a relative 1e-9 for 630 and by more than 1 % for 426, e.g.
   `DE.N.SFH.05.Gen.ReEx.001.002` with 25.0 m² against 27.1 m²; hence D12.
 
-The sweep of PR 1 reports here, on the new code: the codes R7 refuses, the codes the ranges refuse, and the codes
-whose `heat_conductance_ventilation_in_watt_per_kelvin` or `max_thermal_building_demand_in_watt` moved, with the
-largest relative difference.
+Sweep of PR 1 on the new code (2026-12-09), against the committed characterization golden, 2999 entries:
+
+- R7 refuses exactly the three codes of D7, `AT.N.AB.05.Gen.ReEx.001.001`, `.002` and `.003`, with H_tr,op = 0.0 W/K;
+  no code has H_tr,op ≥ H_tr,ms. No other entry starts or stops raising, and no raise message changes.
+- The ranges of §4.2 refuse no code.
+- D11: `heat_conductance_ventilation_in_watt_per_kelvin` and `total_heat_conductance_ventilation`, which equals it, move
+  in 792 entries by at most a relative 2.2e-16, the last bit; `max_thermal_building_demand_in_watt` follows in 225
+  entries by at most 2.4e-16. Every other attribute is bit-identical; the golden's diff names each entry.
+- One-day snapshot: H_ve moves from 61.81200000000002 to 61.81200000000001 W/K in the default variant and from
+  127.50000000000001 to 127.5 W/K in the scaled one. The theoretical demand outputs, which subtract nearly equal terms,
+  leave the snapshot's 16-ULP platform band in 152 values, by at most a relative 5.7e-14; the golden takes these and
+  keeps every value that stays within the band.
 
 ## 8. Open questions
 

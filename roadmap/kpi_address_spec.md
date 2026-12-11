@@ -1,8 +1,10 @@
 # Spec: stable KPI addresses and a way to find them
 
-**Date:** 2026-09-08, revised 2026-10-03 · **Owner:** Noah Pflugradt · **Status:** proposed; step 0 of the
-assemblies staging (`roadmap/declarative_energy_systems/assemblies_spec.md` §13, decisions D5/D15/D18), before its
-step 1 and independent of the hydronic stages (hisim-hydronics-fxix). Bead **hisim-declarative-systems-b3b.1, P1** (the gating step).
+**Date:** 2026-09-08, revised 2026-10-03 · **Owner:** Noah Pflugradt · **Status:** implemented on main by PR #882
+(df0a839a, merged 2026-10-05); the migration steps and acceptance items were audited in the follow-up PR that closes
+hisim-declarative-systems-b3b.1. Step 0 of the assemblies staging (`roadmap/declarative_energy_systems/assemblies_spec.md`
+§13, decisions D5/D15/D18), before its step 1 and independent of the hydronic stages (hisim-hydronics-fxix).
+Bead **hisim-declarative-systems-b3b.1, P1** (the gating step).
 
 ## Problem
 

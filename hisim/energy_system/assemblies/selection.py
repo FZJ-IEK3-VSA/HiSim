@@ -26,9 +26,10 @@ offset. A feed declared without a component type counts under its source alone, 
 weight. A derived weight (``k > 0``) that reaches the base weight of another component type the
 class ranks, or the monitored-only weight, is refused (``EF-7V``, D27): the two participants would
 tie; the remedy is to pin the weight on a written feed. A ranked feed's dispatch is what the observed output states:
-``controllable: {target_input: …}`` becomes ``dispatch.target_input``, anything else an empty
-dispatch. A ``target_input`` output is ranked by exactly one controller (none only with ``optional:
-true``); a ``via`` output whose need is bound to a controller is ranked by that one (``EF-7U``).
+``controllable: {target_input: …}`` becomes ``dispatch.target_input``, and a ``target_component``
+becomes the component that input is wired on; anything else becomes an empty dispatch. A ``target_input``
+output is ranked by exactly one controller (none only with ``optional: true``); a ``via`` output whose
+need is bound to a controller is ranked by that one (``EF-7U``).
 
 The plan records each refusal as a :class:`~hisim.energy_system.errors.WiringRefusal` and goes on with the
 next observer, so that a build shows every observer it cannot select for; the wiring hands the refusals
@@ -92,6 +93,7 @@ class Controllable:
         component: The component whose output it is.
         output: The output.
         target_input: The input a controller actuates directly, or ``None`` for ``via``.
+        target_component: The component with that input; ``None`` means the participant itself.
         via_partner: For ``via``, the component its need was bound to, or ``None``.
         optional: Whether a ``target_input`` output may stay without a controller.
         label: How a message names the port.
@@ -103,6 +105,7 @@ class Controllable:
     via_partner: Optional[str]
     optional: bool
     label: str
+    target_component: Optional[str] = None
 
 
 @dataclass
@@ -314,15 +317,17 @@ class SelectionPlan:
                 others = [item for item in bases.get(weight, []) if item != component_type]
                 if (offset and others) or weight >= measured:
                     refusals.append(self.collision(observer, feed, offset, weight, others, chosen))
-                target_input = next(
+                controllable = next(
                     (
-                        item.target_input
+                        item
                         for item in self.controllables
                         if (item.component, item.output) == (feed.source, feed.output)
                     ),
                     None,
                 )
-                dispatch = DispatchSpec(target_input=target_input)
+                target_input = controllable.target_input if controllable is not None else None
+                target_component = controllable.target_component if controllable is not None else None
+                dispatch = DispatchSpec(target_input=target_input, target_component=target_component)
             feeds.append(self.written(feed, weight, dispatch))
         return feeds
 

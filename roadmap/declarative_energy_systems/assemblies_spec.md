@@ -513,8 +513,10 @@ economics check against the observers' selections (a heat-pump tariff prices `hp
 ### 4.4 Control: devices declare, the controller decides
 
 Decided (owner, 2026-10-03, D11, D21): a device assembly states only that its provided electricity output is
-controllable and through which input; it declares no weight. A battery names its own `LoadingPowerInput` (`controllable:
-{target_input: LoadingPowerInput}`), which lowers into the EMS feed's `dispatch.target_input`, as in the twin. A heating
+controllable and through which input; it declares no weight. A battery names its L1 controller and the controller's
+offer input (`controllable: {target_input: ElectricityOfferFromEMSInWatt, target_component: BatteryController}`),
+which lowers into the EMS feed's `dispatch.target_input` and `dispatch.target_component`; the back-channel feeds the
+controller, and the controller commands the battery's `LoadingPowerInput`. A heating
 or DHW assembly's controllable input is its L1 controller's modifier, one need **`ems_modifier`** with the EMS as
 partner (`controllable: {via: ems_modifier}` on the outputs it covers), never a device input: binding `ems_modifier:
 control` lowers to the feed with an empty `dispatch: {}` plus the L1's default connections from the EMS class, the

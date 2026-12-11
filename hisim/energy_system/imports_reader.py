@@ -109,7 +109,7 @@ class ImportsReader:
     }
 
     #: The keys of a provided output's ``controllable`` block (§4.4): one of the first two.
-    CONTROLLABLE_KEYS: ClassVar[Tuple[str, ...]] = ("target_input", "via", "optional")
+    CONTROLLABLE_KEYS: ClassVar[Tuple[str, ...]] = ("target_input", "target_component", "via", "optional")
 
     #: The keys a section allows of a kind; the rest a port of that kind there must not carry.
     SECTION_KEYS: ClassVar[Mapping[Tuple[str, PortKind], Tuple[str, ...]]] = {
@@ -325,13 +325,22 @@ class ImportsReader:
 
     @classmethod
     def _controllable(cls, raw: Any, location: str) -> Dict[str, Any]:
-        """Reads ``controllable: {target_input: …}`` or ``{via: <need>}`` (§4.4)."""
+        """Reads ``controllable: {target_input: …}`` or ``{via: <need>}`` (§4.4).
+
+        ``target_component`` may accompany ``target_input`` to name the member whose input the
+        dispatch output feeds; without it the output feeds the participant itself. It is refused
+        on a ``via`` output, whose target is the need's binding.
+        """
         block = RawDocument.mapping(raw, location)
         cls.check_keys(block, location, cls.CONTROLLABLE_KEYS, "a controllable block")
         if ("target_input" in block) == ("via" in block):
             raise cls.shape_error(location, "a controllable output names exactly one of 'target_input' and 'via'.")
         key = "target_input" if "target_input" in block else "via"
         NameRules.check_identifier(block[key], f"{location}.{key}", "input" if key == "target_input" else "need")
+        if "target_component" in block:
+            if key != "target_input":
+                raise cls.shape_error(f"{location}.target_component", "'target_component' goes with a 'target_input' only.")
+            NameRules.check_identifier(block["target_component"], f"{location}.target_component", "member")
         if "optional" in block and (key == "via" or not isinstance(block["optional"], bool)):
             raise cls.shape_error(f"{location}.optional", "'optional: true|false' goes with a 'target_input' only.")
         return dict(block)

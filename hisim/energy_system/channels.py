@@ -71,6 +71,8 @@ class FeedRequest:
     dispatch_tags: Optional[Tuple[lt.InandOutputType, ...]] = None
     has_dispatch: bool = False
     origin: str = ""
+    #: Component whose input the dispatch output feeds; ``None`` means the participant itself.
+    dispatch_target_component: Optional[str] = None
 
     @property
     def effective_tags(self) -> Tuple[ConnectionTag, ...]:

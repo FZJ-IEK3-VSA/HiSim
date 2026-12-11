@@ -241,6 +241,7 @@ class SchemaBuilder:
                         "additionalProperties": False,
                         "properties": {
                             "target_input": {"$ref": "#/$defs/name"},
+                            "target_component": {"$ref": "#/$defs/name"},
                             "tags": {"type": "array", "items": {"type": "string"}},
                         },
                     },
@@ -320,6 +321,7 @@ class SchemaBuilder:
                 "additionalProperties": False,
                 "properties": {
                     "target_input": {"$ref": "#/$defs/name"},
+                    "target_component": {"$ref": "#/$defs/name"},
                     "via": {"$ref": "#/$defs/name"},
                     "optional": {"type": "boolean"},
                 },

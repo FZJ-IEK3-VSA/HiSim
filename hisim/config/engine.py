@@ -604,7 +604,7 @@ def resolve_all(
 
     Args:
         configs: Every config of the scenario, order-independent; each must carry a
-            unique ``component_id.name``.
+            unique ``component_id.address`` (its name, outside every assembly).
         seed: Starting facts; ``None`` for an empty context.
         sources: Per consumer name, per fact, the qualified ``"<provider>.<fact>"``
             reference(s) that consumer shall read.

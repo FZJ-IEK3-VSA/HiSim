@@ -141,28 +141,28 @@ class ExampleTransformer(PhysicsComponent):
             my_display_config=my_display_config,
         )
         self.input1: ComponentInput = self.add_input(
-            self.transformerconfig.component_id.name,
+            self.component_name,
             ExampleTransformer.TransformerInput1,
             lt.LoadTypes.ANY,
             lt.Units.ANY,
             True,
         )
         self.input2: ComponentInput = self.add_input(
-            self.transformerconfig.component_id.name,
+            self.component_name,
             ExampleTransformer.TransformerInput2,
             lt.LoadTypes.ANY,
             lt.Units.ANY,
             False,
         )
         self.output1: ComponentOutput = self.add_output(
-            self.transformerconfig.component_id.name,
+            self.component_name,
             ExampleTransformer.TransformerOutput1,
             lt.LoadTypes.ANY,
             lt.Units.ANY,
             output_description="Output 1",
         )
         self.output2: ComponentOutput = self.add_output(
-            self.transformerconfig.component_id.name,
+            self.component_name,
             ExampleTransformer.TransformerOutput2,
             lt.LoadTypes.ANY,
             lt.Units.ANY,

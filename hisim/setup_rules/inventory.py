@@ -1188,14 +1188,14 @@ class Inventory:
             rule_id="house.tabula_windows_scaling_apartments", nature=RuleNature.RESIDENTIAL, when="build", enforcement="E",
             checks=(
                 "TABULA windows, scaling, apartments: a row with no reference window area is refused; floor area and base area exclusive; apartments ≥ 0 (else floor "
-                "area / 92.1 m²)"
+                "area / 92.1 m²), at least one"
             ),
-            lives="hisim/components/building/information.py", note="TABULA is residential",
+            lives="hisim/components/building/tabula_derivation.py", note="TABULA is residential",
         ),
         RuleRecord(
             rule_id="house.design_heating_load", nature=RuleNature.BUILDING, when="build (sizing)", enforcement="E",
             checks="the design heating load: (H_tr + H_ve)·(T_in − T_ref), DIN EN 12831 steady state",
-            lives="hisim/components/building/information.py:get_max_thermal_building_demand", note="the same law for both uses",
+            lives="hisim/components/building/model_parameters.py:get_max_thermal_building_demand", note="the same law for both uses",
         ),
         RuleRecord(
             rule_id="house.building_provides_facts", nature=RuleNature.BUILDING, when="build", enforcement="E",

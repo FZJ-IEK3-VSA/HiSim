@@ -119,7 +119,7 @@ per version (owner decision of 2026-12-05) · **The schema:**
    selectable row uses.
 5. **What the document says an element's U-value is, the simulation uses**:
    the value `ArchetypeEnvelope` reads off the `Building`'s own
-   `BuildingInformation` for that code (`tabula.py`), bit for bit the value a
+   `BuildingModelParameters` for that code (`tabula.py`), bit for bit the value a
    request that leaves the element unstated is simulated with. A test holds
    the document to it.
 6. **The document agrees with `calculation-request.md` §4 and §7.6.** An
@@ -360,7 +360,7 @@ the object directly; all three are always present.
 - `air_infiltration_rate_per_hour` is the row's `n_air_infiltration`;
   `thermal_bridging_surcharge_in_watt_per_m2_per_kelvin` is what the
   `Building` uses: the row's `delta_U_ThermalBridging`, or HiSim's constant
-  0.1 where the row says `0` (`BuildingInformation`,
+  0.1 where the row says `0` (`TabulaBuildingDerivation`,
   `THERMAL_BRIDGING_DELTA_U_WHEN_TABULA_IS_ZERO_…`), which
   `thermal_bridging_surcharge_origin` says: `tabula_row` or
   `hisim_default_for_zero_row`. Every NL row says `0`, so every NL variant
@@ -795,7 +795,7 @@ U-values the inventory states (`tabula.py` module docstring;
   of the variant.
 - **Thermal-bridging surcharge**, `delta_U_ThermalBridging` in W/(m²K): Irish
   rows 0.15 or 0.10 unrenovated and usual, 0.05–0.12 advanced; Dutch rows `0`
-  in every variant, for which HiSim uses 0.1 (`BuildingInformation`), which the
+  in every variant, for which HiSim uses 0.1 (`TabulaBuildingDerivation`), which the
   document says through `thermal_bridging_surcharge_origin`.
 
 The frontend shows them as what the variant does to the house's air tightness

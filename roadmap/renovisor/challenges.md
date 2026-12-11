@@ -158,7 +158,7 @@ and `eps_beads_cavity` as its material.
 **Challenge C13 — composition per element (M2).** Insulation adds resistances; windows and doors
 replace. Accumulate `element → (baseline U, [ΔR])`, resolve once, write once. The floor's
 transmission factor becomes a fixed 0.5 when a floor U-value is configured
-(`building/information.py`) — check against a suspended floor over a ventilated crawl space.
+(`building/model_parameters.py`) — check against a suspended floor over a ventilated crawl space.
 
 **Challenge C14 — relative sizes (M4, M5).** `size in percent of roof area` → watts needs a
 usable-roof rule (roof form, orientation share, W/m²); `days to cover` → kWh needs an a-priori

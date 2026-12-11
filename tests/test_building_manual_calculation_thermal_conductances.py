@@ -76,16 +76,16 @@ def test_building_thermal_conductance_calculation() -> None:
     k = 0
     for w_i in w_s:
         list_h_tr_window_in_watt_per_kelvin.append(
-            my_residence.my_building_information.buildingdata_ref[
+            my_residence.model_parameters.buildingdata_ref[
                 "H_Transmission_" + w_i
             ].values[0]
         )
         # with H_Tr = U * A * b_tr [W/K] -> by calculating H_tr manually one can later scale this up by scaling up A_Calc
         h_tr_i_in_watt_per_kelvin = (
-            my_residence.my_building_information.buildingdata_ref["U_Actual_" + w_i].values[
+            my_residence.model_parameters.buildingdata_ref["U_Actual_" + w_i].values[
                 0
             ]
-            * my_residence.my_building_information.buildingdata_ref["A_" + w_i].values[0]
+            * my_residence.model_parameters.buildingdata_ref["A_" + w_i].values[0]
             * 1.0
         )
         list_h_tr_window_calculated_in_watt_per_kelvin.append(h_tr_i_in_watt_per_kelvin)
@@ -109,17 +109,17 @@ def test_building_thermal_conductance_calculation() -> None:
     k = 0
     for o_p in opaque_walls:
         list_h_tr_opaque_in_watt_per_kelvin.append(
-            my_residence.my_building_information.buildingdata_ref[
+            my_residence.model_parameters.buildingdata_ref[
                 "H_Transmission_" + o_p
             ].values[0]
         )
         # with H_Tr = U * A * b_tr [W/K] -> by calculating H_tr manually one can later scale this up by scaling up A_Calc
         h_tr_i_in_watt_per_kelvin = (
-            my_residence.my_building_information.buildingdata_ref["U_Actual_" + o_p].values[
+            my_residence.model_parameters.buildingdata_ref["U_Actual_" + o_p].values[
                 0
             ]
-            * my_residence.my_building_information.buildingdata_ref["A_" + o_p].values[0]
-            * my_residence.my_building_information.buildingdata_ref[
+            * my_residence.model_parameters.buildingdata_ref["A_" + o_p].values[0]
+            * my_residence.model_parameters.buildingdata_ref[
                 "b_Transmission_" + o_p
             ].values[0]
         )

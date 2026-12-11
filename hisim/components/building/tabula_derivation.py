@@ -1,23 +1,33 @@
-"""Derived building parameters from the EPISCOPE/TABULA typology data.
+"""The TABULA building derivation: a TABULA building specification turned into a building description.
 
-Holds ``BuildingInformation``, which reads a ``BuildingConfig`` and the TABULA row its code
-names and derives every quantity the rest of a scenario is sized against. The declaration of
-those facts is on the configuration, in ``config.py``; this module is the physics behind them.
+A TABULA building is specified by a TABULA/EPISCOPE code and a few adjustments of the configuration: the heat
+capacity class, the floor area or the base area, the apartment count and the area and U-value overrides of the five
+envelope elements. :class:`TabulaBuildingDerivation` reads the row the code names, scales it to the floor area,
+weights the U-values of the element's sub-areas, takes the transmission adjustment factors from the row, estimates a
+missing door, rescales the per-direction windows, takes C_m and A_m from the heat capacity class and derives the
+apartment count. Its result is a :class:`hisim.components.building.description.BuildingDescription`, the same object an
+explicitly described building states by hand, plus the facts only a TABULA building has: the row itself, the scaling
+factors, the per-direction window areas and where each element's values came from.
+
+The order of every arithmetic operation is pinned: the characterization golden
+(``tests/goldens/building_model_parameters.json``) holds the result of this derivation bit for bit for every code of the
+catalogue.
 """
 
-import enum
 import re
 from dataclasses import dataclass
-from types import MappingProxyType
 from typing import ClassVar, Dict, Iterable, List, Mapping, Optional, Tuple
 
 import pandas as pd
 
-
-from hisim import loadtypes as lt
 from hisim import log, utils
-from hisim.config import concrete
 from hisim.components.building.config import BuildingConfig
+from hisim.components.building.description import (
+    BuildingDescription,
+    ElementDescription,
+    OpaqueElementDescription,
+    WindowDescription,
+)
 
 
 class ZeroReferenceWindowAreaError(ValueError):
@@ -41,43 +51,17 @@ class ZeroReferenceWindowAreaError(ValueError):
     """
 
 
-@enum.unique
-class CellarCondition(str, enum.Enum):
-    """The condition of a TABULA row's cellar, as its column ``Code_CellarCond`` spells it.
+class TabulaBuildingDerivation:
+    """The TABULA building derivation: the building description of one TABULA building specification.
 
-    The codes and their meanings come from TABULA's EU.01 geometry method (MOBASY 2021, Annex B.1: the codes ``-``,
-    ``N``, ``P``, ``C`` and ``NI``) and from the rows themselves: ``f_CellarCond``, the heated fraction of the
-    cellar; ``n_Storey_effective`` against ``n_Storey_effective_envelope``; and the floor's sub-elements with their
-    adjustment factors ``b_Transmission_Floor_*``. The meanings of ``NI`` and ``0`` are inferred from the rows and
-    are not yet checked against Annex B.1. In the German national rows ``N`` is the code of nearly every class up to
-    ``.10`` (single-family houses to 2001), ``-`` and ``NI`` are the codes of the classes ``.11`` and ``.12`` (from
-    2002 on).
-    """
+    Built from a ``BuildingConfig`` that names a TABULA code, it runs one explicit ordered pipeline: the row lookup,
+    the envelope areas (which produce the scaling factor), the U-values and adjustment factors (which need the areas),
+    the constants of the heat capacity class, the optics and the apartment count, and last the description, which
+    checks its own ranges. The flat overrides of the configuration act here and nowhere else.
 
-    #: An unheated cellar outside the thermal envelope: the floor to the cellar has b = 0.5, and the cellar adds no
-    #: storey to the envelope.
-    UNHEATED = "N"
-    #: A heated (conditioned) cellar: it adds one storey to the heated and to the envelope storey count.
-    HEATED = "C"
-    #: A partly heated cellar: it adds half a storey (``DE.N.MFH.03``, ``DE.N.TH.08``, ``DE.N.TH.10``).
-    PARTLY_HEATED = "P"
-    #: No cellar: the row states no floor to a cellar (``A_Floor_1`` = 0), its floor is ``Floor_2``, "Soil", with
-    #: b = 0.5 (``DE.N.SFH.11``, ``.12``, ``DE.N.MFH.11``, ``.12``).
-    NONE = "-"
-    #: An unheated cellar inside the insulated envelope (inferred): the cellar adds a storey to the envelope count but
-    #: not to the heated one, the floor to the cellar has b = 0 and the cellar's floor to the soil b = 0.5
-    #: (``DE.N.TH.11``, ``.12``).
-    UNHEATED_INSIDE_THE_ENVELOPE = "NI"
-    #: The code of the synthetic-average rows only (``DE.N.SFH-TH.01-06.Gen.SyAv.*``, ``MFH-AB.*``,
-    #: ``DE.TestRegion.*``), which state no geometry; read as "no cellar" by the owner on 2026-11-06.
-    SYNTHETIC_AVERAGE = "0"
-
-
-class BuildingInformation:
-    """Class for collecting important building parameters to pass to other components.
-
-    The class reads the building config and collects all the important parameters of the buidling.
-
+    The result is :attr:`description`; the attributes beside it are the facts only a TABULA building has, which
+    ``BuildingModelParameters`` hands on: the row (:attr:`buildingdata_ref`), the scaling factors, the per-direction window
+    areas, the door's origins and :attr:`element_origins`.
     """
 
     #: Process-wide cache of the TABULA housing CSV (class-scoped per repo convention).
@@ -85,25 +69,15 @@ class BuildingInformation:
     #: shared by every instantiation instead of being re-parsed per instance.
     _housing_reference_dataframe: ClassVar[Optional[pd.DataFrame]] = None
 
-    # Fixed model constants, named without changing any value (cleanup phase 3, hazard 7).
-    # Units and sources are stated as far as the code documents them.
-
-    #: Heat transfer coefficient between the thermal-mass node "m" and the internal-surface
-    #: node "s" [W/(m2 K)]; fixed value h_ms from ISO 13790 (12.2.2, eq. 64, p. 79).
-    HEAT_TRANSFER_COEFF_THERMAL_MASS_AND_INTERNAL_SURFACE_IN_WATT_PER_M2_PER_KELVIN: float = 9.1
     #: Dimensionless ratio between the total internal surface area and the conditioned
     #: floor area; A_at from ISO 13790 (7.2.2.2, eq. 9, p. 36), before labeled lambda_at.
     RATIO_BETWEEN_INTERNAL_SURFACE_AREA_AND_FLOOR_AREA: float = 4.5
-    #: Heat transfer coefficient between the indoor-air node and the internal-surface node
-    #: "s" [W/(m2 K)]; fixed value h_is from ISO 13790 (7.2.2.2, eq. 9, p. 35).
-    HEAT_TRANSFER_COEFF_INDOOR_AIR_AND_INTERNAL_SURFACE_IN_WATT_PER_M2_PER_KELVIN: float = 3.45
-    #: Volumetric heat capacity of air [Wh/(m3 K)], used for the ventilation conductance.
-    HEAT_CAPACITY_OF_AIR_PER_VOLUME_IN_WATT_HOUR_PER_M3_PER_KELVIN: float = 0.34
     #: Average living area per apartment in Germany in 2021 [m2], from the table at
     #: https://www.umweltbundesamt.de/daten/private-haushalte-konsum/wohnen/wohnflaeche#zahl-der-wohnungen-gestiegen
     AVERAGE_LIVING_AREA_PER_APARTMENT_IN_2021_IN_M2: float = 92.1
-    #: Conversion factor between joule and watt-hour: 1 Wh = 3600 J.
-    JOULE_PER_WATT_HOUR: float = 3.6e3
+    #: The fewest apartments a residential building has. The count derived from the floor area is truncated, which
+    #: gives 0 below one average apartment; such a house still has one, and the sizing laws need at least one.
+    MINIMUM_NUMBER_OF_APARTMENTS: int = 1
     #: Fallback conditioned floor area [m2] used when TABULA's A_C_Ref is 0 and the config
     #: provides no floor area either (findings log entry 3; a magic default, logged only).
     FALLBACK_CONDITIONED_FLOOR_AREA_IN_M2: float = 500.0
@@ -115,7 +89,7 @@ class BuildingInformation:
     FLOOR_ADJUSTMENT_FACTOR_FOR_CONFIGURED_U_VALUE: float = 0.5
     #: Effective-mass-area factor f_a per building heat capacity class, from ISO 13790,
     #: table 12, p. 69/70; multiplied with the conditioned floor area it gives the
-    #: effective mass area A_m. Copied per instance into ``building_heat_capacity_class_f_a``.
+    #: effective mass area A_m.
     BUILDING_HEAT_CAPACITY_CLASS_F_A: ClassVar[Dict[str, float]] = {
         "very light": 2.5,
         "light": 2.5,
@@ -125,8 +99,7 @@ class BuildingInformation:
     }
     #: Internal heat capacity f_c [J/(m2 K)] per building heat capacity class, from ISO
     #: 13790, table 12, p. 69/70; multiplied with the conditioned floor area it gives the
-    #: thermal capacity of the building mass. Copied per instance into
-    #: ``building_heat_capacity_class_f_c_in_joule_per_m2_per_kelvin``.
+    #: thermal capacity of the building mass.
     BUILDING_HEAT_CAPACITY_CLASS_F_C_IN_JOULE_PER_M2_PER_KELVIN: ClassVar[Dict[str, float]] = {
         "very light": 8e4,
         "light": 1.1e5,
@@ -148,12 +121,12 @@ class BuildingInformation:
         adjustment factor used when TABULA's b_Transmission columns are not consulted, and
         the zero-reference-area guard against dividing the U-value average by zero. The
         descriptors are consumed by
-        :py:meth:`BuildingInformation._scaled_element_area_in_m2` and
-        :py:meth:`BuildingInformation._element_u_value_and_adjustment_factor`.
+        :py:meth:`TabulaBuildingDerivation._scaled_element_area_in_m2` and
+        :py:meth:`TabulaBuildingDerivation._element_u_value_and_adjustment_factor`.
         """
 
-        #: Human-readable element name; not used in any computation, but it makes the
-        #: frozen dataclass repr identify the element during debugging and in test output.
+        #: Human-readable element name; it is the key of :attr:`TabulaBuildingDerivation.element_origins`
+        #: and makes the frozen dataclass repr identify the element during debugging and in test output.
         element_name: str
         #: TABULA columns holding the element's reference sub-areas in m2 (``A_*``). Their
         #: sum, scaled with the conditioned-living-area scaling factor, is the element
@@ -188,25 +161,20 @@ class BuildingInformation:
         keep_u_value_when_reference_area_is_zero: bool = False
 
     @dataclass(frozen=True)
-    class ElementValues:
-        """What the building uses for one envelope element, and where each value came from.
+    class ElementOrigin:
+        """Where the U-value and the adjustment factor of one element of a TABULA building came from.
 
-        One per element, recorded by :py:meth:`get_building_heat_transfer_parameters` from the
-        very values its conductances multiply, and handed out by :py:meth:`element_values`.
+        The values themselves are in the description; this record holds what only the derivation knows about them.
         """
 
-        #: The U-value [W/(m2 K)] the conductance uses.
-        u_value_in_watt_per_m2_per_kelvin: float
-        #: The transmission adjustment factor the conductance uses.
-        adjustment_factor: float
-        #: The descriptor's fixed factor, the one used whenever the U-value is configured.
-        fixed_adjustment_factor: float
-        #: Whether :py:attr:`adjustment_factor` is the row's largest ``b_Transmission`` column
-        #: rather than the fixed factor: true for floor, wall and roof with a U-value from TABULA.
-        adjustment_factor_from_tabula_row: bool
         #: Where the U-value came from: ``configured``, the TABULA row's columns, or for a door
         #: the row does not state the estimate that replaced it.
         u_value_origin: str
+        #: The descriptor's fixed factor, the one used whenever the U-value is configured.
+        fixed_adjustment_factor: float
+        #: Whether the adjustment factor is the row's largest ``b_Transmission`` column
+        #: rather than the fixed factor: true for floor, wall and roof with a U-value from TABULA.
+        adjustment_factor_from_tabula_row: bool
 
     # The envelope-element table: one descriptor per element, consumed by the explicit
     # area and heat-transfer pipelines in get_building_area_parameters and
@@ -286,6 +254,20 @@ class BuildingInformation:
     #: ``A_Window_<direction>`` columns), in the order the per-direction scaling reads
     #: them and in which ``scaled_window_areas_in_m2`` is laid out.
     WINDOWS_DIRECTIONS: ClassVar[Tuple[str, ...]] = ("South", "East", "North", "West", "Horizontal")
+    #: The azimuth in degrees of each TABULA window direction, 180 being south; ``None`` for the
+    #: horizontal direction, which has no azimuth.
+    WINDOW_DIRECTION_AZIMUTHS_IN_DEGREES: ClassVar[Mapping[str, Optional[float]]] = {
+        "South": 180.0,
+        "East": 90.0,
+        "North": 0.0,
+        "West": 270.0,
+        "Horizontal": None,
+    }
+    #: The name of the horizontal direction in :attr:`WINDOWS_DIRECTIONS`.
+    HORIZONTAL_WINDOW_DIRECTION: ClassVar[str] = "Horizontal"
+    #: The tilt against the horizontal, in degrees, of a window in a facade and of a roof light.
+    FACADE_WINDOW_TILT_IN_DEGREES: ClassVar[float] = 90.0
+    HORIZONTAL_WINDOW_TILT_IN_DEGREES: ClassVar[float] = 0.0
 
     #: TABULA column holding the typology's own estimate of the door area [m2]. It is
     #: filled in on every row whose ``A_Door_1`` is 0, and it stands in for the reference
@@ -309,122 +291,53 @@ class BuildingInformation:
     #: state, ``002``/``003`` and e.g. Ireland's ``011``/``013`` are refurbished states.
     VARIANT_CODE_PATTERN: ClassVar["re.Pattern[str]"] = re.compile(r"\.(?P<variant>\d{3})$")
 
-    def __init__(
-        self,
-        config: BuildingConfig,
-    ):
-        """Derive every building parameter as one explicit ordered pipeline.
+    #: The fields of the TABULA building specification that adjust the row, in the order the ``source`` of the
+    #: description names those that are set.
+    OVERRIDE_FIELDS: ClassVar[Tuple[str, ...]] = (
+        "absolute_conditioned_floor_area_in_m2",
+        "total_base_area_in_m2",
+        "number_of_apartments",
+        "floor_u_value_in_watt_per_m2_per_kelvin",
+        "floor_area_in_m2",
+        "facade_u_value_in_watt_per_m2_per_kelvin",
+        "facade_area_in_m2",
+        "roof_u_value_in_watt_per_m2_per_kelvin",
+        "roof_area_in_m2",
+        "window_u_value_in_watt_per_m2_per_kelvin",
+        "window_area_in_m2",
+        "door_u_value_in_watt_per_m2_per_kelvin",
+        "door_area_in_m2",
+    )
+
+    def __init__(self, config: BuildingConfig) -> None:
+        """Derive the building description of a TABULA building as one explicit ordered pipeline.
 
         Each step below is a method called directly from here that assigns its results to
         named attributes, and the order is the data-flow order: the TABULA row lookup
         first, then the envelope areas (which need the row and produce the scaling
-        factor), then the heat-transfer parameters (which need the areas), then the
-        thermal-mass constants and the maximum thermal demand (which need both), and the
-        TABULA reference indicators last. The former deeper chain of mutating helpers —
-        temporal coupling by convention — was flattened into this pipeline in cleanup
-        phase 4.
-        """
+        factor), then the U-values and adjustment factors (which need the areas), then the
+        constants of the heat capacity class, the optics and the apartment count, and the
+        description last.
 
+        Args:
+            config: A building configuration that names a TABULA code.
+
+        Raises:
+            ZeroReferenceWindowAreaError: If the row's windows cannot be distributed over the directions.
+            ValueError: If the derived description is refused by its ranges; the message names the code.
+        """
         self.buildingconfig = config
-
-        # get set temperatures for building
-        self.set_heating_temperature_for_building_in_celsius = self.buildingconfig.set_heating_temperature_in_celsius
-        self.set_cooling_temperature_for_building_in_celsius = self.buildingconfig.set_cooling_temperature_in_celsius
-        self.heating_reference_temperature_in_celsius = concrete(
-            self.buildingconfig.heating_reference_temperature_in_celsius
-        )
-
-        self.building_heat_capacity_class = self.buildingconfig.building_heat_capacity_class
-
         self.get_building_from_tabula()
-
         self.get_building_area_parameters()
-
         self.get_building_heat_transfer_parameters()
-
         self.get_constants()
-
-        self.get_max_thermal_building_demand()
-
-        self.set_reference_data_from_tabula(
-            buildingdata=self.buildingdata_ref,
-            scaled_conditioned_floor_area_in_m2=self.scaled_conditioned_floor_area_in_m2,
-        )
-
-    @property
-    def u_value_wall(self) -> float:
-        """Actual U-value of the wall element from the TABULA reference data [W/(m2 K)]."""
-        return float(self.buildingdata_ref["U_Actual_Wall_1"].values[0])
-
-    @property
-    def u_value_window(self) -> float:
-        """Actual U-value of the window element from the TABULA reference data [W/(m2 K)]."""
-        return float(self.buildingdata_ref["U_Actual_Window_1"].values[0])
-
-    @property
-    def u_value_door(self) -> float:
-        """Actual U-value of the door element from the TABULA reference data [W/(m2 K)]."""
-        return float(self.buildingdata_ref["U_Actual_Door_1"].values[0])
-
-    @property
-    def u_value_roof(self) -> float:
-        """Actual U-value of the roof element from the TABULA reference data [W/(m2 K)]."""
-        return float(self.buildingdata_ref["U_Actual_Roof_1"].values[0])
-
-    def element_values(self) -> Dict[str, "BuildingInformation.ElementValues"]:
-        """Return what the building uses for each envelope element, by the descriptor's ``element_name``.
-
-        The values are the ones :py:meth:`get_building_heat_transfer_parameters` multiplied into
-        the conductances, not a recomputation, so a caller naming them -- the RenoVisor
-        translator reports the U-value of every element a request leaves out -- names exactly
-        what the simulation uses.
-
-        Returns:
-            ``floor``, ``wall``, ``roof``, ``window`` and ``door`` -> :py:class:`ElementValues`.
-        """
-        return dict(self._element_values)
-
-    @property
-    def air_infiltration_rate_per_hour(self) -> float:
-        """Air infiltration rate [1/h] of the TABULA row (``n_air_infiltration``).
-
-        The ventilation conductance adds it to the row's use-related air exchange rate.
-        """
-        return float(self.buildingdata_ref["n_air_infiltration"].values[0])
-
-    @property
-    def thermal_bridging_surcharge_in_watt_per_m2_per_kelvin(self) -> float:
-        """Thermal-bridging surcharge delta_U [W/(m2 K)] the building uses.
-
-        The TABULA row's ``delta_U_ThermalBridging``, or
-        :py:attr:`THERMAL_BRIDGING_DELTA_U_WHEN_TABULA_IS_ZERO_IN_WATT_PER_M2_PER_KELVIN` for a
-        row that reports 0 (findings log entry 6). The thermal-bridging conductance is this
-        surcharge times the total envelope area.
-        """
-        delta_u_thermalbridging_from_tabula = self.buildingdata_ref["delta_U_ThermalBridging"].values[0]
-        if delta_u_thermalbridging_from_tabula == 0:
-            return self.THERMAL_BRIDGING_DELTA_U_WHEN_TABULA_IS_ZERO_IN_WATT_PER_M2_PER_KELVIN
-        return float(delta_u_thermalbridging_from_tabula)
-
-    @property
-    def door_report_lines(self) -> List[str]:
-        """The door's area and U-value, each with where it came from, for the Building's report.
-
-        A row without a reference door area gets TABULA's estimated door and a U-value from
-        the row, its country's national rows or a default (see
-        :py:meth:`_door_area_in_m2_and_origin` and
-        :py:meth:`_door_u_value_adjustment_factor_and_origin`); the report says which.
-        """
-        return [
-            f"Door Area [m2]: {self.door_area_in_m2:.2f} ({self._door_area_origin})",
-            f"Door U-Value [W/m2K]: {self.door_u_value_in_watt_per_m2_per_kelvin:.2f} ({self._door_u_value_origin})",
-        ]
+        self.description: BuildingDescription = self.building_description()
 
     @classmethod
     def read_housing_reference_dataframe(cls) -> pd.DataFrame:
         """Return the TABULA housing CSV as a DataFrame, reading the file at most once per process.
 
-        ``BuildingInformation`` used to re-parse the 3281-row CSV on every instantiation,
+        ``BuildingModelParameters`` used to re-parse the 3281-row CSV on every instantiation,
         which dominated the construction cost of the class (cleanup phase 3, hazard 5).
         The parsed frame is cached in a class attribute because the file is static for the
         lifetime of a process. The cached frame is shared, so callers must never mutate
@@ -441,76 +354,6 @@ class BuildingInformation:
             )
             cls._housing_reference_dataframe = housing_reference_dataframe
         return housing_reference_dataframe
-
-    #: The column of the TABULA rows that states the condition of the cellar (:class:`CellarCondition`).
-    CELLAR_CONDITION_COLUMN: ClassVar[str] = "Code_CellarCond"
-
-    #: Where a house's technical room is, by the condition of its cellar. An unheated cellar is an unheated space; a
-    #: heated cellar and a house without a cellar keep the technical room in the heated zone. Owner decisions of
-    #: 2026-11-04: a partly heated cellar has its technical room in the heated part. Owner decision of 2026-11-06: an
-    #: unheated cellar inside the insulated envelope (``NI``, whose floor above has b = 0, so the cellar stays close
-    #: to the indoor temperature) and the synthetic averages (``0``) give the heated zone; both meanings are
-    #: unverified against MOBASY 2021 Annex B.1.
-    TECHNICAL_ROOM_LOCATION_BY_CELLAR_CONDITION: ClassVar[Mapping[CellarCondition, lt.InstallationLocation]] = (
-        MappingProxyType(
-            {
-                CellarCondition.UNHEATED: lt.InstallationLocation.UNHEATED_SPACE,
-                CellarCondition.HEATED: lt.InstallationLocation.HEATED_ZONE,
-                CellarCondition.PARTLY_HEATED: lt.InstallationLocation.HEATED_ZONE,
-                CellarCondition.NONE: lt.InstallationLocation.HEATED_ZONE,
-                CellarCondition.UNHEATED_INSIDE_THE_ENVELOPE: lt.InstallationLocation.HEATED_ZONE,
-                CellarCondition.SYNTHETIC_AVERAGE: lt.InstallationLocation.HEATED_ZONE,
-            }
-        )
-    )
-
-    @staticmethod
-    def technical_room_location_of_cellar_code(cellar_code: str) -> lt.InstallationLocation:
-        """Return where a house's technical room is, from the cellar code of its TABULA row.
-
-        The code is looked up in :attr:`TECHNICAL_ROOM_LOCATION_BY_CELLAR_CONDITION`. For example, ``"N"`` (an
-        unheated cellar) gives ``UNHEATED_SPACE``, and ``"-"`` (no cellar) gives ``HEATED_ZONE``. A code the table
-        does not know is refused, so a new TABULA export cannot slip a meaning past the table.
-
-        Args:
-            cellar_code: The row's ``Code_CellarCond``, for example ``"N"``.
-
-        Returns:
-            The heated zone or an unheated space; never outdoors.
-
-        Raises:
-            ValueError: If the code is not one of :class:`CellarCondition`.
-        """
-        try:
-            cellar_condition = CellarCondition(cellar_code)
-        except ValueError:
-            known = ", ".join(repr(condition.value) for condition in CellarCondition)
-            raise ValueError(
-                f"The TABULA cellar code {cellar_code!r} is unknown, so the technical room's location cannot be "
-                f"derived from it. The known codes are {known}; pin the building's technical_room_location instead."
-            ) from None
-        return BuildingInformation.TECHNICAL_ROOM_LOCATION_BY_CELLAR_CONDITION[cellar_condition]
-
-    @classmethod
-    def cellar_code_of(cls, building_code: str) -> str:
-        """Return the cellar code (``Code_CellarCond``) of the TABULA row a building code names.
-
-        For example, ``"DE.N.SFH.09.Gen.ReEx.001.002"`` (a single-family house of 1995 to 2001) gives ``"N"``.
-
-        Args:
-            building_code: The TABULA/EPISCOPE code of the row.
-
-        Returns:
-            The row's cellar code as the file spells it.
-
-        Raises:
-            ValueError: If no row has that code.
-        """
-        frame = cls.read_housing_reference_dataframe()
-        cellar_codes = frame.loc[frame["Code_BuildingVariant"] == building_code, cls.CELLAR_CONDITION_COLUMN]
-        if cellar_codes.empty:
-            raise ValueError(f"No TABULA row has the building code {building_code!r}, so it states no cellar code.")
-        return str(cellar_codes.iloc[0])
 
     @classmethod
     def national_mean_door_u_values(cls) -> Dict[Tuple[str, Optional[str]], float]:
@@ -566,68 +409,45 @@ class BuildingInformation:
     def get_constants(
         self,
     ):
-        """Derive the thermal-mass, surface-area and radiation constants of the building.
+        """Derive the thermal-mass constants, the window optics and the apartment count of the TABULA building.
 
-        The fixed ISO 13790 coefficients are exposed as instance attributes (other
-        components read them off this class), the two heat-capacity-class lookup tables
-        are copied per instance from their class-scoped definitions, and the derived
-        capacities, surface areas, radiation reduction factors and the apartment count
-        are computed from the scaled conditioned floor area. Requires
+        The capacity C_m and the effective mass area A_m come from the heat capacity class's
+        lookup tables, the total internal surface area A_tot from the fixed ratio to the
+        floor area, all three multiplied with the scaled conditioned floor area; the four
+        optical reduction factors of every window are the row's. Requires
         :py:meth:`get_building_area_parameters` to have run.
         """
-        # Heat transfer coefficient between nodes "m" and "s" (12.2.2 E64 P79); labeled as h_ms in paper [2] (*** Check header)
-        self.heat_transfer_coeff_thermal_mass_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin = (
-            self.HEAT_TRANSFER_COEFF_THERMAL_MASS_AND_INTERNAL_SURFACE_IN_WATT_PER_M2_PER_KELVIN
-        )
-        # Dimensionless ratio between surfaces and the useful surfaces (7.2.2.2 E9 P36); labeled as A_at in paper [2] (*** Check header); before lambda_at
-        self.ratio_between_internal_surface_area_and_floor_area = (
-            self.RATIO_BETWEEN_INTERNAL_SURFACE_AREA_AND_FLOOR_AREA
-        )
-        # Heat transfer coefficient between nodes "air" and "s" (7.2.2.2 E9 P35); labeled as h_is in paper [2] (*** Check header)
-        self.heat_transfer_coeff_indoor_air_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin = (
-            self.HEAT_TRANSFER_COEFF_INDOOR_AIR_AND_INTERNAL_SURFACE_IN_WATT_PER_M2_PER_KELVIN
-        )
-
-        # Copied per instance so a caller mutating its lookup table cannot affect other
-        # instances (the former set_constants built fresh dicts per instance as well).
-        self.building_heat_capacity_class_f_a: Dict[str, float] = dict(self.BUILDING_HEAT_CAPACITY_CLASS_F_A)
-        self.building_heat_capacity_class_f_c_in_joule_per_m2_per_kelvin: Dict[str, float] = dict(
-            self.BUILDING_HEAT_CAPACITY_CLASS_F_C_IN_JOULE_PER_M2_PER_KELVIN
-        )
-
+        building_heat_capacity_class = self.buildingconfig.building_heat_capacity_class
         # Room Capacitance [J/K] (TABULA: Internal heat capacity) Ref: ISO standard 12.3.1.2
         # labeled as C_m in the paper [1] (** Check header), before c_m
         self.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin = (
-            self.building_heat_capacity_class_f_c_in_joule_per_m2_per_kelvin[self.building_heat_capacity_class]
+            self.BUILDING_HEAT_CAPACITY_CLASS_F_C_IN_JOULE_PER_M2_PER_KELVIN[building_heat_capacity_class]
             * self.scaled_conditioned_floor_area_in_m2
-        )
-        # Room Capacitance [Wh/m2K] (TABULA: Internal heat capacity) Ref: ISO standard 12.3.1.2
-        self.thermal_capacity_of_building_thermal_mass_in_watthour_per_m2_per_kelvin = (
-            self.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin
-            / (self.JOULE_PER_WATT_HOUR * self.scaled_conditioned_floor_area_in_m2)
         )
         # before labeled as a_m
         self.effective_mass_area_in_m2 = (
-            self.scaled_conditioned_floor_area_in_m2
-            * self.building_heat_capacity_class_f_a[self.building_heat_capacity_class]
+            self.scaled_conditioned_floor_area_in_m2 * self.BUILDING_HEAT_CAPACITY_CLASS_F_A[building_heat_capacity_class]
         )
         # before labeled as a_t
         self.total_internal_surface_area_in_m2 = (
-            self.scaled_conditioned_floor_area_in_m2 * self.ratio_between_internal_surface_area_and_floor_area
+            self.scaled_conditioned_floor_area_in_m2 * self.RATIO_BETWEEN_INTERNAL_SURFACE_AREA_AND_FLOOR_AREA
         )
 
-        self.reduction_factor_for_non_perpedicular_radiation = self.buildingdata_ref["F_w"].values[0]
-        self.reduction_factor_for_frame_area_fraction_of_window = self.buildingdata_ref["F_f"].values[0]
-        self.reduction_factor_for_external_vertical_shading = self.buildingdata_ref["F_sh_vert"].values[0]
-        self.total_solar_energy_transmittance_for_perpedicular_radiation = self.buildingdata_ref["g_gl_n"].values[0]
+        self.reduction_factor_for_non_perpedicular_radiation = float(self.buildingdata_ref["F_w"].values[0])
+        self.reduction_factor_for_frame_area_fraction_of_window = float(self.buildingdata_ref["F_f"].values[0])
+        self.reduction_factor_for_external_vertical_shading = float(self.buildingdata_ref["F_sh_vert"].values[0])
+        self.total_solar_energy_transmittance_for_perpedicular_radiation = float(self.buildingdata_ref["g_gl_n"].values[0])
 
-        # Get number of apartments
-        self.number_of_apartments = int(
-            self.get_number_of_apartments(
-                conditioned_floor_area_in_m2=self.scaled_conditioned_floor_area_in_m2,
-                scaling_factor=self.scaling_factor_according_to_conditioned_living_area,
-                buildingdata=self.buildingdata_ref,
-            )
+        # Get number of apartments; below one average apartment the truncation gives 0, and a house has at least one
+        self.number_of_apartments = max(
+            self.MINIMUM_NUMBER_OF_APARTMENTS,
+            int(
+                self.get_number_of_apartments(
+                    conditioned_floor_area_in_m2=self.scaled_conditioned_floor_area_in_m2,
+                    scaling_factor=self.scaling_factor_according_to_conditioned_living_area,
+                    buildingdata=self.buildingdata_ref,
+                )
+            ),
         )
 
     def get_building_area_parameters(self):
@@ -645,7 +465,7 @@ class BuildingInformation:
         ``ZeroReferenceWindowAreaError`` when the row states its windows per direction only
         or a window area is configured for it (findings log entries 1 and 2, hisim-component-physics-4g9.1).
         The door follows as the second special case: a row without a reference door area
-        gets TABULA's estimated door area. The total envelope area closes the pipeline.
+        gets TABULA's estimated door area.
         """
         # Reference area [m^2] (TABULA: Reference floor area A_C_Ref )Ref: ISO standard 7.2.2.2
         self.conditioned_floor_area_in_m2_tabula_ref = float((self.buildingdata_ref["A_C_Ref"].values[0]))
@@ -683,71 +503,143 @@ class BuildingInformation:
 
         # Door special case: a row without a reference door area gets TABULA's estimated
         # door instead of none (see _door_area_in_m2_and_origin).
-        self.door_area_in_m2, self._door_area_origin = self._door_area_in_m2_and_origin()
-
-        self.building_total_area_in_m2 = (
-            self.window_area_in_m2
-            + self.floor_area_in_m2
-            + self.door_area_in_m2
-            + self.facade_area_in_m2
-            + self.roof_area_in_m2
-        )
+        self.door_area_in_m2, self.door_area_origin = self._door_area_in_m2_and_origin()
 
     def get_building_heat_transfer_parameters(self):
-        """Derive every heat-transfer parameter of the building as an explicit ordered pipeline.
+        """Derive the U-value and the transmission adjustment factor of every envelope element.
 
         For each envelope element the U-value and transmission adjustment factor come by
         name from the shared :py:meth:`_element_u_value_and_adjustment_factor` helper and
-        the element's table descriptor, and the conductance [W/K] is U-value times element
-        area times adjustment factor — in that operand order, which is pinned float
-        behavior. Thermal bridging and ventilation follow, then the two totals; the method
-        requires :py:meth:`get_building_area_parameters` to have run, because the
-        conductances multiply with the element areas derived there.
+        the element's table descriptor; the door has its own origin rules. Where each
+        U-value came from is recorded in :attr:`element_origins`.
         """
-        self._element_values: Dict[str, BuildingInformation.ElementValues] = {}
+        self.element_origins: Dict[str, TabulaBuildingDerivation.ElementOrigin] = {}
 
         u_value, b_factor = self._recorded_element_values(self.FLOOR_ELEMENT)
         self.floor_u_value_in_watt_per_m2_per_kelvin = u_value
         self.floor_adjustment_factor_from_tabula = b_factor
-        self.heat_conductance_floor_in_watt_per_kelvin = u_value * self.floor_area_in_m2 * b_factor
 
         u_value, b_factor = self._recorded_element_values(self.WALL_ELEMENT)
         self.facade_u_value_in_watt_per_m2_per_kelvin = u_value
         self.facade_adjustment_factor_from_tabula = b_factor
-        self.heat_conductance_facade_in_watt_per_kelvin = u_value * self.facade_area_in_m2 * b_factor
 
         u_value, b_factor = self._recorded_element_values(self.ROOF_ELEMENT)
         self.roof_u_value_in_watt_per_m2_per_kelvin = u_value
         self.roof_adjustment_factor_from_tabula = b_factor
-        self.heat_conductance_roof_in_watt_per_kelvin = u_value * self.roof_area_in_m2 * b_factor
 
-        u_value, b_factor = self._recorded_element_values(self.WINDOW_ELEMENT)
+        u_value, _ = self._recorded_element_values(self.WINDOW_ELEMENT)
         self.window_u_value_in_watt_per_m2_per_kelvin = u_value
-        self.window_adjustment_factor_from_tabula = b_factor
-        self.heat_conductance_window_in_watt_per_kelvin = u_value * self.window_area_in_m2 * b_factor
 
-        u_value, b_factor, self._door_u_value_origin = self._door_u_value_adjustment_factor_and_origin()
-        self._record_element_values(self.DOOR_ELEMENT, u_value, b_factor, self._door_u_value_origin)
+        u_value, b_factor, self.door_u_value_origin = self._door_u_value_adjustment_factor_and_origin()
+        self._record_element_origin(self.DOOR_ELEMENT, self.door_u_value_origin)
         self.door_u_value_in_watt_per_m2_per_kelvin = u_value
-        self.door_adjustment_factor_from_tabula = b_factor
-        self.heat_conductance_door_in_watt_per_kelvin = u_value * self.door_area_in_m2 * b_factor
 
-        self.heat_conductance_thermal_bridging_in_watt_per_kelvin = (
-            self._thermal_bridging_conductance_in_watt_per_kelvin()
-        )
+    def building_description(self) -> BuildingDescription:
+        """Return the building description of the derived TABULA building, its ranges checked.
 
-        self.heat_conductance_ventilation_in_watt_per_kelvin = self._ventilation_conductance_in_watt_per_kelvin()
+        The five elements carry the derived areas, U-values and the floor's, wall's and roof's
+        adjustment factors; one solar window per TABULA direction carries the rescaled
+        per-direction area, the direction's tilt and azimuth and the row's four optics
+        factors, a direction without area being a window of 0 m². The air volume is the
+        row's room height times the scaled floor area.
 
-        self.total_heat_conductance_transmission = (
-            self.heat_conductance_door_in_watt_per_kelvin
-            + self.heat_conductance_window_in_watt_per_kelvin
-            + self.heat_conductance_facade_in_watt_per_kelvin
-            + self.heat_conductance_floor_in_watt_per_kelvin
-            + self.heat_conductance_roof_in_watt_per_kelvin
-            + self.heat_conductance_thermal_bridging_in_watt_per_kelvin
-        )
+        Raises:
+            ValueError: If a derived value lies outside its range; the message names the code.
+        """
+        try:
+            return BuildingDescription(
+                source=self.source(),
+                conditioned_floor_area_in_m2=self.scaled_conditioned_floor_area_in_m2,
+                floor=OpaqueElementDescription(
+                    area_in_m2=self.floor_area_in_m2,
+                    u_value_in_watt_per_m2_per_kelvin=self.floor_u_value_in_watt_per_m2_per_kelvin,
+                    adjustment_factor=self.floor_adjustment_factor_from_tabula,
+                ),
+                wall=OpaqueElementDescription(
+                    area_in_m2=self.facade_area_in_m2,
+                    u_value_in_watt_per_m2_per_kelvin=self.facade_u_value_in_watt_per_m2_per_kelvin,
+                    adjustment_factor=self.facade_adjustment_factor_from_tabula,
+                ),
+                roof=OpaqueElementDescription(
+                    area_in_m2=self.roof_area_in_m2,
+                    u_value_in_watt_per_m2_per_kelvin=self.roof_u_value_in_watt_per_m2_per_kelvin,
+                    adjustment_factor=self.roof_adjustment_factor_from_tabula,
+                ),
+                window=ElementDescription(
+                    area_in_m2=self.window_area_in_m2,
+                    u_value_in_watt_per_m2_per_kelvin=self.window_u_value_in_watt_per_m2_per_kelvin,
+                ),
+                door=ElementDescription(
+                    area_in_m2=self.door_area_in_m2,
+                    u_value_in_watt_per_m2_per_kelvin=self.door_u_value_in_watt_per_m2_per_kelvin,
+                ),
+                solar_windows=self._solar_windows(),
+                use_air_change_rate_per_hour=float(self.buildingdata_ref["n_air_use"].values[0]),
+                infiltration_air_change_rate_per_hour=float(self.buildingdata_ref["n_air_infiltration"].values[0]),
+                conditioned_air_volume_in_m3=float(self.buildingdata_ref["h_room"].values[0]) * self.scaled_conditioned_floor_area_in_m2,
+                thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin=self.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin,
+                effective_mass_area_in_m2=self.effective_mass_area_in_m2,
+                total_internal_surface_area_in_m2=self.total_internal_surface_area_in_m2,
+                number_of_apartments=self.number_of_apartments,
+                thermal_bridging_surcharge_in_watt_per_m2_per_kelvin=self._thermal_bridging_surcharge_in_watt_per_m2_per_kelvin(),
+            )
+        except ValueError as error:
+            raise ValueError(f"TABULA building {self.buildingcode}: {error}") from error
 
-        self.total_heat_conductance_ventilation = self.heat_conductance_ventilation_in_watt_per_kelvin
+    def source(self) -> str:
+        """Return where the numbers of the description come from: the code, the class and every override that acted.
+
+        For example ``TABULA DE.N.SFH.05.Gen.ReEx.001.002, heat capacity class medium,
+        absolute_conditioned_floor_area_in_m2 = 121.2``; an override that is unset is not named.
+        """
+        parts = [f"TABULA {self.buildingcode}", f"heat capacity class {self.buildingconfig.building_heat_capacity_class}"]
+        for field_name in self.OVERRIDE_FIELDS:
+            value = getattr(self.buildingconfig, field_name)
+            if value is not None:
+                parts.append(f"{field_name} = {value!r}")
+        return ", ".join(parts)
+
+    def _solar_windows(self) -> Tuple[WindowDescription, ...]:
+        """Return one solar window per TABULA direction, in the order of :attr:`WINDOWS_DIRECTIONS`.
+
+        Each carries the direction's rescaled area, its tilt (90° for a facade, 0° for the
+        horizontal direction) and azimuth (``None`` for the horizontal one) and the row's four
+        optics factors, the same seven numbers the Building assembled before it took them from
+        the description.
+        """
+        windows = []
+        for index, windows_direction in enumerate(self.windows_directions):
+            if windows_direction == self.HORIZONTAL_WINDOW_DIRECTION:
+                window_tilt_angle = self.HORIZONTAL_WINDOW_TILT_IN_DEGREES
+            else:
+                window_tilt_angle = self.FACADE_WINDOW_TILT_IN_DEGREES
+            windows.append(
+                WindowDescription(
+                    area_in_m2=float(self.scaled_window_areas_in_m2[index]),
+                    tilt_angle_in_degrees=window_tilt_angle,
+                    azimuth_angle_in_degrees=self.WINDOW_DIRECTION_AZIMUTHS_IN_DEGREES[windows_direction],
+                    frame_area_fraction_reduction_factor=self.reduction_factor_for_frame_area_fraction_of_window,
+                    glass_solar_transmittance=self.total_solar_energy_transmittance_for_perpedicular_radiation,
+                    nonperpendicular_reduction_factor=self.reduction_factor_for_non_perpedicular_radiation,
+                    external_shading_vertical_reduction_factor=self.reduction_factor_for_external_vertical_shading,
+                )
+            )
+        return tuple(windows)
+
+    def _thermal_bridging_surcharge_in_watt_per_m2_per_kelvin(self) -> float:
+        """Return the thermal-bridging surcharge delta_U [W/(m2 K)] of the building.
+
+        The TABULA row's ``delta_U_ThermalBridging``, or
+        :py:attr:`THERMAL_BRIDGING_DELTA_U_WHEN_TABULA_IS_ZERO_IN_WATT_PER_M2_PER_KELVIN` for a
+        row that reports 0 (findings log entry 6). The row is read-only after lookup: rows with
+        delta_U_ThermalBridging == 0 used to be patched to 0.1 in place before being read back,
+        so the object's view of the row silently differed from the file; the correction is an
+        explicit value instead. Whether 0.1 W/(m2 K) is good physics is a design-review question.
+        """
+        delta_u_thermalbridging_from_tabula = self.buildingdata_ref["delta_U_ThermalBridging"].values[0]
+        if delta_u_thermalbridging_from_tabula == 0:
+            return self.THERMAL_BRIDGING_DELTA_U_WHEN_TABULA_IS_ZERO_IN_WATT_PER_M2_PER_KELVIN
+        return float(delta_u_thermalbridging_from_tabula)
 
     def get_scaling_factor_according_to_conditioned_living_area(
         self, conditioned_floor_area_in_m2_tabula_ref: float
@@ -973,30 +865,26 @@ class BuildingInformation:
         )
 
     def _recorded_element_values(self, element: EnvelopeElement) -> Tuple[float, float]:
-        """Return one element's U-value and adjustment factor, recording them for :py:meth:`element_values`.
+        """Return one element's U-value and adjustment factor, recording where they came from in :attr:`element_origins`.
 
         The door has its own origin rules and records itself through
-        :py:meth:`_record_element_values`.
+        :py:meth:`_record_element_origin`.
         """
         u_value, adjustment_factor = self._element_u_value_and_adjustment_factor(element)
         if getattr(self.buildingconfig, element.configured_u_value_field) is not None:
             origin = "configured"
         else:
             origin = f"TABULA row, area-weighted {' / '.join(element.u_value_columns)}"
-        self._record_element_values(element, u_value, adjustment_factor, origin)
+        self._record_element_origin(element, origin)
         return u_value, adjustment_factor
 
-    def _record_element_values(
-        self, element: EnvelopeElement, u_value: float, adjustment_factor: float, origin: str
-    ) -> None:
-        """Record what the building uses for one element, as :py:meth:`element_values` hands it out."""
+    def _record_element_origin(self, element: EnvelopeElement, origin: str) -> None:
+        """Record where one element's U-value and adjustment factor came from, in :attr:`element_origins`."""
         configured = getattr(self.buildingconfig, element.configured_u_value_field) is not None
-        self._element_values[element.element_name] = self.ElementValues(
-            u_value_in_watt_per_m2_per_kelvin=u_value,
-            adjustment_factor=adjustment_factor,
+        self.element_origins[element.element_name] = self.ElementOrigin(
+            u_value_origin=origin,
             fixed_adjustment_factor=element.fixed_adjustment_factor,
             adjustment_factor_from_tabula_row=bool(element.transmission_adjustment_columns) and not configured,
-            u_value_origin=origin,
         )
 
     def _element_u_value_and_adjustment_factor(self, element: EnvelopeElement) -> Tuple[float, float]:
@@ -1047,50 +935,6 @@ class BuildingInformation:
 
         return u_value, adjustment_factor
 
-    def _thermal_bridging_conductance_in_watt_per_kelvin(self) -> float:
-        """Return the thermal-bridging heat-transfer conductance of the building [W/K].
-
-        The conductance is the TABULA delta_U_ThermalBridging surcharge times the total
-        envelope area, with rows that report 0 substituted by 0.1 W/(m2 K). The TABULA row
-        is read-only after lookup: rows with delta_U_ThermalBridging == 0 used to be
-        patched to 0.1 in place before being read back (findings log entry 6), so the
-        object's view of the row silently differed from the file. The correction is an
-        explicit local value instead; whether the 0.1 W/(m2 K) surcharge is good physics
-        is a design-review question, not changed here.
-        """
-        return self.thermal_bridging_surcharge_in_watt_per_m2_per_kelvin * self.building_total_area_in_m2
-
-    def _ventilation_conductance_in_watt_per_kelvin(self) -> float:
-        """Return the ventilation heat-transfer conductance of the building [W/K].
-
-        The conductance is the volumetric heat capacity of air times the total air
-        exchange rate (use plus infiltration, from the TABULA row), the room height and
-        the scaled conditioned floor area. Requires the area pipeline to have run for the
-        scaled conditioned floor area.
-        """
-        return (
-            self.HEAT_CAPACITY_OF_AIR_PER_VOLUME_IN_WATT_HOUR_PER_M3_PER_KELVIN
-            * (
-                float(self.buildingdata_ref["n_air_use"].values[0])
-                + self.air_infiltration_rate_per_hour
-            )
-            * float(self.buildingdata_ref["h_room"].values[0])
-            * self.scaled_conditioned_floor_area_in_m2
-        )
-
-    def get_max_thermal_building_demand(self) -> None:
-        """Calculate max thermal demand."""
-        if self.buildingconfig.max_thermal_building_demand_in_watt is None:
-
-            self.max_thermal_building_demand_in_watt = (
-                self.total_heat_conductance_transmission + self.total_heat_conductance_ventilation
-            ) * (
-                self.buildingconfig.initial_internal_temperature_in_celsius
-                - self.heating_reference_temperature_in_celsius
-            )
-        else:
-            self.max_thermal_building_demand_in_watt = self.buildingconfig.max_thermal_building_demand_in_watt
-
     def get_number_of_apartments(
         self,
         conditioned_floor_area_in_m2: float,
@@ -1124,66 +968,3 @@ class BuildingInformation:
             raise ValueError("Number of apartments can not be negative.")
 
         return number_of_apartments
-
-    def set_reference_data_from_tabula(
-        self, buildingdata: pd.DataFrame, scaled_conditioned_floor_area_in_m2: float
-    ) -> None:
-        """Read the TABULA reference indicators off the building row into named attributes.
-
-        This replaces the former eleven-float positional tuple return that ``__init__``
-        unpacked into attributes (cleanup phase 3, hazard 1): two attribute names in that
-        tuple differed only by a ``ref``/``reference`` spelling and their unit suffix, so
-        a positional swap would have been invisible at the call site. Each attribute is
-        now assigned directly next to the TABULA column, comment and unit it belongs to,
-        which makes the pairing reviewable in one place. Values, column reads and read
-        order are unchanged.
-        """
-        # Floor area related heat load during heating season
-        # reference taken from TABULA (* Check header) Q_sol [kWh/m2.a], before q_sol_ref (or solar heat sources?)
-        self.tabula_ref_solar_heat_load_during_heating_seasons_reference_in_kilowatthour_per_m2_per_year = float(
-            (buildingdata["q_sol"].values[0])
-        )
-        # Floor area related internal heat sources during heating season
-        # reference taken from TABULA (* Check header) as Q_int [kWh/m2.a], before q_int_ref
-        self.tabula_ref_internal_heat_sources_reference_in_kilowatthour_per_m2_per_year = float(
-            buildingdata["q_int"].values[0]
-        )
-        # Floor area related annual losses
-        # reference taken from TABULA (* Check header) as Q_ht [kWh/m2.a], before q_ht_ref
-        self.tabula_ref_total_heat_transfer_reference_in_kilowatthour_per_m2_per_year = float(
-            buildingdata["q_ht"].values[0]
-        )
-        # transmission heat losses
-        self.tabula_ref_transmission_heat_losses_ref_in_kilowatthour_per_m2_per_year = float(
-            buildingdata["q_ht_tr"].values[0]
-        )
-        # ventilation heat losses
-        self.tabula_ref_ventilation_heat_losses_ref_in_kilowatthour_per_m2_per_year = float(
-            buildingdata["q_ht_ve"].values[0]
-        )
-        # Energy need for heating
-        # reference taken from TABULA (* Check header) as Q_H_nd [kWh/m2.a], before q_h_nd_ref
-        self.tabula_ref_energy_need_for_heating_reference_in_kilowatthour_per_m2_per_year = float(
-            buildingdata["q_h_nd"].values[0]
-        )
-        # Internal heat capacity per m2 reference area [Wh/(m^2.K)] (TABULA: Internal heat capacity)
-        self.tabula_ref_thermal_capacity_of_building_thermal_mass_reference_in_watthour_per_m2_per_kelvin = float(
-            buildingdata["c_m"].values[0]
-        )
-        # gain utilisation factor eta_h_gn
-        self.tabula_ref_gain_utilisation_factor_reference = float(buildingdata["eta_h_gn"].values[0])
-
-        # Heat transfer coefficient by ventilation in watt per m2 per kelvin (TABULA column h_Ventilation)
-        self.tabula_ref_heat_transfer_coeff_by_ventilation_ref_in_watt_per_m2_per_kelvin = float(
-            buildingdata["h_Ventilation"].values[0]
-        )
-        # Heat transfer coefficient by ventilation in watt per kelvin
-        # (the same TABULA column, made absolute with the scaled conditioned floor area)
-        self.tabula_ref_heat_transfer_coeff_by_ventilation_reference_in_watt_per_kelvin = (
-            float(buildingdata["h_Ventilation"].values[0]) * scaled_conditioned_floor_area_in_m2
-        )
-
-        # Heat transfer coefficient by transmission in watt per m2 per kelvin (TABULA column h_Transmission)
-        self.tabula_ref_heat_transfer_coeff_by_transmission_ref_in_watt_per_m2_per_kelvin = float(
-            buildingdata["h_Transmission"].values[0]
-        )

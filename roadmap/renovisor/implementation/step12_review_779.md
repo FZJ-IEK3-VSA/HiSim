@@ -17,7 +17,7 @@ simulation. Keep test runs targeted. **Invent no numbers.**
 
 | Question | Decision |
 |---|---|
-| How is the existing heat generator sized in the register? | From the **realized heating load**: the building's design heat load the run sizes a new generator from (`BuildingInformation.max_thermal_building_demand_in_watt` computed from the translated `Building` config and the design temperature the weather carries), in kW, reported `approximated` in the mapping report. No request field. |
+| How is the existing heat generator sized in the register? | From the **realized heating load**: the building's design heat load the run sizes a new generator from (`BuildingModelParameters.max_thermal_building_demand_in_watt` computed from the translated `Building` config and the design temperature the weather carries), in kW, reported `approximated` in the mapping report. No request field. |
 | A stage directory has `economic_inputs.json` but no `mapping_report.json`? | **Refuse**: `problems.json` naming the directory, exit 2. |
 | A measure `cost` block with min > max or a negative price; an envelope placement absent from the asset-class table? | **Refuse**: the band is a request problem (exit 2, `problems.json`); the unknown placement is a translator build failure (exit 3), like any unmapped item. |
 | Where do the fixes land? | All on PR #779. |
@@ -110,7 +110,7 @@ register size 4.0 kW.
 ### 3.2 Existing generator sized from the realized heating load (owner decision)
 
 Replace `_generator_size()`'s nominal 1.0 with the design heat load in kW: instantiate the
-building information the `Building` component itself uses (`BuildingInformation` from
+building information the `Building` component itself uses (`BuildingModelParameters` from
 `hisim/components/building/`) from the translated `Building` config plus the heating reference
 temperature the translated `Weather` carries, read `max_thermal_building_demand_in_watt`, divide
 by 1000; append a `defaults`/`approximated` line

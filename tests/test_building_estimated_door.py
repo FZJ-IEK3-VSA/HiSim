@@ -4,7 +4,7 @@ Many TABULA rows state no door: ``A_Door_1`` is 0 on 241 national generic-exampl
 Danish and Norwegian one, several Irish, Belgian, French and Slovenian bands) and on many
 regional rows. The zero-area guard kept such a building from dividing by zero, but left it
 without a door. Every one of those rows carries TABULA's own estimate, ``A_Estim_Door``, and
-``BuildingInformation`` uses it as the reference door area now, scaled like every other element
+``BuildingModelParameters`` uses it as the reference door area now, scaled like every other element
 area. Its U-value is the row's ``U_Actual_Door_1`` when that is positive, else the mean door
 U-value of the country's national rows of the same refurbishment variant that state a door (an
 unrefurbished house must not get a partly refurbished door), else that mean over all their
@@ -21,7 +21,8 @@ import pandas as pd
 import pytest
 
 from hisim.config import ComponentID
-from hisim.components.building import BuildingConfig, BuildingInformation
+from hisim.components.building import BuildingConfig, BuildingModelParameters
+from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
 
 #: An Irish terraced house with no door area and no door U-value in its row.
 IRISH_ROW_WITHOUT_A_DOOR = "IE.N.TH.04.Gen.ReEx.001.001"
@@ -78,7 +79,7 @@ class TestTheEstimatedDoorArea:
 
     def test_the_irish_row_gets_tabulas_estimated_door(self) -> None:
         """The row's own estimate, unscaled at the reference floor area."""
-        information = BuildingInformation(config=_minimal_config(IRISH_ROW_WITHOUT_A_DOOR))
+        information = BuildingModelParameters(config=_minimal_config(IRISH_ROW_WITHOUT_A_DOOR))
 
         assert float(information.buildingdata_ref["A_Door_1"].values[0]) == 0.0, "the row states no door"
         assert information.door_area_in_m2 == IRISH_ESTIMATED_DOOR_AREA_IN_M2
@@ -86,7 +87,7 @@ class TestTheEstimatedDoorArea:
 
     def test_the_estimate_scales_with_the_conditioned_floor_area(self) -> None:
         """Twice the reference floor area, twice the estimated door."""
-        information = BuildingInformation(
+        information = BuildingModelParameters(
             config=_minimal_config(
                 IRISH_ROW_WITHOUT_A_DOOR, absolute_conditioned_floor_area_in_m2=2 * IRISH_REFERENCE_FLOOR_AREA_IN_M2
             )
@@ -98,7 +99,7 @@ class TestTheEstimatedDoorArea:
         """The estimate stands in for the row's reference area, never for the config's."""
         config = _minimal_config(IRISH_ROW_WITHOUT_A_DOOR)
         config.door_area_in_m2 = 4.0
-        information = BuildingInformation(config=config)
+        information = BuildingModelParameters(config=config)
 
         assert information.door_area_in_m2 == 4.0
         assert information.door_u_value_in_watt_per_m2_per_kelvin == pytest.approx(2.87, abs=0.005)
@@ -110,7 +111,7 @@ class TestTheEstimatedDoorsUValue:
 
     def test_the_rows_own_u_value_is_used_when_it_states_one(self) -> None:
         """The Belgian row lists 4.0 W/(m2 K) for a door it gives no area to."""
-        information = BuildingInformation(config=_minimal_config(BELGIAN_ROW_WITHOUT_A_DOOR_AREA))
+        information = BuildingModelParameters(config=_minimal_config(BELGIAN_ROW_WITHOUT_A_DOOR_AREA))
 
         assert information.door_area_in_m2 == BELGIAN_ESTIMATED_DOOR_AREA_IN_M2
         assert information.door_u_value_in_watt_per_m2_per_kelvin == BELGIAN_ROW_DOOR_U_VALUE
@@ -121,47 +122,47 @@ class TestTheEstimatedDoorsUValue:
         The existing state's doors average 2.87 W/(m2 K); every variant together, refurbished ones
         included, would give the unrefurbished house a better door of 2.28 W/(m2 K).
         """
-        information = BuildingInformation(config=_minimal_config(IRISH_ROW_WITHOUT_A_DOOR))
+        information = BuildingModelParameters(config=_minimal_config(IRISH_ROW_WITHOUT_A_DOOR))
 
-        irish_existing_state_mean = BuildingInformation.national_mean_door_u_values()[("IE", "001")]
+        irish_existing_state_mean = TabulaBuildingDerivation.national_mean_door_u_values()[("IE", "001")]
         assert irish_existing_state_mean == pytest.approx(2.87, abs=0.005)
         assert information.door_u_value_in_watt_per_m2_per_kelvin == irish_existing_state_mean
 
     def test_a_variant_without_a_door_in_its_country_falls_back_to_all_variants(self) -> None:
         """Variant ``099`` states no Irish door, so the mean over every Irish variant is used.
 
-        No real doorless row needs this fallback today, so the Irish row runs through the two
-        derivation pipelines under a code of that variant, on an instance built without
+        No real doorless row needs this fallback today, so the Irish row runs through the
+        derivation's pipeline steps under a code of that variant, on an instance built without
         ``__init__`` -- no monkeypatching of the shared TABULA cache.
         """
-        frame = BuildingInformation.read_housing_reference_dataframe()
+        frame = TabulaBuildingDerivation.read_housing_reference_dataframe()
         row: pd.DataFrame = frame.loc[frame["Code_BuildingVariant"] == IRISH_ROW_WITHOUT_A_DOOR].copy()
-        information = BuildingInformation.__new__(BuildingInformation)
-        information.buildingconfig = _minimal_config("IE.N.TH.04.Gen.ReEx.001.099")
-        information.buildingdata_ref = row
-        information.get_building_area_parameters()
-        information.get_building_heat_transfer_parameters()
+        derivation = TabulaBuildingDerivation.__new__(TabulaBuildingDerivation)
+        derivation.buildingconfig = _minimal_config("IE.N.TH.04.Gen.ReEx.001.099")
+        derivation.buildingdata_ref = row
+        derivation.get_building_area_parameters()
+        derivation.get_building_heat_transfer_parameters()
 
-        means = BuildingInformation.national_mean_door_u_values()
+        means = TabulaBuildingDerivation.national_mean_door_u_values()
         assert ("IE", "099") not in means
-        assert information.door_u_value_in_watt_per_m2_per_kelvin == means[("IE", None)]
+        assert derivation.door_u_value_in_watt_per_m2_per_kelvin == means[("IE", None)]
         assert means[("IE", None)] == pytest.approx(2.28, abs=0.005)
-        assert "of all variants" in information.door_report_lines[1]
-        assert "none of variant 099 states one" in information.door_report_lines[1]
+        assert "of all variants" in derivation.door_u_value_origin
+        assert "none of variant 099 states one" in derivation.door_u_value_origin
 
     def test_a_danish_row_gets_the_default(self) -> None:
         """Denmark states no door anywhere, so the named default of 3.0 W/(m2 K) applies."""
-        information = BuildingInformation(config=_minimal_config(DANISH_ROW_WITHOUT_A_DOOR))
+        information = BuildingModelParameters(config=_minimal_config(DANISH_ROW_WITHOUT_A_DOOR))
 
         assert information.door_area_in_m2 == DANISH_ESTIMATED_DOOR_AREA_IN_M2
         assert information.door_u_value_in_watt_per_m2_per_kelvin == 3.0
-        assert BuildingInformation.DEFAULT_ESTIMATED_DOOR_U_VALUE_IN_WATT_PER_M2_PER_KELVIN == 3.0
+        assert TabulaBuildingDerivation.DEFAULT_ESTIMATED_DOOR_U_VALUE_IN_WATT_PER_M2_PER_KELVIN == 3.0
 
     def test_a_configured_door_u_value_still_wins(self) -> None:
         """A U-value from the config is used as it stands, over the estimated door's area."""
         config = _minimal_config(DANISH_ROW_WITHOUT_A_DOOR)
         config.door_u_value_in_watt_per_m2_per_kelvin = 1.4
-        information = BuildingInformation(config=config)
+        information = BuildingModelParameters(config=config)
 
         assert information.door_area_in_m2 == DANISH_ESTIMATED_DOOR_AREA_IN_M2
         assert information.door_u_value_in_watt_per_m2_per_kelvin == 1.4
@@ -183,12 +184,12 @@ class TestTheEstimatedDoorsUValue:
         self, country: str, variant: Optional[str], mean_u_value: float
     ) -> None:
         """Per variant, and over every variant (``None``), of the national rows that state a door."""
-        means = BuildingInformation.national_mean_door_u_values()
+        means = TabulaBuildingDerivation.national_mean_door_u_values()
         assert means[(country, variant)] == pytest.approx(mean_u_value, abs=0.01)
 
     def test_denmark_has_no_national_mean(self) -> None:
         """No Danish national row states a door, so Denmark falls through to the default."""
-        means = BuildingInformation.national_mean_door_u_values()
+        means = TabulaBuildingDerivation.national_mean_door_u_values()
         assert not [key for key in means if key[0] == "DK"]
 
 
@@ -198,7 +199,7 @@ class TestTheReportSaysWhereTheDoorCameFrom:
 
     def test_an_estimated_door_with_a_national_mean(self) -> None:
         """Area from ``A_Estim_Door``, U-value from the Irish national rows."""
-        information = BuildingInformation(config=_minimal_config(IRISH_ROW_WITHOUT_A_DOOR))
+        information = BuildingModelParameters(config=_minimal_config(IRISH_ROW_WITHOUT_A_DOOR))
         area_line, u_value_line = information.door_report_lines
 
         assert area_line.startswith("Door Area [m2]: 2.70 ")
@@ -208,21 +209,21 @@ class TestTheReportSaysWhereTheDoorCameFrom:
 
     def test_an_estimated_door_with_the_default(self) -> None:
         """The default says it is one, and that it is to be reviewed."""
-        _, u_value_line = BuildingInformation(config=_minimal_config(DANISH_ROW_WITHOUT_A_DOOR)).door_report_lines
+        _, u_value_line = BuildingModelParameters(config=_minimal_config(DANISH_ROW_WITHOUT_A_DOOR)).door_report_lines
 
         assert "default, to be reviewed" in u_value_line
         assert "IE.Door.ReEx.01.01" in u_value_line
 
     def test_an_estimated_door_with_the_rows_u_value(self) -> None:
         """The row's own U-value is named as the row's."""
-        information = BuildingInformation(config=_minimal_config(BELGIAN_ROW_WITHOUT_A_DOOR_AREA))
+        information = BuildingModelParameters(config=_minimal_config(BELGIAN_ROW_WITHOUT_A_DOOR_AREA))
         _, u_value_line = information.door_report_lines
 
         assert "TABULA row, U_Actual_Door_1, although the row states no door area" in u_value_line
 
     def test_a_row_with_a_door(self) -> None:
         """The ordinary case says nothing about estimates."""
-        area_line, u_value_line = BuildingInformation(config=_minimal_config(GERMAN_ROW_WITH_A_DOOR)).door_report_lines
+        area_line, u_value_line = BuildingModelParameters(config=_minimal_config(GERMAN_ROW_WITH_A_DOOR)).door_report_lines
 
         assert area_line == "Door Area [m2]: 2.10 (TABULA reference door area A_Door_1)"
         assert u_value_line == "Door U-Value [W/m2K]: 3.00 (TABULA row, U_Actual_Door_1)"
@@ -234,7 +235,7 @@ class TestARowWithADoorIsUnchanged:
 
     def test_the_german_rows_door_is_its_own(self) -> None:
         """Area ``A_Door_1`` and U-value ``(u * area) / area``, bit for bit."""
-        information = BuildingInformation(config=_minimal_config(GERMAN_ROW_WITH_A_DOOR))
+        information = BuildingModelParameters(config=_minimal_config(GERMAN_ROW_WITH_A_DOOR))
 
         row = information.buildingdata_ref
         door_area = float(row["A_Door_1"].values[0])

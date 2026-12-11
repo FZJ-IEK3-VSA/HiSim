@@ -17,7 +17,7 @@ from hisim import loadtypes as lt
 from hisim import log, utils
 from hisim.caching import CacheClient, CacheEntry, CacheKey
 from hisim.components.building.config import BuildingConfig
-from hisim.components.building.information import BuildingInformation
+from hisim.components.building.model_parameters import BuildingModelParameters
 # The module object itself is what the cache key is fingerprinted from: ``CacheKey.for_producer``
 # walks its import closure and hashes the source of everything in it, the window optics included, so
 # an edit to the calculation changes the key without anyone declaring anything.
@@ -374,11 +374,11 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         #: :meth:`warn_about_unconnected_internal_heat_gains`.
         self.internal_heat_gain_inputs_checked: bool = False
 
-        self.my_building_information = BuildingInformation(
+        self.model_parameters = BuildingModelParameters(
             config=self.buildingconfig,
         )
         #: The floor's transmission adjustment factor b, dimensionless, from which the cellar temperature follows.
-        self.floor_adjustment_factor: float = self.my_building_information.element_values()["floor"].adjustment_factor
+        self.floor_adjustment_factor: float = self.model_parameters.element_values()["floor"].adjustment_factor
         # The cellar temperature refuses a factor outside [0, 1]; evaluating it once here refuses it when the building
         # is built rather than in its first step.
         self.unheated_cellar_temperature_in_celsius(
@@ -394,7 +394,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
 
         self.state: BuildingState = BuildingState(
             thermal_mass_temperature_in_celsius=config.initial_internal_temperature_in_celsius,
-            thermal_capacitance_in_joule_per_kelvin=self.my_building_information.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin,
+            thermal_capacitance_in_joule_per_kelvin=self.model_parameters.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin,
             indoor_air_temperature_in_celsius=config.initial_internal_temperature_in_celsius,
         )
         self.previous_state = self.state.self_copy()
@@ -1099,7 +1099,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             solar_heat_gains_in_watt=solar_heat_gain_through_windows_in_watt,
         )
         thermal_mass_stored_energy_increase_in_watt_hour = (
-            self.my_building_information.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin
+            self.model_parameters.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin
             * (next_thermal_mass_temperature_in_celsius - previous_thermal_mass_temperature_in_celsius)
             / SECONDS_PER_HOUR
         )
@@ -1549,8 +1549,8 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         #: split (C.2, C.3) puts on no node, H_tr_w / (h_ms A_t), dimensionless: the gains on the window surfaces,
         #: which leave through the windows. About 0.8 % in the household twins.
         self.share_of_gains_lost_through_windows = self.transmission_heat_transfer_coeff_windows_and_door_in_watt_per_kelvin / (
-            self.my_building_information.heat_transfer_coeff_thermal_mass_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin
-            * self.my_building_information.total_internal_surface_area_in_m2
+            self.model_parameters.heat_transfer_coeff_thermal_mass_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin
+            * self.model_parameters.total_internal_surface_area_in_m2
         )
 
         # Get windows
@@ -1564,60 +1564,17 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         Returns the geometry of every window as plain numbers rather than as
         :class:`hisim.components.building.window.Window` objects: the optics live in the solar-gains
         producer now, and these seven numbers per window are exactly what travels in its calculation
-        DTO and therefore in its cache key.
+        DTO and therefore in its cache key. The geometries are ``BuildingModelParameters``'s, one per
+        solar window of the building description.
 
         Returns:
             Tuple[Tuple[WindowGeometry, ...], float]: the windows and their total scaled area in m².
         """
-
-        windows = []
+        windows = self.model_parameters.window_geometries()
         total_windows_area = 0.0
-        south_angle = 180
-
-        windows_azimuth_angles = {
-            "South": south_angle,
-            "East": south_angle - 90,
-            "North": south_angle - 180,
-            "West": south_angle + 90,
-            "Horizontal": None,
-        }
-
-        reduction_factor_for_non_perpedicular_radiation = (
-            self.my_building_information.reduction_factor_for_non_perpedicular_radiation
-        )
-        reduction_factor_for_frame_area_fraction_of_window = (
-            self.my_building_information.reduction_factor_for_frame_area_fraction_of_window
-        )
-        reduction_factor_for_external_vertical_shading = (
-            self.my_building_information.reduction_factor_for_external_vertical_shading
-        )
-        total_solar_energy_transmittance_for_perpedicular_radiation = (
-            self.my_building_information.total_solar_energy_transmittance_for_perpedicular_radiation
-        )
-
-        for index, windows_direction in enumerate(self.my_building_information.windows_directions):
-            if windows_direction == "Horizontal":
-                window_tilt_angle = 0.0
-            else:
-                window_tilt_angle = 90.0
-
-            azimuth_angle = windows_azimuth_angles[windows_direction]
-            azimuth_angle_in_degrees = None if azimuth_angle is None else float(azimuth_angle)
-            windows.append(
-                WindowGeometry(
-                    tilt_angle_in_degrees=window_tilt_angle,
-                    azimuth_angle_in_degrees=azimuth_angle_in_degrees,
-                    area_in_m2=float(self.my_building_information.scaled_window_areas_in_m2[index]),
-                    frame_area_fraction_reduction_factor=float(reduction_factor_for_frame_area_fraction_of_window),
-                    glass_solar_transmittance=float(total_solar_energy_transmittance_for_perpedicular_radiation),
-                    nonperpendicular_reduction_factor=float(reduction_factor_for_non_perpedicular_radiation),
-                    external_shading_vertical_reduction_factor=float(reduction_factor_for_external_vertical_shading),
-                )
-            )
-
-            total_windows_area += self.my_building_information.scaled_window_areas_in_m2[index]
-
-        return tuple(windows), total_windows_area
+        for window in windows:
+            total_windows_area += window.area_in_m2
+        return windows, total_windows_area
 
     def __str__(
         self,
@@ -1641,7 +1598,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         """Write important variables to report."""
         lines = []
 
-        lines.append(f"Max Thermal Demand [W]: {self.my_building_information.max_thermal_building_demand_in_watt}")
+        lines.append(f"Max Thermal Demand [W]: {self.model_parameters.max_thermal_building_demand_in_watt}")
         lines.append("-------------------------------------------------------------------------------------------")
         lines.append("Building Thermal Conductances:")
         lines.append("--------------------------------------------")
@@ -1665,26 +1622,26 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         lines.append("-------------------------------------------------------------------------------------------")
         lines.append("Building Construction:")
         lines.append("--------------------------------------------")
-        lines.append(f"Number of Apartments: {self.my_building_information.number_of_apartments}")
+        lines.append(f"Number of Apartments: {self.model_parameters.number_of_apartments}")
         lines.append(
-            f"Conditioned Floor Area (A_f) [m2]: {self.my_building_information.scaled_conditioned_floor_area_in_m2:.2f}"
+            f"Conditioned Floor Area (A_f) [m2]: {self.model_parameters.scaled_conditioned_floor_area_in_m2:.2f}"
         )
         lines.append(
-            f"Effective Mass Area (A_m), based on ISO 13790 [m2]: {self.my_building_information.effective_mass_area_in_m2:.2f}"
+            f"Effective Mass Area (A_m), based on ISO 13790 [m2]: {self.model_parameters.effective_mass_area_in_m2:.2f}"
         )
         lines.append(
-            f"Total Internal Surface Area, based on ISO 13790 (A_t) [m2]: {self.my_building_information.total_internal_surface_area_in_m2:.2f}"
+            f"Total Internal Surface Area, based on ISO 13790 (A_t) [m2]: {self.model_parameters.total_internal_surface_area_in_m2:.2f}"
         )
 
         lines.append(f"Total Window Area [m2]: {self.total_scaled_windows_area:.2f}")
-        lines.extend(self.my_building_information.door_report_lines)
+        lines.extend(self.model_parameters.door_report_lines)
 
         lines.append("-------------------------------------------------------------------------------------------")
         lines.append("Building Thermal Capacitances:")
         lines.append("--------------------------------------------")
         lines.append(
             f"Floor Related Thermal Capacitance of Thermal Mass, based on ISO 13790 [Wh/m2.K]: "
-            f"{(self.my_building_information.thermal_capacity_of_building_thermal_mass_in_watthour_per_m2_per_kelvin):.2f}"
+            f"{(self.model_parameters.thermal_capacity_of_building_thermal_mass_in_watthour_per_m2_per_kelvin):.2f}"
         )
         return self.buildingconfig.get_string_dict() + lines
 
@@ -1760,7 +1717,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         contribute is emitted at most once.
         """
 
-        list_of_kpi_entries: List[KpiEntry] = self.get_building_kpis_from_building_information(
+        list_of_kpi_entries: List[KpiEntry] = self.get_building_kpis_from_model_parameters(
             list_of_kpi_entries=[]
         )
         lowered_heating_set_temperatures_in_celsius = self.lowered_heating_set_temperatures_in_celsius(
@@ -1934,7 +1891,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             ),
         )
 
-    def get_building_kpis_from_building_information(self, list_of_kpi_entries: List[KpiEntry]) -> List[KpiEntry]:
+    def get_building_kpis_from_model_parameters(self, list_of_kpi_entries: List[KpiEntry]) -> List[KpiEntry]:
         """Check building kpi values.
 
         Check for all timesteps and count the
@@ -1942,15 +1899,15 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         in order to verify if energy system provides enough heating and cooling.
         """
         # get heating load and heating ref temperature
-        heating_load_in_watt = self.my_building_information.max_thermal_building_demand_in_watt
+        heating_load_in_watt = self.model_parameters.max_thermal_building_demand_in_watt
         # get building area
-        scaled_conditioned_floor_area_in_m2 = self.my_building_information.scaled_conditioned_floor_area_in_m2
+        scaled_conditioned_floor_area_in_m2 = self.model_parameters.scaled_conditioned_floor_area_in_m2
         # get rooftop area
-        scaled_rooftop_area_in_m2 = self.my_building_information.roof_area_in_m2
+        scaled_rooftop_area_in_m2 = self.model_parameters.roof_area_in_m2
         # get specific heating load
         specific_heating_load_in_watt_per_m2 = heating_load_in_watt / scaled_conditioned_floor_area_in_m2
         # get tabula ref value for heating demand per year
-        specific_heating_demand_per_year_tabula = self.my_building_information.tabula_ref_energy_need_for_heating_reference_in_kilowatthour_per_m2_per_year
+        specific_heating_demand_per_year_tabula = self.model_parameters.tabula_ref_energy_need_for_heating_reference_in_kilowatthour_per_m2_per_year
 
         # make kpi entries and append to list
         heating_load_in_watt_entry = KpiEntry(
@@ -2251,8 +2208,8 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         # Long from for H_tr_w: Conductance between exterior temperature and surface temperature
         # Objects: Doors, windows, curtain walls and windowed walls ISO 7.2.2.2 (here Window 1, Window 2 and Door 1)
         transmission_heat_transfer_coeff_windows_and_door_in_watt_per_kelvin = (
-            self.my_building_information.heat_conductance_window_in_watt_per_kelvin
-            + self.my_building_information.heat_conductance_door_in_watt_per_kelvin
+            self.model_parameters.heat_conductance_window_in_watt_per_kelvin
+            + self.model_parameters.heat_conductance_door_in_watt_per_kelvin
         )
 
         return transmission_heat_transfer_coeff_windows_and_door_in_watt_per_kelvin
@@ -2264,7 +2221,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         """Based on the RC_BuildingSimulator project @[rc_buildingsimulator-jayathissa] (** Check header)."""
         # Long from for H_tr_ms, this is the same as internal pasrt of transmission heat transfer coefficient for opaque elements
         internal_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin = float(
-            self.my_building_information.effective_mass_area_in_m2
+            self.model_parameters.effective_mass_area_in_m2
             * heat_transfer_coeff_thermal_mass_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin
         )
 
@@ -2282,9 +2239,9 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         # input values U_Actual, A_Calc and b_Transmission also given by TABULA buildingdata
 
         transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin = (
-            self.my_building_information.heat_conductance_facade_in_watt_per_kelvin
-            + self.my_building_information.heat_conductance_roof_in_watt_per_kelvin
-            + self.my_building_information.heat_conductance_floor_in_watt_per_kelvin
+            self.model_parameters.heat_conductance_facade_in_watt_per_kelvin
+            + self.model_parameters.heat_conductance_roof_in_watt_per_kelvin
+            + self.model_parameters.heat_conductance_floor_in_watt_per_kelvin
         )
 
         if (
@@ -2308,7 +2265,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         """Based on the RC_BuildingSimulator project @[rc_buildingsimulator-jayathissa] (** Check header)."""
         # Long from for H_tr_is: Conductance between air temperature and surface temperature
         heat_transfer_coeff_indoor_air_and_internal_surface_in_watt_per_kelvin = float(
-            self.my_building_information.total_internal_surface_area_in_m2
+            self.model_parameters.total_internal_surface_area_in_m2
             * heat_transfer_coeff_indoor_air_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin
         )
 
@@ -2328,7 +2285,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         # labeled as H_tr_ms in paper [2] (*** Check header)
         internal_part_of_transmission_coeff_opaque_elements_in_watt_per_kelvin = self.get_thermal_conductance_thermal_mass_and_internal_surface_in_watt_per_kelvin(
             heat_transfer_coeff_thermal_mass_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin=(
-                self.my_building_information.heat_transfer_coeff_thermal_mass_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin
+                self.model_parameters.heat_transfer_coeff_thermal_mass_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin
             )
         )
         # external part of transmission heat transfer coeff opaque elements labeled as H_tr_em in paper [2] (*** Check header)
@@ -2341,11 +2298,11 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         # labeled as H_tr_is in paper [2] (** Check header)
         heat_transfer_coeff_indoor_air_and_internal_surface_in_watt_per_kelvin = self.get_thermal_conductance_indoor_air_and_internal_surface_in_watt_per_kelvin(
             heat_transfer_coeff_indoor_air_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin=(
-                self.my_building_information.heat_transfer_coeff_indoor_air_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin
+                self.model_parameters.heat_transfer_coeff_indoor_air_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin
             )
         )
         thermal_conductance_by_ventilation_in_watt_per_kelvin = (
-            self.my_building_information.heat_conductance_ventilation_in_watt_per_kelvin
+            self.model_parameters.heat_conductance_ventilation_in_watt_per_kelvin
         )
 
         return (
@@ -2371,17 +2328,17 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         float,
         float,
     ]:
-        """Get the building params from building information class."""
-        floor_area_in_m2 = self.my_building_information.floor_area_in_m2
-        facade_area_in_m2 = self.my_building_information.facade_area_in_m2
-        roof_area_in_m2 = self.my_building_information.roof_area_in_m2
-        window_area_in_m2 = self.my_building_information.window_area_in_m2
-        door_area_in_m2 = self.my_building_information.door_area_in_m2
-        floor_u_value_in_watt_per_m2_per_kelvin = self.my_building_information.floor_u_value_in_watt_per_m2_per_kelvin
-        facade_u_value_in_watt_per_m2_per_kelvin = self.my_building_information.facade_u_value_in_watt_per_m2_per_kelvin
-        roof_u_value_in_watt_per_m2_per_kelvin = self.my_building_information.roof_u_value_in_watt_per_m2_per_kelvin
-        window_u_value_in_watt_per_m2_per_kelvin = self.my_building_information.window_u_value_in_watt_per_m2_per_kelvin
-        door_u_value_in_watt_per_m2_per_kelvin = self.my_building_information.door_u_value_in_watt_per_m2_per_kelvin
+        """Get the building params from the model parameters."""
+        floor_area_in_m2 = self.model_parameters.floor_area_in_m2
+        facade_area_in_m2 = self.model_parameters.facade_area_in_m2
+        roof_area_in_m2 = self.model_parameters.roof_area_in_m2
+        window_area_in_m2 = self.model_parameters.window_area_in_m2
+        door_area_in_m2 = self.model_parameters.door_area_in_m2
+        floor_u_value_in_watt_per_m2_per_kelvin = self.model_parameters.floor_u_value_in_watt_per_m2_per_kelvin
+        facade_u_value_in_watt_per_m2_per_kelvin = self.model_parameters.facade_u_value_in_watt_per_m2_per_kelvin
+        roof_u_value_in_watt_per_m2_per_kelvin = self.model_parameters.roof_u_value_in_watt_per_m2_per_kelvin
+        window_u_value_in_watt_per_m2_per_kelvin = self.model_parameters.window_u_value_in_watt_per_m2_per_kelvin
+        door_u_value_in_watt_per_m2_per_kelvin = self.model_parameters.door_u_value_in_watt_per_m2_per_kelvin
 
         return (
             floor_area_in_m2,
@@ -2430,16 +2387,16 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         heat_flux_internal_room_surface_in_watt = (
             1
             - (
-                self.my_building_information.effective_mass_area_in_m2
-                / self.my_building_information.total_internal_surface_area_in_m2
+                self.model_parameters.effective_mass_area_in_m2
+                / self.model_parameters.total_internal_surface_area_in_m2
             )
             - self.share_of_gains_lost_through_windows
         ) * (0.5 * internal_heat_gains_in_watt + solar_heat_gains_in_watt)
 
         # Heat flow to the thermal mass node in W, before labeled Phi_m
         heat_flux_thermal_mass_in_watt = (
-            self.my_building_information.effective_mass_area_in_m2
-            / self.my_building_information.total_internal_surface_area_in_m2
+            self.model_parameters.effective_mass_area_in_m2
+            / self.model_parameters.total_internal_surface_area_in_m2
         ) * (0.5 * internal_heat_gains_in_watt + solar_heat_gains_in_watt)
 
         return (
@@ -2467,7 +2424,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
                 previous_thermal_mass_temperature_in_celsius
                 * (
                     (
-                        self.my_building_information.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin
+                        self.model_parameters.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin
                         / self.seconds_per_timestep
                     )
                     - 0.5
@@ -2480,7 +2437,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             + equivalent_heat_flux_in_watt
         ) / float(
             (
-                self.my_building_information.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin
+                self.model_parameters.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin
                 / self.seconds_per_timestep
             )
             + 0.5
@@ -2866,7 +2823,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         """Calculate indoor air temperature for thermal power delivered (Phi_HC_nd) of 10 W/m2 according to ISO 13790 (C.4.2)."""
         heating_power_in_watt_per_m2 = 10
         ten_thermal_power_delivered_in_watt = (
-            heating_power_in_watt_per_m2 * self.my_building_information.scaled_conditioned_floor_area_in_m2
+            heating_power_in_watt_per_m2 * self.model_parameters.scaled_conditioned_floor_area_in_m2
         )
 
         # calculate temperatures (C.9 - C.11)

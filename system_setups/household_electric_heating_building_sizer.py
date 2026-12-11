@@ -236,7 +236,7 @@ def setup_function(
     my_building_config = my_building_config.resolve(
         SizingContext(heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius)
     )
-    my_building_information = building.BuildingInformation(config=my_building_config)
+    my_building_model_parameters = building.BuildingModelParameters(config=my_building_config)
     my_building = building.Building(config=my_building_config, my_simulation_parameters=my_simulation_parameters)
     # Add to simulator
     my_sim.add_component(my_building, connect_automatically=True)
@@ -288,7 +288,7 @@ def setup_function(
         my_photovoltaic_system_config.power_in_watt = pv_power_in_watt * share_of_maximum_pv_potential
     my_photovoltaic_system_config = my_photovoltaic_system_config.resolve(
         SizingContext(
-            roof_area_in_m2=my_building_information.roof_area_in_m2,
+            roof_area_in_m2=my_building_model_parameters.roof_area_in_m2,
             weather_identity=my_weather_config.identity(),
             technical_room_location=concrete(my_building_config.technical_room_location),
         )
@@ -306,10 +306,10 @@ def setup_function(
         "HeatingCurveController"
     ).resolve(
         SizingContext(
-            heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
-            conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
+            heating_load_in_watt=my_building_model_parameters.max_thermal_building_demand_in_watt,
+            conditioned_floor_area_in_m2=my_building_model_parameters.scaled_conditioned_floor_area_in_m2,
             heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
-            set_heating_temperature_in_celsius=my_building_information.set_heating_temperature_for_building_in_celsius,
+            set_heating_temperature_in_celsius=my_building_model_parameters.set_heating_temperature_for_building_in_celsius,
         )
     )
     my_heating_curve = heating_curve.HeatingCurveController(
@@ -332,7 +332,7 @@ def setup_function(
     # Build electric heating For Space Heating and DHW
     my_electric_heating_sh_config = generic_electric_heating.ElectricHeatingConfig.preset_resistive(
         "ElectricHeating"
-    ).resolve(SizingContext(heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt))
+    ).resolve(SizingContext(heating_load_in_watt=my_building_model_parameters.max_thermal_building_demand_in_watt))
     my_electric_heating_sh_config.with_domestic_hot_water_preparation = True
     my_electric_heating = generic_electric_heating.ElectricHeating(
         config=my_electric_heating_sh_config, my_simulation_parameters=my_simulation_parameters
@@ -341,7 +341,7 @@ def setup_function(
 
     my_dhw_storage_config = simple_water_storage.SimpleDHWStorageConfig.preset_standard("DHWStorage").resolve(
         SizingContext(
-            number_of_apartments=my_building_information.number_of_apartments,
+            number_of_apartments=my_building_model_parameters.number_of_apartments,
             technical_room_location=concrete(my_building_config.technical_room_location),
         )
     )

@@ -1,8 +1,8 @@
-"""Layer 1 of the building cleanup harness: a characterization snapshot of BuildingInformation.
+"""Layer 1 of the building cleanup harness: a characterization snapshot of BuildingModelParameters.
 
 ``hisim/components/building.py`` is being split into a package and de-hazarded in a
 sequence of cleanup commits that are defined to be behavior-identical: code moves,
-numbers do not. ``BuildingInformation`` is where most of that risk sits:
+numbers do not. ``BuildingModelParameters`` is where most of that risk sits:
 roughly 690 lines that read a TABULA reference row and derive envelope areas,
 U-values, conductances, capacities and apartment counts through a chain of mutating
 ``set_*`` methods whose order is a convention rather than a contract. This module pins the
@@ -47,7 +47,7 @@ Regeneration: run the module with ``HISIM_REGENERATE_BUILDING_GOLDENS=1``, e.g.:
 
     HISIM_REGENERATE_BUILDING_GOLDENS=1 python -m pytest tests/test_building_characterization.py
 
-which rewrites ``tests/goldens/building_information.json`` in full (the whole sweep is
+which rewrites ``tests/goldens/building_model_parameters.json`` in full (the whole sweep is
 regenerated regardless of any ``-k`` selection, so a partial run can never write a partial
 golden). Without the variable a missing golden is a hard error rather than a silent
 create. The golden's diff is part of the merge request, and during the behavior-identical
@@ -63,7 +63,7 @@ import pytest
 
 from hisim import utils
 from hisim.config import ComponentID
-from hisim.components.building import BuildingConfig, BuildingInformation
+from hisim.components.building import BuildingConfig, BuildingModelParameters
 from tests import building_golden_support as golden_support
 
 
@@ -98,7 +98,7 @@ class TabulaHousingCatalogue:
         """Return the housing CSV as a DataFrame, reading it at most once per process.
 
         The frame is shared with the production class through the memoizing fixture below.
-        That is safe because ``BuildingInformation`` selects its row with ``.loc[...]`` and
+        That is safe because ``BuildingModelParameters`` selects its row with ``.loc[...]`` and
         immediately ``.copy()``s it before any of the in-place TABULA corrections happen.
         """
         if cls._cached_dataframe is None:
@@ -123,7 +123,7 @@ class CharacterizationConfigs:
     Two kinds of configs are built here: the minimal one used for the full catalogue sweep,
     and a set of override variants applied to a few representative codes. The override
     variants exist to reach the ``else`` branch of every ``set_*`` method of
-    ``BuildingInformation`` -- the branches that take a value from the config instead of
+    ``BuildingModelParameters`` -- the branches that take a value from the config instead of
     from the TABULA row -- plus the scaling and apartment-count helpers, none of which the
     minimal config touches.
     """
@@ -231,13 +231,13 @@ class CharacterizationConfigs:
         same shape as its default section, and makes each pair its own parametrized test.
         """
         return sorted(
-            f"{building_code}{BuildingInformationCharacterization.OVERRIDE_KEY_SEPARATOR}{variant_name}"
+            f"{building_code}{BuildingModelParametersCharacterization.OVERRIDE_KEY_SEPARATOR}{variant_name}"
             for building_code in cls.OVERRIDE_SWEEP_BUILDING_CODES
             for variant_name in cls.OVERRIDE_VARIANTS
         )
 
 
-class BuildingInformationCharacterization:
+class BuildingModelParametersCharacterization:
     """Snapshot construction, golden layout and per-entry lookup for layer 1.
 
     The class holds the whole snapshot contract in one place: which attributes are excluded
@@ -249,7 +249,7 @@ class BuildingInformationCharacterization:
     """
 
     #: Bare file name of the committed golden.
-    GOLDEN_FILE_NAME: str = "building_information.json"
+    GOLDEN_FILE_NAME: str = "building_model_parameters.json"
     #: Golden section holding the attribute names shared by all value rows.
     ATTRIBUTE_NAMES_SECTION: str = "attribute_names"
     #: Golden section holding the full-catalogue sweep with the minimal config.
@@ -263,8 +263,8 @@ class BuildingInformationCharacterization:
     EXCLUDED_ATTRIBUTE_NAMES: Tuple[str, ...] = ("buildingconfig", "buildingdata_ref")
 
     @classmethod
-    def snapshot_of(cls, information: BuildingInformation) -> Dict[str, Any]:
-        """Snapshot all public derived attributes of one ``BuildingInformation`` instance.
+    def snapshot_of(cls, information: BuildingModelParameters) -> Dict[str, Any]:
+        """Snapshot all public derived attributes of one ``BuildingModelParameters`` instance.
 
         Private attributes and the two excluded ones are skipped; every remaining
         attribute is encoded, so an attribute of a type the harness cannot encode raises
@@ -279,14 +279,14 @@ class BuildingInformationCharacterization:
 
     @classmethod
     def entry_for(cls, config: BuildingConfig) -> Union[str, Dict[str, Any]]:
-        """Instantiate ``BuildingInformation`` for one config and return its snapshot entry.
+        """Instantiate ``BuildingModelParameters`` for one config and return its snapshot entry.
 
         A successful instantiation yields the attribute mapping; a failing one yields the
         pinned ``"raises: ..."`` string. Only ``Exception`` is caught (not
         ``BaseException``), so interrupts and memory errors still abort the sweep.
         """
         try:
-            information = BuildingInformation(config=config)
+            information = BuildingModelParameters(config=config)
         except Exception as error:  # pylint: disable=broad-except
             return golden_support.GoldenPolicy.describe_exception(error)
         return cls.snapshot_of(information)
@@ -398,7 +398,7 @@ class BuildingInformationCharacterization:
 def fixture_memoized_housing_csv_read():
     """Memoize the housing-CSV read for the duration of this module.
 
-    ``BuildingInformation`` re-reads the 3281-row TABULA CSV on every instantiation, which
+    ``BuildingModelParameters`` re-reads the 3281-row TABULA CSV on every instantiation, which
     would turn a 2974-code sweep into minutes of file parsing. Caching that read inside the
     production class is a phase-3 concern and this harness must not change production code,
     so the read is memoized here instead -- for the housing path only, and undone at module
@@ -420,8 +420,8 @@ def fixture_memoized_housing_csv_read():
     patcher.undo()
 
 
-@pytest.fixture(name="building_information_golden", scope="module")
-def fixture_building_information_golden(memoized_housing_csv_read) -> Dict[str, Any]:
+@pytest.fixture(name="building_model_parameters_golden", scope="module")
+def fixture_building_model_parameters_golden(memoized_housing_csv_read) -> Dict[str, Any]:
     """Provide the golden payload, regenerating the whole file first if asked to.
 
     Regeneration runs the complete sweep here rather than accumulating it across the
@@ -432,10 +432,10 @@ def fixture_building_information_golden(memoized_housing_csv_read) -> Dict[str, 
     del memoized_housing_csv_read
     if golden_support.GoldenPolicy.regeneration_requested():
         golden_support.write_golden(
-            BuildingInformationCharacterization.GOLDEN_FILE_NAME,
-            BuildingInformationCharacterization.build_payload(),
+            BuildingModelParametersCharacterization.GOLDEN_FILE_NAME,
+            BuildingModelParametersCharacterization.build_payload(),
         )
-    return golden_support.load_golden(BuildingInformationCharacterization.GOLDEN_FILE_NAME)
+    return golden_support.load_golden(BuildingModelParametersCharacterization.GOLDEN_FILE_NAME)
 
 
 def assert_entry_matches_golden(
@@ -454,7 +454,7 @@ def assert_entry_matches_golden(
     if differences is not None:
         raise AssertionError(
             f"{differences}\n\n"
-            f"This harness pins current behavior of BuildingInformation. If the change is intended, "
+            f"This harness pins current behavior of BuildingModelParameters. If the change is intended, "
             f"regenerate with {golden_support.GoldenPolicy.REGENERATION_ENVIRONMENT_VARIABLE}=1 and "
             f"justify the golden's diff in the commit message."
         )
@@ -462,33 +462,33 @@ def assert_entry_matches_golden(
 
 @pytest.mark.base
 @pytest.mark.parametrize("building_code", TabulaHousingCatalogue.building_codes())
-def test_building_information_for_every_tabula_code(
+def test_building_model_parameters_for_every_tabula_code(
     building_code: str,
-    building_information_golden: Dict[str, Any],
+    building_model_parameters_golden: Dict[str, Any],
     memoized_housing_csv_read: None,
 ) -> None:
     """Verify the derived attributes for one TABULA building code against the golden.
 
     One test per building code in the TABULA housing CSV, each instantiating
-    ``BuildingInformation`` with the minimal config and comparing every public derived
+    ``BuildingModelParameters`` with the minimal config and comparing every public derived
     attribute exactly. Codes that currently raise are compared against their pinned
     ``"raises: ..."`` entry, so both working and broken behavior are held fixed.
     """
     del memoized_housing_csv_read
-    expected_entry = BuildingInformationCharacterization.expected_entry(
-        building_information_golden,
-        BuildingInformationCharacterization.DEFAULT_VARIANT_SECTION,
+    expected_entry = BuildingModelParametersCharacterization.expected_entry(
+        building_model_parameters_golden,
+        BuildingModelParametersCharacterization.DEFAULT_VARIANT_SECTION,
         building_code,
     )
-    actual_entry = BuildingInformationCharacterization.entry_for(CharacterizationConfigs.minimal(building_code))
+    actual_entry = BuildingModelParametersCharacterization.entry_for(CharacterizationConfigs.minimal(building_code))
     assert_entry_matches_golden(building_code, expected_entry, actual_entry)
 
 
 @pytest.mark.base
 @pytest.mark.parametrize("entry_key", CharacterizationConfigs.override_entry_keys())
-def test_building_information_for_config_override_variants(
+def test_building_model_parameters_for_config_override_variants(
     entry_key: str,
-    building_information_golden: Dict[str, Any],
+    building_model_parameters_golden: Dict[str, Any],
     memoized_housing_csv_read: None,
 ) -> None:
     """Verify one (building code, config-override variant) pair against the golden.
@@ -498,13 +498,13 @@ def test_building_information_for_config_override_variants(
     floor-area scaling paths, and the explicit apartment count and maximum thermal demand.
     """
     del memoized_housing_csv_read
-    building_code, variant_name = entry_key.split(BuildingInformationCharacterization.OVERRIDE_KEY_SEPARATOR, 1)
-    expected_entry = BuildingInformationCharacterization.expected_entry(
-        building_information_golden,
-        BuildingInformationCharacterization.OVERRIDE_VARIANT_SECTION,
+    building_code, variant_name = entry_key.split(BuildingModelParametersCharacterization.OVERRIDE_KEY_SEPARATOR, 1)
+    expected_entry = BuildingModelParametersCharacterization.expected_entry(
+        building_model_parameters_golden,
+        BuildingModelParametersCharacterization.OVERRIDE_VARIANT_SECTION,
         entry_key,
     )
-    actual_entry = BuildingInformationCharacterization.entry_for(
+    actual_entry = BuildingModelParametersCharacterization.entry_for(
         CharacterizationConfigs.override(building_code, variant_name)
     )
     assert_entry_matches_golden(entry_key, expected_entry, actual_entry)
@@ -512,7 +512,7 @@ def test_building_information_for_config_override_variants(
 
 @pytest.mark.base
 def test_characterization_sweep_covers_the_whole_tabula_catalogue(
-    building_information_golden: Dict[str, Any],
+    building_model_parameters_golden: Dict[str, Any],
     memoized_housing_csv_read: None,
 ) -> None:
     """Verify the golden covers exactly the catalogue and override sweep, and nothing else.
@@ -523,9 +523,9 @@ def test_characterization_sweep_covers_the_whole_tabula_catalogue(
     the sweep's extent is as much a part of the reference as the values are.
     """
     del memoized_housing_csv_read
-    assert set(building_information_golden[BuildingInformationCharacterization.DEFAULT_VARIANT_SECTION]) == set(
+    assert set(building_model_parameters_golden[BuildingModelParametersCharacterization.DEFAULT_VARIANT_SECTION]) == set(
         TabulaHousingCatalogue.building_codes()
     ), "The golden's default-variant section no longer matches the TABULA catalogue."
-    assert set(building_information_golden[BuildingInformationCharacterization.OVERRIDE_VARIANT_SECTION]) == set(
+    assert set(building_model_parameters_golden[BuildingModelParametersCharacterization.OVERRIDE_VARIANT_SECTION]) == set(
         CharacterizationConfigs.override_entry_keys()
     ), "The golden's override section no longer matches the configured override sweep."

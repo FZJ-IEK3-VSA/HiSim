@@ -141,7 +141,7 @@ vertical and 0.8 for horizontal surfaces in every German row, and the windows ap
 irradiance today. 11.4.6 states its F_r for unshaded surfaces; applying 0.5 to a wall whose F_sh of 0.6 says it has
 obstacles is our choice, like the 0.854 of D5: obstacles would lower the sky term of the walls, and neither standard
 gives a value for it. A described surface states its own shading factor. Consequence: one more
-column of the row is read, `F_sh_hor` (`BuildingInformation.get_constants` reads `F_sh_vert` only today); no new
+column of the row is read, `F_sh_hor` (`BuildingModelParameters.get_constants` reads `F_sh_vert` only today); no new
 configuration field. Observation, not changed here: the TABULA windows apply `F_sh_vert` to a horizontal window too
 (`Building.get_windows`), where `F_sh_hor` is the row's value; 48 German rows have such a window.
 
@@ -152,14 +152,14 @@ neither sun nor sky, and the sun that warms the space behind it is the second su
 ignored (except sunspaces). The floor never counts (ground or cellar). In the German rows the rule removes the second
 wall sub-area of 24 rows (b 0.5 or 0) and no roof sub-area; in the whole catalogue 13 roof sub-areas have b = 0 (nine
 Austrian, four Irish rows) and are excluded too. Consequence: the transmission keeps its own rule, the row's largest b
-for the whole element (`BuildingInformation.EnvelopeElement`), so a wall sub-area can count in the transmission and not
+for the whole element (`BuildingModelParameters.EnvelopeElement`), so a wall sub-area can count in the transmission and not
 here; the two uses of the row differ there on purpose. A configured wall or roof area, or a configured U-value, carries
 b = 1, as the transmission treats it; the roof's share stays D12's.
 
 **D9 — U_c is the element's U-value without the thermal-bridging surcharge and without a correction for a ventilated
 layer** (owner, 2026-12-02). Eq. 46 and 47 take the transmittance of the opaque part in accordance with ISO 6946;
 thermal bridges enter ISO 13790 through H_tr alone (8.3.1 Eq. 18, 8.3.2.7), as HiSim adds them
-(`BuildingInformation._thermal_bridging_conductance_in_watt_per_kelvin`, ΔU times the envelope area). 11.3.4 also asks
+(`BuildingModelParameters._thermal_bridging_conductance_in_watt_per_kelvin`, ΔU times the envelope area). 11.3.4 also asks
 for a corrected U-value in Eq. 46 for an element with a ventilated layer, its example a tiled roof, because the air
 behind the tiles carries part of the absorbed heat away; ISO 6946 6.9.4 computes such an element without the ventilated
 layer and everything outside it, with the resistance of still air on the outside, so a TABULA U-value of a tiled roof is
@@ -271,7 +271,7 @@ H_tr,em, is the same loss on the other side of the element; D1 does not take it.
 
 ### 4.2 Which surfaces count, with which geometry
 
-For a TABULA row, after the floor-area scaling the transmission uses (`BuildingInformation.get_building_area_parameters`):
+For a TABULA row, after the floor-area scaling the transmission uses (`BuildingModelParameters.get_building_area_parameters`):
 
 | Surface | Counts when | Area, U-value | Tilt β, azimuth | F_r | F_sh | α_k |
 |---|---|---|---|---|---|---|
@@ -312,7 +312,7 @@ is one number computed with the building. The timestep loop gains two additions 
 
 | Quantity | Module, function | When | Cached |
 |---|---|---|---|
-| The sky-facing surfaces of a TABULA row (D3, D5, D7, D8, D12) | `building/information.py`, the stage-1 pipeline (`get_building_heat_transfer_parameters` today, `BuildingDescription.from_tabula` once the description spec is built); the surface dataclass in a new module `building/envelope.py` | with the building | – |
+| The sky-facing surfaces of a TABULA row (D3, D5, D7, D8, D12) | `building/model_parameters.py`, the stage-1 pipeline (`get_building_heat_transfer_parameters` today, `BuildingDescription.from_tabula` once the description spec is built); the surface dataclass in a new module `building/envelope.py` | with the building | – |
 | A_sol,k, Φ_r,k and Φ_sky,k of one surface, F_r(β) | `building/envelope.py`, pure functions of the surface and the configured values | with the building | – |
 | Φ_sky = Σ_k Φ_sky,k = Σ_k F_r,k · Φ_r,k, one number | `building/envelope.py`, pure function; kept by `Building.build` | with the building | – |
 | I_k(t) per distinct plane (tilt, azimuth) | `building/solar_gains.py`: the plane irradiance now inside `window.Window.calc_solar_heat_gains`, computed once per plane and timestep and multiplied by every F_sh · A_sol on that plane, windows and surfaces alike | before the first timestep | yes |

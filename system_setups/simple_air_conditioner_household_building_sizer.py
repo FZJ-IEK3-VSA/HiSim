@@ -151,15 +151,15 @@ def setup_function(
     # the heating season and cools only outside it, and the occupants open the windows only outside it. Nothing reads
     # its supply temperature, because the house has no space heating and no water circuit, so the emitter type is
     # pinned by the preset.
-    my_building_information = my_building.my_building_information
+    my_building_model_parameters = my_building.model_parameters
     my_heating_curve_config = heating_curve.HeatingCurveControllerConfig.preset_direct_room_heating(
         "HeatingCurveController"
     ).resolve(
         SizingContext(
-            heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
-            conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
+            heating_load_in_watt=my_building_model_parameters.max_thermal_building_demand_in_watt,
+            conditioned_floor_area_in_m2=my_building_model_parameters.scaled_conditioned_floor_area_in_m2,
             heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
-            set_heating_temperature_in_celsius=my_building_information.set_heating_temperature_for_building_in_celsius,
+            set_heating_temperature_in_celsius=my_building_model_parameters.set_heating_temperature_for_building_in_celsius,
         )
     )
     my_heating_curve = heating_curve.HeatingCurveController(

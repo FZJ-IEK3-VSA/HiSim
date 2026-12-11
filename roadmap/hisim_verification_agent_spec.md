@@ -362,7 +362,7 @@ register (§8.3).
    h_is = 3.45 in 7.2.2.2). Already implemented;
    unchanged.
 6. **Ventilation.** H_ve = (ρ·c)_air · n · V / 3600. HiSim's constant is
-   0.34 Wh/(m³K) = 1224 J/(m³K) (`information.py`). ASHRAE specifies 0.5 h⁻¹ at site
+   0.34 Wh/(m³K) = 1224 J/(m³K) (`model_parameters.py`). ASHRAE specifies 0.5 h⁻¹ at site
    density (Denver, 1650 m); the rate passed to HiSim is n = 0.5 · (ρ·c_p)_site / 1224 with
    (ρ·c_p)_site from the standard (Table 7-3 footnote, Annex B3.1 [verify]), so that H_ve is
    the standard's. The ISO rate of 0.41 h⁻¹ is already altitude-adjusted (7.2.2.14 [verify])
@@ -445,8 +445,8 @@ the code on 2026-11-02; confirm or correct every row and fill "Proposed change".
 
 | Capability | Where in code (pre-filled) | Status (pre-filled) | Proposed change |
 |---|---|---|---|
-| Explicit building parametrisation without TABULA | `hisim/components/building/config.py` (`building_code` mandatory), `information.py` (`BuildingInformation.__init__` pipeline: TABULA row → areas → heat transfer → constants) | partial: U-values and areas of floor, facade, roof, window, door are overridable; window distribution per orientation, g_n, F_w, frame fraction, shading factor, infiltration and use air change, room height, thermal bridging and apartment count come only from the TABULA row | |
-| EN ISO 13790 parameter derivation from constructions (§3.2.3 to 3.2.5) | `information.py`, `get_constants`: C_m and A_m from the heat-capacity class times floor area, A_tot = Λ_at × floor area (constant ratio) | missing: detailed C_m, A_m from κ and areas; A_tot from actual surfaces | |
+| Explicit building parametrisation without TABULA | `hisim/components/building/config.py` (`building_code` mandatory), `model_parameters.py` (`BuildingModelParameters.__init__` pipeline: TABULA row → areas → heat transfer → constants) | partial: U-values and areas of floor, facade, roof, window, door are overridable; window distribution per orientation, g_n, F_w, frame fraction, shading factor, infiltration and use air change, room height, thermal bridging and apartment count come only from the TABULA row | |
+| EN ISO 13790 parameter derivation from constructions (§3.2.3 to 3.2.5) | `model_parameters.py`, `get_constants`: C_m and A_m from the heat-capacity class times floor area, A_tot = Λ_at × floor area (constant ratio) | missing: detailed C_m, A_m from κ and areas; A_tot from actual surfaces | |
 | Window orientation, area, U, g, frame fraction | `building/solar_gains.py` (`WindowGeometry`), `building/window.py`; geometry built from TABULA per-direction areas | partial: the optics take an explicit window list; the list is not configurable | |
 | Window optics: incidence angle, diffuse and ground-reflected share, F_w (§3.2.8) | `building/window.py` (`calc_direct_solar_factor`, `calc_diffuse_solar_factor`) | to be read: how the constant F_w from TABULA and the angular factor interact | |
 | Irradiance per orientation as direct input, bypassing the optics (§7.4) | `building/solar_gains.py` (`SolarGainsInputs`, `produce_solar_gains`) | missing | |
@@ -458,7 +458,7 @@ the code on 2026-11-02; confirm or correct every row and fill "Proposed change".
 | Sub-hourly weather interpolation | `calculation.py`: `resample_to_one_minute` (linear), `aggregate_to_timestep` (mean) | exists; document | |
 | Constant internal gains with a fixed value | `building.py` inputs `occupancy_heat_gain_channel`, `device_heat_gain_channel` (W) | partial: inputs exist; a constant-source component is needed | |
 | Distribution of gains to the 5R1C nodes | `building.py`, `calc_internal_heat_flows_from_internal_gains_and_solar_gains`: ISO 13790 C.1 to C.3 | exists; split not configurable (§3.2.7) | |
-| Infiltration as constant ACH with explicit volume | `information.py`, `_ventilation_conductance_in_watt_per_kelvin`: TABULA `n_air_use` + `n_air_infiltration`, `h_room` × floor area, constant 0.34 Wh/(m³K) | partial: formula exists, inputs only from TABULA | |
+| Infiltration as constant ACH with explicit volume | `model_parameters.py`, `_ventilation_conductance_in_watt_per_kelvin`: TABULA `n_air_use` + `n_air_infiltration`, `h_room` × floor area, constant 0.34 Wh/(m³K) | partial: formula exists, inputs only from TABULA | |
 | Operative temperature output | `building.py`: surface temperature computed in `calc_temperature_of_internal_room_surfaces_in_celsius`, not output | missing output | |
 | Time steps 3600/900/60 s: supported? numerically consistent? | `building.py`, `calc_next_thermal_mass_temperature_in_celsius`: C_m / seconds_per_timestep | supported; consistency to be shown numerically (case 600 at the three steps) | |
 | Warm-up period | – | to be read: whether the simulator supports a pre-run or the case must prepend a month in the weather series | |

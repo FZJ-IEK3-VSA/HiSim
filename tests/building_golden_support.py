@@ -3,7 +3,7 @@
 The building cleanup -- the split of the former 3,000-line ``building.py`` into a package
 and the removal of its ordering hazards -- is defined to be behavior-identical: no output
 value may change by so much as one mantissa bit. Its referee is a pair of committed golden files: one
-characterization snapshot of :py:class:`hisim.components.building.BuildingInformation`
+characterization snapshot of :py:class:`hisim.components.building.BuildingModelParameters`
 over the whole TABULA catalogue, and one snapshot of a synthetic one-day ``Building``
 simulation. Both layers need exactly the same three services -- an exact-float JSON
 encoding, a deterministic text layout for the golden file, and a single documented way
@@ -27,6 +27,7 @@ created on the fly, so an absent referee can never be mistaken for a passing tes
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import math
 import os
@@ -83,7 +84,7 @@ class GoldenPolicy:
     def golden_path(cls, file_name: str) -> Path:
         """Return the absolute path of one golden file inside the goldens directory.
 
-        Takes the bare file name (e.g. ``building_information.json``) so that callers
+        Takes the bare file name (e.g. ``building_model_parameters.json``) so that callers
         never spell out a directory, keeping every golden in one committed place.
         """
         return cls.golden_directory() / file_name
@@ -137,15 +138,18 @@ def encode_float(value: float) -> Union[float, str]:
 
 
 def encode_value(value: Any) -> Any:
-    """Encode one snapshot value (scalar, string, sequence or mapping) for a golden file.
+    """Encode one snapshot value (scalar, string, sequence, mapping or dataclass) for a golden file.
 
-    Handles the value kinds the building classes actually expose: bools, ints, floats,
-    strings, lists of those, dictionaries keyed by strings, and numpy scalars (which the
-    pandas-backed TABULA lookups produce and which are unwrapped via ``item()``).
-    Anything else raises :py:class:`TypeError` on purpose: a new attribute of an
-    unforeseen type must be a deliberate decision by whoever adds it, not something the
-    harness silently stringifies and stops guarding.
+    Handles the value kinds the building classes actually expose: ``None``, bools, ints,
+    floats, strings, lists and tuples of those, dictionaries keyed by strings, dataclass
+    instances (the building description and its elements, encoded as a mapping of field name
+    to encoded value), and numpy scalars (which the pandas-backed TABULA lookups produce and
+    which are unwrapped via ``item()``). Anything else raises :py:class:`TypeError` on
+    purpose: a new attribute of an unforeseen type must be a deliberate decision by whoever
+    adds it, not something the harness silently stringifies and stops guarding.
     """
+    if value is None:
+        return None
     if isinstance(value, float):
         return encode_float(value)
     if isinstance(value, (bool, int, str)):
@@ -154,6 +158,8 @@ def encode_value(value: Any) -> Any:
         return [encode_value(item) for item in value]
     if isinstance(value, dict):
         return {str(key): encode_value(item) for key, item in sorted(value.items())}
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return encode_value({field.name: getattr(value, field.name) for field in dataclasses.fields(value)})
     if hasattr(value, "item"):  # numpy scalar types (np.int64, np.bool_, ...)
         return encode_value(value.item())
     raise TypeError(f"The golden harness has no encoding for a value of type '{type(value).__name__}'.")

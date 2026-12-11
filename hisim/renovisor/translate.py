@@ -1712,7 +1712,7 @@ def _design_condition(state: _TranslationState) -> HouseDesignCondition:
     """Return the heating load and the room set temperature of the house the stages have written so far.
 
     It runs once the envelope and the weather are written, from the editor's ``Building`` and ``Weather`` entries,
-    through the same ``BuildingInformation`` the run's building sizes everything with
+    through the same ``BuildingModelParameters`` the run's building sizes everything with
     (:meth:`~hisim.renovisor.emitters.HouseDesignCondition.of`). The house of the base case is written by the same
     stages, so its load and the package's come from one building sizing (emitter spec D2).
 

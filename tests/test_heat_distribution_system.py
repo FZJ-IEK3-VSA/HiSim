@@ -89,14 +89,14 @@ def simulate_hds_for_a_given_theoretical_heating_demand_from_building(
     # it as a sized field (D-21), and this test builds no weather, so it states the number.
     my_building_config = building.BuildingConfig.preset_german_single_family_home("Building")
     my_building_config.heating_reference_temperature_in_celsius = -7.0
-    my_building_information = building.BuildingInformation(config=my_building_config)
+    my_building_model_parameters = building.BuildingModelParameters(config=my_building_config)
 
     my_hds_controller_config = heat_distribution_system.HeatDistributionControllerConfig.preset_building_derived(
         "HeatDistributionController"
     ).resolve(
         SizingContext(
-            heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
-            set_heating_temperature_in_celsius=my_building_information.set_heating_temperature_for_building_in_celsius,
+            heating_load_in_watt=my_building_model_parameters.max_thermal_building_demand_in_watt,
+            set_heating_temperature_in_celsius=my_building_model_parameters.set_heating_temperature_for_building_in_celsius,
         )
     )
     my_hds_controller_config.heating_system = heat_distribution_system.HeatDistributionSystemType.RADIATOR
@@ -114,7 +114,7 @@ def simulate_hds_for_a_given_theoretical_heating_demand_from_building(
         water_mass_flow_rate_in_kg_per_second=my_hds_controller_information.water_mass_flow_rate_in_kg_per_second,
         emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
         position_hot_water_storage_in_system=heat_distribution_system.PositionHotWaterStorageInSystemSetup.PARALLEL,
-        absolute_conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
+        absolute_conditioned_floor_area_in_m2=my_building_model_parameters.scaled_conditioned_floor_area_in_m2,
         heating_system=my_hds_controller_information.hds_controller_config.heating_system,
         cooling_enabled=True,
     )

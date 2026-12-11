@@ -265,7 +265,7 @@ def test_a_solved_step_puts_its_heating_and_gains_into_the_losses_and_the_therma
         solar_heat_gains_in_watt=solar_heat_gains_in_watt,
     )
     stored_in_watt = (
-        building.my_building_information.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin
+        building.model_parameters.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin
         * (next_mass - previous_thermal_mass_temperature_in_celsius)
         / building.seconds_per_timestep
     )

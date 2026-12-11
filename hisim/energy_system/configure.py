@@ -160,7 +160,7 @@ class ConfigurationOutcome:
     )
 
     @classmethod
-    def attempt(cls, model: EnergySystemFile, bindings: ClassBindings, resolver: PathResolver) -> ConfigurationOutcome:
+    def attempt(cls, model: EnergySystemFile, bindings: ClassBindings, resolver: PathResolver, year: Optional[int] = None) -> ConfigurationOutcome:
         """Builds every entry's configuration, recording the entries that cannot be built, and sizes them when all were built.
 
         Example: a file whose boiler writes ``seasonal_efficiency: very high`` and whose storage writes
@@ -171,6 +171,7 @@ class ConfigurationOutcome:
             model: The energy system, after group expansion and validation.
             bindings: The class bindings of its entries.
             resolver: The registry expanding ``${var}`` path references.
+            year: The calendar year the run simulates, for the sizing kernel; ``None`` without a run.
 
         Returns:
             The outcome.
@@ -193,7 +194,7 @@ class ConfigurationOutcome:
             names.append(binding.name)
             origins.append(origin)
             configs.append(config)
-        sizing = None if refusals else resolve_sizing(configs, sizing_sources_bridge(model), names)
+        sizing = None if refusals else resolve_sizing(configs, sizing_sources_bridge(model), names, year)
         return cls(bindings=bindings, names=tuple(names), origins=tuple(origins), refusals=tuple(refusals), sizing=sizing)
 
     @classmethod
@@ -576,6 +577,7 @@ def configure_energy_system(
     path_resolver: Optional[PathResolver] = None,
     file: Optional[str] = None,
     source_map: Optional[SourceMap] = None,
+    year: Optional[int] = None,
 ) -> ConfiguredSystem:
     """Builds and sizes every configuration of an energy-system file.
 
@@ -585,10 +587,13 @@ def configure_energy_system(
     of the setup rules judge the result. On return every configuration is complete, the report
     says where each computed number came from, and the warnings list the providers nobody read.
 
-    The sizing kernel is called with no seed context at all. Every fact this system uses comes
-    from a component of this system, which is the property that makes a file self-contained:
-    there is no second place — a Python setup, a command line — where a number could enter and
-    quietly override what the file says.
+    The sizing kernel is called with no seed context but the run's year. Every fact this system
+    uses comes from a component of this system, which is the property that makes a file
+    self-contained: there is no second place — a Python setup, a command line — where a number
+    could enter and quietly override what the file says. The year is no component's: it is the
+    calendar year of the run, which a fact summed over a profile reads (the occupancy's yearly
+    electricity). Without it, as when a command sizes a file without running it, such a fact is
+    refused as provided by nobody (``EF-4A``) if a law reads it, and nothing changes otherwise.
 
     Args:
         model: The energy system to configure, after group expansion and validation.
@@ -599,6 +604,8 @@ def configure_energy_system(
         file: The file's path, for the faults to name; ``None`` for a model built in Python.
         source_map: Which import produced a component, for a fault to name it; ``None`` for a
             file without imports.
+        year: The calendar year the run simulates (``SimulationParameters.year``); ``None`` when
+            sizing without a run.
 
     Returns:
         The configured system: configurations in file order, the sizing report and the
@@ -614,7 +621,7 @@ def configure_energy_system(
     """
     resolved_bindings = bindings if bindings is not None else validate_classes(model, file=file, source_map=source_map)
     resolver = path_resolver if path_resolver is not None else PathResolver.default()
-    outcome = ConfigurationOutcome.attempt(model, resolved_bindings, resolver)
+    outcome = ConfigurationOutcome.attempt(model, resolved_bindings, resolver, year)
     subject = ConfiguredDocument(model=model, outcome=outcome, file=file, source_map=source_map)
     try:
         SetupRuleRegistry.collect().run(RuleStage.BUILD, subject, model.setup_kind)

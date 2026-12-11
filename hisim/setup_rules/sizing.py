@@ -94,8 +94,12 @@ class ConsumerPhrasing(enum.Enum):
     than in a field, and it appears differently depending on which condition was
     hit. Collecting the phrasings in one ordered table is what lets a fault point an author
     at the right entry of the file instead of at whichever component the message mentions first.
+    A failed fact contribution is the one message whose entry is the producer, not a consumer: the
+    component whose contribution raised is the entry to look at, read first since the error it
+    wraps may quote any of the other phrasings.
     """
 
+    CONTRIBUTION_FAILED = re.compile(r"^the contribution of '([^']+)'")
     NEEDED_BY = re.compile(r"needed by '([^']+)'")
     MANY_FOLD = re.compile(r"read many-fold by '([^']+)'")
     SOURCES_KEY = re.compile(r"sources\['([^']+)'\]")

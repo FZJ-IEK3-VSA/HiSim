@@ -113,6 +113,60 @@ def test_the_raising_signal_and_ratio_follow_their_table(
     ) == pytest.approx(expected)
 
 
+@pytest.mark.parametrize(
+    ("measured_share", "needed", "measured_change", "expected"),
+    [
+        (1.0, 6.025, 12.0, 6.025 / 12.0),  # a generator that raises the store
+        (1.0, 10.0, 18.0, 10.0 / 18.0),  # a cooling charge that lowers it
+        (0.5, 10.0, 9.0, 0.5 * 10.0 / 9.0),  # a lowering circuit that ran part of the step
+        (0.2, 6.025, 1.0, 1.205),  # the whole share is not enough: the caller clamps to 1
+    ],
+)
+def test_the_shared_landing_share_is_one_line_for_a_raising_and_a_lowering_circuit(
+    measured_share: float, needed: float, measured_change: float, expected: float
+) -> None:
+    """Both rules solve the same line: a second formula for a cooling charge would let the two disagree."""
+    assert StartOfStepPartLoadRule.step_share_to_aim(
+        measured_step_share=measured_share,
+        needed_change_in_kelvin=needed,
+        measured_change_in_kelvin=measured_change,
+    ) == pytest.approx(expected)
+
+
+def test_a_whole_cooling_step_that_would_overshoot_the_target_gets_the_share_that_lands_on_it() -> None:
+    """A buffer at 25 °C cooled with 0.369 kg/s at 19 °C for 900 s overshoots its 20 °C target at ratio 1.
+
+    Catches a cooling charge that runs whole coarse steps: the lowering ratio of the start-of-step node's end
+    temperature and its end temperature without the heat pump ends the step exactly at the target.
+    """
+    start_in_celsius = 25.0
+    target_in_celsius = 20.0
+
+    def end_temperature_at(part_load_ratio: float) -> float:
+        """Return the buffer's end temperature after a cooling charge of the given ratio, in °C."""
+        return float(SimpleHotWaterStorage.start_of_step_node_step(
+            t0_c=start_in_celsius,
+            inflows=[
+                hydronics.Inflow(part_load_ratio * Store.GENERATOR_FLOW_IN_KG_PER_SECOND, 19.0),
+            ],
+            ua_w_per_k=0.0,
+            t_amb_c=20.0,
+            dt_s=Store.SECONDS_PER_TIMESTEP,
+            heat_capacity_j_per_k=Store.HEAT_CAPACITY_IN_JOULE_PER_KELVIN,
+        ).t_end_c)
+
+    whole_step_end_in_celsius = end_temperature_at(1.0)
+    assert whole_step_end_in_celsius < target_in_celsius
+    ratio = StartOfStepPartLoadRule.lowering_ratio(
+        actual_ratio=1.0,
+        end_temperature_in_celsius=whole_step_end_in_celsius,
+        end_temperature_without_circuit_in_celsius=start_in_celsius,
+        floor_temperature_in_celsius=target_in_celsius,
+    )
+    assert 0.0 < ratio < 1.0
+    assert end_temperature_at(ratio) == pytest.approx(target_in_celsius, abs=1e-9)
+
+
 def test_a_store_starting_above_its_target_is_charged_when_its_draw_would_take_it_below() -> None:
     """The rule reads no start temperature: a store at 33 °C that its draw would leave at 26 °C still gets charged."""
     signal, ratio = StartOfStepPartLoadRule.raising_signal_and_ratio(

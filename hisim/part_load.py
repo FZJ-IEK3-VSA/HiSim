@@ -34,10 +34,11 @@ The pieces:
   aims at.
 * :class:`StartOfStepPartLoadRule` holds the exact rules for a start-of-step store: the control signal and the requested
   ratio of a generator that end the store at its target (``raising_signal_and_ratio``; a generator that runs only at
-  full power gets signal 1 and sets the ratio) and the largest requested ratio of a distribution circuit that keeps the
-  store at or above a floor (``lowering_ratio``). Each lands in one pass once the store's other circuits'
-  actual ratios stand; the circuit ends of one store read each other's actual ratios of the pass before and settle
-  together within a few passes.
+  full power gets signal 1 and sets the ratio) and the largest requested ratio of a circuit that lowers the store to a
+  target or a floor (``lowering_ratio``: the distribution circuit's floor, or the cooling target of a heat pump that
+  cools the buffer). Both solve the same line through one shared landing share, so a raising and a lowering device use
+  one rule. Each lands in one pass once the store's other circuits' actual ratios stand; the circuit ends of one
+  store read each other's actual ratios of the pass before and settle together within a few passes.
 * :class:`StartOfStepPartLoadControl` is the part of an L1 controller that reads a start-of-step store's end
   temperature, its end temperature without the device's circuit and the actual ratio the device reports, applies one
   of those rules and publishes the requested ratio (and, for a generator, the target).
@@ -480,8 +481,9 @@ class StartOfStepPartLoadRule:
       A store that starts at or above the target is charged too, when its draws would take it below the target by the
       end of the step: the store does not see its own fall within the step, so waiting for the next step lets it run
       dry first.
-    * :meth:`lowering_ratio`, for a distribution circuit: the largest requested ratio that keeps the store's end
-      temperature at or above a floor, the room temperature a store below which could not heat.
+    * :meth:`lowering_ratio`, for a circuit that cools the store: the largest requested ratio that keeps the store's
+      end temperature at or above a target or a floor. The distribution circuit passes the room temperature a store
+      below which could not heat; a heat pump cooling the buffer passes its cooling target.
 
     Example: a buffer that would end at 38 °C with a boiler's whole step and at 26 °C without it, with a 32 °C target,
     gets the ratio ``(32.025 − 26) / (38 − 26) = 0.502`` at full power. A buffer that would end at 12 °C with the distribution system's whole
@@ -489,6 +491,34 @@ class StartOfStepPartLoadRule:
 
     Both rules are pure functions of their arguments; nothing is kept between passes.
     """
+
+    @staticmethod
+    def step_share_to_aim(
+        *, measured_step_share: float, needed_change_in_kelvin: float, measured_change_in_kelvin: float
+    ) -> float:
+        """Return the share of a step that lands a start-of-step store's end temperature at its aim, dimensionless.
+
+        The store's end temperature is linear in the share of the step a circuit ran, so the share that lands it at
+        the aim is the share it ran times the change still needed over the change it measured. The two changes are
+        signed alike: a generator that raises the store measures ``T_end - T_wo`` and needs ``T_aim - T_wo``; a
+        circuit that lowers it measures ``T_wo - T_end`` and needs ``T_wo - T_floor``. For a generator the share is
+        its signal-step, its control signal times its part-load ratio; for a lowering circuit it is its ratio.
+        Example: a cooling circuit that ran a whole step (share 1) and lowered the store by 18 K where 10 K were
+        needed lands at its aim with a share of ``1 * 10 / 18 = 0.556``.
+
+        Why one function for both directions: the raising and the lowering rules solve the same line, and a second
+        copy of the division would let them disagree about the share a step lands on.
+
+        Args:
+            measured_step_share: The signal-step or the part-load ratio the circuit ran, from 0 to 1.
+            needed_change_in_kelvin: The temperature change still needed to reach the aim, in K, signed like the
+                measured change.
+            measured_change_in_kelvin: The change the circuit gave the store's end temperature, in K, above 0.
+
+        Returns:
+            The share that lands the store at the aim, dimensionless; not clamped to [0, 1].
+        """
+        return measured_step_share * needed_change_in_kelvin / measured_change_in_kelvin
 
     @classmethod
     def raising_signal_and_ratio(
@@ -565,7 +595,11 @@ class StartOfStepPartLoadRule:
             PartLoadRule.aim_temperature_in_celsius(target_temperature_in_celsius)
             - end_temperature_without_circuit_in_celsius
         )
-        landing_signal_step = signal_step * needed_in_kelvin / rise_in_kelvin
+        landing_signal_step = cls.step_share_to_aim(
+            measured_step_share=signal_step,
+            needed_change_in_kelvin=needed_in_kelvin,
+            measured_change_in_kelvin=rise_in_kelvin,
+        )
         if landing_signal_step >= minimal_signal:
             return min(1.0, landing_signal_step), 1.0
         return minimal_signal, landing_signal_step / minimal_signal
@@ -579,7 +613,11 @@ class StartOfStepPartLoadRule:
         end_temperature_without_circuit_in_celsius: float,
         floor_temperature_in_celsius: float,
     ) -> float:
-        """Return the distribution circuit's requested ratio for the next pass: the largest that keeps the store above the floor.
+        """Return a lowering circuit's requested ratio for the next pass: the largest that keeps the store above the floor.
+
+        The distribution circuit names the room temperature a store below which could not heat as its floor; a heat
+        pump that cools a buffer names the buffer temperature at which its controller stops cooling. Both use
+        :meth:`step_share_to_aim`, the line the raising rule uses, with that floor as the aim.
 
         The cases, the first that applies deciding:
 
@@ -589,7 +627,8 @@ class StartOfStepPartLoadRule:
         | the circuit ran nothing, or took nothing | 1 |
         | otherwise | ``r_actual (T_wo − T_floor) / (T_wo − T_end)``, clamped to [0, 1] |
 
-        A circuit whose whole step keeps the store above the floor gets 1.
+        A circuit whose whole step keeps the store above the floor gets 1; one that would overshoot below it gets the
+        share of the step that ends at it.
 
         Args:
             actual_ratio: The actual ratio the circuit reports it ran with, from 0 to 1.
@@ -610,7 +649,17 @@ class StartOfStepPartLoadRule:
         if actual_ratio == 0.0 or fall_in_kelvin <= 0.0:
             return 1.0
         allowed_in_kelvin = end_temperature_without_circuit_in_celsius - floor_temperature_in_celsius
-        return min(1.0, max(0.0, actual_ratio * allowed_in_kelvin / fall_in_kelvin))
+        return min(
+            1.0,
+            max(
+                0.0,
+                cls.step_share_to_aim(
+                    measured_step_share=actual_ratio,
+                    needed_change_in_kelvin=allowed_in_kelvin,
+                    measured_change_in_kelvin=fall_in_kelvin,
+                ),
+            ),
+        )
 
 
 class StartOfStepPartLoadControl:
@@ -628,7 +677,7 @@ class StartOfStepPartLoadControl:
     * above the threshold, for a device that raises the store, the ratio of
       :meth:`StartOfStepPartLoadRule.raising_signal_and_ratio` for a device that runs only at full power (signal and
       minimal signal 1), at most the budget the controller allows (:meth:`publish_raising`); for a device that lowers it, the ratio of
-      :meth:`StartOfStepPartLoadRule.lowering_ratio`, which has no budget (:meth:`publish_lowering`);
+      :meth:`StartOfStepPartLoadRule.lowering_ratio`, which has no budget (:meth:`publish_lowering`, :meth:`next_requested_lowering_ratio`);
     * under ``force_convergence``, where the controller calls :meth:`publish_held`: above the threshold with a store
       wired, the actual ratio the device reports it ran; otherwise the requested ratio of the last unforced pass. A
       controller of a device that lowers the store may instead keep setting its ratio by the rule in a forced pass,
@@ -792,20 +841,42 @@ class StartOfStepPartLoadControl:
         Returns:
             The published requested ratio, from 0 to 1.
         """
-        requested_ratio = 0.0
-        if device_runs:
-            requested_ratio = 1.0
-            if self.runs_fractions():
-                requested_ratio = StartOfStepPartLoadRule.lowering_ratio(
-                    actual_ratio=self.actual_ratio(stsv),
-                    end_temperature_in_celsius=stsv.get_input_value(self.end_temperature_channel),
-                    end_temperature_without_circuit_in_celsius=stsv.get_input_value(
-                        self.end_temperature_without_circuit_channel
-                    ),
-                    floor_temperature_in_celsius=floor_temperature_in_celsius,
-                )
+        requested_ratio = self.next_requested_lowering_ratio(
+            stsv, device_runs=device_runs, floor_temperature_in_celsius=floor_temperature_in_celsius
+        )
         stsv.set_output_value(self.requested_ratio_channel, requested_ratio)
         return requested_ratio
+
+    def next_requested_lowering_ratio(
+        self, stsv: SingleTimeStepValues, *, device_runs: bool, floor_temperature_in_celsius: float
+    ) -> float:
+        """Return the requested ratio of a device that lowers the store, without publishing it.
+
+        A controller that keeps its decision in a state (:class:`hisim.explicit_state_controller.ExplicitStateController`)
+        computes the requested ratio here in its ``decide`` and writes it in its ``publish``. The requested ratio is
+        0 while the device does not run, 1 for a whole step at and below the part-load threshold or without a store,
+        and above the threshold :meth:`StartOfStepPartLoadRule.lowering_ratio` of the store's end temperatures and
+        the device's actual ratio. For example, a cooling charge whose whole step would take the buffer below its
+        target gets the share of the step that ends exactly at it.
+
+        Args:
+            stsv: The step's values, to read the inputs from.
+            device_runs: Whether the controller has its device running in this pass.
+            floor_temperature_in_celsius: The lowest end temperature the device may leave the store at, in °C.
+
+        Returns:
+            The requested ratio, from 0 to 1.
+        """
+        if not device_runs:
+            return 0.0
+        if not self.runs_fractions():
+            return 1.0
+        return StartOfStepPartLoadRule.lowering_ratio(
+            actual_ratio=self.actual_ratio(stsv),
+            end_temperature_in_celsius=stsv.get_input_value(self.end_temperature_channel),
+            end_temperature_without_circuit_in_celsius=stsv.get_input_value(self.end_temperature_without_circuit_channel),
+            floor_temperature_in_celsius=floor_temperature_in_celsius,
+        )
 
     def publish_held(self, stsv: SingleTimeStepValues) -> None:
         """Publish the requested-ratio output of a forced pass: above the threshold, the actual ratio.

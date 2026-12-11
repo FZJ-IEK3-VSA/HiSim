@@ -20,6 +20,7 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     HeatPumpSpaceHeatingMode,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
+    SpaceHeatingEndTarget,
 )
 from hisim.components.more_advanced_heat_pump.heat_pump import (
     MoreAdvancedHeatPumpHPLib,
@@ -281,12 +282,32 @@ def test_the_target_follows_the_configured_upper_offset() -> None:
         supply_temperature_set_in_celsius=35.0,
         storage_temperature_modifier_in_kelvin=0.0,
         upper_temperature_offset_in_kelvin=3.0,
+        start_temperature_in_celsius=34.0,
+        part_load_is_active=True,
     ) == 36.5
     assert target(
         supply_temperature_set_in_celsius=35.0,
         storage_temperature_modifier_in_kelvin=0.0,
         upper_temperature_offset_in_kelvin=0.0,
+        start_temperature_in_celsius=34.0,
+        part_load_is_active=True,
     ) == 35.0
+
+
+def test_the_shipped_end_target_ignores_the_start_temperature_and_the_part_load_threshold() -> None:
+    """The shipped target stays at the raised supply plus half the upper offset, at any step length."""
+    assert MoreAdvancedHeatPumpHPLibControllerSpaceHeating.TARGET_TEMPERATURE_STRATEGY is (
+        SpaceHeatingEndTarget.at_half_offset_in_celsius
+    )
+    for part_load_is_active in (False, True):
+        assert SpaceHeatingEndTarget.at_half_offset_in_celsius(
+            supply_temperature_set_in_celsius=35.0,
+            storage_temperature_modifier_in_kelvin=2.0,
+            upper_temperature_offset_in_kelvin=5.0,
+            start_temperature_in_celsius=36.0,
+            share_of_upper_offset=0.5,
+            part_load_is_active=part_load_is_active,
+        ) == 39.5
 
 
 def test_a_buffer_at_its_target_that_its_draw_would_empty_is_charged() -> None:

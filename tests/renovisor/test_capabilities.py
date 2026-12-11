@@ -671,9 +671,10 @@ class TestTheDocument:
         """Each status selects its variant; absent, it is unrenovated (§5.3).
 
         ``usual_refurb`` is announced ``approximated`` everywhere, by owner decision (2026-09-26):
-        the newest Irish, Dutch and Belgian bands lack variant 002 and fall back to 001, and the
+        the newest Irish and Dutch bands lack variant 002 and fall back to 001, and the
         document's conditions cannot state a year range, so it announces the worse case and its
-        note names the bands. The field keeps its own status, as every enumerated field does.
+        note names the bands, only those of a country a request can name (the table's Belgian bands
+        lack 002 too). The field keeps its own status, as every enumerated field does.
         """
         entry = {item["path"]: item for item in document.body["fields"]}["home_inventory.building_config.general.retrofit_status"]
 
@@ -688,8 +689,9 @@ class TestTheDocument:
         }
         note = values["usual_refurb"]["note"]
         assert "no variant 002 (usual_refurb)" in note
-        for stem in ("BE.N.SFH.05", "IE.N.AB.10", "IE.N.SFH.10", "NL.N.TH.06"):
+        for stem in ("IE.N.AB.10", "IE.N.SFH.10", "NL.N.TH.06"):
             assert stem in note
+        assert "BE.N.SFH.05" not in note
 
     @pytest.mark.renovisor_probes
     def test_the_pairs_are_published_as_conditions(self, document: CapabilityDocument) -> None:

@@ -267,6 +267,10 @@ class BatteryLaw:
     # day of the household electricity the run simulates. TO BE REVIEWED.
     DAYS_TO_COVER_WHEN_UNSIZED: ClassVar[int] = 1
 
+    # Source: the catalogue's note on battery_system.state_of_health_in_percent, "100 being as
+    # new": the state of health a battery stating none, or null, is simulated with.
+    STATE_OF_HEALTH_AS_NEW_IN_PERCENT: ClassVar[float] = 100.0
+
 
 class OccupancyMode(str, Enum):
     """Where the household's electricity profile comes from.

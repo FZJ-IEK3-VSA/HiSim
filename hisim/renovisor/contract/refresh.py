@@ -96,10 +96,14 @@ class ContractSources:
         ContractFiles.RESOLVER_FILENAME: ("origin/main", ".github/scripts/resolve_inventory_measures.py"),
     }
 
-    #: vendored file name -> (git ref, path inside the specs repository)
+    #: vendored file name -> (git ref, path inside the specs repository). The mockup comes from the
+    #: branch ``mockup-contract-7df3b02`` until renovisorissues main carries it: main's mockup states
+    #: the hashes of contract ``12da9bb`` and lacks the two keys contract ``7df3b02`` requires, so this
+    #: release refuses it (bead hisim-mockup-contract-7df3b02-3c1e). Once the branch is merged the ref
+    #: goes back to ``origin/main`` and a refresh re-pins the same bytes.
     SPECS_BY_FILENAME: ClassVar[Dict[str, Tuple[str, str]]] = {
         ContractFiles.REQUEST_SCHEMA_FILENAME: ("origin/main", "specs/calculation-request.schema.json"),
-        ContractFiles.REQUEST_MOCKUP_FILENAME: ("origin/main", "specs/calculation-request.mockup-1.yaml"),
+        ContractFiles.REQUEST_MOCKUP_FILENAME: ("mockup-contract-7df3b02", "specs/calculation-request.mockup-1.yaml"),
         ContractFiles.CAPABILITIES_SCHEMA_FILENAME: ("origin/main", "specs/measure-capabilities.openapi.yaml"),
     }
 

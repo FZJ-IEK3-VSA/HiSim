@@ -132,6 +132,16 @@ building derivation returns at least one apartment, a result change for exactly 
 PR 1; the characterization golden holds no such entry, and the committed energy systems state 121.2 m² or one
 apartment.
 
+**D17 — `BuildingInformation` becomes `BuildingModelParameters`, in a pull request of its own after PR 1** (owner,
+2026-12-11). Beside `BuildingDescription` the name `BuildingInformation` does not tell which of the two is written and
+which is computed; the class computes the model parameters of §3 from a description, and its name says so. Model
+parameters belong to one model, and the description is the boundary that does not depend on it: a second model or a
+split into zones designs, and names, parameters of its own, computed from its description. Consequence: one rename
+with no alias, of the class, the module `information.py` → `model_parameters.py`, the attribute
+`Building.my_building_information` → `model_parameters` and the characterization golden `building_information.json` →
+`building_model_parameters.json`, in a pull request between PR 1 and PR 2 with no result change (bead
+hisim-building-description-eylt.7); this spec keeps the old name until that pull request renames it here too.
+
 ## 3. Terms
 
 - **Building description**: a `BuildingDescription`, every quantity the model parameters need, in final form, with units
@@ -482,6 +492,7 @@ Epic hisim-building-description-eylt.
 | hisim-building-description-eylt.4 (P2, the owner's question) | Q1, decided as D11 | – |
 | hisim-building-description-eylt.5 (P2, the owner's question) | Q2, decided as D13 | – |
 | hisim-building-description-eylt.6 (P2, the owner's question) | Q3, decided as D14 | – |
+| hisim-building-description-eylt.7 (P2) | the rename of D17, a pull request of its own between PR 1 and PR 2; PR 2 depends on it | – |
 | hisim-declarative-systems-b3b.36 (P3) | every nested config block refuses unknown keys (the general rule behind R5) | – |
 | hisim-declarative-systems-b3b.37 (P2) | the schema export renders nested dataclasses; PR 2 depends on it | – |
 

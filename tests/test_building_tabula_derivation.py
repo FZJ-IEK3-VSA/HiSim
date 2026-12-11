@@ -1,12 +1,13 @@
-"""The TABULA building derivation and the model parameters computed from its description.
+"""The TABULA building derivation, the model parameters computed from its description, and refusal R7.
 
 The derivation turns a configuration naming a TABULA code into a building description whose source names the code, the
 heat capacity class and every override that acted. ``BuildingInformation`` computes the model parameters from that
-description alone, and the ``Building`` takes its window geometries from it.
+description alone, the ``Building`` takes its window geometries from it, and a building whose opaque conductance does
+not lie strictly between 0 and the mass conductance h_ms · A_m is refused (R7).
 """
 
 import dataclasses
-from typing import Any
+from typing import Any, Dict
 
 import pytest
 
@@ -16,6 +17,8 @@ from tests.test_building_one_day_snapshot import OneDaySnapshot
 
 #: The default German single-family home, 121.2 m² in its TABULA row.
 GERMAN_SINGLE_FAMILY_HOME = "DE.N.SFH.05.Gen.ReEx.001.002"
+#: An Austrian apartment block whose row states no opaque element, so its opaque conductance is 0 W/K.
+ROW_WITHOUT_OPAQUE_ELEMENTS = "AT.N.AB.05.Gen.ReEx.001.001"
 #: The default home's windows as ``Building.get_windows`` assembled them before it took them from the description:
 #: south, east, north, west at 90°, horizontal at 0° without azimuth, the row's areas and the row's optics
 #: ``F_f``, ``g_gl_n``, ``F_w`` and ``F_sh_vert``. These seven numbers per window are the solar-gains cache key.
@@ -112,3 +115,39 @@ def test_the_ventilation_conductance_is_air_heat_capacity_times_air_changes_time
     assert information.heat_conductance_ventilation_in_watt_per_kelvin == 0.34 * (
         float(row["n_air_use"].values[0]) + float(row["n_air_infiltration"].values[0])
     ) * description.conditioned_air_volume_in_m3
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("opaque_conductance_in_watt_per_kelvin", [0.0, -1.0, 100.0, 100.5])
+def test_r7_refuses_an_opaque_conductance_outside_the_open_interval(opaque_conductance_in_watt_per_kelvin: float) -> None:
+    """Fails if H_tr,op of 0, below 0, equal to or above H_tr,ms passes, or the refusal does not name both and the building."""
+    with pytest.raises(ValueError, match=rf"H_tr,op = {opaque_conductance_in_watt_per_kelvin!r} W/K .* H_tr,ms = h_ms \* A_m = 100\.0 W/K.*building: house"):
+        BuildingInformation.refuse_an_opaque_conductance_outside_the_network(
+            opaque_conductance_in_watt_per_kelvin=opaque_conductance_in_watt_per_kelvin,
+            mass_conductance_in_watt_per_kelvin=100.0,
+            source="house",
+        )
+
+
+@pytest.mark.base
+def test_r7_passes_an_opaque_conductance_inside_the_open_interval() -> None:
+    """Fails if an H_tr,op strictly between 0 and H_tr,ms is refused."""
+    BuildingInformation.refuse_an_opaque_conductance_outside_the_network(
+        opaque_conductance_in_watt_per_kelvin=99.9, mass_conductance_in_watt_per_kelvin=100.0, source="house"
+    )
+
+
+@pytest.mark.base
+def test_r7_refuses_a_tabula_row_without_opaque_elements() -> None:
+    """Fails if a TABULA code whose opaque conductance is 0 W/K builds a network with an infinite H_tr,em."""
+    with pytest.raises(ValueError, match=rf"H_tr,op = 0\.0 W/K .*building: TABULA {ROW_WITHOUT_OPAQUE_ELEMENTS}"):
+        BuildingInformation(_config(ROW_WITHOUT_OPAQUE_ELEMENTS))
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("u_value", [0.0, 1000.0])
+def test_r7_refuses_opaque_u_value_overrides_that_leave_the_interval(u_value: float) -> None:
+    """Fails if opaque U-values of 0 or of 1000 W/(m²K) on floor, wall and roof reach the 5R1C network."""
+    overrides: Dict[str, Any] = {f"{element}_u_value_in_watt_per_m2_per_kelvin": u_value for element in ("floor", "facade", "roof")}
+    with pytest.raises(ValueError, match=r"must lie strictly between 0 and H_tr,ms"):
+        BuildingInformation(_config(**overrides))

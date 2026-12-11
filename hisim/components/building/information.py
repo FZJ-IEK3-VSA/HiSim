@@ -115,7 +115,8 @@ class BuildingInformation:
         maximum thermal demand from those, and the TABULA reference indicators last.
 
         Raises:
-            ValueError: If the description is refused by its ranges.
+            ValueError: If the description is refused by its ranges, or the opaque conductance does not lie
+                strictly between 0 and the conductance between thermal mass and internal surface.
         """
 
         self.buildingconfig = config
@@ -412,8 +413,12 @@ class BuildingInformation:
         """Set the ISO 13790 network constants, the thermal mass, the window geometries and the apartment count.
 
         The fixed coefficients h_ms and h_is are exposed as instance attributes (other components read them off
-        this class); C_m, A_m, A_tot, the apartment count and the windows are the description's. Requires
+        this class); C_m, A_m, A_tot, the apartment count and the windows are the description's. The opaque
+        conductance is then checked against the conductance between thermal mass and internal surface. Requires
         :py:meth:`set_envelope_conductances` to have run.
+
+        Raises:
+            ValueError: If the opaque conductance does not lie strictly between 0 and h_ms · A_m.
         """
         description = self.description
         # Heat transfer coefficient between nodes "m" and "s" (12.2.2 E64 P79); labeled as h_ms in paper [2] (*** Check header)
@@ -447,6 +452,47 @@ class BuildingInformation:
                 external_shading_vertical_reduction_factor=window.external_shading_vertical_reduction_factor,
             )
             for window in description.solar_windows
+        )
+        self.refuse_an_opaque_conductance_outside_the_network(
+            opaque_conductance_in_watt_per_kelvin=(
+                self.heat_conductance_facade_in_watt_per_kelvin
+                + self.heat_conductance_roof_in_watt_per_kelvin
+                + self.heat_conductance_floor_in_watt_per_kelvin
+            ),
+            mass_conductance_in_watt_per_kelvin=(
+                self.effective_mass_area_in_m2
+                * self.heat_transfer_coeff_thermal_mass_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin
+            ),
+            source=description.source,
+        )
+
+    @staticmethod
+    def refuse_an_opaque_conductance_outside_the_network(
+        *, opaque_conductance_in_watt_per_kelvin: float, mass_conductance_in_watt_per_kelvin: float, source: str
+    ) -> None:
+        """Refuse a building whose opaque conductance does not lie strictly between 0 and its mass conductance.
+
+        Terms: the opaque conductance H_tr,op [W/K] is the sum of the wall, roof and floor conductances; the mass
+        conductance H_tr,ms = h_ms · A_m [W/K] links the thermal mass to the internal surface. The 5R1C network splits
+        H_tr,op into H_tr,ms in series with H_tr,em = 1 / (1/H_tr,op - 1/H_tr,ms), which is positive only for
+        0 < H_tr,op < H_tr,ms. For example, H_tr,op = 120 W/K and H_tr,ms = 2757.3 W/K pass. Outside the interval
+        the network would run with a negative H_tr,em or could not be built, so the building is refused here.
+
+        Args:
+            opaque_conductance_in_watt_per_kelvin: H_tr,op, in W/K.
+            mass_conductance_in_watt_per_kelvin: H_tr,ms, in W/K.
+            source: The description's source, which names the building in the message.
+
+        Raises:
+            ValueError: If H_tr,op <= 0 or H_tr,op >= H_tr,ms; the message states both numbers.
+        """
+        if 0 < opaque_conductance_in_watt_per_kelvin < mass_conductance_in_watt_per_kelvin:
+            return
+        raise ValueError(
+            f"The opaque conductance H_tr,op = {opaque_conductance_in_watt_per_kelvin!r} W/K (wall, roof and floor) "
+            f"must lie strictly between 0 and H_tr,ms = h_ms * A_m = {mass_conductance_in_watt_per_kelvin!r} W/K, "
+            "else the 5R1C network has no positive H_tr,em = 1 / (1/H_tr,op - 1/H_tr,ms); "
+            f"building: {source}"
         )
 
     def get_max_thermal_building_demand(self) -> None:

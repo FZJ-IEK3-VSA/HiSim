@@ -13,7 +13,7 @@ rather than on the one it replaced.
 import copy
 import dataclasses
 from pathlib import Path
-from typing import Any, ClassVar, Dict, List, Mapping, Set, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Set, Tuple
 
 import pytest
 import yaml
@@ -130,8 +130,14 @@ TOUCHED: Dict[str, Set[str]] = {
         "battery.custom_battery_capacity_generic_in_kilowatt_hour",
         "battery.power_in_watt",
         "battery.days_to_cover",
+        "battery.state_of_health_in_percent",
     },
-    "solar_thermal_system": {"solar_thermal_system.supplies"},
+    "solar_thermal_system": {
+        "solar_thermal_system.supplies",
+        "solar_thermal_system.area_m2",
+        "solar_thermal_system.azimuth",
+        "solar_thermal_system.tilt",
+    },
     "electric_vehicle": {"electric_vehicles.number"},
     "temperature_setpoints": {"building.set_heating_temperature_in_celsius"},
     "optimize_behaviour_for_self_consumption_of_pv": {"occupancy.pv_self_consumption_optimised"},
@@ -344,6 +350,78 @@ class TestInsulationLayers:
         assert applied.layers[0].thickness_in_mm == LayerDefaults.CAVITY_MAXIMUM_IN_MM
         line = next(option for option in applied.measures[0].options if option.name == "thickness_in_mm")
         assert line.status is ReportStatus.APPROXIMATED
+
+    def test_a_planned_cavity_fills_extent_scales_the_default_thickness(self) -> None:
+        """The default stands for a full cavity: filled to 40 % it is a 40 mm layer, and the measure is used."""
+        applied = apply(
+            anchor(),
+            measures_of({"id": "cavity_wall_insulation", "options": {"material": ProbeSet.material(), "fill_extent_in_percent": 40}}),
+            whitelist(),
+        )
+
+        default = LayerDefaults.thickness_of("cavity_wall_insulation")
+        assert applied.layers[0].thickness_in_mm == round(default * 0.4)
+        assert applied.layers[0].thickness_defaulted
+        options = {option.name: option for option in applied.measures[0].options}
+        assert options["thickness_in_mm"].status is ReportStatus.DEFAULTED
+        assert "filled to 40 % it is 40 mm" in (options["thickness_in_mm"].note or "")
+        assert options["fill_extent_in_percent"].status is ReportStatus.USED
+        assert f"{default} mm x 40 / 100 = 40 mm" in (options["fill_extent_in_percent"].note or "")
+        assert applied.measures[0].status is ReportStatus.USED
+
+    def test_a_stated_cavity_fill_thickness_is_the_fill_whatever_its_extent(self) -> None:
+        """calculation-request.md §7.6: a planned fill is as thick as it states; the extent leaves the layer alone."""
+        applied = apply(
+            anchor(),
+            measures_of({"id": "cavity_wall_insulation", "options": {
+                "material": ProbeSet.material(), "thickness_in_mm": 80, "fill_extent_in_percent": 50}}),
+            whitelist(),
+        )
+
+        assert applied.layers[0].thickness_in_mm == 80
+        line = next(option for option in applied.measures[0].options if option.name == "fill_extent_in_percent")
+        assert (line.status, line.note) == (ReportStatus.USED, MeasureRegistry.FILL_EXTENT_WITH_THICKNESS_NOTE)
+
+    def test_a_full_cavity_fill_extent_writes_what_a_plan_without_one_writes(self) -> None:
+        """Unset, the plan fills the cavity (the catalogue's note), so 100 % is the same layer and the same U-value."""
+        full = apply(
+            anchor(),
+            measures_of({"id": "cavity_wall_insulation", "options": {"material": ProbeSet.material(), "fill_extent_in_percent": 100}}),
+            whitelist(),
+        )
+        unset = apply(anchor(), measures_of({"id": "cavity_wall_insulation", "options": {"material": ProbeSet.material()}}), whitelist())
+
+        assert full.layers == unset.layers
+        assert full.house == unset.house
+
+    @pytest.mark.parametrize("extent, thickness_in_mm", [(100, 100), (40, 40), (33.5, 34), (0.4, 1)])
+    def test_a_planned_cavity_fill_is_at_least_one_millimetre_thick(self, extent: float, thickness_in_mm: int) -> None:
+        """The default 100 mm cavity times the extent, to the millimetre and at least 1 mm, the catalogue's "at least 1"."""
+        applied = apply(
+            anchor(),
+            measures_of({"id": "cavity_wall_insulation", "options": {"material": ProbeSet.material(), "fill_extent_in_percent": extent}}),
+            whitelist(),
+        )
+
+        assert applied.layers[0].thickness_in_mm == thickness_in_mm
+        line = next(option for option in applied.measures[0].options if option.name == "fill_extent_in_percent")
+        assert f"= {thickness_in_mm} mm, at least 1 mm" in (line.note or "")
+
+    @pytest.mark.parametrize("width_in_mm, extent, thickness_in_mm", [(150, 50, 75), (60, 50, 30), (60, None, 60)])
+    def test_a_planned_cavity_fill_fills_the_facades_stated_width(self, width_in_mm: int, extent: Optional[float], thickness_in_mm: int) -> None:
+        """The catalogue's note: the fill is cavity_width_in_mm times its extent, the whole width without one."""
+        house = anchor_house()
+        house["building"]["facade"]["cavity_width_in_mm"] = width_in_mm
+        options: Dict[str, Any] = {"material": ProbeSet.material()}
+        if extent is not None:
+            options["fill_extent_in_percent"] = extent
+
+        applied = apply(request_of(house), measures_of({"id": "cavity_wall_insulation", "options": options}), whitelist())
+
+        assert (applied.layers[0].thickness_in_mm, applied.layers[0].thickness_defaulted) == (thickness_in_mm, True)
+        line = next(option for option in applied.measures[0].options if option.name == "thickness_in_mm")
+        assert line.status is ReportStatus.DEFAULTED
+        assert f"the facade's stated cavity_width_in_mm is {width_in_mm} mm" in (line.note or "")
 
     @pytest.mark.parametrize(
         "measure_id",
@@ -648,6 +726,48 @@ class TestReplacementsAndRemovals:
         line = next(option for option in applied.measures[0].options if option.name == "capacity_in_kwh")
         assert line.status is ReportStatus.DEFAULTED
 
+    def test_a_battery_measures_state_of_health_goes_beside_the_rated_capacity(self) -> None:
+        """The house model keeps the rated capacity, which the cost engine prices; the translator applies the share."""
+        applied = apply(
+            anchor(),
+            measures_of({"id": "battery_system", "options": {"capacity_in_kwh": 10, "state_of_health_in_percent": 80}}),
+            whitelist(),
+        )
+
+        assert applied.house["battery"] == {"custom_battery_capacity_generic_in_kilowatt_hour": 10.0, "state_of_health_in_percent": 80.0}
+        line = next(option for option in applied.measures[0].options if option.name == "state_of_health_in_percent")
+        assert (line.status, line.note) == (ReportStatus.USED, MeasureRegistry.HEALTH_NOTE)
+        assert applied.measures[0].status is ReportStatus.USED
+
+    def test_a_planned_collector_writes_its_area_and_orientation(self) -> None:
+        """The three options reach SolarThermalSystem in a plan, each a target of the measure."""
+        applied = apply(
+            anchor(),
+            measures_of({"id": "solar_thermal_system", "options": {
+                "supplies": "dhw_only", "collector_area_in_m2": 6, "azimuth_in_degree": 135, "tilt_in_degree": 45}}),
+            whitelist(),
+        )
+
+        assert applied.house["solar_thermal_system"] == {"supplies": "dhw_only", "area_m2": 6, "azimuth": 135, "tilt": 45}
+        statuses = {option.name: option.status for option in applied.measures[0].options}
+        assert statuses["collector_area_in_m2"] is statuses["azimuth_in_degree"] is statuses["tilt_in_degree"] is ReportStatus.USED
+        assert {"SolarThermalSystem.config.area_m2", "SolarThermalSystem.config.azimuth", "SolarThermalSystem.config.tilt"} <= set(
+            applied.measures[0].targets
+        )
+
+    def test_a_planned_collector_keeps_the_buildings_values_it_leaves_out(self) -> None:
+        """A plan stating only its area keeps the building's orientation; one stating nothing keeps the building's area too."""
+        house = anchor_house()
+        house["solar_thermal_system"] = {"supplies": "dhw_only", "area_m2": 4, "azimuth": 200, "tilt": 40}
+
+        applied = apply(
+            request_of(house),
+            measures_of({"id": "solar_thermal_system", "options": {"supplies": "dhw_only", "collector_area_in_m2": 8}}),
+            whitelist(),
+        )
+
+        assert applied.house["solar_thermal_system"] == {"supplies": "dhw_only", "area_m2": 8, "azimuth": 200, "tilt": 40}
+
     def test_a_battery_measure_stating_neither_number_is_sized_like_the_frontend_sizes_one(self) -> None:
         """One day of the simulated household's electricity, and the measure says it approximated."""
         applied = apply(anchor(), measures_of({"id": "battery_system", "options": {}}), whitelist())
@@ -930,6 +1050,27 @@ class TestTheInventoryBuildsTheHouse:
         options = {option.name: option for option in applied.measures[0].options}
         assert options["scop_en14825_w35"].status is ReportStatus.USED
         assert options["installation_year"].status is ReportStatus.NOT_IMPLEMENTED_YET
+
+    def test_the_buildings_collector_keeps_its_area_orientation_and_year(self) -> None:
+        """The building's own collector: its area and plane reach SolarThermalSystem, its year the economics."""
+        house = stage_zero_house(
+            solar_thermal_system={"supplies": "dhw_only", "collector_area_in_m2": 5, "azimuth_in_degree": 160, "tilt_in_degree": 35, "installation_year": 2010}
+        )
+
+        assert house["solar_thermal_system"] == {"supplies": "dhw_only", "area_m2": 5, "azimuth": 160, "tilt": 35, "installation_year": 2010}
+
+    def test_the_facades_cavity_width_reaches_the_house_model(self) -> None:
+        """A planned cavity fill reads it there (MeasureRegistry._cavity_fill_of)."""
+        inventory = copy.deepcopy(ContractFiles.request_mockup()["home_inventory"])
+        inventory["building_config"]["envelope_details"]["facade"]["cavity_width_in_mm"] = 60
+
+        assert InventoryHouse.of(inventory)["building"]["facade"]["cavity_width_in_mm"] == 60
+
+    def test_the_buildings_battery_keeps_its_state_of_health(self) -> None:
+        """The building's battery: the rated capacity and, beside it, the share of it still usable."""
+        house = stage_zero_house(battery_system={"capacity_in_kwh": 8, "state_of_health_in_percent": 75})
+
+        assert house["battery"] == {"custom_battery_capacity_generic_in_kilowatt_hour": 8.0, "state_of_health_in_percent": 75.0}
 
     def test_the_buildings_window_without_a_u_value_keeps_the_tabula_row(self) -> None:
         """An existing window stating only its panes writes no table U-value: the Building keeps its archetype's."""

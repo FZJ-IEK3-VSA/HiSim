@@ -86,8 +86,10 @@ from hisim.renovisor.whitelist import TranslatorError, Whitelist
 #: stating it gets an approximated measure, and both move from `supported` to `approximated`
 #: (16 / 6 became 14 / 8). The two basement wall measures keep their layer on the floor, since neither
 #: the catalogue (`envelope_element: none`) nor HiSim's building has a basement-wall element, and
-#: say so: both move from `supported` to `approximated` (14 / 8 became 12 / 10).
-EXPECTED_TALLY: Dict[str, int] = {"supported": 12, "approximated": 10, "not_implemented_yet": 28}
+#: say so: both move from `supported` to `approximated` (14 / 8 became 12 / 10). Route E step 4e
+#: (2026-12-05) reads a planned cavity fill's extent, and cavity_wall_insulation moves back to
+#: `supported` (12 / 10 became 13 / 9).
+EXPECTED_TALLY: Dict[str, int] = {"supported": 13, "approximated": 9, "not_implemented_yet": 28}
 
 #: The measures the list carries at measure level, which is what the tally above counts.
 EXPECTED_NOT_IMPLEMENTED = {

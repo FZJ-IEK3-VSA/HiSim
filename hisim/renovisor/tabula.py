@@ -8,7 +8,7 @@ Irish-only lookup to every country whose codes follow the generic-example gramma
 The reference dataset is the *IEE TABULA + EPISCOPE* building-typology project (www.episcope.eu),
 whose workbook HiSim ships in processed form at
 ``hisim/inputs/housing/data_processed/episcope-tabula.csv``. It is read exactly as
-``hisim/components/building/model_parameters.py`` reads it (``sep=";"``, ``decimal=","``,
+``hisim/components/building/tabula_derivation.py`` reads it (``sep=";"``, ``decimal=","``,
 ``encoding="cp1252"``), so the two cannot disagree about a decimal comma or an umlaut.
 
 A selectable code is ``<CC>.N.<TYPE>.<NN>.Gen.ReEx.001.<VVV>``. Only the generic examples are
@@ -154,7 +154,7 @@ class TabulaIndex:
     #: The existing state: the variant a band is indexed by and every missing variant falls back to.
     EXISTING_STATE: ClassVar[str] = "001"
 
-    #: How the processed table is encoded, as ``building/model_parameters.py`` reads it.
+    #: How the processed table is encoded, as ``building/tabula_derivation.py`` reads it.
     ENCODING: ClassVar[str] = "cp1252"
 
     #: Its column separator.

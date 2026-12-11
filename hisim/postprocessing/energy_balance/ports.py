@@ -256,6 +256,39 @@ class LoopColumns:
         return f"loop {'.'.join(self.mass_flow)}"
 
 
+@dataclass(frozen=True)
+class ResolvedLoop:
+    """One fluid loop whose heat the balance derived, with its ends and the three columns it read.
+
+    The balance report uses this record to compute the loop's flow-weighted statistics without reading the result
+    table again. ``supplier`` and ``receiver`` name the components at the two ends; ``receiver`` is ``"unlinked"``
+    when the wiring names no other end. ``carrier`` is the heat the loop carries while it heats, as the report spells
+    it, and the design limit belongs to the receiving end's emitter. The three arrays are the loop's result columns,
+    one value per step, in kg/s and °C.
+
+    Attributes:
+        columns: The mass flow, supply temperature and return temperature outputs of this loop.
+        supplier: The component at the end that supplies the loop.
+        receiver: The component at the end that receives the loop's heat.
+        carrier: The heat the loop carries while it heats.
+        mass_flow_in_kg_per_second: The loop's mass flow per step, in kg/s.
+        supply_temperature_in_celsius: The loop's supply temperature per step, in °C.
+        return_temperature_in_celsius: The loop's return temperature per step, in °C.
+        design_supply_temperature_in_celsius: The emitter's design supply limit, in °C, or None.
+        design_limit_source: Where the design supply limit comes from, or None.
+    """
+
+    columns: LoopColumns
+    supplier: str
+    receiver: str
+    carrier: str
+    mass_flow_in_kg_per_second: np.ndarray
+    supply_temperature_in_celsius: np.ndarray
+    return_temperature_in_celsius: np.ndarray
+    design_supply_temperature_in_celsius: Optional[float] = None
+    design_limit_source: Optional[str] = None
+
+
 @dataclass
 class PortSeries:
     """One declared port of one component: its declaration, its peer and its kWh per step.
@@ -421,6 +454,8 @@ class DeclaredPorts:
     node_port_faults: List[ReadingFault] = field(default_factory=list)
     #: Every loop whose supplier removed heat beyond the noise although the loop may not cool; AR-11 refuses each.
     cooling_on_heating_only_loops: List[CoolingOnAHeatingOnlyLoop] = field(default_factory=list)
+    #: Every loop whose heat the balance derived, with the three columns' values for the report's statistics.
+    resolved_loops: List[ResolvedLoop] = field(default_factory=list)
     index: Optional[pd.Index] = None
 
     #: The heat below which a supplier's negative heat is the noise of the convergence, not cooling, in W: the
@@ -664,8 +699,9 @@ class DeclaredPorts:
 
         The heat of each loop is derived once from its three columns (:meth:`LoopColumns.heat_in_kilowatt_hours_per_step`,
         with the specific heat of the loop's fluid), and both ends book that series by the supplier's sign
-        (:meth:`book_by_the_supplier_s_sign`). The wiring's faults (:meth:`Wiring.loops`) become
-        :attr:`loop_breaches`, and so does an end that pumps water into a loop it cannot follow: one whose own flow
+        (:meth:`book_by_the_supplier_s_sign`). Every loop whose heat was derived also gets a :class:`ResolvedLoop` in
+        :attr:`resolved_loops`, with the three columns' values for the report's statistics. The wiring's faults
+        (:meth:`Wiring.loops`) become :attr:`loop_breaches`, and so does an end that pumps water into a loop it cannot follow: one whose own flow
         is not 0 in some step while one of the quantities it reads is not connected. An open end that moves no water is
         left out without a fault: a buffer's loop to a second generator the house does not have, a boiler's
         hot-water loop in a house without a tank. An end naming an output the run does not have, and a loop whose
@@ -696,6 +732,8 @@ class DeclaredPorts:
         heating_only = self.heating_only_members(loops)
         # The heat of each loop, once for both ends; None for a loop whose flow or step cannot be read
         heat_of: Dict[Tuple[LoopColumns, float], Optional[np.ndarray]] = {}
+        values_of: Dict[Tuple[LoopColumns, float], Tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
+        ends_of: Dict[Tuple[LoopColumns, float], List[Tuple[str, FluidLoopPortSet, Optional[str]]]] = {}
         for name, port_set, columns, peer_name in loops.ends:
             missing = [leg for leg in LoopColumns.LEGS if getattr(columns, leg) not in position_of]
             if missing:
@@ -709,22 +747,25 @@ class DeclaredPorts:
                 )
                 continue
             specific_heat = port_set.loop.fluid.specific_heat_j_per_kg_k
-            if (columns, specific_heat) not in heat_of:
+            key = (columns, specific_heat)
+            ends_of.setdefault(key, []).append((name, port_set, peer_name))
+            if key not in heat_of:
                 mass_flow, supply, returned = (
                     results.iloc[:, position_of[getattr(columns, leg)]].to_numpy(dtype=float)
                     for leg in LoopColumns.LEGS
                 )
+                values_of[key] = (mass_flow, supply, returned)
                 refusal = LoopColumns.refusal(mass_flow, seconds_per_timestep)
                 if refusal is not None:
                     self.column_faults.append(ReadingFault(name, f"the {columns.label} of {name}: {refusal}", columns.mass_flow[1]))
-                heat_of[(columns, specific_heat)] = None if refusal is not None else LoopColumns.heat_in_kilowatt_hours_per_step(
+                heat_of[key] = None if refusal is not None else LoopColumns.heat_in_kilowatt_hours_per_step(
                     mass_flow_in_kg_per_second=mass_flow,
                     supply_temperature_in_celsius=supply,
                     return_temperature_in_celsius=returned,
                     seconds_per_timestep=seconds_per_timestep,
                     specific_heat_in_joule_per_kilogram_kelvin=specific_heat,
                 )
-            heat = heat_of[(columns, specific_heat)]
+            heat = heat_of[key]
             if heat is None:
                 continue
             peer = Peer.unlinked() if peer_name is None else Peer(PeerKind.COMPONENT, peer_name)
@@ -755,6 +796,61 @@ class DeclaredPorts:
                     loop_columns=columns,
                 )
                 self.by_component.setdefault(name, []).append(series)
+        self.resolved_loops = self.resolved_loop_records(heat_of, values_of, ends_of)
+
+    @staticmethod
+    def resolved_loop_records(
+        heat_of: Mapping[Tuple[LoopColumns, float], Optional[np.ndarray]],
+        values_of: Mapping[Tuple[LoopColumns, float], Tuple[np.ndarray, np.ndarray, np.ndarray]],
+        ends_of: Mapping[Tuple[LoopColumns, float], List[Tuple[str, FluidLoopPortSet, Optional[str]]]],
+    ) -> List[ResolvedLoop]:
+        """Return one record per fluid loop whose heat the balance derived, for the report's loop statistics.
+
+        A record names the supplying and receiving ends, the carrier and the three result columns' values. A loop
+        whose flow or step was refused is left out, since its statistics cannot be computed. The design supply limit
+        comes from the receiving end's emitter; the other end declares none.
+
+        Args:
+            heat_of: The loop's derived heat per step, keyed by its columns and fluid's specific heat; None when refused.
+            values_of: The loop's mass flow, supply temperature and return temperature columns, by the same key.
+            ends_of: Every resolved end as (component, port set, other end or None), by the same key.
+
+        Returns:
+            One record per loop with a derived heat, in the order the ends were resolved.
+        """
+        records: List[ResolvedLoop] = []
+        unlinked = Peer.unlinked().name
+        for key, heat in heat_of.items():
+            if heat is None:
+                continue
+            columns, _ = key
+            ends = ends_of[key]
+            supplying = [end for end in ends if end[1].loop.supplies]
+            receiving = [end for end in ends if not end[1].loop.supplies]
+            if supplying:
+                supplier = supplying[0][0]
+                receiver = receiving[0][0] if receiving else (supplying[0][2] or unlinked)
+            else:
+                supplier = (receiving[0][2] or unlinked) if receiving else unlinked
+                receiver = receiving[0][0] if receiving else unlinked
+            declaring = [end for end in receiving + supplying if end[1].loop.design_supply_temperature_in_celsius is not None]
+            mass_flow, supply, returned = values_of[key]
+            records.append(
+                ResolvedLoop(
+                    columns=columns,
+                    supplier=supplier,
+                    receiver=receiver,
+                    carrier=ends[0][1].loop.carrier.value,
+                    mass_flow_in_kg_per_second=mass_flow,
+                    supply_temperature_in_celsius=supply,
+                    return_temperature_in_celsius=returned,
+                    design_supply_temperature_in_celsius=(
+                        declaring[0][1].loop.design_supply_temperature_in_celsius if declaring else None
+                    ),
+                    design_limit_source=declaring[0][1].loop.design_limit_source if declaring else None,
+                )
+            )
+        return records
 
     @staticmethod
     def heating_only_members(loops: "LoopWiring") -> Dict[Tuple[Tuple[str, str], FrozenSet[Tuple[str, str]]], Tuple[str, ...]]:

@@ -5,6 +5,7 @@ import pytest
 
 from hisim import component as cp
 from hisim import loadtypes as lt
+from hisim import log
 from hisim.components.simple_air_conditioner import (
     RefrigerantCycle,
     SimpleAirConditioner,
@@ -418,15 +419,20 @@ def test_component_cools_at_the_clamped_lift_when_outdoor_air_is_much_cooler() -
 
 @pytest.mark.base
 def test_component_energy_accumulation() -> None:
-    """Thermal energy in Wh is thermal power in W times the step length divided by the seconds per hour."""
+    """Thermal energy in Wh is thermal power in W times the step length divided by 3600 s per hour.
+
+    The 60 s step at -2000 W is -2000 * 60 / 3600 = -33.333 Wh; the literal 3600 keeps a wrong conversion factor in
+    the component from passing.
+    """
     component = _make_component()
     stsv, idx = _wire_component_inputs(component, t_out_c=35.0, t_in_c=24.0, modulation=-1.0)
 
     seconds_per_timestep = component.my_simulation_parameters.seconds_per_timestep
     component.i_simulate(0, stsv, False)
 
-    expected_energy = stsv.values[idx["thermal_power"]] * seconds_per_timestep / SimpleAirConditioner.SECONDS_PER_HOUR
-    assert expected_energy == pytest.approx(stsv.values[idx["thermal_energy"]], rel=1e-6, abs=1e-9)
+    assert seconds_per_timestep == 60
+    assert stsv.values[idx["thermal_energy"]] == pytest.approx(-2000.0 * 60.0 / 3600.0, rel=1e-12)
+    assert stsv.values[idx["thermal_energy"]] == pytest.approx(-33.333333, rel=1e-6)
 
 
 @pytest.mark.base
@@ -556,9 +562,7 @@ def test_component_energy_balance_per_step() -> None:
         stsv.values[idx["heat_drawn"]] + stsv.values[idx["electric_power"]], rel=1e-12
     )
     assert stsv.values[idx["electric_energy"]] == pytest.approx(
-        stsv.values[idx["electric_power"]]
-        * component.my_simulation_parameters.seconds_per_timestep
-        / SimpleAirConditioner.SECONDS_PER_HOUR
+        stsv.values[idx["electric_power"]] * component.my_simulation_parameters.seconds_per_timestep / 3600.0
     )
 
 
@@ -572,6 +576,11 @@ def test_component_energy_balance_per_step() -> None:
         {"condenser_approach_in_kelvin": -1.0},
         {"minimal_refrigerant_lift_in_kelvin": 0.0},
         {"indoor_air_temperature_in_celsius": -300.0},
+        {"eta_carnot": float("nan")},
+        {"evaporator_approach_in_kelvin": float("nan")},
+        {"condenser_approach_in_kelvin": float("inf")},
+        {"minimal_refrigerant_lift_in_kelvin": float("nan")},
+        {"minimal_refrigerant_lift_in_kelvin": float("inf")},
     ],
 )
 def test_component_eer_refuses_invalid_parameters(invalid_argument: dict[str, float]) -> None:
@@ -599,12 +608,141 @@ def test_component_eer_refuses_invalid_parameters(invalid_argument: dict[str, fl
         {"evaporator_approach_in_kelvin": -1.0},
         {"condenser_approach_in_kelvin": -1.0},
         {"minimal_refrigerant_lift_in_kelvin": 0.0},
+        {"nominal_cooling_power_w": float("nan")},
+        {"nominal_cooling_power_w": float("inf")},
+        {"eta_carnot": float("nan")},
+        {"evaporator_approach_in_kelvin": float("nan")},
+        {"evaporator_approach_in_kelvin": float("inf")},
+        {"condenser_approach_in_kelvin": float("nan")},
+        {"condenser_approach_in_kelvin": float("inf")},
+        {"minimal_refrigerant_lift_in_kelvin": float("nan")},
+        {"minimal_refrigerant_lift_in_kelvin": float("inf")},
     ],
 )
 def test_component_config_refuses_invalid_fields(invalid_field: dict[str, float]) -> None:
-    """The config refuses a field that would make its cooling power or its EER undefined."""
+    """The config refuses a field that would make its cooling power or its EER undefined, NaN and infinity included."""
     with pytest.raises(ValueError):
         SimpleAirConditionerConfig(component_id=ComponentID(name="SimpleAirConditioner"), **invalid_field)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("invalid_argument", "named_in_message"),
+    [
+        ({"eta_carnot": 0.0}, "eta_carnot"),
+        ({"eta_carnot": 1.1}, "eta_carnot"),
+        ({"eta_carnot": float("nan")}, "eta_carnot"),
+        ({"eta_carnot": float("inf")}, "eta_carnot"),
+        ({"evaporator_approach_in_kelvin": -1.0}, "evaporator approach"),
+        ({"evaporator_approach_in_kelvin": float("nan")}, "evaporator approach"),
+        ({"evaporator_approach_in_kelvin": float("inf")}, "evaporator approach"),
+        ({"condenser_approach_in_kelvin": -1.0}, "condenser approach"),
+        ({"condenser_approach_in_kelvin": float("nan")}, "condenser approach"),
+        ({"condenser_approach_in_kelvin": float("inf")}, "condenser approach"),
+        ({"minimal_refrigerant_lift_in_kelvin": 0.0}, "minimum refrigerant lift"),
+        ({"minimal_refrigerant_lift_in_kelvin": float("nan")}, "minimum refrigerant lift"),
+        ({"minimal_refrigerant_lift_in_kelvin": float("inf")}, "minimum refrigerant lift"),
+    ],
+)
+def test_refrigerant_cycle_check_parameters_refuses_values_outside_the_domain(
+    invalid_argument: dict[str, float], named_in_message: str
+) -> None:
+    """The one domain check of the cooling law refuses NaN, infinity and out-of-range values and names the parameter."""
+    arguments: dict[str, float] = {
+        "eta_carnot": 0.39,
+        "evaporator_approach_in_kelvin": 12.0,
+        "condenser_approach_in_kelvin": 10.0,
+        "minimal_refrigerant_lift_in_kelvin": 10.0,
+    }
+    arguments.update(invalid_argument)
+
+    with pytest.raises(ValueError, match=named_in_message):
+        RefrigerantCycle.check_parameters(**arguments)
+
+
+@pytest.mark.base
+def test_refrigerant_cycle_check_parameters_accepts_the_domain_bounds() -> None:
+    """eta_carnot of exactly 1 and approaches of exactly 0 K are inside the domain and pass without an exception."""
+    RefrigerantCycle.check_parameters(
+        eta_carnot=1.0,
+        evaporator_approach_in_kelvin=0.0,
+        condenser_approach_in_kelvin=0.0,
+        minimal_refrigerant_lift_in_kelvin=0.01,
+    )
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("outdoor_air_temperature_in_celsius", "indoor_air_temperature_in_celsius", "expected_lift_in_kelvin"),
+    [
+        (35.0, 27.0, 30.0),  # the rating point: 35 + 10 - (27 - 12)
+        (2.0, 24.0, 0.0),  # outdoor air 22 K below the indoor air: the approaches alone give no lift
+        (-10.0, 24.0, -12.0),  # further down the unclamped lift is negative
+    ],
+)
+def test_component_refrigerant_lift_is_the_condenser_minus_the_evaporator_temperature(
+    outdoor_air_temperature_in_celsius: float, indoor_air_temperature_in_celsius: float, expected_lift_in_kelvin: float
+) -> None:
+    """The unclamped lift is the outdoor air plus 10 K minus the indoor air minus 12 K, and may be zero or negative."""
+    lift_in_kelvin = SimpleAirConditioner.refrigerant_lift_in_kelvin(
+        indoor_air_temperature_in_celsius=indoor_air_temperature_in_celsius,
+        outdoor_air_temperature_in_celsius=outdoor_air_temperature_in_celsius,
+        evaporator_approach_in_kelvin=12.0,
+        condenser_approach_in_kelvin=10.0,
+    )
+
+    assert lift_in_kelvin == pytest.approx(expected_lift_in_kelvin, abs=1e-12)
+
+
+@pytest.fixture(name="recorded_warnings")
+def fixture_recorded_warnings(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Record every ``log.warning`` message instead of writing it to the log."""
+    messages: list[str] = []
+
+    def record(message: str, logging_message_path: str | None = None) -> None:
+        """Keep one warning message; the log path is not needed here."""
+        del logging_message_path
+        messages.append(message)
+
+    monkeypatch.setattr(log, "warning", record)
+    return messages
+
+
+@pytest.mark.base
+def test_component_warns_once_when_the_minimal_lift_takes_effect(recorded_warnings: list[str]) -> None:
+    """Cooling below the 10 K minimum lift logs one warning per run, however many steps the clamp holds.
+
+    At 10 °C outdoors and 24 °C indoors the unclamped lift is 8 K. Three cooling steps there and one at -10 °C give
+    exactly one warning, which names the two air temperatures and the minimum lift (modelling guide §4).
+    """
+    component = _make_component()
+    for timestep, outdoor_air_temperature_in_celsius in enumerate((10.0, 10.0, 10.0, -10.0)):
+        stsv, _ = _wire_component_inputs(component, t_out_c=outdoor_air_temperature_in_celsius, t_in_c=24.0, modulation=-1.0)
+        component.i_simulate(timestep, stsv, False)
+
+    assert len(recorded_warnings) == 1
+    assert "10.0 °C outdoors" in recorded_warnings[0]
+    assert "24.0 °C indoors" in recorded_warnings[0]
+    assert "8.00 K" in recorded_warnings[0]
+    assert "minimum of 10.0 K" in recorded_warnings[0]
+    assert component.minimal_refrigerant_lift_warning_logged
+
+
+@pytest.mark.base
+def test_component_does_not_warn_above_the_minimal_lift_or_when_off(recorded_warnings: list[str]) -> None:
+    """Cooling at a lift above 10 K, and a clamped step in which the unit is off, log no warning.
+
+    At 35 °C outdoors and 24 °C indoors the lift is 33 K; at -10 °C outdoors with the signal at 0 the unit does not
+    cool, so the clamp does not take effect.
+    """
+    component = _make_component()
+    cooling_stsv, _ = _wire_component_inputs(component, t_out_c=35.0, t_in_c=24.0, modulation=-1.0)
+    component.i_simulate(0, cooling_stsv, False)
+    idle_stsv, _ = _wire_component_inputs(component, t_out_c=-10.0, t_in_c=24.0, modulation=0.0)
+    component.i_simulate(1, idle_stsv, False)
+
+    assert not recorded_warnings
+    assert not component.minimal_refrigerant_lift_warning_logged
 
 
 # ==============================================================================

@@ -9,8 +9,12 @@ cycling.
 
 The EER is the cooling power divided by the electrical power; the electrical power and the heat
 drawn from the building together leave the device as heat to the ambient air. The unit cools even
-when the outdoor air is cooler than the indoor air: the two heat-exchanger approaches keep the
-refrigerant lift positive, and a documented minimum lift bounds the EER.
+when the outdoor air is cooler than the indoor air. The preset's two heat-exchanger approaches add
+12 K + 10 K = 22 K to the outdoor-minus-indoor temperature difference, so on their own they keep the
+refrigerant lift positive only down to outdoor air 22 K below the indoor air; below that, only the
+documented 10 K minimum lift keeps the EER positive and finite. That clamp takes effect whenever the
+outdoor air is more than 12 K below the indoor air, and the component logs one warning the first time
+it does.
 
 Sign convention (matching the existing ``AirConditioner``):
     * ``ThermalPowerDelivered`` is **negative** when cooling.
@@ -19,6 +23,7 @@ Sign convention (matching the existing ``AirConditioner``):
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import ClassVar
 
@@ -26,6 +31,7 @@ import pandas as pd
 from dataclasses_json import dataclass_json
 
 from hisim import component as cp
+from hisim import log
 from hisim.component import (
     CapexCostDataClass,
     OpexCostDataClass,
@@ -52,10 +58,45 @@ from hisim.energy_port import EnergyPort
 
 
 class RefrigerantCycle:
-    """Physical constants shared by the cooling law and the configuration that calibrates it."""
+    """Physical constants and the parameter domain shared by the cooling law and the configuration that calibrates it."""
 
     #: Thermodynamic temperature of 0 °C, in K, by the definition of the kelvin and the degree Celsius.
     ZERO_CELSIUS_IN_KELVIN: ClassVar[float] = 273.15
+
+    @staticmethod
+    def check_parameters(
+        *,
+        eta_carnot: float,
+        evaporator_approach_in_kelvin: float,
+        condenser_approach_in_kelvin: float,
+        minimal_refrigerant_lift_in_kelvin: float,
+    ) -> None:
+        """Raise if a parameter of the Carnot cooling law is outside its domain.
+
+        The domain is: ``eta_carnot`` in (0, 1], both approaches finite and not negative, the minimum lift finite and
+        positive. For example, ``minimal_refrigerant_lift_in_kelvin=float("nan")`` raises, because ``max(lift, nan)``
+        returns the lift and so would drop the clamp and let the EER turn negative. The configuration and the law
+        both call this, so the two cannot check different domains.
+
+        Args:
+            eta_carnot: Dimensionless share of the Carnot EER the machine reaches.
+            evaporator_approach_in_kelvin: Indoor air minus evaporating refrigerant temperature, in K.
+            condenser_approach_in_kelvin: Condensing refrigerant minus outdoor air temperature, in K.
+            minimal_refrigerant_lift_in_kelvin: Smallest refrigerant lift the law is evaluated at, in K.
+
+        Raises:
+            ValueError: If a parameter is NaN, infinite or outside its domain; the message names it and its value.
+        """
+        if not math.isfinite(eta_carnot) or not 0.0 < eta_carnot <= 1.0:
+            raise ValueError(f"eta_carnot is a share of the Carnot EER in (0, 1], not {eta_carnot}.")
+        if not math.isfinite(evaporator_approach_in_kelvin) or evaporator_approach_in_kelvin < 0.0:
+            raise ValueError(f"The evaporator approach must be finite and not negative, not {evaporator_approach_in_kelvin} K.")
+        if not math.isfinite(condenser_approach_in_kelvin) or condenser_approach_in_kelvin < 0.0:
+            raise ValueError(f"The condenser approach must be finite and not negative, not {condenser_approach_in_kelvin} K.")
+        if not math.isfinite(minimal_refrigerant_lift_in_kelvin) or minimal_refrigerant_lift_in_kelvin <= 0.0:
+            raise ValueError(
+                f"The minimum refrigerant lift must be finite and positive, not {minimal_refrigerant_lift_in_kelvin} K."
+            )
 
 
 @dataclass_json
@@ -80,7 +121,8 @@ class SimpleAirConditionerConfig(ConfigBase):
     without recalibrating ``eta_carnot`` moves the rated EER.
 
     The 10 K minimum lift is the model limit the owner chose on 2026-12-10: below it the Carnot law has no evidence
-    and the EER would grow without bound. It is a clamp on the model, not a device limit, and is written down here.
+    and the EER would grow without bound. It is a clamp on the model, not a device limit; it is written down here,
+    and the component logs one warning per run when it first takes effect.
 
     The named default is :meth:`preset_standard`::
 
@@ -97,7 +139,7 @@ class SimpleAirConditionerConfig(ConfigBase):
     RATING_INDOOR_AIR_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 27.0
     #: Upper end of the typical direct-expansion air-coil evaporator approach, in K; see the field's source.
     DEFAULT_EVAPORATOR_APPROACH_IN_KELVIN: ClassVar[float] = 12.0
-    #: Middle of the typical air-cooled condenser approach, in K; see the field's source.
+    #: A value inside the typical 8-15 K air-cooled condenser approach, 1.5 K below its middle, in K; see the field's source.
     DEFAULT_CONDENSER_APPROACH_IN_KELVIN: ClassVar[float] = 10.0
     #: Smallest refrigerant lift the law is evaluated at, in K (owner decision, 2026-12-10).
     DEFAULT_MINIMAL_REFRIGERANT_LIFT_IN_KELVIN: ClassVar[float] = 10.0
@@ -136,20 +178,17 @@ class SimpleAirConditionerConfig(ConfigBase):
         """Refuse a configuration that would make the cooling power or the EER undefined.
 
         Raises:
-            ValueError: If the nominal power, the Carnot share, an approach or the minimum lift is outside its domain.
+            ValueError: If the nominal power, the Carnot share, an approach or the minimum lift is NaN, infinite or
+                outside its domain.
         """
-        if self.nominal_cooling_power_w <= 0.0:
-            raise ValueError(f"The nominal cooling power must be positive, not {self.nominal_cooling_power_w} W.")
-        if not 0.0 < self.eta_carnot <= 1.0:
-            raise ValueError(f"eta_carnot is a share of the Carnot EER in (0, 1], not {self.eta_carnot}.")
-        if self.evaporator_approach_in_kelvin < 0.0:
-            raise ValueError(f"The evaporator approach cannot be negative, not {self.evaporator_approach_in_kelvin} K.")
-        if self.condenser_approach_in_kelvin < 0.0:
-            raise ValueError(f"The condenser approach cannot be negative, not {self.condenser_approach_in_kelvin} K.")
-        if self.minimal_refrigerant_lift_in_kelvin <= 0.0:
-            raise ValueError(
-                f"The minimum refrigerant lift must be positive, not {self.minimal_refrigerant_lift_in_kelvin} K."
-            )
+        if not math.isfinite(self.nominal_cooling_power_w) or self.nominal_cooling_power_w <= 0.0:
+            raise ValueError(f"The nominal cooling power must be finite and positive, not {self.nominal_cooling_power_w} W.")
+        RefrigerantCycle.check_parameters(
+            eta_carnot=self.eta_carnot,
+            evaporator_approach_in_kelvin=self.evaporator_approach_in_kelvin,
+            condenser_approach_in_kelvin=self.condenser_approach_in_kelvin,
+            minimal_refrigerant_lift_in_kelvin=self.minimal_refrigerant_lift_in_kelvin,
+        )
 
     @preset
     @classmethod
@@ -180,8 +219,11 @@ class SimpleAirConditioner(cp.PhysicsComponent):
     The component reads outdoor and indoor air temperatures plus a modulating power signal from its controller.
     Whenever the signal is negative it cools: :meth:`energy_efficiency_ratio` computes the EER of a Carnot cycle
     between the evaporator and condenser refrigerant temperatures, and the cooling power divided by that EER is
-    the electrical power. Outdoors cooler than indoors is no reason to stop; the heat-exchanger approaches keep
-    the lift positive, and a documented minimum lift bounds the EER. All outputs are zero when the signal is zero.
+    the electrical power. Outdoors cooler than indoors is no reason to stop. The heat-exchanger approaches keep the
+    refrigerant lift positive only down to outdoor air 22 K below the indoor air (with the preset's 12 K and 10 K);
+    below that, only the documented minimum lift keeps the EER positive and finite. The minimum lift takes effect as
+    soon as the unclamped lift falls below it, and the first step at which it does logs one ``log.warning`` per run
+    (modelling guide §4). All outputs are zero when the signal is zero.
 
     Its energy ports (complete Sankey spec, PR 5a): it consumes electricity (``ElectricalPowerConsumption``), draws
     heat from the building (``HeatDrawnForCoolingInWatt``, carrier ``COOLING``) and rejects both to the outside air
@@ -327,6 +369,9 @@ class SimpleAirConditioner(cp.PhysicsComponent):
             output_description="Running state (1 = cooling, 0 = off).",
         )
 
+        #: Whether the run has logged that the minimum refrigerant lift took effect; the warning comes once per run.
+        self.minimal_refrigerant_lift_warning_logged: bool = False
+
         # --- Default connections ---
         self.add_default_connections(self.get_default_connections_from_weather())
         self.add_default_connections(self.get_default_connections_from_building())
@@ -417,28 +462,92 @@ class SimpleAirConditioner(cp.PhysicsComponent):
             The dimensionless energy efficiency ratio.
 
         Raises:
-            ValueError: If a parameter is outside its domain or the evaporator is not above absolute zero.
+            ValueError: If a parameter is NaN, infinite or outside its domain (:meth:`RefrigerantCycle.check_parameters`),
+                or if the evaporator is not above absolute zero.
         """
-        if not 0.0 < eta_carnot <= 1.0:
-            raise ValueError(f"eta_carnot is a share of the Carnot EER in (0, 1], not {eta_carnot}.")
-        if evaporator_approach_in_kelvin < 0.0:
-            raise ValueError(f"The evaporator approach cannot be negative, not {evaporator_approach_in_kelvin} K.")
-        if condenser_approach_in_kelvin < 0.0:
-            raise ValueError(f"The condenser approach cannot be negative, not {condenser_approach_in_kelvin} K.")
-        if minimal_refrigerant_lift_in_kelvin <= 0.0:
-            raise ValueError(f"The minimum refrigerant lift must be positive, not {minimal_refrigerant_lift_in_kelvin} K.")
+        RefrigerantCycle.check_parameters(
+            eta_carnot=eta_carnot,
+            evaporator_approach_in_kelvin=evaporator_approach_in_kelvin,
+            condenser_approach_in_kelvin=condenser_approach_in_kelvin,
+            minimal_refrigerant_lift_in_kelvin=minimal_refrigerant_lift_in_kelvin,
+        )
         evaporator_temperature_in_kelvin = (
             indoor_air_temperature_in_celsius - evaporator_approach_in_kelvin + RefrigerantCycle.ZERO_CELSIUS_IN_KELVIN
-        )
-        condenser_temperature_in_kelvin = (
-            outdoor_air_temperature_in_celsius + condenser_approach_in_kelvin + RefrigerantCycle.ZERO_CELSIUS_IN_KELVIN
         )
         if evaporator_temperature_in_kelvin <= 0.0:
             raise ValueError(f"The evaporator temperature must be above 0 K, not {evaporator_temperature_in_kelvin} K.")
         lift_in_kelvin = max(
-            condenser_temperature_in_kelvin - evaporator_temperature_in_kelvin, minimal_refrigerant_lift_in_kelvin
+            SimpleAirConditioner.refrigerant_lift_in_kelvin(
+                indoor_air_temperature_in_celsius=indoor_air_temperature_in_celsius,
+                outdoor_air_temperature_in_celsius=outdoor_air_temperature_in_celsius,
+                evaporator_approach_in_kelvin=evaporator_approach_in_kelvin,
+                condenser_approach_in_kelvin=condenser_approach_in_kelvin,
+            ),
+            minimal_refrigerant_lift_in_kelvin,
         )
         return eta_carnot * evaporator_temperature_in_kelvin / lift_in_kelvin
+
+    @staticmethod
+    def refrigerant_lift_in_kelvin(
+        *,
+        indoor_air_temperature_in_celsius: float,
+        outdoor_air_temperature_in_celsius: float,
+        evaporator_approach_in_kelvin: float,
+        condenser_approach_in_kelvin: float,
+    ) -> float:
+        """Return the condensing minus the evaporating refrigerant temperature, in K, before the minimum-lift clamp.
+
+        The condenser is warmer than the outdoor air by its approach and the evaporator colder than the indoor air by
+        its approach. For example, the preset's approaches of 10 K and 12 K give 35 + 10 - (27 - 12) = 30 K at 35 °C
+        outdoors and 27 °C indoors, 0 K at 2 °C outdoors and 24 °C indoors, and a negative lift below that.
+        :meth:`energy_efficiency_ratio` evaluates the Carnot law at this lift or at the minimum lift, whichever is
+        larger; :meth:`i_simulate` compares the two to log when the clamp first takes effect.
+
+        Args:
+            indoor_air_temperature_in_celsius: Indoor air dry-bulb temperature, in °C.
+            outdoor_air_temperature_in_celsius: Outdoor air dry-bulb temperature, in °C.
+            evaporator_approach_in_kelvin: Indoor air minus evaporating refrigerant temperature, in K.
+            condenser_approach_in_kelvin: Condensing refrigerant minus outdoor air temperature, in K.
+
+        Returns:
+            The unclamped refrigerant lift, in K; it may be zero or negative.
+        """
+        condenser_temperature_in_celsius = outdoor_air_temperature_in_celsius + condenser_approach_in_kelvin
+        evaporator_temperature_in_celsius = indoor_air_temperature_in_celsius - evaporator_approach_in_kelvin
+        return condenser_temperature_in_celsius - evaporator_temperature_in_celsius
+
+    def warn_once_when_the_minimal_lift_takes_effect(
+        self, *, indoor_air_temperature_in_celsius: float, outdoor_air_temperature_in_celsius: float
+    ) -> None:
+        """Log one warning per run the first time the minimum refrigerant lift replaces the lift of the two air temperatures.
+
+        The minimum lift is a model limit, not a device limit, so modelling guide §4 asks for one ``log.warning`` when it
+        takes effect. For example, the preset cooling at 10 °C outdoors and 24 °C indoors has an unclamped lift of
+        10 + 10 - (24 - 12) = 8 K, below the 10 K minimum, so it warns and sets
+        :attr:`minimal_refrigerant_lift_warning_logged`; every later call returns without a second warning.
+
+        Args:
+            indoor_air_temperature_in_celsius: Indoor air dry-bulb temperature of the cooling step, in °C.
+            outdoor_air_temperature_in_celsius: Outdoor air dry-bulb temperature of the cooling step, in °C.
+        """
+        if self.minimal_refrigerant_lift_warning_logged:
+            return
+        refrigerant_lift_in_kelvin = self.refrigerant_lift_in_kelvin(
+            indoor_air_temperature_in_celsius=indoor_air_temperature_in_celsius,
+            outdoor_air_temperature_in_celsius=outdoor_air_temperature_in_celsius,
+            evaporator_approach_in_kelvin=self.config.evaporator_approach_in_kelvin,
+            condenser_approach_in_kelvin=self.config.condenser_approach_in_kelvin,
+        )
+        minimal_refrigerant_lift_in_kelvin = self.config.minimal_refrigerant_lift_in_kelvin
+        if refrigerant_lift_in_kelvin >= minimal_refrigerant_lift_in_kelvin:
+            return
+        log.warning(
+            f"{self.component_name}: cooling at {outdoor_air_temperature_in_celsius} °C outdoors and "
+            f"{indoor_air_temperature_in_celsius} °C indoors gives a refrigerant lift of {refrigerant_lift_in_kelvin:.2f} K, "
+            f"below the model's minimum of {minimal_refrigerant_lift_in_kelvin} K, so the EER is evaluated at the minimum "
+            "lift. The minimum lift is a model limit, not a device limit; this warning is logged once per run."
+        )
+        self.minimal_refrigerant_lift_warning_logged = True
 
     def i_simulate(
         self, timestep: int, stsv: cp.SingleTimeStepValues, force_convergence: bool
@@ -461,6 +570,10 @@ class SimpleAirConditioner(cp.PhysicsComponent):
                 condenser_approach_in_kelvin=self.config.condenser_approach_in_kelvin,
                 eta_carnot=self.config.eta_carnot,
                 minimal_refrigerant_lift_in_kelvin=self.config.minimal_refrigerant_lift_in_kelvin,
+            )
+            self.warn_once_when_the_minimal_lift_takes_effect(
+                indoor_air_temperature_in_celsius=indoor_air_temperature_in_celsius,
+                outdoor_air_temperature_in_celsius=outdoor_air_temperature_in_celsius,
             )
             cooling_modulation_ratio = min(abs(modulating_power_signal), self.FULL_MODULATION_RATIO)
             cooling_power_in_watt = self.config.nominal_cooling_power_w * cooling_modulation_ratio

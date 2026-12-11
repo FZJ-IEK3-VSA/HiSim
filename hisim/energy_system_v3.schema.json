@@ -4272,6 +4272,26 @@
                       }
                     ]
                   },
+                  "emitter_design_supply_temperature_in_celsius": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
+                  "emitter_design_return_temperature_in_celsius": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
                   "cooling_enabled": {
                     "anyOf": [
                       {
@@ -4351,6 +4371,8 @@
                   "enum": [
                     "conditioned_floor_area_in_m2",
                     "emitter_design_load_in_watt",
+                    "emitter_design_return_temperature_in_celsius",
+                    "emitter_design_supply_temperature_in_celsius",
                     "heat_distribution_cooling_enabled",
                     "heat_distribution_system_type",
                     "water_mass_flow_rate_in_kg_per_second"
@@ -4393,6 +4415,19 @@
                       "LOW_TEMPERATURE_RADIATOR"
                     ]
                   },
+                  "emitter_design_supply_class": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "CONVENTIONAL",
+                          "LOW_TEMPERATURE"
+                        ]
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
                   "heating_load_of_building_in_watt": {
                     "anyOf": [
                       {
@@ -4432,6 +4467,7 @@
                 "$ref": "#/$defs/sizing_sources",
                 "propertyNames": {
                   "enum": [
+                    "generator_design_supply_class",
                     "heating_load_in_watt",
                     "set_heating_temperature_in_celsius"
                   ]
@@ -4530,6 +4566,26 @@
                         "const": "AUTO"
                       }
                     ]
+                  },
+                  "emitter_design_supply_temperature_in_celsius": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
+                  "emitter_design_return_temperature_in_celsius": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
                   }
                 }
               },
@@ -4539,6 +4595,8 @@
                   "enum": [
                     "conditioned_floor_area_in_m2",
                     "emitter_design_load_in_watt",
+                    "emitter_design_return_temperature_in_celsius",
+                    "emitter_design_supply_temperature_in_celsius",
                     "heat_distribution_system_type",
                     "heating_load_in_watt",
                     "heating_reference_temperature_in_celsius",

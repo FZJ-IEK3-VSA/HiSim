@@ -1,0 +1,6 @@
+# module-level strongly connected components (static imports only)
+
+# module-level SCCs including function-local imports
+[8] hisim.components.building.config, hisim.components.building.information, hisim.config, hisim.config.base, hisim.config.context, hisim.config.contributions, hisim.config.engine, hisim.config.introspection
+[6] hisim.components.controller_l2_energy_management_system, hisim.components.generic_electric_heating, hisim.components.heating_curve, hisim.components.more_advanced_heat_pump.controller_dhw, hisim.components.more_advanced_heat_pump.controller_space_heating, hisim.components.more_advanced_heat_pump.heat_pump
+[5] hisim.economics.calculators.aggregation, hisim.economics.calculators.context_resolution, hisim.economics.calculators.escalation, hisim.economics.calculators.subsidy_application, hisim.economics.results

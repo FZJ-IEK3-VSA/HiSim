@@ -10,13 +10,13 @@ examined"** so the MVP has placeholders that a person later verifies scheme by s
 `hisim/economics/subsidies/catalog.py` and `hisim/economics/validation.py`, and
 `python -m hisim.economics validate` is the data-file CI gate.
 
-Ground rules as in step 10 §0 (worktree `/home/noah/hisim/HiSim-renovisor`, no commits, class-scope
+Ground rules as in step 10 §0 (worktree `HiSim-renovisor`, no commits, class-scope
 constants, plain complete docstrings, 120 columns, flake8/mypy/pylint-critical/prospector clean on
 every file touched, the three CI mypy runs). New tests `@pytest.mark.base`.
 
 **Source.** The SEAI pages were read on 2026-09-19 through a headless browser; the extracted text
-of every page is in `/home/noah/seai_shots/text/*.txt` (read them; they are the evidence for every
-number below). The table in §2 is the transcription; where this file and the page text disagree,
+of every page was kept outside the repository and is not committed (it was the evidence for every
+number below; the catalogue cites each page by its URL in `hisim/subsidy_catalog/sources.json`). The table in §2 is the transcription; where this file and the page text disagree,
 the page text wins and the disagreement goes in the report.
 
 ---

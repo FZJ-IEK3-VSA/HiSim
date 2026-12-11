@@ -1,0 +1,55 @@
+schema_version: 2
+contract:
+  home_inventory_version: sha256:961203e045aeba4497d2ee260cc598a2946b4363dadbd74cd9bd9a4eed691514
+  measures_version: sha256:eb0eda3e20486e6aeb39ae0b39962da3f4fc3b35038e9b5fcdebfc6b839748e0
+  materials_version: sha256:91a55433c369f5f8dda81c2cf35bd21ddf8f39eaf18ef38050c137c719c9de80
+home_inventory:
+  location:
+    country_code: IE
+  building_config:
+    general:
+      tabula_building_type: SFH
+      construction_year: 1975
+      conditioned_floor_area_in_m2: 140
+    envelope_details:
+      roof:
+        u_value_in_watt_per_m2_per_kelvin: 0.4
+        shape: pitched
+      facade:
+        u_value_in_watt_per_m2_per_kelvin: 1.78
+        area_in_m2: 140
+      floor:
+        u_value_in_watt_per_m2_per_kelvin: 0.7
+  occupancy_config:
+    residents_count: 3
+  already_performed_measures:
+    heating_system:
+      type_of_system: conventional_gas_heating
+      installation_year: 2008
+    heat_distribution_system:
+      type_of_system: conventional_radiator
+    hot_water_system:
+      type_of_system: from_space_heating_cylinder
+    hot_water_tank_and_pipe_insulation: none
+    ventilation_system: none
+    air_conditioners: none
+    photovoltaic_system: none
+    battery_system: none
+    solar_thermal_system: none
+    windows:
+      glazing_panes: 2
+      u_value_in_watt_per_m2_per_kelvin: 3.7
+    external_doors:
+      u_value_in_watt_per_m2_per_kelvin: 3.0
+    temperature_setpoints:
+      heating_setpoint_in_celsius: 21
+package:
+  measures:
+  - id: heating_system
+    options:
+      type_of_system: air_source_heat_pump
+  - id: heat_distribution_system
+    options:
+      type_of_system: conventional_radiator
+applicant:
+  main_residence: true

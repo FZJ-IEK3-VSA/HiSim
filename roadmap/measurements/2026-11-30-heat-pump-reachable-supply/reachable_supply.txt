@@ -1,0 +1,101 @@
+hplib Generic group 1 COP plane: p1=46.374629 p2=-0.087567 p3=7.045435 p4=-46.220579
+T_max is linear in the outdoor temperature: slope 1.7592 K per K
+Keymark-median calibration factors {<ScopApplication.W35: 'W35'>: 1.0333790397552667, <ScopApplication.W55: 'W55'>: 1.0196789196180243}
+
+A. Compressor's maximal outlet (hplib COP-1 line) and the COP there; size-independent
+ T_out_door  T_max   COP_carnot  COP_keymark_median  hplib_P_el_fit/P_th_ref
+  -15.0     42.65    2.294       2.339
+  -12.0     47.93    2.249       2.294
+  -10.0     51.45    2.222       2.265
+   -7.0     56.72    2.182       2.225
+   -4.0     62.00    2.146       2.188
+   -2.0     65.52    2.122       2.164
+    0.0     69.04    2.100       2.141
+    2.0     72.56    2.079       2.120
+    7.0     81.35    2.029       2.069
+  size    6030 W rated at  -7.0 °C: T_max(-10, -7, 2) = 51.45, 56.72, 72.56
+  size    6030 W rated at  -5.0 °C: T_max(-10, -7, 2) = 51.45, 56.72, 72.56
+  size    6030 W rated at   0.0 °C: T_max(-10, -7, 2) = 51.45, 56.72, 72.56
+  size    9000 W rated at  -7.0 °C: T_max(-10, -7, 2) = 51.45, 56.72, 72.56
+  size    9000 W rated at  -5.0 °C: T_max(-10, -7, 2) = 51.45, 56.72, 72.56
+  size    9000 W rated at   0.0 °C: T_max(-10, -7, 2) = 51.45, 56.72, 72.56
+  size   16270 W rated at  -7.0 °C: T_max(-10, -7, 2) = 51.45, 56.72, 72.56
+  size   16270 W rated at  -5.0 °C: T_max(-10, -7, 2) = 51.45, 56.72, 72.56
+  size   16270 W rated at   0.0 °C: T_max(-10, -7, 2) = 51.45, 56.72, 72.56
+
+B. Compressor capacity at T_max (hplib P_th, return = T_max - 5 K) and the rod extension at nominal flow
+ machine 6030 W at A-7/W52 (P_th_ref 6132 W), rod 6030 W, nominal flow 0.2885 kg/s, rod lift at that flow 5.00 K
+  T_out_door  T_max   P_th(T_max-0.01) W  share of rated   P_th(W35) W   T_max+rod_lift
+   -15.0     42.65         5521         0.92            8583      47.65
+   -12.0     47.93         5139         0.85            9589      52.93
+   -10.0     51.45         4884         0.81            9931      56.45
+    -7.0     56.72         4502         0.75            9948      61.72
+    -4.0     62.00         4120         0.68            9371      67.00
+    -2.0     65.52         3865         0.64            8657      70.52
+     0.0     69.04         3610         0.60            7680      74.04
+     2.0     72.56         3355         0.56            6438      77.56
+     7.0     81.35         2718         0.45            4335      86.35
+ machine 9000 W at A-7/W52 (P_th_ref 9152 W), rod 9000 W, nominal flow 0.4306 kg/s, rod lift at that flow 5.00 K
+  T_out_door  T_max   P_th(T_max-0.01) W  share of rated   P_th(W35) W   T_max+rod_lift
+   -15.0     42.65         8241         0.92           12810      47.65
+   -12.0     47.93         7670         0.85           14312      52.93
+   -10.0     51.45         7290         0.81           14822      56.45
+    -7.0     56.72         6719         0.75           14847      61.72
+    -4.0     62.00         6149         0.68           13987      67.00
+    -2.0     65.52         5768         0.64           12922      70.52
+     0.0     69.04         5388         0.60           11462      74.04
+     2.0     72.56         5008         0.56            9609      77.56
+     7.0     81.35         4057         0.45            6470      86.35
+ machine 16270 W at A-7/W52 (P_th_ref 16545 W), rod 9000 W, nominal flow 0.7785 kg/s, rod lift at that flow 2.77 K
+  T_out_door  T_max   P_th(T_max-0.01) W  share of rated   P_th(W35) W   T_max+rod_lift
+   -15.0     42.65        14898         0.92           23158      45.42
+   -12.0     47.93        13866         0.85           25874      50.69
+   -10.0     51.45        13179         0.81           26794      54.21
+    -7.0     56.72        12147         0.75           26841      59.49
+    -4.0     62.00        11116         0.68           25286      64.77
+    -2.0     65.52        10428         0.64           23359      68.29
+     0.0     69.04         9740         0.60           20721      71.80
+     2.0     72.56         9053         0.56           17371      75.32
+     7.0     81.35         7333         0.45           11697      84.12
+
+C. The rod law at the design point: 16270 W machine, -7 °C, nominal flow, required outlets around T_max
+  required  55.00 return  50.00: compressor   13706 W (cap  13706), rod      0 W, outlet  54.21, circuit COP  2.23
+  required  56.72 return  51.72: compressor   12138 W (cap  12138), rod      0 W, outlet  55.45, circuit COP  2.18
+  required  58.00 return  53.00: compressor   12116 W (cap  12308), rod   4154 W, outlet  58.00, circuit COP  1.68
+  required  60.00 return  55.00: compressor    5608 W (cap  12574), rod   9000 W, outlet  59.49, circuit COP  1.26
+  required  62.00 return  57.00: compressor       0 W (cap  12840), rod   9000 W, outlet  59.77, circuit COP  1.00
+  required  65.00 return  60.00: compressor       0 W (cap  13239), rod   9000 W, outlet  62.77, circuit COP  1.00
+  required  70.00 return  65.00: compressor       0 W (cap  13904), rod   9000 W, outlet  67.77, circuit COP  1.00
+  return at/above T_max (rod alone): return 58, required 63 -> compressor 0 W, rod 9000 W, outlet 60.77
+
+D. Required outlets at which the circuit gets the rated power (nominal flow, 5 K request, ratio 1), as space_heating shares it (capacity_at_outlet at the required outlet, rod only above T_max); 20-95 degC scanned, 95.00 = scan edge
+ machine 6030 W, rod 6030 W
+   -15.0 T_max  42.65 | compressor alone: 20.00-41.45 | with rod: 20.00-41.45 + 43.06-95.00
+   -12.0 T_max  47.93 | compressor alone: 20.00-45.63 | with rod: 20.00-45.63 + 48.65-95.00
+   -10.0 T_max  51.45 | compressor alone: 20.00-48.29 | with rod: 20.00-48.29 + 52.37-95.00
+    -7.0 T_max  56.72 | compressor alone: 20.00-52.00 | with rod: 20.00-52.00 + 57.95-95.00
+    -4.0 T_max  62.00 | compressor alone: 20.00-55.21 | with rod: 20.00-55.21 + 63.53-95.00
+    -2.0 T_max  65.52 | compressor alone: 20.00-56.90 | with rod: 20.00-56.90 + 67.25-95.00
+     0.0 T_max  69.04 | compressor alone: 20.00-57.96 | with rod: 20.00-57.96 + 70.97-95.00
+     2.0 T_max  72.56 | compressor alone: 30.84-57.69 | with rod: 30.84-57.69 + 74.69-95.00
+     7.0 T_max  81.35 | compressor alone: none | with rod: 84.00-95.00
+ machine 9000 W, rod 9000 W
+   -15.0 T_max  42.65 | compressor alone: 20.00-41.45 | with rod: 20.00-41.45 + 43.06-95.00
+   -12.0 T_max  47.93 | compressor alone: 20.00-45.63 | with rod: 20.00-45.63 + 48.65-95.00
+   -10.0 T_max  51.45 | compressor alone: 20.00-48.29 | with rod: 20.00-48.29 + 52.37-95.00
+    -7.0 T_max  56.72 | compressor alone: 20.00-52.00 | with rod: 20.00-52.00 + 57.95-95.00
+    -4.0 T_max  62.00 | compressor alone: 20.00-55.21 | with rod: 20.00-55.21 + 63.53-95.00
+    -2.0 T_max  65.52 | compressor alone: 20.00-56.90 | with rod: 20.00-56.90 + 67.25-95.00
+     0.0 T_max  69.04 | compressor alone: 20.00-57.96 | with rod: 20.00-57.96 + 70.97-95.00
+     2.0 T_max  72.56 | compressor alone: 30.84-57.69 | with rod: 30.84-57.69 + 74.69-95.00
+     7.0 T_max  81.35 | compressor alone: none | with rod: 84.00-95.00
+ machine 16270 W, rod 9000 W
+   -15.0 T_max  42.65 | compressor alone: 20.00-41.45 | with rod: 20.00-41.45 + 43.06-45.41
+   -12.0 T_max  47.93 | compressor alone: 20.00-45.63 | with rod: 20.00-45.63 + 48.65-50.69
+   -10.0 T_max  51.45 | compressor alone: 20.00-48.29 | with rod: 20.00-48.29 + 52.37-54.21
+    -7.0 T_max  56.72 | compressor alone: 20.00-52.00 | with rod: 20.00-52.00 + 57.95-59.48
+    -4.0 T_max  62.00 | compressor alone: 20.00-55.21 | with rod: 20.00-55.21 + 63.53-64.76
+    -2.0 T_max  65.52 | compressor alone: 20.00-56.90 | with rod: 20.00-56.90 + 67.25-68.28
+     0.0 T_max  69.04 | compressor alone: 20.00-57.96 | with rod: 20.00-57.96 + 70.97-71.80
+     2.0 T_max  72.56 | compressor alone: 30.84-57.69 | with rod: 30.84-57.69 + 74.69-75.32
+     7.0 T_max  81.35 | compressor alone: none | with rod: 84.00-84.11

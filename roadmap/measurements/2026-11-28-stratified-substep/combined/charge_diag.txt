@@ -1,0 +1,13 @@
+hp_comb_60: stored mean 13.87 kWh | upper pocket mean 59.67 C | charges 784 | upper at charge start 44.69 C, at charge end 53.31 C | backup return (heat-weighted) 43.94 C | backup on-hours 184
+hp_comb_900: stored mean 13.92 kWh | upper pocket mean 59.66 C | charges 846 | upper at charge start 44.46 C, at charge end 53.26 C | backup return (heat-weighted) 47.37 C | backup on-hours 257
+hp_comb_3600: stored mean 13.95 kWh | upper pocket mean 59.60 C | charges 324 | upper at charge start 35.17 C, at charge end 59.55 C | backup return (heat-weighted) 55.68 C | backup on-hours 329
+gas_comb_60: stored mean 14.60 kWh | upper pocket mean 63.24 C | charges 879 | upper at charge start 51.45 C, at charge end 58.58 C | backup return (heat-weighted) 42.61 C | backup on-hours 162
+gas_comb_900: stored mean 14.51 kWh | upper pocket mean 62.90 C | charges 988 | upper at charge start 51.39 C, at charge end 59.13 C | backup return (heat-weighted) 39.92 C | backup on-hours 249
+gas_comb_3600: stored mean 14.61 kWh | upper pocket mean 63.22 C | charges 707 | upper at charge start 50.05 C, at charge end 60.68 C | backup return (heat-weighted) 41.38 C | backup on-hours 713
+plr_hp_strat_fix60_60: stored mean 14.20 kWh | upper pocket mean 58.61 C | charges 819 | upper at charge start 44.96 C, at charge end 52.34 C | backup return (heat-weighted) 44.19 C | backup on-hours 205
+plr_hp_strat_fix60_900: stored mean 14.24 kWh | upper pocket mean 58.65 C | charges 913 | upper at charge start 44.73 C, at charge end 51.89 C | backup return (heat-weighted) 46.04 C | backup on-hours 259
+plr_hp_strat_fix60_3600: stored mean 14.27 kWh | upper pocket mean 58.84 C | charges 301 | upper at charge start 36.71 C, at charge end 59.44 C | backup return (heat-weighted) 55.08 C | backup on-hours 305
+hp_comb_900 monthly backup heat minus 60 s, kWh: +1.2 -1.6 +4.9 +1.6 +1.8 +0.6 +0.8 +1.3 +0.5 +0.4 +1.2 +0.5
+hp_comb_900 monthly collector heat minus 60 s, kWh: -0.7 -0.0 -2.9 -1.4 -1.7 -1.1 -0.7 -1.2 -0.6 -0.7 -0.3 -0.2
+hp_comb_3600 monthly backup heat minus 60 s, kWh: +2.8 +1.8 +3.9 +3.3 +3.7 +1.5 +4.8 +3.1 +1.3 +2.5 +1.6 +1.0
+hp_comb_3600 monthly collector heat minus 60 s, kWh: -1.2 -1.3 -3.5 -2.9 -3.3 -2.4 -4.4 -3.0 -1.5 -2.3 -0.3 -0.5

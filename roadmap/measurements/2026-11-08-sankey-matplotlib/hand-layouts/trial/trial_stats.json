@@ -1,0 +1,84 @@
+{
+ "loops": {
+  "MoreAdvancedHeatPumpHPLib.MassFlowOutputSH": {
+   "name": "heat pump \u2192 buffer",
+   "columns": {
+    "mass_flow": "MoreAdvancedHeatPumpHPLib.MassFlowOutputSH",
+    "supply_temperature": "MoreAdvancedHeatPumpHPLib.TemperatureOutputSH",
+    "return_temperature": "SimpleHotWaterStorage.WaterTemperatureToHeatGenerator"
+   },
+   "steps_with_flow": 17341,
+   "hours_with_flow": 4335.25,
+   "supply_mean_flow_weighted_c": 36.934682895813765,
+   "return_mean_flow_weighted_c": 31.934682895813765,
+   "supply_p99_flow_weighted_c": 48.17597290537439,
+   "supply_mean_plain_time_average_c": 34.878646520116284
+  },
+  "MoreAdvancedHeatPumpHPLib.MassFlowOutputDHW": {
+   "name": "heat pump \u2192 hot-water tank coil",
+   "columns": {
+    "mass_flow": "MoreAdvancedHeatPumpHPLib.MassFlowOutputDHW",
+    "supply_temperature": "MoreAdvancedHeatPumpHPLib.TemperatureOutputDHW",
+    "return_temperature": "DHWStorage.StepMeanWaterTemperatureToHeatGeneratorInCelsius"
+   },
+   "steps_with_flow": 2713,
+   "hours_with_flow": 678.25,
+   "supply_mean_flow_weighted_c": 61.0171927842135,
+   "return_mean_flow_weighted_c": 57.03253084384716,
+   "supply_p99_flow_weighted_c": 70.0,
+   "supply_mean_plain_time_average_c": 58.05155762411426
+  },
+  "HeatDistributionSystem.WaterMassFlowHDS": {
+   "name": "buffer \u2192 heat distribution",
+   "columns": {
+    "mass_flow": "HeatDistributionSystem.WaterMassFlowHDS",
+    "supply_temperature": "SimpleHotWaterStorage.WaterTemperatureToHeatDistribution",
+    "return_temperature": "HeatDistributionSystem.WaterTemperatureOutput"
+   },
+   "steps_with_flow": 22305,
+   "hours_with_flow": 5576.25,
+   "supply_mean_flow_weighted_c": 32.32581069520149,
+   "return_mean_flow_weighted_c": 30.472510581459115,
+   "supply_p99_flow_weighted_c": 43.07149587426347,
+   "supply_mean_plain_time_average_c": 32.404188757559204,
+   "design_supply_limit_c": 35.0,
+   "design_limit_source": "EmitterDesign.for_type(FLOORHEATING)",
+   "hours_above_limit": 1257.0
+  }
+ },
+ "tank": {
+  "hours_below_40_c": 64.0,
+  "hours_at_or_above_60_c": 3498.5,
+  "min_c": 32.1001654342847,
+  "max_c": 69.85235035241136,
+  "column": "DHWStorage.WaterTemperatureAtEndOfStepInCelsius"
+ },
+ "buffer": {
+  "min_c": 19.423581906011467,
+  "max_c": 50.40949052829329,
+  "column": "SimpleHotWaterStorage.WaterMeanTemperatureInStorage"
+ },
+ "heat_pump": {
+  "runtime_hours": 4996.0,
+  "rated_thermal_power_kw": 7.780752200000001,
+  "full_load_hours": 2010.6298615101236,
+  "max_thermal_power_kw": 11.879119857572304,
+  "max_thermal_power_on_coldest_day_kw": 10.269379521939683,
+  "coldest_day": "2021-01-03",
+  "coldest_day_mean_outside_c": -4.024618055555556,
+  "starts_from_counter": 563.0
+ },
+ "battery": {
+  "mean_state_of_charge": 0.6612106810470081,
+  "capacity_kwh": 22.27
+ },
+ "pv": {
+  "peak_power_kw": 22.27228
+ },
+ "building": {
+  "building_code": "DE.N.SFH.05.Gen.ReEx.001.002"
+ },
+ "household": {
+  "profile": "CHR01 Couple both at Work"
+ }
+}

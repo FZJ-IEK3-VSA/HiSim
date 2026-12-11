@@ -1,0 +1,229 @@
+# Layout of the PV-electricity variant: derived from layout.yaml (lengths x1.6, 1 unit = 4 MWh), then hand-tuned.
+# Same keys as layout.yaml; exclude_components drops a component's sub-diagram and keeps its links to
+# other components as boundary flows of those.
+
+title: 'household_heatpump_building_sizer: energy flows over 2021 (900 s steps), from the PV electricity'
+footnote: 'Yearly energy from the run''s energy balance (energy_sankey.json, overall view). Arrows show direction; no signs. Band width: 1 unit = 4 MWh. The PV system enters as its electricity output (the sunlight split stays
+  out). Each band has the colour of the process it leaves.'
+canvas:
+  kwh_per_unit: 4000
+  cross_links: connectors
+  connector_radius: 0.64
+  width_in: 26
+  dpi: 110
+  xlim: [-11.5, 80]
+  ylim: [-22.5, 10]
+  fontsize: 9
+  title_fontsize: 11
+  mwh_from_kwh: 10000
+  omit_below_kwh: 0.001
+  residual_kwh: 0.5
+  sankey: {gap: 0.56, radius: 0.24, shoulder: 0.096, offset: 0.192, head_angle: 110}
+  connector_overlap: 0.096
+diagrams:
+- id: meter
+  component: ElectricityMeter
+  title: 'Electricity
+
+    meter'
+  color: '#7aa6d8'
+  trunklength: 9.6
+  title_offset: [-0.96, 0.0]
+  flows:
+  - {link: PVSystem.ElectricityOutput, name: PV electricity, orientation: 0, pathlength: 0.8}
+  - {link: ElectricityMeter.ElectricityFromGridInWatt, name: Grid import, orientation: 1, pathlength: 1.92}
+  - {link: Battery.DischargingPower, name: from battery, orientation: -1, pathlength: 0.48, stub: true}
+  - {link: ElectricityMeter.ElectricityToGridInWatt, name: Grid export, orientation: 1, pathlength: 2.88}
+  - link: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH
+    name: 'Heat pump electricity
+
+      (space heating)'
+    orientation: 0
+    pathlength: 8.0
+    label: [-4.16, 0.75]
+    va: bottom
+    ha: center
+  - {link: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW, name: to heat pump (hot water), orientation: 0, pathlength: 0.48, stub: true}
+  - link: UTSPConnector.ElectricalPowerConsumption
+    name: Household electricity
+    orientation: -1
+    pathlength: 5.6
+    label: [0.9, 2.88]
+    ha: left
+  - link: Battery.ChargingPower
+    name: Battery charging
+    orientation: -1
+    pathlength: 9.6
+    label: [-0.8, 4.48]
+    ha: right
+- id: heatpump
+  component: MoreAdvancedHeatPumpHPLib
+  title: Heat pump
+  color: '#e07a5f'
+  trunklength: 4.8
+  prior: meter
+  connect: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH
+  omit: [MoreAdvancedHeatPumpHPLib.loop MoreAdvancedHeatPumpHPLib.MassFlowOutputDHW]
+  flows:
+  - {link: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH, name: Electricity (space heating), orientation: 0, pathlength: 0.8}
+  - {link: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW, name: from meter (hot water), orientation: 0, pathlength: 0.48, stub: true}
+  - link: MoreAdvancedHeatPumpHPLib.ThermalPowerInputFromEnvironment
+    name: Ambient heat
+    orientation: -1
+    pathlength: 1.92
+    label: [0.0, -1.5]
+  - link: SimpleHotWaterStorage.loop MoreAdvancedHeatPumpHPLib.MassFlowOutputSH
+    name: Space-heating heat
+    orientation: 0
+    pathlength: 7.2
+    label: [-4.0, 0.0]
+    inside: true
+    on_bands: [heatpump, buffer]
+  - link: DHWStorage.loop MoreAdvancedHeatPumpHPLib.MassFlowOutputDHW
+    name: Hot-water heat
+    orientation: 1
+    pathlength: 4.8
+    label: [0.8, -2.4]
+    ha: left
+- id: buffer
+  component: SimpleHotWaterStorage
+  title: Buffer
+  color: '#f4a261'
+  trunklength: 3.52
+  prior: heatpump
+  connect: SimpleHotWaterStorage.loop MoreAdvancedHeatPumpHPLib.MassFlowOutputSH
+  title_offset: [0.0, 0.0]
+  flows:
+  - {link: SimpleHotWaterStorage.loop MoreAdvancedHeatPumpHPLib.MassFlowOutputSH, name: Space-heating heat, orientation: 0, pathlength: 0.48}
+  - {link: SimpleHotWaterStorage.ThermalEnergyIncreaseInStorage, name: Stored heat released, orientation: -1, pathlength: 1.28}
+  - {link: SimpleHotWaterStorage.StandbyHeatLoss, name: Standby loss, orientation: 1, pathlength: 1.6}
+  - link: HeatDistributionSystem.loop HeatDistributionSystem.WaterMassFlowHDS
+    name: Heating water
+    orientation: 0
+    pathlength: 6.08
+    label: [-3.36, 0.0]
+    inside: true
+    on_bands: [buffer, hds]
+- id: hds
+  component: HeatDistributionSystem
+  title: Heat distribution
+  color: '#d4a73a'
+  trunklength: 7.36
+  prior: buffer
+  connect: HeatDistributionSystem.loop HeatDistributionSystem.WaterMassFlowHDS
+  title_offset: [1.2, 0.0]
+  flows:
+  - {link: HeatDistributionSystem.loop HeatDistributionSystem.WaterMassFlowHDS, name: Heating water, orientation: 0, pathlength: 0.48}
+  - link: Building.HeatReceivedInWatt
+    name: Heat to the rooms
+    orientation: 0
+    pathlength: 6.88
+    label: [-3.84, 0.0]
+    inside: true
+    on_bands: [hds, building]
+- id: building
+  component: Building
+  title: Building
+  color: '#9c89b8'
+  trunklength: 6.4
+  prior: hds
+  connect: Building.HeatReceivedInWatt
+  title_offset: [1.28, 0.0]
+  flows:
+  - {link: Building.HeatReceivedInWatt, name: Heat to the rooms, orientation: 0, pathlength: 0.48}
+  - link: Building.SolarGainThroughWindows
+    name: Solar gains
+    orientation: 1
+    pathlength: 4.48
+    label: [-0.85, -0.72]
+    ha: right
+  - {link: Building.HeatingByDevices, name: from household (appliance heat), orientation: -1, pathlength: 0.48, stub: true}
+  - {link: Building.HeatingByResidents, name: from household (body heat), orientation: -1, pathlength: 0.48, stub: true}
+  - link: Building.ThermalMassStoredEnergyIncreaseInWattHour
+    name: Stored heat released
+    orientation: -1
+    pathlength: 1.28
+    label: [0.32, 0.48]
+    ha: left
+  - {link: Building.VentilationLossInWatt, name: Ventilation, orientation: 1, pathlength: 2.4}
+  - {link: Building.TransmissionLossOpaqueInWatt, name: 'Transmission, opaque', orientation: 0, pathlength: 2.4}
+  - {link: Building.TransmissionLossWindowsAndDoorsInWatt, name: 'Transmission,
+
+      windows and doors', orientation: -1, pathlength: 3.52}
+  - link: Building.GainsLostThroughWindowsInWatt
+    name: Gains lost through windows
+    orientation: 0
+    pathlength: 0.48
+    label: [0.0, -0.72]
+- id: dhw
+  component: DHWStorage
+  title: Hot-water tank
+  color: '#f6bd60'
+  trunklength: 4.8
+  prior: heatpump
+  connect: DHWStorage.loop MoreAdvancedHeatPumpHPLib.MassFlowOutputDHW
+  omit: [MoreAdvancedHeatPumpHPLib.loop MoreAdvancedHeatPumpHPLib.MassFlowOutputDHW]
+  title_offset: [1.28, -0.72]
+  flows:
+  - {link: DHWStorage.loop MoreAdvancedHeatPumpHPLib.MassFlowOutputDHW, name: Hot-water heat, orientation: -1, pathlength: 0.8}
+  - {link: DHWStorage.ThermalEnergyIncreaseInStorage, name: Stored heat released, orientation: 1, pathlength: 1.28}
+  - {link: DHWStorage.StandbyHeatLoss, name: Standby loss, orientation: 1, pathlength: 1.6}
+  - {link: DHWStorage.ThermalPowerConsumptionDHW, name: Hot water drawn at the taps, orientation: 0, pathlength: 2.4}
+- id: household
+  component: UTSPConnector
+  title: Household
+  color: '#84a59d'
+  trunklength: 6.72
+  prior: meter
+  connect: UTSPConnector.ElectricalPowerConsumption
+  title_offset: [0.0, 0.8]
+  flows:
+  - {link: UTSPConnector.ElectricalPowerConsumption, name: Household electricity, orientation: 1, pathlength: 0.8}
+  - link: UTSPConnector.BodyHeatToBuildingInWatt
+    name: Residents' body heat
+    orientation: -1
+    pathlength: 1.28
+    label: [0.32, 0.56]
+    ha: left
+  - {link: Building.HeatingByDevices, name: to building (appliance heat), orientation: 0, pathlength: 0.48, stub: true}
+  - {link: Building.HeatingByResidents, name: to building (body heat), orientation: 0, pathlength: 0.48, stub: true}
+  - {link: UTSPConnector.ApplianceElectricityNotReleasedIndoorsInWatt, name: 'Appliance electricity
+
+      not released indoors', orientation: -1, pathlength: 2.56}
+- id: battery
+  component: Battery
+  title: Battery
+  color: '#90be6d'
+  trunklength: 4.0
+  prior: meter
+  connect: Battery.ChargingPower
+  title_offset: [-1.92, -1.12]
+  flows:
+  - {link: Battery.ChargingPower, name: Battery charging, orientation: 0, pathlength: 0.48}
+  - {link: Battery.StoredEnergyIncreaseInWattHour, name: Stored energy released, orientation: -1, pathlength: 0.96}
+  - {link: Battery.DischargingPower, name: to meter, orientation: -1, pathlength: 0.48, stub: true}
+  - {link: Battery.InverterLossInWatt, name: Inverter loss, orientation: 1, pathlength: 1.28}
+  - {link: Battery.CellLossInWatt, name: Cell loss, orientation: 0, pathlength: 1.28}
+connectors:
+- link: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW
+  name: 'Heat pump electricity
+
+    (hot water)'
+  turns: []
+  label:
+    segment: 0
+    side: below
+    shift: [-2.56, 0.0]
+- link: Battery.DischargingPower
+  name: Battery discharging
+  turns: []
+  label: {segment: 0, side: below}
+- link: Building.HeatingByDevices
+  name: Appliance heat to the building
+  turns: []
+  label: {segment: 0, side: above}
+- link: Building.HeatingByResidents
+  name: Body heat to the building
+  turns: []
+  label: {segment: 0, side: below}
+exclude_components: {PVSystem: 'drawn from its electricity output, as the renderer''s overall view does since #1222; the sunlight split stays out'}

@@ -1,0 +1,40 @@
+{
+ "schema_version": 1,
+ "location": {
+  "country": "IE"
+ },
+ "applicant": {
+  "main_residence": true
+ },
+ "measures": [
+  {
+   "id": "photovoltaic_system",
+   "options": {
+    "size_in_percent_of_roof_area": 50
+   }
+  }
+ ],
+ "house": {
+  "building": {
+   "building_type": "detached_sfh",
+   "construction_year": 1968,
+   "absolute_conditioned_floor_area_in_m2": 157,
+   "set_heating_temperature_in_celsius": 22,
+   "roof": {},
+   "facade": {},
+   "floor": {},
+   "window": {},
+   "door": {}
+  },
+  "heating": {
+   "type_of_system": "conventional_gas_heating",
+   "installation_year": 2008
+  },
+  "heat_distribution": {
+   "type_of_system": "conventional_radiator"
+  },
+  "occupancy": {
+   "number_of_residents": 3
+  }
+ }
+}

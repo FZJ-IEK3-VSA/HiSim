@@ -1,0 +1,34 @@
+{
+ "schema_version": 1,
+ "location": {
+  "country": "IE"
+ },
+ "applicant": {
+  "main_residence": true
+ },
+ "measures": [],
+ "house": {
+  "building": {
+   "building_type": "detached_sfh",
+   "construction_year": 1960,
+   "retrofit_status": "unrenovated",
+   "absolute_conditioned_floor_area_in_m2": 120,
+   "set_heating_temperature_in_celsius": 21,
+   "roof": {},
+   "facade": {},
+   "floor": {},
+   "window": {},
+   "door": {}
+  },
+  "heating": {
+   "type_of_system": "condensing_gas_heating",
+   "installation_year": 2008
+  },
+  "heat_distribution": {
+   "type_of_system": "conventional_radiator"
+  },
+  "occupancy": {
+   "number_of_residents": 3
+  }
+ }
+}

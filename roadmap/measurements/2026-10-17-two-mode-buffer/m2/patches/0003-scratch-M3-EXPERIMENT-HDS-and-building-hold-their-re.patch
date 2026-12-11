@@ -1,0 +1,141 @@
+From 722b9e24be97befe7aad787d7d61325dfd2f4dcc Mon Sep 17 00:00:00 2001
+From: Noah Pflugradt <noah.pflugradt@gmail.com>
+Date: Sat, 17 Oct 2026 12:31:15 +0200
+Subject: [PATCH 3/3] scratch M3 EXPERIMENT: HDS and building hold their
+ regimes under force_convergence (diagnostic only)
+
+---
+ hisim/components/building/building.py        | 40 ++++++++++++++++
+ hisim/components/heat_distribution_system.py | 50 ++++++++++++++++----
+ 2 files changed, 82 insertions(+), 8 deletions(-)
+
+diff --git a/hisim/components/building/building.py b/hisim/components/building/building.py
+index bc736080..5ddf0699 100644
+--- a/hisim/components/building/building.py
++++ b/hisim/components/building/building.py
+@@ -740,6 +740,8 @@ class Building(cp.PhysicsComponent):
+             self.set_heating_temperature_in_celsius + building_temperature_modifier_in_kelvin
+         )
+ 
++        # M3 EXPERIMENT (diagnostic only): the demand regime is held under force_convergence
++        self.m3_pass = (timestep, force_convergence)
+         theoretical_thermal_building_demand_in_watt = self.calc_theoretical_thermal_building_demand_for_building(
+             set_heating_temperature_in_celsius=set_heating_temperature_modified_in_celsius,
+             set_cooling_temperature_in_celsius=self.set_cooling_temperature_in_celsius,
+@@ -2113,6 +2115,44 @@ class Building(cp.PhysicsComponent):
+             heat_flux_internal_room_surface_in_watt=heat_flux_internal_room_surface_in_watt,
+         )
+ 
++        # M3 EXPERIMENT (diagnostic only): under force_convergence keep the branch (zero / heat / cool) of the last
++        # unforced pass of this step, extending its formula past the kink.
++        if set_heating_temperature_in_celsius <= indoor_air_temperature_zero_in_celsius <= set_cooling_temperature_in_celsius:
++            natural = "zero"
++        elif indoor_air_temperature_zero_in_celsius > set_cooling_temperature_in_celsius:
++            natural = "cool"
++        else:
++            natural = "heat"
++        m3_timestep, m3_forced = getattr(self, "m3_pass", (None, False))
++        if not hasattr(self, "m3_counts"):
++            self.m3_counts = {"held_passes": 0, "held_out_of_regime_passes": 0}
++        held = getattr(self, "m3_regime", None)
++        if m3_forced and held is not None and held[0] == m3_timestep:
++            self.m3_counts["held_passes"] += 1
++            self.m3_counts["held_out_of_regime_passes"] += int(held[1] != natural)
++            if held[1] == "zero":
++                return 0
++            (
++                indoor_air_temperature_ten_in_celsius,
++                ten_thermal_power_delivered_in_watt,
++            ) = self.calc_indoor_air_temperature_ten_step_two(
++                previous_thermal_mass_temperature_in_celsius=previous_thermal_mass_temperature_in_celsius,
++                outside_temperature_in_celsius=outside_temperature_in_celsius,
++                next_thermal_mass_temperature_in_celsius=next_thermal_mass_temperature_in_celsius,
++                heat_flux_indoor_air_in_watt=heat_flux_indoor_air_in_watt,
++                heat_flux_internal_room_surface_in_watt=heat_flux_internal_room_surface_in_watt,
++            )
++            return self.calc_theoretical_thermal_building_demand_when_heating_or_cooling_needed_step_two(
++                ten_thermal_power_delivered_in_watt=ten_thermal_power_delivered_in_watt,
++                indoor_air_temperature_zero_in_celsius=indoor_air_temperature_zero_in_celsius,
++                indoor_air_temperature_ten_in_celsius=indoor_air_temperature_ten_in_celsius,
++                indoor_air_temperature_set_in_celsius=(
++                    set_heating_temperature_in_celsius if held[1] == "heat" else set_cooling_temperature_in_celsius
++                ),
++            )
++        if not m3_forced:
++            self.m3_regime = (m3_timestep, natural)
++
+         # conditions for air_temperature_zero
+         if (
+             set_heating_temperature_in_celsius
+diff --git a/hisim/components/heat_distribution_system.py b/hisim/components/heat_distribution_system.py
+index ae11d7c0..5ba1ee7e 100644
+--- a/hisim/components/heat_distribution_system.py
++++ b/hisim/components/heat_distribution_system.py
+@@ -385,6 +385,8 @@ class HeatDistribution(cp.PhysicsComponent):
+ 
+     def i_save_state(self) -> None:
+         """Save the current state."""
++        if not hasattr(self, "m3_counts"):
++            self.m3_counts = {"held_passes": 0, "held_out_of_regime_passes": 0}
+         self.previous_state = self.state.self_copy()
+         # pass
+ 
+@@ -454,15 +456,47 @@ class HeatDistribution(cp.PhysicsComponent):
+             water_temperature_input_in_celsius = stsv.get_input_value(self.water_temperature_input_channel)
+ 
+             if state_controller in (1, -1):
+-                (
+-                    water_temperature_output_in_celsius,
+-                    thermal_power_delivered_in_watt,
+-                ) = self.determine_water_temperature_output_after_heat_exchange_with_building_and_effective_thermal_power(
+-                    water_temperature_input_in_celsius=water_temperature_input_in_celsius,
+-                    water_mass_flow_in_kg_per_second=water_mass_flow_rate_in_kg_per_second,
+-                    theoretical_thermal_buiding_demand_in_watt=theoretical_thermal_building_demand_in_watt,
+-                    residence_temperature_in_celsius=residence_temperature_input_in_celsius,
++                # M3 EXPERIMENT (diagnostic only): under force_convergence keep the regime of the last unforced pass
++                # of this step: "demand" (the circuit delivers the building's demand), "circuit" (limited by what the
++                # circuit carries down to the room temperature) or "none".
++                c_m = self.specific_heat_capacity_of_water_in_joule_per_kilogram_per_celsius * (
++                    water_mass_flow_rate_in_kg_per_second
+                 )
++                d = theoretical_thermal_building_demand_in_watt
++                t_in = water_temperature_input_in_celsius
++                t_room = residence_temperature_input_in_celsius
++                if d > 0 and t_in > t_room:
++                    natural = "demand" if t_in - d / c_m >= t_room else "circuit"
++                elif d < 0 and t_in < t_room:
++                    natural = "demand" if t_in - d / c_m <= t_room else "circuit"
++                else:
++                    natural = "none"
++                held = getattr(self, "m3_regime", None)
++                if force_convergence and held is not None and held[0] == timestep:
++                    regime = held[1]
++                    self.m3_counts["held_passes"] += 1
++                    self.m3_counts["held_out_of_regime_passes"] += int(regime != natural)
++                    if regime == "demand":
++                        thermal_power_delivered_in_watt = d
++                        water_temperature_output_in_celsius = t_in - d / c_m
++                    elif regime == "circuit":
++                        water_temperature_output_in_celsius = t_room
++                        thermal_power_delivered_in_watt = c_m * (t_in - t_room)
++                    else:
++                        water_temperature_output_in_celsius = t_in
++                        thermal_power_delivered_in_watt = 0.0
++                else:
++                    if not force_convergence:
++                        self.m3_regime = (timestep, natural)
++                    (
++                        water_temperature_output_in_celsius,
++                        thermal_power_delivered_in_watt,
++                    ) = self.determine_water_temperature_output_after_heat_exchange_with_building_and_effective_thermal_power(
++                        water_temperature_input_in_celsius=water_temperature_input_in_celsius,
++                        water_mass_flow_in_kg_per_second=water_mass_flow_rate_in_kg_per_second,
++                        theoretical_thermal_buiding_demand_in_watt=theoretical_thermal_building_demand_in_watt,
++                        residence_temperature_in_celsius=residence_temperature_input_in_celsius,
++                    )
+ 
+             elif state_controller == 0:
+                 thermal_power_delivered_in_watt = 0.0
+-- 
+2.53.0
+

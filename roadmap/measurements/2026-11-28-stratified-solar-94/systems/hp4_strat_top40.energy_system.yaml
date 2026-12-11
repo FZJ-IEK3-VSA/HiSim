@@ -1,0 +1,316 @@
+schema_version: 3
+name: renovisor_588cb6379b0ca092_strat
+setup_kind: residential
+description: RenoVisor translator 2.1.0 from base household_heatpump_solar_thermal_building_sizer.grouped.energy_system.yaml
+components:
+  Building:
+    class: hisim.components.building.building.Building
+    constructor:
+      for_tabula_code:
+        building_code: IE.N.TH.05.Gen.ReEx.001.001
+        absolute_conditioned_floor_area_in_m2: 100.0
+        number_of_apartments: 1
+    config:
+      enable_opening_windows: true
+      set_heating_temperature_in_celsius: 21.0
+    inputs:
+      - Weather
+      - L2EMSElectricityController
+      - HeatDistributionSystem
+      - UTSPConnector
+      - Battery
+      - DHWStorage
+      - PVSystem
+      - SimpleHotWaterStorage
+  UTSPConnector:
+    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    constructor:
+      for_household:
+        household:
+          Name: CHR01 Couple both at Work
+          Guid:
+            StrVal: 516a33ab-79e1-4221-853b-967fc11cc85a
+        data_acquisition_mode: USE_PREDEFINED_PROFILE
+  Weather:
+    class: hisim.components.weather.Weather
+    constructor:
+      for_location:
+        location: IE
+        heating_reference_temperature_in_celsius: -3.0
+    config:
+      heating_reference_temperature_in_celsius: -7.0
+      predictive_control: false
+  PVSystem:
+    class: hisim.components.generic_pv_system.PVSystem
+    preset: rooftop
+    config:
+      location: IE
+      azimuth: 180.0
+      tilt: 30.0
+      power_in_watt: 0
+    inputs:
+      - Weather
+  HeatDistributionController:
+    class: hisim.components.heat_distribution_system.HeatDistributionController
+    preset: building_derived
+    config:
+      heating_system: RADIATOR
+    inputs:
+      - HeatDistributionSystem
+      - HeatingCurveController
+      - Building
+      - SimpleHotWaterStorage
+  HeatingCurveController:
+    class: hisim.components.heating_curve.HeatingCurveController
+    preset: building_derived
+    inputs:
+      - L2EMSElectricityController
+      - Weather
+  MoreAdvancedHeatPumpHPLib:
+    class: hisim.components.more_advanced_heat_pump.heat_pump.MoreAdvancedHeatPumpHPLib
+    preset: air_water
+    config:
+      with_domestic_hot_water_preparation: true
+    inputs:
+      - MoreAdvancedHeatPumpHPLibControllerSH
+      - HeatPumpControllerDHW
+      - DHWStorage
+      - SimpleHotWaterStorage
+      - input: TemperatureAmbient
+        from: Weather.DailyAverageOutsideTemperatures
+      - input: TemperatureInputPrimary
+        from: Weather.DailyAverageOutsideTemperatures
+  SimpleHotWaterStorage:
+    class: hisim.components.simple_water_storage.SimpleHotWaterStorage
+    preset: buffer
+    config:
+      sizing_option: SIZE_ACCORDING_TO_HEAT_PUMP
+    inputs:
+      - Building
+      - Weather
+      - HeatDistributionSystem
+      - MoreAdvancedHeatPumpHPLib
+  HeatDistributionSystem:
+    class: hisim.components.heat_distribution_system.HeatDistribution
+    preset: building_derived
+    inputs:
+      - HeatDistributionController
+      - Building
+      - SimpleHotWaterStorage
+  SolarThermalSystem:
+    class: hisim.components.solar_thermal_system.SolarThermalSystem
+    preset: flat_plate
+    config:
+      area_m2: 4.0
+      azimuth: 180.0
+      tilt: 30.0
+    inputs:
+      - Weather
+      - SolarThermalSystemController
+      - input: TemperatureCollectorInletDegC
+        from: DHWStorage.StepMeanWaterTemperatureToSecondaryHeatGeneratorInCelsius
+      - input: TemperatureCollectorInletAtStartOfStepInCelsius
+        from: DHWStorage.LowerSensorWaterTemperatureAtStartOfStepInCelsius
+      - input: WaterMassFlowInput
+        from: DHWStorage.WaterMassFlowRateToSecondaryHeatGenerator
+  SolarThermalSystemController:
+    class: hisim.components.solar_thermal_system.SolarThermalSystemController
+    preset: standard
+    inputs:
+      - SolarThermalSystem
+      - input: StorageTemperatureAtStartOfStepInCelsius
+        from: DHWStorage.LowerSensorWaterTemperatureAtStartOfStepInCelsius
+      - input: StorageTemperatureAtEndOfStepInCelsius
+        from: DHWStorage.LowerSensorWaterTemperatureAtEndOfStepInCelsius
+  DHWStorage:
+    class: hisim.components.stratified_dhw_storage.storage.StratifiedDHWStorage
+    preset: standard
+    config:
+      number_of_layers: 5
+      substeps_enabled: true
+      longest_substep_in_seconds: 60.0
+      primary_coil_outlet_height_as_fraction_of_height: 0.7
+    inputs:
+      - Building
+      - Weather
+      - UTSPConnector
+      - MoreAdvancedHeatPumpHPLib
+      - SolarThermalSystem
+  MoreAdvancedHeatPumpHPLibControllerSH:
+    class: hisim.components.more_advanced_heat_pump.controller_space_heating.MoreAdvancedHeatPumpHPLibControllerSpaceHeating
+    preset: standard
+    inputs:
+      - MoreAdvancedHeatPumpHPLib
+      - Weather
+      - HeatingCurveController
+      - SimpleHotWaterStorage
+  HeatPumpControllerDHW:
+    class: hisim.components.more_advanced_heat_pump.controller_dhw.MoreAdvancedHeatPumpHPLibControllerDHW
+    preset: standard
+    inputs:
+      - MoreAdvancedHeatPumpHPLib
+      - MoreAdvancedHeatPumpHPLibControllerSH
+      - DHWStorage
+variants:
+  electricity_management:
+    selected: metered_directly
+    options:
+      ems_with_battery:
+        components:
+          ElectricityMeter:
+            class: hisim.components.electricity_meter.ElectricityMeter
+            preset: standard
+            inputs:
+              - from: Battery.ChargingPower
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
+              - from: Battery.DischargingPower
+                tags:
+                  - ELECTRICITY_PRODUCTION
+                weight: 999
+              - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerBrinePump
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
+              - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
+              - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerForCooling
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
+              - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
+              - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
+              - from: PVSystem.ElectricityOutput
+                component_type: PV
+                tags:
+                  - ELECTRICITY_PRODUCTION
+                weight: 999
+              - from: SolarThermalSystem.ElectricityConsumptionOutput
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
+              - from: UTSPConnector.ElectricalPowerConsumption
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
+          Battery:
+            class: hisim.components.advanced_battery_bslib.Battery
+            preset: sized_to_pv
+          L2EMSElectricityController:
+            class: hisim.components.controller_l2_energy_management_system.L2GenericEnergyManagementSystem
+            preset: optimize_own_consumption
+            inputs:
+              - from: Battery.AcBatteryPowerUsed
+                component_type: BATTERY
+                tags:
+                  - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
+                weight: 6
+                dispatch:
+                  target_input: LoadingPowerInput
+              - from: Battery.MaximumChargingPowerInWatt
+                component_type: BATTERY
+                tags:
+                  - MAXIMUM_CHARGING_POWER
+                weight: 999
+              - from: Battery.MinimumChargingPowerInWatt
+                component_type: BATTERY
+                tags:
+                  - MINIMUM_CHARGING_POWER
+                weight: 999
+              - from: HeatPumpControllerDHW.ChargesWithoutRaise
+                component_type: HEAT_PUMP_DHW
+                tags:
+                  - OWN_NEED_CHARGE
+                weight: 999
+              - from: MoreAdvancedHeatPumpHPLibControllerSH.OwnNeedElectricalPowerInWatt
+                component_type: HEAT_PUMP_BUILDING
+                tags:
+                  - OWN_NEED_ELECTRICITY
+                weight: 999
+              - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW
+                component_type: HEAT_PUMP_DHW
+                tags:
+                  - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
+                weight: 3
+                dispatch: {}
+              - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH
+                component_type: HEAT_PUMP_BUILDING
+                tags:
+                  - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
+                weight: 2
+                dispatch: {}
+              - from: MoreAdvancedHeatPumpHPLib.ElectricalPowerAtFullLoadSpaceHeatingInWatt
+                component_type: HEAT_PUMP_BUILDING
+                tags:
+                  - FULL_LOAD_ELECTRICITY
+                weight: 999
+              - from: MoreAdvancedHeatPumpHPLib.ElectricalPowerAtMinimumLoadSpaceHeatingInWatt
+                component_type: HEAT_PUMP_BUILDING
+                tags:
+                  - MINIMUM_LOAD_ELECTRICITY
+                weight: 999
+              - from: PVSystem.ElectricityOutput
+                component_type: PV
+                tags:
+                  - ELECTRICITY_PRODUCTION
+                weight: 999
+              - from: SolarThermalSystem.ElectricityConsumptionOutput
+                component_type: SOLAR_THERMAL_SYSTEM
+                tags:
+                  - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
+                weight: 4
+                dispatch: {}
+              - from: UTSPConnector.ElectricalPowerConsumption
+                component_type: RESIDENTS
+                tags:
+                  - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
+                weight: 1
+                dispatch: {}
+      metered_directly:
+        components:
+          ElectricityMeter:
+            class: hisim.components.electricity_meter.ElectricityMeter
+            preset: standard
+            inputs:
+              - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerBrinePump
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
+              - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
+              - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerForCooling
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
+              - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
+              - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
+              - from: PVSystem.ElectricityOutput
+                component_type: PV
+                tags:
+                  - ELECTRICITY_PRODUCTION
+                weight: 999
+              - from: SolarThermalSystem.ElectricityConsumptionOutput
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
+              - from: UTSPConnector.ElectricalPowerConsumption
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999

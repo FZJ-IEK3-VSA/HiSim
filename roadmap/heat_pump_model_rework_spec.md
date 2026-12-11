@@ -46,10 +46,12 @@ Three further gaps:
   (Vitocal 251: A-7 6.47 / A2 6.79 / A7 8.00 kW at W35). At the bivalent point hplib's capacity is +49 % above the
   certificates (median, IQR +28 to +70 %).
 
-Data and scripts: `/home/noah/hisim/agent-tmp/x2mu/` (Keymark set `all.json`, `scripts/compare.py`) and
-`/home/noah/hisim/agent-tmp/hp-research/` (model benchmark `keymark_eval/`, defrost material `defrost/`, literature
-`lit/`). These live on the owner's machine, outside the repository; the fit is reproduced by a script cited in the
-step-(a) PR.
+Data and scripts: the model benchmark of 2026-10-21 (`keymark_eval/`: every model's error per rating point, the A2
+defrost dip, the EN 16147 hot-water check, the capacity at the bivalent point) and the defrost and closed-form fit
+checks are in the record `roadmap/measurements/2026-10-21-heat-pump-keymark-benchmark/`. The Keymark population it
+scores (1,743 air/water and 176 brine/water units prepared from hplib's raw Keymark exports in hisim-x2mu), its
+preparation scripts and the fit script of the step-(a) PR were not kept; η and d are decision 2. The literature is
+§4.
 
 ## 2. Decisions
 

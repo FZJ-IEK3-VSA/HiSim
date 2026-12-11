@@ -1,0 +1,38 @@
+--- draw_sankey.py
++++ draw_sankey.py
+@@ -630,16 +630,20 @@
+ 
+ 
+ def mark_errors(ax, layout, diagrams, index_of, flows_of, canvas) -> None:
+-    """Draw every flow with `error:` as an error marker: red label in a red box, red outline on the arrow."""
++    """Draw every flow with `error:` as an error marker (red label in a red box, red outline on the arrow) and every
++    flow with `unaccounted:` as an unaccounted residual (grey label in a grey box, grey dashed outline and grey hatch
++    over the arrow), the closing arrow of a component whose published flows do not balance."""
+     scale = 1.0 / canvas["kwh_per_unit"]
+     for diagram in layout["diagrams"]:
+         drawn = diagrams[index_of[diagram["id"]]]
+         for flow, text, tip, angle in zip(flows_of[diagram["id"]], drawn.texts, drawn.tips, drawn.angles):
+-            if not flow.entry.get("error") or angle is None:
++            key = "error" if flow.entry.get("error") else "unaccounted" if flow.entry.get("unaccounted") else None
++            if key is None or angle is None:
+                 continue
+-            text.set_text(f"{flow.entry['error']}\n{format_kwh(flow.value_kwh, canvas['mwh_from_kwh'])}{dagger(flow)}")
+-            text.set_color("#c62828")
+-            text.set_bbox({"boxstyle": "round,pad=0.3", "facecolor": "white", "edgecolor": "#c62828", "linewidth": 1.2})
++            colour = "#c62828" if key == "error" else "#5f5f5f"
++            text.set_text(f"{flow.entry[key]}\n{format_kwh(flow.value_kwh, canvas['mwh_from_kwh'])}{dagger(flow)}")
++            text.set_color(colour)
++            text.set_bbox({"boxstyle": "round,pad=0.3", "facecolor": "white", "edgecolor": colour, "linewidth": 1.2, "linestyle": "--" if key != "error" else "-"})
+             d = direction_of(angle)
+             n = np.array([-d[1], d[0]])
+             width = abs(flow.drawn_kwh) * scale
+@@ -647,7 +651,8 @@
+             end = start + d * (flow.entry["pathlength"] + 0.3)
+             corners = [start + n * (width / 2 + 0.08), end + n * (width / 2 + 0.08), end - n * (width / 2 + 0.08), start - n * (width / 2 + 0.08)]
+             ax.add_patch(PathPatch(Path(corners + corners[:1], [Path.MOVETO] + [Path.LINETO] * 3 + [Path.CLOSEPOLY]),
+-                                   facecolor="none", edgecolor="#c62828", linewidth=1.4, linestyle="--", zorder=4))
++                                   facecolor="none" if key == "error" else (0.75, 0.75, 0.75, 0.75), hatch=None if key == "error" else "////",
++                                   edgecolor=colour, linewidth=1.4, linestyle="--", zorder=4))
+ 
+ 
+ NOTE_COLORS = {"ok": None, "warn": "#d35400", "error": "#c62828"}

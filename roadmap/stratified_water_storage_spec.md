@@ -14,10 +14,9 @@ hisim-solar-price-includes-cylinder-7a3c under hisim-cost-data-l07). Builds on:
 9, 16, 23), `roadmap/two_mode_buffer_spec.md`, `roadmap/fluid_loops_spec.md` (#1122), the start-of-step node of #1009,
 the seams spec (`roadmap/hisim_seams_spec.html`, `system_docs/module_graph.yaml`), and renovisorissues #94.
 
-Code is cited against `origin/economics-ports-record` at 26f691ff1. The prototype's measurements (§7) come from the
-untracked prototype in the worktrees `/home/noah/hisim/agent-tmp/wt-strat-substep` (detached at 230636791) and
-`wt-strat-substep2` (detached at f7405fae0, the heat-pump stack with the hot-water part-load fraction of PR #1299);
-the evidence files are named in §7.
+Code is cited against `origin/economics-ports-record` at 26f691ff1. The prototype's measurements (§7) come from an
+uncommitted prototype on 230636791 and on f7405fae0 (the heat-pump stack with the hot-water part-load fraction of PR
+#1299); its diffs and the records of the measurements are named in §7.
 
 ## 1. Problem
 
@@ -924,23 +923,24 @@ Deliberately not tested here: the solar priority (hisim-bq3h, D14); the charge-e
 
 ## 7. Measured results
 
-All measurements are the prototype's of 2026-11-28, full years, no post-processing. Evidence, with the system
-files, scripts, per-run columns and pass counts beside each:
+All measurements are the prototype's of 2026-11-28, full years, no post-processing. The tables below are their
+results; the records hold the prototype's diffs, the system files, the parameters and the scripts (the per-run
+columns, pass counts and the working reports were not kept):
 
-- E1 `/home/noah/hisim/agent-tmp/stratified-substep/REPORT.md`: the prototype, the Courant rule's failure, fixed 60 s
-  sub-steps against the mixed cylinder on the twins, N = 5, code 230636791 (without the heat pump's hot-water
-  part-load fraction; the `plr_` runs there have it);
-- E2 `/home/noah/hisim/agent-tmp/stratified-substep/upward/RESULTS.md`: the upward-only rule, 300 s sub-steps, the
-  layer convergence, N = 5 to 40;
-- E3 `/home/noah/hisim/agent-tmp/stratified-substep/combined/RESULTS.md` and `tables.md`: the combined rule at N = 20
-  on both twins and the six #94 cases, the n distribution, the cost, code f7405fae0 (with the part-load fraction);
-- E4 `/home/noah/hisim/agent-tmp/stratified-solar-94/RESULTS.md`: the six #94 cases at N = 5, mixed against
-  stratified, the weather limit, the sensitivity tests;
-- E5 `/home/noah/hisim/agent-tmp/stratified-substep/timing/`: the first cylinder timings (heat-pump twin, fixed 60 s
+- E1 `roadmap/measurements/2026-11-28-stratified-substep/` (`prototype.diff`, `systems/`, `scripts/`): the prototype, the Courant
+  rule's failure, fixed 60 s sub-steps against the mixed cylinder on the twins, N = 5, code 230636791 (without the
+  heat pump's hot-water part-load fraction; the `plr_` runs have it);
+- E2 the same record, `upward/` (`upward_rule.diff`): the upward-only rule, 300 s sub-steps, the layer convergence,
+  N = 5 to 40;
+- E3 the same record, `combined/` (`combined_rule.diff`, `tables.md`): the combined rule at N = 20 on both twins and
+  the six #94 cases, the n distribution, the cost, code f7405fae0 (with the part-load fraction);
+- E4 `roadmap/measurements/2026-11-28-stratified-solar-94/`: the six #94 cases at N = 5, mixed against stratified, the weather limit,
+  the sensitivity tests;
+- E5 `roadmap/measurements/2026-11-28-stratified-substep/` (`timing/`): the first cylinder timings (heat-pump twin, fixed 60 s
   sub-steps against mixed);
-- E6 `/home/noah/hisim/agent-tmp/hp-dhw-part-load/RESULTS.md`: the heat pump's hot-water part-load fraction
-  (PR #1299) and the charge-end signal;
-- E7 `/home/noah/hisim/agent-tmp/renovisor-weather-year/RESULTS.md`: the Dublin weather file.
+- E6 `roadmap/measurements/2026-11-28-heat-pump-dhw-part-load/`: the heat pump's hot-water part-load fraction (PR #1299) and the
+  charge-end signal;
+- E7 `roadmap/measurements/2026-11-28-renovisor-weather-year/`: the Dublin weather file (D15 states its numbers).
 
 Definitions: **solar share** = collector heat / (collector heat + backup heat); **yield** = collector heat per m² of
 collector; **backup final** = the heat pump's hot-water electricity plus the heating rod in hot-water mode, or the
@@ -1128,8 +1128,8 @@ Decided by the owner on 2026-11-26, the two questions that review left open:
   21), which a buoyancy merge breaks. Its spec decides whether it sub-steps by the same combined rule; nothing here
   decides it.
 
-Decided by the owner on 2026-11-28, after the sub-stepping prototype (the decisions 1 to 10 of
-`/home/noah/hisim/agent-tmp/stratified-substep/DECISIONS.md`):
+Decided by the owner on 2026-11-28, after the sub-stepping prototype (its decisions 1 to 10, numbered as
+cited below; the note that listed them was not committed):
 
 - **The spec waited for the full evaluation** of sub-stepping (decision 1), which ran in three stages: fixed 60 s
   sub-steps against the Courant rule (E1), the upward-only rule, 300 s sub-steps and the layer convergence (E2), and

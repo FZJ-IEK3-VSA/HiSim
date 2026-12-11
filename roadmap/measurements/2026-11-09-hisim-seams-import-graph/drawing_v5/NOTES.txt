@@ -1,0 +1,75 @@
+HiSim seams, drawing v5 (2026-11-10): subcomponents and shared code split
+=========================================================================
+
+Files: proposed_dependency_graph.{excalidraw,svg,png}, current_dependency_graph.{excalidraw,svg,png}, make_dependency_graph.py
+(generator; copied from drawing_v4 and changed only in the two modules below; reads ../modules.json and ../design.py).
+Everything else is as in drawing_v4 (see ../drawing_v4/NOTES.txt for the module cards, seams, the 91-import classification
+and the choices). Today's graph: 25 edges carrying 186 statements violate the proposed graph, as in v4.
+
+THE CHANGE: components/shared is split into two modules
+-------------------------------------------------------
+1. subcomponents (today's hisim.subcomponents, kept)
+   Holds plain device parts with behaviour that several components embed. No component class, imports no component.
+   Needs: leaves, config (declaration, identity), shared code (measured use, see the edge below).
+   Needed by: components only (today: 13 statements, all from hisim.components; nothing else imports it).
+
+2. shared code (new, name open, e.g. hisim/components/shared/)
+   Holds types, enums and pure helpers that two or more components use. No behaviour part, no component class; imports
+   neither subcomponents nor components; each entry needs two users.
+   Needs: leaves, config (declaration, identity).
+   Needed by: components, subcomponents.
+
+Edges drawn: components -> subcomponents ("parts"), components -> shared code ("types, helpers"),
+subcomponents -> shared code ("types"): this edge is drawn because a use is measured today: DiverterValve.determine_operating_mode
+(a part) takes SetTemperatureConfig and returns HeatingMode (both types), hisim/components/dual_circuit_system.py:42.
+
+CLASSIFICATION of every item v4 had put into "shared"
+-----------------------------------------------------
+Rule: a part with state or behaviour that is simulated -> subcomponents; a type, constant or pure function -> shared code.
+
+item                               today                                   goes to         reason
+---------------------------------- --------------------------------------- --------------- -----------------------------------------------------------
+pumps (ConstantFlowPump, ...)      hisim/subcomponents/pumps.py            subcomponents   device parts with a law called every pass (already Subcomponent)
+DiverterValve                      components/dual_circuit_system.py:34    subcomponents   Subcomponent; decides the valve's operating mode per step
+HotWaterPriorityLimit              components/dual_circuit_system.py:228   subcomponents   Subcomponent; the priority-time decision per step
+HotWaterPriorityTimer              components/dual_circuit_system.py:212   subcomponents   frozen state record read and written only by HotWaterPriorityLimit;
+                                                                                           travels with its part (the component stores it in its state)
+DualCircuitHotWater                components/dual_circuit_system.py:343   subcomponents   Subcomponent; the lift and return-temperature law of the DHW circuit
+EmitterDesign                      components/heating_curve.py:68          subcomponents   already a Subcomponent: the emitter's design-point law (supply/return
+                                                                                           on the coldest day, exponent), evaluated per step by the heating curve
+HeatingMode                        components/dual_circuit_system.py:12    shared code     Enum, no behaviour; used by boiler, district heating, electric heating,
+                                                                                           heat-pump DHW controller and by DiverterValve
+SetTemperatureConfig               components/dual_circuit_system.py:22    shared code     plain dataclass of set points; used by the same four components and
+                                                                                           by DiverterValve
+HeatDistributionSystemType         components/heating_curve.py:54          shared code     str Enum; used by heating_curve, heat_distribution_system, boiler,
+                                                                                           district heating and by RenoVisor's vocabulary
+HouseholdWarmWaterDemandConfig     components/configuration.py             shared code     constants (per-use hot-water demand); used by simple_water_storage and
+                                                                                           the LPG connector (two families)
+LpgLocalTime                       components/lpg_local_time.py:50         shared code     pure helper (LPG local time arithmetic); used by generic_car_profile
+                                                                                           (car family) and loadprofilegenerator_utsp_connector (LPG family)
+CarDataProvider, CarProfileKey,    components/lpg_car_information.py       shared code     the handover protocol and value types between the LPG connector and the
+GenericCarInformation,                                                                     car (two families); no behaviour
+CarProfileHandover
+read_electrolyzer_variant          components/generic_electrolyzer_h2.py:42 electrolyzer    pure helper, but used only by controller_l1_electrolyzer_h2 and
+                                                                           folder          controller_l2_ptx_energy_management_system: one family -> stays in the
+                                                                                           electrolyzer folder, not shared
+PhysicsConfig                      components/configuration.py             leaf            read outside components (energy_port in the component model,
+                                                                                           economics.database) -> hisim/physics_constants.py, as in v4
+EmissionFactorsAndCostsForFuelsConfig,
+EmissionFactorsAndCostsForDevicesConfig,
+PlaceholderCountryFactors          components/configuration.py             deleted         legacy cost tables: hisim-legacy-cost-cutover-7300
+generic_car_profile, pylpg_workspace,
+advanced_ev_battery_bslib          components/*.py                         family folders  one family each (car, LPG): become modules of that folder
+
+Counts of today's component -> component import names by destination: subcomponents 12 (DiverterValve 3, HotWaterPriorityLimit 2,
+HotWaterPriorityTimer 2, DualCircuitHotWater 2, EmitterDesign 1, dual_circuit module 2), shared code 11 (HeatingMode 3,
+SetTemperatureConfig 3, HeatDistributionSystemType 2, HouseholdWarmWaterDemandConfig 1, lpg_local_time 2) + the handover types
+(lpg_car_information 2), family folders 6, leaf 8 (PhysicsConfig), cutover 17, another component's class 50 (stay red), module 1.
+
+CHOICES IN V5
+-------------
+- subcomponents -> shared code is drawn (measured: DiverterValve uses SetTemperatureConfig and HeatingMode). If those two types
+  moved into subcomponents beside the valve instead, the edge would go; drawn as the owner described: types in shared code.
+- HotWaterPriorityTimer is filed with its part (subcomponents) although it is a type: it is the part's own state record and
+  nothing else reads it. Alternative: shared code, with subcomponents importing it.
+- shared code's name is open (hisim/components/shared/ drawn).

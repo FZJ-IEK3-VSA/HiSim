@@ -1,0 +1,6 @@
+-7.0 builds
+-7.5 builds
+-8.0 ValueError COP too low! Increase t_in or decrease t_out.
+-10.0 ValueError COP too low! Increase t_in or decrease t_out.
+-12.2 ValueError COP too low! Increase t_in or decrease t_out.
+-3.0 builds

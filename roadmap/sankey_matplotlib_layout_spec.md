@@ -2,18 +2,20 @@
 
 Status: decided (owner, 2026-11-08; the open questions of the first draft decided the same day, D13 to D21; D2
 corrected the same day: the diagram is drawn with `matplotlib.sankey`), nothing merged. A first try of PRs 4 and 5
-exists on branch `sankey-mpl-auto-layout` (worktree `agent-tmp/wt-sankey-auto`, results in
-`agent-tmp/sankey-auto-try/README.md`): it laid out 41 of the 42 drawable energy-system files with 0 faults and 0
-overlaps and matched the twelve hand layouts' chain, parents and orientations, but with its own rectangular band
-renderer, so the bends, notches and arrowheads of the hand figures were gone; its graph, role, chain, tree,
-orientation, routing and label modules carry over, its output switches to `matplotlib.sankey` parameters (§10), and
-its twenty corrections are worked into §3, §6 and §7. Owner: Noah Pflugradt. Epic: hisim-energy-sankeys-9uoo.
-Builds on: `roadmap/complete_energy_sankeys_spec.md` (the graph model, §4; its D4 is amended here),
-`roadmap/fluid_loops_spec.md` (the loop columns of the balance report), #1122 (loop specs), the prototype of
-2026-11-08 (`agent-tmp/sankey-matplotlib-proto/`, not in the repository: twelve hand layouts of the building-sizer
-systems in one style drawn with `matplotlib.sankey` by `draw_sankey.py`, a trial with temperatures, specific values
-and plausibility checks, and a second trial with every warning in one box) and the May 2026 comparison
-(`agent-tmp/sankey-may2026/`, the "unaccounted loss/gain" arrows).
+exists on the local branch `sankey-mpl-auto-layout` (62eb94663, not pushed; its sweep scripts and per-file results in
+the record `roadmap/measurements/2026-11-08-sankey-matplotlib/auto-layout-try/`, one-week runs from 2021-01-01 at
+900 s): it laid out 41 of the 42 drawable energy-system files with 0 faults and 0 overlaps and matched the twelve hand
+layouts' chain, parents and orientations, but with its own rectangular band renderer, so the bends, notches and
+arrowheads of the hand figures were gone; its graph, role, chain, tree, orientation, routing and label modules carry
+over, its output switches to `matplotlib.sankey` parameters (§10), and its twenty corrections are worked into §3, §6
+and §7. Owner: Noah Pflugradt. Epic: hisim-energy-sankeys-9uoo. Builds on: `roadmap/complete_energy_sankeys_spec.md`
+(the graph model, §4; its D4 is amended here), `roadmap/fluid_loops_spec.md` (the loop columns of the balance report),
+#1122 (loop specs), the prototype of 2026-11-08 (record
+`roadmap/measurements/2026-11-08-sankey-matplotlib/hand-layouts/`, full-year runs at 900 s on origin/main a6654a818:
+twelve hand layouts of the building-sizer systems in one style drawn with `matplotlib.sankey` by `draw_sankey.py`, a
+trial with temperatures, specific values and plausibility checks, and a second trial with every warning in one box)
+and the May 2026 comparison (record `roadmap/measurements/2026-11-08-sankey-matplotlib/may-2026-comparison/`, the
+"unaccounted loss/gain" arrows).
 
 All code citations are against `origin/main` at 5fbd2c7ee; `matplotlib.sankey` citations against matplotlib 3.10.9.
 

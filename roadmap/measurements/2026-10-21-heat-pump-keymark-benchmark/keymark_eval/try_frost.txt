@@ -1,0 +1,20 @@
+A2 test (wb 1): RH 84 %, omega 3.65 g/kg, defrost time 9.7 %, capacity x0.790, input x0.861, COP x0.917
+A-7 test (wb -8): RH 75 %, omega 1.55 g/kg, defrost time 3.2 %, capacity x0.847, input x0.924, COP x0.917
+A7 test (wb 6): RH 87 %, omega 5.38 g/kg, defrost time 0.0 %, capacity x1.000, input x1.000, COP x1.000
+
+region, hours -5..+5 degC, mean RH there, heat-weighted defrost time %, seasonal COP change vs test humidity %
+  Bremerhaven               2357 h  RH 86.0 %  defrost  6.2 %  COP  +0.0 %
+  Rostock                   2796 h  RH 82.3 %  defrost  6.2 %  COP  +0.0 %
+  Hamburg                   2446 h  RH 85.4 %  defrost  6.0 %  COP  +0.0 %
+  Potsdam                   2731 h  RH 85.9 %  defrost  6.7 %  COP  +0.0 %
+  Essen                     2081 h  RH 81.2 %  defrost  5.4 %  COP  +0.0 %
+  Bad Marienburg            2998 h  RH 90.7 %  defrost  7.9 %  COP  +0.0 %
+  Kassel                    2517 h  RH 86.4 %  defrost  6.6 %  COP  +0.0 %
+  Braunlage                 3507 h  RH 89.4 %  defrost  8.1 %  COP  +0.0 %
+  Chemnitz                  2826 h  RH 84.6 %  defrost  7.0 %  COP  +0.0 %
+  Hof                       3279 h  RH 87.2 %  defrost  8.0 %  COP  +0.0 %
+  Fichtelberg               3774 h  RH 95.4 %  defrost  9.9 %  COP  +0.0 %
+  Mannheim                  1932 h  RH 75.4 %  defrost  4.6 %  COP  +0.0 %
+  MÃ¼hldorf                 3012 h  RH 88.5 %  defrost  7.8 %  COP  +0.0 %
+  StÃ¶tten                  3177 h  RH 90.4 %  defrost  8.6 %  COP  +0.0 %
+  Garmisch Partenkirchen    3251 h  RH 87.4 %  defrost  8.2 %  COP  +0.0 %

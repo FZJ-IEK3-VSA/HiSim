@@ -56,7 +56,10 @@ ignore=CVS
 # regexes, no brackets and no quotes.
 # obsolete/ holds code nothing uses any more, kept for reference and not maintained;
 # linting it would demand upkeep on exactly the files that were retired to avoid it.
-ignore-paths=^obsolete/.*$
+# roadmap/measurements/ holds the scripts of past measurements as they ran, against
+# commits and patched worktrees that are gone; editing them for the linter would change
+# the record.
+ignore-paths=^obsolete/.*$,^roadmap/measurements/.*$
 
 # Files or directories matching the regular expression patterns are skipped.
 # The regex matches against base names, not paths. The default value ignores

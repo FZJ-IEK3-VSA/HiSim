@@ -3,8 +3,9 @@
 Implementation specification for the owner's decision of 2026-10-17. It records what is built, why each regime
 is chosen, how a step is computed in each, the one port interface both share, the changes against the open stage D
 stack and against main, what to expect, how it is verified, and the pull-request order. It is a plan: every number
-is marked **measured** (from the files under `/home/noah/hisim/loop-design/` and the raw runs they name) or
-**expected** (derived here, not yet run). Earlier decisions: `roadmap/hydronic_coupling_spec.md` (§4 the mixed
+is marked **measured** (from the buffer measurements of 2026-10-14 to 2026-10-17, whose notes and raw runs were not
+committed; the scripts, patches and inputs of M2 and M4 are the record
+`roadmap/measurements/2026-10-17-two-mode-buffer/`) or **expected** (derived here, not yet run). Earlier decisions: `roadmap/hydronic_coupling_spec.md` (§4 the mixed
 node, §6 convergence, §9.5 staging, §12 stage D as decided) and `roadmap/hydronic_part_load_spec.md` (decisions
 1–22, §9 thresholds).
 
@@ -22,9 +23,9 @@ building. *Turnover $a$*: $\sum(\dot{m}\,c)\,\Delta t / C$, how many times the s
 buffer's water, with $C = M c$ the buffer's heat capacity. $\theta$: the contraction of the iterated node per pass,
 $1 - (1 - e^{-a})/a$.
 
-**Measurement labels** (the files under `/home/noah/hisim/loop-design/` use them, so the spec keeps them where it
-cites a measurement): S = start-of-step buffer as measured on stageD-9-close-out; M2 = iterated buffer (draft
-`38f755ee` + #1048 + window margin); M4, M5 = iterated buffer with fractions above 600 s (dropped); Mw = M + window
+**Measurement labels** (the measurements used them, so the spec keeps them where it cites a measurement): S =
+start-of-step buffer as measured on stageD-9-close-out; M2 = iterated buffer (draft `38f755ee` + #1048 + window
+margin); M4, M5 = iterated buffer with fractions above 600 s (dropped); Mw = M + window
 margin; main+T = main with a scaled forcing threshold (dropped).
 
 ---

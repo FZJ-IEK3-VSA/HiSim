@@ -1,0 +1,55 @@
+diff --git a/hisim/components/controller_l2_energy_management_system.py b/hisim/components/controller_l2_energy_management_system.py
+index c17f15be4..6b1548afa 100644
+--- a/hisim/components/controller_l2_energy_management_system.py
++++ b/hisim/components/controller_l2_energy_management_system.py
+@@ -7,6 +7,7 @@ The component with the lowest source weight is activated first.
+ """
+ 
+ import dataclasses
++import os
+ from dataclasses import dataclass, field
+ 
+ from types import MappingProxyType
+@@ -329,6 +330,8 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
+ 
+         self.state = EMSState()
+         self.previous_state = EMSState()
++        #: ER89 PROTOTYPE: per step, the raise decision of each pass
++        self.q1_ems_log: Dict[int, str] = {}
+         #: Each battery's charging-limit inputs, by the name of the battery component; paired at the first step.
+         self.battery_charging_limit_inputs: Dict[str, BatteryChargingLimitInputs] = {}
+ 
+@@ -900,10 +903,13 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
+         Returns:
+             Whether the set temperatures are raised in this pass.
+         """
+-        band_in_watt = L2GenericEnergyManagementSystem.SURPLUS_HYSTERESIS_BAND_IN_WATT
+-        if surplus_after_battery_in_watt > band_in_watt:
++        # ER89 PROTOTYPE (option b): the raise switches on above EMS_HYST_ON_W and off below EMS_HYST_OFF_W; between them
++        # it keeps the previous converged step's decision (the band's memory is the only state)
++        on_in_watt = float(os.environ.get("EMS_HYST_ON_W", "0.01"))
++        off_in_watt = float(os.environ.get("EMS_HYST_OFF_W", "-0.01"))
++        if surplus_after_battery_in_watt > on_in_watt:
+             return True
+-        if surplus_after_battery_in_watt < -band_in_watt:
++        if surplus_after_battery_in_watt < off_in_watt:
+             return False
+         return raised_in_previous_step
+ 
+@@ -1170,11 +1176,16 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
+                 outputs_sorted=self.outputs_sorted,
+             )
+             available_surplus_electricity_in_watt = surplus_after_participants.grid_balance_in_watt
++            if force_convergence:
++                # ER89 PROTOTYPE: log the held decision of a forced pass
++                self.q1_ems_log[timestep] = self.q1_ems_log.get(timestep, "") + "h"
+             if not force_convergence:
+                 set_temperatures_are_raised = self.raises_set_temperatures(
+                     surplus_after_battery_in_watt=surplus_after_participants.surplus_after_battery_in_watt,
+                     raised_in_previous_step=self.previous_state.set_temperatures_are_raised,
+                 )
++                # ER89 PROTOTYPE: per step, the raise decision of every unforced pass (1 raised, 0 not)
++                self.q1_ems_log[timestep] = self.q1_ems_log.get(timestep, "") + ("1" if set_temperatures_are_raised else "0")
+                 self.state = EMSState(set_temperatures_are_raised=set_temperatures_are_raised)
+                 self.modify_set_temperatures_for_components_in_case_of_surplus_electricity(
+                     set_temperatures_are_raised=set_temperatures_are_raised,

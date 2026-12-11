@@ -1,0 +1,10 @@
+radiator 70/55 design: [55.0, 16270.0] Q_n 16270 lmtd_d 42.06
+  max rel. error vs brentq: 1.54e-14  mean Newton iterations: 3.49
+  cost per call: 1.75 us
+LT radiator 55/45 design: [45.0, 6030.0] Q_n 6030 lmtd_d 29.72
+  max rel. error vs brentq: 1.84e-14  mean Newton iterations: 3.4
+  cost per call: 1.71 us
+floor 35/28 design: [28.0, 4475.0] Q_n 4475 lmtd_d 11.14
+  max rel. error vs brentq: 7.81e-15  mean Newton iterations: 2.8
+  cost per call: 1.78 us
+example curve supply 43.51 law at design flow gives 6262 W for a 6000 W need

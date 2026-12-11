@@ -1,0 +1,58 @@
+# Plausibility ranges of the trial's specific values. Every range names its source; a range that is not taken
+# from the source exactly says so in `basis` and is marked `estimate: true`.
+building_specific_heat_kwh_per_m2a:
+  short: "TABULA ±20 %"
+  range: [102.5, 153.7]
+  reference: 128.1
+  source: "TABULA/EPISCOPE, reference energy need for heating of DE.N.SFH.05.Gen.ReEx.001.002 (HiSim's TABULA table, KPI 'Tabula reference energy need for heating')"
+  basis: "band ±20 % around the TABULA value"
+  estimate: true
+pv_specific_yield_kwh_per_kwp:
+  short: "PVGIS ±2σ"
+  range: [909, 1149]
+  reference: 1029
+  source: "PVGIS 5.2 (JRC), PVcalc for 50.776 N 6.084 E (Aachen), 30° tilt, south, 14 % system loss, PVGIS-SARAH2 2005-2020; queried 2026-11-08: E_y 1,028.9 kWh/kWp, interannual SD 60.2"
+  basis: "E_y ± 2 SD (interannual)"
+  estimate: false
+hot_water_kwh_per_person_a:
+  short: "typical"
+  range: [500, 1000]
+  source: "no exact source found; for comparison EU tapping profiles (Commission Delegated Regulation (EU) 812/2013, Annex VII, Table 1): M 5.845 kWh/d = 2,133 kWh/a, L 11.655 kWh/d = 4,254 kWh/a per household"
+  basis: "typical German per-person values"
+  estimate: true
+battery_full_cycles_per_a:
+  short: "field data"
+  range: [200, 300]
+  source: "field measurements of German home storage (Figgener et al., RWTH ISEA, WMEP / Nature Energy 2024); the cycle count was not verified in the papers"
+  basis: "order of magnitude reported for PV home storage"
+  estimate: true
+internal_gains_wh_per_m2d:
+  short: "DIN V 18599-10 ±20 %"
+  range: [36, 54]
+  reference: 45
+  source: "DIN V 18599-10:2018-09, internal heat sources for single-family houses, 45 Wh/(m²d) (value as given in the owner's brief; table not checked)"
+  basis: "band ±20 % around 45"
+  estimate: true
+heat_pump_spf:
+  short: "Fraunhofer ISE 2025"
+  range: [2.6, 4.9]
+  reference: 3.4
+  source: "Fraunhofer ISE, 'WP-QS im Bestand' final report and press release #30 (2025): air-source heat pumps in existing buildings, mean SPF 3.4, range 2.6-4.9 (61 systems; predecessor 'WPsmart im Bestand' 2020: mean 3.1)"
+  basis: "range of the measured systems"
+  estimate: false
+battery_round_trip:
+  short: "HTW 2024, battery only"
+  range: [87.9, 97.8]   # percent
+  source: "HTW Berlin, Stromspeicher-Inspektion 2024 (v1.0, January 2024): battery efficiency of 20 tested systems 87.9-97.8 %"
+  basis: "battery efficiency (DC); the model's round trip is AC to AC including inverter and standby, so not like for like"
+  estimate: false
+comfort:
+  criterion: "lowest indoor air temperature at least 19 °C (heating set point 20 °C minus 1 K)"
+  source: "own criterion, modelled on EN 16798-1:2019 category II (lower operative temperature 20 °C, residential, heating season)"
+  estimate: true
+battery_round_trip_ac:
+  short: "HTW 2024, derived"
+  range: [73.1, 93.5]   # percent, AC to AC
+  source: "HTW Berlin, Stromspeicher-Inspektion 2024 (v1.0, January 2024): battery efficiency 87.9-97.8 % (Bild 21, p. 25), mean BAT2AC conversion efficiency 91.2-97.8 % (Bild 24, pp. 26-27)"
+  basis: "product AC2BAT x battery x BAT2AC for the worst and best values; AC2BAT assumed in the BAT2AC range"
+  estimate: false

@@ -1,0 +1,783 @@
+diff --git a/hisim/components/building/building.py b/hisim/components/building/building.py
+index fb252c53c..6d967ac1b 100644
+--- a/hisim/components/building/building.py
++++ b/hisim/components/building/building.py
+@@ -7,6 +7,7 @@ moved verbatim from the former single-module ``building.py``.
+ """
+ 
+ import importlib
++import os
+ from typing import Any, ClassVar, List, Optional, Tuple
+ 
+ import pandas as pd
+@@ -379,6 +380,14 @@ class Building(cp.PhysicsComponent):
+             lt.Units.CELSIUS,
+             output_description=f"here a description for {self.TemperatureInternalSurface} will follow.",
+         )
++        # Q1 PROTOTYPE: the air temperature before the occupants' airing reset, which a room thermostat senses
++        self.q1_air_before_airing_channel: cp.ComponentOutput = self.add_output(
++            self.component_name,
++            "TemperatureIndoorAirBeforeAiring",
++            lt.LoadTypes.TEMPERATURE,
++            lt.Units.CELSIUS,
++            output_description="Q1 PROTOTYPE: the indoor air temperature of this pass before the airing reset.",
++        )
+         self.indoor_air_temperature_channel: cp.ComponentOutput = self.add_output(
+             self.component_name,
+             self.TemperatureIndoorAir,
+@@ -723,6 +732,7 @@ class Building(cp.PhysicsComponent):
+         # output publishes; carrying the average forward would let the mass keep only half its net heat per step.
+         self.state.thermal_mass_temperature_in_celsius = next_thermal_mass_temperature_in_celsius
+ 
++        stsv.set_output_value(self.q1_air_before_airing_channel, indoor_air_temperature_in_celsius)
+         # if indoor temperature is too high make complete air exchange by opening the windows until outdoor temperature or initial temperature is reached
+         if self.buildingconfig.enable_opening_windows is True and self.occupants_open_the_windows(
+             initial_temperature_in_celsius=self.buildingconfig.initial_internal_temperature_in_celsius,
+@@ -890,6 +900,7 @@ class Building(cp.PhysicsComponent):
+         self,
+     ) -> None:
+         """Prepare the simulation."""
++        self.q1_fractions = self.q1_heat_entry_fractions()  # type: ignore[misc]
+ 
+     def warn_about_unconnected_internal_heat_gains(self) -> None:
+         """Warn about each internal-heat-gain input that the finished wiring left unconnected.
+@@ -2029,6 +2040,23 @@ class Building(cp.PhysicsComponent):
+             solar_heat_gains_in_watt,
+         )
+ 
++        # Q1 PROTOTYPE: the delivered heat enters the nodes by emitter type (env Q1_HEAT_ENTRY)
++        fraction_air, fraction_surface, fraction_mass = self.q1_fractions
++        effective_flux_air_in_watt = heat_flux_to_indoor_air_in_watt + fraction_air * thermal_power_delivered_in_watt
++        effective_flux_surface_in_watt = (
++            heat_flux_to_internal_room_surface_in_watt + fraction_surface * thermal_power_delivered_in_watt
++        )
++        effective_flux_mass_in_watt = heat_flux_to_thermal_mass_in_watt + fraction_mass * thermal_power_delivered_in_watt
++        gains_only_fluxes = (
++            heat_flux_to_indoor_air_in_watt,
++            heat_flux_to_internal_room_surface_in_watt,
++            heat_flux_to_thermal_mass_in_watt,
++        )
++        heat_flux_to_indoor_air_in_watt = effective_flux_air_in_watt
++        heat_flux_to_internal_room_surface_in_watt = effective_flux_surface_in_watt
++        heat_flux_to_thermal_mass_in_watt = effective_flux_mass_in_watt
++        thermal_power_delivered_in_watt = 0.0
++
+         # Updates total flow, this was denoted phi_m_tot before
+         total_thermal_mass_heat_flux_in_watt = self.calc_total_thermal_mass_heat_flux_in_watt(
+             outside_temperature_in_celsius,
+@@ -2075,13 +2103,28 @@ class Building(cp.PhysicsComponent):
+             # heat_loss_in_watt,
+             internal_room_surface_temperature_in_celsius,
+             indoor_air_temperature_in_celsius,
+-            heat_flux_to_thermal_mass_in_watt,
+-            heat_flux_to_internal_room_surface_in_watt,
++            gains_only_fluxes[2],
++            gains_only_fluxes[1],
+             next_thermal_mass_temperature_in_celsius,
+-            heat_flux_to_indoor_air_in_watt,
++            gains_only_fluxes[0],
+             total_thermal_mass_heat_flux_in_watt,
+         )
+ 
++    #: Q1 PROTOTYPE: read once
++    q1_fractions: ClassVar[Tuple[float, float, float]] = (1.0, 0.0, 0.0)
++
++    @staticmethod
++    def q1_heat_entry_fractions() -> Tuple[float, float, float]:
++        """Q1 PROTOTYPE: the shares (air, surface, mass) of the delivered heat, by the env var Q1_HEAT_ENTRY."""
++        entry = os.environ.get("Q1_HEAT_ENTRY", "air")
++        if entry == "floor":
++            return (0.0, 0.0, 1.0)
++        if entry == "surface":
++            return (0.0, 1.0, 0.0)
++        if entry == "radiator":
++            return (0.7, 0.3, 0.0)
++        return (1.0, 0.0, 0.0)
++
+     # =====================================================================================================================================
+     # Calculate theroretical thermal building demand according to ISO 13790 C.4
+ 
+diff --git a/hisim/components/controller_l2_energy_management_system.py b/hisim/components/controller_l2_energy_management_system.py
+index c17f15be4..6b1548afa 100644
+--- a/hisim/components/controller_l2_energy_management_system.py
++++ b/hisim/components/controller_l2_energy_management_system.py
+@@ -7,6 +7,7 @@ The component with the lowest source weight is activated first.
+ """
+ 
+ import dataclasses
++import os
+ from dataclasses import dataclass, field
+ 
+ from types import MappingProxyType
+@@ -329,6 +330,8 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
+ 
+         self.state = EMSState()
+         self.previous_state = EMSState()
++        #: ER89 PROTOTYPE: per step, the raise decision of each pass
++        self.q1_ems_log: Dict[int, str] = {}
+         #: Each battery's charging-limit inputs, by the name of the battery component; paired at the first step.
+         self.battery_charging_limit_inputs: Dict[str, BatteryChargingLimitInputs] = {}
+ 
+@@ -900,10 +903,13 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
+         Returns:
+             Whether the set temperatures are raised in this pass.
+         """
+-        band_in_watt = L2GenericEnergyManagementSystem.SURPLUS_HYSTERESIS_BAND_IN_WATT
+-        if surplus_after_battery_in_watt > band_in_watt:
++        # ER89 PROTOTYPE (option b): the raise switches on above EMS_HYST_ON_W and off below EMS_HYST_OFF_W; between them
++        # it keeps the previous converged step's decision (the band's memory is the only state)
++        on_in_watt = float(os.environ.get("EMS_HYST_ON_W", "0.01"))
++        off_in_watt = float(os.environ.get("EMS_HYST_OFF_W", "-0.01"))
++        if surplus_after_battery_in_watt > on_in_watt:
+             return True
+-        if surplus_after_battery_in_watt < -band_in_watt:
++        if surplus_after_battery_in_watt < off_in_watt:
+             return False
+         return raised_in_previous_step
+ 
+@@ -1170,11 +1176,16 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
+                 outputs_sorted=self.outputs_sorted,
+             )
+             available_surplus_electricity_in_watt = surplus_after_participants.grid_balance_in_watt
++            if force_convergence:
++                # ER89 PROTOTYPE: log the held decision of a forced pass
++                self.q1_ems_log[timestep] = self.q1_ems_log.get(timestep, "") + "h"
+             if not force_convergence:
+                 set_temperatures_are_raised = self.raises_set_temperatures(
+                     surplus_after_battery_in_watt=surplus_after_participants.surplus_after_battery_in_watt,
+                     raised_in_previous_step=self.previous_state.set_temperatures_are_raised,
+                 )
++                # ER89 PROTOTYPE: per step, the raise decision of every unforced pass (1 raised, 0 not)
++                self.q1_ems_log[timestep] = self.q1_ems_log.get(timestep, "") + ("1" if set_temperatures_are_raised else "0")
+                 self.state = EMSState(set_temperatures_are_raised=set_temperatures_are_raised)
+                 self.modify_set_temperatures_for_components_in_case_of_surplus_electricity(
+                     set_temperatures_are_raised=set_temperatures_are_raised,
+diff --git a/hisim/components/heat_distribution_system.py b/hisim/components/heat_distribution_system.py
+index 3308fdae7..4063805cd 100644
+--- a/hisim/components/heat_distribution_system.py
++++ b/hisim/components/heat_distribution_system.py
+@@ -1,8 +1,10 @@
+ """Heat Distribution Module."""
+ 
+ import importlib
++import math
+ from enum import Enum, unique
+-from typing import Any, ClassVar, List, Optional, Tuple, assert_never
++import os
++from typing import Any, Dict, ClassVar, List, Optional, Tuple, assert_never
+ from dataclasses import dataclass
+ from dataclasses_json import dataclass_json
+ 
+@@ -209,6 +211,45 @@ class HeatDistribution(cp.PhysicsComponent):
+         )
+ 
+         self.build()
++        # EMITTER PROTOTYPE: the emitter's rating Q_n at its design point (T_sup,d / T_ret,d / 20 degC room) and its exponent.
++        # EMITTER_DESIGN_LOAD_W sets Q_n and the design flow Q_n / (c (T_sup,d - T_ret,d)); unset, Q_n is the circuit's
++        # own design flow at the design spread (the building's heating load, up to the flow's rounding).
++        q1_design = EmitterDesign.for_type(concrete(self.heat_distribution_system_config.heating_system))
++        cp_water = self.specific_heat_capacity_of_water_in_joule_per_kilogram_per_celsius
++        design_spread_in_kelvin = (
++            q1_design.maximal_supply_temperature_in_celsius - q1_design.maximal_return_temperature_in_celsius
++        )
++        if "EMITTER_DESIGN_LOAD_W" in os.environ:
++            self.emitter_rating_in_watt = float(os.environ["EMITTER_DESIGN_LOAD_W"])
++            self.heating_distribution_system_water_mass_flow_rate_in_kg_per_second = self.emitter_rating_in_watt / (
++                cp_water * design_spread_in_kelvin
++            )
++            if self.pump is not None:
++                self.pump = ConstantFlowPump(
++                    design_mass_flow_in_kg_per_second=self.heating_distribution_system_water_mass_flow_rate_in_kg_per_second
++                )
++        else:
++            self.emitter_rating_in_watt = (
++                self.heating_distribution_system_water_mass_flow_rate_in_kg_per_second * cp_water * design_spread_in_kelvin
++            )
++        excess_supply = q1_design.maximal_supply_temperature_in_celsius - 20.0
++        excess_return = q1_design.maximal_return_temperature_in_celsius - 20.0
++        #: the design log-mean excess over the room, K
++        self.emitter_design_lmtd_in_kelvin: float = (excess_supply - excess_return) / float(np.log(excess_supply / excess_return))
++        self.emitter_exponent: float = q1_design.exponent
++        #: Q = K * dT_lm^n
++        self.emitter_k: float = self.emitter_rating_in_watt / self.emitter_design_lmtd_in_kelvin**self.emitter_exponent
++        self.emitter_law_name: str = os.environ.get("EMITTER_LAW", "en442")
++        # the exponential law of the earlier prototype: UA sized at the design point
++        self.q1_emitter_ua_in_watt_per_kelvin: float = (
++            self.heating_distribution_system_water_mass_flow_rate_in_kg_per_second * cp_water * float(np.log(excess_supply / excess_return))
++        )
++        self.q1_variant: Optional[str] = os.environ.get("Q1_VARIANT")
++        self.q1_debug_step: int = int(os.environ.get("Q1_DEBUG_STEP", "-1"))
++        self.q1_newton_iterations = 0
++        self.q1_law_calls = 0
++        #: per step: (theoretical demand, emitter capacity at the full flow) of the step's last pass (variant cap)
++        self.q1_cap_log: Dict[int, Tuple[float, float]] = {}
+ 
+         self.state: HeatDistributionSystemState = HeatDistributionSystemState(
+             water_output_temperature_in_celsius=21.0,
+@@ -221,6 +262,19 @@ class HeatDistribution(cp.PhysicsComponent):
+         self.state_channel: cp.ComponentInput = self.add_input(
+             self.component_name, self.State, lt.LoadTypes.ANY, lt.Units.ANY, True
+         )
++        # PVALVE PROTOTYPE: the valve opening, a fraction of the design flow
++        self.pvalve_opening_channel: cp.ComponentInput = self.add_input(
++            self.component_name, "ValveOpening", lt.LoadTypes.ANY, lt.Units.FRACTION, False
++        )
++        # MIX PROTOTYPE: the heating curve's supply set temperature, which a mixing valve limits the supply to
++        self.q1_curve_channel: cp.ComponentInput = self.add_input(
++            self.component_name, "SupplyTemperatureSetFromCurve", lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, False
++        )
++        self.q1_mix: bool = os.environ.get("EMITTER_MIX", "0") == "1"
++        self.add_default_connections(
++            [cp.ComponentConnection("SupplyTemperatureSetFromCurve", HeatingCurveController.get_classname(),
++                                    HeatingCurveController.SpaceHeatingSupplyTemperatureSetInCelsius)]
++        )
+ 
+         self.theoretical_thermal_building_demand_channel: cp.ComponentInput = self.add_input(
+             self.component_name,
+@@ -328,6 +382,7 @@ class HeatDistribution(cp.PhysicsComponent):
+                 HeatDistributionController.RequestedPartLoadRatio,
+             )
+         )
++        connections.append(cp.ComponentConnection("ValveOpening", heat_distribution_controller_classname, "ValveOpening"))
+         return connections
+ 
+     def get_default_connections_from_building(
+@@ -495,7 +550,47 @@ class HeatDistribution(cp.PhysicsComponent):
+         else:
+             water_temperature_input_in_celsius = stsv.get_input_value(self.water_temperature_input_channel)
+ 
+-            if state_controller in (1, -1):
++            q1_variant = self.q1_variant
++            if q1_variant == "pv" and state_controller == 1:
++                # PVALVE PROTOTYPE: the valve throttles the flow; the emitter law gives the heat at that flow
++                water_mass_flow_rate_in_kg_per_second *= stsv.get_input_value(self.pvalve_opening_channel)
++            if state_controller in (1, -1) and water_mass_flow_rate_in_kg_per_second <= 0:
++                water_temperature_output_in_celsius = water_temperature_input_in_celsius
++                thermal_power_delivered_in_watt = 0.0
++            elif state_controller == 1 and q1_variant == "pv":
++                emitter_supply_in_celsius = water_temperature_input_in_celsius
++                if self.q1_mix:
++                    # MIX PROTOTYPE: a mixing valve blends return into the buffer's water so that the emitter gets at most
++                    # the curve's supply; the buffer then sees the smaller flow that carries the same heat
++                    emitter_supply_in_celsius = min(water_temperature_input_in_celsius, stsv.get_input_value(self.q1_curve_channel))
++                (
++                    water_temperature_output_in_celsius,
++                    thermal_power_delivered_in_watt,
++                ) = self.q1_emitter_law(
++                    supply_temperature_in_celsius=emitter_supply_in_celsius,
++                    mass_flow_in_kg_per_second=water_mass_flow_rate_in_kg_per_second,
++                    room_temperature_in_celsius=residence_temperature_input_in_celsius,
++                    heating=True,
++                )
++                if self.q1_mix and emitter_supply_in_celsius < water_temperature_input_in_celsius and thermal_power_delivered_in_watt > 0:
++                    water_mass_flow_rate_in_kg_per_second = thermal_power_delivered_in_watt / (
++                        self.specific_heat_capacity_of_water_in_joule_per_kilogram_per_celsius
++                        * (water_temperature_input_in_celsius - water_temperature_output_in_celsius)
++                    )
++            elif state_controller == 1 and q1_variant == "cap":
++                # EMITTER PROTOTYPE (cap): the ideal demand, capped by the emitter law at the full flow
++                _, capacity_in_watt = self.q1_emitter_law(
++                    supply_temperature_in_celsius=water_temperature_input_in_celsius,
++                    mass_flow_in_kg_per_second=water_mass_flow_rate_in_kg_per_second,
++                    room_temperature_in_celsius=residence_temperature_input_in_celsius,
++                    heating=True,
++                )
++                self.q1_cap_log[timestep] = (theoretical_thermal_building_demand_in_watt, capacity_in_watt)
++                thermal_power_delivered_in_watt = max(0.0, min(theoretical_thermal_building_demand_in_watt, capacity_in_watt))
++                water_temperature_output_in_celsius = water_temperature_input_in_celsius - thermal_power_delivered_in_watt / (
++                    water_mass_flow_rate_in_kg_per_second * self.specific_heat_capacity_of_water_in_joule_per_kilogram_per_celsius
++                )
++            elif state_controller in (1, -1):
+                 (
+                     water_temperature_output_in_celsius,
+                     thermal_power_delivered_in_watt,
+@@ -527,6 +622,13 @@ class HeatDistribution(cp.PhysicsComponent):
+             water_mass_flow_rate_in_kg_per_second *= actual_ratio
+             thermal_power_delivered_in_watt *= actual_ratio
+         self.part_load_command.publish_actual_ratio(stsv, actual_ratio)
++        if self.q1_debug_step == timestep:
++            print(
++                f"Q1DEBUG step {timestep} state {state_controller} opening "
++                f"{stsv.get_input_value(self.pvalve_opening_channel):.5f} ratio {actual_ratio:.4f} flow "
++                f"{water_mass_flow_rate_in_kg_per_second:.4f} sup {water_temperature_input_in_celsius:.3f} "
++                f"room {residence_temperature_input_in_celsius:.3f} Q {thermal_power_delivered_in_watt:.1f}"
++            )
+ 
+         # Set outputs -----------------------------------------------------------------------------------------------------------
+         if self.position_hot_water_storage_in_system == PositionHotWaterStorageInSystemSetup.PARALLEL:
+@@ -556,6 +658,49 @@ class HeatDistribution(cp.PhysicsComponent):
+         self.state.water_input_temperature_in_celsius = water_temperature_input_in_celsius
+         self.state.thermal_power_delivered_in_watt = thermal_power_delivered_in_watt
+ 
++    def q1_emitter_law(
++        self,
++        *,
++        supply_temperature_in_celsius: float,
++        mass_flow_in_kg_per_second: float,
++        room_temperature_in_celsius: float,
++        heating: bool,
++    ) -> Tuple[float, float]:
++        """EMITTER PROTOTYPE: return (T_ret, Q) of the emitter at this supply, flow and room temperature.
++
++        en442: Q = K dT_lm^n with dT_lm the log-mean excess of supply and return over the room, and Q = m c (T_sup - T_ret).
++        With u = ln((T_sup - T_room) / (T_ret - T_room)), the number of transfer units, the two give one equation in u:
++        f(u) = n ln u + (1 - n) ln(1 - e^-u) - ln R = 0, R = K (T_sup - T_room)^(n - 1) / (m c), which increases strictly in
++        u; Newton on it from u0 = R (exact for n = 1). exp: the earlier prototype's constant UA.
++        """
++        if (heating and supply_temperature_in_celsius <= room_temperature_in_celsius) or (
++            not heating and supply_temperature_in_celsius >= room_temperature_in_celsius
++        ):
++            return supply_temperature_in_celsius, 0.0
++        capacity_rate = mass_flow_in_kg_per_second * self.specific_heat_capacity_of_water_in_joule_per_kilogram_per_celsius
++        excess_supply = supply_temperature_in_celsius - room_temperature_in_celsius
++        if self.emitter_law_name == "exp":
++            efficiency = 1.0 - float(np.exp(-self.q1_emitter_ua_in_watt_per_kelvin / capacity_rate))
++        else:
++            n = self.emitter_exponent
++            log_r = math.log(self.emitter_k * abs(excess_supply) ** (n - 1.0) / capacity_rate)
++            u = math.exp(log_r)
++            self.q1_law_calls += 1
++            for _ in range(20):
++                self.q1_newton_iterations += 1
++                e = math.exp(-u)
++                one_minus_e = -math.expm1(-u)
++                f = n * math.log(u) + (1.0 - n) * math.log(one_minus_e) - log_r
++                # derivative with respect to ln u
++                df = n + (1.0 - n) * u * e / one_minus_e
++                step = f / df
++                u = u * math.exp(-max(-2.0, min(2.0, step)))
++                if abs(step) < 1e-10:
++                    break
++            efficiency = -math.expm1(-u)
++        thermal_power_in_watt = capacity_rate * excess_supply * efficiency
++        return supply_temperature_in_celsius - thermal_power_in_watt / capacity_rate, thermal_power_in_watt
++
+     @staticmethod
+     def pump_stopped_by_the_valve(valve_state: float) -> bool:
+         """Return whether the controller's valve state stops the circuit's own pump.
+@@ -1088,6 +1233,24 @@ class HeatDistributionController(cp.L1ControllerComponent):
+             lt.Units.CELSIUS,
+             False,
+         )
++        # Q1 PROTOTYPE inputs: the iterated room temperature and the energy manager's raise
++        self.q1_room_temperature_iterated_channel: cp.ComponentInput = self.add_input(
++            self.component_name, "TemperatureIndoorAir", lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, False
++        )
++        self.q1_modifier_channel: cp.ComponentInput = self.add_input(
++            self.component_name, "BuildingTemperatureModifierInKelvin", lt.LoadTypes.TEMPERATURE, lt.Units.KELVIN, False
++        )
++        self.q1_air_before_airing_channel: cp.ComponentInput = self.add_input(
++            self.component_name, "TemperatureIndoorAirBeforeAiring", lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, False
++        )
++        self.pvalve_pre_airing = os.environ.get("PVALVE_PREAIR", "0") == "1"
++        #: Q1 PROTOTYPE: "a" decides on the start-of-step air temperature, "b" on the iterated one
++        self.q1_variant: str = os.environ.get("Q1_VARIANT", "ideal")
++        self.q1_set_heating_in_celsius = 20.0
++        self.q1_set_cooling_in_celsius = 25.0
++        self.q1_band_in_kelvin = 1.0
++        #: per step: [free passes, decisions that differ from the previous free pass's, first decision, last decision]
++        self.q1_log: Dict[int, str] = {}
+         self.part_load = StartOfStepPartLoadControl(
+             self,
+             end_temperature_input_name=self.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius,
+@@ -1111,6 +1274,37 @@ class HeatDistributionController(cp.L1ControllerComponent):
+             aggregation=lt.OutputAggregation.NONE,
+         )
+ 
++        # PVALVE PROTOTYPE: the opening, a fraction of the design flow
++        self.pvalve_opening_channel: cp.ComponentOutput = self.add_output(
++            self.component_name, "ValveOpening", lt.LoadTypes.ANY, lt.Units.FRACTION, aggregation=lt.OutputAggregation.NONE,
++            output_description="PVALVE PROTOTYPE: the valve opening.",
++        )
++        self.pvalve_band_in_kelvin = float(os.environ.get("PVALVE_BAND", "1"))
++        self.pvalve_hold = float(os.environ.get("PVALVE_HOLD", "0"))
++        self.pvalve_top_in_kelvin = float(os.environ.get("PVALVE_TOP", str(self.pvalve_band_in_kelvin / 2)))
++        #: PI PROTOTYPE: integral time in s (0: P only); the integral is a bias on the opening, updated once per step
++        #: from the previous step's converged error, so it is constant within a step
++        self.pvalve_ti_in_seconds = float(os.environ.get("PVALVE_TI", "0"))
++        self.pvalve_latch_modifier = os.environ.get("PVALVE_LATCH", "0") == "1"
++        self.pvalve_modifier_step = -1
++        self.pvalve_modifier_in_kelvin = 0.0
++        self.pvalve_integral = 0.0
++        self.pvalve_last_error = 0.0
++        self.pvalve_last_opening = 0.0
++        self.pvalve_last_season = False
++        alpha_text = os.environ.get("PVALVE_ALPHA", "1")
++        #: "s": a secant step on the residual P(u) - u, from this step's previous two passes
++        self.pvalve_secant = alpha_text in ("s", "sb")
++        #: "sb": the secant safeguarded by a bracket [lo, hi] of the root of the decreasing residual, bisecting
++        #: whenever the secant leaves it; the bracket starts as [0, 1], since P(0) - 0 >= 0 and P(1) - 1 <= 0
++        self.pvalve_bracketed = alpha_text == "sb"
++        self.pvalve_bracket: List[float] = [0.0, 1.0]
++        self.pvalve_relaxation = 0.3 if self.pvalve_secant else float(alpha_text)
++        #: step-local memory of the secant: (opening of the pass before, its residual) within self.pvalve_log_step
++        self.pvalve_memory: Optional[Tuple[float, float]] = None
++        #: the step the pass log below belongs to (step-local memory, not saved or restored)
++        self.pvalve_log_step: int = -1
++
+         #: The valve's mode at the start of the step, and the mode the latest free pass of the step decided.
+         self.state = HeatDistributionControllerState(valve_mode=HeatDistributionValveMode.OFF)
+         self.end_of_step_state = self.state
+@@ -1119,6 +1313,7 @@ class HeatDistributionController(cp.L1ControllerComponent):
+         self.add_default_connections(self.get_default_connections_from_heating_curve())
+         self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage())
+         self.add_default_connections(self.get_default_connections_from_heat_distribution())
++        self.add_default_connections(self.get_default_connections_from_energy_management_system())
+ 
+     def get_default_connections_from_building(
+         self,
+@@ -1141,8 +1336,27 @@ class HeatDistributionController(cp.L1ControllerComponent):
+                 Building.TemperatureIndoorAirAtStartOfStepInCelsius,
+             )
+         )
++        connections.append(
++            cp.ComponentConnection("TemperatureIndoorAir", building_classname, Building.TemperatureIndoorAir)
++        )
++        connections.append(
++            cp.ComponentConnection("TemperatureIndoorAirBeforeAiring", building_classname, "TemperatureIndoorAirBeforeAiring")
++        )
+         return connections
+ 
++    @staticmethod
++    def get_default_connections_from_energy_management_system() -> List[cp.ComponentConnection]:
++        """Q1 PROTOTYPE: the energy manager's raise of the heating set point."""
++        ems_module = importlib.import_module("hisim.components.controller_l2_energy_management_system")
++        ems_class = getattr(ems_module, "L2GenericEnergyManagementSystem")
++        return [
++            cp.ComponentConnection(
++                "BuildingTemperatureModifierInKelvin",
++                ems_class.get_classname(),
++                ems_class.BuildingTemperatureModifierInKelvin,
++            )
++        ]
++
+     @staticmethod
+     def get_default_connections_from_simple_hot_water_storage() -> List[cp.ComponentConnection]:
+         """Return the connections of the buffer's end temperatures the circuit's fraction is set from.
+@@ -1203,6 +1417,13 @@ class HeatDistributionController(cp.L1ControllerComponent):
+     def i_save_state(self) -> None:
+         """Make the valve mode the converged pass decided the next step's start."""
+         self.state = self.end_of_step_state
++        if self.pvalve_ti_in_seconds > 0 and self.pvalve_last_season:
++            # PI PROTOTYPE: integrate the previous step's converged error; no integration into a saturated valve
++            error = self.pvalve_last_error
++            saturated = (self.pvalve_last_opening >= 1.0 and error > 0) or (self.pvalve_last_opening <= 0.0 and error < 0)
++            if not saturated:
++                step = error * self.my_simulation_parameters.seconds_per_timestep / self.pvalve_ti_in_seconds
++                self.pvalve_integral = min(1.0, max(-1.0, self.pvalve_integral + step))
+ 
+     def i_restore_state(self) -> None:
+         """Restore nothing: a pass reads only the start-of-step state, which no pass changes.
+@@ -1232,11 +1453,109 @@ class HeatDistributionController(cp.L1ControllerComponent):
+         if force_convergence:
+             self.publish_fraction(stsv, int(stsv.values[self.state_channel.global_index]))
+             return
+-        theoretical_thermal_building_demand_in_watt = stsv.get_input_value(
+-            self.theoretical_thermal_building_demand_channel
+-        )
+         is_heating_season = stsv.get_input_value(self.heating_season_channel) > 0.5
+-        valve_mode = self.next_valve_mode(self.state.valve_mode, theoretical_thermal_building_demand_in_watt)
++        if self.q1_variant == "pv":
++            # PVALVE PROTOTYPE: a P-controller on this pass's (iterated) room air temperature. The relaxation's
++            # previous opening is the opening the previous pass published (on the first pass of a step: the previous
++            # step's converged opening, by the warm start), so the controller keeps no state across passes or steps.
++            room = stsv.get_input_value(
++                self.q1_air_before_airing_channel if self.pvalve_pre_airing else self.q1_room_temperature_iterated_channel
++            )
++            modifier_in_kelvin = (
++                stsv.get_input_value(self.q1_modifier_channel) if self.q1_modifier_channel.source_output is not None else 0.0
++            )
++            if self.pvalve_latch_modifier:
++                # LATCH PROTOTYPE: the energy manager's raise as the step's first pass saw it (the previous step's)
++                if self.pvalve_modifier_step != timestep:
++                    self.pvalve_modifier_step = timestep
++                    self.pvalve_modifier_in_kelvin = modifier_in_kelvin
++                modifier_in_kelvin = self.pvalve_modifier_in_kelvin
++            band = self.pvalve_band_in_kelvin
++            set_point = self.q1_set_heating_in_celsius + modifier_in_kelvin
++            top = self.pvalve_top_in_kelvin
++            proportional = (
++                min(1.0, max(0.0, (set_point + top - room) / band + self.pvalve_integral)) if is_heating_season else 0.0
++            )
++            self.pvalve_last_error = (set_point - room) / band
++            self.pvalve_last_season = is_heating_season
++            previous_opening = stsv.values[self.pvalve_opening_channel.global_index]
++            opening = previous_opening + self.pvalve_relaxation * (proportional - previous_opening)
++            if self.pvalve_secant:
++                # the residual of the previous pass's opening: P(u_prev) - u_prev
++                residual = proportional - previous_opening
++                if self.pvalve_log_step != timestep:
++                    self.pvalve_log_step = timestep
++                    self.pvalve_memory = None
++                    self.pvalve_bracket = [0.0, 1.0]
++                if self.pvalve_bracketed:
++                    # the residual decreases with the opening: a positive one puts the root above, a negative below
++                    if residual > 1e-12:
++                        self.pvalve_bracket[0] = previous_opening
++                        if self.pvalve_bracket[1] <= previous_opening:
++                            self.pvalve_bracket[1] = 1.0
++                    elif residual < -1e-12:
++                        self.pvalve_bracket[1] = previous_opening
++                        if self.pvalve_bracket[0] >= previous_opening:
++                            self.pvalve_bracket[0] = 0.0
++                if self.pvalve_memory is not None:
++                    older_opening, older_residual = self.pvalve_memory
++                    if abs(residual - older_residual) > 1e-12 and abs(previous_opening - older_opening) > 1e-12:
++                        opening = previous_opening - residual * (previous_opening - older_opening) / (residual - older_residual)
++                    elif abs(residual) < 1e-12:
++                        opening = previous_opening
++                opening = min(1.0, max(0.0, opening))
++                if self.pvalve_bracketed and abs(residual) > 1e-12:
++                    low, high = self.pvalve_bracket
++                    if not low < opening < high:
++                        opening = 0.5 * (low + high)
++                self.pvalve_memory = (previous_opening, residual)
++            # RUNTIME PROTOTYPE: hold the opening once a pass moves it by less than PVALVE_HOLD, so the outputs repeat exactly
++            if self.pvalve_hold > 0 and abs(opening - previous_opening) < self.pvalve_hold:
++                opening = previous_opening
++            if opening < 1e-5:
++                opening = 0.0
++            valve_mode = HeatDistributionValveMode.HEATING if opening > 0 else HeatDistributionValveMode.OFF
++            self.pvalve_last_opening = opening
++            self.q1_log[timestep] = self.q1_log.get(timestep, "") + f"{opening:.5f}/{proportional:.5f};"
++            self.end_of_step_state = HeatDistributionControllerState(valve_mode=valve_mode)
++            state = self.valve_state(valve_mode, is_heating_season=is_heating_season)
++            stsv.set_output_value(self.state_channel, state)
++            stsv.set_output_value(self.pvalve_opening_channel, opening)
++            self.publish_fraction(stsv, state)
++            return
++        if self.q1_variant in ("ideal", "cap"):
++            # the main line's valve: open on the building's theoretical demand
++            theoretical_thermal_building_demand_in_watt = stsv.get_input_value(
++                self.theoretical_thermal_building_demand_channel
++            )
++            valve_mode = self.next_valve_mode(self.state.valve_mode, theoretical_thermal_building_demand_in_watt)
++            self.q1_log[timestep] = self.q1_log.get(timestep, "") + valve_mode.value[0].upper()
++            self.end_of_step_state = HeatDistributionControllerState(valve_mode=valve_mode)
++            state = self.valve_state(valve_mode, is_heating_season=is_heating_season)
++            stsv.set_output_value(self.state_channel, state)
++            self.publish_fraction(stsv, state)
++            return
++        if self.q1_variant == "a":
++            # RUNTIME PROTOTYPE: the previous step's converged air temperature, latched on the step's first pass (the warm
++            # start); the building's "AtStartOfStep" output moves with this pass's heat, so deciding on it chatters
++            if getattr(self, "q1_latch_step", -1) != timestep:
++                self.q1_latch_step = timestep
++                self.q1_latch_room = stsv.get_input_value(self.q1_room_temperature_iterated_channel)
++            room_temperature_in_celsius = self.q1_latch_room
++        else:
++            room_temperature_in_celsius = stsv.get_input_value(self.q1_room_temperature_iterated_channel)
++        modifier_in_kelvin = (
++            stsv.get_input_value(self.q1_modifier_channel) if self.q1_modifier_channel.source_output is not None else 0.0
++        )
++        valve_mode = self.q1_thermostat(
++            self.state.valve_mode,
++            room_temperature_in_celsius=room_temperature_in_celsius,
++            heating_set_point_in_celsius=self.q1_set_heating_in_celsius + modifier_in_kelvin,
++            cooling_set_point_in_celsius=self.q1_set_cooling_in_celsius,
++            band_in_kelvin=self.q1_band_in_kelvin,
++            is_heating_season=is_heating_season,
++        )
++        self.q1_log[timestep] = self.q1_log.get(timestep, "") + valve_mode.value[0].upper()
+         self.end_of_step_state = HeatDistributionControllerState(valve_mode=valve_mode)
+         state = self.valve_state(valve_mode, is_heating_season=is_heating_season)
+         stsv.set_output_value(self.state_channel, state)
+@@ -1261,6 +1580,36 @@ class HeatDistributionController(cp.L1ControllerComponent):
+             floor_temperature_in_celsius=stsv.get_input_value(self.room_temperature_at_start_of_step_channel),
+         )
+ 
++    @staticmethod
++    def q1_thermostat(
++        mode: HeatDistributionValveMode,
++        *,
++        room_temperature_in_celsius: float,
++        heating_set_point_in_celsius: float,
++        cooling_set_point_in_celsius: float,
++        band_in_kelvin: float,
++        is_heating_season: bool,
++    ) -> HeatDistributionValveMode:
++        """Q1 PROTOTYPE: the two-point thermostat of spec §4.2 (cooling enabled, as main opens on a negative demand)."""
++        half = band_in_kelvin / 2
++        match mode:
++            case HeatDistributionValveMode.OFF:
++                if room_temperature_in_celsius < heating_set_point_in_celsius - half and is_heating_season:
++                    return HeatDistributionValveMode.HEATING
++                if room_temperature_in_celsius > cooling_set_point_in_celsius + half:
++                    return HeatDistributionValveMode.COOLING
++                return mode
++            case HeatDistributionValveMode.HEATING:
++                if room_temperature_in_celsius > heating_set_point_in_celsius + half or not is_heating_season:
++                    return HeatDistributionValveMode.OFF
++                return mode
++            case HeatDistributionValveMode.COOLING:
++                if room_temperature_in_celsius < cooling_set_point_in_celsius - half:
++                    return HeatDistributionValveMode.OFF
++                return mode
++            case _:
++                assert_never(mode)
++
+     @staticmethod
+     def next_valve_mode(
+         mode: HeatDistributionValveMode, theoretical_thermal_building_demand_in_watt: float
+diff --git a/hisim/components/heating_curve.py b/hisim/components/heating_curve.py
+index 6e7b051ed..7fb7f0fb6 100644
+--- a/hisim/components/heating_curve.py
++++ b/hisim/components/heating_curve.py
+@@ -12,6 +12,7 @@ its outputs instead of keeping a copy.
+ """
+ 
+ import math
++import os
+ from dataclasses import dataclass
+ from enum import Enum, unique
+ from typing import ClassVar, List, assert_never
+@@ -191,6 +192,9 @@ class HeatingCurveControllerConfig(ConfigBase):
+     set_heating_temperature_for_building_in_celsius: Sizable[float] = sized_field(
+         rule=Size.SET_HEATING_TEMPERATURE_IN_CELSIUS
+     )
++    #: EMITTER PROTOTYPE: the building's heating load, in W; the curve's load fraction is scaled by it over the
++    #: emitter's design load (env EMITTER_DESIGN_LOAD_W, default this load).
++    building_heating_load_in_watt: Sizable[float] = sized_field(rule=Size.HEATING_LOAD_IN_WATT)
+ 
+     @preset
+     @classmethod
+@@ -292,6 +296,12 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
+         self.heating_reference_temperature_in_celsius = float(concrete(config.heating_reference_temperature_in_celsius))
+         self.room_set_temperature_in_celsius = float(concrete(config.set_heating_temperature_for_building_in_celsius))
+         self.heating_threshold_in_celsius = float(concrete(config.set_heating_threshold_outside_temperature_in_celsius))
++        # EMITTER PROTOTYPE: the curve derived from the emitter: load fraction x building load / emitter design load
++        building_load_in_watt = float(concrete(config.building_heating_load_in_watt))
++        emitter_load_in_watt = float(os.environ.get("EMITTER_DESIGN_LOAD_W", building_load_in_watt))
++        self.emitter_load_scale: float = (
++            building_load_in_watt / emitter_load_in_watt if os.environ.get("EMITTER_CURVE", "derived") == "derived" else 1.0
++        )
+         for field_name, temperature_in_celsius in (
+             ("set_heating_threshold_outside_temperature_in_celsius", self.heating_threshold_in_celsius),
+             ("heating_reference_temperature_in_celsius", self.heating_reference_temperature_in_celsius),
+@@ -395,6 +405,7 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
+         room_set_temperature_raise_in_kelvin: float,
+         heating_reference_temperature_in_celsius: float,
+         emitter_design: EmitterDesign,
++        load_scale: float = 1.0,
+     ) -> float:
+         """Return the supply temperature of the heating curve for a day, in °C.
+ 
+@@ -442,6 +453,7 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
+                 f"{room_set_temperature_in_celsius} °C raised by {room_set_temperature_raise_in_kelvin} K and a design "
+                 f"day of {heating_reference_temperature_in_celsius} °C."
+             )
++        load_fraction *= load_scale
+         return float(
+             raised_room_set_temperature_in_celsius
+             + load_fraction ** (1 / emitter_design.exponent)
+@@ -466,6 +478,7 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
+                 room_set_temperature_raise_in_kelvin=stsv.get_input_value(self.building_temperature_modifier_channel),
+                 heating_reference_temperature_in_celsius=self.heating_reference_temperature_in_celsius,
+                 emitter_design=self.emitter_design,
++                load_scale=self.emitter_load_scale,
+             ),
+         )
+         stsv.set_output_value(
+diff --git a/hisim/simulator.py b/hisim/simulator.py
+index f8028acc2..c28e95fc5 100644
+--- a/hisim/simulator.py
++++ b/hisim/simulator.py
+@@ -835,18 +835,27 @@ class Simulator:
+         stsv = cp.SingleTimeStepValues(number_of_outputs)
+ 
+         self._notify_progress(ProgressEvent.LOOP_START, 0, None)
++        q1_passes: List[Tuple[int, bool]] = []
++        q1_loop_start = time.perf_counter()
++        q1_loop_cpu_start = time.process_time()
+         for step in range(self._simulation_parameters.timesteps):
+-            (
+-                resulting_stsv,
+-                iteration_tries,
+-                force_convergence,
+-            ) = self.process_one_timestep(step, stsv)
++            try:
++                (
++                    resulting_stsv,
++                    iteration_tries,
++                    force_convergence,
++                ) = self.process_one_timestep(step, stsv)
++            except ValueError:
++                log.warning(f"Q1: run failed at step {step}; dumping the steps before it")
++                self.q1_dump(all_result_lines, q1_passes)
++                raise
+             # Warm start: the next step's first pass reads the values this step converged to, so a
+             # component that reads an output computed later in the order sees the previous step's
+             # value on that pass instead of 0. No copy is needed: process_one_timestep clones its
+             # argument before it writes, so the values appended below are never changed afterwards.
+             stsv = resulting_stsv
+ 
++            q1_passes.append((iteration_tries, force_convergence))
+             # Accumulates iteration counter
+             total_iteration_tries_since_last_msg += iteration_tries
+             largest_pass_count = max(largest_pass_count, iteration_tries)
+@@ -870,7 +879,12 @@ class Simulator:
+                 )
+                 last_step = step
+                 total_iteration_tries_since_last_msg = 0
++        q1_loop_seconds = time.perf_counter() - q1_loop_start
++        q1_loop_cpu_seconds = time.process_time() - q1_loop_cpu_start
++        with open(os.path.join(self._simulation_parameters.result_directory, "q1_loop_time.txt"), "w", encoding="utf-8") as q1_file:
++            q1_file.write(f"{q1_loop_seconds:.4f} {q1_loop_cpu_seconds:.4f} {sum(p for p, _ in q1_passes)}\n")
+         self.log_pass_count_summary(steps_above_minimum_pass_limit, largest_pass_count)
++        self.q1_dump(all_result_lines, q1_passes)
+         # The loop is done; what follows, up to the finished flag, is postprocessing.
+         self._notify_progress(ProgressEvent.LOOP_END, self._simulation_parameters.timesteps, 0.0)
+         postprocessing_datatransfer = self.prepare_post_processing(all_result_lines, start_counter)
+@@ -892,6 +906,52 @@ class Simulator:
+         with open(flagfile, "a", encoding="utf-8") as filestream:
+             filestream.write("finished")
+ 
++    def q1_dump(self, all_result_lines: List[Any], q1_passes: List[Tuple[int, bool]]) -> None:
++        """Q1 PROTOTYPE: write the measured columns, the passes and the thermostat's log to q1_steps.csv.gz."""
++        import pandas as pd  # pylint: disable=import-outside-toplevel
++        import numpy as np  # pylint: disable=import-outside-toplevel
++
++        wanted = {
++            "Building",
++            "HeatDistributionSystem",
++            "HeatDistributionController",
++            "MoreAdvancedHeatPumpHPLib",
++            "CondensingGasBoiler",
++            "SimpleHotWaterStorage",
++            "HeatingCurveController",
++            "Weather",
++            "L2EMSElectricityController",
++            "PVSystem",
++        }
++        values = np.array(all_result_lines)
++        columns = {}
++        for index, output in enumerate(self.all_outputs):
++            if any(name in output.component_name for name in wanted):
++                columns[f"{output.component_name}.{output.field_name}"] = values[:, index]
++        frame = pd.DataFrame(columns)
++        frame["passes"] = [p for p, _ in q1_passes]
++        frame["forced"] = [f for _, f in q1_passes]
++        for wrapped_component in self.wrapped_components:
++            log_of_component = getattr(wrapped_component.my_component, "q1_log", None)
++            if log_of_component is not None:
++                frame["thermostat_decisions"] = [log_of_component.get(i, "") for i in range(len(frame))]
++            ems_log = getattr(wrapped_component.my_component, "q1_ems_log", None)
++            if ems_log is not None:
++                frame["ems_decisions"] = [ems_log.get(i, "") for i in range(len(frame))]
++            cap_log = getattr(wrapped_component.my_component, "q1_cap_log", None)
++            if cap_log:
++                frame["cap_demand_W"] = [cap_log.get(i, (0.0, 0.0))[0] for i in range(len(frame))]
++                frame["cap_capacity_W"] = [cap_log.get(i, (0.0, 0.0))[1] for i in range(len(frame))]
++        newton = [
++            (w.my_component.q1_law_calls, w.my_component.q1_newton_iterations)
++            for w in self.wrapped_components
++            if hasattr(w.my_component, "q1_law_calls")
++        ]
++        if newton:
++            with open(os.path.join(self._simulation_parameters.result_directory, "q1_newton.txt"), "w", encoding="utf-8") as q1_file:
++                q1_file.write(f"{newton[0][0]} {newton[0][1]}\n")
++        frame.to_csv(os.path.join(self._simulation_parameters.result_directory, "q1_steps.csv.gz"), index=False)
++
+     def log_pass_count_summary(self, steps_above_minimum_pass_limit: int, largest_pass_count: int) -> None:
+         """Log one line on how many passes the time steps of the run needed.
+ 

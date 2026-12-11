@@ -1,0 +1,365 @@
+--- a/hisim/components/stratified_dhw_storage/layers.py
++++ b/hisim/components/stratified_dhw_storage/layers.py
+@@ -3,11 +3,12 @@
+ N equal-mass mixed layers, numbered from the bottom (index 0) to the top (index N - 1). One layer step is the explicit
+ upwind transport of every circuit's water from its inlet layer to its outlet layer, conduction between neighbours and
+ the standby loss, all from the temperatures at the start of the (sub-)step, followed by a buoyancy merge that makes the
+-profile monotone. With sub-stepping the step is split into ``n = max(1, ceil(Co_max))`` equal sub-steps, ``Co_max``
+-being the largest layer's inflow per step over its mass, and the layer step runs n times with the coils' supplies and
++profile monotone. With sub-stepping the step is split into n equal sub-steps, n chosen by a :class:`SubstepRule` (at
++least ``ceil(Co_max)``, ``Co_max`` being the largest layer's inflow per step over its mass), and the layer step runs n times with the coils' supplies and
+ flows, the demand and the surrounding temperature held for the whole step. With n = 1 it is exactly the spec's model.
+ """
+ 
++import enum
+ import math
+ from dataclasses import dataclass
+ from typing import ClassVar, List, Optional, Sequence, Tuple
+@@ -19,6 +20,26 @@
+     """A flow moves more water out of a layer in one step than the layer holds (the explicit model's limit, D6)."""
+ 
+ 
++class SubstepRule(enum.Enum):
++    """How the sub-step count n of one simulation step is chosen, where sub-stepping is enabled.
++
++    ``Co_max`` is the largest layer Courant number of the whole step (a layer's inflow per step over its mass), from
++    the flows of the current convergence pass.
++
++    - ``COURANT``: n = max(1, ceil(Co_max)). The smallest n that keeps every sub-step's Co <= 1; it depends on the
++      pass's flows, so the tank's answer jumps where Co_max crosses a whole number.
++    - ``FIXED_LENGTH``: n = max(ceil(Co_max), ceil(dt / longest_substep_in_seconds)). For flows below one layer per
++      sub-step, n is fixed by the step length alone.
++    - ``UPWARD_ONLY``: as ``COURANT``, but never below the largest n an earlier pass of the same simulation step used.
++      Within one step n can only grow across the passes, so it settles after finitely many passes; the running
++      maximum is reset at the next step (kept by the component, see ``StratifiedDHWStorage.i_save_state``).
++    """
++
++    COURANT = "COURANT"
++    FIXED_LENGTH = "FIXED_LENGTH"
++    UPWARD_ONLY = "UPWARD_ONLY"
++
++
+ @dataclass(frozen=True)
+ class CoilStream:
+     """One charging coil's stream for the step: its flow, its supply temperature, and the layers it enters and leaves."""
+@@ -89,9 +110,21 @@
+     seconds_per_timestep: float
+     #: Whether the step is split into sub-steps where one step would move more than one layer.
+     substeps_enabled: bool
+-    #: None: n = max(1, ceil(Co_max)) (the rule under evaluation, which depends on the flows). A length in s: n is at least
+-    #: ceil(dt / length), so n does not depend on the flows as long as each sub-step's Co stays <= 1.
++    #: The longest sub-step, in s; required by ``SubstepRule.FIXED_LENGTH`` and refused by the other rules.
+     longest_substep_in_seconds: Optional[float] = None
++    #: How n is chosen where sub-stepping is enabled (:class:`SubstepRule`).
++    substep_rule: SubstepRule = SubstepRule.COURANT
++
++    def __post_init__(self) -> None:
++        """Refuse a sub-step length that the rule would not use, and a fixed-length rule without a length."""
++        if self.substep_rule is SubstepRule.FIXED_LENGTH:
++            if self.longest_substep_in_seconds is None or self.longest_substep_in_seconds <= 0.0:
++                raise ValueError(f"SubstepRule.FIXED_LENGTH needs a positive longest_substep_in_seconds, got {self.longest_substep_in_seconds!r}.")
++        elif self.longest_substep_in_seconds is not None:
++            raise ValueError(
++                f"longest_substep_in_seconds = {self.longest_substep_in_seconds!r} is used only by SubstepRule.FIXED_LENGTH, "
++                f"but the rule is {self.substep_rule.name}."
++            )
+ 
+     #: Specific heat of water, J/(kg K), the hydronics library's.
+     SPECIFIC_HEAT_IN_JOULE_PER_KG_PER_KELVIN: ClassVar[float] = hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K
+@@ -180,19 +213,27 @@
+             merged.extend([block_sum / block_count] * block_count)
+         return merged
+ 
+-    def number_of_substeps(self, coils: Sequence[CoilStream], demand_in_kg_per_second: float) -> Tuple[int, float]:
++    def number_of_substeps(
++        self, coils: Sequence[CoilStream], demand_in_kg_per_second: float, largest_earlier_number_of_substeps: int = 1
++    ) -> Tuple[int, float]:
+         """Return the number of sub-steps and the largest layer Courant number of one whole step.
+ 
+         The tap valve never lets out more than the demand, so the demand bounds the tap's flow and n holds for every
+-        sub-step's valve. Without sub-stepping n is 1.
++        sub-step's valve. Without sub-stepping n is 1. ``largest_earlier_number_of_substeps`` is the largest n an
++        earlier convergence pass of the same simulation step used; only ``SubstepRule.UPWARD_ONLY`` reads it, as a
++        floor. For example, at 900 s with Co_max = 2.4 on this pass and 5 on an earlier one, COURANT gives 3,
++        UPWARD_ONLY 5, and FIXED_LENGTH with 60 s gives 15.
+         """
+         inflows = self.layer_inflows_in_kg_per_second(self.number_of_layers, coils, demand_in_kg_per_second)
+         largest_courant = max(inflows) * self.seconds_per_timestep / self.layer_mass_in_kg
+         if not self.substeps_enabled:
+             return 1, largest_courant
+         number = max(1, int(math.ceil(largest_courant - 1e-12)))
+-        if self.longest_substep_in_seconds is not None:
++        if self.substep_rule is SubstepRule.FIXED_LENGTH:
++            assert self.longest_substep_in_seconds is not None  # __post_init__ guarantees it
+             number = max(number, int(math.ceil(self.seconds_per_timestep / self.longest_substep_in_seconds - 1e-12)))
++        elif self.substep_rule is SubstepRule.UPWARD_ONLY:
++            number = max(number, largest_earlier_number_of_substeps)
+         return number, largest_courant
+ 
+     def refuse_a_flow_above_the_layer_mass(self, coils: Sequence[CoilStream], hot_water_in_kg_per_second: float) -> None:
+@@ -273,14 +314,17 @@
+         coils: Sequence[CoilStream],
+         demand_in_kg_per_second: float,
+         surrounding_temperature_in_celsius: float,
++        largest_earlier_number_of_substeps: int = 1,
+     ) -> LayerStep:
+         """Return one simulation step of the layers: n sub-steps of transport, conduction, loss and buoyancy merge.
+ 
+         In each sub-step the tap valve answers that sub-step's top-layer start temperature; each coil returns that
+         sub-step's outlet-layer start temperature. The heats are summed over the sub-steps and the returns averaged, so
+         a generator that books ``m c (T_sup - mean return) dt`` books exactly the tank's coil heat.
++        ``largest_earlier_number_of_substeps`` is the floor ``SubstepRule.UPWARD_ONLY`` applies
++        (:meth:`number_of_substeps`); the class itself keeps no state between calls.
+         """
+-        number_of_substeps, largest_courant = self.number_of_substeps(coils, demand_in_kg_per_second)
++        number_of_substeps, largest_courant = self.number_of_substeps(coils, demand_in_kg_per_second, largest_earlier_number_of_substeps)
+         substep_in_seconds = self.seconds_per_timestep / number_of_substeps
+         c_water = self.SPECIFIC_HEAT_IN_JOULE_PER_KG_PER_KELVIN
+         warm, cold = self.tap_temperature_in_celsius, self.mains_water_temperature_in_celsius
+--- a/hisim/components/stratified_dhw_storage/storage.py
++++ b/hisim/components/stratified_dhw_storage/storage.py
+@@ -19,7 +19,7 @@
+ from hisim.component import ComponentOutput, SingleTimeStepValues
+ from hisim.components import configuration
+ from hisim.components.simple_water_storage import SimpleDHWStorage, SimpleDHWStorageConfig
+-from hisim.components.stratified_dhw_storage.layers import CoilStream, LayerStep, StratifiedLayers
++from hisim.components.stratified_dhw_storage.layers import CoilStream, LayerStep, StratifiedLayers, SubstepRule
+ from hisim.config import ComponentID, DisplayConfig, concrete, preset
+ from hisim.simulationparameters import SimulationParameters
+ 
+@@ -53,8 +53,11 @@
+     #: Split a step into sub-steps where one step would move more than one layer (the option under evaluation).
+     #: False is the spec's single-step model, which refuses such a step (D6).
+     substeps_enabled: bool = False
+-    #: With substeps_enabled: None splits by the Courant number only; a length in s (e.g. 60) also splits the step into
+-    #: sub-steps of at most that length, which keeps the sub-step count independent of the flows.
++    #: With substeps_enabled, how the sub-step count n is chosen (:class:`SubstepRule`): COURANT (n = ceil(Co_max) of the
++    #: pass), FIXED_LENGTH (sub-steps of at most ``longest_substep_in_seconds``), UPWARD_ONLY (COURANT, but n never
++    #: shrinks across the convergence passes of one step).
++    substep_rule: SubstepRule = SubstepRule.COURANT
++    #: The longest sub-step in s (e.g. 60); required by FIXED_LENGTH, refused by the other rules.
+     longest_substep_in_seconds: Optional[float] = None
+ 
+     @preset
+@@ -97,6 +100,11 @@
+         number_of_layers = self.layers.number_of_layers
+         self.state = StratifiedTankState((self.INITIAL_TEMPERATURE_IN_CELSIUS,) * number_of_layers)  # type: ignore[assignment]
+         self.previous_state = dataclasses.replace(self.state)
++        #: The largest sub-step count a convergence pass of the current simulation step has used. Per-step state that
++        #: is deliberately not part of ``self.state``: ``i_restore_state`` (before every pass) leaves it alone, so it
++        #: survives the passes, and ``i_save_state`` (once at the start of every step) resets it. Only
++        #: ``SubstepRule.UPWARD_ONLY`` reads it.
++        self.largest_number_of_substeps_of_step = 1
+         self.lower_sensor_at_start_channel = self.add_output(
+             self.component_name,
+             self.LowerSensorWaterTemperatureAtStartOfStepInCelsius,
+@@ -172,6 +180,7 @@
+             seconds_per_timestep=self.seconds_per_timestep,
+             substeps_enabled=bool(config.substeps_enabled),
+             longest_substep_in_seconds=config.longest_substep_in_seconds,
++            substep_rule=SubstepRule(config.substep_rule),
+         )
+         if 2.0 * conduction * self.seconds_per_timestep / self.layers.layer_heat_capacity_in_joule_per_kelvin > 1.0:
+             raise ValueError(f"{self.component_name}: the conduction condition 2 UA_cond dt / C_k <= 1 fails.")
+@@ -185,6 +194,17 @@
+         if self.primary_outlet_layer > self.primary_inlet_layer or self.secondary_outlet_layer > self.secondary_inlet_layer:
+             raise ValueError(f"{self.component_name}: a coil's outlet lies above its inlet.")
+ 
++    def i_save_state(self) -> None:
++        """Save the layer temperatures at the start of a step and start the step's running maximum of n afresh.
++
++        The simulator calls this once per simulation step, before the first convergence pass
++        (``Simulator.process_one_timestep``), and ``i_restore_state`` before every pass. So this is the one hook that
++        marks a new step: the running maximum of the sub-step count is reset here and nowhere else. The inherited
++        ``i_restore_state`` restores only ``self.state``, so the running maximum survives the passes of the step.
++        """
++        super().i_save_state()
++        self.largest_number_of_substeps_of_step = 1
++
+     def i_doublecheck(self, timestep: int, stsv: SingleTimeStepValues) -> None:
+         """Check the hottest and the coldest layer against the plausible range."""
+         temperatures = self.state.temperatures_in_celsius  # type: ignore[attr-defined]
+@@ -214,7 +234,10 @@
+         )
+         surrounding_temperature_in_celsius = stsv.get_input_value(self.surrounding_temperature_channel)
+         start = self.state.temperatures_in_celsius  # type: ignore[attr-defined]
+-        layer_step = self.layers.step(start, (primary, secondary), demand_in_kg_per_second, surrounding_temperature_in_celsius)
++        layer_step = self.layers.step(
++            start, (primary, secondary), demand_in_kg_per_second, surrounding_temperature_in_celsius, self.largest_number_of_substeps_of_step
++        )
++        self.largest_number_of_substeps_of_step = max(self.largest_number_of_substeps_of_step, layer_step.number_of_substeps)
+         self.publish_layer_step(stsv, start, primary, secondary, demand_in_kg_per_second, surrounding_temperature_in_celsius, layer_step)
+         self.state = StratifiedTankState(layer_step.end_temperatures_in_celsius)  # type: ignore[assignment]
+ 
+--- a/tests/test_stratified_dhw_storage_prototype.py
++++ b/tests/test_stratified_dhw_storage_prototype.py
+@@ -5,11 +5,17 @@
+ 
+ import pytest
+ 
++from hisim import component as cp
++from hisim import loadtypes as lt
+ from hisim.components.stratified_dhw_storage.layers import (
+     CoilStream,
+     LayerFlowExceedsLayerMassError,
+     StratifiedLayers,
++    SubstepRule,
+ )
++from hisim.components.stratified_dhw_storage.storage import StratifiedDHWStorage, StratifiedDHWStorageConfig
++from hisim.config import ComponentID
++from hisim.simulationparameters import SimulationParameters
+ 
+ 
+ def layers_of(*, seconds_per_timestep: float, substeps_enabled: bool, conduction: float = 1.06, loss: float = 0.166) -> StratifiedLayers:
+@@ -105,9 +111,150 @@
+ @pytest.mark.base
+ def test_fixed_substep_length_makes_the_count_independent_of_the_flow():
+     """With a longest sub-step of 60 s, a 900 s step runs 15 sub-steps for every flow up to one layer per sub-step."""
+-    layers = dataclasses.replace(layers_of(seconds_per_timestep=900.0, substeps_enabled=True), longest_substep_in_seconds=60.0)
++    layers = dataclasses.replace(
++        layers_of(seconds_per_timestep=900.0, substeps_enabled=True), longest_substep_in_seconds=60.0, substep_rule=SubstepRule.FIXED_LENGTH
++    )
+     for flow in (0.0, 0.05, 0.11, 0.2, 0.369):
+         coil = CoilStream(flow, 63.0, 4, 2)
+         result = layers.step((20.0, 20.0, 50.0, 55.0, 58.0), (coil,), 0.01, 20.0)
+         assert result.number_of_substeps == 15
+         assert abs(result.balance_residual_in_joule) < 1e-6
++
++
++@pytest.mark.base
++def test_a_substep_length_needs_the_fixed_length_rule_and_the_fixed_length_rule_needs_a_length():
++    """A length the rule ignores, or a fixed-length rule without a length, would run another rule than the file says."""
++    base = layers_of(seconds_per_timestep=900.0, substeps_enabled=True)
++    with pytest.raises(ValueError, match="FIXED_LENGTH"):
++        dataclasses.replace(base, substep_rule=SubstepRule.FIXED_LENGTH)
++    for rule in (SubstepRule.COURANT, SubstepRule.UPWARD_ONLY):
++        with pytest.raises(ValueError, match="used only by"):
++            dataclasses.replace(base, substep_rule=rule, longest_substep_in_seconds=60.0)
++
++
++@pytest.mark.base
++def test_the_earlier_passes_floor_is_read_by_the_upward_only_rule_only():
++    """At 900 s a flow of 0.11 kg/s is Co 2.0: COURANT gives 2 whatever the floor, UPWARD_ONLY the floor where it is higher."""
++    coil = (CoilStream(0.11, 63.0, 4, 2),)
++    base = layers_of(seconds_per_timestep=900.0, substeps_enabled=True)
++    courant = dataclasses.replace(base, substep_rule=SubstepRule.COURANT)
++    fixed = dataclasses.replace(base, substep_rule=SubstepRule.FIXED_LENGTH, longest_substep_in_seconds=60.0)
++    upward = dataclasses.replace(base, substep_rule=SubstepRule.UPWARD_ONLY)
++    assert courant.number_of_substeps(coil, 0.0, 7)[0] == 2
++    assert fixed.number_of_substeps(coil, 0.0, 7)[0] == 15
++    assert upward.number_of_substeps(coil, 0.0, 7)[0] == 7
++    assert upward.number_of_substeps(coil, 0.0, 1)[0] == 2
++    assert dataclasses.replace(upward, substeps_enabled=False).number_of_substeps(coil, 0.0, 7)[0] == 1
++
++
++@pytest.mark.base
++@pytest.mark.parametrize("rule", list(SubstepRule))
++def test_every_rule_runs_one_substep_at_60_s(rule):
++    """At 60 s the twins' flows stay below one layer per step (largest Co 0.72), so every rule is the spec's single step."""
++    layers = dataclasses.replace(
++        layers_of(seconds_per_timestep=60.0, substeps_enabled=True),
++        substep_rule=rule,
++        longest_substep_in_seconds=60.0 if rule is SubstepRule.FIXED_LENGTH else None,
++    )
++    coils = (CoilStream(0.59, 63.0, 4, 2), CoilStream(0.03, 80.0, 1, 0))
++    assert layers.number_of_substeps(coils, 0.0)[0] == 1
++
++
++@pytest.mark.base
++@pytest.mark.parametrize("seconds_per_timestep", [900.0, 3600.0])
++def test_upward_only_balance_closes_for_any_floor(seconds_per_timestep):
++    """With the floor of earlier passes raising n above ceil(Co_max), coils - tap - loss still equal the stored change."""
++    rng = random.Random(13)
++    layers = dataclasses.replace(layers_of(seconds_per_timestep=seconds_per_timestep, substeps_enabled=True), substep_rule=SubstepRule.UPWARD_ONLY)
++    for _ in range(200):
++        start = tuple(sorted(rng.uniform(10.0, 75.0) for _ in range(5)))
++        coils = (
++            CoilStream(rng.uniform(0.0, 0.5), rng.uniform(30.0, 75.0), 4, 2),
++            CoilStream(rng.uniform(0.0, 0.05), rng.uniform(10.0, 90.0), 1, 0),
++        )
++        floor = rng.randint(1, 80)
++        result = layers.step(start, coils, rng.uniform(0.0, 0.2), rng.uniform(5.0, 25.0), floor)
++        assert result.number_of_substeps >= floor
++        scale = sum(abs(h) for h in result.coil_heats_in_joule) + result.tap_heat_in_joule + abs(result.loss_in_joule) + 1.0
++        assert abs(result.balance_residual_in_joule) <= 1e-9 * scale
++
++
++class UpwardOnlyTank:
++    """A stratified cylinder at 900 s under UPWARD_ONLY, its backup coil's flow and supply and the tap driven by fake outputs."""
++
++    def __init__(self, rule: SubstepRule = SubstepRule.UPWARD_ONLY) -> None:
++        """Build the 250 l preset tank in the heated zone and wire flow, supply, tap volume and room temperature to fakes."""
++        config = dataclasses.replace(
++            StratifiedDHWStorageConfig.preset_standard("DHWStorage"),
++            volume_heating_water_storage_in_liter=250.0,
++            installation_location=lt.InstallationLocation.HEATED_ZONE,
++            substeps_enabled=True,
++            substep_rule=rule,
++        )
++        self.tank = StratifiedDHWStorage(SimulationParameters.full_year(year=2021, seconds_per_timestep=900), config)
++        fakes = {}
++        for field in ("WaterMassFlowRateFromHeatGenerator", "WaterTemperatureFromHeatGenerator", "WaterConsumption", "IndoorAirTemperatureInCelsius"):
++            fakes[field] = cp.ComponentOutput("Fake", field, lt.LoadTypes.ANY, lt.Units.ANY, component_id=ComponentID(name="Fake"))
++            fakes[field].global_index = len(fakes) - 1
++        for component_input in self.tank.inputs:
++            component_input.source_output = fakes.get(component_input.field_name)
++        for index, output in enumerate(self.tank.outputs):
++            output.global_index = len(fakes) + index
++        self.fakes = fakes
++        self.stsv = cp.SingleTimeStepValues(len(fakes) + len(self.tank.outputs))
++
++    def run_pass(self, flow_in_kg_per_second: float, timestep: int = 0) -> int:
++        """Run one convergence pass as the simulator does (restore, then simulate) and return the pass's sub-step count."""
++        self.stsv.values[self.fakes["WaterMassFlowRateFromHeatGenerator"].global_index] = flow_in_kg_per_second
++        self.stsv.values[self.fakes["WaterTemperatureFromHeatGenerator"].global_index] = 63.0
++        self.stsv.values[self.fakes["WaterConsumption"].global_index] = 5.0
++        self.stsv.values[self.fakes["IndoorAirTemperatureInCelsius"].global_index] = 20.0
++        self.tank.i_restore_state()
++        self.tank.i_simulate(timestep, self.stsv, False)
++        return int(self.stsv.values[self.tank.substeps_channel.global_index])
++
++
++@pytest.mark.base
++def test_upward_only_n_grows_never_shrinks_within_a_step_and_resets_at_the_next():
++    """Flows 0.369 / 0.11 / 0.5 kg/s at 900 s are Co 6.7 / 2.0 / 9.1: n is 7, stays 7, grows to 10; the next step starts at 2."""
++    driver = UpwardOnlyTank()
++    driver.tank.i_save_state()
++    assert driver.run_pass(0.369) == 7
++    assert driver.run_pass(0.11) == 7
++    assert driver.run_pass(0.5) == 10
++    assert driver.run_pass(0.0) == 10
++    driver.tank.i_save_state()
++    assert driver.run_pass(0.11, timestep=1) == 2
++    assert driver.run_pass(0.0, timestep=1) == 2
++
++
++@pytest.mark.base
++def test_upward_only_maximum_survives_the_restore_that_rolls_back_the_tank():
++    """i_restore_state before a pass puts the layers back to the step's start but keeps the step's largest n."""
++    driver = UpwardOnlyTank()
++    driver.tank.i_save_state()
++    start = driver.tank.state.temperatures_in_celsius
++    driver.run_pass(0.369)
++    assert driver.tank.state.temperatures_in_celsius != start
++    driver.tank.i_restore_state()
++    assert driver.tank.state.temperatures_in_celsius == start
++    assert driver.tank.largest_number_of_substeps_of_step == 7
++
++
++@pytest.mark.base
++def test_courant_rule_lets_n_shrink_within_a_step():
++    """The contrast: without the running maximum the second pass's smaller flow gives the smaller n."""
++    driver = UpwardOnlyTank(SubstepRule.COURANT)
++    driver.tank.i_save_state()
++    assert driver.run_pass(0.369) == 7
++    assert driver.run_pass(0.11) == 2
++
++
++@pytest.mark.base
++def test_upward_only_tank_publishes_a_closed_balance_on_a_raised_pass():
++    """On the pass whose n was raised by an earlier pass, the published residual is 0 to float precision."""
++    driver = UpwardOnlyTank()
++    driver.tank.i_save_state()
++    driver.run_pass(0.5)
++    assert driver.run_pass(0.11) == 10
++    assert abs(driver.stsv.values[driver.tank.residual_channel.global_index]) < 1e-9

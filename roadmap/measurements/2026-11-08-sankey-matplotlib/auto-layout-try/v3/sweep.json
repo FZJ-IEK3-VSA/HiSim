@@ -1,0 +1,982 @@
+{
+ "pins/household_district_heating_building_sizer": {
+  "faults": [],
+  "kwh_per_unit": 4000.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "pinned",
+   "Building.HeatingByDevices": "pinned",
+   "Building.HeatingByResidents": "pinned",
+   "DistrictHeating.ThermalOutputDhwEnergy": "pinned"
+  },
+  "seconds": 1.63
+ },
+ "pins/household_electric_heating_building_sizer": {
+  "faults": [],
+  "kwh_per_unit": 4000.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "pinned",
+   "Building.HeatingByDevices": "pinned",
+   "Building.HeatingByResidents": "pinned",
+   "ElectricHeating.ElectricOutputDhwPower": "pinned"
+  },
+  "seconds": 1.45
+ },
+ "pins/household_gas_building_sizer": {
+  "faults": [
+   "1 overlaps left after 1 rounds"
+  ],
+  "kwh_per_unit": 4000.0,
+  "nothing": false,
+  "overlaps": [
+   "label/label title:CondensingGasBoiler <> flow:GasMeter|CondensingGasBoiler.EnergyDemandSh"
+  ],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "pinned",
+   "Building.HeatingByDevices": "pinned",
+   "Building.HeatingByResidents": "pinned",
+   "CondensingGasBoiler.EnergyDemandDhw": "pinned"
+  },
+  "seconds": 1.67
+ },
+ "pins/household_gas_solar_thermal_building_sizer": {
+  "faults": [
+   "3 overlaps left after 1 rounds"
+  ],
+  "kwh_per_unit": 4000.0,
+  "nothing": false,
+  "overlaps": [
+   "label/label title:CondensingGasBoiler <> flow:GasMeter|CondensingGasBoiler.EnergyDemandSh",
+   "label/label title:SolarThermalSystem <> flow:SolarThermalSystem|SolarThermalSystem.SolarPowerOnCollector",
+   "label/label title:SolarThermalSystem <> flow:SolarThermalSystem|SolarThermalSystem.SolarPumpHeatLoss"
+  ],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "pinned",
+   "Building.HeatingByDevices": "pinned",
+   "Building.HeatingByResidents": "pinned",
+   "CondensingGasBoiler.EnergyDemandDhw": "pinned",
+   "DHWStorage.loop SolarThermalSystem.WaterMassFlowOutput": "pinned",
+   "SolarThermalSystem.ElectricityConsumptionOutput": "pinned"
+  },
+  "seconds": 2.07
+ },
+ "pins/household_heatpump_building_sizer": {
+  "faults": [],
+  "kwh_per_unit": 4000.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "pinned",
+   "Building.HeatingByDevices": "pinned",
+   "Building.HeatingByResidents": "pinned",
+   "MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW": "pinned"
+  },
+  "seconds": 1.61
+ },
+ "pins/household_heatpump_car_building_sizer": {
+  "faults": [
+   "1 overlaps left after 1 rounds"
+  ],
+  "kwh_per_unit": 4000.0,
+  "nothing": false,
+  "overlaps": [
+   "label/label title:Car_2_22kW_Charging_Power_avg_Speed_30_kmh_0 <> flow:CarBattery_1|Car_2_22kW_Charging_Power_avg_Speed_30_kmh_0.ElectricityFromCarBatteryInWatt"
+  ],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "pinned",
+   "Building.HeatingByDevices": "pinned",
+   "Building.HeatingByResidents": "pinned",
+   "MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW": "pinned"
+  },
+  "seconds": 1.71
+ },
+ "pins/household_heatpump_solar_thermal_building_sizer": {
+  "faults": [
+   "3 overlaps left after 1 rounds"
+  ],
+  "kwh_per_unit": 4000.0,
+  "nothing": false,
+  "overlaps": [
+   "label/band title:SolarThermalSystem <> connector:11",
+   "label/label title:SolarThermalSystem <> flow:SolarThermalSystem|SolarThermalSystem.SolarPowerOnCollector",
+   "label/label title:SolarThermalSystem <> flow:SolarThermalSystem|SolarThermalSystem.SolarPumpHeatLoss"
+  ],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "pinned",
+   "Building.HeatingByDevices": "pinned",
+   "Building.HeatingByResidents": "pinned",
+   "DHWStorage.loop SolarThermalSystem.WaterMassFlowOutput": "pinned",
+   "MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW": "pinned",
+   "SolarThermalSystem.ElectricityConsumptionOutput": "pinned"
+  },
+  "seconds": 1.9
+ },
+ "pins/household_hydrogen_boiler_building_sizer": {
+  "faults": [
+   "1 overlaps left after 1 rounds"
+  ],
+  "kwh_per_unit": 4000.0,
+  "nothing": false,
+  "overlaps": [
+   "label/label title:CondensingHydrogenBoiler <> flow:GasMeter|CondensingHydrogenBoiler.EnergyDemandSh"
+  ],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "pinned",
+   "Building.HeatingByDevices": "pinned",
+   "Building.HeatingByResidents": "pinned",
+   "CondensingHydrogenBoiler.EnergyDemandDhw": "pinned"
+  },
+  "seconds": 1.63
+ },
+ "pins/household_oil_building_sizer": {
+  "faults": [
+   "1 overlaps left after 1 rounds"
+  ],
+  "kwh_per_unit": 4000.0,
+  "nothing": false,
+  "overlaps": [
+   "label/label title:ConventionalOilBoiler <> flow:FuelMeter|ConventionalOilBoiler.EnergyDemandSh"
+  ],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "pinned",
+   "Building.HeatingByDevices": "pinned",
+   "Building.HeatingByResidents": "pinned",
+   "ConventionalOilBoiler.EnergyDemandDhw": "pinned"
+  },
+  "seconds": 1.63
+ },
+ "pins/household_pellets_building_sizer": {
+  "faults": [
+   "1 overlaps left after 1 rounds"
+  ],
+  "kwh_per_unit": 4000.0,
+  "nothing": false,
+  "overlaps": [
+   "label/label title:ConventionalPelletBoiler <> flow:FuelMeter|ConventionalPelletBoiler.EnergyDemandSh"
+  ],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "pinned",
+   "Building.HeatingByDevices": "pinned",
+   "Building.HeatingByResidents": "pinned",
+   "ConventionalPelletBoiler.EnergyDemandDhw": "pinned"
+  },
+  "seconds": 1.71
+ },
+ "pins/household_wood_chips_building_sizer": {
+  "faults": [
+   "1 overlaps left after 1 rounds"
+  ],
+  "kwh_per_unit": 4000.0,
+  "nothing": false,
+  "overlaps": [
+   "label/label title:ConventionalWoodChipBoiler <> flow:FuelMeter|ConventionalWoodChipBoiler.EnergyDemandSh"
+  ],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "pinned",
+   "Building.HeatingByDevices": "pinned",
+   "Building.HeatingByResidents": "pinned",
+   "ConventionalWoodChipBoiler.EnergyDemandDhw": "pinned"
+  },
+  "seconds": 1.64
+ },
+ "pins/simple_air_conditioner_household_building_sizer": {
+  "faults": [
+   "10 overlaps left after 1 rounds"
+  ],
+  "kwh_per_unit": 4000.0,
+  "nothing": false,
+  "overlaps": [
+   "label/band flow:Building|Building.GainsLostThroughWindowsInWatt <> diagram:Building",
+   "label/band flow:UTSPConnector|Building.HeatingByDevices <> connector:0",
+   "label/band flow:UTSPConnector|UTSPConnector.BodyHeatToBuildingInWatt <> diagram:UTSPConnector",
+   "label/band link:0 <> diagram:UTSPConnector",
+   "label/band title:SimpleAirConditioner <> connector:4",
+   "label/band title:SimpleAirConditioner <> diagram:Building",
+   "label/label flow:Building|Building.GainsLostThroughWindowsInWatt <> flow:Building|Building.ThermalMassStoredEnergyIncreaseInWattHour",
+   "label/label flow:Building|Building.GainsLostThroughWindowsInWatt <> link:0",
+   "label/label flow:Building|Building.ThermalMassStoredEnergyIncreaseInWattHour <> link:0",
+   "label/label flow:ElectricityMeter|UTSPConnector.ElectricalPowerConsumption <> flow:UTSPConnector|Building.HeatingByDevices"
+  ],
+  "rounds": 1,
+  "routes": {
+   "Building.HeatingByResidents": "pinned",
+   "SimpleAirConditioner.ElectricalPowerConsumption": "pinned"
+  },
+  "seconds": 0.83
+ },
+ "week/air_conditioned_house": {
+  "faults": [],
+  "kwh_per_unit": 200.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L"
+  },
+  "seconds": 1.57
+ },
+ "week/automatic_default_connections": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW": "routed"
+  },
+  "seconds": 2.16
+ },
+ "week/basic_household": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L"
+  },
+  "seconds": 1.4
+ },
+ "week/basic_household_only_heating": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L"
+  },
+  "seconds": 1.94
+ },
+ "week/default_connections": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L"
+  },
+  "seconds": 1.39
+ },
+ "week/dynamic_components": {
+  "faults": [],
+  "kwh_per_unit": 10.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 3,
+  "routes": {
+   "Battery1.DischargingPower": "routed"
+  },
+  "seconds": 0.91
+ },
+ "week/electrolyzer_with_renewables": {
+  "faults": [],
+  "kwh_per_unit": 40000.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {},
+  "seconds": 0.5
+ },
+ "week/gas_boiler_household": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "building.HeatingByDevices": "L",
+   "building.HeatingByResidents": "L"
+  },
+  "seconds": 1.76
+ },
+ "week/household_district_heating_building_sizer": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "routed",
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "DistrictHeating.ThermalOutputDhwEnergy": "routed"
+  },
+  "seconds": 2.76
+ },
+ "week/household_district_heating_building_sizer.composed": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "battery-battery-Battery.DischargingPower": "routed",
+   "heating-Generator.ThermalOutputDhwEnergy": "routed"
+  },
+  "seconds": 2.79
+ },
+ "week/household_district_heating_building_sizer.grouped": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "routed",
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "DistrictHeating.ThermalOutputDhwEnergy": "routed"
+  },
+  "seconds": 2.68
+ },
+ "week/household_electric_heating_building_sizer": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "routed",
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "ElectricHeating.ElectricOutputDhwPower": "routed"
+  },
+  "seconds": 2.26
+ },
+ "week/household_electric_heating_building_sizer.composed": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "battery-battery-Battery.DischargingPower": "routed",
+   "heating-Heater.ElectricOutputDhwPower": "routed"
+  },
+  "seconds": 2.34
+ },
+ "week/household_electric_heating_building_sizer.grouped": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "routed",
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "ElectricHeating.ElectricOutputDhwPower": "routed"
+  },
+  "seconds": 2.23
+ },
+ "week/household_gas_building_sizer": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "routed",
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "CondensingGasBoiler.EnergyDemandDhw": "routed"
+  },
+  "seconds": 2.71
+ },
+ "week/household_gas_building_sizer.composed": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "battery-battery-Battery.DischargingPower": "routed",
+   "heating-Boiler.EnergyDemandDhw": "routed"
+  },
+  "seconds": 2.72
+ },
+ "week/household_gas_building_sizer.grouped": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "routed",
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "CondensingGasBoiler.EnergyDemandDhw": "routed"
+  },
+  "seconds": 2.67
+ },
+ "week/household_gas_solar_thermal": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "CondensingGasBoiler.EnergyDemandDhw": "routed",
+   "DHWStorage.loop SolarThermalSystem.WaterMassFlowOutput": "Z",
+   "SolarThermalSystem.ElectricityConsumptionOutput": "routed"
+  },
+  "seconds": 2.81
+ },
+ "week/household_gas_solar_thermal.grouped": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "CondensingGasBoiler.EnergyDemandDhw": "routed",
+   "DHWStorage.loop SolarThermalSystem.WaterMassFlowOutput": "Z",
+   "SolarThermalSystem.ElectricityConsumptionOutput": "routed"
+  },
+  "seconds": 2.9
+ },
+ "week/household_gas_solar_thermal_building_sizer": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 3,
+  "routes": {
+   "Battery.DischargingPower": "routed",
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "CondensingGasBoiler.EnergyDemandDhw": "routed",
+   "DHWStorage.loop SolarThermalSystem.WaterMassFlowOutput": "Z",
+   "SolarThermalSystem.ElectricityConsumptionOutput": "routed"
+  },
+  "seconds": 5.3
+ },
+ "week/household_gas_solar_thermal_building_sizer.grouped": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 3,
+  "routes": {
+   "Battery.DischargingPower": "routed",
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "CondensingGasBoiler.EnergyDemandDhw": "routed",
+   "DHWStorage.loop SolarThermalSystem.WaterMassFlowOutput": "Z",
+   "SolarThermalSystem.ElectricityConsumptionOutput": "routed"
+  },
+  "seconds": 5.21
+ },
+ "week/household_heatpump_building_sizer": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "routed",
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW": "routed"
+  },
+  "seconds": 2.53
+ },
+ "week/household_heatpump_building_sizer.composed": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "battery-battery-Battery.DischargingPower": "routed",
+   "heating-HeatPump.ElectricalInputPowerDHW": "routed"
+  },
+  "seconds": 2.83
+ },
+ "week/household_heatpump_building_sizer.grouped": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "routed",
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW": "routed"
+  },
+  "seconds": 2.76
+ },
+ "week/household_heatpump_car_building_sizer": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 7,
+  "routes": {
+   "Battery.DischargingPower": "routed",
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW": "routed"
+  },
+  "seconds": 13.45
+ },
+ "week/household_heatpump_car_building_sizer.grouped": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 7,
+  "routes": {
+   "Battery.DischargingPower": "routed",
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW": "routed"
+  },
+  "seconds": 13.8
+ },
+ "week/household_heatpump_solar_thermal_building_sizer": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "routed",
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "DHWStorage.loop SolarThermalSystem.WaterMassFlowOutput": "Z",
+   "MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW": "routed",
+   "SolarThermalSystem.ElectricityConsumptionOutput": "Z"
+  },
+  "seconds": 3.08
+ },
+ "week/household_heatpump_solar_thermal_building_sizer.grouped": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "routed",
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "DHWStorage.loop SolarThermalSystem.WaterMassFlowOutput": "Z",
+   "MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW": "routed",
+   "SolarThermalSystem.ElectricityConsumptionOutput": "Z"
+  },
+  "seconds": 2.99
+ },
+ "week/household_hydrogen_boiler_building_sizer": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "routed",
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "CondensingHydrogenBoiler.EnergyDemandDhw": "routed"
+  },
+  "seconds": 2.7
+ },
+ "week/household_hydrogen_boiler_building_sizer.composed": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "battery-battery-Battery.DischargingPower": "routed",
+   "heating-Boiler.EnergyDemandDhw": "routed"
+  },
+  "seconds": 2.62
+ },
+ "week/household_hydrogen_boiler_building_sizer.grouped": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "routed",
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "CondensingHydrogenBoiler.EnergyDemandDhw": "routed"
+  },
+  "seconds": 2.79
+ },
+ "week/household_oil_building_sizer": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "routed",
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "ConventionalOilBoiler.EnergyDemandDhw": "routed"
+  },
+  "seconds": 2.77
+ },
+ "week/household_oil_building_sizer.composed": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "battery-battery-Battery.DischargingPower": "routed",
+   "heating-Boiler.EnergyDemandDhw": "routed"
+  },
+  "seconds": 2.79
+ },
+ "week/household_oil_building_sizer.grouped": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "routed",
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "ConventionalOilBoiler.EnergyDemandDhw": "routed"
+  },
+  "seconds": 2.78
+ },
+ "week/household_pellets_building_sizer": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "routed",
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "ConventionalPelletBoiler.EnergyDemandDhw": "routed"
+  },
+  "seconds": 2.8
+ },
+ "week/household_pellets_building_sizer.composed": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "battery-battery-Battery.DischargingPower": "routed",
+   "heating-Boiler.EnergyDemandDhw": "routed"
+  },
+  "seconds": 2.76
+ },
+ "week/household_pellets_building_sizer.grouped": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "routed",
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "ConventionalPelletBoiler.EnergyDemandDhw": "routed"
+  },
+  "seconds": 2.73
+ },
+ "week/household_wood_chips_building_sizer": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "routed",
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "ConventionalWoodChipBoiler.EnergyDemandDhw": "routed"
+  },
+  "seconds": 2.9
+ },
+ "week/household_wood_chips_building_sizer.composed": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "battery-battery-Battery.DischargingPower": "routed",
+   "heating-Boiler.EnergyDemandDhw": "routed"
+  },
+  "seconds": 2.92
+ },
+ "week/household_wood_chips_building_sizer.grouped": {
+  "faults": [],
+  "kwh_per_unit": 100.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "routed",
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "ConventionalWoodChipBoiler.EnergyDemandDhw": "routed"
+  },
+  "seconds": 3.0
+ },
+ "week/simple_air_conditioner_household_building_sizer": {
+  "faults": [],
+  "kwh_per_unit": 20.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Building.HeatingByResidents": "routed"
+  },
+  "seconds": 0.76
+ },
+ "week/simple_air_conditioner_household_building_sizer.grouped": {
+  "faults": [],
+  "kwh_per_unit": 20.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Building.HeatingByResidents": "routed"
+  },
+  "seconds": 0.72
+ },
+ "week/simple_system_setup_one": {
+  "faults": [],
+  "kwh_per_unit": 1.0,
+  "nothing": true,
+  "overlaps": [],
+  "rounds": 0,
+  "routes": {},
+  "seconds": 0.01
+ },
+ "week/simple_system_setup_two": {
+  "faults": [],
+  "kwh_per_unit": 1.0,
+  "nothing": true,
+  "overlaps": [],
+  "rounds": 0,
+  "routes": {},
+  "seconds": 0.01
+ },
+ "year/household_district_heating_building_sizer": {
+  "faults": [],
+  "kwh_per_unit": 4000.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "L",
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "DistrictHeating.ThermalOutputDhwEnergy": "routed"
+  },
+  "seconds": 2.49
+ },
+ "year/household_electric_heating_building_sizer": {
+  "faults": [],
+  "kwh_per_unit": 4000.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "L",
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "ElectricHeating.ElectricOutputDhwPower": "routed"
+  },
+  "seconds": 2.11
+ },
+ "year/household_gas_building_sizer": {
+  "faults": [],
+  "kwh_per_unit": 4000.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "L",
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "CondensingGasBoiler.EnergyDemandDhw": "routed"
+  },
+  "seconds": 2.72
+ },
+ "year/household_gas_solar_thermal_building_sizer": {
+  "faults": [],
+  "kwh_per_unit": 4000.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "L",
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "CondensingGasBoiler.EnergyDemandDhw": "routed",
+   "DHWStorage.loop SolarThermalSystem.WaterMassFlowOutput": "Z",
+   "SolarThermalSystem.ElectricityConsumptionOutput": "routed"
+  },
+  "seconds": 3.29
+ },
+ "year/household_heatpump_building_sizer": {
+  "faults": [],
+  "kwh_per_unit": 4000.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "L",
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW": "routed"
+  },
+  "seconds": 2.8
+ },
+ "year/household_heatpump_car_building_sizer": {
+  "faults": [],
+  "kwh_per_unit": 4000.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 7,
+  "routes": {
+   "Battery.DischargingPower": "L",
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW": "routed"
+  },
+  "seconds": 13.33
+ },
+ "year/household_heatpump_solar_thermal_building_sizer": {
+  "faults": [],
+  "kwh_per_unit": 4000.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "L",
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "DHWStorage.loop SolarThermalSystem.WaterMassFlowOutput": "Z",
+   "MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW": "routed",
+   "SolarThermalSystem.ElectricityConsumptionOutput": "Z"
+  },
+  "seconds": 3.76
+ },
+ "year/household_hydrogen_boiler_building_sizer": {
+  "faults": [],
+  "kwh_per_unit": 4000.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "L",
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "CondensingHydrogenBoiler.EnergyDemandDhw": "routed"
+  },
+  "seconds": 2.8
+ },
+ "year/household_oil_building_sizer": {
+  "faults": [],
+  "kwh_per_unit": 4000.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "L",
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "ConventionalOilBoiler.EnergyDemandDhw": "routed"
+  },
+  "seconds": 2.93
+ },
+ "year/household_pellets_building_sizer": {
+  "faults": [],
+  "kwh_per_unit": 4000.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "L",
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "ConventionalPelletBoiler.EnergyDemandDhw": "routed"
+  },
+  "seconds": 2.81
+ },
+ "year/household_wood_chips_building_sizer": {
+  "faults": [],
+  "kwh_per_unit": 4000.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Battery.DischargingPower": "L",
+   "Building.HeatingByDevices": "L",
+   "Building.HeatingByResidents": "L",
+   "ConventionalWoodChipBoiler.EnergyDemandDhw": "routed"
+  },
+  "seconds": 2.82
+ },
+ "year/simple_air_conditioner_household_building_sizer": {
+  "faults": [],
+  "kwh_per_unit": 1000.0,
+  "nothing": false,
+  "overlaps": [],
+  "rounds": 1,
+  "routes": {
+   "Building.HeatingByResidents": "routed",
+   "SimpleAirConditioner.ElectricalPowerConsumption": "routed"
+  },
+  "seconds": 1.24
+ }
+}

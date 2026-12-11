@@ -1,0 +1,87 @@
+module	line	target	guarded	comment
+hisim.calculation_progress	144	hisim.simulator	False	Imported here so that a command without a time loop never loads the simulator. | pylint: disable=import-outside-toplevel
+hisim.components.building.config	56	hisim.components.building.information	False	Imported here because information.py imports this module; the call is long after both are loaded. | pylint: disable=import-outside-toplevel
+hisim.components.building.config	195	hisim.components.building.information	False	Imported here because information.py imports this module; the call is long after both | are loaded. | pylint: disable=import-outside-toplevel
+hisim.components.controller_l2_energy_management_system	556	hisim.components.generic_pv_system	False	pylint: disable=import-outside-toplevel
+hisim.components.controller_l2_energy_management_system	582	hisim.components.loadprofilegenerator_utsp_connector	False	pylint: disable=import-outside-toplevel
+hisim.components.controller_l2_energy_management_system	614	hisim.components.more_advanced_heat_pump.heat_pump	False	pylint: disable=import-outside-toplevel
+hisim.components.controller_l2_energy_management_system	698	hisim.components.more_advanced_heat_pump.controller_space_heating	False	pylint: disable=import-outside-toplevel
+hisim.components.controller_l2_energy_management_system	723	hisim.components.more_advanced_heat_pump.controller_dhw	False	pylint: disable=import-outside-toplevel
+hisim.components.controller_l2_energy_management_system	744	hisim.components.generic_electric_heating	False	pylint: disable=import-outside-toplevel
+hisim.components.controller_l2_energy_management_system	799	hisim.components.advanced_battery_bslib	False	pylint: disable=import-outside-toplevel
+hisim.components.controller_l2_energy_management_system	838	hisim.components.solar_thermal_system	False	pylint: disable=import-outside-toplevel
+hisim.components.fuel_meter	303	hisim.components.generic_district_heating	False	pylint: disable=import-outside-toplevel
+hisim.components.fuel_meter	343	hisim.components.generic_boiler	False	pylint: disable=import-outside-toplevel
+hisim.components.gas_meter	373	hisim.components.generic_boiler	False	pylint: disable=import-outside-toplevel
+hisim.components.generic_heat_pump	886	hisim.components.electricity_meter	False	pylint: disable=import-outside-toplevel
+hisim.components.heating_meter	219	hisim.components.heat_distribution_system	False	pylint: disable=import-outside-toplevel
+hisim.components.heating_meter	243	hisim.components.more_advanced_heat_pump.heat_pump	False	pylint: disable=import-outside-toplevel
+hisim.components.more_advanced_heat_pump.controller_space_heating	478	hisim.components.more_advanced_heat_pump.heat_pump	False	The heat pump's module imports this controller for its own default connections, so this import waits for the call. | pylint: disable=import-outside-toplevel
+hisim.components.tariff_provider	242	hisim.economics.uncertainty	False	
+hisim.components.tariff_provider	243	hisim.economics.tariffs	False	
+hisim.components.tariff_provider	244	hisim.economics.carriers	False	
+hisim.config.context	137	hisim.components.building.information	False	pylint: disable=import-outside-toplevel
+hisim.economics.__main__	269	hisim.economics.audit	False	The audit belongs to the stored evaluation, so a later `report` can render section 1 | without reopening the cost database. The probe above ensured this import succeeds.
+hisim.economics.__main__	273	hisim.economics.report_plots	False	
+hisim.economics.__main__	336	hisim.economics.audit	False	Imported here rather than at module level so that `AuditLayerProbe` can report a missing | audit layer as a message instead of an import traceback during startup.
+hisim.economics.__main__	409	hisim.economics.plausibility	False	
+hisim.economics.__main__	411	hisim.economics.report_plots	False	
+hisim.economics.__main__	412	hisim.economics.reporting	False	
+hisim.economics.__main__	416	hisim.economics.results	False	
+hisim.economics.bridge	1103	hisim.economics.report_plots	True	The year x category ledger heatmap is the visual twin of the audit table, so it is | written here beside `cost_audit.csv` (audit.py imports no renderer). It joins | `written`, so a later failure remov
+hisim.economics.bridge	1114	hisim.economics.scenarios	True	
+hisim.economics.bridge	1141	hisim.economics.plausibility	True	
+hisim.economics.bridge	1142	hisim.economics.report_plots	True	
+hisim.economics.bridge	1143	hisim.economics.reporting	True	
+hisim.economics.bridge	1203	hisim.economics.report_plots	False	
+hisim.economics.bridge	1221	hisim.economics.serialization	False	
+hisim.economics.database	451	hisim.loadtypes	False	Deferred imports: `hisim.economics` must stay importable without `hisim.components`. | pylint: disable=import-outside-toplevel | pylint: disable=import-outside-toplevel
+hisim.economics.database	452	hisim.components.configuration	False	Deferred imports: `hisim.economics` must stay importable without `hisim.components`. | pylint: disable=import-outside-toplevel | pylint: disable=import-outside-toplevel
+hisim.economics.reporting.assembly	414	hisim.economics.exports	False	
+hisim.economics.results	1119	hisim.economics.calculators.aggregation	False	Imported here because the aggregation calculator imports this module for its record types. | pylint: disable=import-outside-toplevel
+hisim.energy_system.path_resolver	128	hisim.utils	False	local: keeps importing this package free of pandas
+hisim.energy_system.record	435	hisim.energy_system.loader	False	noqa: PLC0415
+hisim.energy_system.recording.parameters	112	hisim.energy_system.executor	False	noqa: PLC0415
+hisim.energy_system.recording.session	354	hisim.hisim_main	False	noqa: PLC0415
+hisim.energy_system.recording.session	565	hisim.energy_system.executor	False	noqa: PLC0415
+hisim.energy_system.recording.session	705	hisim.energy_system.executor	False	noqa: PLC0415
+hisim.energy_system.schema_classes	69	hisim.component	False	noqa: PLC0415  (component tree, imported on demand)
+hisim.postprocessing.postprocessing_main	1221	hisim.postprocessing.energy_balance	False	pylint: disable=import-outside-toplevel
+hisim.postprocessing.postprocessing_main	1277	hisim.postprocessing.energy_balance.figure	False	pylint: disable=import-outside-toplevel
+hisim.renovisor.__main__	144	hisim.renovisor.capabilities	False	
+hisim.renovisor.__main__	176	hisim.renovisor.map	False	
+hisim.renovisor.__main__	205	hisim.renovisor.verify	False	
+hisim.renovisor.economics	438	hisim.energy_system.classes	False	Function-local, like the building package in `_design_heat_load_in_kw`: the loader pulls | every component class in, and this module is a translation table a test drives without. | pylint: disable=imp
+hisim.renovisor.economics	439	hisim.energy_system.configure	False	every component class in, and this module is a translation table a test drives without. | pylint: disable=import-outside-toplevel
+hisim.renovisor.economics	440	hisim.energy_system.groups	False	pylint: disable=import-outside-toplevel
+hisim.renovisor.economics	441	hisim.energy_system.loader	False	
+hisim.renovisor.layers	101	hisim.components.building	False	Function-local: the building package pulls the TABULA table and pandas in with it, and | the modules importing this one are translation tables a test drives without them. | pylint: disable=import-outs
+hisim.renovisor.report	308	hisim.components.configuration	False	
+hisim.renovisor.request	1438	hisim.renovisor.tabula	False	
+hisim.renovisor.request	1912	hisim.renovisor.tabula	False	pylint: disable=import-outside-toplevel
+hisim.renovisor.result	160	hisim.energy_system.loader	True	
+hisim.renovisor.run	122	hisim.renovisor.request	False	
+hisim.renovisor.simulation	218	hisim.economics.subsidies	False	
+hisim.renovisor.simulation	257	hisim.economics.parameters	False	
+hisim.renovisor.translate	718	hisim.components.loadprofilegenerator_utsp_connector	False	
+hisim.renovisor.translate	723	hisim.simulationparameters	False	
+hisim.renovisor.verify	63	hisim.renovisor.verify.render	False	pylint: disable=import-outside-toplevel | pylint: disable=import-outside-toplevel
+hisim.renovisor.verify	64	hisim.renovisor.verify.runner	False	pylint: disable=import-outside-toplevel | pylint: disable=import-outside-toplevel
+hisim.setup_rules.assemblies	124	hisim.energy_system.classes	False	The binder imports the component base, which the rules package must not import when it is collected. | pylint: disable=import-outside-toplevel
+hisim.setup_rules.components	94	hisim.component	False	The kinds live with the component layer, which collecting the rules must not import (the module docstring). | pylint: disable=import-outside-toplevel
+hisim.setup_rules.components	325	hisim.dynamic_component	False	The dynamic component lives with the component layer, which collecting the rules must not import. | pylint: disable=import-outside-toplevel
+hisim.setup_rules.components	370	hisim.postprocessingoptions	False	The options live beside the simulation parameters, which collecting the rules need not import. | pylint: disable=import-outside-toplevel
+hisim.setup_rules.components	392	hisim.component	False	The adapter reads the KPI structures and the component layer, which collecting the rules must not import. | pylint: disable=import-outside-toplevel | pylint: disable=import-outside-toplevel
+hisim.setup_rules.components	393	hisim.economics.adapter	False	The adapter reads the KPI structures and the component layer, which collecting the rules must not import. | pylint: disable=import-outside-toplevel | pylint: disable=import-outside-toplevel
+hisim.setup_rules.components	417	hisim.economics.facts	False	The cost roles live with the cost model, which collecting the rules need not import. | pylint: disable=import-outside-toplevel
+hisim.setup_rules.components	468	hisim.economics.facts	False	The sentence is shared with the cost bridge, which reports the same defect the same way. | pylint: disable=import-outside-toplevel
+hisim.setup_rules.components	515	hisim.economics.facts	False	The sentence is shared with the cost adapter, which reports the same defect the same way. | pylint: disable=import-outside-toplevel
+hisim.setup_rules.components	593	hisim.component	False	The kinds and the order live with the component layer and the simulator, which collecting the rules must not import. | pylint: disable=import-outside-toplevel | pylint: disable=import-outside-toplevel
+hisim.setup_rules.components	594	hisim.simulator	False	The kinds and the order live with the component layer and the simulator, which collecting the rules must not import. | pylint: disable=import-outside-toplevel | pylint: disable=import-outside-toplevel
+hisim.setup_rules.components	628	hisim.component	False	The order lives with the simulator, which collecting the rules must not import (the module docstring). | pylint: disable=import-outside-toplevel | pylint: disable=import-outside-toplevel
+hisim.setup_rules.components	629	hisim.simulator	False	The order lives with the simulator, which collecting the rules must not import (the module docstring). | pylint: disable=import-outside-toplevel | pylint: disable=import-outside-toplevel
+hisim.setup_rules.energy_ports	73	hisim.postprocessing.energy_balance.ports	False	The wiring imports the component layer, which collecting the rules must not (the module docstring). | pylint: disable=import-outside-toplevel
+hisim.setup_rules.fluid_loops	66	hisim.fluid_loops	False	The walk imports the component layer, which collecting the rules must not (the module docstring). | pylint: disable=import-outside-toplevel
+hisim.setup_rules.fluid_loops	78	hisim.energy_port	False	pylint: disable=import-outside-toplevel
+hisim.setup_rules.fluid_loops	151	hisim.component	False	The port sets live with the component layer, which collecting the rules must not import (the module docstring). | pylint: disable=import-outside-toplevel
+hisim.simulator	800	hisim.postprocessing.postprocessing_main	False	pylint: disable=import-outside-toplevel

@@ -1,0 +1,34 @@
+module	lines	n_importers	importer_packages	n_imports	imports_packages
+hisim.calculation_progress	134	2	{'hisim.economics': 1, 'hisim.renovisor': 1}	1	{'hisim.<top>': 1}
+hisim.calculation_scope	84	5	{'hisim.economics': 1, 'hisim.energy_system': 2, 'hisim.<top>': 1, 'hisim.renovisor': 1}	3	{'hisim.<top>': 3}
+hisim.cli	415	0	{}	18	{'hisim.<top>': 4, 'hisim.config': 1, 'hisim.energy_system': 10, 'hisim.postprocessing': 2, 'hisim.setup_rules': 1}
+hisim.cli_exit	18	3	{'hisim.<top>': 3}	0	{}
+hisim.cli_grouping	212	1	{'hisim.<top>': 1}	9	{'hisim.energy_system': 9}
+hisim.cli_render	369	1	{'hisim.<top>': 1}	11	{'hisim.<top>': 1, 'hisim.config': 1, 'hisim.energy_system': 8, 'hisim.postprocessing': 1}
+hisim.cli_setup_rules	205	1	{'hisim.<top>': 1}	9	{'hisim.<top>': 2, 'hisim.energy_system': 3, 'hisim.setup_rules': 4}
+hisim.component	1064	106	{'hisim.<top>': 7, 'hisim.components': 71, 'hisim.config': 1, 'hisim.energy_system': 8, 'hisim.postprocessing': 9, 'hisim.setup_rules': 10}	8	{'hisim.config': 1, 'hisim.<top>': 5, 'hisim.economics': 1, 'hisim.postprocessing': 1}
+hisim.component_wrapper	190	4	{'hisim.postprocessing': 3, 'hisim.<top>': 1}	3	{'hisim.<top>': 3}
+hisim.dynamic_component	813	11	{'hisim.components': 8, 'hisim.energy_system': 1, 'hisim.setup_rules': 1, 'hisim.<top>': 1}	7	{'hisim.<top>': 5, 'hisim.config': 2}
+hisim.energy_port	566	36	{'hisim.<top>': 3, 'hisim.components': 28, 'hisim.config': 1, 'hisim.postprocessing': 1, 'hisim.setup_rules': 3}	3	{'hisim.<top>': 2, 'hisim.components': 1}
+hisim.evaluation_order	190	2	{'hisim.setup_rules': 1, 'hisim.<top>': 1}	1	{'hisim.<top>': 1}
+hisim.explicit_state_controller	129	3	{'hisim.components': 3}	3	{'hisim.config': 1, 'hisim.<top>': 2}
+hisim.fluid_loops	203	2	{'hisim.setup_rules': 2}	2	{'hisim.<top>': 2}
+hisim.hisim_commit	115	5	{'hisim.economics': 1, 'hisim.energy_system': 1, 'hisim.renovisor': 3}	0	{}
+hisim.hisim_main	343	2	{'hisim.energy_system': 1, 'hisim.<top>': 1}	6	{'hisim.<top>': 5, 'hisim.energy_system': 1}
+hisim.hisim_with_profiler	40	0	{}	1	{'hisim.<top>': 1}
+hisim.hydronics	372	11	{'hisim.components': 8, 'hisim.<top>': 1, 'hisim.postprocessing': 1, 'hisim.subcomponents': 1}	0	{}
+hisim.loadtypes	443	117	{'hisim.building_sizer_utils': 2, 'hisim.<top>': 7, 'hisim.components': 57, 'hisim.config': 2, 'hisim.economics': 20, 'hisim.energy_system': 9, 'hisim.postprocessing': 13, 'hisim.renovisor': 3, 'hisim.setup_rules': 4}	0	{}
+hisim.log	126	53	{'hisim.building_sizer_utils': 1, 'hisim.caching': 2, 'hisim.<top>': 9, 'hisim.components': 17, 'hisim.config': 2, 'hisim.economics': 9, 'hisim.energy_system': 4, 'hisim.postprocessing': 7, 'hisim.renovisor': 1, 'hisim.setup_rules': 1}	0	{}
+hisim.part_load	675	5	{'hisim.components': 5}	2	{'hisim.<top>': 2}
+hisim.postprocessingoptions	44	8	{'hisim.energy_system': 2, 'hisim.<top>': 3, 'hisim.postprocessing': 1, 'hisim.renovisor': 1, 'hisim.setup_rules': 1}	0	{}
+hisim.project_code_overview_generator	448	0	{}	0	{}
+hisim.result_path_provider	395	3	{'hisim.<top>': 2, 'hisim.postprocessing': 1}	1	{'hisim.<top>': 1}
+hisim.sim_repository	94	3	{'hisim.<top>': 2, 'hisim.components': 1}	1	{'hisim.<top>': 1}
+hisim.simulation_day	52	3	{'hisim.components': 1, 'hisim.postprocessing': 1, 'hisim.<top>': 1}	0	{}
+hisim.simulationparameters	580	71	{'hisim.<top>': 7, 'hisim.components': 49, 'hisim.energy_system': 6, 'hisim.postprocessing': 5, 'hisim.renovisor': 4}	4	{'hisim.<top>': 3, 'hisim.caching': 1}
+hisim.simulator	924	9	{'hisim.<top>': 3, 'hisim.energy_system': 3, 'hisim.renovisor': 1, 'hisim.setup_rules': 2}	18	{'hisim.postprocessing': 2, 'hisim.<top>': 12, 'hisim.setup_rules': 4}
+hisim.system_setup_configuration	133	1	{'hisim.building_sizer_utils': 1}	3	{'hisim.<top>': 2, 'hisim.components': 1}
+hisim.units	256	1	{'hisim.postprocessing': 1}	1	{'hisim.<top>': 1}
+hisim.utils	503	26	{'hisim.components': 18, 'hisim.energy_system': 1, 'hisim.postprocessing': 3, 'hisim.renovisor': 1, 'hisim.<top>': 3}	3	{'hisim.<top>': 2, 'hisim.caching': 1}
+hisim.window_offset	161	4	{'hisim.components': 4}	0	{}
+hisim.write_guard	690	4	{'hisim.caching': 1, 'hisim.<top>': 3}	0	{}

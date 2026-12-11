@@ -1,0 +1,37 @@
+module	line	arg	comment
+hisim.cli	91	module_path	
+hisim.components.advanced_ev_battery_bslib	281		use importlib for importing the other component in order to avoid circular-import errors
+hisim.components.building.building	813		use importlib for importing the other component in order to avoid circular-import errors
+hisim.components.building.building	847		use importlib for importing the other component in order to avoid circular-import errors
+hisim.components.building.building	874		use importlib for importing the other component in order to avoid circular-import errors
+hisim.components.generic_chp.controller	423		use importlib for importing the other component in order to avoid circular-import errors
+hisim.components.generic_chp.controller	442		use importlib for importing the other component in order to avoid circular-import errors
+hisim.components.heat_distribution_system	462		use importlib for importing the other component in order to avoid circular-import errors
+hisim.components.heat_distribution_system	490		use importlib for importing the other component in order to avoid circular-import errors | for district heating as heating source no
+hisim.components.heat_distribution_system	1313	'hisim.components.simple_water_storage'	imported here: the storage module imports this one
+hisim.components.more_advanced_heat_pump.controller_dhw	325		use importlib for importing the other component in order to avoid circular-import errors
+hisim.components.more_advanced_heat_pump.controller_dhw	346		use importlib for importing the other component in order to avoid circular-import errors
+hisim.components.more_advanced_heat_pump.controller_space_heating	501		use importlib for importing the other component in order to avoid circular-import errors
+hisim.components.more_advanced_heat_pump.heat_pump	1272		use importlib for importing the other component in order to avoid circular-import errors
+hisim.components.more_advanced_heat_pump.heat_pump	1307		use importlib for importing the other component in order to avoid circular-import errors
+hisim.components.simple_water_storage	1380		use importlib for importing the other component in order to avoid circular-import errors
+hisim.components.simple_water_storage	1407		use importlib for importing the other component in order to avoid circular-import errors
+hisim.components.simple_water_storage	1432		use importlib for importing the other component in order to avoid circular-import errors
+hisim.components.simple_water_storage	2784		use importlib for importing the other component in order to avoid circular-import errors
+hisim.components.simple_water_storage	2811		use importlib for importing the other component in order to avoid circular-import errors
+hisim.components.simple_water_storage	2831		use importlib for importing the other component in order to avoid circular-import errors
+hisim.components.simple_water_storage	2866		use importlib for importing the other component in order to avoid circular-import errors
+hisim.components.simple_water_storage	2895		use importlib for importing the other component in order to avoid circular-import errors
+hisim.components.simple_water_storage	2922		use importlib for importing the other component in order to avoid circular-import errors
+hisim.components.weather	115	module_name	Bind it, so the next access is an ordinary attribute lookup rather than another import call.
+hisim.config.base	554	module_name	
+hisim.energy_system.classes	195	module_path	
+hisim.energy_system.recording.probes	356	module_name	
+hisim.energy_system.schema_classes	71	cls.COMPONENTS_PACKAGE	noqa: PLC0415  (component tree, imported on demand)
+hisim.energy_system.schema_classes	75	info.name	pylint: disable=broad-except  # a partial installation still exports
+hisim.hisim_main	167	module_filename	Make setup function executable
+hisim.postprocessing.postprocessing_main	134	module_name	
+hisim.postprocessing.postprocessing_main	630	'hisim.postprocessing.charts'	
+hisim.postprocessing.postprocessing_main	690	'hisim.postprocessing.charts'	
+hisim.postprocessing.postprocessing_main	723	'hisim.postprocessing.charts'	
+hisim.setup_rules.registry	111	f'{hisim.setup_rules.__name__}.{module_info.name}'	Discovery by module name is the registry's purpose: a rule module joins by existing.

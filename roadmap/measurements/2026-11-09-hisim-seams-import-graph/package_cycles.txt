@@ -1,0 +1,5 @@
+# package-level strongly connected components, module-level (static) imports only
+hisim.<top> <-> hisim.caching <-> hisim.components <-> hisim.config <-> hisim.economics <-> hisim.energy_system <-> hisim.postprocessing <-> hisim.setup_rules <-> hisim.subcomponents
+
+# including function-local (lazy) imports
+hisim.<top> <-> hisim.caching <-> hisim.components <-> hisim.config <-> hisim.economics <-> hisim.energy_system <-> hisim.postprocessing <-> hisim.setup_rules <-> hisim.subcomponents

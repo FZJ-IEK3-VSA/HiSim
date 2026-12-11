@@ -1,0 +1,49 @@
+schema_version: 1
+location:
+  country: IE
+house:
+  building:
+    building_type: detached_sfh
+    construction_year: 1975
+    absolute_conditioned_floor_area_in_m2: 140
+    set_heating_temperature_in_celsius: 21
+    roof:
+      u_value_in_watt_per_m2_per_kelvin: 0.4
+      shape: pitched
+    facade:
+      u_value_in_watt_per_m2_per_kelvin: 1.78
+      area_in_m2: 140
+    floor:
+      u_value_in_watt_per_m2_per_kelvin: 0.7
+    window:
+      u_value_in_watt_per_m2_per_kelvin: 3.7
+      glazing_panes: 2
+    door:
+      u_value_in_watt_per_m2_per_kelvin: 3.0
+  occupancy:
+    number_of_residents: 3
+  heating:
+    type_of_system: conventional_gas_heating
+    installation_year: 2008
+  heat_distribution:
+    type_of_system: conventional_radiator
+applicant:
+  main_residence: true
+measures:
+- id: heating_system
+  options:
+    type_of_system: air_source_heat_pump
+- id: external_insulation
+  options:
+    thickness_in_mm: 120
+    material:
+      asp_id: eps_rigid_board
+      thermal_conductivity_w_mk: 0.0355
+      heat_capacity_j_kgk: 1400
+      density_kg_m3: 20.5
+      co2_footprint_a1_a3_c3_c4_kg_m2: 21.207108
+      lifespan_years: 57.5
+  cost:
+    min_in_euro_per_m2: 50
+    max_in_euro_per_m2: 70
+    source: materials.yaml measure_costs, IE, External Wall Insulation, EPS boards

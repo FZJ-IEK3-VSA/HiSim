@@ -6,7 +6,7 @@ Evidence for storeys_geometry.md §8. Run from the repository root:
 
 Writes <out_dir>/geometry_eval.csv and prints the summaries quoted in the spec.
 
-Both area sets are turned into transmission the way HiSim's BuildingInformation does it: per
+Both area sets are turned into transmission the way HiSim's BuildingModelParameters does it: per
 element, the row's area-weighted U_Actual times the element's largest b_Transmission, plus
 delta_U_ThermalBridging (0.1 when the row says 0) times the total envelope area. The estimate
 uses the row's own codes (storeys, attic, cellar, neighbours, complexity); a self-check

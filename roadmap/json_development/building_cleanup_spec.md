@@ -3,7 +3,7 @@
 **Status:** agreed plan, 2026-08-21. **Branch:** `building_cleanup` (off main), one PR per
 phase. **Motivation:** `hisim/components/building.py` is 3,082 lines holding five classes
 with very different jobs — `BuildingConfig` (~130 lines), `BuildingState` (~30),
-`Building` (~2,000), `Window` (~135), `BuildingInformation` (~690) — and the smaller
+`Building` (~2,000), `Window` (~135), `BuildingModelParameters` (~690) — and the smaller
 classes carry accumulated hazards (an 11-tuple return unpacked positionally, temporal
 coupling through self-mutation, in-place mutation of TABULA reference data, a fake
 dataclass decoration, tenfold copy-paste of the element-parameter pattern). The cleanup
@@ -29,10 +29,10 @@ lands on clean, small files and its diff shows design, not archaeology.
 
 ## Phase 1 — the three-layer testing harness (first PR, pure addition)
 
-**Layer 1: `BuildingInformation` characterization snapshot.**
-A parametrized test instantiates `BuildingInformation` for **every building code in the
+**Layer 1: `BuildingModelParameters` characterization snapshot.**
+A parametrized test instantiates `BuildingModelParameters` for **every building code in the
 TABULA housing CSV** and compares every derived public attribute (floats exact, no
-rounding) against a committed golden JSON (`tests/goldens/building_information.json`,
+rounding) against a committed golden JSON (`tests/goldens/building_model_parameters.json`,
 sorted keys). Details:
 
 - The CSV read is cached by a test fixture (module-scoped memoization of the raw
@@ -86,7 +86,7 @@ Target layout — split by responsibility, not one-file-per-class dogma
 hisim/components/building/
     __init__.py        # re-exports ALL public names; keeps hisim.components.building.* alive
     config.py          # BuildingConfig
-    information.py     # BuildingInformation
+    model_parameters.py     # BuildingModelParameters
     window.py          # Window
     building.py        # Building + BuildingState
 ```
@@ -107,7 +107,7 @@ Rules and consequences:
   executor discovery, docs tooling) for flat-module assumptions.
 - The harness runs unchanged before and after — that is the phase's entire proof.
 
-## Phase 3 — `BuildingInformation` stage 1: the hazards
+## Phase 3 — `BuildingModelParameters` stage 1: the hazards
 
 Behavior-identical fixes, one concern per commit, snapshot-verified:
 
@@ -128,7 +128,7 @@ Behavior-identical fixes, one concern per commit, snapshot-verified:
    docstrings ("roof" on the floor method); name the magic numbers as class-scoped
    constants (92.1, 0.34, 9.1, 4.5, 3.45) without changing them.
 
-## Phase 4 — `BuildingInformation` stage 2: the element table
+## Phase 4 — `BuildingModelParameters` stage 2: the element table
 
 Collapse the ten copy-paste methods (`set_{floor,wall,roof,window,door}_area_parameter`
 + five `_heat_transfer_parameter` twins) into one class-scoped element table
@@ -205,13 +205,13 @@ responsibility map, which is the basis of the draft:
 | report / `__str__` | 65 | stays |
 | cost opex/capex | 55 | stays — replaced wholesale by the new cost module |
 | KPI computation (4 methods) | 245 | pure postprocessing living in the component |
-| 5R1C model: conductances, heat-flow split, Crank–Nicolson, ISO 13790 C.4 demand | 700 | pure math over BuildingInformation constants |
+| 5R1C model: conductances, heat-flow split, Crank–Nicolson, ISO 13790 C.4 demand | 700 | pure math over BuildingModelParameters constants |
 | dead code (see 6a.4) | ~55 | |
 
 ### 6a — split-outs that go FIRST (each low-risk, harness-covered, own commit/PR)
 
 1. **KPI module** (`building/kpi.py`, ~245 lines): `get_component_kpi_entries` and its
-   three helpers are postprocessing that only reads `BuildingInformation`, the set
+   three helpers are postprocessing that only reads `BuildingModelParameters`, the set
    temperatures and the results frame. The component method stays as a thin delegate
    (the framework calls it on the component); the bodies move. Near-pure move.
 2. **Predictive/MPC block** (`building/predictive.py`, ~110 lines): the
@@ -234,7 +234,7 @@ responsibility map, which is the basis of the draft:
    U-value, etc.). Nothing ever reads any of the ten, which is why the bug is latent:
    the whole method + unpack is dead and gets deleted, with the findings log recording
    it as the live specimen of the tuple-unpack hazard class (the same class phase 3
-   removed from `BuildingInformation`). Also gone: the commented-out `heat_loss`
+   removed from `BuildingModelParameters`). Also gone: the commented-out `heat_loss`
    computation lines and the stale `# class Building(dynamic_component...)` remnant.
 
 ### 6b — the model extraction (the actual go/no-go)
@@ -245,7 +245,7 @@ equations, the ISO C.4 theoretical-demand three-step) into a
 `ThermalModel5R1C` class in `building/thermal_model.py`, constructed once in `build()`
 from what the math actually reads: the six conductances, the thermal capacity,
 effective mass area, total internal surface area, the h_ms fixed value and
-`seconds_per_timestep` — all of which come from `BuildingInformation` or
+`seconds_per_timestep` — all of which come from `BuildingModelParameters` or
 `SimulationParameters`. The component keeps `BuildingState`, the channels and the
 orchestration; `i_simulate` calls the model. Layer 2 pins every output vector; the
 extraction is behavior-identical by the same rules as everything else. Payoff beyond
@@ -270,7 +270,7 @@ reviewable file.
 - **`config_presets` is rebuilt on top of phase 4** (not after phase 6): the design-B
   payload (presets Catalog, `SIZING_CONTRIBUTIONS`, `_building_sizing_facts`,
   `SizingContext.for_building`) re-lands in `building/config.py` /
-  `building/information.py`; the sizing machinery, engine and the boiler/HDS/EMS pilots
+  `building/model_parameters.py`; the sizing machinery, engine and the boiler/HDS/EMS pilots
   rebase mechanically. The old `config_presets` branch is force-replaced — nobody has
   reviewed it.
 - **`json_v2` stays frozen** as the spike/demo line (artifacts, closing-the-loop proof,

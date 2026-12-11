@@ -10,7 +10,7 @@ from typing import Optional
 
 import pytest
 
-from hisim.components.building import BuildingConfig, BuildingInformation
+from hisim.components.building import BuildingConfig, BuildingModelParameters
 
 #: The default German single-family home; its row states one apartment on 121.2 m².
 GERMAN_SINGLE_FAMILY_HOME = "DE.N.SFH.05.Gen.ReEx.001.002"
@@ -25,7 +25,7 @@ def _apartments(absolute_conditioned_floor_area_in_m2: float, number_of_apartmen
         absolute_conditioned_floor_area_in_m2=absolute_conditioned_floor_area_in_m2,
     )
     config.heating_reference_temperature_in_celsius = -7.0
-    return BuildingInformation(config).number_of_apartments
+    return BuildingModelParameters(config).number_of_apartments
 
 
 @pytest.mark.base

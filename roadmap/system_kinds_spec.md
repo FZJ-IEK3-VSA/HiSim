@@ -462,8 +462,8 @@ A setup declares one of four kinds (§3). What each one is for:
   setup today runs a TABULA house with an office label; under D6 nothing refuses that. What a commercial source
   would change, for the later extension (bead .12): the usage profiles come by zone type (DIN V 18599-10's hours,
   people, equipment and lighting per m², instead of a household's persons and devices), the design heating load is
-  the same DIN EN 12831 steady state (`BuildingInformation.get_max_thermal_building_demand`,
-  `hisim/components/building/information.py`), domestic hot water is per use, not per person
+  the same DIN EN 12831 steady state (`BuildingModelParameters.get_max_thermal_building_demand`,
+  `hisim/components/building/model_parameters.py`), domestic hot water is per use, not per person
   (`HouseholdWarmWaterDemandConfig`, `hisim/components/configuration.py`, 2,000 kWh/a), there are no apartments (the
   per-apartment sizing laws, `SimpleDHWStorageConfig.VOLUME_LAW` 250 l per apartment, the collector's 4 m² per
   apartment, the boiler's 2,500 W per apartment floor, do not apply) and the comfort band is the working hours'.
@@ -791,8 +791,8 @@ waivers of §4.2 are written against them.
 | room-temperature controllers need a building | mandatory indoor temperature: `AirConditionerController`, `SimpleAirConditioner`, `L1CHPController`, `IdealizedElectricHeaterController` | `cmp/air_conditioner.py`, `simple_air_conditioner.py`, `generic_chp/controller.py`, `idealized_electric_heater.py` | build (EF-31) | B | same |
 | heating-season input | boiler, district heating, electric heating, heat-pump space heating and HDS controllers read `HeatingSeason` from the heating curve, whose laws read the building's load per m² | `cmp/generic_boiler.py`, `generic_district_heating.py`, `generic_electric_heating.py`, `more_advanced_heat_pump/controller_space_heating.py`, `heating_curve.py:HEATING_THRESHOLD_LAW` | build | B | a process-heat boiler has no season; a commercial building has one |
 | a building without residents warns | `HeatingByResidents` and `HeatingByDevices` optional; 0 W when unconnected | `cmp/building/building.py:Building.warn_about_unconnected_internal_heat_gains` | first step | R | D11 adds residents to the one setup that lacks them |
-| TABULA windows, scaling, apartments | a row with no reference window area is refused; floor area and base area exclusive; apartments ≥ 0 (else floor area / 92.1 m²) | `cmp/building/information.py` | build | R | TABULA is residential |
-| the design heating load | (H_tr + H_ve)·(T_in − T_ref), DIN EN 12831 steady state | `cmp/building/information.py:get_max_thermal_building_demand` | build (sizing) | B | the same law for both uses |
+| TABULA windows, scaling, apartments | a row with no reference window area is refused; floor area and base area exclusive; apartments ≥ 0 (else floor area / 92.1 m²) | `cmp/building/model_parameters.py` | build | R | TABULA is residential |
+| the design heating load | (H_tr + H_ve)·(T_in − T_ref), DIN EN 12831 steady state | `cmp/building/model_parameters.py:get_max_thermal_building_demand` | build (sizing) | B | the same law for both uses |
 | the building provides the facts | heating load, apartments, floor area, roof area, set points; a consumer without a building fails EF-4A | `cmp/building/config.py:SIZING_CONTRIBUTIONS` | build | B (apartments: R) | |
 | per-apartment sizing laws | DHW tank 250 l per apartment; collector 4 m² per apartment; boiler floor 2,500 W per apartment | `cmp/simple_water_storage.py:SimpleDHWStorageConfig.VOLUME_LAW`; `solar_thermal_system.py`; `generic_boiler.py` | build | R | commercial laws per use |
 | rooftop PV needs a roof area; a buffer needs the generator's power | `cmp/generic_pv_system/config.py:_rooftop_power_in_watt`; `simple_water_storage.py:_buffer_volume_in_liter` | build | B / L | |

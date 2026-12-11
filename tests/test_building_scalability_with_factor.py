@@ -126,14 +126,14 @@ def test_building_scalability() -> None:
     my_residence.i_simulate(0, stsv, False)
 
     # some variables to test
-    opaque_surfaces_without_scaling = [my_residence.my_building_information.facade_area_in_m2,
-                                       my_residence.my_building_information.roof_area_in_m2,
-                                       my_residence.my_building_information.floor_area_in_m2]
+    opaque_surfaces_without_scaling = [my_residence.model_parameters.facade_area_in_m2,
+                                       my_residence.model_parameters.roof_area_in_m2,
+                                       my_residence.model_parameters.floor_area_in_m2]
 
-    window_and_door_surfaces_without_scaling = [my_residence.my_building_information.window_area_in_m2,
-                                                my_residence.my_building_information.door_area_in_m2]
+    window_and_door_surfaces_without_scaling = [my_residence.model_parameters.window_area_in_m2,
+                                                my_residence.model_parameters.door_area_in_m2]
 
-    window_areas_without_scaling = my_residence.my_building_information.scaled_window_areas_in_m2
+    window_areas_without_scaling = my_residence.model_parameters.scaled_window_areas_in_m2
 
     log.information(f"{window_areas_without_scaling}")
 
@@ -162,17 +162,17 @@ def test_building_scalability() -> None:
         my_residence.i_prepare_simulation()
         my_residence.i_simulate(0, stsv, False)
 
-        opaque_surfaces_with_scaling = [my_residence.my_building_information.facade_area_in_m2,
-                                       my_residence.my_building_information.roof_area_in_m2,
-                                       my_residence.my_building_information.floor_area_in_m2]
+        opaque_surfaces_with_scaling = [my_residence.model_parameters.facade_area_in_m2,
+                                       my_residence.model_parameters.roof_area_in_m2,
+                                       my_residence.model_parameters.floor_area_in_m2]
 
-        window_and_door_surfaces_with_scaling = [my_residence.my_building_information.window_area_in_m2,
-                                                my_residence.my_building_information.door_area_in_m2,]
+        window_and_door_surfaces_with_scaling = [my_residence.model_parameters.window_area_in_m2,
+                                                my_residence.model_parameters.door_area_in_m2,]
 
         # scaled_window_area = window_area / total_wall_area * scaled_total_wall_area
         # = window_area / (4 * sqrt(conditioned_floor_area) * room_height) * 4 * sqrt(scaled_conditioned_floor_area) * room_height
         # = window_area * sqrt(scaled_conditioned_floor_area / conditioned_floor_area)
-        scaling_factor_for_window_areas = my_residence.my_building_information.window_scaling_factor
+        scaling_factor_for_window_areas = my_residence.model_parameters.window_scaling_factor
 
         window_areas_with_scaling = [
             x * scaling_factor_for_window_areas for x in window_areas_without_scaling
@@ -200,7 +200,7 @@ def test_building_scalability() -> None:
 
         # test if window areas of building scale with conditioned floor area
         np.testing.assert_allclose(
-            my_residence.my_building_information.scaled_window_areas_in_m2,
+            my_residence.model_parameters.scaled_window_areas_in_m2,
             window_areas_with_scaling,
             rtol=0.01,
         )

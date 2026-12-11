@@ -143,9 +143,9 @@ controls waits for P4 B7. Which of the two the product wants decides the row.
 
 | Measure | Why there is no model | Cost to add one |
 |---|---|---|
-| `outside shading` | The shading factor `F_sh_vert` is read from the TABULA row (`building/information.py:349`); no config field overrides it | Small: one `Optional[float]` on `BuildingConfig` |
-| `shallow air tightness measures`, `diy sealing of air leaks` | The infiltration rate `n_air_infiltration` is read from the TABULA row (`information.py:644`); no override | Small: one field |
-| `ventilation system` | The air-change rate `n_air_use` is read from the TABULA row (`information.py:643`); no override, and no heat-recovery term | Small for the rate, medium for heat recovery: one or two fields. `DemandControlledExtract` varies the rate over time, which a scalar cannot express. |
+| `outside shading` | The shading factor `F_sh_vert` is read from the TABULA row (`building/model_parameters.py:349`); no config field overrides it | Small: one `Optional[float]` on `BuildingConfig` |
+| `shallow air tightness measures`, `diy sealing of air leaks` | The infiltration rate `n_air_infiltration` is read from the TABULA row (`model_parameters.py:644`); no override | Small: one field |
+| `ventilation system` | The air-change rate `n_air_use` is read from the TABULA row (`model_parameters.py:643`); no override, and no heat-recovery term | Small for the rate, medium for heat recovery: one or two fields. `DemandControlledExtract` varies the rate over time, which a scalar cannot express. |
 | `hot water system: Direct electric` | No electric water-heater component | Medium: a new component, or a heating-element mode on the DHW storage |
 | `thermocover for the windows` | Window U-value would have to change by time of day | No cheap path |
 | `temperature control system` | The set-point is a scalar; the difference between a thermostat and a smart control is a schedule | No cheap path |
@@ -192,7 +192,7 @@ which is a fact about the building, not a choice. It belongs in the inventory (Â
 
 How the result is consumed is already in place: a non-`None` `BuildingConfig` U-value field
 replaces the TABULA area-weighted average for the whole element
-(`building/information.py`, `EnvelopeElement.configured_u_value_field`). When configured, the
+(`building/model_parameters.py`, `EnvelopeElement.configured_u_value_field`). When configured, the
 floor's transmission adjustment factor becomes a fixed 0.5 and wall/roof become 1.0 instead of
 the TABULA `b_Transmission` value. That is fine for a slab or a basement ceiling and should be
 checked for a suspended floor over a ventilated crawl space.

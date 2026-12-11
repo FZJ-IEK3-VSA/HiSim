@@ -1549,7 +1549,7 @@ class EconomicContextBuilder:
         (:meth:`_stated_generator_size`). Otherwise the size is the building's **design heat load** --
         the same figure the run itself sizes a *new* generator from, so the two generators are
         compared at one capacity. It is computed here exactly as the ``Building`` component
-        computes it, through :class:`~hisim.components.building.BuildingInformation` over the
+        computes it, through :class:`~hisim.components.building.BuildingModelParameters` over the
         translated configuration and the design temperature the translated ``Weather`` carries.
         Either is published as an ``approximated`` line of the mapping report, saying which: a
         building's heat load is not a boiler's nameplate, and a heat pump's fiche output is stated at
@@ -1618,7 +1618,7 @@ class EconomicContextBuilder:
     def _design_heat_load_in_kw(self) -> float:
         """The building's design heat load in kilowatts, as the ``Building`` component derives it.
 
-        One instantiation of :class:`~hisim.components.building.BuildingInformation` over a
+        One instantiation of :class:`~hisim.components.building.BuildingModelParameters` over a
         configuration rebuilt from what the translator wrote: the TABULA archetype, the floor area
         and the apartment count from the ``for_tabula_code`` constructor, the envelope U-values
         and areas from the component's own config block, and the outside design temperature from

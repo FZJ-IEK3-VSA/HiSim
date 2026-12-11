@@ -196,8 +196,8 @@ Consequence: no twin changes for either field; the realized record is where a re
   b = (θ_i − θ_u) / (θ_i − θ_e), the fraction of the inside-to-outside temperature difference that the surface
   toward the unconditioned space sees; dimensionless, 0 to 1. TABULA's `b_Transmission_Floor_1` and `_2` are that
   factor for the floor's sub-elements; the building already multiplies the floor's conductance by the largest of
-  them (`BuildingInformation._element_u_value_and_adjustment_factor`,
-  `hisim/components/building/information.py`), 0.5 in the German rows with a cellar, and 0.5 by its fixed factor
+  them (`BuildingModelParameters._element_u_value_and_adjustment_factor`,
+  `hisim/components/building/model_parameters.py`), 0.5 in the German rows with a cellar, and 0.5 by its fixed factor
   when the floor's U-value is configured.
 - **Cellar temperature, T_cellar** (°C): T_in − b (T_in − T_out), the b-factor's definition solved for the
   unconditioned space's temperature; T_in the building's indoor air temperature at the start of the step, T_out the
@@ -248,7 +248,7 @@ refuses `OUTDOORS` on its own field when it is built (a `ValueError` naming the 
     )
 
 a function law over the building's own `building_code` (the `fields=` form of `sized_field`, as the buffer's
-`sizing_option` uses it), which reads the row's `Code_CellarCond` through `BuildingInformation` and maps it by the
+`sizing_option` uses it), which reads the row's `Code_CellarCond` through `BuildingModelParameters` and maps it by the
 table below in a pure, tested `@staticmethod` with a class-scoped mapping. Every preset leaves it `AUTO`; a file may
 pin it. The resolved value is contributed as the fact `technical_room_location` in `SIZING_CONTRIBUTIONS`, and
 `Size.TECHNICAL_ROOM_LOCATION` is its term (`hisim/config/context.py`).
@@ -286,7 +286,7 @@ B 2). New output `TemperatureUnheatedCellarInCelsius` (°C), every step:
 with `T_air,start` the building's indoor air temperature at the start of the step (its state, the value it
 publishes as `TemperatureIndoorAirAtStartOfStepInCelsius`), `T_out` the step's outside temperature (its weather
 input) and `b_floor` the floor's transmission adjustment factor as the building already uses it
-(`BuildingInformation.element_values()["floor"].adjustment_factor`: the largest `b_Transmission_Floor_*` of the
+(`BuildingModelParameters.element_values()["floor"].adjustment_factor`: the largest `b_Transmission_Floor_*` of the
 row, or the fixed 0.5 when the floor's U-value is configured). A b outside [0, 1] refuses the build. The formula is
 a pure `@staticmethod` with its own tests. It is published for every building, whatever its technical-room
 location; a device reads it only when its location is an unheated space.

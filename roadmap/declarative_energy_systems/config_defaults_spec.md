@@ -98,7 +98,7 @@ class SizingContext:
 ```
 
 Why not pass `BuildingConfig` directly: the needed facts are *computed* from it
-(`BuildingInformation` runs the TABULA lookup — file I/O that must not hide inside every
+(`BuildingModelParameters` runs the TABULA lookup — file I/O that must not hide inside every
 factory call), some facts are not building facts at all (DHW demand from occupancy, the
 controller's power band from the sized boiler), taking `BuildingConfig` in ~40 config
 classes couples every component module to the heavy Building component, and future
@@ -417,7 +417,7 @@ Implementation decisions (2026-08-19):
   `hisim/sizing.py`. The `Size.*` term vocabulary is derived from `SizingContext`'s
   dataclass fields (one registry, so the two cannot drift). To avoid the import cycle
   (`SizingContext.for_building` needs the building physics, `building.py` needs
-  `component.py`), `BuildingConfig` and `BuildingInformation` move out of the oversized
+  `component.py`), `BuildingConfig` and `BuildingModelParameters` move out of the oversized
   `building.py` into a new `hisim/components/building_config.py` (with `building.py`
   re-exporting them for compatibility). One lazy import remains (corrected from the
   first draft of this note): `component.py` imports `sizing` for the central check and
@@ -434,10 +434,10 @@ Implementation decisions (2026-08-19):
   > `sizing.py` (everything this note lists) and `engine.py` (§8.4). The package imports
   > nothing from the rest of HiSim at module level; `hisim/component.py` imports *it*,
   > which is what makes the direction of the dependency unambiguous instead of merely
-  > acyclic. The `BuildingConfig`/`BuildingInformation` split happened separately, as the
-  > `hisim/components/building/` package (`config.py`, `information.py`, `window.py`,
+  > acyclic. The `BuildingConfig`/`BuildingModelParameters` split happened separately, as the
+  > `hisim/components/building/` package (`config.py`, `model_parameters.py`, `window.py`,
   > `building.py`), so the lazy import in `SizingContext.for_building` now reaches
-  > `hisim.components.building.information` — the substance of the correction above is
+  > `hisim.components.building.model_parameters` — the substance of the correction above is
   > unchanged, only the module names moved.
 - **Read-side idiom and the widened union (from the spike).** Component runtime code
   reads sized fields as `Sizable[T]` even though the central check guarantees
@@ -870,7 +870,7 @@ point over the configs — before any component is constructed.** Cross-componen
 dependencies nest deeply (building → HDS controller → HDS; building → boiler → boiler
 controller → storage), so the resolution is a small dependency engine over *config
 objects only* — components are never needed to compute sizing facts (the building facts
-come from ``BuildingInformation(config)``, the water mass flow from the HDS controller's
+come from ``BuildingModelParameters(config)``, the water mass flow from the HDS controller's
 information class, both config-level computations). Three phases:
 
 1. **Registration.** Every config in the file declares its sizing *inputs* (expression
@@ -961,7 +961,7 @@ Design B (revised) is being implemented, in exactly two PRs against main:
 1. **Spike PR** — the machinery and proof: `hisim/sizing.py` (`AUTO`, `Sizable`,
    `sized_field`, `Size.*` expression terms, `SizingContext`, `resolve`), the `Catalog`
    preset helper, the central `Component.__init__` check, the
-   `BuildingConfig`/`BuildingInformation` split into
+   `BuildingConfig`/`BuildingModelParameters` split into
    `hisim/components/building_config.py`, and the three worked-example components
    (`GenericBoilerConfig`, `HeatDistributionConfig`, `EMSConfig`) fully converted as
    pilots, with the old factories of those three deleted and their call sites moved.

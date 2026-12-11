@@ -212,7 +212,7 @@ def test_the_producer_obeys_the_layering_rule() -> None:
     to be justified here. ``hisim.components.building.window`` is in it on purpose: the optics are the
     calculation. ``hisim.log`` comes with them and imports nothing further.
 
-    Catches: a producer reaching for ``Component``, ``BuildingInformation`` or ``loadtypes``, which
+    Catches: a producer reaching for ``Component``, ``BuildingModelParameters`` or ``loadtypes``, which
     would make it uncallable without a simulator and its key hostage to unrelated edits.
     """
     closure = ImportClosure.of(solar_gains)

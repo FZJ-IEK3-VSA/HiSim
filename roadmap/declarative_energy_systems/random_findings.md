@@ -152,7 +152,7 @@ of the building-cleanup branch.
   `Catalog[SomeConfig]` declared as a plain class attribute (not `ClassVar`) might work
   once the `Component[TConfig]` generics sweep lands; worth revisiting then.
 
-- **[friction] `test_building_information_for_every_tabula_code` errors sporadically → hisim-repo-cleanup-o6a.7
+- **[friction] `test_building_model_parameters_for_every_tabula_code` errors sporadically → hisim-repo-cleanup-o6a.7
   when anything else runs in the repo concurrently.** Three `pytest -m base` runs that
   overlapped with other work in the same checkout (a scenario-JSON regeneration, a
   parallel pytest invocation, live source edits) each produced 1-2 collection/setup

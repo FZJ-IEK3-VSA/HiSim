@@ -4,12 +4,12 @@ Observations collected while building the phase-1 test harness for
 `hisim/components/building.py` (plan of record: `roadmap/json_development/building_cleanup_spec.md`).
 Nothing here was fixed: ground rule 1 of the cleanup is "no value changes, ever", so
 current behaviour — including the crashes — was pinned in
-`tests/goldens/building_information.json` and `tests/goldens/building_one_day.json` and is
+`tests/goldens/building_model_parameters.json` and `tests/goldens/building_one_day.json` and is
 listed here for the design review's physics section.
 
-## BuildingInformation, from the full TABULA sweep (2974 codes)
+## BuildingModelParameters, from the full TABULA sweep (2974 codes)
 
-1. **124 of the 2974 TABULA building codes crash `BuildingInformation`** with
+1. **124 of the 2974 TABULA building codes crash `BuildingModelParameters`** with
    `ZeroDivisionError: float division by zero` in `set_window_area_parameter`:
    `window_scaling_factor = window_area_in_m2 / (A_Window_1 + A_Window_2)` and both TABULA
    window areas are zero for those rows. Affected: 121 `DE.DistrictMZLerch.G.EFH.SyAv.*`
@@ -94,7 +94,7 @@ listed here for the design review's physics section.
 16. **The phase-1 goldens contain no module paths** (verified by grep before the split), so
     both golden files are untouched by phase 2 — no regeneration, no justification needed.
 
-## Phase 3 (BuildingInformation stage 1), notes from execution
+## Phase 3 (BuildingModelParameters stage 1), notes from execution
 
 17. **Finding 7 was wrong: the door `(u * area) / area` round trip is NOT a float no-op.**
     Simplifying it to the bare U-value turned 164 of the 3,000 layer-1 snapshots red: the
@@ -125,7 +125,7 @@ listed here for the design review's physics section.
     class-level disable naming the temporal coupling instead of 40 misleading annotations;
     phase 4's pipeline rewrite should make the disable removable.
 
-## Phase 4 (BuildingInformation stage 2, the element table), notes from execution
+## Phase 4 (BuildingModelParameters stage 2, the element table), notes from execution
 
 21. **Python's built-in `sum()` is NOT behavior-identical to chained `+` on floats.**
     Since Python 3.12, `sum()` uses Neumaier compensated summation (CPython gh-100425),
@@ -158,7 +158,7 @@ listed here for the design review's physics section.
     the very first version, and `git log -S` shows no commit ever touched the method
     again. Before #399 the component's `build()` had no such copy block under any name
     (it went straight to `get_conductances()`), and at #399 every real read of those
-    attribute names sits inside `BuildingInformation`, whose own attributes they shadow.
+    attribute names sits inside `BuildingModelParameters`, whose own attributes they shadow.
     So the copies were never consumed by anyone at any point in history: the refactor
     added a mirror block the component never needed, swapped the tuple order in the
     same commit, and no test or reviewer could ever notice because the values were

@@ -80,7 +80,7 @@ def test_energy_system_scalability() -> None:
 
 def _log_building_properties(
     config: building.BuildingConfig,
-    info: building.BuildingInformation,
+    info: building.BuildingModelParameters,
 ) -> None:
     """Emit diagnostic building properties used while sizing the energy system.
 
@@ -142,7 +142,7 @@ def simulation_for_one_timestep(
     # states the same -7.0 °C the heat pump below is sized at.
     my_residence_config.heating_reference_temperature_in_celsius = -7.0
 
-    my_residence_information = building.BuildingInformation(config=my_residence_config)
+    my_residence_information = building.BuildingModelParameters(config=my_residence_config)
 
     _log_building_properties(my_residence_config, my_residence_information)
 

@@ -1,7 +1,7 @@
 """The TABULA building derivation, the model parameters computed from its description, and refusal R7.
 
 The derivation turns a configuration naming a TABULA code into a building description whose source names the code, the
-heat capacity class and every override that acted. ``BuildingInformation`` computes the model parameters from that
+heat capacity class and every override that acted. ``BuildingModelParameters`` computes the model parameters from that
 description alone, the ``Building`` takes its window geometries from it, and a building whose opaque conductance does
 not lie strictly between 0 and the mass conductance h_ms · A_m is refused (R7).
 """
@@ -11,7 +11,7 @@ from typing import Any, Dict
 
 import pytest
 
-from hisim.components.building import Building, BuildingConfig, BuildingDescription, BuildingInformation, WindowDescription
+from hisim.components.building import Building, BuildingConfig, BuildingDescription, BuildingModelParameters, WindowDescription
 from hisim.components.building.solar_gains import WindowGeometry
 from tests.test_building_one_day_snapshot import OneDaySnapshot
 
@@ -40,9 +40,9 @@ def _config(building_code: str = GERMAN_SINGLE_FAMILY_HOME, **overrides: Any) ->
 
 @pytest.mark.base
 def test_from_tabula_is_the_description_the_model_parameters_use() -> None:
-    """Fails if ``BuildingDescription.from_tabula`` and ``BuildingInformation`` derive different descriptions."""
+    """Fails if ``BuildingDescription.from_tabula`` and ``BuildingModelParameters`` derive different descriptions."""
     config = _config()
-    assert BuildingDescription.from_tabula(config) == BuildingInformation(config).description
+    assert BuildingDescription.from_tabula(config) == BuildingModelParameters(config).description
 
 
 @pytest.mark.base
@@ -89,7 +89,7 @@ def test_the_default_home_has_five_solar_windows_from_its_row() -> None:
 @pytest.mark.base
 def test_the_window_geometries_are_the_former_ones() -> None:
     """Fails if a geometry, and with it the solar-gains cache key, differs from what the Building assembled before."""
-    assert BuildingInformation(_config()).window_geometries() == DEFAULT_HOME_WINDOW_GEOMETRIES
+    assert BuildingModelParameters(_config()).window_geometries() == DEFAULT_HOME_WINDOW_GEOMETRIES
 
 
 @pytest.mark.base
@@ -99,7 +99,7 @@ def test_the_building_takes_its_window_geometries_from_the_model_parameters() ->
         config=OneDaySnapshot.config_for(OneDaySnapshot.DEFAULT_VARIANT_NAME),
         my_simulation_parameters=OneDaySnapshot.simulation_parameters(),
     )
-    assert building.window_geometries is building.my_building_information.window_geometries()
+    assert building.window_geometries is building.model_parameters.window_geometries()
     assert building.window_geometries == DEFAULT_HOME_WINDOW_GEOMETRIES
     assert building.total_scaled_windows_area == 25.0
 
@@ -108,7 +108,7 @@ def test_the_building_takes_its_window_geometries_from_the_model_parameters() ->
 @pytest.mark.parametrize("floor_area_in_m2", [None, 250.0])
 def test_the_ventilation_conductance_is_air_heat_capacity_times_air_changes_times_volume(floor_area_in_m2: object) -> None:
     """Fails if V is not the room height times the floor area, or H_ve = 0.34 Wh/(m³K) · (n_use + n_inf) · V changes order."""
-    information = BuildingInformation(_config(absolute_conditioned_floor_area_in_m2=floor_area_in_m2))
+    information = BuildingModelParameters(_config(absolute_conditioned_floor_area_in_m2=floor_area_in_m2))
     row = information.buildingdata_ref
     description = information.description
     assert description.conditioned_air_volume_in_m3 == float(row["h_room"].values[0]) * description.conditioned_floor_area_in_m2
@@ -122,7 +122,7 @@ def test_the_ventilation_conductance_is_air_heat_capacity_times_air_changes_time
 def test_r7_refuses_an_opaque_conductance_outside_the_open_interval(opaque_conductance_in_watt_per_kelvin: float) -> None:
     """Fails if H_tr,op of 0, below 0, equal to or above H_tr,ms passes, or the refusal does not name both and the building."""
     with pytest.raises(ValueError, match=rf"H_tr,op = {opaque_conductance_in_watt_per_kelvin!r} W/K .* H_tr,ms = h_ms \* A_m = 100\.0 W/K.*building: house"):
-        BuildingInformation.refuse_an_opaque_conductance_outside_the_network(
+        BuildingModelParameters.refuse_an_opaque_conductance_outside_the_network(
             opaque_conductance_in_watt_per_kelvin=opaque_conductance_in_watt_per_kelvin,
             mass_conductance_in_watt_per_kelvin=100.0,
             source="house",
@@ -132,7 +132,7 @@ def test_r7_refuses_an_opaque_conductance_outside_the_open_interval(opaque_condu
 @pytest.mark.base
 def test_r7_passes_an_opaque_conductance_inside_the_open_interval() -> None:
     """Fails if an H_tr,op strictly between 0 and H_tr,ms is refused."""
-    BuildingInformation.refuse_an_opaque_conductance_outside_the_network(
+    BuildingModelParameters.refuse_an_opaque_conductance_outside_the_network(
         opaque_conductance_in_watt_per_kelvin=99.9, mass_conductance_in_watt_per_kelvin=100.0, source="house"
     )
 
@@ -141,7 +141,7 @@ def test_r7_passes_an_opaque_conductance_inside_the_open_interval() -> None:
 def test_r7_refuses_a_tabula_row_without_opaque_elements() -> None:
     """Fails if a TABULA code whose opaque conductance is 0 W/K builds a network with an infinite H_tr,em."""
     with pytest.raises(ValueError, match=rf"H_tr,op = 0\.0 W/K .*building: TABULA {ROW_WITHOUT_OPAQUE_ELEMENTS}"):
-        BuildingInformation(_config(ROW_WITHOUT_OPAQUE_ELEMENTS))
+        BuildingModelParameters(_config(ROW_WITHOUT_OPAQUE_ELEMENTS))
 
 
 @pytest.mark.base
@@ -150,4 +150,4 @@ def test_r7_refuses_opaque_u_value_overrides_that_leave_the_interval(u_value: fl
     """Fails if opaque U-values of 0 or of 1000 W/(m²K) on floor, wall and roof reach the 5R1C network."""
     overrides: Dict[str, Any] = {f"{element}_u_value_in_watt_per_m2_per_kelvin": u_value for element in ("floor", "facade", "roof")}
     with pytest.raises(ValueError, match=r"must lie strictly between 0 and H_tr,ms"):
-        BuildingInformation(_config(**overrides))
+        BuildingModelParameters(_config(**overrides))

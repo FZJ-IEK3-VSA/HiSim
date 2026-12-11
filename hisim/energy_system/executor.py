@@ -334,8 +334,8 @@ class EnergySystemExecutor:
         self.source_lines = source_lines
         self.document = document
         #: The run's repository, the store its components share. It is created with the executor, before anything is
-        #: sized, and :meth:`register` hands it to the simulator, so the run has this one repository from its sizing
-        #: to its last step.
+        #: sized; the sizing gets it (``configure_energy_system``), and :meth:`register` hands it to the simulator, so
+        #: the run has this one repository from its sizing to its last step.
         self.simulation_repository = SimRepository()
 
     def build(self) -> BuiltEnergySystem:
@@ -411,6 +411,7 @@ class EnergySystemExecutor:
                 file=file,
                 source_map=imports.source_map,
                 year=self.simulation_parameters.year,
+                simulation_repository=self.simulation_repository,
             )
             wired = wire_energy_system(
                 expanded,

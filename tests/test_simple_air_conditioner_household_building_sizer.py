@@ -304,14 +304,17 @@ def test_recorded_twin_structure() -> None:
     assert components["Building"]["preset"] == "german_single_family_home"
     assert components["Building"]["config"]["number_of_apartments"] == 1.0
 
-    # SimpleAirConditioner config sanity: the preset states all three numbers, so the twin
+    # SimpleAirConditioner config sanity: the preset states every number of the sourced Carnot law, so the twin
     # carries the preset name and no override at all.
     assert components["SimpleAirConditioner"]["preset"] == "standard"
     assert "config" not in components["SimpleAirConditioner"]
     built = SimpleAirConditionerConfig.preset_standard("SimpleAirConditioner")
     assert built.nominal_cooling_power_w == 2000.0
-    assert built.eta_carnot == 0.3
-    assert built.temperature_epsilon_k == 0.01
+    assert built.eta_carnot == pytest.approx(3.75 * 30.0 / 288.15, rel=1e-12)
+    assert built.evaporator_approach_in_kelvin == 12.0
+    assert built.condenser_approach_in_kelvin == 10.0
+    assert built.minimal_refrigerant_lift_in_kelvin == 10.0
+    assert not hasattr(built, "temperature_epsilon_k")
 
     # Controller config sanity: its preset states both numbers too, so the twin carries the
     # preset name and no override, exactly as the machine's block does.

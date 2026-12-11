@@ -624,15 +624,17 @@ class UtspLpgConnector(cp.DataSourceComponent):
         # still has a directory to remove -- see PylpgWorkspace.release.
         self.claimed_pylpg_calculation_indices: List[int] = []
 
-        # The series of the run and what the profile reports beside them, read when the run prepares the component
-        # (:meth:`build`); empty until then.
+        # The series of the run and what the profile reports beside them, read once, by the first of the run's
+        # preparation and any earlier reader (:meth:`ensure_built`); empty until then, so a reader of the series before
+        # the run calls ensure_built first. The car report is read through :attr:`car_data_dict`, which does that itself.
+        self.profile_loaded: bool = False
         self.electricity_consumption: List[float] = []
         self.heating_by_devices: List[float] = []
         self.water_consumption: List[float] = []
         self.heating_by_residents: List[float] = []
         self.number_of_residents: List[float] = []
         self.max_hot_water_demand: float = 0.0
-        self.car_data_dict: Dict[str, Any] = {}
+        self.lpg_car_report: Dict[str, Any] = {}
         self.flexibility_data_dict: Dict[str, Any] = {}
         self.minute_profile_cache_entries: List[CacheEntry] = []
 
@@ -751,7 +753,8 @@ class UtspLpgConnector(cp.DataSourceComponent):
 
         The series are read here rather than in ``__init__`` because they come from the run's repository when the
         sizing already loaded the profile (:meth:`build`), and the repository reaches a component only once it has
-        been registered with a simulator.
+        been registered with a simulator. A reader before the run, such as a setup counting its cars, may have read
+        them already (:meth:`ensure_built`); then they are not read again.
 
         The car components are built from their configurations alone and therefore cannot be
         handed a time series through their constructors; they look their own profile up in the
@@ -763,7 +766,7 @@ class UtspLpgConnector(cp.DataSourceComponent):
         ordinary household that simply owns no simulated car; it publishes nothing and stays
         silent. The complaint belongs to the car that cannot find itself, not to the occupancy.
         """
-        self.build(self.simulation_repository)
+        self.ensure_built()
         if not GenericCarInformation.has_car_data(self.car_data_dict):
             return
         CarProfileHandover.publish(
@@ -1043,7 +1046,8 @@ class UtspLpgConnector(cp.DataSourceComponent):
         of its source (:meth:`minute_profile_repository_key`), and one already there is taken from it instead of
         being read again: the sizing loads the profile when a law reads the household's yearly electricity
         (:meth:`UtspLpgConnectorConfig.household_electricity_facts`), and the run's occupancy then takes it from the
-        repository. Without a repository, outside a run, the profile is read and not kept.
+        repository. Without a repository, outside a run, the profile is read and not kept. Readers in a run call
+        :meth:`ensure_built`, which calls this once.
 
         There is deliberately no fallback chain here. The configured mode is the mode that runs: a profile source
         that cannot be reached is a configuration error, not an invitation to substitute a different household
@@ -1052,7 +1056,7 @@ class UtspLpgConnector(cp.DataSourceComponent):
         Args:
             simulation_repository: the run's repository, or ``None`` outside a run.
         """
-        self.car_data_dict = {
+        self.lpg_car_report = {
             "car_states": [],
             "car_locations": [],
             "driving_distances": [],
@@ -1079,6 +1083,7 @@ class UtspLpgConnector(cp.DataSourceComponent):
                 self.number_of_residents,
             ) = self.series_of_the_run(minute_profile)
             self.max_hot_water_demand = max(self.water_consumption)
+            self.profile_loaded = True
             return
 
         self.minute_profile_cache_entries, household_configs = self.minute_profile_cache_entries_of_households(
@@ -1102,9 +1107,9 @@ class UtspLpgConnector(cp.DataSourceComponent):
                 for name, values_of_the_households in value_dict.items():
                     values_of_the_households.append(getattr(series, name))
                 self.flexibility_data_dict["flexibility"].append(minute_profile.flexibility)
-                self.car_data_dict["car_states"].append(minute_profile.car_states)
-                self.car_data_dict["car_locations"].append(minute_profile.car_locations)
-                self.car_data_dict["driving_distances"].append(minute_profile.driving_distances)
+                self.lpg_car_report["car_states"].append(minute_profile.car_states)
+                self.lpg_car_report["car_locations"].append(minute_profile.car_locations)
+                self.lpg_car_report["driving_distances"].append(minute_profile.driving_distances)
 
         # sum over all household profiles
         (
@@ -1115,6 +1120,35 @@ class UtspLpgConnector(cp.DataSourceComponent):
             self.number_of_residents,
         ) = self.get_result_lists_by_summing_over_value_dict(value_dict=value_dict)
         self.max_hot_water_demand = max(self.water_consumption)
+        self.profile_loaded = True
+
+    def ensure_built(self) -> None:
+        """Read the occupancy's series unless they are read already: the first reader loads the profile, later ones do not.
+
+        The run's preparation calls it (:meth:`i_prepare_simulation`), and so does every reader before the run, such as
+        a setup that counts the cars of the household through :attr:`car_data_dict` while it builds them. Whoever comes
+        first loads the profile (:meth:`build`): through the run's repository once the occupancy is registered with a
+        simulator, so the sizing's entry is taken and the profile is parsed once per run; without keeping it before
+        then. Example: a setup adds the occupancy to the simulator and reads its car report; the profile is loaded
+        then, kept in the repository, and the run's preparation loads nothing.
+        """
+        if self.profile_loaded:
+            return
+        # The simulator hands the component its repository when it is added (Component.set_sim_repo); before then the
+        # attribute does not exist.
+        self.build(getattr(self, "simulation_repository", None))
+
+    @property
+    def car_data_dict(self) -> Dict[str, Any]:
+        """The occupancy's raw LPG car report, read with the profile, which this loads first when no one has yet.
+
+        The report holds ``car_states``, ``car_locations`` and ``driving_distances``, each a list with one entry per
+        household of the profile. It is what :class:`~hisim.components.lpg_car_information.GenericCarInformation` reads
+        (:class:`~hisim.components.lpg_car_information.CarDataProvider`), in the run's preparation and in a setup that
+        counts the cars before the run; the profile is loaded by whichever comes first (:meth:`ensure_built`).
+        """
+        self.ensure_built()
+        return self.lpg_car_report
 
     @classmethod
     def minute_profile_repository_key(cls, data_acquisition_mode: LpgDataAcquisitionMode, profile_source: str) -> str:

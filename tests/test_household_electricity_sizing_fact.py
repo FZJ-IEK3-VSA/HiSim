@@ -11,7 +11,7 @@ The profile is loaded once per run: the sizing keeps the minute profile it loade
 naming the profile's source, and the run's occupancy takes it from there in its preparation. The last tests pin the key,
 that the shipped profile and a generated one are loaded once by the sizing and the run together, that a run whose laws
 read no profile fact loads it once in its preparation, that occupancies share a source and households do not, and that
-the cars still get their profiles.
+the cars still get their profiles, also when a setup counts its cars before the run prepares the occupancy.
 """
 
 import dataclasses
@@ -28,6 +28,7 @@ from hisim import utils
 from hisim.cli import ExitCodes, main
 from hisim.components import loadprofilegenerator_utsp_connector as connector_module
 from hisim.component import Component, SingleTimeStepValues
+from hisim.components.lpg_car_information import CarProfileHandover, CarProfileKey, GenericCarInformation
 from hisim.components.loadprofilegenerator_utsp_connector import (
     LpgDataAcquisitionMode,
     LpgMinuteProfile,
@@ -532,3 +533,87 @@ def test_the_preparation_hands_the_cars_the_profile_taken_from_the_repository(mo
     monkeypatch.setattr(connector_module.CarProfileHandover, "publish", lambda repository, profiles: handed.append(profiles))
     _prepared(config, repository)
     assert handed == [{"profile": [{"car": "states"}]}]
+
+
+def _profile_with_a_car() -> LpgMinuteProfile:
+    """Three days of the constant profile with one car, CHR01's ``Car1``, that stays at home but in its last minute.
+
+    Returns:
+        LpgMinuteProfile: the profile, its car report in the shape the generator writes.
+    """
+    minutes = _ProfileLoads.MINUTES
+    return dataclasses.replace(
+        _constant_profile(days=3),
+        car_locations={
+            "LoadTypeName": "Location - Car1",
+            "HouseKey": {"HouseholdName": "CHR01 Couple both at Work"},
+            "TimeResolution": "00:01:00",
+            "StartTime": "2021-01-01T00:00:00",
+            "Values": ["Home"] * (minutes - 1) + ["Workplace"],
+        },
+        driving_distances={"Values": [0.0] * (minutes - 1) + [1000.0]},
+    )
+
+
+def _registered(config: UtspLpgConnectorConfig, repository: SimRepository) -> UtspLpgConnector:
+    """The run's occupancy of one day of 2021, registered with ``repository`` as a simulator registers it, not prepared.
+
+    Args:
+        config: the occupancy's configuration.
+        repository: the run's repository.
+
+    Returns:
+        UtspLpgConnector: the occupancy, its series not read.
+    """
+    occupancy: UtspLpgConnector = UtspLpgConnector(
+        my_simulation_parameters=SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60), config=config
+    )
+    occupancy.set_sim_repo(repository)
+    return occupancy
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("sized_from_the_profile", [False, True])
+def test_a_setup_counting_its_cars_before_the_run_loads_the_profile_once(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, sized_from_the_profile: bool
+) -> None:
+    """Catches the car report read empty before the run's preparation, or the profile loaded again by the preparation.
+
+    A setup counts its cars while it builds them (``household_heatpump_car_building_sizer``): after it added the
+    occupancy to the simulator, before the run prepares it. That read loads the profile, through the run's repository,
+    or takes the sizing's entry there; the preparation then loads nothing and hands the cars their profiles.
+    """
+    loads = _ProfileLoads(monkeypatch)
+    monkeypatch.setattr(UtspLpgConnector, "minute_profiles_from_the_generator", lambda _connector, _household_config: [_profile_with_a_car()])
+    repository = SimRepository()
+    config = _generated("Occupancy", Households.CHR01_Couple_both_at_Work, tmp_path / "cache")
+    if sized_from_the_profile:
+        outcome = resolve_sizing([config, _reader()], {}, ["Occupancy", "Reader"], year=2021, simulation_repository=repository)
+        assert outcome.failure is None
+        config = outcome.configs[0]
+        assert loads.requests_loaded == 1, "the sizing loads the profile"
+    occupancy = _registered(config, repository)
+    car_information = GenericCarInformation(my_occupancy_instance=occupancy)
+    assert list(car_information.data_dict_for_car_component) == [CarProfileKey(household_name="CHR01_Couple_both_at_Work", car_name="Car1")]
+    assert loads.requests_loaded == 1, "the early reader loads it, or takes the sizing's"
+    occupancy.i_prepare_simulation()
+    assert loads.requests_loaded == 1, "the preparation loads nothing"
+    assert len(occupancy.electricity_consumption) == 24 * 60
+    assert CarProfileHandover.lookup(repository, household_name="CHR01_Couple_both_at_Work", car_name="Car1")
+
+
+@pytest.mark.base
+def test_a_reader_before_the_occupancy_is_registered_loads_the_profile_without_keeping_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a reader outside a run failing for want of a repository, or the later preparation reading the profile again."""
+    loads = _ProfileLoads(monkeypatch)
+    occupancy: UtspLpgConnector = UtspLpgConnector(
+        my_simulation_parameters=SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60), config=_occupancy()
+    )
+    assert occupancy.car_data_dict == {"car_states": [], "car_locations": [], "driving_distances": []}
+    assert loads.shipped_files_parsed == 1
+    assert occupancy.car_data_dict is occupancy.car_data_dict, "a second read loads nothing"
+    repository = SimRepository()
+    occupancy.set_sim_repo(repository)
+    occupancy.i_prepare_simulation()
+    assert loads.shipped_files_parsed == 1
+    assert not [key for key in repository.entries if key.startswith("lpg_minute_profiles:")], "nothing was kept"

@@ -15,6 +15,8 @@ from hisim.postprocessing.energy_balance.figure.graph import Chains, DrawnGraph,
 from hisim.postprocessing.energy_balance.figure.inputs import SankeyInputError, SankeyInputs, ViewLink, ViewNode
 from hisim.postprocessing.energy_balance.figure.metrics import Metrics
 from hisim.postprocessing.energy_balance.figure.style import NodeStyle, SankeyStyle
+from hisim.postprocessing.kpi_computation.kpi_address import KpiAddress
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource
 from hisim import cli
 from tests.sankey_test_systems import Edge, SankeySystems
 
@@ -69,7 +71,8 @@ def test_inputs_peak_powers_from_realized() -> None:
 @pytest.mark.base
 def test_inputs_kpi_by_prefix() -> None:
     """A KPI is found by the start of its name (the component suffix varies); a missing one is None, never 0."""
-    inputs = SankeySystems.inputs({}, [], kpis={"Total energy from grid (ElectricityMeter)": 5.0})
+    qualified = KpiAddress.key_for("Total energy from grid", KpiSource(name="ElectricityMeter"))
+    inputs = SankeySystems.inputs({}, [], kpis={qualified: 5.0})
     assert inputs.kpi("Total energy from grid") == 5.0
     assert inputs.kpi("Total energy to grid") is None
 
@@ -353,7 +356,8 @@ def test_generator_collector_storage_cooler_lines() -> None:
 @pytest.mark.base
 def test_results_line(house: DrawnGraph) -> None:
     """The caption's results name the KPIs the run has and the heat delivered to the rooms; missing KPIs are left out."""
-    inputs = SankeySystems.inputs({}, [], kpis={"Total energy from grid (M)": 50.0, "Self-sufficiency rate of electricity": 70.0})
+    qualified = KpiAddress.key_for("Total energy from grid", KpiSource(name="M"))
+    inputs = SankeySystems.inputs({}, [], kpis={qualified: 50.0, "Self-sufficiency rate of electricity": 70.0})
     assert Metrics.results_line(house, inputs) == "Run results: grid import 50 kWh · self-sufficiency 70.0 % · heat delivered to the rooms 150 kWh."
 
 

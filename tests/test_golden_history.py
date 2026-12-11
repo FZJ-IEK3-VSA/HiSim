@@ -24,6 +24,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import pytest
 
+from hisim.postprocessing.kpi_computation.kpi_address import KpiAddress
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource
 from scripts.golden_history import (
     MODE_ABSOLUTE,
     MODE_EMPTY,
@@ -194,8 +196,14 @@ def test_a_changed_source_name_continues_one_leaf_series_without_a_table_entry(
 ) -> None:
     """Catches the leaf series being keyed by the string: the identity is building, tag, name and source."""
     monkeypatch.setattr("scripts.golden_history.kpi_renames_for", lambda stem: {})
+    renamed = KpiAddress(
+        building="BUI1",
+        tag="Building",
+        name="Conditioned floor area",
+        source=KpiSource(name="Building_renamed", member="Building"),
+    )
     history = _history([_floor_area(100.0), _floor_area(110.0, source_name="Building_renamed")])
-    assert [panel.kpi for panel in history.panels] == ["BUI1.Building.Conditioned floor area (Building_renamed)"]
+    assert [panel.kpi for panel in history.panels] == [renamed.dotted]
     assert history.panels[0].values == (100.0, 110.0)
 
 

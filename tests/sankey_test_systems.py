@@ -15,6 +15,8 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import yaml
 
 from hisim.postprocessing.energy_balance.figure.inputs import SankeyInputs, ViewLink, ViewNode
+from hisim.postprocessing.kpi_computation.kpi_address import KpiAddress
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource
 
 #: One edge of a view: source, target, kWh, carrier, edge kind, port label.
 Edge = Tuple[str, str, float, Optional[str], str, str]
@@ -100,7 +102,8 @@ class SankeySystems:
             ("Battery", "Battery · Loss", 4.0, "electricity", "loss", "Battery.InverterLossInWatt"),
             ("Battery", "Battery · stored", 1.0, "electricity", "storage", "Battery.Stored"),
         ]
-        return SankeySystems.inputs(kinds, edges, kpis={"Conditioned floor area (Building)": 150.0}, peak={"PV": 10_000.0})
+        floor_area = KpiAddress.key_for("Conditioned floor area", KpiSource(name="Building"))
+        return SankeySystems.inputs(kinds, edges, kpis={floor_area: 150.0}, peak={"PV": 10_000.0})
 
     @staticmethod
     def boiler_fed_twice() -> SankeyInputs:

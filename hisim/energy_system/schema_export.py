@@ -41,7 +41,7 @@ from pathlib import Path
 from typing import Any, Dict, Sequence
 
 from hisim import loadtypes as lt
-from hisim.config.introspection import ConfigDescription, describe_config
+from hisim.config.introspection import ConfigDescription, PresetInfo, describe_config
 from hisim.config.presets import constructors_of
 from hisim.energy_system.assemblies.model import AssemblyFile
 from hisim.energy_system.bindings import facts_read_by
@@ -552,7 +552,9 @@ class SchemaBuilder:
         strings the description carries, because an annotation is only a type once it is
         resolved and the enumerations are what make a completion list worth having. A field
         whose metadata declares a ``minimum`` gets it as the JSON Schema ``minimum``, the
-        bound its configuration class refuses below.
+        bound its configuration class refuses below. The identity field is left out, so the
+        block refuses it: an entry's key names the component, and the setup rule
+        ``known-config-field`` (EF-17) refuses ``component_id`` in the block as well.
 
         Args:
             config_class: The configuration dataclass.
@@ -573,6 +575,8 @@ class SchemaBuilder:
         }
         properties = {}
         for field in description.fields:
+            if field.name == PresetInfo.IDENTITY_FIELD:
+                continue
             schema = JsonTypes.of(hints.get(field.name, field.type_name), sizable=field.name in sizable)
             if field.name in minimums:
                 # JSON Schema applies a minimum to numbers only, so it may stand beside any type the field admits

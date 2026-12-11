@@ -68,12 +68,6 @@ class InventoryPaths:
     #: ``already_performed_measures``, one key per catalogue measure (contract ``7df3b02``).
     MEASURES: ClassVar[str] = "home_inventory.already_performed_measures"
 
-    #: The household's cars (contract ``7df3b02``): the measure ``vehicles``, whose one option
-    #: ``cars`` lists every car, electric or not, on the building and in a plan alike.
-    VEHICLES: ClassVar[str] = "vehicles"
-    CARS_OPTION: ClassVar[str] = "cars"
-    CARS: ClassVar[str] = "home_inventory.already_performed_measures.vehicles.cars"
-
     #: The occurrence keys that carry an envelope opening's fields, by HiSim's element name.
     OPENING_OCCURRENCES: ClassVar[Dict[ThermalElement, str]] = {
         ThermalElement.WINDOW: "windows",

@@ -2035,13 +2035,6 @@ class Bounds:
         for measure_id in LAYER_THICKNESS_MEASURES
     }
 
-    #: The most electric cars a dwelling charges: the records of ``vehicles.cars`` whose
-    #: ``drivetrain`` is :attr:`ELECTRIC_DRIVETRAIN`, on the building and in a plan alike.
-    MAXIMUM_VEHICLES: ClassVar[int] = 2
-
-    #: The ``drivetrain`` of a battery-electric car.
-    ELECTRIC_DRIVETRAIN: ClassVar[str] = "electric"
-
     @classmethod
     def of_item(cls, item: str, stage_zero: bool) -> Optional[Bound]:
         """Return the bound of one measure item, or ``None`` when the table has none.
@@ -2087,36 +2080,7 @@ class Bounds:
                     continue
                 item = InventoryPaths.INDEX.sub("", f"{entry['id']}.{path[len(prefix) + 1:]}")
                 problems.extend(cls._check(path, value, cls.of_item(item, stage_zero=False)))
-        problems.extend(cls._electric_cars(InventoryPaths.CARS, _read(document, InventoryPaths.CARS)))
-        for index, entry in enumerate(document[InventoryPaths.PACKAGE]["measures"]):
-            if entry.get("id") == InventoryPaths.VEHICLES:
-                cars = (entry.get("options") or {}).get(InventoryPaths.CARS_OPTION)
-                problems.extend(cls._electric_cars(f"{InventoryPaths.package_measure(index)}.options.{InventoryPaths.CARS_OPTION}", cars))
         return problems
-
-    @classmethod
-    def _electric_cars(cls, path: str, cars: Any) -> List[Problem]:
-        """Return the one ``range.exceeded`` problem of a ``cars`` list with more electric cars than a dwelling charges.
-
-        Example: three records with ``drivetrain: electric`` in the building's ``vehicles.cars`` are
-        refused at that list; two electric cars and a diesel one pass.
-
-        Args:
-            path: The request path of the list.
-            cars: The list as the request states it, or anything else when it states none.
-        """
-        if not isinstance(cars, list):
-            return []
-        electric = sum(1 for car in cars if isinstance(car, Mapping) and car.get("drivetrain") == cls.ELECTRIC_DRIVETRAIN)
-        if electric <= cls.MAXIMUM_VEHICLES:
-            return []
-        return [
-            Problem(
-                path=path,
-                code=ProblemCode.RANGE_EXCEEDED,
-                message=f"a dwelling charges at most {cls.MAXIMUM_VEHICLES} electric cars; {path} states {electric}",
-            )
-        ]
 
     @classmethod
     def _check(cls, path: str, value: Union[int, float], bound: Optional[Bound]) -> List[Problem]:

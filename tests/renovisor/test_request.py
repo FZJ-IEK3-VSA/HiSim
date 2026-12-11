@@ -878,25 +878,18 @@ class TestTheBounds:
             ("package.measures[3].options.arrays[0].power_in_watt", ProblemCode.RANGE_EXCEEDED.value),
         ]
 
-    def test_more_electric_vehicles_than_a_dwelling_charges_are_refused(self) -> None:
-        """A dwelling charges at most two electric cars; a third is ``range.exceeded`` at the list, on the building and in a plan.
+    def test_any_number_of_cars_is_accepted_while_cars_are_not_simulated(self) -> None:
+        """Cars are listed ``not_implemented_yet`` (owner, 2026-12-11), so no number of them is refused, electric or not.
 
-        Contract 7df3b02: ``vehicles.cars`` holds every car, so only the records whose ``drivetrain`` is
-        ``electric`` count; two electric cars beside a diesel one pass.
+        Contract 7df3b02: ``vehicles.cars`` holds every car. HiSim simulates none from the request, so it sets no
+        limit on them; the work that models cars decides its own.
         """
         electric = {"drivetrain": "electric", "charging_location": "home"}
         document = mockup()
-        stage_zero(document)["vehicles"] = {"cars": [electric, electric, {"drivetrain": "diesel"}]}
+        stage_zero(document)["vehicles"] = {"cars": [electric, electric, electric, {"drivetrain": "diesel"}]}
         document["package"]["measures"] = [{"id": "vehicles", "options": {"cars": [electric, electric, electric]}}]
 
-        assert codes_of(document) == [("package.measures[0].options.cars", ProblemCode.RANGE_EXCEEDED.value)]
-
-        stage_zero(document)["vehicles"]["cars"].append(electric)
-
-        assert codes_of(document) == [
-            (InventoryPaths.CARS, ProblemCode.RANGE_EXCEEDED.value),
-            ("package.measures[0].options.cars", ProblemCode.RANGE_EXCEEDED.value),
-        ]
+        assert codes_of(document) == []
 
 
 @pytest.mark.base

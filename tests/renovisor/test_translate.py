@@ -22,6 +22,7 @@ from hisim.components.generic_boiler import BoilerType, GenericBoilerConfig
 from hisim.energy_system.loader import load_energy_system
 from hisim.loadtypes import ComponentType
 from hisim.renovisor.apply import SelectsNothing, apply
+from hisim.renovisor.capabilities import ProbeSet
 from hisim.renovisor.constants import BuildingDefaults, DesignTemperatures, RoofDefaults, StorageDefaults
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.economics import RealizedTwin
@@ -805,6 +806,52 @@ class TestTheGeneratorRatings:
 
 
 @pytest.mark.base
+class TestTheBuildingsCavityFill:
+    """The fill a cavity already holds: its extent counts only through the DRAFT rule of §3.3.3, which is listed."""
+
+    def test_the_buildings_fill_extent_is_listed_with_its_layer_and_leaves_the_facade_alone(self) -> None:
+        """A planned fill reads the extent; the building's does not, and its line carries the list's sentence for the layer."""
+        cavity = {"building_config.envelope_details.facade.cavity_wall_exists": True}
+        filled = translate(baseline({**cavity, "already_performed_measures.cavity_wall_insulation": {
+            "material": ProbeSet.material_for("cavity_wall_insulation"), "fill_extent_in_percent": 50}}))
+        unfilled = translate(baseline({**cavity, "already_performed_measures.cavity_wall_insulation": "none"}))
+
+        assert config_of(filled, Targets.BUILDING) == config_of(unfilled, Targets.BUILDING)
+        line = filled.report.line("home_inventory.already_performed_measures.cavity_wall_insulation.fill_extent_in_percent")
+        assert line is not None and line.status is ReportStatus.NOT_IMPLEMENTED_YET
+        assert "an existing layer counts only through the element's stated U-value" in (line.note or "")
+
+
+@pytest.mark.base
+class TestAPlannedCavityFill:
+    """A planned fill without a stated thickness is the facade's cavity width times its extent (the catalogue's note)."""
+
+    @staticmethod
+    def _filled(width_in_mm: int) -> TranslatedSystem:
+        """Translate a cavity wall of one stated width and a planned fill to 50 %."""
+        document = baseline(
+            {
+                "building_config.envelope_details.facade.cavity_wall_exists": True,
+                "building_config.envelope_details.facade.cavity_width_in_mm": width_in_mm,
+            }
+        )
+        document["package"]["measures"] = [
+            {"id": "cavity_wall_insulation", "options": {"material": ProbeSet.material_for("cavity_wall_insulation"), "fill_extent_in_percent": 50}}
+        ]
+        return translate(document)
+
+    def test_the_extent_of_a_wide_cavity_is_a_thicker_layer_than_of_a_narrow_one(self) -> None:
+        """150 mm x 50 % is a 75 mm layer and 60 mm x 50 % a 30 mm one, so the two facades differ."""
+        wide, narrow = self._filled(150), self._filled(60)
+
+        facade = Targets.element_u_value(ThermalElement.FACADE)
+        assert config_of(wide, Targets.BUILDING)[facade] < config_of(narrow, Targets.BUILDING)[facade]
+        line = wide.report.line("home_inventory.building_config.envelope_details.facade.cavity_width_in_mm")
+        assert line is not None and (line.status, line.value) == (ReportStatus.USED, 150)
+        assert line.target == Targets.describe(Targets.BUILDING, facade)
+
+
+@pytest.mark.base
 class TestTheBuildingsDevices:
     """The building's own array, battery and air conditioner, as ``already_performed_measures`` states them."""
 
@@ -828,6 +875,130 @@ class TestTheBuildingsDevices:
         line = system.report.line("home_inventory.already_performed_measures.battery_system.power_in_watt")
         assert line is not None and line.status is ReportStatus.DEFAULTED
         assert line.value == pytest.approx(8 * 500.0)
+
+    def test_a_house_batterys_state_of_health_scales_the_usable_capacity_and_not_the_power(self) -> None:
+        """10 kWh at 80 %: Battery holds 8 kWh, its inverter stays the rated battery's 0.5 C, and the line shows the product."""
+        system = translate(baseline({"already_performed_measures.battery_system": {"capacity_in_kwh": 10, "state_of_health_in_percent": 80}}))
+
+        config = config_of(system, Targets.BATTERY)
+        assert config[Targets.BATTERY_CAPACITY] == pytest.approx(8.0)
+        assert config[Targets.BATTERY_INVERTER] == pytest.approx(10 * 500.0)
+        line = system.report.line("home_inventory.already_performed_measures.battery_system.state_of_health_in_percent")
+        assert line is not None and (line.status, line.value) == (ReportStatus.USED, 80)
+        assert "10 kWh rated x 80 / 100 = 8 kWh" in (line.note or "")
+        assert "the cost engine prices the rated 10 kWh" in (line.note or "")
+
+    def test_a_house_batterys_capacity_line_carries_the_usable_capacity_the_file_holds(self) -> None:
+        """FieldLine.value of a used line is the value written when it is not the value sent: 8, not 10."""
+        system = translate(baseline({"already_performed_measures.battery_system": {"capacity_in_kwh": 10, "state_of_health_in_percent": 80}}))
+
+        line = system.report.line("home_inventory.already_performed_measures.battery_system.capacity_in_kwh")
+        assert line is not None and (line.status, line.value) == (ReportStatus.USED, pytest.approx(8.0))
+        assert line.target == Targets.describe(Targets.BATTERY, Targets.BATTERY_CAPACITY)
+        assert "rated capacity times the state of health: 10 kWh rated x 80 / 100 = 8 kWh" in (line.note or "")
+
+    def test_a_house_batterys_state_of_health_stated_as_null_is_a_battery_as_new(self) -> None:
+        """A null states no fade: the run holds the rated capacity, and the line is defaulted with 100, not a translator error."""
+        system = translate(baseline({"already_performed_measures.battery_system": {"capacity_in_kwh": 8, "state_of_health_in_percent": None}}))
+
+        assert config_of(system, Targets.BATTERY)[Targets.BATTERY_CAPACITY] == 8
+        line = system.report.line("home_inventory.already_performed_measures.battery_system.state_of_health_in_percent")
+        assert line is not None and (line.status, line.value) == (ReportStatus.DEFAULTED, 100.0)
+        assert (line.note or "").startswith("not stated (null)")
+
+    def test_a_planned_batterys_state_of_health_scales_its_usable_capacity_and_not_its_power(self) -> None:
+        """A plan's 10 kWh at 80 %: Battery holds 8 kWh, and its inverter stays the rated battery's 5000 W."""
+        document = baseline()
+        document["package"]["measures"] = [{"id": "battery_system", "options": {"capacity_in_kwh": 10, "state_of_health_in_percent": 80}}]
+        system = translate(document)
+
+        config = config_of(system, Targets.BATTERY)
+        assert config[Targets.BATTERY_CAPACITY] == pytest.approx(8.0)
+        assert config[Targets.BATTERY_INVERTER] == pytest.approx(5000.0)
+
+    def test_a_planned_battery_replaces_the_buildings_faded_one_with_one_as_new(self) -> None:
+        """The measure describes the new battery: without a state of health it holds its whole capacity."""
+        document = baseline({"already_performed_measures.battery_system": {"capacity_in_kwh": 5, "state_of_health_in_percent": 70}})
+        document["package"]["measures"] = [{"id": "battery_system", "options": {"capacity_in_kwh": 10}}]
+        system = translate(document)
+
+        assert config_of(system, Targets.BATTERY)[Targets.BATTERY_CAPACITY] == 10
+        line = system.report.line("home_inventory.already_performed_measures.battery_system.state_of_health_in_percent")
+        assert line is not None and line.status is ReportStatus.APPROXIMATED
+        assert "replaced the device" in (line.note or "")
+
+    def test_a_battery_as_new_writes_what_a_battery_without_a_state_of_health_writes(self) -> None:
+        """100 % is the rated capacity, so the file is the same; the name is the request's hash and differs."""
+        stated = translate(baseline({"already_performed_measures.battery_system": {"capacity_in_kwh": 8, "state_of_health_in_percent": 100}}))
+        unstated = translate(baseline({"already_performed_measures.battery_system": {"capacity_in_kwh": 8}}))
+
+        assert stated.yaml_text.split("\n", 2)[2] == unstated.yaml_text.split("\n", 2)[2]
+
+    def test_the_buildings_collector_area_and_orientation_reach_the_collector(self) -> None:
+        """The three values pin SolarThermalSystem and are reported used, each at its own path."""
+        stated = {"collector_area_in_m2": 6, "azimuth_in_degree": 135, "tilt_in_degree": 45}
+        system = translate(
+            baseline(
+                {
+                    "already_performed_measures.heating_system.type_of_system": "condensing_gas_heating",
+                    "already_performed_measures.solar_thermal_system": {"supplies": "dhw_only", **stated},
+                }
+            )
+        )
+
+        config = config_of(system, Targets.SOLAR_THERMAL)
+        assert (config[Targets.COLLECTOR_AREA], config[Targets.AZIMUTH], config[Targets.TILT]) == (6, 135, 45)
+        for name, value in stated.items():
+            line = system.report.line(f"home_inventory.already_performed_measures.solar_thermal_system.{name}")
+            assert line is not None and (line.status, line.value) == (ReportStatus.USED, value), name
+
+    def test_a_planned_collector_states_its_own_area_and_the_buildings_is_approximated(self) -> None:
+        """The measure's area sizes the new collector; the building's orientation, which it leaves out, still stands."""
+        document = baseline(
+            {
+                "already_performed_measures.heating_system.type_of_system": "condensing_gas_heating",
+                # No supplies: the building's is not reported once a plan writes the collector (hisim-planned-collector-beside-stated-supplies-c566).
+                "already_performed_measures.solar_thermal_system": {"collector_area_in_m2": 4, "azimuth_in_degree": 200},
+            }
+        )
+        document["package"]["measures"] = [{"id": "solar_thermal_system", "options": {"supplies": "dhw_only", "collector_area_in_m2": 8}}]
+        system = translate(document)
+
+        config = config_of(system, Targets.SOLAR_THERMAL)
+        assert (config[Targets.COLLECTOR_AREA], config[Targets.AZIMUTH]) == (8, 200)
+        prefix = "home_inventory.already_performed_measures.solar_thermal_system"
+        area = system.report.line(f"{prefix}.collector_area_in_m2")
+        assert area is not None and area.status is ReportStatus.APPROXIMATED
+        azimuth = system.report.line(f"{prefix}.azimuth_in_degree")
+        assert azimuth is not None and azimuth.status is ReportStatus.USED
+
+    def test_the_buildings_collector_values_stated_as_null_are_defaulted_with_the_values_the_run_uses(self) -> None:
+        """A null states nothing: each line names the twin's value, the sized area, due south and the pitched roof's tilt."""
+        nulls = {"collector_area_in_m2": None, "azimuth_in_degree": None, "tilt_in_degree": None}
+        document = baseline({"already_performed_measures.heating_system.type_of_system": "condensing_gas_heating"})
+        document["home_inventory"]["already_performed_measures"]["solar_thermal_system"] = {"supplies": "dhw_only", **nulls}
+        system = translate(document)
+
+        sized = {name: config for name, _, config in RealizedTwin.of(system.model).components}[Targets.SOLAR_THERMAL]
+        expected = {
+            "collector_area_in_m2": (Targets.COLLECTOR_AREA, sized.area_m2),
+            "azimuth_in_degree": (Targets.AZIMUTH, RoofDefaults.AZIMUTH),
+            "tilt_in_degree": (Targets.TILT, RoofDefaults.TILT_BY_ROOF_SHAPE["pitched"]),
+        }
+        for name, (field_name, value) in expected.items():
+            line = system.report.line(f"home_inventory.already_performed_measures.solar_thermal_system.{name}")
+            assert line is not None and (line.status, line.value) == (ReportStatus.DEFAULTED, pytest.approx(value)), name
+            assert line.target == Targets.describe(Targets.SOLAR_THERMAL, field_name)
+            assert (line.note or "").startswith("not stated (null)"), name
+
+    def test_a_collector_stating_south_at_the_roofs_tilt_writes_what_one_stating_neither_writes(self) -> None:
+        """The translator's own orientation is due south at the roof's tilt, so stating it changes nothing in the file."""
+        heating = {"already_performed_measures.heating_system.type_of_system": "condensing_gas_heating"}
+        orientation = {"azimuth_in_degree": RoofDefaults.AZIMUTH, "tilt_in_degree": RoofDefaults.TILT_BY_ROOF_SHAPE["pitched"]}
+        stated = translate(baseline({**heating, "already_performed_measures.solar_thermal_system": {"supplies": "dhw_only", **orientation}}))
+        unstated = translate(baseline({**heating, "already_performed_measures.solar_thermal_system": {"supplies": "dhw_only"}}))
+
+        assert stated.yaml_text.split("\n", 2)[2] == unstated.yaml_text.split("\n", 2)[2]
 
     def test_one_array_record_is_the_array_simulated(self) -> None:
         """A single record's power, azimuth and tilt pin the array and are reported used, each at its own path."""

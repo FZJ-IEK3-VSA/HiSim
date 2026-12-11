@@ -50,7 +50,7 @@ from hisim.renovisor.constants import (
 )
 from hisim.renovisor.envelope import LayerNote, UValueComposer
 from hisim.renovisor.inventory import InventoryPaths
-from hisim.renovisor.request import CatalogueTable, Material, Measure, Request, SemanticChecks
+from hisim.renovisor.request import CatalogueTable, Material, Measure, Request, SemanticChecks, _as_float
 from hisim.renovisor.tabula import ArchetypeEnvelope, BuildingCode, BuildingCodeSelector
 from hisim.renovisor.vocabulary import (
     HeatDistributionType,
@@ -100,6 +100,9 @@ class HousePaths:
 
     #: The element key carrying the value the physics reads.
     U_VALUE: ClassVar[str] = "u_value_in_watt_per_m2_per_kelvin"
+
+    #: The facade's stated cavity width, which a planned cavity fill without a stated thickness fills.
+    CAVITY_WIDTH: ClassVar[str] = "building.facade.cavity_width_in_mm"
 
     @classmethod
     def element(cls, element: ThermalElement) -> str:
@@ -910,6 +913,21 @@ class MeasureRegistry:
             context.record(spec.name, ReportStatus.USED, cls.MATERIAL_NOTE)
         return given
 
+    #: The option of a planned cavity fill that says how far the fill fills the cavity, in percent of its width.
+    FILL_EXTENT: ClassVar[str] = "fill_extent_in_percent"
+
+    #: The note of a fill extent beside a stated thickness, which is the fill itself (calculation-request.md §7.6).
+    FILL_EXTENT_WITH_THICKNESS_NOTE: ClassVar[str] = (
+        "the stated thickness_in_mm is the planned fill (calculation-request.md §7.6), so it carries this share of the "
+        "cavity's width"
+    )
+
+    #: Percent in a whole, for turning a fill extent into a share.
+    PERCENT: ClassVar[float] = 100.0
+
+    #: The thinnest layer a fill writes, in mm: the catalogue's "at least 1" for a fill's thickness.
+    MINIMUM_FILL_IN_MM: ClassVar[int] = 1
+
     @classmethod
     def _thickness_of(cls, context: MeasureContext, measure_id: str) -> Tuple[int, bool]:
         """Return the layer's thickness and whether the translator supplied it.
@@ -919,9 +937,16 @@ class MeasureRegistry:
         ``experts`` option since contract ``882a8c1`` (hisim-1h7f), so the line is the ordinary
         used/defaulted pair for all twelve; an ``experts`` option never changes the measure's own
         status (:class:`MeasureStatusRules`).
+
+        A planned cavity fill without a stated thickness fills the cavity: the catalogue defines the
+        fill's thickness as ``facade.cavity_width_in_mm`` times ``fill_extent_in_percent`` / 100, unset
+        being a full cavity (:meth:`_cavity_fill_of`). A stated thickness is the fill itself
+        (calculation-request.md §7.6), so the extent leaves it alone.
         """
         given = context.option("thickness_in_mm")
         capped = measure_id == "cavity_wall_insulation"
+        stated_extent = context.option(cls.FILL_EXTENT) if capped else None
+        extent: Optional[float] = _as_float(cast(float, stated_extent)) if _is_number(stated_extent) else None
         if isinstance(given, int) and not isinstance(given, bool):
             thickness = min(given, LayerDefaults.CAVITY_MAXIMUM_IN_MM) if capped else given
             if thickness != given:
@@ -933,11 +958,55 @@ class MeasureRegistry:
                 )
             else:
                 context.record("thickness_in_mm", ReportStatus.USED)
+            if extent is not None:
+                context.record(cls.FILL_EXTENT, ReportStatus.USED, cls.FILL_EXTENT_WITH_THICKNESS_NOTE)
             return thickness, False
+        if capped:
+            return cls._cavity_fill_of(context, extent), True
         default = LayerDefaults.thickness_of(measure_id)
-        note = f"absent from the request; the translator's default for {measure_id} is {default} mm"
-        context.record("thickness_in_mm", ReportStatus.DEFAULTED, note)
+        context.record("thickness_in_mm", ReportStatus.DEFAULTED, f"absent from the request; the translator's default for {measure_id} is {default} mm")
         return default, True
+
+    @classmethod
+    def _cavity_fill_of(cls, context: MeasureContext, extent: Optional[float]) -> int:
+        """Return the thickness of a planned cavity fill that states none: the cavity's width times the fill's share.
+
+        The catalogue's note on ``fill_extent_in_percent``: the share of the cavity's width the fill
+        takes up, unset being a full cavity, "the fill's thickness is ``facade.cavity_width_in_mm``
+        times that share". The width is the facade's stated one (:attr:`HousePaths.CAVITY_WIDTH`),
+        else the translator's default for ``cavity_wall_insulation``, which stands for a full cavity.
+        The product is rounded to the millimetre, at least :attr:`MINIMUM_FILL_IN_MM`, the catalogue's
+        "at least 1", so a fill is never a layer of nothing. The layer is a series layer like every
+        other (:class:`hisim.renovisor.envelope.UValueComposer`). Example: a 150 mm cavity filled to
+        50 % is a 75 mm layer, a 60 mm one 30 mm; the default 100 mm at 0.4 % is 1 mm.
+
+        Args:
+            context: The measure, whose ``thickness_in_mm`` and ``fill_extent_in_percent`` lines this writes.
+            extent: The stated ``fill_extent_in_percent``, or ``None`` for a full cavity.
+
+        Returns:
+            The layer's thickness in millimetres.
+        """
+        stated_width = context.effects.read(HousePaths.CAVITY_WIDTH)
+        default = LayerDefaults.thickness_of("cavity_wall_insulation")
+        if _is_number(stated_width):
+            width = _as_float(cast(float, stated_width))
+            basis = f"absent from the request; the facade's stated cavity_width_in_mm is {width:g} mm"
+        else:
+            width = float(default)
+            basis = f"absent from the request; the translator's default for cavity_wall_insulation is {default} mm"
+        if extent is None:
+            filled = max(cls.MINIMUM_FILL_IN_MM, int(round(width)))
+            context.record("thickness_in_mm", ReportStatus.DEFAULTED, f"{basis}, which the plan fills" if _is_number(stated_width) else basis)
+            return filled
+        filled = max(cls.MINIMUM_FILL_IN_MM, int(round(width * extent / cls.PERCENT)))
+        context.record("thickness_in_mm", ReportStatus.DEFAULTED, f"{basis}, a full cavity; filled to {extent:g} % it is {filled} mm")
+        context.record(
+            cls.FILL_EXTENT, ReportStatus.USED,
+            f"the fill takes up {extent:g} % of the cavity's width: {width:g} mm x {extent:g} / 100 = {filled} mm, "
+            f"at least {cls.MINIMUM_FILL_IN_MM} mm, a series layer like every other",
+        )
+        return filled
 
     # ------------------------------------------------------------------ envelope: openings
 
@@ -1400,6 +1469,8 @@ class MeasureRegistry:
     BATTERY_CAPACITY_KEY: ClassVar[str] = "custom_battery_capacity_generic_in_kilowatt_hour"
     BATTERY_POWER_KEY: ClassVar[str] = "power_in_watt"
     BATTERY_DAYS_KEY: ClassVar[str] = "days_to_cover"
+    #: The ``battery`` key of the state of health, which the translator applies to the rated capacity.
+    BATTERY_HEALTH_KEY: ClassVar[str] = "state_of_health_in_percent"
 
     @classmethod
     def battery_system(cls, context: MeasureContext) -> None:
@@ -1411,6 +1482,9 @@ class MeasureRegistry:
         an absent capacity is read back from a stated power by the same rule; a measure stating
         neither is sized as the frontend would size it, one day of the simulated household's
         electricity (:attr:`BatteryLaw.DAYS_TO_COVER_WHEN_UNSIZED`), and is ``approximated``.
+        A stated ``state_of_health_in_percent`` goes into the block beside the rated capacity; the
+        translator writes the usable capacity, rated capacity times the share (``translate._usable_capacity``),
+        and the cost engine prices the rated one (``EconomicContextBuilder._purchased_sizes``).
         """
         rate = BatteryLaw.INVERTER_WATT_PER_KILOWATT_HOUR
         capacity = context.option("capacity_in_kwh")
@@ -1444,6 +1518,10 @@ class MeasureRegistry:
             )
         if context.stage_zero and _is_number(context.option("installation_year")):
             block["installation_year"] = context.option("installation_year")
+        health = context.option(cls.BATTERY_HEALTH_KEY)
+        if _is_number(health):
+            block[cls.BATTERY_HEALTH_KEY] = float(health)
+            context.record(cls.BATTERY_HEALTH_KEY, ReportStatus.USED, cls.HEALTH_NOTE)
         if _is_number(power):
             block[cls.BATTERY_POWER_KEY] = float(power)
             context.record("power_in_watt", ReportStatus.USED)
@@ -1460,15 +1538,32 @@ class MeasureRegistry:
             "Battery.config.custom_pv_inverter_power_generic_in_watt",
         )
 
+    #: The note of a stated ``state_of_health_in_percent``: what it scales, and what it leaves alone.
+    HEALTH_NOTE: ClassVar[str] = (
+        "the usable capacity is the rated capacity times this share, as the catalogue defines the state of health; "
+        "the charging and discharging power stays that of the rated battery, and the cost engine prices the rated "
+        "capacity, the size bought"
+    )
+
     #: The options of the building's own collector the house model keeps, with the house field each writes.
-    STAGE_ZERO_COLLECTOR: ClassVar[Dict[str, str]] = {"collector_area_in_m2": "area_m2", "installation_year": "installation_year"}
+    STAGE_ZERO_COLLECTOR: ClassVar[Dict[str, str]] = {"installation_year": "installation_year"}
+
+    #: The options of any collector, the building's or a planned one, with the house field each writes,
+    #: which is also the name of the ``SolarThermalSystem`` config field the translator writes it into.
+    #: The catalogue states the orientation in the convention of the PV arrays, degrees clockwise from
+    #: north, 180 being south, which is the component's own.
+    COLLECTOR: ClassVar[Dict[str, str]] = {"collector_area_in_m2": "area_m2", "azimuth_in_degree": "azimuth", "tilt_in_degree": "tilt"}
 
     @classmethod
     def solar_thermal_system(cls, context: MeasureContext) -> None:
-        """Install a solar thermal collector, keeping whatever the house said about it.
+        """Install a solar thermal collector, keeping whatever the house said about it and the measure leaves out.
 
-        The building's collector keeps its area and its year (:attr:`STAGE_ZERO_COLLECTOR`); a
-        planned collector's area is listed, its size left to HiSim's law. A planned collector's unset
+        The collector's area, azimuth and tilt (:attr:`COLLECTOR`) are written where the occurrence
+        states them, on the building and in a plan; the building's collector keeps its year as well
+        (:attr:`STAGE_ZERO_COLLECTOR`). A planned collector that leaves one out keeps the building's
+        value, and where neither states it the twin's law sizes the area and the translator faces the
+        collector south at the roof's tilt. Example: ``collector_area_in_m2: 6, azimuth_in_degree: 135``
+        writes ``solar_thermal_system: {area_m2: 6, azimuth: 135}``. A planned collector's unset
         ``supplies`` is the catalogue's ``default``, ``dhw_only`` ("Unset, it is read as dhw_only",
         contract ``12da9bb``): it is written as such and reported ``defaulted``. The building's
         collector without one keeps none, and the translator reports what the twin wires.
@@ -1483,6 +1578,11 @@ class MeasureRegistry:
         elif not context.stage_zero:
             block["supplies"] = SolarThermalSupplies.DHW_ONLY.value
             context.record("supplies", ReportStatus.DEFAULTED, cls.SOLAR_THERMAL_DEFAULT_NOTE.format(default=block["supplies"]))
+        for name, key in cls.COLLECTOR.items():
+            if _is_number(context.option(name)):
+                block[key] = context.option(name)
+                context.record(name, ReportStatus.USED)
+                context.target(f"SolarThermalSystem.config.{key}")
         if context.stage_zero:
             for name, key in cls.STAGE_ZERO_COLLECTOR.items():
                 if context.option(name) is not None:
@@ -1698,7 +1798,9 @@ class InventoryHouse:
     }
 
     #: The ``envelope_details`` fields each element's block carries into the house model.
-    ELEMENT_FIELDS: ClassVar[Tuple[str, ...]] = ("u_value_in_watt_per_m2_per_kelvin", "area_in_m2", "installation_year", "shape")
+    ELEMENT_FIELDS: ClassVar[Tuple[str, ...]] = (
+        "u_value_in_watt_per_m2_per_kelvin", "area_in_m2", "installation_year", "shape", "cavity_width_in_mm",
+    )
 
     @classmethod
     def of(cls, inventory: Mapping[str, Any]) -> Dict[str, Any]:

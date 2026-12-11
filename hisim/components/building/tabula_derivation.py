@@ -10,7 +10,7 @@ explicitly described building states by hand, plus the facts only a TABULA build
 factors, the per-direction window areas and where each element's values came from.
 
 The order of every arithmetic operation is pinned: the characterization golden
-(``tests/goldens/building_information.json``) holds the result of this derivation bit for bit for every code of the
+(``tests/goldens/building_model_parameters.json``) holds the result of this derivation bit for bit for every code of the
 catalogue.
 """
 
@@ -60,7 +60,7 @@ class TabulaBuildingDerivation:
     checks its own ranges. The flat overrides of the configuration act here and nowhere else.
 
     The result is :attr:`description`; the attributes beside it are the facts only a TABULA building has, which
-    ``BuildingInformation`` hands on: the row (:attr:`buildingdata_ref`), the scaling factors, the per-direction window
+    ``BuildingModelParameters`` hands on: the row (:attr:`buildingdata_ref`), the scaling factors, the per-direction window
     areas, the door's origins and :attr:`element_origins`.
     """
 
@@ -337,7 +337,7 @@ class TabulaBuildingDerivation:
     def read_housing_reference_dataframe(cls) -> pd.DataFrame:
         """Return the TABULA housing CSV as a DataFrame, reading the file at most once per process.
 
-        ``BuildingInformation`` used to re-parse the 3281-row CSV on every instantiation,
+        ``BuildingModelParameters`` used to re-parse the 3281-row CSV on every instantiation,
         which dominated the construction cost of the class (cleanup phase 3, hazard 5).
         The parsed frame is cached in a class attribute because the file is static for the
         lifetime of a process. The cached frame is shared, so callers must never mutate

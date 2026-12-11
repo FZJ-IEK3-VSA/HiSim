@@ -179,14 +179,14 @@ def _connect_components(
 
 
 def _extract_building_results(my_building: building.Building) -> BuildingUValueResults:
-    """Read the six U-value and thermal-demand fields from the building information."""
+    """Read the six U-value and thermal-demand fields from the model parameters."""
     return BuildingUValueResults(
-        u_value_wall=my_building.my_building_information.u_value_wall,
-        u_value_window=my_building.my_building_information.u_value_window,
-        u_value_door=my_building.my_building_information.u_value_door,
-        u_value_roof=my_building.my_building_information.u_value_roof,
-        total_heat_conductance_transmission=my_building.my_building_information.total_heat_conductance_transmission,
-        max_thermal_building_demand_in_watt=my_building.my_building_information.max_thermal_building_demand_in_watt,
+        u_value_wall=my_building.model_parameters.u_value_wall,
+        u_value_window=my_building.model_parameters.u_value_window,
+        u_value_door=my_building.model_parameters.u_value_door,
+        u_value_roof=my_building.model_parameters.u_value_roof,
+        total_heat_conductance_transmission=my_building.model_parameters.total_heat_conductance_transmission,
+        max_thermal_building_demand_in_watt=my_building.model_parameters.max_thermal_building_demand_in_watt,
     )
 
 
@@ -333,7 +333,7 @@ def house_with_idealized_electric_heater_for_testing_u_values(
 
     Constructs a simulator with Building, Weather, Occupancy, and IdealizedElectricHeater
     components, runs all timesteps, and extracts U-values and thermal demand from
-    my_building.my_building_information.
+    my_building.model_parameters.
 
     Args:
         my_simulation_parameters: Optional simulation parameters to override defaults.

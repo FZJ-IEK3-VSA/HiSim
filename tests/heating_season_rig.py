@@ -22,7 +22,7 @@ def heating_season_into(
     Returns:
         The wired heating curve.
     """
-    information = my_building.my_building_information
+    information = my_building.model_parameters
     config = heating_curve.HeatingCurveControllerConfig.preset_direct_room_heating("HeatingCurveController").resolve(
         SizingContext(
             heating_load_in_watt=information.max_thermal_building_demand_in_watt,

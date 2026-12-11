@@ -240,7 +240,7 @@ def setup_function(
     my_building_config = my_building_config.resolve(
         SizingContext(heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius)
     )
-    my_building_information = building.BuildingInformation(config=my_building_config)
+    my_building_model_parameters = building.BuildingModelParameters(config=my_building_config)
     my_building = building.Building(config=my_building_config, my_simulation_parameters=my_simulation_parameters)
     # Add to simulator
     my_sim.add_component(my_building, connect_automatically=True)
@@ -293,7 +293,7 @@ def setup_function(
         my_photovoltaic_system_config.power_in_watt = pv_power_in_watt * share_of_maximum_pv_potential
     my_photovoltaic_system_config = my_photovoltaic_system_config.resolve(
         SizingContext(
-            roof_area_in_m2=my_building_information.roof_area_in_m2,
+            roof_area_in_m2=my_building_model_parameters.roof_area_in_m2,
             weather_identity=my_weather_config.identity(),
             technical_room_location=concrete(my_building_config.technical_room_location),
         )
@@ -312,7 +312,7 @@ def setup_function(
     # derived from the archetype/building config (absolute_conditioned_floor_area_in_m2,
     # number_of_dwellings_per_building) and can collapse to zero for misconfigured or
     # edge-case archetypes.
-    scaled_area = my_building_information.scaled_conditioned_floor_area_in_m2
+    scaled_area = my_building_model_parameters.scaled_conditioned_floor_area_in_m2
     assert scaled_area is not None and scaled_area > 0, (
         f"scaled_conditioned_floor_area_in_m2 must be positive, got {scaled_area!r}"
     )
@@ -320,11 +320,11 @@ def setup_function(
         "HeatDistributionController"
     ).resolve(
         SizingContext(
-            heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
+            heating_load_in_watt=my_building_model_parameters.max_thermal_building_demand_in_watt,
             conditioned_floor_area_in_m2=scaled_area,
             heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
-            set_heating_temperature_in_celsius=my_building_information.set_heating_temperature_for_building_in_celsius,
-            set_cooling_temperature_in_celsius=my_building_information.set_cooling_temperature_for_building_in_celsius,
+            set_heating_temperature_in_celsius=my_building_model_parameters.set_heating_temperature_for_building_in_celsius,
+            set_cooling_temperature_in_celsius=my_building_model_parameters.set_cooling_temperature_for_building_in_celsius,
         )
     )
     # The emitter is the author's choice, not a property of the building, so it stays a plain field.
@@ -346,10 +346,10 @@ def setup_function(
         "HeatingCurveController"
     ).resolve(
         SizingContext(
-            heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
-            conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
+            heating_load_in_watt=my_building_model_parameters.max_thermal_building_demand_in_watt,
+            conditioned_floor_area_in_m2=my_building_model_parameters.scaled_conditioned_floor_area_in_m2,
             heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
-            set_heating_temperature_in_celsius=my_building_information.set_heating_temperature_for_building_in_celsius,
+            set_heating_temperature_in_celsius=my_building_model_parameters.set_heating_temperature_for_building_in_celsius,
             heat_distribution_system_type=my_hds_controller_information.heat_distribution_system_type,
             emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
         )
@@ -364,7 +364,7 @@ def setup_function(
         "ConventionalWoodChipBoiler"
     ).resolve(
         SizingContext(
-            heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
+            heating_load_in_watt=my_building_model_parameters.max_thermal_building_demand_in_watt,
             number_of_apartments=number_of_apartments,
         )
     )
@@ -398,7 +398,7 @@ def setup_function(
     # DHW storage
     my_dhw_storage_config = simple_water_storage.SimpleDHWStorageConfig.preset_standard("DHWStorage").resolve(
         SizingContext(
-            number_of_apartments=my_building_information.number_of_apartments,
+            number_of_apartments=my_building_model_parameters.number_of_apartments,
             technical_room_location=concrete(my_building_config.technical_room_location),
         )
     )
@@ -437,7 +437,7 @@ def setup_function(
             SizingContext(
                 water_mass_flow_rate_in_kg_per_second=my_hds_controller_information.water_mass_flow_rate_in_kg_per_second,
                 emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
-                conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
+                conditioned_floor_area_in_m2=my_building_model_parameters.scaled_conditioned_floor_area_in_m2,
                 heat_distribution_system_type=my_hds_controller_information.hds_controller_config.heating_system,
                 heat_distribution_cooling_enabled=my_hds_controller_information.hds_controller_config.cooling_enabled,
             )

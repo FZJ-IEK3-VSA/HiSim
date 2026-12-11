@@ -1,4 +1,4 @@
-# Spec: An explicit building computes with the unchanged Building: BuildingInformation takes a BuildingDescription, and TABULA is one source of it
+# Spec: An explicit building computes with the unchanged Building: BuildingModelParameters takes a BuildingDescription, and TABULA is one source of it
 
 Status: draft, design agreed (owner, 2026-11-26); PR 1 built on branch `building/tabula-derivation`, PR 2 not
 started. Owner: Nicolai Gölz. Epic:
@@ -8,7 +8,7 @@ revision 6: FR2; D16 of revision 14 on branch `verification/step6-suite`), branc
 
 ## 1. Problem
 
-Every building HiSim computes is a TABULA/EPISCOPE row. `BuildingInformation` (`hisim/components/building/information.py`)
+Every building HiSim computes is a TABULA/EPISCOPE row. `BuildingModelParameters` (`hisim/components/building/model_parameters.py`)
 reads the row, scales it to the conditioned floor area, weights U-values, estimates the door, builds the windows per
 direction and takes C_m, A_m and A_tot from the heat-capacity class table; the flat overrides of `BuildingConfig` (areas,
 U-values, floor area, apartments) replace single values of that chain. A building that is not a TABULA row, first the
@@ -18,7 +18,7 @@ The verification suite's first answer (FR2 of its spec, revision 6, decided 2026
 `explicit_description` in `hisim/components/building/explicit.py`, with κ per element. Its second answer (D16 of
 revision 14 on branch `verification/step6-suite`, 2026-11-03, built on branch `verification/step2-building-overrides`)
 was eleven more optional overrides on a carrier row plus an origin record that
-proves afterwards that nothing of the row was used: about twenty "configured or row" branches in `BuildingInformation`,
+proves afterwards that nothing of the row was used: about twenty "configured or row" branches in `BuildingModelParameters`,
 a test box that is formally a German single-family house of 1958, and bookkeeping that manages the problem instead of
 removing it. Neither is kept. This spec is the configuration mechanism alone; the suite adapts to it in its own epic
 (hisim-x6c7, branch `verification_spec`), where its spec gets a decision that replaces D16 and a new FR2. The
@@ -141,7 +141,7 @@ split into zones designs, and names, parameters of its own, computed from its de
 with no alias, of the class, the module `information.py` → `model_parameters.py`, the attribute
 `Building.my_building_information` → `model_parameters` and the characterization golden `building_information.json` →
 `building_model_parameters.json`, in a pull request between PR 1 and PR 2 with no result change (bead
-hisim-building-description-eylt.7); this spec keeps the old name until that pull request renames it here too.
+hisim-building-description-eylt.7).
 
 ## 3. Terms
 
@@ -154,7 +154,7 @@ hisim-building-description-eylt.7); this spec keeps the old name until that pull
   specified so is an explicit building.
 - **TABULA building derivation**: `BuildingDescription.from_tabula(config)`, which turns a TABULA building specification
   into a building description.
-- **Model parameters**: what `BuildingInformation` computes from a building description, the same for both
+- **Model parameters**: what `BuildingModelParameters` computes from a building description, the same for both
   specifications: conductances, capacities, maximum demand.
 - **Realized record**: `realized.energy_system.yaml`, the file a run writes about what it built
   (`hisim/energy_system/record.py`); it loads through the reader of every energy-system file and, run again, sizes
@@ -196,17 +196,17 @@ door estimate, windows per direction, class table                │
   `int()` and at least one (D16), stay here and reach no explicit building.
 - The model parameters read the description and the behaviour fields of the configuration (set temperatures, initial
   temperature, the maximum-demand override, the heating reference temperature); nothing else.
-- The switch is one line in `BuildingInformation.__init__`: the configuration's description, or the TABULA building
-  derivation. The constructor signature `BuildingInformation(config)` stays, so the five constructions in the package
+- The switch is one line in `BuildingModelParameters.__init__`: the configuration's description, or the TABULA building
+  derivation. The constructor signature `BuildingModelParameters(config)` stays, so the five constructions in the package
   (`building.py`, `config.py` `sizing_facts`, `config/context.py`, `renovisor/layers.py`, `renovisor/tabula.py`) and the
   tests are untouched.
-- `BuildingInformation.description` is a public attribute, the one object the verification suite reads.
+- `BuildingModelParameters.description` is a public attribute, the one object the verification suite reads.
 
 ### 4.2 The description
 
 Module `hisim/components/building/description.py`, three frozen `dataclass_json` dataclasses with
 `undefined=Undefined.RAISE`. Every field is mandatory; none has a default. Names follow the attributes
-`BuildingInformation` exposes, with two deliberate exceptions listed in the mapping below.
+`BuildingModelParameters` exposes, with two deliberate exceptions listed in the mapping below.
 
 `ElementDescription` (window, door):
 
@@ -251,9 +251,9 @@ Module `hisim/components/building/description.py`, three frozen `dataclass_json`
 | `number_of_apartments` | – | integer ≥ 1 (today the TABULA building derivation truncates with `int()`; a stated 1.5 would silently become 1, so a float is refused) |
 | `thermal_bridging_surcharge_in_watt_per_m2_per_kelvin` | W/(m²K) | ≥ 0; enters the maximum demand only, as today |
 
-Mapping to `BuildingInformation` (both specifications set these attributes):
+Mapping to `BuildingModelParameters` (both specifications set these attributes):
 
-| Description | `BuildingInformation` |
+| Description | `BuildingModelParameters` |
 |---|---|
 | `conditioned_floor_area_in_m2` | `scaled_conditioned_floor_area_in_m2` ("scaled" is the history of the TABULA building derivation) |
 | `wall.*` | `facade_area_in_m2`, `facade_u_value_in_watt_per_m2_per_kelvin`, `heat_conductance_facade_in_watt_per_kelvin`; `element_values()["wall"]` already uses this key |
@@ -430,13 +430,13 @@ The realized record states the building of every run as a description (D15):
   change.
 - **Public interfaces**: `building_code` and `building_heat_capacity_class` become `Optional` with the refusals of §4.6;
   `description` is a new nested block; `for_description` a second constructor; `description.py` a new module;
-  `BuildingInformation.description`, `conditioned_air_volume_in_m3` new attributes; the schema is regenerated with the
+  `BuildingModelParameters.description`, `conditioned_air_volume_in_m3` new attributes; the schema is regenerated with the
   nested classes rendered (bead hisim-declarative-systems-b3b.37); the `tabula_ref` KPI is absent for an explicit
   building. The eleven override fields, `ConfiguredWindow`, `ValueOrigin` and `value_origins()` of branch
   `verification/step2-building-overrides` never reach `main`. The realized record of a TABULA building states a
   description where it stated the code (D15, §4.8); `ConfigBase` gains the method the record writer asks; RenoVisor's
   `result.py` reads the areas from the description.
-- **Goldens and records**: the characterization golden (`tests/goldens/building_information.json`) is regenerated in PR
+- **Goldens and records**: the characterization golden (`tests/goldens/building_model_parameters.json`) is regenerated in PR
   1 as a metadata change, because `description` is a new public attribute the harness cannot encode today
   (`tests/building_golden_support.py` is extended to encode dataclasses); its numbers stay, except what D11 and D13
   allow, and the PR lists every moved value. The one-day snapshot golden (`tests/goldens/building_one_day.json`) moves

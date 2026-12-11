@@ -8,7 +8,7 @@ Irish-only lookup to every country whose codes follow the generic-example gramma
 The reference dataset is the *IEE TABULA + EPISCOPE* building-typology project (www.episcope.eu),
 whose workbook HiSim ships in processed form at
 ``hisim/inputs/housing/data_processed/episcope-tabula.csv``. It is read exactly as
-``hisim/components/building/information.py`` reads it (``sep=";"``, ``decimal=","``,
+``hisim/components/building/model_parameters.py`` reads it (``sep=";"``, ``decimal=","``,
 ``encoding="cp1252"``), so the two cannot disagree about a decimal comma or an umlaut.
 
 A selectable code is ``<CC>.N.<TYPE>.<NN>.Gen.ReEx.001.<VVV>``. Only the generic examples are
@@ -41,7 +41,7 @@ window are guarded: a zero floor, wall or roof reference area still divides by z
 those rows have.
 
 What the selected row makes of the envelope is not re-derived here: :class:`ArchetypeEnvelope`
-asks the ``Building``'s own ``BuildingInformation`` for it, so the U-value the report names for an
+asks the ``Building``'s own ``BuildingModelParameters`` for it, so the U-value the report names for an
 element the request leaves out is, bit for bit, the one the simulation uses.
 """
 
@@ -52,7 +52,7 @@ from functools import lru_cache
 from typing import ClassVar, Dict, FrozenSet, List, Mapping, Optional, Tuple
 
 from hisim import utils
-from hisim.components.building import BuildingConfig, BuildingInformation
+from hisim.components.building import BuildingConfig, BuildingModelParameters
 from hisim.renovisor.vocabulary import RetrofitStatus, TabulaBuildingType, ThermalElement
 
 
@@ -153,7 +153,7 @@ class TabulaIndex:
     #: The existing state: the variant a band is indexed by and every missing variant falls back to.
     EXISTING_STATE: ClassVar[str] = "001"
 
-    #: How the processed table is encoded, as ``building/information.py`` reads it.
+    #: How the processed table is encoded, as ``building/model_parameters.py`` reads it.
     ENCODING: ClassVar[str] = "cp1252"
 
     #: Its column separator.
@@ -352,9 +352,9 @@ class ElementDefault:
 class ArchetypeEnvelope:
     """The envelope one TABULA row gives the ``Building``, as the ``Building`` itself computes it.
 
-    Built by one ``BuildingInformation`` over a configuration that states the archetype, the floor
+    Built by one ``BuildingModelParameters`` over a configuration that states the archetype, the floor
     area and the request's door area and leaves every U-value unset, and read off its
-    :py:meth:`~hisim.components.building.BuildingInformation.element_values`, so each value here is
+    :py:meth:`~hisim.components.building.BuildingModelParameters.element_values`, so each value here is
     the one the simulation will use for an element the request does not describe: the area-weighted
     average of the row's sub-element U-values with the adjustment factor the ``Building`` pairs it
     with, and for a row whose door U-value is ``0`` the ``Building``'s estimated door (§3.4).
@@ -372,12 +372,12 @@ class ArchetypeEnvelope:
     air_infiltration_rate_per_hour: float
     thermal_bridging_surcharge_in_watt_per_m2_per_kelvin: float
 
-    #: The outside design temperature the throw-away ``BuildingInformation`` is built with. It only
+    #: The outside design temperature the throw-away ``BuildingModelParameters`` is built with. It only
     #: sizes the maximum heating load, which nothing here reads; the envelope does not depend on it.
     DESIGN_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 0.0
 
     #: The ``Building``'s own name of each request element, as
-    #: :py:meth:`BuildingInformation.element_values` keys it; only the facade is named differently.
+    #: :py:meth:`BuildingModelParameters.element_values` keys it; only the facade is named differently.
     BUILDING_ELEMENT_NAMES: ClassVar[Dict[ThermalElement, str]] = {
         ThermalElement.ROOF: "roof",
         ThermalElement.FACADE: "wall",
@@ -447,7 +447,7 @@ class ArchetypeEnvelope:
         )
         config.door_area_in_m2 = door_area_in_m2
         config.heating_reference_temperature_in_celsius = cls.DESIGN_TEMPERATURE_IN_CELSIUS
-        information = BuildingInformation(config)
+        information = BuildingModelParameters(config)
         values = information.element_values()
         elements: Dict[ThermalElement, ElementDefault] = {}
         for element, name in cls.BUILDING_ELEMENT_NAMES.items():

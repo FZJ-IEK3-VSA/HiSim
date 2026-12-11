@@ -193,7 +193,7 @@ Keep the registry-of-functions and the closed effect set; change what they read 
   always `001`**; usable-row rule as today, except that when the request supplies both
   `door.area_in_m2` and `window.area_in_m2` every row is usable; `tabula_building_code` in the
   request skips the derivation. Read the CSV with `sep=";"`, `decimal=","`, `encoding="cp1252"`
-  as `building/information.py` does.
+  as `building/model_parameters.py` does.
 - **Self-check**: `dump_energy_system` then `load_energy_system` on the text; the diff rule of
   step 5 stays and is extended to allow `boiler_type` and the zero PV pin.
 - The output file is `renovisor_<hash>.energy_system.yaml`, `<hash>` = first 16 hex of SHA-256

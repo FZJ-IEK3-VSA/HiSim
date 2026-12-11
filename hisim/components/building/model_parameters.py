@@ -1,6 +1,6 @@
 """The model parameters of a building: what the 5R1C model and the sizing read, computed from a building description.
 
-Holds ``BuildingInformation``, which takes a ``BuildingConfig``, gets the building's description from the TABULA
+Holds ``BuildingModelParameters``, which takes a ``BuildingConfig``, gets the building's description from the TABULA
 building derivation (``tabula_derivation.py``) and computes from it every quantity the rest of a scenario is sized
 against: the element conductances, the ventilation conductance, the ISO 13790 network constants, the window
 geometries and the maximum heating demand. The declaration of those facts is on the configuration, in ``config.py``;
@@ -54,7 +54,7 @@ class CellarCondition(str, enum.Enum):
     SYNTHETIC_AVERAGE = "0"
 
 
-class BuildingInformation:
+class BuildingModelParameters:
     """The model parameters of a building, computed from its building description.
 
     Terms: a building description (:class:`BuildingDescription`) states every quantity of the building in final form;
@@ -166,7 +166,7 @@ class BuildingInformation:
         """Actual U-value of the roof element from the TABULA reference data [W/(m2 K)]."""
         return float(self.buildingdata_ref["U_Actual_Roof_1"].values[0])
 
-    def element_values(self) -> Dict[str, "BuildingInformation.ElementValues"]:
+    def element_values(self) -> Dict[str, "BuildingModelParameters.ElementValues"]:
         """Return what the building uses for each envelope element, by element name.
 
         The values are the ones :py:meth:`set_envelope_conductances` multiplied into
@@ -270,7 +270,7 @@ class BuildingInformation:
                 f"The TABULA cellar code {cellar_code!r} is unknown, so the technical room's location cannot be "
                 f"derived from it. The known codes are {known}; pin the building's technical_room_location instead."
             ) from None
-        return BuildingInformation.TECHNICAL_ROOM_LOCATION_BY_CELLAR_CONDITION[cellar_condition]
+        return BuildingModelParameters.TECHNICAL_ROOM_LOCATION_BY_CELLAR_CONDITION[cellar_condition]
 
     @classmethod
     def cellar_code_of(cls, building_code: str) -> str:
@@ -392,7 +392,7 @@ class BuildingInformation:
         )
         self.total_heat_conductance_ventilation = self.heat_conductance_ventilation_in_watt_per_kelvin
 
-        self._element_values: Dict[str, BuildingInformation.ElementValues] = {
+        self._element_values: Dict[str, BuildingModelParameters.ElementValues] = {
             element_name: self.ElementValues(
                 u_value_in_watt_per_m2_per_kelvin=u_value,
                 adjustment_factor=adjustment_factor,

@@ -143,7 +143,7 @@ In the `Building` component, so plain HiSim users get it too:
 - `BuildingConfig` gains the six optional fields of §5, all `None` by default; all `None` is the row
   path, bit-identical, so goldens do not change.
 - A pure module `hisim/components/building/geometry.py` holds the EU.01 parameters and the estimate.
-- `BuildingInformation` computes the element areas from the estimate when any field is set, after
+- `BuildingModelParameters` computes the element areas from the estimate when any field is set, after
   the conditioned-floor-area scaling; a configured `*_area_in_m2` wins per element.
 - `element_areas()` records an origin per element (`tabula_row_scaled`, `tabula_eu01_estimate`,
   `configured`), which `layers.ElementAreas` and the economics' area origin read; the stated or

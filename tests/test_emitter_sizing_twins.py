@@ -113,7 +113,7 @@ class EmitterTwin:
             components_built = [wrapped.my_component for wrapped in simulator.wrapped_components]
             (building,) = [component for component in components_built if isinstance(component, Building)]
             (distribution,) = [component for component in components_built if isinstance(component, HeatDistribution)]
-            assert building.my_building_information.max_thermal_building_demand_in_watt == pytest.approx(cls.HEATING_LOAD_IN_WATT)
+            assert building.model_parameters.max_thermal_building_demand_in_watt == pytest.approx(cls.HEATING_LOAD_IN_WATT)
             assert building.set_heating_temperature_in_celsius == cls.SET_HEATING_TEMPERATURE_IN_CELSIUS
             names = (building.component_name, distribution.component_name)
             simulator.run_all_timesteps()

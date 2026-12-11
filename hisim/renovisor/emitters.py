@@ -20,7 +20,7 @@ The decisions are D2, D3, D5 and D6 of ``roadmap/emitters_and_room_temperature_s
   design day and flags a generator that cannot reach it; the run is never refused for it (D6).
 
 The translator half (:class:`HouseDesignCondition`, :class:`EmitterRating`, :class:`DesignDay`) computes before
-the run through the same ``BuildingInformation`` the building's sizing fact comes from, and rates new emitters and
+the run through the same ``BuildingModelParameters`` the building's sizing fact comes from, and rates new emitters and
 derives ``T_dd`` by calling the functions the run itself calls (owner decision 2026-12-08); the result half
 (:class:`GeneratorReach`, :class:`RealizedDesignDay`) reads the realized record, the run's own account of what it
 built. A test holds the two to the same ``T_dd``.
@@ -55,7 +55,7 @@ class HouseDesignCondition(NamedTuple):
     ) -> "HouseDesignCondition":
         """Return the design condition of the house a translated ``Building`` entry describes.
 
-        It is computed as the run's ``Building`` computes its sizing facts: one ``BuildingInformation`` over the
+        It is computed as the run's ``Building`` computes its sizing facts: one ``BuildingModelParameters`` over the
         configuration rebuilt from the ``for_tabula_code`` arguments and the config block
         (:class:`~hisim.renovisor.layers.SimulatedEnvelope`), with the outside design temperature the weather
         hands to the building. For example, the mockup's Irish house of 1975 without measures, at -3 °C and

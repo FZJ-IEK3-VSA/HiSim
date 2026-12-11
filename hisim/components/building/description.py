@@ -2,7 +2,7 @@
 
 A building description lists the envelope elements with their areas, U-values and adjustment factors, the windows
 that receive solar gains, the air change rates and the air volume, the ISO 13790 thermal mass and surface quantities,
-the apartment count and the thermal-bridging surcharge. ``BuildingInformation`` computes the conductances, capacities
+the apartment count and the thermal-bridging surcharge. ``BuildingModelParameters`` computes the conductances, capacities
 and the maximum heating demand from it and from nothing else of the building. A TABULA building gets its description
 from the TABULA building derivation (:meth:`BuildingDescription.from_tabula`).
 
@@ -198,7 +198,7 @@ class WindowDescription:
 class BuildingDescription:
     """Every quantity the model parameters of a building need, in final form, with the source of the numbers.
 
-    The model parameters (``BuildingInformation``) compute from it the element conductances U · A · b, the ventilation
+    The model parameters (``BuildingModelParameters``) compute from it the element conductances U · A · b, the ventilation
     conductance 0.34 Wh/(m³K) · (use + infiltration air change rate) · air volume, the thermal-bridging conductance,
     the ISO 13790 network constants and the maximum heating demand. Terms: A_f is the conditioned floor area; C_m, A_m
     and A_tot are the thermal capacity, the effective mass area and the total internal surface area of ISO 13790.

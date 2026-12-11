@@ -2,11 +2,11 @@
 
 Holds ``BuildingConfig`` with its named default preset, its TABULA constructor and the sizing
 facts it contributes to every other component of a scenario. The physics behind those facts is
-``BuildingInformation`` in ``information.py``, which the contribution calls.
+``BuildingModelParameters`` in ``model_parameters.py``, which the contribution calls.
 """
 
 # pylint: disable=cyclic-import
-# (the only backward edges are runtime-local imports of Building and BuildingInformation;
+# (the only backward edges are runtime-local imports of Building and BuildingModelParameters;
 # module import order is acyclic)
 
 from dataclasses import dataclass
@@ -36,7 +36,7 @@ def _technical_room_location_of_the_tabula_row(ctx: SizingContext, own: OwnField
 
     The law behind the ``technical_room_location`` field of :class:`BuildingConfig`: it reads the row the sibling
     field ``building_code`` names, takes its cellar code (``Code_CellarCond``) and maps it by
-    :attr:`BuildingInformation.TECHNICAL_ROOM_LOCATION_BY_CELLAR_CONDITION`. For example, the row
+    :attr:`BuildingModelParameters.TECHNICAL_ROOM_LOCATION_BY_CELLAR_CONDITION`. For example, the row
     ``DE.N.SFH.09.Gen.ReEx.001.002`` (cellar code ``N``, an unheated cellar) gives an unheated space, and
     ``DE.N.SFH.11.Gen.ReEx.001.002`` (``-``, no cellar) the heated zone. The house's own row is the one source HiSim
     has about where its technical room is; a construction year would only guess it.
@@ -52,13 +52,13 @@ def _technical_room_location_of_the_tabula_row(ctx: SizingContext, own: OwnField
         ValueError: If no TABULA row has the building code, or its cellar code is unknown.
     """
     del ctx
-    # Imported here because information.py imports this module; the call is long after both are loaded.
-    from hisim.components.building.information import (  # pylint: disable=import-outside-toplevel
-        BuildingInformation,
+    # Imported here because model_parameters.py imports this module; the call is long after both are loaded.
+    from hisim.components.building.model_parameters import (  # pylint: disable=import-outside-toplevel
+        BuildingModelParameters,
     )
 
-    cellar_code = BuildingInformation.cellar_code_of(own.value_of("building_code"))
-    return BuildingInformation.technical_room_location_of_cellar_code(cellar_code)
+    cellar_code = BuildingModelParameters.cellar_code_of(own.value_of("building_code"))
+    return BuildingModelParameters.technical_room_location_of_cellar_code(cellar_code)
 
 
 @dataclass_json
@@ -173,7 +173,7 @@ class BuildingConfig(ConfigBase):
     def sizing_facts(config: "BuildingConfig", ctx: SizingContext) -> dict:
         """Contributes the building-scope facts every other component sizes against.
 
-        Runs the TABULA/EPISCOPE lookup once, through :class:`BuildingInformation`, and
+        Runs the TABULA/EPISCOPE lookup once, through :class:`BuildingModelParameters`, and
         snapshots the quantities derived from it — the heating load, the apartment count, the
         conditioned floor area and the roof area — beside the two indoor temperatures the
         configuration states itself. Doing it here rather than per consumer is what keeps the
@@ -190,13 +190,13 @@ class BuildingConfig(ConfigBase):
             dict: the seven facts named in :attr:`SIZING_CONTRIBUTIONS`.
         """
         del ctx
-        # Imported here because information.py imports this module; the call is long after both
+        # Imported here because model_parameters.py imports this module; the call is long after both
         # are loaded.
-        from hisim.components.building.information import (  # pylint: disable=import-outside-toplevel
-            BuildingInformation,
+        from hisim.components.building.model_parameters import (  # pylint: disable=import-outside-toplevel
+            BuildingModelParameters,
         )
 
-        information = BuildingInformation(config=config)
+        information = BuildingModelParameters(config=config)
         return {
             "heating_load_in_watt": information.max_thermal_building_demand_in_watt,
             "number_of_apartments": information.number_of_apartments,

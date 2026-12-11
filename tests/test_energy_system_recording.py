@@ -521,7 +521,9 @@ def test_an_aggregator_feed_carries_its_tags_weight_kind_and_back_channel(
     assert battery.component_type == "BATTERY"
     assert battery.tags == ("ELECTRICITY_CONSUMPTION_EMS_CONTROLLED",)
     assert battery.weight == 1
-    assert battery.dispatch is not None and battery.dispatch.target_input == "LoadingPowerInput"
+    assert battery.dispatch is not None
+    assert battery.dispatch.target_input == "ElectricityOfferFromEMSInWatt"
+    assert battery.dispatch.target_component == "BatteryController1"
 
     built = build_energy_system(result.path, Fixtures.parameters(tmp_path / "results"))
     aggregator = next(

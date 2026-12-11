@@ -396,7 +396,7 @@ def test_component_connections() -> None:
 
     # Add input to target
     target_input = target_component.add_input(
-        object_name="TargetComponent",
+        object_name=target_component.component_name,
         field_name="CustomInput",
         load_type=lt.LoadTypes.ELECTRICITY,
         unit=lt.Units.WATT,

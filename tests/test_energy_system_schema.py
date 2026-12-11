@@ -15,15 +15,18 @@ ones fail only on entries whose classes are not converted yet — the same gap t
 validator pins, seen from the other side.
 """
 
+import enum
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, ClassVar, Dict, List, Tuple, cast
+from typing import Any, ClassVar, Dict, List, Optional, Set, Tuple, cast
 
 import jsonschema
 import pytest
 import yaml
+from dataclasses_json import dataclass_json
 
 from hisim.components.building import Building
-from hisim.energy_system.schema_classes import ComponentClassScan
+from hisim.energy_system.schema_classes import ComponentClassScan, JsonTypes
 from hisim.energy_system.schema_export import (
     build_schema,
     default_schema_path,
@@ -79,6 +82,13 @@ class Twins:
     #: A recorded twin whose building entry carries a sparse ``config`` block, under the long
     #: spelling.
     WITH_BUILDING_CONFIG: ClassVar[Path] = DIRECTORY / "household_gas_building_sizer.energy_system.yaml"
+
+    #: A recorded twin whose EV charge controller writes ``charging_station_set``, a reference of
+    #: the LPG bindings, as a nested block.
+    WITH_CHARGING_STATION: ClassVar[Path] = DIRECTORY / "household_heatpump_car_building_sizer.energy_system.yaml"
+
+    #: The entry of that twin which carries the reference.
+    CHARGE_CONTROLLER: ClassVar[str] = "L1EVChargeControl_1"
 
     #: The class path the recorder writes for the building: its defining module and class name.
     BUILDING_CLASS_PATH: ClassVar[str] = Building.get_full_classname()
@@ -197,6 +207,16 @@ def test_the_minimal_mockup_validates_completely(validator: Any) -> None:
     assert errors_of(validator, document) == []
 
 
+#: Entries of the large mockups whose value the codec refuses (EF-1A) and the class-bound validator,
+#: which checks argument names only, cannot see: each writes the LPG household of ``for_household``
+#: as a bare name instead of a ``JsonReference``. Bead hisim-declarative-systems-b3b.39 corrects the mockups, and the
+#: mapping empties with it.
+HOUSEHOLD_WRITTEN_AS_A_NAME: Dict[str, Tuple[str, ...]] = {
+    "energy_system_mockup.yaml": ("occupancy",),
+    "energy_system_mockup_mfh.yaml": ("apt1_occupancy", "apt2_occupancy", "apt3_occupancy"),
+}
+
+
 @pytest.mark.base
 @pytest.mark.parametrize("name", Mockups.NAMES[1:])
 def test_the_large_mockups_fail_only_on_entries_the_class_pin_lists(validator: Any, name: str) -> None:
@@ -207,7 +227,10 @@ def test_the_large_mockups_fail_only_on_entries_the_class_pin_lists(validator: A
     stricter than the executor, which is the one thing a schema must never be. The weather entry
     of the heat-pump mockup is the sanctioned exception: it names a location the enumeration does
     not carry, which the schema can see and the class-bound validator — which checks argument
-    names and not yet their values — cannot.
+    names and not yet their values — cannot. The occupancy entries are the second exception, for
+    the same reason: they write the household as a bare name, which the codec refuses. They are
+    named in :data:`HOUSEHOLD_WRITTEN_AS_A_NAME` and have to stay rejected until the mockups are
+    corrected.
 
     The two sides look at different sets, which the comparison has to account for: a schema reads
     the file as written, switched-off groups included, while the class-bound validator runs after
@@ -223,8 +246,10 @@ def test_the_large_mockups_fail_only_on_entries_the_class_pin_lists(validator: A
         for entry in group["components"]
     }
     rejected = {entry_of(error) for error in errors_of(validator, document)}
+    household_written_as_a_name = set(HOUSEHOLD_WRITTEN_AS_A_NAME[name])
 
-    assert rejected - {"weather"} - switched_off <= pinned
+    assert household_written_as_a_name <= rejected
+    assert rejected - {"weather"} - household_written_as_a_name - switched_off <= pinned
     assert pinned - rejected == set()
 
 
@@ -424,3 +449,151 @@ def test_every_committed_twin_validates_except_on_a_class_the_schema_does_not_of
     for error in errors_of(validator, document):
         assert error.absolute_path and error.absolute_path[-1] == "class", error.message
         assert isinstance(error.instance, str) and error.instance not in offered, error.message
+
+
+class _Kind(enum.Enum):
+    """An enumeration whose values differ from its names, as a field inside a dataclass reads it."""
+
+    LOW = "low"
+    HIGH = "high"
+
+
+@dataclass_json
+@dataclass
+class _Leaf:
+    """A nested dataclass with one required and one defaulted field."""
+
+    label: str
+    share: float = 0.0
+
+
+@dataclass_json
+@dataclass
+class _Nested:
+    """A nested dataclass holding every shape a field inside a dataclass can take, itself included."""
+
+    name: str
+    kind: _Kind = _Kind.LOW
+    leaves: Tuple[_Leaf, ...] = ()
+    by_name: Dict[str, _Leaf] = field(default_factory=dict)
+    parent: Optional["_Nested"] = None
+
+
+#: Property names the exported schema still leaves empty, each with the reason it cannot say more.
+#: A property that becomes empty without an entry here fails the test that reads this mapping.
+EMPTY_PROPERTY_SCHEMAS: Dict[str, str] = {}
+
+
+def empty_property_names(node: Any) -> Set[str]:
+    """Collects the names of every property whose schema is the empty schema, at any depth.
+
+    Args:
+        node: A schema or any part of one.
+
+    Returns:
+        The property names.
+    """
+    names: Set[str] = set()
+    if isinstance(node, dict):
+        properties = node.get("properties")
+        if isinstance(properties, dict):
+            names.update(name for name, value in properties.items() if value == {})
+        for value in node.values():
+            names.update(empty_property_names(value))
+    elif isinstance(node, list):
+        for value in node:
+            names.update(empty_property_names(value))
+    return names
+
+
+@pytest.mark.base
+def test_a_nested_dataclass_is_an_object_of_its_fields_that_admits_no_other_key() -> None:
+    """Catches a nested block that passes any content, a misspelt key or a missing required field.
+
+    Inside a dataclass the fields are read by dataclasses_json, so there an enumeration is written by
+    its member value, a tuple as a list and a mapping with string keys as an object.
+    """
+    validator = jsonschema.Draft202012Validator(JsonTypes.of(_Nested, sizable=False))
+    good = {"name": "a", "kind": "high", "leaves": [{"label": "x", "share": 0.5}], "by_name": {"x": {"label": "y"}}}
+
+    assert not list(validator.iter_errors(good))
+    for wrong in (
+        {},
+        {"name": "a", "nmae": "b"},
+        {"name": "a", "kind": "HIGH"},
+        {"name": "a", "leaves": ["x"]},
+        {"name": "a", "leaves": [{"share": 0.5}]},
+        {"name": "a", "by_name": {"x": 1}},
+    ):
+        assert list(validator.iter_errors(wrong)), wrong
+
+
+@pytest.mark.base
+def test_a_list_of_nested_dataclasses_is_an_array_of_objects_and_an_optional_adds_null() -> None:
+    """Catches a list of nested blocks admitting an item that is no object, or a single object."""
+    validator = jsonschema.Draft202012Validator(JsonTypes.of(Optional[List[_Leaf]], sizable=False))
+
+    assert not list(validator.iter_errors(None))
+    assert not list(validator.iter_errors([{"label": "x"}]))
+    assert list(validator.iter_errors([1]))
+    assert list(validator.iter_errors({"label": "x"}))
+
+
+@pytest.mark.base
+def test_a_dataclass_met_again_inside_itself_ends_with_the_empty_schema() -> None:
+    """Catches a recursive dataclass sending the export into an endless recursion."""
+    assert JsonTypes.of(_Nested, sizable=False)["properties"]["parent"] == {}
+
+
+@pytest.mark.base
+def test_an_annotation_the_codec_does_not_decode_stays_the_empty_schema() -> None:
+    """Catches the schema refusing a value the codec hands on untouched, such as a mapping or a tuple."""
+    assert JsonTypes.of(Dict[str, float], sizable=False) == {}
+    assert JsonTypes.of(Tuple[float, ...], sizable=False) == {}
+    assert JsonTypes.of(Optional[Dict[str, _Leaf]], sizable=False) == {}
+
+
+@pytest.mark.base
+def test_the_reference_block_of_the_car_twin_is_checked_key_by_key(validator: Any) -> None:
+    """Catches the LPG reference of a recorded twin passing any content.
+
+    ``charging_station_set`` is a ``JsonReference`` of the LPG bindings, whose keys are its field
+    names ``Name`` and ``Guid``. As recorded it validates; a misspelt key and a GUID written as a
+    plain string are refused at exactly those two places.
+    """
+    twin = Twins.load(Twins.WITH_CHARGING_STATION)
+    reference = twin["components"][Twins.CHARGE_CONTROLLER]["config"]["charging_station_set"]
+
+    def refused() -> Set[Tuple[Any, ...]]:
+        return {
+            tuple(error.absolute_path)
+            for error in errors_of(validator, twin)
+            if entry_of(error) == Twins.CHARGE_CONTROLLER
+        }
+
+    assert refused() == set()
+    reference["Nmae"] = reference.pop("Name")
+    reference["Guid"] = reference["Guid"]["StrVal"]
+
+    located = ("components", Twins.CHARGE_CONTROLLER, "config", "charging_station_set")
+    assert refused() == {located, located + ("Guid",)}
+
+
+@pytest.mark.base
+def test_a_config_block_refuses_the_identity_field(validator: Any) -> None:
+    """Catches the schema admitting ``component_id`` in a ``config`` block.
+
+    An entry's key names the component, and the setup rule ``known-config-field`` (EF-17) refuses
+    the identity field in the block, so the schema refuses it there too.
+    """
+    twin = Twins.load(Twins.WITH_BUILDING_CONFIG)
+    twin["components"]["Building"]["config"]["component_id"] = {"name": "Building"}
+
+    refused = {tuple(error.absolute_path) for error in errors_of(validator, twin)}
+    assert refused == {("components", "Building", "config")}
+
+
+@pytest.mark.base
+def test_the_property_schemas_left_empty_are_exactly_the_pinned_ones(schema: Dict[str, Any]) -> None:
+    """Catches a field whose schema becomes empty, which an editor would let pass any content."""
+    assert empty_property_names(schema) == set(EMPTY_PROPERTY_SCHEMAS)

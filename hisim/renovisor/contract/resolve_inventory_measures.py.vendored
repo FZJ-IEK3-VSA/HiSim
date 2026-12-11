@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Expand the home inventory schema's reference to the measure catalogue (route E).
+"""Expand the home inventory schema's reference to the measure catalogue.
 
-In the route E form the home inventory schema states what a building already has as one
+The home inventory schema states what a building already has as one
 occurrence per measure, under `already_performed_measures`, and writes out nothing about the
 measures: the block is `type: object` with one reference, `x-measures: <catalogue file>`, and
-may name under `required` the keys an inventory cannot leave out. This script reads the catalogue, generates the block's keys and each key's occurrence from it,
+names under `required` the keys of what every building has. This script reads the catalogue, generates the block's keys and each key's occurrence from it,
 writes the result as a self-contained OpenAPI 3.1 document, and validates home inventories
 against it:
 
@@ -15,20 +15,18 @@ against it:
     python resolve_inventory_measures.py --inventory <inventory schema> --measures <catalogue> \
         --self-test
 
-The pair it is written for is `homeinventory_e.yaml` and `measures_e.yaml` in the P1 repository,
-and `homeinventory.yaml` and `measures.yaml` on the contract repository's branch that proposes
-the form. It stands alone: it needs PyYAML, jsonschema and referencing, and no other file of
-either repository.
+It is written for `homeinventory.yaml` and `measures.yaml`, in the P1 repository and in the
+contract repository, which holds a copy of this script. It stands alone: it needs PyYAML,
+jsonschema and referencing, and no other file of either repository.
 
 What the block becomes. A closed object (`additionalProperties: false`) that keeps
 `x-measures` as an annotation and its description, with:
 
-  - one key per measure that declares a `stage_zero`, under the measure's id, in the
-    catalogue's order. Its value is one of: the measure's occurrence; `none` (a reference to
-    the inventory's `NotPerformed` schema), offered where `stage_zero` is `possible` and not
-    where it is `always` (every building has what such a measure describes); null;
-  - the keys the inventory's block names under `required` required;
-  - a measure's `stage_zero_note` as its key's description.
+  - one key per measure, under the measure's id, in the catalogue's order. Its value is the
+    measure's occurrence or, for a key the inventory's block does not name under `required`,
+    also `none` (a reference to the inventory's `NotPerformed` schema) or null;
+  - the keys named under `required` required;
+  - a measure's `note` as its key's description.
 
 What a measure's occurrence is:
 
@@ -36,16 +34,13 @@ What a measure's occurrence is:
     one property per option of the measure, under the option's name;
   - `value_type: enum` -> string with the option's `values`; `integer` -> integer, narrowed to
     `values` where the option lists them; `boolean`; `number`;
-  - every such property may be left out or null, except an option marked
-    `required_when_stated: true`; the `default` of an option that lists `values` is carried
-    over (a default on any other option is refused: this script has no rule for it);
-  - an option marked `plan_only: true` is no property of the object: an inventory cannot state
-    it (on a building it follows from other statements);
+  - every such property may be left out or null; the `default` of an option that lists
+    `values` is carried over (a default on any other option is refused: this script has no
+    rule for it);
   - `value_type: array` -> an array of closed objects with the fields the option's `items`
     declare, at least one record (the catalogue refuses an empty list), never null; a record
-    field is stated or left out, never null, and must be stated where it is marked
-    `required_when_stated: true`; always `x-unordered: true` (the catalogue declares its
-    arrays unordered);
+    field is stated or left out, never null; always `x-unordered: true` (the catalogue
+    declares its arrays unordered);
   - a `material` option, which the catalogue declares without a value type (its values are the
     rows of materials.yaml naming the measure) -> string, checked by the backend as today;
   - an option's `note` becomes the property's `description`, its `access_level` the
@@ -58,35 +53,47 @@ The inventory names the catalogue in one place, `x-measures`, and nothing about 
 written in both files. Not checked: measure and option names in the inventory's descriptions,
 which are prose and kept in step by hand.
 
-Every option of every measure is checked when the catalogue is read, those of a measure without
-`stage_zero` included. Not read at all: the value of `categories` and of a measure's `category`,
-`subcategory`, `envelope_element`, `source` and `note` (the contract repository's
+Every option of every measure is checked when the catalogue is read. Not read at all: the
+value of `categories` and of a measure's `category`,
+`subcategory`, `envelope_element` and `source` (the contract repository's
 check_measures.py holds the taxonomy). In what it does read, the script aborts on anything it
 does not fully understand: an unknown key on a measure, an option, a record field or the block,
-`from` and `as` among them (the catalogue the P1 engine reads links options to inventory fields
-with those; this form does not); a name, access level or value type that is no string or not
+`from` and `as` among them (the keys that once linked an option to an inventory field); a name, access level or value type that is no string or not
 one it knows, `values` or a `default` that do not fit the value type; a duplicate id, option
-name, record field, value type or mapping key; a `stage_zero` that is neither `always` nor
-`possible`; one of the two flags written as anything but `true`; `stage_zero_note`,
-`required_when_stated` or `plan_only` on a measure without `stage_zero`, which has no occurrence
-they could speak of; an option both `required_when_stated` and `plan_only`,
-or `required_when_stated` with a `default`; a block that holds anything but `type: object`,
-`x-measures`, `required` and a description; a `required` that is not a non-empty list of distinct
-ids of measures with a `stage_zero`; an `x-measures` that names another file than the catalogue given, or stands
-anywhere else in the document; `x-measure`, `x-record-required` or `x-without` anywhere in the
-inventory (the keywords of the earlier draft, which wrote the keys out); a catalogue in which no
-measure declares a `stage_zero`.
+name, record field, value type or mapping key; a note that is no non-empty text; a block that
+holds anything but `type: object`, `x-measures`, `required` and a description, or lacks one of
+the first three; a `required` that is not a non-empty list of distinct measure ids; an inventory
+whose `components.schemas.NotPerformed` is missing or is not exactly the string `none`; an
+`x-measures` that names another file
+than the catalogue given, or stands anywhere else in the document; `x-measure`,
+`x-record-required` or `x-without` anywhere in the inventory (keywords of an earlier form,
+which wrote the keys out); a catalogue without a measure.
 
 `--check` resolves and compares the result with a resolved document on disk, as data: it
 fails when that file is not what the two files resolve to, so that a committed copy cannot go
 stale. `--self-test` plants one defect at a time into the two files it was given, in memory,
 and requires that each is refused for the reason planted: a check that stopped comparing
-anything then fails instead of passing. It first requires that the files as they are resolve.
+anything then fails instead of passing. It first requires that the files as they are resolve,
+and it validates statements an inventory may and may not make (an object, `none`, null, a
+required key left out) against the generated block.
 
-YAML is read as the P1 engine reads it (YAML 1.2 core schema, a key given twice refused; a
-scalar tagged `!!bool`, `!!int`, `!!float` or `!!null` must be written as that schema writes
-one, and the tags of YAML 1.1's other types are refused) and JSON with duplicate keys and
-non-finite numbers refused.
+YAML is read by the YAML 1.2 core schema, a key given twice refused; a scalar tagged `!!bool`,
+`!!int`, `!!float` or `!!null` must be written as that schema writes one, and the tags of
+YAML 1.1's other types are refused. That is close to, but not exactly, how the P1 engine
+reads YAML (serde_yaml 0.9, which departs from the core schema in a few spellings). In these
+the two readings differ, so a body written so is validated here as another statement than the
+engine reads; write such a value quoted, or as a plain decimal:
+  - a decimal with a leading zero (`02`, `0123`) is the integer 2 or 123 here and a string to
+    the engine;
+  - a binary literal (`0b101`) and a signed hexadecimal or octal literal (`+0x7C3`, `-0x1F`,
+    `-0o17`) are strings here and integers to the engine (only an unsigned `0x…` or `0o…` is
+    an integer here);
+  - `.inf`, `-.inf` and `.nan` are non-finite numbers here, which the generated block accepts
+    as numbers, while the engine refuses a non-finite number in `already_performed_measures`;
+  - `1e999` is infinity here and the string "1e999" to the engine.
+JSON is read with duplicate keys and non-finite numbers refused. A JSON body, the contract's
+wire form, cannot spell the first three kinds of value above, and this reader refuses `1e999`
+there as not finite, so the differences are the YAML text's only.
 
 Exit code 0: resolved (and every `--validate` file is valid, the `--check` file is current, or
 the self-test passed). 1: a file is invalid (every violation is listed), the `--check` file is
@@ -109,22 +116,16 @@ from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT202012
 from yaml.constructor import ConstructorError
 
-MEASURE_KEYS = {"id", "category", "subcategory", "envelope_element", "stage_zero", "stage_zero_note", "options",
-                "source", "note"}
-OPTION_KEYS = {"name", "access_level", "value_type", "values", "default", "note", "items", "required_when_stated",
-               "plan_only"}
-ARRAY_OPTION_KEYS = {"name", "access_level", "value_type", "note", "items", "plan_only"}
-ITEM_KEYS = {"name", "access_level", "value_type", "values", "note", "required_when_stated"}
+MEASURE_KEYS = {"id", "category", "subcategory", "envelope_element", "options", "source", "note"}
+OPTION_KEYS = {"name", "access_level", "value_type", "values", "default", "note", "items"}
+ARRAY_OPTION_KEYS = {"name", "access_level", "value_type", "note", "items"}
+ITEM_KEYS = {"name", "access_level", "value_type", "values", "note"}
 LINKAGE_KEYS = ("from", "as")
 ACCESS_LEVELS = {"everyone", "experts"}
 SCALAR_TYPES = {"enum": "string", "integer": "integer", "boolean": "boolean", "number": "number"}
-STAGE_ZERO_VALUES = ("always", "possible")
-# What only a measure with `stage_zero` takes: each says something about its occurrence.
-OCCURRENCE_MEASURE_KEYS = ("stage_zero_note",)
-OCCURRENCE_OPTION_KEYS = ("required_when_stated", "plan_only")
 BLOCK_KEYS = {"type", "x-measures", "required", "description"}
 REFERENCE = "x-measures"
-# The keywords of the earlier draft, in which the inventory wrote every key out.
+# The keywords of an earlier form, in which the inventory wrote every key out.
 RETIRED_KEYWORDS = ("x-measure", "x-record-required", "x-without")
 NOT_PERFORMED_REF = "#/components/schemas/NotPerformed"
 BLOCK = "already_performed_measures"
@@ -306,11 +307,11 @@ def check_keys(where, mapping, allowed, needed=()):
 
 
 def check_no_linkage(where, mapping):
-    """`from` and `as` belong to the catalogue the P1 engine reads, not to this form."""
+    """`from` and `as` once linked an option to an inventory field; no option does that now."""
     if isinstance(mapping, dict):
         linked = [k for k in LINKAGE_KEYS if k in mapping]
         if linked:
-            abort(f"{where}: states {linked}. In this form of the catalogue no option says where in the inventory "
+            abort(f"{where}: states {linked}. In the catalogue no option says where in the inventory "
                   "its value is found: the inventory states the option itself, in the measure's occurrence. "
                   f"Remove the key(s); allowed are {sorted(OPTION_KEYS)}")
 
@@ -320,17 +321,9 @@ def check_string(where, label, value):
         abort(f"{where}: `{label}` must be a non-empty string, found {value!r} ({type(value).__name__})")
 
 
-def check_flag(where, mapping, key):
-    """`key`, where `mapping` holds it, is exactly `true`: a flag is set or left out."""
-    if key in mapping and mapping[key] is not True:
-        abort(f"{where}: `{key}` is a flag: it is `true` or left out, found {mapping[key]!r}")
-
-
 def read_measures(doc, source):
     """measure id -> measure, with every measure and every option of it checked: its keys, its
-    name, access level, value type, values, default and note, the fields of its records, and
-    what it says about the measure's occurrence. A measure a building cannot have before a
-    pathway is checked like any other."""
+    name, access level, value type, values, default and note, and the fields of its records."""
     check_keys(source, doc, {"categories", "value_types", "measures"}, {"value_types", "measures"})
     if not isinstance(doc["value_types"], list):
         abort(f"{source}: `value_types` must be a list, found {doc['value_types']!r}")
@@ -356,18 +349,8 @@ def read_measures(doc, source):
             abort(f"{where}: the id must be a string, found {mid!r}")
         if mid in measures:
             abort(f"{where}: the id is declared twice")
-        statable = "stage_zero" in measure
-        if statable and measure["stage_zero"] not in STAGE_ZERO_VALUES:
-            abort(f"{where}: stage_zero is {measure['stage_zero']!r}; expected `always` or `possible`. The forms "
-                  "`{when: <path>}` and `{listed_in: <path>}` belong to the catalogue the P1 engine reads: in "
-                  "this form a measure names no inventory path")
-        if "stage_zero_note" in measure and (
-                not isinstance(measure["stage_zero_note"], str) or not measure["stage_zero_note"].strip()):
-            abort(f"{where}: `stage_zero_note` is not a non-empty text: {measure['stage_zero_note']!r}")
-        misplaced = [k for k in OCCURRENCE_MEASURE_KEYS if k in measure and not statable]
-        if misplaced:
-            abort(f"{where}: states {misplaced} but declares no `stage_zero`: a building cannot have the measure "
-                  "before a pathway, so there is no occurrence or key they could speak of")
+        if "note" in measure and (not isinstance(measure["note"], str) or not measure["note"].strip()):
+            abort(f"{where}: the note is not a non-empty text: {measure['note']!r}")
         if not isinstance(measure["options"], list):
             abort(f"{where}: `options` must be a list, found {measure['options']!r}")
         names = set()
@@ -380,12 +363,6 @@ def read_measures(doc, source):
                 abort(f"{where}: option `{option['name']}` is declared twice")
             names.add(option["name"])
             option_property(mid, option)                                       # checked, not kept
-            flagged = [k for k in OCCURRENCE_OPTION_KEYS if k in option] + [
-                f"items[{i}].required_when_stated" for i, item in enumerate(option["items"] if "items" in option else [])
-                if "required_when_stated" in item]
-            if flagged and not statable:
-                abort(f"{where}: option `{option['name']}` states {flagged} but the measure declares no "
-                      "`stage_zero`: there is no occurrence they could speak of")
         measures[mid] = measure
     return measures
 
@@ -411,7 +388,7 @@ def annotate(where, field, schema):
     return schema
 
 
-def scalar_schema(where, field, required, nullable):
+def scalar_schema(where, field, nullable):
     """The JSON schema of one scalar option, or of one field of an array option's records."""
     name = field["name"]
     if "value_type" not in field:
@@ -452,10 +429,9 @@ def scalar_schema(where, field, required, nullable):
                 abort(f"{where}: `{name}` lists an empty `values`")
             if len(set(values)) != len(values):
                 abort(f"{where}: `{name}` lists a value twice: {values}")
-    may_be_null = nullable and not required
-    schema = {"type": [json_type, "null"] if may_be_null else json_type}
+    schema = {"type": [json_type, "null"] if nullable else json_type}
     if values is not None:
-        schema["enum"] = list(values) + [None] if may_be_null else list(values)
+        schema["enum"] = list(values) + [None] if nullable else list(values)
     if "default" in field:
         default = field["default"]
         if values is None:
@@ -472,77 +448,46 @@ def scalar_schema(where, field, required, nullable):
     return annotate(where, field, schema)
 
 
-def record_field_names(where, option):
-    """The names of the record fields an array option declares, its `items` checked for shape."""
-    if "items" not in option:
-        abort(f"{where}: an array option needs a non-empty `items` list, and the option states no `items`")
+def check_records_shape(where, option):
+    """The `items` of an array option are a non-empty list of mappings that each have a name."""
     if not isinstance(option["items"], list) or not option["items"]:
         abort(f"{where}: an array option needs a non-empty `items` list, found {option['items']!r}")
-    names = []
     for index, item in enumerate(option["items"]):
         if not isinstance(item, dict) or "name" not in item:
             abort(f"{where}: items[{index}] must be a mapping with a `name`, found {item!r}")
-        names.append(item["name"])
-    return names
 
 
 def option_property(mid, option):
-    """The property one option of measure `mid` expands to; the option is checked on the way,
-    its flags included. A `plan_only` option is checked like any other: the caller leaves it out."""
+    """The property one option of measure `mid` expands to; the option is checked on the way."""
     name = option["name"]
     owhere = f"measure `{mid}` option `{name}`"
-    for flag in OCCURRENCE_OPTION_KEYS:
-        check_flag(owhere, option, flag)
-    if "required_when_stated" in option and "plan_only" in option:
-        abort(f"{owhere}: is both `required_when_stated` and `plan_only`: an occurrence cannot have to state an "
-              "option it does not take")
-    if "required_when_stated" in option and "default" in option:
-        abort(f"{owhere}: is `required_when_stated` and states a `default`: an option that must be stated has "
-              "no absence a default could fill")
     if "value_type" in option and option["value_type"] == "array":
         check_keys(owhere, option, ARRAY_OPTION_KEYS, {"name", "access_level", "value_type", "items"})
-        record_field_names(owhere, option)
-        fields, required_fields = {}, []
+        check_records_shape(owhere, option)
+        fields = {}
         for item in option["items"]:
             check_no_linkage(f"{owhere} item", item)
             check_keys(f"{owhere} item", item, ITEM_KEYS, {"name", "access_level", "value_type"})
             check_string(f"{owhere} item", "name", item["name"])
             if item["name"] in fields:
                 abort(f"{owhere}: record field `{item['name']}` is declared twice")
-            check_flag(f"{owhere} record field `{item['name']}`", item, "required_when_stated")
-            fields[item["name"]] = scalar_schema(owhere, item, required=False, nullable=False)
-            if "required_when_stated" in item:
-                required_fields.append(item["name"])
-        schema = annotate(owhere, option, {
+            fields[item["name"]] = scalar_schema(owhere, item, nullable=False)
+        return annotate(owhere, option, {
             "type": "array",
             "minItems": 1,
             "x-unordered": True,
             "items": {"type": "object", "additionalProperties": False, "properties": fields},
         })
-        if required_fields:
-            schema["items"]["required"] = required_fields
-        return schema
     if "items" in option:
         abort(f"{owhere}: `items` on an option that is not an array")
-    return scalar_schema(owhere, option, required="required_when_stated" in option, nullable=True)
+    return scalar_schema(owhere, option, nullable=True)
 
 
 def occurrence_schema(measure):
-    """The closed object a building's occurrence of `measure` is."""
+    """The closed object a building's occurrence of `measure` is. No option has to be stated."""
     mid = measure["id"]
-    properties, required = {}, []
-    for option in measure["options"]:
-        expanded = option_property(mid, option)        # checked like every option, also where left out
-        if "plan_only" in option:
-            continue
-        properties[option["name"]] = expanded
-        if "required_when_stated" in option:
-            required.append(option["name"])
-    schema = {"x-measure": mid, "type": "object", "additionalProperties": False}
-    if required:
-        schema["required"] = required
-    schema["properties"] = properties
-    return schema
+    return {"x-measure": mid, "type": "object", "additionalProperties": False,
+            "properties": {option["name"]: option_property(mid, option) for option in measure["options"]}}
 
 
 def find_keyword(node, keyword, path, found):
@@ -575,16 +520,16 @@ def resolve(inventory, measures, catalogue_name):
         found = []
         find_keyword(doc, keyword, "", found)
         if found:
-            abort(f"`{keyword}` at {found}: a keyword of the earlier draft, in which the inventory wrote out one "
-                  f"key per measure. In this form the inventory states `{REFERENCE}` once, on {BLOCK_PATH}, and "
-                  "the catalogue says the rest")
+            abort(f"`{keyword}` at {found}: a keyword of an earlier form, in which the inventory wrote out one "
+                  f"key per measure. The inventory states `{REFERENCE}` once, on {BLOCK_PATH}, and the "
+                  "catalogue says the rest")
     block = block_of(doc)
     referring = []
     find_keyword(doc, REFERENCE, "", referring)
     stray = [path for path in referring if path != f".{BLOCK_PATH}"]
     if stray:
         abort(f"`{REFERENCE}` is only allowed on {BLOCK_PATH}; found at {stray}")
-    check_keys(BLOCK_PATH, block, BLOCK_KEYS, {"type", REFERENCE})
+    check_keys(BLOCK_PATH, block, BLOCK_KEYS, {"type", REFERENCE, "required"})
     if block["type"] != "object":
         abort(f"{BLOCK_PATH} must be `type: object`, found {block['type']!r}")
     check_string(BLOCK_PATH, REFERENCE, block[REFERENCE])
@@ -604,43 +549,34 @@ def resolve(inventory, measures, catalogue_name):
         abort(f"components.schemas.NotPerformed must be exactly the string `none` "
               f"(`type: string`, `enum: [none]`), found {stated!r}")
 
-    statable = [mid for mid, m in measures.items() if "stage_zero" in m]
-    if not statable:
-        abort(f"no measure of `{catalogue_name}` declares a `stage_zero`, so {BLOCK_PATH} would have no key: "
-              "this is not the catalogue the inventory refers to")
+    if not measures:
+        abort(f"`{catalogue_name}` declares no measure, so {BLOCK_PATH} would have no key: this is not the "
+              "catalogue the inventory refers to")
+    required = block["required"]
+    if not isinstance(required, list) or not required:
+        abort(f"{BLOCK_PATH}: `required` must be a non-empty list of measure ids, found {required!r}")
+    wrong = [k for k in required if not isinstance(k, str)]
+    if wrong:
+        abort(f"{BLOCK_PATH}: `required` must hold measure ids (strings) only, found {wrong!r}")
+    twice = sorted(k for k, n in Counter(required).items() if n > 1)
+    if twice:
+        abort(f"{BLOCK_PATH}: `required` names {twice} twice")
+    unknown = [k for k in required if k not in measures]
+    if unknown:
+        abort(f"{BLOCK_PATH}: `required` names {unknown}, which are no measures of `{catalogue_name}`, so "
+              f"they have no key; its measures are {list(measures)}")
+    required = list(required)
     keys = {}
-    for mid in statable:
-        measure = measures[mid]
-        branches = [occurrence_schema(measure)]
-        if measure["stage_zero"] == "possible":
-            branches.append({"$ref": NOT_PERFORMED_REF})
-        elif measure["stage_zero"] != "always":
-            abort(f"measure `{mid}`: stage_zero is {measure['stage_zero']!r}; expected `always` or `possible`")
-        branches.append({"type": "null"})
+    for mid, measure in measures.items():
         key = {}
-        if "stage_zero_note" in measure:
-            key["description"] = measure["stage_zero_note"].strip()
-        key["oneOf"] = branches
+        if "note" in measure:
+            key["description"] = measure["note"].strip()
+        if mid in required:
+            key.update(occurrence_schema(measure))       # every building has it: the occurrence alone
+        else:
+            key["oneOf"] = [occurrence_schema(measure), {"$ref": NOT_PERFORMED_REF}, {"type": "null"}]
         keys[mid] = key
-    required = []
-    if "required" in block:
-        required = block["required"]
-        if not isinstance(required, list) or not required:
-            abort(f"{BLOCK_PATH}: `required` must be a non-empty list of measure ids, found {required!r}")
-        wrong = [k for k in required if not isinstance(k, str)]
-        if wrong:
-            abort(f"{BLOCK_PATH}: `required` must hold measure ids (strings) only, found {wrong!r}")
-        twice = sorted(k for k, n in Counter(required).items() if n > 1)
-        if twice:
-            abort(f"{BLOCK_PATH}: `required` names {twice} twice")
-        unknown = [k for k in required if k not in statable]
-        if unknown:
-            abort(f"{BLOCK_PATH}: `required` names {unknown}, which are no measures with a `stage_zero` in "
-                  f"`{catalogue_name}`, so they have no key; the measures that have one are {statable}")
-        required = list(required)
-    generated = {"type": "object", REFERENCE: block[REFERENCE], "additionalProperties": False}
-    if required:
-        generated["required"] = required
+    generated = {"type": "object", REFERENCE: block[REFERENCE], "additionalProperties": False, "required": required}
     if "description" in block:
         generated["description"] = block["description"]
     generated["properties"] = keys
@@ -681,7 +617,8 @@ def violations(validator, body):
 
 
 def self_test(inventory, catalogue, source, catalogue_name):
-    """Plant one defect at a time and require the refusal planted. Returns (cases, failures)."""
+    """Plant one defect at a time and require the refusal planted; then check what an inventory
+    may state against the generated block. Returns (cases, failures)."""
     measures = read_measures(catalogue, source)
     resolved = resolve(inventory, measures, catalogue_name)      # the files as they are must resolve
     check_schemas(resolved)
@@ -691,33 +628,36 @@ def self_test(inventory, catalogue, source, catalogue_name):
         if left:
             abort(f"self-test: the resolved document holds `{keyword}` at {left}")
     generated = block_of(resolved)
-    statable = [mid for mid, m in measures.items() if "stage_zero" in m]
-    if list(generated["properties"]) != statable:
-        abort(f"self-test: the generated keys {list(generated['properties'])} are not the measures with "
-              f"`stage_zero`, in the catalogue's order: {statable}")
+    if list(generated["properties"]) != list(measures):
+        abort(f"self-test: the generated keys {list(generated['properties'])} are not the catalogue's measures, "
+              f"in its order: {list(measures)}")
     written = block_of(inventory)
-    stated_required = written["required"] if "required" in written else []
-    generated_required = generated["required"] if "required" in generated else []
-    if generated_required != stated_required:
-        abort(f"self-test: the generated block requires {generated_required}, the inventory states {stated_required}")
-    for mid in statable:
-        measure, key = measures[mid], generated["properties"][mid]
-        occurrence = [b for b in key["oneOf"] if isinstance(b, dict) and "x-measure" in b]
-        if len(occurrence) != 1 or occurrence[0]["additionalProperties"] is not False:
-            abort(f"self-test: the key `{mid}` does not hold exactly one closed occurrence")
-        offers_none = {"$ref": NOT_PERFORMED_REF} in key["oneOf"]
-        if offers_none != (measure["stage_zero"] == "possible") or {"type": "null"} not in key["oneOf"]:
-            abort(f"self-test: the key `{mid}` offers `none`: {offers_none}, against stage_zero "
-                  f"{measure['stage_zero']!r}; or it offers no null")
-        offered = set(occurrence[0]["properties"])
-        expected = {o["name"] for o in measure["options"] if "plan_only" not in o}
+    stated_required = written["required"]
+    if generated["required"] != stated_required:
+        abort(f"self-test: the generated block requires {generated['required']}, the inventory states {stated_required}")
+    for mid, measure in measures.items():
+        key = generated["properties"][mid]
+        if mid in stated_required:
+            if "oneOf" in key or "x-measure" not in key:
+                abort(f"self-test: the required key `{mid}` is not the measure's occurrence alone")
+            occurrence = key
+        else:
+            if "oneOf" not in key or len(key["oneOf"]) != 3 or {"$ref": NOT_PERFORMED_REF} not in key["oneOf"] \
+                    or {"type": "null"} not in key["oneOf"]:
+                abort(f"self-test: the key `{mid}` does not offer exactly an occurrence, `none` and null")
+            found = [b for b in key["oneOf"] if isinstance(b, dict) and "x-measure" in b]
+            if len(found) != 1:
+                abort(f"self-test: the key `{mid}` does not hold exactly one occurrence")
+            occurrence = found[0]
+        if occurrence["x-measure"] != mid or occurrence["additionalProperties"] is not False or "required" in occurrence:
+            abort(f"self-test: the occurrence of `{mid}` is not a closed object of that measure in which no option "
+                  "has to be stated")
+        offered = set(occurrence["properties"])
+        expected = {o["name"] for o in measure["options"]}
         if offered != expected:
             abort(f"self-test: the occurrence of `{mid}` offers {sorted(offered)}, expected {sorted(expected)}")
-        needed = [o["name"] for o in measure["options"] if "required_when_stated" in o]
-        if (occurrence[0]["required"] if "required" in occurrence[0] else []) != needed:
-            abort(f"self-test: the occurrence of `{mid}` requires {occurrence[0].get('required')}, expected {needed}")
-        if ("description" in key) != ("stage_zero_note" in measure):
-            abort(f"self-test: the key `{mid}` has a description without a `stage_zero_note`, or the reverse")
+        if ("description" in key) != ("note" in measure):
+            abort(f"self-test: the key `{mid}` has a description without the measure having a note, or the reverse")
 
     def scalars(mid):
         return [o["name"] for o in measures[mid]["options"] if not ("value_type" in o and o["value_type"] == "array")]
@@ -731,43 +671,28 @@ def self_test(inventory, catalogue, source, catalogue_name):
         return candidates[0]
 
     def typed(value_type):
-        """(measure id, option name) of the first option of that value type on a statable measure."""
-        return pick(f"{value_type} option on a measure with `stage_zero`", [
-            (mid, o["name"]) for mid, m in measures.items() if "stage_zero" in m for o in m["options"]
+        """(measure id, option name) of the first option of that value type that states no default."""
+        return pick(f"{value_type} option", [
+            (mid, o["name"]) for mid, m in measures.items() for o in m["options"]
             if "value_type" in o and o["value_type"] == value_type and "default" not in o])
 
-    def plain(mid):
-        """The scalar options of `mid` that carry no flag and no default, to plant flags on."""
-        return [o["name"] for o in measures[mid]["options"]
-                if not ("value_type" in o and o["value_type"] == "array")
-                and not any(k in o for k in OCCURRENCE_OPTION_KEYS + ("default",))]
-
-    possible = pick("measure with `stage_zero: possible` and two plain scalar options",
-                    [mid for mid, m in measures.items() if "stage_zero" in m and m["stage_zero"] == "possible"
-                     and len(plain(mid)) >= 2])
-    always = pick("measure with `stage_zero: always`",
-                  [mid for mid, m in measures.items() if "stage_zero" in m and m["stage_zero"] == "always"])
-    with_array = pick("measure with `stage_zero`, an array option and a scalar option",
-                      [mid for mid, m in measures.items() if "stage_zero" in m and arrays(mid) and scalars(mid)])
-    unstated_at = pick("typed option on a measure without `stage_zero`", [
-        (mid, o["name"]) for mid, m in measures.items() if "stage_zero" not in m for o in m["options"]
-        if "value_type" in o and o["value_type"] != "array"])
-    unstated = unstated_at[0]
-    first, second = plain(possible)[0], plain(possible)[1]
+    optional = pick("measure outside the block's `required` with a scalar option",
+                    [mid for mid in measures if mid not in stated_required and scalars(mid)])
+    required_key = stated_required[0]
+    with_array = pick("measure with an array option", [mid for mid in measures if arrays(mid)])
+    first = scalars(optional)[0]
     array_option = arrays(with_array)[0]
     record_field = [o for o in measures[with_array]["options"] if o["name"] == array_option][0]["items"][0]["name"]
     enum_at, number_at = typed("enum"), typed("number")
     typed_at = pick("option with a value_type that is not `material`",
-                    [(mid, o["name"]) for mid, m in measures.items() if "stage_zero" in m for o in m["options"]
+                    [(mid, o["name"]) for mid, m in measures.items() for o in m["options"]
                      if "value_type" in o and o["value_type"] != "array" and o["name"] != "material"])
-    material_at = pick("`material` option on a measure with `stage_zero`", [
-        (mid, o["name"]) for mid, m in measures.items() if "stage_zero" in m for o in m["options"]
+    material_at = pick("`material` option", [
+        (mid, o["name"]) for mid, m in measures.items() for o in m["options"]
         if o["name"] == "material" and "value_type" not in o])
     integer_at = pick("integer option listing `values` and stating no default", [
         (mid, o["name"]) for mid, m in measures.items() for o in m["options"]
         if "value_type" in o and o["value_type"] == "integer" and "values" in o and "default" not in o])
-    defaulted_at = pick("option stating a `default`", [
-        (mid, o["name"]) for mid, m in measures.items() if "stage_zero" in m for o in m["options"] if "default" in o])
 
     def raw_measure(doc, mid):
         return [m for m in doc["measures"] if m["id"] == mid][0]
@@ -795,6 +720,12 @@ def self_test(inventory, catalogue, source, catalogue_name):
              lambda d: fields(d)["properties"].pop(BLOCK))
     in_draft("the block without its reference", f"missing key(s) ['{REFERENCE}']",
              lambda d: block_of(d).pop(REFERENCE))
+    in_draft("the block without `required`", "missing key(s) ['required']",
+             lambda d: block_of(d).pop("required"))
+    in_draft("the block's `required` as an empty list", "`required` must be a non-empty list of measure ids",
+             lambda d: block_of(d).__setitem__("required", []))
+    in_draft("the block's `required` holding a number", "`required` must hold measure ids (strings) only",
+             lambda d: block_of(d).__setitem__("required", [optional, 3]))
     in_draft("the reference naming another file", f"but the catalogue given is `{catalogue_name}`",
              lambda d: block_of(d).__setitem__(REFERENCE, "measures_of_another_kind.yaml"))
     in_draft("the reference as a list of files", f"`{REFERENCE}` must be a non-empty string",
@@ -802,23 +733,20 @@ def self_test(inventory, catalogue, source, catalogue_name):
     in_draft("the block that is no object", "must be `type: object`",
              lambda d: block_of(d).__setitem__("type", "array"))
     in_draft("the block writing out a key (the earlier draft's `properties`)", f"{BLOCK}: unknown key(s) ['properties']",
-             lambda d: block_of(d).__setitem__("properties", {possible: {"type": "object"}}))
+             lambda d: block_of(d).__setitem__("properties", {optional: {"type": "object"}}))
     in_draft("the block's `required` naming something that is no measure", "`required` names ['heat_pump'], which are no measures",
-             lambda d: block_of(d).__setitem__("required", [possible, "heat_pump"]))
-    in_draft("the block's `required` naming a measure without `stage_zero`",
-             f"`required` names ['{unstated}'], which are no measures with a `stage_zero`",
-             lambda d: block_of(d).__setitem__("required", [unstated]))
+             lambda d: block_of(d).__setitem__("required", [optional, "heat_pump"]))
     in_draft("the block's `required` as one name, not a list", "`required` must be a non-empty list of measure ids",
-             lambda d: block_of(d).__setitem__("required", possible))
-    in_draft("the block's `required` naming a key twice", f"`required` names ['{possible}'] twice",
-             lambda d: block_of(d).__setitem__("required", [possible, possible]))
+             lambda d: block_of(d).__setitem__("required", optional))
+    in_draft("the block's `required` naming a key twice", f"`required` names ['{optional}'] twice",
+             lambda d: block_of(d).__setitem__("required", [optional, optional]))
     in_draft("the block closing itself (`additionalProperties`)", f"{BLOCK}: unknown key(s) ['additionalProperties']",
              lambda d: block_of(d).__setitem__("additionalProperties", False))
     in_draft("a block description that is no text", "`description` must be a non-empty string",
              lambda d: block_of(d).__setitem__("description", ["What the building has"]))
     in_draft(f"`{REFERENCE}` on another schema", f"`{REFERENCE}` is only allowed on",
              lambda d: fields(d).__setitem__(REFERENCE, catalogue_name))
-    for keyword, value in (("x-measure", possible), ("x-without", [first]), ("x-record-required", {array_option: [record_field]})):
+    for keyword, value in (("x-measure", optional), ("x-without", [first]), ("x-record-required", {array_option: [record_field]})):
         in_draft(f"`{keyword}`, a keyword of the earlier draft", f"`{keyword}` at ",
                  lambda d, keyword=keyword, value=value: fields(d).__setitem__(keyword, value))
     in_draft("an inventory without `NotPerformed`", "declares no `components.schemas.NotPerformed`",
@@ -839,65 +767,34 @@ def self_test(inventory, catalogue, source, catalogue_name):
                  lambda c: c["value_types"].append(c["value_types"][0]))
     in_catalogue("`value_types` holding a list in place of a name", "`value_types` must hold names (strings) only",
                  lambda c: c["value_types"].append(["enum"]))
-    in_catalogue("a measure key the script does not know", "unknown key(s) ['stage0']",
-                 lambda c: raw_measure(c, possible).__setitem__("stage0", "always"))
-    in_catalogue("a `stage_zero` naming an inventory path", "expected `always` or `possible`",
-                 lambda c: raw_measure(c, possible).__setitem__("stage_zero", {"listed_in": BLOCK}))
-    in_catalogue("a misspelt `stage_zero: alway`", "stage_zero is 'alway'; expected `always` or `possible`",
-                 lambda c: raw_measure(c, always).__setitem__("stage_zero", "alway"))
-    in_catalogue("a catalogue in which no measure declares a `stage_zero`", "declares a `stage_zero`, so",
-                 lambda c: [m.pop(k) for m in c["measures"] for k in ("stage_zero",) + OCCURRENCE_MEASURE_KEYS if k in m]
-                 + [o.pop(k) for m in c["measures"] for o in m["options"] for k in OCCURRENCE_OPTION_KEYS if k in o]
-                 + [i.pop("required_when_stated") for m in c["measures"] for o in m["options"]
-                    for i in (o["items"] if "items" in o else []) if "required_when_stated" in i])
+    in_catalogue("a measure key the script does not know", "unknown key(s) ['priority']",
+                 lambda c: raw_measure(c, optional).__setitem__("priority", 1))
+    in_catalogue("a catalogue without a measure", "declares no measure, so",
+                 lambda c: c.__setitem__("measures", []))
     in_catalogue("a measure id declared twice", "the id is declared twice",
-                 lambda c: c["measures"].append(dict(raw_measure(c, possible))))
-    in_catalogue("a `stage_zero_note` on a measure without `stage_zero`", "states ['stage_zero_note'] but declares no `stage_zero`",
-                 lambda c: raw_measure(c, unstated).__setitem__("stage_zero_note", "The assessment in place."))
-    in_catalogue("a `stage_zero_note` that is empty", "`stage_zero_note` is not a non-empty text",
-                 lambda c: raw_measure(c, possible).__setitem__("stage_zero_note", "  "))
+                 lambda c: c["measures"].append(dict(raw_measure(c, optional))))
+    in_catalogue("a measure's note that is empty", "the note is not a non-empty text",
+                 lambda c: raw_measure(c, optional).__setitem__("note", "  "))
     in_catalogue("`options` that is a mapping", "`options` must be a list",
-                 lambda c: raw_measure(c, possible).__setitem__("options", {first: "enum"}))
-
-    # the catalogue: what an option says about the occurrence
-    in_catalogue("`required_when_stated: yes`", "`required_when_stated` is a flag: it is `true` or left out",
-                 lambda c: raw_option(c, (possible, first)).__setitem__("required_when_stated", "yes"))
-    in_catalogue("`plan_only: false`", "`plan_only` is a flag: it is `true` or left out",
-                 lambda c: raw_option(c, (possible, first)).__setitem__("plan_only", False))
-    in_catalogue("an option both required and left out of the occurrence", "is both `required_when_stated` and `plan_only`",
-                 lambda c: raw_option(c, (possible, first)).update({"required_when_stated": True, "plan_only": True}))
-    in_catalogue("a required option that states a default", "is `required_when_stated` and states a `default`",
-                 lambda c: raw_option(c, defaulted_at).__setitem__("required_when_stated", True))
-    in_catalogue("`required_when_stated` on an array option", "unknown key(s) ['required_when_stated']",
-                 lambda c: raw_option(c, (with_array, array_option)).__setitem__("required_when_stated", True))
-    in_catalogue("`plan_only` on a record field", "item: unknown key(s) ['plan_only']",
-                 lambda c: raw_records(c)[0].__setitem__("plan_only", True))
-    in_catalogue("a record field's `required_when_stated: 1`", f"record field `{record_field}`: `required_when_stated` is a flag",
-                 lambda c: raw_records(c)[0].__setitem__("required_when_stated", 1))
-    in_catalogue("`required_when_stated` on an option of a measure without `stage_zero`",
-                 "states ['required_when_stated'] but the measure declares no `stage_zero`",
-                 lambda c: raw_option(c, unstated_at).__setitem__("required_when_stated", True))
-    in_catalogue("`plan_only` on an option of a measure without `stage_zero`",
-                 "states ['plan_only'] but the measure declares no `stage_zero`",
-                 lambda c: raw_option(c, unstated_at).__setitem__("plan_only", True))
+                 lambda c: raw_measure(c, optional).__setitem__("options", {first: "enum"}))
 
     # the catalogue: an option's own declaration
     in_catalogue("an option that is a word, not a mapping", "expected a mapping, found str",
-                 lambda c: raw_measure(c, possible)["options"].append(first))
+                 lambda c: raw_measure(c, optional)["options"].append(first))
     in_catalogue("an option declared twice", f"option `{first}` is declared twice",
-                 lambda c: raw_measure(c, possible)["options"].append(dict(raw_option(c, (possible, first)))))
+                 lambda c: raw_measure(c, optional)["options"].append(dict(raw_option(c, (optional, first)))))
     in_catalogue("an option with a key the script does not know (`minimum`)", "unknown key(s) ['minimum']",
-                 lambda c: raw_option(c, (possible, first)).__setitem__("minimum", 5))
+                 lambda c: raw_option(c, (optional, first)).__setitem__("minimum", 5))
     in_catalogue("an option linked to an inventory field (`from`)", "options[0]: states ['from']",
-                 lambda c: raw_measure(c, possible)["options"][0].__setitem__("from", "energy_system_config.x"))
+                 lambda c: raw_measure(c, optional)["options"][0].__setitem__("from", "building_config.general.construction_year"))
     in_catalogue("an option filled through `as`", "options[0]: states ['as']",
-                 lambda c: raw_measure(c, possible)["options"][0].__setitem__("as", "round"))
+                 lambda c: raw_measure(c, optional)["options"][0].__setitem__("as", "round"))
     in_catalogue("an option whose name is a list", "`name` must be a non-empty string",
-                 lambda c: raw_option(c, (possible, first)).__setitem__("name", [first]))
+                 lambda c: raw_option(c, (optional, first)).__setitem__("name", [first]))
     in_catalogue("an access level the script does not know", f"`{first}` has access_level 'admins'",
-                 lambda c: raw_option(c, (possible, first)).__setitem__("access_level", "admins"))
+                 lambda c: raw_option(c, (optional, first)).__setitem__("access_level", "admins"))
     in_catalogue("an access level that is a list", "`access_level` must be a non-empty string",
-                 lambda c: raw_option(c, (possible, first)).__setitem__("access_level", ["everyone"]))
+                 lambda c: raw_option(c, (optional, first)).__setitem__("access_level", ["everyone"]))
     in_catalogue("a value type the options do not have", "has value_type 'length'",
                  lambda c: raw_option(c, typed_at).__setitem__("value_type", "length"))
     in_catalogue("a value type that is a mapping", "`value_type` must be a non-empty string",
@@ -931,7 +828,7 @@ def self_test(inventory, catalogue, source, catalogue_name):
     in_catalogue("a default on an option without values", "states the default",
                  lambda c: raw_option(c, number_at).__setitem__("default", 5))
     in_catalogue("a note that is empty", f"the note of `{first}` is not a non-empty text",
-                 lambda c: raw_option(c, (possible, first)).__setitem__("note", "  "))
+                 lambda c: raw_option(c, (optional, first)).__setitem__("note", "  "))
     in_catalogue("`items` on an option that is no array", "`items` on an option that is not an array",
                  lambda c: raw_option(c, typed_at).__setitem__("items", [{"name": "x"}]))
     in_catalogue("an array option without `items`", "missing key(s) ['items']",
@@ -948,9 +845,6 @@ def self_test(inventory, catalogue, source, catalogue_name):
                  lambda c: raw_records(c)[0].__setitem__("from", "a.b"))
     in_catalogue("a record field declared twice", f"record field `{record_field}` is declared twice",
                  lambda c: raw_records(c).append(dict(raw_records(c)[0])))
-    in_catalogue("an option of a measure without `stage_zero` is checked too: an unknown access level",
-                 f"measure `{unstated_at[0]}` option `{unstated_at[1]}`: `{unstated_at[1]}` has access_level 'admins'",
-                 lambda c: raw_option(c, unstated_at).__setitem__("access_level", "admins"))
 
     failures = []
 
@@ -979,32 +873,44 @@ def self_test(inventory, catalogue, source, catalogue_name):
     for label, kind, change, says in cases:
         expect_refusal(label, says, planted(kind, change))
 
-    # a planted flag must also change the result: the generator reads each of the four keys
-    def generated_with(change):
-        raw = copy.deepcopy(catalogue)
-        change(raw)
-        return block_of(resolve(copy.deepcopy(inventory), read_measures(raw, source), catalogue_name))
-
-    def occurrence_in(generated_block, mid):
-        return [b for b in generated_block["properties"][mid]["oneOf"] if isinstance(b, dict) and "x-measure" in b][0]
-
+    # what the two files say must also change the result
     effects = 0
-    flagged = generated_with(lambda c: raw_option(c, (possible, first)).__setitem__("plan_only", True))
-    if first in occurrence_in(flagged, possible)["properties"]:
-        failures.append(f"`plan_only` planted on `{possible}`.{first} did not take the option out of the occurrence")
+    noted = copy.deepcopy(catalogue)
+    raw_measure(noted, optional)["note"] = "A planted note."
+    if block_of(resolve(copy.deepcopy(inventory), read_measures(noted, source), catalogue_name))[
+            "properties"][optional]["description"] != "A planted note.":
+        failures.append(f"a note planted on `{optional}` did not become its key's description")
     effects += 1
-    flagged = generated_with(lambda c: raw_option(c, (possible, second)).__setitem__("required_when_stated", True))
-    if second not in (occurrence_in(flagged, possible)["required"] if "required" in occurrence_in(flagged, possible) else []):
-        failures.append(f"`required_when_stated` planted on `{possible}`.{second} did not make the option required")
+    widened = copy.deepcopy(inventory)
+    block_of(widened)["required"] = list(stated_required) + [optional]
+    moved = block_of(resolve(widened, measures, catalogue_name))
+    if "oneOf" in moved["properties"][optional] or optional not in moved["required"]:
+        failures.append(f"`{optional}` planted under `required` still offers `none` and null, or is not required")
     effects += 1
-    noted = generated_with(lambda c: raw_measure(c, possible).__setitem__("stage_zero_note", "A planted note."))
-    if noted["properties"][possible]["description"] != "A planted note.":
-        failures.append(f"a `stage_zero_note` planted on `{possible}` did not become its key's description")
-    effects += 1
-    flipped = generated_with(lambda c: raw_measure(c, possible).__setitem__("stage_zero", "always"))
-    if {"$ref": NOT_PERFORMED_REF} in flipped["properties"][possible]["oneOf"]:
-        failures.append(f"`stage_zero: always` planted on `{possible}` left its key offering `none`")
-    effects += 1
+
+    # what an inventory may state, checked against the resolved block itself
+    block_validator = Draft202012Validator(
+        {"$ref": f"urn:homeinventory#/components/schemas/HomeInventoryFields/properties/{BLOCK}"},
+        registry=Registry().with_resource("urn:homeinventory", Resource(contents=resolved, specification=DRAFT202012)))
+    base = {mid: {} for mid in stated_required}
+    statements = [
+        ("the required keys as empty objects and nothing else", base, True),
+        (f"`{optional}` as an empty object", dict(base, **{optional: {}}), True),
+        (f"`{optional}: none`", dict(base, **{optional: "none"}), True),
+        (f"`{optional}: null`", dict(base, **{optional: None}), True),
+        (f"the required key `{required_key}` as `none`", dict(base, **{required_key: "none"}), False),
+        (f"the required key `{required_key}` as null", dict(base, **{required_key: None}), False),
+        (f"the required key `{required_key}` left out", {k: v for k, v in base.items() if k != required_key}, False),
+        ("a key that is no measure", dict(base, heat_pump={}), False),
+        (f"`{optional}` stating an option the measure does not have", dict(base, **{optional: {"no_such_option": 1}}), False),
+        (f"`{optional}` as a word other than `none`", dict(base, **{optional: "unknown"}), False),
+    ]
+    for label, body, valid in statements:
+        accepted = not list(block_validator.iter_errors(body))
+        if accepted != valid:
+            failures.append(f"{label}: {'accepted' if accepted else 'refused'}, expected "
+                            f"{'accepted' if valid else 'refused'}")
+        effects += 1
 
     # the readers
     readers = [
@@ -1063,7 +969,7 @@ def main():
             for line in failures:
                 print(f"  {line}", file=sys.stderr)
             sys.exit(1)
-        print(f"self-test: all {count} planted defects and flags were refused or took effect as planted")
+        print(f"self-test: all {count} cases passed: every planted defect was refused, every statement took effect")
         return
     if args.out is None and args.check is None:
         abort("one of --out (where to write the resolved document), --check (a resolved document that must be "
@@ -1075,7 +981,7 @@ def main():
     keys = block_of(resolved)["properties"]
     if args.out is not None:
         args.out.write_bytes(resolved_text(resolved, args.inventory.name, args.measures.name).encode("utf-8"))
-        print(f"resolved {len(keys)} occurrences of {len(measures)} measures -> {args.out}")
+        print(f"resolved the keys of {len(keys)} measures -> {args.out}")
     if args.check is not None:
         on_disk = load_yaml(args.check)
         # compared as data: the same document written by another PyYAML wraps its lines elsewhere
@@ -1085,7 +991,7 @@ def main():
                   f"{args.measures} --out {args.check}", file=sys.stderr)
             sys.exit(1)
         print(f"current {args.check}: it is what {args.inventory.name} and {args.measures.name} resolve to "
-              f"({len(keys)} occurrences)")
+              f"({len(keys)} measures)")
 
     if args.validate is None:
         return

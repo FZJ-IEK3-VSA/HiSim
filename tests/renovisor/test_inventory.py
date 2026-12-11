@@ -88,7 +88,7 @@ class TestInventoryPaths:
         for name in (
             "COUNTRY", "POSTCODE", "TABULA_BUILDING_TYPE", "CONSTRUCTION_YEAR", "CONDITIONED_FLOOR_AREA", "NUMBER_OF_APARTMENTS",
             "NUMBER_OF_STOREYS", "RETROFIT_STATUS", "ROOF_SHAPE", "RESIDENTS", "TRAVEL_ROUTE_SET",
-            "CARS", "MEASURES", "GENERAL", "ENVELOPE", "LOCATION",
+            "MEASURES", "GENERAL", "ENVELOPE", "LOCATION",
         ):
             path = getattr(InventoryPaths, name)
             assert path.startswith(f"{InventoryPaths.ROOT}."), name

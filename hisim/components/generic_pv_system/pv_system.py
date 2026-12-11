@@ -99,7 +99,9 @@ class PVSystem(cp.PhysicsComponent):
         Consider inverter efficiency in the calculation (True) or not (False).
         The default is True.
     inverter_name : str, optional
-        The default is "Enphase Energy Inc : IQ8P-3P-72-E-DOM-US [208V]".
+        A CEC database row, or the default SMA Sunny Boy / Sunny Tripower string-inverter family.
+        For a family the calculation derives the model, the inverter count and the string layout from
+        the array's peak power.
     azimuth : float, optional
         Panel azimuth from north in °. The default is 180°.
     tilt : float, optional
@@ -119,8 +121,8 @@ class PVSystem(cp.PhysicsComponent):
     stands in the heated zone, and :attr:`HeatLossInWatt`, a ``LOSS`` of electricity that leaves the house, when it
     stands in an unheated space or outdoors; the other is 0 in every step, so the inverter's loss is the sum of the
     two. :attr:`DcPowerInWatt` tells the split and carries no port. For example, at noon of a clear June day in Aachen
-    a 10 kWp array of the default modules receives 44.0 kW of sunlight, gives 8.99 kW DC and 8.75 kW AC, and so
-    loses 35.0 kW in its modules and 0.24 kW in its inverter.
+    a 10 kWp array of the default modules receives 44.0 kW of sunlight, gives 8.99 kW DC and 8.72 kW AC behind its
+    two 5 kW string inverters, and so loses 35.0 kW in its modules and 0.27 kW in its inverters.
     """
 
     # Lifecycle cost engine declaration (roadmap/cost_spec.md §9.2).
@@ -659,10 +661,10 @@ class PVSystem(cp.PhysicsComponent):
         simulation parameters and the weather component's publications, and nothing else: the
         module and inverter databases enter as the hashes of their contents rather than as their
         paths, and the weather enters as the key of the series it published plus the series
-        themselves as payload, which is how the two keys chain (spec §3.1). What the component
-        keeps to itself -- its name, the array's peak power and the share it was sized with, the
-        predictive-control flag, cost, CO2 and display settings -- is not part of the calculation
-        and therefore not part of its key.
+        themselves as payload, which is how the two keys chain (spec §3.1). The array's peak power
+        is a field: a string inverter's model and layout are derived from it. What the component keeps
+        to itself -- its name, the share the array was sized with, the predictive-control flag, cost,
+        CO2 and display settings -- is not part of the calculation and therefore not part of its key.
 
         Returns:
             PvSeriesInputs: the producer's single argument.
@@ -675,6 +677,7 @@ class PVSystem(cp.PhysicsComponent):
             module_name=self.pvconfig.module_name,
             inverter_database=self.pvconfig.inverter_database,
             inverter_name=self.pvconfig.inverter_name,
+            array_peak_power_in_watt=float(concrete(self.pvconfig.power_in_watt)),
             integrate_inverter=self.pvconfig.integrate_inverter,
             load_module_data=self.pvconfig.load_module_data,
             module_database_content_hash=calculation.content_hash(module_database_path),

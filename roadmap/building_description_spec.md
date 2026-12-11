@@ -143,6 +143,10 @@ with no alias, of the class, the module `information.py` → `model_parameters.p
 `building_model_parameters.json`, in a pull request between PR 1 and PR 2 with no result change (bead
 hisim-building-description-eylt.7).
 
+*Amendment (owner, 2026-12-11):* the rename is a commit of its own in PR 1, after R7, instead of a pull request of its
+own, so the building description keeps the two pull requests of D9. The commit changes no result and is read apart from
+the other commits.
+
 ## 3. Terms
 
 - **Building description**: a `BuildingDescription`, every quantity the model parameters need, in final form, with units
@@ -503,7 +507,7 @@ Epic hisim-building-description-eylt.
 | hisim-building-description-eylt.4 (P2, the owner's question) | Q1, decided as D11 | – |
 | hisim-building-description-eylt.5 (P2, the owner's question) | Q2, decided as D13 | – |
 | hisim-building-description-eylt.6 (P2, the owner's question) | Q3, decided as D14 | – |
-| hisim-building-description-eylt.7 (P2) | the rename of D17, a pull request of its own between PR 1 and PR 2; PR 2 depends on it | – |
+| hisim-building-description-eylt.7 (P2) | the rename of D17, a commit of its own in PR 1 (amendment of D17) | – |
 | hisim-declarative-systems-b3b.36 (P3) | every nested config block refuses unknown keys (the general rule behind R5) | – |
 | hisim-declarative-systems-b3b.37 (P2) | the schema export renders nested dataclasses; PR 2 depends on it | – |
 

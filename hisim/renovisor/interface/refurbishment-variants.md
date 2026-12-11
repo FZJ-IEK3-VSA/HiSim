@@ -268,12 +268,12 @@ are spelled as the schema spells them.
   "engine": "hisim",
   "engine_version": "hisim-<commit>",
   "translator": {
-    "version": "4.0.0",
+    "version": "5.0.0",
     "commit": "<commit>",
     "hisim_commit": "<commit>",
     "request_schema_version": 2,
     "contract": {
-      "commit": "12da9bb6890b0f70a577c99e4d2b7bfeec18a14a",
+      "commit": "7df3b0278069cba4ef87de151d6e0a5b7435d6fc",
       "home_inventory_version": "sha256:…",
       "measures_version": "sha256:…",
       "materials_version": "sha256:…"
@@ -501,8 +501,8 @@ call attic insulation.
 | `Wall U = …`                   | `external_insulation`             | the wall measure the contract's typology default assumes (`homeinventory.yaml`: "for the wall, `external_insulation`"); thickness derived (§5.5) |
 | `NL.Wall.Ins.01` / `.02`       | `external_insulation`             | no material named                                                                       |
 
-A cavity fill's occurrence states no `thickness_in_mm` — the contract marks
-that option `plan_only` and derives the thickness of an existing fill from
+A cavity fill's occurrence states no `thickness_in_mm` — the measure has no
+such option since contract `7df3b02` and derives the thickness of a fill from
 `facade.cavity_width_in_mm` × `fill_extent_in_percent` / 100. The document
 keeps the fill's thickness in `tabula.insulation_thickness_in_mm` (50, 60 or
 100 for the three Irish codes). Prefilling `cavity_wall_insulation` also
@@ -615,8 +615,8 @@ the conductivity follows from that figure, `thickness / 1000 / R` (0.0248,
 
 ### 5.6 Windows and doors
 
-`windows` (the measure, `stage_zero: always`; the occurrence is the windows in
-place):
+`windows` (the measure, a key every inventory states; the occurrence is the
+windows in place):
 
 | Option                                   | From                                                                                                                                                                                                                   |
 | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -626,7 +626,7 @@ place):
 | `frame_material`                         | `plastic` where the code says `PVC` (the contract's word for PVC and uPVC); unstated otherwise — TABULA's Dutch codes and the U-only Irish ones name no frame                                                            |
 | `condition`, `installation_year`         | unstated                                                                                                                                                                                                               |
 
-`external_doors` (the measure, `stage_zero: always`): `u_value_…` =
+`external_doors` (the measure, a key every inventory states): `u_value_…` =
 `U_Actual_Door_1`; `frame_material: plastic` where the code says `PVC door`;
 `glazing_panes`, `condition`, `installation_year` unstated. Where a refurbished
 row states a door U-value of `0` with a door area above `0` (every NL `002`
@@ -714,7 +714,7 @@ codes:
 Build-time checks (HiSim tests, marker `base`): every code of a selectable
 refurbished row has an entry and every entry a code (two-way, as
 `not_implemented_yet.yaml` is held); every `measure` is an id of the vendored
-catalogue with a `stage_zero`, or one of the two rules; every `material` is an
+catalogue, or one of the two rules; every `material` is an
 `asp_id` of the vendored `materials.yaml` whose `measures` lists the measure
 the entry resolves to; every option name and value under `options` is the
 measure's; `derive_thickness` is set exactly on the codes whose rows state

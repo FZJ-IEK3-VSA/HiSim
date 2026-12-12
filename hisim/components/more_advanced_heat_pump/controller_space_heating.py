@@ -2,7 +2,8 @@
 
 :class:`MoreAdvancedHeatPumpHPLibControllerSpaceHeating` switches the heat pump's space-heating side on and off on the
 buffer's start-of-step water temperature against the supply temperature the heating curve asks for, heats only in the
-heating season, and commands the part-load ratio a space-heating charge runs. Its configuration
+heating season, cools the buffer in control mode 2 down to a dew-point-safe target, and commands the part-load ratio a
+space-heating charge or a cooling charge runs. Its configuration
 (:class:`MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig`), its operating modes
 (:class:`HeatPumpSpaceHeatingMode`) and the state it keeps between steps (:class:`HeatPumpSpaceHeatingControllerState`)
 live beside it. The heat pump it commands is :mod:`hisim.components.more_advanced_heat_pump.heat_pump`.
@@ -269,6 +270,14 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
     switched heating off commits off, the mode the heat pump ran, not the mode the step started in
     (hisim-component-physics-4g9.28).
 
+    In control mode 2 the controller also cools the buffer, and the same part-load control commands that charge's
+    ratio by the lowering rule of :class:`hisim.part_load.StartOfStepPartLoadRule`: the largest share of a coarse step
+    that ends the buffer at or above its cooling target, the switch-off temperature of the cooling state raised to the
+    heating curve's condensation floor (19 °C). At and below the part-load threshold the charge runs whole steps,
+    which a fine step integrates without passing the floor. The controller never starts or continues cooling a buffer
+    at or below that floor, and publishes the floor as an L1 signal (``CoolingSupplyTemperatureFloorInCelsius``) for
+    the heat pump's cooling outlet.
+
     PV mode: the energy manager raises the set temperatures on a PV surplus and sends an electrical power target
     (``ElectricalPowerTargetFromEnergyManagerInWatt``, 0 outside PV mode). While the target is above 0 and the raised
     controller heats, the requested ratio is :meth:`pv_mode_part_load_ratio`: at least the own need's ratio, and the
@@ -328,6 +337,8 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
     OwnNeedElectricalPowerInWatt = "OwnNeedElectricalPowerInWatt"
     #: The compressor starts the cycle estimate counts in this step, a whole number (:meth:`estimated_compressor_starts`).
     CompressorStartsInStep = "CompressorStartsInStep"
+    #: The lowest temperature a cooling heat pump may supply, in °C: an L1 signal for the heat pump's dew-point guard.
+    CoolingSupplyTemperatureFloorInCelsius = "CoolingSupplyTemperatureFloorInCelsius"
 
     #: The share of the band's upper offset that the space-heating target lies above the supply temperature,
     #: dimensionless (:meth:`space_heating_target_temperature_in_celsius`). Owner decision of 2026-10-19
@@ -495,6 +506,17 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
                 "the heat pump adds to its start counters."
             ),
             aggregation=OutputAggregation.SUM,
+        )
+        self.cooling_supply_temperature_floor_channel: ComponentOutput = self.add_output(
+            self.component_name,
+            self.CoolingSupplyTemperatureFloorInCelsius,
+            LoadTypes.TEMPERATURE,
+            Units.CELSIUS,
+            output_description=(
+                "The lowest water temperature the heat pump may supply while it cools, in °C: the heating curve's "
+                "condensation floor, below which room air would condense on a floor-heating circuit. An L1 signal for "
+                "the heat pump's cooling outlet, constant over the run."
+            ),
         )
 
         self.add_default_connections(self.get_default_connections_from_heating_curve())
@@ -756,6 +778,14 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         requested_part_load_ratio = self.space_heating_part_load.next_requested_raising_ratio(
             stsv, device_runs=mode == HeatPumpSpaceHeatingMode.HEATING, target_temperature_in_celsius=target_temperature_in_celsius
         )
+        if mode == HeatPumpSpaceHeatingMode.COOLING:
+            cooling_target_in_celsius = self.cooling_target_temperature_in_celsius(
+                cooling_set_temperature_in_celsius=heating_flow_temperature_from_heat_distribution_system,
+                lower_temperature_offset_in_kelvin=self.lower_temperature_offset_for_state_conditions_in_celsius,
+            )
+            requested_part_load_ratio = self.space_heating_part_load.next_requested_lowering_ratio(
+                stsv, device_runs=True, floor_temperature_in_celsius=cooling_target_in_celsius
+            )
         # only heating is the own need the energy manager weighs: it ranks the space-heating electricity, not cooling
         own_part_load_ratio = (
             state.part_load_ratio_without_raise_sh if mode_without_raise == HeatPumpSpaceHeatingMode.HEATING else 0.0
@@ -1051,6 +1081,10 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             stsv.set_output_value(self.space_heating_part_load.target_channel, state.target_temperature_sh_in_celsius)
         stsv.set_output_value(self.own_need_channel, state.own_need_electrical_power_in_watt)
         stsv.set_output_value(self.compressor_starts_channel, state.compressor_starts_in_step)
+        stsv.set_output_value(
+            self.cooling_supply_temperature_floor_channel,
+            heating_curve.HeatingCurveController.MINIMAL_COOLING_SUPPLY_TEMPERATURE_IN_CELSIUS,
+        )
 
     def publish_forced(self, *, stsv: SingleTimeStepValues, state: HeatPumpSpaceHeatingControllerState) -> None:
         """Write the outputs of a forced pass: those of ``state``, except the requested ratio above the threshold.
@@ -1103,6 +1137,31 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             supply_temperature_set_in_celsius
             + storage_temperature_modifier_in_kelvin
             + cls.SHARE_OF_UPPER_OFFSET_IN_TARGET * upper_temperature_offset_in_kelvin
+        )
+
+    @staticmethod
+    def cooling_target_temperature_in_celsius(
+        *, cooling_set_temperature_in_celsius: float, lower_temperature_offset_in_kelvin: float
+    ) -> float:
+        """Return the buffer temperature at which control mode 2 stops cooling, in °C.
+
+        It is the cooling set temperature less the lower offset of the hysteresis band, but never below the heating
+        curve's condensation floor: water colder than 19 °C would let room air condense on a floor-heating circuit.
+        For example, a 20 °C set temperature and a 5 K lower offset give 19 °C, and the same set temperature with
+        no offset gives 20 °C. The same temperature is the floor of the cooling charge's part-load ratio, so a coarse
+        step ends the buffer at it instead of passing it.
+
+        Args:
+            cooling_set_temperature_in_celsius: The flow temperature the circuit asks for, in °C; the cooling set
+                temperature of control mode 2.
+            lower_temperature_offset_in_kelvin: How far below that temperature the controller would end cooling, in K.
+
+        Returns:
+            The cooling target, in °C, at or above the condensation floor.
+        """
+        return max(
+            cooling_set_temperature_in_celsius - lower_temperature_offset_in_kelvin,
+            heating_curve.HeatingCurveController.MINIMAL_COOLING_SUPPLY_TEMPERATURE_IN_CELSIUS,
         )
 
     def conditions_on_off(
@@ -1237,10 +1296,11 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         """Return the mode of control mode 2 (heating, cooling, off) after one decision on the buffer's start temperature.
 
         Heating switches off at or above the switch-off point or outside the heating season; cooling switches off at or
-        below the flow temperature less the lower offset, or when it is too cold for cooling; off starts heating below
-        the switch-on point in the heating season (:meth:`heating_is_due`), else cooling above the flow temperature plus
-        the upper offset when it is warm enough. For example, off at 41 °C with a 35 °C flow temperature, 5 K offsets
-        and the cooling season on switches to cooling.
+        below its cooling target, the flow temperature less the lower offset raised to the condensation floor, or when
+        it is too cold for cooling; off starts heating below the switch-on point in the heating season
+        (:meth:`heating_is_due`), else cooling above the flow temperature plus the upper offset, never at or below the
+        floor, when it is warm enough. For example, off at 41 °C with a 35 °C flow temperature, 5 K offsets and the
+        cooling season on switches to cooling.
 
         Args:
             mode: The mode at the start of the step.
@@ -1258,6 +1318,10 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         """
         # Todo: storage temperature modifier is only working for heating so far. Implement for cooling similar
         cooling_set_temperature = set_heating_flow_temperature_in_celsius
+        cooling_target_in_celsius = self.cooling_target_temperature_in_celsius(
+            cooling_set_temperature_in_celsius=cooling_set_temperature,
+            lower_temperature_offset_in_kelvin=lower_temperature_offset_for_state_conditions_in_celsius,
+        )
         # Todo: Check if storage_temperature_modifier is neccessary for the switch-off point
         switch_on_in_celsius, switch_off_in_celsius = self.heating_switch_temperatures_in_celsius(
             set_heating_flow_temperature_in_celsius,
@@ -1270,18 +1334,20 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             return HeatPumpSpaceHeatingMode.OFF if heating_ends else mode
         if mode == HeatPumpSpaceHeatingMode.COOLING:
             cooling_ends = (
-                water_temperature_input_in_celsius
-                <= cooling_set_temperature - lower_temperature_offset_for_state_conditions_in_celsius
-                or summer_cooling_mode == "off"
+                water_temperature_input_in_celsius <= cooling_target_in_celsius or summer_cooling_mode == "off"
             )
             return HeatPumpSpaceHeatingMode.OFF if cooling_ends else mode
         if self.heating_is_due(water_temperature_input_in_celsius, switch_on_in_celsius, summer_heating_mode):
             return HeatPumpSpaceHeatingMode.HEATING
         # heat pump is only turned on for cooling if the water temperature is above a certain flow temperature
-        # and if the avg daily outside temperature is warm enough (summer cooling mode on)
+        # and if the avg daily outside temperature is warm enough (summer cooling mode on). The cooling target
+        # keeps a buffer at or below the condensation floor out of the cooling state altogether.
         cooling_is_due = (
             water_temperature_input_in_celsius
-            > (cooling_set_temperature + upper_temperature_offset_for_state_conditions_in_celsius)
+            > max(
+                cooling_set_temperature + upper_temperature_offset_for_state_conditions_in_celsius,
+                cooling_target_in_celsius,
+            )
             and summer_cooling_mode == "on"
         )
         return HeatPumpSpaceHeatingMode.COOLING if cooling_is_due else mode

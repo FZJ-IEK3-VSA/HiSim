@@ -132,6 +132,10 @@ class HeatPumpStepConditions:
     space_heating_set_temperature_in_celsius: float
     #: The hot-water supply temperature the hot-water controller aims at, in °C, or None without hot water.
     hot_water_supply_set_temperature_in_celsius: Optional[float]
+    #: The lowest temperature a cooling circuit may be supplied at, in °C: the space-heating controller's
+    #: condensation floor. 0 °C without that controller wired, below every water temperature of the circuit, so the
+    #: dew-point guard has no effect.
+    minimal_cooling_supply_temperature_in_celsius: float = 0.0
 
 
 @dataclass(frozen=True)

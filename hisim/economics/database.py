@@ -188,7 +188,7 @@ class CostDatabase:
         Raises:
             CostDataError: If the directory has no ``sources.json``, or any file in it is malformed, cites an unknown
                 or no source, or violates a field constraint (non-positive service life, unknown `per_unit`, a cost
-                share outside [0, 1]).
+                share outside [0, 1], a maintenance rate outside [0, 1]).
         """
         self.base_path = base_path or CostDatabase.DEFAULT_PATH
         sources_path = os.path.join(self.base_path, "sources.json")
@@ -231,9 +231,9 @@ class CostDatabase:
         """Parse one ``devices_<COUNTRY>.json`` into validated `DeviceEntry` rows.
 
         Each row must cite resolvable sources. Monetary fields may be a bare number (an exact band) or a band
-        (minimum, best estimate, maximum). Three constraints are enforced: service life must be positive, `per_unit`
-        must be a known unit, and `energy_related_cost_share` must lie in [0, 1]. Optional fields default to zero cost,
-        share 1.0 and no override.
+        (minimum, best estimate, maximum). Four constraints are enforced: service life must be positive, `per_unit`
+        must be a known unit, `energy_related_cost_share` must lie in [0, 1], and `maintenance_rate_per_year` must lie
+        in [0, 1]. Optional fields default to zero cost, share 1.0 and no override.
 
         Args:
             path: Absolute path of the file.
@@ -245,7 +245,7 @@ class CostDatabase:
 
         Raises:
             CostDataError: On an unknown component type, a missing or unresolvable source, a malformed band, or a
-                violated constraint.
+                violated constraint, including a maintenance rate above one.
         """
         with open(path, encoding="utf-8") as file:
             raw = json.load(file)
@@ -295,6 +295,9 @@ class CostDatabase:
             )
             if entry.service_life_in_years <= 0:
                 raise CostDataError(f"{context}: service_life_in_years must be > 0.")
+            DeviceEntry.check_maintenance_rate_per_year(
+                entry.maintenance_rate_per_year, f"{context}.maintenance_rate_per_year"
+            )
             if entry.per_unit not in DeviceEntry.PER_UNIT_TO_SIZE_UNIT:
                 raise CostDataError(f"{context}: unknown per_unit {entry.per_unit!r}.")
             share = entry.energy_related_cost_share
@@ -826,7 +829,8 @@ class CostDatabase:
         SCENARIO_OVERLAY record is added per path, not per entry.
 
         Raises:
-            CostDataError: If an entry lacks the field, or the field may not be overlaid.
+            CostDataError: If an entry lacks the field, the field may not be overlaid, or a maintenance-rate overlay
+                exceeds one in any band slot.
         """
         band_fields_device = {
             "specific_investment",
@@ -859,6 +863,8 @@ class CostDatabase:
                 raise CostDataError(f"Overlay {path!r}: entry has no field {field_name!r}.")
             if field_name in band_fields_device or field_name in band_fields_price:
                 new_value: Any = UncertainValue.from_json(value, context=path)
+                if field_name == "maintenance_rate_per_year":
+                    DeviceEntry.check_maintenance_rate_per_year(new_value, path)
             elif field_name in scalar_fields:
                 new_value = float(value)
                 if field_name == "service_life_in_years":

@@ -436,7 +436,9 @@ Every monetary field accepts either form:
 ```
 
 Use exact values only for genuinely certain numbers (statutory amounts, contracted tariffs).
-Loaders enforce `min <= best_estimate <= max`.
+Loaders enforce `min <= best_estimate <= max`. A device's `maintenance_rate_per_year` is a dimensionless share and
+must lie in [0, 1] in every band slot; the loader and scenario overlays refuse a larger rate. An absolute annual fee
+(a metering fee, a chimney sweep) belongs in `fixed_operation_cost_in_euro_per_year` instead.
 
 ### 3.2 `devices_<COUNTRY>.json` — device costs
 
@@ -698,9 +700,10 @@ sweepable, and neither is the retired `legacy_flat_subsidy_share` shim field (§
 `configuration.py` dicts as degenerate bands (min = best_estimate = max) so the parity harness can prove
 the engine reproduces today's numbers. Known warts are preserved on purpose and tracked in
 `roadmap/cost_module_issues.md`: VAT status undocumented (`price_basis: "AS_LEGACY"` = "use as-is",
-issue Q5/#4), CO2 price embedded in the fuel prices (exposure 0), meter "maintenance rates"
-that are really absolute fees (#1), per-kWh emission factors on per-ton fuels (#24), a diesel
-price typo (#3). Fix these in explicit data-review PRs, not silently.
+issue Q5/#4), CO2 price embedded in the fuel prices (exposure 0), per-kWh emission factors on
+per-ton fuels (#24), a diesel price typo (#3). The DE/2024 meter fees now use
+`fixed_operation_cost_in_euro_per_year` (#1, resolved); the legacy table keeps its rates until cutover.
+Fix the remaining warts in explicit data-review PRs, not silently.
 
 **AI-estimate entries (DE + IE, 2026 and 2035; source id `src_ai_estimates`).** Placeholder
 values *for testing only*, created 2026-07-07 (issue #25). They are honest guesses with real

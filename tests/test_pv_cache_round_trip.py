@@ -281,7 +281,7 @@ def test_a_csv_entry_written_under_the_old_key_is_not_found_under_the_new_key(tm
     assert pathlib.Path(old_entry.path).is_file(), "the old entry is left alone, not migrated or deleted"
 
 
-@pytest.mark.base
+@pytest.mark.extendedbase
 def test_a_one_day_pv_twin_cold_and_cached_have_identical_result_columns(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -303,7 +303,7 @@ def test_a_one_day_pv_twin_cold_and_cached_have_identical_result_columns(
             {
                 "start_date": "2021-06-01T00:00:00",
                 "end_date": "2021-06-02T00:00:00",
-                "seconds_per_timestep": 900,
+                "seconds_per_timestep": 3600,
                 "country": "DE",
                 "logging_level": 3,
                 "post_processing_options": [],

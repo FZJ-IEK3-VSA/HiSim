@@ -16,7 +16,10 @@ refuses a zero rooftop photovoltaic share while the energy manager is switched o
 every one of them refuses an LPG household name the profile registry does not define
 instead of quietly dropping it; one setup also stands in for the fleet in refusing a
 module-config path it cannot read. All three refusals are raised before any component is
-built, so each is checked by initializing the setup once and catching the error.
+built, so each is checked by initializing the setup once and catching the error. A fourth
+family greps the source trees for the cluster cache paths, and a fifth runs one setup
+twice against one declared cache directory to pin where its entries land and that the
+second run reads them.
 """
 import json
 import math
@@ -34,6 +37,7 @@ from hisim.building_sizer_utils.interface_configs.modular_household_config impor
     ModularHouseholdConfig,
     read_in_configs,
 )
+from hisim.caching import CacheSettings
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import SimulationParameters
 from tests.testing_utils import TestingUtils
@@ -430,3 +434,64 @@ def test_building_sizer_setup_refuses_a_module_config_path_it_cannot_read(tmp_pa
     message = str(refusal.value)
     assert str(missing_config_path) in message
     assert "Could not open" in message
+
+
+@pytest.mark.base
+def test_no_cluster_cache_path_or_private_cache_variable_is_left_in_the_trees() -> None:
+    """Catch a setup, component or twin naming a cluster cache path or a second cache variable again.
+
+    Eleven building-sizer setups used to probe two absolute paths of one cluster and redirect the
+    run's caches there when the paths existed. Such a path makes a recording and a cold cache behave
+    differently on that machine, and the two private variables the original bead proposed would split
+    the cache directories again. The setups must name no cache path and read no environment variable
+    of their own: ``SimulationParameters.cache_locations()`` resolves the run's directories alone.
+    """
+    root = Path(__file__).resolve().parents[1]
+    forbidden = (b"benchtop", b"hisim_utsp_cache_dir", b"hisim_inputs_cache_dir")
+    offenders: list[str] = []
+    for tree in ("system_setups", "hisim", "energy_systems"):
+        for path in (root / tree).rglob("*"):
+            if path.is_file() and any(word in path.read_bytes().lower() for word in forbidden):
+                offenders.append(str(path.relative_to(root)))
+    assert not offenders, f"cluster cache paths or private cache variables in: {offenders}"
+
+    setups = sorted((root / "system_setups").glob("household_*_building_sizer.py"))
+    assert len(setups) == 11
+    for setup in setups:
+        source = setup.read_text(encoding="utf-8")
+        assert "cache_dir_path" not in source, setup.name
+        assert not any(reader in source for reader in ("os.environ", "getenv", "get_environment_variable")), setup.name
+
+
+@pytest.mark.system_setups
+def test_building_sizer_caches_where_the_run_says_and_hits_the_cache_on_the_second_run(
+    building_sizer_result_directory: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Catch a building sizer whose caches leave the declared directories, or a warm run that recomputes.
+
+    With ``HISIM_CACHE_DIRECTORIES`` naming one fresh directory, both the run's own entries and the
+    occupancy's minute-profile entry have to land there, and a second one-day run has to read them:
+    the cache log reports hits, the occupancy takes its profile from the cache and no entry changes.
+    A setup that still probes a cluster path, or gives the occupancy a directory of its own, fails.
+    """
+    cache_directory = tmp_path / "cache"
+    monkeypatch.setenv(CacheSettings.Variables.DIRECTORIES, str(cache_directory))
+    path = "../system_setups/household_gas_building_sizer.py"
+
+    cold_directory = Path(building_sizer_result_directory) / "cold"
+    cold_parameters = _make_building_sizer_simulation_parameters(str(cold_directory))
+    hisim_main.main(path, cold_parameters)
+    assert cold_parameters.cache_locations().directories == (str(cache_directory),)
+    cold_entries = {entry.name: entry.stat().st_mtime_ns for entry in cache_directory.glob("*.cache*")}
+    assert any(name.startswith("UTSPConnector_") for name in cold_entries), "the occupancy wrote no cache entry"
+    assert any(not name.startswith("UTSPConnector_") for name in cold_entries), "the run wrote no cache entry"
+    cold_log = (cold_directory / "hisim_simulation.log").read_text(encoding="utf-8")
+    assert "LPG data is not in the cache" in cold_log
+
+    warm_directory = Path(building_sizer_result_directory) / "warm"
+    hisim_main.main(path, _make_building_sizer_simulation_parameters(str(warm_directory)))
+    warm_log = (warm_directory / "hisim_simulation.log").read_text(encoding="utf-8")
+    assert "LPG data taken from cache." in warm_log
+    assert "cache hit" in warm_log
+    assert "LPG data is not in the cache" not in warm_log
+    assert {entry.name: entry.stat().st_mtime_ns for entry in cache_directory.glob("*.cache*")} == cold_entries

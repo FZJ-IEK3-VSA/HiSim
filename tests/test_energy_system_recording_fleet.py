@@ -179,13 +179,13 @@ class StubRecorder:
 def test_normalisation_ignores_the_machine() -> None:
     """Catches a comparison that would make one run look different on two machines.
 
-    ``cache_dir_path`` is the field eleven setups point at a cluster directory behind an existence
-    probe. If it took part in the comparison, the same setup would need a different parameter file
-    on the cluster than on a laptop, and no recording would ever be reproducible.
+    ``cache_dir_path`` is the field a caller may point at a machine-specific directory. If it took
+    part in the comparison, the same setup would need a different parameter file on another machine,
+    and no recording would ever be reproducible.
     """
     here = Fleet.shipped()
     elsewhere = Fleet.shipped()
-    elsewhere.cache_dir_path = "/benchtop/2024-k-rieck-hisim/hisim_inputs_cache/"
+    elsewhere.cache_dir_path = "/another-machine/hisim_inputs_cache/"
     elsewhere.result_directory = "/somewhere/else"
 
     assert normalise_parameters(here) == normalise_parameters(elsewhere)
@@ -249,7 +249,7 @@ def test_two_setups_needing_the_same_new_parameters_share_one_file(tmp_path: Pat
     first = library.reference(Fleet.unshipped())
     second = library.reference(Fleet.unshipped())
     on_the_cluster = Fleet.unshipped()
-    on_the_cluster.cache_dir_path = "/benchtop/2024-k-rieck-hisim/hisim_inputs_cache/"
+    on_the_cluster.cache_dir_path = "/another-machine/hisim_inputs_cache/"
     third = library.reference(on_the_cluster)
 
     assert first.written is True

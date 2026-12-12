@@ -183,6 +183,8 @@ def test_an_explicit_wire_connects_exactly_the_two_ports_it_names(tmp_path: Path
   hds_controller:
     class: hisim.components.heat_distribution_system.HeatDistributionController
     preset: building_derived
+    config:
+      emitter_design_supply_class: CONVENTIONAL
     inputs:
       - building
       - heating_curve
@@ -430,6 +432,8 @@ def test_a_mandatory_input_nothing_feeds_is_rejected(tmp_path: Path) -> None:
         + """  hds_controller:
     class: hisim.components.heat_distribution_system.HeatDistributionController
     preset: building_derived
+    config:
+      emitter_design_supply_class: CONVENTIONAL
     inputs:
       - building
 """

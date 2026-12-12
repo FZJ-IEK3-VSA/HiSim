@@ -90,6 +90,8 @@ components:
       set_heating_temperature_for_building_in_celsius: 20.0 # sized from building.set_heating_temperature_in_celsius=20.0
       building_heating_load_in_watt: 7780.752200000001 # sized from building.heating_load_in_watt=7780.752200000001
       emitter_design_load_in_watt: 8558.825 # sized from hds_controller.emitter_design_load_in_watt=8558.825
+      emitter_design_supply_temperature_in_celsius: 35.0 # sized from hds_controller.emitter_design_supply_temperature_in_celsius=35.0
+      emitter_design_return_temperature_in_celsius: 28.0 # sized from hds_controller.emitter_design_return_temperature_in_celsius=28.0
     inputs:
       - weather
     sizing_sources:
@@ -99,18 +101,22 @@ components:
       heating_reference_temperature_in_celsius: weather.heating_reference_temperature_in_celsius # unique provider, written for re-execution
       set_heating_temperature_in_celsius: building.set_heating_temperature_in_celsius # unique provider, written for re-execution
       emitter_design_load_in_watt: hds_controller.emitter_design_load_in_watt # unique provider, written for re-execution
+      emitter_design_supply_temperature_in_celsius: hds_controller.emitter_design_supply_temperature_in_celsius # unique provider, written for re-execution
+      emitter_design_return_temperature_in_celsius: hds_controller.emitter_design_return_temperature_in_celsius # unique provider, written for re-execution
   hds_controller:
     class: hisim.components.heat_distribution_system.HeatDistributionController
     config: # built from preset: building_derived
       heating_system: FLOORHEATING
+      emitter_design_supply_class: CONVENTIONAL # sized from boiler.generator_design_supply_class=CONVENTIONAL
       heating_load_of_building_in_watt: 7780.75 # sized from building.heating_load_in_watt=7780.752200000001
       set_heating_temperature_for_building_in_celsius: 20.0 # sized from building.set_heating_temperature_in_celsius=20.0
-      emitter_design_load_in_watt: 8558.825 # sized from self.heating_load_of_building_in_watt=7780.75, self.set_heating_temperature_for_building_in_celsius=20.0, self.heating_system=FLOORHEATING
+      emitter_design_load_in_watt: 8558.825 # sized from self.heating_load_of_building_in_watt=7780.75, self.set_heating_temperature_for_building_in_celsius=20.0, self.heating_system=FLOORHEATING, self.emitter_design_supply_class=CONVENTIONAL
       cooling_enabled: false
     inputs:
       - building
       - heating_curve
     sizing_sources:
+      generator_design_supply_class: boiler.generator_design_supply_class # unique provider, written for re-execution
       heating_load_in_watt: building.heating_load_in_watt # unique provider, written for re-execution
       set_heating_temperature_in_celsius: building.set_heating_temperature_in_celsius # unique provider, written for re-execution
   hds:
@@ -120,6 +126,8 @@ components:
       water_mass_flow_rate_in_kg_per_second: 0.29 # sized from hds_controller.water_mass_flow_rate_in_kg_per_second=0.29250939849624064
       absolute_conditioned_floor_area_in_m2: 121.2 # sized from building.conditioned_floor_area_in_m2=121.2
       emitter_design_load_in_watt: 8558.825 # sized from hds_controller.emitter_design_load_in_watt=8558.825
+      emitter_design_supply_temperature_in_celsius: 35.0 # sized from hds_controller.emitter_design_supply_temperature_in_celsius=35.0
+      emitter_design_return_temperature_in_celsius: 28.0 # sized from hds_controller.emitter_design_return_temperature_in_celsius=28.0
       cooling_enabled: false # sized from hds_controller.heat_distribution_cooling_enabled=False
       position_hot_water_storage_in_system: NO_STORAGE_MASS_FLOW_FIX # overrides preset default PARALLEL
       pumps_the_distribution_loop: true
@@ -140,6 +148,8 @@ components:
       water_mass_flow_rate_in_kg_per_second: hds_controller.water_mass_flow_rate_in_kg_per_second # unique provider, written for re-execution
       conditioned_floor_area_in_m2: building.conditioned_floor_area_in_m2 # unique provider, written for re-execution
       emitter_design_load_in_watt: hds_controller.emitter_design_load_in_watt # unique provider, written for re-execution
+      emitter_design_supply_temperature_in_celsius: hds_controller.emitter_design_supply_temperature_in_celsius # unique provider, written for re-execution
+      emitter_design_return_temperature_in_celsius: hds_controller.emitter_design_return_temperature_in_celsius # unique provider, written for re-execution
       heat_distribution_cooling_enabled: hds_controller.heat_distribution_cooling_enabled # unique provider, written for re-execution
   boiler:
     class: hisim.components.generic_boiler.GenericBoiler

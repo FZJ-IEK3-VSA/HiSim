@@ -61,6 +61,7 @@ from hisim.setup_rules.subjects import ConfiguredDocument
 
 if TYPE_CHECKING:
     from hisim.energy_system.assemblies.record import SourceMap
+    from hisim.sim_repository import SimRepository
 
 
 @dataclass(frozen=True)
@@ -160,7 +161,14 @@ class ConfigurationOutcome:
     )
 
     @classmethod
-    def attempt(cls, model: EnergySystemFile, bindings: ClassBindings, resolver: PathResolver, year: Optional[int] = None) -> ConfigurationOutcome:
+    def attempt(
+        cls,
+        model: EnergySystemFile,
+        bindings: ClassBindings,
+        resolver: PathResolver,
+        year: Optional[int] = None,
+        simulation_repository: Optional["SimRepository"] = None,
+    ) -> ConfigurationOutcome:
         """Builds every entry's configuration, recording the entries that cannot be built, and sizes them when all were built.
 
         Example: a file whose boiler writes ``seasonal_efficiency: very high`` and whose storage writes
@@ -172,6 +180,8 @@ class ConfigurationOutcome:
             bindings: The class bindings of its entries.
             resolver: The registry expanding ``${var}`` path references.
             year: The calendar year the run simulates, for the sizing kernel; ``None`` without a run.
+            simulation_repository: The repository of the run, for the sizing kernel's contributions; ``None`` without
+                a run.
 
         Returns:
             The outcome.
@@ -194,7 +204,7 @@ class ConfigurationOutcome:
             names.append(binding.name)
             origins.append(origin)
             configs.append(config)
-        sizing = None if refusals else resolve_sizing(configs, sizing_sources_bridge(model), names, year)
+        sizing = None if refusals else resolve_sizing(configs, sizing_sources_bridge(model), names, year, simulation_repository)
         return cls(bindings=bindings, names=tuple(names), origins=tuple(origins), refusals=tuple(refusals), sizing=sizing)
 
     @classmethod
@@ -578,6 +588,7 @@ def configure_energy_system(
     file: Optional[str] = None,
     source_map: Optional[SourceMap] = None,
     year: Optional[int] = None,
+    simulation_repository: Optional["SimRepository"] = None,
 ) -> ConfiguredSystem:
     """Builds and sizes every configuration of an energy-system file.
 
@@ -606,6 +617,9 @@ def configure_energy_system(
             file without imports.
         year: The calendar year the run simulates (``SimulationParameters.year``); ``None`` when
             sizing without a run.
+        simulation_repository: The repository of the run, which the run creates before this sizing and later hands
+            to its simulator; a contribution leaves what it loaded there for the run, the occupancy its profile.
+            ``None`` when sizing without a run.
 
     Returns:
         The configured system: configurations in file order, the sizing report and the
@@ -621,7 +635,7 @@ def configure_energy_system(
     """
     resolved_bindings = bindings if bindings is not None else validate_classes(model, file=file, source_map=source_map)
     resolver = path_resolver if path_resolver is not None else PathResolver.default()
-    outcome = ConfigurationOutcome.attempt(model, resolved_bindings, resolver, year)
+    outcome = ConfigurationOutcome.attempt(model, resolved_bindings, resolver, year, simulation_repository)
     subject = ConfiguredDocument(model=model, outcome=outcome, file=file, source_map=source_map)
     try:
         SetupRuleRegistry.collect().run(RuleStage.BUILD, subject, model.setup_kind)

@@ -15,6 +15,8 @@ from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 
 import yaml
 
+from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
+
 
 class SankeyInputError(ValueError):
     """A result directory lacks an input of the figure, or an input is not what the figure expects."""
@@ -63,8 +65,8 @@ class SankeyInputs:
         verdict: The verdict of the whole balance.
         run_hours: The run's length, timesteps times seconds per step, in h.
         seconds_per_timestep: The step length of the run, in s.
-        kpis: Every KPI of ``all_kpis.json`` by its full name ("Total energy from grid (ElectricityMeter)"), the
-            value only; empty when the run wrote no KPI file.
+        kpis: The KPIs of ``all_kpis.json``, read by their address (building, tag, name, source) through a
+            :class:`KpiFinder`, never by their key; None when the run wrote no KPI file.
         peak_power_in_watt: The configured ``power_in_watt`` of every component whose realized configuration has
             one, by component name; the PV's peak power is read from it. Empty without a realized record.
         title: The run's name for the figure title (the energy system's name, else the directory's).
@@ -78,7 +80,7 @@ class SankeyInputs:
     verdict: str
     run_hours: float
     seconds_per_timestep: int
-    kpis: Mapping[str, float] = field(default_factory=dict)
+    kpis: Optional[KpiFinder] = None
     peak_power_in_watt: Mapping[str, float] = field(default_factory=dict)
     title: str = ""
 
@@ -103,10 +105,11 @@ class SankeyInputs:
             directory: The result directory of a finished run.
 
         Returns:
-            The inputs; the KPIs and the peak powers are empty when their files are missing.
+            The inputs; the KPIs are None and the peak powers empty when their files are missing.
 
         Raises:
             SankeyInputError: If the view or the balance report is missing.
+            ValueError: If ``all_kpis.json`` is not a KPI collection a :class:`KpiFinder` can read by address.
         """
         view_path = next((directory / name for name in SankeyInputs.VIEW_PATHS if (directory / name).is_file()), None)
         balance_path = directory / SankeyInputs.BALANCE_FILE
@@ -115,7 +118,7 @@ class SankeyInputs:
         view = json.loads(view_path.read_text(encoding="utf-8"))["overall"]
         balance = json.loads(balance_path.read_text(encoding="utf-8"))
         kpi_path = directory / SankeyInputs.KPI_FILE
-        kpis = SankeyInputs.flat_kpis(json.loads(kpi_path.read_text(encoding="utf-8"))) if kpi_path.is_file() else {}
+        kpis = KpiFinder(json.loads(kpi_path.read_text(encoding="utf-8"))) if kpi_path.is_file() else None
         realized_path = directory / SankeyInputs.REALIZED_FILE
         realized = yaml.safe_load(realized_path.read_text(encoding="utf-8")) if realized_path.is_file() else {}
         nodes, links = SankeyInputs.parse_view(view)
@@ -170,26 +173,6 @@ class SankeyInputs:
         return classes
 
     @staticmethod
-    def flat_kpis(document: Mapping[str, Any]) -> Dict[str, float]:
-        """Return every numeric KPI of an ``all_kpis.json`` document by name, over all buildings and categories.
-
-        Example: ``{"BUI1": {"General": {"Self-sufficiency rate of electricity": {"value": 70.7}}}}`` gives
-        ``{"Self-sufficiency rate of electricity": 70.7}``. A name met twice keeps its first value.
-        """
-        result: Dict[str, float] = {}
-        for categories in document.values():
-            if not isinstance(categories, dict):
-                continue
-            for entries in categories.values():
-                if not isinstance(entries, dict):
-                    continue
-                for name, entry in entries.items():
-                    value = entry.get("value") if isinstance(entry, dict) else None
-                    if isinstance(value, (int, float)) and not isinstance(value, bool) and name not in result:
-                        result[name] = float(value)
-        return result
-
-    @staticmethod
     def peak_powers(realized: Mapping[str, Any]) -> Dict[str, float]:
         """Return the configured ``power_in_watt`` of every component of a realized record that has one, in W."""
         result: Dict[str, float] = {}
@@ -200,6 +183,51 @@ class SankeyInputs:
                 result[str(name)] = float(value)
         return result
 
-    def kpi(self, prefix: str) -> Optional[float]:
-        """Return the first KPI whose name starts with ``prefix``, or None when the run has none."""
-        return next((value for name, value in self.kpis.items() if name.startswith(prefix)), None)
+    @staticmethod
+    def number(value: Any) -> Optional[float]:
+        """Return a KPI value as a float, or None for a value that is no number: a string, None or a bool.
+
+        A string value would break the caption's number format, so such a KPI counts as missing. Example: 70 -> 70.0,
+        "n/a" -> None.
+        """
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return float(value)
+        return None
+
+    def kpi_of_component(self, name: str, node_name: str) -> Optional[float]:
+        """Return the KPI ``name`` that the component drawn as ``node_name`` reports, or None when the run has none.
+
+        The KPI is found by its name and its source, the component it is reported for, so in a run with several
+        buildings every Building node reads its own floor area. An undeclared component's node carries the prefix
+        "undeclared: " (:attr:`UNDECLARED_PREFIX`), which is not part of the component's name. Example:
+        ``kpi_of_component("Conditioned floor area", "Building")`` gives 150.0.
+
+        Raises:
+            ValueError: If several KPIs of that name are reported for that component (:meth:`KpiFinder.one`).
+        """
+        if self.kpis is None:
+            return None
+        component = node_name.removeprefix(self.UNDECLARED_PREFIX)
+        if not self.kpis.addresses(name=name, source=component):
+            return None
+        return self.number(self.kpis.value(name=name, source=component))
+
+    def kpi_per_building(self, name: str) -> Dict[str, float]:
+        """Return the KPI ``name`` of every building of the run that has it, by building, in the KPI file's order.
+
+        ``all_kpis.json`` holds one group of KPIs per building object (``BUI1``, ...), each with its own meters and its
+        own derived rates; a building whose value is not a number is left out. Example: a run with two buildings gives
+        ``{"BUI1": 1.0, "BUI2": 999.0}`` for "Total energy from grid".
+
+        Raises:
+            ValueError: If one building has several KPIs of that name (two electricity meters, say), naming them
+                (:meth:`KpiFinder.one`), rather than letting one of them stand for the building.
+        """
+        if self.kpis is None:
+            return {}
+        result: Dict[str, float] = {}
+        for building in dict.fromkeys(address.building for address in self.kpis.addresses(name=name)):
+            value = self.number(self.kpis.value(building=building, name=name))
+            if value is not None:
+                result[building] = value
+        return result

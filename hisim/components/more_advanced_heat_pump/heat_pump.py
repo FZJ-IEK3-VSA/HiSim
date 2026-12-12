@@ -58,6 +58,7 @@ from hisim.part_load import PartLoadCommand
 from hisim.loadtypes import (
     OutputAggregation,
     ComponentType,
+    DesignSupplyClass,
     EnergyBalanceCarrier,
     EnergyRole,
     InandOutputType,
@@ -174,6 +175,11 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
     """
 
     MAIN_CLASS = "hisim.components.more_advanced_heat_pump.heat_pump.MoreAdvancedHeatPumpHPLib"
+
+    #: The supply temperatures a heat pump is built for, contributed as the sizing fact
+    #: ``generator_design_supply_class``: every heat pump, air-source, ground-source or hybrid, is ``LOW_TEMPERATURE``,
+    #: so the radiators beside it are designed for 55/45 °C (owner decision D11 of 2026-12-10).
+    DESIGN_SUPPLY_CLASS: ClassVar[DesignSupplyClass] = DesignSupplyClass.LOW_TEMPERATURE
 
     #: The minimum thermal output as a share of the rated thermal power, dimensionless, by compressor control. An
     #: inverter: 0.25, the low edge of the Bosch Compress 7000i AW range at A-7/W35 (installation manual 6721830633,
@@ -430,19 +436,20 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
 
     @staticmethod
     def sizing_facts(config: "MoreAdvancedHeatPumpHPLibConfig", ctx: SizingContext) -> dict:
-        """Contributes the machine's resolved thermal power for the components around it.
+        """Contributes the machine's resolved thermal power and its design-supply class for the components around it.
 
         Runs after the heat pump itself resolved, so the value is the final concrete number
         whether it came from the law, from a preset constant or from an override. The buffer
         vessel beside the machine reads it to pick its volume, the same way it reads a
-        boiler's power band.
+        boiler's power band. The design-supply class, :attr:`DESIGN_SUPPLY_CLASS`, is what the
+        heat-distribution controller designs its emitters for.
 
         Args:
             config: this heat pump configuration, fully resolved.
             ctx: the sizing context; unused, the value is this config's own.
 
         Returns:
-            dict: the one fact named in :attr:`SIZING_CONTRIBUTIONS`.
+            dict: the two facts of the first contribution of :attr:`SIZING_CONTRIBUTIONS`.
 
         Raises:
             ValueError: If the power is not finite or is below 1 W
@@ -450,7 +457,8 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
         """
         del ctx
         return {
-            "maximal_thermal_power_in_watt": MoreAdvancedHeatPumpHPLib.refuse_an_impossible_thermal_power(config)
+            "maximal_thermal_power_in_watt": MoreAdvancedHeatPumpHPLib.refuse_an_impossible_thermal_power(config),
+            "generator_design_supply_class": MoreAdvancedHeatPumpHPLibConfig.DESIGN_SUPPLY_CLASS,
         }
 
     @staticmethod
@@ -482,9 +490,10 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
     #: the heating-generator family shares, so a buffer vessel sizes from a heat pump exactly
     #: as it sizes from a boiler. With two generators in one scenario each is addressable as
     #: "<its name>.maximal_thermal_power_in_watt" and a consumer must say which one it means.
-    #: Beside it the minimum running and idle times, which its space-heating controller reads.
+    #: Beside it the minimum running and idle times, which its space-heating controller reads, and its design-supply
+    #: class, which the heat-distribution controller designs the emitters for.
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
-        FactContribution(facts=("maximal_thermal_power_in_watt",), compute=sizing_facts),
+        FactContribution(facts=("maximal_thermal_power_in_watt", "generator_design_supply_class"), compute=sizing_facts),
         FactContribution(
             facts=("minimum_running_time_in_seconds", "minimum_idle_time_in_seconds"), compute=minimum_time_facts
         ),

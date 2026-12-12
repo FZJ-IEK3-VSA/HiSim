@@ -216,6 +216,7 @@ class PredefinedOccupancy:
         )
         config = UtspLpgConnectorConfig.preset_couple_both_at_work("Occupancy")
         occupancy: UtspLpgConnector = UtspLpgConnector(my_simulation_parameters=parameters, config=config)
+        occupancy.build(None)
         return occupancy
 
     @classmethod

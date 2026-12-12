@@ -41,6 +41,7 @@ if TYPE_CHECKING:
     from hisim.components.building.config import BuildingConfig
     from hisim.components.heating_curve import HeatDistributionSystemType
     from hisim.loadtypes import InstallationLocation, LoadTypes
+    from hisim.sim_repository import SimRepository
 
 
 @dataclass(frozen=True)
@@ -175,6 +176,24 @@ class SizingContext:
             set_heating_temperature_in_celsius=building_config.set_heating_temperature_in_celsius,
             set_cooling_temperature_in_celsius=building_config.set_cooling_temperature_in_celsius,
         )
+
+
+@dataclass(frozen=True)
+class ContributionContext(SizingContext):
+    """What a contribution computes from: the facts it reads, and the store of the run it sizes, if any.
+
+    The engine hands every contribution (``FactContribution.compute``) this view rather than a bare
+    :class:`SizingContext`. Its facts are the ones the contribution declares it reads; the repository is not a fact,
+    so no law reads it and no ``sizing_sources`` line names it. It is the run's ``SimRepository``, which the run
+    creates before its sizing and later hands to the simulator, so a contribution that loads something costly can
+    leave it there for the component that loads the same thing in the run. Example: the occupancy's yearly
+    electricity loads the household's minute profile and stores it, and the run's occupancy takes it from there
+    instead of parsing its files again. Sizing without a run, and a Python setup that seeds no repository, give
+    ``None``, and a contribution then only computes.
+    """
+
+    #: The run's repository, or ``None`` when no run is being sized.
+    simulation_repository: Optional["SimRepository"] = None
 
 
 class Size:

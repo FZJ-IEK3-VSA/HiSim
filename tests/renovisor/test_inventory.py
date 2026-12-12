@@ -88,7 +88,7 @@ class TestInventoryPaths:
         for name in (
             "COUNTRY", "POSTCODE", "TABULA_BUILDING_TYPE", "CONSTRUCTION_YEAR", "CONDITIONED_FLOOR_AREA", "NUMBER_OF_APARTMENTS",
             "NUMBER_OF_STOREYS", "RETROFIT_STATUS", "ROOF_SHAPE", "RESIDENTS", "TRAVEL_ROUTE_SET",
-            "ELECTRIC_VEHICLES", "MEASURES", "GENERAL", "ENVELOPE", "LOCATION",
+            "MEASURES", "GENERAL", "ENVELOPE", "LOCATION",
         ):
             path = getattr(InventoryPaths, name)
             assert path.startswith(f"{InventoryPaths.ROOT}."), name
@@ -97,7 +97,7 @@ class TestInventoryPaths:
 
 @pytest.mark.base
 class TestTheMissingInputs:
-    """T-MISSING: the thirteen inputs the contract lacks, in every mapping report, and only while it lacks them."""
+    """T-MISSING: the nine inputs the contract lacks, in every mapping report, and only while it lacks them."""
 
     #: The request documents every report is checked over: the mockup with its package, its baseline, and
     #: a heat-pump house with its own array.
@@ -137,24 +137,26 @@ class TestTheMissingInputs:
                 node = merged["items"]
         return True
 
-    def test_there_are_thirteen_inputs_each_once_and_in_a_contract_file_the_block_names(self) -> None:
-        """§5's thirteen, each a v1 ``house.`` path of its own, missing from homeinventory.yaml or measures.yaml."""
+    def test_there_are_nine_inputs_each_once_and_in_a_contract_file_the_block_names(self) -> None:
+        """Nine of §5's thirteen (four got a key with contract 7df3b02), each a v1 ``house.`` path of its own, missing from homeinventory.yaml or measures.yaml."""
         paths = [missing.path for missing in MissingFromContract.INPUTS]
 
-        assert len(paths) == len(set(paths)) == 13
+        assert len(paths) == len(set(paths)) == 9
         assert all(path.startswith("house.") for path in paths)
         assert {missing.contract_file for missing in MissingFromContract.INPUTS} <= set(MissingFromContract.VERSION_FIELDS.values())
 
     @pytest.mark.parametrize("missing", MissingFromContract.INPUTS, ids=[missing.path for missing in MissingFromContract.INPUTS])
     def test_the_counterpart_is_still_absent_from_the_vendored_contract(self, missing: MissingInput) -> None:
-        """A ``stage_zero`` the measure lacks, an option the catalogue lacks, or a property the inventory lacks."""
+        """A measure the catalogue lacks (and with it its inventory key), an option or a record field it lacks, or a property the inventory lacks."""
         counterpart = missing.counterpart
         measure_id, _, rest = counterpart.partition(".")
-        measures = {str(entry["id"]): entry for entry in ContractFiles.measures()["measures"]}
-        if missing.contract_file == "measures.yaml" and rest == "stage_zero":
-            present = measures.get(measure_id, {}).get("stage_zero") is not None
+        option_name, _, field_name = rest.partition(".")
+        if missing.contract_file == "measures.yaml" and not rest:
+            present = measure_id in CatalogueTable.ids()
         elif missing.contract_file == "measures.yaml":
-            present = CatalogueTable.option(measure_id, rest) is not None
+            option = CatalogueTable.option(measure_id, option_name)
+            fields = {spec.name for spec in (option.fields or ())} if option is not None else set()
+            present = option is not None and (not field_name or field_name in fields)
         else:
             present = self.in_inventory(counterpart)
         assert not present, f"{missing.path}: the contract now has {counterpart}; remove from the missing list"

@@ -12,9 +12,9 @@
   since 2026-10-27 for its rework onto the tags of D8); the building branch `sankey-pr4-building` (the building's
   energy ports, bead hisim-energy-sankeys-9uoo.6, at 2b9fc8a8c, no PR yet); the branch `hds-cooling-option` (the
   heat distribution system's two non-negative heat outputs and its `cooling_enabled`, bead
-  hisim-hds-cooling-option-m4g6, at 9bfb1a616); the loop audit of 2026-10-22
-  (`/home/noah/hisim/agent-tmp/circuits/report.md`); the boiler investigation hisim-boiler-flow-mismatch-4awa
-  (`/home/noah/hisim/agent-tmp/4awa/report.md`).
+  hisim-hds-cooling-option-m4g6, at 9bfb1a616); the loop audit of 2026-10-22 and
+  the boiler investigation hisim-boiler-flow-mismatch-4awa, whose reports and scripts were not kept: what this spec
+  takes from them is stated where it is used.
 - **Line numbers** refer to main at 635404f30 unless a branch or commit is named. "Circuit" appears below only in the
   names of code as it was then (`circuit_power_w`, which keeps its name; `CircuitColumns` and `resolve_circuit`, renamed
   `LoopColumns` and `resolve_loop` with the rest of the balance's circuit names on 2026-11-07, stage 1a's table) and in
@@ -830,8 +830,9 @@ Its own small PR right after 1a and before the building branch opens as a PR.
 Measured on main at 635404f30 (with #1117 and #1119), January week 2021-01-01 to 2021-01-08 at 900 s (672 steps),
 through `run_energy_system`, one run per recorded family (the `.grouped` and `.composed` twins have identical hydronic
 wiring, checked by the audit's script; the wiring of all 44 files plus the mockup and `uc1.realized` was dumped for
-the mass column). Scripts and runs: `/home/noah/hisim/agent-tmp/rs/dryrun/` (`scripts/device_checks.py`,
-`device_checks.jsonl`, `circuits_all.txt`).
+the mass column). Scripts and outputs: tag `measurements/fluid-loops`, `2026-10-22-fluid-loops-dry-run/README.md`
+(`scripts/device_checks.py`, `device_checks.jsonl`; `scripts/wiring.py` and `scripts/circuits.py` rebuild the
+wiring dump); the runs were not kept.
 
 *Mass check (D14, per member):* from the wiring dump, whether each loop has exactly one flow output read by its
 other end, and, for the two members that already have both flow channels on one loop (the boiler on the HDS's flow,

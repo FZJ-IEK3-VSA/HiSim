@@ -11,8 +11,9 @@
 #
 # Sparse: a key is present only when somebody stated it. null and an absent key both
 # mean "nobody has said"; HiSim fills the default (TABULA or the type's default) and
-# reports it in the mapping report. The eleven keys the contract requires under
-# `already_performed_measures` are present even when their value is null.
+# reports it in the mapping report. The five keys the contract requires under
+# `already_performed_measures` (windows, external_doors, facade_surface, roof_covering,
+# temperature_setpoints) are always present and always an object.
 #
 # Normative: calculation-request.schema.json for the wrapper; the contract's resolver
 # (`resolve_inventory_measures.py --validate`) for `home_inventory`; the rules:
@@ -23,9 +24,9 @@
 schema_version: 2
 
 contract:
-  # renovisor-api-contract main 12da9bb (2026-12-04): `sha256sum <file>` of each.
-  home_inventory_version: sha256:961203e045aeba4497d2ee260cc598a2946b4363dadbd74cd9bd9a4eed691514
-  measures_version: sha256:eb0eda3e20486e6aeb39ae0b39962da3f4fc3b35038e9b5fcdebfc6b839748e0
+  # renovisor-api-contract main 7df3b02 (2026-12-10): `sha256sum <file>` of each.
+  home_inventory_version: sha256:8d98aa6a40d74b2751a21252075daf8af71389384b7a5b22b524859773a692d9
+  measures_version: sha256:789e83dfa4cc6d494c0200db47cfdcd8f399ccdf96491fe1122cc254f920c6ef
   materials_version: sha256:91a55433c369f5f8dda81c2cf35bd21ddf8f39eaf18ef38050c137c719c9de80
 
 home_inventory:
@@ -60,7 +61,8 @@ home_inventory:
   already_performed_measures:
     # The building's existing systems and envelope, one key per measure id of measures.yaml.
     # An object: the building has it, the fields are the measure's own options. `none`: it does
-    # not. null: nobody has said. The eleven required keys are all stated.
+    # not. null or left out: nobody has said, which for an installation reads as the building
+    # not having it. The five required keys are objects; `{}` says only that the building has it.
     heating_system:
       type_of_system: conventional_gas_heating # → base file "gas", boiler_type CONVENTIONAL
       installation_year: 2008 # dates its like-for-like replacement and the sunk-cost credit
@@ -79,14 +81,16 @@ home_inventory:
       u_value_in_watt_per_m2_per_kelvin: 3.7 # "pvc_double_air" — TABULA IE 6 mm air-filled double unit
     external_doors:
       u_value_in_watt_per_m2_per_kelvin: 3.0 # "solid_wood"
+    facade_surface: {} # required: every building has a facade; nothing is known about its skin
+    roof_covering: {} # required: every building has a roof covering
     temperature_setpoints:
       heating_setpoint_in_celsius: 21 # → Building.set_heating_temperature_in_celsius; the form's kept default
 
   # Not stated, therefore absent — HiSim defaults them and says so in the mapping report:
   #   building_config.general.{number_of_storeys, retrofit_status, attic, basement},
   #   every area_in_m2 but the facade's, the insulation keys (TABULA records none for
-  #   variant 001), window_shading, window_thermal_covers, facade_surface, roof_covering,
-  #   selected_grant_schemes, condition_assessment, energy_system_config.vehicles.
+  #   variant 001), window_shading, window_thermal_covers, vehicles, every other measure key,
+  #   selected_grant_schemes, condition_assessment.
 
 package:
   # The contract's PackageDefinition.measures: `{id, options, cost}` as in measures.yaml. A

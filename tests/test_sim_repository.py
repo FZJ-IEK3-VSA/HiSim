@@ -359,3 +359,18 @@ def test_household_run_publishes_the_weather_series_into_the_run_repository(
     assert len(published[weather.Weather.RUN_WINDOW_TEMPERATURE_OUTSIDE]) == my_simulation_parameters.timesteps
     assert len(published[weather.Weather.RUN_WINDOW_AZIMUTH]) == my_simulation_parameters.timesteps
     assert len(published) >= 9
+
+
+def test_the_simulator_uses_the_repository_its_caller_created() -> None:
+    """Catches the simulator replacing a repository it was handed, or creating none when it was handed none.
+
+    A caller that sizes a system before it builds the simulator creates the run's repository first and hands it in;
+    a Python setup, whose simulator exists before it sizes anything, leaves the simulator to create one.
+    """
+    parameters = SimulationParameters.one_day_only(year=2021)
+    handed = SimRepository()
+    with_one = sim.Simulator("", "handed", parameters, simulation_repository=handed)
+    assert with_one.simulation_repository is handed
+    without_one = sim.Simulator("", "own", parameters)
+    assert isinstance(without_one.simulation_repository, SimRepository)
+    assert without_one.simulation_repository is not handed

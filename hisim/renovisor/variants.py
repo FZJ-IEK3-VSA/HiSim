@@ -340,7 +340,8 @@ class TabulaMeasures:
         """Return every way the mapping file disagrees with the table, the catalogue or ``materials.yaml``.
 
         Checked: every code of a selectable refurbished row has an entry and every entry is used (two-way,
-        zero-area parts included); every ``measure`` is a catalogue id with a ``stage_zero`` or a rule; on
+        zero-area parts included); every ``measure`` is a catalogue id (each one an inventory key since contract
+        ``7df3b02``) or a rule; on
         each use, the measure resolves, belongs to the part's envelope element, takes every option the
         entry fixes with an admitted value, and lists the entry's ``material`` in its ``materials.yaml``
         row; ``derive_thickness`` is set exactly on the codes whose rows state ``d`` = 0 and names a target
@@ -376,8 +377,8 @@ class TabulaMeasures:
         """Return the problems of one entry over every part that uses its code; see :meth:`problems`."""
         found: List[str] = []
         rules = (cls.BY_ROOF_TYPE, cls.BY_CELLAR_CONDITION)
-        if entry.measure not in rules and "stage_zero" not in catalogue.get(entry.measure, {}):
-            return [f"{entry.code!r}: {entry.measure!r} is neither a measure with a stage_zero nor one of the rules {list(rules)}"]
+        if entry.measure not in rules and entry.measure not in catalogue:
+            return [f"{entry.code!r}: {entry.measure!r} is neither a catalogue measure nor one of the rules {list(rules)}"]
         zero_thickness = set()
         for row, sub_element in uses:
             where = f"{entry.code!r} on {row[TabulaIndex.CODE_COLUMN]} {sub_element.value}"
@@ -391,8 +392,8 @@ class TabulaMeasures:
                 found.append(f"{where}: {measure_id} insulates the {element}, not the {sub_element.element.value}")
             for name, value in entry.options.items():
                 option = CatalogueTable.option(measure_id, name)
-                if option is None or option.plan_only:
-                    found.append(f"{where}: {measure_id} takes no stage-0 option {name!r}")
+                if option is None:
+                    found.append(f"{where}: {measure_id} takes no option {name!r}")
                 elif option.values is not None and value not in option.values:
                     found.append(f"{where}: {value!r} is not a value of {measure_id}.{name} ({list(option.values)})")
             if entry.material is not None and entry.material not in MaterialTable.ids_for(measure_id):
@@ -571,8 +572,8 @@ class Occurrences:
         :meth:`derived_thickness_in_mm` gives at :attr:`ASSUMED_CONDUCTIVITY_IN_W_PER_M_K`, else ``d`` x 1000;
         the conductivity is that thickness over ``R``, rounded half up to four places (the assumed one for a
         derived thickness).
-        A measure whose ``thickness_in_mm`` is ``plan_only`` -- the cavity fill, whose thickness the
-        contract derives from the cavity's width -- states the conductivity only.
+        A measure without ``thickness_in_mm`` -- the cavity fill, whose thickness the contract derives
+        from the cavity's width and ``fill_extent_in_percent`` -- states the conductivity only.
         """
         resistance_in_m2_k_per_w = figures.added_thermal_resistance_in_m2_k_per_w
         row_thickness_in_m = cast(Decimal, figures.insulation_thickness_in_m)
@@ -596,8 +597,7 @@ class Occurrences:
         options: Dict[str, Any] = {}
         if mapping.material is not None:
             options["material"] = mapping.material
-        thickness_option = CatalogueTable.option(measure_id, "thickness_in_mm")
-        if thickness_option is not None and not thickness_option.plan_only:
+        if CatalogueTable.option(measure_id, "thickness_in_mm") is not None:
             options["thickness_in_mm"] = thickness_in_mm
         options.update(mapping.options)
         options["declared_thermal_conductivity_in_w_per_m_k"] = float(conductivity_in_w_per_m_k)

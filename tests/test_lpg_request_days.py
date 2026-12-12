@@ -133,6 +133,7 @@ class LocalOccupancy:
         occupancy: UtspLpgConnector = UtspLpgConnector(
             my_simulation_parameters=parameters_of(start, days, directory), config=config
         )
+        occupancy.build(None)
         return occupancy
 
 

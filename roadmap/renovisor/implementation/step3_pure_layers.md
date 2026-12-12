@@ -12,10 +12,10 @@ and 5 and are **out of scope** here, but every type defined here is designed to 
 
 ## 0. Ground rules
 
-- Work in the worktree `/home/noah/hisim/HiSim-renovisor` on branch `renovisor-backend`. Do not
+- Work in the worktree `HiSim-renovisor` (beside the main checkout) on branch `renovisor-backend`. Do not
   commit; the reviewer commits.
-- Interpreter: `/home/noah/hisim/HiSim/local_python_env/bin/python`, run from the worktree with
-  `PYTHONPATH=/home/noah/hisim/HiSim-renovisor` so the worktree's `hisim` is imported, not the
+- Interpreter: the main checkout's `local_python_env/bin/python`, run from the worktree with
+  `PYTHONPATH=<the worktree>` so the worktree's `hisim` is imported, not the
   editable install of the main checkout.
 - Line length 120. `flake8 hisim/renovisor tests/test_renovisor_*.py` and
   `mypy hisim/renovisor` (with the repo's `mypy.ini`) must be clean.

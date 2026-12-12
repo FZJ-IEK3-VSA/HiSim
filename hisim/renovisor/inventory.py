@@ -61,12 +61,11 @@ class InventoryPaths:
     ENVELOPE: ClassVar[str] = "home_inventory.building_config.envelope_details"
     ROOF_SHAPE: ClassVar[str] = "home_inventory.building_config.envelope_details.roof.shape"
 
-    #: ``occupancy_config`` and the vehicles.
+    #: ``occupancy_config``.
     RESIDENTS: ClassVar[str] = "home_inventory.occupancy_config.residents_count"
     TRAVEL_ROUTE_SET: ClassVar[str] = "home_inventory.occupancy_config.travel_route_set"
-    ELECTRIC_VEHICLES: ClassVar[str] = "home_inventory.energy_system_config.vehicles.electric_vehicles"
 
-    #: ``already_performed_measures``, one key per measure with a ``stage_zero``.
+    #: ``already_performed_measures``, one key per catalogue measure (contract ``7df3b02``).
     MEASURES: ClassVar[str] = "home_inventory.already_performed_measures"
 
     #: The occurrence keys that carry an envelope opening's fields, by HiSim's element name.
@@ -153,10 +152,13 @@ class MissingInput:
         path: The input's v1 path, the only name it has (calculation-request.md §5, §8).
         contract_file: The vendored contract file it would belong in (``measures.yaml`` or
             ``homeinventory.yaml``), which the report note names with its version.
-        counterpart: Where the input would fit, as a measure item (``heating_system.seasonal_efficiency_in_percent``,
-            a measure's ``stage_zero`` as ``<id>.stage_zero``) or an inventory path relative to
-            ``home_inventory``; ``tests/renovisor/test_inventory.py`` fails as soon as the vendored
-            contract has it, so the list shrinks only by the contract growing.
+        counterpart: Where the input would fit, as a measure item of ``measures.yaml``
+            (``heating_system.seasonal_efficiency_in_percent``, a record field as
+            ``vehicles.cars.charging_power_in_watt``, or a bare measure id, ``secondary_heating``,
+            which since contract ``7df3b02`` is also the measure's key in the inventory) or an
+            inventory path relative to ``home_inventory``; ``tests/renovisor/test_inventory.py``
+            fails as soon as the vendored contract has it, so the list shrinks only by the contract
+            growing.
         value: The default HiSim simulates meanwhile, as the report's ``value``.
         note: What the input was for and what HiSim does meanwhile, the second half of the note.
     """
@@ -169,15 +171,20 @@ class MissingInput:
 
 
 class MissingFromContract:
-    """The thirteen inputs of calculation-request.md §5, verified against contract ``12da9bb``.
+    """The inputs of calculation-request.md §5 the contract still lacks, verified against contract ``7df3b02``.
 
     Every mapping report carries one ``defaulted`` line per input with ``missing_from_contract:
     true`` (§8), whatever the request: the request cannot state them, so the default is always the
     value simulated. None of them is on the not-implemented list (§7.8): they are not in the
-    request at all.
+    request at all. Four of §5's thirteen left the list with contract ``7df3b02``, which gave every
+    measure an inventory key: whether the household already shifts its loads into the sunshine
+    (``optimize_behaviour_for_self_consumption_of_pv``), the heating control
+    (``temperature_control_system``), how far the envelope was sealed
+    (``diy_sealing_of_air_leaks``, ``shallow_air_tightness_measures``) and the white appliances
+    (``white_appliances``) are now the building's occurrences of those measures.
     """
 
-    #: The thirteen inputs, in §5's order.
+    #: The nine inputs, in §5's order.
     INPUTS: ClassVar[Tuple[MissingInput, ...]] = (
         MissingInput(
             "house.heating.seasonal_efficiency_in_percent", "measures.yaml",
@@ -191,13 +198,7 @@ class MissingFromContract:
             "the days worked at home have no field; no LoadProfileGenerator parameter read them either",
         ),
         MissingInput(
-            "house.occupancy.pv_self_consumption_optimised", "measures.yaml",
-            "optimize_behaviour_for_self_consumption_of_pv.stage_zero", False,
-            "whether the household already shifts its loads into the sunshine has no inventory key; "
-            "simulated as not optimised, the array metered directly without a battery",
-        ),
-        MissingInput(
-            "house.heating.secondary", "measures.yaml", "secondary_heating.stage_zero", None,
+            "house.heating.secondary", "measures.yaml", "secondary_heating", None,
             "a secondary heater has no key; HiSim has no component for one either",
         ),
         MissingInput(
@@ -216,15 +217,9 @@ class MissingFromContract:
             "detached, AB and MFH apartment, TH undetermined)",
         ),
         MissingInput(
-            "house.electric_vehicles.charging_power_in_watt", "homeinventory.yaml",
-            "energy_system_config.vehicles.electric_vehicles[].charging_power_in_watt", 11000,
+            "house.electric_vehicles.charging_power_in_watt", "measures.yaml",
+            "vehicles.cars.charging_power_in_watt", 11000,
             "a wallbox's power has no field; 11 kW is assumed, and the vehicles are not simulated yet",
-        ),
-        MissingInput(
-            "house.temperature_control.type_of_system", "measures.yaml", "temperature_control_system.stage_zero",
-            "traditional_thermostats",
-            "the heating control the house has has no inventory key; simulated with traditional "
-            "thermostats, one constant set point",
         ),
         MissingInput(
             "house.solar_thermal_system.collector_type", "measures.yaml", "solar_thermal_system.collector_type",
@@ -236,16 +231,6 @@ class MissingFromContract:
             None,
             "the TABULA code cannot be named; it is always derived from the country, the typology, the "
             "construction year and the retrofit status",
-        ),
-        MissingInput(
-            "house.ventilation.air_tightness", "measures.yaml", "diy_sealing_of_air_leaks.stage_zero", "as_built",
-            "how far the envelope was sealed has no inventory key; simulated as built, with the TABULA "
-            "row's air infiltration",
-        ),
-        MissingInput(
-            "house.appliances.white_appliances", "measures.yaml", "white_appliances.stage_zero", "new_efficient",
-            "whether the large appliances are new and efficient has no inventory key; the precomputed "
-            "occupancy profile has a fixed appliance intensity",
         ),
     )
 

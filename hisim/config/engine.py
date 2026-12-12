@@ -39,11 +39,11 @@ from __future__ import annotations
 import dataclasses
 from collections import Counter
 from dataclasses import dataclass
-from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple, Union
+from typing import TYPE_CHECKING, Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
 from hisim import log
 from hisim.config import sizing
-from hisim.config.context import SizingContext
+from hisim.config.context import ContributionContext, SizingContext
 from hisim.config.contributions import FactContribution, declared_facts_of
 from hisim.config.laws import Cardinality, ConfigSizingError, SizingError, SizingLaw
 from hisim.config.report import (
@@ -53,6 +53,9 @@ from hisim.config.report import (
     ResolutionReport,
     SweepRecord,
 )
+
+if TYPE_CHECKING:
+    from hisim.sim_repository import SimRepository
 
 #: One entry of a consumer's sources mapping: a qualified reference or a list of them.
 SourceReference = Union[str, Sequence[str]]
@@ -117,6 +120,7 @@ class SizingFactEngine:
         self,
         seed: Optional[SizingContext] = None,
         sources: Optional[Mapping[str, Mapping[str, SourceReference]]] = None,
+        simulation_repository: Optional["SimRepository"] = None,
     ) -> None:
         """Prepares an engine run.
 
@@ -125,7 +129,10 @@ class SizingFactEngine:
                 ``None`` means an empty context.
             sources: Per consumer name, per fact, the qualified reference(s) it shall
                 read. Needed exactly where two or more configs declare one fact.
+            simulation_repository: The repository of the run being sized, which every contribution finds in its
+                :class:`~hisim.config.context.ContributionContext`; ``None`` when no run is being sized.
         """
+        self._simulation_repository = simulation_repository
         base = seed if seed is not None else SizingContext()
         seed_facts = {
             entry.name: getattr(base, entry.name)
@@ -578,7 +585,7 @@ class SizingFactEngine:
             if binding.pending:
                 return None
             read_values[fact] = binding.value
-        view = SizingContext(**read_values)
+        view = ContributionContext(**read_values, simulation_repository=self._simulation_repository)
         records: List[ContributionRecord] = []
         for contribution in node.contributions:
             try:

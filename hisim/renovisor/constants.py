@@ -81,7 +81,7 @@ class LayerDefaults:
     BY_MEASURE: ClassVar[Dict[str, int]] = {
         "external_insulation": 100,
         "internal_dry_lining_insulation": 60,
-        "cavity_wall_insulation": 100,
+        "cavity_wall_insulation": 100,  # since contract 7df3b02 the width a fill fills where the facade states none
         "basement_ceiling_insulation": 100,
         "basement_internal_insulation": 80,
         "basement_external_insulation": 100,
@@ -104,11 +104,6 @@ class LayerDefaults:
         measure_id: "default proposed by calculation-request.md §7.7, TO BE REVIEWED by the owner"
         for measure_id in ("internal_thermal_plaster_insulation", "room_in_roof_insulation")
     }
-
-    # Source: calculation-request.md §4.2, "100, capped at 150" for cavity_wall_insulation. A
-    # cavity cannot be filled deeper than it is wide, and 150 mm is the widest cavity the Irish
-    # country pack describes. TO BE REVIEWED.
-    CAVITY_MAXIMUM_IN_MM: ClassVar[int] = 150
 
     # Source: translator-implementation-spec.md §4, "option defaults: air_barrier true". The
     # option has no HiSim target either way, so the default only decides what the report says.

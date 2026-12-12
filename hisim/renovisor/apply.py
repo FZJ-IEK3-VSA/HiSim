@@ -93,7 +93,6 @@ class HousePaths:
     PV_SYSTEM: ClassVar[str] = "pv_system"
     BATTERY: ClassVar[str] = "battery"
     SOLAR_THERMAL: ClassVar[str] = "solar_thermal_system"
-    ELECTRIC_VEHICLES: ClassVar[str] = "electric_vehicles"
 
     #: The key an insulation layer is appended to on an element.
     ADDED_INSULATION: ClassVar[str] = "added_insulation"
@@ -101,7 +100,7 @@ class HousePaths:
     #: The element key carrying the value the physics reads.
     U_VALUE: ClassVar[str] = "u_value_in_watt_per_m2_per_kelvin"
 
-    #: The facade's stated cavity width, which a planned cavity fill without a stated thickness fills.
+    #: The facade's stated cavity width, which a planned cavity fill fills to its extent.
     CAVITY_WIDTH: ClassVar[str] = "building.facade.cavity_width_in_mm"
 
     @classmethod
@@ -938,12 +937,6 @@ class MeasureRegistry:
     #: The option of a planned cavity fill that says how far the fill fills the cavity, in percent of its width.
     FILL_EXTENT: ClassVar[str] = "fill_extent_in_percent"
 
-    #: The note of a fill extent beside a stated thickness, which is the fill itself (calculation-request.md §7.6).
-    FILL_EXTENT_WITH_THICKNESS_NOTE: ClassVar[str] = (
-        "the stated thickness_in_mm is the planned fill (calculation-request.md §7.6), so it carries this share of the "
-        "cavity's width"
-    )
-
     #: Percent in a whole, for turning a fill extent into a share.
     PERCENT: ClassVar[float] = 100.0
 
@@ -955,37 +948,20 @@ class MeasureRegistry:
         """Return the layer's thickness and whether the translator supplied it.
 
         A supplied thickness is always a ``defaulted`` line naming the value, since rule 6 forbids
-        using a default silently. Every insulation measure offers ``thickness_in_mm`` as an
-        ``experts`` option since contract ``882a8c1`` (hisim-1h7f), so the line is the ordinary
-        used/defaulted pair for all of them; an ``experts`` option never changes the measure's own
-        status (:class:`MeasureStatusRules`). A default the specification proposes for review
-        (:attr:`LayerDefaults.PROPOSED_FOR_REVIEW`) says so on its line.
-
-        A planned cavity fill without a stated thickness fills the cavity: the catalogue defines the
-        fill's thickness as ``facade.cavity_width_in_mm`` times ``fill_extent_in_percent`` / 100, unset
-        being a full cavity (:meth:`_cavity_fill_of`). A stated thickness is the fill itself
-        (calculation-request.md §7.6), so the extent leaves it alone.
+        using a default silently. Every insulation measure but the cavity fill offers
+        ``thickness_in_mm`` as an ``experts`` option, so the line is the ordinary used/defaulted
+        pair for them; an ``experts`` option never changes the measure's own status
+        (:class:`MeasureStatusRules`). A default the specification proposes for review
+        (:attr:`LayerDefaults.PROPOSED_FOR_REVIEW`) says so on its line. A cavity fill states no
+        thickness since contract ``7df3b02``: its layer is the cavity's width times its extent
+        (:meth:`_cavity_fill_of`).
         """
+        if measure_id == "cavity_wall_insulation":
+            return cls._cavity_fill_of(context), True
         given = context.option("thickness_in_mm")
-        capped = measure_id == "cavity_wall_insulation"
-        stated_extent = context.option(cls.FILL_EXTENT) if capped else None
-        extent: Optional[float] = _as_float(cast(float, stated_extent)) if _is_number(stated_extent) else None
         if isinstance(given, int) and not isinstance(given, bool):
-            thickness = min(given, LayerDefaults.CAVITY_MAXIMUM_IN_MM) if capped else given
-            if thickness != given:
-                context.record(
-                    "thickness_in_mm",
-                    ReportStatus.APPROXIMATED,
-                    f"a cavity cannot be filled deeper than it is wide; {given} mm capped at "
-                    f"{LayerDefaults.CAVITY_MAXIMUM_IN_MM} mm",
-                )
-            else:
-                context.record("thickness_in_mm", ReportStatus.USED)
-            if extent is not None:
-                context.record(cls.FILL_EXTENT, ReportStatus.USED, cls.FILL_EXTENT_WITH_THICKNESS_NOTE)
-            return thickness, False
-        if capped:
-            return cls._cavity_fill_of(context, extent), True
+            context.record("thickness_in_mm", ReportStatus.USED)
+            return given, False
         default = LayerDefaults.thickness_of(measure_id)
         note = f"absent from the request; the translator's default for {measure_id} is {default} mm"
         if measure_id in LayerDefaults.PROPOSED_FOR_REVIEW:
@@ -994,42 +970,50 @@ class MeasureRegistry:
         return default, True
 
     @classmethod
-    def _cavity_fill_of(cls, context: MeasureContext, extent: Optional[float]) -> int:
-        """Return the thickness of a planned cavity fill that states none: the cavity's width times the fill's share.
+    def _cavity_fill_of(cls, context: MeasureContext) -> int:
+        """Return the thickness of a planned cavity fill: the cavity's width times the fill's share.
 
-        The catalogue's note on ``fill_extent_in_percent``: the share of the cavity's width the fill
-        takes up, unset being a full cavity, "the fill's thickness is ``facade.cavity_width_in_mm``
-        times that share". The width is the facade's stated one (:attr:`HousePaths.CAVITY_WIDTH`),
-        else the translator's default for ``cavity_wall_insulation``, which stands for a full cavity.
-        The product is rounded to the millimetre, at least :attr:`MINIMUM_FILL_IN_MM`, the catalogue's
+        The catalogue (contract ``7df3b02``) states no thickness for a cavity fill: "the fill's
+        thickness is the share of that width ``fill_extent_in_percent`` states", the width being the
+        inventory's ``facade.cavity_width_in_mm``, and "a plan that leaves it unset fills the
+        cavity". The width is the facade's stated one (:attr:`HousePaths.CAVITY_WIDTH`), else the
+        translator's default for ``cavity_wall_insulation``, which stands for a full cavity. The
+        product is rounded to the millimetre, at least :attr:`MINIMUM_FILL_IN_MM`, the catalogue's
         "at least 1", so a fill is never a layer of nothing. The layer is a series layer like every
-        other (:class:`hisim.renovisor.envelope.UValueComposer`). Example: a 150 mm cavity filled to
-        50 % is a 75 mm layer, a 60 mm one 30 mm; the default 100 mm at 0.4 % is 1 mm.
+        other (:class:`hisim.renovisor.envelope.UValueComposer`). The extent's line says which width
+        and share made the layer, and is ``used`` whether the plan states the share or leaves it to
+        the catalogue's own reading of its absence, a full cavity, as the plan says; a width the
+        translator supplies is named in the note, as the thickness line did before ``7df3b02``, and
+        the layer is marked :attr:`AddedLayer.thickness_defaulted`. Example: a 150 mm cavity filled to 50 % is a 75 mm layer, a 60 mm
+        one 30 mm; without an extent a 150 mm cavity is a 150 mm layer; the default 100 mm at 0.4 %
+        is 1 mm.
 
         Args:
-            context: The measure, whose ``thickness_in_mm`` and ``fill_extent_in_percent`` lines this writes.
-            extent: The stated ``fill_extent_in_percent``, or ``None`` for a full cavity.
+            context: The measure, whose ``fill_extent_in_percent`` line this writes.
 
         Returns:
             The layer's thickness in millimetres.
         """
         stated_width = context.effects.read(HousePaths.CAVITY_WIDTH)
-        default = LayerDefaults.thickness_of("cavity_wall_insulation")
         if _is_number(stated_width):
             width = _as_float(cast(float, stated_width))
-            basis = f"absent from the request; the facade's stated cavity_width_in_mm is {width:g} mm"
+            basis = f"the facade's stated cavity_width_in_mm, {width:g} mm"
         else:
-            width = float(default)
-            basis = f"absent from the request; the translator's default for cavity_wall_insulation is {default} mm"
-        if extent is None:
+            width = float(LayerDefaults.thickness_of("cavity_wall_insulation"))
+            basis = f"the translator's default cavity width for cavity_wall_insulation, {width:g} mm (no cavity_width_in_mm stated)"
+        stated_extent = context.option(cls.FILL_EXTENT)
+        if not _is_number(stated_extent):
             filled = max(cls.MINIMUM_FILL_IN_MM, int(round(width)))
-            context.record("thickness_in_mm", ReportStatus.DEFAULTED, f"{basis}, which the plan fills" if _is_number(stated_width) else basis)
+            context.record(
+                cls.FILL_EXTENT, ReportStatus.USED,
+                f"absent from the request, so the plan fills the cavity (the catalogue's note): {basis}, a {filled} mm layer",
+            )
             return filled
+        extent = _as_float(cast(float, stated_extent))
         filled = max(cls.MINIMUM_FILL_IN_MM, int(round(width * extent / cls.PERCENT)))
-        context.record("thickness_in_mm", ReportStatus.DEFAULTED, f"{basis}, a full cavity; filled to {extent:g} % it is {filled} mm")
         context.record(
             cls.FILL_EXTENT, ReportStatus.USED,
-            f"the fill takes up {extent:g} % of the cavity's width: {width:g} mm x {extent:g} / 100 = {filled} mm, "
+            f"the fill takes up {extent:g} % of the cavity's width, {basis}: {width:g} mm x {extent:g} / 100 = {filled} mm, "
             f"at least {cls.MINIMUM_FILL_IN_MM} mm, a series layer like every other",
         )
         return filled
@@ -1155,8 +1139,8 @@ class MeasureRegistry:
     def not_modelled(cls, context: MeasureContext) -> None:
         """Apply a measure HiSim has no model for: write nothing, and leave every option to the list.
 
-        The measures of contract ``12da9bb`` that describe something no request field and no HiSim
-        parameter holds -- the assessments and surveys, a chimney removed, a dehumidifier -- are
+        The measures that describe something no request field and no HiSim parameter holds -- the
+        assessments and surveys, a chimney removed, a dehumidifier, the household's cars -- are
         listed in ``not_implemented_yet.yaml`` at measure level, which is what their report line says.
         """
         del context
@@ -1622,15 +1606,6 @@ class MeasureRegistry:
         "solar-thermal twin wires: the collector feeds the hot-water storage only"
     )
 
-    @classmethod
-    def electric_vehicle(cls, context: MeasureContext) -> None:
-        """Buy electric cars; a car needs a driving profile the MVP image cannot compute."""
-        existing = context.effects.read(HousePaths.ELECTRIC_VEHICLES)
-        block: Dict[str, Any] = dict(existing) if isinstance(existing, Mapping) else {}
-        block["number"] = context.option("number")
-        context.effects.replace_block(HousePaths.ELECTRIC_VEHICLES, block)
-        context.defer("electric_vehicle.number", context.option("number"), "number")
-
     # ------------------------------------------------------------------ behaviour
 
     @classmethod
@@ -1674,7 +1649,9 @@ class MeasureRegistry:
         """Shift the household's loads into the sunshine; the twins have no EMS without a battery."""
         context.effects.set("occupancy.pv_self_consumption_optimised", True)
 
-    #: The measures of contract ``12da9bb`` HiSim has no model for: :meth:`not_modelled` applies each.
+    #: The measures HiSim has no model for: :meth:`not_modelled` applies each. ``vehicles`` (contract
+    #: ``7df3b02``, every car of the household) is one of them: a car needs a driving profile the
+    #: image cannot compute.
     NOT_MODELLED: ClassVar[Tuple[str, ...]] = (
         "external_foundation_insulation",
         "facade_surface",
@@ -1686,6 +1663,7 @@ class MeasureRegistry:
         "low_energy_lighting",
         "consumer_unit",
         "other_electricity_generation",
+        "vehicles",
         "hygrothermal_assessment",
         "ventilation_concept",
         "wooden_beam_end_survey",
@@ -1716,7 +1694,6 @@ MeasureRegistry.BY_ID = {
     "photovoltaic_system": MeasureRegistry.photovoltaic_system,
     "battery_system": MeasureRegistry.battery_system,
     "solar_thermal_system": MeasureRegistry.solar_thermal_system,
-    "electric_vehicle": MeasureRegistry.electric_vehicle,
     "temperature_setpoints": MeasureRegistry.temperature_setpoints,
     "optimize_behaviour_for_self_consumption_of_pv":
         MeasureRegistry.optimize_behaviour_for_self_consumption_of_pv,
@@ -1800,9 +1777,8 @@ class InventoryHouse:
 
     The blocks outside ``already_performed_measures`` map field by field: the TABULA typology, the
     construction year, the floor area, the storeys and the retrofit status of ``general``, the
-    elements of ``envelope_details`` (an opening's area only) and the residents; the vehicles of
-    ``energy_system_config`` reach no target and are listed (``not_implemented_yet.yaml``). Every
-    stage-0 occurrence is then written by the measure function a planned measure of that id runs
+    elements of ``envelope_details`` (an opening's area only) and the residents. Every stage-0
+    occurrence, the household's cars (``vehicles``) among them since contract ``7df3b02``, is then written by the measure function a planned measure of that id runs
     (:class:`MeasureRegistry`), flagged :attr:`Measure.stage_zero`,
     in the request's own key order (no two of them write the same house path, so the order changes
     nothing). ``none`` and null write nothing: the translator says what HiSim takes for each (§4).

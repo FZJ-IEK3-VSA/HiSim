@@ -62,7 +62,7 @@
                     },
                     "door": {
                       "u_value_in_watt_per_m2_per_kelvin": 2.872571428571429,
-                      "u_value_origin": "mean U_Actual_Door_1 of the IE national TABULA rows of variant 001 that state a door, because the row states none",
+                      "u_value_origin": "mean U_Actual_Door_1 of the IE national TABULA rows of variant 001 that state a door, because the row states no door U-value",
                       "measures": []
                     }
                   },
@@ -168,7 +168,7 @@
                     },
                     "door": {
                       "u_value_in_watt_per_m2_per_kelvin": 2.042857142857143,
-                      "u_value_origin": "mean U_Actual_Door_1 of the IE national TABULA rows of variant 002 that state a door, because the row states none",
+                      "u_value_origin": "mean U_Actual_Door_1 of the IE national TABULA rows of variant 002 that state a door, because the row states no door U-value",
                       "measures": []
                     }
                   },
@@ -312,7 +312,7 @@
                     },
                     "door": {
                       "u_value_in_watt_per_m2_per_kelvin": 2.03448275862069,
-                      "u_value_origin": "mean U_Actual_Door_1 of the IE national TABULA rows of variant 003 that state a door, because the row states none",
+                      "u_value_origin": "mean U_Actual_Door_1 of the IE national TABULA rows of variant 003 that state a door, because the row states no door U-value",
                       "measures": []
                     }
                   },

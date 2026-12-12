@@ -83,7 +83,7 @@ class EmitterLaw(Subcomponent):
     ``(θ_sup - θ_ret) / ln(θ_sup / θ_ret)`` of its supply and return excess. The characteristic equation of EN 442-2
     gives the heat as ``Q = Q_n * (ΔT_lm / ΔT_lm,n) ** n = K * ΔT_lm ** n``, ``Q_n`` being the rating at the design
     point, ``ΔT_lm,n`` the design point's log-mean excess, ``n`` the emitter exponent and ``K = Q_n / ΔT_lm,n ** n``.
-    The design point is the emitter type's supply and return temperature (:class:`EmitterDesign`) in a room at
+    The design point is the emitters' supply and return temperature (:class:`EmitterDesign`) in a room at
     :attr:`EmitterDesign.DESIGN_ROOM_TEMPERATURE_IN_CELSIUS`. The circuit's design mass flow is not the law's: the
     heat-distribution controller sizes it for the emitters' heat in the house's own room
     (:class:`HeatDistributionControllerInformation`).
@@ -97,7 +97,7 @@ class EmitterLaw(Subcomponent):
 
     Args:
         emitter_design_load_in_watt: The rating ``Q_n`` at the design point, in W.
-        emitter_design: The emitter type's design point.
+        emitter_design: The emitters' design point, by their type and design-supply class.
 
     Raises:
         ValueError: When built, if the rating is not above 0 W, or the design point's return is not above the design
@@ -212,8 +212,8 @@ class HeatDistributionConfig(ConfigBase):
     """Configuration of the HeatDistribution class, the water circuit between generator and rooms.
 
     Every value it needs is a property of the building it serves or a choice of its controller — the emitter type,
-    the emitters' rating, the mass flow the circuit carries, the floor area it heats and whether the circuit may cool —
-    so these five fields are sizable and :meth:`preset_building_derived` pins none of them.
+    the emitters' rating and design point, the mass flow the circuit carries, the floor area it heats and whether the
+    circuit may cool — so these seven fields are sizable and :meth:`preset_building_derived` pins none of them.
     """
 
     MAIN_CLASS = "hisim.components.heat_distribution_system.HeatDistribution"
@@ -229,6 +229,15 @@ class HeatDistributionConfig(ConfigBase):
     #: The emitters' rating at their design point, in W, the heat-distribution controller's emitter design load; the
     #: emitter law (:class:`EmitterLaw`) caps the heat the circuit gives the building by it.
     emitter_design_load_in_watt: Sizable[float] = sized_field(rule=Size.EMITTER_DESIGN_LOAD_IN_WATT)
+    #: The supply temperature of the emitters' design point, in °C, the heat-distribution controller's; the emitter
+    #: law rates the emitters at it.
+    emitter_design_supply_temperature_in_celsius: Sizable[float] = sized_field(
+        rule=Size.EMITTER_DESIGN_SUPPLY_TEMPERATURE_IN_CELSIUS
+    )
+    #: The return temperature of the emitters' design point, in °C, the heat-distribution controller's.
+    emitter_design_return_temperature_in_celsius: Sizable[float] = sized_field(
+        rule=Size.EMITTER_DESIGN_RETURN_TEMPERATURE_IN_CELSIUS
+    )
     #: Whether the circuit may cool, copied from the heat distribution controller's ``cooling_enabled``. Sizable: left
     #: ``AUTO`` it is the controller's own choice. The system refuses a cooling command (``State`` -1) when it is false.
     cooling_enabled: Sizable[bool] = sized_field(rule=Size.HEAT_DISTRIBUTION_COOLING_ENABLED)
@@ -406,7 +415,11 @@ class HeatDistribution(cp.PhysicsComponent):
         #: The emitters' law, which caps the heat the circuit gives the building.
         self.emitter_law = EmitterLaw(
             emitter_design_load_in_watt=float(concrete(self.heat_distribution_system_config.emitter_design_load_in_watt)),
-            emitter_design=EmitterDesign.for_type(concrete(self.heat_distribution_system_config.heating_system)),
+            emitter_design=EmitterDesign.at(
+                concrete(self.heat_distribution_system_config.heating_system),
+                float(concrete(self.heat_distribution_system_config.emitter_design_supply_temperature_in_celsius)),
+                float(concrete(self.heat_distribution_system_config.emitter_design_return_temperature_in_celsius)),
+            ),
         )
         #: The circuit's own pump, a constant pump at the design flow, where it pumps that flow itself; None where it
         #: reads the flow its heat generator pumps.
@@ -1380,10 +1393,10 @@ class HeatDistributionControllerConfig(ConfigBase):
     """Configuration of the heat-distribution controller: the emitters of the water circuit and the load they serve.
 
     The controller switches the circuit's valve; what it contributes to the components around it at configuration
-    time is the emitter type, the emitters' rating, the water mass flow the circuit carries for them and whether
-    the circuit may cool. The emitter and the cooling are the author's choices, the heating load and the room set
-    temperature properties of the building and the rating sized from them, so :meth:`preset_building_derived` pins
-    nothing.
+    time is the emitter type, the emitters' design point and rating, the water mass flow the circuit carries for them
+    and whether the circuit may cool. The emitter and the cooling are the author's choices, the heating load and the
+    room set temperature properties of the building, the design-supply class the generator's, and the design point
+    and the rating sized from them, so :meth:`preset_building_derived` pins nothing.
     """
 
     MAIN_CLASS = "hisim.components.heat_distribution_system.HeatDistributionController"
@@ -1394,20 +1407,24 @@ class HeatDistributionControllerConfig(ConfigBase):
         heating_load_of_building_in_watt: float,
         set_heating_temperature_for_building_in_celsius: float,
         heating_system: HeatDistributionSystemType,
+        emitter_design_supply_class: lt.DesignSupplyClass,
     ) -> float:
         """Return the rating at 20 °C of new emitters sized to their house, in W.
 
         An installer sizes new emitters to give the margin (:attr:`EmitterDesign.EMITTER_SIZING_MARGIN`) times the
-        heating load at the type's design supply and return in the house's own room. The rating is stated at the
+        heating load at their design supply and return in the house's own room, the design point of their type and
+        their generator's design-supply class (:meth:`EmitterDesign.for_type_and_class`). The rating is stated at the
         EN 442-2 room of 20 °C, so that heat is converted back to it (:meth:`EmitterDesign.rating_for_room_in_watt`):
         ``Q_n = 1.1 * L * (ΔT_lm,n(20 °C) / ΔT_lm,n(T_set)) ** n``. For example, floor heating 35/28 °C for a house
         of 6,030 W gives 6,633 W at 20 °C and 8,329 W at 22 °C, since a warmer room takes less heat from the same
-        water (owner decision D3, amended 2026-12-08).
+        water (owner decision D3, amended 2026-12-08). Radiators at 55/45 °C under a heat pump in a 22 °C room need a
+        larger rating at 20 °C than at 70/55 °C under a boiler, since their excess over the room is smaller.
 
         Args:
             heating_load_of_building_in_watt: The building's heating load on the design day, in W.
             set_heating_temperature_for_building_in_celsius: The room temperature the building is heated to, in °C.
             heating_system: The emitter type.
+            emitter_design_supply_class: The design-supply class the emitters are designed for.
 
         Returns:
             The rating at the design point and 20 °C, in W.
@@ -1415,33 +1432,50 @@ class HeatDistributionControllerConfig(ConfigBase):
         Raises:
             ValueError: If the room is not below the emitter's design return.
         """
-        return EmitterDesign.for_type(heating_system).rating_for_room_in_watt(
+        return EmitterDesign.for_type_and_class(heating_system, emitter_design_supply_class).rating_for_room_in_watt(
             rating_in_watt=heating_load_of_building_in_watt * EmitterDesign.EMITTER_SIZING_MARGIN,
             rated_room_temperature_in_celsius=set_heating_temperature_for_building_in_celsius,
             room_temperature_in_celsius=EmitterDesign.DESIGN_ROOM_TEMPERATURE_IN_CELSIUS,
         )
 
     #: Sizing law of the emitters' rating, :meth:`emitter_design_load_for` of this configuration's own heating load,
-    #: room set temperature and emitter type: new emitters give the installer's margin times the load in the house's
-    #: room, so a load written on the controller sizes the emitters.
+    #: room set temperature, emitter type and design-supply class: new emitters give the installer's margin times the
+    #: load in the house's room at their design point, so a load written on the controller sizes the emitters.
     EMITTER_DESIGN_LOAD_LAW: ClassVar[SizingLaw] = law(
         lambda ctx, own: HeatDistributionControllerConfig.emitter_design_load_for(
             heating_load_of_building_in_watt=own.value_of("heating_load_of_building_in_watt"),
             set_heating_temperature_for_building_in_celsius=own.value_of("set_heating_temperature_for_building_in_celsius"),
             heating_system=own.value_of("heating_system"),
+            emitter_design_supply_class=own.value_of("emitter_design_supply_class"),
         ),
         reads=(),
-        fields=("heating_load_of_building_in_watt", "set_heating_temperature_for_building_in_celsius", "heating_system"),
+        fields=(
+            "heating_load_of_building_in_watt",
+            "set_heating_temperature_for_building_in_celsius",
+            "heating_system",
+            "emitter_design_supply_class",
+        ),
         description=(
             f'{EmitterDesign.EMITTER_SIZING_MARGIN} * Self("heating_load_of_building_in_watt") * (ΔT_lm,n at '
             f'{EmitterDesign.DESIGN_ROOM_TEMPERATURE_IN_CELSIUS:g} °C / ΔT_lm,n at '
-            'Self("set_heating_temperature_for_building_in_celsius")) ** n of Self("heating_system")'
+            'Self("set_heating_temperature_for_building_in_celsius")) ** n of Self("heating_system") at its design '
+            'point under Self("emitter_design_supply_class")'
         ),
     )
 
     component_id: ComponentID
     #: Which emitter the water circuit feeds; an author choice, contributed onwards as a fact.
     heating_system: HeatDistributionSystemType = HeatDistributionSystemType.FLOORHEATING
+    #: Which column of the design point table the emitters are designed for
+    #: (:meth:`EmitterDesign.for_type_and_class`): left ``AUTO`` it is the design-supply class of the generator
+    #: feeding the circuit, ``CONVENTIONAL`` for a boiler or district heating and ``LOW_TEMPERATURE`` for a heat pump,
+    #: so radiators are 70/55 °C under a boiler and 55/45 °C under a heat pump (owner decisions D11 and D13 of
+    #: 2026-12-10). A written class is taken as it is: emitters kept from an earlier generator keep its design point.
+    emitter_design_supply_class: Sizable[lt.DesignSupplyClass] = sized_field(
+        rule=Size.GENERATOR_DESIGN_SUPPLY_CLASS,
+        value_type=lt.DesignSupplyClass,
+        note="the design-supply class of the generator feeding the circuit; written for emitters kept from another one",
+    )
     #: The building's heating load on the design day, in W, from which the emitters' rating is sized
     #: (:attr:`EMITTER_DESIGN_LOAD_LAW`); left ``AUTO`` it is the building's load. The heating curve and the generators
     #: do not read this field: they read the building's load themselves.
@@ -1453,7 +1487,7 @@ class HeatDistributionControllerConfig(ConfigBase):
         rule=Size.SET_HEATING_TEMPERATURE_IN_CELSIUS
     )
     #: The emitters' rating at their design point, in W: the heat the radiators or the floor heating give a 20 °C room
-    #: at the emitter type's design supply and return temperatures (EN 442-2). Left ``AUTO`` the emitters are new and
+    #: at their design supply and return temperatures (EN 442-2), those of their type and design-supply class. Left ``AUTO`` the emitters are new and
     #: sized to the house, to give :attr:`EmitterDesign.EMITTER_SIZING_MARGIN` times its heating load in its own room,
     #: as an installer sizes them (owner decisions D1 and D3 of 2026-11-03, amended 2026-11-07 and 2026-12-08). A
     #: written rating describes emitters that were sized for another load, such as radiators kept from before a
@@ -1478,15 +1512,18 @@ class HeatDistributionControllerConfig(ConfigBase):
         """Return the facts the emitter circuit decides for the components around it: mass flow, emitters and cooling.
 
         The water mass flow is the one :class:`HeatDistributionControllerInformation` derives, the flow that carries
-        the emitters' heat in the house's room at the emitter type's design temperature difference. The emitter type,
-        the emitters' rating and whether the circuit may cool are copied from the configuration.
+        the emitters' heat in the house's room at their design temperature difference. The design supply and return
+        are the design point of the emitter type and the resolved design-supply class
+        (:meth:`EmitterDesign.for_type_and_class`), so the heating curve and the distribution system rate the emitters
+        at the same point without learning which generator feeds them. The emitter type, the emitters' rating and
+        whether the circuit may cool are copied from the configuration.
 
         Args:
             config: This controller's configuration, fully resolved.
             ctx: The sizing context; unused, the configuration carries the rating itself.
 
         Returns:
-            The four facts named in :attr:`SIZING_CONTRIBUTIONS`.
+            The six facts named in :attr:`SIZING_CONTRIBUTIONS`.
         """
         del ctx
         information = HeatDistributionControllerInformation(config=config)
@@ -1495,11 +1532,13 @@ class HeatDistributionControllerConfig(ConfigBase):
             "emitter_design_load_in_watt": information.emitter_design_load_in_watt,
             "heat_distribution_system_type": config.heating_system,
             "heat_distribution_cooling_enabled": config.cooling_enabled,
+            "emitter_design_supply_temperature_in_celsius": information.emitter_design_supply_temperature_in_celsius,
+            "emitter_design_return_temperature_in_celsius": information.emitter_design_return_temperature_in_celsius,
         }
 
     #: Sizing facts this config contributes: the water mass flow it derives via
-    #: :class:`HeatDistributionControllerInformation`, the emitters' rating, the emitter type and whether the circuit
-    #: may cool.
+    #: :class:`HeatDistributionControllerInformation`, the emitters' rating, the emitter type, whether the circuit
+    #: may cool, and the emitters' design supply and return.
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
         FactContribution(
             facts=(
@@ -1507,6 +1546,8 @@ class HeatDistributionControllerConfig(ConfigBase):
                 "emitter_design_load_in_watt",
                 "heat_distribution_system_type",
                 "heat_distribution_cooling_enabled",
+                "emitter_design_supply_temperature_in_celsius",
+                "emitter_design_return_temperature_in_celsius",
             ),
             compute=sizing_facts,
         ),
@@ -1517,8 +1558,9 @@ class HeatDistributionControllerConfig(ConfigBase):
     def preset_building_derived(cls, name: str) -> "HeatDistributionControllerConfig":
         """The one heat distribution controller, derived entirely from the building it serves.
 
-        The heating load is a property of the building, so the preset pins nothing but the author's choices: the emitter
-        type, floor heating unless a one-line override in the file says radiators, and cooling, off.
+        The heating load is a property of the building and the design-supply class the generator's, so the preset pins
+        nothing but the author's choices: the emitter type, floor heating unless a one-line override in the file says
+        radiators, and cooling, off.
         """
         return cls(component_id=ComponentID(name=name))
 
@@ -1918,18 +1960,21 @@ class HeatDistributionControllerInformation:
     """The emitter circuit's facts a setup passes to the components around it: the emitters and the mass flow."""
 
     def __init__(self, config: HeatDistributionControllerConfig) -> None:
-        """Derive the emitter type, the emitters' rating and the circuit's design mass flow from a resolved configuration.
+        """Derive the emitters' type, design point and rating and the circuit's design mass flow from a resolved config.
 
-        The design flow carries the emitters' heat at their design supply and return in the house's own room
-        (:meth:`EmitterDesign.rating_for_room_in_watt` of the rating at 20 °C), not the building's heating load, at the
-        emitter type's design temperature difference: oversized emitters have a larger flow than the house needs, and
-        new emitters return at the type's design return in their room on the design day (owner decision of
-        2026-12-08). For example, floor heating sized to a 22 °C house of 6,030 W is rated 8,329 W at 20 °C and gives
-        6,633 W in its room, which 0.227 kg/s carries at the 7 K spread, as at 20 °C.
+        The design point is the one of the emitter type and the resolved design-supply class
+        (:meth:`EmitterDesign.for_type_and_class`). The design flow carries the emitters' heat at their design supply
+        and return in the house's own room (:meth:`EmitterDesign.rating_for_room_in_watt` of the rating at 20 °C), not
+        the building's heating load, at the design point's temperature difference: oversized emitters have a larger
+        flow than the house needs, and new emitters return at their design return in their room on the design day
+        (owner decision of 2026-12-08). For example, floor heating sized to a 22 °C house of 6,030 W is rated 8,329 W
+        at 20 °C and gives 6,633 W in its room, which 0.227 kg/s carries at the 7 K spread, as at 20 °C; radiators
+        carry the same heat at 10 K under a heat pump and at 15 K under a boiler, so their flow is 1.5 times larger
+        under the heat pump.
 
         Args:
-            config: The heat-distribution controller's configuration, its emitter design load and room set
-                temperature resolved.
+            config: The heat-distribution controller's configuration, its emitter design load, design-supply class and
+                room set temperature resolved.
 
         Raises:
             ValueError: If the room is not below the emitter's design return.
@@ -1938,7 +1983,11 @@ class HeatDistributionControllerInformation:
         self.heat_distribution_system_type: HeatDistributionSystemType = config.heating_system
         #: The emitters' rating at their design point, in W.
         self.emitter_design_load_in_watt: float = float(concrete(config.emitter_design_load_in_watt))
-        emitter_design = EmitterDesign.for_type(config.heating_system)
+        emitter_design = EmitterDesign.for_type_and_class(config.heating_system, concrete(config.emitter_design_supply_class))
+        #: The supply temperature of the emitters' design point, in °C.
+        self.emitter_design_supply_temperature_in_celsius: float = emitter_design.maximal_supply_temperature_in_celsius
+        #: The return temperature of the emitters' design point, in °C.
+        self.emitter_design_return_temperature_in_celsius: float = emitter_design.maximal_return_temperature_in_celsius
         self.water_mass_flow_rate_in_kg_per_second: float = self.water_mass_flow_rate_for(
             heating_load_in_watt=emitter_design.rating_for_room_in_watt(
                 rating_in_watt=self.emitter_design_load_in_watt,

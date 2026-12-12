@@ -33,6 +33,7 @@ from typing import Any, ClassVar, Mapping, NamedTuple, Optional
 
 from hisim.components.heat_distribution_system import HeatDistributionControllerConfig, HeatDistributionSystemType
 from hisim.components.heating_curve import EmitterDesign, HeatingCurveController
+from hisim.loadtypes import DesignSupplyClass
 from hisim.renovisor.layers import SimulatedEnvelope
 
 
@@ -208,6 +209,7 @@ class EmitterRating:
                 heating_load_of_building_in_watt=package_heating_load_in_watt,
                 set_heating_temperature_for_building_in_celsius=room_set_temperature_in_celsius,
                 heating_system=emitter_type,
+                emitter_design_supply_class=DesignSupplyClass.CONVENTIONAL,
             )
         if origin is EmitterOrigin.KEPT:
             return base_case_heating_load_in_watt
@@ -291,7 +293,7 @@ class DesignDay:
             building_heating_load_in_watt=self.building_heating_load_in_watt,
             emitter_design_load_in_watt=self.emitter_design_load_in_watt,
             room_set_temperature_in_celsius=self.room_set_temperature_in_celsius,
-            emitter_design=EmitterDesign.for_type(self.emitter_type),
+            emitter_design=EmitterDesign.for_type_and_class(self.emitter_type, DesignSupplyClass.CONVENTIONAL),
         )
 
     @classmethod
@@ -476,7 +478,7 @@ class RealizedDesignDay:
             building_heating_load_in_watt=float(curve_config["building_heating_load_in_watt"]),
             emitter_design_load_in_watt=float(curve_config["emitter_design_load_in_watt"]),
             room_set_temperature_in_celsius=float(curve_config["set_heating_temperature_for_building_in_celsius"]),
-            emitter_design=EmitterDesign.for_type(emitter_type),
+            emitter_design=EmitterDesign.for_type_and_class(emitter_type, DesignSupplyClass.CONVENTIONAL),
         )
 
 

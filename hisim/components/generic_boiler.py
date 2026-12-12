@@ -108,6 +108,11 @@ class GenericBoilerConfig(ConfigBase):
 
     MAIN_CLASS = "hisim.components.generic_boiler.GenericBoiler"
 
+    #: The supply temperatures a boiler is built for, contributed as the sizing fact ``generator_design_supply_class``:
+    #: every fuel's boiler is ``CONVENTIONAL``, so the radiators beside it are designed for 70/55 °C (owner decision
+    #: D11 of 2026-12-10).
+    DESIGN_SUPPLY_CLASS: ClassVar[lt.DesignSupplyClass] = lt.DesignSupplyClass.CONVENTIONAL
+
     @staticmethod
     def scale_thermal_power(
         heating_load_of_building_in_watt: float,
@@ -308,10 +313,11 @@ class GenericBoilerConfig(ConfigBase):
 
     @staticmethod
     def sizing_facts(config: "GenericBoilerConfig", ctx: SizingContext) -> dict:
-        """Contributes the boiler's resolved power band and fuel for the components around it.
+        """Contributes the boiler's resolved power band, fuel and design-supply class for the components around it.
 
         Runs after the boiler itself resolved, so the values are the final concrete numbers
-        whether they came from a law, a preset constant or an override.
+        whether they came from a law, a preset constant or an override. The design-supply class,
+        :attr:`DESIGN_SUPPLY_CLASS`, is what the heat-distribution controller designs its emitters for.
 
         The fuel half — the carrier and the two constants :meth:`fuel_constants` derives from it —
         is what the gas and fuel meters copy instead of repeating, so
@@ -323,7 +329,7 @@ class GenericBoilerConfig(ConfigBase):
             ctx: the sizing context; unused, every value is this config's own.
 
         Returns:
-            dict: the five facts named in :attr:`SIZING_CONTRIBUTIONS`.
+            dict: the six facts named in :attr:`SIZING_CONTRIBUTIONS`.
         """
         del ctx
         heating_value_in_kwh_per_liter, density_in_kg_per_m3 = GenericBoilerConfig.fuel_constants(config.energy_carrier)
@@ -333,11 +339,13 @@ class GenericBoilerConfig(ConfigBase):
             "energy_carrier": config.energy_carrier,
             "heating_value_of_fuel_in_kwh_per_liter": heating_value_in_kwh_per_liter,
             "fuel_density_in_kg_per_m3": density_in_kg_per_m3,
+            "generator_design_supply_class": GenericBoilerConfig.DESIGN_SUPPLY_CLASS,
         }
 
     #: Sizing facts this config contributes: its resolved power band, for consumers that size
-    #: from this boiler (its controller), and its fuel — the carrier plus the two constants
-    #: derived from it — for the meter that accounts what it burns. With two boilers in one
+    #: from this boiler (its controller), its fuel — the carrier plus the two constants
+    #: derived from it — for the meter that accounts what it burns, and its design-supply class
+    #: for the heat-distribution controller that designs the emitters. With two boilers in one
     #: scenario each is addressable as "<its name>.maximal_thermal_power_in_watt" and a consumer
     #: must say which one it means.
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
@@ -348,6 +356,7 @@ class GenericBoilerConfig(ConfigBase):
                 "energy_carrier",
                 "heating_value_of_fuel_in_kwh_per_liter",
                 "fuel_density_in_kg_per_m3",
+                "generator_design_supply_class",
             ),
             compute=sizing_facts,
         ),

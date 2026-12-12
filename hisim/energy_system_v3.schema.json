@@ -315,7 +315,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "source_weight": {
                     "type": "integer"
                   },
@@ -454,7 +453,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "source_weight": {
                     "type": "integer"
                   },
@@ -509,7 +507,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "min_operation_time": {
                     "type": "number"
                   },
@@ -691,7 +688,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "manufacturer": {
                     "type": "string"
                   },
@@ -701,12 +697,42 @@
                   "scale_factor": {
                     "type": "number"
                   },
-                  "t_out_cooling_ref": {},
-                  "t_out_heating_ref": {},
-                  "eer_ref": {},
-                  "cop_ref": {},
-                  "cooling_capacity_ref": {},
-                  "heating_capacity_ref": {},
+                  "t_out_cooling_ref": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  "t_out_heating_ref": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  "eer_ref": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  "cop_ref": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  "cooling_capacity_ref": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  "heating_capacity_ref": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  },
                   "investment_costs_in_euro": {
                     "type": "number"
                   },
@@ -755,7 +781,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "heating_set_temperature_deg_c": {
                     "type": "number"
                   },
@@ -867,7 +892,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "building_code": {
                     "type": "string"
                   },
@@ -1172,7 +1196,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "nom_load": {
                     "type": "number"
                   },
@@ -1226,9 +1249,7 @@
               "config": {
                 "type": "object",
                 "additionalProperties": false,
-                "properties": {
-                  "component_id": {}
-                }
+                "properties": {}
               },
               "sizing_sources": {
                 "$ref": "#/$defs/sizing_sources",
@@ -1264,7 +1285,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "nom_output": {
                     "type": "number"
                   },
@@ -1327,7 +1347,45 @@
                       "charging_station_set"
                     ],
                     "properties": {
-                      "charging_station_set": {}
+                      "charging_station_set": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "Name": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "Guid": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "properties": {
+                                  "StrVal": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                }
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        }
+                      }
                     }
                   }
                 }
@@ -1336,8 +1394,45 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
-                  "charging_station_set": {},
+                  "charging_station_set": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "Name": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "Guid": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "StrVal": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    }
+                  },
                   "lower_threshold_charging_power_in_watt": {
                     "type": "number"
                   },
@@ -1398,7 +1493,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "strategy": {
                     "type": "string"
                   },
@@ -1528,7 +1622,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "nom_load": {
                     "type": "number"
                   },
@@ -1585,7 +1678,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "nom_output": {
                     "type": "number"
                   },
@@ -1757,7 +1849,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "csv_filename": {
                     "type": "string"
                   },
@@ -1891,7 +1982,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "device_co2_footprint_in_kg": {
                     "anyOf": [
                       {
@@ -1978,7 +2068,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "loadtype": {
                     "enum": [
                       "ANY",
@@ -2113,7 +2202,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "loadtype": {
                     "enum": [
                       "ANY",
@@ -2219,7 +2307,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "loadtype": {
                     "enum": [
                       "ANY",
@@ -2334,7 +2421,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "loadtype": {
                     "enum": [
                       "ANY",
@@ -2437,7 +2523,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "fuel_loadtype": {
                     "anyOf": [
                       {
@@ -2539,7 +2624,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "device_co2_footprint_in_kg": {
                     "anyOf": [
                       {
@@ -2669,7 +2753,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "energy_carrier": {
                     "enum": [
                       "ANY",
@@ -2849,7 +2932,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "is_modulating": {
                     "type": "boolean"
                   },
@@ -3000,7 +3082,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "household_name": {
                     "type": "string"
                   },
@@ -3107,7 +3188,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "use": {
                     "enum": [
                       "ANY",
@@ -3206,7 +3286,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "fuel_type": {
                     "enum": [
                       "ANY",
@@ -3297,7 +3376,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "with_domestic_hot_water_preparation": {
                     "type": "boolean"
                   },
@@ -3402,7 +3480,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "with_domestic_hot_water_preparation": {
                     "type": "boolean"
                   },
@@ -3448,7 +3525,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "with_domestic_hot_water_preparation": {
                     "type": "boolean"
                   },
@@ -3553,7 +3629,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "with_domestic_hot_water_preparation": {
                     "type": "boolean"
                   },
@@ -3599,7 +3674,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "waste_energy": {
                     "type": "number"
                   },
@@ -3660,7 +3734,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "min_capacity": {
                     "type": "number"
                   },
@@ -3741,7 +3814,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "electrolyzer_type": {
                     "type": "string"
                   },
@@ -3852,7 +3924,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "type": {
                     "type": "string"
                   },
@@ -3943,7 +4014,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "manufacturer": {
                     "type": "string"
                   },
@@ -3992,7 +4062,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "temperature_air_heating_in_celsius": {
                     "type": "number"
                   },
@@ -4041,7 +4110,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "time": {
                     "type": "integer"
                   },
@@ -4227,7 +4295,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "heating_system": {
                     "anyOf": [
                       {
@@ -4407,7 +4474,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "heating_system": {
                     "enum": [
                       "RADIATOR",
@@ -4502,7 +4568,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "set_heating_threshold_outside_temperature_in_celsius": {
                     "anyOf": [
                       {
@@ -4631,9 +4696,7 @@
               "config": {
                 "type": "object",
                 "additionalProperties": false,
-                "properties": {
-                  "component_id": {}
-                }
+                "properties": {}
               },
               "sizing_sources": {
                 "$ref": "#/$defs/sizing_sources",
@@ -4669,7 +4732,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "set_heating_temperature_for_building_in_celsius": {
                     "type": "number"
                   },
@@ -4711,9 +4773,7 @@
               "config": {
                 "type": "object",
                 "additionalProperties": false,
-                "properties": {
-                  "component_id": {}
-                }
+                "properties": {}
               },
               "sizing_sources": {
                 "$ref": "#/$defs/sizing_sources",
@@ -4761,7 +4821,91 @@
                       "household"
                     ],
                     "properties": {
-                      "household": {},
+                      "household": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "Name": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "Guid": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "StrVal": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          },
+                          {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "properties": {
+                                "Name": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "Guid": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "StrVal": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      },
                       "data_acquisition_mode": {
                         "enum": [
                           "USE_PREDEFINED_PROFILE",
@@ -4779,9 +4923,144 @@
                           "EnergyIntensivePreferMeasured"
                         ]
                       },
-                      "travel_route_set": {},
-                      "transportation_device_set": {},
-                      "charging_station_set": {}
+                      "travel_route_set": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "Name": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "Guid": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "StrVal": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "transportation_device_set": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "Name": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "Guid": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "StrVal": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "charging_station_set": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "Name": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "Guid": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "StrVal": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
                     }
                   }
                 }
@@ -4790,7 +5069,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "data_acquisition_mode": {
                     "enum": [
                       "USE_PREDEFINED_PROFILE",
@@ -4798,7 +5076,91 @@
                       "USE_LOCAL_LPG"
                     ]
                   },
-                  "household": {},
+                  "household": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "Name": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "Guid": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "properties": {
+                                  "StrVal": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                }
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "Name": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "Guid": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "StrVal": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
                   "energy_intensity": {
                     "enum": [
                       "EnergySaving",
@@ -4809,9 +5171,144 @@
                       "EnergyIntensivePreferMeasured"
                     ]
                   },
-                  "travel_route_set": {},
-                  "transportation_device_set": {},
-                  "charging_station_set": {},
+                  "travel_route_set": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "Name": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "Guid": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "properties": {
+                                  "StrVal": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                }
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "transportation_device_set": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "Name": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "Guid": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "properties": {
+                                  "StrVal": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                }
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "charging_station_set": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "Name": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "Guid": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "properties": {
+                                  "StrVal": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                }
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "profile_with_washing_machine_and_dishwasher": {
                     "type": "boolean"
                   },
@@ -4864,7 +5361,19 @@
                       }
                     ]
                   },
-                  "cars": {}
+                  "cars": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
                 }
               },
               "sizing_sources": {
@@ -4901,7 +5410,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "t_min_dhw_storage_in_celsius": {
                     "type": "number"
                   },
@@ -4953,7 +5461,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "mode": {
                     "type": "integer"
                   },
@@ -5078,7 +5585,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "model": {
                     "type": "string"
                   },
@@ -5322,7 +5828,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "setback_delta_in_kelvin": {
                     "type": "number"
                   },
@@ -5368,7 +5873,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "nominal_cooling_power_w": {
                     "type": "number"
                   },
@@ -5420,7 +5924,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "setpoint_temperature_c": {
                     "type": "number"
                   },
@@ -5465,7 +5968,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "heat_source_type": {
                     "anyOf": [
                       {
@@ -5576,7 +6078,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "heat_transfer_coefficient_in_watt_per_m2_per_kelvin": {
                     "type": "number"
                   },
@@ -5693,7 +6194,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "heat_transfer_coefficient_in_watt_per_m2_per_kelvin": {
                     "type": "number"
                   },
@@ -5828,7 +6328,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "azimuth": {
                     "type": "number"
                   },
@@ -5956,9 +6455,7 @@
               "config": {
                 "type": "object",
                 "additionalProperties": false,
-                "properties": {
-                  "component_id": {}
-                }
+                "properties": {}
               },
               "sizing_sources": {
                 "$ref": "#/$defs/sizing_sources",
@@ -5994,7 +6491,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "loadtype": {
                     "enum": [
                       "ANY",
@@ -6097,7 +6593,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "loadtype": {
                     "enum": [
                       "ANY",
@@ -6200,7 +6695,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "loadtype": {
                     "enum": [
                       "ANY",
@@ -6303,7 +6797,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "efficiency": {
                     "type": "number"
                   },
@@ -6538,7 +7031,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
                   "location": {
                     "type": "string"
                   },

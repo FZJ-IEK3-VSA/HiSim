@@ -1,6 +1,6 @@
 # Feasibility Analysis: Converting HiSim from Python to Rust
 
-**Analyzed commit:** `67ba1ca9` (main, 2026-09) · **Repo:** FZJ-IEK3-VSA/HiSim (`/home/noah/HiSim`)
+**Analyzed commit:** `67ba1ca9` (main, 2026-09) · **Repo:** FZJ-IEK3-VSA/HiSim
 **Method:** Each module is analyzed in isolation and this document is updated immediately after each module analysis, rather than one big retrospective. A cross-module synthesis is added at the end.
 
 ---

@@ -204,14 +204,6 @@
   note: The travel routes drive the electric vehicles, which need a computed driving profile; the image has no LoadProfileGenerator.
   tracked: [hisim-component-physics-4g9.8, hisim-renovisor-translator-epc.6]
 
-- path: home_inventory.energy_system_config.vehicles.electric_vehicles
-  note: A car needs a computed driving profile; the image has no LoadProfileGenerator.
-  tracked: [hisim-component-physics-4g9.8, hisim-renovisor-translator-epc.6]
-
-- path: home_inventory.energy_system_config.vehicles.fossil_vehicles
-  note: A fuel car does not touch the building simulation; recorded.
-  deliberate: The frontend prices fuel cars; they draw nothing from the building's energy system.
-
 # --- Heating --------------------------------------------------------------------------------
 
 # A heat pump is rated at max(T_dd, 52 °C): the supply its emitters need on the design day, which
@@ -645,8 +637,8 @@
   note: The precomputed occupancy profile has a fixed appliance intensity.
   tracked: hisim-renovisor-translator-epc.6
 
-- measure: electric_vehicle
-  note: A car needs a computed driving profile; the image has no LoadProfileGenerator.
+- measure: vehicles
+  note: An electric car needs a computed driving profile, which the image has no LoadProfileGenerator for; a fuel car draws nothing from the building's energy system.
   tracked: [hisim-component-physics-4g9.8, hisim-renovisor-translator-epc.6]
 
 - measure: temperature_control_system

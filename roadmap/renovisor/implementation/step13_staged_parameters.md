@@ -10,7 +10,7 @@ names no country, priced an **Irish** house with **German** cost data, because
 `EconomicParameters.country` defaults to `"DE"` and the file wins over the stages' stored country
 (shared todos H19, C5, B29). The per-run economics on the same image prices IE correctly.
 
-Ground rules as in step 10 §0 (worktree `/home/noah/hisim/HiSim-renovisor`, branch off current
+Ground rules as in step 10 §0 (worktree `HiSim-renovisor`, branch off current
 `origin/main`, no commits, class-scope constants, plain complete docstrings, 120 columns;
 flake8/mypy/pylint-critical/prospector clean on every touched file; the three CI mypy runs). New
 tests `@pytest.mark.base`; run new test files once from `tests/` as CI does. **Invent no numbers.**

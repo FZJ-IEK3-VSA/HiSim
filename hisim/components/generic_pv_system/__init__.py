@@ -38,9 +38,11 @@ Note on ``PVSystem.__module__``:
 from hisim.components.generic_pv_system.calculation import (
     ARTIFACT_KIND,
     PVLibModuleAndInverterEnum,
+    PVStringLayoutError,
     PvSeriesColumn,
     PvSeriesInputs,
     PvWeatherSeries,
+    StringInverterFamily,
     content_hash,
     produce_pv_series,
 )
@@ -60,11 +62,13 @@ PVSystem.__module__ = __name__
 __all__ = [
     "ARTIFACT_KIND",
     "PVLibModuleAndInverterEnum",
+    "PVStringLayoutError",
     "PVSystem",
     "PVSystemConfig",
     "PvSeriesColumn",
     "PvSeriesInputs",
     "PvWeatherSeries",
+    "StringInverterFamily",
     "content_hash",
     "produce_pv_series",
 ]

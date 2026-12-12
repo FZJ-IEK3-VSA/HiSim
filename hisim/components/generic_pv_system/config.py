@@ -13,7 +13,7 @@ from typing import ClassVar, Dict, Optional, Tuple
 from dataclasses_json import dataclass_json
 
 from hisim import loadtypes as lt
-from hisim.components.generic_pv_system.calculation import PVLibModuleAndInverterEnum
+from hisim.components.generic_pv_system.calculation import PVLibModuleAndInverterEnum, StringInverterFamily
 from hisim.config import (
     ComponentID,
     ConfigBase,
@@ -98,6 +98,10 @@ class PVSystemConfig(ConfigBase):
     it from the roof the array stands on. An author who knows the array's power pins the field
     instead.
 
+    The default inverter is a family of CEC-listed string inverters (:attr:`StringInverterFamily`),
+    whose model, count and string layout are derived from the array's peak power by the calculation.
+    An author who wants one particular inverter names its database row in ``inverter_name`` instead.
+
     Where the inverter stands is sizable too: ``installation_location`` follows the building's technical room
     unless a file pins it. It decides where the inverter's loss goes, into the building's heated zone or out of
     the house (``roadmap/device_location_spec.md``, D-d and D-h; bead hisim-device-location-820d.5).
@@ -141,7 +145,9 @@ class PVSystemConfig(ConfigBase):
     location: str = "Aachen"
     module_name: str = "Trina Solar TSM-435NE09RC.05"
     integrate_inverter: bool = True
-    inverter_name: str = "Enphase Energy Inc : IQ8P-3P-72-E-DOM-US [208V]"
+    #: A database row, or a string-inverter family whose model the calculation sizes from the array's
+    #: peak power. The family default puts the inverter in the technical room, not on the roof.
+    inverter_name: str = StringInverterFamily.SMA_SUNNY_BOY_TRIPOWER.value
     module_database: PVLibModuleAndInverterEnum = PVLibModuleAndInverterEnum.CEC_MODULE_DATABASE
     inverter_database: PVLibModuleAndInverterEnum = PVLibModuleAndInverterEnum.CEC_INVERTER_DATABASE
     #: Orientation of the array in degrees, 180 being due south.
@@ -230,12 +236,14 @@ class PVSystemConfig(ConfigBase):
         """The fleet's rooftop array, scaled to the roof it stands on.
 
         The field defaults are this array: south-facing at thirty degrees, built of Trina Solar
-        TSM-435NE09RC.05 modules from the CEC module database behind an Enphase IQ8P inverter from
-        the CEC inverter database, filling the whole usable roof. What it does not fix is the
-        array's power: ``power_in_watt`` stays ``AUTO`` so that :data:`ROOFTOP_POWER_LAW` derives
-        it from the building's roof area, and an author who knows the power pins the field
-        instead. Nor does it fix where the inverter stands: ``installation_location`` stays
-        ``AUTO`` and follows the building's technical room.
+        TSM-435NE09RC.05 modules from the CEC module database behind the SMA Sunny Boy / Sunny
+        Tripower string-inverter family of the CEC inverter database, filling the whole usable roof.
+        The calculation picks the model, the number of inverters and the strings from the array's
+        power, so the device matches its default location in the technical room. What the preset does
+        not fix is the array's power: ``power_in_watt`` stays ``AUTO`` so that
+        :data:`ROOFTOP_POWER_LAW` derives it from the building's roof area, and an author who knows
+        the power pins the field instead. Nor does it fix where the inverter stands:
+        ``installation_location`` stays ``AUTO`` and follows the building's technical room.
 
         Args:
             name: The instance name, which becomes the configuration's component identity.

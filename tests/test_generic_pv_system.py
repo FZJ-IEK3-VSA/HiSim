@@ -129,15 +129,18 @@ def test_photovoltaic_sandia() -> None:
 def test_photovoltaic_cec() -> None:
     """Test the generic PV system with the default CEC module/inverter databases.
 
-    Configures a PVSystem using the default PVLib module and inverter parameters,
+    Configures a PVSystem using the default PVLib module and the preset's string-inverter family,
     wires it to an Aachen weather component, and asserts the electricity output
-    (~340.55 W) and energy output at timestep 655.
+    (317.54909574468854 W, 340.552602382255 W with the Enphase IQ8P microinverters before the family)
+    and energy output at timestep 655. The low-light step moves more than the yearly yield (-6.75 %
+    here against +0.1 % over the year) because the string inverter's start-up and part-load behaviour
+    differ most at a few hundred watts.
     """
     my_pvs_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
     my_pvs_config.power_in_watt = 10 * 1e3
     my_pvs_config.installation_location = lt.InstallationLocation.UNHEATED_SPACE
     _run_pv_at_timestep_655(
-        pvs_config=my_pvs_config, expected_power_w=340.552602382255
+        pvs_config=my_pvs_config, expected_power_w=317.54909574468854
     )
 
 
@@ -279,7 +282,7 @@ def test_the_rooftop_preset_reproduces_the_array_the_scaled_factory_built() -> N
     assert config.power_in_watt == 22272.28
     assert config.module_name == "Trina Solar TSM-435NE09RC.05"
     assert config.module_database is generic_pv_system.PVLibModuleAndInverterEnum.CEC_MODULE_DATABASE
-    assert config.inverter_name == "Enphase Energy Inc : IQ8P-3P-72-E-DOM-US [208V]"
+    assert config.inverter_name == generic_pv_system.StringInverterFamily.SMA_SUNNY_BOY_TRIPOWER.value
     assert config.inverter_database is generic_pv_system.PVLibModuleAndInverterEnum.CEC_INVERTER_DATABASE
     assert (config.azimuth, config.tilt, config.time, config.source_weight) == (180, 30, 2019, 0)
     assert config.location == "Aachen"

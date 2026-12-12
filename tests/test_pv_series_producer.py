@@ -28,8 +28,10 @@ from hisim.components.generic_pv_system import calculation as pv_calculation
 from hisim.components.generic_pv_system.calculation import (
     ARTIFACT_KIND,
     PVLibModuleAndInverterEnum,
+    PVStringLayoutError,
     PvSeriesInputs,
     PvWeatherSeries,
+    StringInverterFamily,
 )
 from hisim.components.weather import WeatherDataSourceEnum
 from hisim.components.weather.calculation import WeatherSeriesInputs
@@ -42,6 +44,10 @@ __version__ = "1"
 __maintainer__ = "Noah Pflugradt"
 __email__ = "n.pflugradt@fz-juelich.de"
 __status__ = "development"
+
+#: The microinverter the rooftop preset used before the string-inverter family. Kept here for the
+#: per-module model's tests and for the check that the two models never share a cache entry.
+OLD_MICROINVERTER_NAME = "Enphase Energy Inc : IQ8P-3P-72-E-DOM-US [208V]"
 
 
 class ProducerCopy:
@@ -163,7 +169,8 @@ def calculation_inputs(**overrides: Any) -> PvSeriesInputs:
         "module_database": PVLibModuleAndInverterEnum.CEC_MODULE_DATABASE,
         "module_name": "Trina Solar TSM-435NE09RC.05",
         "inverter_database": PVLibModuleAndInverterEnum.CEC_INVERTER_DATABASE,
-        "inverter_name": "Enphase Energy Inc : IQ8P-3P-72-E-DOM-US [208V]",
+        "inverter_name": StringInverterFamily.SMA_SUNNY_BOY_TRIPOWER.value,
+        "array_peak_power_in_watt": 10000.0,
         "integrate_inverter": True,
         "load_module_data": False,
         "module_database_content_hash": "b" * 64,
@@ -320,6 +327,7 @@ def test_what_changes_the_series_changes_the_key() -> None:
 
     assert digest_of(baseline) != digest_of(calculation_inputs(tilt_in_degrees=35.0))
     assert digest_of(baseline) != digest_of(calculation_inputs(azimuth_in_degrees=170.0))
+    assert digest_of(baseline) != digest_of(calculation_inputs(array_peak_power_in_watt=22272.28))
     assert digest_of(baseline) != digest_of(calculation_inputs(module_name="Hanwha HSL60P6-PA-4-250T [2013]"))
     another_inverter = calculation_inputs(inverter_name="ABB__MICRO_0_25_I_OUTD_US_208_208V__CEC_2014_")
     assert digest_of(baseline) != digest_of(another_inverter)
@@ -335,6 +343,21 @@ def test_what_changes_the_series_changes_the_key() -> None:
     # A July week reads other weather values than a January week of the same length under the same
     # weather artifact key, which names the weather's whole year.
     assert digest_of(baseline) != digest_of(calculation_inputs(window_start="2021-07-01T00:00:00"))
+
+
+@pytest.mark.base
+def test_the_string_inverter_key_is_not_the_old_microinverter_key() -> None:
+    """A cached microinverter series is never read for the string-inverter array.
+
+    The family name, the array's peak power that chooses the model and the layout, and the producer's
+    own source all enter the key. Catches: a restored CI cache serving a series computed with one
+    inverter per module after the preset changed to one string inverter per array.
+    """
+    old_model = calculation_inputs(
+        inverter_name=OLD_MICROINVERTER_NAME, module_database_content_hash="d" * 64, inverter_database_content_hash="e" * 64
+    )
+    assert digest_of(old_model) != digest_of(calculation_inputs())
+    assert digest_of(old_model) != digest_of(calculation_inputs(inverter_name=OLD_MICROINVERTER_NAME))
 
 
 @pytest.mark.base
@@ -388,18 +411,20 @@ def test_the_content_hash_reads_the_file_and_refuses_a_missing_one(tmp_path: pat
 
 @pytest.mark.base
 def test_the_dto_holds_nothing_that_does_not_decide_the_series() -> None:
-    """The array's size, its price and its identity are not fields, and must not become fields.
+    """Only what decides the series is a field: the array's peak power, but not its price or identity.
 
-    The produced series is a *ratio* -- AC power over peak power -- which the component multiplies by
-    the configured power in ``i_simulate``, so two arrays of different size on the same roof share one
-    entry. Cost, CO2 and identity fields never decide a physics result (spec §3.1), and
-    ``weather_identity`` is superseded by the artifact key, which covers the weather's code and data
-    as well as its configuration.
+    The produced series is a *ratio*, which the component multiplies by the configured power in
+    ``i_simulate``; the peak power is key material nevertheless, because a string inverter's model,
+    count and string voltage are derived from it. Cost, CO2, the share the array was sized with and
+    identity fields decide no physics result (spec §3.1), and ``weather_identity`` is superseded by
+    the artifact key, which covers the weather's code and data as well as its configuration.
 
     Catches: the whole ``PVSystemConfig`` being poured into the DTO, which is how the legacy key
-    worked and why repricing a fuel used to invalidate a year of pvlib.
+    worked and why repricing a fuel used to invalidate a year of pvlib, and a peak power that stops
+    reaching the key although the inverter layout depends on it.
     """
     fields = {field.name for field in dataclasses.fields(PvSeriesInputs)}
+    assert "array_peak_power_in_watt" in fields
 
     assert not fields & {
         "power_in_watt",
@@ -418,7 +443,8 @@ def test_the_dto_holds_nothing_that_does_not_decide_the_series() -> None:
         "subsidy_as_percentage_of_investment_costs",
     }
     material = CacheKey.for_producer(ARTIFACT_KIND, pv_calculation, calculation_inputs()).material
-    for absent in ("power", "cost", "co2", "component_id", "weather_identity"):
+    assert '"array_peak_power_in_watt":10000.0' in material
+    for absent in ("cost", "co2", "component_id", "weather_identity", "share_of_maximum_pv_potential"):
         assert absent not in material
 
 
@@ -540,13 +566,16 @@ def test_the_ac_power_column_is_unchanged_and_below_the_solar_power() -> None:
     inputs = ClearSkyDay.inputs()
     frame = pv_calculation.produce_pv_series(inputs)
     module = pv_calculation.read_module(inputs)
-    inverter = pv_calculation.read_inverter(inputs)
+    layout = pv_calculation.string_array_layout(inputs, module)
     ac_ratio = frame[pv_calculation.PvSeriesColumn.AC_POWER_RATIO.value].to_numpy()
     solar = frame[pv_calculation.PvSeriesColumn.SOLAR_POWER_ON_MODULES_RATIO.value].to_numpy()
 
     irradiance = pv_calculation.calculate_irradiance(inputs, inputs.weather_series)
     np.testing.assert_array_equal(
-        ac_ratio, pv_calculation.simulate_cec(inputs, inputs.weather_series, module, inverter, irradiance).ac_power_ratios
+        ac_ratio,
+        pv_calculation.simulate_cec(
+            inputs, inputs.weather_series, module, layout.inverter, irradiance, layout=layout
+        ).ac_power_ratios,
     )
     assert (solar - ac_ratio >= 0.0).all()
     noon = int(np.argmax(solar))
@@ -595,20 +624,21 @@ def test_the_dc_power_lies_between_the_sun_and_the_ac_power_in_every_step(model:
     """Sun >= DC >= AC per step and DC >= 0, in both performance models.
 
     The module loss (sun minus DC) and the inverter loss (DC minus AC) are therefore never negative, and the AC power
-    is below 0 only by the inverter's standby draw (at most its 0.045 W per module). Catches: a DC column taken
-    after the inverter and a DC power that is NaN at night.
+    is below 0 only by the string inverters' standby draw (one Pnt per inverter, not per module). Catches: a DC column
+    taken after the inverter, a NaN at night, and a standby draw scaled by the number of modules.
     """
     inputs = ClearSkyDay.inputs() if model == "cec" else SplitOfTheLoss.sandia(ClearSkyDay.inputs())
     columns = SplitOfTheLoss.columns(inputs)
     ac_ratio, dc_ratio, solar = columns["AC_POWER_RATIO"], columns["DC_POWER_RATIO"], columns["SOLAR_POWER_ON_MODULES_RATIO"]
     module = pv_calculation.read_module(inputs)
-    _, module_peak_power_in_watt = pv_calculation.module_area_and_peak_power(inputs, module)
+    layout = pv_calculation.string_array_layout(inputs, module)
+    standby_ratio = -layout.number_of_inverters * float(layout.inverter["Pnt"]) / inputs.array_peak_power_in_watt
 
     assert not np.isnan(dc_ratio).any()
     assert (dc_ratio >= 0.0).all()
     assert (solar >= dc_ratio).all()
     assert (dc_ratio >= ac_ratio).all()
-    assert ac_ratio.min() >= -0.045 / module_peak_power_in_watt - 1e-15
+    assert ac_ratio.min() >= standby_ratio - 1e-15
     noon = int(np.argmax(solar))
     assert 0.95 < ac_ratio[noon] / dc_ratio[noon] < 1.0
 
@@ -633,12 +663,12 @@ def test_without_an_inverter_the_dc_power_is_the_ac_power(model: str) -> None:
 def test_the_dc_and_ac_power_ratios_follow_the_inverter_model_and_are_nan_free() -> None:
     """``dc_and_ac_power_ratios`` divides by the peak power, runs pvlib's Sandia inverter, and maps NaN to 0.
 
-    380 W DC at 40 V into the default Enphase IQ8P give 0.873 DC and 0.850 AC per watt peak of a 435.16 W module; 1 W
-    DC is below the inverter's start-up power of 1.87 W, so the AC power is its standby draw of -0.045 W; NaN (a
-    night step) gives 0.0 in both. Without the inverter the AC ratio is a copy of the DC ratio. Catches: a ratio
-    divided by something else than the module's peak power, and a NaN left in either column.
+    380 W DC at 40 V into the explicitly named Enphase IQ8P microinverter give 0.873 DC and 0.850 AC per watt peak
+    of a 435.16 W module; 1 W DC is below the inverter's start-up power of 1.87 W, so the AC power is its standby
+    draw of -0.045 W; NaN (a night step) gives 0.0 in both. Without the inverter the AC ratio is a copy of the DC
+    ratio. Catches: a ratio divided by something else than the module's peak power, and a NaN left in either column.
     """
-    inputs = ClearSkyDay.inputs()
+    inputs = dataclasses.replace(ClearSkyDay.inputs(), inverter_name=OLD_MICROINVERTER_NAME)
     inverter = pv_calculation.read_inverter(inputs)
     voltage_in_volt = np.array([40.0, 40.0, np.nan])
     power_in_watt = np.array([380.0, 1.0, np.nan])
@@ -652,3 +682,167 @@ def test_the_dc_and_ac_power_ratios_follow_the_inverter_model_and_are_nan_free()
     )
     np.testing.assert_array_equal(without.ac_power_ratios, without.dc_power_ratios)
     np.testing.assert_allclose(without.dc_power_ratios, [380.0 / 435.16, 1.0 / 435.16, 0.0], rtol=1e-12)
+
+
+class StringArray:
+    """A clear-sky day with the bundled CEC databases, at an array peak power the test chooses."""
+
+    @staticmethod
+    def inputs(array_peak_power_in_watt: float) -> PvSeriesInputs:
+        """Return the rooftop inputs of the clear-sky day with the array's peak power set.
+
+        Args:
+            array_peak_power_in_watt: the array's installed peak power, in W.
+
+        Returns:
+            PvSeriesInputs: the inputs of the producer and the layout rule.
+        """
+        return dataclasses.replace(ClearSkyDay.inputs(), array_peak_power_in_watt=array_peak_power_in_watt)
+
+    @staticmethod
+    def energy_in_kwh(frame: Any, column: pv_calculation.PvSeriesColumn, array_peak_power_in_watt: float) -> float:
+        """Return the day's energy of one power-ratio column, in kWh, at 900 s resolution.
+
+        Args:
+            frame: the produced frame.
+            column: the column to integrate.
+            array_peak_power_in_watt: the array's installed peak power, in W.
+
+        Returns:
+            float: the day's energy in kWh.
+        """
+        return float(frame[column.value].sum() * array_peak_power_in_watt * 0.25 / 1000.0)
+
+
+@pytest.mark.base
+def test_only_a_family_name_selects_the_string_inverter_layout() -> None:
+    """A family name selects the array layout; a database row keeps the per-module calculation.
+
+    Catches: an explicitly named inverter (the Sandia setup, a microinverter chosen by an author)
+    being silently routed through the array-sizing rule, or the family falling through to a database
+    lookup that cannot find it.
+    """
+    assert pv_calculation.string_inverter_family_of(StringInverterFamily.SMA_SUNNY_BOY_TRIPOWER.value) is (
+        StringInverterFamily.SMA_SUNNY_BOY_TRIPOWER
+    )
+    assert pv_calculation.string_inverter_family_of(OLD_MICROINVERTER_NAME) is None
+    with pytest.raises(KeyError, match="names no string-inverter family"):
+        pv_calculation.string_array_layout(
+            dataclasses.replace(StringArray.inputs(10000.0), inverter_name=OLD_MICROINVERTER_NAME),
+            pv_calculation.read_module(StringArray.inputs(10000.0)),
+        )
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    "array_peak_power_in_watt, model_suffix, number_of_inverters, modules_per_string, expected_dc_ac_ratio",
+    [
+        (3000.0, "SB3.0-1SP-US-40 [240V]", 1, 8, 1.0),
+        (10000.0, "SB5.0-1SP-US-40 [240V]", 2, 8, 1.0),
+        (22000.0, "STP20000TL-US-10 [480V]", 1, 14, 1.1),
+    ],
+)
+def test_the_string_inverter_layout_follows_the_peak_power(
+    array_peak_power_in_watt: float,
+    model_suffix: str,
+    number_of_inverters: int,
+    modules_per_string: int,
+    expected_dc_ac_ratio: float,
+) -> None:
+    """A 3, 10 or 22 kWp array gets a DC/AC ratio of 1.0 to 1.2 and a string inside the MPPT window.
+
+    The string's MPP voltage at 70 °C must stay above Mppt_low, at 25 °C below Mppt_high, and its
+    open-circuit voltage at -10 °C below Vdcmax. Catches: an inverter sized to one module, a DC/AC
+    ratio outside the design window, and a string that would leave the inverter's voltage window.
+    """
+    inputs = StringArray.inputs(array_peak_power_in_watt)
+    layout = pv_calculation.string_array_layout(inputs, pv_calculation.read_module(inputs))
+
+    assert layout.inverter_name.endswith(model_suffix)
+    assert layout.number_of_inverters == number_of_inverters
+    assert layout.modules_per_string == modules_per_string
+    assert layout.strings_per_inverter >= 1
+    assert layout.dc_ac_ratio == pytest.approx(expected_dc_ac_ratio, abs=1e-9)
+    assert 1.0 <= layout.dc_ac_ratio <= 1.2
+    assert layout.string_mpp_at_hot_cells_in_volt >= layout.mppt_low_in_volt
+    assert layout.string_mpp_at_stc_in_volt <= layout.mppt_high_in_volt
+    assert layout.string_open_circuit_at_cold_in_volt <= layout.max_dc_voltage_in_volt
+
+
+@pytest.mark.base
+def test_an_impossible_string_layout_is_refused_with_its_voltage_limits() -> None:
+    """A module whose cold open-circuit voltage exceeds Vdcmax before Mppt_low is reached has no layout.
+
+    Catches: a string that silently runs outside the inverter's MPPT window or above its maximum DC
+    voltage, which would report AC power for a device that could not start.
+    """
+    module_voltages = pv_calculation.ModuleVoltagesInVolt(
+        mpp_at_stc_in_volt=150.0, mpp_at_hot_cells_in_volt=130.0, open_circuit_at_cold_in_volt=200.0
+    )
+    inverter = {"Mppt_low": 350.0, "Mppt_high": 480.0, "Vdcmax": 480.0, "Vdco": 400.0}
+
+    with pytest.raises(PVStringLayoutError) as error:
+        pv_calculation.modules_per_string_in_array(module_voltages=module_voltages, inverter=inverter)
+    message = str(error.value)
+    assert "No string" in message and "350.00 V" in message and "480.00 V" in message
+
+
+@pytest.mark.base
+def test_a_dc_ac_ratio_of_1_2_clips_at_the_inverters_rated_ac_power() -> None:
+    """A 24 kWp array behind one 20 kW inverter is capped at Paco on the clear-sky day.
+
+    pvlib still reports the maximum power point as the DC power, so the clipped energy is inverter
+    loss. Catches: an AC power above the inverter's rating, or a DC/AC ratio of 1.2 that never clips.
+    """
+    array_peak_power_in_watt = 24000.0
+    inputs = StringArray.inputs(array_peak_power_in_watt)
+    layout = pv_calculation.string_array_layout(inputs, pv_calculation.read_module(inputs))
+    frame = pv_calculation.produce_pv_series(inputs)
+    ac_power_in_watt = frame[pv_calculation.PvSeriesColumn.AC_POWER_RATIO.value].to_numpy() * array_peak_power_in_watt
+    dc_power_in_watt = frame[pv_calculation.PvSeriesColumn.DC_POWER_RATIO.value].to_numpy() * array_peak_power_in_watt
+    rated_ac_power_in_watt = layout.number_of_inverters * float(layout.inverter["Paco"])
+
+    assert layout.dc_ac_ratio == pytest.approx(1.2, abs=1e-9)
+    assert (dc_power_in_watt > rated_ac_power_in_watt).any()
+    assert ac_power_in_watt.max() == pytest.approx(rated_ac_power_in_watt)
+    assert (ac_power_in_watt <= rated_ac_power_in_watt + 1e-9).all()
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("array_peak_power_in_watt", [10000.0, 22000.0])
+def test_the_standby_draw_is_one_inverters_and_not_one_per_module(array_peak_power_in_watt: float) -> None:
+    """At dawn the AC power is -Pnt per inverter, not one microinverter draw per module.
+
+    A 10 kWp array has two 5 kW inverters (-10.42 W), a 22 kWp array one 20 kW inverter (-1.79 W);
+    the 23 or 51 modules of those arrays play no part. Catches: a standby draw multiplied by the
+    number of modules, today's microinverter behaviour surviving into the string-inverter model.
+    """
+    inputs = StringArray.inputs(array_peak_power_in_watt)
+    layout = pv_calculation.string_array_layout(inputs, pv_calculation.read_module(inputs))
+    frame = pv_calculation.produce_pv_series(inputs)
+    ac_power_in_watt = frame[pv_calculation.PvSeriesColumn.AC_POWER_RATIO.value].to_numpy() * array_peak_power_in_watt
+
+    assert ac_power_in_watt.min() == pytest.approx(-layout.number_of_inverters * float(layout.inverter["Pnt"]), abs=1e-9)
+
+
+@pytest.mark.base
+def test_the_clear_sky_yield_of_the_string_inverter_array_is_pinned() -> None:
+    """The 10 kWp clear-sky day gives 71.8469 kWh AC and 74.3663 kWh DC with the string-inverter family.
+
+    Before the change the Enphase IQ8P microinverters gave 72.3630 kWh AC on the same day (-0.71 %
+    for the new model); the DC power is unchanged. The inverter loss stays at 3.39 % of DC. Catches:
+    a string inverter that moves the yield by more than the CEC efficiencies predict, or that changes
+    the modules' DC power.
+    """
+    inputs = StringArray.inputs(10000.0)
+    frame = pv_calculation.produce_pv_series(inputs)
+    ac_energy_in_kwh = StringArray.energy_in_kwh(
+        frame, pv_calculation.PvSeriesColumn.AC_POWER_RATIO, inputs.array_peak_power_in_watt
+    )
+    dc_energy_in_kwh = StringArray.energy_in_kwh(
+        frame, pv_calculation.PvSeriesColumn.DC_POWER_RATIO, inputs.array_peak_power_in_watt
+    )
+
+    assert ac_energy_in_kwh == pytest.approx(71.846908, abs=1e-4)
+    assert dc_energy_in_kwh == pytest.approx(74.366321, abs=1e-4)
+    assert 0.025 < (dc_energy_in_kwh - ac_energy_in_kwh) / dc_energy_in_kwh < 0.035

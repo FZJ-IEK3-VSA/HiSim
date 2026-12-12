@@ -338,8 +338,6 @@ class TestRealizedDesignDay:
             "emitter_design_load_in_watt": 16781.0,
             "set_heating_temperature_for_building_in_celsius": 20.0,
             "heat_distribution_system_type": HeatDistributionSystemType.RADIATOR,
-            "emitter_design_supply_temperature_in_celsius": 70.0,
-            "emitter_design_return_temperature_in_celsius": 55.0,
         }
         by_name = dict(curve, heat_distribution_system_type="RADIATOR")
 

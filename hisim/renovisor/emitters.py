@@ -451,8 +451,8 @@ class RealizedDesignDay:
     """The design-day supply the run's heating curve sets, read from the realized record.
 
     The realized ``HeatingCurveController`` carries every input of the curve on the design day, resolved: the
-    building's heating load, the emitters' rating, their type and design point, the room set temperature. Its supply
-    there is ``T_dd``, the supply flag (a) compares with the generator's reach.
+    building's heating load, the emitters' rating, their type, the room set temperature. Its supply there is
+    ``T_dd``, the supply flag (a) compares with the generator's reach.
     """
 
     #: The component of every hydronic twin that carries the curve.
@@ -464,9 +464,8 @@ class RealizedDesignDay:
 
         Args:
             curve_config: The realized ``HeatingCurveController`` configuration: ``building_heating_load_in_watt``,
-                ``emitter_design_load_in_watt``, ``set_heating_temperature_for_building_in_celsius``,
-                ``heat_distribution_system_type`` (a member or its name) and the design point the run resolved,
-                ``emitter_design_supply_temperature_in_celsius`` and ``emitter_design_return_temperature_in_celsius``.
+                ``emitter_design_load_in_watt``, ``set_heating_temperature_for_building_in_celsius`` and
+                ``heat_distribution_system_type`` (a member or its name).
 
         Returns:
             T_dd, in °C. For example, 70/55 °C radiators rated at exactly their house's own load, as the mockup's
@@ -479,11 +478,7 @@ class RealizedDesignDay:
             building_heating_load_in_watt=float(curve_config["building_heating_load_in_watt"]),
             emitter_design_load_in_watt=float(curve_config["emitter_design_load_in_watt"]),
             room_set_temperature_in_celsius=float(curve_config["set_heating_temperature_for_building_in_celsius"]),
-            emitter_design=EmitterDesign.at(
-                emitter_type,
-                float(curve_config["emitter_design_supply_temperature_in_celsius"]),
-                float(curve_config["emitter_design_return_temperature_in_celsius"]),
-            ),
+            emitter_design=EmitterDesign.for_type_and_class(emitter_type, DesignSupplyClass.CONVENTIONAL),
         )
 
 

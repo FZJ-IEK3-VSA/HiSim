@@ -68,8 +68,8 @@ groups:
     modules: [hisim.economics]
     may_import: [leaves, physics_constants, parameters, contracts, infrastructure]
   simulator:
-    description: runs the components and hands the run record to post-processing and economics
-    modules: [hisim.simulator, hisim.component_wrapper, hisim.evaluation_order]
+    description: runs the components and hands the run record to post-processing and economics; records chosen components' calls (rust_engine)
+    modules: [hisim.simulator, hisim.component_wrapper, hisim.evaluation_order, hisim.rust_engine]
     may_import: [leaves, physics_constants, config, parameters, contracts, infrastructure, component_model, postprocessing, economics]
   setup_rules:
     description: the rules engine and the system-level rules

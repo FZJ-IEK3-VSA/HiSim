@@ -1,0 +1,482 @@
+"""The trace recorder of ``hisim/rust_engine/``.
+
+A snapshot that restores bit for bit, a recording of every call of the traced components, a replay that agrees with
+the component that recorded it, and a diff that names the first call where two traces part.
+
+Nothing in ``hisim/rust_engine/`` is active unless a run sets ``HISIM_TRACE_COMPONENTS``; the end-to-end test checks
+both that a traced run records and replays, and that an untraced run writes no trace.
+"""
+
+import dataclasses
+import enum
+import gzip
+import json
+import math
+import subprocess
+import sys
+import types
+from pathlib import Path
+from typing import Any, Dict, List, NamedTuple, Optional, Sequence
+
+import numpy as np
+import pytest
+
+from hisim import component as cp
+from hisim import loadtypes as lt
+from hisim.config import ComponentID
+from hisim.energy_system.executor import run_energy_system
+from hisim.rust_engine import trace
+from hisim.rust_engine.snapshot import StateSnapshot
+from tests.test_simulator_pass_limit import slow_loop_simulator
+
+REPOSITORY = Path(__file__).resolve().parent.parent
+ENERGY_SYSTEM = REPOSITORY / "energy_systems" / "gas_boiler_household.energy_system.yaml"
+ONE_DAY_AT_900_S = REPOSITORY / "simulation_parameters" / "one_day_15min_plain.simulation.yaml"
+#: Both controllers test whether some of their inputs are wired; they replay cleanly only when the replay leaves the
+#: inputs the run left unconnected unconnected.
+TRACED = ("GenericBoiler", "HeatDistribution", "GenericBoilerController", "HeatDistributionController")
+
+
+def write_records(path: Path, records: Sequence[Dict[str, Any]], end: bool = True) -> Path:
+    """A trace file of these records, closed by an end record unless ``end`` is False (a trace cut off)."""
+    calls = sum(1 for record in records if record["event"] == "call")
+    with gzip.open(path, "wt", encoding="utf-8") as file:
+        for record in [*records, *([{"event": "end", "calls": calls, "complete": True}] if end else [])]:
+            file.write(json.dumps(record) + "\n")
+    return path
+
+
+def write_trace(path: Path, calls: List[Dict[str, Any]], header: Optional[Dict[str, Any]] = None) -> Path:
+    """A trace file of a header, these calls (each laid over a default call of timestep = its number) and the end."""
+    records: List[Dict[str, Any]] = [{"event": "header", "component": "C", **(header or {})}]
+    for number, call in enumerate(calls):
+        records.append({"event": "call", "timestep": number, "pass": 0, "force_convergence": False, "inputs": {"x": 1.0},
+                        "state_before": {"s": 0.0}, "state_after": {"s": 1.0}, "outputs": {"y": 2.0}, "set": ["y"], **call})
+    return write_records(path, records)
+
+
+def stand_in_wrapper(name: str) -> types.SimpleNamespace:
+    """A component wrapper around a component with no ports whose step does nothing, as :func:`trace.install` sees it."""
+    component = types.SimpleNamespace(component_name=name, inputs=[], outputs=[])
+    return types.SimpleNamespace(my_component=component, calculate_component=lambda *_: None, save_state=lambda: None,
+                                 restore_state=lambda: None)
+
+
+def run_diff_command(first: Path, second: Path) -> int:
+    """The exit code of ``python -m hisim.rust_engine diff-traces first second``."""
+    command = [sys.executable, "-m", "hisim.rust_engine", "diff-traces", str(first), str(second)]
+    return subprocess.run(command, cwd=REPOSITORY, capture_output=True, check=False).returncode
+
+
+@pytest.mark.base
+def test_the_diff_names_the_first_call_where_two_traces_part(tmp_path: Path) -> None:
+    """Equal traces agree; a changed output, a changed state or a missing call is named with its call."""
+    base = write_trace(tmp_path / "a.jsonl.gz", [{}, {}, {}])
+    assert trace.first_divergence(base, write_trace(tmp_path / "b.jsonl.gz", [{}, {}, {}])) is None
+    output = write_trace(tmp_path / "c.jsonl.gz", [{}, {"outputs": {"y": 2.0000000000000004}}, {}])
+    assert str(trace.first_divergence(base, output)).startswith("call 1 (timestep 1, pass 0): output y")
+    assert trace.first_divergence(base, output, rel_tol=1e-9) is None
+    state = write_trace(tmp_path / "d.jsonl.gz", [{"state_after": {"s": math.nan}}, {}, {}])
+    assert "state after s" in str(trace.first_divergence(base, state))
+    assert "ends here" in str(trace.first_divergence(base, write_trace(tmp_path / "e.jsonl.gz", [{}, {}])))
+
+
+@pytest.mark.base
+def test_the_diff_applies_its_tolerances_inside_lists(tmp_path: Path) -> None:
+    """A list state one ulp apart parts bit for bit and agrees within a relative tolerance, as a scalar does."""
+    layers = write_trace(tmp_path / "a.jsonl.gz", [{"state_after": {"layers": [40.0, 45.0]}}])
+    one_ulp = write_trace(tmp_path / "b.jsonl.gz", [{"state_after": {"layers": [40.0, math.nextafter(45.0, math.inf)]}}])
+    assert "state after layers" in str(trace.first_divergence(layers, one_ulp))
+    assert trace.first_divergence(layers, one_ulp, rel_tol=1e-9) is None
+
+
+@pytest.mark.base
+def test_traces_without_calls_are_refused_not_agreed_with(tmp_path: Path) -> None:
+    """Zero calls would make two traces agree and a replay pass; both refuse such a trace and name its file."""
+    empty = write_trace(tmp_path / "empty.jsonl.gz", [])
+    full = write_trace(tmp_path / "full.jsonl.gz", [{}])
+    with pytest.raises(trace.TraceReadError, match="holds no calls"):
+        trace.first_divergence(full, empty)
+    with pytest.raises(trace.TraceReadError, match="hold no calls"):
+        trace.first_divergence(empty, empty)
+    with pytest.raises(trace.TraceReadError, match="empty.jsonl.gz: holds no calls"):
+        trace.replay(empty, trace.ReplayTarget(), keys=[])
+    with pytest.raises(trace.TraceReadError, match="holds no calls"):
+        trace.replay_in_order(empty, trace.ReplayTarget())
+
+
+@pytest.mark.base
+def test_a_trace_cut_off_or_missing_is_a_read_error_naming_the_file(tmp_path: Path) -> None:
+    """A file without its end record, a gzip stream cut short and a missing file each raise a ``TraceReadError``."""
+    no_end = write_records(tmp_path / "no_end.jsonl.gz", [{"event": "header"}], end=False)
+    with pytest.raises(trace.TraceReadError, match="no_end.jsonl.gz: ends without its end record"):
+        list(trace.read(no_end))
+    whole = write_trace(tmp_path / "whole.jsonl.gz", [{} for _ in range(50)]).read_bytes()
+    cut = tmp_path / "cut.jsonl.gz"
+    cut.write_bytes(whole[: len(whole) // 2])
+    with pytest.raises(trace.TraceReadError, match="cut.jsonl.gz: cannot be read as a trace"):
+        list(trace.read(cut))
+    with pytest.raises(trace.TraceReadError, match="missing.jsonl.gz"):
+        list(trace.read(tmp_path / "missing.jsonl.gz"))
+
+
+@pytest.mark.base
+def test_the_diff_command_exits_by_whether_the_traces_agree(tmp_path: Path) -> None:
+    """``diff-traces`` exits 0 on agreeing traces, 1 on traces that part, and 2 when a trace cannot be compared.
+
+    Exit 2 covers a missing file, a file cut off before its end record and a trace without calls, so a gate on the exit
+    code never takes an unreadable file for a divergence or an empty one for agreement.
+    """
+    base = write_trace(tmp_path / "a.jsonl.gz", [{}, {}])
+    same = write_trace(tmp_path / "b.jsonl.gz", [{}, {}])
+    other = write_trace(tmp_path / "c.jsonl.gz", [{}, {"outputs": {"y": 3.0}}])
+    cut = write_records(tmp_path / "cut.jsonl.gz", [{"event": "header"}], end=False)
+    empty = write_trace(tmp_path / "empty.jsonl.gz", [])
+
+    assert run_diff_command(base, same) == 0
+    assert run_diff_command(base, other) == 1
+    assert run_diff_command(base, tmp_path / "missing.jsonl.gz") == 2
+    assert run_diff_command(cut, base) == 2
+    assert run_diff_command(empty, empty) == 2
+
+
+@pytest.mark.base
+def test_the_trace_selection_reads_names_and_steps(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Names by class or component name, an inclusive step range, nothing traced without names."""
+
+    class GenericBoiler:  # pylint: disable=too-few-public-methods
+        """A component of that class name."""
+
+        component_name = "Boiler"
+
+    monkeypatch.delenv(trace.COMPONENTS_VARIABLE, raising=False)
+    assert trace.TraceSelection.from_environment() is None
+    monkeypatch.setenv(trace.COMPONENTS_VARIABLE, "GenericBoiler, Building")
+    monkeypatch.setenv(trace.STEPS_VARIABLE, "96:191")
+    selection = trace.TraceSelection.from_environment()
+    assert selection is not None and selection.names == ("GenericBoiler", "Building")
+    assert selection.covers(96) and selection.covers(191) and not selection.covers(192) and not selection.covers(95)
+    assert selection.wants(GenericBoiler())
+    assert trace.TraceSelection(("Boiler",)).wants(GenericBoiler()) and trace.TraceSelection(("*",)).wants(GenericBoiler())
+    assert not trace.TraceSelection(("Building",)).wants(GenericBoiler())
+    monkeypatch.setenv(trace.STEPS_VARIABLE, "96:")
+    assert trace.TraceSelection.from_environment() == trace.TraceSelection(("GenericBoiler", "Building"), 96, None)
+    monkeypatch.setenv(trace.STEPS_VARIABLE, ":191")
+    assert trace.TraceSelection.from_environment() == trace.TraceSelection(("GenericBoiler", "Building"), 0, 191)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("steps, reason", [("soon", "has no colon"), ("96", "has no colon"), ("50:10", "covers no timestep"),
+                                           ("-1:10", "covers no timestep"), ("a:10", "first:last")])
+def test_a_malformed_step_range_is_refused(monkeypatch: pytest.MonkeyPatch, steps: str, reason: str) -> None:
+    """A range without a colon, with a bound that is no integer or negative, or ending before it starts is refused."""
+    monkeypatch.setenv(trace.COMPONENTS_VARIABLE, "GenericBoiler")
+    monkeypatch.setenv(trace.STEPS_VARIABLE, steps)
+    with pytest.raises(ValueError, match=reason):
+        trace.TraceSelection.from_environment()
+
+
+@pytest.mark.base
+def test_install_warns_about_names_that_match_no_component(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A typo in the component names is logged with the run's names; ``*`` and a name that matches are not."""
+    warnings: List[str] = []
+    monkeypatch.setattr(trace.log, "warning", lambda message, *_args, **_kwargs: warnings.append(message))
+    monkeypatch.setenv(trace.COMPONENTS_VARIABLE, "boiler,GenericBoilr,*")
+    monkeypatch.delenv(trace.STEPS_VARIABLE, raising=False)
+    try:
+        paths = trace.install([stand_in_wrapper("boiler")], str(tmp_path), lambda component: {})
+    finally:
+        trace.close_all()
+    assert [path.name for path in paths] == ["boiler.jsonl.gz"]
+    assert len(warnings) == 1 and "'GenericBoilr'" in warnings[0] and "['boiler']" in warnings[0]
+
+
+@pytest.mark.base
+def test_install_refuses_a_step_range_after_the_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A range that starts after the run's last timestep would leave every trace empty; it is refused."""
+    monkeypatch.setenv(trace.COMPONENTS_VARIABLE, "*")
+    monkeypatch.setenv(trace.STEPS_VARIABLE, "96:200")
+    with pytest.raises(ValueError, match="the run has 96 timesteps"):
+        trace.install([stand_in_wrapper("boiler")], str(tmp_path), lambda component: {}, timesteps=96)
+    assert not (tmp_path / "traces").exists()
+
+
+@pytest.mark.base
+def test_every_recorder_is_closed_even_when_building_or_closing_another_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A recorder built before one that raises is registered, and closing goes on past a recorder whose close raises."""
+    monkeypatch.setenv(trace.COMPONENTS_VARIABLE, "*")
+    monkeypatch.delenv(trace.STEPS_VARIABLE, raising=False)
+
+    def header_extra(component: Any) -> Dict[str, Any]:
+        if component.component_name == "second":
+            raise RuntimeError("the second header cannot be built")
+        return {}
+
+    with pytest.raises(RuntimeError):
+        trace.install([stand_in_wrapper("first"), stand_in_wrapper("second")], str(tmp_path), header_extra)
+    assert [recorder.component.component_name for recorder in trace._RECORDERS] == ["first"]  # pylint: disable=protected-access
+    closed: List[str] = []
+
+    class FailingRecorder:  # pylint: disable=too-few-public-methods
+        """A recorder whose close raises."""
+
+        def close(self, complete: bool) -> None:
+            """Note the call and fail, as a full disk would."""
+            closed.append(f"failing {complete}")
+            raise OSError("disk full")
+
+    trace._RECORDERS.append(FailingRecorder())  # type: ignore[arg-type]  # pylint: disable=protected-access
+    with pytest.raises(OSError, match="disk full"):
+        trace.close_all(complete=False)
+    assert closed == ["failing False"] and not trace._RECORDERS  # pylint: disable=protected-access
+    records = list(trace.read(tmp_path / "traces" / "first.jsonl.gz"))
+    assert records[-1] == {"event": "end", "calls": 0, "complete": False}
+
+
+@pytest.mark.base
+def test_a_run_that_raises_leaves_readable_traces_marked_as_ending_early(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A run that stops at the pass limit closes its traces: every call is readable and the end record says it stopped.
+
+    The leader of the slowly contracting loop needs more than the 100 passes a 60 s step allows, so the simulator
+    raises in step 0; the trace still ends with its end record, which counts the calls and is marked incomplete.
+    """
+    monkeypatch.setenv(trace.COMPONENTS_VARIABLE, "SlowLeader")
+    monkeypatch.delenv(trace.STEPS_VARIABLE, raising=False)
+    simulator, leader = slow_loop_simulator(tmp_path, seconds_per_timestep=60)
+    with pytest.raises(ValueError, match="More than 100 passes in time step 0"):
+        simulator.run_all_timesteps()
+    assert not trace._RECORDERS  # pylint: disable=protected-access
+    [path] = list((tmp_path / "results").rglob("*.jsonl.gz"))
+    records = list(trace.read(path))
+    calls = [record for record in records if record["event"] == "call"]
+    assert len(calls) == leader.passes_per_step()[0] > 100
+    assert records[-1] == {"event": "end", "calls": len(calls), "complete": False}
+
+
+@pytest.mark.base
+def test_a_snapshot_restores_named_tuples_frozen_dataclasses_and_arrays_to_their_types() -> None:
+    """Immutable records are replaced in their parent with their types and enums intact; arrays keep dtype and shape."""
+
+    class Mode(enum.Enum):
+        """A controller mode."""
+
+        OFF = "off"
+        ON = "on"
+
+    class Timer(NamedTuple):
+        """A nested immutable record."""
+
+        seconds: float
+
+    class State(NamedTuple):
+        """A controller's immutable state."""
+
+        mode: Mode
+        timer: Timer
+
+    @dataclasses.dataclass(frozen=True)
+    class Valve:
+        """A frozen value."""
+
+        opening: float
+
+    holder = types.SimpleNamespace(state=State(Mode.ON, Timer(60.0)), valve=Valve(0.5), layers=np.array([[40.0, 45.0]]))
+    shared_valve = holder.valve
+    snapshot = StateSnapshot.take(holder)
+    assert snapshot["state.mode"] == "on" and snapshot["state.timer.seconds"] == 60.0 and snapshot["layers"] == [[40.0, 45.0]]
+    holder.state, holder.valve, holder.layers = State(Mode.OFF, Timer(0.0)), Valve(1.0), np.zeros((1, 2))
+    StateSnapshot.restore(holder, snapshot)
+    assert holder.state == State(Mode.ON, Timer(60.0)) and isinstance(holder.state.mode, Mode)
+    assert holder.valve == Valve(0.5) and shared_valve == Valve(0.5)
+    assert holder.layers.shape == (1, 2) and holder.layers.dtype == np.float64 and holder.layers[0, 1] == 45.0
+
+
+@pytest.mark.base
+def test_state_set_between_calls_counts_as_mutable(tmp_path: Path) -> None:
+    """A path that only ``i_save_state`` changes, between calls, is part of the state a replay sets."""
+    path = write_trace(tmp_path / "a.jsonl.gz", [{"state_before": {"s": 0.0, "step_start": 1.0}, "state_after": {"s": 0.0, "step_start": 1.0}},
+                                                 {"state_before": {"s": 0.0, "step_start": 2.0}, "state_after": {"s": 0.0, "step_start": 2.0}}])
+    assert trace.mutable_keys(path) == ["step_start"]
+
+
+@pytest.mark.base
+def test_a_shuffled_replay_finds_state_the_snapshot_does_not_hold(tmp_path: Path) -> None:
+    """A step that keeps a counter in a container the snapshot leaves out agrees in order and disagrees shuffled."""
+
+    class Hidden(trace.ReplayTarget):
+        """Outputs how often it was called: memory no snapshot holds."""
+
+        def __init__(self) -> None:
+            self.memory = [object()]
+
+        def set_state(self, state: Dict[str, Any], keys: List[str]) -> None:  # type: ignore[override]
+            return None
+
+        def call(self, timestep: int, inputs: Dict[str, float], force_convergence: bool) -> Dict[str, Any]:
+            self.memory.append(object())
+            return {"y": float(len(self.memory) - 1)}
+
+        def get_state(self, keys: List[str]) -> Dict[str, Any]:  # type: ignore[override]
+            return {}
+
+    path = write_trace(tmp_path / "h.jsonl.gz", [{"outputs": {"y": float(n)}} for n in range(1, 9)])
+    assert trace.replay(path, Hidden(), keys=[]).passed
+    assert not trace.replay(path, Hidden(), keys=[], shuffle_seed=3).passed
+
+
+class Counter(trace.ReplayTarget):
+    """Adds its input to a running sum, outputs the sum, and keeps the sum by ``i_save_state``/``i_restore_state``.
+
+    Every call it receives and every save and restore lands in ``events``, so a test sees the order the replay drove.
+    """
+
+    def __init__(self, reported_sum: Optional[float] = None) -> None:
+        """Start at a sum of 0; ``reported_sum`` makes :meth:`get_state` report that value instead of the sum."""
+        self.sum = 0.0
+        self.saved = 0.0
+        self.reported_sum = reported_sum
+        self.events: List[str] = []
+
+    def set_state(self, state: Dict[str, Any], keys: Sequence[str]) -> None:
+        """Take the recorded sum ``s`` when the replay sets it."""
+        if "s" in keys:
+            self.sum = state["s"]
+
+    def call(self, timestep: int, inputs: Dict[str, float], force_convergence: bool) -> Dict[str, Optional[float]]:
+        """Add the input ``x`` to the sum and output the sum as ``y``."""
+        self.events.append(f"call {timestep}")
+        self.sum += inputs["x"]
+        return {"y": self.sum}
+
+    def get_state(self, keys: Sequence[str]) -> Dict[str, Any]:
+        """The sum as ``s``, or the value the test made it report."""
+        return {"s": self.sum if self.reported_sum is None else self.reported_sum}
+
+    def save_state(self) -> None:
+        """Keep the sum for the restores of this step."""
+        self.events.append("save")
+        self.saved = self.sum
+
+    def restore_state(self) -> None:
+        """Go back to the sum kept at the step's save."""
+        self.events.append("restore")
+        self.sum = self.saved
+
+
+@pytest.mark.base
+def test_a_replay_compares_the_state_after_each_call(tmp_path: Path) -> None:
+    """A target that computes the right outputs but ends in another state fails on ``state s``, with both values."""
+    path = write_trace(tmp_path / "s.jsonl.gz", [{"state_before": {"s": 0.0}, "state_after": {"s": 1.0}, "outputs": {"y": 1.0}}])
+    assert trace.replay(path, Counter(), keys=["s"]).passed
+    result = trace.replay(path, Counter(reported_sum=9.0), keys=["s"])
+    assert not result.passed and result.calls == 1
+    assert [(mismatch.what, mismatch.expected, mismatch.got) for mismatch in result.mismatches] == [("state s", 1.0, 9.0)]
+
+
+@pytest.mark.base
+def test_a_replay_in_order_drives_saves_restores_and_calls_as_recorded(tmp_path: Path) -> None:
+    """Two steps, the second with two passes: the target sees save, restore and call in the recorded order.
+
+    Each pass of step 1 restores the sum saved at its start, so both passes output 1 + 2 = 3; a target that skipped
+    the restore would output 5 in the second pass. A trace that starts after timestep 0 is refused.
+    """
+
+    def call(timestep: int, pass_index: int, x: float, y: float) -> Dict[str, Any]:
+        return {"event": "call", "timestep": timestep, "pass": pass_index, "force_convergence": False, "inputs": {"x": x},
+                "state_before": {}, "state_after": {}, "outputs": {"y": y}, "set": ["y"]}
+
+    records: List[Dict[str, Any]] = [
+        {"event": "header"},
+        {"event": "save", "timestep": 0}, {"event": "restore", "timestep": 0}, call(0, 0, 1.0, 1.0),
+        {"event": "save", "timestep": 1}, {"event": "restore", "timestep": 1}, call(1, 0, 2.0, 3.0),
+        {"event": "restore", "timestep": 1}, call(1, 1, 2.0, 3.0),
+    ]
+    target = Counter()
+    result = trace.replay_in_order(write_records(tmp_path / "o.jsonl.gz", records), target)
+    assert result.passed and result.calls == 3
+    assert target.events == ["save", "restore", "call 0", "save", "restore", "call 1", "restore", "call 1"]
+    late = write_records(tmp_path / "late.jsonl.gz", [{"event": "header"}, {"event": "save", "timestep": 1}, call(1, 0, 2.0, 2.0)])
+    with pytest.raises(ValueError, match="starts at timestep 1"):
+        trace.replay_in_order(late, Counter())
+
+
+class WiringSensitive:  # pylint: disable=too-few-public-methods
+    """A step that reads an unconnected ratio input as 1.0 and a connected one as its value, as part-load controllers do."""
+
+    def __init__(self) -> None:
+        """One optional input, ``Ratio``, and one output, ``Out``."""
+        self.inputs = [cp.ComponentInput("W", "Ratio", lt.LoadTypes.ANY, lt.Units.ANY, mandatory=False)]
+        self.outputs = [cp.ComponentOutput("W", "Out", lt.LoadTypes.ANY, lt.Units.ANY, component_id=ComponentID("W"))]
+
+    def i_simulate(self, timestep: int, stsv: Any, force_convergence: bool) -> None:  # pylint: disable=unused-argument
+        """Output the ratio, 1.0 when its input is unconnected."""
+        ratio_input = self.inputs[0]
+        stsv.set_output_value(self.outputs[0], 1.0 if ratio_input.source_output is None else stsv.get_input_value(ratio_input))
+
+
+@pytest.mark.base
+def test_the_replay_leaves_unconnected_the_inputs_the_run_left_unconnected(tmp_path: Path) -> None:
+    """The run recorded 0.0 for an unconnected input; feeding that 0.0 would take the wired branch and mismatch."""
+    path = write_trace(tmp_path / "w.jsonl.gz", [{"inputs": {"Ratio": 0.0}, "outputs": {"Out": 1.0}, "set": ["Out"],
+                                                  "state_before": {}, "state_after": {}}],
+                       header={"input_names": ["Ratio"], "unconnected_inputs": ["Ratio"]})
+    assert trace.replay(path, trace.PythonReplayTarget.for_trace(WiringSensitive(), path)).passed
+    assert trace.replay(path, trace.PythonReplayTarget(WiringSensitive())).passed
+    fed = trace.replay(path, trace.PythonReplayTarget(WiringSensitive(), unconnected_inputs=[]))
+    assert [(mismatch.what, mismatch.expected, mismatch.got) for mismatch in fed.mismatches] == [("output Out", 1.0, 0.0)]
+
+
+@pytest.mark.extendedbase
+def test_a_traced_run_records_every_call_and_replays_on_its_components(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A day of the gas-boiler household at 900 s with the boiler, the heat distribution and their controllers traced.
+
+    Each trace names the component's ports in their order and the inputs the run left unconnected, and holds a call
+    for every step; replayed on the component that recorded it, with those inputs unconnected, in the recorded order
+    and shuffled, every call gives the recorded outputs and state bit for bit, so all four are functions of their
+    snapshot and inputs. The same run without the variable writes no trace.
+    """
+    monkeypatch.setenv(trace.COMPONENTS_VARIABLE, ",".join(TRACED))
+    monkeypatch.delenv(trace.STEPS_VARIABLE, raising=False)
+    # The simulator releases its components after the run, so they are taken from the recorders as the run installs them.
+    recorders: List[trace.TraceRecorder] = []
+    install = trace.install
+
+    def keeping_the_recorders(*arguments: Any) -> List[Path]:
+        paths = install(*arguments)
+        recorders.extend(trace._RECORDERS)  # pylint: disable=protected-access
+        return paths
+
+    monkeypatch.setattr(trace, "install", keeping_the_recorders)
+    run_energy_system(ENERGY_SYSTEM, ONE_DAY_AT_900_S, result_directory=str(tmp_path / "traced"))
+    traces = tmp_path / "traced" / "traces"
+    components = {type(recorder.component).__name__: recorder.component for recorder in recorders}
+    assert sorted(components) == sorted(TRACED)
+    assert sorted(path.name for path in traces.glob("*.jsonl.gz")) == sorted(
+        f"{components[name].component_name}.jsonl.gz" for name in TRACED
+    )
+    unconnected: Dict[str, List[str]] = {}
+    for name in TRACED:
+        component = components[name]
+        path = traces / f"{component.component_name}.jsonl.gz"
+        records = list(trace.read(path))
+        header = records[0]
+        assert header["class"].endswith(f".{name}") and header["implementation"] == "python"
+        assert header["input_names"] == [component_input.field_name for component_input in component.inputs]
+        assert header["output_names"] == [output.field_name for output in component.outputs]
+        assert header["unconnected_inputs"] == [put.field_name for put in component.inputs if put.source_output is None]
+        calls = [record for record in records if record["event"] == "call"]
+        assert {record["timestep"] for record in calls} == set(range(96))
+        assert records[-1] == {"event": "end", "calls": len(calls), "complete": True}
+        target = trace.PythonReplayTarget.for_trace(component, path)
+        in_order = trace.replay(path, target)
+        # More calls than steps: the run took several passes in some steps, and each pass is a call.
+        assert in_order.passed and in_order.calls == len(calls) > 96, in_order.mismatches
+        shuffled = trace.replay(path, target, shuffle_seed=7)
+        assert shuffled.passed, shuffled.mismatches
+        unconnected[name] = header["unconnected_inputs"]
+    # The controllers are in the test for their unconnected inputs: each step tests whether some input is wired.
+    assert unconnected["GenericBoilerController"] and unconnected["HeatDistributionController"]
+
+    monkeypatch.delenv(trace.COMPONENTS_VARIABLE)
+    run_energy_system(ENERGY_SYSTEM, ONE_DAY_AT_900_S, result_directory=str(tmp_path / "untraced"))
+    assert not (tmp_path / "untraced" / "traces").exists()

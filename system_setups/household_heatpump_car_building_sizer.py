@@ -2,7 +2,6 @@
 
 from typing import Optional, Any, Union, List
 import re
-from pathlib import Path
 
 from utspclient.helpers.lpgpythonbindings import JsonReference
 from utspclient.helpers.lpgdata import (
@@ -123,9 +122,6 @@ def setup_function(
         my_simulation_parameters = SimulationParameters.full_year(
             year=default_year, seconds_per_timestep=seconds_per_timestep
         )
-        cache_dir_path_simuparams = "/benchtop/2024-k-rieck-hisim/hisim_inputs_cache/"
-        if Path(cache_dir_path_simuparams).exists():
-            my_simulation_parameters.cache_dir_path = cache_dir_path_simuparams
         my_simulation_parameters.post_processing_options.append(
             PostProcessingOptions.PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION
         )
@@ -187,14 +183,6 @@ def setup_function(
         max_thermal_building_demand_in_watt = None
 
     # Set Occupancy
-    # try to get profiles from cluster directory
-    cache_dir_path_utsp: Optional[str] = "/benchtop/2024-k-rieck-hisim/lpg-utsp-cache"
-    if cache_dir_path_utsp is not None and Path(cache_dir_path_utsp).exists():
-        pass
-    # else use default specific cache_dir_path
-    else:
-        cache_dir_path_utsp = None
-
     # get household attribute jsonreferences from list of strings
     lpg_households: Union[JsonReference, List[JsonReference]] = arche_type_config_.resolve_lpg_households()
 
@@ -255,7 +243,6 @@ def setup_function(
     my_occupancy_config = loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
     my_occupancy_config.data_acquisition_mode = loadprofilegenerator_utsp_connector.LpgDataAcquisitionMode.USE_LOCAL_LPG
     my_occupancy_config.household = lpg_households
-    my_occupancy_config.cache_dir_path = cache_dir_path_utsp
 
     if my_simulation_parameters.year > 2025:
 

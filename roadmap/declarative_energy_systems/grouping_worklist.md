@@ -99,12 +99,16 @@ config, ignores all four of its fields, and reads one archetype value
 
 ## Environment couplings a recording has to pin, not fix
 
-The two `/benchtop/2024-k-rieck-hisim/` existence probes (inputs cache and LPG cache) and the
-local-LPG requirement decide input provenance per machine; the hplib-Group fork branches on the
-heat-pump database rather than on configuration (wire `TemperatureInputPrimary` to weather for
-groups 1 and 4, `KeyError` otherwise — also in the non-sizer `automatic_default_connections`).
-None of these is a grouping decision, but each is a reason a recording or a probe run can differ
-between machines, so the grouping of an affected setup names them rather than discovering them.
+The two cluster cache existence probes (inputs cache and LPG cache) are gone since
+hisim-caching-hi1.1: the building-sizer setups name no cache path, and a run resolves its cache
+directories through `SimulationParameters.cache_locations()` (the parameters' own list, else
+`HISIM_CACHE_DIRECTORIES`, else the default). A recording has no probe outcome left to pin. The
+local-LPG requirement still decides input provenance per machine; the hplib-Group fork branches
+on the heat-pump database rather than on configuration (wire `TemperatureInputPrimary` to weather
+for groups 1 and 4, `KeyError` otherwise — also in the non-sizer
+`automatic_default_connections`). Neither is a grouping decision, but each is a reason a recording
+or a probe run can differ between machines, so the grouping of an affected setup names them rather
+than discovering them.
 
 Where that lands, after 2026-09-07: the two heat-pump setups grouped on that day
 (`household_heatpump_solar_thermal_building_sizer`, `household_heatpump_car_building_sizer`) name

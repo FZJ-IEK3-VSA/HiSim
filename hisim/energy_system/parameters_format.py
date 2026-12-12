@@ -65,8 +65,9 @@ class ParameterNormalisation:
 
     #: Fields deliberately left out of the comparison, each because it describes the machine or
     #: the invocation rather than the simulation. ``cache_dir_path`` is the one that matters:
-    #: eleven setups point it at a cluster directory behind an existence probe, so keeping it
-    #: would make two identical runs on two machines look different.
+    #: a caller may point it at a machine-specific directory, so keeping it would make two
+    #: identical runs on two machines look different. A run names its cache directories through
+    #: ``HISIM_CACHE_DIRECTORIES`` instead.
     IGNORED_FIELDS: ClassVar[Tuple[str, ...]] = (
         "cache_dir_path",
         "result_directory",

@@ -354,7 +354,8 @@ and only writes a new file when nothing matches — including nothing written ea
 run, so two setups needing identical parameters share one file. The comparison is semantic: the
 period, the resolution, the post-processing options as a set, the logging level, the country and
 the year. Machine-specific fields take no part in it and are never written, `cache_dir_path` above
-all, which eleven setups point at a cluster directory behind an existence probe.
+all, which a caller may point at a directory of its own machine. A run names its cache directories
+through `HISIM_CACHE_DIRECTORIES` instead.
 
 A file written this way is named for its content — the horizon, the resolution and what its option
 set is for, as in `one_week_minutely_kpis.simulation.yaml` — and never for the setup that first

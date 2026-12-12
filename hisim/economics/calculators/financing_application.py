@@ -4,9 +4,9 @@ The loan mathematics is in `financing.loan_flows`. This module computes what is 
 upfront grants), applies a soft-loan scheme's terms to the plan, and emits a LOAN_DISBURSEMENT offsetting the
 year-0 outflow, the optional repayment grant, and the interest and principal schedule truncated at the horizon.
 
-Known discrepancy: the subsidy solver values a repayment grant on the gross measure cost, while this module applies
-`repayment_grant_share` to the loan principal, so the two differ whenever `financed_share < 1`. The shipped KfW
-repayment grant rate is 0.0, so no shipped run is affected.
+A repayment grant (Tilgungszuschuss) is a share of the loan principal, not of the measure's gross cost. The subsidy
+solver values it with `financing.loan_principal_in_euro`, the same rule this module uses to size the loan: the
+financed share of the year-0 investment net of upfront grants, clamped to zero per band slot.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import List
 
 from hisim.economics.calculators.categories import EngineCategoryRules
-from hisim.economics.financing import FinancingPlan, loan_flows
+from hisim.economics.financing import FinancingPlan, loan_flows, loan_principal_in_euro
 from hisim.economics.subsidies import PayoutKind, SubsidyDecision
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory
 from hisim.economics.uncertainty import UncertainValue
@@ -65,16 +65,8 @@ class Year0NetInvestment:
         Returns:
             A cost-positive band whose three slots are each ``max(0, net)``.
         """
-        return UncertainValue(
-            best_estimate=self._non_negative(self.amount.best_estimate),
-            minimum=self._non_negative(self.amount.minimum),
-            maximum=self._non_negative(self.amount.maximum),
-        )
-
-    @staticmethod
-    def _non_negative(value: float) -> float:
-        """Return ``value`` itself when it is not negative, and zero when it is."""
-        return value if value >= 0.0 else 0.0
+        # A loan financing the whole net investment is the basis itself.
+        return loan_principal_in_euro(self.amount, 1.0)
 
 
 def compute_year0_net_investment(timeline: CashFlowTimeline) -> Year0NetInvestment:
@@ -149,9 +141,9 @@ def build_financing_flows(
     """Return the loan flows that replace a share of the year-0 outflow.
 
     Nothing is emitted when nothing is left to finance. A slot in which upfront grants exceed the investment finances
-    nothing (:attr:`Year0NetInvestment.financed_basis`). The schedule stops at the horizon, so debt from a longer term
-    is left outstanding. Financing barely changes the NPV but reshapes the nominal annual series, which answers "can I
-    afford this".
+    nothing (`financing.loan_principal_in_euro` clamps it to zero). The schedule stops at the horizon, so debt from a
+    longer term is left outstanding. Financing barely changes the NPV but reshapes the nominal annual series, which
+    answers "can I afford this".
 
     Args:
         loan_plan: The plan after :func:`resolve_loan_plan`.
@@ -167,7 +159,7 @@ def build_financing_flows(
     if not year0_net.is_financeable:
         return []
     entries: List[CashFlowEntry] = []
-    principal = year0_net.financed_basis.scale(loan_plan.financed_share)
+    principal = loan_principal_in_euro(year0_net.amount, loan_plan.financed_share)
     disbursement, schedule = loan_flows(loan_plan, principal)
     entries.append(
         CashFlowEntry(
@@ -178,7 +170,6 @@ def build_financing_flows(
         )
     )
     if loan_plan.repayment_grant_share > 0:
-        # The subsidy solver valued this grant on the gross measure cost, not on the principal.
         grant = principal.scale(loan_plan.repayment_grant_share)
         entries.append(
             CashFlowEntry(

@@ -19,6 +19,7 @@ from typing import (
     Tuple,
 )
 
+from hisim.economics.financing import loan_principal_in_euro
 from hisim.economics.uncertainty import UncertainValue
 
 from hisim.economics.subsidies.assessment import (
@@ -363,9 +364,9 @@ class SchemeMaximumNotes:
     #: sentence an awarded loan-terms row already states.
     SOFT_LOAN = "loan terms: the benefit is in the financing costs, not a grant"
 
-    #: A fixed amount is capped at the eligible cost, and a share -- a soft loan's repayment grant
-    #: among them -- is a share of it, and an unpriced measure's cost is unknown, not zero, so
-    #: neither can be stated.
+    #: A fixed amount is capped at the eligible cost, a grant's share is a share of it, and a soft loan's
+    #: repayment grant is a share of the principal, which follows the gross cost. An unpriced measure's cost
+    #: is unknown, not zero, so none of them can be stated.
     UNPRICED = (
         "no maximum: the measure is unpriced, and what the scheme pays is capped at or a share of the "
         "measure's cost, which is unknown, not zero"
@@ -376,8 +377,9 @@ class UnpricedMeasures:
     """Rules for a cost-bounded scheme on a measure whose price is unknown.
 
     An unpriced measure (``ComponentCostFacts.is_unpriced``) books its price as a placeholder zero. A scheme whose
-    amount is capped at or a share of the eligible cost (lump sum, per-unit, share, bonus share, tax credit, or a soft
-    loan with a non-zero repayment grant) would then read "up to EUR 0" where the truth is "unknown". Such a scheme
+    amount is capped at or a share of the eligible cost (lump sum, per-unit, share, bonus share, tax credit), or a soft
+    loan whose repayment grant is a share of the gross-cost-based principal, would then read "up to EUR 0" where the
+    truth is "unknown". Such a scheme
     gets no maximum (:attr:`SchemeMaximumNotes.UNPRICED`), and a scheme the answers would award is left undetermined on
     the price (:attr:`PRICE_QUESTION`), so nothing is booked for it. A scheme that counts no cost category, a soft loan
     without a repayment grant and an operational per-kWh payment are decided as usual.
@@ -450,6 +452,7 @@ def scheme_maximum(
     measure: MeasureForSubsidy,
     context: SubsidyContext,
     overall_cap_share: Optional[float],
+    financed_share: float = 1.0,
 ) -> SchemeMaximum:
     """Return the most one scheme can pay for one measure on its own, whatever its eligibility verdict.
 
@@ -461,7 +464,8 @@ def scheme_maximum(
     - SHARE_OF_ELIGIBLE_COST and BONUS_SHARE: the rate times the eligible cost, capped by the scheme's basis cap
       (:meth:`EligibleCostSpec.cap_for_units`). A rate that depends on an open question takes the larger value.
     - TAX_CREDIT: the whole credit, every instalment.
-    - SOFT_LOAN: the repayment grant on the capped eligible cost; ``None`` when there is no grant.
+    - SOFT_LOAN: the repayment grant as a share of the loan principal (the financed share of the measure's year-0
+      gross cost); ``None`` when there is no grant.
     - OPERATIONAL: the rate times the measure's annual energy times the duration.
     - REDUCED_VAT: ``None``, since the catalog states a rate, not an amount.
 
@@ -473,6 +477,8 @@ def scheme_maximum(
         measure: The measure, with its year-0 cost and its size.
         context: The building context the eligible-cost rules read.
         overall_cap_share: The catalog's state-aid ceiling, or None.
+        financed_share: Share of the year-0 net investment the perspective's loan finances, in [0, 1]; 1.0 when a
+            solve states no financing plan, so the principal is the whole measure cost.
 
     Returns:
         The maximum as a positive band in nominal year-0 euro, or None with the reason.
@@ -485,8 +491,9 @@ def scheme_maximum(
     if isinstance(benefit, LoanTermsBenefit):
         if not benefit.repayment_grant_rate:
             return SchemeMaximum(amount_in_euro=None, note=SchemeMaximumNotes.SOFT_LOAN)
-        basis, _binding = _eligible_cost_basis(scheme, measure, context)
-        return SchemeMaximum(amount_in_euro=basis.scale(benefit.repayment_grant_rate))
+        gross = UncertainValue.sum(measure.cost_by_category.values())
+        principal = loan_principal_in_euro(gross, financed_share)
+        return SchemeMaximum(amount_in_euro=principal.scale(benefit.repayment_grant_rate))
     if isinstance(benefit, TaxCreditBenefit):
         return SchemeMaximum(amount_in_euro=UncertainValue.sum(award.schedule_amounts))
     if isinstance(benefit, OperationalBenefit):
@@ -504,26 +511,37 @@ def _support_value(
     measure: MeasureForSubsidy,
     discount: Callable[[int], float],
     slot_getter: Callable[[UncertainValue], float],
+    financed_share: float,
 ) -> float:
     """Return the discounted value of a combination's support in one slot; the solver maximizes it.
 
     Grants count at year 0, tax-credit instalments are discounted by their year, operational per-kWh payments are
-    discounted over their duration, and a soft loan's repayment grant is added. Discounting matters because a 20 %
-    credit over ten years is worth less than a 20 % grant today. Operational support falls back from sold to bought
-    energy for its carrier, so a premium on consumed heat is valued too. The repayment grant is valued on the measure's
-    gross cost here, while ``calculators/financing_application.py`` applies the share to the loan principal; the two
-    differ whenever only part of the cost is financed (the shipped KfW rate is 0.0, so no shipped run is affected).
+    discounted over their duration, and a soft loan's repayment grant is added at year 0. Discounting matters because
+    a 20 % credit over ten years is worth less than a 20 % grant today. Operational support falls back from sold to
+    bought energy for its carrier, so a premium on consumed heat is valued too.
+
+    A repayment grant is a share of the loan principal in every slot. That principal is the financed share of this
+    measure's year-0 gross cost net of the combination's upfront grants, by `financing.loan_principal_in_euro`, the
+    same rule `calculators/financing_application.py` uses to size the loan and book the grant. Grants are deducted
+    first because they are revenue-mirrored on the timeline: the LOW slot pairs the cheapest cost with the largest
+    grant.
 
     Args:
         awards: The valued awards of one combination.
-        measure: The measure, read for the annual energy of operational awards and the gross cost of a repayment grant.
+        measure: The measure, read for its year-0 gross cost and the annual energy of operational awards.
         discount: Year to discount factor (from ``EconomicParameters``).
         slot_getter: Picks the slot to value; see :func:`solve_cumulation` for why LOW reads the band's maximum.
+        financed_share: Share of the year-0 net investment the perspective's loan finances, in [0, 1].
 
     Returns:
         The discounted support in euro, positive; larger is better for the applicant.
     """
     value = 0.0
+    gross = UncertainValue.sum(measure.cost_by_category.values())
+    upfront_grants = UncertainValue.sum(
+        award.upfront_amount.as_revenue() for award in awards if award.payout_kind == PayoutKind.UPFRONT_GRANT
+    )
+    principal = loan_principal_in_euro(gross + upfront_grants, financed_share)
     for award in awards:
         value += slot_getter(award.upfront_amount)
         for offset, amount in enumerate(award.schedule_amounts, start=1):
@@ -535,8 +553,7 @@ def _support_value(
             for year in range(1, award.operational_duration_years + 1):
                 value += award.operational_rate_per_kwh * energy * discount(year)
         if award.loan_repayment_grant_share:
-            gross = slot_getter(UncertainValue.sum(measure.cost_by_category.values()))
-            value += gross * award.loan_repayment_grant_share
+            value += slot_getter(principal.scale(award.loan_repayment_grant_share))
     return value
 
 
@@ -567,6 +584,7 @@ def solve_cumulation(
     year: int,
     discount: Callable[[int], float],
     admits: Optional[Callable[[str], bool]] = None,
+    financed_share: float = 1.0,
 ) -> SubsidyDecision:
     """Pick the best admissible combination of ELIGIBLE schemes for one measure and report everything.
 
@@ -589,6 +607,9 @@ def solve_cumulation(
         year: The year scheme validity is tested against (the price basis year in production).
         discount: Year to discount factor, for comparing payout timings.
         admits: The perspective's subsidy-mode filter on scheme ids; ``None`` admits everything.
+        financed_share: Share of the year-0 net investment the perspective's loan finances, in [0, 1]. The repayment
+            grant is valued on that principal. A solve without a financing plan uses 1.0, so the grant is valued on
+            the whole net measure cost.
 
     Returns:
         The :class:`SubsidyDecision` with the chosen awards, rejected and undetermined schemes, the optimistic bound,
@@ -620,7 +641,7 @@ def solve_cumulation(
 
     for assessment in assessments:
         decision.maximum_by_scheme[assessment.scheme.id] = scheme_maximum(
-            assessment.scheme, measure, context, catalog.overall_cap_share
+            assessment.scheme, measure, context, catalog.overall_cap_share, financed_share
         )
 
     def admissible(combination: List[SubsidyScheme]) -> bool:
@@ -654,11 +675,11 @@ def solve_cumulation(
             continue
         awards = _combination_awards(combination, measure, context, catalog.overall_cap_share)
         for slot_name, getter in slot_getters.items():
-            slot_value = _support_value(awards, measure, discount, getter)
+            slot_value = _support_value(awards, measure, discount, getter, financed_share)
             key = "|".join(sorted(scheme.id for scheme in combination)) or "<none>"
             if slot_name not in best_by_slot or slot_value > best_by_slot[slot_name][0] + 1e-9:
                 best_by_slot[slot_name] = (slot_value, key)
-        best_estimate_value = _support_value(awards, measure, discount, slot_getters["best_estimate"])
+        best_estimate_value = _support_value(awards, measure, discount, slot_getters["best_estimate"], financed_share)
         if best_estimate_value > best_value + 1e-9:
             best_value, best_combination, best_awards = best_estimate_value, combination, awards
     if best_value == float("-inf"):
@@ -691,7 +712,8 @@ def solve_cumulation(
                 continue
             awards = _combination_awards(combination, measure, context, catalog.overall_cap_share)
             best_optimistic = max(
-                best_optimistic, _support_value(awards, measure, discount, slot_getters["best_estimate"])
+                best_optimistic,
+                _support_value(awards, measure, discount, slot_getters["best_estimate"], financed_share),
             )
         decision.undetermined_upper_bound_in_euro = max(0.0, best_optimistic - best_value)
     return decision

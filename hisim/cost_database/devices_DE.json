@@ -500,8 +500,8 @@
       "fixed_installation_cost_in_euro": 0,
       "planning_cost_in_euro": 0,
       "removal_cost_in_euro": 0,
-      "maintenance_rate_per_year": 2.4,
-      "fixed_operation_cost_in_euro_per_year": 0,
+      "maintenance_rate_per_year": 0,
+      "fixed_operation_cost_in_euro_per_year": 240,
       "service_life_in_years": 20,
       "embodied_co2": {
         "value": 0,
@@ -514,7 +514,7 @@
         "src_capex_26",
         "src_expert_migration"
       ],
-      "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
+      "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band). The 240 EUR/year metering fee was migrated as a 2.4 maintenance rate and moved to fixed_operation_cost_in_euro_per_year on 2026-12-12; the legacy table comments '2.4 * 100 EUR = 240 EUR/year, i.e. 20 EUR per month'."
     },
     {
       "component_type": "GAS_METER",
@@ -527,8 +527,8 @@
       "fixed_installation_cost_in_euro": 0,
       "planning_cost_in_euro": 0,
       "removal_cost_in_euro": 0,
-      "maintenance_rate_per_year": 1.8,
-      "fixed_operation_cost_in_euro_per_year": 0,
+      "maintenance_rate_per_year": 0,
+      "fixed_operation_cost_in_euro_per_year": 360,
       "service_life_in_years": 20,
       "embodied_co2": {
         "value": 0,
@@ -541,7 +541,7 @@
         "src_capex_27",
         "src_expert_migration"
       ],
-      "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
+      "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band). The 360 EUR/year metering fee was migrated as a 1.8 maintenance rate and moved to fixed_operation_cost_in_euro_per_year on 2026-12-12; the legacy table comments '1.8 * 200 EUR = 360 EUR/year, i.e. 30 EUR per month'."
     },
     {
       "component_type": "ENERGY_MANAGEMENT_SYSTEM",

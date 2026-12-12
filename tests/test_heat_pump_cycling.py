@@ -11,7 +11,7 @@ consumption and loss ports. The step-length-independent test here drives the hea
 how the space-heating controller's fractional hysteresis-cycle estimate reaches the device.
 """
 
-from typing import Any, ClassVar, Dict, List, Tuple
+from typing import ClassVar, Dict, List, Tuple
 
 import pytest
 from hplib import hplib as hpl

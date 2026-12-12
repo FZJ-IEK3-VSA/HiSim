@@ -120,6 +120,23 @@ class DeclaredPortRenamings:
             "Input_SolarThermalSystem_ElectricityConsumptionOutput_7": (
                 "ElectricityConsumptionOutputFromSolarThermalSystem"
             ),
+            # The heat pump's start-up loss, a metered draw of its own beside the rod (rework step b),
+            # is inserted after the rod and so moves every feed after it up one index in the four
+            # heat-pump sizers: the hot-water draw in all four, the collector pump and both battery
+            # draws in the solar-thermal sizer, and the car battery and both battery draws in the car
+            # sizer. The older indices above still serve the setups without this draw.
+            "Input_MoreAdvancedHeatPumpHPLib_ElectricalInputPowerStartUpLoss_6": (
+                "ElectricalInputPowerStartUpLossFromMoreAdvancedHeatPumpHPLib"
+            ),
+            "Input_MoreAdvancedHeatPumpHPLib_ElectricalInputPowerDHW_7": (
+                "ElectricalInputPowerDHWFromMoreAdvancedHeatPumpHPLib"
+            ),
+            "Input_SolarThermalSystem_ElectricityConsumptionOutput_8": (
+                "ElectricityConsumptionOutputFromSolarThermalSystem"
+            ),
+            "Input_CarBattery_1_AcBatteryChargingPower_8": "AcBatteryChargingPowerFromCarBattery_1",
+            "Input_Battery_ChargingPower_9": "ChargingPowerFromBattery",
+            "Input_Battery_DischargingPower_10": "DischargingPowerFromBattery",
             # The car battery's charging, which the meter reads from the battery itself (Sankey PR 5b).
             "Input_CarBattery_1_AcBatteryChargingPower_6": "AcBatteryChargingPowerFromCarBattery_1",
             # The battery, the last participant, so its index counts the devices before it.

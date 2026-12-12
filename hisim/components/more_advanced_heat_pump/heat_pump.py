@@ -654,6 +654,9 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     ElectricalPowerAtMinimumLoadSpaceHeatingInWatt = "ElectricalPowerAtMinimumLoadSpaceHeatingInWatt"
     #: The compressor's minimum thermal output, in W: the power below which the machine cycles.
     ThermalPowerAtMinimumLoadSpaceHeatingInWatt = "ThermalPowerAtMinimumLoadSpaceHeatingInWatt"
+    #: The highest hot-water supply the heat pump reaches for a raised set temperature in this step, in °C: its
+    #: compressor's maximal outlet, at most ``maximal_dhw_supply_temperature_in_celsius``.
+    MaximalOutletTemperatureForDHWInCelsius = "MaximalOutletTemperatureForDHWInCelsius"
 
     #: The key under which hplib's space-heating answers are cached: the published power range's and the
     #: space-heating step's capacity (:meth:`capacity_at_outlet`). Both ask hplib at its 5 K lift, where its answer is a
@@ -1044,14 +1047,14 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 mandatory=True,
             )
 
-            # The same controller publishes what it would ask for without the raise. An unwired input means no raise,
-            # so the raised set point is the unraised one as well.
+            # The same controller publishes what it would ask for without the raise, which bounds the backup rod.
+            # Mandatory, like the raised set temperature: unwired, it would read 0 °C and silently switch the rod off.
             self.supply_temperature_set_without_raise_in_celsius_channel: ComponentInput = self.add_input(
                 object_name=self.component_name,
                 field_name=self.SupplyTemperatureSetWithoutRaiseInCelsius,
                 load_type=LoadTypes.TEMPERATURE,
                 unit=Units.CELSIUS,
-                mandatory=False,
+                mandatory=True,
             )
 
             self.hot_water_part_load_command = PartLoadCommand(
@@ -1071,13 +1074,14 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             True,
         )
 
-        # An unwired input means no raise, so the raised set point is the unraised one as well.
+        # The same controller's set point without the energy manager's raise, which bounds the backup rod. Mandatory,
+        # like the raised set point: unwired, it would read 0 °C and silently switch the rod off.
         self.set_temperature_without_raise_hp_space_heating: ComponentInput = self.add_input(
             self.component_name,
             self.SetHeatingTemperatureWithoutRaiseInCelsius,
             LoadTypes.TEMPERATURE,
             Units.CELSIUS,
-            False,
+            True,
         )
 
         # Define component outputs
@@ -1409,6 +1413,22 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 load_type=LoadTypes.TEMPERATURE,
                 unit=Units.CELSIUS,
                 output_description="Temperature Input DHW in °C",
+            )
+
+            self.maximal_outlet_temperature_for_dhw_channel: ComponentOutput = self.add_output(
+                object_name=self.component_name,
+                field_name=self.MaximalOutletTemperatureForDHWInCelsius,
+                load_type=LoadTypes.TEMPERATURE,
+                unit=Units.CELSIUS,
+                output_description=(
+                    "The highest hot-water supply temperature the heat pump reaches for a raised set temperature in "
+                    "this step, in °C: its compressor's maximal outlet at the step's source and ambient temperatures "
+                    "(hplib's COP-1 line), at most maximal_dhw_supply_temperature_in_celsius (75 °C by default). The "
+                    "backup heating rod lifts only the supply the hot-water controller asks for without the energy "
+                    "manager's raise, never a raise, above it. A signal for the hot-water controller, which ends a "
+                    "raised charge where the tank can get to; it depends on the weather only, so no pass of the step "
+                    "moves it."
+                ),
             )
 
             self.t_out_dhw: ComponentOutput = self.add_output(
@@ -1807,7 +1827,10 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
 
         Args:
             conditions: The step's temperatures, whose source and ambient set the compressor's maximal outlet.
-            results: The machine's answer for the step, at the raised outlet: its thermal capacity and its COP.
+            results: The machine's answer for the step, its thermal capacity and its COP: for space heating at the
+                raised outlet capped at the compressor's maximal outlet (:meth:`space_heating`), for hot water at
+                hplib's own outlet for the tank's return (:meth:`hot_water_at_hplib_flow`,
+                :meth:`hot_water_at_nominal_flow`).
             circuit: The flow, the return, the ratio and the raised and unraised outlets of the heating circuit.
 
         Returns:
@@ -1828,6 +1851,31 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             compressor_maximal_outlet_temperature_in_celsius=maximal_outlet_in_celsius,
             compressor_cop=compressor_cop,
         )
+
+    def maximal_outlet_temperature_for_dhw_in_celsius(self, conditions: "HeatPumpStepConditions") -> float:
+        """Return the highest hot-water supply the heat pump reaches for a raised set temperature, in °C.
+
+        It is the compressor's maximal outlet at the step's source and ambient temperatures
+        (:meth:`CarnotCopHeatPump.maximal_outlet_temperature_in_celsius`), at most the configured maximal hot-water
+        supply, which also keeps it finite for a machine whose COP plane has no such line. For example, the 8 kW
+        air/water machine gives 56.7 °C at -7 °C outside, 69.0 °C at 0 °C and 75 °C, the configured maximum, at 7 °C.
+
+        Why the heat pump publishes it: the backup heating rod lifts the hot-water supply only to the set temperature
+        without the energy manager's raise, so a raised charge cannot bring the tank above this limit. The hot-water
+        controller reads it to end such a charge where the tank can get to, instead of holding the machine for the
+        rest of the raise.
+
+        Args:
+            conditions: The step's temperatures, whose source and ambient set the compressor's maximal outlet.
+
+        Returns:
+            The highest hot-water supply of a raised charge, in °C.
+        """
+        compressor_maximal_outlet_in_celsius: float = self.heatpump.maximal_outlet_temperature_in_celsius(
+            conditions.source_temperature_in_celsius, conditions.ambient_temperature_in_celsius
+        )
+        maximal_supply_in_celsius: float = self.config.maximal_dhw_supply_temperature_in_celsius
+        return min(compressor_maximal_outlet_in_celsius, maximal_supply_in_celsius)
 
     def compressor_cop_at_outlet(self, *, source_temperature_in_celsius: float, outlet_temperature_in_celsius: float) -> float:
         """Return the compressor's calibrated COP of heating at a source and an outlet temperature, dimensionless.
@@ -2039,6 +2087,10 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             ValueError: If the cycling mode lacks its minimum times or the signal is no known mode.
         """
         conditions = self.step_conditions(stsv)
+        if self.with_domestic_hot_water_preparation:
+            stsv.set_output_value(
+                self.maximal_outlet_temperature_for_dhw_channel, self.maximal_outlet_temperature_for_dhw_in_celsius(conditions)
+            )
         power_range = self.space_heating_power_range_in_watt(stsv, conditions)
         stsv.set_output_value(self.electrical_power_at_full_load_channel, power_range.full_load_electrical_power_in_watt)
         stsv.set_output_value(
@@ -2293,35 +2345,29 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     def step_conditions(self, stsv: SingleTimeStepValues) -> "HeatPumpStepConditions":
         """Return the temperatures the heat pump reads in this step: source, ambient, returns and set points.
 
-        Without hot-water preparation the hot-water return is 0 °C, the value its idle outputs have always carried,
-        and both hot-water set temperatures are None. An unwired unraised set point means that no energy manager
-        raises it, so it is the raised set point of the same circuit.
+        Each set point comes twice from its controller: with the energy manager's raise and without it. Without
+        hot-water preparation the hot-water return is 0 °C, the value its idle outputs have always carried, and both
+        hot-water set temperatures are None.
         """
-        space_heating_set_temperature_in_celsius = stsv.get_input_value(self.set_temperature_hp_space_heating)
-        hot_water_supply_set_temperature_in_celsius = (
-            stsv.get_input_value(self.supply_temperature_set_for_dhw_in_celsius_channel)
-            if self.with_domestic_hot_water_preparation
-            else None
-        )
+        with_hot_water = self.with_domestic_hot_water_preparation
         return HeatPumpStepConditions(
             source_temperature_in_celsius=stsv.get_input_value(self.t_in_primary),
             ambient_temperature_in_celsius=stsv.get_input_value(self.t_amb),
             space_heating_return_temperature_in_celsius=stsv.get_input_value(self.t_in_secondary_space_heating),
             hot_water_return_temperature_in_celsius=(
-                stsv.get_input_value(self.t_in_secondary_dhw) if self.with_domestic_hot_water_preparation else 0
+                stsv.get_input_value(self.t_in_secondary_dhw) if with_hot_water else 0
             ),
-            space_heating_set_temperature_in_celsius=space_heating_set_temperature_in_celsius,
-            hot_water_supply_set_temperature_in_celsius=hot_water_supply_set_temperature_in_celsius,
-            space_heating_set_temperature_without_raise_in_celsius=(
-                stsv.get_input_value(self.set_temperature_without_raise_hp_space_heating)
-                if self.set_temperature_without_raise_hp_space_heating.source_output is not None
-                else space_heating_set_temperature_in_celsius
+            space_heating_set_temperature_in_celsius=stsv.get_input_value(self.set_temperature_hp_space_heating),
+            hot_water_supply_set_temperature_in_celsius=(
+                stsv.get_input_value(self.supply_temperature_set_for_dhw_in_celsius_channel) if with_hot_water else None
+            ),
+            space_heating_set_temperature_without_raise_in_celsius=stsv.get_input_value(
+                self.set_temperature_without_raise_hp_space_heating
             ),
             hot_water_supply_set_temperature_without_raise_in_celsius=(
                 stsv.get_input_value(self.supply_temperature_set_without_raise_in_celsius_channel)
-                if self.with_domestic_hot_water_preparation
-                and self.supply_temperature_set_without_raise_in_celsius_channel.source_output is not None
-                else hot_water_supply_set_temperature_in_celsius
+                if with_hot_water
+                else None
             ),
         )
 
@@ -2363,10 +2409,11 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         P_min)``, times its start-up share (:meth:`nominal_flow_operating_point`). The outlet that power gives over the
         nominal flow is the raised one. The compressor is asked for it up to the smaller of its capacity there
         (:meth:`capacity_at_outlet`) and its maximal outlet; the backup rod adds only the lift the unraised set point
-        needs above that outlet (:meth:`rod_assisted_heating`). So the outlet is the capped raised set point while the
-        power lies between the minimum output and the capacity, above it while the minimum output overheats the return,
-        and below it where the capacity caps the compressor. The step runs the part-load ratio's share of
-        that power, at the averaged flow ``r m``, and books the heat the flow carries.
+        needs above that outlet (:meth:`rod_assisted_heating`). So while the power lies between the minimum output and
+        the capacity, the outlet is the raised set point capped at the compressor's maximal outlet, or the unraised set
+        point where that lies above the limit and the rod lifts the water to it. It lies above the set point while the
+        minimum output overheats the return, and below it where the capacity caps the compressor. The step runs the
+        part-load ratio's share of that power, at the averaged flow ``r m``, and books the heat the flow carries.
 
         For example, 0.3723 kg/s, a 33 °C set point and a 31 °C return of a machine that has run for ten minutes ask
         for 3112 W at full start-up and run at 99.5 % of it, an outlet of 32.99 °C.

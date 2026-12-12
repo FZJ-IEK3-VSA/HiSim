@@ -179,7 +179,9 @@ class HeatPumpDhwControllerState(NamedTuple):
     commanded_charge: HeatPumpDhwState
     #: Where a charge stands against its maximum priority time (:class:`HotWaterPriorityLimit`).
     hot_water_priority_timer: HotWaterPriorityTimer
-    #: The hot-water supply temperature the controller aims at, ``t_max`` plus the energy manager's raise, in °C.
+    #: The hot-water supply temperature the controller aims at, in °C: ``t_max`` plus the energy manager's raise, at most
+    #: the heat pump's maximal outlet and never below ``t_max``
+    #: (:meth:`MoreAdvancedHeatPumpHPLibControllerDHW.supply_temperature_set_in_celsius`).
     supply_temperature_set_for_dhw_in_celsius: float
     #: The hysteresis decision without the energy manager's raise, which the next step starts from: whether the
     #: controller would charge the tank on its own.
@@ -205,14 +207,17 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
     commanded charge is that own need (``ChargesWithoutRaise``), so the energy manager counts only such a charge's draw
     as the heat pump's own need. It publishes the unraised supply set temperature
     (``SupplyTemperatureSetWithoutRaiseInCelsius``) beside the raised one, so the heat pump's backup rod covers only
-    a shortfall against the hot water the house needs without the raise.
+    a shortfall against the hot water the house needs without the raise. The raised supply set temperature stops at
+    the highest supply the heat pump reports it reaches (``MaximalOutletTemperatureForDHWInCelsius``), so a raised
+    charge ends where the tank can get to instead of holding the machine for the rest of the raise
+    (:meth:`supply_temperature_set_in_celsius`).
 
     Above the part-load threshold (``SimulationParameters.part_load_above_seconds``) a step is longer than the end of a
     charge, so the controller commands the fraction of the step the charge runs (``RequestedPartLoadRatioDhw``), the
     way the boiler's controller commands its hot-water charge: :class:`hisim.part_load.PartLoadControl` sets it from
     the actual ratio the heat pump reports (``ActualPartLoadRatioDhw``) and the end-of-step temperature of the tank
     sensor the controller is wired to (``WaterTemperatureAtEndOfStepFromDHWStorageInCelsius``), so that the tank ends
-    the step at the charge end, ``t_max`` plus the raise less ``charge_end_below_target_in_kelvin``
+    the step at the charge end, the supply set temperature less ``charge_end_below_target_in_kelvin``
     (``TargetTemperatureDhwInCelsius``), and the charge ends on the next step as it would at 60 s. The priority limit
     counts that fraction of the step as charge time. At and below the threshold the ratio is exactly 1 for every
     charge, so a fine-step run is unchanged.
@@ -230,10 +235,14 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
     WaterTemperatureAtEndOfStepFromDHWStorageInCelsius = "WaterTemperatureAtEndOfStepFromDHWStorageInCelsius"
     #: The actual part-load ratio the heat pump reports its hot-water charge ran with.
     ActualPartLoadRatioDhw = "ActualPartLoadRatioDhw"
+    #: The highest hot-water supply the heat pump reports it reaches for a raised set temperature in this step, in °C: a
+    #: raised charge aims no higher (:meth:`supply_temperature_set_in_celsius`).
+    MaximalOutletTemperatureForDHWInCelsius = "MaximalOutletTemperatureForDHWInCelsius"
 
     # Outputs
     State_dhw = "StateDHW"
-    #: The hot-water supply temperature the controller aims at: ``t_max`` plus the energy manager's raise.
+    #: The hot-water supply temperature the controller aims at: ``t_max`` plus the energy manager's raise, at most the
+    #: heat pump's maximal outlet and never below ``t_max``.
     SupplyTemperatureSetForDHWInCelsius = "SupplyTemperatureSetForDHWInCelsius"
     #: The hot-water supply temperature the same controller would aim at without the raise, in °C. The heat pump
     #: reads it to bound its backup rod's shortfall; 0 raise gives the same value as the raised set temperature.
@@ -289,6 +298,16 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
             mandatory=False,
         )
 
+        # The heat pump's limit for a raised charge. Mandatory: unwired, it would read 0 °C, and every raised charge
+        # would silently end at the unraised charge end.
+        self.maximal_outlet_temperature_channel: ComponentInput = self.add_input(
+            self.component_name,
+            self.MaximalOutletTemperatureForDHWInCelsius,
+            LoadTypes.TEMPERATURE,
+            Units.CELSIUS,
+            mandatory=True,
+        )
+
         self.state_dhw_channel: ComponentOutput = self.add_output(
             self.component_name,
             self.State_dhw,
@@ -306,9 +325,11 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
             LoadTypes.TEMPERATURE,
             Units.CELSIUS,
             output_description=(
-                "The hot-water supply temperature the controller aims at, t_max plus the energy manager's raise "
-                "(60 °C by default). The heat pump's hot-water supply stops at it, and a charge ends once the tank "
-                "is within the controller's charge end (2 K by default) of it."
+                "The hot-water supply temperature the controller aims at, t_max (60 °C by default) plus the energy "
+                "manager's raise, at most the highest supply the heat pump reaches for a raise "
+                "(MaximalOutletTemperatureForDHWInCelsius) and never below t_max. The heat pump's hot-water supply "
+                "stops at it, and a charge ends once the tank is within the controller's charge end (2 K by default) "
+                "of it."
             ),
         )
 
@@ -369,10 +390,13 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
 
     @staticmethod
     def get_default_connections_from_more_advanced_heat_pump() -> List[ComponentConnection]:
-        """Return the connection of the actual hot-water ratio the heat pump reports, which the part-load rule reads.
+        """Return the connections of what the heat pump reports: the actual hot-water ratio and its maximal outlet.
+
+        The part-load rule reads the actual ratio; a raised charge stops at the maximal outlet.
 
         Returns:
-            The connection of ``ActualPartLoadRatioDhw`` to the heat pump's ``ActualPartLoadRatioDhw``.
+            The connections of ``ActualPartLoadRatioDhw`` and ``MaximalOutletTemperatureForDHWInCelsius`` to the heat
+            pump's outputs of the same names.
         """
         # The heat pump's module imports this controller for its own default connections, so this import waits for the call.
         from hisim.components.more_advanced_heat_pump.heat_pump import (  # pylint: disable=import-outside-toplevel
@@ -384,7 +408,12 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
                 MoreAdvancedHeatPumpHPLibControllerDHW.ActualPartLoadRatioDhw,
                 MoreAdvancedHeatPumpHPLib.get_classname(),
                 MoreAdvancedHeatPumpHPLib.ActualPartLoadRatioDhw,
-            )
+            ),
+            ComponentConnection(
+                MoreAdvancedHeatPumpHPLibControllerDHW.MaximalOutletTemperatureForDHWInCelsius,
+                MoreAdvancedHeatPumpHPLib.get_classname(),
+                MoreAdvancedHeatPumpHPLib.MaximalOutletTemperatureForDHWInCelsius,
+            ),
         ]
 
     def get_default_connections_from_simple_dhw_storage(
@@ -470,22 +499,28 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
         minimum_temperature_in_celsius: float,
         maximum_temperature_in_celsius: float,
         charge_end_below_target_in_kelvin: float,
+        maximal_outlet_temperature_in_celsius: float,
     ) -> "HeatPumpDhwState":
         """Return the hot-water state after one decision on the tank's start-of-step temperature.
 
-        The transitions, applied in this order, the last that applies winning:
+        The transitions, applied in this order, the last that applies winning, with ``T_set`` the supply set
+        temperature ``max(maximum, min(maximum + raise, maximal outlet))`` (:meth:`supply_temperature_set_in_celsius`):
 
         | condition | next state |
         |---|---|
         | the tank is below ``minimum_temperature_in_celsius`` | ON |
-        | the tank is at or above ``maximum + raise - charge_end_below_target_in_kelvin`` | OFF |
+        | the tank is at or above ``T_set - charge_end_below_target_in_kelvin`` | OFF |
         | a raise above 0 and the tank below ``maximum - charge_end_below_target_in_kelvin`` | ON |
         | none of these | the state as it was |
 
         The raise is the energy manager's increase of the set temperature while it has surplus electricity. For
         example, with the 40/60 °C band, the default 2 K charge end and no raise, a tank at 50 °C keeps its state, one
         at 39 °C switches on and one at 58 °C switches off; with a 10 K raise, a tank at 57 °C switches on and charges
-        until 68 °C.
+        until 68 °C, or, where the heat pump reaches only 63 °C, until 61 °C.
+
+        Why a raised charge ends below the heat pump's maximal outlet: the heat pump's supply stops there, so a tank
+        charged towards ``maximum + raise`` above it never reaches the charge end, and the charge would hold the
+        machine for as long as the raise lasts while delivering less and less heat.
 
         Why the surplus switch-on stops at the charge end below ``maximum`` and not at ``maximum``: a tank between the
         two would be switched on by the raise and off without it, and the energy manager's raise, which follows the
@@ -497,8 +532,10 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
             raise_in_kelvin: The energy manager's raise of the set temperature, in K, 0 or more.
             minimum_temperature_in_celsius: The tank temperature below which a charge starts, in °C.
             maximum_temperature_in_celsius: The set temperature without a raise, in °C.
-            charge_end_below_target_in_kelvin: How far below the target, ``maximum + raise``, a charge ends, in K
+            charge_end_below_target_in_kelvin: How far below the target, ``T_set``, a charge ends, in K
                 (:attr:`MoreAdvancedHeatPumpHPLibControllerDHWConfig.charge_end_below_target_in_kelvin`).
+            maximal_outlet_temperature_in_celsius: The highest supply the heat pump reaches for a raised set
+                temperature in this step, in °C (its output ``MaximalOutletTemperatureForDHWInCelsius``).
 
         Returns:
             The state after the decision.
@@ -506,9 +543,12 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
         next_state = state
         if storage_temperature_in_celsius < minimum_temperature_in_celsius:
             next_state = HeatPumpDhwState.ON
-        if storage_temperature_in_celsius >= (
-            maximum_temperature_in_celsius + raise_in_kelvin - charge_end_below_target_in_kelvin
-        ):
+        supply_temperature_set_in_celsius = MoreAdvancedHeatPumpHPLibControllerDHW.supply_temperature_set_in_celsius(
+            maximum_temperature_in_celsius=maximum_temperature_in_celsius,
+            raise_in_kelvin=raise_in_kelvin,
+            maximal_outlet_temperature_in_celsius=maximal_outlet_temperature_in_celsius,
+        )
+        if storage_temperature_in_celsius >= supply_temperature_set_in_celsius - charge_end_below_target_in_kelvin:
             # the tank has come as close to its target, to which the heat pump's supply is capped, as a charge goes
             next_state = HeatPumpDhwState.OFF
         if raise_in_kelvin > 0 and storage_temperature_in_celsius < (
@@ -518,6 +558,31 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
             # within a step cannot switch the charge on and off
             next_state = HeatPumpDhwState.ON
         return next_state
+
+    @staticmethod
+    def supply_temperature_set_in_celsius(
+        *, maximum_temperature_in_celsius: float, raise_in_kelvin: float, maximal_outlet_temperature_in_celsius: float
+    ) -> float:
+        """Return the hot-water supply temperature a charge aims at: the raised set temperature the heat pump reaches.
+
+        It is ``max(T_max, min(T_max + raise, T_out,max))``: ``t_max`` plus the energy manager's raise, at most the
+        highest supply the heat pump reports for a raise, and never below ``t_max``, which is the controller's own
+        need whatever the raise. For example, ``t_max`` 60 °C and a 10 K raise give 70 °C where the heat pump reaches
+        75 °C, 63.2 °C where it reaches 63.2 °C, and 60 °C where it reaches only 57 °C. Without a raise it is ``t_max``.
+
+        Args:
+            maximum_temperature_in_celsius: The set temperature without a raise, ``t_max``, in °C.
+            raise_in_kelvin: The energy manager's raise of the set temperature, in K, 0 or more.
+            maximal_outlet_temperature_in_celsius: The highest supply the heat pump reaches for a raised set
+                temperature in this step, in °C.
+
+        Returns:
+            The supply set temperature, in °C.
+        """
+        return max(
+            maximum_temperature_in_celsius,
+            min(maximum_temperature_in_celsius + raise_in_kelvin, maximal_outlet_temperature_in_celsius),
+        )
 
     def decide(
         self, *, timestep: int, stsv: SingleTimeStepValues, state: HeatPumpDhwControllerState
@@ -529,7 +594,9 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
         maximum time while the space-heating controller asks for heat yields its steps to space heating for the
         configured interval (:class:`~hisim.components.dual_circuit_system.HotWaterPriorityLimit`): the controller
         commands OFF on them and keeps its own charge ON, so the charge resumes after the interval and ends at its
-        target. For example, a tank at 39 °C with the 40/60 °C band and no raise starts a charge at 60 °C.
+        target. For example, a tank at 39 °C with the 40/60 °C band and no raise starts a charge at 60 °C. Under the
+        energy manager's raise the set temperature stops at the highest supply the heat pump reports for the step
+        (:meth:`supply_temperature_set_in_celsius`).
 
         A first pass of the run reads the tank's zeroed output, 0 °C, and asks for a charge; the next pass decides
         again from the start of the step on the tank's real temperature, so that request does not last.
@@ -552,6 +619,7 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
         """
         raise_in_kelvin = stsv.get_input_value(self.storage_temperature_modifier_channel)
         storage_temperature_in_celsius = stsv.get_input_value(self.water_temperature_input_channel)
+        maximal_outlet_in_celsius = stsv.get_input_value(self.maximal_outlet_temperature_channel)
         charge = self.next_state(
             state=state.charge,
             storage_temperature_in_celsius=storage_temperature_in_celsius,
@@ -559,6 +627,7 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
             minimum_temperature_in_celsius=self.config.t_min_dhw_storage_in_celsius,
             maximum_temperature_in_celsius=self.config.t_max_dhw_storage_in_celsius,
             charge_end_below_target_in_kelvin=self.config.charge_end_below_target_in_kelvin,
+            maximal_outlet_temperature_in_celsius=maximal_outlet_in_celsius,
         )
         charge_without_raise = self.next_state(
             state=state.charge_without_raise,
@@ -567,8 +636,13 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
             minimum_temperature_in_celsius=self.config.t_min_dhw_storage_in_celsius,
             maximum_temperature_in_celsius=self.config.t_max_dhw_storage_in_celsius,
             charge_end_below_target_in_kelvin=self.config.charge_end_below_target_in_kelvin,
+            maximal_outlet_temperature_in_celsius=maximal_outlet_in_celsius,
         )
-        supply_temperature_set_in_celsius = self.config.t_max_dhw_storage_in_celsius + raise_in_kelvin
+        supply_temperature_set_in_celsius = self.supply_temperature_set_in_celsius(
+            maximum_temperature_in_celsius=self.config.t_max_dhw_storage_in_celsius,
+            raise_in_kelvin=raise_in_kelvin,
+            maximal_outlet_temperature_in_celsius=maximal_outlet_in_celsius,
+        )
         # the share of the step the charge runs if it runs, which the priority limit counts as charge time
         running_ratio = self.dhw_part_load.next_requested_ratio(
             stsv,
@@ -597,12 +671,12 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
     def charge_end_temperature_in_celsius(self, supply_temperature_set_in_celsius: float) -> float:
         """Return the tank temperature at which a charge ends, the target of the requested ratio, in °C.
 
-        It is the supply set temperature, ``t_max`` plus the energy manager's raise, less the configured charge end
+        It is the supply set temperature (:meth:`supply_temperature_set_in_celsius`) less the configured charge end
         (:attr:`MoreAdvancedHeatPumpHPLibControllerDHWConfig.charge_end_below_target_in_kelvin`), the same threshold
         :meth:`next_state` switches the charge off at. For example, 60 °C less the default 2 K gives 58 °C.
 
         Args:
-            supply_temperature_set_in_celsius: The hot-water supply set temperature, ``t_max`` plus the raise, in °C.
+            supply_temperature_set_in_celsius: The hot-water supply set temperature, in °C.
 
         Returns:
             The charge end, in °C.

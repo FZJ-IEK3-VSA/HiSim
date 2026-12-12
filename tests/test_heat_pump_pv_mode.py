@@ -368,6 +368,8 @@ class TestHotWaterOwnCharge:
         values = {
             MoreAdvancedHeatPumpHPLibControllerDHW.WaterTemperatureInputFromDHWStorage: storage_temperature_in_celsius,
             MoreAdvancedHeatPumpHPLibControllerDHW.DHWStorageTemperatureModifier: raise_in_kelvin,
+            # a heat pump that reaches the 75 °C maximal hot-water supply, so it does not limit the raise
+            MoreAdvancedHeatPumpHPLibControllerDHW.MaximalOutletTemperatureForDHWInCelsius: 75.0,
         }
         fakes: List[cp.ComponentOutput] = []
         for component_input in controller.inputs:

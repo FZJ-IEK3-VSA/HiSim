@@ -7,7 +7,8 @@ decision of hisim-lcoh-heat-costs-only-9f07 (owner, 2026-11-13: heat costs only)
 #1276 (branch `lcoh-heat-costs-only`, replaced by PR 3 below), and the seams design (`roadmap/hisim_seams_spec.html`,
 bead hisim-seam-economics-input-5d07).
 
-Written from the design plan of 2026-11-25 (`/home/noah/hisim/agent-tmp/economics-ports/plan.md`). Every
+Written from the design plan of 2026-11-25, an uncommitted working file whose decisions this spec carries and whose
+measured numbers are in §7. Every
 `file:line` below refers to origin/main `60e409afb`; line numbers drift, the names do not.
 
 ## 1. Problem
@@ -507,14 +508,21 @@ change stay bit-identical (`tests/test_economics_report_goldens.py`).
 
 ### 7.1 Delivered heat against the ideal demand, from runs on disk (2026-11-25)
 
+Six full-year runs that were on disk, read again on 2026-11-25: the two RenoVisor runs of hisim-j27e (main of
+2026-10-21; the Irish mockup house, IE.N.SFH.05.Gen.ReEx.001.001, 2019 Dublin weather, 900 s; once without measures
+on its gas boiler, once with the mockup's heat pump, PV and insulation), the condensing gas boiler package of the
+boiler-basis runs (2026-11-13, same house and weather) and three building-sizer twins (German house, 2021, 900 s,
+main of 2026-11-04). Their inputs are in tag `measurements/economics-on-energy-ports`, `2026-11-25-delivered-heat-against-ideal/README.md`;
+their outputs were not kept.
+
 | run | ideal room heat (kWh) | delivered (kWh) | delivered / ideal | LCOH from the denominator |
 |---|---|---|---|---|
-| agent-tmp/j27e/runs/baseline_main (IE gas, full year) | 39,094.4 | 39,094.4 (HDS output) | 1.0000 | 0.0 % |
-| agent-tmp/boiler-basis/.../after_boil_condensing_gas_full_year | 37,100.9 | 37,100.9 | 1.0000 | 0.0 % |
-| agent-tmp/sankey-preview/household_gas_building_sizer | 10,948.6 | 10,945.6 (building port) | 0.9997 | +0.03 % |
-| agent-tmp/j27e/runs/mockup_main (heat pump, PV, insulation) | 24,492.8 | 24,485.9 (HDS output) | 0.9997 | +0.03 % |
-| agent-tmp/sankey-preview/household_heatpump_building_sizer | 11,750.5 | 11,663.5 (building port) | 0.9926 | +0.75 % |
-| agent-tmp/sankey-preview/household_heatpump_car_building_sizer | 11,728.7 | 11,638.5 (building port) | 0.9923 | +0.78 % |
+| j27e baseline (IE gas, full year) | 39,094.4 | 39,094.4 (HDS output) | 1.0000 | 0.0 % |
+| boiler-basis, condensing gas boiler package (IE, full year) | 37,100.9 | 37,100.9 | 1.0000 | 0.0 % |
+| `household_gas_building_sizer` | 10,948.6 | 10,945.6 (building port) | 0.9997 | +0.03 % |
+| j27e mockup (heat pump, PV, insulation) | 24,492.8 | 24,485.9 (HDS output) | 0.9997 | +0.03 % |
+| `household_heatpump_building_sizer` | 11,750.5 | 11,663.5 (building port) | 0.9926 | +0.75 % |
+| `household_heatpump_car_building_sizer` | 11,728.7 | 11,638.5 (building port) | 0.9923 | +0.78 % |
 
 Hot water in the same runs: today's `HOT_WATER` equals the tap port (for example 3,036.6 kWh = 3,044.2 demand − 7.6
 unmet), so it does not change. Delivered heat is at most the ideal demand in every run seen, so the LCOH rises: by 0 %

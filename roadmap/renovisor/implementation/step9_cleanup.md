@@ -7,7 +7,7 @@ quality jobs fail: `mypy` (the `tests/` run with `mypy_moderate.ini`), `pylint`
 strictness veryhigh, doc warnings on). The owner also asked for the PR to be tidied: the
 RenoVisor tests into their own directory, and whatever else a reviewer would trip over.
 
-Ground rules as in step 3 §0 (worktree `/home/noah/hisim/HiSim-renovisor`, interpreter and
+Ground rules as in step 3 §0 (worktree `HiSim-renovisor`, interpreter and
 `PYTHONPATH`, no commits, class-scope constants, docstrings, 120 columns). Nothing in
 `hisim/renovisor/` changes behaviour in this step: no test may change what it asserts, only
 where it lives and how it is spelled. If a lint fix would require a behaviour change, stop and

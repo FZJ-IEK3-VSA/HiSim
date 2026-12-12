@@ -1,12 +1,17 @@
 # Spec: assemblies — composing an energy system from tested fragments
 
-**Status:** design, not implemented. **Date:** 2026-10-02, revised after the owner's review of 2026-10-03 · **Owner:**
+**Status:** lean v1 built (D26, §13.1; the library and eight composed files on `main`); the RenoVisor switch
+decided (owner, 2026-12-11: D15 settled, D17, D18, D19 and D21 amended, D33–D41 new) and not started, its PR series
+in §13 step 5 and its beads in §15.1. **Date:** 2026-10-02, revised after the owner's review of 2026-10-03 and the
+switch decisions of 2026-12-11 · **Owner:**
 Noah Pflugradt. The name ASSEMBLY (file `*.assembly.yaml`) and the frame of §2–§5 were decided in discussion on
-2026-10-02; the owner's review of 2026-10-03 settled the points §14.1 lists, and §14.2 keeps one open, with a
-recommendation. Related: renovisorissues #83, #85, #77; epic hisim-assemblies-lt0b; beads hisim-hydronics-fxix, hisim-energy-sankeys-9uoo, hisim-renovisor-translator-epc.28,
+2026-10-02; the owner's review of 2026-10-03 settled the points §14.1 lists, and §14.2's one open point was settled on
+2026-12-11. Related: renovisorissues #83, #85, #77; epic hisim-assemblies-lt0b; beads hisim-hydronics-fxix, hisim-energy-sankeys-9uoo, hisim-renovisor-translator-epc.28,
 hisim-9b0m (§15).
 
-All `file:line` citations are against `origin/main` at 0921f9bd. The hydronic coupling spec is cited from branch
+All `file:line` citations are against `origin/main` at 0921f9bd, except those of the switch decisions of
+2026-12-11 (§10.1, §13 step 5, D33–D41 and the amendments dated that day), which are against `origin/main` at
+197871651, the commit their measurement was taken on; the measured plan and its scripts are in tag `measurements/assemblies`, `2026-12-11-translator-switch-plan/`. The hydronic coupling spec is cited from branch
 `docs/hydronic-coupling` (PR #878) by section.
 
 ## 1. Problem
@@ -893,6 +898,25 @@ the site's configuration values as today and an `imports` block (assemblies, ins
 verbs), nothing else;
 `DiffRule` (`translate.py:386-483`) checks the `imports` block against the library.
 
+*Amended (owner, 2026-12-11; D17's amendment and D33–D41).* There is no single site file. The eight composed files
+`energy_systems/household_{gas,oil,pellets,wood_chips,hydrogen_boiler,heatpump,district_heating,electric_heating}_building_sizer.composed.energy_system.yaml`
+each carry their site inline, in three shapes: the boiler and heat-pump sites with a buffer port, the district-heating
+site without one and with `NO_STORAGE_MASS_FLOW_FIX` on its distribution system, and the electric site without a
+water circuit. Each is proven against its twin by a gate, so **the composed files are the translator's base files**,
+one per generator family, chosen as `BaseFiles.select` chooses a twin today (`translate.py:570-591`, 197871651). The
+heating assemblies are the library's: `heating/gas_condensing_boiler`, `heating/gas_conventional_boiler`,
+`heating/oil_boiler` (conventional), `heating/oil_condensing_boiler`, `heating/pellet_boiler`,
+`heating/wood_chip_boiler`, `heating/hydrogen_boiler`, `heating/air_source_heat_pump`, `heating/district_heating`,
+`heating/electric_resistive`, and `heating/solar_thermal` beside a boiler or a heat pump; the two boiler-type
+assemblies per fuel are D21's amendment. Ground-source and hybrid heat pumps run on `heating/air_source_heat_pump`
+with the approximation note the translator writes today. A translated file is one composed file whose site
+configuration the translator writes as today and whose `imports` block it rewrites: the heating import's assembly
+and parameters, the `dhw` import's parameters, zero or more `pv` instances (none for a house without
+photovoltaics, D36), and the `battery` and `control` imports with their `optional-bind:` lines, present or absent
+together as the twins' `electricity_management` variant is selected today. The eight base files and the
+`metered_directly` shape of five of them were expanded and compared with the twins on 197871651: each equals its
+twin's option under the gate's rename map, apart from the gates' known buffer-before-cylinder swap.
+
 ### 10.2 Coverage
 
 Instead of ~70 recorded branches: (1) each assembly in isolation (§9.3); (2) contract tests (§3.3); (3) a combination
@@ -1114,6 +1138,47 @@ Not in v1 as staged (D26): v1 is built as one branch from `main` (§13.1), and t
    127 KPIs move, 42 of them below 0.5 %; the largest are the degree-hours more than 1 K below the set point, −41 %
    from a small base (0.21 -> 0.12 °C·h), the temperature deviation below 20 °C, −19 %, and the grid injection, −13 %
    from 0.45 kWh (before #876: 58 KPIs, most below 0.2 %, the degree-hours −36 % from 0.28 °C·h).
+   *The switch series (owner, 2026-12-11; D33–D41; bead table §15.1).* Measured on 197871651: the translator loads
+   one grouped twin per generator family and writes the house into it through 35 write sites (25 `state.write`
+   calls, 5 rating writes through `_write_or_fail`, 3 constructor swaps of Building, Weather and UTSPConnector, 2
+   selections of the `electricity_management` variant; `translate.py:1306-1363` holds the helpers), and ten read
+   sites of translate.py plus about fifteen places in economics.py, emitters.py, result.py and apply.py read the
+   twin by component name. Over the 1,220 capability probes (1,153 translate, 67 are refused) the base twins are gas
+   958, heat pump 68, gas with solar thermal 28, electric 28, oil 26, pellets 16, district heating 13, wood chips 8,
+   hydrogen 8, heat pump with solar thermal 0. Eight parameters the translator writes have no assembly parameter
+   (the number of probes writing each in brackets): the boiler type (976) and installation year (987), the heat
+   pump's flow temperature (68) and heating rod (4), the buffer volume beside a boiler (2), the cylinder's
+   heat-transfer coefficient (2), the collector's azimuth and tilt (28), and the PV `location` label (1,153, read by
+   nothing). The series lands in this order, one PR per bead, nothing that moves results between the refactor PR
+   and the switch PR (D41):
+   0. the result-moving beads already decided: hisim-emitter-design-point-by-generator-f3c5 with
+      hisim-renovisor-kept-emitter-design-point-f080, hisim-renovisor-translator-epc.32,
+      hisim-battery-sizing-plausible-c0e1 and hisim-ems-off-mode-9c93 (D41);
+   1. the boiler-type assemblies `heating/gas_conventional_boiler` and `heating/oil_condensing_boiler` (D21's
+      amendment) and `buffer_volume_in_liter` on the five boiler assemblies — hisim-boiler-type-assemblies-a7a8;
+   2. the reserved `installation_year` passed to a member whose config declares it (D18's amendment) —
+      hisim-installation-year-to-member-f4bb;
+   3. `flow_temperature_in_celsius` and `heating_rod_power_in_watt` on the two heat-pump assemblies —
+      hisim-heat-pump-assembly-parameters-c42b;
+   4. the cylinder's heat-transfer coefficient and the collector's azimuth and tilt —
+      hisim-cylinder-collector-parameters-afb3;
+   5. every range against its request bound, per parameter (D35) — hisim-ranges-cover-request-bounds-cea6;
+   6. the solar composed files and their gates, the cylinder's `solar_dhw` end (D20) —
+      hisim-solar-thermal-composed-files-e271, which hisim-assemblies-lt0b.23 waits for;
+   7. build-only gates for the `metered_directly` shape of every family — hisim-metered-directly-gates-b480;
+   8. the site Building's four heat ports become one tag selector (D39) — hisim-building-device-heat-selector-b168;
+   9. a house without photovoltaics is a file without a `pv` import: the battery's PV fact optional (D36) —
+      hisim-renovisor-translator-epc.2;
+   10. the writer refactor, byte-identical outputs: every write site names a role, one table maps roles to twin
+       targets, names come from one object — hisim-translator-role-writer-a142;
+   11. **the switch** (D33, D34, D36, D40; D15 and D17) — hisim-translator-assembly-switch-b7b2;
+   12. the grouped twins retired, the flat twins kept (D37) — hisim-retire-grouped-twins-d5e1;
+   13. one `pv` instance per array record (D38) — hisim-pv-system-per-array-3e71;
+   14. cleanup: the twin-target table, the twin half of `BaseFiles`, `DiffRule` and the comparison script deleted,
+       hisim-assemblies-lt0b.24 closed — hisim-switch-cleanup-a6b0.
+   The translator reuses one `AssemblyResolver` across expansions: a fresh `AssemblyResolver.default()` costs 104 ms
+   per expansion against 3 ms warm (197871651), and the translator expands about twice per translation, so without
+   the reuse the probe jobs would take about five minutes instead of about 100 s.
 6. **New structure.** #83 request contract and N instances; LPG carrier and `supply/lpg_tank` (#77); DHW assemblies as
    their components land (hisim-renovisor-translator-epc.21, hisim-lenz); #85 contract; further controllers.
 
@@ -1187,6 +1252,8 @@ By the owner, each on the date it names (D1-D24 on 2026-10-03).
   stage leaves it idle); an idle provider is refused (§5.2).
 - **D7 — Nesting:** from the start, depth-limited to 4, ports internal or re-exported, binding innermost-first (§2.5).
   Groups and variants stay, imports never inside them; retiring them is revisited when no grouped twin is read.
+  *Amendment (owner, 2026-12-11):* the grouped twins retire in the switch series (D37); groups and variants stay in
+  the format until their last reader is gone.
 - **D8 — Ports:** (i) the three verbs `bind:`, `optional-bind:`, `none:`, alike on site entries and imports; unmentioned
   with a candidate is a load error; resolves G13 (§3.1, §3.3). (ii) `required_when`/`active_when` are structured,
   conjunctive mappings `{parameter: [values]}`. (iii) A fallback is a config patch on members, never a structural
@@ -1211,19 +1278,41 @@ By the owner, each on the date it names (D1-D24 on 2026-10-03).
   unit is refused. The name suffix is documentation, not the source. A sweep over the fields the assemblies feed
   precedes step 1 (gap G10).
 - **D17 — Base files:** one site file and `heating/<generator>` assemblies instead of ten skeletons (§10.1).
+  *Amendment (owner, 2026-12-11):* there is no single site file. The code has three site shapes (with a buffer port;
+  district heating without one; electric without a water circuit), each inline in a composed file, and each composed
+  file is gated against its twin. The eight gated composed files are the translator's base files, one per generator
+  family, and the assembly names are the library's, with the boiler families split per boiler type (§10.1, D21's
+  amendment). The two solar families' base files are the solar composed files of §13 step 5, which the switch waits
+  for (D33).
 - **D18 — Installation year and quote:** reserved import-level fields next to `assembly:`, read by the economics through
   the import record and never by a component; not a parameter every assembly redeclares, not outside the file.
+  *Amendment (owner, 2026-12-11):* the reserved import field `installation_year` is the one source of the year. The
+  expansion also passes it to a member whose config declares a field `installation_year`, such as
+  `GenericBoilerConfig.installation_year`, which picks the boiler's efficiency row and which the translator writes
+  for 987 of the 1,153 translating probes (197871651). A parameter of that name stays refused, so one boiler can
+  never carry two years. Rejected: a parameter under another name (two years for one boiler, which could disagree)
+  and dropping the year's effect on the efficiency (a result change that reverses a route-E decision).
 - **D19 — No change to the Building's cardinality:** one named input per kind acting on the zone
   (`building.py:244-331`), each linked once by the Building's default connections from the device class (§3.2). A
   secondary heater, an air conditioner and a ventilation unit each get one named input when their component exists, as
   the CHP did; two of a kind are refused, as the request allows one each. Many-cardinality stays in meter, EMS, sizing
   facts.
+  *Amendment (owner, 2026-12-11):* for the heat devices release into the heated zone the Building has one
+  dynamic, tag-selected input of many cardinality (D39); the one-input-per-kind rule stays for the inputs that act
+  on the zone (a heater, an air conditioner, a ventilation unit).
 - **D20 — Optional provided ports:** (a): a `provides` port may be optional (a solar coil on a DHW tank or a buffer; a
   combi boiler has none): unbound it is unused, bound it is checked like any circuit, and a `bind:` to an import
   without it is a load error naming both assemblies.
 - **D21 — Control layers:** L1 controllers are hardcoded in their device's assembly; the L2 EMS observes electricity
   outputs and actuates only L1 set-point modifiers (`ems_modifier`) and the battery's `LoadingPowerInput` (§4.3, §4.4).
   A combination is its own assembly with no optional inner import, and a control choice is a parameter (§2.5, §7).
+  *Amendment (owner, 2026-12-11):* the boiler types are an exception to "a choice is a parameter". Conventional and
+  condensing gas boilers, and conventional and condensing oil boilers, are separate assemblies
+  (`heating/gas_condensing_boiler`, `heating/gas_conventional_boiler`, `heating/oil_boiler`,
+  `heating/oil_condensing_boiler`) by the owner's choice, although only the config value
+  `GenericBoilerConfig.boiler_type` differs between them; the translator writes that value for 976 of the 1,153
+  translating probes today (197871651). The recommendation it overrules was a `boiler_type` enum parameter on the
+  gas and oil assemblies, by the rule that D25 and D29 split assemblies only where the structure differs.
 - **D22 — Where the economics inputs live:** (i) What is about the calculation — `location.country`, `applicant.*`, plan
   start and price-basis year, the subsidy catalogue and the tariff choice — goes into a third file kind,
   `*.economics.yaml`, beside the composed files and recorded with the run (`EconomicContext` and `EconomicParameters`
@@ -1344,11 +1433,103 @@ By the owner, each on the date it names (D1-D24 on 2026-10-03).
   second manager joins. Rejected: a second grid-meter partner for the manager (one partner per served thing), and
   making the residents' partner require the grid (it would change every isolation system with residents).
 
+The decisions of 2026-12-11 on the RenoVisor switch (bead hisim-assemblies-lt0b.24), all measured on 197871651:
+
+- **D33 — One switch for every family (owner, 2026-12-11):** the translator switches from the grouped twins to the
+  composed base files in one PR, after the solar composed files and the parameter PRs (§13 step 5). Rejected: a
+  switch per family with both paths on `main` for a while (two naming schemes, two diff rules and two base-file
+  tables in translate.py, economics.py, emitters.py and result.py, and every translator PR in that window written
+  and tested against both), and switching with solar thermal listed as not implemented until its composed files
+  exist (28 probes lose their collector).
+- **D34 — The proof of the switch (owner, 2026-12-11):** two comparisons of old against new, both one-off in the
+  switch PR, their reports in its description. (i) Per probe and per verify base, the realized configuration of
+  every component under the gates' rename map, the mapping report with its targets and subjects renamed by one
+  table, the verify cell states and the capability document without `hisim_targets`: about 25–30 ms per side with a
+  warm resolver, one to two minutes for every probe. (ii) A full one-day simulation of every probe, old against new,
+  every result column and KPI compared under the rename: about 4.5 s per calculation, about three hours for the
+  1,153 translating probes on both sides, run once before the switch merges. The owner chose (ii) over the
+  recommended sample of about 24 runs. Permanent: the twin gates, build-only gates for the `metered_directly`
+  shape of each family (about 20 s more in the `assemblies` job), tier-1 verify at 0 failures and the same findings,
+  the capability tests. The expected differences, named in the comparison script and anything else a failure: the
+  gates' G7 and buffer-before-cylinder swap; names and targets (addresses, D15); the PV `location` label (D40); a PV
+  share written beside a stated power (one probe; the power alone is written, since a pinned power makes the share
+  inert); and the no-PV probes, whose columns and KPIs change because the array is gone (D36).
+- **D35 — Ranges against request bounds, per parameter (owner, 2026-12-11):** a range is both the harness's test box
+  (D24) and an import check (`EF-76`), and the request bounds (`request.Bounds`) are wider: on 197871651, 61 probe
+  writes lie outside a range — heat-pump thermal power 1 W and 40 kW against [2,000, 20,000]; battery capacity 0.008,
+  0.2 and 200 kWh against [1, 30]; SCOP 1.009 and 10 against [2.5, 6] (W35) and [2, 4.5] (W55); battery power 100 W
+  and 100 kW against [500, 15,000]; collector area 0.1 and 100 m² against [2, 20]; gas and district-heating power
+  2 kW against minima of 5 and 3 kW; a 5 l cylinder against a minimum of 100; PV 100 W against a minimum of 500 —
+  and the 1,141 no-PV probes write 0 W against [500, 30,000] (moot since D36). Each parameter is decided by
+  measurement at the new edge: the range widens to the request bound where the component holds there, the request
+  bound narrows to the range where it does not (a contract-visible change the capability document publishes). One
+  test pins that every request bound feeding an assembly parameter lies inside that parameter's range. Rejected: a
+  separate "accepted" box beside the tested one, which contradicts "may only pick tested assemblies" (§10.1).
+- **D36 — No photovoltaics is no `pv` import (owner, 2026-12-11):** a house without PV gets no `pv` import, as §7
+  always said, instead of the twins' zero-power pin (which the range refuses, D35). It needs the site Building's PV
+  heat input optional, which D39 gives, and the battery's `pv_peak_power` fact port optional: the port is required
+  only while a battery size is `AUTO`, and the translator states both sizes (D31). The columns and KPIs of about
+  1,141 no-PV probes change, a named expected difference of D34. The owner chose this over the recommended interim
+  of one instance at `share_of_maximum_pv_potential: 0`, which realizes a 0.0 W array and keeps every output
+  identical (measured), with the import dropped later as hisim-renovisor-translator-epc.2; that bead is now the
+  format half of this decision.
+- **D37 — The grouped twins retire in the series, the flat twins stay (owner, 2026-12-11):** the flat twins remain
+  the Python setups' records, the goldens' basis and the gates' reference. The grouped twins, read today by the
+  translator, the HPC harness, the recording tools and about ten test files, are retired after the switch: every
+  reader moves off them and the files and their grouping decisions go. This takes up D7's "retiring them is
+  revisited when no grouped twin is read". The owner chose this over keeping both and only stopping the translator
+  from reading them.
+- **D38 — PV instance keys, kept arrays and the price (owner, 2026-12-11):** the contract's array records carry no
+  id (the v2 contract has none of §10.4's `id`, `replaces` or `mounted_on`), so the building's records in canonical
+  order (the existing tie-break order) get the keys `pv_system`, `pv_system_2`, …, a single record keeping
+  `pv_system` so every one-array file stays as today. A plan's `arrays` is the whole installation after the measure;
+  a planned record equal to a building record in power, azimuth, tilt and installation year is kept under that key
+  (shading and remaining performance do not make it new), every other planned record is new under `pv_added`,
+  `pv_added_2`, …, and a building record the plan does not restate is removed. Each instance is its own cost subject
+  with its own register entry; a new array is priced at the package's per-kWp band times its kWp, with the band end
+  the envelope subjects use; the Irish `IE_SEAI_SOLAR_PV` grant is aggregated per dwelling (§10.4). Rejected:
+  content-derived keys, stable without ordering rules but unreadable.
+- **D39 — One tag-selected input for the heat devices release into the heated zone (owner, 2026-12-11):** the
+  Building reads the heat devices release into its heated zone ("heat to heated zone", the outputs
+  `HeatToHeatedZoneInWatt` with the port `EnergyPort(PRODUCTION, ROOM_HEAT)`) through ONE dynamic, tag-selected
+  input that sums 0..N sources, with no separate aggregation component. The component half exists:
+  `Building.DEVICE_HEAT_CHANNEL` (tag `HEAT_TO_BUILDING`) grows one input per such output through
+  `Building.default_connections_for` (`hisim/components/building/building.py:323-337`, `:975-1013`, 197871651). The
+  format half is this decision: the site Building's four partner-need ports `pv_heat`, `battery_heat`,
+  `cylinder_heat` and `buffer_heat` of the composed files, each a single-partner need (two `pv` instances fail at
+  `pv_heat` with `EF-7B`, "2 candidates, no verb"; no `pv` import fails it with `EF-7A`), collapse into one
+  `observes:` selector on the site Building, so an array, a battery, a cylinder or a buffer is read when present
+  and nothing is required. Occupancy gains, today the Building's static named inputs, may join the selector later.
+  Rejected, after discussion: `many: true` on a partner need (the recommendation, mirroring fact ports), and a
+  separate aggregator component summing the gains for the Building, which would be a new junction concept in a
+  format that has no bus (§4.3) and one more evaluation hop in every pass. D19 is amended accordingly.
+- **D40 — The PV `location` label is not written (owner, 2026-12-11; recommended, not objected to):** the
+  translator's write of `PVSystemConfig.location` (every translating probe) goes with the switch. G11 dropped the
+  field from `pv/array`, nothing reads it, and the twins carry `AACHEN` for an Irish house. It is a named expected
+  difference of D34; retiring the field itself stays hisim-declarative-systems-b3b.11.
+- **D41 — Freeze window and landing order (owner, 2026-12-11):** the result-moving work already decided lands
+  before the refactor PR: hisim-emitter-design-point-by-generator-f3c5 with
+  hisim-renovisor-kept-emitter-design-point-f080 (33 probes move), hisim-renovisor-translator-epc.32,
+  hisim-battery-sizing-plausible-c0e1 and hisim-ems-off-mode-9c93. Between the refactor PR and the switch PR nothing
+  that moves results of the translator or a generator lands, so the proof of D34 compares the switch alone; later
+  result-moving work lands after the switch.
+
 ### 14.2 Open
+
+None since 2026-12-11. D15 stays here under its number.
 
 **D15 — Serialized address for the frontend.** (a) `-` joining as in §2.4. (b) A separate field per path element in
 `result.json` and the KPI JSON, with the `-` string only as the column name. Recommendation: **(b)** in `result.json`
 and `KpiAddress`, (a) for columns and names; to be settled on renovisorissues before step 4 of §13.
+*Decided (owner, 2026-12-11):* **(b)**. After the switch the names the frontend sees are addresses: cost subjects in
+`mapping_report.json` and in `economics_result.json` (`by_subject[].subject`) become `heating-HeatPump` instead of
+`MoreAdvancedHeatPumpHPLib` and `pv-pv_system-PVSystem` instead of `PVSystem`, report targets name import
+parameters, `hisim_targets` of the capability document change with them, and one `result.json` provenance sentence
+names the generator. The JSON documents carry each address as separate fields per address part (import key,
+instance key, member), with the `-` string only as the column name. The translator version bumps at the switch
+(`TRANSLATOR_VERSION`, 5.0.0 on 197871651, to 6.0.0), and a heads-up goes to renovisorissues when it merges.
+Rejected: a rename layer in the economics keeping twin names, which would have to rename the engine's exports too
+and cannot name the per-array subjects D38 needs.
 
 ## 15. Related
 
@@ -1360,3 +1541,23 @@ and `KpiAddress`, (a) for columns and names; to be settled on renovisorissues be
   `recording/matrix.py` and `regrouping.py`, commit eb2be815), **#878** (hydronic coupling spec).
 - `roadmap/kpi_address_spec.md` (KPI keys, §2.4); `roadmap/declarative_energy_systems/p2_file_format_requirements.md`,
   `grouping_overview.md`.
+
+### 15.1 Bead table: the RenoVisor switch series (§13 step 5, decided 2026-12-11)
+
+| # | Bead | Covers | PR |
+|---|---|---|---|
+| 0 | hisim-emitter-design-point-by-generator-f3c5, hisim-renovisor-kept-emitter-design-point-f080, hisim-renovisor-translator-epc.32, hisim-battery-sizing-plausible-c0e1, hisim-ems-off-mode-9c93 | the result-moving work that lands first (D41) | theirs |
+| 1 | hisim-boiler-type-assemblies-a7a8 | `heating/gas_conventional_boiler`, `heating/oil_condensing_boiler`, `buffer_volume_in_liter` on the five boilers (D21) | — |
+| 2 | hisim-installation-year-to-member-f4bb | the reserved `installation_year` passed to a member declaring it (D18) | — |
+| 3 | hisim-heat-pump-assembly-parameters-c42b | the heat pumps' flow temperature and heating rod | — |
+| 4 | hisim-cylinder-collector-parameters-afb3 | the cylinder's heat-transfer coefficient, the collector's azimuth and tilt | — |
+| 5 | hisim-ranges-cover-request-bounds-cea6 | every range against its request bound, and the test that pins it (D35) | — |
+| 6 | hisim-solar-thermal-composed-files-e271 | the two solar composed files and their gates, the cylinder's `solar_dhw` end; unblocks hisim-assemblies-lt0b.23 | — |
+| 7 | hisim-metered-directly-gates-b480 | build-only gates for the `metered_directly` shape of every family (D34) | — |
+| 8 | hisim-building-device-heat-selector-b168 | the site Building's four heat ports become one selector (D39, D19) | — |
+| 9 | hisim-renovisor-translator-epc.2 | the battery's PV fact optional; a file without a `pv` import builds (D36) | — |
+| 10 | hisim-translator-role-writer-a142 | the writer refactor, byte-identical outputs, the comparison script | — |
+| 11 | hisim-translator-assembly-switch-b7b2 | the switch (D33, D34, D36, D40; D15, D17) | — |
+| 12 | hisim-retire-grouped-twins-d5e1 | the grouped twins retired, every reader moved to the flat twins or the composed files (D37) | — |
+| 13 | hisim-pv-system-per-array-3e71 | one `pv` instance per array record, priced per kWp (D38) | — |
+| 14 | hisim-switch-cleanup-a6b0 | the twin half of the translator deleted; closes hisim-assemblies-lt0b.24 | — |

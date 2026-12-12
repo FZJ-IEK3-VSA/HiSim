@@ -5355,7 +5355,13 @@
                   "eta_carnot": {
                     "type": "number"
                   },
-                  "temperature_epsilon_k": {
+                  "evaporator_approach_in_kelvin": {
+                    "type": "number"
+                  },
+                  "condenser_approach_in_kelvin": {
+                    "type": "number"
+                  },
+                  "minimal_refrigerant_lift_in_kelvin": {
                     "type": "number"
                   }
                 }

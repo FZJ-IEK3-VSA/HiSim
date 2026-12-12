@@ -44,6 +44,12 @@ authority. It changes by pull request, with the owner's agreement.
 - **Records**: measured findings and closed issue logs, kept so that old pull requests and beads can still be
   followed (`roadmap/simulation_issues.md`, `roadmap/cost_module_issues.md`). A record whose items moved to beads
   says so in its first lines.
+- **Measurement records**: not in main. The scripts, patches, inputs and small result tables that reproduce the
+  measurements a spec cites live in the spec's git tag `measurements/<spec-stem>`, an orphan commit holding one
+  folder `<YYYY-MM-DD>-<name>/` per measurement and a README naming the base commits, how to run each again and the
+  obsolescence beads; the pull request that closes the last of those deletes the tag (AGENTS.md, "Specs and
+  decisions"). The spec itself states the setup and the results; raw output is never kept. A spec or record cites
+  only committed files and these tags.
 - **Templates**: `roadmap/templates/`.
 
 A spec is a design record, not a rule for the code: docstrings never cite it (`coding_style.md` §6), and a guide

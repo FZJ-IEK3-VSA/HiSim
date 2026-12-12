@@ -4,9 +4,10 @@ The space-heating controller's control mode 2 (heating, cooling, off) cools the 
 distribution system cools the building when ``cooling_enabled`` is on. The controller commands the share of a coarse
 step that ends the buffer at its cooling target, ``max(set - lower offset, 19 °C)``, through the lowering rule of
 :class:`hisim.part_load.StartOfStepPartLoadRule`, the same line the heating charge's raising rule uses. It never starts
-or continues cooling a buffer at or below the condensation floor and sends that floor to the heat pump as an L1
-signal. The machine's cooling outlet, active and passive, is guarded by it, and the cooling's electricity follows the
-heat its flow draws.
+or continues cooling a buffer at or below the condensation floor, which it reads from the heating curve's output and
+forwards to the heat pump as an L1 signal. The machine's cooling outlet, active and passive, is guarded by it, and the
+cooling's electricity follows the heat its flow draws. A cooling step at ratio 0 is idle, as a heating step at ratio 0
+is.
 
 The unit tests step one controller or one heat pump on hand numbers. The week tests run the recorded heat-pump sizer
 twin with mode 2 and cooling enabled over 1-8 July 2021 at 60, 900 and 3600 s, and read the balance report and the
@@ -37,6 +38,8 @@ from hisim.components.more_advanced_heat_pump.heat_pump import (
     PositionHotWaterStorageInSystemSetup,
 )
 from hisim.config import ComponentID, SizingContext
+from hisim.setup_rules.components import MandatoryInputConnected
+from hisim.setup_rules.subjects import BuiltSystem
 from hisim.part_load import PartLoadRule, StartOfStepPartLoadRule
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
@@ -83,6 +86,7 @@ class CoolingControllerStep:
             25.0
         ),
         MoreAdvancedHeatPumpHPLibControllerSpaceHeating.ActualPartLoadRatioSh: 1.0,
+        MoreAdvancedHeatPumpHPLibControllerSpaceHeating.CondensationFloorTemperatureInCelsius: Expected.FLOOR_IN_CELSIUS,
     }
 
     @staticmethod
@@ -94,6 +98,7 @@ class CoolingControllerStep:
         upper_offset_in_kelvin: float = 5.0,
         buffer_start_in_celsius: float = 25.0,
         supply_set_in_celsius: float = 20.0,
+        floor_in_celsius: float = Expected.FLOOR_IN_CELSIUS,
     ) -> Dict[str, float]:
         """Return every output of one unforced pass, the controller starting in ``state``.
 
@@ -104,6 +109,7 @@ class CoolingControllerStep:
             upper_offset_in_kelvin: The band's upper offset, in K.
             buffer_start_in_celsius: The buffer's start-of-step temperature, in °C.
             supply_set_in_celsius: The heating curve's supply temperature, in °C.
+            floor_in_celsius: The heating curve's condensation floor, in °C.
 
         Returns:
             Every output of the controller by field name.
@@ -135,6 +141,7 @@ class CoolingControllerStep:
             **CoolingControllerStep.VALUES,
             MoreAdvancedHeatPumpHPLibControllerSpaceHeating.WaterTemperatureInput: buffer_start_in_celsius,
             MoreAdvancedHeatPumpHPLibControllerSpaceHeating.SpaceHeatingSupplyTemperatureSetInCelsius: supply_set_in_celsius,
+            MoreAdvancedHeatPumpHPLibControllerSpaceHeating.CondensationFloorTemperatureInCelsius: floor_in_celsius,
         }
         for fake in fakes:
             stsv.values[fake.global_index] = inputs.get(fake.field_name, 0.0)
@@ -167,11 +174,11 @@ def cooling_step(
     heat_pump: MoreAdvancedHeatPumpHPLib,
     *,
     return_in_celsius: float,
+    floor_in_celsius: float,
     set_temperature_in_celsius: float = 20.0,
-    floor_in_celsius: float = 0.0,
     part_load_ratio: float = 1.0,
 ) -> Dict[str, float]:
-    """Return every output of one active or passive cooling step of ``heat_pump``."""
+    """Return every output of one active or passive cooling step of ``heat_pump``, the floor always sent."""
     return SingleStep.step(
         heat_pump,
         {
@@ -224,9 +231,10 @@ def energy_in_kilowatt_hour(results: Path, component: str, output: str, seconds_
 def test_the_cooling_target_is_the_switch_off_temperature_raised_to_the_condensation_floor() -> None:
     """A 20 °C set with a 5 K lower offset would end cooling at 15 °C; the floor raises that target to 19 °C."""
     target = MoreAdvancedHeatPumpHPLibControllerSpaceHeating.cooling_target_temperature_in_celsius
-    assert target(cooling_set_temperature_in_celsius=20.0, lower_temperature_offset_in_kelvin=5.0) == Expected.FLOOR_IN_CELSIUS
-    assert target(cooling_set_temperature_in_celsius=20.0, lower_temperature_offset_in_kelvin=0.0) == 20.0
-    assert target(cooling_set_temperature_in_celsius=18.0, lower_temperature_offset_in_kelvin=0.0) == Expected.FLOOR_IN_CELSIUS
+    floor = Expected.FLOOR_IN_CELSIUS
+    assert target(cooling_set_temperature_in_celsius=20.0, lower_temperature_offset_in_kelvin=5.0, condensation_floor_in_celsius=floor) == floor
+    assert target(cooling_set_temperature_in_celsius=20.0, lower_temperature_offset_in_kelvin=0.0, condensation_floor_in_celsius=floor) == 20.0
+    assert target(cooling_set_temperature_in_celsius=18.0, lower_temperature_offset_in_kelvin=0.0, condensation_floor_in_celsius=floor) == floor
 
 
 @pytest.mark.base
@@ -310,7 +318,6 @@ def test_the_heat_pump_reads_the_floor_from_its_space_heating_controller_by_defa
         (25.0, 20.0, 19.0, 20.0),  # above the floor: the machine's own answer stands
         (25.0, 10.0, 19.0, 19.0),  # below it: less cooling at the floor
         (18.0, 13.0, 19.0, 18.0),  # a return below the floor: no lift, and no heating
-        (25.0, 10.0, 0.0, 10.0),  # no floor sent: the guard is inactive
     ],
 )
 def test_the_cooling_outlet_is_guarded_by_the_floor_and_never_warmer_than_the_return(
@@ -336,6 +343,7 @@ def test_active_cooling_at_the_floor_books_the_heat_its_flow_draws_and_its_elect
     unguarded = cooling_step(
         SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL),
         return_in_celsius=21.0,
+        floor_in_celsius=0.0,  # a floor below every water temperature: hplib's own outlet
     )
     assert guarded[hp.TemperatureOutputSH] == Expected.FLOOR_IN_CELSIUS
     assert unguarded[hp.TemperatureOutputSH] == pytest.approx(16.0)
@@ -404,12 +412,117 @@ def test_the_passive_branch_holds_the_same_condensation_floor() -> None:
 def test_the_passive_branch_runs_the_requested_ratio_of_its_flow_heat_and_brine_pump() -> None:
     """A passive cooling charge at ratio 0.4 averages its flow, heat and brine pump electricity."""
     hp = MoreAdvancedHeatPumpHPLib
-    whole = cooling_step(passive_cooling_heat_pump(), return_in_celsius=25.0)
-    part = cooling_step(passive_cooling_heat_pump(), return_in_celsius=25.0, part_load_ratio=0.4)
+    floor = Expected.FLOOR_IN_CELSIUS
+    whole = cooling_step(passive_cooling_heat_pump(), return_in_celsius=25.0, floor_in_celsius=floor)
+    part = cooling_step(passive_cooling_heat_pump(), return_in_celsius=25.0, floor_in_celsius=floor, part_load_ratio=0.4)
     assert part[hp.ActualPartLoadRatioSh] == 0.4
     assert part[hp.MassFlowOutputSH] == pytest.approx(0.4 * whole[hp.MassFlowOutputSH])
     assert part[hp.ThermalOutputPowerSH] == pytest.approx(0.4 * whole[hp.ThermalOutputPowerSH])
     assert part[hp.ElectricalInputPowerBrinePump] == pytest.approx(0.4 * whole[hp.ElectricalInputPowerBrinePump])
+
+
+@pytest.mark.base
+def test_the_controller_reads_the_floor_from_the_heating_curve_by_default() -> None:
+    """Catches a controller that takes the floor from the heating curve's constant instead of its published output."""
+    connections = MoreAdvancedHeatPumpHPLibControllerSpaceHeating.get_default_connections_from_heating_curve()
+    assert (
+        MoreAdvancedHeatPumpHPLibControllerSpaceHeating.CondensationFloorTemperatureInCelsius,
+        HeatingCurveController.get_classname(),
+        HeatingCurveController.CondensationFloorTemperatureInCelsius,
+    ) in [(c.target_input_name, c.source_class_name, c.source_output_name) for c in connections]
+
+
+@pytest.mark.base
+def test_the_controller_cools_to_and_forwards_the_floor_it_reads() -> None:
+    """A curve that publishes 21 °C raises the cooling target to 21 °C and the heat pump receives 21 °C.
+
+    A whole step ends the buffer at 15 °C, without it at 25 °C: with a 20 °C supply temperature the ratio would be 0.5;
+    against the 21 °C floor it is 0.4. Catches a controller that keeps a floor of its own.
+    """
+    controller = MoreAdvancedHeatPumpHPLibControllerSpaceHeating
+    outputs = CoolingControllerStep.outputs(floor_in_celsius=21.0)
+    assert outputs[controller.State_SH] == HeatPumpSpaceHeatingMode.COOLING.value
+    assert outputs[controller.RequestedPartLoadRatioSh] == pytest.approx(
+        StartOfStepPartLoadRule.lowering_ratio(
+            actual_ratio=1.0,
+            end_temperature_in_celsius=15.0,
+            end_temperature_without_circuit_in_celsius=25.0,
+            floor_temperature_in_celsius=21.0,
+        )
+    )
+    assert outputs[controller.RequestedPartLoadRatioSh] == pytest.approx(0.4)
+    assert outputs[controller.CoolingSupplyTemperatureFloorInCelsius] == 21.0
+
+
+@pytest.mark.base
+def test_a_heat_pump_without_its_cooling_floor_wired_is_refused() -> None:
+    """Catches a floor input that may stay open and read 0 °C, which would switch the dew-point guard off unseen."""
+    heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL)
+    floor_input = next(
+        component_input
+        for component_input in heat_pump.inputs
+        if component_input.field_name == MoreAdvancedHeatPumpHPLib.CoolingSupplyTemperatureFloorInCelsius
+    )
+    assert floor_input.is_mandatory and not floor_input.allow_unconnected_mandatory
+    faults = MandatoryInputConnected().check(BuiltSystem(components=(heat_pump,), outputs=()))
+    assert MoreAdvancedHeatPumpHPLib.CoolingSupplyTemperatureFloorInCelsius in [fault.port for fault in faults]
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("passive", [False, True])
+def test_a_cooling_step_at_ratio_0_is_published_idle(passive: bool) -> None:
+    """Catches a cooling step that runs nothing but is booked as running: state -1, cooling time, a 19 °C outlet.
+
+    A step at ratio 0 has no flow, so its outlet is its return, it publishes off and its cooling time does not grow,
+    as a heating step at ratio 0 does.
+    """
+    hp = MoreAdvancedHeatPumpHPLib
+    heat_pump = passive_cooling_heat_pump() if passive else SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL)
+    outputs = cooling_step(heat_pump, return_in_celsius=21.0, floor_in_celsius=Expected.FLOOR_IN_CELSIUS, part_load_ratio=0.0)
+    assert outputs[hp.ActualPartLoadRatioSh] == 0.0
+    assert outputs[hp.HeatPumpOnOffState] == 0
+    assert outputs[hp.TimeOnCooling] == 0
+    assert outputs[hp.TimeOff] == 60
+    assert outputs[hp.MassFlowOutputSH] == 0.0
+    assert outputs[hp.TemperatureOutputSH] == 21.0
+    assert outputs[hp.ThermalOutputPowerSH] == 0.0
+    assert outputs[hp.ElectricalInputPowerForCooling] == 0.0
+    assert outputs[hp.ElectricalInputPowerBrinePump] == 0.0
+
+
+@pytest.mark.base
+def test_a_cooling_step_held_by_the_minimum_running_time_runs_the_whole_step() -> None:
+    """A machine that cooled for 900 s of its 3600 s minimum running time keeps cooling the whole step when switched off.
+
+    Its controller sends off and a ratio of 0; the machine runs ratio 1 at the floor. Catches a held step that books
+    nothing while it publishes cooling.
+    """
+    hp = MoreAdvancedHeatPumpHPLib
+    heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep=900, cycling_mode=True)
+    heat_pump.state.time_on_heating = 0
+    heat_pump.state.published_time_on_heating = 0
+    heat_pump.state.time_on_cooling = 900
+    heat_pump.state.published_time_on_cooling = 900
+    heat_pump.state.on_off_previous = -1
+    heat_pump.state.published_on_off_previous = -1
+    outputs = SingleStep.step(
+        heat_pump,
+        {
+            hp.OnOffSwitchSH: 0,
+            hp.TemperatureInputPrimary: 28.0,
+            hp.TemperatureAmbient: 28.0,
+            hp.TemperatureInputSecondarySH: 21.0,
+            hp.SetHeatingTemperatureSH: 20.0,
+            hp.CoolingSupplyTemperatureFloorInCelsius: Expected.FLOOR_IN_CELSIUS,
+            hp.RequestedPartLoadRatioSh: 0.0,
+        },
+    )
+    assert outputs[hp.ActualPartLoadRatioSh] == 1.0
+    assert outputs[hp.HeatPumpOnOffState] == -1
+    assert outputs[hp.TimeOnCooling] == 1800
+    assert outputs[hp.ThermalPowerDrawnForCooling] > 0.0
+    assert outputs[hp.ElectricalInputPowerForCooling] > 0.0
+    assert outputs[hp.TemperatureOutputSH] == Expected.FLOOR_IN_CELSIUS
 
 
 @pytest.fixture(name="cooling_weeks", scope="module")

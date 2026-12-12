@@ -61,9 +61,9 @@ components:
     preset: standard
     inputs:
       - MoreAdvancedHeatPumpHPLib
+      - HeatingCurveController
       - Weather
       - L2EMSElectricityController
-      - HeatingCurveController
       - SimpleHotWaterStorage
   HeatPumpControllerDHW:
     class: hisim.components.more_advanced_heat_pump.controller_dhw.MoreAdvancedHeatPumpHPLibControllerDHW

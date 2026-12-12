@@ -153,7 +153,7 @@ def test_a_design_supply_limit_is_metadata_and_does_not_change_a_loop_s_identity
     limited = dataclasses.replace(
         plain,
         design_supply_temperature_in_celsius=35.0,
-        design_limit_source="EmitterDesign.for_type(FLOORHEATING)",
+        design_limit_source="EmitterDesign.at(FLOORHEATING, 35.0, 28.0)",
     )
     assert limited == plain
     assert limited.design_supply_temperature_in_celsius == 35.0

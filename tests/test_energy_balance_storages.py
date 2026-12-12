@@ -180,7 +180,7 @@ def test_the_distribution_loop_statistics_show_the_floor_heating_design_supply(t
     assert set(entry["columns"]) == {"mass_flow", "supply_temperature", "return_temperature"}
     assert entry["columns"]["mass_flow"] == "HeatDistributionSystem.WaterMassFlowHDS"
     assert entry["design_supply_limit_in_celsius"] == 35.0
-    assert entry["design_limit_source"] == "EmitterDesign.for_type(FLOORHEATING)"
+    assert entry["design_limit_source"] == "EmitterDesign.at(FLOORHEATING, 35.0, 28.0)"
     assert entry["steps_with_flow"] > 0
     assert entry["hours_with_flow"] == pytest.approx(entry["steps_with_flow"] * 0.25)
     assert 0.0 < entry["hours_with_flow"] <= 168.0

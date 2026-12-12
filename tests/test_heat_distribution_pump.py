@@ -293,9 +293,9 @@ def test_the_distribution_loop_may_cool_exactly_where_the_configuration_enables_
 def test_the_distribution_loop_declares_the_emitter_design_supply() -> None:
     """Catches a loop whose design limit is not the floor heating's 35 °C or whose source is unnamed."""
     hds = HdsRig(PositionHotWaterStorageInSystemSetup.PARALLEL).hds
-    design = EmitterDesign.for_type(HeatDistributionSystemType.FLOORHEATING)
+    design = EmitterDesign.at(HeatDistributionSystemType.FLOORHEATING, 35.0, 28.0)
     assert hds.distribution_loop.design_supply_temperature_in_celsius == design.maximal_supply_temperature_in_celsius == 35.0
-    assert hds.distribution_loop.design_limit_source == "EmitterDesign.for_type(FLOORHEATING)"
+    assert hds.distribution_loop.design_limit_source == "EmitterDesign.at(FLOORHEATING, 35.0, 28.0)"
 
 
 @pytest.mark.base

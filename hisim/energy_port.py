@@ -597,7 +597,7 @@ class FluidLoop:
             the design day, in °C; None where the loop declares no emitter. Metadata of the receiving end: it is left
             out of a loop's identity, since two members describe the same loop.
         design_limit_source: Where the design supply limit comes from, for example
-            ``"EmitterDesign.for_type(FLOORHEATING)"``; None when no limit is declared.
+            ``"EmitterDesign.at(FLOORHEATING, 35.0, 28.0)"``; None when no limit is declared.
     """
 
     name: str

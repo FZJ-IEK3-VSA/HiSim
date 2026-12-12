@@ -165,7 +165,7 @@ def loop_report(
         np.array([values for *_, values in columns], dtype=float).T.reshape(steps, len(columns)),
         index=pd.date_range("2021-01-01", periods=steps, freq=f"{seconds_per_timestep}s"),
     )
-    source = None if design_supply_temperature_in_celsius is None else "EmitterDesign.for_type(FLOORHEATING)"
+    source = None if design_supply_temperature_in_celsius is None else "EmitterDesign.at(FLOORHEATING, 35.0, 28.0)"
     boiler_loop = FluidLoop("space_heating", carrier=SH, fluid=LoopFluid.WATER, supplies=True, may_cool=False, pumps=True)
     tank_loop = FluidLoop(
         "generator",
@@ -1714,7 +1714,7 @@ def test_the_report_pins_schema_six_and_every_loop_statistic_key(tmp_path: Path)
     assert entry["supply_p99_flow_weighted_in_celsius"] == pytest.approx(30.0 + (0.99 - 0.25) / 0.75 * 20.0)
     assert entry["supply_mean_time_average_in_celsius"] == pytest.approx(27.5)
     assert entry["design_supply_limit_in_celsius"] == 35.0
-    assert entry["design_limit_source"] == "EmitterDesign.for_type(FLOORHEATING)"
+    assert entry["design_limit_source"] == "EmitterDesign.at(FLOORHEATING, 35.0, 28.0)"
     assert entry["hours_above_design_supply"] == pytest.approx(0.25)
 
 

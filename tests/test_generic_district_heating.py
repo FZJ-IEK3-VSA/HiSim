@@ -12,6 +12,8 @@ from hisim.components.generic_district_heating import (
     HeatingMode,
 )
 from hisim import hydronics
+from hisim import loadtypes as lt
+from hisim.config import SizingContext
 from hisim.energy_port import LoopQuantity
 from hisim import simulator as sim
 from hisim.subcomponents.pumps import FixedLiftPump
@@ -245,3 +247,16 @@ def test_the_substation_passes_the_distribution_flow_on_and_refuses_to_pump_its_
     config.pumps_space_heating_loop = True
     with pytest.raises(ValueError, match="the district-heating substation has no space-heating pump"):
         DistrictHeating(sim.SimulationParameters.one_day_only(2021, 900), config)
+
+
+@pytest.mark.base
+def test_the_connection_contributes_the_conventional_design_supply_class() -> None:
+    """Catches a district heating connection whose radiators would be designed for 55/45 °C instead of 70/55 °C.
+
+    The heat-distribution controller reads the class as the sizing fact ``generator_design_supply_class``; a district
+    heating substation is ``CONVENTIONAL`` (owner decision D11 of 2026-12-10).
+    """
+    config = DistrictHeatingConfig.preset_standard("DistrictHeating")
+    config.connected_load_in_w = 20000.0
+    facts = DistrictHeatingConfig.sizing_facts(config, SizingContext())
+    assert facts["generator_design_supply_class"] is lt.DesignSupplyClass.CONVENTIONAL

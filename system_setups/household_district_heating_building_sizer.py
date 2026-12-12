@@ -154,8 +154,6 @@ def setup_function(
         my_simulation_parameters.post_processing_options.append(PostProcessingOptions.PLOT_CARPET)
         # my_simulation_parameters.post_processing_options.append(PostProcessingOptions.EXPORT_TO_CSV)
         my_simulation_parameters.logging_level = 3
-    else:
-        simu_params_year = my_simulation_parameters.year
     my_sim.set_simulation_parameters(my_simulation_parameters)
 
     # =================================================================================================================================
@@ -293,21 +291,9 @@ def setup_function(
     my_occupancy_config.household = lpg_households
     my_occupancy_config.cache_dir_path = cache_dir_path_utsp
 
-    if my_simulation_parameters.year > 2025:
-
-        my_occ_simulation_parameters = my_simulation_parameters
-        my_occ_simulation_parameters.year = default_year
-        my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
-            config=my_occupancy_config, my_simulation_parameters=my_occ_simulation_parameters
-        )
-        print(
-            f"Use lpg profiles from standard year {my_occ_simulation_parameters.year} because future years cause error during utc conversion."
-        )
-        my_simulation_parameters.year = simu_params_year
-    else:
-        my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
-            config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
-        )
+    my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
+        config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
+    )
 
     # Add to simulator
     my_sim.add_component(my_occupancy)
@@ -348,6 +334,7 @@ def setup_function(
         "HeatDistributionController"
     ).resolve(
         SizingContext(
+            generator_design_supply_class=generic_district_heating.DistrictHeatingConfig.DESIGN_SUPPLY_CLASS,
             heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
             conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
             heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
@@ -380,6 +367,12 @@ def setup_function(
             set_heating_temperature_in_celsius=my_building_information.set_heating_temperature_for_building_in_celsius,
             heat_distribution_system_type=my_hds_controller_information.heat_distribution_system_type,
             emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
+            emitter_design_supply_temperature_in_celsius=(
+                my_hds_controller_information.emitter_design_supply_temperature_in_celsius
+            ),
+            emitter_design_return_temperature_in_celsius=(
+                my_hds_controller_information.emitter_design_return_temperature_in_celsius
+            ),
         )
     )
     my_heating_curve = heating_curve.HeatingCurveController(
@@ -429,6 +422,12 @@ def setup_function(
             SizingContext(
                 water_mass_flow_rate_in_kg_per_second=my_hds_controller_information.water_mass_flow_rate_in_kg_per_second,
                 emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
+                emitter_design_supply_temperature_in_celsius=(
+                    my_hds_controller_information.emitter_design_supply_temperature_in_celsius
+                ),
+                emitter_design_return_temperature_in_celsius=(
+                    my_hds_controller_information.emitter_design_return_temperature_in_celsius
+                ),
                 conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
                 heat_distribution_system_type=my_hds_controller_information.hds_controller_config.heating_system,
                 heat_distribution_cooling_enabled=my_hds_controller_information.hds_controller_config.cooling_enabled,

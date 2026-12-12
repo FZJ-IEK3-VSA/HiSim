@@ -158,6 +158,24 @@ def test_the_config_derives_the_fuel_constants_the_component_exposes(
 
 
 @pytest.mark.base
+@pytest.mark.parametrize("preset_name", ["preset_condensing_gas", "preset_oil", "preset_pellets", "preset_wood_chips", "preset_hydrogen"])
+def test_every_boiler_contributes_the_conventional_design_supply_class(preset_name: str) -> None:
+    """Catches a boiler whose emitters would be designed for a heat pump's 55/45 °C radiators instead of 70/55 °C.
+
+    The heat-distribution controller reads the class as the sizing fact ``generator_design_supply_class``; a boiler of
+    every fuel is ``CONVENTIONAL`` (owner decision D11 of 2026-12-10).
+    """
+    config = getattr(generic_boiler.GenericBoilerConfig, preset_name)("Boiler").resolve(
+        SizingContext(
+            heating_load_in_watt=FuelConstants.HEATING_LOAD_IN_WATT,
+            number_of_apartments=FuelConstants.NUMBER_OF_APARTMENTS,
+        )
+    )
+    facts = generic_boiler.GenericBoilerConfig.sizing_facts(config, SizingContext())
+    assert facts["generator_design_supply_class"] is lt.DesignSupplyClass.CONVENTIONAL
+
+
+@pytest.mark.base
 def test_the_contributed_facts_carry_the_carrier_and_its_two_constants() -> None:
     """The boiler ships its fuel as sizing facts, with the values the component burns by.
 

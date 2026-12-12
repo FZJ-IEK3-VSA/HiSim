@@ -80,7 +80,12 @@ the translator's own build rather than a user's request.
 #: ``4.0.0`` the calculation request's schema version 2 (bead hisim-route-e-request-wrapper-16cb):
 #: the request wraps the contract's home inventory and package, states the contract triple it is
 #: written against, and a v1 body is refused (``schema_version.unsupported``); the mapping report
-#: speaks the request's new paths and flags the inputs the contract lacks (``missing_from_contract``).
+#: speaks the request's new paths and flags the inputs the contract lacks (``missing_from_contract``);
+#: ``5.0.0`` the contract of ``7df3b02`` (2026-12-10): every measure is a key of the inventory and
+#: five keys are required, no option has to be stated on the building, ``electric_vehicle`` is
+#: ``vehicles`` (every car, an array of records) with no alias, so a request naming the old id is
+#: refused, a cavity fill states its extent and no ``thickness_in_mm``, a combi boiler is no longer
+#: refused beside a heat pump or district heating, and four inputs leave ``missing_from_contract``.
 #: The backend reads no version and requires no artifact (owner decision of 2026-09-20); the step
 #: is a changelog marker, nothing keys off it.
-TRANSLATOR_VERSION: str = "4.0.0"
+TRANSLATOR_VERSION: str = "5.0.0"

@@ -129,9 +129,9 @@ class TestTheMappingFile:
             ("IE.Roof.Roof U=0.10.00", {"thickness_in_mm": 350}, "thickness_in_mm is stated, but the rows state d = 0"),
             ("IE.Wall.EWI - 100mm EPS.01", {"material": "eps_beads"}, "materials.yaml has no row 'eps_beads' that lists external_insulation"),
             ("NL.Window.Ins.02", {"options": {"glazing_panes": 4}}, "4 is not a value of windows.glazing_panes"),
-            ("IE.Wall.Fill Bead10cm.01", {"options": {"thickness_in_mm": 100}}, "cavity_wall_insulation takes no stage-0 option 'thickness_in_mm'"),
+            ("IE.Wall.Fill Bead10cm.01", {"options": {"thickness_in_mm": 100}}, "cavity_wall_insulation takes no option 'thickness_in_mm'"),
             ("NL.Floor.Ins.02", {"measure": "external_insulation"}, "external_insulation insulates the facade, not the floor"),
-            ("NL.Door.Ins.02", {"measure": "front_door"}, "'front_door' is neither a measure with a stage_zero nor one of the rules"),
+            ("NL.Door.Ins.02", {"measure": "front_door"}, "'front_door' is neither a catalogue measure nor one of the rules"),
         ],
     )
     def test_an_entry_the_row_or_the_contract_contradicts_is_a_problem(

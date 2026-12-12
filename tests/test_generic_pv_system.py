@@ -150,9 +150,9 @@ def test_photovoltaic_cache_roundtrip(tmp_path) -> None:
     that the PV cache file exists immediately after preparation — before a
     single i_simulate call — so that even interrupted simulations populate the
     cache. Then prepares a second PV system with the identical configuration
-    and asserts that it takes the cache-hit path and yields the same
-    per-timestep AC power ratios as the freshly computed run (up to the
-    precision of the CSV text serialization of the cache file).
+    and asserts that it takes the cache-hit path and yields exactly the same
+    per-timestep AC, DC and solar-power ratios as the freshly computed run:
+    the binary cache entry keeps every float64 bit.
     """
     my_sim_params = sim.SimulationParameters.full_year(
         year=2021, seconds_per_timestep=3600
@@ -198,10 +198,9 @@ def test_photovoltaic_cache_roundtrip(tmp_path) -> None:
     my_pvs_cached.set_sim_repo(repo)
     my_pvs_cached.i_prepare_simulation()
 
-    assert my_pvs_cached.ac_power_ratios_for_all_timesteps_output == pytest.approx(
-        my_pvs.ac_power_ratios_for_all_timesteps_output
-    )
-    assert my_pvs_cached.dc_power_ratios_for_all_timesteps == pytest.approx(my_pvs.dc_power_ratios_for_all_timesteps)
+    assert my_pvs_cached.ac_power_ratios_for_all_timesteps_output == my_pvs.ac_power_ratios_for_all_timesteps_output
+    assert my_pvs_cached.dc_power_ratios_for_all_timesteps == my_pvs.dc_power_ratios_for_all_timesteps
+    assert my_pvs_cached.solar_power_ratios_for_all_timesteps == my_pvs.solar_power_ratios_for_all_timesteps
 
 
 @pytest.mark.base

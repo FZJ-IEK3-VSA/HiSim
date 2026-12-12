@@ -90,13 +90,16 @@ https://github.com/NREL/SAM/tree/patch/deploy/libraries
 
 #: The name this producer files its artifact under: the ``{component}`` half of the cache key and the
 #: prefix of the entry's filename. It names the calculation, not the component instance, so two
-#: differently named PV components with the same geometry and weather share one entry.
-ARTIFACT_KIND: str = "pv_series"
+#: differently named PV components with the same geometry and weather share one entry. ``npy_v1``
+#: versions the binary on-disk format: an edit to the component's writer does not change this producer's
+#: code fingerprint, so without the version an entry of the retired unversioned CSV kind could be read
+#: back as binary data. Raise the version whenever the entry's byte format changes.
+ARTIFACT_KIND: str = "pv_series_npy_v1"
 
 
 @unique
 class PvSeriesColumn(str, Enum):
-    """The columns of the produced frame, which the cached CSV is read back by; one row per simulated timestep.
+    """The columns of the produced frame and of its binary cache entry; one row per simulated timestep.
 
     ``AC_POWER_RATIO`` is the AC power of the array divided by its peak power. ``DC_POWER_RATIO`` is the DC power
     of the modules at their maximum power point, the power the inverter receives, divided by the same peak power;

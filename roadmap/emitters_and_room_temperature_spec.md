@@ -672,7 +672,12 @@ Replaced parts of the old spec, one line each:
 
 ### 4.8 The design point by emitter type and generator (D11–D14)
 
-Decided 2026-12-10, nothing built; code cited against main at b8f352d14. Measured in Appendix B.
+Decided 2026-12-10; code cited against main at b8f352d14. Measured in Appendix B. *Built 2026-12-11 (PR 3 of §6,
+hisim-emitter-design-point-by-generator-f3c5):* §4.8.1 to §4.8.3 for HiSim; `DesignSupplyClass` lives in
+`hisim/loadtypes.py`, where both `hisim.config` and the components may import it. Until PR 4 the translator writes
+`emitter_design_supply_class: CONVENTIONAL` into every translated file and its three sites of §4.8.3 keep the
+`CONVENTIONAL` column (owner decision of 2026-12-12), so no RenoVisor result moves; PR 4 replaces the stopgap with the
+class per origin.
 
 #### 4.8.1 The generator's fact
 

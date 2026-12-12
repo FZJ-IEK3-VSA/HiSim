@@ -270,7 +270,9 @@ class BuildingInformation:
     #: whose A_Door_1 is 0 is not left doorless when TABULA estimates a door for it: the
     #: door-specific steps :py:meth:`_door_area_in_m2_and_origin` and
     #: :py:meth:`_door_u_value_adjustment_factor_and_origin` substitute the row's
-    #: A_Estim_Door and a door U-value for the missing reference door.
+    #: A_Estim_Door and a door U-value for the missing reference door. A row whose
+    #: A_Door_1 is positive but whose U_Actual_Door_1 is 0 likewise gets a real U-value,
+    #: from its own U_Door_1 or from the same estimate as a doorless row.
     DOOR_ELEMENT: ClassVar[EnvelopeElement] = EnvelopeElement(
         element_name="door",
         area_columns=("A_Door_1",),
@@ -291,6 +293,12 @@ class BuildingInformation:
     #: filled in on every row whose ``A_Door_1`` is 0, and it stands in for the reference
     #: door area of such a row (see :py:meth:`_door_area_in_m2_and_origin`).
     ESTIMATED_DOOR_AREA_COLUMN: ClassVar[str] = "A_Estim_Door"
+    #: TABULA column holding the row's own door U-value [W/(m2 K)], before any refurbishment.
+    #: A row of any variant that states a door area, no door measure code and a
+    #: ``U_Actual_Door_1`` of 0 uses this column when it is positive: TABULA records no door
+    #: work for such a row, so the door is taken as it is. 56 TABULA rows take it (47 of
+    #: variant 002, 6 of 003, 3 of 001).
+    UNREFURBISHED_DOOR_U_VALUE_COLUMN: ClassVar[str] = "U_Door_1"
     #: Door U-value [W/(m2 K)] of an estimated door when neither its own row nor any
     #: national row of its country states a door U-value (Denmark lists no door at all).
     #: The value is the U-value of TABULA's existing Irish door construction
@@ -413,7 +421,8 @@ class BuildingInformation:
         A row without a reference door area gets TABULA's estimated door and a U-value from
         the row, its country's national rows or a default (see
         :py:meth:`_door_area_in_m2_and_origin` and
-        :py:meth:`_door_u_value_adjustment_factor_and_origin`); the report says which.
+        :py:meth:`_door_u_value_adjustment_factor_and_origin`); a row with a door area but no
+        refurbished U-value names its own U_Door_1 or the same estimate. The report says which.
         """
         return [
             f"Door Area [m2]: {self.door_area_in_m2:.2f} ({self._door_area_origin})",
@@ -523,8 +532,9 @@ class BuildingInformation:
         partly refurbished door; the key ``(country, None)`` holds the mean over every
         variant. The U-values are summed left to right in the file's row order, so the value
         does not depend on a library's summation algorithm. A key without such a row is
-        absent from the mapping. The means are the door U-value of an estimated door whose
-        own row states none (see :py:meth:`_door_u_value_adjustment_factor_and_origin`).
+        absent from the mapping. The means are the door U-value of a door whose own row
+        states neither a positive ``U_Actual_Door_1`` nor, for a row with a door area, a
+        positive ``U_Door_1`` (see :py:meth:`_door_u_value_adjustment_factor_and_origin`).
         """
         national_mean_door_u_values = cls._national_mean_door_u_values
         if national_mean_door_u_values is None:
@@ -919,33 +929,43 @@ class BuildingInformation:
     def _door_u_value_adjustment_factor_and_origin(self) -> Tuple[float, float, str]:
         """Return the door's U-value [W/(m2 K)], its adjustment factor and, for the report, the U-value's origin.
 
-        A configured door U-value and a row with a reference door area go through
-        :py:meth:`_element_u_value_and_adjustment_factor` unchanged, so the pinned
-        ``(u * area) / area`` round trip of every row with a door stays bit-identical. A row
-        whose reference door area is 0 but whose door has an area -- TABULA's estimated
-        door, or a configured area -- needs a U-value the weighted average cannot give: the
-        row's own ``U_Actual_Door_1`` when it is positive, else the mean door U-value of
-        its country's national rows of the same refurbishment variant, else that of all
-        their variants (:py:meth:`national_mean_door_u_values`), else the
-        reviewed-later default
-        :py:attr:`DEFAULT_ESTIMATED_DOOR_U_VALUE_IN_WATT_PER_M2_PER_KELVIN`. A door
-        without an area keeps the zero-area guard's raw value, which carries no heat loss.
+        A configured door U-value, including a configured 0, is returned unchanged. A row with
+        a positive reference door area and a positive ``U_Actual_Door_1`` keeps the
+        :py:meth:`_element_u_value_and_adjustment_factor` round trip ``(u * area) / area``
+        bit for bit. A row that states a door area but leaves ``U_Actual_Door_1`` at 0 has no
+        door measure in TABULA: its own ``U_Door_1`` is used when that is positive. A row
+        whose reference door area is 0 but whose door has an area -- TABULA's estimated door,
+        or a configured area -- uses its own ``U_Actual_Door_1`` when positive. Every remaining
+        door takes the mean door U-value of its country's national rows of the same
+        refurbishment variant, else that of all their variants
+        (:py:meth:`national_mean_door_u_values`), else the reviewed-later default
+        :py:attr:`DEFAULT_ESTIMATED_DOOR_U_VALUE_IN_WATT_PER_M2_PER_KELVIN`. A door without
+        an area keeps the zero-area guard's raw value, which carries no heat loss.
         """
         u_value, adjustment_factor = self._element_u_value_and_adjustment_factor(self.DOOR_ELEMENT)
         u_value_column = " / ".join(self.DOOR_ELEMENT.u_value_columns)
         if self.buildingconfig.door_u_value_in_watt_per_m2_per_kelvin is not None:
             return u_value, adjustment_factor, "configured"
         if self._tabula_reference_area_in_m2(self.DOOR_ELEMENT) != 0:
-            return u_value, adjustment_factor, f"TABULA row, {u_value_column}"
-        if self.door_area_in_m2 == 0:
+            if u_value != 0:
+                return u_value, adjustment_factor, f"TABULA row, {u_value_column}"
+            unrefurbished_door_u_value_in_watt_per_m2_per_kelvin = float(
+                self.buildingdata_ref[self.UNREFURBISHED_DOOR_U_VALUE_COLUMN].values[0]
+            )
+            if unrefurbished_door_u_value_in_watt_per_m2_per_kelvin > 0:
+                return unrefurbished_door_u_value_in_watt_per_m2_per_kelvin, adjustment_factor, (
+                    f"TABULA row, {self.UNREFURBISHED_DOOR_U_VALUE_COLUMN}, because {u_value_column} is 0 "
+                    "and the row states no door measure"
+                )
+        elif self.door_area_in_m2 == 0:
             return u_value, adjustment_factor, f"TABULA row, {u_value_column}; unused, the door has no area"
-        if u_value > 0:
+        elif u_value > 0:
             return u_value, adjustment_factor, f"TABULA row, {u_value_column}, although the row states no door area"
         fallback_u_value, fallback_origin = self._door_u_value_and_origin_the_row_does_not_state(u_value_column)
         return fallback_u_value, adjustment_factor, fallback_origin
 
     def _door_u_value_and_origin_the_row_does_not_state(self, u_value_column: str) -> Tuple[float, str]:
-        """Return a door U-value [W/(m2 K)] for a door whose row states none, and its origin.
+        """Return a door U-value [W/(m2 K)] for a row that states no positive U_Actual_Door_1, and its origin.
 
         The mean of the country's national rows of the row's own refurbishment variant comes
         first, then the mean of all their variants, then
@@ -960,12 +980,12 @@ class BuildingInformation:
         if country is not None and variant is not None and (country, variant) in national_means:
             return national_means[(country, variant)], (
                 f"mean {u_value_column} of the {country} national TABULA rows of variant {variant} that "
-                "state a door, because the row states none"
+                "state a door, because the row states no door U-value"
             )
         if country is not None and (country, None) in national_means:
             return national_means[(country, None)], (
                 f"mean {u_value_column} of the {country} national TABULA rows of all variants that state a "
-                f"door, because the row states none and none of variant {variant} states one"
+                f"door, because the row states no door U-value and none of variant {variant} states one"
             )
         return self.DEFAULT_ESTIMATED_DOOR_U_VALUE_IN_WATT_PER_M2_PER_KELVIN, (
             f"default, to be reviewed: neither the row nor any {country} national TABULA row states a door "

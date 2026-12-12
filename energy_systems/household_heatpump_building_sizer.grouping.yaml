@@ -60,6 +60,9 @@ configurations:
   no_battery_ems:
     variants:
       electricity_management: metered_directly
+  ems_off_with_battery:
+    variants:
+      electricity_management: ems_off_with_battery
   half_pv:
     variants:
       electricity_management: ems_with_battery

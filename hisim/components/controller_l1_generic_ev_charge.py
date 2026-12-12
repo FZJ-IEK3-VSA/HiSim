@@ -16,6 +16,7 @@ from hisim import loadtypes as lt
 from hisim import log
 from hisim.components import generic_car
 from hisim.components import advanced_ev_battery_bslib
+from hisim.components import controller_l2_energy_management_system
 from hisim.loadtypes import Units, ComponentType
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass, KpiEntry
 from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
@@ -42,6 +43,8 @@ class ChargingStationConfig(ConfigBase):
     state of charge is below :attr:`battery_set_soc`. At or above the set point it charges only
     with the surplus the energy manager offers, and only when that offer exceeds
     :attr:`lower_threshold_charging_power_in_watt`, below which the station's efficiency collapses.
+    While the energy manager's ``SurplusControlIsOff`` signal is 1, the car charges at full station
+    power until its battery is full, whatever its set point or the surplus offered.
     """
 
     MAIN_CLASS = "hisim.components.controller_l1_generic_ev_charge.L1Controller"
@@ -163,6 +166,8 @@ class L1Controller(cp.StatelessComponent, cp.L1ControllerComponent):
 
     * the car drives: the battery gives the car's consumption;
     * the car is parked away from its charging station: nothing;
+    * the car is parked at its station and the energy manager says surplus control is off: full station power until
+      the state of charge is 1.0, whatever the set point or the surplus the energy manager offers;
     * the car is parked at its station and the battery's state of charge at the start of the step is below
       :attr:`ChargingStationConfig.battery_set_soc`: full station power, whatever surplus the energy manager offers;
     * the car is parked at its station at or above its set point: the surplus the energy manager offers the car, up
@@ -171,17 +176,19 @@ class L1Controller(cp.StatelessComponent, cp.L1ControllerComponent):
 
     For example, with an 11 kW station and a set point of 0.4, a car starting the step at 0.396 charges at 11 kW
     whether it is offered nothing or 3,000 W of surplus, a car at 0.6 offered 3,000 W charges at 3,000 W, and a car
-    at 0.6 offered 500 W, below the 1,100 W threshold, does not charge.
+    at 0.6 offered 500 W, below the 1,100 W threshold, does not charge. With surplus control off, that last car
+    charges at 11 kW until it reaches 1.0, and a full car does not charge.
 
     Why the set point comes first: it is there to have the car charged before it drives. Charged with a surplus
     below the station power, a car below its set point might not reach the set point before it leaves, and its
     charging power would fall from the station power to the offer as soon as the offer crossed the threshold, to a
     tenth of the station power at the threshold itself.
 
-    Why both inputs are taken as they are: the start-of-step state of charge does not move while the step
-    iterates, and the offer is the surplus before the car takes its share, so the car's own charging changes
-    neither. A decision on the end-of-step state of charge, or on the surplus left after the car, would feed the
-    car's charging back into its own decision and alternate between the passes of a step.
+    Why the inputs are taken as they are: the start-of-step state of charge does not move while the step
+    iterates, the offer is the surplus before the car takes its share, and the off signal is the manager's own
+    configuration, so the car's charging changes none of them. A decision on the end-of-step state of charge, or
+    on the surplus left after the car, would feed the car's charging back into its own decision and alternate
+    between the passes of a step.
 
     Components to connect to:
     (1) Car (generic_car)
@@ -191,11 +198,17 @@ class L1Controller(cp.StatelessComponent, cp.L1ControllerComponent):
 
     cost_relevance = CostRelevance.FREE_OF_COST
 
+    #: A full car battery's state of charge, as a share of its capacity.
+    FULL_STATE_OF_CHARGE: ClassVar[float] = 1.0
+    #: A binary signal above this threshold is on; the energy manager publishes 0 or 1.
+    BINARY_SIGNAL_THRESHOLD: ClassVar[float] = 0.5
+
     # Inputs
     ElectricityNeededByCar = "ElectricityNeededByCar"
     CarLocation = "CarLocation"
     StateOfChargeAtStartOfStep = "StateOfChargeAtStartOfStep"
     ElectricityTargetFromEMS = "ElectricityTargetFromEMS"
+    SurplusControlIsOff = "SurplusControlIsOff"
     AcBatteryChargingPower = "AcBatteryChargingPower"
 
     # Outputs
@@ -265,6 +278,14 @@ class L1Controller(cp.StatelessComponent, cp.L1ControllerComponent):
             mandatory=False,
         )
 
+        self.surplus_control_is_off_channel: cp.ComponentInput = self.add_input(
+            self.component_name,
+            self.SurplusControlIsOff,
+            lt.LoadTypes.ANY,
+            lt.Units.BINARY,
+            mandatory=False,
+        )
+
         # add outputs
         self.electricity_to_or_from_car_battery_channel: cp.ComponentOutput = self.add_output(
             object_name=self.component_name,
@@ -288,6 +309,7 @@ class L1Controller(cp.StatelessComponent, cp.L1ControllerComponent):
 
         self.add_default_connections(self.get_default_connections_from_generic_car())
         self.add_default_connections(self.get_default_connections_advanced_battery())
+        self.add_default_connections(self.get_default_connections_from_energy_management_system())
 
     def get_default_connections_from_generic_car(self) -> List[cp.ComponentConnection]:
         """Default connections of car in ev charge controller."""
@@ -327,6 +349,22 @@ class L1Controller(cp.StatelessComponent, cp.L1ControllerComponent):
         )
         return connections
 
+    @staticmethod
+    def get_default_connections_from_energy_management_system() -> List[cp.ComponentConnection]:
+        """Return the energy manager's signal that surplus control is off.
+
+        Returns:
+            The one connection, which stays unconnected in a house without an energy manager.
+        """
+        manager_class = controller_l2_energy_management_system.L2GenericEnergyManagementSystem
+        return [
+            cp.ComponentConnection(
+                L1Controller.SurplusControlIsOff,
+                manager_class.get_classname(),
+                manager_class.SurplusControlIsOff,
+            )
+        ]
+
     def _handle_discharging_power_in_watt(self, car_consumption_in_watt: float) -> float:
         """Handle discharging case when car is consuming energy.
 
@@ -346,15 +384,18 @@ class L1Controller(cp.StatelessComponent, cp.L1ControllerComponent):
     def _handle_charging_power_in_watt(
         self,
         soc: float,
-        electricity_target_in_watt: float
+        electricity_target_in_watt: float,
+        *,
+        surplus_control_is_off: float = 0.0,
     ) -> float:
         """Return the charging power of a car parked at its charging station, in W.
 
-        Below its set point the car charges at full station power, whatever surplus it is offered. At or above its
-        set point it charges with the offered surplus, up to the station power, when the offer exceeds the lower
-        charging threshold, and does not charge otherwise. For example, with an 11 kW station, a set point of 0.4
-        and a threshold of 1,100 W: at 0.3 offered 3,000 W the car charges at 11,000 W; at 0.6 offered 3,000 W at
-        3,000 W; at 0.6 offered 1,000 W not at all.
+        With surplus control off the car charges at full station power until its battery is full. Below its set
+        point the car charges at full station power, whatever surplus it is offered. At or above its set point it
+        charges with the offered surplus, up to the station power, when the offer exceeds the lower charging
+        threshold, and does not charge otherwise. For example, with an 11 kW station, a set point of 0.4 and a
+        threshold of 1,100 W: at 0.6 offered 500 W the car does not charge, but with surplus control off it charges
+        at 11,000 W; a full car does not charge in either case.
 
         Why the set point comes first: the set point is there to have the car charged before it drives, so a
         surplus never slows the charging below it.
@@ -363,10 +404,15 @@ class L1Controller(cp.StatelessComponent, cp.L1ControllerComponent):
             soc: The battery's state of charge at the start of the step, between 0 and 1.
             electricity_target_in_watt: The surplus the energy manager offers the car, in W: what is left before
                 the car takes its share, negative when there is none.
+            surplus_control_is_off: 1 while the energy manager sends no incentives, else 0.
 
         Returns:
             The power to charge the car battery with, in W, at least 0.
         """
+        if surplus_control_is_off > self.BINARY_SIGNAL_THRESHOLD:
+            if soc >= self.FULL_STATE_OF_CHARGE:
+                return 0.0
+            return self.power_delivered_at_charging_station_in_watt
         if soc < self.config.battery_set_soc:
             return self.power_delivered_at_charging_station_in_watt
         if electricity_target_in_watt > self.config.lower_threshold_charging_power_in_watt:
@@ -379,6 +425,8 @@ class L1Controller(cp.StatelessComponent, cp.L1ControllerComponent):
         car_location: int,
         soc: float,
         electricity_target_in_watt: float,
+        *,
+        surplus_control_is_off: float = 0.0,
     ) -> float:
         """Control the EV charging and discharging based on car state and energy availability.
 
@@ -387,6 +435,7 @@ class L1Controller(cp.StatelessComponent, cp.L1ControllerComponent):
         - Car location (at charging station or not)
         - Battery state of charge
         - Available surplus energy from EMS
+        - Whether the energy manager has switched surplus control off
 
         Args:
             car_consumption_in_watt: Current power consumption of the car in watts (positive when consuming)
@@ -394,6 +443,7 @@ class L1Controller(cp.StatelessComponent, cp.L1ControllerComponent):
             soc: The battery's state of charge at the start of the step, between 0 and 1.
             electricity_target_in_watt: The surplus the energy manager offers the car, in W, before the car takes
                 its share; negative when there is none.
+            surplus_control_is_off: 1 while the energy manager sends no incentives, else 0.
 
         Returns:
             Power to/from the car battery in watts. Positive = charging, Negative = discharging
@@ -412,7 +462,9 @@ class L1Controller(cp.StatelessComponent, cp.L1ControllerComponent):
                 return self._handle_parking_power_in_watt(car_location)
 
             # CHARGING: car is at charging location
-            return self._handle_charging_power_in_watt(soc, electricity_target_in_watt)
+            return self._handle_charging_power_in_watt(
+                soc, electricity_target_in_watt, surplus_control_is_off=surplus_control_is_off
+            )
 
         raise ValueError(
             f"Car consumption cannot be negative, otherwise car would be producing energy: {car_consumption_in_watt}"
@@ -422,9 +474,10 @@ class L1Controller(cp.StatelessComponent, cp.L1ControllerComponent):
         """Command the car battery's power for this pass, and report the battery's charging power to the energy manager.
 
         The command follows from the inputs alone (:meth:`control_power_in_watt`): the car's consumption and
-        location, the battery's state of charge at the start of the step and the surplus the energy manager offers
-        the car. For example, a parked car at its station starting the step at 0.396, below a set point of 0.4,
-        is commanded the station's 11,000 W in every pass of the step.
+        location, the battery's state of charge at the start of the step, the surplus the energy manager offers
+        the car and whether surplus control is off. An unconnected off signal reads 0, so a house without an
+        energy manager keeps the set-point rule. For example, a parked car at its station starting the step at
+        0.396, below a set point of 0.4, is commanded the station's 11,000 W in every pass of the step.
 
         Under ``force_convergence`` the controller decides as in any other pass. Why: it keeps no state, so there
         is no earlier decision to hold, and its decision on the inputs of the forced pass is the one consistent
@@ -442,11 +495,13 @@ class L1Controller(cp.StatelessComponent, cp.L1ControllerComponent):
             surplus_offered_in_watt = stsv.get_input_value(self.electricity_target_from_ems_channel)
         else:
             surplus_offered_in_watt = 0
+        surplus_control_is_off = stsv.get_input_value(self.surplus_control_is_off_channel)
         power_in_watt = self.control_power_in_watt(
             car_consumption_in_watt,
             car_location=car_location,
             soc=state_of_charge_at_start_of_step,
             electricity_target_in_watt=surplus_offered_in_watt,
+            surplus_control_is_off=surplus_control_is_off,
         )
         stsv.set_output_value(self.electricity_to_or_from_car_battery_channel, power_in_watt)
 

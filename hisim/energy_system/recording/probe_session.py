@@ -222,6 +222,7 @@ class GroupingPass:
         setup: Path,
         parameters: Path,
         out_dir: Path,
+        preserved: Optional[EnergySystemFile] = None,
     ) -> Tuple[EnergySystemFile, str, GroupingReport]:
         """Builds the grouped file and proves it against every probe column.
 
@@ -232,6 +233,7 @@ class GroupingPass:
             setup: The setup module, named in the grouped file's header.
             parameters: The simulation-parameters file, likewise.
             out_dir: Where the grouped file goes.
+            preserved: The committed grouped file, whose options no probe selected are kept.
 
         Returns:
             The grouped model, the text written for it and the report of the whole pass.
@@ -243,8 +245,8 @@ class GroupingPass:
         check_grouping(grouping, matrix)
         # The grouped file comes through the same public seam any other caller would use; the
         # builder is kept beside it because the realizer and the knob report ask it per column.
-        grouped = apply_grouping(grouping, matrix)
-        builder = GroupedSystemBuilder(grouping, matrix)
+        grouped = apply_grouping(grouping, matrix, preserved)
+        builder = GroupedSystemBuilder(grouping, matrix, preserved)
         realizer = ColumnRealizer(grouped, builder)
         verdicts = tuple(cls._verdict(realizer, builder, matrix, column) for column in matrix.columns)
         report = GroupingReport(

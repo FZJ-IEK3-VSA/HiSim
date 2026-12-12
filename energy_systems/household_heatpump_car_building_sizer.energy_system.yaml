@@ -151,6 +151,7 @@ components:
     inputs:
       - CarBattery_1
       - Car_2_22kW_Charging_Power_avg_Speed_30_kmh_0
+      - L2EMSElectricityController
   ElectricityMeter:
     class: hisim.components.electricity_meter.ElectricityMeter
     preset: standard

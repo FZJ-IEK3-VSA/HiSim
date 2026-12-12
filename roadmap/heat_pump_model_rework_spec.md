@@ -1,7 +1,7 @@
 # Spec: the heat pump model gets a Carnot-efficiency COP, a part-load penalty, defrosting and a sourced capacity law
 
 Status: decided; implementation per step. Decisions (1) to (7) taken by the owner on 2026-10-21, decisions (8) to
-(17) on 2026-11-07 (§2); §8 keeps the review questions with their answers, none is open.
+(17) on 2026-11-07, decision (18) on 2026-12-12 (§2); §8 keeps the review questions with their answers, none is open.
 Owner: Noah Pflugradt. Epic: hisim-heat-pump-model-rework-fpqz (P1); children .1 research (closed), .2 COP layer,
 .3 defrost, .4 part load and cycling, .5 capacity law, .6 outdoor humidity, hisim-heat-pump-backup-rod-a121 the
 backup heating rod (decision 8). Evidence: hisim-x2mu (closed).
@@ -74,6 +74,7 @@ preparation scripts and the fit script of the step-(a) PR were not kept; η and 
 | 15 | 2026-11-07 | **Start-up loss (Q7): `t_start_loss` derived from the EN 14825 Cdh test cycles.** | Consistent with the rating method: the same cycles that give Cdh inside `StandardizedSeasonalCop` give the loss per start outside it. |
 | 16 | 2026-11-07 | **Brine (Q8): keep the pooled brine fit now, re-judge after step b's cycling term.** | The brine error moves little (10.0 → 9.6 %), and its mild-bin errors are cycling errors that step b's Cdh addresses; judging before that would mix the two. |
 | 17 | 2026-11-07 | **Cooling in step d (Q9): a Carnot-efficiency EER fitted to the Keymark cooling data.** | hplib's EER plane goes with hplib; the same law shape with its own fit keeps cooling in the model without a second model family. |
+| 18 | 2026-12-12 | **The space-heating charge target stays at today's end target, supply + raise + 2.5 K (fxix.27); the midpoint rule is rejected, and no other rule is chosen.** The owner's criterion of 2026-12-10 (bead hisim-rod-share-step-length-67f0): adopt the midpoint rule only if it brings case B's rod share, heat-pump electricity and delivered heat at 900 s within 1 % of 60 s for the January week and within 2 % for the year, without the floor-heated twin getting worse; otherwise keep today's target. | Measured in §5.1: at 900 s the midpoint rule raises case B's rod electricity by 23.11 % (January week) and 52.14 % (year) against 60 s, and moves the floor-heated twin's space-heating electricity from −0.22 % to +3.35 %. Today's target is within 1 % in both periods: January week rod −0.57 %, total heat-pump electricity −0.01 %; year rod −0.14 %, total +0.25 %. |
 
 ## 3. Design per step
 
@@ -160,9 +161,9 @@ as hplib's COP-1 fit artefact:
   share at 60 s against 59-60 % at 900 s), hplib's whole-step switch at a fixed return. The investigation of
   2026-11-07 found the larger cause outside the heat pump: above 600 s the heat pump charges toward a target 2.5 K
   above the set point (fxix.27), so at 900 s it heats from water too hot for it and its outlet limit passes the heat
-  to the rod (+6-8 % electricity). Which charge target replaces the +2.5 K (it, the midpoint rule or another) is
-  decided after #1113 lands, on a fresh measurement (owner, 2026-11-07); the step's verification measures case B at
-  60, 300, 900 and 3600 s with today's target and reports the share of the gap left to it (§5).
+  to the rod (+6-8 % electricity). The owner left the target to a fresh measurement after #1113 (2026-11-07). That
+  measurement (§5.1, 2026-12-12) no longer shows the gap with today's target (January week: 14.80 % rod at 60 s,
+  14.72 % at 900 s), and the midpoint rule fails the owner's criterion, so the +2.5 K end target stays (decision 18).
 * **hplib's switch.** hplib's COP-1 switch and its compressor-plus-rod branch go (the Carnot COP stays above 1 at
   every realistic lift, decision 2); the capacity continues as the compressor's at the switch, `P_el,fit` (decision 12),
   and the rod covers the shortfall above it. The straddle handling (#930, #1097, hisim-g0dp) and hisim-z0v4 stay
@@ -265,12 +266,84 @@ Key references (the full 2020-2026 review of 41 entries with DOIs is in the rese
 | a | Unit tests: the curve at the Keymark points, exact rating at stated SCOPs (air and brine, several pairs), the lift guard, a calibrated generic air unit at A-7/W52 vs a certificate (fails on main at about -33 %) | pass |
 | a | Full year 2021, `household_heatpump_building_sizer` at 60 s and 900 s, solar variant at 900 s: space-heating and hot-water electricity, SPF, cycles, before/after | reported in the PR |
 | a | The backup rod (decision 8), unit tests: the rod runs only on a shortfall (requested heat above the compressor's capacity, or the required outlet above the compressor's maximal outlet); it adds only the missing heat at COP 1, up to its rated power; its electricity is on its own output and port and in the total; a mild day runs no rod; the outlet-limit trigger fires at the interim limit and, once hisim-heat-pump-outlet-limit-2vq7 exists, at the configured limit | pass |
-| a | Case B of hisim-rod-share-step-length-67f0 (heat pump on 70/55 radiators, January week) at 60, 300, 900 and 3600 s: rod share, reached supply, delivered heat, electricity; the energy balance with the rod's port | reported, with the gap left to the charge target, which is decided after #1113; balance closes |
+| a | Case B of hisim-rod-share-step-length-67f0 (heat pump on 70/55 radiators, January week) at 60, 300, 900 and 3600 s: rod share, reached supply, delivered heat, electricity; the energy balance with the rod's port | reported in §5.1; the charge target is decided (decision 18); balance closes |
 | b | Keymark A12/W24 and A12/W30 points with the rating's Cdh, by machine type | brine A12/W30 error from +15 % towards 0; air not worse |
 | b | Starts × start-up loss in a full year, energy balance closes | reported |
 | c | Humidity per weather source (test per source) | present, plausible range |
 | c | Defrost: A2/84 % multiplier; seasonal defrost heat share on TRY; 60 s vs 900 s annual electricity; the buffer's energy balance with the defrost draw | ×0.90 ± 0.02; 4-7 %; the 900 s mode within 1 % of the 60 s mode in yearly heat-pump electricity (decision 14); balance closes |
 | d | Capacity at the bivalent point vs certificates; run time; no hplib import left | median within ±10 %; not slower |
+
+### 5.1 Case B's rod share against the step length (measured 2026-12-12)
+
+**Setup.** Case B of appendix A.2 of `roadmap/emitters_and_room_temperature_spec.md`: the recorded
+`household_heatpump_building_sizer` twin on the unrenovated TABULA row `DE.N.SFH.02.Gen.ReEx.001.001` (16,270 W
+heating load), with its radiators pinned to 70/55 °C (`emitter_design_supply_class: CONVENTIONAL`) as the retrofit
+case, a heat pump on old radiators kept at their design point. The heat pump, buffer, hot water, PV, battery and
+energy manager are as recorded; the occupancy is the shipped predefined profile. Periods: the first January week
+(2021-01-01 to 2021-01-08) and the year 2021, each at 60, 300, 900 and 3600 s. Three space-heating charge targets
+above the 600 s part-load threshold:
+
+* (a) today's end target: the heating curve's supply + the energy manager's raise + half the 5 K upper offset (+2.5 K);
+* (b) an end target at supply + raise (+0 K);
+* (c) the midpoint rule: a part-load step ends so that the mean of the buffer's start and end temperatures is the
+  target of (a), never above the 60 s switch-off point, supply + raise + 5 K. At 60 and 300 s it equals (a).
+
+The floor-heated twin itself ran the year at 60 and 900 s with (a) and (c). The runs are PR #1374's, on main
+8fa917fbb (2026-12-11); the January week was rerun on main cc93dc8e0 (2026-12-12) with the same figures. The original
+symptom of the bead (37-41 % rod at 60 s against 59-60 % at 900 s, 2026-11-07) is gone since #1113.
+
+**Results** (energies in kWh; rod % is the rod's electricity over the heat pump's heat; SH electricity is the
+space-heating compressor plus the space-heating rod; supply weighted by the circuit's mass flow):
+
+| period | rule | dt s | rod kWh | rod % | SH electricity | total HP electricity | delivered heat | supply mean / p99 °C | forced steps |
+|---|---|---:|---:|---:|---:|---:|---:|---|---:|
+| January week | a | 60 | 210.45 | 14.80 | 688.20 | 714.47 | 1261.92 | 56.84 / 62.36 | 0 |
+| January week | a | 300 | 210.00 | 14.77 | 688.01 | 714.57 | 1261.92 | 56.83 / 62.36 | 86 |
+| January week | a | 900 | 209.25 | 14.72 | 687.67 | 714.41 | 1261.92 | 56.74 / 62.35 | 21 |
+| January week | a | 3600 | 207.00 | 14.56 | 688.21 | 717.13 | 1261.75 | 56.43 / 63.85 | 11 |
+| January week | b | 60 | 210.45 | 14.86 | 670.93 | 697.19 | 1261.92 | 54.80 / 61.81 | 0 |
+| January week | b | 300 | 210.00 | 14.83 | 670.73 | 697.30 | 1261.92 | 54.79 / 61.81 | 91 |
+| January week | b | 900 | 209.25 | 14.78 | 670.40 | 697.15 | 1261.92 | 54.75 / 61.82 | 21 |
+| January week | b | 3600 | 140.54 | 9.94 | 634.61 | 663.54 | 1260.55 | 54.31 / 65.74 | 11 |
+| January week | c | 900 | 259.08 | 18.20 | 722.64 | 749.38 | 1261.92 | 57.77 / 63.78 | 21 |
+| January week | c | 3600 | 277.18 | 19.54 | 735.49 | 764.41 | 1261.17 | 56.95 / 67.51 | 11 |
+| year | a | 60 | 423.61 | 1.16 | 11,777.63 | 12,823.59 | 30,723.19 | 47.78 / 61.94 | 288 |
+| year | a | 300 | 423.28 | 1.16 | 11,783.62 | 12,838.15 | 30,729.41 | 47.82 / 61.89 | 4629 |
+| year | a | 900 | 423.00 | 1.16 | 11,769.16 | 12,855.27 | 30,729.07 | 47.63 / 61.97 | 1079 |
+| year | a | 3600 | 386.49 | 1.06 | 11,779.89 | 12,967.12 | 30,711.24 | 47.55 / 62.66 | 531 |
+| year | b | 60 | 317.18 | 0.87 | 11,282.41 | 12,327.45 | 30,722.26 | 46.27 / 59.82 | 178 |
+| year | b | 300 | 316.58 | 0.87 | 11,286.01 | 12,340.71 | 30,728.09 | 46.28 / 59.82 | 4733 |
+| year | b | 900 | 315.45 | 0.87 | 11,197.33 | 12,283.60 | 30,721.04 | 45.31 / 59.82 | 1065 |
+| year | b | 3600 | 245.35 | 0.68 | 11,185.36 | 12,374.43 | 30,692.59 | 45.30 / 60.81 | 520 |
+| year | c | 900 | 644.47 | 1.76 | 12,112.31 | 13,200.12 | 30,726.06 | 48.23 / 63.19 | 1084 |
+| year | c | 3600 | 637.02 | 1.74 | 12,295.19 | 13,488.63 | 30,712.65 | 48.09 / 64.04 | 716 |
+
+Rule (c) at 60 and 300 s equals rule (a) and is not repeated. Hours below 20 °C are not recorded here: the PR's
+column did not reproduce from its own rig.
+
+**Criterion and outcome.** The owner's criterion (2026-12-10): rule (c) at 900 s within 1 % of rule (a) at 60 s for
+the January week and within 2 % for the year, in rod share, heat-pump electricity and delivered heat, and the
+floor-heated twin's space-heating electricity at 900 s not further from 60 s than with rule (a). Rule (c) fails:
+
+* January week: rod electricity +23.11 %, rod share +22.93 %, SH electricity +5.00 %, total heat-pump electricity
+  +4.89 %, delivered heat −0.00 %;
+* year: rod electricity +52.14 %, rod share +51.97 %, SH electricity +2.84 %, total heat-pump electricity +2.94 %,
+  delivered heat +0.01 %;
+* floor-heated twin, SH electricity at 900 s against 60 s: rule (a) −0.22 % (3,029.20 kWh), rule (c) +3.35 %
+  (3,137.64 kWh).
+
+Rule (a) itself is within 1 % in both periods (January week: rod −0.57 %, SH electricity −0.08 %, total −0.01 %;
+year: rod −0.14 %, SH electricity −0.07 %, total +0.25 %).
+
+**Case B as main sizes it now.** Since #1369 (2026-12-12) radiators under a heat pump are designed at 55/45 °C, so
+case B without the pin is a different house. Its January week, rerun on cc93dc8e0, needs no rod at any step length
+under any rule (0 kWh), and rule (c) still misses the 1 % at 900 s: SH electricity +2.41 %, total heat-pump
+electricity +2.38 % (rule (a): +0.04 % and +0.13 %). The rod-share gap the bead was about exists only in the
+retrofit case on 70/55 °C radiators.
+
+**Decision.** Today's charge target stays (decision 18). Reproduction material (the rig, the matrix script, a patch
+that adds the strategy switch to the controller, which main never received, and the result tables): tag
+`measurements/heat-pump-model-rework`, `2026-12-12-rod-share-step-length/README.md`.
 
 ## 6. What moves
 

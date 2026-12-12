@@ -66,12 +66,14 @@ class HeatDistributionSystemType(str, Enum):
 
 @dataclass(frozen=True)
 class EmitterDesign(Subcomponent):
-    """The design point of an emitter type: its supply and return temperatures on the coldest day, and its exponent.
+    """The design point of an emitter: its supply and return temperatures on the coldest day, and its exponent.
 
     The emitter is what hands the circuit's heat to the room: a floor heating or a radiator. At the heating reference
     temperature (the design day) it runs at its maximal supply and return temperatures; on milder days the heating
-    curve lowers the supply along the emitter's exponent. For example, a floor heating is designed for 35 °C supply
-    and 28 °C return with the exponent 1.1, a radiator for 70 °C and 55 °C with 1.3.
+    curve lowers the supply along the emitter's exponent. The temperatures follow the emitter type and the generator's
+    design-supply class (:meth:`for_type_and_class`), the exponent the type alone. For example, a floor heating is
+    designed for 35 °C supply and 28 °C return with the exponent 1.1, a radiator under a boiler for 70 °C and 55 °C
+    and under a heat pump for 55 °C and 45 °C, both with 1.3.
 
     Args:
         maximal_supply_temperature_in_celsius: The supply temperature on the design day, in °C.
@@ -80,17 +82,17 @@ class EmitterDesign(Subcomponent):
     """
 
     #: The installer's margin on an emitter's size and on the heating curve, dimensionless. An emitter sized to its
-    #: house gives this factor times the building's heating load in the house's own room at the type's design supply
+    #: house gives this factor times the building's heating load in the house's own room at its design supply
     #: and return, and the heating curve scales its load fraction by the building's heating load over that heat
     #: (:meth:`rating_for_room_in_watt`) times this factor. For a new emitter the two cancel on the design day, so the
-    #: curve reaches exactly the type's design supply with 10 % emitter heat in reserve at any room set temperature;
+    #: curve reaches exactly its design supply with 10 % emitter heat in reserve at any room set temperature;
     #: an emitter with a written rating, such as radiators kept from before a renovation, keeps the margin on the curve
     #: alone. Source: owner decisions D3 and D5 of 2026-11-03, amended 2026-11-07 (the margin on the emitter size as
     #: well as on the curve, as installers size new emitters) and 2026-12-08 (sized and scaled for the room's set
     #: temperature).
     EMITTER_SIZING_MARGIN: ClassVar[float] = 1.1
     #: The room temperature of an emitter's rating, in °C: the standard rating conditions of EN 442-2 (air at 20 °C).
-    #: A rating ``Q_n`` is the heat at the type's design supply and return in a room at this temperature.
+    #: A rating ``Q_n`` is the heat at the emitters' design supply and return in a room at this temperature.
     DESIGN_ROOM_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 20.0
 
     maximal_supply_temperature_in_celsius: float
@@ -98,33 +100,99 @@ class EmitterDesign(Subcomponent):
     exponent: float
 
     @staticmethod
-    def for_type(heat_distribution_system_type: HeatDistributionSystemType) -> "EmitterDesign":
-        """Return the design point of an emitter type.
+    def exponent_of(heat_distribution_system_type: HeatDistributionSystemType) -> float:
+        """Return the exponent of an emitter type's heat output over its temperature difference to the room.
 
-        The values are the ones of the hplib heating-system table this repository has always used: floor heating
-        35/28 °C with exponent 1.1, low-temperature radiators 55/45 °C with 1.2, radiators 70/55 °C with 1.3.
+        The exponent is the type's, whatever generator feeds the emitter (owner decision D11 of 2026-12-10): floor
+        heating 1.1, low-temperature radiators 1.2, radiators 1.3, the values of the hplib heating-system table.
 
         Args:
             heat_distribution_system_type: The emitter type.
 
         Returns:
-            Its design point.
+            The exponent, dimensionless.
         """
         match heat_distribution_system_type:
             case HeatDistributionSystemType.FLOORHEATING:
-                return EmitterDesign(
-                    maximal_supply_temperature_in_celsius=35.0, maximal_return_temperature_in_celsius=28.0, exponent=1.1
-                )
+                return 1.1
             case HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR:
-                return EmitterDesign(
-                    maximal_supply_temperature_in_celsius=55.0, maximal_return_temperature_in_celsius=45.0, exponent=1.2
-                )
+                return 1.2
             case HeatDistributionSystemType.RADIATOR:
-                return EmitterDesign(
-                    maximal_supply_temperature_in_celsius=70.0, maximal_return_temperature_in_celsius=55.0, exponent=1.3
-                )
+                return 1.3
             case _:
                 assert_never(heat_distribution_system_type)
+
+    @staticmethod
+    def at(
+        heat_distribution_system_type: HeatDistributionSystemType,
+        maximal_supply_temperature_in_celsius: float,
+        maximal_return_temperature_in_celsius: float,
+    ) -> "EmitterDesign":
+        """Return the design point of an emitter type at a stated supply and return, with the type's exponent.
+
+        The heating curve and the distribution system build their design point this way from the two temperatures the
+        heat-distribution controller contributes, so neither learns why the design point is what it is. For example,
+        ``EmitterDesign.at(RADIATOR, 55.0, 45.0)`` is radiators at 55/45 °C with the exponent 1.3.
+
+        Args:
+            heat_distribution_system_type: The emitter type, which gives the exponent (:meth:`exponent_of`).
+            maximal_supply_temperature_in_celsius: The supply temperature on the design day, in °C.
+            maximal_return_temperature_in_celsius: The return temperature on the design day, in °C.
+
+        Returns:
+            The design point.
+        """
+        return EmitterDesign(
+            maximal_supply_temperature_in_celsius=float(maximal_supply_temperature_in_celsius),
+            maximal_return_temperature_in_celsius=float(maximal_return_temperature_in_celsius),
+            exponent=EmitterDesign.exponent_of(heat_distribution_system_type),
+        )
+
+    @staticmethod
+    def for_type_and_class(
+        heat_distribution_system_type: HeatDistributionSystemType, design_supply_class: lt.DesignSupplyClass
+    ) -> "EmitterDesign":
+        """Return the design point of an emitter type under a generator of a design-supply class.
+
+        The table of owner decision D11 of 2026-12-10, supply/return on the design day in a 20 °C room (EN 442-2):
+
+        ========================== ============== ===============
+        emitter                    CONVENTIONAL   LOW_TEMPERATURE
+        ========================== ============== ===============
+        radiators                  70/55 °C       55/45 °C
+        low-temperature radiators  55/45 °C       45/35 °C
+        floor heating              35/28 °C       35/28 °C
+        ========================== ============== ===============
+
+        A boiler or district heating is ``CONVENTIONAL``, a heat pump ``LOW_TEMPERATURE``
+        (:class:`hisim.loadtypes.DesignSupplyClass`). For example, radiators under a heat pump are 55/45 °C with the
+        exponent 1.3. The exponent is the type's (:meth:`exponent_of`). Sources: SEAI DEAP heat-pump defaults
+        (radiators 55 °C, underfloor 35 °C); German practice (70/55 °C for condensing boilers, 35/28 °C floor heating).
+
+        Args:
+            heat_distribution_system_type: The emitter type.
+            design_supply_class: The design-supply class of the generator the emitters are designed for.
+
+        Returns:
+            Its design point.
+        """
+        match heat_distribution_system_type, design_supply_class:
+            case HeatDistributionSystemType.FLOORHEATING, _:
+                supply_and_return_in_celsius = (35.0, 28.0)
+            case HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR, lt.DesignSupplyClass.CONVENTIONAL:
+                supply_and_return_in_celsius = (55.0, 45.0)
+            case HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR, lt.DesignSupplyClass.LOW_TEMPERATURE:
+                supply_and_return_in_celsius = (45.0, 35.0)
+            case HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.CONVENTIONAL:
+                supply_and_return_in_celsius = (70.0, 55.0)
+            case HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.LOW_TEMPERATURE:
+                supply_and_return_in_celsius = (55.0, 45.0)
+            case _:
+                raise ValueError(
+                    f"No design point for the emitter {heat_distribution_system_type!r} under the design-supply class "
+                    f"{design_supply_class!r}."
+                )
+        return EmitterDesign.at(heat_distribution_system_type, *supply_and_return_in_celsius)
 
     def log_mean_excess_in_kelvin(self, room_temperature_in_celsius: float) -> float:
         """Return the log-mean excess of the design supply and return over a room, ``ΔT_lm,n``, in K.
@@ -205,11 +273,14 @@ class HeatingCurveControllerConfig(ConfigBase):
                 heating_reference_temperature_in_celsius=-7.0,
                 set_heating_temperature_in_celsius=20.0,
                 emitter_design_load_in_watt=8800.0,
+                emitter_design_supply_temperature_in_celsius=35.0,
+                emitter_design_return_temperature_in_celsius=28.0,
             )
         )
 
     gives a floor-heating curve for a house of 66.7 W/m², whose heating threshold is 18 °C, drawn for floor heating
-    rated at 8,800 W, 1.1 times the heating load: emitters sized to the house, so the curve's emitter scale is 1.
+    rated at 8,800 W at 35/28 °C, 1.1 times the heating load: emitters sized to the house, so the curve's emitter
+    scale is 1.
     """
 
     MAIN_CLASS = "hisim.components.heating_curve.HeatingCurveController"
@@ -278,6 +349,19 @@ class HeatingCurveControllerConfig(ConfigBase):
         rule=Size.EMITTER_DESIGN_LOAD_IN_WATT,
         note="a house without a heat-distribution controller uses the preset direct_room_heating, which sizes it",
     )
+    #: The supply temperature of the emitters' design point, in °C, the heat-distribution controller's: the curve
+    #: reaches it on the design day for emitters sized to the house. A house without a heat-distribution controller
+    #: uses :meth:`preset_direct_room_heating`, which pins it.
+    emitter_design_supply_temperature_in_celsius: Sizable[float] = sized_field(
+        rule=Size.EMITTER_DESIGN_SUPPLY_TEMPERATURE_IN_CELSIUS,
+        note="a house without a heat-distribution controller uses the preset direct_room_heating, which pins it",
+    )
+    #: The return temperature of the emitters' design point, in °C, the heat-distribution controller's. A house without
+    #: a heat-distribution controller uses :meth:`preset_direct_room_heating`, which pins it.
+    emitter_design_return_temperature_in_celsius: Sizable[float] = sized_field(
+        rule=Size.EMITTER_DESIGN_RETURN_TEMPERATURE_IN_CELSIUS,
+        note="a house without a heat-distribution controller uses the preset direct_room_heating, which pins it",
+    )
 
     @preset
     @classmethod
@@ -301,8 +385,10 @@ class HeatingCurveControllerConfig(ConfigBase):
     def preset_direct_room_heating(cls, name: str) -> "HeatingCurveControllerConfig":
         """The heating curve of a house heated directly in its rooms, without a water circuit, as by electric heaters.
 
-        Such a house has no heat-distribution controller to state the emitter type and the emitters' rating, so the
-        preset pins the type to ``RADIATOR`` and sizes the rating as an emitter sized to the house,
+        Such a house has no heat-distribution controller to state the emitter type, its design point and the emitters'
+        rating, so the preset pins the type to ``RADIATOR`` at its ``CONVENTIONAL`` design point, 70/55 °C (an
+        electric room heater has no generator with a design-supply class), and sizes the rating as an emitter sized to
+        the house,
         :attr:`EmitterDesign.EMITTER_SIZING_MARGIN` times the building's heating load: an electric room heater hands
         its heat to the room air the way a radiator does, and it is the emitter of the curve's table that a reader
         expects for heating that is not a floor heating. Nothing reads the supply temperature in such a house; its
@@ -316,13 +402,16 @@ class HeatingCurveControllerConfig(ConfigBase):
             name: The instance name, which becomes the configuration's component identity.
 
         Returns:
-            The configuration, with the emitter type pinned, the rating's law set and every other field still
-            ``AUTO``.
+            The configuration, with the emitter type and its design point pinned, the rating's law set and every other
+            field still ``AUTO``.
         """
+        radiator = EmitterDesign.for_type_and_class(HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.CONVENTIONAL)
         return cls(
             component_id=ComponentID(name=name),
             heat_distribution_system_type=HeatDistributionSystemType.RADIATOR,
             emitter_design_load_in_watt=EmitterDesign.EMITTER_SIZING_MARGIN * Size.HEATING_LOAD_IN_WATT,
+            emitter_design_supply_temperature_in_celsius=radiator.maximal_supply_temperature_in_celsius,
+            emitter_design_return_temperature_in_celsius=radiator.maximal_return_temperature_in_celsius,
         )
 
 
@@ -387,7 +476,13 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
             my_config=config,
             my_display_config=my_display_config,
         )
-        self.emitter_design = EmitterDesign.for_type(concrete(config.heat_distribution_system_type))
+        #: The emitters' design point: the type's exponent at the supply and return the heat-distribution controller
+        #: resolved from the type and its generator's design-supply class.
+        self.emitter_design = EmitterDesign.at(
+            concrete(config.heat_distribution_system_type),
+            float(concrete(config.emitter_design_supply_temperature_in_celsius)),
+            float(concrete(config.emitter_design_return_temperature_in_celsius)),
+        )
         self.heating_reference_temperature_in_celsius = float(concrete(config.heating_reference_temperature_in_celsius))
         self.room_set_temperature_in_celsius = float(concrete(config.set_heating_temperature_for_building_in_celsius))
         self.heating_threshold_in_celsius = float(concrete(config.set_heating_threshold_outside_temperature_in_celsius))
@@ -508,7 +603,7 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
         house's own room (:meth:`EmitterDesign.rating_for_room_in_watt` of the rating at 20 °C), times
         :attr:`EmitterDesign.EMITTER_SIZING_MARGIN`. An emitter larger than the house needs runs cooler: 16,270 W
         radiators in a 20 °C house of 6,030 W give 6030 / 16270 x 1.1 = 0.408. An emitter sized to its house gives the
-        margin times the load in its room, so its factor is exactly 1 and the curve reaches the emitter type's design
+        margin times the load in its room, so its factor is exactly 1 and the curve reaches the emitters' design
         supply on the design day. A rating at 20 °C gives less heat in a warmer room, so a written rating there gets a
         larger factor and a hotter supply (owner decision of 2026-12-08).
 

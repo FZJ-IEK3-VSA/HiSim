@@ -846,3 +846,32 @@ def test_the_clear_sky_yield_of_the_string_inverter_array_is_pinned() -> None:
     assert ac_energy_in_kwh == pytest.approx(71.846908, abs=1e-4)
     assert dc_energy_in_kwh == pytest.approx(74.366321, abs=1e-4)
     assert 0.025 < (dc_energy_in_kwh - ac_energy_in_kwh) / dc_energy_in_kwh < 0.035
+
+
+@pytest.mark.base
+def test_an_array_with_no_modules_needs_no_inverter_and_produces_no_power() -> None:
+    """A zero-share rooftop array has no modules, no inverter and zero power in all three columns.
+
+    A ``share_of_maximum_pv_potential`` of zero is a valid configuration, used by the RenoVisor
+    baseline, the gas-house storage checks and the ``pv/array`` assembly's minimum sample. Catches:
+    a string-inverter layout refusing to size an inverter for an empty array, or a NaN left in the
+    frame by dividing by zero.
+    """
+    inputs = dataclasses.replace(calculation_inputs(), array_peak_power_in_watt=0.0)
+    frame = pv_calculation.produce_pv_series(inputs)
+
+    assert list(frame.columns) == [column.value for column in pv_calculation.PvSeriesColumn]
+    assert len(frame) == inputs.number_of_timesteps
+    np.testing.assert_array_equal(frame.to_numpy(), np.zeros((inputs.number_of_timesteps, 3)))
+
+
+@pytest.mark.base
+def test_a_negative_array_peak_power_is_refused_by_name() -> None:
+    """A negative peak power is an invalid array, not an empty one.
+
+    Catches: a negative size silently producing a zero series or a nonsensical string-inverter layout.
+    """
+    inputs = dataclasses.replace(calculation_inputs(), array_peak_power_in_watt=-1.0)
+
+    with pytest.raises(ValueError, match="cannot be negative: -1.0 W"):
+        pv_calculation.produce_pv_series(inputs)

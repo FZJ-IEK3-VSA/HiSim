@@ -524,6 +524,10 @@ def produce_pv_series(inputs: PvSeriesInputs) -> pd.DataFrame:
     ratio; night timesteps, whose irradiance is NaN, give 0.0. All three go into the frame the cache
     stores. The result is a pure function of ``inputs``.
 
+    An array whose peak power is zero has no modules and no inverter: a rooftop share of zero is a valid
+    configuration, so the three ratios are zero and no string-inverter layout is derived. The component
+    multiplies them by the same zero peak power, which keeps every output at zero.
+
     Args:
         inputs: the calculation's inputs.
 
@@ -534,7 +538,7 @@ def produce_pv_series(inputs: PvSeriesInputs) -> pd.DataFrame:
     Raises:
         ValueError: if the weather payload does not cover exactly the requested number of timesteps --
             the artifact's length is key material, so producing a shorter or longer one would file a
-            series under a key that promises another.
+            series under a key that promises another -- or if the array's peak power is negative.
         KeyError: if the module database is not one this producer implements.
     """
     weather = inputs.weather_series
@@ -543,6 +547,14 @@ def produce_pv_series(inputs: PvSeriesInputs) -> pd.DataFrame:
             f"The weather series handed to the PV producer holds {len(weather.dni)} values, but the "
             f"artifact is keyed for {inputs.number_of_timesteps} timesteps. The component cuts the "
             "weather to the simulated period before building the inputs; these two must agree."
+        )
+    if inputs.array_peak_power_in_watt < 0.0:
+        raise ValueError(f"The array's peak power cannot be negative: {inputs.array_peak_power_in_watt} W.")
+    if inputs.array_peak_power_in_watt == 0.0:
+        zeros = np.zeros(inputs.number_of_timesteps)
+        return pd.DataFrame(
+            {column.value: zeros.copy() for column in PvSeriesColumn},
+            columns=[column.value for column in PvSeriesColumn],
         )
     module = read_module(inputs)
     layout = string_array_layout(inputs, module) if string_inverter_family_of(inputs.inverter_name) else None
@@ -894,6 +906,8 @@ def string_array_layout(inputs: PvSeriesInputs, module: Any) -> StringArrayLayou
     and checked against ``P_dc / (1.0 * n)``. An array smaller than the family's smallest model uses
     that model with one inverter, so its realized ratio falls below 1.0; that is the only case the
     discrete model sizes cannot reach. Strings are laid out by :func:`modules_per_string_in_array`.
+    An array with no modules at all has no inverter to lay out: :func:`produce_pv_series` returns its
+    zero ratios before calling this function.
 
     Args:
         inputs: the calculation's inputs; supplies the family, the array's peak power and the database.

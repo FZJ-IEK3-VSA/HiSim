@@ -166,6 +166,7 @@ def build_lpg_utsp_connector(
     my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
     )
+    my_occupancy.build(None)
     my_occupancy_data_acquisition_mode_after_initialization = my_occupancy.utsp_config.data_acquisition_mode
 
     return my_occupancy, my_occupancy_data_acquisition_mode_after_initialization

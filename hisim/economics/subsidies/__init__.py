@@ -53,7 +53,7 @@ from hisim.economics.subsidies.catalog import (
     referenced_fields,
     scheme_context_fields,
 )
-from hisim.economics.subsidies.context import _enumerate_context_fields  # noqa: F401 — unit-tested directly
+from hisim.economics.subsidies.context import _enumerate_context_fields  # noqa: F401 # unit-tested directly
 from hisim.economics.subsidies.context import (
     ApplicantActor,
     ApplicantProfile,
@@ -65,7 +65,7 @@ from hisim.economics.subsidies.context import (
     SubsidyPackageContext,
     question_targets,
 )
-from hisim.economics.subsidies.solver import _combination_awards, _eligible_cost_basis  # noqa: F401 — used by tests
+from hisim.economics.subsidies.solver import _combination_awards, _eligible_cost_basis  # noqa: F401 # used by tests
 from hisim.economics.subsidies.solver import (
     CapRatios,
     CumulationLimits,

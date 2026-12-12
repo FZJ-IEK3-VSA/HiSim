@@ -410,7 +410,7 @@ class SingleTimeStepValues:
 
 
 class ComponentNameMismatchError(ValueError):
-    """A component was constructed with a name other than its config's ``component_id.key``."""
+    """A component was constructed, or declared a channel, under a name other than its config's ``component_id.key``."""
 
 
 class Component:
@@ -617,10 +617,12 @@ class Component:
         copies the input.
 
         Raises:
+            ComponentNameMismatchError: If ``object_name`` is not this component's name (:meth:`refuse_a_foreign_object_name`).
             FluidLoopError: If the tag does not fit the input (:meth:`hisim.energy_port.FluidLoopChannel.check_fits`) or
                 repeats one of the component's (:meth:`refuse_a_repeated_fluid_loop_tag`).
             ValueError: If the energy port does not fit the input (:class:`ComponentInput`).
         """
+        self.refuse_a_foreign_object_name(object_name, field_name)
         myinput = ComponentInput(
             object_name, field_name, load_type, unit, mandatory, fluid_loop=fluid_loop, energy_port=energy_port
         )
@@ -653,10 +655,12 @@ class Component:
         both.
 
         Raises:
+            ComponentNameMismatchError: If ``object_name`` is not this component's name (:meth:`refuse_a_foreign_object_name`).
             ValueError: If ``output_description`` is missing.
             FluidLoopError: If the tag does not fit the output (:meth:`hisim.energy_port.FluidLoopChannel.check_fits`)
                 or repeats one of the component's (:meth:`refuse_a_repeated_fluid_loop_tag`).
         """
+        self.refuse_a_foreign_object_name(object_name, field_name)
         if output_description is None:
             raise ValueError("Missing an output description for " + object_name + " - " + field_name)
         log.debug("adding output: " + field_name + " to component " + object_name)
@@ -678,6 +682,31 @@ class Component:
             self.refuse_a_repeated_fluid_loop_tag(fluid_loop, field_name)
         self.outputs.append(outp)
         return outp
+
+    @typing.final
+    def refuse_a_foreign_object_name(self, object_name: str, field_name: str) -> None:
+        """Refuse a channel declared under any name but this component's own, :attr:`component_name`.
+
+        A channel's ``object_name`` is how the wiring finds its source and how the results name its column, so it
+        must be the component's runtime name, which is its config's ``component_id.key``. The plain
+        ``component_id.name`` is not: an assembly member ``pv-east-PVSystem`` and its sibling ``pv-west-PVSystem`` share
+        the name ``PVSystem``, and channels declared under it would carry both instances' values under one label. For
+        example, ``self.add_output(self.config.component_id.name, ...)`` in a member imported under ``pv``/``east`` is
+        refused here; ``self.add_output(self.component_name, ...)`` is what every component passes.
+
+        Args:
+            object_name: The name the channel is being declared under.
+            field_name: The channel's name, for the message.
+
+        Raises:
+            ComponentNameMismatchError: If ``object_name`` differs from :attr:`component_name`.
+        """
+        if object_name != self.component_name:
+            raise ComponentNameMismatchError(
+                f"Component {type(self).__name__} '{self.component_name}' declares its channel '{field_name}' under the "
+                f"name '{object_name}'; a channel belongs to the component that declares it, so pass "
+                "self.component_name."
+            )
 
     def refuse_a_repeated_fluid_loop_tag(self, tag: FluidLoopChannel, field_name: str) -> None:
         """Refuse a loop tag that one of the component's channels already carries, or a second loop of the same name.

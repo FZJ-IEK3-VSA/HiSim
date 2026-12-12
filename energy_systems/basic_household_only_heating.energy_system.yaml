@@ -61,6 +61,7 @@ components:
       - Weather
       - HeatDistributionSystem
       - UTSPConnector
+      - HeatingCurveController
       - SimpleHotWaterStorage
   Weather:
     class: hisim.components.weather.Weather

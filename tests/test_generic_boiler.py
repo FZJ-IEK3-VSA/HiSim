@@ -780,6 +780,147 @@ def test_a_fired_circuit_books_the_heat_its_pump_s_water_carries_and_the_fuel_fo
     assert firing.fuel_power_in_watt == pytest.approx(expected_fuel_power_in_watt, rel=1e-12, abs=1e-9)
 
 
+class WholeStepControllerPass:
+    """One unforced pass of a modulating 2-20 kW boiler controller at 60 s whose every input is a fake output."""
+
+    @staticmethod
+    def outputs(
+        *, buffer_charge_offset_in_kelvin: float, values: Dict[str, float], with_domestic_hot_water_preparation: bool = True
+    ) -> Dict[str, float]:
+        """Run one pass of a controller with the given charge offset, its inputs set from ``values`` by field name.
+
+        Args:
+            buffer_charge_offset_in_kelvin: The configuration's charge offset of the buffer above the heating curve.
+            values: The value of every input, by field name; an input left out reads 0.
+            with_domestic_hot_water_preparation: Whether the controller prepares hot water, which the charge offset
+                needs to apply; with it the hot-water tank's temperature input exists.
+
+        Returns:
+            Every output of the controller by field name.
+        """
+        from hisim import component as cp  # pylint: disable=import-outside-toplevel  # keeps the test module light
+        from tests import functions_for_testing as fft  # pylint: disable=import-outside-toplevel  # as above
+
+        config = GenericBoilerControllerConfig.preset_modulating("BoilerController").resolve(
+            SizingContext(maximal_thermal_power_in_watt=20000, minimal_thermal_power_in_watt=2000)
+        )
+        config.with_domestic_hot_water_preparation = with_domestic_hot_water_preparation
+        config.buffer_charge_offset_above_heating_curve_in_kelvin = buffer_charge_offset_in_kelvin
+        controller = GenericBoilerController(SimulationParameters.one_day_only(2021, 60), config, DisplayConfig())
+        fakes = []
+        for component_input in controller.inputs:
+            fake = cp.ComponentOutput(
+                "Fake", component_input.field_name, lt.LoadTypes.ANY, lt.Units.ANY, component_id=ComponentID("Fake")
+            )
+            component_input.source_output = fake
+            fakes.append(fake)
+        fft.add_global_index_of_components([*fakes, controller])
+        stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*fakes, controller]))
+        for fake in fakes:
+            stsv.values[fake.global_index] = values.get(fake.field_name, 0.0)
+        controller.i_simulate(50, stsv, False)
+        return {output.field_name: stsv.values[output.global_index] for output in controller.outputs}
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("buffer_charge_offset_in_kelvin", "expected_lift_in_kelvin", "expected_control_signal"),
+    [
+        (0.0, 3.0, 0.6),  # 3 K below the 45 °C curve: 3 / 5 of the way to full power
+        (5.0, 8.0, 1.0),  # 8 K below the 50 °C set temperature, beyond the 5 K of full power
+    ],
+)
+def test_the_controller_lifts_and_modulates_the_buffer_against_the_curve_plus_its_charge_offset(
+    buffer_charge_offset_in_kelvin: float, expected_lift_in_kelvin: float, expected_control_signal: float
+) -> None:
+    """At 60 s a buffer at 42 °C under a 45 °C curve is lifted to the curve plus the offset, and modulated against it."""
+    outputs = WholeStepControllerPass.outputs(
+        buffer_charge_offset_in_kelvin=buffer_charge_offset_in_kelvin,
+        values={
+            GenericBoilerController.WaterTemperatureInputFromDHWStorage: 60.0,
+            GenericBoilerController.WaterTemperatureInputFromWaterStorage: 42.0,
+            GenericBoilerController.SpaceHeatingSupplyTemperatureSetInCelsius: 45.0,
+            GenericBoilerController.HeatingSeason: 1.0,
+        },
+    )
+    assert outputs[GenericBoilerController.OperatingMode] == HeatingMode.SPACE_HEATING.value
+    assert outputs[GenericBoilerController.TemperatureDelta] == pytest.approx(expected_lift_in_kelvin)
+    assert outputs[GenericBoilerController.ControlSignalToGenericBoiler] == pytest.approx(expected_control_signal)
+    assert outputs[GenericBoilerController.TargetTemperatureShInCelsius] == 45.0 + buffer_charge_offset_in_kelvin
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(("buffer_charge_offset_in_kelvin", "expected_mode"), [(0.0, HeatingMode.OFF), (5.0, HeatingMode.SPACE_HEATING)])
+def test_space_heating_asks_for_heat_below_the_curve_plus_the_offset_plus_the_hysteresis(
+    buffer_charge_offset_in_kelvin: float, expected_mode: HeatingMode
+) -> None:
+    """A buffer at 57 °C under a 45 °C curve and the 10 K hysteresis: off without an offset, heating with 5 K.
+
+    The space-heating request moves with the set temperature, from below 55 °C to below 60 °C, so the band above the
+    set temperature in which space heating keeps the boiler stays 10 K wide.
+    """
+    outputs = WholeStepControllerPass.outputs(
+        buffer_charge_offset_in_kelvin=buffer_charge_offset_in_kelvin,
+        values={
+            GenericBoilerController.WaterTemperatureInputFromDHWStorage: 60.0,
+            GenericBoilerController.WaterTemperatureInputFromWaterStorage: 57.0,
+            GenericBoilerController.SpaceHeatingSupplyTemperatureSetInCelsius: 45.0,
+            GenericBoilerController.HeatingSeason: 1.0,
+        },
+    )
+    assert outputs[GenericBoilerController.OperatingMode] == expected_mode.value
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("buffer_temperature_in_celsius", "expected_mode", "expected_lift_in_kelvin", "expected_control_signal"),
+    [
+        (42.0, HeatingMode.SPACE_HEATING, 3.0, 0.6),  # 3 K below the 45 °C curve; 8 K and 1.0 if the offset applied
+        (57.0, HeatingMode.OFF, 0.0, 0.0),  # above 45 + 10 °C; below 50 + 10 °C, so heating, if the offset applied
+    ],
+)
+def test_a_controller_without_hot_water_preparation_charges_the_buffer_to_the_curve_whatever_its_offset(
+    buffer_temperature_in_celsius: float, expected_mode: HeatingMode, expected_lift_in_kelvin: float, expected_control_signal: float
+) -> None:
+    """Without hot-water preparation a 5 K offset is ignored: a 45 °C curve sets the buffer to 45 °C, not 50 °C.
+
+    The offset's reason, a hot-water charge that takes the boiler while the house lives on the buffer, does not exist
+    there (gas_boiler_household, basic_household_only_heating). A buffer at 42 °C is lifted 3 K at signal 0.6, as with
+    a 0 K offset, and one at 57 °C, above the curve plus the 10 K hysteresis, asks for no space heating.
+    """
+    outputs = WholeStepControllerPass.outputs(
+        buffer_charge_offset_in_kelvin=5.0,
+        with_domestic_hot_water_preparation=False,
+        values={
+            GenericBoilerController.WaterTemperatureInputFromWaterStorage: buffer_temperature_in_celsius,
+            GenericBoilerController.SpaceHeatingSupplyTemperatureSetInCelsius: 45.0,
+            GenericBoilerController.HeatingSeason: 1.0,
+        },
+    )
+    assert outputs[GenericBoilerController.OperatingMode] == expected_mode.value
+    assert outputs[GenericBoilerController.TargetTemperatureShInCelsius] == 45.0
+    assert outputs[GenericBoilerController.TemperatureDelta] == pytest.approx(expected_lift_in_kelvin)
+    assert outputs[GenericBoilerController.ControlSignalToGenericBoiler] == pytest.approx(expected_control_signal)
+
+
+@pytest.mark.base
+def test_the_boiler_controller_charges_the_buffer_5_k_above_the_curve_by_default() -> None:
+    """The owner's default of 2026-12-01: a 45 °C curve sets the buffer to 50 °C unless the configuration says otherwise."""
+    config = GenericBoilerControllerConfig.preset_modulating("BoilerController")
+    assert config.buffer_charge_offset_above_heating_curve_in_kelvin == 5.0
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("offset_in_kelvin", [-1.0, float("nan"), float("inf")])
+def test_a_negative_or_non_finite_buffer_charge_offset_is_refused(offset_in_kelvin: float) -> None:
+    """A negative offset would charge the buffer below the curve; NaN and infinity are no offset at all."""
+    with pytest.raises(ValueError, match="buffer_charge_offset_above_heating_curve_in_kelvin"):
+        GenericBoilerControllerConfig(
+            component_id=ComponentID(name="BoilerController"),
+            buffer_charge_offset_above_heating_curve_in_kelvin=offset_in_kelvin,
+        )
+
+
 @pytest.mark.base
 def test_the_controller_states_its_hot_water_set_temperature() -> None:
     """A controller that published another set temperature than it charges to would cap the boiler elsewhere.
@@ -1651,3 +1792,237 @@ def test_the_boiler_states_who_pumps_its_loops_and_reads_both_flows_back(pumps_s
         (generic_boiler.GenericBoiler.WaterInputMassFlowSh, "WaterMassFlowRateToHeatGenerator"),
         (generic_boiler.GenericBoiler.WaterInputMassFlowDhw, "WaterMassFlowRateToHeatGenerator"),
     ]
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("commanded_signal", "actual_ratio", "expected_signal"),
+    [
+        (None, 1.0, 0.0),  # the circuit was not fired (the ratio alone would not decide it)
+        (0.5, 0.0, 0.0),  # fired, but held out by the burner's minimum pause
+        (0.05, 1.0, 0.1),  # below the 2 kW minimal power: it burnt at the minimum
+        (0.0, 1.0, 0.1),  # a held burner whose controller sent 0 burns its minimal power
+        (0.5, 0.25, 0.5),  # the ratio does not change the signal it burnt at
+        (1.0, 1.0, 1.0),
+    ],
+)
+def test_the_actual_control_signal_is_the_burner_power_it_ran_over_its_maximal_power(
+    commanded_signal: Optional[float], actual_ratio: float, expected_signal: float
+) -> None:
+    """A 2-20 kW burner reports the share of its maximal power it burnt at, 0 for a circuit that did not run."""
+    burner = generic_boiler.BurnerModulation(
+        minimal_power_in_watt=2000.0,
+        maximal_power_in_watt=20000.0,
+        efficiency_curve=generic_boiler.CombustionEfficiencyCurve(0.877, 0.978, 0.0030),
+    )
+    assert generic_boiler.GenericBoiler.actual_control_signal(
+        burner, commanded_signal=commanded_signal, actual_ratio=actual_ratio
+    ) == pytest.approx(expected_signal)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("inputs", "expected_signal"),
+    [
+        # a space-heating charge at 0.05 for a quarter of the step burns at the 2 kW minimum, a tenth of 20 kW
+        (
+            {
+                "control_signal": 0.05,
+                "operating_mode": HeatingMode.SPACE_HEATING.value,
+                "lift": 10.0,
+                "space_heating_return": 35.0,
+                "requested_space_heating_ratio": 0.25,
+            },
+            0.1,
+        ),
+        # at ratio 0 it does not run
+        (
+            {
+                "control_signal": 0.5,
+                "operating_mode": HeatingMode.SPACE_HEATING.value,
+                "lift": 10.0,
+                "space_heating_return": 35.0,
+                "requested_space_heating_ratio": 0.0,
+            },
+            0.0,
+        ),
+        # a hot-water step without a remainder leaves the space-heating circuit idle
+        (
+            {
+                "control_signal": 1.0,
+                "operating_mode": HeatingMode.DOMESTIC_HOT_WATER.value,
+                "lift": 20.0,
+                "hot_water_return": 45.0,
+                "requested_space_heating_ratio": 0.0,
+            },
+            0.0,
+        ),
+        # the rest of a hot-water step runs the remainder's signal, not the hot-water charge's
+        (
+            {
+                "control_signal": 1.0,
+                "operating_mode": HeatingMode.DOMESTIC_HOT_WATER.value,
+                "lift": 20.0,
+                "hot_water_return": 45.0,
+                "space_heating_return": 35.0,
+                "requested_hot_water_ratio": 0.6,
+                "requested_space_heating_ratio": 0.4,
+                "remainder_signal": 0.7,
+                "remainder_lift": 10.0,
+            },
+            0.7,
+        ),
+    ],
+)
+def test_the_boiler_reports_the_control_signal_its_space_heating_charge_ran(
+    inputs: Dict[str, float], expected_signal: float
+) -> None:
+    """The boiler's ``ActualControlSignalShAsFraction`` is the space-heating circuit's burner power over 20 kW."""
+    boiler, output = BoilerStep.run(**inputs)
+    assert output(boiler.actual_control_signal_sh_channel) == pytest.approx(expected_signal)
+
+
+class ControllerBuild:
+    """Builds a boiler controller beside a real boiler and runs the simulator's build order on the controller.
+
+    The controller's reports from the boiler are wired as a system setup wires them: through the controller's default
+    connections from the boiler, which ``Simulator.connect_everything_automatically`` applies, less the ones a test
+    leaves out. Every input the controller declares mandatory, and with a buffer its two buffer end temperatures,
+    reads a fake source of its own. The controller is then prepared, its inputs resolved against the boiler's outputs
+    and the fakes, and the setup rule CB-06 (``MandatoryInputConnected``) judges it, in the order
+    ``Simulator.run_all_timesteps`` uses.
+    """
+
+    #: The name of the fake component the controller's other mandatory inputs read from.
+    SOURCE_NAME: str = "FakeSource"
+
+    @staticmethod
+    def controller(*, seconds_per_timestep: int, is_modulating: bool) -> GenericBoilerController:
+        """Return a 2-20 kW boiler's controller, modulating or on/off, at the given step length, with nothing wired.
+
+        Args:
+            seconds_per_timestep: The step length, in s; the part-load threshold is 600 s.
+            is_modulating: Whether the controller modulates the burner.
+
+        Returns:
+            The controller.
+        """
+        preset = GenericBoilerControllerConfig.preset_modulating if is_modulating else GenericBoilerControllerConfig.preset_on_off
+        config = preset("BoilerController").resolve(
+            SizingContext(maximal_thermal_power_in_watt=20000, minimal_thermal_power_in_watt=2000)
+        )
+        return GenericBoilerController(SimulationParameters.one_day_only(2021, seconds_per_timestep), config, DisplayConfig())
+
+    @classmethod
+    def build(cls, controller: GenericBoilerController, *, left_out: Tuple[str, ...] = (), with_buffer: bool = True) -> None:
+        """Wire ``controller`` to a real boiler by its default connections less ``left_out``, prepare, connect and judge it.
+
+        Args:
+            controller: The controller under test, not yet wired.
+            left_out: The controller inputs whose default connection from the boiler is not applied.
+            with_buffer: Whether a buffer feeds the controller's two buffer end-temperature inputs.
+
+        Raises:
+            SetupRuleViolation: If a mandatory input of the controller stays unconnected (the setup rule CB-06).
+        """
+        from hisim import component as cp  # pylint: disable=import-outside-toplevel  # keeps the test module light
+        from hisim.component_wrapper import ComponentWrapper  # pylint: disable=import-outside-toplevel  # as above
+        from hisim.setup_rules.components import MandatoryInputConnected  # pylint: disable=import-outside-toplevel
+        from hisim.setup_rules.kinds import SetupKind  # pylint: disable=import-outside-toplevel  # as above
+        from hisim.setup_rules.rule import RuleStage  # pylint: disable=import-outside-toplevel  # as above
+        from hisim.setup_rules.subjects import BuiltSystem  # pylint: disable=import-outside-toplevel  # as above
+        from tests import functions_for_testing as fft  # pylint: disable=import-outside-toplevel  # as above
+
+        boiler_config = generic_boiler.GenericBoilerConfig.preset_condensing_gas("Boiler")
+        boiler_config.maximal_thermal_power_in_watt = 20000.0
+        boiler_config.minimal_thermal_power_in_watt = 2000.0
+        boiler = generic_boiler.GenericBoiler(controller.my_simulation_parameters, boiler_config)
+        connections = [
+            connection
+            for connection in controller.get_default_connections(source_component=boiler)
+            if connection.target_input_name not in left_out
+        ]
+        controller.connect_with_connections_list(connections)
+        wired_by_the_boiler = {connection.target_input_name for connection in connections}
+        buffer_inputs = {
+            controller.space_heating_part_load.end_temperature_channel.field_name,
+            controller.space_heating_part_load.end_temperature_without_circuit_channel.field_name,
+        }
+        fakes: List[cp.ComponentOutput] = []
+        for component_input in controller.inputs:
+            is_wired_to_a_fake = component_input.is_mandatory or (with_buffer and component_input.field_name in buffer_inputs)
+            if is_wired_to_a_fake and component_input.field_name not in wired_by_the_boiler | set(left_out):
+                fakes.append(
+                    cp.ComponentOutput(
+                        cls.SOURCE_NAME,
+                        component_input.field_name,
+                        component_input.loadtype,
+                        component_input.unit,
+                        component_id=ComponentID(cls.SOURCE_NAME),
+                    )
+                )
+                controller.connect_input(component_input.field_name, cls.SOURCE_NAME, component_input.field_name)
+        outputs = (*boiler.outputs, *fakes)
+        wrapper = ComponentWrapper(controller, is_cachable=False, connect_automatically=False)
+        wrapper.prepare_calculation()
+        wrapper.connect_inputs(list(outputs))
+        fft.ComponentRules.registry([MandatoryInputConnected]).run(
+            RuleStage.BUILD, BuiltSystem(components=(controller,), outputs=outputs), SetupKind.RESIDENTIAL
+        )
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    "unwired_input",
+    [GenericBoilerController.ActualControlSignalShAsFraction, GenericBoilerController.ActualPartLoadRatioSh],
+)
+def test_a_modulating_controller_above_the_threshold_is_refused_without_either_report_of_the_boiler(unwired_input: str) -> None:
+    """A modulating controller at 900 s with a buffer, without the boiler's actual signal or actual ratio, is refused.
+
+    It sets the space-heating signal from both (:meth:`hisim.part_load.StartOfStepPartLoadRule.raising_signal_and_ratio`);
+    an unconnected input reads 0, and every step would probe at full power for the whole step. The refusal comes from
+    the setup rule CB-06 after the inputs are resolved, before the first step. Fails if the input is optional there
+    again.
+    """
+    from hisim.setup_rules.rule import SetupRuleViolation  # pylint: disable=import-outside-toplevel  # keeps the module light
+
+    controller = ControllerBuild.controller(seconds_per_timestep=900, is_modulating=True)
+    with pytest.raises(SetupRuleViolation, match=f"{unwired_input} .*is not connected"):
+        ControllerBuild.build(controller, left_out=(unwired_input,))
+
+
+@pytest.mark.base
+def test_a_modulating_controller_above_the_threshold_wired_by_its_default_connections_builds() -> None:
+    """The controller's default connections from the boiler bring both reports, so a setup that uses them builds.
+
+    Fails if a default connection of either report is dropped, or if the build refuses a completely wired controller.
+    """
+    controller = ControllerBuild.controller(seconds_per_timestep=900, is_modulating=True)
+    ControllerBuild.build(controller)
+    assert controller.actual_control_signal_sh_channel.source_output is not None
+    assert controller.space_heating_part_load.actual_ratio_channel.source_output is not None
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("seconds_per_timestep", "is_modulating", "with_buffer"),
+    [
+        (900, False, True),  # an on/off controller sets the ratio at full power and reads no signal
+        (60, True, True),  # at and below the threshold the controller runs whole steps and reads neither
+        (900, True, False),  # without a buffer (energy_systems/gas_boiler_household) there is nothing to land
+    ],
+)
+def test_the_boiler_s_reports_are_optional_where_the_controller_does_not_land_a_buffer_by_the_signal(
+    seconds_per_timestep: int, is_modulating: bool, with_buffer: bool
+) -> None:
+    """An on/off controller, one at 60 s or one without a buffer builds without either report: mandatory only where read.
+
+    Fails if the inputs are mandatory for every controller, which would refuse a hand-wired setup that has no use for
+    them, such as the buffer-less gas boiler household at 900 s.
+    """
+    controller = ControllerBuild.controller(seconds_per_timestep=seconds_per_timestep, is_modulating=is_modulating)
+    ControllerBuild.build(
+        controller,
+        left_out=(GenericBoilerController.ActualControlSignalShAsFraction, GenericBoilerController.ActualPartLoadRatioSh),
+        with_buffer=with_buffer,
+    )

@@ -176,13 +176,13 @@ hungrier, jobs near the 16 GB runner limit — into its own job summary. Nothing
 See `.github/ci-monitoring.md`; the probe never fails the job it measures.
 
 ### RenoVisor translation layer (`hisim/renovisor/`)
-Turns one **calculation request** — a house inventory plus a list of catalogue measures — into one
+Turns one **calculation request** (schema version 2) — the contract's home inventory plus a package of catalogue measures — into one
 runnable energy-system file, runs it, and writes a result payload beside it. The contract it implements is
 the frontend side's `calculation-request` specification; the decision register is
 `roadmap/renovisor/challenges.md` (§9, §12 and the decisions of §13), and the implementation specs are
 under `roadmap/renovisor/implementation/`. One page of usage: `hisim/renovisor/how_to_use.md`.
 
-Commands: `python -m hisim.renovisor {run|translate|validate|capabilities|map|verify}`. Exit codes 0 finished,
+Commands: `python -m hisim.renovisor {run|translate|validate|capabilities|variants|map|verify}`. Exit codes 0 finished,
 2 the request is not a request (`problems.json` lists every fault), 3 a translator error
 (`translator_error.json`), 5 HiSim refused the file, the simulation raised or the lifecycle cost engine failed
 (a RenoVisor run requires the costs: `SimulationParameters.require_lifecycle_costs`; plain HiSim only logs). `verify --out DIR` is tier 1
@@ -190,20 +190,27 @@ of the path verification (`hisim/renovisor/verify/`): every capability probe tra
 its base (request, mapping report, energy system), written as `report.json` + an HTML matrix; it exits 4 when
 the report lists a failure. CI uploads it as the artifact `path-verification-report`.
 
-Layers: `contract/` (vendored measure catalogue, material database `materials.yaml` (read by the capability
-probes only), request schema, worked mockup and capability-document schema, each pinned to a commit in
+Layers: `contract/` (vendored measure catalogue, material database `materials.yaml`, home inventory schema
+`homeinventory.yaml` with the contract's resolver and the resolved document it writes, request wrapper schema,
+worked mockup and capability-document schema, each pinned to a commit in
 `PINNED.yaml`; refresh with
 `python -m hisim.renovisor.contract.refresh <contract checkout> --specs <renovisorissues clone>` (`--specs` is
-required; `--specs ''` keeps the spec copies and their pins); the shared
+required; `--specs ''` keeps the spec copies and their pins; `--keep FILE` holds one copy at its pin); the shared
 specs live in `specs/` of https://jugit.fz-juelich.de/iek-3/groups/urbanmodels/renovisorissues), `vocabulary.py` (closed enums
-whose *values* are the catalogue's lowercase strings and whose *names* are HiSim's), `request.py` (the
-JSON Schema itself plus the frozen catalogue table and every semantic check), `apply.py` (one function per
-measure, over a deep copy of the house; never names a HiSim component), `envelope.py` (the U-value
+whose *values* are the catalogue's lowercase strings and whose *names* are HiSim's), `inventory.py` (every
+request path, and the inputs the contract lacks), `request.py` (the two schemas, the contract triple, the
+contract's cross-statement rules, the frozen catalogue table and every semantic check), `apply.py` (one function
+per measure, which builds the house model from the inventory's occurrences and applies the package to a deep
+copy of it; never names a HiSim component), `envelope.py` (the U-value
 arithmetic), `tabula.py` (the archetype, every `.N.` country), `translate.py` (the house into one recorded
-`*_building_sizer.grouped` twin), `report.py` (`mapping_report.json`), `whitelist.py` +
+`*_building_sizer.grouped` twin), `emitters.py` (the emitters a package keeps or replaces, the heat pump's rating
+at their design-day supply, and flag (a) of the result), `report.py` (`mapping_report.json`), `whitelist.py` +
 `not_implemented_yet.yaml` (the one list of what is accepted and not acted on), `simulation.py`, `run.py`,
 `result.py`/`kpis.py`/`costs.py`/`layers.py`/`provenance.py` (`result.json`), `capabilities.py` (the probe
-set and the document the backend serves per image), `map.py` (generates the committed
+set and the document the backend serves per image), `variants.py` + `tabula_measures.yaml` (the
+refurbishment-variants document: what TABULA's usual and advanced refurbishment are per house, as
+`measures.yaml` occurrences), `interface/` (the image's interface bundle: the specs and schemas of the
+interfaces HiSim owns, served per version by the backend), `map.py` (generates the committed
 `roadmap/renovisor/translation_map.html`; regenerate with `python -m hisim.renovisor map` whenever the
 catalogue, the registry or the bindings change, or `tests/renovisor/test_map.py` fails), `verify/` (the
 path-verification harness, tier 1: `probes.py` chooses each probe's base and checks completeness against

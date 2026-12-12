@@ -32,6 +32,7 @@ from hisim.config import SizingContext
 from hisim.sim_repository import SimRepository
 from hisim.simulator import SimulationParameters
 from hisim.setup_rules.kinds import SetupKind
+from tests.heating_season_rig import heating_season_into
 
 pytestmark: MarkDecorator = pytest.mark.base
 
@@ -322,6 +323,8 @@ def test_household_run_publishes_the_weather_series_into_the_run_repository(
     my_sim.add_component(my_weather)
     my_sim.add_component(my_occupancy)
     my_sim.add_component(my_building)
+    # The building reads its heating season from a heating curve, which only serves that here.
+    my_sim.add_component(heating_season_into(my_building, my_weather))
     # The occupancy's electricity passes a meter: with the weather exempt, no component of this run is undeclared,
     # so the energy balance fails an electricity port no meter reads (owner decision Q-H).
     # It is wired by hand: the test prepares the run twice, and an automatic connection would be added twice.
@@ -356,3 +359,18 @@ def test_household_run_publishes_the_weather_series_into_the_run_repository(
     assert len(published[weather.Weather.RUN_WINDOW_TEMPERATURE_OUTSIDE]) == my_simulation_parameters.timesteps
     assert len(published[weather.Weather.RUN_WINDOW_AZIMUTH]) == my_simulation_parameters.timesteps
     assert len(published) >= 9
+
+
+def test_the_simulator_uses_the_repository_its_caller_created() -> None:
+    """Catches the simulator replacing a repository it was handed, or creating none when it was handed none.
+
+    A caller that sizes a system before it builds the simulator creates the run's repository first and hands it in;
+    a Python setup, whose simulator exists before it sizes anything, leaves the simulator to create one.
+    """
+    parameters = SimulationParameters.one_day_only(year=2021)
+    handed = SimRepository()
+    with_one = sim.Simulator("", "handed", parameters, simulation_repository=handed)
+    assert with_one.simulation_repository is handed
+    without_one = sim.Simulator("", "own", parameters)
+    assert isinstance(without_one.simulation_repository, SimRepository)
+    assert without_one.simulation_repository is not handed

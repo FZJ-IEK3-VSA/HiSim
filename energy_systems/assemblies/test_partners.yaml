@@ -40,9 +40,11 @@ partners:
     # puts its technical room in an unheated cellar. Its `battery_heat` port reads the battery's losses released into
     # the heated zone the same way, and its `pv_heat` port the heat a PV array's inverter releases there, 0 here too,
     # where the inverter follows the technical room.
+    # It reads the heating season of the heating curve, as every building does: its demand heats only in the heating
+    # season and cools only outside it, and its occupants open the windows only outside it.
     serves: [{partner: Building}, {fact: heating_load_in_watt}, {fact: number_of_apartments}, {fact: roof_area_in_m2},
              {fact: set_heating_temperature_in_celsius}, {fact: technical_room_location}]
-    requires: [Weather, UTSPConnector]
+    requires: [Weather, UTSPConnector, HeatingCurveController]
     component:
       class: hisim.components.building.building.Building
       preset: german_single_family_home
@@ -50,7 +52,7 @@ partners:
         number_of_apartments: 1.0
         enable_opening_windows: true
         weather_identity: Aachen/DWD_TRY/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center
-      inputs: [Weather, UTSPConnector, {$port: heating}, {$port: battery_heat}, {$port: pv_heat}, {$port: buffer_heat},
+      inputs: [Weather, UTSPConnector, HeatingCurveController, {$port: heating}, {$port: battery_heat}, {$port: pv_heat}, {$port: buffer_heat},
                {$port: cylinder_heat}]
       ports:
         heating: {partner: [HeatDistribution, ElectricHeating], optional: true}   # ThermalPowerDelivered
@@ -60,17 +62,27 @@ partners:
         cylinder_heat: {partner: SimpleDHWStorage, optional: true}                # HeatToHeatedZoneInWatt
   HeatingCurveController:
     # The heating curve: the supply temperature set point and the heating season every space-heating L1 controller
-    # reads. Its emitter type is pinned to the floor heating the heat distribution controller's partner states, so the
-    # curve also stands beside an assembly without a water circuit (the electric heater), which has no heat
-    # distribution controller to state it.
+    # reads. It is drawn for the emitters of the system it stands in (partners.py, `beside`): beside the heat
+    # distribution controller, the partner of every water circuit's space heating, it reads the emitter type and rating
+    # that controller states, as the curve of a hydronic twin does (preset building_derived). In every other system the
+    # house has no water circuit: it is heated directly in its rooms (the electric heater) or not at all (beside a PV
+    # array, a battery or a solar collector), and the curve takes the preset direct_room_heating, as the electric
+    # heating twin's curve does, since no heat distribution controller states the emitters there.
+    # Its sizing reads the building's facts, but it does not require the Building: the Building requires it for the
+    # heating season, and a partner does not require back what requires it. Every system the curve joins holds the
+    # Building as well, as that requirement, as the provider of the heating load the members of a heating assembly
+    # read, or as a requirement of the heat distribution controller.
     serves: [{partner: HeatingCurveController}]
-    requires: [Weather, Building]
+    requires: [Weather]
     component:
       class: hisim.components.heating_curve.HeatingCurveController
-      preset: building_derived
-      config:
-        heat_distribution_system_type: FLOORHEATING
+      preset: direct_room_heating
       inputs: [Weather]
+    beside:
+      HeatDistributionController:
+        class: hisim.components.heating_curve.HeatingCurveController
+        preset: building_derived
+        inputs: [Weather]
   HeatDistributionController:
     serves: [{partner: HeatDistributionController}, {fact: heat_distribution_system_type}]
     requires: [Building, HeatingCurveController]

@@ -101,7 +101,7 @@ class Provoked:
             + Entries.building("building")
             + "  hds:\n    class: hisim.components.heat_distribution_system.HeatDistribution\n    preset: building_derived\n"
             + "    config:\n      heating_system: FLOORHEATING\n      water_mass_flow_rate_in_kg_per_second: 0.5\n"
-            + "      absolute_conditioned_floor_area_in_m2: 100.0\n      cooling_enabled: false\n"
+            + "      absolute_conditioned_floor_area_in_m2: 100.0\n      emitter_design_load_in_watt: 5000.0\n      cooling_enabled: false\n"
             + Entries.BOILER
             + "    sizing_sources:\n      heating_load_in_watt: hds.heating_load_in_watt\n"
         ),

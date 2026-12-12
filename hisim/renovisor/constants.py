@@ -65,12 +65,15 @@ class Placement(str, Enum):
 class LayerDefaults:
     """How thick an insulation layer is when the request states no thickness.
 
-    ``thickness_in_mm`` is an ``experts`` option of all twelve insulation measures (of
+    ``thickness_in_mm`` is an ``experts`` option of every insulation measure (of
     ``basement_internal_insulation`` and ``top_floor_ceiling_insulation`` too since contract
-    ``882a8c1``, hisim-1h7f), so most requests leave it out and the translator supplies one. Each
+    ``882a8c1``, hisim-1h7f), so most requests leave it out and the translator supplies one; this
+    table holds the fourteen the translator models. Each
     number is the typical installed thickness of that build-up as the frontend side's
-    specification §4.2 tabulates it; every use is a ``defaulted`` line in the mapping report
-    naming the value.
+    specification tabulates it; every use is a ``defaulted`` line in the mapping report
+    naming the value. The two measures of contract ``12da9bb`` among them,
+    ``internal_thermal_plaster_insulation`` and ``room_in_roof_insulation``, take values the
+    specification proposes and marks for review (:attr:`PROPOSED_FOR_REVIEW`), and their line says so.
     """
 
     # Source: calculation-request.md §4.2, "thickness_in_mm default" column. Typical installed
@@ -78,7 +81,7 @@ class LayerDefaults:
     BY_MEASURE: ClassVar[Dict[str, int]] = {
         "external_insulation": 100,
         "internal_dry_lining_insulation": 60,
-        "cavity_wall_insulation": 100,
+        "cavity_wall_insulation": 100,  # since contract 7df3b02 the width a fill fills where the facade states none
         "basement_ceiling_insulation": 100,
         "basement_internal_insulation": 80,
         "basement_external_insulation": 100,
@@ -88,12 +91,19 @@ class LayerDefaults:
         "rafter_insulation": 150,
         "rolled_out_attic_insulation": 300,
         "top_floor_ceiling_insulation": 200,
+        # Source: calculation-request.md §7.7 (renovisorissues d44f78b), "Translator defaults for
+        # `experts` options": the values of the measures new in contract 12da9bb are proposed there
+        # and marked TO BE REVIEWED; the owner has not reviewed them yet.
+        "internal_thermal_plaster_insulation": 30,
+        "room_in_roof_insulation": 150,
     }
 
-    # Source: calculation-request.md §4.2, "100, capped at 150" for cavity_wall_insulation. A
-    # cavity cannot be filled deeper than it is wide, and 150 mm is the widest cavity the Irish
-    # country pack describes. TO BE REVIEWED.
-    CAVITY_MAXIMUM_IN_MM: ClassVar[int] = 150
+    #: The measures whose default the specification proposes and the owner has still to review, with
+    #: the words their ``defaulted`` line adds after the value (calculation-request.md §7.7).
+    PROPOSED_FOR_REVIEW: ClassVar[Dict[str, str]] = {
+        measure_id: "default proposed by calculation-request.md §7.7, TO BE REVIEWED by the owner"
+        for measure_id in ("internal_thermal_plaster_insulation", "room_in_roof_insulation")
+    }
 
     # Source: translator-implementation-spec.md §4, "option defaults: air_barrier true". The
     # option has no HiSim target either way, so the default only decides what the report says.
@@ -122,37 +132,54 @@ class OpeningUValues:
     Both tables are whole-unit U-values, glass and frame together, because that is what
     ``Building`` reads. A request that carries the expert
     ``u_value_in_watt_per_m2_per_kelvin`` option overrides them, and that is the only way to get
-    a ``used`` rather than an ``approximated`` line out of an opening replacement.
+    a ``used`` rather than an ``approximated`` line out of an opening replacement. The frame
+    material selects no row (bead hisim-hxaj): every row is the value of the opening whatever its
+    frame. Single glazing with a low-emissivity coating has no row, because the source of the
+    single-glazing rows gives none; unless a U-value is stated, the translator writes the uncoated
+    single-glazed row for such a window as a stand-in, approximated: for a wood or PVC-U frame an
+    upper bound, since a coating only lowers the U-value; a metal frame's own uncoated value is
+    5.7 W/(m2K), and the frame selects no row yet (hisim-hxaj).
     """
 
-    # Source: calculation-request.md §4.2, window_replacement. Typical certified whole-window
+    # Source: calculation-request.md §4.2, window_replacement (the ``windows`` measure since contract 12da9bb). Typical certified whole-window
     # U-values by pane count and low-emissivity coating; not measured, not from materials.yaml
     # (the window rows do not exist yet, §12 blocker (b)). TO BE REVIEWED.
+    #
+    # Single glazing, a value of contract 12da9bb: SEAI, DEAP Guide 4.3.1, Table 2.28 "Default
+    # U-values for windows, doors and roof windows" (formerly Table 6a), row "Windows and doors,
+    # single glazed": 4.8 W/(m2K) with a wood or PVC-U frame and 5.7 with a metal frame; the wood/PVC-U
+    # value, since the frame selects no row. Cross-check: the oldest Irish TABULA window rows,
+    # IE.Window.ReEx.01.01 and .01.02, are 5.7 and 4.8. The table has no single-glazed row with a
+    # low-emissivity coating. TO BE REVIEWED.
+    # https://deapguide.seai.ie/fabric/windows-and-doors/default-u-values-for-windows-doors-and-roof-windows
     WINDOW: ClassVar[Dict[Tuple[int, bool], float]] = {
+        (1, False): 4.8,
         (2, False): 1.4,
         (2, True): 1.1,
         (3, False): 0.8,
         (3, True): 0.7,
     }
 
-    # Source: calculation-request.md §4.2, door_replacement. Zero panes is a solid door, two and
-    # three are glazed doors whose glazing dominates the unit value. TO BE REVIEWED.
-    DOOR: ClassVar[Dict[int, float]] = {0: 1.4, 2: 1.8, 3: 1.2}
+    # Source: calculation-request.md §4.2, door_replacement (the ``external_doors`` measure since contract 12da9bb). Zero panes is a solid door, two and
+    # three are glazed doors whose glazing dominates the unit value. One pane, a value of contract
+    # 12da9bb: the same DEAP Table 2.28 row as the single-glazed window, which covers doors too, 4.8
+    # W/(m2K) with a wood or PVC-U frame. TO BE REVIEWED.
+    DOOR: ClassVar[Dict[int, float]] = {0: 1.4, 1: 4.8, 2: 1.8, 3: 1.2}
 
     @classmethod
     def window(cls, glazing_panes: int, low_emissivity_coating: bool) -> float:
         """Return the whole-window U-value of a replacement, in W/(m²·K).
 
         Args:
-            glazing_panes: Two or three.
+            glazing_panes: One, two or three.
             low_emissivity_coating: Whether the panes carry a low-emissivity coating.
 
         Returns:
             The U-value.
 
         Raises:
-            KeyError: When the combination is not in the table, which the catalogue's value list
-                rules out before this is reached.
+            KeyError: When the combination is not in the table: single glazing with a coating,
+                which the caller checks for first.
         """
         return cls.WINDOW[(glazing_panes, low_emissivity_coating)]
 
@@ -161,13 +188,14 @@ class OpeningUValues:
         """Return the whole-door U-value of a replacement, in W/(m²·K).
 
         Args:
-            glazing_panes: Zero, two or three.
+            glazing_panes: Zero, one, two or three.
 
         Returns:
             The U-value.
 
         Raises:
-            KeyError: When the pane count is not in the table.
+            KeyError: When the pane count is not in the table, which the catalogue's value list
+                rules out before this is reached.
         """
         return cls.DOOR[glazing_panes]
 
@@ -248,17 +276,9 @@ class BatteryLaw:
     # day of the household electricity the run simulates. TO BE REVIEWED.
     DAYS_TO_COVER_WHEN_UNSIZED: ClassVar[int] = 1
 
-
-class BoilerEfficiency:
-    """How a stated seasonal efficiency becomes a boiler's ``seasonal_efficiency``.
-
-    The request states the Ecodesign seasonal space heating efficiency ``eta_s`` in percent, on the
-    gross calorific value; the boiler takes it as a fraction and scales its sourced part-load curve
-    to it (owner decision of 2026-10-20, hisim-component-physics-4g9.66).
-    """
-
-    # Source: a percentage is a hundredth.
-    PERCENT: ClassVar[float] = 100.0
+    # Source: the catalogue's note on battery_system.state_of_health_in_percent, "100 being as
+    # new": the state of health a battery stating none, or null, is simulated with.
+    STATE_OF_HEALTH_AS_NEW_IN_PERCENT: ClassVar[float] = 100.0
 
 
 class OccupancyMode(str, Enum):

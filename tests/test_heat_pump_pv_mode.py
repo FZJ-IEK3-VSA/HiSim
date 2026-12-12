@@ -232,7 +232,7 @@ class SpaceHeatingControllerPasses:
     FULL_LOAD_IN_WATT = 2000.0
 
     #: The inputs of a pass unless a test names others: a 35 °C supply temperature in the heating season, the buffer
-    #: starting at 29 °C, below the 30 °C switch-on point, and a buffer that a whole step of the heat pump would end at
+    #: starting at 29 °C, 6 K below the 35 °C switch-on point, and a buffer that a whole step of the heat pump would end at
     #: 38 °C and would end at 30 °C without it.
     VALUES: Dict[str, float] = {
         MoreAdvancedHeatPumpHPLibControllerSpaceHeating.WaterTemperatureInput: 29.0,
@@ -286,8 +286,8 @@ class TestOwnNeed:
     def test_at_60_s_the_own_need_is_the_full_load_while_the_unraised_hysteresis_heats(self) -> None:
         """Catches an own need that ignores the controller's own hysteresis, or follows the raised one.
 
-        A buffer at 29 °C below the 30 °C switch-on point heats without a raise: the own need is the full load. A
-        buffer at 38 °C with a 10 K raise heats only because of the raise (raised switch-on at 40 °C): the own need is
+        A buffer at 29 °C, 6 K below the 35 °C switch-on point, heats without a raise: the own need is the full load. A
+        buffer at 38 °C with a 10 K raise heats only because of the raise (raised switch-on at 45 °C): the own need is
         0, and a 600 W target runs the heat pump at 0.3 of the step.
         """
         assert SpaceHeatingControllerPasses(60).one_pass()[self.OWN_NEED] == SpaceHeatingControllerPasses.FULL_LOAD_IN_WATT
@@ -312,11 +312,13 @@ class TestOwnNeed:
         end_temperature_field = MoreAdvancedHeatPumpHPLibControllerSpaceHeating.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius
         assert passes.one_pass(**{end_temperature_field: 40.0})[self.OWN_NEED] == full_load_in_watt
         passes.controller.i_save_state()
-        expected_ratio = StartOfStepPartLoadRule.raising_ratio(
+        _, expected_ratio = StartOfStepPartLoadRule.raising_signal_and_ratio(
+            actual_signal=1.0,
             actual_ratio=1.0,
             end_temperature_in_celsius=40.0,
             end_temperature_without_circuit_in_celsius=30.0,
             target_temperature_in_celsius=37.5,
+            minimal_signal=1.0,
         )
         assert 0.0 < expected_ratio < 1.0
         for end_temperature_in_celsius in (38.0, 45.0):
@@ -335,11 +337,13 @@ class TestOwnNeed:
         assert passes.one_pass(ElectricalPowerTargetFromEnergyManagerInWatt=600.0, **modifier)[self.RATIO] == 1.0
         passes.controller.state_at_step_start = passes.controller.state_at_step_start._replace(part_load_ratio_without_raise_sh=0.25)
         outputs = passes.one_pass(ElectricalPowerTargetFromEnergyManagerInWatt=1200.0, **modifier)
-        raised_ratio = StartOfStepPartLoadRule.raising_ratio(
+        _, raised_ratio = StartOfStepPartLoadRule.raising_signal_and_ratio(
+            actual_signal=1.0,
             actual_ratio=1.0,
             end_temperature_in_celsius=38.0,
             end_temperature_without_circuit_in_celsius=30.0,
             target_temperature_in_celsius=47.5,
+            minimal_signal=1.0,
         )
         assert outputs[self.OWN_NEED] == pytest.approx(0.25 * SpaceHeatingControllerPasses.FULL_LOAD_IN_WATT)
         assert outputs[self.RATIO] == pytest.approx(max(0.25, min(0.6, raised_ratio)))

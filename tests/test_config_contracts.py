@@ -328,6 +328,7 @@ class PilotWireFormat:
         ),
         "HeatDistributionControllerConfig": (
             "water_mass_flow_rate_in_kg_per_second",
+            "emitter_design_load_in_watt",
             "heat_distribution_system_type",
             "heat_distribution_cooling_enabled",
         ),
@@ -360,7 +361,7 @@ class PilotWireFormat:
         "SimpleDHWStorageConfig": (),
         "SimpleHotWaterStorageConfig": ("storage_heat_capacity_in_joule_per_kelvin",),
         "WeatherConfig": ("weather_identity", "heating_reference_temperature_in_celsius"),
-        "UtspLpgConnectorConfig": ("occupancy_identity",),
+        "UtspLpgConnectorConfig": ("occupancy_identity", "household_electricity_consumption_in_kwh_per_year"),
         "ElectricityMeterConfig": (),
         "GenericBoilerControllerConfig": (),
         "GenericHeatPumpConfig": (),

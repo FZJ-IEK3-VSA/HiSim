@@ -12,7 +12,7 @@ leaves behind in ``sizing_record`` and the ``ResolutionReport``.
 import json
 import random
 from dataclasses import dataclass
-from typing import Optional
+from typing import ClassVar, Dict, Optional
 
 import pytest
 from dataclasses_json import dataclass_json
@@ -166,6 +166,33 @@ class _FlowConsumerConfig(ConfigBase):
         return "tests.test_sizing_engine._FlowConsumerConfig"
 
 
+@dataclass_json
+@dataclass
+class _FailingProducerConfig(ConfigBase):
+    """A fixture producer whose contribution raises the exception it is given, as a profile that cannot be loaded."""
+
+    component_id: ComponentID
+
+    #: What the contribution raises; set by the test before resolving.
+    ERROR: ClassVar[Exception] = RuntimeError("the profile source is unreachable")
+
+    @classmethod
+    def get_main_classname(cls) -> str:
+        """Returns a dummy classname, as the ConfigBase contract requires."""
+        return "tests.test_sizing_engine._FailingProducerConfig"
+
+    @staticmethod
+    def raise_error(config: "_FailingProducerConfig", ctx: SizingContext) -> Dict[str, float]:
+        """Raises :attr:`ERROR`, whatever is asked."""
+        del config, ctx
+        raise _FailingProducerConfig.ERROR
+
+
+_FailingProducerConfig.SIZING_CONTRIBUTIONS = (
+    FactContribution(facts=("minimal_thermal_power_in_watt",), compute=_FailingProducerConfig.raise_error),
+)
+
+
 def _producer(name: str) -> _ProducerConfig:
     """Builds a producer fixture with the given instance name."""
     return _ProducerConfig(component_id=ComponentID(name=name))
@@ -214,7 +241,9 @@ def test_the_pilot_chain_resolves_without_any_sources_mapping():
         ),
     )  # deliberately shuffled
     resolved_hds, resolved_boiler = resolved[0], resolved[1]
-    assert resolved_hds.water_mass_flow_rate_in_kg_per_second == 0.27
+    # the design flow carries the emitters' rating, 1.1 times the heating load, at the floor heating's 7 K
+    assert resolved_hds.water_mass_flow_rate_in_kg_per_second == 0.29
+    assert resolved_hds.emitter_design_load_in_watt == pytest.approx(heating_load * 1.1)
     assert resolved_hds.heating_system is HeatDistributionSystemType.FLOORHEATING
     assert resolved_hds.absolute_conditioned_floor_area_in_m2 == pytest.approx(121.2)
     assert heating_load is not None
@@ -1097,6 +1126,71 @@ def test_the_report_lists_the_facts_nobody_read():
     assert ("Boiler", "maximal_thermal_power_in_watt") in engine.report.unconsumed
     assert ("Hds", "water_mass_flow_rate_in_kg_per_second") in engine.report.unconsumed
     assert ("<seed>", "heating_load_in_watt") not in engine.report.unconsumed
+
+
+@pytest.mark.base
+def test_an_unread_seed_is_listed_but_an_unread_run_year_is_not():
+    """Catches the filter of the run's year hiding every unread seeded fact.
+
+    The run seeds its year into every sizing, and only a contribution reads it, so it would always be listed and is
+    left out; any other seeded fact nobody reads is still the caller's mistake and is listed.
+    """
+    engine = SizingFactEngine(seed=SizingContext(heating_load_in_watt=10_000.0, number_of_residents=4.0, simulation_year=2021))
+    engine.resolve_all([_producer("Boiler")])
+    assert ("<seed>", "number_of_residents") in engine.report.unconsumed
+    assert ("<seed>", "heating_load_in_watt") not in engine.report.unconsumed
+    assert ("<seed>", "simulation_year") not in engine.report.unconsumed
+
+
+@pytest.mark.base
+def test_a_contribution_that_raises_is_refused_naming_its_producer_and_facts():
+    """Catches an exception of a contribution (a profile that cannot be loaded) escaping the sizing's failure channel.
+
+    It becomes a ConfigSizingError naming the producer and the facts it was computing, chained to the original; a
+    SizingError of the contribution's own passes unchanged.
+    """
+    with pytest.raises(ConfigSizingError) as refusal:
+        SizingFactEngine().resolve_all([_FailingProducerConfig(component_id=ComponentID(name="Occupancy"))])
+    message = str(refusal.value)
+    assert message.startswith("the contribution of 'Occupancy' (_FailingProducerConfig) failed to compute minimal_thermal_power_in_watt")
+    assert "RuntimeError: the profile source is unreachable" in message
+    assert refusal.value.__cause__ is _FailingProducerConfig.ERROR
+
+    own = SizingError("refused by the contribution itself")
+    original, _FailingProducerConfig.ERROR = _FailingProducerConfig.ERROR, own
+    try:
+        with pytest.raises(SizingError) as passed:
+            SizingFactEngine().resolve_all([_FailingProducerConfig(component_id=ComponentID(name="Occupancy"))])
+    finally:
+        _FailingProducerConfig.ERROR = original
+    assert passed.value is own
+
+
+@pytest.mark.base
+def test_the_fields_reading_a_fact_are_the_auto_fields_whose_law_reads_it():
+    """Catches the refusal of a fact only a run knows naming the wrong law, or a field that is stated, not sized."""
+    # pylint: disable=protected-access
+    engine = SizingFactEngine()
+    nodes = engine.register([_producer("Boiler"), _consumer("Controller"), _consumer("Stated")])
+    nodes[2].config = _ConsumerConfig(component_id=ComponentID(name="Stated"), band_in_watt=1.0)
+    assert SizingFactEngine._fields_reading(nodes, {"maximal_thermal_power_in_watt"}) == ["Controller.band_in_watt"]
+    assert SizingFactEngine._fields_reading(nodes, {"heating_load_in_watt", "maximal_thermal_power_in_watt"}) == [
+        "Boiler.power_in_watt",
+        "Controller.band_in_watt",
+    ]
+    assert not SizingFactEngine._fields_reading(nodes, {"simulation_year"})
+
+
+@pytest.mark.base
+def test_the_remedy_for_a_fact_only_a_run_knows_names_the_run_and_the_seed():
+    """Catches a refusal of the run's year that offers only one of its two remedies, or that of a component fact."""
+    # pylint: disable=protected-access
+    nodes = SizingFactEngine().register([_producer("Boiler")])
+    run_remedy = SizingFactEngine._remedy_for_unprovided(nodes[0], "simulation_year", nodes)
+    assert "run the system with its simulation parameters" in run_remedy
+    assert "seed SizingContext(simulation_year=...)" in run_remedy
+    component_remedy = SizingFactEngine._remedy_for_unprovided(nodes[0], "heating_load_in_watt", nodes)
+    assert component_remedy == "Add the contributing component or seed the fact via the SizingContext."
 
 
 @pytest.mark.base

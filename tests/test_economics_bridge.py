@@ -70,6 +70,7 @@ from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulator import SimulationParameters
 from hisim.setup_rules.kinds import SetupKind
 from tests.fake_component_source import NamedComponentSource
+from tests.heating_season_rig import heating_season_into
 from tests.idealized_heater_rig import controller_between, heat_into
 
 # PATH needed to build simulator, PATH is fake
@@ -176,6 +177,8 @@ def test_lifecycle_cost_engine_runs_in_shadow_mode() -> None:
     my_sim.add_component(my_photovoltaic_system)
     my_sim.add_component(my_occupancy)
     my_sim.add_component(my_building)
+    # The building reads its heating season from a heating curve, which only serves that here.
+    my_sim.add_component(heating_season_into(my_building, my_weather))
     my_sim.add_component(controller_between(my_building, my_idealized_electric_heater))
     my_sim.add_component(my_idealized_electric_heater)
     my_sim.add_component(my_electricity_meter)
@@ -664,6 +667,32 @@ class TestContextMerge:
         bridge._merge_context(inputs, context)  # pylint: disable=protected-access
 
         assert inputs.cost_facts[0].facts.technical_attributes == {"module": "mono"}
+        assert inputs.cost_facts[0].facts.size == 5.0
+
+    def test_a_purchased_size_replaces_the_extracted_size_of_its_subject(self):
+        """A device simulated at less than it is bought at (a faded battery) is priced at the size bought.
+
+        Only the size changes: the asset class and the unit stay what the adapter extracted, and no
+        override is set, so the database prices the declared size.
+        """
+        inputs = self._inputs()
+        context = EconomicContext(purchased_sizes_by_subject={"PVSystem": 6.25})
+
+        bridge._merge_context(inputs, context)  # pylint: disable=protected-access
+
+        facts = inputs.cost_facts[0].facts
+        assert (facts.asset_class, facts.size, facts.size_unit) == (loadtypes.ComponentType.PV, 6.25, loadtypes.Units.KILOWATT)
+        assert not facts.has_overrides()
+
+    def test_a_purchased_size_matching_no_subject_warns(self, capsys):
+        """A typo in the subject name would price the device at its simulated size, so the merge says so."""
+        inputs = self._inputs()
+        context = EconomicContext(purchased_sizes_by_subject={"PVSystme": 6.25})
+
+        bridge._merge_context(inputs, context)  # pylint: disable=protected-access
+
+        logged = capsys.readouterr().out
+        assert "PVSystme" in logged and "PVSystem" in logged and "simulated size" in logged
         assert inputs.cost_facts[0].facts.size == 5.0
 
     def test_a_costless_subject_matching_no_subject_warns(self, capsys):

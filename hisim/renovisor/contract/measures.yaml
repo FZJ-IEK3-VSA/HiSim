@@ -1,43 +1,111 @@
-# measures.yaml
-# Generated from spreadsheet and adapted manually.
+# measures.yaml: the catalogue of renovation measures, with the options a plan or a building
+# states for each. Generated from a spreadsheet and adapted by hand. Read, through the
+# contract repository it ships to (last convention), by the frontend and the backend, and in
+# the P1 repository by the engine and the package generator.
+#
+# Layout: `categories` (the taxonomy) and `value_types` (the types an option may take), each
+# explained where it stands, then `measures`: the envelope, ventilation, shallow measures,
+# heating, appliances, behaviour, and last the assessments. `note:` texts are data for every
+# consumer; comments add what a note does not say (a reason, a source, how a consumer treats
+# a value) and mark places where information appears incomplete or ambiguous.
 #
 # Conventions:
-# - id is unique and serves as the identifier. It is snake_case, and it is what
-#   `dependencies.yaml` names on both sides of a rule. It was `display_name`, a prose
-#   name the engine slugified before every comparison — so the id below is the string
-#   that was always being compared, now written out instead of derived. Renaming one
-#   still orphans every rule naming it; the id being the thing reviewers see is what
-#   makes that visible rather than a surprise two layers down.
-# - category and subcategory use natural language.
-# - value_type is inferred from the spreadsheet structure.
+# - `id` is unique and snake_case. It is what the P1 repository's `dependencies.yaml` names on
+#   both sides of a rule, so renaming one orphans every rule naming it.
 # - Option names are snake_case and carry their unit as a suffix where they have one
-#   (`thickness_in_mm`, `power_in_watt`). The engine slugifies every name through
-#   `asp_id` before comparing it, so this is the spelling it already compares — writing
-#   it out means the file, `option_grids.yaml` and a rule's guards agree on sight.
-# - `options` is always a list. A measure with nothing to specify carries `[]` rather
-#   than an empty key: a bare `options:` parses as null, so two spellings meant one
-#   thing and a reader had to know that the loader coalesces them.
-# - access_level is lower-case — one of `everyone`, `experts` (yaml_types::ACCESS_LEVELS).
-# - A `material` option is declared here by hand — `- name: material` with its
-#   `access_level` — and that is all that is hand-written about it. Its `value_type` and
-#   `values` are GENERATED: `GoogleSheets/materials_sync.py` writes them from the rows of
-#   `materials.yaml` whose `measures` name the measure (the sheet's building positions,
-#   translated by `position_measures` in `GoogleSheets/material_fields.yaml`), under a
-#   comment saying so, in the order the collection lists the rows. Whether the block is
-#   written at all is the `material_values_in_measures` switch in the same file; with it
-#   off the option stands without values, a comment below `access_level` says the values
-#   are found in `materials.yaml` by reverse lookup, and consumers take the list from there
-#   (the engine among them: it loads `materials.yaml` beside this file and resolves the
-#   option from the rows either way, so its domain does not depend on the switch).
-#   After adding a `material` option or flipping the switch, run
-#   `materials_sync.py measures` (`pull` does it too). A comment about the option goes
-#   above its `- name:` line — the sync refuses one inside the option, which it would
-#   otherwise overwrite. The values are the rows' `asp_id`s, spelled exactly: the frontend
-#   copies a material's physical properties out of `materials.yaml` by id and does no
-#   matching of its own. `Rust/tests/material_catalogue.rs` reads the switch and holds the
-#   two files to whichever shape it names; a failure there means the sync was not re-run,
-#   never that either list is to be edited by hand.
-# - Comments mark places where information appears incomplete or ambiguous.
+#   (`thickness_in_mm`). The engine compares names slugified by `asp_id`; written in that
+#   spelling, this file, the P1 repository's `option_grids.yaml` and rule guards agree on sight.
+# - `options` is always a list, `[]` where there is nothing to specify (a bare `options:`
+#   would parse as null).
+# - access_level is one of `everyone`, `experts` (yaml_types::ACCESS_LEVELS).
+# - `value_type: array` is a list of records: several of one thing within one installation,
+#   such as the arrays of a PV installation. `items:` declares each field of a record, with
+#   its own `access_level` and a scalar `value_type` (no list inside a list). A plan and a
+#   stage-0 occurrence give it as a list of mappings; an empty list, and a field `items` does
+#   not declare, are refused. The records are unordered: two lists holding the same records
+#   state the same plan, and the contract computes pkg_id over them sorted. An option whose
+#   order matters needs a value type of its own, which the engine's closed list
+#   (`yaml_types::VALUE_TYPES`) does not admit until the engine, the contract form and the
+#   binding schema all handle it. No rule may guard on an array option or a field of its
+#   records (the engine refuses one at load): which record a guard would match has no answer
+#   yet; add one when a rule needs it, with the quantifier it needs.
+# - A `material` option is hand-written as `- name: material` with its `access_level`, and
+#   nothing more. Its values are the `asp_id`s, spelled exactly, of the rows of
+#   `materials.yaml` whose `measures` name the measure, in the collection's order; the
+#   frontend copies a material's physical properties out of `materials.yaml` by id. They are
+#   generated by the P1 repository's `GoogleSheets/materials_sync.py` (its `measures` command;
+#   `pull` runs it too) as `value_type` and `values` or, with its switch
+#   `material_values_in_measures` off, as the lookup comment below `access_level`. Run it after
+#   adding a `material` option or flipping the switch. A comment about the option goes above
+#   its `- name:` line.
+# - `envelope_element` names the homeinventory.yaml envelope block a measure renovates, read
+#   by key, never inferred from the id. On an insulation measure it is the block whose U-value
+#   the insulation lowers: `facade`, `roof`, `floor`, or `none` for the basement walls and the
+#   foundation edge, which have no block; the DRAFT rule under `already_performed_measures` in
+#   homeinventory.yaml reads it where a building states the measure as performed but not the
+#   block's U-value. On a replacement of the openings it is `window` or `door`, the element
+#   replaced, whose minimum U-value a consumer (the P1 package generator) may hold the new one
+#   to.
+# - Every measure has a key of its id in homeinventory.yaml's `already_performed_measures`.
+#   The key's value is the measure's stage-0 occurrence, an object stating the measure's own
+#   options, or `none` (the building does not have it, the measure was not carried out), or
+#   null (nobody has said). homeinventory.yaml refers to this file once (`x-measures`) and
+#   lists under `required` the keys of what every building has (windows, doors, a facade, a
+#   roof covering, setpoints): those are always there and always an object. Everything else
+#   about a key is said here: the measure's `note` is its description, and no option has to
+#   be stated, so `{}` says the building has the measure and nothing more.
+#   A plan that installs the measure replaces the occurrence: rules read the planned options,
+#   never the old ones.
+# - `installation_year` and `condition` are options, not parameters, so a rule reads them
+#   alike for a component the building has and for one a pathway installs ("a generator under
+#   15 years is rarely worth replacing"). On an occurrence they describe what is there; on a
+#   plan an unset year means installed as part of the pathway, and a pathway leaves
+#   `condition` unset on new work. Repairing or servicing a component is its measure planned
+#   again with the condition it leaves. As everywhere, a rule's `requires_*` fires on an
+#   absent option while `forbids_*` stays silent.
+# - This file ships verbatim to the contract repository. Of P1's files that repository holds
+#   only this one, materials.yaml, homeinventory.yaml, openapi.yaml and the script that
+#   expands the inventory's reference. A comment naming any other file of P1 writes it as
+#   "the P1 repository's `<file>`", each time it is named: the contract's catalogue check
+#   refuses a file name it can neither find nor see marked so.
+
+# The taxonomy: each category a measure may name, with the subcategories a measure in it may
+# name; one name under two categories is two pairs (`openings` under `building envelope
+# measures` and under `shallow measures`). Every measure's category and subcategory are a pair
+# declared here, and every pair declared here is some measure's. Consumers group measures by
+# it, so a pair added, renamed or removed is announced as a `heads-up` issue in
+# renovisorissues, labelled `to:RenoSFHFrontend` and `to:hisim`, as a new key in a schema is
+# (renovisorissues #31).
+categories:
+  - category: building envelope measures
+    subcategories: [wall insulation, openings, floor insulation, roof insulation, roof, air tightness]
+  - category: repair
+    subcategories: [facade repair]
+  - category: ventilation system
+    subcategories: [ventilation, dehumidification]
+  - category: shallow measures
+    subcategories: [air tightness, openings, domestic hot water, heat distribution system, lighting]
+  - category: heating system
+    subcategories: [heat generator, heat distribution system, a/c, domestic hot water, heating control system]
+  - category: appliances
+    subcategories: [electric appliances, renewable energy systems, electric transportation]
+  - category: behaviour measures
+    subcategories: [comfort changes, diy measures, behaviour changes]
+  - category: assessment
+    subcategories: [moisture assessment, ventilation assessment, airtightness assessment, overheating assessment, electrical assessment]
+
+# The value types an option may take. Every option's `value_type`, and every record field's
+# under an array option's `items`, is one declared here. One declared here that no option uses
+# is allowed: the list states what every consumer must handle, not what today's options happen
+# to need. A consumer refuses a value type it does not handle, so adding one is announced as a
+# `heads-up` the same way, before the first option uses it, and so is removing one.
+#   enum     one of the option's `values`, a list of strings
+#   integer  a whole number; `values` may narrow it to a list of them (`glazing_panes: [1, 2, 3]`)
+#   boolean  true or false
+#   number   a real number, never rounded (a U-value of 1.4 is not 1)
+#   array    a list of records, each field declared by the option's `items` with one of the
+#            four types above (see `value_type: array` in the conventions)
+value_types: [enum, integer, boolean, number, array]
 
 measures:
 
@@ -45,352 +113,1124 @@ measures:
   - id: external_insulation
     category: building envelope measures
     subcategory: wall insulation
+    envelope_element: facade
     options:
       - name: material
         access_level: everyone
         # Values found in materials.yaml by reverse lookup (the rows whose `measures` name this
-        # measure); written by GoogleSheets/materials_sync.py -- do not edit.
+        # measure); written by the P1 repository's GoogleSheets/materials_sync.py -- do not edit.
 
       - name: thickness_in_mm
         access_level: experts
         value_type: integer
+        note: |
+          Thickness of the insulation layer as installed, in millimetres, at least 1. Needed,
+          with a conductivity, for the U-value the layer leaves.
 
-  # The single internal-lining measure. `add internal dry lining` was a second one, in
-  # `fabric measures`, for the lining board without insulation behind it — and it earned
-  # nothing: every rule naming it was a copy of one naming this measure (damp walls,
-  # fully protected buildings), plus a `done_after_or_with` whose only job was to link the
-  # two. An uninsulated lining is not a renovation this catalogue offers, so the split
-  # described a distinction nobody was making.
-  #
-  # The `internal_dry_lining` parameter went with it. It named the state this measure
-  # creates, so the same fact had a parameter and a measure with nothing linking them —
-  # and the rule reading the parameter could not see a lining the pathway itself
-  # installed. A building that already has one is now a stage-0 occurrence of this
-  # measure, which every rule sees alike.
+      - name: declared_thermal_conductivity_in_w_per_m_k
+        access_level: experts
+        value_type: number
+        note: |
+          The insulation product's declared thermal conductivity in W/(m·K), above 0. Left
+          unset, the typical conductivity of the material named by the option `material`, from
+          materials.yaml, stands in.
+
+      - name: installation_year
+        access_level: experts
+        value_type: integer
+        note: |
+          The year the insulation went on, not before the building's construction year where
+          that is stated. On existing insulation it is left unset when unknown, which is not the
+          same statement as the building's construction year; on planned insulation it is the
+          year the pathway puts it on.
+
+  # The single internal-lining measure: a lining board without insulation behind it is not
+  # a renovation this catalogue offers, so it has no measure of its own.
   - id: internal_dry_lining_insulation
     category: building envelope measures
     subcategory: wall insulation
+    envelope_element: facade
     options:
       # The rigid boards (pir, xps, eps) often as thermal laminate drylining board; stone
       # wool as Staenderbauwerk.
       - name: material
         access_level: everyone
         # Values found in materials.yaml by reverse lookup (the rows whose `measures` name this
-        # measure); written by GoogleSheets/materials_sync.py -- do not edit.
+        # measure); written by the P1 repository's GoogleSheets/materials_sync.py -- do not edit.
 
       - name: thickness_in_mm
         access_level: experts
         value_type: integer
+        note: |
+          Thickness of the insulation layer as installed, in millimetres, at least 1. Needed,
+          with a conductivity, for the U-value the layer leaves.
 
-  - id: cavity_wall_insulation
+      - name: declared_thermal_conductivity_in_w_per_m_k
+        access_level: experts
+        value_type: number
+        note: |
+          The insulation product's declared thermal conductivity in W/(m·K), above 0. Left
+          unset, the typical conductivity of the material named by the option `material`, from
+          materials.yaml, stands in.
+
+      - name: installation_year
+        access_level: experts
+        value_type: integer
+        note: |
+          The year the insulation went on, not before the building's construction year where
+          that is stated. On existing insulation it is left unset when unknown, which is not the
+          same statement as the building's construction year; on planned insulation it is the
+          year the pathway puts it on.
+
+  - id: internal_thermal_plaster_insulation
     category: building envelope measures
     subcategory: wall insulation
+    envelope_element: facade
     options:
       - name: material
         access_level: everyone
         # Values found in materials.yaml by reverse lookup (the rows whose `measures` name this
-        # measure); written by GoogleSheets/materials_sync.py -- do not edit.
+        # measure); written by the P1 repository's GoogleSheets/materials_sync.py -- do not edit.
 
       - name: thickness_in_mm
         access_level: experts
         value_type: integer
+        note: |
+          Thickness of the insulation layer as installed, in millimetres, at least 1. Needed,
+          with a conductivity, for the U-value the layer leaves.
 
-  - id: window_replacement
+      - name: declared_thermal_conductivity_in_w_per_m_k
+        access_level: experts
+        value_type: number
+        note: |
+          The insulation product's declared thermal conductivity in W/(m·K), above 0. Left
+          unset, the typical conductivity of the material named by the option `material`, from
+          materials.yaml, stands in.
+
+      - name: installation_year
+        access_level: experts
+        value_type: integer
+        note: |
+          The year the insulation went on, not before the building's construction year where
+          that is stated. On existing insulation it is left unset when unknown, which is not the
+          same statement as the building's construction year; on planned insulation it is the
+          year the pathway puts it on.
+
+  # Only a full cavity bars a further fill: `cavity_wall_only_if_cavity_not_full` in
+  # the P1 repository's `dependencies.yaml` reads the fact `cavity_fill`, here the
+  # occurrence's `fill_extent_in_percent`.
+  - id: cavity_wall_insulation
+    category: building envelope measures
+    subcategory: wall insulation
+    envelope_element: facade
+    note: |
+      The insulation in the wall cavity. On a building: an object where the cavity holds
+      insulation, `none` where it is unfilled or the wall has no cavity (`wall_type` and
+      `cavity_wall_exists` of the inventory's `building_config.envelope_details.facade` say
+      which of the two); where walls differ, the least filled cavity, since that is where
+      cavity fill can still go. The measure states no thickness: the cavity's width is a fact
+      about the building (the inventory's `facade.cavity_width_in_mm`), and the fill's
+      thickness is the share of that width `fill_extent_in_percent` states, on a building and
+      in a plan alike. The backend refuses a fill beside a width of 0, and an object unless a
+      cavity wall is stated (`cavity_wall_exists` true, or `wall_type` `cavity_wall`): here,
+      unlike for the other measures, silence is not enough. In the facade U-value (DRAFT, as
+      the rule on `already_performed_measures` in the inventory) the fill counts only where
+      the largest wall is a cavity wall, and not where the typology's own wall already holds a
+      fill, whose value has it already; a fill that does not count leaves the U-value as it is
+      without the fill. Where it counts, it is a layer of that thickness, and where the width
+      is not stated the typology's refurbished value is taken. Where cavities differ, the
+      U-value derived from the least filled one stands for the whole facade although it is
+      that one cavity's; a sender who knows the facade's U-value states it. A partly filled
+      cavity is not read as done: a top-up is the measure planned again and states the whole
+      fill, the existing part included, with the extent it then has. One statement cannot be
+      made: a partly filled cavity of which nobody can say how far it is filled.
+    options:
+      - name: material
+        access_level: everyone
+        # Values found in materials.yaml by reverse lookup (the rows whose `measures` name this
+        # measure); written by the P1 repository's GoogleSheets/materials_sync.py -- do not edit.
+
+      - name: fill_extent_in_percent
+        access_level: everyone
+        value_type: number
+        note: |
+          How far the cavity is filled: the share of the cavity's width the fill takes up, in
+          percent, above 0 and at most 100. 100 is a full cavity; below 100 the cavity is partly
+          filled and can be topped up. An estimate will do where the fill was not measured. On
+          a fill the cavity already holds, left unset, the cavity is read as full. In a plan,
+          the extent after the measure; a plan that leaves it unset fills the cavity.
+
+      - name: declared_thermal_conductivity_in_w_per_m_k
+        access_level: experts
+        value_type: number
+        note: |
+          The insulation product's declared thermal conductivity in W/(m·K), above 0. Left
+          unset, the typical conductivity of the material named by the option `material`, from
+          materials.yaml, stands in.
+
+      - name: installation_year
+        access_level: experts
+        value_type: integer
+        note: |
+          The year the fill went into the cavity, not before the building's construction year
+          where that is stated. On a fill the cavity already holds it is left unset when
+          unknown; on a planned fill it is the year the pathway puts it in.
+
+  - id: windows
     category: building envelope measures
     subcategory: openings
+    envelope_element: window
+    note: |
+      The windows, all of them together. On a building: `u_value_in_watt_per_m2_per_kelvin`
+      is the area-weighted average over every window, the figure the transmission term uses,
+      and `frame_material` the material covering the largest window area, and left out, the
+      typology's value and its classification of the windows stand in for these two;
+      `installation_year` is the oldest window's, and unknown when left out; `condition` is one
+      judgement over the glazing and frames across the dwelling, and not assessed when left
+      out; `glazing_panes` is the fewest panes of any window (1 single, 2 double, 3 triple),
+      and left out, the typology's classification stands in where it has one.
     options:
-      # Panes of glass in the new window, so it is directly comparable with the
-      # building's worst_window_glazing_panes. Single glazing is not offered: it is
-      # not something anyone installs today.
+      # Directly comparable with the building's worst_window_glazing_panes. `1`, single
+      # glazing, is a state of windows in place, not something anyone installs today. A
+      # rule against planning it is a TODO in the P1 repository's `dependencies.yaml`; until
+      # it exists, the P1 repository's `option_policy.yaml` never draws it. The note's table
+      # is that file's glazing_u_value derivation, the minima are in
+      # the P1 repository's `thermal_targets.yaml` (the P1 repository's `PathwaySampling.md`,
+      # D30).
       - name: glazing_panes
         access_level: everyone
         value_type: integer
-        values: [2, 3]
+        values: [1, 2, 3]
+        note: |
+          The number of panes of glass in the windows: 1 single, 2 double, 3 triple. On the
+          windows in place, the fewest panes of any window. Single glazing is a state the
+          windows in place may have, not one a plan installs. P1 package generator: the U-value
+          of a generated package follows from glazing_panes by the table in P1's
+          option_policy.yaml; pane counts whose U-value misses the country's minimum requirement
+          are not offered.
 
-      # The frame of the new window, in the SAME vocabulary as the building's
-      # `existing_window_frame_material` — `constructions::FRAME_MATERIALS`, which
-      # `construction_rules.yaml` classifies the existing frames into. One vocabulary is
-      # the whole point: a rule can then compare what is installed against what is there
-      # ("a protected facade keeps its wooden frames"), which two spellings of the same
-      # four materials could not express.
-      #
-      # `plastic` covers PVC and uPVC, `metal` covers aluminium and steel, and
-      # `composite` is a frame of more than one material — wood/aluminium being the
-      # common one — kept visibly composite rather than collapsed into whichever
-      # material happens to be named first.
+      # The vocabulary of the building's `existing_window_frame_material`
+      # (`constructions::FRAME_MATERIALS`, into which
+      # the P1 repository's `construction_rules.yaml` classifies the frames in place), so a
+      # rule can compare what is installed with what is there ("a protected facade keeps its
+      # wooden frames"). `composite` stays composite rather than collapsing into the material
+      # named first.
       - name: frame_material
         access_level: everyone
         value_type: enum
         values: [wood, plastic, metal, composite]
+        note: |
+          The material of the window frames. On the windows in place, where frames differ, the
+          material covering the largest window area; not a worst case, since a material has no
+          order and no frame is the weakest. Left unstated on the windows in place, the
+          typology's classification of the window build-up stands; a stated value overrides it
+          with what a survey found.
+          - `wood` - timber frames.
+          - `plastic` - PVC or uPVC.
+          - `metal` - aluminium or steel.
+          - `composite` - a frame of more than one material, wood/aluminium being the common
+            one.
 
-      # A low-emissivity coating on the glazing. Boolean rather than a count of coated
-      # surfaces: the count is a construction-level fact TABULA records for the EXISTING
-      # window (`Indicator_Window_LowE`, which settles pane-count conflicts — see
-      # construction_rules.yaml), while what a specifier chooses is whether the unit is
-      # coated at all.
+      # Boolean, not a count of coated surfaces: the count is a construction-level fact TABULA
+      # records for the windows in place (`Indicator_Window_LowE`, which settles pane-count
+      # conflicts in the P1 repository's construction_rules.yaml); a specifier chooses only
+      # whether the unit is coated.
       - name: low_emissivity_coating
         access_level: everyone
         value_type: boolean
+        note: |
+          Whether the window glazing carries a low-emissivity coating: true where the unit is
+          coated at all, whatever the number of coated surfaces.
 
-      # The performance of the window this measure INSTALLS. Deliberately not the same
-      # fact as the building's `window_u_value_in_watt_per_m2_per_kelvin`, which is the
-      # area-weighted average over every window sub-element and stays a scenario
-      # parameter: replacement may be partial, so the installed unit's U-value is not the
-      # building's afterwards. See OpenQuestions.md Q15.
+      # The inventory holds the windows' U-value only here. A replacement may be partial, so
+      # the installed unit's U-value is not always the building's afterwards (open: see
+      # the P1 repository's OpenQuestions.md, Q15). A generated package derives it from
+      # glazing_panes alone, never from a target level or a material (D30, as above).
       - name: u_value_in_watt_per_m2_per_kelvin
         access_level: experts
         value_type: number
+        note: |
+          The whole-window U-value in W/(m²·K). On the windows in place, the area-weighted
+          average over every window in its current state; on planned windows, the U-value of the
+          windows installed. P1 package generator: the U-value of a generated package follows
+          from glazing_panes by the table in P1's option_policy.yaml; pane counts whose U-value
+          misses the country's minimum requirement are not offered.
 
-  - id: outside_shading
+      - name: condition
+        access_level: experts
+        value_type: enum
+        values: [good, medium, bad]
+        note: |
+          The assessed condition of the windows: glazing and frames across the dwelling. On the
+          windows in place it is the condition reported by the user; left unstated it means not
+          assessed, and the backend can fall back to an age-based estimate from the option
+          `installation_year`. On planned windows it is the condition the work leaves, `good`
+          for new work.
+          - `good` - no replacement is due on condition grounds.
+          - `medium` - serviceable, but a candidate for bundling into a nearby phase.
+          - `bad` - at the end of its service life; the replacement should be scheduled now.
+
+      - name: installation_year
+        access_level: experts
+        value_type: integer
+        note: |
+          The year the windows went in. On the windows in place, the year they were last
+          replaced; where they went in at different times, the OLDEST of them, which describes
+          the windows worth acting on rather than the windows on average. There it lets the
+          backend estimate their age-based condition, and an unstated year means unknown, which
+          is NOT the same statement as never replaced. On planned windows, the year the plan
+          puts them in, which may be a future year.
+
+  # Refurbishing shutters a building already has is this measure planned again (STBA FWi5).
+  - id: window_shading
     category: building envelope measures
     subcategory: openings
-    options: []
-
-  - id: door_replacement
-    category: building envelope measures
-    subcategory: openings
+    note: |
+      Shutters, roller shutters, blinds and awnings, outside or inside.
     options:
-      # Same scale as the window option, with 0 for a solid door: many doors carry no
-      # glass at all, and counting its panes as zero keeps numeric rules honest — a
-      # rule asking for at least 2 panes then excludes a solid door rather than
-      # silently skipping it, as a separate "is it glazed" flag would.
+      - name: type_of_system
+        access_level: everyone
+        value_type: enum
+        values:
+          - outside_automated_exterior
+          - outside_automated_in_wall
+          - outside_automated_in_wall_insulated
+          - outside_manual_exterior
+          - outside_manual_in_wall
+          - outside_manual_in_wall_insulated
+          - inside_permanent
+          - inside_manual
+          - inside_automatic
+        note: |
+          Where the shading device sits and how it is worked.
+          - `outside_automated_exterior` - outside, worked automatically, mounted on the face of
+            the wall or the window (external venetian blinds, awnings, hinged shutters)
+          - `outside_automated_in_wall` - outside, worked automatically: a roller shutter or
+            blind whose box is built into the wall above the window
+          - `outside_automated_in_wall_insulated` - as `outside_automated_in_wall`, with an
+            insulated box (a replaced or refitted roller shutter box)
+          - `outside_manual_exterior` - outside, worked manually, mounted on the face of the
+            wall or the window (external venetian blinds, awnings, hinged shutters)
+          - `outside_manual_in_wall` - outside, worked manually: a roller shutter or blind whose
+            box is built into the wall above the window
+          - `outside_manual_in_wall_insulated` - as `outside_manual_in_wall`, with an insulated
+            box (a replaced or refitted roller shutter box)
+          - `inside_permanent` - blinds, curtains or films on the room side, fixed in place
+          - `inside_manual` - blinds, curtains or films on the room side, drawn manually
+          - `inside_automatic` - blinds, curtains or films on the room side, drawn automatically
+
+      # A fraction, so the name carries no unit suffix.
+      - name: solar_transmittance
+        access_level: experts
+        value_type: number
+        note: |
+          The share of the incident solar radiation the closed device lets through, as a
+          fraction from 0 (none) to 1 (all).
+
+      - name: area_in_m2
+        access_level: experts
+        value_type: number
+        note: |
+          The window area the device shades, in square metres, above 0.
+
+      - name: condition
+        access_level: experts
+        value_type: enum
+        values: [good, medium, bad]
+        note: |
+          The condition the shading was assessed in.
+          - `good` - no replacement is due on condition grounds
+          - `medium` - serviceable, but a candidate for bundling into a nearby phase
+          - `bad` - at the end of its service life; its replacement should be scheduled now
+
+      - name: installation_year
+        access_level: experts
+        value_type: integer
+        note: |
+          The year the measure is carried out, not before the building's construction year where
+          that is stated. On existing shading it is left unset when unknown, which is not the
+          same statement as the building's construction year.
+    source: Frame decision 2026-11 (literature/review/measure_candidates_proposals_2026-11-12.yaml, frame_changes); STBA Guidance Wheel FWi5, FWi6
+
+  - id: external_doors
+    category: building envelope measures
+    subcategory: openings
+    envelope_element: door
+    note: |
+      The external doors. On a building, `u_value_in_watt_per_m2_per_kelvin` is their current
+      U-value, and left out, the typology's value stands in. `glazing_panes` counts 0 for a
+      solid door and 1 for single glazing.
+    options:
+      # The window's scale with 0 for a solid door, not a separate "is it glazed" flag: a rule
+      # asking for at least 2 panes then excludes a solid door instead of silently skipping
+      # it. `1`, single glazing, is a state of doors in place. As on the window, a rule against
+      # planning it is a TODO, and until it exists the P1 repository's `option_policy.yaml`
+      # never draws it; the package U-value as on the window, against the door minimum.
       - name: glazing_panes
         access_level: everyone
         value_type: integer
-        values: [0, 2, 3]
+        values: [0, 1, 2, 3]
+        note: |
+          The number of panes of glass in the door: 0 for a solid door, 1 single, 2 double, 3
+          triple. Single glazing is a state a door in place may have, not one a plan installs.
+          P1 package generator: the U-value of a generated package follows from glazing_panes by
+          the table in P1's option_policy.yaml; pane counts whose U-value misses the country's
+          minimum requirement are not offered.
 
-      # Same vocabulary as the window's frame, for the same reason — see there. A door
-      # leaf is specified by material the way a window frame is, and sharing the list
-      # keeps one meaning of `wood` across the catalogue.
+      # The window's vocabulary, for the same reason (see there).
       - name: frame_material
         access_level: everyone
         value_type: enum
         values: [wood, plastic, metal, composite]
+        note: |
+          The material of the door leaf, specified the way a window frame is; each value means
+          the same as in the option `frame_material` of the measure `windows`.
+          - `wood` - timber.
+          - `plastic` - PVC or uPVC.
+          - `metal` - aluminium or steel.
+          - `composite` - more than one material, wood/aluminium being the common one.
 
-      # The performance of the door this measure installs. Less fraught than the window
-      # case: `door_u_value_in_watt_per_m2_per_kelvin` is a plain value rather than an
-      # aggregate over sub-elements, so the installed door's U-value and the building's
-      # coincide whenever every door is replaced. They still differ on a partial
-      # replacement, which is why this stays an option rather than restating the
-      # parameter — see OpenQuestions.md Q15.
+      # As on the window: the inventory holds the doors' U-value only here, a replacement may
+      # be partial (Q15), and a generated package derives it from glazing_panes alone.
       - name: u_value_in_watt_per_m2_per_kelvin
         access_level: experts
         value_type: number
+        note: |
+          The U-value of the external doors in W/(m²·K). On the doors in place, their U-value in
+          their current state; on planned doors, the U-value of the doors installed. P1 package
+          generator: the U-value of a generated package follows from glazing_panes by the table
+          in P1's option_policy.yaml; pane counts whose U-value misses the country's minimum
+          requirement are not offered.
 
-      # No `low_emissivity_coating` here, deliberately. Low-E is a property of glazing,
-      # and `glazing_panes: 0` — a solid door — is a real and common choice in this list,
-      # where the option would be undefined rather than false. On a part-glazed door it
-      # would describe a small fraction of the element while reading as a statement about
-      # the whole. Add it if a source treats it as a door specification; nothing does
-      # today.
+      # No `low_emissivity_coating`, deliberately: it is a property of glazing, undefined
+      # rather than false on a solid door (`glazing_panes: 0`, a common choice), and on a
+      # part-glazed door it would describe a small part while reading as the whole. Add it if
+      # a source treats it as a door specification; none does today.
+
+      - name: condition
+        access_level: experts
+        value_type: enum
+        values: [good, medium, bad]
+        note: |
+          The assessed condition of the main entrance door and the other external doors. On the
+          doors in place it is the condition reported by the user; left unstated it means not
+          assessed, and the backend can fall back to an age-based estimate from the option
+          `installation_year`.
+          - `good` - no replacement is due on condition grounds.
+          - `medium` - serviceable, but a candidate for bundling into a nearby phase.
+          - `bad` - at the end of its service life; the replacement should be scheduled now.
+
+      - name: installation_year
+        access_level: experts
+        value_type: integer
+        note: |
+          The installation year of the external doors. On the doors in place, the year they were
+          last replaced; it lets the backend estimate their age-based condition, and an unstated
+          year means unknown, which is NOT the same statement as never replaced.
+
+  # Putting the facade right: render, pointing, cracks; crack repair and render renewal (with
+  # the `finish` it leaves) are this measure. Category `repair`, never the category of the
+  # element repaired, so no group rule over `building envelope measures`
+  # (`air_source_heat_pump_after_fabric`, `ventilation_concept_only_with_envelope_work`)
+  # can be satisfied by a repair, as for the `assessment` category. Rain protection is not a
+  # separate measure: the facade's finish together with its repair state stands for it, and
+  # so does a water-repellent treatment (`hydrophobic_coating`).
+  - id: facade_surface
+    category: repair
+    subcategory: facade repair
+    note: |
+      The facade: the `condition` of its outer skin (render, cladding, paintwork and
+      any existing external wall insulation) and its `finish`. Where walls differ, the finish
+      that sheds rain worst.
+    options:
+      - name: condition
+        access_level: experts
+        value_type: enum
+        values: [good, medium, bad]
+        note: |
+          The assessed condition of the facade's outer skin: render, cladding, paintwork and any
+          existing external wall insulation. On the facade in place it is the condition reported
+          by the user, and left unstated it means not assessed; on a planned repair it is the
+          condition the work leaves, `good` for new work.
+          - `good` - no replacement is due on condition grounds.
+          - `medium` - serviceable, but a candidate for bundling into a nearby phase.
+          - `bad` - at the end of its service life; the replacement should be scheduled now.
+
+      # The table rules read the finish of the stage-0 facade unless a planned repair restates
+      # it. They give `ventilated_facade`, which Table 4 lacks, the limits of
+      # `impervious_cladding_full_height` (first author, 2026-11-24).
+      - name: finish
+        access_level: experts
+        value_type: enum
+        values:
+          - impervious_cladding_full_height
+          - impervious_cladding_above_facing_masonry
+          - render_full_height
+          - render_above_facing_masonry
+          - facing_masonry_tooled_flush_joints
+          - facing_masonry_recessed_joints
+          - facing_masonry_flush_sills_and_copings
+          - ventilated_facade
+        note: |
+          The outer face of the external wall, by the facing columns of Approved Document C
+          Table 4; it decides how much driving rain reaches the construction behind it. On the
+          facade in place, where walls differ, the one that sheds rain worst. A planned repair
+          that states no finish keeps the one in place; one that changes it states the new
+          finish (rendering over facing masonry, say).
+          - `impervious_cladding_full_height` - tiles, slates, boards or panels over the whole
+            wall.
+          - `impervious_cladding_above_facing_masonry` - tiles, slates, boards or panels above a
+            masonry plinth.
+          - `render_full_height` - a rendered wall, over the whole height.
+          - `render_above_facing_masonry` - a rendered wall above a masonry plinth.
+          - `facing_masonry_tooled_flush_joints` - fair-faced brick or stone with flush or
+            tooled joints.
+          - `facing_masonry_recessed_joints` - fair-faced brick or stone with recessed mortar
+            joints, which hold water against the brick.
+          - `facing_masonry_flush_sills_and_copings` - facing masonry whose sills and copings
+            sit flush, without drips that throw water clear.
+          - `ventilated_facade` - a cladding hung on a substructure with a ventilated gap behind
+            it (rainscreen, vorgehängte hinterlüftete Fassade); Table 4 has no column of its own
+            for it, and the rules give it the limits of `impervious_cladding_full_height`.
+
+      - name: hydrophobic_coating
+        access_level: experts
+        value_type: boolean
+        note: |
+          Whether the facade has a water-repellent treatment (a silane or siloxane cream or
+          impregnation), which cuts the rain the masonry absorbs, and with it how the wall
+          dries; this matters behind internal insulation (DIN 4108-3 hydrophobisation).
+    source: Rule review 2026-10-07; ACE-Retrofitting, EAE application guideline, RIBuild D6.2, PAS 2035, Approved Document C; DIN 4108-3:2024 and STBA for the hydrophobic coating
 
   # This insulates the ceiling of the basement, good if basement not heated.
   - id: basement_ceiling_insulation
     category: building envelope measures
     subcategory: floor insulation
+    envelope_element: floor
     options:
       - name: material
         access_level: everyone
         # Values found in materials.yaml by reverse lookup (the rows whose `measures` name this
-        # measure); written by GoogleSheets/materials_sync.py -- do not edit.
+        # measure); written by the P1 repository's GoogleSheets/materials_sync.py -- do not edit.
 
       - name: thickness_in_mm
         access_level: experts
         value_type: integer
+        note: |
+          Thickness of the insulation layer as installed, in millimetres, at least 1. Needed,
+          with a conductivity, for the U-value the layer leaves.
+
+      - name: declared_thermal_conductivity_in_w_per_m_k
+        access_level: experts
+        value_type: number
+        note: |
+          The insulation product's declared thermal conductivity in W/(m·K), above 0. Left
+          unset, the typical conductivity of the material named by the option `material`, from
+          materials.yaml, stands in.
+
+      - name: installation_year
+        access_level: experts
+        value_type: integer
+        note: |
+          The year the insulation went on, not before the building's construction year where
+          that is stated. On existing insulation it is left unset when unknown, which is not the
+          same statement as the building's construction year; on planned insulation it is the
+          year the pathway puts it on.
 
   - id: basement_internal_insulation
     category: building envelope measures
     subcategory: floor insulation
+    envelope_element: none
     options:
       - name: material
         access_level: everyone
         # Values found in materials.yaml by reverse lookup (the rows whose `measures` name this
-        # measure); written by GoogleSheets/materials_sync.py -- do not edit.
+        # measure); written by the P1 repository's GoogleSheets/materials_sync.py -- do not edit.
 
       - name: thickness_in_mm
         access_level: experts
         value_type: integer
+        note: |
+          Thickness of the insulation layer as installed, in millimetres, at least 1. Needed,
+          with a conductivity, for the U-value the layer leaves.
 
-  # Always might require damp proof course
+      - name: declared_thermal_conductivity_in_w_per_m_k
+        access_level: experts
+        value_type: number
+        note: |
+          The insulation product's declared thermal conductivity in W/(m·K), above 0. Left
+          unset, the typical conductivity of the material named by the option `material`, from
+          materials.yaml, stands in.
+
+      - name: installation_year
+        access_level: experts
+        value_type: integer
+        note: |
+          The year the insulation went on, not before the building's construction year where
+          that is stated. On existing insulation it is left unset when unknown, which is not the
+          same statement as the building's construction year; on planned insulation it is the
+          year the pathway puts it on.
+
+  # Insulation on the outside of the walls of a basement, against the ground. Always might
+  # require a damp proof course. The foundation edge of a building without a basement is
+  # external_foundation_insulation below.
   - id: basement_external_insulation
     category: building envelope measures
     subcategory: floor insulation
+    envelope_element: none
     options:
       - name: material
         access_level: everyone
         # Values found in materials.yaml by reverse lookup (the rows whose `measures` name this
-        # measure); written by GoogleSheets/materials_sync.py -- do not edit.
+        # measure); written by the P1 repository's GoogleSheets/materials_sync.py -- do not edit.
 
       - name: thickness_in_mm
         access_level: experts
         value_type: integer
+        note: |
+          Thickness of the insulation layer as installed, in millimetres, at least 1. Needed,
+          with a conductivity, for the U-value the layer leaves.
+
+      - name: declared_thermal_conductivity_in_w_per_m_k
+        access_level: experts
+        value_type: number
+        note: |
+          The insulation product's declared thermal conductivity in W/(m·K), above 0. Left
+          unset, the typical conductivity of the material named by the option `material`, from
+          materials.yaml, stands in.
+
+      - name: installation_year
+        access_level: experts
+        value_type: integer
+        note: |
+          The year the insulation went on, not before the building's construction year where
+          that is stated. On existing insulation it is left unset when unknown, which is not the
+          same statement as the building's construction year; on planned insulation it is the
+          year the pathway puts it on.
+
+  # Insulation on the outside of the foundation edge of a building without a basement (with
+  # one, the same work is basement_external_insulation), from the ground up to the lowest
+  # floor. One measure in two forms, so nothing gates it on whether the floor is solid or
+  # suspended (first author, 2026-11-26):
+  #   - on a solid floor (a slab on grade): the slab-edge or perimeter insulation, laid
+  #     vertically along the edge or as a horizontal skirt (frost apron);
+  #   - on a raised, suspended floor (on piers or a strip foundation, as manufactured homes):
+  #     an insulated skirting fixed all round the building, closing the space under the floor
+  #     against wind, water and pests (SWS 4.0388.1 Foundation Skirting).
+  - id: external_foundation_insulation
+    category: building envelope measures
+    subcategory: floor insulation
+    envelope_element: none
+    options:
+      - name: material
+        access_level: everyone
+        # Values found in materials.yaml by reverse lookup (the rows whose `measures` name this
+        # measure); written by the P1 repository's GoogleSheets/materials_sync.py -- do not edit.
+
+      - name: thickness_in_mm
+        access_level: experts
+        value_type: integer
+        note: |
+          Thickness of the insulation layer as installed, in millimetres, at least 1. Needed,
+          with a conductivity, for the U-value the layer leaves.
+
+      - name: declared_thermal_conductivity_in_w_per_m_k
+        access_level: experts
+        value_type: number
+        note: |
+          The insulation product's declared thermal conductivity in W/(m·K), above 0. Left
+          unset, the typical conductivity of the material named by the option `material`, from
+          materials.yaml, stands in.
+
+      - name: installation_year
+        access_level: experts
+        value_type: integer
+        note: |
+          The year the insulation went on, not before the building's construction year where
+          that is stated. On existing insulation it is left unset when unknown, which is not the
+          same statement as the building's construction year; on planned insulation it is the
+          year the pathway puts it on.
 
   # This is for a solid concrete slab floor (Bodenplatte): Heated room, concrete slab, ground.
   - id: solid_ground_floor_insulation
     category: building envelope measures
     subcategory: floor insulation
+    envelope_element: floor
     options:
       - name: material
         access_level: everyone
         # Values found in materials.yaml by reverse lookup (the rows whose `measures` name this
-        # measure); written by GoogleSheets/materials_sync.py -- do not edit.
+        # measure); written by the P1 repository's GoogleSheets/materials_sync.py -- do not edit.
 
       - name: thickness_in_mm
         access_level: experts
         value_type: integer
+        note: |
+          Thickness of the insulation layer as installed, in millimetres, at least 1. Needed,
+          with a conductivity, for the U-value the layer leaves.
+
+      - name: declared_thermal_conductivity_in_w_per_m_k
+        access_level: experts
+        value_type: number
+        note: |
+          The insulation product's declared thermal conductivity in W/(m·K), above 0. Left
+          unset, the typical conductivity of the material named by the option `material`, from
+          materials.yaml, stands in.
+
+      - name: installation_year
+        access_level: experts
+        value_type: integer
+        note: |
+          The year the insulation went on, not before the building's construction year where
+          that is stated. On existing insulation it is left unset when unknown, which is not the
+          same statement as the building's construction year; on planned insulation it is the
+          year the pathway puts it on.
 
   # This is for timber suspended floors: Heated room, timber floor, ventilated crawl space, ground.
   - id: suspended_ground_floor_insulation
     category: building envelope measures
     subcategory: floor insulation
+    envelope_element: floor
     options:
       - name: material
         access_level: everyone
         # Values found in materials.yaml by reverse lookup (the rows whose `measures` name this
-        # measure); written by GoogleSheets/materials_sync.py -- do not edit.
+        # measure); written by the P1 repository's GoogleSheets/materials_sync.py -- do not edit.
 
       - name: thickness_in_mm
         access_level: experts
         value_type: integer
+        note: |
+          Thickness of the insulation layer as installed, in millimetres, at least 1. Needed,
+          with a conductivity, for the U-value the layer leaves.
 
-      # No values list: `boolean` already fixes the domain, as `integer` does above.
-      # Spelling them out would also mislead — YAML reads `yes`/`no` as the strings
-      # "yes"/"no", while an actual boolean canonicalises to "true"/"false", so the two
-      # spellings would never match each other.
-      - name: air_barrier
+      - name: declared_thermal_conductivity_in_w_per_m_k
         access_level: experts
-        value_type: boolean
+        value_type: number
+        note: |
+          The insulation product's declared thermal conductivity in W/(m·K), above 0. Left
+          unset, the typical conductivity of the material named by the option `material`, from
+          materials.yaml, stands in.
+
+      - name: installation_year
+        access_level: experts
+        value_type: integer
+        note: |
+          The year the insulation went on, not before the building's construction year where
+          that is stated. On existing insulation it is left unset when unknown, which is not the
+          same statement as the building's construction year; on planned insulation it is the
+          year the pathway puts it on.
 
   - id: warm_roof_insulation
     category: building envelope measures
     subcategory: roof insulation
+    envelope_element: roof
     options:
       - name: material
         access_level: everyone
         # Values found in materials.yaml by reverse lookup (the rows whose `measures` name this
-        # measure); written by GoogleSheets/materials_sync.py -- do not edit.
+        # measure); written by the P1 repository's GoogleSheets/materials_sync.py -- do not edit.
 
       - name: thickness_in_mm
         access_level: experts
         value_type: integer
+        note: |
+          Thickness of the insulation layer as installed, in millimetres, at least 1. Needed,
+          with a conductivity, for the U-value the layer leaves.
+
+      - name: declared_thermal_conductivity_in_w_per_m_k
+        access_level: experts
+        value_type: number
+        note: |
+          The insulation product's declared thermal conductivity in W/(m·K), above 0. Left
+          unset, the typical conductivity of the material named by the option `material`, from
+          materials.yaml, stands in.
+
+      - name: installation_year
+        access_level: experts
+        value_type: integer
+        note: |
+          The year the insulation went on, not before the building's construction year where
+          that is stated. On existing insulation it is left unset when unknown, which is not the
+          same statement as the building's construction year; on planned insulation it is the
+          year the pathway puts it on.
 
   - id: rafter_insulation
     category: building envelope measures
     subcategory: roof insulation
+    envelope_element: roof
     options:
       - name: material
         access_level: everyone
         # Values found in materials.yaml by reverse lookup (the rows whose `measures` name this
-        # measure); written by GoogleSheets/materials_sync.py -- do not edit.
+        # measure); written by the P1 repository's GoogleSheets/materials_sync.py -- do not edit.
 
       - name: thickness_in_mm
         access_level: experts
         value_type: integer
+        note: |
+          Thickness of the insulation layer as installed, in millimetres, at least 1. Needed,
+          with a conductivity, for the U-value the layer leaves.
 
+      - name: declared_thermal_conductivity_in_w_per_m_k
+        access_level: experts
+        value_type: number
+        note: |
+          The insulation product's declared thermal conductivity in W/(m·K), above 0. Left
+          unset, the typical conductivity of the material named by the option `material`, from
+          materials.yaml, stands in.
+
+      - name: installation_year
+        access_level: experts
+        value_type: integer
+        note: |
+          The year the insulation went on, not before the building's construction year where
+          that is stated. On existing insulation it is left unset when unknown, which is not the
+          same statement as the building's construction year; on planned insulation it is the
+          year the pathway puts it on.
+
+  # Insulating a converted loft room (room in roof) as one measure: its sloping ceilings,
+  # knee walls, flat ceiling and gable walls together (PAS 2035 Figure D.1), where
+  # `rafter_insulation` insulates the slope alone. It takes the materials of
+  # `internal_dry_lining_insulation` (first author, 2026-11-24).
+  - id: room_in_roof_insulation
+    category: building envelope measures
+    subcategory: roof insulation
+    envelope_element: roof
+    options:
+      - name: material
+        access_level: everyone
+        # Values found in materials.yaml by reverse lookup (the rows whose `measures` name this
+        # measure); written by the P1 repository's GoogleSheets/materials_sync.py -- do not edit.
+
+      - name: thickness_in_mm
+        access_level: experts
+        value_type: integer
+        note: |
+          Thickness of the insulation layer as installed, in millimetres, at least 1. Needed,
+          with a conductivity, for the U-value the layer leaves.
+
+      - name: declared_thermal_conductivity_in_w_per_m_k
+        access_level: experts
+        value_type: number
+        note: |
+          The insulation product's declared thermal conductivity in W/(m·K), above 0. Left
+          unset, the typical conductivity of the material named by the option `material`, from
+          materials.yaml, stands in.
+
+      - name: installation_year
+        access_level: experts
+        value_type: integer
+        note: |
+          The year the insulation went on, not before the building's construction year where
+          that is stated. On existing insulation it is left unset when unknown, which is not the
+          same statement as the building's construction year; on planned insulation it is the
+          year the pathway puts it on.
+    source: PAS 2035:2023 Figure D.1 (room in roof insulation); US DOE SWS (attic knee walls)
+
+  # The ceiling under the attic, insulated from above: the roof block, which holds "the roof
+  # or upper ceiling" in homeinventory.yaml.
   - id: rolled_out_attic_insulation
     category: building envelope measures
     subcategory: roof insulation
+    envelope_element: roof
     options:
       - name: material
         access_level: everyone
         # Values found in materials.yaml by reverse lookup (the rows whose `measures` name this
-        # measure); written by GoogleSheets/materials_sync.py -- do not edit.
+        # measure); written by the P1 repository's GoogleSheets/materials_sync.py -- do not edit.
 
       - name: thickness_in_mm
         access_level: experts
         value_type: integer
+        note: |
+          Thickness of the insulation layer as installed, in millimetres, at least 1. Needed,
+          with a conductivity, for the U-value the layer leaves.
+
+      - name: declared_thermal_conductivity_in_w_per_m_k
+        access_level: experts
+        value_type: number
+        note: |
+          The insulation product's declared thermal conductivity in W/(m·K), above 0. Left
+          unset, the typical conductivity of the material named by the option `material`, from
+          materials.yaml, stands in.
+
+      - name: installation_year
+        access_level: experts
+        value_type: integer
+        note: |
+          The year the insulation went on, not before the building's construction year where
+          that is stated. On existing insulation it is left unset when unknown, which is not the
+          same statement as the building's construction year; on planned insulation it is the
+          year the pathway puts it on.
 
   - id: top_floor_ceiling_insulation
     category: building envelope measures
     subcategory: roof insulation
+    envelope_element: roof
     options:
       - name: material
         access_level: everyone
         # Values found in materials.yaml by reverse lookup (the rows whose `measures` name this
-        # measure); written by GoogleSheets/materials_sync.py -- do not edit.
+        # measure); written by the P1 repository's GoogleSheets/materials_sync.py -- do not edit.
 
       - name: thickness_in_mm
         access_level: experts
         value_type: integer
+        note: |
+          Thickness of the insulation layer as installed, in millimetres, at least 1. Needed,
+          with a conductivity, for the U-value the layer leaves.
+
+      - name: declared_thermal_conductivity_in_w_per_m_k
+        access_level: experts
+        value_type: number
+        note: |
+          The insulation product's declared thermal conductivity in W/(m·K), above 0. Left
+          unset, the typical conductivity of the material named by the option `material`, from
+          materials.yaml, stands in.
+
+      - name: installation_year
+        access_level: experts
+        value_type: integer
+        note: |
+          The year the insulation went on, not before the building's construction year where
+          that is stated. On existing insulation it is left unset when unknown, which is not the
+          same statement as the building's construction year; on planned insulation it is the
+          year the pathway puts it on.
+
+  # The outer covering of the roof: what keeps the rain out, laid on the battens or the deck.
+  # Renewing it (new tiles, a new membrane, a green roof) is this measure, and so is a
+  # reflective coating on it. Subcategory `roof`, never `roof insulation`: a new covering
+  # insulates nothing.
+  - id: roof_covering
+    category: building envelope measures
+    subcategory: roof
+    note: |
+      The roof covering: tiles or slates, underlay, flashings, gutters.
+    options:
+      - name: type_of_system
+        access_level: everyone
+        value_type: enum
+        values:
+          - concrete_tiles
+          - clay_tiles
+          - slate
+          - metal
+          - bitumen_membrane
+          - green_roof
+        note: |
+          The kind of outer covering on the roof, which keeps the rain out and is laid on the
+          battens or the deck.
+          - `concrete_tiles` - concrete tiles.
+          - `clay_tiles` - clay tiles.
+          - `slate` - slate.
+          - `metal` - a metal covering.
+          - `bitumen_membrane` - a bitumen membrane.
+          - `green_roof` - a green roof.
+
+      - name: reflective_paint
+        access_level: experts
+        value_type: boolean
+        note: |
+          Whether the covering carries a reflective (cool roof) coating or paint, which lowers
+          the solar gain through the roof.
+
+      - name: condition
+        access_level: experts
+        value_type: enum
+        values: [good, medium, bad]
+        note: |
+          The assessed condition of the roof surface itself: tiles or slates, underlay,
+          flashings, gutters. On the covering in place it is the condition reported by the user,
+          and left unstated it means not assessed; on a planned covering it is the condition the
+          work leaves, `good` for new work.
+          - `good` - no replacement is due on condition grounds.
+          - `medium` - serviceable, but a candidate for bundling into a nearby phase.
+          - `bad` - at the end of its service life; the replacement should be scheduled now.
+
+      - name: installation_year
+        access_level: experts
+        value_type: integer
+        note: |
+          The installation year of the roof covering.
+    source: Frame decision 2026-11-18 (literature/review/measure_candidates_proposals_2026-11-12.yaml, frame_changes); US DOE SWS 5.0402.1 Reflective Roof Coatings
+
+  # Taking a disused chimney out, completely (stack and breast) or only its internal part
+  # (STBA). It closes the largest single air leak a house may have, which is why it sits
+  # under `air tightness`; it is builder's work, not a shallow measure (first author,
+  # 2026-11-24). Blocking a chimney without removing it is `shallow_air_tightness_measures`.
+  - id: chimney_removal
+    category: building envelope measures
+    subcategory: air tightness
+    note: |
+      On a building: an object where a disused chimney has been taken out, `none` where one
+      still stands.
+    options:
+      - name: extent
+        access_level: everyone
+        value_type: enum
+        values:
+          - complete
+          - internal
+    source: STBA Guidance Wheel (chimney removal, complete or internal)
 
   - id: ventilation_system
     category: ventilation system
     subcategory: ventilation
+    note: |
+      The dwelling's purpose-provided ventilation, mechanical or passive. `none` where the
+      dwelling relies on infiltration alone: that is the absence of provision, not provision
+      with zero performance.
     options:
-      # The unit the building ends up with — the same vocabulary as
-      # `energy_system_config.ventilation_system.system` in homeinventory.yaml, for the reason
-      # given on `heating installation` above. The prose labels this list used to carry
-      # ("Demand controlled ventilation with humidity sensors and central fan (DCD)") are
-      # the descriptions in that schema field, not separate values.
-      #
-      # These four were `MechanicalExtract` and friends until the schema was moved to
-      # snake_case alongside them. PascalCase was the one casing the engine could not
-      # carry: `asp_id` lowercases and splits on non-alphanumerics, so it had nothing to
-      # split on and `MechanicalVentilationWithHeatRecovery` slugged to
-      # `mechanicalventilationwithheatrecovery` — a single unreadable word in every
-      # `availability.json` and violation message. The heating lists next door were
-      # already snake_case, so one contract spoke two casings for no reason anyone could
-      # state. Keep this list and the openapi enum spelled identically.
       - name: type_of_system
         access_level: everyone
         value_type: enum
         values:
           - mechanical_extract
-          - demand_controlled_extract
+          - demand_controlled_extract           # automatic
+          - intermittent_extract_ventilation    # manual
           - mechanical_ventilation_with_heat_recovery
-          # Passive slots in the window frame or head, driven by wind and stack
-          # pressure — no fan, no heat recovery, no control. The one value in this
-          # list that is not a mechanical unit, which is why `homeinventory.yaml`'s field
-          # description was widened from "mechanical ventilation unit" to
-          # "ventilation provision".
           - window_trickle_vent
+          - passive_stack_ventilation
+        note: |
+          The ventilation provision: the first four values are mechanical, the last two passive.
+          Infiltration alone is not a value: it is no provision at all, not provision with zero
+          performance.
+          - `mechanical_extract` - extract fans in the wet rooms; the replacement air
+            infiltrates.
+          - `demand_controlled_extract` - a humidity-sensing central extract fan; extract fans
+            in the wet rooms run by a sensor are this value too.
+          - `intermittent_extract_ventilation` - extract fans in the wet rooms, switched on by
+            hand when needed, with background ventilators for the supply air: the UK's minimal
+            ventilation system.
+          - `mechanical_ventilation_with_heat_recovery` - balanced supply and extract with heat
+            recovery (MVHR); a single-room heat-recovery unit is this value too.
+          - `window_trickle_vent` - passive slots in the window frame or head, driven by wind
+            and stack pressure: no fan, no heat recovery and no control.
+          - `passive_stack_ventilation` - passive stacks from the wet rooms to the roof, driven
+            by stack and wind pressure, with trickle vents as their inlets: no fan and no heat
+            recovery. It includes `window_trickle_vent`, not the other way round.
 
-      # Year of installation — see `heating system` for why this is an option rather than
-      # a parameter.
       - name: installation_year
         access_level: experts
         value_type: integer
-    source: ACE-Retrofitting D2.1.2 for window_trickle_vent
+        note: |
+          The year the ventilation system was installed; it lets the backend estimate age-based
+          efficiency and condition.
 
-# attic hatch sealing, services penetrations, window sealing -> draught proofing
+      - name: condition
+        access_level: experts
+        value_type: enum
+        values: [good, medium, bad]
+        note: |
+          The condition of the dwelling's purpose-provided ventilation, mechanical or passive,
+          trickle vents included, which drives when it needs replacing. On an existing system it
+          is the condition assessed, and unset means not assessed, in which case the backend can
+          fall back to an age-based estimate from the option `installation_year`; on a planned
+          system it is the condition the work leaves, `good` for new work. A dwelling relying on
+          infiltration alone has no provision, which is not provision in poor condition.
+          - `good` - no replacement is due on condition grounds.
+          - `medium` - serviceable, but a candidate for bundling into a nearby phase.
+          - `bad` - at the end of its service life; its replacement should be scheduled now.
+
+      - name: heat_recovery_efficiency_in_percent
+        access_level: experts
+        value_type: number
+        note: >
+          Share of the extract air's heat handed back to the supply air, in percent (0 to
+          100). Only for mechanical_ventilation_with_heat_recovery; every other kind recovers
+          nothing and leaves it unstated.
+
+      # Not options for now (first author, 2026-12-02), so an inventory states them nowhere:
+      # the unit's air flow rate and its fan power. They could be two number options for the
+      # kinds that have a fan.
+    source: ACE-Retrofitting D2.1.2 for window_trickle_vent; PAS 2035:2023 Figure D.1 and STBA for passive_stack_ventilation and intermittent_extract_ventilation
+
+  # Lowering the humidity of the indoor air with a dehumidifier: a stand-alone unit (a
+  # basement, a damp room) or a ventilating dehumidifier that also brings in outdoor air
+  # (US DOE SWS). For some buildings, their basements above all, the most suitable way to
+  # get the indoor climate under control.
+  - id: dehumidifier
+    category: ventilation system
+    subcategory: dehumidification
+    options:
+      - name: type_of_system
+        access_level: everyone
+        value_type: enum
+        values:
+          - stand_alone_dehumidifier
+          - ventilating_dehumidifier
+    source: US DOE SWS 2.0203.1 Stand-Alone Dehumidifier Installation, 6.0305.1 Ventilator Dehumidifiers
+
+  # Attic hatch sealing, services penetrations, window sealing: draught proofing. Blocking a
+  # disused chimney, temporarily or for good, is this measure too; removing it is
+  # `chimney_removal`.
   - id: shallow_air_tightness_measures
     category: shallow measures
-    subcategory: ventilation
+    subcategory: air tightness
     options: []
 
+  # Insulating the store and the pipework of the hot water system the building has. A measure,
+  # not an option of `hot_water_system`, so a rule reads the insulation a plan adds as it reads
+  # the insulation in place (as an option it read `false` after a plan insulated the
+  # cylinder); `tank_and_pipe_insulation_only_once` keeps it off a system that has it. A
+  # replaced system leaves the occurrence standing, which says nothing false: a new store is
+  # insulated from the factory. Nothing keeps the measure off a dwelling with no hot water
+  # system: the rule asking for one would also order the two.
   - id: hot_water_tank_and_pipe_insulation
     category: shallow measures
     subcategory: domestic hot water
+    note: |
+      Whether the store, where there is one, and the hot-water pipework are insulated: `{}` says
+      they are, `none` that they are not, null that nobody has said. The measure has no options.
+      On a building, `{}` needs `hot_water_system` stated as an object.
     options: []
     source: ACE-Retrofitting D2.1.2
 
-  # Taken out, argument: Already
-  #- id: low_energy_lighting
-  #  category: shallow measures
-  #  subcategory: lighting
-  #  options: []
-  #  source: ACE-Retrofitting D2.1.2
+  # Balancing the heating system the building already has. A new heat generator or new
+  # emitters include their own balancing, so this measure is for the old system only, and
+  # every new heating measure comes strictly after it: see
+  # `heating_system_strictly_after_hydraulic_balancing` in
+  # the P1 repository's dependencies.yaml.
+  - id: hydraulic_balancing
+    category: shallow measures
+    subcategory: heat distribution system
+    options: []
+    source: BEG TFAQ 8.29, VDI 4645 (draft 2026-03) 10.1.1, iSFP-Handbuch, EuroPHit handbook
+
+  # Reflective panels behind the radiators on external walls, which send back heat the wall
+  # would take in.
+  - id: radiator_reflector_panels
+    category: shallow measures
+    subcategory: heat distribution system
+    options: []
+    source: PAS 2035:2023 Figure D.1 'Radiator panels'; US DOE SWS 5.0202.1 Radiator Reflector
+
+  # Efficient lighting: LED lamps and luminaires, and lighting controls.
+  - id: low_energy_lighting
+    category: shallow measures
+    subcategory: lighting
+    options: []
+    source: ACE-Retrofitting D2.1.2, PAS 2035:2023 Figure D.1
 
   - id: heating_system
     category: heating system
     subcategory: heat generator
+    note: |
+      The heat generator, and only the generator. A buffer store between it and the heating
+      circuit is its `storage_volume_in_liter`. A solar thermal contribution is the separate
+      measure `solar_thermal_system`. `power_in_watt` is its rated thermal output where it is no
+      heat pump; a heat pump states its rated heat output and its SCOP for the two applications,
+      W35 and W55. A heat pump's output of unknown rating condition cannot be stated.
+      Three kinds have no simulation target today, `ground_source_heat_pump` and the two
+      `*_lpg_heating`: they can be stated, because the inventory must be able to describe a
+      building that has one, and a calculation with them is refused with 422 rather than run
+      with a neighbour.
     options:
-      # The heat generator the building ends up with — the same vocabulary as
-      # `energy_system_config.heating_system.system` in homeinventory.yaml, for the reason
-      # given on `heating installation` above: an installed generator becomes a stage-0
-      # `heating system` carrying its type here.
-      #
-      # No solar thermal entry here, deliberately. `gas_solar_thermal` and
-      # `heat_pump_solar_thermal` used to be values in this list and were removed: each
-      # named a generator *plus* a collector, which made the collector expressible two
-      # ways and only alongside two of the eleven generators. A collector is its own
-      # `solar thermal system` measure below, and combines with any generator.
-      #
-      # This list is therefore wider than the set anyone would *recommend* today: it
-      # includes the fossil generators a building may already have, which are valid
-      # existing states but poor outcomes. Which of them may be newly installed is a
-      # question for dependencies.yaml, not for this list — a measure catalogue that
-      # cannot name a building's current boiler cannot express replacing it.
+      # No generator-plus-collector value, deliberately: it made a collector expressible two
+      # ways. Which generators may be newly installed is a question for
+      # the P1 repository's dependencies.yaml, not for this list: a catalogue that cannot name
+      # a building's current boiler cannot express replacing it.
       - name: type_of_system
         access_level: everyone
         value_type: enum
@@ -399,6 +1239,8 @@ measures:
           - ground_source_heat_pump
           - hybrid_heat_pump
           - electric_heating
+          - electric_storage_heater
+          - micro_chp
           - biomass_heating
           - pellet_heating
           - woodchip_heating
@@ -408,34 +1250,168 @@ measures:
           - conventional_gas_heating
           - conventional_oil_heating
           - conventional_lpg_heating
+          # TODO: Conventional can be turned into condensing using a flue gas heat exchanger (PAS 2035)
           - condensing_gas_heating
           - condensing_oil_heating
           - condensing_lpg_heating
+        note: |
+          The heat generator, and only the generator; a heat pump's source is part of the value.
+          A solar thermal collector is not a value here: it is the measure
+          `solar_thermal_system`, which goes with any generator. The fossil generators are valid
+          existing states, not recommendations, and are split by combustion, `conventional_*`
+          against `condensing_*`, as their seasonal efficiencies differ by roughly a sixth.
+          - `air_source_heat_pump` - a heat pump with the air as its source.
+          - `ground_source_heat_pump` - a heat pump with the ground as its source, also one that
+            cools passively by running its brine through the house. It can be stated, since a
+            building may have one, but there is no simulation target for it yet, and a
+            calculation with it is refused rather than run with a neighbouring kind.
+          - `hybrid_heat_pump` - a hybrid heat pump.
+          - `electric_heating` - direct electric heating: panel heaters, or an electric boiler
+            on a wet circuit.
+          - `electric_storage_heater` - night storage heaters, which heat no water.
+          - `micro_chp` - a micro combined heat and power unit: the dwelling's heat generator
+            that also makes electricity.
+          - `biomass_heating` - biomass heating, a wood stove included; a stove with a back
+            boiler is this value too.
+          - `pellet_heating` - pellet heating, a pellet stove included.
+          - `woodchip_heating` - woodchip heating.
+          - `district_heating` - heat from a heat network, a communal one included.
+          - `hvo_heating` - HVO heating.
+          - `hydrogen_heating` - hydrogen heating.
+          - `conventional_gas_heating` - gas heating with conventional (non-condensing)
+            combustion.
+          - `conventional_oil_heating` - oil heating with conventional combustion.
+          - `conventional_lpg_heating` - LPG heating with conventional combustion. It can be
+            stated, but no LPG energy carrier is simulated yet, and a calculation with it is
+            refused.
+          - `condensing_gas_heating` - gas heating with condensing combustion.
+          - `condensing_oil_heating` - oil heating with condensing combustion.
+          - `condensing_lpg_heating` - LPG heating with condensing combustion; a calculation
+            with it is refused as with `conventional_lpg_heating`.
 
-      # When the system was installed. Carried on the measure rather than as a parameter,
-      # which is what makes it answerable at all: a building's EXISTING system is a
-      # stage-0 occurrence of this measure, so the year rides along with it, and a rule
-      # about age ("a generator under 15 years is rarely worth replacing") reads the same
-      # option for a unit that is already there as for one a pathway installs.
-      #
-      # Unset on a newly selected measure means "installed as part of this pathway"; the
-      # engine reads it only where a rule asks, and `requires_*` fires on an absent option
-      # while `forbids_*` stays silent, as everywhere else.
       - name: installation_year
         access_level: experts
         value_type: integer
-    source: ACE-Retrofitting D2.1.2 for LPG and conventional/condensing and air pump types air_source/ground_source
+        note: |
+          The year the heat generator was installed; it lets the backend estimate age-based
+          efficiency and condition. On a planned generator, unset means it is installed as part
+          of the plan.
 
-  - id: heating_installation
+      - name: condition
+        access_level: experts
+        value_type: enum
+        values: [good, medium, bad]
+        note: |
+          The condition of the heat generator, which drives when it needs replacing. On an
+          existing generator it is the condition assessed, and unset means not assessed, in
+          which case the backend can fall back to an age-based estimate from the option
+          `installation_year`; on a planned generator it is the condition the work leaves,
+          `good` for new work. A repair or a service of a generator (a boiler repair, a clean
+          and tune) is the measure `heating_system` planned with the condition it leaves.
+          - `good` - no replacement is due on condition grounds.
+          - `medium` - serviceable, but a candidate for bundling into a nearby phase.
+          - `bad` - at the end of its service life; its replacement should be scheduled now.
+
+      # The buffer store's purposes as in VDI 4645 7.8 and 8.8.
+      - name: storage_volume_in_liter
+        access_level: experts
+        value_type: integer
+        note: |
+          The volume in litres of the space-heating buffer store between the generator and the
+          heating circuit, which serves hydraulic decoupling, minimum run times and a heat
+          pump's defrost energy; unset where there is none. The store has no year or condition
+          of its own: it is taken to be as old as the generator and in its condition, the
+          options `installation_year` and `condition` of this occurrence. The domestic hot
+          water cylinder is not this store: its volume is the option `storage_volume_in_liter`
+          of the measure `hot_water_system`.
+
+      - name: electric_backup_heater
+        access_level: experts
+        value_type: boolean
+        note: |
+          Whether an electric backup or supplementary heater stands beside the generator, as a
+          heat pump has one for the coldest days.
+
+      # A nameplate output, as a boiler's. A heat pump's output depends on the temperatures it
+      # works between, so it states the two figures below instead.
+      - name: power_in_watt
+        access_level: experts
+        value_type: number
+        note: |
+          Rated thermal output of the heat generator in watts. Not for the heat pump kinds, which
+          state `power_w35_in_watt` and `power_w55_in_watt`. Left unset, the generator is sized
+          from the building's design heat load.
+
+      # The two power options are Prated, the rated heat output of the EU product fiche and
+      # energy label. Regulation (EU) No 813/2013 defines it at the reference design
+      # conditions, -10 °C outdoors in the average climate, declared for the medium-temperature
+      # application (55 °C), or the low-temperature one (35 °C) by a low-temperature heat pump;
+      # the label shows both. A datasheet's capacity at -7 °C is the part-load point of the
+      # same declaration, 88 % of it.
+      - name: power_w35_in_watt
+        access_level: experts
+        value_type: number
+        note: |
+          Rated heat output of a heat pump in watts for the low-temperature application (water
+          leaving at 35 °C, W35): the figure its product fiche or energy label gives for the
+          average climate, at -10 °C outdoors. Only for the heat pump kinds. Left unset, the
+          generator is sized from the building's design heat load.
+
+      - name: power_w55_in_watt
+        access_level: experts
+        value_type: number
+        note: |
+          Rated heat output of a heat pump in watts for the medium-temperature application
+          (water leaving at 55 °C, W55): the figure its product fiche or energy label gives for
+          the average climate, at -10 °C outdoors. Only for the heat pump kinds; a unit sold as
+          a low-temperature heat pump declares W35 only.
+
+      # Two plain SCOPs, which a rule can read and a fiche supplies. Possible generalisation:
+      # a list of rating points like the air conditioner's `heating_rating_points`, one record
+      # per EN 14825 test point with `outdoor_temperature_in_celsius`,
+      # `flow_temperature_in_celsius` (falling as the outdoor air warms: W55 is tested at about
+      # 52, 42, 36 and 30 °C), `efficiency` (the COP) and `capacity_in_watt`. EN 14825 computes
+      # a SCOP per application from such part-load points (average climate: -7, 2, 7 and
+      # 12 °C outdoors, and the operating limit), so the list would carry the two SCOPs and
+      # more. Not done: no rule may guard on an array option, and a fiche gives the SCOP, not
+      # the points.
+      - name: scop_en14825_w35
+        access_level: experts
+        value_type: number
+        note: |
+          Seasonal coefficient of performance of a heat pump as rated under EN 14825 for the
+          low-temperature application (water leaving at 35 °C, W35) in the average climate: the
+          low temperature column of the datasheet or the product fiche. Dimensionless. Only for
+          the heat pump kinds; every other generator leaves it unstated. Give this and
+          `scop_en14825_w55` where the datasheet has both: the design flow temperature of the
+          heating circuit usually lies between the two, and the pair lets the backend place the
+          unit's seasonal performance at that temperature instead of assuming a generic unit.
+          One value alone still beats none: a unit sold as a low-temperature heat pump declares
+          W35 only. Enter the SCOP itself, not the seasonal space-heating energy efficiency ηs
+          (a percentage derived from it on the same fiche), and not a metered seasonal
+          performance factor, which describes one installation rather than the unit.
+
+      - name: scop_en14825_w55
+        access_level: experts
+        value_type: number
+        note: |
+          Seasonal coefficient of performance of a heat pump as rated under EN 14825 for the
+          medium-temperature application (water leaving at 55 °C, W55) in the average climate:
+          the medium temperature column of the datasheet or the product fiche, which every heat
+          pump not sold as a low-temperature unit declares. Everything said on
+          `scop_en14825_w35` applies.
+    source: ACE-Retrofitting D2.1.2 for LPG and conventional/condensing and air pump types air_source/ground_source; PAS 2035:2023 Figure D.1 for micro_chp and electric storage heaters; VDI 4645 (draft 2026-03) for the buffer store
+
+  - id: heat_distribution_system
     category: heating system
     subcategory: heat distribution system
+    note: |
+      The emitters heat is delivered through, with their pipework. Their `installation_year` and
+      `condition` are their own: the generator's do not stand in.
     options:
-      # The emitter the building ends up with. These are exactly the values
-      # `energy_system_config.heating_system.heat_distribution_system` may take in
-      # homeinventory.yaml, and that is not a coincidence: an installed distribution system
-      # becomes a stage-0 `heating installation` carrying its type as this option, so a
-      # value the inventory cannot express would be an outcome no building could start
-      # from. `surface_heating` covers underfloor, wall and ceiling circuits alike.
+      # Beside the type, the emitters state `design_flow_temperature_in_celsius`. Their heat
+      # output per kelvin of excess temperature (W/K) would state the same from the room side
+      # and is not an option (first author, 2026-12-02).
       - name: type_of_system
         access_level: everyone
         value_type: enum
@@ -443,225 +1419,856 @@ measures:
           - surface_heating
           - low_temperature_radiator
           - conventional_radiator
+          - warm_air_heating
+        note: |
+          The emitter type heat is delivered through.
+          - `surface_heating` - any large low-temperature emitting surface: underfloor circuits,
+            wall heating and ceiling heating, which share their flow temperature range and their
+            suitability for a heat pump.
+          - `low_temperature_radiator` - oversized or fan-assisted radiators sized for heat-pump
+            flow temperatures.
+          - `conventional_radiator` - radiators at a high flow temperature, typically 55 to 75
+            °C.
+          - `warm_air_heating` - ducted warm air: the heat reaches the rooms through ducts and
+            grilles, not through water, the ducts and their grilles being the emitters; a new
+            warm-air unit is this value too.
+
+      - name: installation_year
+        access_level: experts
+        value_type: integer
+        note: |
+          The year the emitters were installed.
+
+      - name: condition
+        access_level: experts
+        value_type: enum
+        values: [good, medium, bad]
+        note: |
+          The condition of the emitters and their pipework (radiators, underfloor circuits),
+          which drives when they need replacing; leaking or dirty ducts of warm-air heating are
+          this condition. On existing emitters it is the condition assessed, and unset means not
+          assessed, in which case the backend can fall back to an age-based estimate; on planned
+          emitters it is the condition the work leaves, `good` for new work. Sealing, repairing
+          or cleaning the ducts is the measure `heat_distribution_system` planned with the condition
+          it leaves.
+          - `good` - no replacement is due on condition grounds.
+          - `medium` - serviceable, but a candidate for bundling into a nearby phase.
+          - `bad` - at the end of their service life; their replacement should be scheduled now.
+
+      # A property of the emitters and the building's heat load, whatever generator feeds them,
+      # hence here and not on `heating_system` (first author, 2026-12-02); a heat pump has to
+      # reach it, and its efficiency falls as it rises.
+      - name: design_flow_temperature_in_celsius
+        access_level: experts
+        value_type: number
+        note: >
+          Design flow temperature of the heating circuit in degrees Celsius: the water
+          temperature sent to the emitters on the coldest design day. Not stated for
+          warm_air_heating, which delivers its heat through air.
+
+      - name: duct_insulation
+        access_level: experts
+        value_type: boolean
+        note: |
+          Whether the warm-air ducts are insulated, the air-side counterpart of pipe insulation;
+          it applies only where the option `type_of_system` is `warm_air_heating`.
+    source: PAS 2035:2023 Figure D.1 for warm_air_heating; US DOE SWS 5.0107 Duct Insulation; ResStock 'Duct Leakage and Insulation'
 
   - id: air_conditioners
     category: heating system
     subcategory: a/c
+    note: |
+      The cooling unit. The backend refuses a rating point that lacks its temperature, its
+      efficiency or its capacity.
     options:
-      # Was "3-15 kW" as a single string. The unit now lives in the option name and the
-      # value is a plain number; the 3-15 kW span was a product range, not a constraint.
-      #
-      # TODO: INCOMPLETE against homeinventory.yaml, and deliberately left so rather than faked.
-      # `energy_system_config.air_conditioning_system` states a unit as two rating CURVES
-      # — `cooling` and `heating`, each three parallel arrays of outdoor temperature,
-      # efficiency (EER/COP) and capacity — because neither mode's curve implies the
-      # other and a single number at an unnamed outdoor temperature says very little.
-      # None of that is expressible here: an option's `value_type` is one of
-      # `enum`, `integer`, `boolean`, `number` (`yaml_types::VALUE_TYPES`) and there is no
-      # array among them, so the six arrays have no shape to be written in. Adding
-      # `array` to that list is an engine change, not a catalogue change, which is why
-      # this option still carries a scalar. Until then an installed unit's curves reach
-      # the building only through `homeinventory.yaml`, never through this measure.
-      - name: power_in_watt
-        access_level: everyone
-        value_type: integer
-
-      # Year of installation — see `heating system` for why this is an option rather than
-      # a parameter. `energy_system_config.air_conditioning_system.installation_year` has
-      # always existed; this measure could not set it, so an a/c unit a pathway installed
-      # had no age and every age rule silently skipped it.
-      - name: installation_year
-        access_level: experts
-        value_type: integer
-
-  - id: hot_water_system
-    category: heating system
-    subcategory: domestic hot water
-    options:
-      # Where domestic hot water comes from — the same vocabulary as
-      # `energy_system_config.heating_system.hot_water_supply` in homeinventory.yaml, for
-      # the reason given on `heating system` above.
-      #
-      # ("Should this be kept?" stood here while the inventory had only
-      # `with_dhw_preparation`, a boolean: two of these three values both meant `false`,
-      # so applying the measure produced a building that could not say which had been
-      # installed. The inventory now carries the field, and the two lists are one
-      # vocabulary.)
-      - name: supply
+      - name: type_of_system
         access_level: everyone
         value_type: enum
         values:
-          - together_with_heating_system
-          - separate_heat_pump
-          - separate_direct_electric
+          - split
+          - multi_split
+          - vrf
+          - evaporative_cooling
+        note: |
+          The kind of cooling unit.
+          - `split` - a reversible air-to-air split unit.
+          - `multi_split` - a reversible air-to-air multi-split unit.
+          - `vrf` - a reversible air-to-air VRF unit.
+          - `evaporative_cooling` - a unit that cools by evaporating water into the supply air,
+            with no refrigerant circuit.
+
+      # The capacity at the standard rating point (35 °C cooling, 7 °C heating) is the unit's
+      # size, so there is no power option. The EU temperatures in the notes are those of the
+      # ecodesign regulation for air conditioners (No 206/2012, tested to EN 14825); other
+      # temperatures are admitted, as a datasheet from elsewhere rates at others. `efficiency`
+      # is output over electrical input in both modes (EER cooling, COP heating), so a rating
+      # point has the same fields whatever the mode.
+      - name: cooling_rating_points
+        access_level: experts
+        value_type: array
+        note: |
+          The unit's cooling-mode rating points, one record per point at an outdoor temperature;
+          a heating-only unit leaves it unset. Cooling and heating are rated at different
+          outdoor temperatures, and neither mode's points imply the other's. A point is
+          identified by its outdoor temperature: the order of the records carries no meaning,
+          and two points at the same temperature are refused. Two points are enough to
+          interpolate between; a unit sold in the EU declares four (35, 30, 25 and 20 °C).
+        items:
+          - name: outdoor_temperature_in_celsius
+            access_level: experts
+            value_type: number
+            note: |
+              The outdoor air temperature, in °C, the point is rated at. 35 °C is the standard
+              cooling rating point; a unit sold in the EU declares its capacity and efficiency
+              at 35, 30, 25 and 20 °C.
+
+          - name: efficiency
+            access_level: experts
+            value_type: number
+            note: |
+              The unit's efficiency at the point's outdoor temperature: cooling output over
+              electrical input, its energy efficiency ratio (EER). It falls as the outdoor air
+              gets hotter.
+
+          - name: capacity_in_watt
+            access_level: experts
+            value_type: number
+            note: |
+              The cooling capacity in watts at the point's outdoor temperature. The capacity at
+              35 °C, the standard rating point, is the unit's nameplate size.
+
+      - name: heating_rating_points
+        access_level: experts
+        value_type: array
+        note: |
+          The unit's heating-mode rating points, one record per point at an outdoor temperature;
+          a cooling-only unit leaves it unset. Heating and cooling are rated at different
+          outdoor temperatures, and neither mode's points imply the other's. A point is
+          identified by its outdoor temperature: the order of the records carries no meaning,
+          and two points at the same temperature are refused. Two points are enough to
+          interpolate between; a unit sold in the EU declares four for the average heating
+          season (-7, 2, 7 and 12 °C), besides its bivalent temperature and its operating limit.
+        items:
+          - name: outdoor_temperature_in_celsius
+            access_level: experts
+            value_type: number
+            note: |
+              The outdoor air temperature, in °C, the point is rated at. 7 °C is the standard
+              heating rating point; a unit sold in the EU declares its capacity and efficiency
+              at -7, 2, 7 and 12 °C for the average heating season. The coldest point should sit
+              at or below the location's design temperature, or the backend has to extrapolate
+              the curve.
+
+          - name: efficiency
+            access_level: experts
+            value_type: number
+            note: |
+              The unit's efficiency at the point's outdoor temperature: heat output over
+              electrical input, its coefficient of performance (COP). It falls as the outdoor
+              air gets colder.
+
+          - name: capacity_in_watt
+            access_level: experts
+            value_type: number
+            note: |
+              The heating capacity in watts at the point's outdoor temperature. The capacity at
+              7 °C, the standard rating point, is the unit's size.
+
+      - name: installation_year
+        access_level: experts
+        value_type: integer
+        note: |
+          The year the unit was installed; it lets the backend estimate age-based efficiency and
+          condition.
+
+      - name: condition
+        access_level: experts
+        value_type: enum
+        values: [good, medium, bad]
+        note: |
+          The condition of the cooling unit, which drives when it needs replacing. On an
+          existing unit it is the condition assessed, and unset means not assessed, in which
+          case the backend can fall back to an age-based estimate from the option
+          `installation_year`; on a planned unit it is the condition the work leaves, `good` for
+          new work. Cleaning and tuning its condenser, evaporator or evaporative cooler is the
+          measure `air_conditioners` planned with the condition it leaves.
+          - `good` - no replacement is due on condition grounds.
+          - `medium` - serviceable, but a candidate for bundling into a nearby phase.
+          - `bad` - at the end of its service life; its replacement should be scheduled now.
+    source: Frame decision 2026-11 (evaporative cooling, condition, efficiency); ResStock 'HVAC Cooling Efficiency'; US DOE SWS 5.0109 Clean and Tune
+
+  # Which option applies to which type is checked when the inventory is assembled
+  # (`check_hot_water_system` in the P1 repository's Rust/src/scenario.rs), and for the volume
+  # also by rules in the P1 repository's dependencies.yaml. On a planned occurrence nothing
+  # refuses `immersion_backup` or `condition` on a type they do not apply to (an option cannot
+  # be required or forbidden by another option's value, and threshold rules compare only
+  # numbers), nor `installation_year` on a planned combi, which a threshold rule could refuse
+  # and is left unchecked. No engine change for any of it (decided 2026-10-08).
+  - id: hot_water_system
+    category: heating system
+    subcategory: domestic hot water
+    note: |
+      The system that heats the domestic hot water. One per dwelling: where there are several,
+      the one serving the largest floor area. Which option applies to which `type_of_system` is
+      said in the options' notes; on a building, the backend refuses one stated where it does
+      not apply.
+      A dwelling whose only hot water is electric showers states
+      `electric_instantaneous_water_heater` with `electric_showers: 0`: its showers are that
+      heater. A store that also serves space heating is the heating buffer,
+      `storage_volume_in_liter` of `heating_system`, not this system's store.
+    options:
+      # The carrier and a heat pump's source are part of the value, as for the generator, not
+      # separate `energy_carrier` and `heat_source` options: every kind has exactly one of
+      # each, and as separate options nothing could refuse a carrier on a combi or a missing
+      # one on a geiser. The frontend may still ask two questions and send the combined value
+      # (decided 2026-10-08). Local names: the combi is the combiketel, the caldera mixta; the
+      # electric storage water heater the elektrische boiler, the termo eléctrico; the electric
+      # instantaneous heater the doorstromer; the heat pump water heaters (named by the air
+      # they draw from, in the terms of Reg. 812/2013) the warmtepompboiler, the aerotermia
+      # ACS; a heat interface unit the afleverset. Newly installing `district_heating` is
+      # allowed: connecting the taps to a network is a hot water measure like any other
+      # (decided 2026-10-08). One system per dwelling as NTA 8800 decides it; a close-in
+      # boiler beside a combi is not stated. Which kinds may be newly installed is a question
+      # for the P1 repository's dependencies.yaml, as for the heating list.
+      - name: type_of_system
+        access_level: everyone
+        value_type: enum
+        values:
+          - from_space_heating_combi
+          - from_space_heating_cylinder
+          - electric_storage_water_heater
+          - gas_storage_water_heater
+          - oil_storage_water_heater
+          - electric_instantaneous_water_heater
+          - gas_instantaneous_water_heater
+          - lpg_instantaneous_water_heater
+          - outdoor_air_heat_pump_water_heater
+          - indoor_air_heat_pump_water_heater
+          - exhaust_air_heat_pump_water_heater
+          - district_heating
+        note: |
+          What heats the dwelling's domestic hot water: one system per dwelling, and where there
+          are several, the one serving the largest floor area. The energy carrier and a heat
+          pump's source are part of the value, so a combination nobody makes, such as an
+          oil-fired instantaneous heater, is not in the list. A solar collector is not a value:
+          it is the measure `solar_thermal_system`, which preheats the store of the system named
+          here, or, beside a system without a store of its own (an instantaneous heater, or a
+          combi without one), a preheat tank in front of the heater.
+          - `from_space_heating_combi` - the boiler of the measure `heating_system` heats tap
+            water itself, with no separate cylinder: a combi boiler, with or without a small
+            integral store. Its year and condition are the boiler's.
+          - `from_space_heating_cylinder` - a separate cylinder the generator of the measure
+            `heating_system` heats through a coil: behind a regular or system boiler, a heat
+            pump, an electric boiler (electric heating with a heat distribution system), or a
+            heat network's heating circuit. Never behind electric storage heaters, which heat no
+            water.
+          - `electric_storage_water_heater` - a stand-alone electric heater with its own tank:
+            an immersion-only cylinder, an electric boiler, a termo. A cylinder heated only by
+            an element is this, never `from_space_heating_cylinder`, also where storage heaters
+            warm the rooms: electric heating with no heat distribution system heats no water.
+          - `gas_storage_water_heater` - the same, fired by natural gas.
+          - `oil_storage_water_heater` - the same, fired by heating oil (rare; rural Ireland).
+          - `electric_instantaneous_water_heater` - a stand-alone tankless electric heater.
+          - `gas_instantaneous_water_heater` - a stand-alone tankless heater on natural gas: a
+            geiser, a calentador.
+          - `lpg_instantaneous_water_heater` - the same on a butane or propane bottle.
+          - `outdoor_air_heat_pump_water_heater` - a stand-alone heat pump for hot water with
+            its own tank, drawing its heat from the outdoor air.
+          - `indoor_air_heat_pump_water_heater` - the same, drawing its heat from the indoor
+            air.
+          - `exhaust_air_heat_pump_water_heater` - the same, drawing its heat from exhaust air:
+            the extract air of a mechanical ventilation system.
+          - `district_heating` - hot water the heat-network substation heats itself, in its
+            plate exchanger or in the store of a heat interface unit. Never
+            `from_space_heating_combi` on a network, which has no boiler; a separate cylinder
+            heated from the network's heating circuit is `from_space_heating_cylinder`.
+
+      - name: storage_volume_in_liter
+        access_level: experts
+        value_type: integer
+        note: |
+          Volume of the store in litres, from 5 to 500: the cylinder, the tank of a storage or
+          heat pump water heater, a combi's integral store, a district-heating interface unit's
+          store. 5 litres admits the small electric heater that is a small flat's only hot
+          water; 500 litres is the largest single-dwelling cylinder, a twin-coil solar one. Not
+          stated for the instantaneous heaters, which have none. Unset on a combi or a
+          heat-network substation, it means the unit has no store, as most have none; unset on
+          the others, it means unknown, and the backend sizes the store. A store that also
+          serves space heating is the buffer store, the option `storage_volume_in_liter` of the
+          measure `heating_system`, not this.
+
+      # There is no off-peak timing option: It should always be possible for later steps to optimize.
+
+      - name: immersion_backup
+        access_level: experts
+        value_type: boolean
+        note: |
+          Whether the store has an electric element as backup or boost: the immersion in a
+          hot-press cylinder, a heat-pump cylinder's top-up element. Stated only where the
+          option `type_of_system` is `from_space_heating_cylinder` or one of the three heat pump
+          water heaters; an electric storage water heater is its element and states none.
+
+      # No `tank_and_pipe_insulated` option: see `hot_water_tank_and_pipe_insulation`.
+
+      # DEAP counts electric showers apart from the water heating system. In a plan, unset
+      # reads as unstated to every rule: the stage-0 count does not carry over, and sampled
+      # packages state no options at all. A list rather than a free integer, so a plan stating
+      # more than 4 is refused.
+      - name: electric_showers
+        access_level: everyone
+        value_type: integer
+        values: [0, 1, 2, 3, 4]
+        note: |
+          The number of instantaneous electric showers beside the system, each heating its own
+          water. On an existing system, the number the dwelling has; on a planned one, the
+          number it ends up with, so a plan that keeps the showers restates their number and `0`
+          takes them out.
+          - `0` - no electric showers. A dwelling whose only hot water is electric showers
+            states `0` here and `electric_instantaneous_water_heater` as the option
+            `type_of_system`: its showers are that heater.
+          - `1` - one electric shower.
+          - `2` - two electric showers.
+          - `3` - three electric showers.
+          - `4` - four electric showers.
+
+      - name: installation_year
+        access_level: experts
+        value_type: integer
+        note: |
+          Year the store or the stand-alone heater was installed; lets the backend estimate its
+          age and the year it is due. Unset on a planned system, it means installed as part of
+          the plan. Not stated for a combi (`from_space_heating_combi`), whose year is the
+          option `installation_year` of the measure `heating_system`.
+
+      - name: condition
+        access_level: experts
+        value_type: enum
+        values: [good, medium, bad]
+        note: |
+          The assessed condition, as reported by the user, of the system's own hardware: the
+          cylinder, or the stand-alone heater. It drives when the component needs replacing: an
+          existing system carries the condition it was assessed in, unset meaning not assessed,
+          in which case the backend can fall back to an age-based estimate from the option
+          `installation_year`; on a planned system it is the condition the work leaves, `good`
+          for new work. Not stated for a combi (`from_space_heating_combi`), whose condition is
+          the option `condition` of the measure `heating_system`.
+          - `good` - no replacement is due on condition grounds.
+          - `medium` - serviceable, but a candidate for bundling into a nearby phase.
+          - `bad` - at the end of its service life; its replacement should be scheduled now.
+
+      - name: shower_waste_water_heat_recovery
+        access_level: experts
+        value_type: boolean
+        note: |
+          Whether there is a heat exchanger in the shower drain (a vertical drain pipe or the
+          shower tray) through which the incoming cold mains water flows: the warm waste water
+          preheats it before it goes on to the shower mixer, the water heater, or both.
+
+      - name: cylinder_thermostat
+        access_level: experts
+        value_type: boolean
+        note: |
+          Whether the hot water cylinder has a thermostat that stops its heating at the set
+          temperature.
+
+      - name: low_flow_fixtures
+        access_level: experts
+        value_type: boolean
+        note: |
+          Whether the taps and shower heads are low-flow. A water-saving dishwasher is not this
+          but the measure `white_appliances`.
+    source: DHW contract issue, frontend bead rv-cvkw (2026-10); Reg. (EU) 812/2013 for the heat pump sources; STBA Guidance Wheel SHe11 and SSt1; US DOE SWS 7.0201 Water Preservation Devices
 
   - id: temperature_control_system
     category: heating system
     subcategory: heating control system
     options:
+      # `energy_management_system` steers the dwelling's loads (heating, hot water, charging
+      # the car) against the PV and the tariff, with its metering and optimisation software.
       - name: type_of_system
         access_level: everyone
         value_type: enum
         values:
           - traditional_thermostats
           - smart_heating_control_system
+          - energy_management_system
 
-  - id: replace_white_appliances
+  - id: white_appliances
     category: appliances
     subcategory: electric appliances
+    note: |
+      Energy-efficient white goods. On a building: an object where the household's are,
+      `none` where they are not.
     options: []
+
+  # Replacing the consumer unit (fuse box) and the electrical installation behind it. A bad
+  # installation is a reason to add PV, and a new one allows smart meters and the like.
+  - id: consumer_unit
+    category: appliances
+    subcategory: electric appliances
+    note: |
+      On a building: an object where the consumer unit and the installation behind it have
+      been renewed, `none` where they have not.
+    options: []
+    source: VDI 4645 (draft 2026-03); frame decision 2026-11
 
   - id: photovoltaic_system
     category: appliances
     subcategory: renewable energy systems
+    # One occurrence is the whole installation, however many arrays it has: the binding
+    # calculation request takes each measure id at most once, and the engine reads a measure
+    # named twice as one done twice. On a building with PV the P1 package generator always
+    # extends (D33 of the P1 repository's `PathwaySampling.md`).
+    note: |
+      The photovoltaic installation, one record of `arrays` per array: the modules that share
+      one plane and were installed together. `size_in_percent_of_roof_area` is the share of
+      the inventory's `building_config.envelope_details.roof.pv_potential` the arrays cover,
+      in whole percent.
+      Stated on a building, it has to be the arrays' summed power against that potential,
+      rounded to a whole percent, and it needs both stated; left out, it follows from the two.
     options:
-      # How much of the usable roof the array covers. This is the option a homeowner
-      # answers and the one that says whether the array can still grow: a full roof and a
-      # quarter-full roof of the same power are the same building without it, and no
-      # extension measure can be sized against either.
-      #
-      # It does not size the generation — `power_in_watt` below does. Both are carried,
-      # here and in `homeinventory.yaml`, because they answer different questions:
-      # percentage of roof is about future potential, watts are what a yield calculation
-      # reads.
+      # In percent of the summed `power_in_watt` of the inventory's
+      # `building_config.envelope_details.roof.pv_potential`. The option a homeowner answers,
+      # and the size by which the `pv_fill_area_first` derivation of
+      # the P1 repository's `option_policy.yaml` places the arrays (D26, D33 of
+      # the P1 repository's `PathwaySampling.md`).
       - name: size_in_percent_of_roof_area
         access_level: everyone
         value_type: integer
+        note: |
+          The share of the building's PV potential the installation covers after the measure,
+          the arrays it keeps and those it adds together, in percent of the summed peak power
+          that every surface able to carry PV modules would hold fully covered: each such roof
+          face and any other surface on the plot, such as a garage or carport roof, those
+          already carrying modules included. On a building with PV only a share above the one
+          its arrays already cover adds anything. It does not size the generation; the power of
+          each array in the option `arrays` does. On an installation in place it is the share
+          its arrays cover, in whole percent.
 
-      # The array the building ends up with — the same three fields as
-      # `energy_system_config.photovoltaics` in homeinventory.yaml, for the reason given
-      # on `heating system` above: an installed array becomes a stage-0 occurrence of this
-      # measure carrying its own figures.
-      #
-      # Together with the site (from `location`) these determine the yearly yield to the
-      # accuracy any irradiance database offers: azimuth and tilt fix the plane of array,
-      # power fixes the scale, and shading covers what the horizon takes away.
-      - name: power_in_watt
-        access_level: experts
-        value_type: number
+      # With the site (from `location`), an array's power, azimuth, tilt and shading determine
+      # its yearly yield to the accuracy any irradiance database offers: azimuth and tilt fix
+      # the plane, power the scale, and shading what the horizon takes away.
+      - name: arrays
+        access_level: everyone
+        value_type: array
+        note: |
+          One record per array: the modules that share one plane and were installed together, so
+          the south roof face and the garage roof are two arrays, as are an original array and a
+          later extension beside it. The records are the whole installation, their order carries
+          no meaning, and an empty list is refused. On an existing installation they are its
+          arrays, and the option is left unset when nothing is known about them beyond the
+          installation being there; on a planned one they are the complete installation after
+          the measure: a record equal to an array the building has keeps that array, every other
+          record is new work, and an array no record restates is removed.
+        items:
+          - name: power_in_watt
+            access_level: experts
+            value_type: number
+            note: |
+              The array's peak power in watts, above 0. It is what sizes the array's generation.
 
-      - name: azimuth_in_degree
-        access_level: experts
-        value_type: number
+          - name: azimuth_in_degree
+            access_level: experts
+            value_type: number
+            note: |
+              Orientation of the array's plane in degrees clockwise from north (180 = due
+              south), from 0 to 360.
 
-      - name: tilt_in_degree
-        access_level: experts
-        value_type: number
+          - name: tilt_in_degree
+            access_level: experts
+            value_type: number
+            note: |
+              Inclination of the array's plane from horizontal in degrees, from 0 (flat) to 90.
 
-      # Annual generation lost to shading, as a percent of the unshaded array. A single
-      # annual figure rather than a horizon profile — see the field of the same name in
-      # homeinventory.yaml for why that is a simplification worth making.
-      - name: shading_losses_in_percent
-        access_level: experts
-        value_type: number
+          - name: shading_losses_in_percent
+            access_level: experts
+            value_type: number
+            note: |
+              Annual generation lost to shading, as a percent of what the same array would
+              produce unshaded, from 0 (free horizon) to 100. A single annual figure, not a
+              horizon profile: it covers near shading from chimneys, dormers, trees and
+              neighbouring buildings together with the far horizon.
 
-      # Year of installation — see `heating system` for why this is an option rather than
-      # a parameter.
-      - name: installation_year
-        access_level: experts
-        value_type: integer
+          - name: installation_year
+            access_level: experts
+            value_type: integer
+            note: |
+              The array's year of installation; it lets the backend estimate the array's
+              age-based degradation. Each array states its own, so an extension is told apart
+              from what it extends.
+
+          # On every new array the P1 repository's `option_policy.yaml` leaves it unset.
+          - name: remaining_performance_in_percent
+            access_level: experts
+            value_type: number
+            note: |
+              Current output as a percent of nameplate after degradation, above 0 and up to 100
+              (100 = as new); when given, it overrides the backend's age-based estimate. A
+              record restating an existing array carries that array's figure unchanged, or it
+              would not equal that array and would read as the array removed and a new one
+              bought; new work states none, and the degradation is then estimated from the
+              array's age.
+
+          # Per array, as `installation_year`, so an extension is told apart from what it extends.
+          - name: condition
+            access_level: experts
+            value_type: enum
+            values: [good, medium, bad]
+            note: |
+              The condition an existing array was assessed in; a new array is in good condition.
+              - `good` - no replacement is due on condition grounds
+              - `medium` - serviceable, but a candidate for bundling into a nearby phase
+              - `bad` - at the end of its service life; its replacement should be scheduled now
 
   - id: battery_system
     category: appliances
     subcategory: renewable energy systems
+    note: |
+      The battery.
     options:
-      # The battery the building ends up with, in the two fields
-      # `energy_system_config.battery_storage` of homeinventory.yaml states it by and that
-      # HiSim's `advanced_battery_bslib.BatteryConfig` reads directly
-      # (`custom_battery_capacity_generic_in_kilowatt_hour` and
-      # `custom_pv_inverter_power_generic_in_watt`).
-      #
-      # `days_to_cover` was here instead and is gone. It is the right question to ASK and
-      # the wrong thing to store: it is not a property of a battery but of a battery
-      # against a particular household's consumption, so the same cell stack is a
-      # different `days_to_cover` in two buildings and the figure cannot be compared,
-      # carried into a result, or matched against an existing installation.
-      #
-      # THE FRONTEND KEEPS THE FRIENDLY QUESTION. Days to cover is what the user should
-      # see — a slider or a text box at `everyone` level, "how many days should the
-      # battery carry the house?" — and the frontend turns the answer into the two values
-      # below before it sends anything: capacity from the household's daily consumption
-      # times the days, then power from the capacity at the usual 0.5 C, which is the
-      # same rule HiSim applies when power is left unset. The conversion belongs there,
-      # where the consumption figure lives; what reaches the contract is the battery.
+      # The two figures HiSim's `advanced_battery_bslib.BatteryConfig` reads directly
+      # (`custom_battery_capacity_generic_in_kilowatt_hour`,
+      # `custom_pv_inverter_power_generic_in_watt`). Days to cover is the right question to
+      # ASK and the wrong thing to store: it is a battery against one household's consumption,
+      # so it cannot be compared, carried into a result or matched against an installation.
+      # The frontend asks it (at `everyone` level) and sends capacity = daily consumption times
+      # the days, and power from the capacity at the usual 0.5 C, HiSim's rule for an unset
+      # power.
       - name: capacity_in_kwh
         access_level: experts
         value_type: number
+        note: |
+          Capacity of the battery in kilowatt-hours.
 
       - name: power_in_watt
         access_level: experts
         value_type: number
+        note: |
+          Power of the battery in watts. Unset, it follows from the capacity at the usual 0.5 C.
 
-      # Year of installation — see `heating system` for why this is an option rather than
-      # a parameter.
       - name: installation_year
         access_level: experts
         value_type: integer
+        note: |
+          Year the battery was installed; lets the backend estimate its age-based capacity fade.
+          Unset on a planned battery, it means installed as part of the plan.
+
+      - name: condition
+        access_level: experts
+        value_type: enum
+        values: [good, medium, bad]
+        note: |
+          The assessed condition of the battery, as reported by the user; it drives when the
+          battery needs replacing. An existing battery carries the condition it was assessed in,
+          unset meaning not assessed, in which case the backend can fall back to an age-based
+          estimate from the option `installation_year`; on a planned battery it is the condition
+          the work leaves, `good` for new work.
+          - `good` - no replacement is due on condition grounds.
+          - `medium` - serviceable, but a candidate for bundling into a nearby phase.
+          - `bad` - at the end of its service life; its replacement should be scheduled now.
+
+      # The battery's counterpart of an array's `remaining_performance_in_percent`.
+      - name: state_of_health_in_percent
+        access_level: experts
+        value_type: number
+        note: >
+          Current usable capacity as a percent of the rated capacity (100 = as new).
+          Overrides an age-based estimate when given.
 
   - id: solar_thermal_system
     category: appliances
     subcategory: renewable energy systems
+    # The `default: dhw_only` on `supplies` is the honest reading of a collector stated
+    # without it: most collectors do just that, and space heating would say more than the
+    # input does.
+    note: |
+      The solar thermal collector, alongside whichever generator the dwelling has. `supplies`
+      left out or null reads as `dhw_only`, the option's `default`. Its hot water gain goes into
+      the store of the system `hot_water_system` states.
     options:
-      # What the collector feeds. This is the distinction that decides whether the
-      # measure interacts with the heating system at all: a dhw-only collector is by far
-      # the common case and touches nothing about space heating, while one that also
-      # feeds the heating circuit does.
-      #
-      # Sized in homeinventory.yaml by `collector_area_in_m2` rather than here: unlike the PV
-      # measure's roof-area percentage, collector area is set by the hot-water demand,
-      # not by how much roof is free.
-      #
-      # `space_heating_only` is deliberately absent, and the assembler REJECTS a collector
-      # declaring it rather than folding it onto the nearest value. In practice no
-      # collector is installed for space heating alone: such an array is sized well above
-      # the summer counterpart of the winter heating demand, the cylinder is already
-      # plumbed in, and the surplus has nowhere else to go — so it carries the hot water
-      # too. `homeinventory.yaml` used to permit the combination, `used_for_dhw` and
-      # `used_for_space_heating` being independent booleans, and the assembler answered
-      # for it with a hard error naming both flags. That field is now one `supplies` enum
-      # carrying these two values and `none`, so the combination cannot be written at all
-      # and the check is the vocabulary itself; what is left in the assembler guards
-      # against a value from outside it.
+      # `space_heating_only` is absent on purpose (see the note), so a collector for space
+      # heating alone cannot be written; no collector at all is `none` on the measure's key.
+      # Sized by `collector_area_in_m2`, not by a share of the roof as PV is: collector area
+      # is set by the hot-water demand, not by how much roof is free.
       - name: supplies
         access_level: everyone
         value_type: enum
         values:
           - dhw_only
           - dhw_and_space_heating
+        default: dhw_only
+        note: |
+          What the collector feeds; this decides whether the measure interacts with the heating
+          system at all. In practice no collector is installed for space heating alone: such an
+          array is sized well above the summer counterpart of the winter heating demand, the
+          cylinder is already plumbed in, and the surplus has nowhere else to go, so it carries
+          the hot water too. Unset, it is read as `dhw_only`.
+          - `dhw_only` - hot water only. By far the common case, and it touches nothing about
+            space heating.
+          - `dhw_and_space_heating` - also feeds the heating circuit.
 
-      # Year of installation — see `heating system` for why this is an option rather than
-      # a parameter.
       - name: installation_year
         access_level: experts
         value_type: integer
+        note: |
+          Year the collector was installed; lets the backend estimate its age-based condition.
+          Unset on a planned collector, it means installed as part of the plan.
 
-  - id: electric_vehicle
+      - name: condition
+        access_level: experts
+        value_type: enum
+        values: [good, medium, bad]
+        note: |
+          The assessed condition of the collector, as reported by the user; it drives when the
+          collector needs replacing. An existing collector carries the condition it was assessed
+          in, unset meaning not assessed, in which case the backend can fall back to an
+          age-based estimate from the option `installation_year`; on a planned collector it is
+          the condition the work leaves, `good` for new work.
+          - `good` - no replacement is due on condition grounds.
+          - `medium` - serviceable, but a candidate for bundling into a nearby phase.
+          - `bad` - at the end of its service life; its replacement should be scheduled now.
+
+      # Size and orientation, by the conventions of a PV array's plane.
+      - name: collector_area_in_m2
+        access_level: everyone
+        value_type: number
+        note: >
+          Area of the collector field in square metres.
+
+      - name: azimuth_in_degree
+        access_level: experts
+        value_type: number
+        note: >
+          Orientation of the collector in degrees clockwise from north (180 = due south),
+          from 0 to 360.
+
+      - name: tilt_in_degree
+        access_level: experts
+        value_type: number
+        note: >
+          Inclination of the collector from horizontal (0 = flat), from 0 to 90 degrees.
+
+  # On-site electricity generation other than PV: a small wind turbine (building-mounted or
+  # free-standing) or a micro hydropower plant at the property, as one measure with the
+  # rated power of each.
+  - id: other_electricity_generation
+    category: appliances
+    subcategory: renewable energy systems
+    options:
+      - name: rated_power_wind_in_watt
+        access_level: experts
+        value_type: number
+
+      - name: rated_power_hydro_in_watt
+        access_level: experts
+        value_type: number
+
+      - name: installation_year
+        access_level: experts
+        value_type: integer
+    source: PAS 2035:2023 Figure D.1 (micro wind, micro hydro); STBA Guidance Wheel
+
+  # One measure for every car of the household, electric or not, so that a plan can turn a
+  # combustion car into an electric one. A rule about electric cars names this measure and
+  # cannot yet tell the drivetrains apart.
+  - id: vehicles
     category: appliances
     subcategory: electric transportation
+    note: |
+      The household's cars, one record of `cars` per car; on a building, `none` where the
+      household has no car. A plan states the cars after the measure: replacing a combustion
+      car by an electric one is the same list with that car's record replaced by the electric
+      car's. Which field applies to which `drivetrain` is said in the fields' notes.
     options:
-      - name: number
+      - name: cars
         access_level: everyone
-        value_type: integer
+        value_type: array
+        items:
+          - name: drivetrain
+            access_level: everyone
+            value_type: enum
+            values:
+              - electric
+              - gasoline
+              - diesel
+            note: |
+              What the car runs on: `electric` for a battery-electric car, `gasoline` or
+              `diesel` for a combustion car.
 
-  - id: change_room_temperature
+          - name: consumption_in_kwh_per_km
+            access_level: experts
+            value_type: number
+            note: |
+              Electricity use per kilometre driven, in kWh. Electric cars only.
+
+          - name: consumption_in_liter_per_km
+            access_level: experts
+            value_type: number
+            note: |
+              Fuel use per kilometre driven, in litres. Combustion cars only.
+
+          - name: battery_capacity_in_kwh
+            access_level: experts
+            value_type: number
+            note: |
+              Capacity of the traction battery, in kWh. Electric cars only.
+
+          - name: charging_location
+            access_level: everyone
+            value_type: enum
+            values:
+              - home
+              - work
+              - mixed
+            note: |
+              Where the car is charged. Electric cars only.
+
+          - name: construction_year
+            access_level: everyone
+            value_type: integer
+            note: |
+              The year the car was built; lets the backend estimate its condition by age.
+
+  - id: temperature_setpoints
     category: behaviour measures
     subcategory: comfort changes
+    # Numbers, as setpoints are: 20.5 °C is a setpoint (first author, 2026-12-02).
+    note: |
+      The setpoints the building is run at, in degrees Celsius: the heating setpoint as the
+      option `heating_setpoint_in_celsius`, the cooling setpoint as
+      `cooling_setpoint_in_celsius`. On a building, either may be left out: the typology's
+      heating setpoint then stands in, and the cooling setpoint is unknown. They are also the
+      simulation's two setpoints.
     options:
-      - name: new_room_temperature_in_celsius
+      - name: heating_setpoint_in_celsius
         access_level: everyone
-        value_type: integer
+        value_type: number
+        note: |
+          The heating setpoint the building is run at, in degrees Celsius: on the building as it
+          is, its current setpoint; in a plan, the setpoint after the change. A plan that leaves
+          it unset keeps the heating setpoint in place.
+
+      # Nothing draws it: the P1 repository's `option_policy.yaml` waits for the binding
+      # calculation request to take a cooling setpoint (D31 of
+      # the P1 repository's `PathwaySampling.md`).
+      - name: cooling_setpoint_in_celsius
+        access_level: everyone
+        value_type: number
+        note: |
+          The cooling setpoint the building is run at, in degrees Celsius: the room temperature
+          above which it is cooled. On the building as it is, its current setpoint; in a plan,
+          the setpoint after the change. A plan that leaves it unset keeps the cooling setpoint
+          in place.
 
   - id: diy_sealing_of_air_leaks
     category: behaviour measures
     subcategory: diy measures
     options: []
 
-  - id: thermocover_for_the_windows
-    category: behaviour measures
-    subcategory: diy measures
-    options: []
+  - id: window_thermal_covers
+    category: shallow measures
+    subcategory: openings
+    note: |
+      Thermal curtains and insulating covers for the windows.
+    options:
+      - name: installation_year
+        access_level: experts
+        value_type: integer
+        note: |
+          The year the measure is carried out, not before the building's construction year where
+          that is stated. On existing covers it is left unset when unknown, which is not the
+          same statement as the building's construction year.
 
   - id: optimize_behaviour_for_self_consumption_of_pv
     category: behaviour measures
     subcategory: behaviour changes
     options: []
+
+  # ── assessments ─────────────────────────────────────────────────────────────
+  #
+  # A proof or concept a standard requires before a measure, whose outcome may be that
+  # the measure is fine, needs changing, or calls for another one. Modelled as measures so
+  # a plan carries their cost; they change nothing physical, so the simulation gives them
+  # no energy effect. Rules in the P1 repository's dependencies.yaml tie each to the
+  # measures that oblige it, both ways, so it is never planned alone.
+  #
+  # The category is ALWAYS `assessment` — never the category of the element assessed — so
+  # no group rule on `wall insulation`, `ventilation` or `building envelope measures` can
+  # be satisfied by an assessment. The subcategories cannot be `assessment` too: the loader
+  # rejects a group name that is both a category and a subcategory.
+
+  # Its methods include the simplified hygrothermal verification (a proof by a simplified
+  # procedure where the standard allows one) and, as inputs, tests of the masonry: its water
+  # absorption capacity, its salt content, its frost resistance and other material
+  # properties, a moisture and salt survey, the driving-rain load of the wall, and the
+  # monitoring of moisture or of the dew point.
+  - id: hygrothermal_assessment
+    category: assessment
+    subcategory: moisture assessment
+    options:
+      # Whether the assessment includes the risk of mould growth inside the internally
+      # insulated wall, on its interior surfaces and at junctions, typically with a mould
+      # model on the simulated conditions (WTA 6-4; RIBuild D2.2 warns that dynamic models
+      # can underestimate it).
+      - name: includes_mould_growth
+        access_level: experts
+        value_type: boolean
+    source: DIN 4108-3:2024 5.3.2.2, WTA 6-4-16 and 6-5-14
+    note: >
+      Moisture-protection proof of a wall build-up with internal insulation: Glaser period
+      balance or coupled heat-and-moisture simulation (WTA 6-5, EN 15026).
+      Not needed for a proof-free construction (DIN 4108-3:2024 5.3.2.2, WTA 6-4 6.2.2) — a
+      wall without driving-rain load whose internal insulation has R ≤ 0.5 m²K/W, or
+      0.5 < R ≤ 1.0 m²K/W with s_d,i ≥ 0.5 m for the insulation layer including its inner
+      lining and no room air reaching behind it. The rules require the assessment for every
+      internal insulation and do not test the exemption (decided 2026-09-30): at the
+      sampled dry-lining thicknesses of 40–80 mm only wood wool board at 40 mm stays below
+      R = 0.5.
+
+  - id: ventilation_concept
+    category: assessment
+    subcategory: ventilation assessment
+    options: []
+    source: DIN 1946-6:2019 4.1
+    note: >
+      Lüftungskonzept: decides whether infiltration suffices for moisture protection or
+      ventilation measures are needed. May conclude that none are.
+
+  # Locating the wooden beam ends embedded in the external wall, documenting their condition
+  # and evaluating their rot risk before internal insulation, with measurements where a desk
+  # assessment cannot show the wall and beams to be robust enough. A property hidden in the
+  # building, hence an assessment.
+  - id: wooden_beam_end_survey
+    category: assessment
+    subcategory: moisture assessment
+    options: []
+    source: RIBuild D2.2, RIBuild D6.2
+
+  - id: airtightness_test
+    category: assessment
+    subcategory: airtightness assessment
+    options: []
+    source: DIN 1946-6:2019; EuroPHit D4.2, D6.12
+    note: >
+      Blower-door test of the envelope (n50 or q50) after the measures, to verify the
+      airtightness target and choose the ventilation tier; with leak detection where the
+      target is missed.
+
+  - id: overheating_risk_assessment
+    category: assessment
+    subcategory: overheating assessment
+    options: []
+    source: DIN 4108-2 clause 8; PAS 2035:2023 8.2.31; DEEP 6.04; BEG TFAQ; 3ENCULT D7.4
+    note: >
+      Assessment of the summer overheating risk before or after insulation and airtightness
+      measures (DIN 4108-2 summer thermal protection proof, PAS 2035 8.2.31).
+
+  - id: electrical_grid_capacity_check
+    category: assessment
+    subcategory: electrical assessment
+    options: []
+    source: VDI 4645 (draft 2026-03) steps H 11 and WW 4
+    note: >
+      Check by a qualified electrician of the requirements a heat pump, an instantaneous
+      electric water heater or a wallbox places on the electricity supply and the house
+      connection.

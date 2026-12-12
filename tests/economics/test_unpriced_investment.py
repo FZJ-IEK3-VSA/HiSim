@@ -35,7 +35,7 @@ from tests.economics.synthetic_stages import (
 pytestmark = pytest.mark.base
 
 #: The unpriced envelope measure of the backend's case, which is also its subject.
-WINDOWS = "window_replacement"
+WINDOWS = "windows"
 
 #: A kept envelope element: unpriced in the reference and the plan alike, with no measure.
 KEPT_DOOR = "envelope_door"

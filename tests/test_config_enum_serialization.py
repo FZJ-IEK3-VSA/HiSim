@@ -108,6 +108,7 @@ class ConfigEnumSerializationCases:
             heat_distribution_system.HeatDistributionConfig.preset_building_derived("HeatDistributionSystem").resolve(
                 SizingContext(
                     water_mass_flow_rate_in_kg_per_second=0.5,
+                    emitter_design_load_in_watt=8558.8,
                     conditioned_floor_area_in_m2=120.0,
                     heat_distribution_system_type=heat_distribution_system.HeatDistributionSystemType.RADIATOR,
                     heat_distribution_cooling_enabled=False,

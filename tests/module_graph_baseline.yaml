@@ -241,6 +241,7 @@ imports:
 - {importer: "hisim.postprocessing.postprocessing_main", imported: "hisim.setup_rules.subjects", name: "RunResults", count: 1, bead: "hisim-seam-setup-rules-b4e9"}
 - {importer: "hisim.postprocessing.system_chart", imported: "hisim.component", name: "ComponentInput", count: 1, bead: "hisim-seam-run-record-8c2e"}
 - {importer: "hisim.postprocessing.system_chart", imported: "hisim.component", name: "ComponentOutput", count: 1, bead: "hisim-seam-run-record-8c2e"}
+- {importer: "hisim.renovisor.result", imported: "hisim.setup_rules.rule", name: "SetupRuleViolation", count: 1, bead: "hisim-seam-renovisor-api-2a6d"}
 - {importer: "hisim.renovisor.run", imported: "hisim.simulator", name: "ProgressCallback", count: 1, bead: "hisim-seam-renovisor-api-2a6d"}
 - {importer: "hisim.setup_rules.assemblies", imported: "hisim.energy_system.assemblies.model", name: "AssemblyFile", count: 1, bead: "hisim-seam-setup-rules-b4e9"}
 - {importer: "hisim.setup_rules.assemblies", imported: "hisim.energy_system.assemblies.model", name: "ConstraintKind", count: 1, bead: "hisim-seam-setup-rules-b4e9"}

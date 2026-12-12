@@ -25,13 +25,16 @@ and a library that writes them has quietly become a second, untested system desc
 translation.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from enum import Enum
 from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim import loadtypes as lt
+from hisim.components.building.config import BuildingConfig
+from hisim.components.heat_distribution_system import HeatDistributionSystemType
 from hisim.components.weather.config import LocationEnum
+from hisim.config import concrete
 from hisim.energy_system.emitter import EnergySystemEmitter
 from hisim.energy_system.loader import dump_energy_system, load_energy_system
 from hisim.energy_system.model import (
@@ -43,11 +46,11 @@ from hisim.energy_system.model import (
     VariantOption,
 )
 from hisim.renovisor import TRANSLATOR_VERSION
-from hisim.renovisor.apply import AppliedPackage, HousePaths, SelectsNothing, apply
+from hisim.renovisor.apply import AppliedPackage, GeneratorRatings, HousePaths, MeasureRegistry, OptionLine, RatingLine, SelectsNothing, apply
 from hisim.renovisor.economics import EconomicContextBuilder, MeasureSubjects, RealizedTwin
+from hisim.renovisor.emitters import DesignDay, EmitterRating, HouseDesignCondition
 from hisim.renovisor.constants import (
     BatteryLaw,
-    BoilerEfficiency,
     BuildingDefaults,
     DesignTemperatures,
     OccupancyMode,
@@ -55,8 +58,10 @@ from hisim.renovisor.constants import (
     RoofDefaults,
     StorageDefaults,
 )
+from hisim.renovisor.contract import ContractFiles
+from hisim.renovisor.inventory import InventoryPaths, MissingFromContract
 from hisim.renovisor.report import MappingReport
-from hisim.renovisor.request import House, Request, SemanticChecks
+from hisim.renovisor.request import House, InventorySchema, Request, SemanticChecks
 from hisim.renovisor.tabula import ArchetypeEnvelope, BuildingCode
 from hisim.renovisor.vocabulary import (
     HeatDistributionType,
@@ -648,11 +653,14 @@ class ConstructorSwaps:
 
     #: The weather: the recorded entry carries a complete configuration naming Aachen's files,
     #: and the station's own constructor knows where every catalogue station's data lives, so
-    #: the recorded location, path and reader all go.
+    #: the recorded location, path and reader all go. So does the recorded design temperature:
+    #: Aachen's -7 °C in the config block overrode the country's design temperature the
+    #: constructor is given, so every house was sized for -7 °C while the mapping report named
+    #: the country's (bead hisim-renovisor-design-temperature-8e0f).
     WEATHER: ClassVar[ConstructorSwap] = ConstructorSwap(
         component_key="Weather",
         constructor="for_location",
-        removed_config_keys=("location", "source_path", "data_source"),
+        removed_config_keys=("location", "source_path", "data_source", "heating_reference_temperature_in_celsius"),
     )
 
     #: The occupancy: the recorded preset is one fixed household read in the local-generator
@@ -831,7 +839,18 @@ class Targets:
     FLOW_TEMPERATURE: ClassVar[str] = "flow_temperature_in_celsius"
     STANDARDIZED_SCOP_W35: ClassVar[str] = "standardized_scop_en14825_w35"
     STANDARDIZED_SCOP_W55: ClassVar[str] = "standardized_scop_en14825_w55"
-    SEASONAL_EFFICIENCY: ClassVar[str] = "seasonal_efficiency"
+    HEATING_ROD_POWER: ClassVar[str] = "heating_rod_rated_electrical_power_in_watt"
+    #: The space-heating buffer every boiler and heat-pump twin carries, whose volume a stated
+    #: ``storage_volume_in_liter`` pins.
+    BUFFER_STORAGE: ClassVar[str] = "SimpleHotWaterStorage"
+    #: The config field each generator class takes its rated thermal output in, which a stated
+    #: ``power_in_watt`` or heat-pump output pins instead of the sizing law.
+    RATED_POWER_BY_CLASS: ClassVar[Dict[str, str]] = {
+        "GenericBoiler": "maximal_thermal_power_in_watt",
+        "DistrictHeating": "connected_load_in_w",
+        "ElectricHeating": "maximum_electric_power_w",
+        "MoreAdvancedHeatPumpHPLib": "set_thermal_output_power_in_watt",
+    }
     INSTALLATION_YEAR: ClassVar[str] = "installation_year"
     BOILER_TYPE: ClassVar[str] = "boiler_type"
     DOMESTIC_HOT_WATER: ClassVar[str] = "with_domestic_hot_water_preparation"
@@ -880,6 +899,10 @@ class Translator:
     #: simulation component; they feed the economic context the engine evaluates.
     ECONOMICS_TARGET: ClassVar[str] = "the economic context the lifecycle engine evaluates"
 
+    #: The path of the outside design temperature's line: a derived line, no request leaf (§4), in v1's
+    #: spelling, the only name it has.
+    DESIGN_TEMPERATURE_PATH: ClassVar[str] = "house.building.heating_reference_temperature_in_celsius"
+
     #: The note explaining the transmission adjustment factor a written U-value fixes.
     ADJUSTMENT_NOTE: ClassVar[str] = (
         "overriding this element's U-value also fixes its transmission adjustment factor "
@@ -908,7 +931,11 @@ class Translator:
                 does not list it, when the diff rule is broken, or when the dumped text does not
                 load. All three are exit 3.
         """
-        stages = self._run_stages(request, applied)
+        # The house before any measure is written first: its heating load rates the emitters a
+        # package without the emitter measure keeps (emitter spec D2), and its twin registers the
+        # equipment the house already has. A request without measures is its own base case.
+        base_case = self._base_case_stages(request, applied.code) if request.measures else None
+        stages = self._run_stages(request, applied, base_case)
         base_file_name = stages.base_file_name
         editor = stages.editor
         report = stages.report
@@ -944,10 +971,7 @@ class Translator:
             _building_config(model),
             generator_component=BaseFiles.generator_component(base_file_name),
             heating_reference_temperature_in_celsius=_design_temperature(model),
-            baseline_twin=(
-                plan_twin if not request.measures
-                else RealizedTwin.of(self._baseline_model(request, applied.code))
-            ),
+            baseline_twin=plan_twin if base_case is None else RealizedTwin.of(base_case.editor.build()),
             plan_twin=plan_twin,
         ).build()
         # Every measure the package acts on stands for a cost subject, or the result document would
@@ -982,19 +1006,29 @@ class Translator:
         report.assert_complete(request.document)
         return translated
 
-    def _run_stages(self, request: Request, applied: AppliedPackage) -> "_Stages":
+    def _run_stages(
+        self,
+        request: Request,
+        applied: AppliedPackage,
+        base_case: Optional["_Stages"] = None,
+    ) -> "_Stages":
         """Select the twin one house runs and write the house into it, reporting every leaf.
 
         The part of :meth:`translate` that decides the energy system, shared with
-        :meth:`_baseline_model`: everything after it -- the document name, the economic context,
+        :meth:`_base_case_stages`: everything after it -- the document name, the economic context,
         the self-checks -- is about the one file a calculation writes.
 
         Args:
             request: The validated request.
             applied: The house to write, with or without its package.
+            base_case: The stages of the request's house before any measure, whose heating load
+                rates the emitters a package keeps and whose water circuit, or its absence, decides
+                whether the package's emitters are kept or new; ``None`` when *applied* is that
+                house itself.
 
         Returns:
-            The recorded twin, the editor holding the written house, the report and the edit log.
+            The recorded twin, the editor holding the written house, the report, the edit log, the
+            house's heating load and whether the twin has a water circuit (``has_water_circuit``).
         """
         house = House.from_dict(applied.house)
         raw = applied.house
@@ -1024,37 +1058,58 @@ class Translator:
             report=report,
             edits=edits,
             whitelist=self._whitelist,
+            base_case=base_case,
         )
 
         _envelope(state)
         _weather(state)
+        state.design_condition = _design_condition(state)
         _occupancy(state)
         _heating(state)
         _hot_water(state)
         _comfort(state)
         _devices(state)
+        _standing_ratings(state)
+        _standing_collector(state)
+        _unstated_keys(state)
+        _missing_from_contract(state)
         _unmodelled(state)
-        return _Stages(base=base, base_file_name=base_file_name, editor=editor, report=report, edits=edits)
+        return _Stages(
+            base=base,
+            base_file_name=base_file_name,
+            editor=editor,
+            report=report,
+            edits=edits,
+            heating_load_in_watt=state.design_condition.heating_load_in_watt,
+            has_water_circuit=editor.has(Targets.HEAT_DISTRIBUTION_CONTROLLER),
+        )
 
-    def _baseline_model(self, request: Request, code: BuildingCode) -> EnergySystemFile:
+    def _base_case_stages(self, request: Request, code: BuildingCode) -> "_Stages":
         """The twin of the request's house as it stands, before any measure of its package.
 
-        The equipment the house already has -- its buffer, its cylinder, its emitters, its meters
-        -- is registered at the size this twin gives it, which is not the plan twin's: a heat
-        pump's twin buffers at fifty litres per kilowatt, an oil boiler's at twenty, and insulation
-        shrinks the load every generator is sized from. It is the same twin the reference stage of
-        a plan runs, written by the same stages, so the two stages register one and the same
-        equipment. Nothing of it reaches the file or the report this calculation writes.
+        Three things read it. Its heating load rates the emitters a package without the emitter
+        measure keeps (emitter spec D2): they were sized for this house, through the same building
+        sizing as the package. Whether it has a water circuit decides whether such a package keeps
+        the base case's emitters or gets new ones: a directly electrically heated house has no
+        emitters to keep, so a package that brings its first water circuit gets new emitters (owner
+        decision 2026-12-05, ``EmitterOrigin.FIRST_WATER_CIRCUIT``). And the equipment the house
+        already has -- its buffer, its cylinder, its emitters, its meters -- is registered at the
+        size this twin gives it, which is not the plan twin's: a heat pump's twin buffers at fifty
+        litres per kilowatt, an oil boiler's at twenty, and insulation shrinks the load every
+        generator is sized from. It is the same twin the reference stage of a plan runs, written by
+        the same stages, so the two stages register one and the same equipment. Nothing of it
+        reaches the file or the report this calculation writes.
 
         Args:
             request: The validated request, whose ``house`` is written without its measures.
             code: The TABULA code the translation already selected for *request*.
 
         Returns:
-            The edited energy-system document of the unrenovated house.
+            The stages of the unrenovated house: its edited twin, its heating load and whether it
+            has a water circuit.
         """
         original = apply(request, (), self._whitelist, code=code)
-        return self._run_stages(request, original).editor.build()
+        return self._run_stages(request, original)
 
     def _cost_blocks(self, request: Request, house: Mapping[str, Any], report: MappingReport) -> None:
         """Report every ``measures[i].cost`` block: used on an envelope measure, listed on any other.
@@ -1120,6 +1175,21 @@ def _building_config(model: EnergySystemFile) -> Mapping[str, Any]:
         The merged mapping, or ``{}`` when the model has no building.
     """
     entry = model.components.get(Targets.BUILDING) if isinstance(model.components, Mapping) else None
+    return _building_config_of(entry)
+
+
+def _building_config_of(entry: Optional[ComponentEntry]) -> Mapping[str, Any]:
+    """Every configuration field of one ``Building`` entry: its config block merged with its constructor arguments.
+
+    The entry-level half of :func:`_building_config`, which the stages read from the editor before the model is
+    built. A constructor argument wins, because it is what the constructor will put on the config.
+
+    Args:
+        entry: The ``Building`` entry, or ``None`` when the twin has none.
+
+    Returns:
+        The merged mapping, or ``{}`` for no entry.
+    """
     if entry is None:
         return {}
     config = getattr(entry, "config", None)
@@ -1147,6 +1217,20 @@ def _design_temperature(model: EnergySystemFile) -> Optional[float]:
         weather states none.
     """
     entry = model.components.get(Targets.WEATHER) if isinstance(model.components, Mapping) else None
+    return _design_temperature_of(entry)
+
+
+def _design_temperature_of(entry: Optional[ComponentEntry]) -> Optional[float]:
+    """The outside design temperature one ``Weather`` entry's constructor carries, or ``None``.
+
+    The entry-level half of :func:`_design_temperature`, which the stages read from the editor.
+
+    Args:
+        entry: The ``Weather`` entry, or ``None`` when the twin has none.
+
+    Returns:
+        The temperature in degrees Celsius, or ``None`` when the entry states none.
+    """
     constructor = getattr(entry, "constructor", None) if entry is not None else None
     arguments = getattr(constructor, "arguments", None) if constructor is not None else None
     if not isinstance(arguments, Mapping):
@@ -1165,6 +1249,9 @@ class _Stages:
         editor: The working copy the stages wrote the house into.
         report: The mapping report the stages filled in.
         edits: The log of changes the stages made.
+        heating_load_in_watt: The heating load of the house written, in W, as its building sizes it.
+        has_water_circuit: Whether the twin has a heat distribution controller, which a directly
+            electrically heated house's twin has not.
     """
 
     base: EnergySystemFile
@@ -1172,6 +1259,8 @@ class _Stages:
     editor: SystemEditor
     report: MappingReport
     edits: List[Edit]
+    heating_load_in_watt: float
+    has_water_circuit: bool
 
 
 @dataclass
@@ -1192,6 +1281,13 @@ class _TranslationState:
         report: The mapping report being filled in.
         edits: The log of changes, appended to.
         whitelist: The list every unmapped leaf is asked of.
+        design_condition: The house's heating load and room set temperature, set once the
+            envelope and the weather are written.
+        base_case: The stages of the house before any measure, whose heating load rates the
+            emitters a package keeps; ``None`` when the request has no measures and is its own
+            base case.
+        design_day: The emitters on the design day, set by the heat distribution stage when the
+            twin has a water circuit; the heat pump is rated at their supply.
     """
 
     request: Request
@@ -1203,6 +1299,9 @@ class _TranslationState:
     report: MappingReport
     edits: List[Edit]
     whitelist: Whitelist
+    design_condition: Optional[HouseDesignCondition] = None
+    base_case: Optional[_Stages] = None
+    design_day: Optional[DesignDay] = None
 
     def write(self, component: str, field_name: str, value: Any, source: str, note: str) -> bool:
         """Write one config value, log the edit and say whether the twin carries the component.
@@ -1264,27 +1363,38 @@ class _TranslationState:
         )
 
     def listed(self, path: str, value: Any = None) -> None:
-        """Report one request leaf as accepted and acted on by nothing, with its whitelist note.
+        """Report one request leaf as accepted and acted on by nothing, with its list note.
+
+        A ``path:`` entry of ``not_implemented_yet.yaml`` is asked first. A leaf of a stage-0
+        occurrence is then asked as the measure item it stands for (route E: the building's
+        occurrence and a planned one take the same entries), with its value where it is a scalar:
+        ``…already_performed_measures.ventilation_system.type_of_system = mechanical_extract`` is the
+        item ``ventilation_system.type_of_system=mechanical_extract``.
 
         Raises:
-            TranslatorError: When ``not_implemented_yet.yaml`` does not carry the leaf, which
-                fails the translator's build rather than the user's request (rule 6).
+            TranslatorError: When the list carries the leaf under neither, which fails the
+                translator's build rather than the user's request (rule 6).
         """
-        entry = self.whitelist.require(Unmapped(path, value), self.raw)
+        entry = self.whitelist.match(Unmapped(path, value), self.raw)
+        item = InventoryPaths.measure_item(path)
+        if entry is None and item is not None:
+            scalar = value is not None and not isinstance(value, (Mapping, list))
+            entry = self.whitelist.match(Unmapped.measure(f"{item}={value}" if scalar else item, value), self.raw)
+        if entry is None:
+            entry = self.whitelist.require(Unmapped(path, value), self.raw)
         self.report.not_implemented_yet(path, entry.note, value=value)
 
     def present(self, path: str) -> bool:
-        """Return whether the *request* carried one leaf, by its report path.
+        """Return whether the *request* carried one leaf, by its request path.
 
         The report has to account for what the request sent, so a leaf a measure added is not
         reported as a request leaf and a leaf a measure removed still is.
         """
-        current: Any = self.request.document
-        for part in path.split("."):
-            if not isinstance(current, Mapping) or part not in current:
-                return False
-            current = current[part]
-        return True
+        return _contains(self.request.document, path)
+
+    def stated(self, path: str) -> Any:
+        """Return the value the request states at one path, or ``None`` when it states none."""
+        return _leaf_value(self.request.document, path)
 
 
 def _envelope(state: _TranslationState) -> None:
@@ -1293,8 +1403,8 @@ def _envelope(state: _TranslationState) -> None:
     The archetype is a constructor swap rather than a config override because a TABULA code is
     an identifier out of a space of hundreds, and because the swap is what drops the recorded
     ``weather_identity`` that would otherwise pin a Dublin building to Aachen's solar gains. The
-    code carries the variant ``building.retrofit_status`` selects, so the swap is also what gives
-    the house its row's air infiltration and thermal-bridge surcharge.
+    code carries the variant ``retrofit_status`` selects, so the swap is also what gives the house
+    its row's air infiltration and thermal-bridge surcharge.
     """
     building = state.house.building
     code = state.applied.code
@@ -1307,7 +1417,7 @@ def _envelope(state: _TranslationState) -> None:
     state.swap(
         ConstructorSwaps.BUILDING,
         arguments,
-        source="house.building",
+        source=InventoryPaths.GENERAL,
         note=(
             f"the recorded preset became for_tabula_code({code.code}); the recorded "
             "weather_identity was removed so its sizing law recomputes it"
@@ -1317,60 +1427,105 @@ def _envelope(state: _TranslationState) -> None:
     _report_variant(state, code, archetype)
     for element in ThermalElement:
         _element(state, element, archetype)
+    _cavity_width(state)
+    _set_point(state)
+
+
+def _cavity_width(state: _TranslationState) -> None:
+    """Report the facade's cavity width ``used`` where a planned cavity fill filled it.
+
+    A cavity fill states no thickness (contract ``7df3b02``): it is the width times ``fill_extent_in_percent`` / 100, the whole width without one
+    (:meth:`MeasureRegistry._cavity_fill_of`), so the width reaches the facade's U-value through the
+    layer. Without such a fill the width is on the list: the building's own fill is not applied to the
+    facade (hisim-route-e-existing-layers-8b5d). Example: a 60 mm cavity and a planned fill of
+    ``fill_extent_in_percent: 50`` write a 30 mm layer, and the width's line is ``used``, value 60.
+    """
+    path = f"{InventoryPaths.ENVELOPE}.facade.cavity_width_in_mm"
+    width = state.stated(path)
+    filled = any(layer.measure_id == "cavity_wall_insulation" and layer.thickness_defaulted for layer in state.applied.layers)
+    if width is None or not filled:
+        return
+    state.report.used(
+        path, Targets.describe(Targets.BUILDING, Targets.element_u_value(ThermalElement.FACADE)), value=width,
+        note="a planned cavity fill is this width times its fill_extent_in_percent / 100, the whole width without one",
+    )
+
+
+def _set_point(state: _TranslationState) -> None:
+    """Write the heating setpoint the house states, or report the ``Building``'s own when it states none.
+
+    The inventory's ``temperature_setpoints`` may state no heating setpoint (``{}``): the
+    typology's heating setpoint then stands in (§3.3.6), which in HiSim is the twin's recorded
+    ``Building`` value, left unwritten, or the ``BuildingConfig`` default where the twin records
+    none. The ``defaulted`` line names whichever of the two the run simulates.
+    """
+    path = InventoryPaths.occurrence_option(*SemanticChecks.ROOM_TEMPERATURE_MEASURE)
+    target = Targets.describe(Targets.BUILDING, Targets.SET_HEATING_TEMPERATURE)
+    stated = state.house.building.set_heating_temperature_in_celsius
+    if stated is None:
+        recorded = _building_config_of(state.editor.entry(Targets.BUILDING)).get(Targets.SET_HEATING_TEMPERATURE)
+        if recorded is not None:
+            state.report.defaulted(
+                path,
+                recorded,
+                note="absent from the request; the Building's own heating setpoint stands, the typology's in HiSim",
+                target=target,
+            )
+            return
+        class_default = next(entry.default for entry in fields(BuildingConfig) if entry.name == Targets.SET_HEATING_TEMPERATURE)
+        state.report.defaulted(
+            path,
+            class_default,
+            note="absent from the request, and the twin records no heating setpoint; the BuildingConfig default stands",
+            target=target,
+        )
+        return
     state.write(
         Targets.BUILDING,
         Targets.SET_HEATING_TEMPERATURE,
-        building.set_heating_temperature_in_celsius,
-        source="house.building.set_heating_temperature_in_celsius",
+        stated,
+        source=path,
         note="the room set point, which propagates to the heat distribution controller as a fact",
     )
-    state.report.used(
-        "house.building.set_heating_temperature_in_celsius",
-        Targets.describe(Targets.BUILDING, Targets.SET_HEATING_TEMPERATURE),
-        value=building.set_heating_temperature_in_celsius,
-    )
+    if state.present(path):
+        state.report.used(path, target, value=stated)
+    else:
+        state.report.defaulted(path, stated, note="absent from the request; the temperature_setpoints measure wrote it", target=target)
 
 
 def _report_archetype(state: _TranslationState, code: BuildingCode) -> None:
-    """Report the three leaves the TABULA code was derived from, and the apartment count."""
+    """Report the leaves the TABULA code was derived from, the floor area and the apartment count."""
     target = Targets.describe_constructor(Targets.BUILDING, "for_tabula_code", "building_code")
     status = ReportStatus.APPROXIMATED if code.is_approximated() else ReportStatus.USED
     note = "; ".join(code.notes) if code.notes else None
-    for path in ("house.building.building_type", "house.building.construction_year"):
-        if state.present(path):
-            state.report.field(path, status, target=target, value=code.code, note=note)
-    if state.present("house.building.tabula_building_code"):
-        state.report.used(
-            "house.building.tabula_building_code", target, value=code.code,
-            note="the expert override skips the derivation from country, type, year and retrofit status",
-        )
+    for path in (InventoryPaths.TABULA_BUILDING_TYPE, InventoryPaths.CONSTRUCTION_YEAR):
+        state.report.field(path, status, target=target, value=code.code, note=note)
     state.report.used(
-        "house.building.absolute_conditioned_floor_area_in_m2",
-        Targets.describe_constructor(
-            Targets.BUILDING, "for_tabula_code", "absolute_conditioned_floor_area_in_m2"
-        ),
+        InventoryPaths.CONDITIONED_FLOOR_AREA,
+        Targets.describe_constructor(Targets.BUILDING, "for_tabula_code", "absolute_conditioned_floor_area_in_m2"),
         value=state.house.building.absolute_conditioned_floor_area_in_m2,
         note="it scales every area of the TABULA row",
     )
+    if state.present(InventoryPaths.NUMBER_OF_APARTMENTS):
+        state.listed(InventoryPaths.NUMBER_OF_APARTMENTS, state.stated(InventoryPaths.NUMBER_OF_APARTMENTS))
+        return
     state.report.defaulted(
-        "house.building.number_of_apartments",
+        InventoryPaths.NUMBER_OF_APARTMENTS,
         BuildingDefaults.NUMBER_OF_APARTMENTS,
         note="the translator simulates one dwelling for every building type, the AB archetype included",
-        target=Targets.describe_constructor(
-            Targets.BUILDING, "for_tabula_code", "number_of_apartments"
-        ),
+        target=Targets.describe_constructor(Targets.BUILDING, "for_tabula_code", "number_of_apartments"),
     )
 
 
 def _report_variant(state: _TranslationState, code: BuildingCode, archetype: ArchetypeEnvelope) -> None:
     """Report ``retrofit_status``: the TABULA variant it selected, and what that row does whatever the U-values.
 
-    The variant is a whole row (§3.4): besides the U-values of the elements the request leaves
+    The variant is a whole row (§3.3.2): besides the U-values of the elements the inventory leaves
     out, the ``Building`` reads the row's air infiltration and thermal-bridge surcharge, which no
     request field sets. The line names both, with the variant they came from, so a reader sees
     why two requests with the same U-values but different statuses simulate different houses.
     """
-    path = "house.building.retrofit_status"
+    path = InventoryPaths.RETROFIT_STATUS
     target = Targets.describe_constructor(Targets.BUILDING, "for_tabula_code", "building_code")
     row = (
         f"{code.code}, whose air infiltration {archetype.air_infiltration_rate_per_hour:g} 1/h "
@@ -1385,19 +1540,8 @@ def _report_variant(state: _TranslationState, code: BuildingCode, archetype: Arc
         else:
             state.report.used(path, target, value=stated.value, note=f"selects variant {code.variant}: {row}")
         return
+    note = f"absent from the request, so {RetrofitStatus.UNRENOVATED.value}: variant {code.variant}, {row}"
     status = code.retrofit_status
-    if state.present("house.building.tabula_building_code"):
-        unmatched = "" if status is not None else (
-            ", which matches none of the three retrofit statuses ("
-            + ", ".join(f"{known.variant} {known.value}" for known in RetrofitStatus)
-            + ")"
-        )
-        note = (
-            f"absent from the request; the tabula_building_code's own variant {code.variant}{unmatched} "
-            f"stands: {row}"
-        )
-    else:
-        note = f"absent from the request, so {RetrofitStatus.UNRENOVATED.value}: variant {code.variant}, {row}"
     state.report.defaulted(path, status.value if status is not None else code.variant, note=note, target=target)
 
 
@@ -1408,9 +1552,11 @@ def _element(state: _TranslationState, element: ThermalElement, archetype: Arche
     and fixes the element's transmission adjustment factor. One it does not carry leaves the config
     field unset, so the ``Building`` keeps the TABULA row's U-value and adjustment factor; the
     line names the value it will use, as the ``Building`` computes it (:class:`ArchetypeEnvelope`).
+    The windows' and the doors' U-value, panes, frame and coating are options of their
+    occurrences, ``windows`` and ``external_doors`` (:meth:`InventoryPaths.element_field`).
     """
     block = state.house.element(element.value)
-    u_path = f"house.building.{element.value}.u_value_in_watt_per_m2_per_kelvin"
+    u_path = InventoryPaths.element_field(element, "u_value_in_watt_per_m2_per_kelvin")
     u_target = Targets.describe(Targets.BUILDING, Targets.element_u_value(element))
     layer_note = state.applied.element_note(element)
     row = archetype.elements[element]
@@ -1437,7 +1583,7 @@ def _element(state: _TranslationState, element: ThermalElement, archetype: Arche
             note=Translator.ADJUSTMENT_NOTE,
         )
         note = f"{layer_note}; {Translator.ADJUSTMENT_NOTE}" if layer_note else Translator.ADJUSTMENT_NOTE
-        if state.present(u_path):
+        if state.stated(u_path) is not None:
             state.report.used(u_path, u_target, value=block.u_value_in_watt_per_m2_per_kelvin, note=note)
         else:
             written = layer_note if layer_note else "a measure of the package wrote it"
@@ -1457,7 +1603,7 @@ def _element(state: _TranslationState, element: ThermalElement, archetype: Arche
             note=f"absent from the request; the Building keeps {row_note}",
             target=Targets.describe_constructor(Targets.BUILDING, "for_tabula_code", "building_code"),
         )
-    area_path = f"house.building.{element.value}.area_in_m2"
+    area_path = InventoryPaths.element_field(element, "area_in_m2")
     if block.area_in_m2 is not None:
         state.write(
             Targets.BUILDING,
@@ -1480,15 +1626,15 @@ def _element(state: _TranslationState, element: ThermalElement, archetype: Arche
                 "floor area, is used"
             ),
         )
-    for name in ("outside_shading", "thermocover", "frame_material", "glazing_panes",
-                 "low_emissivity_coating"):
-        path = f"house.building.{element.value}.{name}"
-        if state.present(path):
-            state.listed(path, getattr(block, name))
-    shape_path = f"house.building.{element.value}.shape"
+    if element in InventoryPaths.OPENING_OCCURRENCES:
+        for name in ("frame_material", "glazing_panes", "low_emissivity_coating"):
+            path = InventoryPaths.element_field(element, name)
+            if state.present(path):
+                state.listed(path, state.stated(path))
     if element is ThermalElement.ROOF:
+        shape_path = InventoryPaths.ROOF_SHAPE
         shape = block.shape.value if block.shape is not None else RoofDefaults.SHAPE
-        if state.present(shape_path):
+        if block.shape is not None:
             state.report.used(
                 shape_path,
                 Targets.describe(Targets.PV, Targets.TILT),
@@ -1506,16 +1652,17 @@ def _element(state: _TranslationState, element: ThermalElement, archetype: Arche
 def _weather(state: _TranslationState) -> None:
     """Point the weather at the dwelling's own country, and label the array with it too.
 
-    The recorded entry carries a complete configuration naming Aachen's files; the station's own
-    constructor knows where every catalogue station's data lives, so the recorded location, path
-    and reader all go. The photovoltaic array carries the same name as a label, which is written
-    so that a Dublin array does not read ``AACHEN`` in the file that ran.
+    The recorded entry carries a complete configuration naming Aachen's files and Aachen's -7 °C
+    design temperature; the station's own constructor knows where every catalogue station's data
+    lives and takes the country's design temperature as an argument, so the recorded location,
+    path, reader and design temperature all go. The photovoltaic array carries the same name as a
+    label, which is written so that a Dublin array does not read ``AACHEN`` in the file that ran.
     """
     country = state.request.country.value
     if country not in LocationEnum.__members__:
         raise TranslateError(
             f"no weather station of LocationEnum is named '{country}'",
-            "the request schema and HiSim's station catalogue disagree, which the request "
+            "the request validation and HiSim's station catalogue disagree, which the request "
             "validation should have caught",
         )
     design_temperature = DesignTemperatures.BY_COUNTRY.get(country)
@@ -1528,38 +1675,57 @@ def _weather(state: _TranslationState) -> None:
     state.swap(
         ConstructorSwaps.WEATHER,
         {"location": country, "heating_reference_temperature_in_celsius": design_temperature},
-        source="location.country",
+        source=InventoryPaths.COUNTRY,
         note=(
             f"the recorded Aachen configuration became for_location({country}); its location, "
-            "source_path and data_source were removed"
+            "source_path, data_source and heating_reference_temperature_in_celsius were removed"
         ),
     )
     state.write(
         Targets.PV,
         Targets.LOCATION,
         country,
-        source="location.country",
+        source=InventoryPaths.COUNTRY,
         note="the array's own label, which the recorded file carried as AACHEN",
     )
     state.report.defaulted(
-        "house.building.heating_reference_temperature_in_celsius",
+        Translator.DESIGN_TEMPERATURE_PATH,
         design_temperature,
         note=(
-            f"the reviewed outside design temperature of {country} (DesignTemperatures.BY_COUNTRY, to be "
-            "reviewed), handed to the weather, which owns that sizing fact and hands it to the building"
+            f"not a request field: the reviewed outside design temperature of {country} (DesignTemperatures.BY_COUNTRY, "
+            "to be reviewed), handed to the weather, which owns that sizing fact and hands it to the building"
         ),
         target=Targets.describe_constructor(
             Targets.WEATHER, "for_location", "heating_reference_temperature_in_celsius"
         ),
     )
     state.report.used(
-        "location.country",
+        InventoryPaths.COUNTRY,
         Targets.describe_constructor(Targets.WEATHER, "for_location", "location"),
         value=country,
         note="one weather station per country; the NSRDB 15-minute data set of 2019",
     )
-    if state.present("location.postcode"):
-        state.listed("location.postcode", state.request.postcode)
+
+
+def _design_condition(state: _TranslationState) -> HouseDesignCondition:
+    """Return the heating load and the room set temperature of the house the stages have written so far.
+
+    It runs once the envelope and the weather are written, from the editor's ``Building`` and ``Weather`` entries,
+    through the same ``BuildingInformation`` the run's building sizes everything with
+    (:meth:`~hisim.renovisor.emitters.HouseDesignCondition.of`). The house of the base case is written by the same
+    stages, so its load and the package's come from one building sizing (emitter spec D2).
+
+    Raises:
+        TranslateError: When the written twin states no design temperature on its weather, which the weather
+            stage always writes.
+    """
+    temperature = _design_temperature_of(state.editor.entry(Targets.WEATHER))
+    if temperature is None:
+        raise TranslateError(
+            "the translated weather states no heating_reference_temperature_in_celsius",
+            "the weather stage writes the country's design temperature before the house's heating load is computed",
+        )
+    return HouseDesignCondition.of(_building_config_of(state.editor.entry(Targets.BUILDING)), temperature)
 
 
 def _occupancy(state: _TranslationState) -> None:
@@ -1582,53 +1748,68 @@ def _occupancy(state: _TranslationState) -> None:
             "until the LoadProfileGenerator is in the image"
         ),
     )
-    for name in ("number_of_residents", "home_office_days_per_week", "pv_self_consumption_optimised"):
-        path = f"house.occupancy.{name}"
-        if state.present(path):
-            state.listed(path, getattr(state.house.occupancy, name))
-    if state.present("house.appliances.white_appliances"):
-        state.listed(
-            "house.appliances.white_appliances",
-            state.house.white_appliances.value if state.house.white_appliances else None,
-        )
+    if state.present(InventoryPaths.RESIDENTS):
+        state.listed(InventoryPaths.RESIDENTS, state.house.occupancy.number_of_residents)
 
 
 def _heating(state: _TranslationState) -> None:
-    """Report the generator that selected the twin, and write what the twin can still be told."""
+    """Report the generator that selected the twin, and write what the twin can still be told.
+
+    The line describes the generator simulated, the building's or the one the package installs. A
+    value the list carries (a ground-source or hybrid heat pump, LPG, HVO, a storage heater written
+    as direct electric heating) is asked of it as the measure item it is, so the building's
+    generator and a planned one take one entry (route E).
+    """
     generator = state.house.heating.type_of_system
     heating = state.house.heating
-    entry = state.whitelist.match(Unmapped("house.heating.type_of_system", generator.value), state.raw)
+    path = InventoryPaths.occurrence_option(*SemanticChecks.HEATING_MEASURE)
+    word = _catalogue_word(state, "heating_system", "type_of_system", generator.value)
+    entry = state.whitelist.match(Unmapped.measure(f"heating_system.type_of_system={word}", word), state.raw)
     if entry is not None:
-        state.report.not_implemented_yet("house.heating.type_of_system", entry.note, value=generator.value)
+        state.report.not_implemented_yet(path, entry.note, value=word)
     else:
         approximated = _generator_note(state, generator)
         if approximated is not None:
-            state.report.approximated(
-                "house.heating.type_of_system", approximated, target=state.base_file_name,
-                value=generator.value,
-            )
+            state.report.approximated(path, approximated, target=state.base_file_name, value=word)
         else:
-            state.report.used(
-                "house.heating.type_of_system", state.base_file_name, value=generator.value,
-                note=_generator_assumption(generator),
-            )
+            state.report.used(path, state.base_file_name, value=word, note=_generator_assumption(generator))
     boiler_type = BaseFiles.BOILER_TYPE.get(generator)
     if boiler_type is not None:
         state.write(
             BaseFiles.generator_component(state.base_file_name),
             Targets.BOILER_TYPE,
             boiler_type,
-            source="house.heating.type_of_system",
+            source=path,
             note=f"the twin's boiler is re-typed as {boiler_type} for this generator",
         )
     _heat_distribution(state, generator)
     _flow_temperature(state, generator, heating)
-    _standardized_scop(state, generator, heating)
-    _efficiency(state, generator, heating)
-    for name in ("cooking_range", "secondary"):
-        path = f"house.heating.{name}"
-        if state.present(path):
-            state.listed(path, getattr(heating, name))
+    _generator_ratings(state, generator)
+    _boiler_installation_year(state, generator)
+
+
+def _catalogue_word(state: _TranslationState, measure_id: str, option: str, fallback: str) -> str:
+    """Return the catalogue's word for an occurrence option the house model may have re-spelt.
+
+    The house model writes some values as their stand-in (``electric_storage_heater`` as
+    ``electric_heating``) or in its own vocabulary (a hot-water type as a supply), while the report
+    and the list speak the catalogue's word: the package's, when one of its measures wrote the
+    option, else the building's.
+
+    Args:
+        state: The translation.
+        measure_id: The occurrence's measure, e.g. ``heating_system``.
+        option: The option, e.g. ``type_of_system``.
+        fallback: The house model's own value, for an option neither states.
+
+    Returns:
+        The word.
+    """
+    planned = next((measure for measure in state.applied.occurrences if measure.id == measure_id), None)
+    if planned is not None and planned.options.get(option) is not None:
+        return str(planned.options[option])
+    stated = state.stated(InventoryPaths.occurrence_option(measure_id, option))
+    return str(stated) if stated is not None else fallback
 
 
 def _generator_note(state: _TranslationState, generator: HeatGenerator) -> Optional[str]:
@@ -1683,7 +1864,7 @@ class EmitterSubstitution:
     """The emitter the translator writes when the requested one cannot be carried through.
 
     HiSim models all three emitters of ``heat_distribution.type_of_system``, but the lifecycle
-    cost database has no row for the low-temperature radiator, and decision D7 of the cost
+    cost database for Ireland has no row for the low-temperature radiator, and decision D7 of the cost
     specification aborts a whole evaluation on a subject it cannot price. A heat-pump package
     asking for the emitter a heat-pump retrofit naturally installs would therefore end at exit 5
     with nothing written, which is a worse answer than a stated approximation.
@@ -1691,7 +1872,7 @@ class EmitterSubstitution:
     So that one value is written as surface heating -- ``FLOORHEATING``, the heat pump's other
     low-temperature emitter, which is priced -- and the run reports it as ``not_implemented_yet``
     with the whitelist's sentence beside it. The substitution lives here and the sentence lives
-    in ``not_implemented_yet.yaml``; the day ``hisim/economics/adapter.py`` gains the missing
+    in ``not_implemented_yet.yaml``; the day ``devices_IE.json`` gains the missing
     cost row, both go away together.
     """
 
@@ -1722,15 +1903,31 @@ class EmitterSubstitution:
 def _heat_distribution(state: _TranslationState, generator: HeatGenerator) -> None:
     """Tell the heat distribution controller which emitters the dwelling has.
 
-    One of the three request values is written as another (:class:`EmitterSubstitution`): the
-    file gets the substitute so the run is priced and completes, and the report gets the
-    whitelist's ``not_implemented_yet`` line so nobody reads the result as the emitter they
-    asked for.
+    One of the catalogue's values is written as another (:class:`EmitterSubstitution`): the file
+    gets the substitute so the run is priced and completes, and the report gets the list's
+    ``not_implemented_yet`` line so nobody reads the result as the emitter they asked for. A house
+    whose inventory says nothing about its emitters (null) gets conventional radiators, reported
+    ``defaulted`` (§4); ``none`` beside electric heating is the house without a water circuit.
     """
-    del generator
-    path = "house.heat_distribution.type_of_system"
+    path = InventoryPaths.occurrence_option("heat_distribution_system", "type_of_system")
+    key = InventoryPaths.occurrence("heat_distribution_system")
     requested = state.house.heat_distribution
+    target = Targets.describe(Targets.HEAT_DISTRIBUTION_CONTROLLER, Targets.HEATING_SYSTEM)
+    if requested is None:
+        if state.stated(key) == InventorySchema.NOT_PERFORMED:
+            state.report.used(
+                key, state.base_file_name, value=InventorySchema.NOT_PERFORMED,
+                note=f"no water circuit, which is what the {generator.value} twin simulates",
+            )
+            return
+        requested = HeatDistributionType.CONVENTIONAL_RADIATOR
+        if state.editor.has(Targets.HEAT_DISTRIBUTION_CONTROLLER):
+            state.report.defaulted(
+                key, {"type_of_system": requested.value},
+                note="nobody has said; conventional radiators, the emitters HiSim simulates by default", target=target,
+            )
     member = EmitterSubstitution.written_as(requested).hisim_member
+    word = _catalogue_word(state, "heat_distribution_system", "type_of_system", requested.value)
     if not state.write(
         Targets.HEAT_DISTRIBUTION_CONTROLLER,
         Targets.HEATING_SYSTEM,
@@ -1738,149 +1935,512 @@ def _heat_distribution(state: _TranslationState, generator: HeatGenerator) -> No
         source=path,
         note="the emitter, the heating curve and the heat pump's space-heating controller read it as a fact",
     ):
-        state.listed(path, requested.value)
+        if state.present(path) or _writes(state, HousePaths.EMITTER_TYPE):
+            state.listed(path, word)
         return
-    if EmitterSubstitution.is_substituted(requested):
-        state.listed(path, requested.value)
+    _emitter_rating(state, member)
+    if EmitterSubstitution.is_substituted(requested) and (state.present(path) or _writes(state, HousePaths.EMITTER_TYPE)):
+        state.listed(path, word)
         return
-    state.report.used(
-        path,
-        Targets.describe(Targets.HEAT_DISTRIBUTION_CONTROLLER, Targets.HEATING_SYSTEM),
-        value=member.name,
+    if state.present(path) or _writes(state, HousePaths.EMITTER_TYPE):
+        state.report.used(path, target, value=member.name)
+
+
+def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSystemType) -> None:
+    """Rate the emitters of the package and remember them on the design day (emitter spec D2, D3).
+
+    A package without the emitter measure keeps the emitters of the house before any measure: the
+    translator writes that house's heating load as their rating, ``emitter_design_load_in_watt``. A
+    package with it, or one that gives a house without a water circuit its first one, gets new
+    emitters, and the field stays ``AUTO``: its rule sizes them to give
+    ``EmitterDesign.EMITTER_SIZING_MARGIN`` times the package's own load in rooms at the house's
+    set temperature, a rating stated at 20 °C, and the translator states that rating by calling the
+    rule's own function (:meth:`~hisim.renovisor.emitters.EmitterRating.in_watt`). A request without
+    measures keeps its own emitters at its own load. Either way the mapping report states the
+    rating under :attr:`~hisim.renovisor.emitters.EmitterRating.REPORT_PATH` and says which rule
+    gave it (:class:`~hisim.renovisor.emitters.EmitterOrigin`).
+
+    Args:
+        state: The translation, its envelope and weather written and the emitter type written onto
+            the twin's heat distribution controller.
+        emitter_type: The emitter type written, after the substitution of
+            :class:`EmitterSubstitution`.
+
+    Raises:
+        TranslateError: When the stages have not computed the house's design condition, which
+            :meth:`Translator._run_stages` does before this stage runs.
+    """
+    condition = state.design_condition
+    if condition is None:
+        raise TranslateError(
+            "the emitters were rated before the house's heating load was computed",
+            "Translator._run_stages computes the design condition right after the weather stage",
+        )
+    base_case = state.base_case
+    origin = EmitterRating.origin(
+        own_base_case=base_case is None,
+        emitter_measure=HousePaths.EMITTER_TYPE in state.applied.written_paths,
+        base_case_has_water_circuit=base_case is not None and base_case.has_water_circuit,
+    )
+    rating = EmitterRating.in_watt(
+        origin=origin,
+        package_heating_load_in_watt=condition.heating_load_in_watt,
+        base_case_heating_load_in_watt=(
+            base_case.heating_load_in_watt if base_case is not None else condition.heating_load_in_watt
+        ),
+        room_set_temperature_in_celsius=condition.room_set_temperature_in_celsius,
+        emitter_type=emitter_type,
+    )
+    if not origin.is_new():
+        state.write(
+            Targets.HEAT_DISTRIBUTION_CONTROLLER,
+            EmitterRating.FIELD,
+            rating,
+            source="the heating load of the request's house before any measure",
+            note="the emitters the house keeps, rated at the heating load of the house they were sized for",
+        )
+    state.report.defaulted(
+        EmitterRating.REPORT_PATH,
+        rating,
+        note=EmitterRating.note(
+            origin, rating, condition.heating_load_in_watt, condition.room_set_temperature_in_celsius
+        ),
+        target=Targets.describe(Targets.HEAT_DISTRIBUTION_CONTROLLER, EmitterRating.FIELD),
+    )
+    state.design_day = DesignDay(
+        building_heating_load_in_watt=condition.heating_load_in_watt,
+        emitter_design_load_in_watt=rating,
+        room_set_temperature_in_celsius=condition.room_set_temperature_in_celsius,
+        emitter_type=emitter_type,
     )
 
 
 def _flow_temperature(state: _TranslationState, generator: HeatGenerator, heating: Any) -> None:
-    """Write the design flow temperature, which only the heat pump has a field for."""
-    path = "house.heating.flow_temperature_in_celsius"
+    """Rate a heat pump at the supply its emitters need on the design day, and report the stated flow temperature.
+
+    The heat pump's ``flow_temperature_in_celsius`` is the outlet hplib rates the machine at: the
+    translator writes the design-day supply of the emitters, T_dd (emitter spec §4.3, §4.6), but
+    not below the twins' 52 °C until hisim-heat-pump-model-rework-fpqz.5
+    (:meth:`~hisim.renovisor.emitters.DesignDay.heat_pump_rating_flow_temperature_in_celsius`), so
+    the machine delivers the house's heating load at least at the supply the run's heating curve
+    asks for on the design day. A flow temperature the request states describes how the old circuit was run;
+    the curve now follows from the emitters, so the stated value is reported as
+    ``not_implemented_yet.yaml`` says: ``deliberate`` on a heat pump, tracked by bead
+    hisim-component-physics-4g9.4 on every other generator.
+
+    Raises:
+        TranslateError: When a heat pump's twin has no water circuit to rate it at, which every
+            recorded heat-pump twin has.
+    """
+    path = InventoryPaths.occurrence_option("heat_distribution_system", "design_flow_temperature_in_celsius")
+    if generator in BaseFiles.HEAT_PUMPS:
+        design_day = state.design_day
+        if design_day is None:
+            raise TranslateError(
+                f"the heat-pump twin {state.base_file_name} has no heat distribution controller",
+                "the heat pump is rated at its emitters' design-day supply, which needs the emitters",
+            )
+        component = BaseFiles.generator_component(state.base_file_name)
+        supply = design_day.supply_temperature_in_celsius()
+        state.write(
+            component,
+            Targets.FLOW_TEMPERATURE,
+            design_day.heat_pump_rating_flow_temperature_in_celsius(supply),
+            source="the emitters' design-day supply, not below 52 °C",
+            note="the heat pump is rated at max(the supply its emitters need on the design day, 52 °C)",
+        )
+        # No target: the heat pump's field holds max(T_dd, 52 °C), not T_dd; the note names it and its value.
+        state.report.defaulted(
+            DesignDay.REPORT_PATH, supply, note=design_day.note(Targets.describe(component, Targets.FLOW_TEMPERATURE))
+        )
     if not state.present(path):
         return
     if heating.flow_temperature_in_celsius is None:
         state.report.approximated(
             path,
-            "the heating_system measure replaced the generator this value described; the new "
-            "generator keeps its own default",
-        )
-        return
-    if generator in BaseFiles.HEAT_PUMPS:
-        component = BaseFiles.generator_component(state.base_file_name)
-        state.write(
-            component,
-            Targets.FLOW_TEMPERATURE,
-            heating.flow_temperature_in_celsius,
-            source=path,
-            note="the heat pump's design flow temperature",
-        )
-        state.report.used(
-            path,
-            Targets.describe(component, Targets.FLOW_TEMPERATURE),
-            value=heating.flow_temperature_in_celsius,
+            "a measure of the package replaced the generator or the emitters this value described; a new heat "
+            "pump is rated at its emitters' design-day supply (at least 52 °C), and no other generator has a "
+            "flow-temperature field",
         )
         return
     state.listed(path, heating.flow_temperature_in_celsius)
 
 
-def _standardized_scop(state: _TranslationState, generator: HeatGenerator, heating: Any) -> None:
-    """Write the heat pump's rated SCOP onto hplib, which calibrates its fit to it (hisim-component-physics-4g9.15).
+def _generator_ratings(state: _TranslationState, generator: HeatGenerator) -> None:
+    """Write the ratings the renovated house's generator takes, report the building's and complete a plan's lines.
 
-    The request's checks guarantee a stated SCOP sits on a heat pump, and a ``heating_system``
-    measure removes it with the rest of the old generator's description: a new heat pump keeps
-    hplib's generic fit, any other new generator has no SCOP to take. Every heat pump runs the same
-    twin, whose hplib machine is air/water, so a ground-source or hybrid unit's rating calibrates
-    that air machine and is reported approximated (:func:`_scop_note`). Every heat-pump generator
-    selects a twin with the hplib component; one without it would be asked of the whitelist, which
-    lists neither rating, and so fail the translator's build.
+    The seven rating options of ``heating_system`` (:class:`~hisim.renovisor.apply.GeneratorRatings`)
+    reach the house model from the building's occurrence or from a planned generator, which removes
+    the old one's first and writes only what the new one takes. Each value the house carries is
+    written (:func:`_write_rating`); a stated output pins the field HiSim would otherwise size from
+    the heating load, and the components that follow the output (the heat pump's backup rod and
+    modulation, the buffer's volume) follow it. A value of the building's occurrence is reported
+    here, and one the generator does not take is asked of the list. A planned value's measure line,
+    which the measure function recorded before the house had a heating load, gets this house's
+    sentence (:func:`_planned_option_line`): an output below the load says so, an output not written
+    says why. A rating of the building's stated as null, or replaced by a planned generator, is
+    reported once the twin is written, with the value the run uses (:func:`_standing_ratings`).
     """
-    for request_key, target in (
-        ("heatpump_scop_en14825_w35", Targets.STANDARDIZED_SCOP_W35),
-        ("heatpump_scop_en14825_w55", Targets.STANDARDIZED_SCOP_W55),
-    ):
-        path = f"house.heating.{request_key}"
-        if not state.present(path):
-            continue
-        value = getattr(heating, request_key)
+    heating = state.house.heating
+    for option, name in GeneratorRatings.HOUSE_FIELDS.items():
+        value = getattr(heating, name)
         if value is None:
-            state.report.approximated(
-                path,
-                "the heating_system measure replaced the heat pump this rating described; "
-                + (
-                    "the new heat pump keeps hplib's generic fit"
-                    if generator in BaseFiles.HEAT_PUMPS
-                    else f"the new {generator.value} is not a heat pump and has no SCOP to calibrate"
-                ),
-            )
             continue
-        component = BaseFiles.generator_component(state.base_file_name)
-        if not state.write(component, target, value, source=path, note="calibrates hplib's fit to the stated SCOP"):
+        path = InventoryPaths.occurrence_option("heating_system", option)
+        line = GeneratorRatings.line(option, generator, value)
+        if line is None:
             state.listed(path, value)
             continue
-        note = _scop_note(generator)
-        if note is None:
-            state.report.used(path, Targets.describe(component, target), value=value)
+        target, note = _write_rating(state, option, value, line)
+        if f"{HousePaths.HEATING}.{name}" in state.applied.written_paths:
+            _planned_option_line(state, option).note = note
         else:
-            state.report.approximated(path, note, target=Targets.describe(component, target), value=value)
+            state.report.field(path, line.status, target=target, value=value, note=note)
 
 
-def _scop_note(generator: HeatGenerator) -> Optional[str]:
-    """Return why a heat pump's rated SCOP only approximates its unit, or ``None`` when it is exact.
+def _planned_option_line(state: _TranslationState, option: str) -> OptionLine:
+    """Return the line the package's ``heating_system`` measure recorded for one of its options.
 
-    The heat-pump twin's hplib machine is air/water (group 1). A ground-source unit's rating was
-    measured with brine entering at 0 °C, and a hybrid unit's heat pump works beside a boiler the
-    twin does not have; either rating still calibrates the air machine, whose temperature
-    dependence across the season is the air fit's.
+    Raises:
+        TranslateError: When the measure recorded none, which :meth:`MeasureRegistry.heating_system`
+            does for every rating it writes to the house.
     """
-    if generator is HeatGenerator.GROUND_SOURCE_HEAT_PUMP:
-        return "the rating calibrates hplib's air/water model; the twin has no brine/water machine yet (hisim-ztt7)"
-    if generator is HeatGenerator.HYBRID_HEAT_PUMP:
-        return (
-            "the rating calibrates hplib's air/water model, which heats alone; the twin has no hybrid "
-            "heat pump and boiler yet"
+    for measure in state.applied.measures:
+        for line in measure.options if measure.id == "heating_system" else ():
+            if line.name == option:
+                return line
+    raise TranslateError(
+        f"the heating_system measure wrote the house's {option} and recorded no line for it",
+        "MeasureRegistry.heating_system records a line for every rating it writes",
+    )
+
+
+def _write_rating(state: _TranslationState, option: str, value: Any, line: RatingLine) -> Tuple[Optional[str], Optional[str]]:
+    """Write one rating the generator takes, and return the report's target and note for it.
+
+    ``power_in_watt`` pins the generator's rated-power field (:attr:`Targets.RATED_POWER_BY_CLASS`); a heat
+    pump's output pins hplib's ``set_thermal_output_power_in_watt`` (:func:`_heat_pump_output`); a SCOP
+    calibrates hplib; the buffer volume pins ``SimpleHotWaterStorage``; ``electric_backup_heater: false``
+    on a heat pump sets its rod to 0 W, and every other backup value agrees with the twin and writes
+    nothing (its line has no target).
+
+    Args:
+        state: The translation, the heat pump's flow temperature written.
+        option: A rating option :meth:`GeneratorRatings.line` gave *line* for.
+        value: The value the house carries.
+        line: What the option comes to on the house's generator.
+
+    Returns:
+        ``(target, note)``: the field written, as ``Component.config.field``, or ``None`` when nothing is
+        written; and the line's note with the numbers of this house.
+
+    Raises:
+        TranslateError: When the twin lacks the component the generator's kind carries.
+        KeyError: For an option that is not a rating option.
+    """
+    component = BaseFiles.generator_component(state.base_file_name)
+    if option in GeneratorRatings.HEAT_PUMP_OUTPUTS:
+        return _heat_pump_output(state, component, option, float(value))
+    if option == "power_in_watt":
+        class_name = state.editor.entry(component).class_path.rsplit(".", 1)[-1]
+        field_name = Targets.RATED_POWER_BY_CLASS[class_name]
+        _write_or_fail(state, component, field_name, float(value), option, "the stated rated output pins the field HiSim would otherwise size")
+        return Targets.describe(component, field_name), _join(line.note, _short_of_load(state, float(value)))
+    if option in GeneratorRatings.SCOPS:
+        field_name = _scop_field(option)
+        _write_or_fail(state, component, field_name, value, option, "calibrates hplib's fit to the stated SCOP")
+        return Targets.describe(component, field_name), line.note
+    if option == "storage_volume_in_liter":
+        _write_or_fail(state, Targets.BUFFER_STORAGE, Targets.STORAGE_VOLUME, value, option, "the stated buffer volume pins the field HiSim would otherwise size")
+        return Targets.describe(Targets.BUFFER_STORAGE, Targets.STORAGE_VOLUME), line.note
+    if option == "electric_backup_heater":
+        if line.target is None:
+            return None, line.note
+        _write_or_fail(state, component, Targets.HEATING_ROD_POWER, 0.0, option, "a heat pump without an electric backup heater has no rod")
+        return Targets.describe(component, Targets.HEATING_ROD_POWER), line.note
+    raise KeyError(f"{option!r} is not a rating option of heating_system")
+
+
+def _heat_pump_output(state: _TranslationState, component: str, option: str, value_in_watt: float) -> Tuple[Optional[str], Optional[str]]:
+    """Write a heat pump's stated rated output as hplib's, or say why the other stated output is not written.
+
+    hplib rates the machine with one output, at the house's design temperature and the flow temperature
+    :func:`_flow_temperature` wrote; of two stated outputs the one whose water temperature lies nearer that
+    flow temperature is written (:meth:`GeneratorRatings.written_output`). For example, W35 = 9 kW and
+    W55 = 8 kW on a heat pump rated at 52 °C write 8000 W, and the W35 line says why it is not written.
+
+    Raises:
+        TranslateError: When the twin has no heat distribution, which every heat-pump twin has.
+    """
+    design_day = state.design_day
+    if design_day is None:
+        raise TranslateError(
+            f"the heat-pump twin {state.base_file_name} has no heat distribution controller",
+            "the heat pump's rated output is written at its emitters' design-day supply, which needs the emitters",
         )
+    rating_flow_in_celsius = design_day.heat_pump_rating_flow_temperature_in_celsius(design_day.supply_temperature_in_celsius())
+    heating = state.house.heating
+    stated = {name: float(getattr(heating, name)) for name in GeneratorRatings.HEAT_PUMP_OUTPUTS if getattr(heating, name) is not None}
+    written = GeneratorRatings.written_output(stated, rating_flow_in_celsius)
+    application = GeneratorRatings.HEAT_PUMP_OUTPUTS[written]
+    air = GeneratorRatings.air_machine_note(state.house.heating.type_of_system)
+    if option != written:
+        return None, _join(
+            f"not written: hplib is rated with one output, the {application:g} °C rating, whose water temperature lies "
+            f"nearer the {rating_flow_in_celsius:.1f} °C the heat pump is rated at",
+            air,
+        )
+    field_name = Targets.RATED_POWER_BY_CLASS["MoreAdvancedHeatPumpHPLib"]
+    _write_or_fail(state, component, field_name, value_in_watt, option, "the stated rated output pins the field HiSim would otherwise size")
+    design_temperature = _design_temperature_of(state.editor.entry(Targets.WEATHER))
+    note = (
+        f"the {application:g} °C rating, {value_in_watt:g} W at {GeneratorRatings.RATED_OUTDOOR_TEMPERATURE_IN_CELSIUS:g} °C "
+        f"outside, is written as hplib's rated output at the design temperature {design_temperature:g} °C and the flow "
+        f"temperature {rating_flow_in_celsius:.1f} °C; hplib's fit gives the output elsewhere (until "
+        "hisim-heat-pump-model-rework-fpqz.5)"
+    )
+    return Targets.describe(component, field_name), _join(_join(note, air), _short_of_load(state, value_in_watt))
+
+
+def _write_or_fail(state: _TranslationState, component: str, field_name: str, value: Any, option: str, note: str) -> None:
+    """Write one rating into the twin, or fail the translator's build when the twin lacks the component.
+
+    Raises:
+        TranslateError: When the selected twin has no *component*, which :meth:`GeneratorRatings.line`
+            promises for the generator's kind.
+    """
+    source = f"heating_system.{option}"
+    if not state.write(component, field_name, value, source=source, note=note):
+        raise TranslateError(
+            f"the twin {state.base_file_name} has no {component} for {source}",
+            "GeneratorRatings.line promises the component for this generator; give the twin one or change the line",
+        )
+
+
+def _short_of_load(state: _TranslationState, output_in_watt: float) -> Optional[str]:
+    """Return the sentence for a stated output below the house's heating load, or ``None`` when it covers it.
+
+    The run is not refused: a generator smaller than the load heats as far as it reaches, and the rooms
+    show the shortfall on the coldest days (the owner's rule for a generator that cannot reach the
+    emitters' need, emitter spec D6).
+    """
+    condition = state.design_condition
+    if condition is None or output_in_watt >= condition.heating_load_in_watt:
+        return None
+    return (
+        f"it is below the house's heating load of {condition.heating_load_in_watt:.0f} W, so the rooms may fall short "
+        "on the coldest days"
+    )
+
+
+def _join(first: Optional[str], second: Optional[str]) -> Optional[str]:
+    """Return two optional sentences joined by a semicolon, or the one that is there."""
+    if first is None or second is None:
+        return first if second is None else second
+    return f"{first}; {second}"
+
+
+@dataclass(frozen=True)
+class _StandingRating:
+    """What the run's generator has for one rating option, read from the twin as the run builds it.
+
+    Example: on a heat pump whose twin sizes hplib at 9200 W, ``power_w55_in_watt`` stands at
+    ``value=9200.0``, ``target="MoreAdvancedHeatPumpHPLib.config.set_thermal_output_power_in_watt"`` and
+    ``sentence="a rated power of 9200 W, which HiSim sizes from the heating load"``.
+
+    Args:
+        value: The value the run uses -- a power in W, a SCOP, a volume in l, whether a backup rod is
+            there -- or ``None`` when the generator has no such quantity (a boiler's SCOP or W35 output,
+            the buffer beside district heating).
+        target: The component field the value is read from, as ``Component.config.field``, or ``None``.
+        sentence: The value in words with where it comes from, e.g. ``"a rated power of 11000 W, the measure's
+            power_w55_in_watt"``.
+    """
+
+    value: Any
+    target: Optional[str]
+    sentence: str
+
+
+def _standing_ratings(state: _TranslationState) -> None:
+    """Report the building's ratings stated as null or replaced by a planned generator, with the value the run uses.
+
+    Such a line has no value of the request's to name, so it names the twin's: the size the
+    generator's sizing law gives in this run, the output a rating beside it pinned, the SCOP hplib's
+    fit has, read from the twin realized as the run builds it (:class:`~hisim.renovisor.economics.RealizedTwin`,
+    so it runs after every stage that writes the twin). A null is ``defaulted`` with that value, or
+    with ``none`` where the generator has no such quantity, as a key stated as null is; every default
+    names the value HiSim used. A null beside a plan that replaces the generator is decided as a null
+    first: nobody stated a value the plan could replace, so it is ``defaulted`` with the new
+    generator's value. A stated rating a planned generator replaced is ``approximated``: its line
+    says what the new generator runs with instead, and that the measure's own value of the option is
+    not read where the new generator does not take it. Example: the building's ``power_w35_in_watt:
+    9000`` on a heat pump that a planned heat pump with ``power_w55_in_watt: 11000`` replaces stands at
+    11000 W, "the measure's power_w55_in_watt".
+    """
+    replaced = _writes(state, "heating.type_of_system")
+    pending = {
+        option: path
+        for option, path in ((option, InventoryPaths.occurrence_option("heating_system", option)) for option in GeneratorRatings.HOUSE_FIELDS)
+        if state.present(path) and (replaced or state.stated(path) is None)
+    }
+    if not pending:
+        return
+    twin = RealizedTwin.of(state.editor.build())
+    generator = state.house.heating.type_of_system
+    planned = next((measure.options for measure in state.applied.occurrences if measure.id == "heating_system"), {})
+    for option, path in pending.items():
+        standing = _standing_rating(state, twin, option, replaced)
+        if state.stated(path) is None:
+            value = InventorySchema.NOT_PERFORMED if standing.value is None else standing.value
+            holder = f"the new {generator.value}" if replaced else "the run's generator"
+            state.report.defaulted(path, value, note=f"not stated (null); {holder} has {standing.sentence}", target=standing.target)
+            continue
+        note = f"the heating_system measure replaced the generator this value described; the new {generator.value} has {standing.sentence}"
+        if planned.get(option) is not None and GeneratorRatings.line(option, generator, planned[option]) is None:
+            note += f"; the measure's own {option} is not read for it (its measure line says not_implemented_yet)"
+        state.report.approximated(path, note, target=standing.target, value=standing.value)
+
+
+def _standing_rating(state: _TranslationState, twin: RealizedTwin, option: str, replaced: bool) -> _StandingRating:
+    """Return what the run's generator has for one rating option (:class:`_StandingRating`).
+
+    Args:
+        state: The translation, every stage that writes the twin done.
+        twin: The written twin, realized.
+        option: A rating option (:attr:`GeneratorRatings.HOUSE_FIELDS`).
+        replaced: Whether a planned generator replaced the building's, so a rating written beside the
+            option is the measure's rather than the building's.
+    """
+    component = BaseFiles.generator_component(state.base_file_name)
+    class_name, config = _realized(twin, component)
+    generator = state.house.heating.type_of_system
+    heat_pump = generator in BaseFiles.HEAT_PUMPS
+    origin = "the measure's" if replaced else "the building's"
+    if (option == "power_in_watt" or option in GeneratorRatings.HEAT_PUMP_OUTPUTS) and GeneratorRatings.line(option, generator, None) is None:
+        return _StandingRating(None, None, _no_such_output(option, heat_pump))
+    if option == "power_in_watt" or option in GeneratorRatings.HEAT_PUMP_OUTPUTS:
+        field_name = Targets.RATED_POWER_BY_CLASS[class_name]
+        power = float(concrete(getattr(config, field_name)))
+        writer = _rating_written_by(state, component, field_name)
+        source = "which HiSim sizes from the heating load" if writer is None else f"{origin} {writer}"
+        return _StandingRating(power, Targets.describe(component, field_name), f"a rated power of {power:.0f} W, {source}")
+    if option in GeneratorRatings.SCOPS:
+        return _standing_scop(state, config, option, origin) if heat_pump else _StandingRating(None, None, "no SCOP, being no heat pump")
+    if option == "storage_volume_in_liter":
+        return _standing_buffer(state, twin, origin)
+    if option == "electric_backup_heater":
+        return _standing_backup(state, component, config, origin) if heat_pump else _StandingRating(
+            False, None, "no electric backup heater, which is what its twin simulates"
+        )
+    raise KeyError(f"{option!r} is not a rating option of heating_system")
+
+
+def _no_such_output(option: str, heat_pump: bool) -> str:
+    """Return the sentence for a rated output the generator does not have, so no other quantity is reported in its place.
+
+    A heat pump states its outputs at 35 and 55 °C water, every other generator one ``power_in_watt``
+    (:meth:`GeneratorRatings.line`). Example: ``_no_such_output("power_w35_in_watt", False)`` is
+    ``"no power_w35_in_watt, being no heat pump; its rated output is power_in_watt"``; a boiler's burner
+    power is not a 35 °C rating, so the line names none.
+    """
+    if heat_pump:
+        return f"no {option}, being a heat pump; its rated outputs are power_w35_in_watt and power_w55_in_watt"
+    return f"no {option}, being no heat pump; its rated output is power_in_watt"
+
+
+def _standing_scop(state: _TranslationState, config: Any, option: str, origin: str) -> _StandingRating:
+    """Return the SCOP the run's heat pump has for one rated-SCOP option, with the SCOPs that calibrate it."""
+    component = BaseFiles.generator_component(state.base_file_name)
+    written = [name for name in GeneratorRatings.SCOPS if _rating_written_by(state, component, _scop_field(name)) is not None]
+    scop = round(_heat_pump_scop_of(config, option), 2)
+    source = f"hplib's fit calibrated to {origin} {' and '.join(written)}" if written else "hplib's generic fit"
+    return _StandingRating(scop, None, f"an EN 14825 {option[-3:].upper()} SCOP of {scop:g}, {source}")
+
+
+def _standing_buffer(state: _TranslationState, twin: RealizedTwin, origin: str) -> _StandingRating:
+    """Return the space-heating buffer the run's twin carries, or none beside district or electric heating."""
+    buffer = next((config for name, _class, config in twin.components if name == Targets.BUFFER_STORAGE), None)
+    if buffer is None:
+        return _StandingRating(None, None, "no space-heating buffer, which its twin does not carry")
+    volume = float(concrete(getattr(buffer, Targets.STORAGE_VOLUME)))
+    written = _rating_written_by(state, Targets.BUFFER_STORAGE, Targets.STORAGE_VOLUME) is not None
+    source = f"{origin} storage_volume_in_liter" if written else "which HiSim sizes from the generator"
+    return _StandingRating(volume, Targets.describe(Targets.BUFFER_STORAGE, Targets.STORAGE_VOLUME), f"a {volume:g} l buffer, {source}")
+
+
+def _standing_backup(state: _TranslationState, component: str, config: Any, origin: str) -> _StandingRating:
+    """Return whether the run's heat pump keeps its backup heating rod, and its size or who removed it."""
+    rod = float(concrete(getattr(config, Targets.HEATING_ROD_POWER)))
+    target = Targets.describe(component, Targets.HEATING_ROD_POWER)
+    if _rating_written_by(state, component, Targets.HEATING_ROD_POWER) is not None:
+        return _StandingRating(rod > 0, target, f"no backup heating rod, {origin} electric_backup_heater")
+    return _StandingRating(rod > 0, target, f"its backup heating rod of {rod:.0f} W, which HiSim sizes (9 kW or the rated output, the smaller)")
+
+
+def _realized(twin: RealizedTwin, component: str) -> Tuple[str, Any]:
+    """Return the class name and the realized configuration of one component of the twin.
+
+    Raises:
+        TranslateError: When the twin has no such component, which every generator twin has for its generator.
+    """
+    for name, class_name, config in twin.components:
+        if name == component:
+            return class_name, config
+    raise TranslateError(f"the realized twin has no {component}", "every twin carries the generator BaseFiles names")
+
+
+def _rating_written_by(state: _TranslationState, component: str, field_name: str) -> Optional[str]:
+    """Return the rating option whose value the translator wrote into one config field, or ``None`` when none did."""
+    location = DocumentPaths.config_field(component, field_name)
+    prefix = "heating_system."
+    for edit in state.edits:
+        if edit.location == location and edit.source.startswith(prefix):
+            return edit.source[len(prefix):]
     return None
 
 
-def _efficiency(state: _TranslationState, generator: HeatGenerator, heating: Any) -> None:
-    """Write a stated seasonal efficiency and the boiler's installation year onto the boiler.
+def _scop_field(option: str) -> str:
+    """Return the hplib field one rated-SCOP option calibrates."""
+    return Targets.STANDARDIZED_SCOP_W35 if option.endswith("w35") else Targets.STANDARDIZED_SCOP_W55
 
-    The stated ``seasonal_efficiency_in_percent`` is the Ecodesign seasonal space heating efficiency
-    ``eta_s`` of the boiler's energy label, on the gross calorific value; a hundredth of it becomes
-    ``GenericBoiler.config.seasonal_efficiency``, which scales the boiler type's sourced efficiency
-    curve so that its ``0.85 eta_30 + 0.15 eta_100`` minus the 3 % temperature-control correction
-    reproduces it (owner decision of 2026-10-20, hisim-component-physics-4g9.66). The installation
-    year of the existing gas or oil boiler picks its IWU 2002 decade row (:func:`_boiler_installation_year`).
+
+def _heat_pump_scop_of(config: Any, option: str) -> float:
+    """Return the EN 14825 SCOP the run's heat pump has for the application one rated-SCOP option names.
+
+    The machine is built as ``MoreAdvancedHeatPumpHPLib`` builds it -- hplib's parameters at the
+    whole-degree reference temperature, flow temperature and power, the Carnot-efficiency COP, the
+    calibration to the SCOPs its configuration states -- and rated by the component's own bin method
+    (:class:`~hisim.components.more_advanced_heat_pump.seasonal_cop.StandardizedSeasonalCop`). For the
+    generic air/water machine uncalibrated it is about 3.3 at W55.
+
+    Args:
+        config: The heat pump's realized configuration.
+        option: ``scop_en14825_w35`` or ``scop_en14825_w55``.
+
+    Returns:
+        The seasonal COP, heat over electricity across the EN 14825 average heating season.
     """
-    _boiler_installation_year(state, generator)
-    path = "house.heating.seasonal_efficiency_in_percent"
-    if not state.present(path):
-        return
-    if heating.seasonal_efficiency_in_percent is None:
-        state.report.approximated(
-            path,
-            "the heating_system measure replaced the generator this value described; the new "
-            "generator keeps its own defaults",
-        )
-        return
-    if generator not in BaseFiles.BOILERS:
-        state.listed(path, heating.seasonal_efficiency_in_percent)
-        return
-    component = BaseFiles.generator_component(state.base_file_name)
-    seasonal_efficiency = heating.seasonal_efficiency_in_percent / BoilerEfficiency.PERCENT
-    state.write(
-        component,
-        Targets.SEASONAL_EFFICIENCY,
-        seasonal_efficiency,
-        source=path,
-        note="the stated Ecodesign seasonal efficiency, which scales the boiler type's efficiency curve",
+    # Function-local: hplib reads its database when imported, and most translations need none of it.
+    # pylint: disable=import-outside-toplevel
+    import hplib.hplib as hpl
+
+    from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotCopHeatPump
+    from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
+    from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopApplication, StandardizedSeasonalCop
+
+    parameters = hpl.get_parameters(
+        config.model,
+        config.group_id,
+        int(concrete(config.heating_reference_temperature_in_celsius)),
+        int(config.flow_temperature_in_celsius),
+        int(MoreAdvancedHeatPumpHPLib.refuse_an_impossible_thermal_power(config)),
     )
-    state.report.approximated(
-        path,
-        f"the Ecodesign seasonal efficiency {seasonal_efficiency:.4g} (gross calorific value) scales the "
-        "boiler type's sourced part-load curve so that 0.85 eta_30 + 0.15 eta_100 less the 3 % "
-        "temperature-control correction reproduces it; the auxiliary-electricity, standby and "
-        "ignition corrections are not modelled",
-        target=Targets.describe(component, Targets.SEASONAL_EFFICIENCY),
-        value=seasonal_efficiency,
-    )
+    machine = CarnotCopHeatPump(hpl.HeatPump(parameters))
+    machine.delta_t = 5
+    calibration = MoreAdvancedHeatPumpHPLib.calibration_of(config, machine)
+    application = ScopApplication.W35 if option.endswith("w35") else ScopApplication.W55
+    return StandardizedSeasonalCop.of(machine, application, calibration)
 
 
 def _boiler_installation_year(state: _TranslationState, generator: HeatGenerator) -> None:
@@ -1898,14 +2458,14 @@ def _boiler_installation_year(state: _TranslationState, generator: HeatGenerator
     if year is None or generator not in BaseFiles.BOILERS:
         return
     component = BaseFiles.generator_component(state.base_file_name)
+    path = InventoryPaths.occurrence_option("heating_system", "installation_year")
     landed = state.write(
         component,
         Targets.INSTALLATION_YEAR,
         int(year),
-        source="house.heating.installation_year",
+        source=path,
         note="the boiler's installation year, which picks its efficiency row",
     )
-    path = "house.heating.installation_year"
     line = state.report.line(path)
     target = Targets.describe(component, Targets.INSTALLATION_YEAR)
     energy_carrier, _ = SemanticChecks.BOILER_FUEL_AND_TYPE[generator]
@@ -1926,149 +2486,143 @@ def _boiler_installation_year(state: _TranslationState, generator: HeatGenerator
 def _hot_water(state: _TranslationState) -> None:
     """Write the hot-water storage, and report how the water is made.
 
-    Every twin prepares domestic hot water on its own generator whatever the request says, so no
-    supply selects anything: ``together_with_heating_system`` is what the twin simulates and
-    ``separate_heat_pump`` on a heat-pump house is modelled as that same machine, both
-    ``approximated`` (hisim-7hq9). The other combinations have no component and are on the list.
+    Every twin prepares domestic hot water on its own generator whatever the inventory says, so no
+    type selects anything: ``from_space_heating_cylinder`` is what the twin simulates and a heat-pump
+    water heater on a heat-pump house is modelled as that same machine, both ``approximated``
+    (hisim-7hq9). The other combinations have no component and are on the list, which the
+    building's type and a planned one share (route E).
     """
     hot_water = state.house.hot_water
     component = BaseFiles.generator_component(state.base_file_name)
-    if hot_water is None or hot_water.supply is None:
+    key = InventoryPaths.occurrence("hot_water_system")
+    path = InventoryPaths.occurrence_option("hot_water_system", "type_of_system")
+    target = Targets.describe(component, Targets.DOMESTIC_HOT_WATER)
+    word = _catalogue_word(state, "hot_water_system", "type_of_system", "")
+    if not word:
         state.report.defaulted(
-            "house.hot_water",
-            {"supply": "together_with_heating_system"},
-            note="absent from the request; the generator that heats the rooms makes the hot water",
-            target=Targets.describe(component, Targets.DOMESTIC_HOT_WATER),
-        )
-        if hot_water is None:
-            return
-        _hot_water_storage(state, hot_water)
-        return
-    entry = state.whitelist.match(Unmapped("house.hot_water.supply", hot_water.supply.value), state.raw)
-    if entry is not None:
-        state.report.not_implemented_yet(
-            "house.hot_water.supply", entry.note, value=hot_water.supply.value
+            key,
+            {"type_of_system": "from_space_heating_cylinder"},
+            note="nobody has said; a cylinder heated by the generator that heats the rooms, which every twin simulates",
+            target=target,
         )
     else:
-        state.report.approximated(
-            "house.hot_water.supply",
-            SelectsNothing.hot_water_supply(hot_water.supply.value),
-            target=Targets.describe(component, Targets.DOMESTIC_HOT_WATER),
-            value=hot_water.supply.value,
-        )
-    _hot_water_storage(state, hot_water)
+        entry = state.whitelist.match(Unmapped.measure(f"hot_water_system.type_of_system={word}", word), state.raw)
+        if entry is not None:
+            state.report.not_implemented_yet(path, entry.note, value=word)
+        else:
+            note = (
+                SelectsNothing.HOT_WATER_COMBI
+                if word == "from_space_heating_combi"
+                else SelectsNothing.hot_water_supply(hot_water.supply.value if hot_water and hot_water.supply else None)
+            )
+            state.report.approximated(path, note, target=target, value=word)
+    if hot_water is not None:
+        _hot_water_storage(state, hot_water)
+    _tank_insulation(state, hot_water)
 
 
 def _hot_water_storage(state: _TranslationState, hot_water: Any) -> None:
-    """Write the storage volume and the tank insulation, which are the block's other two fields."""
-    if hot_water.volume_heating_water_storage_in_liter is not None:
-        state.write(
-            Targets.DHW_STORAGE,
-            Targets.STORAGE_VOLUME,
-            hot_water.volume_heating_water_storage_in_liter,
-            source="house.hot_water.volume_heating_water_storage_in_liter",
-            note="the stated storage volume pins the field HiSim would otherwise size",
-        )
-        state.report.used(
-            "house.hot_water.volume_heating_water_storage_in_liter",
-            Targets.describe(Targets.DHW_STORAGE, Targets.STORAGE_VOLUME),
-            value=hot_water.volume_heating_water_storage_in_liter,
-        )
-    if hot_water.tank_and_pipe_insulated:
+    """Write the storage volume the building states, which pins the field HiSim would otherwise size."""
+    if hot_water.volume_heating_water_storage_in_liter is None:
+        return
+    path = InventoryPaths.occurrence_option("hot_water_system", "storage_volume_in_liter")
+    state.write(
+        Targets.DHW_STORAGE,
+        Targets.STORAGE_VOLUME,
+        hot_water.volume_heating_water_storage_in_liter,
+        source=path,
+        note="the stated storage volume pins the field HiSim would otherwise size",
+    )
+    state.report.used(
+        path,
+        Targets.describe(Targets.DHW_STORAGE, Targets.STORAGE_VOLUME),
+        value=hot_water.volume_heating_water_storage_in_liter,
+    )
+
+
+def _tank_insulation(state: _TranslationState, hot_water: Any) -> None:
+    """Halve the storage's loss coefficient for an insulated tank, and report the key either way (§3.3.6).
+
+    ``{}`` -- the building's, or the measure's -- is an insulated tank and its pipes, ``approximated``
+    since the pipe losses have no target; ``none`` or null leaves the storage class's coefficient,
+    ``defaulted``.
+    """
+    key = InventoryPaths.occurrence("hot_water_tank_and_pipe_insulation")
+    target = Targets.describe(Targets.DHW_STORAGE, Targets.STORAGE_HEAT_TRANSFER)
+    if hot_water is not None and hot_water.tank_and_pipe_insulated:
         state.write(
             Targets.DHW_STORAGE,
             Targets.STORAGE_HEAT_TRANSFER,
             StorageDefaults.TANK_INSULATED_HEAT_TRANSFER,
-            source="house.hot_water.tank_and_pipe_insulated",
+            source=key,
             note="half the class default; the pipe losses have no HiSim parameter",
         )
-    if state.present("house.hot_water.tank_and_pipe_insulated"):
         state.report.approximated(
-            "house.hot_water.tank_and_pipe_insulated",
+            key,
             "the storage's heat transfer coefficient is halved; the pipe losses have no target",
-            target=Targets.describe(Targets.DHW_STORAGE, Targets.STORAGE_HEAT_TRANSFER),
-            value=StorageDefaults.TANK_INSULATED_HEAT_TRANSFER if hot_water.tank_and_pipe_insulated else None,
+            target=target,
+            value=StorageDefaults.TANK_INSULATED_HEAT_TRANSFER,
         )
+        return
+    if state.stated(key) == InventorySchema.NOT_PERFORMED:
+        state.report.approximated(
+            key, "an uninsulated tank: the storage class's own heat transfer coefficient, which the value selects",
+            target=target, value=InventorySchema.NOT_PERFORMED,
+        )
+        return
+    state.report.defaulted(
+        key, InventorySchema.NOT_PERFORMED, note="nobody has said; the storage class's own heat transfer coefficient", target=target,
+    )
 
 
 class FixedInTheBuilding:
     """The comfort values that agree with what the ``Building`` simulates, and select nothing.
 
-    The ``Building`` reads its air-change rate from the TABULA row and holds one constant set
-    point, whatever the request says about ventilation, airtightness or control. The one value of
-    each leaf that the list does not carry describes exactly that, and writes nothing, so it is
-    ``approximated`` with the sentence below rather than ``used`` (hisim-7hq9); the other values
-    are on the list. As in :class:`hisim.renovisor.apply.SelectsNothing`, no sentence says
-    "modelled as": the run simulates what was asked.
+    The ``Building`` reads its air-change rate from the TABULA row, whatever the inventory says
+    about ventilation. ``ventilation_system: none`` -- infiltration alone, v1's ``natural`` --
+    describes exactly that, and writes nothing, so it is ``approximated`` with the sentence below
+    rather than ``used`` (hisim-7hq9); every ventilation system is on the list. As in
+    :class:`hisim.renovisor.apply.SelectsNothing`, no sentence says "modelled as": the run
+    simulates what was asked.
     """
 
-    #: path -> (the target the line names, the sentence it carries).
-    LINES: ClassVar[Dict[str, Tuple[str, str]]] = {
-        "house.ventilation.type_of_system": (
-            "Building (the TABULA row's air-change rate)",
-            "the Building takes its air-change rate from the TABULA row whatever the ventilation; "
-            "natural ventilation is what that rate describes, and the value selects nothing",
-        ),
-        "house.ventilation.air_tightness": (
-            "Building (the TABULA row's air-change rate)",
-            "the Building takes its air-change rate from the TABULA row whatever the airtightness; "
-            "the as-built envelope is what that rate describes, and the value selects nothing",
-        ),
-        "house.temperature_control.type_of_system": (
-            "Building (the constant set point)",
-            "the Building holds one constant set point whatever the control; a plain thermostat "
-            "is what that describes, and the value selects nothing",
-        ),
-    }
+    #: The target and the sentence of ``ventilation_system: none``.
+    NATURAL_VENTILATION: ClassVar[Tuple[str, str]] = (
+        "Building (the TABULA row's air-change rate)",
+        "the Building takes its air-change rate from the TABULA row whatever the ventilation; "
+        "infiltration alone is what that rate describes, and the value selects nothing",
+    )
 
 
 def _comfort(state: _TranslationState) -> None:
-    """Report ventilation, the heating control, air conditioning and the appliances.
+    """Report the ventilation when the building has none or nobody has said.
 
-    None of the four reaches a twin in the MVP. Ventilation and airtightness have no ``Building``
-    parameter at all; the night-setback and air-conditioner groups the frontend side's spec
-    wanted are base-file work that starts after the MVP runs (decision D-D). The values that
-    describe what the twin simulates anyway -- natural ventilation, the as-built envelope,
-    traditional thermostats -- are ``approximated`` (:class:`FixedInTheBuilding`); the rest are
-    on the list.
+    A ventilation system the building has is an occurrence whose leaves the list carries
+    (``measure: ventilation_system``), reported by :func:`_unmodelled` like every other listed
+    occurrence leaf; ``none`` is the one state HiSim simulates (:class:`FixedInTheBuilding`).
     """
-    comfort_values = (
-        ("house.ventilation.type_of_system", state.house.ventilation_type),
-        ("house.ventilation.air_tightness", state.house.air_tightness),
-        ("house.temperature_control.type_of_system", state.house.temperature_control),
-    )
-    for path, member in comfort_values:
-        if not state.present(path):
-            continue
-        value = member.value if member else None
-        entry = state.whitelist.match(Unmapped(path, value), state.raw)
-        if entry is not None:
-            state.report.not_implemented_yet(path, entry.note, value=value)
-            continue
-        target, note = FixedInTheBuilding.LINES[path]
-        state.report.approximated(path, note, target=target, value=value)
-    if state.present("house.air_conditioning"):
-        # The whole block is on the list, so every leaf the request carries in it -- the power and
-        # the unit's installation_year (shared schema of 2026-09-25) -- is reported at its own path
-        # with the block's note; the power as the package left it.
-        block = state.request.document["house"]["air_conditioning"]
-        for name in block:
-            stated: Any = state.house.air_conditioning_power_in_watt if name == "power_in_watt" else block[name]
-            state.listed(f"house.air_conditioning.{name}", stated)
+    key = InventoryPaths.occurrence("ventilation_system")
+    stated = state.stated(key)
+    if isinstance(stated, Mapping):
+        return
+    target, note = FixedInTheBuilding.NATURAL_VENTILATION
+    if stated == InventorySchema.NOT_PERFORMED:
+        state.report.approximated(key, note, target=target, value=stated)
+    else:
+        state.report.defaulted(key, InventorySchema.NOT_PERFORMED, note=f"nobody has said, so none: {note}", target=target)
 
 
 def _devices(state: _TranslationState) -> None:
-    """Write the four optional devices: the array, the battery, the collector and the cars."""
+    """Write the three devices the twins carry -- the array, the battery, the collector -- and report the travel routes.
+
+    The household's cars are the stage-0 occurrence ``vehicles`` (contract ``7df3b02``), reported
+    with every other listed occurrence; the travel routes that would drive them are listed here.
+    """
     _photovoltaics(state)
     _battery(state)
     _solar_thermal(state)
-    if state.present("house.electric_vehicles"):
-        state.listed("house.electric_vehicles.number", state.house.electric_vehicles.number
-                     if state.house.electric_vehicles else None)
-        for name in ("commuting_distance_in_km", "charging_power_in_watt"):
-            path = f"house.electric_vehicles.{name}"
-            if state.present(path):
-                state.listed(path, getattr(state.house.electric_vehicles, name))
+    if state.present(InventoryPaths.TRAVEL_ROUTE_SET):
+        state.listed(InventoryPaths.TRAVEL_ROUTE_SET, state.stated(InventoryPaths.TRAVEL_ROUTE_SET))
 
 
 def _photovoltaics(state: _TranslationState) -> None:
@@ -2076,76 +2630,148 @@ def _photovoltaics(state: _TranslationState) -> None:
 
     Decision D-D: no twin has a ``pv`` group, so "no photovoltaics" is a zero-power pin on the
     array rather than a group that is switched off. A recorded value on a sized field pins it,
-    so the array stays in the file and produces nothing, which is verified to run.
+    so the array stays in the file and produces nothing, which is verified to run. The array's
+    records (``arrays``) are its power and orientation (:meth:`MeasureRegistry.photovoltaic_system`);
+    without them the roof share sizes it.
     """
     array = state.house.pv_system
+    key = InventoryPaths.occurrence("photovoltaic_system")
     roof = state.house.building.roof
     shape = roof.shape.value if roof.shape is not None else RoofDefaults.SHAPE
     tilt = array.tilt if array is not None and array.tilt is not None else RoofDefaults.TILT_BY_ROOF_SHAPE[shape]
     azimuth = array.azimuth if array is not None and array.azimuth is not None else RoofDefaults.AZIMUTH
-    state.write(Targets.PV, Targets.AZIMUTH, azimuth, source="house.pv_system.azimuth",
-                note="180 degrees is due south")
-    state.write(Targets.PV, Targets.TILT, tilt, source="house.pv_system.tilt",
-                note=f"the tilt of a {shape} roof")
+    state.write(Targets.PV, Targets.AZIMUTH, azimuth, source=key, note="180 degrees is due south")
+    state.write(Targets.PV, Targets.TILT, tilt, source=key, note=f"the tilt of a {shape} roof")
     if array is None:
         state.write(
             Targets.PV,
             Targets.POWER_IN_WATT,
             0,
-            source="house.pv_system",
+            source=key,
             note="the house has no array and no twin has a pv group, so the array is pinned to zero",
         )
-        state.report.defaulted(
-            "house.pv_system",
-            0,
-            note=(
-                "the request carries no photovoltaic array and no recorded base file has a pv "
-                "group, so the array every twin carries is pinned to zero watt and produces nothing"
-            ),
-            target=Targets.describe(Targets.PV, Targets.POWER_IN_WATT),
+        _absent_device(
+            state, key, 0, Targets.describe(Targets.PV, Targets.POWER_IN_WATT),
+            "no photovoltaic array, and no recorded base file has a pv group, so the array every twin carries is "
+            "pinned to zero watt and produces nothing",
         )
         return
+    replaced = _writes(state, HousePaths.PV_SYSTEM)
+    share_path = InventoryPaths.occurrence_option("photovoltaic_system", "size_in_percent_of_roof_area")
     if array.size_in_percent_of_roof_area is not None:
         share = array.size_in_percent_of_roof_area / Targets.PERCENT
         sized_by_share = array.power_in_watt is None
         state.write(
-            Targets.PV, Targets.SHARE_OF_ROOF, share, source="house.pv_system.size_in_percent_of_roof_area",
+            Targets.PV, Targets.SHARE_OF_ROOF, share, source=share_path,
             note=(
                 "HiSim sizes the array from the roof area and this share" if sized_by_share
                 else "recorded; the stated power pins the array, so the share does not size it"
             ),
         )
-        state.report.used(
-            "house.pv_system.size_in_percent_of_roof_area",
-            Targets.describe(Targets.PV, Targets.SHARE_OF_ROOF),
-            value=share,
-            note=(
-                "the power stays AUTO and moves with the roof" if sized_by_share
-                else "recorded as the share of the roof the array covers; the stated power_in_watt "
-                "sizes the array, because the share is about future potential and the watts are "
-                "what a yield calculation reads"
-            ),
-        )
-    if array.power_in_watt is not None:
-        state.write(Targets.PV, Targets.POWER_IN_WATT, array.power_in_watt,
-                    source="house.pv_system.power_in_watt", note="the stated peak power pins the array")
-        state.report.used(
-            "house.pv_system.power_in_watt",
-            Targets.describe(Targets.PV, Targets.POWER_IN_WATT),
-            value=array.power_in_watt,
-        )
-    for name, value, stated in (("azimuth", azimuth, array.azimuth), ("tilt", tilt, array.tilt)):
-        path = f"house.pv_system.{name}"
-        target = Targets.describe(Targets.PV, name)
-        if stated is not None:
-            # Stated by the request or by the photovoltaic_system measure's *_in_degree option.
-            state.report.used(path, target, value=value)
-        else:
-            state.report.defaulted(
-                path, value,
-                note=("due south" if name == "azimuth" else f"the tilt of a {shape} roof"),
-                target=target,
+        if state.present(share_path) and not replaced:
+            state.report.used(
+                share_path,
+                Targets.describe(Targets.PV, Targets.SHARE_OF_ROOF),
+                value=share,
+                note=(
+                    "the power stays AUTO and moves with the roof" if sized_by_share
+                    else "recorded as the share of the roof the array covers; the arrays' power sizes the array"
+                ),
             )
+    if array.power_in_watt is not None:
+        state.write(Targets.PV, Targets.POWER_IN_WATT, array.power_in_watt, source=key, note="the arrays' peak power pins the array")
+    elif array.size_in_percent_of_roof_area is None:
+        state.report.approximated(
+            key,
+            "the installation states neither its arrays' power nor its roof share; HiSim's roof-area law sizes it, "
+            f"and the line {EconomicContextBuilder.EQUIPMENT_PATH.format(component=Targets.PV)} states the power it comes to, "
+            "which the costs book too",
+            target=Targets.describe(Targets.PV, Targets.POWER_IN_WATT),
+        )
+    if not replaced:
+        _report_arrays(state, array)
+    else:
+        _report_kept_orientation(state, array)
+    for name, stated in (("azimuth_in_degree", array.azimuth), ("tilt_in_degree", array.tilt)):
+        if stated is None:
+            state.report.defaulted(
+                f"{key}.arrays[].{name}",
+                azimuth if name == "azimuth_in_degree" else tilt,
+                note=("due south" if name == "azimuth_in_degree" else f"the tilt of a {shape} roof"),
+                target=Targets.describe(Targets.PV, Targets.AZIMUTH if name == "azimuth_in_degree" else Targets.TILT),
+            )
+
+
+def _absent_device(state: _TranslationState, key: str, value: Any, target: str, what: str) -> None:
+    """Report a device the house does not have: ``used`` where the building states ``none``, ``defaulted`` where nobody has said.
+
+    ``none`` is a statement the translator acts on -- it pins the array to zero, selects the plain
+    meter, picks the twin without a collector -- so its line is ``used``; null and an absent key say
+    nothing, and the line is the default taken (§4).
+    """
+    if state.stated(key) == InventorySchema.NOT_PERFORMED:
+        state.report.used(key, target, value=value, note=f"the building has none: {what}")
+    else:
+        state.report.defaulted(key, value, note=f"nobody has said, so none: {what}", target=target)
+
+
+def _report_kept_orientation(state: _TranslationState, array: Any) -> None:
+    """Report the building's array orientation a planned array without records keeps (§7.7).
+
+    A ``photovoltaic_system`` measure that states only a roof share keeps the old array's azimuth and
+    tilt (:meth:`MeasureRegistry.photovoltaic_system`), so the two values of the building's largest
+    record (:meth:`MeasureRegistry.largest_array_index`) are still the ones simulated, ``used``; every
+    other record leaf describes the array the measure replaced.
+    """
+    planned = next((measure for measure in state.applied.occurrences if measure.id == "photovoltaic_system"), None)
+    if planned is None or planned.options.get("arrays"):
+        return
+    key = InventoryPaths.occurrence("photovoltaic_system")
+    records = state.stated(f"{key}.arrays") or []
+    if not isinstance(records, list) or not records:
+        return
+    largest = MeasureRegistry.largest_array_index(records)
+    for name, field_name, value in (("azimuth_in_degree", Targets.AZIMUTH, array.azimuth), ("tilt_in_degree", Targets.TILT, array.tilt)):
+        if isinstance(records[largest], Mapping) and name in records[largest]:
+            state.report.used(
+                f"{key}.arrays[{largest}].{name}", Targets.describe(Targets.PV, field_name), value=value,
+                note="the photovoltaic_system measure states no arrays, so the new array keeps the building's orientation",
+            )
+
+
+def _report_arrays(state: _TranslationState, array: Any) -> None:
+    """Report the building's ``arrays`` records: each one's power and the largest one's orientation.
+
+    One record is exactly the array simulated. Several are one array of their summed power with the
+    largest record's orientation (§3.3.6, until the twins carry one ``PVSystem`` per array;
+    :meth:`MeasureRegistry.largest_array_index` picks it), so each record's power is ``approximated``
+    and so is the orientation of every record but the largest.
+    """
+    key = InventoryPaths.occurrence("photovoltaic_system")
+    records = state.stated(f"{key}.arrays") or []
+    if not isinstance(records, list) or not records:
+        return
+    largest = MeasureRegistry.largest_array_index(records)
+    single = len(records) == 1
+    summed = MeasureRegistry.ARRAYS_SUMMED_NOTE.format(
+        count=len(records), power=f"{array.power_in_watt:g} W" if array.power_in_watt is not None else "unknown"
+    )
+    for index, record in enumerate(records):
+        if not isinstance(record, Mapping):
+            continue
+        for name, field_name, value in (
+            ("power_in_watt", Targets.POWER_IN_WATT, array.power_in_watt),
+            ("azimuth_in_degree", Targets.AZIMUTH, array.azimuth),
+            ("tilt_in_degree", Targets.TILT, array.tilt),
+        ):
+            if name not in record:
+                continue
+            path = f"{key}.arrays[{index}].{name}"
+            target = Targets.describe(Targets.PV, field_name)
+            if single or (name != "power_in_watt" and index == largest):
+                state.report.used(path, target, value=value)
+            else:
+                state.report.approximated(path, summed, target=target, value=value)
 
 
 def _battery(state: _TranslationState) -> None:
@@ -2156,56 +2782,53 @@ def _battery(state: _TranslationState) -> None:
     zero the battery library divides by zero. That is the fix of ``c02bc801``, carried over.
     """
     battery = state.house.battery
+    key = InventoryPaths.occurrence("battery_system")
     if battery is None:
         state.select(
             Targets.ELECTRICITY_MANAGEMENT,
             Targets.METERED_DIRECTLY,
-            source="house.battery",
+            source=key,
             note="the house has no battery, so the meter sees the array and the household directly",
         )
-        state.report.defaulted(
-            "house.battery",
-            Targets.METERED_DIRECTLY,
-            note=(
-                "the request carries no battery, so the electricity management is the plain "
-                "meter rather than the twin's default energy management system with a battery"
-            ),
-            target=DocumentPaths.variant_selection(Targets.ELECTRICITY_MANAGEMENT),
+        _absent_device(
+            state, key, Targets.METERED_DIRECTLY, DocumentPaths.variant_selection(Targets.ELECTRICITY_MANAGEMENT),
+            "no battery, so the electricity management is the plain meter rather than the twin's default energy "
+            "management system with a battery",
         )
         return
     state.select(
         Targets.ELECTRICITY_MANAGEMENT,
         Targets.WITH_BATTERY,
-        source="house.battery",
+        source=key,
         note="the house has a battery, so the energy management system runs with one",
     )
+    replaced = _writes(state, HousePaths.BATTERY)
+    capacity_path = InventoryPaths.occurrence_option("battery_system", "capacity_in_kwh")
+    capacity_target = Targets.describe(Targets.BATTERY, Targets.BATTERY_CAPACITY)
     if battery.custom_battery_capacity_generic_in_kilowatt_hour is not None:
         capacity = battery.custom_battery_capacity_generic_in_kilowatt_hour
-        path = "house.battery.custom_battery_capacity_generic_in_kilowatt_hour"
-        state.report.used(
-            path, Targets.describe(Targets.BATTERY, Targets.BATTERY_CAPACITY), value=capacity
+        rule = None if state.present(capacity_path) else (
+            f"absent from the request; read back from the stated power at {BatteryLaw.INVERTER_WATT_PER_KILOWATT_HOUR:g} W per kWh"
         )
     else:
-        capacity, note = BatteryCapacityLaw.capacity_of(int(battery.days_to_cover or 0))
-        state.report.approximated(
-            "house.battery.days_to_cover",
-            note,
-            target=Targets.describe(Targets.BATTERY, Targets.BATTERY_CAPACITY),
-            value=capacity,
-        )
-    state.write(Targets.BATTERY, Targets.BATTERY_CAPACITY, capacity, source="house.battery",
-                note="the usable capacity")
-    # The power is the house's own battery.power_in_watt (shared schema of 2026-09-25) or the
-    # battery_system measure's option. The measure reports its power, stated or defaulted, on its
-    # own option line; the house's is reported here.
-    path = "house.battery.power_in_watt"
+        capacity, rule = BatteryCapacityLaw.capacity_of(int(battery.days_to_cover or 0))
+    usable, fade = _usable_capacity(state, capacity, battery.state_of_health_in_percent, replaced)
+    if not replaced:
+        # Each line carries the capacity the file holds, which the state of health may have faded.
+        if battery.custom_battery_capacity_generic_in_kilowatt_hour is None:
+            state.report.approximated(capacity_path, "; ".join(filter(None, (rule, fade))), target=capacity_target, value=usable)
+        elif rule is not None:
+            state.report.defaulted(capacity_path, usable, target=capacity_target, note="; ".join(filter(None, (rule, fade))))
+        else:
+            state.report.used(capacity_path, capacity_target, value=usable, note=fade)
+    # The power is the building's own battery_system.power_in_watt or the battery_system measure's.
+    # The measure reports its power, stated or defaulted, on its own option line; the house's here.
+    path = InventoryPaths.occurrence_option("battery_system", "power_in_watt")
     target = Targets.describe(Targets.BATTERY, Targets.BATTERY_INVERTER)
-    from_measure = _replaced_by(state, path) is not None
     if battery.power_in_watt is not None:
-        state.write(Targets.BATTERY, Targets.BATTERY_INVERTER, battery.power_in_watt,
-                    source="battery_system.power_in_watt" if from_measure else path,
+        state.write(Targets.BATTERY, Targets.BATTERY_INVERTER, battery.power_in_watt, source=path,
                     note="the stated charging and discharging power")
-        if not from_measure:
+        if not replaced:
             state.report.used(path, target, value=battery.power_in_watt)
         return
     power = capacity * BatteryLaw.INVERTER_WATT_PER_KILOWATT_HOUR
@@ -2213,13 +2836,63 @@ def _battery(state: _TranslationState) -> None:
         f"{BatteryLaw.INVERTER_WATT_PER_KILOWATT_HOUR:g} W per kWh, the class's own C-rate of 0.5 and the "
         "catalogue's rule for an unstated power"
     )
-    state.write(Targets.BATTERY, Targets.BATTERY_INVERTER, power, source="house.battery",
-                note=f"{rule}, pinned so that the two move together")
-    if not from_measure:
+    state.write(Targets.BATTERY, Targets.BATTERY_INVERTER, power, source=key, note=f"{rule}, pinned so that the two move together")
+    if not replaced:
         state.report.defaulted(path, power, note=rule, target=target)
 
 
-#: The sentence of ``collector_type = flat_plate``, the preset every solar-thermal twin records.
+def _usable_capacity(
+    state: _TranslationState, rated_capacity_in_kilowatt_hour: float, health_in_percent: Optional[float], replaced: bool
+) -> Tuple[float, Optional[str]]:
+    """Write the battery's usable capacity, the rated capacity times the state of health, and report the state of health.
+
+    The catalogue defines ``state_of_health_in_percent`` as the current usable capacity in percent of
+    the rated capacity, 100 being as new: the remaining capacity, the first of the parameters
+    Regulation (EU) 2023/1542, Annex VII, Part A, determines a stationary battery's state of health by,
+    beside its remaining power capability. ``Battery`` has no parameter of its own for it, and the
+    simulation runs its capacity field as the capacity it can use, so the translator writes the
+    product there. Only the capacity fades: the charging and discharging power stays the one of the
+    rated battery. The cost engine prices the battery at the rated capacity, the size bought: the
+    economic context declares it (:meth:`~hisim.renovisor.economics.EconomicContextBuilder._purchased_sizes`).
+    Example: 10 kWh at 80 % writes 8 kWh, priced as 10 kWh. A building's battery stating the state of
+    health as null is simulated as new, at 100 %, and reported ``defaulted`` with that value.
+
+    Args:
+        state: The translation.
+        rated_capacity_in_kilowatt_hour: The capacity the occurrence states or the translator sized.
+        health_in_percent: The stated state of health, or ``None`` for a battery as new.
+        replaced: Whether a planned battery replaced the building's, whose own line is then not reported here.
+
+    Returns:
+        The capacity written, in kWh, and the sentence of its arithmetic, or ``None`` when the
+        battery is simulated at its rated capacity.
+    """
+    key = InventoryPaths.occurrence("battery_system")
+    path = InventoryPaths.occurrence_option("battery_system", "state_of_health_in_percent")
+    target = Targets.describe(Targets.BATTERY, Targets.BATTERY_CAPACITY)
+    if health_in_percent is None:
+        state.write(Targets.BATTERY, Targets.BATTERY_CAPACITY, rated_capacity_in_kilowatt_hour, source=key, note="the usable capacity")
+        if state.present(path) and not replaced:
+            state.report.defaulted(
+                path, BatteryLaw.STATE_OF_HEALTH_AS_NEW_IN_PERCENT, target=target,
+                note=f"not stated (null); the battery is simulated as new, at its rated {rated_capacity_in_kilowatt_hour:g} kWh",
+            )
+        return rated_capacity_in_kilowatt_hour, None
+    usable = rated_capacity_in_kilowatt_hour * health_in_percent / Targets.PERCENT
+    arithmetic = f"{rated_capacity_in_kilowatt_hour:g} kWh rated x {health_in_percent:g} / 100 = {usable:.4g} kWh"
+    state.write(Targets.BATTERY, Targets.BATTERY_CAPACITY, usable, source=path, note=f"the usable capacity: {arithmetic}")
+    if not replaced:
+        state.report.used(
+            path, target, value=health_in_percent,
+            note=(
+                f"the usable capacity is the rated capacity times the state of health: {arithmetic}; "
+                f"the cost engine prices the rated {rated_capacity_in_kilowatt_hour:g} kWh, the size bought"
+            ),
+        )
+    return usable, f"the file holds the usable capacity, the rated capacity times the state of health: {arithmetic}"
+
+
+#: The sentence of a collector the twin records as flat plate, the preset every solar-thermal twin has.
 FLAT_PLATE_NOTE = (
     "every solar-thermal twin records the flat-plate collector preset, which is what this value "
     "states; the value selects nothing"
@@ -2230,85 +2903,207 @@ def _solar_thermal(state: _TranslationState) -> None:
     """Write the collector when the twin wires one, and report it when the twin does not.
 
     Both solar-thermal twins wire the collector into the hot-water storage, with the flat-plate
-    preset, and no twin has a variant that feeds the space-heating buffer or an evacuated-tube
-    preset (hisim-l56w). So ``supplies`` and ``collector_type`` select nothing: the value that
-    agrees with the twin is ``approximated``, the other is on the list.
+    preset, and no twin has a variant that feeds the space-heating buffer (hisim-l56w). So
+    ``supplies`` selects nothing: ``dhw_only`` is ``approximated``, the other value is on the list.
+    The collector's store is the hot-water system's.
     """
     collector = state.house.solar_thermal_system
+    key = InventoryPaths.occurrence("solar_thermal_system")
     if collector is None:
+        _absent_device(state, key, InventorySchema.NOT_PERFORMED, state.base_file_name, "no solar thermal collector: the twin without one")
         return
     if not BaseFiles.has_solar_thermal_wiring(state.house.heating.type_of_system):
-        state.listed("house.solar_thermal_system", None)
+        state.listed(key, None)
         return
-    for name, value, note in (
-        ("supplies", collector.supplies.value, SelectsNothing.SOLAR_THERMAL_DHW_ONLY),
-        (
-            "collector_type",
-            collector.collector_type.value if collector.collector_type else None,
-            FLAT_PLATE_NOTE,
-        ),
-    ):
-        path = f"house.solar_thermal_system.{name}"
-        if not state.present(path) and name != "supplies":
-            continue
-        entry = state.whitelist.match(Unmapped(path, value), state.raw)
+    replaced = _writes(state, HousePaths.SOLAR_THERMAL)
+    supplies_path = InventoryPaths.occurrence_option("solar_thermal_system", "supplies")
+    if collector.supplies is not None and (state.present(supplies_path) and not replaced):
+        word = collector.supplies.value
+        entry = state.whitelist.match(Unmapped.measure(f"solar_thermal_system.supplies={word}", word), state.raw)
         if entry is not None:
-            state.report.not_implemented_yet(path, entry.note, value=value)
+            state.report.not_implemented_yet(supplies_path, entry.note, value=word)
         else:
             state.report.approximated(
-                path,
-                note,
-                target=f"{Targets.SOLAR_THERMAL} (the twin's recorded wiring and preset)",
-                value=value,
+                supplies_path, SelectsNothing.SOLAR_THERMAL_DHW_ONLY,
+                target=f"{Targets.SOLAR_THERMAL} (the twin's recorded wiring and preset)", value=word,
             )
     if collector.area_m2 is not None:
-        state.write(Targets.SOLAR_THERMAL, Targets.COLLECTOR_AREA, collector.area_m2,
-                    source="house.solar_thermal_system.area_m2", note="the stated absorber area")
-        state.report.used(
-            "house.solar_thermal_system.area_m2",
-            Targets.describe(Targets.SOLAR_THERMAL, Targets.COLLECTOR_AREA),
-            value=collector.area_m2,
-        )
-    if collector.storage_volume_in_liter is not None:
-        state.write(
-            Targets.DHW_STORAGE,
-            Targets.STORAGE_VOLUME,
-            collector.storage_volume_in_liter,
-            source="house.solar_thermal_system.storage_volume_in_liter",
-            note="the same storage the hot-water block names",
-        )
-        state.report.used(
-            "house.solar_thermal_system.storage_volume_in_liter",
-            Targets.describe(Targets.DHW_STORAGE, Targets.STORAGE_VOLUME),
-            value=collector.storage_volume_in_liter,
-        )
+        area_path = InventoryPaths.occurrence_option("solar_thermal_system", "collector_area_in_m2")
+        state.write(Targets.SOLAR_THERMAL, Targets.COLLECTOR_AREA, collector.area_m2, source=area_path, note="the stated absorber area")
     roof = state.house.building.roof
     shape = roof.shape.value if roof.shape is not None else RoofDefaults.SHAPE
-    state.write(Targets.SOLAR_THERMAL, Targets.AZIMUTH, RoofDefaults.AZIMUTH,
-                source="house.building.roof", note="due south, as for the array")
-    state.write(Targets.SOLAR_THERMAL, Targets.TILT, RoofDefaults.TILT_BY_ROOF_SHAPE[shape],
-                source="house.building.roof.shape", note=f"the tilt of a {shape} roof")
+    if collector.azimuth is not None:
+        state.write(Targets.SOLAR_THERMAL, Targets.AZIMUTH, collector.azimuth,
+                    source=InventoryPaths.occurrence_option("solar_thermal_system", "azimuth_in_degree"), note="the stated orientation")
+    else:
+        state.write(Targets.SOLAR_THERMAL, Targets.AZIMUTH, RoofDefaults.AZIMUTH,
+                    source=InventoryPaths.ENVELOPE, note="due south, as for the array")
+    if collector.tilt is not None:
+        state.write(Targets.SOLAR_THERMAL, Targets.TILT, collector.tilt,
+                    source=InventoryPaths.occurrence_option("solar_thermal_system", "tilt_in_degree"), note="the stated inclination")
+    else:
+        state.write(Targets.SOLAR_THERMAL, Targets.TILT, RoofDefaults.TILT_BY_ROOF_SHAPE[shape],
+                    source=InventoryPaths.ROOF_SHAPE, note=f"the tilt of a {shape} roof")
+    _report_collector(state, collector)
+
+
+def _report_collector(state: _TranslationState, collector: Any) -> None:
+    """Report the building's collector area, azimuth and tilt: ``used``, unless a planned collector states its own.
+
+    A ``solar_thermal_system`` measure keeps the building's values it leaves out
+    (:meth:`MeasureRegistry.solar_thermal_system`), so those are still simulated, ``used``. One it
+    states describes the new collector, and the building's value it took the place of is
+    ``approximated`` with a sentence saying so. A value stated as null is reported once the twin is
+    written, with the value the run uses (:func:`_standing_collector`).
+    """
+    planned = next((measure for measure in state.applied.occurrences if measure.id == "solar_thermal_system"), None)
+    for option, key in MeasureRegistry.COLLECTOR.items():
+        path = InventoryPaths.occurrence_option("solar_thermal_system", option)
+        if not state.present(path) or state.stated(path) is None:
+            continue
+        target = Targets.describe(Targets.SOLAR_THERMAL, key)
+        if planned is not None and planned.options.get(option) is not None:
+            state.report.approximated(
+                path, f"the solar_thermal_system measure states its own {option}, which the new collector is simulated with",
+                target=target, value=state.stated(path),
+            )
+        else:
+            state.report.used(path, target, value=getattr(collector, key))
+
+
+def _standing_collector(state: _TranslationState) -> None:
+    """Report the building's collector area, azimuth and tilt stated as null, with the value the run's collector has.
+
+    A null states no value, so the line is ``defaulted`` and names the twin's, as a generator rating
+    stated as null is (:func:`_standing_ratings`): read from the twin realized as the run builds it,
+    so it runs after every stage that writes the twin. Without a planned collector stating the
+    option, the area is the one the twin's sizing law gives, the azimuth due south and the tilt the
+    roof's; a planned collector's own value is decided as a null first, defaulted with the new
+    collector's value. Example: ``tilt_in_degree: null`` on a pitched roof is ``defaulted`` with 30.
+    """
+    collector = state.house.solar_thermal_system
+    if collector is None or not BaseFiles.has_solar_thermal_wiring(state.house.heating.type_of_system):
+        return
+    pending = {
+        option: key
+        for option, key in MeasureRegistry.COLLECTOR.items()
+        if state.present(InventoryPaths.occurrence_option("solar_thermal_system", option))
+        and state.stated(InventoryPaths.occurrence_option("solar_thermal_system", option)) is None
+    }
+    if not pending:
+        return
+    _class_name, config = _realized(RealizedTwin.of(state.editor.build()), Targets.SOLAR_THERMAL)
+    planned = next((measure.options for measure in state.applied.occurrences if measure.id == "solar_thermal_system"), {})
+    roof = state.house.building.roof
+    shape = roof.shape.value if roof.shape is not None else RoofDefaults.SHAPE
+    defaults = {
+        "collector_area_in_m2": "the area the twin's sizing law gives",
+        "azimuth_in_degree": "due south, as for the array",
+        "tilt_in_degree": f"the tilt of a {shape} roof",
+    }
+    for option, key in pending.items():
+        value = float(concrete(getattr(config, key)))
+        source = f"the solar_thermal_system measure's {option}" if planned.get(option) is not None else defaults[option]
+        state.report.defaulted(
+            InventoryPaths.occurrence_option("solar_thermal_system", option), value,
+            note=f"not stated (null); the run's collector has {key} {value:g}, {source}",
+            target=Targets.describe(Targets.SOLAR_THERMAL, key),
+        )
+
+
+class UnstatedKeys:
+    """What HiSim takes for an ``already_performed_measures`` key that states ``none`` or nothing (§4).
+
+    The stages report the keys whose ``none`` or null reaches a target -- the generator's
+    neighbours, the array, the battery, the collector, the ventilation, the tank insulation. Every
+    other key's ``none`` or null is one ``defaulted`` line here, at the key, with the sentence below:
+    the windows and the doors keep the TABULA row's values, an insulation key the variant's U-value,
+    an unmodelled measure nothing at all.
+    """
+
+    #: key -> what HiSim takes when the key says none or nothing.
+    SENTENCES: ClassVar[Dict[str, str]] = {
+        "windows": "the TABULA variant's window values stand",
+        "external_doors": "the TABULA variant's door values stand (HiSim's estimated door for a row without one)",
+        "temperature_setpoints": "the Building's own heating setpoint stands, and there is no cooling setpoint",
+        "air_conditioners": "no air conditioner",
+    }
+
+    #: The sentence of an insulation key, and of every other key no stage reports.
+    INSULATION: ClassVar[str] = "no existing layer: the element keeps the U-value of the TABULA variant"
+    OTHER: ClassVar[str] = "nothing to simulate"
+
+    @classmethod
+    def sentence(cls, key: str) -> str:
+        """Return what HiSim takes for one key stated as ``none`` or null."""
+        if key in cls.SENTENCES:
+            return cls.SENTENCES[key]
+        if key.endswith("_insulation") and key != "hot_water_tank_and_pipe_insulation":
+            return cls.INSULATION
+        return cls.OTHER
+
+
+def _unstated_keys(state: _TranslationState) -> None:
+    """Report every ``already_performed_measures`` key the request states as ``none`` or null and no stage reported."""
+    stated = state.stated(InventoryPaths.MEASURES)
+    if not isinstance(stated, Mapping):
+        return
+    for key, value in stated.items():
+        path = InventoryPaths.occurrence(str(key))
+        if isinstance(value, Mapping) or state.report.has(path):
+            continue
+        planned = any(measure.id == key for measure in state.applied.occurrences)
+        if value == InventorySchema.NOT_PERFORMED and not planned:
+            state.report.approximated(path, f"none: {UnstatedKeys.sentence(str(key))}, which is what the value states; it selects nothing", value=value)
+        elif value == InventorySchema.NOT_PERFORMED:
+            state.report.used(
+                path, "the house before the package", value=value,
+                note=f"none on the building, the house the reference simulates; the package's {key} measure installs one",
+            )
+        elif planned:
+            state.report.defaulted(
+                path, InventorySchema.NOT_PERFORMED, target="the house before the package",
+                note=f"nobody has said on the building, so none in the house the reference simulates; the package's {key} measure installs one",
+            )
+        else:
+            state.report.defaulted(path, InventorySchema.NOT_PERFORMED, note=f"nobody has said: {UnstatedKeys.sentence(str(key))}")
+
+
+def _missing_from_contract(state: _TranslationState) -> None:
+    """Report the inputs v1 carried and the contract does not, one ``defaulted`` line each (§5, §8)."""
+    versions = ContractFiles.contract_versions()
+    for missing in MissingFromContract.INPUTS:
+        state.report.missing(missing.path, missing.value, MissingFromContract.note_of(missing, versions))
 
 
 def _unmodelled(state: _TranslationState) -> None:
-    """Report the leaves no stage claimed: the schema version and everything on the list.
+    """Report the leaves no stage claimed: the wrapper's and everything on the list.
 
     This is the fail-loud rule in one place. Every leaf the request carried that still has no
-    line is asked of ``not_implemented_yet.yaml``, and a leaf the list does not carry fails the
-    translator's build. Nothing is dropped, and nothing is refused.
+    line is asked of ``not_implemented_yet.yaml`` (:meth:`_TranslationState.listed`), and a leaf the
+    list does not carry fails the translator's build. Nothing is dropped, and nothing is refused.
     """
     state.report.used(
-        "schema_version",
+        InventoryPaths.SCHEMA_VERSION,
         "the translator itself",
         value=state.request.schema_version,
         note=f"this build implements calculation-request schema version {state.request.schema_version}",
     )
+    commit = ContractFiles.contract_commit()
+    for name, value in ContractFiles.contract_versions().items():
+        state.report.used(
+            f"{InventoryPaths.CONTRACT}.{name}",
+            "the translator itself",
+            value=value,
+            note=f"the contract revision this release vendors (renovisor-api-contract {commit[:7]})",
+        )
+    _empty_occurrences(state)
     for path in MappingReport.request_leaves(state.request.document):
-        if state.report.has(path):
+        if state.report.covers(path):
             continue
         value = _leaf_value(state.request.document, path)
         replaced_by = _replaced_by(state, path)
-        if replaced_by is not None and state.whitelist.match(Unmapped(path, value), state.raw) is None:
+        if replaced_by is not None:
             state.report.approximated(
                 path,
                 f"the {replaced_by} measure replaced the device this value described; the new one is "
@@ -2319,35 +3114,95 @@ def _unmodelled(state: _TranslationState) -> None:
         state.listed(path, value)
 
 
-#: The device blocks a measure replaces whole rather than edits, with the measure that does.
+def _empty_occurrences(state: _TranslationState) -> None:
+    """Report every occurrence the building states as ``{}``: it has the thing, and nothing more (§3.3.6).
+
+    ``{}`` carries no leaf, so nothing else would account for it. The list is asked as for any
+    occurrence leaf (an existing insulation layer, a unit HiSim has no model for); a key it does not
+    carry is ``used``, every option at its default.
+    """
+    stated = state.stated(InventoryPaths.MEASURES)
+    if not isinstance(stated, Mapping):
+        return
+    for key, value in stated.items():
+        path = InventoryPaths.occurrence(str(key))
+        if value != {} or state.report.covers(path):
+            continue
+        entry = state.whitelist.match(Unmapped(path), state.raw) or state.whitelist.match(Unmapped.measure(str(key)), state.raw)
+        if entry is not None:
+            state.report.not_implemented_yet(path, entry.note, value=value)
+        else:
+            state.report.used(path, "the house model", value=value, note="the building has it; every option takes its default")
+
+
+#: The device occurrences a measure replaces whole rather than edits, with the house block it writes.
 _REPLACING_MEASURES: Dict[str, str] = {
-    HousePaths.PV_SYSTEM: "photovoltaic_system",
-    HousePaths.BATTERY: "battery_system",
+    "photovoltaic_system": HousePaths.PV_SYSTEM,
+    "battery_system": HousePaths.BATTERY,
 }
 
 
 def _replaced_by(state: _TranslationState, path: str) -> Optional[str]:
-    """Return the measure that replaced the device block one request leaf lies in, or ``None``.
+    """Return the measure that replaced the device occurrence one request leaf lies in, or ``None``.
 
     The photovoltaic and the battery measure describe the new device, not an addition to the old
-    one (§4.2), so a value of the house's own array or battery that the new block no longer carries
-    -- an existing array's power under a roof-share measure, a battery sized by days under a stated
-    capacity -- has nothing left to size.
+    one (§7.7), so a value of the building's own array or battery has nothing left to size once the
+    package replaces it -- unless the list carries it, in which case it is listed as ever.
     """
-    for block, measure_id in _REPLACING_MEASURES.items():
-        if path.startswith(f"house.{block}.") and block in state.applied.written_paths:
+    for measure_id, block in _REPLACING_MEASURES.items():
+        prefix = f"{InventoryPaths.occurrence(measure_id)}."
+        if not (path.startswith(prefix) and _writes(state, block)):
+            continue
+        item = InventoryPaths.measure_item(path)
+        value = _leaf_value(state.request.document, path)
+        listed = state.whitelist.match(Unmapped(path, value), state.raw) or (
+            item is not None and state.whitelist.match(Unmapped.measure(str(item), value), state.raw)
+        )
+        if not listed:
             return measure_id
     return None
 
 
-def _leaf_value(document: Mapping[str, Any], path: str) -> Any:
-    """Return the value a request carries at one dotted path, or ``None`` when it carries none."""
+def _writes(state: _TranslationState, house_path: str) -> bool:
+    """Return whether a measure of the package wrote one house-model path."""
+    return house_path in state.applied.written_paths
+
+
+def _contains(document: Mapping[str, Any], path: str) -> bool:
+    """Return whether a request carries one dotted path, ``[i]`` steps included, even with a null value."""
     current: Any = document
-    for part in path.split("."):
-        if not isinstance(current, Mapping) or part not in current:
-            return None
+    for part in _steps(path):
+        if isinstance(part, int):
+            if not isinstance(current, list) or part >= len(current):
+                return False
+        elif not isinstance(current, Mapping) or part not in current:
+            return False
+        current = current[part]
+    return True
+
+
+def _leaf_value(document: Mapping[str, Any], path: str) -> Any:
+    """Return the value a request carries at one dotted path, ``[i]`` steps included, or ``None``."""
+    if not _contains(document, path):
+        return None
+    current: Any = document
+    for part in _steps(path):
         current = current[part]
     return current
+
+
+def _steps(path: str) -> List[Any]:
+    """Return the keys and list indices of one dotted path: ``a.b[2].c`` is ``["a", "b", 2, "c"]``."""
+    steps: List[Any] = []
+    for part in path.split("."):
+        name, _, rest = part.partition("[")
+        if name:
+            steps.append(name)
+        while rest:
+            index, _, rest = rest.partition("]")
+            steps.append(int(index))
+            rest = rest[1:] if rest.startswith("[") else rest
+    return steps
 
 
 def translate(

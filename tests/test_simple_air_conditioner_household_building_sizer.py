@@ -8,11 +8,11 @@ Covers four concerns:
     gains: the two inputs are optional.
 2.  That :func:`setup_function` in
     ``system_setups/simple_air_conditioner_household_building_sizer.py`` builds
-    the expected six-component graph (Building, UTSPConnector, Weather,
-    SimpleAirConditioner, SimpleAirConditionerController, ElectricityMeter) with the
+    the expected seven-component graph (Building, UTSPConnector, Weather,
+    HeatingCurveController, SimpleAirConditioner, SimpleAirConditionerController, ElectricityMeter) with the
     manual AC → Building ThermalPowerDelivered connection, the residents' heat gains
-    wired to the building, and that all mandatory inputs resolve.
-3.  That the recorded ``.energy_system.yaml`` twin declares the same six
+    and the heating curve's heating season wired to the building, and that all mandatory inputs resolve.
+3.  That the recorded ``.energy_system.yaml`` twin declares the same seven
     components and the same manual connections, and its meter reads the residents'
     and the air conditioner's electricity.
 4.  That the setup completes a KPI run in which the residents warm the building and
@@ -31,6 +31,7 @@ from hisim import component as cp
 from hisim.components import building
 from hisim.components import weather
 from hisim.components.electricity_meter import ElectricityMeter
+from hisim.components.heating_curve import HeatingCurveController
 from hisim.components.loadprofilegenerator_utsp_connector import UtspLpgConnector
 from hisim.config import SizingContext
 from hisim.components.simple_air_conditioner import (
@@ -172,17 +173,18 @@ def test_setup_function_builds_correct_component_graph(tmp_path: Any) -> None:
         my_module_config=None,
     )
 
-    # ---- Verify the six expected components are present -----------------
+    # ---- Verify the seven expected components are present ---------------
     component_types = {
         type(wrapped.my_component) for wrapped in my_sim.wrapped_components
     }
     assert building.Building in component_types
     assert UtspLpgConnector in component_types
     assert weather.Weather in component_types
+    assert HeatingCurveController in component_types
     assert SimpleAirConditioner in component_types
     assert SimpleAirConditionerController in component_types
     assert ElectricityMeter in component_types
-    assert len(my_sim.wrapped_components) == 6
+    assert len(my_sim.wrapped_components) == 7
 
     # ---- Verify the manual AC → Building ThermalPowerDelivered connection --
     my_building = next(
@@ -225,6 +227,10 @@ def test_setup_function_builds_correct_component_graph(tmp_path: Any) -> None:
     assert my_building.occupancy_heat_gain_channel.src_field_name == UtspLpgConnector.HeatingByResidents
     assert my_building.device_heat_gain_channel.src_object_name == "UTSPConnector"
     assert my_building.device_heat_gain_channel.src_field_name == UtspLpgConnector.HeatingByDevices
+    # The heating curve is the building's season source: the building heats only in the heating season and cools only
+    # outside it, and its occupants air only outside it.
+    assert my_building.heating_season_channel.src_object_name == "HeatingCurveController"
+    assert my_building.heating_season_channel.src_field_name == HeatingCurveController.HeatingSeason
 
 
 # ==============================================================================
@@ -234,10 +240,10 @@ def test_setup_function_builds_correct_component_graph(tmp_path: Any) -> None:
 
 @pytest.mark.base
 def test_recorded_twin_structure() -> None:
-    """The recorded twin declares 6 components, the two manual connections and the meter's feeds.
+    """The recorded twin declares 7 components, the two manual connections and the meter's feeds.
 
     Verifies that ``energy_systems/<setup>.energy_system.yaml`` is valid YAML, names the
-    six expected component classes, that the electricity meter reads the air conditioner's
+    seven expected component classes, that the electricity meter reads the air conditioner's
     and the residents' electricity, that the building reads the residents, and that it
     declares the manual
     SimpleAirConditioner.ThermalPowerDelivered -> Building.ThermalPowerDelivered and
@@ -249,16 +255,17 @@ def test_recorded_twin_structure() -> None:
     twin = yaml.safe_load(_ENERGY_SYSTEM_YAML.read_text(encoding="utf-8"))
     components = twin["components"]
 
-    # Six components with the expected class names
+    # Seven components with the expected class names
     assert {entry["class"] for entry in components.values()} == {
         "hisim.components.building.building.Building",
         "hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector",
         "hisim.components.weather.Weather",
+        "hisim.components.heating_curve.HeatingCurveController",
         "hisim.components.simple_air_conditioner.SimpleAirConditioner",
         "hisim.components.simple_air_conditioner.SimpleAirConditionerController",
         "hisim.components.electricity_meter.ElectricityMeter",
     }
-    assert len(components) == 6
+    assert len(components) == 7
     assert components["ElectricityMeter"]["inputs"] == [
         {
             "from": "SimpleAirConditioner.ElectricalPowerConsumption",
@@ -273,6 +280,8 @@ def test_recorded_twin_structure() -> None:
     ]
     # The building reads the residents' heat gains through its default connections, a bare name in the twin.
     assert "UTSPConnector" in components["Building"]["inputs"]
+    # ... and the heating season of the heating curve the same way.
+    assert "HeatingCurveController" in components["Building"]["inputs"]
 
     # Two manual connections: AC.ThermalPowerDelivered -> Building.ThermalPowerDelivered, the
     # signed heat the building computes with, and AC.HeatDrawnForCoolingInWatt ->
@@ -295,14 +304,17 @@ def test_recorded_twin_structure() -> None:
     assert components["Building"]["preset"] == "german_single_family_home"
     assert components["Building"]["config"]["number_of_apartments"] == 1.0
 
-    # SimpleAirConditioner config sanity: the preset states all three numbers, so the twin
+    # SimpleAirConditioner config sanity: the preset states every number of the sourced Carnot law, so the twin
     # carries the preset name and no override at all.
     assert components["SimpleAirConditioner"]["preset"] == "standard"
     assert "config" not in components["SimpleAirConditioner"]
     built = SimpleAirConditionerConfig.preset_standard("SimpleAirConditioner")
     assert built.nominal_cooling_power_w == 2000.0
-    assert built.eta_carnot == 0.3
-    assert built.temperature_epsilon_k == 0.01
+    assert built.eta_carnot == pytest.approx(3.75 * 30.0 / 288.15, rel=1e-12)
+    assert built.evaporator_approach_in_kelvin == 12.0
+    assert built.condenser_approach_in_kelvin == 10.0
+    assert built.minimal_refrigerant_lift_in_kelvin == 10.0
+    assert not hasattr(built, "temperature_epsilon_k")
 
     # Controller config sanity: its preset states both numbers too, so the twin carries the
     # preset name and no override, exactly as the machine's block does.

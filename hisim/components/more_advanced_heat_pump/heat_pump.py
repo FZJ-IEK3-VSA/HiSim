@@ -589,6 +589,11 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
 
     cost_relevance = CostRelevance.PRICED
 
+    #: The names of the backup heating rod's two KPIs, space heating and hot water together
+    #: (:meth:`get_component_kpi_entries`); RenoVisor's result reads them.
+    HEATING_ROD_ELECTRICITY_KPI: ClassVar[str] = "Electrical input energy of the backup heating rod"
+    HEATING_ROD_SHARE_OF_HEAT_KPI: ClassVar[str] = "Share of the heat pump's heat from the backup heating rod"
+
     # Inputs
     OnOffSwitchSH = "OnOffSwitchSH"  # 1 = on space heating,  0 = 0ff , -1 = cooling
     OnOffSwitchDHW = "OnOffSwitchDHW"  # 2 = on DHW , 0 = 0ff
@@ -3354,7 +3359,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
 
         list_of_kpi_entries.append(
             KpiEntry(
-                name="Electrical input energy of the backup heating rod",
+                name=self.HEATING_ROD_ELECTRICITY_KPI,
                 unit="kWh",
                 value=heating_rod_in_kilowatt_hour,
                 tag=KpiTagEnumClass.HEATPUMP_SPACE_HEATING_AND_DOMESTIC_HOT_WATER,
@@ -3363,7 +3368,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         )
         list_of_kpi_entries.append(
             KpiEntry(
-                name="Share of the heat pump's heat from the backup heating rod",
+                name=self.HEATING_ROD_SHARE_OF_HEAT_KPI,
                 unit="%",
                 value=heating_rod_share_of_heat_in_percent,
                 tag=KpiTagEnumClass.HEATPUMP_SPACE_HEATING_AND_DOMESTIC_HOT_WATER,

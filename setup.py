@@ -68,8 +68,15 @@ setup(
             # without acting on it, and the page of usage the image ships beside them:
             "renovisor/contract/*.yaml",
             "renovisor/contract/*.json",
+            # the contract's inventory resolver, vendored byte for byte under a name no linter reads:
+            "renovisor/contract/*.vendored",
             "renovisor/not_implemented_yet.yaml",
             "renovisor/how_to_use.md",
+            # The TABULA-code -> measure mapping the refurbishment-variants document is built from,
+            # and the interface bundle: the specs and schemas of the interfaces HiSim owns.
+            "renovisor/tabula_measures.yaml",
+            "renovisor/interface/*.md",
+            "renovisor/interface/*.json",
         ]
     },
     include_package_data=True,

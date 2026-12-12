@@ -26,6 +26,7 @@ import pytest
 from hisim.caching import CacheSettings
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 from hisim.renovisor.costs import CostField
+from hisim.renovisor.capabilities import ProbeKind, ProbeSet
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.run import Calculation, ExitCode, Outputs
 from hisim.renovisor.simulation import Period
@@ -45,32 +46,27 @@ def request_file(path: Path, document: Dict[str, Any]) -> Path:
 def baseline_document() -> Dict[str, Any]:
     """Return the mockup with an empty package."""
     document = copy.deepcopy(ContractFiles.request_mockup())
-    document["measures"] = []
+    document["package"]["measures"] = []
     return document
 
 
 def bare_document() -> Dict[str, Any]:
-    """Return the smallest request the schema accepts: every optional block absent.
+    """Return the smallest request the schemas accept: every occurrence but the generator unstated.
 
     This is the shape the defect of ``c02bc801`` was never exercised by -- no photovoltaics and
-    no battery -- which is why decision D-D made it a probe and why it is run here too.
+    no battery -- which is why decision D-D made it a probe (the capability probe set's ``bare``) and
+    why it is run here too.
     """
-    document = baseline_document()
-    house = document["house"]
-    for block in ("hot_water", "ventilation", "temperature_control", "air_conditioning",
-                  "appliances", "pv_system", "battery", "solar_thermal_system", "electric_vehicles"):
-        house.pop(block, None)
-    house["building"]["roof"].pop("shape", None)
-    return document
+    bare = next(probe for probe in ProbeSet.build() if probe.kind is ProbeKind.BARE)
+    return bare.document(ProbeSet.anchor())
 
 
 def package_document() -> Dict[str, Any]:
-    """Return the vendored mockup verbatim: its five-measure package, nothing edited.
+    """Return the vendored mockup: its five-measure package, nothing edited.
 
-    Nothing is edited any more. The mockup asks for ``heating_installation:
-    low_temperature_radiator``, which the translator writes as surface heating and reports as
-    ``not_implemented_yet`` with its sentence, so the one example both sides of the contract
-    point at is the one that runs here.
+    The mockup asks for ``heat_distribution_system: low_temperature_radiator``, which the translator
+    writes as surface heating and reports as ``not_implemented_yet`` with its sentence, so the one
+    example both sides of the contract point at is the one that runs here.
     """
     return copy.deepcopy(ContractFiles.request_mockup())
 
@@ -206,10 +202,10 @@ class TestTheResultPayload:
 
         report = json.loads((tmp_path / "dated" / Outputs.MAPPING_REPORT).read_text(encoding="utf-8"))
         line = next(
-            entry for entry in report["fields"] if entry["path"] == "house.heating.installation_year"
+            entry for entry in report["fields"] if entry["path"] == "home_inventory.already_performed_measures.heating_system.installation_year"
         )
         assert line["status"] == "used"
-        assert line["value"] == document["house"]["heating"]["installation_year"]
+        assert line["value"] == document["home_inventory"]["already_performed_measures"]["heating_system"]["installation_year"]
 
     def test_the_payload_names_the_weather_year_it_was_computed_against(self, tmp_path: Path) -> None:
         """Two results computed against different years are not comparable (requirement A4)."""
@@ -219,32 +215,52 @@ class TestTheResultPayload:
         assert payload["weather_basis"]["location"] == "IE"
         assert payload["period"]["start"].startswith("2019-01-01")
 
+    def test_a_heat_pump_on_the_unrenovated_houses_radiators_runs_and_is_flagged(self, tmp_path: Path) -> None:
+        """Emitter spec D6 and bead dwm9: the run never refuses, and flag (a) says the supply is out of reach."""
+        document = baseline_document()
+        document["package"]["measures"] = [{"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}}]
+        assert run(document, tmp_path, "flagged") == ExitCode.FINISHED
+
+        payload = json.loads((tmp_path / "flagged" / Outputs.RESULT).read_text(encoding="utf-8"))
+        reach = payload["kpis"]["generator_reach"]
+        assert reach["cannot_reach_design_day_supply"]["value"] is True
+        required = reach["design_day_supply_temperature_in_celsius"]["value"]
+        assert required > reach["maximal_supply_temperature_in_celsius"]["value"]
+        assert "-3 °C outside" in reach["design_day_supply_temperature_in_celsius"]["source"]
+        assert set(payload["kpis"]["underheating"]) == {
+            "hours_below_threshold_in_hours",
+            "degree_hours_below_threshold_in_kelvin_hours",
+            "minimal_air_temperature_in_celsius",
+            "fifth_percentile_air_temperature_in_celsius",
+        }
+        realized = (tmp_path / "flagged" / "realized.energy_system.yaml").read_text(encoding="utf-8")
+        assert f"flow_temperature_in_celsius: {required}" in realized
+
 
 @pytest.mark.base
 class TestTheLowTemperatureRadiatorBlocker:
-    """A pinned gap: the cost engine has no price for a low-temperature radiator.
+    """A pinned gap: the Irish cost database has no price for a low-temperature radiator.
 
-    ``hisim/economics/adapter.py`` declines to price the emitter and decision D7 of the cost
+    ``devices_IE.json`` has no row for the emitter and decision D7 of the cost
     specification aborts the whole evaluation on an unresolvable subject, so a package installing
     exactly that emitter -- as a heat-pump retrofit naturally would -- could not complete at all.
     The translator therefore writes surface heating for it and says so, which is a stated
     approximation rather than a hidden one.
 
-    This test points at the reason rather than at the workaround: the day the cost database gains
-    a row for ``HEAT_DISTRIBUTION_SYSTEM_LOW_TEMPERATURE_RADIATOR`` the adapter stops returning
-    ``None``, this fails, and the substitution together with its two whitelist entries can go --
+    This test points at the reason rather than at the workaround: the day ``devices_IE.json`` gains
+    a row for ``HEAT_DISTRIBUTION_SYSTEM_LOW_TEMPERATURE_RADIATOR``, this fails, and the substitution together with its two whitelist entries can go --
     T-NIY will demand it, because nothing will reach them any more.
     """
 
-    def test_the_cost_adapter_still_has_no_row_for_the_emitter(self) -> None:
+    def test_the_irish_cost_database_still_has_no_row_for_the_emitter(self) -> None:
         """The whole reason the substitution exists, asserted where the reason lives."""
-        from hisim.components.heat_distribution_system import HeatDistributionSystemType
-        from hisim.economics.adapter import FactsExtractors
+        from hisim.economics.database import CostDatabase
+        from hisim.loadtypes import ComponentType
 
-        extractor = FactsExtractors.BY_CLASS_NAME["HeatDistribution"]
+        database = CostDatabase()
 
-        assert extractor(_emitter_config(HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR)) is None
-        assert extractor(_emitter_config(HeatDistributionSystemType.FLOORHEATING)) is not None
+        assert not database.has_device_entry(ComponentType.HEAT_DISTRIBUTION_SYSTEM_LOW_TEMPERATURE_RADIATOR, "IE")
+        assert database.has_device_entry(ComponentType.HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING, "IE")
 
     def test_the_translator_writes_the_priced_emitter_and_reports_the_substitution(self) -> None:
         """Written into the file as floor heating, into the report as the value that was asked."""
@@ -262,36 +278,13 @@ class TestTheLowTemperatureRadiatorBlocker:
         notes = {
             entry.item: entry.note
             for entry in Whitelist.load().entries()
-            if entry.item
-            in ("house.heat_distribution.type_of_system", "heating_installation.type_of_system")
-            or entry.item.startswith("heating_installation.type_of_system=")
+            if entry.item == "heat_distribution_system.type_of_system"
+            or entry.item.startswith("heat_distribution_system.type_of_system=")
         }
-        sentence = notes["heating_installation.type_of_system=low_temperature_radiator"]
+        sentence = notes["heat_distribution_system.type_of_system=low_temperature_radiator"]
 
         assert "no cost row" in sentence.lower()
         assert "modelled as surface heating" in sentence.lower()
-
-
-def _emitter_config(emitter: Any) -> Any:
-    """Return the smallest object the cost adapter's heat-distribution extractor reads.
-
-    The extractor reads two attributes off a component config and nothing else, so a stand-in
-    carrying those two is enough and keeps the test free of a component import chain.
-
-    Args:
-        emitter: The ``HeatDistributionSystemType`` member the config declares.
-
-    Returns:
-        An object with ``heating_system`` and ``absolute_conditioned_floor_area_in_m2``.
-    """
-
-    class _Config:  # pylint: disable=too-few-public-methods
-        """A config stand-in with the two fields the extractor reads."""
-
-        heating_system = emitter
-        absolute_conditioned_floor_area_in_m2 = 140.0
-
-    return _Config()
 
 
 @pytest.mark.system_setups

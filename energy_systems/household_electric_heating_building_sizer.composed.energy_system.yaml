@@ -34,6 +34,7 @@ components:
       - {$port: temperature_modifier}
       - {$port: heating}
       - UTSPConnector
+      - HeatingCurveController
       - {$port: battery_heat}
       - {$port: cylinder_heat}
       - {$port: pv_heat}

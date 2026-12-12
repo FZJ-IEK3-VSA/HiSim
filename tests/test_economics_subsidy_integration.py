@@ -499,3 +499,83 @@ class TestTheEvaluatorStatesWhatThePackageInstalls:
         # pylint: disable=protected-access  # the pre-pass has no public surface of its own
         package = EconomicEvaluator._with_package(inputs, InstallationContext.GREENFIELD).package
         assert package.installed_asset_classes == ("HeatPump",)
+
+class TestTheEvaluatorValuesARepaymentGrantOnTheLoanPrincipal:
+    """§7 B3 wiring: the perspective's financed share reaches the subsidy solver through the evaluator."""
+
+    #: The year-0 cost of the one measure, in euro, stated as an override.
+    GROSS_IN_EURO = 30000.0
+    #: The share of that cost the perspective borrows.
+    FINANCED_SHARE = 0.6
+    #: The share of the principal the soft loan writes off.
+    GRANT_SHARE = 0.2
+    #: Id of the synthetic soft-loan scheme the financing plan names.
+    SOFT_LOAN_ID = "TEST_SOFT_LOAN"
+
+    def test_the_solvers_objective_equals_the_grant_the_timeline_books(self):
+        """A 60 %-financed 30,000 EUR measure with a 20 % grant: the solver states 3,600 EUR, financing books 3,600.
+
+        Catches the financed share being dropped between the perspective and the solver: on main the decision stated
+        6,000 EUR while the timeline still booked 3,600 EUR, so the report's objective and its own cash flows
+        disagreed.
+        """
+        from hisim.economics.calculators.financing_application import FinancingConstants
+        from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
+        from hisim.economics.financing import FinancingPlan
+        from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
+        from hisim.economics.subsidies import BenefitKind, LoanTermsBenefit, PayoutKind
+        from hisim.economics.timeline import CostCategory
+        from tests.economics.synthetic_stages import always_eligible_scheme, synthetic_catalog
+
+        scheme = always_eligible_scheme(
+            self.SOFT_LOAN_ID,
+            BenefitKind.SOFT_LOAN,
+            LoanTermsBenefit(interest_rate=0.01, term=10, repayment_grant_rate=self.GRANT_SHARE),
+            PayoutKind.LOAN_TERMS,
+        )
+        facts = ComponentCostFacts(
+            asset_class=ComponentType.HEAT_PUMP,
+            size=10.0,
+            size_unit=Units.KILOWATT,
+            investment_cost_override_in_euro=UncertainValue.exact(self.GROSS_IN_EURO),
+            installation_cost_override_in_euro=UncertainValue.exact(0.0),
+            lifetime_override_in_years=100.0,
+            maintenance_rate_override=UncertainValue.exact(0.0),
+            fixed_operation_cost_override_in_euro_per_year=UncertainValue.exact(0.0),
+            embodied_co2_override_in_kg=0.0,
+            override_source="unit test",
+        )
+        inputs = EvaluationInputs(
+            simulation_year=2024,
+            simulated_period_fraction=1.0,
+            cost_facts=[SubjectCostFacts("HeatPump", facts)],
+            subsidy_context=SubsidyContext(),
+        )
+        evaluator = EconomicEvaluator(
+            CostDatabase(), EconomicParameters(country="XX", price_basis_year=2024),
+            synthetic_catalog([scheme]),
+        )
+        perspective = Perspective(
+            id="financed_soft_loan",
+            installation_context=InstallationContext.GREENFIELD,
+            subsidy_mode=SubsidyMode.full(),
+            financing=FinancingPlan(
+                financed_share=self.FINANCED_SHARE,
+                nominal_interest_rate=0.0,
+                term_in_years=10,
+                subsidized_by_scheme_id=self.SOFT_LOAN_ID,
+            ),
+        )
+        result = evaluator.evaluate(inputs, perspective)
+
+        assert len(result.subsidy_decisions) == 1
+        decision = result.subsidy_decisions[0]
+        assert decision.discounted_support_in_euro == pytest.approx(3600.0)
+        grants = [
+            entry
+            for entry in result.timeline.entries
+            if entry.category is CostCategory.SUBSIDY and entry.subject == FinancingConstants.FINANCING_SUBJECT
+        ]
+        assert len(grants) == 1
+        assert -grants[0].amount_in_euro.best_estimate == pytest.approx(3600.0)
+        assert decision.discounted_support_in_euro == pytest.approx(-grants[0].amount_in_euro.best_estimate)

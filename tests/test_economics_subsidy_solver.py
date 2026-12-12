@@ -8,11 +8,19 @@ condition and provenance tests are in `test_economics_subsidies.py`; evaluator-d
 are in `test_economics_subsidy_integration.py`.
 """
 
-from typing import Optional
+import random
+from typing import List, Optional
 
 import pytest
+from hisim.economics.calculators.financing_application import (
+    FinancingConstants,
+    build_financing_flows,
+    compute_year0_net_investment,
+    resolve_loan_plan,
+)
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.facts import ComponentCostFacts, ExistingAsset
+from hisim.economics.financing import FinancingPlan
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.subsidies import (
     ApplicantActor,
@@ -22,6 +30,7 @@ from hisim.economics.subsidies import (
     CumulationLimits,
     EligibleCostSpec,
     HeritageStatus,
+    LoanTermsBenefit,
     LumpSumBenefit,
     MeasureForSubsidy,
     PayoutKind,
@@ -30,12 +39,14 @@ from hisim.economics.subsidies import (
     SubsidyCatalog,
     SubsidyContext,
     SubsidyDataError,
+    SubsidyDecision,
     SubsidyScheme,
     TaxCreditBenefit,
     required_questions,
     solve_cumulation,
 )
-from hisim.economics.timeline import CostCategory
+from hisim.economics.subsidies.solver import _support_value  # noqa: PLC2701 — targeted unit test
+from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory
 from hisim.economics.uncertainty import Slot, UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
@@ -117,6 +128,8 @@ def make_scheme(
     benefit_kind: BenefitKind = BenefitKind.SHARE_OF_ELIGIBLE_COST,
     benefit=None,
     eligible_cost: Optional[EligibleCostSpec] = None,
+    payout_kind: PayoutKind = PayoutKind.UPFRONT_GRANT,
+    excludes: Optional[List[str]] = None,
 ) -> SubsidyScheme:
     """A minimal heat pump scheme whose eligibility is spelled out by the caller.
 
@@ -142,8 +155,8 @@ def make_scheme(
         eligible_cost=eligible_cost if eligible_cost is not None else EligibleCostSpec(),
         cumulation_group=None,
         combined_rate_cap=None,
-        excludes=[],
-        payout_kind=PayoutKind.UPFRONT_GRANT,
+        excludes=list(excludes or []),
+        payout_kind=payout_kind,
     )
 
 
@@ -660,3 +673,230 @@ class TestSubsidyModeFiltersBeforeTheSolve:
             catalog, [make_measure()], context, 2024, admits=lambda scheme_id: False
         )
         assert unfiltered and not filtered
+
+class TestTheRepaymentGrantFollowsTheLoanPrincipal:
+    """§7 B3: the solver and financing value a repayment grant on the same loan principal.
+
+    The old basis was the measure's gross cost in the solver and the loan principal in financing: 30,000 EUR at
+    60 % financing with a 20 % repayment grant gave the solver 6,000 EUR and financing 3,600 EUR. The owner decided
+    on 2026-12-10 that the principal is the basis for both. Every case here builds the award through the solver and
+    the booked grant through financing's own chain, so a rule that exists twice fails the comparison.
+    """
+
+    #: The measure of the worked example, in euro.
+    GROSS_IN_EURO = 30000.0
+    #: The share of the year-0 net investment the perspective borrows.
+    FINANCED_SHARE = 0.6
+    #: The share of the principal the soft loan writes off.
+    GRANT_SHARE = 0.2
+    #: Horizon of the loan schedule the financing side builds, in years.
+    HORIZON_IN_YEARS = 10
+    #: Id of the synthetic soft-loan scheme; the financing plan names it as its subsidizer.
+    SOFT_LOAN_ID = "TEST_SOFT_LOAN"
+    #: Loan terms, stated only because the benefit requires them; the grant is what this class tests.
+    LOAN_INTEREST_RATE = 0.01
+    LOAN_TERM_IN_YEARS = 10
+    #: Number of cases in the seeded property sweep.
+    PROPERTY_CASES = 100
+    #: Seed of that sweep, so a failure reproduces exactly.
+    PROPERTY_SEED = 20261210
+
+    @classmethod
+    def _loan_scheme(cls, grant_share: float, excludes: Optional[List[str]] = None) -> SubsidyScheme:
+        """Return one always-eligible soft loan with the given repayment grant, in memory."""
+        return make_scheme(
+            cls.SOFT_LOAN_ID,
+            ALWAYS_ELIGIBLE,
+            benefit_kind=BenefitKind.SOFT_LOAN,
+            benefit=LoanTermsBenefit(
+                interest_rate=cls.LOAN_INTEREST_RATE,
+                term=cls.LOAN_TERM_IN_YEARS,
+                repayment_grant_rate=grant_share,
+            ),
+            payout_kind=PayoutKind.LOAN_TERMS,
+            excludes=excludes,
+        )
+
+    @classmethod
+    def _booked_grant(
+        cls, decision: SubsidyDecision, measure: MeasureForSubsidy, financed_share: float
+    ) -> UncertainValue:
+        """Return the repayment grant financing books for one solved decision, as a positive euro band.
+
+        Builds the year-0 timeline the evaluator would build from the decision's upfront awards, then runs the
+        evaluator's own chain: resolve the loan plan against the decision, sum the year-0 net investment and emit the
+        loan flows. The SUBSIDY entry under the financing subject is the booked grant; mirroring it back gives the
+        magnitude the solver's objective states. A timeline with no such entry books a zero band.
+        """
+        timeline = CashFlowTimeline()
+        for category, amount in measure.cost_by_category.items():
+            timeline.add(
+                CashFlowEntry(year=0, amount_in_euro=amount, category=category, subject=measure.subject)
+            )
+        for award in decision.applied:
+            if award.payout_kind is PayoutKind.UPFRONT_GRANT and award.upfront_amount.maximum > 0:
+                timeline.add(
+                    CashFlowEntry(
+                        year=0,
+                        amount_in_euro=award.upfront_amount.as_revenue(),
+                        category=CostCategory.SUBSIDY,
+                        subject=measure.subject,
+                        subsidy_scheme_id=award.scheme_id,
+                    )
+                )
+        plan = resolve_loan_plan(
+            FinancingPlan(financed_share=financed_share, subsidized_by_scheme_id=cls.SOFT_LOAN_ID), [decision]
+        )
+        flows = build_financing_flows(plan, compute_year0_net_investment(timeline), cls.HORIZON_IN_YEARS)
+        return UncertainValue.sum(
+            entry.amount_in_euro.as_revenue()
+            for entry in flows
+            if entry.category is CostCategory.SUBSIDY and entry.subject == FinancingConstants.FINANCING_SUBJECT
+        )
+
+    @staticmethod
+    def _grant_value_of_choice(decision: SubsidyDecision) -> float:
+        """Return the solver's best-estimate value of the repayment grant alone, in euro.
+
+        Every catalog here pays only year-0 upfront grants and a repayment grant, so the published objective minus the
+        upfront awards is the grant the solver valued.
+        """
+        upfront = sum(award.upfront_amount.best_estimate for award in decision.applied)
+        return decision.discounted_support_in_euro - upfront
+
+    def test_a_partly_financed_loan_values_its_grant_on_the_principal(self):
+        """30,000 EUR at 60 % financing with a 20 % grant gives 3,600 EUR on both sides, not 6,000 against 3,600.
+
+        On main the solver counted gross x share, so a soft loan won comparisons it should lose whenever less than
+        the whole measure was financed. The scheme's stated maximum uses the same principal basis.
+        """
+        measure = make_measure(cost=self.GROSS_IN_EURO)
+        catalog = make_catalog([self._loan_scheme(self.GRANT_SHARE)])
+        decision = solve_cumulation(
+            catalog, measure, full_context(), 2024, DISCOUNT, financed_share=self.FINANCED_SHARE
+        )
+        assert [award.scheme_id for award in decision.applied] == [self.SOFT_LOAN_ID]
+        assert self._grant_value_of_choice(decision) == pytest.approx(3600.0)
+        booked = self._booked_grant(decision, measure, self.FINANCED_SHARE)
+        assert booked.best_estimate == pytest.approx(3600.0)
+        assert self._grant_value_of_choice(decision) == pytest.approx(booked.best_estimate)
+        maximum = decision.maximum_by_scheme[self.SOFT_LOAN_ID].amount_in_euro
+        assert maximum is not None and maximum.best_estimate == pytest.approx(3600.0)
+
+    def test_a_fully_financed_loan_is_unchanged(self):
+        """With 100 % financing the principal is the whole measure cost: both sides still give 6,000 EUR."""
+        measure = make_measure(cost=self.GROSS_IN_EURO)
+        catalog = make_catalog([self._loan_scheme(self.GRANT_SHARE)])
+        decision = solve_cumulation(catalog, measure, full_context(), 2024, DISCOUNT, financed_share=1.0)
+        assert self._grant_value_of_choice(decision) == pytest.approx(6000.0)
+        assert self._booked_grant(decision, measure, 1.0).best_estimate == pytest.approx(6000.0)
+        # A solve that states no financing plan keeps the same default of a fully financed measure.
+        without_a_plan = solve_cumulation(catalog, measure, full_context(), 2024, DISCOUNT)
+        assert without_a_plan.discounted_support_in_euro == pytest.approx(decision.discounted_support_in_euro)
+
+    def test_a_direct_grant_beats_a_partly_financed_soft_loan(self):
+        """The choice changes: 5,000 EUR outright beats a 3,600 EUR grant on a 60 %-financed loan.
+
+        The two schemes exclude each other, so the solver must choose. On main the loan's 6,000 EUR won; with full
+        financing it still does, which is the control showing the change is the basis and not the exclusion.
+        """
+        measure = make_measure(cost=self.GROSS_IN_EURO)
+        catalog = make_catalog(
+            [
+                make_scheme(
+                    "DIRECT_GRANT",
+                    ALWAYS_ELIGIBLE,
+                    benefit_kind=BenefitKind.LUMP_SUM,
+                    benefit=LumpSumBenefit(amount=5000.0),
+                    excludes=[self.SOFT_LOAN_ID],
+                ),
+                self._loan_scheme(self.GRANT_SHARE, excludes=["DIRECT_GRANT"]),
+            ]
+        )
+        decision = solve_cumulation(
+            catalog, measure, full_context(), 2024, DISCOUNT, financed_share=self.FINANCED_SHARE
+        )
+        assert {award.scheme_id for award in decision.applied} == {"DIRECT_GRANT"}
+        assert decision.discounted_support_in_euro == pytest.approx(5000.0)
+        fully_financed = solve_cumulation(catalog, measure, full_context(), 2024, DISCOUNT, financed_share=1.0)
+        assert {award.scheme_id for award in fully_financed.applied} == {self.SOFT_LOAN_ID}
+        assert fully_financed.discounted_support_in_euro == pytest.approx(6000.0)
+
+    def test_an_upfront_grant_is_deducted_before_the_financed_share_is_taken(self):
+        """A 10,000 EUR grant caps the principal at 12,000 EUR, so the 20 % repayment grant is 2,400 EUR.
+
+        Financing nets upfront grants off the year-0 investment first. The solver must use that order when a
+        combination carries both a direct grant and a soft loan, or it values a loan on money already paid for.
+        """
+        measure = make_measure(cost=self.GROSS_IN_EURO)
+        catalog = make_catalog(
+            [
+                make_scheme(
+                    "DIRECT_GRANT",
+                    ALWAYS_ELIGIBLE,
+                    benefit_kind=BenefitKind.LUMP_SUM,
+                    benefit=LumpSumBenefit(amount=10000.0),
+                ),
+                self._loan_scheme(self.GRANT_SHARE),
+            ]
+        )
+        decision = solve_cumulation(
+            catalog, measure, full_context(), 2024, DISCOUNT, financed_share=self.FINANCED_SHARE
+        )
+        assert {award.scheme_id for award in decision.applied} == {"DIRECT_GRANT", self.SOFT_LOAN_ID}
+        assert self._grant_value_of_choice(decision) == pytest.approx(2400.0)
+        assert self._booked_grant(decision, measure, self.FINANCED_SHARE).best_estimate == pytest.approx(2400.0)
+
+    def test_the_grant_follows_the_principal_in_every_band_slot(self):
+        """A wide cost band and a mirrored grant: the three slot values equal financing's booked grant band.
+
+        The measure costs 2,000 / 30,000 / 40,000 EUR and a 50 % grant is booked as a mirrored revenue, so the cheap
+        world's grant exceeds that world's cost and the per-slot clamp caps the principal at zero there. LOW reads a
+        support band's maximum and HIGH its minimum, as every other support term of the solver does.
+        """
+        measure = banded_measure(UncertainValue(best_estimate=30000.0, minimum=2000.0, maximum=40000.0))
+        catalog = make_catalog(
+            [
+                make_scheme("SHARE_GRANT", ALWAYS_ELIGIBLE, benefit=ShareBenefit(rate=0.5)),
+                self._loan_scheme(self.GRANT_SHARE),
+            ]
+        )
+        decision = solve_cumulation(
+            catalog, measure, full_context(), 2024, DISCOUNT, financed_share=self.FINANCED_SHARE
+        )
+        assert {award.scheme_id for award in decision.applied} == {"SHARE_GRANT", self.SOFT_LOAN_ID}
+        booked = self._booked_grant(decision, measure, self.FINANCED_SHARE)
+        getters = (
+            ("low", lambda value: value.maximum),
+            ("best_estimate", lambda value: value.best_estimate),
+            ("high", lambda value: value.minimum),
+        )
+        for slot_name, getter in getters:
+            total = _support_value(decision.applied, measure, DISCOUNT, getter, self.FINANCED_SHARE)
+            upfront = sum(
+                getter(award.upfront_amount)
+                for award in decision.applied
+                if award.payout_kind is PayoutKind.UPFRONT_GRANT
+            )
+            assert total - upfront == pytest.approx(getter(booked)), slot_name
+        assert booked.minimum == pytest.approx(0.0), "the clamped slot finances nothing"
+
+    def test_random_cost_financing_and_grant_shares_agree(self):
+        """A seeded property sweep: the solver's grant equals financing's booked grant for every triple.
+
+        The suite's property tests use seeded random sweeps rather than an undeclared hypothesis dependency, so this
+        one does too. Catches a basis that agrees only at round numbers or at one particular share.
+        """
+        generator = random.Random(self.PROPERTY_SEED)
+        for _case in range(self.PROPERTY_CASES):
+            gross_in_euro = generator.uniform(1000.0, 100000.0)
+            financed_share = generator.uniform(0.01, 1.0)
+            grant_share = generator.uniform(0.01, 0.5)
+            measure = make_measure(cost=gross_in_euro)
+            catalog = make_catalog([self._loan_scheme(grant_share)])
+            decision = solve_cumulation(
+                catalog, measure, full_context(), 2024, DISCOUNT, financed_share=financed_share
+            )
+            booked = self._booked_grant(decision, measure, financed_share)
+            assert booked.best_estimate == pytest.approx(gross_in_euro * financed_share * grant_share)
+            assert self._grant_value_of_choice(decision) == pytest.approx(booked.best_estimate)

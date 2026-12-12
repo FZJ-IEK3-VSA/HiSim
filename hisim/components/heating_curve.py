@@ -2,7 +2,10 @@
 
 A heating curve gives the water temperature a space-heating circuit needs as a function of the day's mean outside
 temperature: the colder the day, the hotter the supply. The same curve decides the heating season, the days on which
-space heating runs at all, by comparing the day's mean outside temperature with the heating threshold.
+space heating runs at all, from the mean outside temperature of the three whole days before the day being decided.
+Using finished days only keeps the season from reading hours that have not happened yet when a day starts, and the
+three-day window damps a single cool day as a building's thermal inertia and a controller's damped outside
+temperature do.
 
 Several L1 controllers share these two signals -- the heat pump's, the boiler's and the district-heating substation's
 controllers aim at the supply temperature, and they, the heat-distribution controller and the direct electric heater's
@@ -14,7 +17,7 @@ its outputs instead of keeping a copy.
 import math
 from dataclasses import dataclass
 from enum import Enum, unique
-from typing import ClassVar, List, Optional, Sequence, assert_never
+from typing import ClassVar, List, NamedTuple, Optional, Sequence, Tuple, assert_never
 
 import pandas as pd
 from dataclasses_json import dataclass_json
@@ -28,7 +31,6 @@ from hisim.component import (
     L2ControllerComponent,
     OpexCostDataClass,
     SingleTimeStepValues,
-    StatelessComponent,
 )
 from hisim.components.controller_l2_energy_management_system import L2GenericEnergyManagementSystem
 from hisim.components.weather import Weather
@@ -38,12 +40,11 @@ from hisim.config import (
     DisplayConfig,
     Sizable,
     Size,
-    SizingLaw,
     concrete,
-    law,
     preset,
     sized_field,
 )
+from hisim.explicit_state_controller import ExplicitStateController
 from hisim.economics.facts import CostRelevance
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry
 from hisim.simulationparameters import SimulationParameters
@@ -193,9 +194,9 @@ class EmitterDesign(Subcomponent):
 class HeatingCurveControllerConfig(ConfigBase):
     """Configuration of the heating curve: the emitter it is drawn for, the design day, the room and the threshold.
 
-    Every field is a property of the building or of its emitter circuit, so :meth:`preset_building_derived` pins
-    nothing and the fields resolve from the facts the building, the weather and the heat-distribution controller
-    contribute::
+    The heating limit is a plain default; every sized field is a property of the building or of its emitter circuit,
+    so :meth:`preset_building_derived` pins nothing and those fields resolve from the facts the building, the weather
+    and the heat-distribution controller contribute::
 
         HeatingCurveControllerConfig.preset_building_derived("HeatingCurveController").resolve(
             SizingContext(
@@ -208,50 +209,23 @@ class HeatingCurveControllerConfig(ConfigBase):
             )
         )
 
-    gives a floor-heating curve for a house of 66.7 W/m², whose heating threshold is 18 °C, drawn for floor heating
+    gives a floor-heating curve for a house of 66.7 W/m², whose heating limit is 15 °C, drawn for floor heating
     rated at 8,800 W, 1.1 times the heating load: emitters sized to the house, so the curve's emitter scale is 1.
     """
 
     MAIN_CLASS = "hisim.components.heating_curve.HeatingCurveController"
 
-    @staticmethod
-    def heating_threshold_for(specific_heating_load_of_building_in_watt_per_m2: float) -> float:
-        """Return the day mean outside temperature above which space heating stops, by the building's efficiency, in °C.
-
-        An inefficient building cools out quickly in the mornings and evenings of the shoulder season, so the worse
-        the specific heating load, the earlier the heating has to come on: 16 °C up to 50 W/m², 18 °C up to 80 W/m²
-        and 20 °C above that. For example, 66.7 W/m² gives 18 °C.
-
-        Args:
-            specific_heating_load_of_building_in_watt_per_m2: The building's heating load per conditioned floor
-                area, in W/m².
-
-        Returns:
-            The heating threshold, in °C.
-        """
-        if specific_heating_load_of_building_in_watt_per_m2 > 80.0:
-            return 20.0
-        if specific_heating_load_of_building_in_watt_per_m2 > 50.0:
-            return 18.0
-        return 16.0
-
-    #: Sizing law of the heating threshold: :meth:`heating_threshold_for` over the building's specific heating load.
-    #: An author who knows the threshold writes it down and the law steps aside.
-    HEATING_THRESHOLD_LAW: ClassVar[SizingLaw] = law(
-        lambda ctx: HeatingCurveControllerConfig.heating_threshold_for(
-            ctx.heating_load_in_watt / ctx.conditioned_floor_area_in_m2
-        ),
-        reads=(Size.HEATING_LOAD_IN_WATT, Size.CONDITIONED_FLOOR_AREA_IN_M2),
-        description="heating_threshold_for(Size.HEATING_LOAD_IN_WATT / Size.CONDITIONED_FLOOR_AREA_IN_M2)",
-    )
+    #: The heating limit of the German degree-day convention for the existing building stock, in °C: one limit for
+    #: every building, independent of its heating load. Source: VDI 3807 / VDI 2067, the 15 °C heating limit
+    #: temperature (Heizgrenztemperatur) used for degree days; to be checked against the document, which this
+    #: repository does not ship.
+    HEATING_LIMIT_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 15.0
 
     component_id: ComponentID
-    #: The daily mean outside temperature above which space heating stops, in °C; derived from the building's
-    #: efficiency by :meth:`heating_threshold_for`.
-    set_heating_threshold_outside_temperature_in_celsius: Sizable[float] = sized_field(
-        rule=HEATING_THRESHOLD_LAW,
-        note="16 °C up to 50 W/m² of specific heating load, 18 °C up to 80 W/m², 20 °C above that",
-    )
+    #: The mean outside temperature of the three previous days above which space heating stops, in °C. The 15 °C
+    #: default is the heating limit of VDI 3807 / VDI 2067 for the existing stock (to be checked against the
+    #: document); a file may state another limit.
+    set_heating_threshold_outside_temperature_in_celsius: float = HEATING_LIMIT_TEMPERATURE_IN_CELSIUS
     #: The emitter the curve is drawn for, the heat-distribution controller's emitter type. A house without a
     #: heat-distribution controller, heated directly in its rooms, has no such fact: its curve uses
     #: :meth:`preset_direct_room_heating`, which pins the type.
@@ -284,15 +258,15 @@ class HeatingCurveControllerConfig(ConfigBase):
     def preset_building_derived(cls, name: str) -> "HeatingCurveControllerConfig":
         """The one heating curve, derived entirely from the building and the emitter circuit it serves.
 
-        Everything the curve needs is a property of the building -- its heating load and floor area for the
-        threshold, its room set temperature -- of the place, the design-day temperature, or of the emitter circuit,
-        the emitter type and the emitters' rating. The preset therefore pins nothing.
+        The heating limit is a sourced constant, and everything else the curve needs is a property of the building --
+        its heating load and room set temperature -- of the place, the design-day temperature, or of the emitter
+        circuit, the emitter type and the emitters' rating. The preset therefore pins nothing.
 
         Args:
             name: The instance name, which becomes the configuration's component identity.
 
         Returns:
-            The configuration, with every field still ``AUTO``.
+            The configuration, with every sizable field still ``AUTO``.
         """
         return cls(component_id=ComponentID(name=name))
 
@@ -309,8 +283,8 @@ class HeatingCurveControllerConfig(ConfigBase):
         controllers read only the heating season, which neither the emitter type nor its rating changes. So the rating
         is not converted to the room's set temperature, as the heat-distribution controller's law converts it: in a
         room warmer than 20 °C the curve's design-day supply then lies above the radiator's design supply, which
-        nothing reads and which has no water circuit to be wrong about. The threshold, the design day and the room
-        temperature still come from the building and the place.
+        nothing reads and which has no water circuit to be wrong about. The heating limit is a constant; the design
+        day and the room temperature still come from the building and the place.
 
         Args:
             name: The instance name, which becomes the configuration's component identity.
@@ -326,7 +300,20 @@ class HeatingCurveControllerConfig(ConfigBase):
         )
 
 
-class HeatingCurveController(StatelessComponent, L2ControllerComponent):
+class HeatingCurveControllerState(NamedTuple):
+    """The whole memory of the heating curve: its published signals and the daily means of the last three finished days.
+
+    The supply set point belongs to the state because a forced pass republishes the last free pass rather than reading
+    its inputs again. The daily means are in °C, oldest first, and never hold a day that has not finished yet. A run
+    that starts mid-year starts with an empty history, so its first three days use only the run's own past days.
+    """
+
+    supply_temperature_set_in_celsius: float
+    is_heating_season: bool
+    previous_daily_average_outside_temperatures_in_celsius: Tuple[float, ...]
+
+
+class HeatingCurveController(ExplicitStateController[HeatingCurveControllerState], L2ControllerComponent):
     """L2 controller of space heating: the supply temperature set point of the heating curve, and the heating season.
 
     Every step it reads the day's mean outside temperature and the energy manager's raise of the room set
@@ -337,15 +324,23 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
       the emitters the house has: its load fraction is scaled by the building's heating load over the emitters'
       heat in the house's room, times the sizing margin (:meth:`emitter_load_scale`), so oversized emitters get a
       cooler supply;
-    - ``HeatingSeason``, 1 on a day whose mean outside temperature is at or below the heating threshold and 0 otherwise
-      (:meth:`is_heating_season`), which every L1 controller of space heating obeys.
+    - ``HeatingSeason``, 1 on a day whose mean outside temperature over the three days before it is at or below the
+      heating limit and 0 otherwise (:meth:`is_heating_season`), which every L1 controller of space heating obeys.
 
-    The curve holds no state. Like the L1 controllers it is frozen while the simulator forces a step to converge:
-    its outputs then keep the values of the last free pass.
+    The season is decided once at the start of a day and held for all of its steps. The first day of a run has no
+    finished day behind it, so it uses the first daily mean the weather publishes; the next two days use the days the
+    run has seen. The energy manager's raise reaches the supply set point only on a heating-season day. A forced pass
+    republishes the state of the last free pass, so neither signal moves while the physics settles.
     """
 
     cost_relevance = CostRelevance.FREE_OF_COST
     MODELS_NO_DEVICE: ClassVar[bool] = True
+
+    #: How many finished whole days (72 h) decide the season, dimensionless. The window damps a single cool day as a
+    #: building's thermal inertia and a controller's damped outside temperature do; it also keeps the decision free of
+    #: hours that have not happened yet. Source: owner decision of 2026-12-10; no controller standard was found in the
+    #: repository that fixes the window's length.
+    SEASON_LOOKBACK_IN_DAYS: ClassVar[int] = 3
 
     #: The lowest supply temperature in the cooling case, in °C: colder water would let the room air condense on a
     #: floor heating (suissetec, "Kühlung mit Fussbodenheizung", 2021).
@@ -390,7 +385,7 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
         self.emitter_design = EmitterDesign.for_type(concrete(config.heat_distribution_system_type))
         self.heating_reference_temperature_in_celsius = float(concrete(config.heating_reference_temperature_in_celsius))
         self.room_set_temperature_in_celsius = float(concrete(config.set_heating_temperature_for_building_in_celsius))
-        self.heating_threshold_in_celsius = float(concrete(config.set_heating_threshold_outside_temperature_in_celsius))
+        self.heating_threshold_in_celsius = float(config.set_heating_threshold_outside_temperature_in_celsius)
         for field_name, temperature_in_celsius in (
             ("set_heating_threshold_outside_temperature_in_celsius", self.heating_threshold_in_celsius),
             ("heating_reference_temperature_in_celsius", self.heating_reference_temperature_in_celsius),
@@ -439,7 +434,8 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
             lt.LoadTypes.ANY,
             lt.Units.BINARY,
             output_description=(
-                "1 while the day's mean outside temperature is at or below the heating threshold, else 0."
+                "1 while the mean outside temperature of the three previous days is at or below the heating limit, "
+                "else 0."
             ),
             aggregation=lt.OutputAggregation.MEAN,
         )
@@ -480,19 +476,94 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
     def is_heating_season(
         *, daily_average_outside_temperature_in_celsius: float, heating_threshold_in_celsius: float
     ) -> bool:
-        """Return whether space heating runs on a day, from its mean outside temperature and the heating threshold.
+        """Return whether space heating runs on a day, from the mean outside temperature of its three previous days.
 
-        Space heating runs on a day whose mean outside temperature is at or below the threshold. For example, with
-        an 18 °C threshold, a day at 17.9 °C or at 18 °C is in the heating season and a day at 18.1 °C is not.
+        Space heating runs when that mean is at or below the heating limit. For example, with a 15 °C limit, a
+        three-day mean of 14.9 °C or 15 °C is in the heating season and one of 15.1 °C is not.
 
         Args:
-            daily_average_outside_temperature_in_celsius: The day's mean outside temperature, in °C.
-            heating_threshold_in_celsius: The heating threshold, in °C.
+            daily_average_outside_temperature_in_celsius: The mean outside temperature of the three previous days,
+                in °C; the first day of a run uses the first daily mean the weather published.
+            heating_threshold_in_celsius: The heating limit, in °C.
 
         Returns:
             Whether the day is in the heating season.
         """
         return daily_average_outside_temperature_in_celsius <= heating_threshold_in_celsius
+
+    @staticmethod
+    def season_decision_temperature_in_celsius(
+        *,
+        previous_daily_average_outside_temperatures_in_celsius: Sequence[float],
+        first_daily_average_outside_temperature_in_celsius: float,
+    ) -> float:
+        """Return the outside temperature that decides a day's heating season, in °C.
+
+        The decision temperature is the mean of at most three finished days before the day. A new run has no finished
+        day for its first day, so that one uses the first daily mean the weather published. For example, finished days
+        at 20 °C, 20 °C and 10 °C give 16.67 °C, and a first day at 5 °C gives 5 °C.
+
+        Args:
+            previous_daily_average_outside_temperatures_in_celsius: The daily means of the finished days, in °C,
+                oldest first, at most :attr:`SEASON_LOOKBACK_IN_DAYS`.
+            first_daily_average_outside_temperature_in_celsius: The first daily mean of the run, in °C.
+
+        Returns:
+            The decision temperature, in °C.
+
+        Raises:
+            ValueError: If more than three previous days are named.
+        """
+        if len(previous_daily_average_outside_temperatures_in_celsius) > HeatingCurveController.SEASON_LOOKBACK_IN_DAYS:
+            raise ValueError(
+                f"The season reads at most {HeatingCurveController.SEASON_LOOKBACK_IN_DAYS} finished days, got "
+                f"{len(previous_daily_average_outside_temperatures_in_celsius)}."
+            )
+        if not previous_daily_average_outside_temperatures_in_celsius:
+            return first_daily_average_outside_temperature_in_celsius
+        return sum(previous_daily_average_outside_temperatures_in_celsius) / len(
+            previous_daily_average_outside_temperatures_in_celsius
+        )
+
+    @staticmethod
+    def heating_seasons_of_days(
+        *, daily_average_outside_temperatures_in_celsius: Sequence[float], heating_threshold_in_celsius: float
+    ) -> Tuple[bool, ...]:
+        """Return the heating-season decision of every day of a run from the daily means of the run's own days.
+
+        Day d uses days d-3, d-2 and d-1, or the shorter history available in the first three days. Day 0 uses the
+        first daily mean because no earlier day exists. For example, daily means of 20 °C, 20 °C, 20 °C and 0 °C at a
+        15 °C limit give off, off, off and off: the cold day cannot open its own season, but it can open a later one.
+
+        Args:
+            daily_average_outside_temperatures_in_celsius: One mean outside temperature per day, in °C.
+            heating_threshold_in_celsius: The heating limit, in °C.
+
+        Returns:
+            One heating-season decision per day.
+
+        Raises:
+            ValueError: If the run has no day.
+        """
+        if not daily_average_outside_temperatures_in_celsius:
+            raise ValueError("A run needs at least one daily mean outside temperature to decide its heating season.")
+        first_daily_average_outside_temperature_in_celsius = daily_average_outside_temperatures_in_celsius[0]
+        seasons: List[bool] = []
+        for day_index in range(len(daily_average_outside_temperatures_in_celsius)):
+            first_previous_day_index = max(0, day_index - HeatingCurveController.SEASON_LOOKBACK_IN_DAYS)
+            decision_temperature_in_celsius = HeatingCurveController.season_decision_temperature_in_celsius(
+                previous_daily_average_outside_temperatures_in_celsius=(
+                    daily_average_outside_temperatures_in_celsius[first_previous_day_index:day_index]
+                ),
+                first_daily_average_outside_temperature_in_celsius=first_daily_average_outside_temperature_in_celsius,
+            )
+            seasons.append(
+                HeatingCurveController.is_heating_season(
+                    daily_average_outside_temperature_in_celsius=decision_temperature_in_celsius,
+                    heating_threshold_in_celsius=heating_threshold_in_celsius,
+                )
+            )
+        return tuple(seasons)
 
     @staticmethod
     def emitter_load_scale(
@@ -667,36 +738,85 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
             emitter_design=emitter_design,
         )
 
-    def i_simulate(self, timestep: int, stsv: SingleTimeStepValues, force_convergence: bool) -> None:
-        """Publish the supply temperature set point and the heating season of this step.
+    def initial_state(self) -> HeatingCurveControllerState:
+        """Return the state before the first step: no finished day, no heating season and a cooling supply."""
+        return HeatingCurveControllerState(
+            supply_temperature_set_in_celsius=self.MINIMAL_COOLING_SUPPLY_TEMPERATURE_IN_CELSIUS,
+            is_heating_season=False,
+            previous_daily_average_outside_temperatures_in_celsius=(),
+        )
 
-        Under forced convergence the outputs keep the values of the last free pass, as the L1 controllers' do.
+    def decide(
+        self, *, timestep: int, stsv: SingleTimeStepValues, state: HeatingCurveControllerState
+    ) -> HeatingCurveControllerState:
+        """Return the next supply set point, heating season and history of finished daily means from one free pass.
+
+        The season changes only on the first step of a day, from the daily means already in the state; every other
+        step holds it. The last step of a day adds that day's mean to the state, so the next day decides on finished
+        days only. The energy manager's building raise is applied to the supply set point on a heating-season day.
+
+        Args:
+            timestep: The step of the run; day boundaries are counted from the run's own first step.
+            stsv: The step values, to read the daily mean and the raise from.
+            state: The state at the start of the step.
+
+        Returns:
+            The state of this free pass.
+
+        Raises:
+            ValueError: If a day after the run's first has no finished day to decide from.
         """
-        if force_convergence:
-            return
         daily_average_outside_temperature_in_celsius = stsv.get_input_value(
             self.daily_average_outside_temperature_channel
         )
-        stsv.set_output_value(
-            self.supply_temperature_set_channel,
-            self.supply_temperature_set_in_celsius(
-                daily_average_outside_temperature_in_celsius=daily_average_outside_temperature_in_celsius,
-                room_set_temperature_in_celsius=self.room_set_temperature_in_celsius,
-                room_set_temperature_raise_in_kelvin=stsv.get_input_value(self.building_temperature_modifier_channel),
-                heating_reference_temperature_in_celsius=self.heating_reference_temperature_in_celsius,
-                emitter_design=self.emitter_design,
-                emitter_load_scale=self.load_fraction_scale,
-            ),
+        building_temperature_modifier_in_kelvin = stsv.get_input_value(self.building_temperature_modifier_channel)
+        steps_per_day = self.my_simulation_parameters.timesteps_per_day
+        day_index, step_in_day = divmod(timestep, steps_per_day)
+        is_day_start = step_in_day == 0
+        if is_day_start:
+            previous_daily_average_outside_temperatures_in_celsius = state.previous_daily_average_outside_temperatures_in_celsius
+            if day_index > 0 and not previous_daily_average_outside_temperatures_in_celsius:
+                raise ValueError(f"Day {day_index} of the heating curve has no finished day to decide its season from.")
+            decision_temperature_in_celsius = self.season_decision_temperature_in_celsius(
+                previous_daily_average_outside_temperatures_in_celsius=previous_daily_average_outside_temperatures_in_celsius,
+                first_daily_average_outside_temperature_in_celsius=daily_average_outside_temperature_in_celsius,
+            )
+            is_heating_season = self.is_heating_season(
+                daily_average_outside_temperature_in_celsius=decision_temperature_in_celsius,
+                heating_threshold_in_celsius=self.heating_threshold_in_celsius,
+            )
+        else:
+            previous_daily_average_outside_temperatures_in_celsius = state.previous_daily_average_outside_temperatures_in_celsius
+            is_heating_season = state.is_heating_season
+        effective_building_temperature_modifier_in_kelvin = (
+            building_temperature_modifier_in_kelvin if is_heating_season else 0.0
         )
-        stsv.set_output_value(
-            self.heating_season_channel,
-            float(
-                self.is_heating_season(
-                    daily_average_outside_temperature_in_celsius=daily_average_outside_temperature_in_celsius,
-                    heating_threshold_in_celsius=self.heating_threshold_in_celsius,
-                )
-            ),
+        supply_temperature_set_in_celsius = self.supply_temperature_set_in_celsius(
+            daily_average_outside_temperature_in_celsius=daily_average_outside_temperature_in_celsius,
+            room_set_temperature_in_celsius=self.room_set_temperature_in_celsius,
+            room_set_temperature_raise_in_kelvin=effective_building_temperature_modifier_in_kelvin,
+            heating_reference_temperature_in_celsius=self.heating_reference_temperature_in_celsius,
+            emitter_design=self.emitter_design,
+            emitter_load_scale=self.load_fraction_scale,
         )
+        if step_in_day == steps_per_day - 1:
+            previous_daily_average_outside_temperatures_in_celsius = (
+                previous_daily_average_outside_temperatures_in_celsius
+                + (daily_average_outside_temperature_in_celsius,)
+            )[-self.SEASON_LOOKBACK_IN_DAYS :]
+        return HeatingCurveControllerState(
+            supply_temperature_set_in_celsius=supply_temperature_set_in_celsius,
+            is_heating_season=is_heating_season,
+            previous_daily_average_outside_temperatures_in_celsius=previous_daily_average_outside_temperatures_in_celsius,
+        )
+
+    def publish(self, *, stsv: SingleTimeStepValues, state: HeatingCurveControllerState) -> None:
+        """Write the supply set point and the heating season that belong to the state."""
+        stsv.set_output_value(self.supply_temperature_set_channel, state.supply_temperature_set_in_celsius)
+        stsv.set_output_value(self.heating_season_channel, float(state.is_heating_season))
+
+    def i_prepare_simulation(self) -> None:
+        """Prepare nothing: the curve needs no calculation before its first step."""
 
     def write_to_report(self) -> List[str]:
         """Return the report lines of the heating curve: its configuration.

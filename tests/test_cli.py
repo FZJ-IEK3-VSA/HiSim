@@ -66,7 +66,12 @@ class Fixtures:
         "hisim.components.generic_boiler.GenericBoilerControllerConfig"
     )
 
-    #: The heating curve, whose heating-threshold law is a lambda over two building facts (F-22).
+    #: The heat-distribution controller, whose emitter-rating law is a lambda over three sibling fields (F-22).
+    EMITTER_CONTROLLER_CONFIG: ClassVar[str] = (
+        "hisim.components.heat_distribution_system.HeatDistributionControllerConfig"
+    )
+
+    #: The heating curve, whose heating limit is a plain sourced default rather than a sizing law.
     HEATING_CURVE_CONFIG: ClassVar[str] = "hisim.components.heating_curve.HeatingCurveControllerConfig"
 
 
@@ -189,19 +194,27 @@ def test_describe_prints_no_sets_line_for_a_preset_that_changes_nothing(capsys) 
 def test_describe_prints_what_a_lambda_law_computes_rather_than_its_class(capsys) -> None:
     """A law written as a lambda describes its arithmetic, not ``<Class>.<lambda>`` (F-22).
 
-    Failure mode caught: the heating curve's heating-threshold law, a lambda over two building facts, describing
-    that field as ``law: HeatingCurveControllerConfig.<lambda>``, which reads as a description gone wrong.
+    Failure mode caught: the emitter-rating law, a lambda over three sibling fields, describing that field as
+    ``law: HeatDistributionControllerConfig.<lambda>``, which reads as a description gone wrong.
     """
-    code = main(["energy-system", "describe", Fixtures.HEATING_CURVE_CONFIG])
+    code = main(["energy-system", "describe", Fixtures.EMITTER_CONTROLLER_CONFIG])
     printed = capsys.readouterr().out
 
     assert code == ExitCodes.OK
     sizable = printed.split("sizable fields", 1)[1]
-    assert (
-        "law: heating_threshold_for(Size.HEATING_LOAD_IN_WATT / "
-        "Size.CONDITIONED_FLOOR_AREA_IN_M2)"
-    ) in sizable
+    assert 'law: 1.1 * Self("heating_load_of_building_in_watt")' in sizable
     assert "<lambda>" not in printed
+
+
+@pytest.mark.base
+def test_describe_prints_the_heating_limit_as_a_plain_default(capsys) -> None:
+    """Catches the heating limit becoming sizable again, or losing its sourced 15 °C default."""
+    code = main(["energy-system", "describe", Fixtures.HEATING_CURVE_CONFIG])
+    printed = capsys.readouterr().out
+
+    assert code == ExitCodes.OK
+    assert "set_heating_threshold_outside_temperature_in_celsius (float) = 15.0" in printed
+    assert "set_heating_threshold_outside_temperature_in_celsius (Sizable[float])" not in printed
 
 
 @pytest.mark.base

@@ -1,6 +1,8 @@
-"""The heating curve: the supply temperature it sets, the heating season it decides, and its threshold law."""
+"""The heating curve: the supply temperature it sets, the heating season it decides, and its sourced heating limit."""
 
+import datetime
 import math
+from typing import List, Optional, Sequence, Tuple
 
 import pandas as pd
 import pytest
@@ -13,6 +15,14 @@ from hisim.components.heating_curve import (
     HeatDistributionSystemType,
     HeatingCurveController,
     HeatingCurveControllerConfig,
+)
+from hisim.components.weather import Weather, WeatherConfig
+from hisim.components.weather.calculation import (
+    aggregate_to_timestep,
+    calculate_daily_average_outside_temperature,
+    get_coordinates,
+    read_source_data,
+    resample_to_one_minute,
 )
 from hisim.config import ComponentID, SizingContext
 from hisim.simulationparameters import SimulationParameters
@@ -72,28 +82,27 @@ def test_the_cooling_supply_never_falls_below_19_celsius() -> None:
 @pytest.mark.base
 @pytest.mark.parametrize(
     ("outside_temperature_in_celsius", "expected"),
-    [(17.9, True), (18.0, True), (18.1, False), (-10.0, True), (30.0, False)],
+    [(14.9, True), (15.0, True), (15.1, False), (-10.0, True), (30.0, False)],
 )
-def test_the_heating_season_includes_a_day_exactly_at_the_threshold(
+def test_the_heating_season_includes_a_day_exactly_at_the_heating_limit(
     outside_temperature_in_celsius: float, expected: bool
 ) -> None:
-    """Catches the crash a day exactly at the threshold used to raise, and a season on the wrong side of it."""
+    """Catches the crash a day exactly at the heating limit used to raise, and a season on the wrong side of it."""
     assert (
         HeatingCurveController.is_heating_season(
             daily_average_outside_temperature_in_celsius=outside_temperature_in_celsius,
-            heating_threshold_in_celsius=18.0,
+            heating_threshold_in_celsius=HeatingCurveControllerConfig.HEATING_LIMIT_TEMPERATURE_IN_CELSIUS,
         )
         is expected
     )
 
 
 @pytest.mark.base
-def test_the_heating_threshold_is_computed_from_the_building_it_serves() -> None:
-    """Catches a threshold that does not follow the building's specific heating load.
-
-    The standard building asks for 7780.75 W over 121.2 m², 64.2 W/m², which lands in the middle band, 18 °C. The three
-    bands are pinned through the context as well, so the law is tested where the setups meet it.
-    """
+def test_the_heating_limit_is_15_celsius_for_every_building_and_the_load_dependent_law_is_gone() -> None:
+    """Catches a load-dependent threshold returning under another name, or a default other than the sourced 15 °C."""
+    assert HeatingCurveControllerConfig.HEATING_LIMIT_TEMPERATURE_IN_CELSIUS == 15.0
+    assert not hasattr(HeatingCurveControllerConfig, "HEATING_THRESHOLD_LAW")
+    assert not hasattr(HeatingCurveControllerConfig, "heating_threshold_for")
     default_building = building.BuildingConfig.preset_german_single_family_home("Building")
     default_building.heating_reference_temperature_in_celsius = -7.0
     resolved = HeatingCurveControllerConfig.preset_building_derived("HeatingCurveController").resolve(
@@ -103,12 +112,10 @@ def test_the_heating_threshold_is_computed_from_the_building_it_serves() -> None
             emitter_design_load_in_watt=8000.0,
         )
     )
-    assert resolved.set_heating_threshold_outside_temperature_in_celsius == 18.0
-
-    floor_area_in_m2 = 100.0
-    bands_in_watt_per_m2_to_threshold = {40.0: 16.0, 50.0: 16.0, 64.2: 18.0, 80.0: 18.0, 100.0: 20.0}
-    for specific_load_in_watt_per_m2, expected_threshold_in_celsius in bands_in_watt_per_m2_to_threshold.items():
-        banded = HeatingCurveControllerConfig.preset_building_derived("HeatingCurveController").resolve(
+    assert resolved.set_heating_threshold_outside_temperature_in_celsius == 15.0
+    for specific_load_in_watt_per_m2 in (40.0, 64.2, 100.0):
+        floor_area_in_m2 = 100.0
+        resolved = HeatingCurveControllerConfig.preset_building_derived("HeatingCurveController").resolve(
             SizingContext(
                 heating_load_in_watt=specific_load_in_watt_per_m2 * floor_area_in_m2,
                 conditioned_floor_area_in_m2=floor_area_in_m2,
@@ -118,9 +125,305 @@ def test_the_heating_threshold_is_computed_from_the_building_it_serves() -> None
                 emitter_design_load_in_watt=8000.0,
             )
         )
-        assert banded.set_heating_threshold_outside_temperature_in_celsius == expected_threshold_in_celsius, (
-            f"{specific_load_in_watt_per_m2} W/m² must give {expected_threshold_in_celsius} °C"
+        assert resolved.set_heating_threshold_outside_temperature_in_celsius == 15.0, (
+            f"{specific_load_in_watt_per_m2} W/m² must give the same 15 °C heating limit"
         )
+
+
+@pytest.mark.base
+def test_a_file_that_states_the_heating_threshold_keeps_its_configured_value() -> None:
+    """Catches a plain default that silently overrides the number an energy-system file states."""
+    config = HeatingCurveControllerConfig(
+        component_id=ComponentID(name="HeatingCurveController"),
+        set_heating_threshold_outside_temperature_in_celsius=12.0,
+        heat_distribution_system_type=HeatDistributionSystemType.FLOORHEATING,
+        heating_reference_temperature_in_celsius=-7.0,
+        set_heating_temperature_for_building_in_celsius=20.0,
+        building_heating_load_in_watt=6000.0,
+        emitter_design_load_in_watt=6600.0,
+    )
+    curve = HeatingCurveController(my_simulation_parameters=SimulationParameters.one_day_only(2021, 60), config=config)
+
+    assert curve.heating_threshold_in_celsius == 12.0
+
+
+def season_rig(
+    *,
+    seconds_per_timestep: int,
+    heating_threshold_in_celsius: float = HeatingCurveControllerConfig.HEATING_LIMIT_TEMPERATURE_IN_CELSIUS,
+    simulation_parameters: Optional[SimulationParameters] = None,
+) -> Tuple[HeatingCurveController, cp.ComponentOutput, cp.ComponentOutput, cp.SingleTimeStepValues]:
+    """Build a floor-heating curve with its daily mean and raise inputs wired to stand-in outputs.
+
+    Args:
+        seconds_per_timestep: The run's step length, in s.
+        heating_threshold_in_celsius: The heating limit of the curve, in °C.
+        simulation_parameters: The run's own window; a full year when omitted.
+
+    Returns:
+        The curve, the daily-mean output, the raise output and the step values.
+    """
+    config = HeatingCurveControllerConfig(
+        component_id=ComponentID(name="HeatingCurveController"),
+        set_heating_threshold_outside_temperature_in_celsius=heating_threshold_in_celsius,
+        heat_distribution_system_type=HeatDistributionSystemType.FLOORHEATING,
+        heating_reference_temperature_in_celsius=-7.0,
+        set_heating_temperature_for_building_in_celsius=20.0,
+        building_heating_load_in_watt=6000.0,
+        emitter_design_load_in_watt=6600.0,
+    )
+    parameters = simulation_parameters or SimulationParameters.full_year(2021, seconds_per_timestep)
+    curve = HeatingCurveController(my_simulation_parameters=parameters, config=config)
+    day_mean = cp.ComponentOutput(
+        "Weather", "DayMean", lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, component_id=ComponentID(name="Weather")
+    )
+    raise_output = cp.ComponentOutput(
+        "EMS", "Raise", lt.LoadTypes.TEMPERATURE, lt.Units.KELVIN, component_id=ComponentID(name="EMS")
+    )
+    curve.daily_average_outside_temperature_channel.source_output = day_mean
+    curve.building_temperature_modifier_channel.source_output = raise_output
+    outputs = [day_mean, raise_output, *curve.outputs]
+    for index, output in enumerate(outputs):
+        output.global_index = index
+    return curve, day_mean, raise_output, cp.SingleTimeStepValues(len(outputs))
+
+
+def season_signals_of_days(
+    *,
+    daily_average_outside_temperatures_in_celsius: Sequence[float],
+    heating_threshold_in_celsius: float = HeatingCurveControllerConfig.HEATING_LIMIT_TEMPERATURE_IN_CELSIUS,
+    building_temperature_modifier_in_kelvin: float = 0.0,
+    seconds_per_timestep: int = 86400,
+    simulation_parameters: Optional[SimulationParameters] = None,
+) -> Tuple[List[float], List[float]]:
+    """Step a wired curve through whole days and return the season and supply set point published at each day's start.
+
+    Every step of a day reads that day's mean, as the weather broadcasts it. The helper also asserts that the season
+    does not move between the steps of one day. It mimics the simulator's save/restore cycle before every step.
+
+    Args:
+        daily_average_outside_temperatures_in_celsius: One mean outside temperature per day, in °C.
+        heating_threshold_in_celsius: The heating limit of the curve, in °C.
+        building_temperature_modifier_in_kelvin: The energy manager's building raise, in K.
+        seconds_per_timestep: The run's step length, in s.
+        simulation_parameters: The run's own window; a full year when omitted.
+
+    Returns:
+        The season signal and the supply set point of the first step of every day.
+    """
+    curve, day_mean, raise_output, stsv = season_rig(
+        seconds_per_timestep=seconds_per_timestep,
+        heating_threshold_in_celsius=heating_threshold_in_celsius,
+        simulation_parameters=simulation_parameters,
+    )
+    steps_per_day = curve.my_simulation_parameters.timesteps_per_day
+    seasons: List[float] = []
+    supplies: List[float] = []
+    for day_index, daily_average_outside_temperature_in_celsius in enumerate(daily_average_outside_temperatures_in_celsius):
+        for step_in_day in range(steps_per_day):
+            timestep = day_index * steps_per_day + step_in_day
+            stsv.set_output_value(day_mean, daily_average_outside_temperature_in_celsius)
+            stsv.set_output_value(raise_output, building_temperature_modifier_in_kelvin)
+            curve.i_save_state()
+            curve.i_restore_state()
+            curve.i_simulate(timestep, stsv, False)
+            season = stsv.values[curve.heating_season_channel.global_index]
+            if step_in_day == 0:
+                seasons.append(season)
+                supplies.append(stsv.values[curve.supply_temperature_set_channel.global_index])
+            else:
+                assert season == seasons[-1], f"the season moved within day {day_index}"
+    return seasons, supplies
+
+
+def aachen_daily_average_outside_temperatures_in_celsius() -> List[float]:
+    """Return the daily mean outside temperature of the Aachen test reference year laid onto 2021, in °C.
+
+    The weather publishes each day's mean on every step of that day, shifted one step: the last step of a day carries
+    that day's mean. The helper samples that last step, so the season test reads exactly one mean per finished day.
+    """
+    parameters = SimulationParameters.full_year(2021, 900)
+    weather_config = WeatherConfig.preset_aachen("Weather")
+    weather = Weather(config=weather_config, my_simulation_parameters=parameters)
+    coordinates = get_coordinates(filepath=weather_config.source_path, source_enum=weather_config.data_source)
+    calculation_inputs = weather.build_calculation_inputs(coordinates)
+    raw_data = read_source_data(calculation_inputs)
+    one_minute = resample_to_one_minute(raw_data, calculation_inputs)
+    per_timestep = aggregate_to_timestep(one_minute, parameters.seconds_per_timestep)
+    broadcast_in_celsius = calculate_daily_average_outside_temperature(
+        per_timestep["T"], parameters.seconds_per_timestep
+    )
+    steps_per_day = parameters.timesteps_per_day
+    return [
+        broadcast_in_celsius[day_index * steps_per_day + steps_per_day - 1]
+        for day_index in range(parameters.duration.days)
+    ]
+
+
+@pytest.mark.base
+def test_three_warm_days_then_a_cold_one_leave_the_cold_day_outside_the_season() -> None:
+    """Catches a season that reads the cold day's own mean instead of the three finished days before it."""
+    daily_means_in_celsius = [20.0, 20.0, 20.0, 0.0, 0.0]
+    expected = (False, False, False, False, True)
+
+    assert HeatingCurveController.heating_seasons_of_days(
+        daily_average_outside_temperatures_in_celsius=daily_means_in_celsius,
+        heating_threshold_in_celsius=15.0,
+    ) == expected
+    seasons, _ = season_signals_of_days(daily_average_outside_temperatures_in_celsius=daily_means_in_celsius)
+    assert seasons == [float(value) for value in expected]
+
+
+@pytest.mark.base
+def test_a_single_cool_july_day_does_not_open_the_season() -> None:
+    """Catches a three-day window that one cool day can pull below the 15 °C heating limit."""
+    daily_means_in_celsius = [20.0, 20.0, 20.0, 10.0, 20.0, 20.0, 20.0]
+    seasons = HeatingCurveController.heating_seasons_of_days(
+        daily_average_outside_temperatures_in_celsius=daily_means_in_celsius,
+        heating_threshold_in_celsius=15.0,
+    )
+    wired_seasons, _ = season_signals_of_days(daily_average_outside_temperatures_in_celsius=daily_means_in_celsius)
+
+    assert not any(seasons)
+    assert wired_seasons == [0.0] * len(daily_means_in_celsius)
+
+
+@pytest.mark.base
+def test_the_first_days_of_a_run_use_only_the_days_available_before_them() -> None:
+    """Catches a run that invents three days of history before its own first day or skips its short shoulder window."""
+    daily_means_in_celsius = [0.0, 20.0, 20.0, 20.0, 20.0]
+    expected = (True, True, True, True, False)
+
+    assert HeatingCurveController.heating_seasons_of_days(
+        daily_average_outside_temperatures_in_celsius=daily_means_in_celsius,
+        heating_threshold_in_celsius=15.0,
+    ) == expected
+    seasons, _ = season_signals_of_days(daily_average_outside_temperatures_in_celsius=daily_means_in_celsius)
+    assert seasons == [float(value) for value in expected]
+
+
+@pytest.mark.base
+def test_a_mid_year_run_decides_from_its_own_past_days() -> None:
+    """Catches a mid-year start that reads days of the calendar year before the run began."""
+    parameters = SimulationParameters.one_week_july(2021, 86400)
+    daily_means_in_celsius = [20.0, 20.0, 20.0, 0.0, 0.0, 0.0, 0.0]
+    expected = (False, False, False, False, True, True, True)
+
+    seasons, _ = season_signals_of_days(
+        daily_average_outside_temperatures_in_celsius=daily_means_in_celsius,
+        simulation_parameters=parameters,
+    )
+    assert seasons == [float(value) for value in expected]
+
+
+@pytest.mark.base
+def test_a_configured_heating_threshold_changes_the_season() -> None:
+    """Catches a configured heating limit that the component ignores in favour of the sourced default."""
+    daily_means_in_celsius = [20.0, 20.0, 20.0, 0.0, 0.0, 0.0]
+    expected = (False, False, False, False, False, True)
+    assert HeatingCurveController.heating_seasons_of_days(
+        daily_average_outside_temperatures_in_celsius=daily_means_in_celsius,
+        heating_threshold_in_celsius=12.0,
+    ) == expected
+    seasons, _ = season_signals_of_days(
+        daily_average_outside_temperatures_in_celsius=daily_means_in_celsius,
+        heating_threshold_in_celsius=12.0,
+    )
+    assert seasons == [float(value) for value in expected]
+
+
+@pytest.mark.base
+def test_the_season_is_held_for_every_step_of_a_day() -> None:
+    """Catches a season that changes inside a day when the day's own mean arrives at the next timestep."""
+    daily_means_in_celsius = [20.0, 20.0, 20.0, 0.0, 0.0]
+    seasons, _ = season_signals_of_days(
+        daily_average_outside_temperatures_in_celsius=daily_means_in_celsius,
+        seconds_per_timestep=900,
+    )
+    assert seasons == [
+        float(value)
+        for value in HeatingCurveController.heating_seasons_of_days(
+            daily_average_outside_temperatures_in_celsius=daily_means_in_celsius,
+            heating_threshold_in_celsius=15.0,
+        )
+    ]
+
+
+@pytest.mark.base
+def test_a_building_raise_reaches_the_supply_set_point_only_in_the_heating_season() -> None:
+    """Catches an energy-manager building raise that reaches the heating curve's L1 readers on an off-season day."""
+    off_season_means_in_celsius = [19.0] * 4
+    without_raise = season_signals_of_days(
+        daily_average_outside_temperatures_in_celsius=off_season_means_in_celsius
+    )[1]
+    with_raise = season_signals_of_days(
+        daily_average_outside_temperatures_in_celsius=off_season_means_in_celsius,
+        building_temperature_modifier_in_kelvin=2.0,
+    )[1]
+    assert with_raise == without_raise
+
+    in_season_means_in_celsius = [0.0] * 4
+    without_raise = season_signals_of_days(
+        daily_average_outside_temperatures_in_celsius=in_season_means_in_celsius
+    )[1]
+    with_raise = season_signals_of_days(
+        daily_average_outside_temperatures_in_celsius=in_season_means_in_celsius,
+        building_temperature_modifier_in_kelvin=2.0,
+    )[1]
+    assert all(raised > unraised for raised, unraised in zip(with_raise, without_raise))
+
+
+@pytest.mark.base
+def test_impossible_season_inputs_are_refused() -> None:
+    """Catches a season reading more than three finished days, or deciding a run that has no day."""
+    with pytest.raises(ValueError, match="at most 3 finished days"):
+        HeatingCurveController.season_decision_temperature_in_celsius(
+            previous_daily_average_outside_temperatures_in_celsius=[1.0, 2.0, 3.0, 4.0],
+            first_daily_average_outside_temperature_in_celsius=1.0,
+        )
+    with pytest.raises(ValueError, match="at least one daily mean"):
+        HeatingCurveController.heating_seasons_of_days(
+            daily_average_outside_temperatures_in_celsius=[], heating_threshold_in_celsius=15.0
+        )
+
+
+@pytest.mark.base
+def test_the_aachen_try_2021_season_switches_are_pinned_and_june_waits_for_an_owner_decision() -> None:
+    """Counts the Aachen 2021 season and pins the eight June days the sourced 15 °C limit still admits.
+
+    Those eight days are 1--3, 11--13 and 20--21 June: their three-day means stay at or below 15 °C after cool
+    spells in late May and June. July and August are free of heating days. The owner decision of 2026-12-10 fixes the
+    limit and window, so lowering the limit to remove these days is not this fix.
+    """
+    daily_means_in_celsius = aachen_daily_average_outside_temperatures_in_celsius()
+    seasons = HeatingCurveController.heating_seasons_of_days(
+        daily_average_outside_temperatures_in_celsius=daily_means_in_celsius,
+        heating_threshold_in_celsius=15.0,
+    )
+    months = [
+        (datetime.date(2021, 1, 1) + datetime.timedelta(days=day_index)).month
+        for day_index in range(len(seasons))
+    ]
+    switches = sum(seasons[day_index] != seasons[day_index - 1] for day_index in range(1, len(seasons)))
+
+    assert len(seasons) == 365
+    assert 240 <= sum(seasons) <= 250
+    assert switches == 22
+    summer_days = [
+        (datetime.date(2021, 1, 1) + datetime.timedelta(days=day_index)).isoformat()
+        for day_index, month in enumerate(months)
+        if month in (6, 7, 8) and seasons[day_index]
+    ]
+    assert summer_days == [
+        "2021-06-01",
+        "2021-06-02",
+        "2021-06-03",
+        "2021-06-11",
+        "2021-06-12",
+        "2021-06-13",
+        "2021-06-20",
+        "2021-06-21",
+    ]
 
 
 class TestWiredCurve:
@@ -129,14 +432,16 @@ class TestWiredCurve:
 
     @staticmethod
     def curve_with_inputs() -> tuple:
-        """Build a floor-heating curve for an 18 °C threshold with its two inputs wired to stand-in outputs.
+        """Build a floor-heating curve for the 15 °C heating limit with its two inputs wired to stand-in outputs.
 
         Returns:
             The curve, the day-mean output, the raise output and the step values.
         """
         config = HeatingCurveControllerConfig(
             component_id=ComponentID(name="HeatingCurveController"),
-            set_heating_threshold_outside_temperature_in_celsius=18.0,
+            set_heating_threshold_outside_temperature_in_celsius=(
+                HeatingCurveControllerConfig.HEATING_LIMIT_TEMPERATURE_IN_CELSIUS
+            ),
             heat_distribution_system_type=HeatDistributionSystemType.FLOORHEATING,
             heating_reference_temperature_in_celsius=-7.0,
             set_heating_temperature_for_building_in_celsius=20.0,
@@ -161,7 +466,7 @@ class TestWiredCurve:
 
     @pytest.mark.base
     def test_it_publishes_the_supply_temperature_and_the_season(self) -> None:
-        """Catches a curve whose outputs do not follow its inputs: a missing raise, or a season on the wrong side."""
+        """Catches a curve whose outputs do not follow its inputs: a missing raise, or a first day on the wrong side."""
         curve, day_mean, raise_output, stsv = self.curve_with_inputs()
         stsv.set_output_value(day_mean, 5.0)
         stsv.set_output_value(raise_output, 0.0)
@@ -170,7 +475,7 @@ class TestWiredCurve:
             28.79073817878373, rel=1e-15
         )
         assert stsv.values[curve.heating_season_channel.global_index] == 1.0
-        stsv.set_output_value(day_mean, 18.5)
+        stsv.set_output_value(day_mean, 15.5)
         curve.i_simulate(0, stsv, False)
         assert stsv.values[curve.heating_season_channel.global_index] == 0.0
 

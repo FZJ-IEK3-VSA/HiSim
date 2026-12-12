@@ -67,7 +67,7 @@ rules are in `testing.md`, the commit and PR form in `coding_style.md` §9 and �
 
 ## 4. Public interfaces
 
-These names are read outside the code that defines them: by RenoVisor, the webtool, the recorded twins and
+These names are read outside the code that defines them: by RenoVisor, the recorded twins and
 assemblies, and the golden references. Renaming one is a result change in the sense of §2, with the extra
 steps of §5.
 

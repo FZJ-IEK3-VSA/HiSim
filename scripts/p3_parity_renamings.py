@@ -349,12 +349,12 @@ class DeclaredPortRenamings:
             # setup failed the parity comparison from the table's first day. The suffix is now
             # the weight, which no unrelated edit moves, and the canary test still asserts these
             # spellings against a live build.
-            "LoadingPowerInputForBattery_6": "DispatchToBattery_LoadingPowerInput",
+            "LoadingPowerInputForBattery_6": "DispatchToBattery_ElectricityOfferFromEMSInWatt",
             # The dynamic-components example steers four participants and names all four targets
             # 'ElectricityTarget', so what tells them apart is the weight each is dispatched on:
             # the two batteries carry 1 and 2, the two fuel cells 3 and 4.
-            "ElectricityTarget1": "DispatchToBattery1_LoadingPowerInput",
-            "ElectricityTarget2": "DispatchToBattery2_LoadingPowerInput",
+            "ElectricityTarget1": "DispatchToBattery1_ElectricityOfferFromEMSInWatt",
+            "ElectricityTarget2": "DispatchToBattery2_ElectricityOfferFromEMSInWatt",
             "ElectricityTarget3": "DispatchToCHP1_ElectricityFromCHPTarget",
             "ElectricityTarget4": "DispatchToCHP2_ElectricityFromCHPTarget",
             # The car sizer steers two participants and passes a prefix of its own for each: the
@@ -366,7 +366,7 @@ class DeclaredPortRenamings:
             "ElectricityToOrFromGridOfL1Controller_5": (
                 "DispatchToL1EVChargeControl_1_ElectricityTargetFromEMS"
             ),
-            "ChargingPowerForBattery_6": "DispatchToBattery_LoadingPowerInput",
+            "ChargingPowerForBattery_6": "DispatchToBattery_ElectricityOfferFromEMSInWatt",
             # The six participant targets below are the other kind of dispatch output: nothing
             # reads them, they exist so that the electricity the manager grants each controlled
             # load appears in the result file and in the per-participant KPIs. Both paths grow

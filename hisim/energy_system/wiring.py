@@ -375,6 +375,7 @@ class WiringPlanner:
             dispatch_target_input=dispatch.target_input if dispatch is not None else None,
             dispatch_tags=dispatch_tags,
             has_dispatch=dispatch is not None,
+            dispatch_target_component=dispatch.target_component if dispatch is not None else None,
             origin=f"the feed on '{item.source}' of '{consumer}'",
         )
 

@@ -280,6 +280,9 @@ class AuditBuilder:
                         dispatch_target_input=(
                             connection.dispatch.target_input if connection.dispatch else None
                         ),
+                        dispatch_target_component=(
+                            connection.dispatch.target_component if connection.dispatch else None
+                        ),
                         origin=connection.origin,
                     )
                     for connection in connections

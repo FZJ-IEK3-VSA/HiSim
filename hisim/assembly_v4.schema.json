@@ -210,6 +210,9 @@
             "target_input": {
               "$ref": "#/$defs/name"
             },
+            "target_component": {
+              "$ref": "#/$defs/name"
+            },
             "tags": {
               "type": "array",
               "items": {
@@ -315,6 +318,9 @@
           "additionalProperties": false,
           "properties": {
             "target_input": {
+              "$ref": "#/$defs/name"
+            },
+            "target_component": {
               "$ref": "#/$defs/name"
             },
             "via": {

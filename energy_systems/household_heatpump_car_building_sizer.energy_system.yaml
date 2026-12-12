@@ -197,9 +197,14 @@ components:
         tags:
           - ELECTRICITY_CONSUMPTION_UNCONTROLLED
         weight: 999
+  BatteryController:
+    class: hisim.components.controller_l1_battery.BatteryController
+    preset: pass_through
   Battery:
     class: hisim.components.advanced_battery_bslib.Battery
     preset: sized_to_pv
+    inputs:
+      - BatteryController
   L2EMSElectricityController:
     class: hisim.components.controller_l2_energy_management_system.L2GenericEnergyManagementSystem
     preset: optimize_own_consumption
@@ -210,7 +215,8 @@ components:
           - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
         weight: 6
         dispatch:
-          target_input: LoadingPowerInput
+          target_input: ElectricityOfferFromEMSInWatt
+          target_component: BatteryController
       - from: Battery.MaximumChargingPowerInWatt
         component_type: BATTERY
         tags:

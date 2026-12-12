@@ -104,9 +104,11 @@ class InputItemWriter:
         Two matchings are needed, because the two ways a control signal can end up are different. An
         output another component reads names its consumer through the wiring, which settles the
         pairing outright, supplies the participant input to write and marks that wire as already
-        described — writing it again at the participant would make the aggregator create the port
-        and then find it occupied. An output nobody reads names no consumer, so it is matched on the
-        participant *class* it was created for, and on the weight when a class has more than one.
+        described — writing it again at the consumer would make the aggregator create the port
+        and then find it occupied. The consumer may be the participant itself or another component,
+        such as its L1 controller; the format spells the latter as `dispatch.target_component`. An
+        output nobody reads names no consumer, so it is matched on the participant *class* it was
+        created for, and on the weight when a class has more than one.
 
         Raises:
             EnergySystemRecordingError: ``EF-R11`` when neither matching settles which of several
@@ -155,7 +157,11 @@ class InputItemWriter:
         # another of its feeds (a battery's charging limits beside its steered power).
         if weight == self.MEASURED_ONLY_WEIGHT:
             return None
-        read = [entry for entry in aggregator.dispatches if entry.consumer == participant]
+        # A control signal may feed the participant's own input or the input of another component,
+        # such as the L1 controller of the device this feed measures. The output's weight still
+        # identifies the feed; a feed whose signal nobody reads falls through to the recorded-only
+        # outputs below.
+        read = [entry for entry in aggregator.dispatches if entry.consumer is not None and entry.weight == weight]
         if read:
             return self._narrowed(read, weight, aggregator, participant)
         producer = self.by_name.get(participant)
@@ -327,5 +333,12 @@ class InputItemWriter:
             component_type=component_type.name if component_type is not None else None,
             tags=tuple(tag.name for tag in feed.tags if isinstance(tag, lt.InandOutputType)),
             weight=feed.weight,
-            dispatch=None if dispatch is None else DispatchSpec(target_input=dispatch.target_input),
+            dispatch=None
+            if dispatch is None
+            else DispatchSpec(
+                target_input=dispatch.target_input,
+                target_component=(
+                    dispatch.consumer if dispatch.consumer is not None and dispatch.consumer != wire.source_component else None
+                ),
+            ),
         )

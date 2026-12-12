@@ -171,14 +171,17 @@ class DispatchSpec(BaseModel):
     carries both directions of the relationship and their weights cannot drift apart.
 
     Both fields are optional and usually absent. ``target_input`` wires the dispatch output
-    straight into an input of the participant; without it the output is created and recorded
-    but read by nobody, which is normal for participants taking a differently-shaped signal.
-    ``tags`` overrides the tag set the aggregator would otherwise give that output.
+    into an input of the participant; ``target_component`` names another component whose
+    input reads it instead, for example an L1 controller of the participant. Without
+    ``target_input`` the output is created and recorded but read by nobody, which is normal
+    for participants taking a differently-shaped signal. ``tags`` overrides the tag set the
+    aggregator would otherwise give that output.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     target_input: Optional[str] = None
+    target_component: Optional[str] = None
     tags: Tuple[str, ...] = ()
 
 

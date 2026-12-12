@@ -5,6 +5,12 @@ name: dynamic_components
 setup_kind: demo
 description: Dynamic Components Module.
 components:
+  BatteryController1:
+    class: hisim.components.controller_l1_battery.BatteryController
+    preset: pass_through
+  BatteryController2:
+    class: hisim.components.controller_l1_battery.BatteryController
+    preset: pass_through
   Battery1:
     class: hisim.components.advanced_battery_bslib.Battery
     preset: sized_to_pv
@@ -12,6 +18,8 @@ components:
       custom_pv_inverter_power_generic_in_watt: 5.0
       custom_battery_capacity_generic_in_kilowatt_hour: 10.0
       installation_location: OUTDOORS
+    inputs:
+      - BatteryController1
   Battery2:
     class: hisim.components.advanced_battery_bslib.Battery
     preset: sized_to_pv
@@ -20,6 +28,8 @@ components:
       custom_pv_inverter_power_generic_in_watt: 2.5
       custom_battery_capacity_generic_in_kilowatt_hour: 5.0
       installation_location: OUTDOORS
+    inputs:
+      - BatteryController2
   CHP1:
     class: hisim.components.advanced_fuel_cell.CHP
     preset: hydrogen
@@ -36,7 +46,8 @@ components:
           - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
         weight: 1
         dispatch:
-          target_input: LoadingPowerInput
+          target_input: ElectricityOfferFromEMSInWatt
+          target_component: BatteryController1
       - from: Battery1.MaximumChargingPowerInWatt
         component_type: BATTERY
         tags:
@@ -53,7 +64,8 @@ components:
           - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
         weight: 2
         dispatch:
-          target_input: LoadingPowerInput
+          target_input: ElectricityOfferFromEMSInWatt
+          target_component: BatteryController2
       - from: Battery2.MaximumChargingPowerInWatt
         component_type: BATTERY
         tags:

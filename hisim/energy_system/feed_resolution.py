@@ -301,7 +301,9 @@ class DynamicConnectionResolver:
         Every connection contributes the forward wire from the participant's measured output
         into the created aggregator input. A dispatch block naming a target input contributes
         the back wire as well; one without a target input contributes no wire, because its
-        output is read by postprocessing rather than by another component.
+        output is read by postprocessing rather than by another component. The back wire feeds
+        the participant itself unless the dispatch names a target component, such as the L1
+        controller of a device the aggregator measures.
 
         Args:
             resolved: The resolved connections of one aggregator, in deterministic order.
@@ -328,7 +330,7 @@ class DynamicConnectionResolver:
                 ResolvedDynamicWire(
                     source_name=connection.target_name,
                     source_output=dispatch_name,
-                    target_name=connection.source_name,
+                    target_name=connection.dispatch.target_component or connection.source_name,
                     target_input=connection.dispatch.target_input,
                     origin=connection.origin,
                 )
@@ -421,6 +423,7 @@ class DynamicConnectionResolver:
             dispatch = ResolvedDispatch(
                 target_input=feed.dispatch_target_input,
                 tags=ChannelMatcher.resolved_dispatch_tags(feed, channel),
+                target_component=feed.dispatch_target_component,
             )
         return ResolvedDynamicConnection(
             source_name=feed.source,

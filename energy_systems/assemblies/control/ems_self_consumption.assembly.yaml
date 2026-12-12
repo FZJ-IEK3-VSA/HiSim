@@ -1,7 +1,7 @@
 # The L2 energy manager maximising PV self-consumption (D11, D21). It observes the electricity outputs its class
 # declares dynamic default connections from and ranks what its class ranks, at the class's own weights (residents 1,
 # space heating 2, hot water 3, solar thermal 4, battery 6); it actuates only L1 set-point modifiers, the heat pump's
-# PV-mode power target (read by the heat pump's space-heating controller) and a battery's LoadingPowerInput. It outputs the observed flows' sum, TotalElectricityToOrFromGrid, for its own decisions; the
+# PV-mode power target (read by the heat pump's space-heating controller) and a battery's L1 controller, which commands the battery. It outputs the observed flows' sum, TotalElectricityToOrFromGrid, for its own decisions; the
 # grid's meter reads the devices' electricity ports itself and never that sum (a meter reads physics ports only), and a
 # meter observing that sum and a flow this manager observes is refused.
 

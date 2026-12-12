@@ -7,6 +7,7 @@ from hisim.simulator import SimulationParameters, Simulator
 from hisim.config import SizingContext
 from hisim.components import loadprofilegenerator_utsp_connector
 from hisim.components import advanced_battery_bslib
+from hisim.components import controller_l1_battery
 from hisim.components import weather
 
 # from hisim.components import generic_gas_heater
@@ -169,13 +170,30 @@ def setup_function(my_sim: Simulator, my_simulation_parameters: Optional[Simulat
         output_description="Target electricity for battery controller (II). ",
     )
 
+    # Each battery has its own L1 controller: the energy manager offers the surplus to it, and it commands its battery.
+    my_battery_controller_1 = controller_l1_battery.BatteryController(
+        my_simulation_parameters=my_simulation_parameters,
+        config=controller_l1_battery.BatteryControllerConfig.preset_pass_through("BatteryController1"),
+    )
+    my_battery_controller_2 = controller_l1_battery.BatteryController(
+        my_simulation_parameters=my_simulation_parameters,
+        config=controller_l1_battery.BatteryControllerConfig.preset_pass_through("BatteryController2"),
+    )
+    my_battery_controller_1.connect_dynamic_input(
+        input_fieldname=controller_l1_battery.BatteryController.ElectricityOfferFromEMSInWatt,
+        src_object=electricity_to_or_from_battery_target_1,
+    )
+    my_battery_controller_2.connect_dynamic_input(
+        input_fieldname=controller_l1_battery.BatteryController.ElectricityOfferFromEMSInWatt,
+        src_object=electricity_to_or_from_battery_target_2,
+    )
     my_advanced_battery_1.connect_dynamic_input(
         input_fieldname=advanced_battery_bslib.Battery.LoadingPowerInput,
-        src_object=electricity_to_or_from_battery_target_1,
+        src_object=my_battery_controller_1.loading_power_setpoint_channel,
     )
     my_advanced_battery_2.connect_dynamic_input(
         input_fieldname=advanced_battery_bslib.Battery.LoadingPowerInput,
-        src_object=electricity_to_or_from_battery_target_2,
+        src_object=my_battery_controller_2.loading_power_setpoint_channel,
     )
 
     my_cl2.add_component_input_and_connect(
@@ -259,6 +277,8 @@ def setup_function(my_sim: Simulator, my_simulation_parameters: Optional[Simulat
         config=electricity_meter.ElectricityMeterConfig.preset_standard("ElectricityMeter"),
     )
 
+    my_sim.add_component(my_battery_controller_1)
+    my_sim.add_component(my_battery_controller_2)
     my_sim.add_component(my_advanced_battery_1)
     my_sim.add_component(my_advanced_battery_2)
     my_sim.add_component(my_advanced_fuel_cell_1)

@@ -19,6 +19,7 @@ from hisim.components.dual_circuit_system import DiverterValve, DualCircuitHotWa
 from hisim import hydronics
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
 from hisim.loadtypes import (
+    DesignSupplyClass,
     EnergyBalanceCarrier,
     EnergyRole,
     LoadTypes,
@@ -99,10 +100,19 @@ class DistrictHeatingConfig(ConfigBase):
     #: Density of the fuel, ``None`` for the same reason as the heating value above.
     FUEL_DENSITY_IN_KG_PER_M3: ClassVar[Optional[float]] = None
 
+    #: The supply temperatures the connection is built for, contributed as the sizing fact
+    #: ``generator_design_supply_class``: a district heating substation is ``CONVENTIONAL``, so the radiators
+    #: beside it are designed for 70/55 °C (owner decision D11 of 2026-12-10).
+    DESIGN_SUPPLY_CLASS: ClassVar[DesignSupplyClass] = DesignSupplyClass.CONVENTIONAL
+
     component_id: ComponentID
     #: Whether the connection also prepares domestic hot water, in which case it declares the DHW
     #: inputs and outputs and prioritises that demand over space heating.
     with_domestic_hot_water_preparation: bool = False
+    #: Whether the substation pumps its space-heating loop (D16 of ``roadmap/fluid_loops_spec.md``). False, the
+    #: default and the only value it supports yet: the substation has no space-heating pump and heats the flow the
+    #: heat distribution system pumps, passing it on. True is refused until a pump model for that side exists.
+    pumps_space_heating_loop: bool = False
     #: CO2 footprint of investment in kg. Unset throughout the repository, which is what makes
     #: postprocessing look the connection up in the cost database instead.
     device_co2_footprint_in_kg: Optional[float] = None
@@ -121,20 +131,21 @@ class DistrictHeatingConfig(ConfigBase):
 
     @staticmethod
     def sizing_facts(config: "DistrictHeatingConfig", ctx: SizingContext) -> dict:
-        """Contributes the connection's resolved power and its carrier for the components around it.
+        """Contributes the connection's resolved power, its carrier and its design-supply class for the components around it.
 
         Runs after the connection itself resolved, so the power is the final concrete number
         whether it came from the law, from the preset or from an override. The fuel half is the
         three class constants: the meter accounting the heat taken from the network copies them
         instead of stating a carrier and two constants of its own, exactly as it copies a
-        boiler's.
+        boiler's. The design-supply class, :attr:`DESIGN_SUPPLY_CLASS`, is what the
+        heat-distribution controller designs its emitters for.
 
         Args:
             config: this district heating configuration, fully resolved.
             ctx: the sizing context; unused, every value is this config's own.
 
         Returns:
-            dict: the four facts named in :attr:`SIZING_CONTRIBUTIONS`.
+            dict: the five facts named in :attr:`SIZING_CONTRIBUTIONS`.
         """
         del ctx
         return {
@@ -142,11 +153,12 @@ class DistrictHeatingConfig(ConfigBase):
             "energy_carrier": DistrictHeatingConfig.ENERGY_CARRIER,
             "heating_value_of_fuel_in_kwh_per_liter": DistrictHeatingConfig.HEATING_VALUE_IN_KWH_PER_LITER,
             "fuel_density_in_kg_per_m3": DistrictHeatingConfig.FUEL_DENSITY_IN_KG_PER_M3,
+            "generator_design_supply_class": DistrictHeatingConfig.DESIGN_SUPPLY_CLASS,
         }
 
     #: Sizing facts this config contributes: its resolved power, under the name the
-    #: heating-generator family shares, and its carrier plus the two fuel constants, for the meter
-    #: that accounts what it delivers. With two generators in one scenario each is addressable as
+    #: heating-generator family shares, its carrier plus the two fuel constants, for the meter
+    #: that accounts what it delivers, and its design-supply class for the heat-distribution controller. With two generators in one scenario each is addressable as
     #: "<its name>.maximal_thermal_power_in_watt" and a consumer must say which one it means.
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
         FactContribution(
@@ -155,6 +167,7 @@ class DistrictHeatingConfig(ConfigBase):
                 "energy_carrier",
                 "heating_value_of_fuel_in_kwh_per_liter",
                 "fuel_density_in_kg_per_m3",
+                "generator_design_supply_class",
             ),
             compute=sizing_facts,
         ),
@@ -238,6 +251,8 @@ class DistrictHeating(PhysicsComponent):
     DeltaTemperatureNeededForDHW = "DeltaTemperatureNeededForDHW"
     SupplyTemperatureSetForDHWInCelsius = "SupplyTemperatureSetForDHWInCelsius"
     WaterInputTemperatureDhw = "WaterInputTemperatureDhw"
+    #: The hot-water loop's flow returning to the substation, in kg/s: its own flow, passed back by the tank.
+    WaterInputMassFlowRateReturningDhw = "WaterInputMassFlowRateReturningDhw"
 
     # Output
     WaterOutputShTemperature = "WaterOutputShTemperature"
@@ -281,14 +296,22 @@ class DistrictHeating(PhysicsComponent):
         self.hot_water_pump: FixedLiftPump = FixedLiftPump(target_lift_in_kelvin=self.DHW_PUMP_DESIGN_LIFT_IN_KELVIN)
         # The substation's two water loops (complete Sankey spec §5.1): the heat it gives is what they carry. It
         # supplies both and cools neither. It pumps its hot-water loop; its space-heating loop runs on the
-        # distribution system's flow, which stage 1b of the hydraulic circuits spec states. A substation without
-        # hot-water preparation tags no channel with the hot-water loop.
+        # distribution system's flow, as its configuration states (pumps_space_heating_loop, D16 of
+        # roadmap/fluid_loops_spec.md). A substation without hot-water preparation tags no channel with the hot-water
+        # loop.
+        if self.config.pumps_space_heating_loop:
+            raise ValueError(
+                f"{self.component_name}: pumps_space_heating_loop is true, but the district-heating substation has no "
+                "space-heating pump: it heats the flow the heat distribution system pumps. Leave it false and let the "
+                "heat distribution system pump the loop (pumps_the_distribution_loop)."
+            )
         self.space_heating_loop = FluidLoop(
             "space_heating",
             carrier=EnergyBalanceCarrier.SPACE_HEATING_HEAT,
             fluid=LoopFluid.WATER,
             supplies=True,
             may_cool=False,
+            pumps=self.config.pumps_space_heating_loop,
         )
         self.hot_water_loop = FluidLoop(
             "dhw",
@@ -355,6 +378,14 @@ class DistrictHeating(PhysicsComponent):
                 True,
                 fluid_loop=self.hot_water_loop.temperature_in,
             )
+            self.water_input_mass_flow_dhw_channel: ComponentInput = self.add_input(
+                self.component_name,
+                DistrictHeating.WaterInputMassFlowRateReturningDhw,
+                LoadTypes.WARM_WATER,
+                Units.KG_PER_SEC,
+                False,
+                fluid_loop=self.hot_water_loop.flow_in,
+            )
 
         # Outputs Space Heating
         self.water_mass_flow_sh_output_channel: ComponentOutput = self.add_output(
@@ -362,7 +393,11 @@ class DistrictHeating(PhysicsComponent):
             DistrictHeating.WaterOutputShMassFlowRate,
             LoadTypes.WARM_WATER,
             Units.KG_PER_SEC,
-            output_description="Water mass flow rate for space heating.",
+            output_description=(
+                "Water mass flow rate for space heating, kg/s: the flow the heat distribution system pumps, which the "
+                "substation heats and passes on while its space-heating circuit runs, 0 while it idles."
+            ),
+            fluid_loop=self.space_heating_loop.flow_out,
         )
         self.water_output_temperature_sh_channel: ComponentOutput = self.add_output(
             self.component_name,
@@ -502,15 +537,17 @@ class DistrictHeating(PhysicsComponent):
     def get_default_connections_from_simple_dhw_storage(
         self,
     ) -> List[ComponentConnection]:
-        """Return the default connection from the hot-water tank: the tank's step mean, the hot-water circuit's return.
+        """Return the default connections from the hot-water tank: the hot-water circuit's return and its flow back.
 
-        The substation pumps the hot-water circuit itself and books its heat from its own flow, so it reads only the
-        temperature the tank sends back, not a flow of the tank. For example, a tank whose step mean is 50 °C sends
-        50 °C back to the substation, which heats that water to its hot-water supply temperature.
+        The substation pumps the hot-water circuit itself and books its heat from its own flow; it reads the
+        temperature the tank sends back and, as the loop's fourth wire, its own flow passed back by the tank's primary
+        coil, which it does not compute with. For example, a tank whose step mean is 50 °C sends 50 °C back to the
+        substation, which heats that water to its hot-water supply temperature.
 
         Returns:
-            The one connection from ``SimpleDHWStorage.StepMeanWaterTemperatureToHeatGeneratorInCelsius`` to
-            ``WaterInputTemperatureDhw``.
+            The connections from ``SimpleDHWStorage.StepMeanWaterTemperatureToHeatGeneratorInCelsius`` to
+            ``WaterInputTemperatureDhw`` and from ``SimpleDHWStorage.WaterMassFlowRateToHeatGenerator`` to
+            ``WaterInputMassFlowRateReturningDhw``.
         """
 
         component_class = SimpleDHWStorage
@@ -521,6 +558,13 @@ class DistrictHeating(PhysicsComponent):
                 DistrictHeating.WaterInputTemperatureDhw,
                 hws_classname,
                 component_class.StepMeanWaterTemperatureToHeatGeneratorInCelsius,
+            )
+        )
+        connections.append(
+            ComponentConnection(
+                DistrictHeating.WaterInputMassFlowRateReturningDhw,
+                hws_classname,
+                component_class.WaterMassFlowRateToHeatGenerator,
             )
         )
         return connections

@@ -106,6 +106,13 @@ class ExampleComponent(PhysicsComponent):
 
     cost_relevance = CostRelevance.FREE_OF_COST
 
+    #: Why this component declares no energy port; the balance lists it as exempt and never draws it
+    #: (:attr:`hisim.component.Component.ENERGY_PORTS_EXEMPT_BECAUSE`).
+    ENERGY_PORTS_EXEMPT_BECAUSE = (
+        "a teaching example: its electricity and stored heat are fixed numbers that model no device, so its "
+        "outputs have no physical carrier to balance"
+    )
+
     ThermalEnergyDelivered: str = "ThermalEnergyDelivered"
 
     # Outputs
@@ -148,7 +155,7 @@ class ExampleComponent(PhysicsComponent):
         )
 
         self.thermal_energy_delivered_c: ComponentInput = self.add_input(
-            self.examplecomponentconfig.component_id.name,
+            self.component_name,
             self.ThermalEnergyDelivered,
             lt.LoadTypes.HEATING,
             lt.Units.WATT,

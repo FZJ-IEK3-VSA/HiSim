@@ -14,6 +14,7 @@ from hisim.components import (
 from hisim.components import weather
 from hisim.components import building
 from hisim.components import generic_boiler
+from hisim.setup_rules.kinds import SetupKind
 
 
 __authors__ = "Maximilian Hillen"
@@ -44,6 +45,7 @@ def setup_function(my_sim: Any, my_simulation_parameters: Optional[SimulationPar
         - Electricity meter
         - Gas meter
     """
+    my_sim.declare_setup_kind(SetupKind.RESIDENTIAL)
 
     # =================================================================================================================================
     # Set System Parameters
@@ -107,6 +109,7 @@ def setup_function(my_sim: Any, my_simulation_parameters: Optional[SimulationPar
             "HeatDistributionController"
         ).resolve(
             SizingContext(
+                generator_design_supply_class=generic_boiler.GenericBoilerConfig.DESIGN_SUPPLY_CLASS,
                 heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
                 conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
                 heating_reference_temperature_in_celsius=(
@@ -134,6 +137,13 @@ def setup_function(my_sim: Any, my_simulation_parameters: Optional[SimulationPar
         heat_distribution_system.HeatDistributionConfig.preset_building_derived("HeatDistributionSystem").resolve(
             SizingContext(
                 water_mass_flow_rate_in_kg_per_second=my_hds_controller_information.water_mass_flow_rate_in_kg_per_second,
+                emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
+                emitter_design_supply_temperature_in_celsius=(
+                    my_hds_controller_information.emitter_design_supply_temperature_in_celsius
+                ),
+                emitter_design_return_temperature_in_celsius=(
+                    my_hds_controller_information.emitter_design_return_temperature_in_celsius
+                ),
                 conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
                 heat_distribution_system_type=my_hds_controller_information.hds_controller_config.heating_system,
                 heat_distribution_cooling_enabled=my_hds_controller_information.hds_controller_config.cooling_enabled,
@@ -175,7 +185,8 @@ def setup_function(my_sim: Any, my_simulation_parameters: Optional[SimulationPar
     )
     my_simple_heat_water_storage_config = my_simple_heat_water_storage_config.resolve(
         SizingContext(
-            maximal_thermal_power_in_watt=concrete(my_gas_heater_config.maximal_thermal_power_in_watt)
+            maximal_thermal_power_in_watt=concrete(my_gas_heater_config.maximal_thermal_power_in_watt),
+            technical_room_location=concrete(my_building_config.technical_room_location),
         )
     )
 
@@ -208,6 +219,11 @@ def setup_function(my_sim: Any, my_simulation_parameters: Optional[SimulationPar
     # The building reads the heat the distribution system delivers (ThermalPowerDelivered); without it the boiler
     # heats a buffer whose heat reaches no room.
     my_building.connect_only_predefined_connections(my_weather, my_occupancy, my_heat_distribution_system)
+    # The building reads the standby heat the buffer releases into its heated zone (HeatToHeatedZoneInWatt), which is
+    # 0 in every step while the buffer stands in an unheated cellar; a run refuses that output unread.
+    my_building.connect_with_dynamic_connections_list(
+        my_building.get_dynamic_default_connections(my_simple_water_storage)
+    )
 
     # =================================================================================================================================
     # Add Components to Simulation Parameters
@@ -226,6 +242,13 @@ def setup_function(my_sim: Any, my_simulation_parameters: Optional[SimulationPar
             heating_reference_temperature_in_celsius=my_weather_config.heating_reference_temperature_in_celsius,
             set_heating_temperature_in_celsius=my_building_information.set_heating_temperature_for_building_in_celsius,
             heat_distribution_system_type=my_hds_controller_information.heat_distribution_system_type,
+            emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
+            emitter_design_supply_temperature_in_celsius=(
+                my_hds_controller_information.emitter_design_supply_temperature_in_celsius
+            ),
+            emitter_design_return_temperature_in_celsius=(
+                my_hds_controller_information.emitter_design_return_temperature_in_celsius
+            ),
         )
     )
     # The curve runs against this setup's own design day, not the place's: see the comment above.
@@ -234,6 +257,9 @@ def setup_function(my_sim: Any, my_simulation_parameters: Optional[SimulationPar
         my_simulation_parameters=my_simulation_parameters, config=my_heating_curve_config
     )
     my_sim.add_component(my_heating_curve, connect_automatically=True)
+    # The building reads the heating season: its theoretical demand heats only in the heating season and cools only
+    # outside it.
+    my_building.connect_input(my_building.HeatingSeason, my_heating_curve.component_name, my_heating_curve.HeatingSeason)
     my_sim.add_component(my_heat_distribution_system, connect_automatically=True)
     my_sim.add_component(my_simple_water_storage, connect_automatically=True)
     my_sim.add_component(my_gas_heater, connect_automatically=True)

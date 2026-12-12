@@ -34,9 +34,17 @@ partners:
     # reads its HeatDistributionSystem or its ElectricHeating. The port is optional, so the house requires neither:
     # the harness binds the one candidate per isolation system, the subject's member or a partner (isolation.py,
     # bind_optional_partner_ports), and beside an assembly that heats nothing the house stays unheated.
+    # Its `buffer_heat` and `cylinder_heat` ports read the heat a buffer and a hot-water cylinder release into the
+    # heated zone, the subject's member or a partner, bound the same way: a tank's HeatToHeatedZoneInWatt needs a
+    # reader in every location (D-h of roadmap/device_location_spec.md), and is 0 here, where the house's TABULA row
+    # puts its technical room in an unheated cellar. Its `battery_heat` port reads the battery's losses released into
+    # the heated zone the same way, and its `pv_heat` port the heat a PV array's inverter releases there, 0 here too,
+    # where the inverter follows the technical room.
+    # It reads the heating season of the heating curve, as every building does: its demand heats only in the heating
+    # season and cools only outside it, and its occupants open the windows only outside it.
     serves: [{partner: Building}, {fact: heating_load_in_watt}, {fact: number_of_apartments}, {fact: roof_area_in_m2},
-             {fact: set_heating_temperature_in_celsius}]
-    requires: [Weather, UTSPConnector]
+             {fact: set_heating_temperature_in_celsius}, {fact: technical_room_location}]
+    requires: [Weather, UTSPConnector, HeatingCurveController]
     component:
       class: hisim.components.building.building.Building
       preset: german_single_family_home
@@ -44,22 +52,37 @@ partners:
         number_of_apartments: 1.0
         enable_opening_windows: true
         weather_identity: Aachen/DWD_TRY/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center
-      inputs: [Weather, UTSPConnector, {$port: heating}]
+      inputs: [Weather, UTSPConnector, HeatingCurveController, {$port: heating}, {$port: battery_heat}, {$port: pv_heat}, {$port: buffer_heat},
+               {$port: cylinder_heat}]
       ports:
         heating: {partner: [HeatDistribution, ElectricHeating], optional: true}   # ThermalPowerDelivered
+        battery_heat: {partner: Battery, optional: true}                          # HeatToHeatedZoneInWatt
+        pv_heat: {partner: PVSystem, optional: true}                              # HeatToHeatedZoneInWatt
+        buffer_heat: {partner: SimpleHotWaterStorage, optional: true}             # HeatToHeatedZoneInWatt
+        cylinder_heat: {partner: SimpleDHWStorage, optional: true}                # HeatToHeatedZoneInWatt
   HeatingCurveController:
     # The heating curve: the supply temperature set point and the heating season every space-heating L1 controller
-    # reads. Its emitter type is pinned to the floor heating the heat distribution controller's partner states, so the
-    # curve also stands beside an assembly without a water circuit (the electric heater), which has no heat
-    # distribution controller to state it.
+    # reads. It is drawn for the emitters of the system it stands in (partners.py, `beside`): beside the heat
+    # distribution controller, the partner of every water circuit's space heating, it reads the emitter type and rating
+    # that controller states, as the curve of a hydronic twin does (preset building_derived). In every other system the
+    # house has no water circuit: it is heated directly in its rooms (the electric heater) or not at all (beside a PV
+    # array, a battery or a solar collector), and the curve takes the preset direct_room_heating, as the electric
+    # heating twin's curve does, since no heat distribution controller states the emitters there.
+    # Its sizing reads the building's facts, but it does not require the Building: the Building requires it for the
+    # heating season, and a partner does not require back what requires it. Every system the curve joins holds the
+    # Building as well, as that requirement, as the provider of the heating load the members of a heating assembly
+    # read, or as a requirement of the heat distribution controller.
     serves: [{partner: HeatingCurveController}]
-    requires: [Weather, Building]
+    requires: [Weather]
     component:
       class: hisim.components.heating_curve.HeatingCurveController
-      preset: building_derived
-      config:
-        heat_distribution_system_type: FLOORHEATING
+      preset: direct_room_heating
       inputs: [Weather]
+    beside:
+      HeatDistributionController:
+        class: hisim.components.heating_curve.HeatingCurveController
+        preset: building_derived
+        inputs: [Weather]
   HeatDistributionController:
     serves: [{partner: HeatDistributionController}, {fact: heat_distribution_system_type}]
     requires: [Building, HeatingCurveController]
@@ -106,11 +129,11 @@ partners:
     serves: [{circuit: dhw, other_end: [MoreAdvancedHeatPumpHPLib]}, {circuit: dhw, other_end: [GenericBoiler]},
              {circuit: dhw, other_end: [ElectricHeating]}, {circuit: dhw, other_end: [DistrictHeating]},
              {partner: SimpleDHWStorage}]
-    requires: [UTSPConnector]
+    requires: [UTSPConnector, Building, Weather]
     component:
       class: hisim.components.simple_water_storage.SimpleDHWStorage
       preset: standard
-      inputs: [UTSPConnector, {$port: dhw}]
+      inputs: [Building, Weather, UTSPConnector, {$port: dhw}]
       ports:
         dhw: {circuit: dhw}
 
@@ -120,11 +143,11 @@ partners:
     # a circuit end of the same assembly already brings, isolation.py). Without a back-up generator: the test day's
     # draws cool it, which the collector's contract does not depend on.
     serves: {circuit: solar_dhw, other_end: [SolarThermalSystem]}
-    requires: [UTSPConnector]
+    requires: [UTSPConnector, Building, Weather]
     component:
       class: hisim.components.simple_water_storage.SimpleDHWStorage
       preset: standard
-      inputs: [UTSPConnector, {$port: solar_coil}]
+      inputs: [Building, Weather, UTSPConnector, {$port: solar_coil}]
       ports:
         solar_coil: {circuit: solar_dhw}
 
@@ -134,13 +157,13 @@ partners:
     serves: {circuit: dhw, other_end: [SimpleDHWStorage]}
     requires: [HeatPumpControllerDHW, HeatPumpControllerSH, Buffer, Weather]
     component:
-      class: hisim.components.more_advanced_heat_pump_hplib.MoreAdvancedHeatPumpHPLib
+      class: hisim.components.more_advanced_heat_pump.heat_pump.MoreAdvancedHeatPumpHPLib
       preset: air_water
       config:
         with_domestic_hot_water_preparation: true
       inputs:
-        - HeatPumpControllerDHW
         - HeatPumpControllerSH
+        - HeatPumpControllerDHW
         - {$port: dhw}
         - Buffer
         - {input: TemperatureAmbient, from: Weather.DailyAverageOutsideTemperatures}
@@ -148,31 +171,33 @@ partners:
       ports:
         dhw: {circuit: dhw}
   HeatPumpControllerDHW:
-    # Reads the cylinder under test, the one SimpleDHWStorage of its system, and the space-heating controller's
-    # signal, which its hot-water priority limit reads.
+    # Reads the cylinder under test, the one SimpleDHWStorage of its system, the space-heating controller's
+    # signal, which its hot-water priority limit reads, and the actual hot-water ratio of the heat pump it joins with,
+    # without requiring it back.
     requires: [HeatPumpControllerSH]
     component:
-      class: hisim.components.more_advanced_heat_pump_hplib.MoreAdvancedHeatPumpHPLibControllerDHW
+      class: hisim.components.more_advanced_heat_pump.controller_dhw.MoreAdvancedHeatPumpHPLibControllerDHW
       preset: standard
-      inputs: [{$port: cylinder}, HeatPumpControllerSH]
+      inputs: [HeatPump, {$port: cylinder}, HeatPumpControllerSH]
       ports:
         cylinder: {partner: SimpleDHWStorage}
   HeatPumpControllerSH:
-    # Reads the heat pump's buffer, which joins with the heat pump: it reads it without requiring it.
+    # Reads the heat pump, whose delivered heat and minimum output its starts estimate takes, and the heat pump's
+    # buffer; both join with the heat pump, so it reads them without requiring them.
     requires: [Weather, HeatingCurveController]
     component:
-      class: hisim.components.more_advanced_heat_pump_hplib.MoreAdvancedHeatPumpHPLibControllerSpaceHeating
+      class: hisim.components.more_advanced_heat_pump.controller_space_heating.MoreAdvancedHeatPumpHPLibControllerSpaceHeating
       preset: standard
-      inputs: [Weather, HeatingCurveController, Buffer]
+      inputs: [HeatPump, Weather, HeatingCurveController, Buffer]
   Buffer:
     # Reads the heat pump it joins with, without requiring it back.
-    requires: [HeatDistributionSystem]
+    requires: [HeatDistributionSystem, Building, Weather]
     component:
       class: hisim.components.simple_water_storage.SimpleHotWaterStorage
       preset: buffer
       config:
         sizing_option: SIZE_ACCORDING_TO_HEAT_PUMP
-      inputs: [{$port: space_heating}, HeatPump]
+      inputs: [Building, Weather, {$port: space_heating}, HeatPump]
       ports:
         space_heating: {circuit: space_heating}
 
@@ -211,22 +236,22 @@ partners:
       inputs: [HeatingCurveController, GasBoiler, GasCylinder, GasBuffer]
   GasBuffer:
     # Reads the boiler it joins with, without requiring it back.
-    requires: [HeatDistributionSystem]
+    requires: [HeatDistributionSystem, Building, Weather]
     component:
       class: hisim.components.simple_water_storage.SimpleHotWaterStorage
       preset: buffer
       config:
         sizing_option: SIZE_ACCORDING_TO_GAS_HEATER
-      inputs: [{$port: space_heating}, GasBoiler]
+      inputs: [Building, Weather, {$port: space_heating}, GasBoiler]
       ports:
         space_heating: {circuit: space_heating}
   GasCylinder:
     # The boiler's own cylinder; reads the boiler it joins with, without requiring it back.
-    requires: [UTSPConnector]
+    requires: [UTSPConnector, Building, Weather]
     component:
       class: hisim.components.simple_water_storage.SimpleDHWStorage
       preset: standard
-      inputs: [UTSPConnector, GasBoiler]
+      inputs: [Building, Weather, UTSPConnector, GasBoiler]
 
   # -------------------------------------------------------------------- heating oil: meter and burner
   OilMeter:
@@ -258,19 +283,19 @@ partners:
         with_domestic_hot_water_preparation: true
       inputs: [HeatingCurveController, OilBoiler, OilCylinder, OilBuffer]
   OilBuffer:
-    requires: [HeatDistributionSystem]
+    requires: [HeatDistributionSystem, Building, Weather]
     component:
       class: hisim.components.simple_water_storage.SimpleHotWaterStorage
       preset: buffer
-      inputs: [{$port: space_heating}, OilBoiler]
+      inputs: [Building, Weather, {$port: space_heating}, OilBoiler]
       ports:
         space_heating: {circuit: space_heating}
   OilCylinder:
-    requires: [UTSPConnector]
+    requires: [UTSPConnector, Building, Weather]
     component:
       class: hisim.components.simple_water_storage.SimpleDHWStorage
       preset: standard
-      inputs: [UTSPConnector, OilBoiler]
+      inputs: [Building, Weather, UTSPConnector, OilBoiler]
 
   # ------------------------------------------------------------------------ pellets: meter and burner
   PelletMeter:
@@ -304,21 +329,21 @@ partners:
         minimum_resting_time_in_seconds: 900.0
       inputs: [HeatingCurveController, PelletBoiler, PelletCylinder, PelletBuffer]
   PelletBuffer:
-    requires: [HeatDistributionSystem]
+    requires: [HeatDistributionSystem, Building, Weather]
     component:
       class: hisim.components.simple_water_storage.SimpleHotWaterStorage
       preset: buffer
       config:
         sizing_option: SIZE_ACCORDING_TO_PELLET_HEATING
-      inputs: [{$port: space_heating}, PelletBoiler]
+      inputs: [Building, Weather, {$port: space_heating}, PelletBoiler]
       ports:
         space_heating: {circuit: space_heating}
   PelletCylinder:
-    requires: [UTSPConnector]
+    requires: [UTSPConnector, Building, Weather]
     component:
       class: hisim.components.simple_water_storage.SimpleDHWStorage
       preset: standard
-      inputs: [UTSPConnector, PelletBoiler]
+      inputs: [Building, Weather, UTSPConnector, PelletBoiler]
 
   # --------------------------------------------------------------------- wood chips: meter and burner
   WoodChipMeter:
@@ -352,21 +377,21 @@ partners:
         minimum_resting_time_in_seconds: 1800.0
       inputs: [HeatingCurveController, WoodChipBoiler, WoodChipCylinder, WoodChipBuffer]
   WoodChipBuffer:
-    requires: [HeatDistributionSystem]
+    requires: [HeatDistributionSystem, Building, Weather]
     component:
       class: hisim.components.simple_water_storage.SimpleHotWaterStorage
       preset: buffer
       config:
         sizing_option: SIZE_ACCORDING_TO_WOOD_CHIP_HEATING
-      inputs: [{$port: space_heating}, WoodChipBoiler]
+      inputs: [Building, Weather, {$port: space_heating}, WoodChipBoiler]
       ports:
         space_heating: {circuit: space_heating}
   WoodChipCylinder:
-    requires: [UTSPConnector]
+    requires: [UTSPConnector, Building, Weather]
     component:
       class: hisim.components.simple_water_storage.SimpleDHWStorage
       preset: standard
-      inputs: [UTSPConnector, WoodChipBoiler]
+      inputs: [Building, Weather, UTSPConnector, WoodChipBoiler]
 
   # ----------------------------------------------------------------------- hydrogen: meter and burner
   HydrogenMeter:
@@ -398,21 +423,21 @@ partners:
         with_domestic_hot_water_preparation: true
       inputs: [HeatingCurveController, HydrogenBoiler, HydrogenCylinder, HydrogenBuffer]
   HydrogenBuffer:
-    requires: [HeatDistributionSystem]
+    requires: [HeatDistributionSystem, Building, Weather]
     component:
       class: hisim.components.simple_water_storage.SimpleHotWaterStorage
       preset: buffer
       config:
         sizing_option: SIZE_ACCORDING_TO_GAS_HEATER
-      inputs: [{$port: space_heating}, HydrogenBoiler]
+      inputs: [Building, Weather, {$port: space_heating}, HydrogenBoiler]
       ports:
         space_heating: {circuit: space_heating}
   HydrogenCylinder:
-    requires: [UTSPConnector]
+    requires: [UTSPConnector, Building, Weather]
     component:
       class: hisim.components.simple_water_storage.SimpleDHWStorage
       preset: standard
-      inputs: [UTSPConnector, HydrogenBoiler]
+      inputs: [Building, Weather, UTSPConnector, HydrogenBoiler]
 
   # ------------------------------------------------------------- district heat: meter and connection
   DistrictHeatMeter:
@@ -451,11 +476,11 @@ partners:
         parallel_space_heating_and_dhw_option: true
       inputs: [HeatingCurveController, HeatDistributionSystemWithoutStorage, DistrictHeatingCylinder]
   DistrictHeatingCylinder:
-    requires: [UTSPConnector]
+    requires: [UTSPConnector, Building, Weather]
     component:
       class: hisim.components.simple_water_storage.SimpleDHWStorage
       preset: standard
-      inputs: [UTSPConnector, DistrictHeatingConsumer]
+      inputs: [Building, Weather, UTSPConnector, DistrictHeatingConsumer]
 
   # ------------------------------------------------------------- electricity: arrays, control, grid
   PVArray:
@@ -475,10 +500,12 @@ partners:
       preset: optimize_own_consumption
       observes: declared
   Grid:
-    # The one electricity provider an electricity need checks for. Its meter observes every electricity port of the
-    # system by its role, never the energy manager's balance (a meter reads physics ports only). It requires the
-    # manager because a need for electricity stands beside one in this library (the heating assemblies bind their
-    # modifiers to it).
+    # The one electricity provider an electricity need checks for, and the meter the harness adds to every isolation
+    # system whose components move electricity through a port no meter reads (the residents beside a boiler, a PV
+    # array, a battery; isolation.py, carriers_to_meter), so every bought carrier passes a meter (owner decision Q-J
+    # of roadmap/complete_energy_sankeys_spec.md). Its meter observes every electricity port of the system by its
+    # role, never the energy manager's balance (a meter reads physics ports only). It requires the manager because a
+    # need for electricity stands beside one in this library (the heating assemblies bind their modifiers to it).
     serves: {carrier: electricity}
     requires: [EnergyManager]
     component:

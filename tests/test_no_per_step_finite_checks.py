@@ -1,7 +1,7 @@
 """Non-finite values are caught once after the run, not by checks that run on every step or pass.
 
 The owner decided on 2026-10-17 that a run fails after its time loop if a result column holds NaN or an infinite
-value (``hisim/postprocessing/finite_results.py``), and that the simulation's hot path carries no per-call
+value (the setup rule ``AR-01``, ``hisim/setup_rules/results.py``), and that the simulation's hot path carries no per-call
 finiteness checks: they ran tens of millions of times a year and caught nothing the post-run check does not. This
 module keeps that decision from eroding. It scans the modules whose code runs on every pass (the components, the
 hydronics and part-load arithmetic, the simulator) and refuses a call of ``isfinite`` or ``isnan`` outside the
@@ -44,12 +44,19 @@ class HotPathScan:
     #: - The PV and solar-thermal irradiance functions replace NaN by 0 for a dark sky: logic, not validation.
     #: - The window's solar gain runs in the solar-gains cache producer, once per step when the cache is built and
     #:   never per pass, and names the weather gap that caused a NaN.
+    #: - The heat pump's minimum output and nominal flow are its configuration's sizing laws, evaluated once when the
+    #:   component is sized, and refuse a rated power that is not a finite positive power.
+    #: - The buffer's heat capacity is evaluated once, when the buffer is sized and built, and refuses a volume that
+    #:   is not a finite positive volume.
     EXCEPTIONS: ClassVar[FrozenSet[Tuple[str, str]]] = frozenset(
         {
-            ("hisim/components/generic_pv_system/calculation.py", "simulate_sandia"),
+            ("hisim/components/generic_pv_system/calculation.py", "dc_and_ac_power_ratios"),
             ("hisim/components/generic_pv_system/calculation.py", "simulate_cec"),
             ("hisim/components/solar_thermal_system.py", "plane_of_array_irradiance_w_m2"),
             ("hisim/components/building/window.py", "calc_solar_heat_gains"),
+            ("hisim/components/more_advanced_heat_pump/heat_pump.py", "minimum_thermal_output_power_in_watt_of"),
+            ("hisim/components/more_advanced_heat_pump/heat_pump.py", "nominal_mass_flow_in_kg_per_second_of"),
+            ("hisim/components/simple_water_storage.py", "heat_capacity_in_joule_per_kelvin_of"),
         }
     )
 
@@ -128,7 +135,7 @@ def test_the_hot_path_checks_finiteness_only_at_build_time_or_in_documented_exce
             offending.append(f"{relative}:{line} in {function_name}")
     assert not offending, (
         "Finiteness checks in code that runs on every step or pass (owner decision 2026-10-17: NaN and infinite "
-        "values are caught once after the run by hisim/postprocessing/finite_results.py):\n" + "\n".join(offending)
+        "values are caught once after the run by the setup rule AR-01, hisim/setup_rules/results.py):\n" + "\n".join(offending)
     )
 
 

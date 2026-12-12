@@ -41,7 +41,8 @@ Test markers: `base`, `buildingtest`, `system_setups`, `mpc`, `utsp`, `assemblie
 `tests/assemblies/` but the nightly tier; needs the local LPG; its own CI job), `nightly` (the assembly
 Latin hypercube tier; run daily at 02:00 UTC by `.github/workflows/assemblies-nightly.yml`, not per PR), `renovisor_probes` (the
 tests that read RenoVisor's capability document or translation map; its own CI job, one process, so the
-document is built once)
+document is built once), `verification` (the building-model verification suite; skips unless
+`HISIM_VERIFICATION_DATA` names the private reference-data folder)
 
 ### Run an energy system (declarative YAML — the declarative input)
 ```bash
@@ -141,8 +142,11 @@ the same second get two; a second simulator claiming its own directory in one ca
 and a `sys.addaudithook` write guard that fails the run on any write outside the directories of the
 calculation's registry, `CalculationDirectories`. The scope creates the registry; the result path
 provider registers the result directory as it creates or adopts it, the simulator and
-`CacheLocations` register the cache directories (`SimulationParameters.cache_locations()`, the
-`HISIM_CACHE_DIRECTORIES` a container sets, `HISIM_CACHE_DIR`, `HISIM_CACHE_SHARED_DIR`); outside a
+`CacheLocations` register the cache directories, exactly those `SimulationParameters.cache_locations()`
+resolves: the parameters' own `cache_directories`, else the ordered list in `HISIM_CACHE_DIRECTORIES`
+(`os.pathsep`-separated absolute paths, read in order, written to the first writable; one entry is one
+directory; the one variable naming cache directories, read by every run), else `cache_dir_path`. The retired
+`HISIM_CACHE_DIR` and `HISIM_CACHE_SHARED_DIR` fail the run when set. Outside a
 calculation registering does nothing. The guard computes what it allows from the registry, and the
 library redirects follow it (`tempfile.tempdir` -> result directory, `MPLCONFIGDIR` -> first writable
 cache directory, else the result directory). The result directory holds nothing a later run needs and may be
@@ -173,13 +177,13 @@ hungrier, jobs near the 16 GB runner limit — into its own job summary. Nothing
 See `.github/ci-monitoring.md`; the probe never fails the job it measures.
 
 ### RenoVisor translation layer (`hisim/renovisor/`)
-Turns one **calculation request** — a house inventory plus a list of catalogue measures — into one
+Turns one **calculation request** (schema version 2) — the contract's home inventory plus a package of catalogue measures — into one
 runnable energy-system file, runs it, and writes a result payload beside it. The contract it implements is
 the frontend side's `calculation-request` specification; the decision register is
 `roadmap/renovisor/challenges.md` (§9, §12 and the decisions of §13), and the implementation specs are
 under `roadmap/renovisor/implementation/`. One page of usage: `hisim/renovisor/how_to_use.md`.
 
-Commands: `python -m hisim.renovisor {run|translate|validate|capabilities|map|verify}`. Exit codes 0 finished,
+Commands: `python -m hisim.renovisor {run|translate|validate|capabilities|variants|map|verify}`. Exit codes 0 finished,
 2 the request is not a request (`problems.json` lists every fault), 3 a translator error
 (`translator_error.json`), 5 HiSim refused the file, the simulation raised or the lifecycle cost engine failed
 (a RenoVisor run requires the costs: `SimulationParameters.require_lifecycle_costs`; plain HiSim only logs). `verify --out DIR` is tier 1
@@ -187,20 +191,27 @@ of the path verification (`hisim/renovisor/verify/`): every capability probe tra
 its base (request, mapping report, energy system), written as `report.json` + an HTML matrix; it exits 4 when
 the report lists a failure. CI uploads it as the artifact `path-verification-report`.
 
-Layers: `contract/` (vendored measure catalogue, material database `materials.yaml` (read by the capability
-probes only), request schema, worked mockup and capability-document schema, each pinned to a commit in
+Layers: `contract/` (vendored measure catalogue, material database `materials.yaml`, home inventory schema
+`homeinventory.yaml` with the contract's resolver and the resolved document it writes, request wrapper schema,
+worked mockup and capability-document schema, each pinned to a commit in
 `PINNED.yaml`; refresh with
 `python -m hisim.renovisor.contract.refresh <contract checkout> --specs <renovisorissues clone>` (`--specs` is
-required; `--specs ''` keeps the spec copies and their pins); the shared
+required; `--specs ''` keeps the spec copies and their pins; `--keep FILE` holds one copy at its pin); the shared
 specs live in `specs/` of https://jugit.fz-juelich.de/iek-3/groups/urbanmodels/renovisorissues), `vocabulary.py` (closed enums
-whose *values* are the catalogue's lowercase strings and whose *names* are HiSim's), `request.py` (the
-JSON Schema itself plus the frozen catalogue table and every semantic check), `apply.py` (one function per
-measure, over a deep copy of the house; never names a HiSim component), `envelope.py` (the U-value
+whose *values* are the catalogue's lowercase strings and whose *names* are HiSim's), `inventory.py` (every
+request path, and the inputs the contract lacks), `request.py` (the two schemas, the contract triple, the
+contract's cross-statement rules, the frozen catalogue table and every semantic check), `apply.py` (one function
+per measure, which builds the house model from the inventory's occurrences and applies the package to a deep
+copy of it; never names a HiSim component), `envelope.py` (the U-value
 arithmetic), `tabula.py` (the archetype, every `.N.` country), `translate.py` (the house into one recorded
-`*_building_sizer.grouped` twin), `report.py` (`mapping_report.json`), `whitelist.py` +
+`*_building_sizer.grouped` twin), `emitters.py` (the emitters a package keeps or replaces, the heat pump's rating
+at their design-day supply, and flag (a) of the result), `report.py` (`mapping_report.json`), `whitelist.py` +
 `not_implemented_yet.yaml` (the one list of what is accepted and not acted on), `simulation.py`, `run.py`,
 `result.py`/`kpis.py`/`costs.py`/`layers.py`/`provenance.py` (`result.json`), `capabilities.py` (the probe
-set and the document the backend serves per image), `map.py` (generates the committed
+set and the document the backend serves per image), `variants.py` + `tabula_measures.yaml` (the
+refurbishment-variants document: what TABULA's usual and advanced refurbishment are per house, as
+`measures.yaml` occurrences), `interface/` (the image's interface bundle: the specs and schemas of the
+interfaces HiSim owns, served per version by the backend), `map.py` (generates the committed
 `roadmap/renovisor/translation_map.html`; regenerate with `python -m hisim.renovisor map` whenever the
 catalogue, the registry or the bindings change, or `tests/renovisor/test_map.py` fails), `verify/` (the
 path-verification harness, tier 1: `probes.py` chooses each probe's base and checks completeness against
@@ -237,7 +248,10 @@ marker on a test that reads none of them.
    `L1ControllerComponent`, `PhysicsComponent` or `MeterComponent` (with `DynamicComponent` or
    `StatelessComponent`, list both: `class MyMeter(DynamicComponent, MeterComponent)`). The simulator refuses a
    class without exactly one kind base. Keep to that kind's role, declare inputs/outputs in `__init__`, implement
-   the four lifecycle methods.
+   the four lifecycle methods. Declare every output that moves energy as an energy port (`energy_port=`, as the
+   template's electricity and loss do) so the device closes its balance, or, for a physics component or data
+   source that moves none, state why in `ENERGY_PORTS_EXEMPT_BECAUSE`; `tests/test_energy_port_coverage.py`
+   refuses a class that does neither.
 4. Add a test in `tests/test_my_component.py`; use `SimulationParameters.full_year(year=2021, seconds_per_timestep=60)` for a minimal test setup.
 5. `hisim energy-system describe hisim.components.my_component.MyComponent` prints what the class now
    offers — its presets, what each sets, and the law behind every sizable field.

@@ -23,6 +23,8 @@ from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 from hisim.simulator import SimulationParameters
 from hisim import log
+from hisim.setup_rules.kinds import SetupKind
+from tests.heating_season_rig import heating_season_into
 from tests.idealized_heater_rig import controller_between, heat_into
 
 
@@ -47,6 +49,7 @@ def _build_system(
         my_simulation_parameters=my_simulation_parameters,
         module_filename="household_for_test_electricity_meter",
     )
+    my_sim.declare_setup_kind(SetupKind.DEMO)
     my_sim.set_simulation_parameters(my_simulation_parameters)
 
     # Build Weather
@@ -56,7 +59,11 @@ def _build_system(
     )
     # Build PV
     my_photovoltaic_system_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem").resolve(
-        SizingContext(roof_area_in_m2=120, weather_identity=my_weather_config.identity())
+        SizingContext(
+            roof_area_in_m2=120,
+            weather_identity=my_weather_config.identity(),
+            technical_room_location=loadtypes.InstallationLocation.UNHEATED_SPACE,
+        )
     )
     my_photovoltaic_system = generic_pv_system.PVSystem(
         config=my_photovoltaic_system_config,
@@ -129,6 +136,16 @@ def _build_system(
         source_tags=[loadtypes.InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED],
         source_weight=999,
     )
+    # The heater's electricity passes the meter too: with the weather exempt, no component of this run is
+    # undeclared, so the energy balance fails an electricity port no meter reads (owner decision Q-H).
+    my_electricity_meter.add_component_input_and_connect(
+        source_object_name=my_idealized_electric_heater.component_name,
+        source_component_output=my_idealized_electric_heater.ElectricityConsumptionInWatt,
+        source_load_type=loadtypes.LoadTypes.ELECTRICITY,
+        source_unit=loadtypes.Units.WATT,
+        source_tags=[loadtypes.InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED],
+        source_weight=999,
+    )
 
     # =========================================================================================================================================================
     # Add Components to Simulator and run all timesteps
@@ -137,6 +154,8 @@ def _build_system(
     my_sim.add_component(my_photovoltaic_system)
     my_sim.add_component(my_occupancy)
     my_sim.add_component(my_building)
+    # The building reads its heating season from a heating curve, which only serves that here.
+    my_sim.add_component(heating_season_into(my_building, my_weather))
 
     my_sim.add_component(controller_between(my_building, my_idealized_electric_heater))
     my_sim.add_component(my_idealized_electric_heater)

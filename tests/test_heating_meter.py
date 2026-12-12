@@ -16,15 +16,29 @@ from hisim.components import (
     building,
     electricity_meter,
     heating_meter,
-    more_advanced_heat_pump_hplib,
     simple_water_storage,
     heat_distribution_system,
     generic_pv_system,
 )
+from hisim.components.more_advanced_heat_pump.heat_pump import (
+    CompressorControl,
+    MoreAdvancedHeatPumpHPLib,
+    MoreAdvancedHeatPumpHPLibConfig,
+)
+from hisim.components.more_advanced_heat_pump.controller_dhw import (
+    MoreAdvancedHeatPumpHPLibControllerDHW,
+    MoreAdvancedHeatPumpHPLibControllerDHWConfig,
+)
+from hisim.components.more_advanced_heat_pump.controller_space_heating import (
+    MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
+    MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
+)
 from hisim import utils
+from hisim import loadtypes as lt
 
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
+from hisim.setup_rules.kinds import SetupKind
 
 
 # PATH and FUNC needed to build simulator, PATH is fake
@@ -80,6 +94,7 @@ def test_house(
         my_simulation_parameters=my_simulation_parameters,
         module_filename="household_for_test_heating_meter",
     )
+    my_sim.declare_setup_kind(SetupKind.DEMO)
     my_sim.set_simulation_parameters(my_simulation_parameters)
     # Set some parameters
     heating_reference_temperature_in_celsius: float = -7.0
@@ -90,7 +105,11 @@ def test_house(
 
     # Build PV
     my_photovoltaic_system_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem").resolve(
-        SizingContext(roof_area_in_m2=120, weather_identity=my_weather_config.identity())
+        SizingContext(
+            roof_area_in_m2=120,
+            weather_identity=my_weather_config.identity(),
+            technical_room_location=lt.InstallationLocation.UNHEATED_SPACE,
+        )
     )
     my_photovoltaic_system = generic_pv_system.PVSystem(
         config=my_photovoltaic_system_config,
@@ -120,6 +139,7 @@ def test_house(
             "HeatDistributionController"
         ).resolve(
             SizingContext(
+                generator_design_supply_class=MoreAdvancedHeatPumpHPLibConfig.DESIGN_SUPPLY_CLASS,
                 heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
                 conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
                 heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
@@ -145,6 +165,9 @@ def test_house(
         heat_distribution_system.HeatDistributionConfig.preset_building_derived("HeatDistributionSystem").resolve(
             SizingContext(
                 water_mass_flow_rate_in_kg_per_second=my_hds_controller_information.water_mass_flow_rate_in_kg_per_second,
+                emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
+                emitter_design_supply_temperature_in_celsius=my_hds_controller_information.emitter_design_supply_temperature_in_celsius,
+                emitter_design_return_temperature_in_celsius=my_hds_controller_information.emitter_design_return_temperature_in_celsius,
                 conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
                 heat_distribution_system_type=my_hds_controller_information.hds_controller_config.heating_system,
                 heat_distribution_cooling_enabled=my_hds_controller_information.hds_controller_config.cooling_enabled,
@@ -158,12 +181,16 @@ def test_house(
 
     # Build the heat pump's config first: the buffer storage below is sized from the heat
     # pump's rated thermal output, not from the building's heating load.
-    my_heatpump_config = more_advanced_heat_pump_hplib.MoreAdvancedHeatPumpHPLibConfig.preset_air_water(
+    my_heatpump_config = MoreAdvancedHeatPumpHPLibConfig.preset_air_water(
         "MoreAdvancedHeatPumpHPLib"
     )
     # The preset sizes both fields from the building; this setup states the machine instead,
     # because the buffer volume asserted below is the one an 8 kW machine gets.
     my_heatpump_config.set_thermal_output_power_in_watt = 8000.0
+    my_heatpump_config.heating_rod_rated_electrical_power_in_watt = 8000.0
+    my_heatpump_config.compressor_control = CompressorControl.INVERTER
+    my_heatpump_config.minimum_thermal_output_power_in_watt = 1800.0
+    my_heatpump_config.massflow_nominal_secondary_side_in_kg_per_s = 0.333
     my_heatpump_config.heating_reference_temperature_in_celsius = -7.0
     my_heatpump_config.with_domestic_hot_water_preparation = True
 
@@ -178,7 +205,8 @@ def test_house(
     )
     my_simple_heat_water_storage_config = my_simple_heat_water_storage_config.resolve(
         SizingContext(
-            maximal_thermal_power_in_watt=concrete(my_heatpump_config.set_thermal_output_power_in_watt)
+            maximal_thermal_power_in_watt=concrete(my_heatpump_config.set_thermal_output_power_in_watt),
+            technical_room_location=concrete(my_building_config.technical_room_location),
         )
     )
     my_simple_hot_water_storage = simple_water_storage.SimpleHotWaterStorage(
@@ -188,7 +216,7 @@ def test_house(
 
     # Build Heat Pump Controller for space heating
     my_heatpump_controller_sh_config = (
-        more_advanced_heat_pump_hplib.MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig.preset_standard(
+        MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig.preset_standard(
             "MoreAdvancedHeatPumpHPLibControllerSH"
         ).resolve(
             SizingContext(
@@ -201,31 +229,34 @@ def test_house(
     )
 
     my_heatpump_controller_space_heating = (
-        more_advanced_heat_pump_hplib.MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
+        MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             config=my_heatpump_controller_sh_config, my_simulation_parameters=my_simulation_parameters
         )
     )
 
     # Build Heat Pump Controller for dhw
     my_heatpump_controller_dhw_config = (
-        more_advanced_heat_pump_hplib.MoreAdvancedHeatPumpHPLibControllerDHWConfig.preset_standard(
+        MoreAdvancedHeatPumpHPLibControllerDHWConfig.preset_standard(
             "HeatPumpControllerDHW"
         )
     )
 
-    my_heatpump_controller_dhw = more_advanced_heat_pump_hplib.MoreAdvancedHeatPumpHPLibControllerDHW(
+    my_heatpump_controller_dhw = MoreAdvancedHeatPumpHPLibControllerDHW(
         config=my_heatpump_controller_dhw_config, my_simulation_parameters=my_simulation_parameters
     )
 
     # Build Heat Pump
-    my_heatpump = more_advanced_heat_pump_hplib.MoreAdvancedHeatPumpHPLib(
+    my_heatpump = MoreAdvancedHeatPumpHPLib(
         config=my_heatpump_config,
         my_simulation_parameters=my_simulation_parameters,
     )
 
     # Build DHW Storage
     my_dhw_storage_config = simple_water_storage.SimpleDHWStorageConfig.preset_standard("DHWStorage").resolve(
-        SizingContext(number_of_apartments=my_building_information.number_of_apartments)
+        SizingContext(
+            number_of_apartments=my_building_information.number_of_apartments,
+            technical_room_location=concrete(my_building_config.technical_room_location),
+        )
     )
 
     my_dhw_storage = simple_water_storage.SimpleDHWStorage(
@@ -273,6 +304,9 @@ def test_house(
             heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
             set_heating_temperature_in_celsius=my_building_information.set_heating_temperature_for_building_in_celsius,
             heat_distribution_system_type=my_hds_controller_information.heat_distribution_system_type,
+            emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
+            emitter_design_supply_temperature_in_celsius=my_hds_controller_information.emitter_design_supply_temperature_in_celsius,
+            emitter_design_return_temperature_in_celsius=my_hds_controller_information.emitter_design_return_temperature_in_celsius,
         )
     )
     my_heating_curve = heating_curve.HeatingCurveController(

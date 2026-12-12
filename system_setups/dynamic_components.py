@@ -12,6 +12,8 @@ from hisim.components import weather
 # from hisim.components import generic_gas_heater
 from hisim.components import controller_l2_energy_management_system as cl2
 from hisim.components import generic_pv_system
+from hisim.components import electricity_meter
+from hisim.components import gas_meter
 
 # from hisim.components import building
 from hisim.components import advanced_fuel_cell
@@ -19,6 +21,7 @@ from hisim.components import advanced_fuel_cell
 # from hisim.components.random_numbers import RandomNumbers
 # from hisim.components.example_transformer import ExampleTransformer
 from hisim import loadtypes as lt
+from hisim.setup_rules.kinds import SetupKind
 
 # from hisim import component as cp
 # import numpy as np
@@ -32,8 +35,10 @@ def setup_function(my_sim: Simulator, my_simulation_parameters: Optional[Simulat
     In this system setup a generic controller is added. The generic controller
     makes it possible to add component generically.
     Here two fuel_cell/chp_systems and two batteries
-    are added.
+    are added. An electricity meter reads every electricity port, and a hydrogen meter
+    reads the hydrogen the two CHPs burn.
     """
+    my_sim.declare_setup_kind(SetupKind.DEMO)
     year = 2018
     seconds_per_timestep = 60 * 15
 
@@ -48,18 +53,21 @@ def setup_function(my_sim: Simulator, my_simulation_parameters: Optional[Simulat
 
     # This setup has no PV array to size a battery from, so neither battery is resolved against a
     # sizing context: both state their own capacity and inverter power, which is what the two
-    # sizable fields of the preset are left open for.
+    # sizable fields of the preset are left open for. Nor has it a building whose technical room
+    # they could follow, so both stand outdoors and their losses leave the system.
     my_advanced_battery_config_1 = advanced_battery_bslib.BatteryConfig.preset_sized_to_pv("Battery1")
     my_advanced_battery_config_1.system_id = "SG1"
     my_advanced_battery_config_1.custom_battery_capacity_generic_in_kilowatt_hour = 10.0
     my_advanced_battery_config_1.custom_pv_inverter_power_generic_in_watt = 5.0
     my_advanced_battery_config_1.source_weight = 1
+    my_advanced_battery_config_1.installation_location = lt.InstallationLocation.OUTDOORS
 
     my_advanced_battery_config_2 = advanced_battery_bslib.BatteryConfig.preset_sized_to_pv("Battery2")
     my_advanced_battery_config_2.system_id = "SG1"
     my_advanced_battery_config_2.custom_battery_capacity_generic_in_kilowatt_hour = 5.0
     my_advanced_battery_config_2.custom_pv_inverter_power_generic_in_watt = 2.5
     my_advanced_battery_config_2.source_weight = 2
+    my_advanced_battery_config_2.installation_location = lt.InstallationLocation.OUTDOORS
 
     my_advanced_battery_1 = advanced_battery_bslib.Battery(
         my_simulation_parameters=my_simulation_parameters,
@@ -98,7 +106,10 @@ def setup_function(my_sim: Simulator, my_simulation_parameters: Optional[Simulat
     my_photovoltaic_system_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
     # A demo array with no building to size it from, so the power is stated here rather than
     # derived: the 10 kW this setup has always run is now written down where it is used (D-13).
+    # Nor has it a building whose technical room the inverter could follow, so it stands outdoors
+    # and its loss leaves the system.
     my_photovoltaic_system_config.power_in_watt = 10000.0
+    my_photovoltaic_system_config.installation_location = lt.InstallationLocation.OUTDOORS
     my_photovoltaic_system_config = my_photovoltaic_system_config.resolve(
         SizingContext(weather_identity=my_weather_config.identity())
     )
@@ -224,6 +235,30 @@ def setup_function(my_sim: Simulator, my_simulation_parameters: Optional[Simulat
         src_object=electricity_from_fuel_cell_target_2,
     )
 
+    # The hydrogen the CHPs burn is bought, so it passes a meter: each CHP publishes it as a mass flow in kg/s, which
+    # the meter counts by the lower heating value of hydrogen.
+    my_hydrogen_meter = gas_meter.GasMeter(
+        my_simulation_parameters=my_simulation_parameters,
+        config=gas_meter.GasMeterConfig.preset_standard("HydrogenMeter").resolve(
+            SizingContext(energy_carrier=my_advanced_fuel_cell_1.get_fuel_load_type())
+        ),
+    )
+    for my_advanced_fuel_cell in (my_advanced_fuel_cell_1, my_advanced_fuel_cell_2):
+        my_hydrogen_meter.add_component_input_and_connect(
+            source_object_name=my_advanced_fuel_cell.component_name,
+            source_component_output=my_advanced_fuel_cell.GasDemandReal,
+            source_load_type=my_advanced_fuel_cell.get_fuel_load_type(),
+            source_unit=lt.Units.KG_PER_SEC,
+            source_tags=[lt.InandOutputType.GAS_CONSUMPTION_UNCONTROLLED, lt.InandOutputType.MASS_FLOW],
+            source_weight=999,
+        )
+
+    # The meter reads every electricity port by its role: the residents, the PV system, the batteries and the CHPs.
+    my_electricity_meter = electricity_meter.ElectricityMeter(
+        my_simulation_parameters=my_simulation_parameters,
+        config=electricity_meter.ElectricityMeterConfig.preset_standard("ElectricityMeter"),
+    )
+
     my_sim.add_component(my_advanced_battery_1)
     my_sim.add_component(my_advanced_battery_2)
     my_sim.add_component(my_advanced_fuel_cell_1)
@@ -232,3 +267,5 @@ def setup_function(my_sim: Simulator, my_simulation_parameters: Optional[Simulat
     my_sim.add_component(my_weather)
     my_sim.add_component(my_occupancy)
     my_sim.add_component(my_photovoltaic_system)
+    my_sim.add_component(my_electricity_meter, connect_automatically=True)
+    my_sim.add_component(my_hydrogen_meter)

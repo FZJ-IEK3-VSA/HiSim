@@ -135,12 +135,17 @@ class EntryReader:
             inputs = tuple(cls._input_item(item, f"{location}.inputs[{index}]") for index, item in items)
         else:
             inputs = cls._inputs(entry.get("inputs"), f"{location}.inputs")
+        # ``config`` is passed only when the file writes a mapping under it, so that the entry knows whether an empty
+        # block was written (``config: {}``, the record of a field-less configuration) or left out.
+        written_config: Dict[str, Any] = (
+            {} if entry.get("config") is None else {"config": RawDocument.mapping(entry.get("config"), f"{location}.config")}
+        )
         return ComponentEntry(
             name=name,
             class_path=class_path or "",
             preset=RawDocument.string(entry.get("preset"), f"{location}.preset", required=False),
             constructor=cls._constructor(entry.get("constructor"), f"{location}.constructor"),
-            config=RawDocument.mapping(entry.get("config"), f"{location}.config"),
+            **written_config,
             inputs=inputs,
             sizing_sources=cls._sizing_sources(entry.get("sizing_sources"), f"{location}.sizing_sources"),
             ports=ImportsReader.ports(entry.get("ports"), f"{location}.ports", "ports", site_entry=name),

@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence, TextIO, Tuple
 
 from hisim.cli_exit import ExitCodes
+from hisim.config.context import SizingContext
 from hisim.config.introspection import ConfigDescription, ConstructorInfo, FieldInfo
 from hisim.energy_system.bindings import facts_read_by
 from hisim.energy_system.classes import validate_classes
@@ -27,8 +28,7 @@ from hisim.energy_system.errors import EnergySystemError
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.assemblies.record import ImportRecord
 from hisim.energy_system.groups import expand_groups
-from hisim.energy_system.loader import parse_energy_system
-from hisim.energy_system.validation import validate_structure
+from hisim.energy_system.loader import parse_energy_system, run_load_rules
 from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME
 
 
@@ -288,9 +288,10 @@ class FactsRenderer(Report):
     two constructs — an independent add-on and an exclusive choice — to whoever authored it.
     """
 
-    #: Width the fact column is padded to before the list of components, and the wider width the
-    #: resolution section needs because its left column carries a component name as well.
-    FACT_WIDTH: int = 46
+    #: Width the fact column is padded to before the list of components: the longest fact name
+    #: (a field of :class:`SizingContext`) and two spaces, so no fact runs into its components; and
+    #: the wider width the resolution section needs because its left column carries a component name as well.
+    FACT_WIDTH: int = max(len(field.name) for field in dataclasses.fields(SizingContext)) + 2
     CONSUMER_WIDTH: int = 54
 
     #: Width the knob names are padded to before their value, wide enough for the dotted
@@ -312,7 +313,7 @@ class FactsRenderer(Report):
         authored = parse_energy_system(path)
         flat, imports = expand_imports(authored)
         expanded, _ = expand_groups(flat)
-        validate_structure(expanded)
+        run_load_rules(expanded, {}, None)
         print(f"{expanded.name} ({path})", file=stream)
         cls._knobs(authored, imports, stream)
         bindings = validate_classes(expanded)

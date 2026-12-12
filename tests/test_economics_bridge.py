@@ -44,6 +44,7 @@ import pytest
 import hisim.simulator as sim
 from hisim import loadtypes, utils
 from hisim.config import SizingContext
+from hisim.contracts.port_energies import MeterEnergy, PeerKind, PortEnergies, PortEnergy
 from hisim.economics import adapter, bridge, serialization
 from hisim.economics.bridge import EconomicContext
 from hisim.economics.carriers import EnergyCarrier, UsefulHeatKind
@@ -67,7 +68,9 @@ from hisim.components import (
 )
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulator import SimulationParameters
+from hisim.setup_rules.kinds import SetupKind
 from tests.fake_component_source import NamedComponentSource
+from tests.heating_season_rig import heating_season_into
 from tests.idealized_heater_rig import controller_between, heat_into
 
 # PATH needed to build simulator, PATH is fake
@@ -90,6 +93,7 @@ def test_lifecycle_cost_engine_runs_in_shadow_mode() -> None:
         my_simulation_parameters=my_simulation_parameters,
         module_filename="household_for_test_economics_bridge",
     )
+    my_sim.declare_setup_kind(SetupKind.DEMO)
     my_sim.set_simulation_parameters(my_simulation_parameters)
 
     # The weather config is built first because the PV and building configs copy its identity
@@ -101,7 +105,11 @@ def test_lifecycle_cost_engine_runs_in_shadow_mode() -> None:
         my_simulation_parameters=my_simulation_parameters,
     )
     my_photovoltaic_system_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem").resolve(
-        SizingContext(roof_area_in_m2=120, weather_identity=my_weather_config.identity())
+        SizingContext(
+            roof_area_in_m2=120,
+            weather_identity=my_weather_config.identity(),
+            technical_room_location=loadtypes.InstallationLocation.UNHEATED_SPACE,
+        )
     )
     my_photovoltaic_system = generic_pv_system.PVSystem(
         config=my_photovoltaic_system_config,
@@ -154,11 +162,23 @@ def test_lifecycle_cost_engine_runs_in_shadow_mode() -> None:
         source_tags=[loadtypes.InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED],
         source_weight=999,
     )
+    # The heater's electricity passes the meter too: with the weather exempt, no component of this run is
+    # undeclared, so the energy balance fails an electricity port no meter reads (owner decision Q-H).
+    my_electricity_meter.add_component_input_and_connect(
+        source_object_name=my_idealized_electric_heater.component_name,
+        source_component_output=my_idealized_electric_heater.ElectricityConsumptionInWatt,
+        source_load_type=loadtypes.LoadTypes.ELECTRICITY,
+        source_unit=loadtypes.Units.WATT,
+        source_tags=[loadtypes.InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED],
+        source_weight=999,
+    )
 
     my_sim.add_component(my_weather)
     my_sim.add_component(my_photovoltaic_system)
     my_sim.add_component(my_occupancy)
     my_sim.add_component(my_building)
+    # The building reads its heating season from a heating curve, which only serves that here.
+    my_sim.add_component(heating_season_into(my_building, my_weather))
     my_sim.add_component(controller_between(my_building, my_idealized_electric_heater))
     my_sim.add_component(my_idealized_electric_heater)
     my_sim.add_component(my_electricity_meter)
@@ -372,7 +392,7 @@ class TestFailuresAbortInsteadOfDegrading:
         )
 
         with pytest.raises(CostDataError) as raised:
-            bridge.compute_lifecycle_costs([], [], pd.DataFrame(), parameters)
+            bridge.compute_lifecycle_costs([], [], pd.DataFrame(), parameters, port_energies=PortEnergies())
 
         assert "there_is_no_catalog_here" in str(raised.value)
         assert "priced without subsidies" in str(raised.value)
@@ -389,7 +409,7 @@ class TestFailuresAbortInsteadOfDegrading:
         parameters.economic_context = EconomicContext(scenario_set=_unusable_scenario_set())
 
         with pytest.raises(CostDataError) as raised:
-            bridge.compute_lifecycle_costs([], [], pd.DataFrame(), parameters)
+            bridge.compute_lifecycle_costs([], [], pd.DataFrame(), parameters, port_energies=PortEnergies())
 
         assert "scenario" in str(raised.value).lower()
 
@@ -408,7 +428,7 @@ class TestFailuresAbortInsteadOfDegrading:
         parameters.economic_context = EconomicContext(scenario_set=_unusable_scenario_set())
 
         with pytest.raises(CostDataError):
-            bridge.compute_lifecycle_costs([], [], pd.DataFrame(), parameters)
+            bridge.compute_lifecycle_costs([], [], pd.DataFrame(), parameters, port_energies=PortEnergies())
 
         left_behind = set(os.listdir(tmp_path))
         assert "economic_inputs.json" in left_behind
@@ -418,7 +438,7 @@ class TestFailuresAbortInsteadOfDegrading:
 
     def test_a_successful_run_keeps_its_exports(self, tmp_path):
         """The cleanup must only ever run on the failure path."""
-        bridge.compute_lifecycle_costs([], [], pd.DataFrame(), _Parameters(str(tmp_path)))
+        bridge.compute_lifecycle_costs([], [], pd.DataFrame(), _Parameters(str(tmp_path)), port_energies=PortEnergies())
 
         written = set(os.listdir(tmp_path))
         assert {"economic_inputs.json", "lifecycle_costs.json", "lifecycle_kpis.json"} <= written
@@ -441,7 +461,7 @@ class TestFailuresAbortInsteadOfDegrading:
         )
 
         with pytest.raises(CostDataError) as raised:
-            bridge.compute_lifecycle_costs([], [], pd.DataFrame(), _Parameters(str(tmp_path)))
+            bridge.compute_lifecycle_costs([], [], pd.DataFrame(), _Parameters(str(tmp_path)), port_energies=PortEnergies())
 
         assert "matplotlib" in str(raised.value) and "Nothing was written" in str(raised.value)
         assert not os.listdir(tmp_path)
@@ -463,7 +483,7 @@ class TestChartsThatWereNotDrawn:
         `lifecycle_plots_not_drawn.txt` in every result directory would be one more artifact to
         explain — and every line names the chart, its perspective and the reason.
         """
-        bridge.compute_lifecycle_costs([], [], pd.DataFrame(), _Parameters(str(tmp_path)))
+        bridge.compute_lifecycle_costs([], [], pd.DataFrame(), _Parameters(str(tmp_path)), port_energies=PortEnergies())
 
         note = tmp_path / "lifecycle_plots_not_drawn.txt"
         assert note.is_file()
@@ -487,13 +507,50 @@ class TestChartsThatWereNotDrawn:
 
         monkeypatch.setattr(report_plots, "plot_timeline_heatmap", explode)
 
-        bridge.compute_lifecycle_costs([], [], pd.DataFrame(), _Parameters(str(tmp_path)))
+        bridge.compute_lifecycle_costs([], [], pd.DataFrame(), _Parameters(str(tmp_path)), port_energies=PortEnergies())
 
         written = set(os.listdir(tmp_path))
         assert {"lifecycle_costs.json", "cost_audit.csv", "lifecycle_plots_not_drawn.txt"} <= written
         assert "cost_audit_timeline_heatmap.png" not in written
         note = (tmp_path / "lifecycle_plots_not_drawn.txt").read_text(encoding="utf-8")
         assert "no fonts in this environment" in note
+
+
+@pytest.mark.base
+class TestThePortEnergiesReachTheExtract:
+    """The energy balance's port energies are written into `economic_inputs.json` and move no figure."""
+
+    RECORD = PortEnergies(
+        ports=(
+            PortEnergy(
+                "HeatPump", "ElectricalInputPowerSH", loadtypes.EnergyRole.CONSUMPTION, loadtypes.EnergyBalanceCarrier.ELECTRICITY,
+                None, "ElectricityMeter", PeerKind.METER, 2400.0,
+            ),
+        ),
+        meters=(
+            MeterEnergy(
+                "ElectricityMeter", loadtypes.EnergyBalanceCarrier.ELECTRICITY, "ElectricityFromGridInWatt", "ElectricityToGridInWatt",
+                2400.0, 0.0, agrees=True,
+            ),
+        ),
+    )
+
+    def test_the_extract_carries_the_record_and_every_figure_stays_as_it_was(self, tmp_path):
+        """Catches the record missing from the extract, and a figure that reads it before a pull request means it to.
+
+        The same empty fleet is priced twice, once with an empty record and once with a heat pump's port and its
+        meter; the cost files must agree byte for byte, since nothing prices the record yet.
+        """
+        with_nothing, with_ports = tmp_path / "nothing", tmp_path / "ports"
+        with_nothing.mkdir()
+        with_ports.mkdir()
+        bridge.compute_lifecycle_costs([], [], pd.DataFrame(), _Parameters(str(with_nothing)), port_energies=PortEnergies())
+        bridge.compute_lifecycle_costs([], [], pd.DataFrame(), _Parameters(str(with_ports)), port_energies=self.RECORD)
+
+        extract = json.loads((with_ports / "economic_inputs.json").read_text(encoding="utf-8"))
+        assert extract["port_energies"] == self.RECORD.to_json()
+        for name in ("lifecycle_costs.json", "lifecycle_kpis.json", "cash_flow_timeline.csv", "cost_audit.csv"):
+            assert (with_ports / name).read_bytes() == (with_nothing / name).read_bytes(), name
 
 
 @pytest.mark.base
@@ -610,6 +667,32 @@ class TestContextMerge:
         bridge._merge_context(inputs, context)  # pylint: disable=protected-access
 
         assert inputs.cost_facts[0].facts.technical_attributes == {"module": "mono"}
+        assert inputs.cost_facts[0].facts.size == 5.0
+
+    def test_a_purchased_size_replaces_the_extracted_size_of_its_subject(self):
+        """A device simulated at less than it is bought at (a faded battery) is priced at the size bought.
+
+        Only the size changes: the asset class and the unit stay what the adapter extracted, and no
+        override is set, so the database prices the declared size.
+        """
+        inputs = self._inputs()
+        context = EconomicContext(purchased_sizes_by_subject={"PVSystem": 6.25})
+
+        bridge._merge_context(inputs, context)  # pylint: disable=protected-access
+
+        facts = inputs.cost_facts[0].facts
+        assert (facts.asset_class, facts.size, facts.size_unit) == (loadtypes.ComponentType.PV, 6.25, loadtypes.Units.KILOWATT)
+        assert not facts.has_overrides()
+
+    def test_a_purchased_size_matching_no_subject_warns(self, capsys):
+        """A typo in the subject name would price the device at its simulated size, so the merge says so."""
+        inputs = self._inputs()
+        context = EconomicContext(purchased_sizes_by_subject={"PVSystme": 6.25})
+
+        bridge._merge_context(inputs, context)  # pylint: disable=protected-access
+
+        logged = capsys.readouterr().out
+        assert "PVSystme" in logged and "PVSystem" in logged and "simulated size" in logged
         assert inputs.cost_facts[0].facts.size == 5.0
 
     def test_a_costless_subject_matching_no_subject_warns(self, capsys):
@@ -831,7 +914,7 @@ class TestUsefulHeat:
         wrappers = [_Wrapper(Building("Building")), _Wrapper(SimpleDHWStorage("OtherTank"))]
 
         with pytest.raises(CostDataError) as raised:
-            bridge.compute_lifecycle_costs(wrappers, self.OUTPUTS, self.FRAME, parameters)
+            bridge.compute_lifecycle_costs(wrappers, self.OUTPUTS, self.FRAME, parameters, port_energies=PortEnergies())
 
         assert "OtherTank" in str(raised.value)
         assert "ThermalEnergyConsumptionDHW" in str(raised.value)

@@ -2,6 +2,7 @@
 # Recorded from system_setups/automatic_default_connections.py with simulation_parameters/one_day_15min_export.simulation.yaml by the HiSim energy-system recorder v1.
 schema_version: 3
 name: automatic_default_connections
+setup_kind: residential
 description: Household with automatic default connections.
 components:
   UTSPConnector:
@@ -24,14 +25,18 @@ components:
       - Weather
       - HeatDistributionSystem
       - UTSPConnector
+      - HeatingCurveController
+      - DHWStorage
+      - PVSystem
+      - SimpleHotWaterStorage
   MoreAdvancedHeatPumpHPLib:
-    class: hisim.components.more_advanced_heat_pump_hplib.MoreAdvancedHeatPumpHPLib
+    class: hisim.components.more_advanced_heat_pump.heat_pump.MoreAdvancedHeatPumpHPLib
     preset: air_water
     config:
       with_domestic_hot_water_preparation: true
     inputs:
-      - HeatPumpControllerDHW
       - MoreAdvancedHeatPumpHPLibControllerSH
+      - HeatPumpControllerDHW
       - DHWStorage
       - SimpleHotWaterStorage
       - input: TemperatureAmbient
@@ -39,13 +44,14 @@ components:
       - input: TemperatureInputPrimary
         from: Weather.DailyAverageOutsideTemperatures
   HeatPumpControllerDHW:
-    class: hisim.components.more_advanced_heat_pump_hplib.MoreAdvancedHeatPumpHPLibControllerDHW
+    class: hisim.components.more_advanced_heat_pump.controller_dhw.MoreAdvancedHeatPumpHPLibControllerDHW
     preset: standard
     inputs:
+      - MoreAdvancedHeatPumpHPLib
       - MoreAdvancedHeatPumpHPLibControllerSH
       - DHWStorage
   MoreAdvancedHeatPumpHPLibControllerSH:
-    class: hisim.components.more_advanced_heat_pump_hplib.MoreAdvancedHeatPumpHPLibControllerSpaceHeating
+    class: hisim.components.more_advanced_heat_pump.controller_space_heating.MoreAdvancedHeatPumpHPLibControllerSpaceHeating
     preset: standard
     inputs:
       - MoreAdvancedHeatPumpHPLib
@@ -78,12 +84,16 @@ components:
     config:
       sizing_option: SIZE_ACCORDING_TO_HEAT_PUMP
     inputs:
+      - Building
+      - Weather
       - HeatDistributionSystem
       - MoreAdvancedHeatPumpHPLib
   DHWStorage:
     class: hisim.components.simple_water_storage.SimpleDHWStorage
     preset: standard
     inputs:
+      - Building
+      - Weather
       - UTSPConnector
       - MoreAdvancedHeatPumpHPLib
   ElectricityMeter:
@@ -99,6 +109,10 @@ components:
           - ELECTRICITY_CONSUMPTION_UNCONTROLLED
         weight: 999
       - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerForCooling
+        tags:
+          - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+        weight: 999
+      - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod
         tags:
           - ELECTRICITY_CONSUMPTION_UNCONTROLLED
         weight: 999

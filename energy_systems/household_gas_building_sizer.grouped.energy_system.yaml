@@ -3,6 +3,7 @@
 # Grouped by energy_systems/household_gas_building_sizer.grouping.yaml from the probe configurations of energy_systems/household_gas_building_sizer.probes.yaml.
 schema_version: 3
 name: household_gas_building_sizer
+setup_kind: residential
 description: Basic household new system setup.
 components:
   Building:
@@ -17,6 +18,11 @@ components:
       - L2EMSElectricityController
       - HeatDistributionSystem
       - UTSPConnector
+      - HeatingCurveController
+      - Battery
+      - DHWStorage
+      - PVSystem
+      - SimpleHotWaterStorage
   UTSPConnector:
     class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
     preset: couple_both_at_work
@@ -72,6 +78,8 @@ components:
     class: hisim.components.simple_water_storage.SimpleDHWStorage
     preset: standard
     inputs:
+      - Building
+      - Weather
       - UTSPConnector
       - CondensingGasBoiler
   SimpleHotWaterStorage:
@@ -80,6 +88,8 @@ components:
     config:
       sizing_option: SIZE_ACCORDING_TO_GAS_HEATER
     inputs:
+      - Building
+      - Weather
       - HeatDistributionSystem
       - CondensingGasBoiler
   HeatDistributionSystem:

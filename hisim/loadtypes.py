@@ -139,6 +139,62 @@ class LoadTypes(str, enum.Enum):
 
 
 @enum.unique
+class CalorificBasis(str, enum.Enum):
+    """The calorific value an amount of fuel energy is stated on: the gross (GCV) or the net (NCV) calorific value.
+
+    The gross calorific value (GCV, Brennwert, Hs) counts the heat the water vapour of the flue gas gives off when it
+    condenses; the net calorific value (NCV, Heizwert, Hi) does not. One cubic metre of natural gas is 11.06 kWh on the
+    GCV and 9.97 kWh on the NCV (``PhysicsConfig``), so a kWh of fuel is a quantity only once its basis is named. The
+    same boiler likewise has a higher efficiency on the NCV than on the GCV, by the fuel's ratio GCV/NCV; Ecodesign
+    product fiches state the GCV, IWU 2002 and most German test reports the NCV.
+    """
+
+    GROSS = "GROSS"
+    NET = "NET"
+
+    @classmethod
+    def reported_for(cls, fuel: LoadTypes) -> "CalorificBasis":
+        """Return the basis HiSim reports a fuel's energy on: in the meters, the KPIs, the CO2 and the fuel costs.
+
+        Every fuel has one basis, the one its price and emission factor are stated on (owner decision of 2026-11-13,
+        bead hisim-boiler-fuel-one-basis-b7e2). Each fuel row of the cost database (``hisim/cost_database``) declares
+        its ``calorific_basis``, and the database refuses a row that declares another basis than this one. A boiler
+        converts the fuel it burns to this basis, so a condensing and a conventional boiler of the same fuel report
+        energy in proportion to the fuel they burn.
+
+        - Natural gas and hydrogen: GCV. Gas is billed per kWh of GCV (DVGW G 685, "Gasabrechnung": the volume times
+          the Zustandszahl times the billing Brennwert), and the Ecodesign seasonal efficiency of Regulation (EU)
+          813/2013 is stated on the GCV. Hydrogen follows gas.
+        - Heating oil, pellets, wood chips and diesel: NCV. The cost database's rows of these fuels are published
+          quotes per litre or tonne, converted to kWh with a net calorific value: 9.82167 kWh/l for heating oil
+          (35.358 MJ/l, ``PhysicsConfig``), 5000 kWh/t for pellets (18 MJ/kg, "Heizwert Hi", ``PhysicsConfig``),
+          4333.3 kWh/t for wood chips (15.6 GJ/t, the UBA's lower heating value) and 9.8 kWh/l for diesel (the value
+          ``generic_car`` books diesel with).
+
+        Args:
+            fuel: The fuel.
+
+        Returns:
+            The basis of every kWh of that fuel HiSim reports.
+
+        Raises:
+            ValueError: If ``fuel`` is no fuel: electricity, district heating and water have no calorific basis.
+        """
+        reported_bases = {
+            LoadTypes.GAS: cls.GROSS,
+            LoadTypes.GREEN_HYDROGEN: cls.GROSS,
+            LoadTypes.OIL: cls.NET,
+            LoadTypes.PELLETS: cls.NET,
+            LoadTypes.WOOD_CHIPS: cls.NET,
+            LoadTypes.DIESEL: cls.NET,
+        }
+        if fuel not in reported_bases:
+            fuels = ", ".join(load_type.value for load_type in reported_bases)
+            raise ValueError(f"{fuel.value} is no fuel and has no calorific basis; the fuels are {fuels}.")
+        return reported_bases[fuel]
+
+
+@enum.unique
 class Units(str, enum.Enum):
 
     """Unit Constants."""
@@ -341,6 +397,10 @@ class EnergyBalanceCarrier(str, enum.Enum):
     ``DRIVING`` environment node. ``VEHICLE_ELECTRICITY`` is the electricity a car battery gives its car's drive: it
     flows from one component straight into the other, past every meter, so it is a carrier of its own, which no meter
     reads and the KPIs do not count; the battery takes its charge as ``ELECTRICITY`` through the meter.
+    ``WIND_ELECTRICITY`` is the electricity a wind turbine that the run does not model delivers at its terminals, read
+    from a series: like the sun of a PV system it enters at a boundary node, ``WIND_TURBINE``, which the port of the
+    component that reads the series names, and it is a carrier of its own because no meter reads it; the component
+    turns it into ``ELECTRICITY`` (owner decision of 2026-10-28 on bead hisim-component-physics-4g9.69).
     A port whose wiring names no peer takes its carrier's boundary default where one exists
     (:meth:`hisim.energy_port.EnergyPort.default_boundary`); electricity and heat have none, and such a port is
     unlinked.
@@ -362,6 +422,62 @@ class EnergyBalanceCarrier(str, enum.Enum):
     ROOM_HEAT = "room_heat"
     DRIVING = "driving"
     VEHICLE_ELECTRICITY = "vehicle_electricity"
+    WIND_ELECTRICITY = "wind_electricity"
+
+
+@enum.unique
+class InstallationLocation(str, enum.Enum):
+
+    """Where a device stands: inside the building's heated zone, in an unheated space under its roof, or outdoors.
+
+    The heated zone is the zone inside the building's thermal envelope, the one the building's 5R1C model simulates.
+    An unheated space is an unheated cellar or utility room outside the envelope but under the house. Outdoors is
+    outside the house altogether: a roof, a garage, a wall-mounted inverter. For example, a buffer tank in the cellar
+    of a 1995 house with an unheated cellar stands in ``UNHEATED_SPACE``, the same tank in the utility room of a 2005
+    house without a cellar in ``HEATED_ZONE``.
+
+    The location decides the temperature a device's loss is computed against and where the loss goes: into the
+    heated zone as an internal gain, or out of the house. The building's ``technical_room_location`` is one of the
+    first two values; a device follows it unless its own configuration names another place. An energy-system file
+    spells a member by its name (``HEATED_ZONE``), as it does every enum field, and the decoder also accepts the value
+    (``heated_zone``).
+    """
+
+    HEATED_ZONE = "heated_zone"
+    UNHEATED_SPACE = "unheated_space"
+    OUTDOORS = "outdoors"
+
+    @property
+    def releases_into_heated_zone(self) -> bool:
+        """Whether a device standing here releases its heat into the building's heated zone.
+
+        True for ``HEATED_ZONE`` only. A device in an unheated space or outdoors loses its heat out of the house: the
+        building counts an unheated cellar as outside its envelope, and nothing brings the heat back. A located device
+        has two fixed outputs of the heat it releases, one into the heated zone and one lost out of the house; this
+        property picks the one its location fills, and the other is 0 in every step.
+        """
+        return self is InstallationLocation.HEATED_ZONE
+
+
+@enum.unique
+class DesignSupplyClass(str, enum.Enum):
+
+    """The supply temperatures a heat generator with a water circuit is built for, which set its emitters' design point.
+
+    The class picks the column of the design point table (``EmitterDesign.for_type_and_class``): a ``CONVENTIONAL``
+    generator -- a boiler, district heating, every generator with a water circuit that is no heat pump -- feeds
+    radiators at 70/55 °C and low-temperature radiators at 55/45 °C; a ``LOW_TEMPERATURE`` generator, a heat pump
+    (air-source, ground-source, hybrid), feeds them at 55/45 °C and 45/35 °C. Floor heating is 35/28 °C under both.
+    For example, a gas boiler's config contributes ``CONVENTIONAL`` as the sizing fact
+    ``generator_design_supply_class``, and the heat-distribution controller beside it sizes its radiators at 70/55 °C.
+
+    The class is a property of the generator, published at configuration time, so the emitter circuit never learns
+    which device feeds it. It has no unit: it is a class, not a temperature. Source: owner decisions D11 and D13 of
+    2026-12-10 (``roadmap/emitters_and_room_temperature_spec.md``; SEAI DEAP heat-pump defaults; German practice).
+    """
+
+    CONVENTIONAL = "conventional"
+    LOW_TEMPERATURE = "low_temperature"
 
 
 @enum.unique
@@ -371,14 +487,20 @@ class EnvironmentNode(str, enum.Enum):
 
     A ``CONSUMPTION`` port of carrier ``AMBIENT_HEAT`` comes from ``AMBIENT_HEAT_SOURCE`` (the outside air or the
     ground a device takes heat from), a ``PRODUCTION`` port of it goes to ``AMBIENT_HEAT_SINK`` (the outside air a
-    cooling device rejects heat to), one of carrier ``SOLAR`` comes from ``SOLAR`` (the sun), and a ``LOSS`` port goes
-    ``OUTDOORS``, unless the port names its node itself (:meth:`hisim.energy_port.EnergyPort.default_boundary`). The
-    source and the sink of ambient heat are two nodes, so the Sankey draws the one left and the other right (owner
-    decision Q-M of ``roadmap/complete_energy_sankeys_spec.md``). ``HEAT_SOURCE`` is the fixed heat source of a ground
-    collector (``SimpleHeatSource``), which its ports name (Q-O). ``GRID_IMPORT`` and ``GRID_EXPORT`` are where the
+    cooling device rejects heat to), and a ``CONSUMPTION`` port of carrier ``SOLAR`` comes from ``SOLAR`` (the sun). A
+    ``LOSS`` port of carrier ``SOLAR`` goes to ``UNCONVERTED_SUNLIGHT`` (the sunlight a PV module or a collector takes
+    in and does not convert) and every other ``LOSS`` port to ``HEAT_LOSS_TO_OUTDOORS`` (heat that leaves the house:
+    the envelope's losses, a tank's standby loss in a cellar, a boiler's flue loss), chosen by the carrier (owner
+    decision D-e of ``roadmap/device_location_spec.md``). A port that names its node itself goes there instead
+    (:meth:`hisim.energy_port.EnergyPort.default_boundary`). The source and the sink of ambient heat are two nodes, so
+    the Sankey draws the one left and the other right (owner decision Q-M of
+    ``roadmap/complete_energy_sankeys_spec.md``). ``HEAT_SOURCE`` is the fixed heat source of a ground collector
+    (``SimpleHeatSource``), which its ports name (Q-O). ``GRID_IMPORT`` and ``GRID_EXPORT`` are where the
     electricity meter's published import comes from and its export goes to, which no port names
     (:meth:`hisim.energy_port.MeteredExchange.import_node`). ``HOT_WATER_USE`` is the hot water drawn
-    at the taps, ``RESIDENTS`` the residents' body heat and ``DRIVING`` the energy cars use to drive. The supply node of a bought carrier, such as
+    at the taps, ``RESIDENTS`` the residents' body heat, ``DRIVING`` the energy cars use to drive and ``WIND_TURBINE``
+    the wind turbine a series stands for, whose electricity the component that reads the series takes (carrier
+    ``WIND_ELECTRICITY``). The supply node of a bought carrier, such as
     "natural gas supply", is derived from its carrier and not listed here
     (:meth:`hisim.energy_port.EnergyPort.supply_node_name`).
     """
@@ -387,12 +509,14 @@ class EnvironmentNode(str, enum.Enum):
     AMBIENT_HEAT_SINK = "ambient heat sink"
     HEAT_SOURCE = "heat source"
     SOLAR = "sun"
-    OUTDOORS = "outdoors"
+    UNCONVERTED_SUNLIGHT = "unconverted sunlight"
+    HEAT_LOSS_TO_OUTDOORS = "heat loss to outdoors"
     GRID_IMPORT = "grid import"
     GRID_EXPORT = "grid export"
     HOT_WATER_USE = "hot water drawn at the taps"
     RESIDENTS = "residents' body heat"
     DRIVING = "driving"
+    WIND_TURBINE = "wind turbine"
 
 
 @enum.unique
@@ -521,6 +645,15 @@ class InandOutputType(str, enum.Enum):
     MAXIMUM_CHARGING_POWER = "MaximumChargingPower"
     #: The smallest power a storage charges with; an offer at or below it is not taken.
     MINIMUM_CHARGING_POWER = "MinimumChargingPower"
+    #: The electrical power a device draws at full load, from the temperatures at the step's start; a signal, no energy.
+    FULL_LOAD_ELECTRICITY = "FullLoadElectricity"
+    #: The electrical power a device draws at its minimum load, from the temperatures at the step's start; a signal.
+    MINIMUM_LOAD_ELECTRICITY = "MinimumLoadElectricity"
+    #: The electrical power a device's L1 controller would run it at without the energy manager's raise, from the
+    #: state at the step's start; a signal, no energy.
+    OWN_NEED_ELECTRICITY = "OwnNeedElectricity"
+    #: 1 while a charge runs that its L1 controller would run without the energy manager's raise, else 0; a signal.
+    OWN_NEED_CHARGE = "OwnNeedCharge"
     CHARGE_DISCHARGE = "ChargeDischarge"
     CHARGE = "Charge"
     DISCHARGE = "Discharge"

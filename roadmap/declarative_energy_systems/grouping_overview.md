@@ -692,21 +692,21 @@ The `What it varies` column is the probe's `module_config` overlay, one `field =
 
 ## `simple_air_conditioner_household_building_sizer`
 
-Recorded from `system_setups/simple_air_conditioner_household_building_sizer.py`, described in the grouped file as "Simple air-conditioner household building-sizer system setup." 4 components are shared by every configuration, and the grouped file declares no variant group. One of the shared components is an override, which means the grouped file states the baseline's value for it and a consumer sets that value to something else.
+Recorded from `system_setups/simple_air_conditioner_household_building_sizer.py`, described in the grouped file as "Simple air-conditioner household building-sizer system setup." 7 components are shared by every configuration, and the grouped file declares no variant group. One of the shared components is an override, which means the grouped file states the baseline's value for it and a consumer sets that value to something else.
 
 ### Shape
 
 ```mermaid
 flowchart TD
     setup["simple_air_conditioner_household_building_sizer"]
-    fixed["fixed in every configuration (3)<br/>Weather<br/>SimpleAirConditioner<br/>SimpleAirConditionerController"]
+    fixed["fixed in every configuration (6)<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>SimpleAirConditioner<br/>SimpleAirConditionerController<br/>ElectricityMeter"]
     knobs["knobs, stated at the baseline value (1)<br/>Building"]
 
     setup --> fixed
     setup --> knobs
 ```
 
-The first two boxes together are the grouped file's shared `components:` section — four components, of which the one knobs are the ones whose committed value a consumer replaces — and the setup has no variant group, so that is every component it has.
+The first two boxes together are the grouped file's shared `components:` section — seven components, of which the one knobs are the ones whose committed value a consumer replaces — and the setup has no variant group, so that is every component it has.
 
 ### Assignments
 
@@ -720,21 +720,21 @@ Ordering rule: variant assignments first, then overrides. Within the variant ass
 
 | Probe column | What it varies | Gist |
 | --- | --- | --- |
-| `baseline` | class defaults | The class defaults, recorded with no module configuration at all, which is what makes this column's flat file the committed twin: the 1958-1968 single-family house, its weather, and the air conditioner and controller that both stand at their own class defaults. |
+| `baseline` | class defaults | The class defaults, recorded with no module configuration at all, which is what makes this column's flat file the committed twin: the 1958-1968 single-family house, its weather, the archetype's residents, and the air conditioner and controller that both stand at their own class defaults. |
 | `nineties_building` | `archetype_config_.building_code = DE.N.SFH.09.Gen.ReEx.001.002` | A 1995-2001 single-family house instead of a 1958-1968 one: the same TABULA archetype, one construction-year band later. |
 
 The `What it varies` column is the probe's `module_config` overlay, one `field = value` per line; the baseline column has no overlay at all, which is what "class defaults" means. The `Gist` column is the first sentence of the probe's description; the full description stays in the probe list. Columns are in the order the probe list declares them.
 
 ## `air_conditioned_house`
 
-Recorded from `system_setups/air_conditioned_house.py`, described in the recorded twin as "Air-conditioned household." Its 7 components are listed below. Not grouped yet: a single recorded configuration, no probe list, so the page can state its inventory and nothing else.
+Recorded from `system_setups/air_conditioned_house.py`, described in the recorded twin as "Air-conditioned household." Its 8 components are listed below. Not grouped yet: a single recorded configuration, no probe list, so the page can state its inventory and nothing else.
 
 ### Shape
 
 ```mermaid
 flowchart TD
     setup["air_conditioned_house"]
-    components["components (7)<br/>UTSPConnector<br/>Weather<br/>PVSystem<br/>AirConditioner<br/>Building<br/>AirConditionerControllerConfig<br/>ElectricityMeter"]
+    components["components (8)<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>PVSystem<br/>AirConditioner<br/>Building<br/>AirConditionerControllerConfig<br/>ElectricityMeter"]
 
     setup --> components
 ```
@@ -755,14 +755,14 @@ flowchart TD
 
 ## `basic_household`
 
-Recorded from `system_setups/basic_household.py`, described in the recorded twin as "Basic household system setup. Shows how to set up a standard system." Its 7 components are listed below. Not grouped yet: a single recorded configuration, no probe list, so the page can state its inventory and nothing else.
+Recorded from `system_setups/basic_household.py`, described in the recorded twin as "Basic household system setup. Shows how to set up a standard system." Its 8 components are listed below. Not grouped yet: a single recorded configuration, no probe list, so the page can state its inventory and nothing else.
 
 ### Shape
 
 ```mermaid
 flowchart TD
     setup["basic_household"]
-    components["components (7)<br/>UTSPConnector<br/>Weather<br/>PVSystem<br/>ElectricityMeter<br/>Building<br/>GenericHeatPumpController<br/>HeatPump"]
+    components["components (8)<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>PVSystem<br/>ElectricityMeter<br/>Building<br/>GenericHeatPumpController<br/>HeatPump"]
 
     setup --> components
 ```
@@ -783,42 +783,42 @@ flowchart TD
 
 ## `default_connections`
 
-Recorded from `system_setups/default_connections.py`, described in the recorded twin as "Default Connections Module." Its 7 components are listed below. Not grouped yet: a single recorded configuration, no probe list, so the page can state its inventory and nothing else.
+Recorded from `system_setups/default_connections.py`, described in the recorded twin as "Default Connections Module." Its 8 components are listed below. Not grouped yet: a single recorded configuration, no probe list, so the page can state its inventory and nothing else.
 
 ### Shape
 
 ```mermaid
 flowchart TD
     setup["default_connections"]
-    components["components (7)<br/>UTSPConnector<br/>Weather<br/>Building<br/>PVSystem<br/>GenericHeatPumpController<br/>HeatPump<br/>ElectricityMeter"]
+    components["components (8)<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>Building<br/>PVSystem<br/>GenericHeatPumpController<br/>HeatPump<br/>ElectricityMeter"]
 
     setup --> components
 ```
 
 ## `dynamic_components`
 
-Recorded from `system_setups/dynamic_components.py`, described in the recorded twin as "Dynamic Components Module." Its 8 components are listed below. Not grouped yet: a single recorded configuration, no probe list, so the page can state its inventory and nothing else.
+Recorded from `system_setups/dynamic_components.py`, described in the recorded twin as "Dynamic Components Module." Its 10 components are listed below. Not grouped yet: a single recorded configuration, no probe list, so the page can state its inventory and nothing else.
 
 ### Shape
 
 ```mermaid
 flowchart TD
     setup["dynamic_components"]
-    components["components (8)<br/>Battery1<br/>Battery2<br/>CHP1<br/>CHP2<br/>L2EMSElectricityController<br/>Weather<br/>UTSPConnector<br/>PVSystem"]
+    components["components (10)<br/>Battery1<br/>Battery2<br/>CHP1<br/>CHP2<br/>L2EMSElectricityController<br/>Weather<br/>UTSPConnector<br/>PVSystem<br/>ElectricityMeter<br/>HydrogenMeter"]
 
     setup --> components
 ```
 
 ## `electrolyzer_with_renewables`
 
-Recorded from `system_setups/electrolyzer_with_renewables.py`, described in the recorded twin as "Simple Electrolyzer system setup." Its 4 components are listed below. Not grouped yet: a single recorded configuration, no probe list, so the page can state its inventory and nothing else.
+Recorded from `system_setups/electrolyzer_with_renewables.py`, described in the recorded twin as "Simple Electrolyzer system setup." Its 6 components are listed below. Not grouped yet: a single recorded configuration, no probe list, so the page can state its inventory and nothing else.
 
 ### Shape
 
 ```mermaid
 flowchart TD
     setup["electrolyzer_with_renewables"]
-    components["components (4)<br/>StandardTransformerAndRectifier<br/>CSV<br/>L1ElectrolyzerController<br/>Electrolyzer"]
+    components["components (6)<br/>StandardTransformerAndRectifier<br/>CSV<br/>L1ElectrolyzerController<br/>Electrolyzer<br/>ElectricityMeter<br/>HydrogenMeter"]
 
     setup --> components
 ```

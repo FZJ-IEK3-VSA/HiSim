@@ -3,6 +3,7 @@
 # Grouped by energy_systems/household_oil_building_sizer.grouping.yaml from the probe configurations of energy_systems/household_oil_building_sizer.probes.yaml.
 schema_version: 3
 name: household_oil_building_sizer
+setup_kind: residential
 description: Household system setup with an oil-based heating system (building-sizer variant).
 components:
   Building:
@@ -17,6 +18,11 @@ components:
       - L2EMSElectricityController
       - HeatDistributionSystem
       - UTSPConnector
+      - HeatingCurveController
+      - Battery
+      - DHWStorage
+      - PVSystem
+      - SimpleHotWaterStorage
   UTSPConnector:
     class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
     preset: couple_both_at_work
@@ -72,12 +78,16 @@ components:
     class: hisim.components.simple_water_storage.SimpleDHWStorage
     preset: standard
     inputs:
+      - Building
+      - Weather
       - UTSPConnector
       - ConventionalOilBoiler
   SimpleHotWaterStorage:
     class: hisim.components.simple_water_storage.SimpleHotWaterStorage
     preset: buffer
     inputs:
+      - Building
+      - Weather
       - HeatDistributionSystem
       - ConventionalOilBoiler
   HeatDistributionSystem:

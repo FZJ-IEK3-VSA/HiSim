@@ -3,6 +3,7 @@
 # Grouped by energy_systems/household_heatpump_building_sizer.grouping.yaml from the probe configurations of energy_systems/household_heatpump_building_sizer.probes.yaml.
 schema_version: 3
 name: household_heatpump_building_sizer
+setup_kind: residential
 description: Basic household new system setup.
 components:
   Building:
@@ -17,6 +18,11 @@ components:
       - L2EMSElectricityController
       - HeatDistributionSystem
       - UTSPConnector
+      - HeatingCurveController
+      - Battery
+      - DHWStorage
+      - PVSystem
+      - SimpleHotWaterStorage
   UTSPConnector:
     class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
     preset: couple_both_at_work
@@ -52,29 +58,30 @@ components:
       - L2EMSElectricityController
       - Weather
   MoreAdvancedHeatPumpHPLibControllerSH:
-    class: hisim.components.more_advanced_heat_pump_hplib.MoreAdvancedHeatPumpHPLibControllerSpaceHeating
+    class: hisim.components.more_advanced_heat_pump.controller_space_heating.MoreAdvancedHeatPumpHPLibControllerSpaceHeating
     preset: standard
     inputs:
       - MoreAdvancedHeatPumpHPLib
       - Weather
-      - HeatingCurveController
       - L2EMSElectricityController
+      - HeatingCurveController
       - SimpleHotWaterStorage
   HeatPumpControllerDHW:
-    class: hisim.components.more_advanced_heat_pump_hplib.MoreAdvancedHeatPumpHPLibControllerDHW
+    class: hisim.components.more_advanced_heat_pump.controller_dhw.MoreAdvancedHeatPumpHPLibControllerDHW
     preset: standard
     inputs:
+      - MoreAdvancedHeatPumpHPLib
       - L2EMSElectricityController
       - MoreAdvancedHeatPumpHPLibControllerSH
       - DHWStorage
   MoreAdvancedHeatPumpHPLib:
-    class: hisim.components.more_advanced_heat_pump_hplib.MoreAdvancedHeatPumpHPLib
+    class: hisim.components.more_advanced_heat_pump.heat_pump.MoreAdvancedHeatPumpHPLib
     preset: air_water
     config:
       with_domestic_hot_water_preparation: true
     inputs:
-      - HeatPumpControllerDHW
       - MoreAdvancedHeatPumpHPLibControllerSH
+      - HeatPumpControllerDHW
       - DHWStorage
       - SimpleHotWaterStorage
       - input: TemperatureAmbient
@@ -85,6 +92,8 @@ components:
     class: hisim.components.simple_water_storage.SimpleDHWStorage
     preset: standard
     inputs:
+      - Building
+      - Weather
       - UTSPConnector
       - MoreAdvancedHeatPumpHPLib
   SimpleHotWaterStorage:
@@ -93,6 +102,8 @@ components:
     config:
       sizing_option: SIZE_ACCORDING_TO_HEAT_PUMP
     inputs:
+      - Building
+      - Weather
       - HeatDistributionSystem
       - MoreAdvancedHeatPumpHPLib
   HeatDistributionSystem:
@@ -129,6 +140,10 @@ variants:
                   - ELECTRICITY_CONSUMPTION_UNCONTROLLED
                 weight: 999
               - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerForCooling
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
+              - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod
                 tags:
                   - ELECTRICITY_CONSUMPTION_UNCONTROLLED
                 weight: 999
@@ -169,6 +184,16 @@ variants:
                 tags:
                   - MINIMUM_CHARGING_POWER
                 weight: 999
+              - from: HeatPumpControllerDHW.ChargesWithoutRaise
+                component_type: HEAT_PUMP_DHW
+                tags:
+                  - OWN_NEED_CHARGE
+                weight: 999
+              - from: MoreAdvancedHeatPumpHPLibControllerSH.OwnNeedElectricalPowerInWatt
+                component_type: HEAT_PUMP_BUILDING
+                tags:
+                  - OWN_NEED_ELECTRICITY
+                weight: 999
               - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW
                 component_type: HEAT_PUMP_DHW
                 tags:
@@ -181,6 +206,16 @@ variants:
                   - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
                 weight: 2
                 dispatch: {}
+              - from: MoreAdvancedHeatPumpHPLib.ElectricalPowerAtFullLoadSpaceHeatingInWatt
+                component_type: HEAT_PUMP_BUILDING
+                tags:
+                  - FULL_LOAD_ELECTRICITY
+                weight: 999
+              - from: MoreAdvancedHeatPumpHPLib.ElectricalPowerAtMinimumLoadSpaceHeatingInWatt
+                component_type: HEAT_PUMP_BUILDING
+                tags:
+                  - MINIMUM_LOAD_ELECTRICITY
+                weight: 999
               - from: PVSystem.ElectricityOutput
                 component_type: PV
                 tags:
@@ -207,6 +242,10 @@ variants:
                   - ELECTRICITY_CONSUMPTION_UNCONTROLLED
                 weight: 999
               - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerForCooling
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
+              - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod
                 tags:
                   - ELECTRICITY_CONSUMPTION_UNCONTROLLED
                 weight: 999

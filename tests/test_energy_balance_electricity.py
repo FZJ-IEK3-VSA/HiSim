@@ -3,8 +3,11 @@
 Beads hisim-energy-sankeys-9uoo.5 and .8.
 
 Complete Sankey spec, §5.3 and §4.4 (``roadmap/complete_energy_sankeys_spec.md``, owner decision Q-J). The PV system
-takes the sun on its modules and gives its AC power to the electricity meter, losing the rest outdoors (Q-D); the
-battery charges from the meter and discharges to it, loses in its inverter and in its cells, and stores the change;
+takes the sun on its modules and gives its AC power to the electricity meter, losing the rest (Q-D): the modules' loss
+as unconverted sunlight, the inverter's loss, standing in the twins' unheated cellar, as electricity out of the house
+(bead hisim-device-location-820d.5); the battery charges from the meter and discharges to it, loses in its inverter and
+in its cells, and stores the change (its two losses leave it together on the released-heat output of where it stands,
+device-location spec D-h: in these twins its unheated cellar, so out of the house);
 the occupancy takes the appliances' electricity from the meter and the residents' body heat from the residents,
 releases the device heat gains and the body heat into the building, and loses the electricity the device heat gains
 do not account for. In both households the meter reads every device's electricity port directly, by its role
@@ -14,9 +17,8 @@ minus what they give, and no electricity port is left unmetered, the heat pump's
 
 The second January week at 900 s of the heat-pump and the gas household (each run once per module): the run
 finishing proves every declared balance closes; the tests read its report. The occupancy's room heat goes to the
-building, which declares its ports since PR 4 of the spec. The weather is still undeclared (its exemption is PR 5d),
-so the meter check is reported, not enforced (owner decision Q-H: it fails the run only once no component is
-undeclared).
+building, which declares its ports since PR 4 of the spec. The weather is exempt since PR 5d, so no component is
+undeclared and the meter check is enforced (owner decision Q-H: it fails the run once no component is undeclared).
 """
 
 import json
@@ -25,6 +27,7 @@ from typing import Any, ClassVar, Dict, Set, Tuple
 
 import pytest
 
+from hisim.postprocessing.energy_balance.sankey import NodeKind, SankeyDrawing
 from tests.test_energy_balance_generators import balance_entry, port_roles, run_household
 
 
@@ -39,14 +42,16 @@ class Expected:
         "PVSystem": {
             "ElectricityOutput": ("production", "electricity"),
             "SolarPowerOnModulesInWatt": ("consumption", "solar"),
-            "ModuleAndInverterLossInWatt": ("loss", "solar"),
+            "ModuleLossInWatt": ("loss", "solar"),
+            "HeatToHeatedZoneInWatt": ("production", "room_heat"),
+            "HeatLossInWatt": ("loss", "electricity"),
         },
         "Battery": {
             "ChargingPower": ("consumption", "electricity"),
             "DischargingPower": ("production", "electricity"),
             "StoredEnergyIncreaseInWattHour": ("stored_change", "electricity"),
-            "InverterLossInWatt": ("loss", "electricity"),
-            "CellLossInWatt": ("loss", "electricity"),
+            "HeatToHeatedZoneInWatt": ("production", "room_heat"),
+            "HeatLossInWatt": ("loss", "electricity"),
         },
         "UTSPConnector": {
             "ElectricalPowerConsumption": ("consumption", "electricity"),
@@ -64,18 +69,21 @@ class Expected:
         ("MoreAdvancedHeatPumpHPLib", "ElectricalInputPowerDHW"),
         ("MoreAdvancedHeatPumpHPLib", "ElectricalInputPowerForCooling"),
         ("MoreAdvancedHeatPumpHPLib", "ElectricalInputPowerBrinePump"),
+        ("MoreAdvancedHeatPumpHPLib", "ElectricalInputPowerHeatingRod"),
     }
 
     #: Links of the connected diagram as (carrier, source, target), in both households.
     LINKS: ClassVar[Set[Tuple[str, str, str]]] = {
         ("solar", "sun", "PVSystem"),
         ("electricity", "PVSystem", "ElectricityMeter"),
-        ("solar", "PVSystem", "PVSystem · ModuleAndInverterLossInWatt"),
-        ("solar", "PVSystem · ModuleAndInverterLossInWatt", "outdoors"),
+        ("solar", "PVSystem", "PVSystem · ModuleLossInWatt"),
+        ("solar", "PVSystem · ModuleLossInWatt", "unconverted sunlight"),
+        ("electricity", "PVSystem", "PVSystem · HeatLossInWatt"),
+        ("electricity", "PVSystem · HeatLossInWatt", "heat loss to outdoors"),
         ("electricity", "ElectricityMeter", "Battery"),
         ("electricity", "Battery", "ElectricityMeter"),
-        ("electricity", "Battery", "Battery · InverterLossInWatt"),
-        ("electricity", "Battery", "Battery · CellLossInWatt"),
+        ("electricity", "Battery", "Battery · HeatLossInWatt"),
+        ("electricity", "Battery · HeatLossInWatt", "heat loss to outdoors"),
         ("electricity", "ElectricityMeter", "UTSPConnector"),
         ("room_heat", "residents' body heat", "UTSPConnector"),
         ("room_heat", "UTSPConnector", "Building"),
@@ -127,7 +135,8 @@ def test_the_flows_of_the_electricity_devices_are_physical(twin: Tuple[str, Path
     pv = balance_entry(results, "PVSystem")["carriers"]
     assert 4.0 < pv["solar"]["consumption_kwh"] / pv["electricity"]["production_kwh"] < 8.0
     battery = {port["output"]: port["total_kwh"] for port in balance_entry(results, "Battery")["ports"]}
-    assert battery["InverterLossInWatt"] > 0.0 and battery["CellLossInWatt"] > 0.0
+    # in the unheated cellar of the twins' TABULA row the losses leave the house, and the heated zone gets none
+    assert battery["HeatLossInWatt"] > 0.0 and battery["HeatToHeatedZoneInWatt"] == 0.0
     assert battery["ChargingPower"] > battery["DischargingPower"] > 0.0
     occupancy = {port["output"]: port["total_kwh"] for port in balance_entry(results, "UTSPConnector")["ports"]}
     assert occupancy["BodyHeatToBuildingInWatt"] == pytest.approx(occupancy["HeatingByResidents"], rel=1e-12)
@@ -139,8 +148,8 @@ def test_the_electricity_meter_publishes_what_it_reads_in_every_step(twin: Tuple
     """Import minus export of the electricity meter equals what the devices it reads take minus what they give.
 
     The meter reads every device's electricity port directly, the heat pump's cooling and brine pump too, and no
-    electricity port is unmetered. The check is reported and not yet enforced, because the weather is still
-    undeclared (Q-H); with PV, battery and occupancy declared it already agrees in every step.
+    electricity port is unmetered. The check is enforced, because no component is undeclared (Q-H), and it agrees
+    in every step.
     """
     setup, results = twin
     report: Dict[str, Any] = json.loads((results / "balance_report.json").read_text(encoding="utf-8"))
@@ -156,7 +165,7 @@ def test_the_electricity_meter_publishes_what_it_reads_in_every_step(twin: Tuple
     heat_pump_reads = {(component, output) for component, output in reads if component == "MoreAdvancedHeatPumpHPLib"}
     assert heat_pump_reads == (Expected.HEAT_PUMP_READS if setup == "household_heatpump_building_sizer" else set())
     assert meter["verdict"] == "agrees" and meter["failing_steps"] == 0 and meter["worst_step"] is None
-    assert meter["enforced"] is False and "undeclared" in meter["not_enforced_because"]
+    assert meter["enforced"] is True and meter["not_enforced_because"] is None
     assert abs(meter["residual_kwh"]) <= 1e-6
     assert meter["published_import_kwh"] - meter["published_export_kwh"] == pytest.approx(
         meter["consumed_kwh"] - meter["produced_kwh"], rel=1e-6, abs=1e-6
@@ -175,3 +184,61 @@ def test_the_connected_diagram_draws_the_electricity_devices(twin: Tuple[str, Pa
     assert not {"undeclared: PVSystem", "undeclared: Battery", "undeclared: UTSPConnector"} & nodes
     report: Dict[str, Any] = json.loads((results / "balance_report.json").read_text(encoding="utf-8"))
     assert not report["unlinked"], "every port finds its peer"
+
+
+@pytest.mark.extendedbase2
+def test_the_drawn_overall_view_starts_the_pv_at_its_electricity_and_merges_its_small_nodes(
+    twin: Tuple[str, Path]
+) -> None:
+    """The HTML of ``overall`` draws no PV module loss and no node below half a percent of its largest flow (spec §4.8).
+
+    The JSON keeps the sunlight's split (:func:`test_the_connected_diagram_draws_the_electricity_devices`); the
+    drawing nets the modules' loss, so sun -> PVSystem carries the modules' DC power: the PV's electricity plus its
+    inverter loss, which stays drawn. Every node left below the threshold is a boundary, a meter or a node that shows
+    a fault, which are never merged, or an "other" node.
+    """
+    _, results = twin
+    diagrams: Dict[str, Any] = json.loads((results / "energy_sankeys" / "energy_sankey.json").read_text("utf-8"))
+    drawing = SankeyDrawing.of(diagrams["overall"], "overall")
+    drawn = {(link.source, link.target): link for link in drawing.links}
+    assert "PVSystem · ModuleLossInWatt" not in {node.name for node in drawing.nodes}
+    pv_ports = {port["output"]: port["total_kwh"] for port in balance_entry(results, "PVSystem")["ports"]}
+    pv_dc = pv_ports["ElectricityOutput"] + pv_ports["HeatLossInWatt"] + pv_ports["HeatToHeatedZoneInWatt"]
+    assert drawn[("sun", "PVSystem")].kilowatt_hours == pytest.approx(pv_dc, rel=1e-9)
+    assert (results / "energy_sankeys" / "overall.html").exists()
+
+    kinds = {node["name"]: NodeKind(node["kind"]) for node in diagrams["overall"]["nodes"]}
+    threshold = SankeyDrawing.SMALL_FLOW_SHARE * max(link.kilowatt_hours for link in drawing.links)
+    for name, kilowatt_hours in SankeyDrawing.throughputs(drawing.links).items():
+        if kilowatt_hours < threshold:
+            assert name.startswith("other") or kinds[name] in SankeyDrawing.ALWAYS_DRAWN, name
+    assert all(link.kilowatt_hours >= SankeyDrawing.EMPTY_FLOW_IN_KILOWATT_HOUR for link in drawing.links)
+
+
+@pytest.mark.extendedbase2
+def test_every_loss_goes_to_unconverted_sunlight_or_heat_loss_to_outdoors_and_no_node_is_outdoors(twin: Tuple[str, Path]) -> None:
+    """The PV system's solar loss goes to "unconverted sunlight", every other loss to "heat loss to outdoors" (D-e).
+
+    Owner decision D-e of ``roadmap/device_location_spec.md``: the single boundary sink "outdoors" is split by the
+    loss's carrier, so neither the balance report nor the Sankey names a node "outdoors" any more. In both households
+    the PV system, the battery, the occupancy and the building lose energy, so both sinks are drawn.
+
+    Catches: a loss that still goes to the retired node, a solar loss in the house's heat loss, and a heat loss
+    counted as unconverted sunlight.
+    """
+    _, results = twin
+    report: Dict[str, Any] = json.loads((results / "balance_report.json").read_text(encoding="utf-8"))
+    loss_sinks = {
+        (port["carrier"], port["peer_kind"], port["peer"])
+        for entry in report["components"]
+        for port in entry["ports"]
+        if port["role"] == "loss"
+    }
+    for carrier, peer_kind, peer in loss_sinks:
+        expected = "unconverted sunlight" if carrier == "solar" else "heat loss to outdoors"
+        assert (peer_kind, peer) == ("boundary", expected), carrier
+    assert {"solar", "electricity", "room_heat", "space_heating_heat"} <= {carrier for carrier, _, _ in loss_sinks}
+    nodes = {node for _, source, target in overall_links(results) for node in (source, target)}
+    assert {"unconverted sunlight", "heat loss to outdoors"} <= nodes
+    assert "outdoors" not in nodes
+    assert '"outdoors"' not in json.dumps(report)

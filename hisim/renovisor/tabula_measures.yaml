@@ -1,0 +1,145 @@
+# TABULA measure code -> contract measure. One entry per code a selectable
+# refurbished row (variant 002 or 003 of a band HiSim can place a request in)
+# uses; the build fails on a code without an entry and on an entry without a
+# code. `measure` is a measure id of the vendored measures.yaml or one of the
+# rules `by_roof_type` (Code_RoofType: UC -> rolled_out_attic_insulation,
+# FR -> warm_roof_insulation, TR -> rafter_insulation) and
+# `by_cellar_condition` (Code_CellarCond: N -> basement_ceiling_insulation,
+# - -> solid_ground_floor_insulation). `material` is a materials.yaml asp_id
+# whose row lists the measure. `options` are the option values the code's
+# words fix; thickness, conductivity and U-values come from the row, except
+# that `thickness_in_mm` states the code's own figure where the table's
+# two-decimal d column rounds it away (the conductivity then follows from it),
+# and that a U-only code (d = 0) gets a thickness derived at the assumed
+# conductivity 0.035 W/(m K), which `derive_thickness` marks: the layer that,
+# added to the 001 construction, gives the row's U-value,
+# (1/U_row - 1/U_001) x 0.035. TABULA's R of such a row is 1/U of the whole
+# renovated construction, not an added layer.
+#
+# The rules behind each entry, and the decisions of 2026-12-04 and 2026-12-05,
+# are hisim/renovisor/interface/refurbishment-variants.md section 5;
+# hisim/renovisor/variants.py reads this file, and
+# tests/renovisor/test_variants.py holds it to the table, the catalogue and
+# materials.yaml in both directions.
+codes:
+  # Roofs: the measure by what the code says, else by Code_RoofType.
+  "IE.Roof.Insulation10cm.01":
+    measure: by_roof_type
+  "IE.Roof.Insulation15cm.01":
+    measure: by_roof_type
+  "IE.Roof.Insulation20cm.01":
+    measure: by_roof_type
+  "IE.Roof.Insulation25cm.01":
+    measure: by_roof_type
+  "IE.Roof.Flat roof insulation 60mm (rigid urethane).01":
+    measure: warm_roof_insulation
+    material: pir_rigid_board
+  "IE.Roof.Flat roof insulation 110mm (rigid urethane).01":
+    measure: warm_roof_insulation
+    material: pir_rigid_board
+  "IE.Roof.Insulation rafter upgrade (75mm insulation) + plasterboard.01":
+    measure: rafter_insulation
+    thickness_in_mm: 75 # the column says 0.08
+  "IE.Roof.Insulation rafter upgrade (100mm insulation) + plasterboard.01":
+    measure: rafter_insulation
+  "IE.Roof.Roof U=0.10.00":
+    measure: by_roof_type
+    derive_thickness: true # d = 0: (1/0.10 - 1/0.16) m2K/W x 0.035 -> 131 mm
+  "IE.Roof.Roof U=0.13.00":
+    measure: by_roof_type
+    derive_thickness: true # d = 0: (1/0.13 - 1/0.16) m2K/W x 0.035 -> 50 mm
+  "NL.Roof.Ins.01":
+    measure: by_roof_type
+  "NL.Roof.Ins.02":
+    measure: by_roof_type
+
+  # Walls.
+  "IE.Wall.Fill Bead 5cm.01":
+    measure: cavity_wall_insulation
+    material: eps_beads
+    options: { fill_extent_in_percent: 100 }
+  "IE.Wall.Fill Bead 6cm.01":
+    measure: cavity_wall_insulation
+    material: eps_beads
+    options: { fill_extent_in_percent: 100 }
+  "IE.Wall.Fill Bead10cm.01":
+    measure: cavity_wall_insulation
+    material: eps_beads
+    options: { fill_extent_in_percent: 100 }
+  "IE.Wall.EWI - 100mm EPS.01":
+    measure: external_insulation
+    material: eps_rigid_board
+  "IE.Wall.EWI 40 mm vacum boards.01":
+    measure: external_insulation # vacuum insulation panels have no materials.yaml row
+  "IE.Wall.Ext cladding 70 mm .01":
+    measure: external_insulation
+  "IE.Wall.Ext cladding 80 mm .01":
+    measure: external_insulation
+  "IE.Wall.Ext cladding 90 mm .01":
+    measure: external_insulation
+    thickness_in_mm: 90 # the column says 0.10
+  "IE.Wall.Ext cladding 100 mm .01":
+    measure: external_insulation
+  "IE.Wall.50 mm Drylining .01":
+    measure: internal_dry_lining_insulation
+  "IE.Wall.77.5 mm Drylining .01":
+    measure: internal_dry_lining_insulation
+    thickness_in_mm: 78 # the column says 0.08; the option is an integer
+  "IE.Wall.82.5 mm Drylining .01":
+    measure: internal_dry_lining_insulation
+    thickness_in_mm: 83 # the column says 0.08; the option is an integer
+  "IE.Wall.Wall U = 0.14.01":
+    measure: external_insulation
+    derive_thickness: true # d = 0: (1/0.14 - 1/0.21) m2K/W x 0.035 -> 83 mm
+  "IE.Wall.Wall U = 0.18.01":
+    measure: external_insulation
+    derive_thickness: true # d = 0: (1/0.18 - 1/0.21) m2K/W x 0.035 -> 28 mm
+  "NL.Wall.Ins.01":
+    measure: external_insulation
+  "NL.Wall.Ins.02":
+    measure: external_insulation
+
+  # Floors: by Code_CellarCond, except the code that names the position.
+  "IE.Floor.70mm rigid phenolic board.01":
+    measure: by_cellar_condition
+    material: phenolic_rigid_board
+  "IE.Floor.70mm rigid phenolic board fitted to the ceilig of unh space.01":
+    measure: basement_ceiling_insulation
+    material: phenolic_rigid_board
+  "IE.Floor.Floor U=0.14.01":
+    measure: by_cellar_condition
+    derive_thickness: true # d = 0: (1/0.28 - 1/0.36) m2K/W x 0.035 -> 28 mm; the row reaches 0.28, not the code's 0.14
+  "IE.Floor.Floor U=0.15.01":
+    measure: by_cellar_condition
+    derive_thickness: true # d = 0, and the row keeps the existing 0.30: no occurrence
+  "NL.Floor.Ins.01":
+    measure: by_cellar_condition
+  "NL.Floor.Ins.02":
+    measure: by_cellar_condition
+
+  # Windows: panes and low-E from the code where it says, else from the U-value.
+  "IE.Window.PVC air 2G lowE  hard c.15, 16mm gap.01":
+    measure: windows
+    options: { glazing_panes: 2, frame_material: plastic, low_emissivity_coating: true }
+  "IE.Window.PVC arg 3G lowE soft c 05, 16 mm gap.01":
+    measure: windows
+    options: { glazing_panes: 3, frame_material: plastic, low_emissivity_coating: true }
+  "IE.Window.Window U=0.7.01":
+    measure: windows # glazing_panes and low_emissivity_coating by the U-value rule
+  "IE.Window.Window U=1.2.01":
+    measure: windows # glazing_panes and low_emissivity_coating by the U-value rule
+  "NL.Window.Ins.01":
+    measure: windows # glazing_panes and low_emissivity_coating by the U-value rule
+  "NL.Window.Ins.02":
+    measure: windows # glazing_panes and low_emissivity_coating by the U-value rule
+
+  # Doors.
+  "IE.Door.PVC door.01":
+    measure: external_doors
+    options: { frame_material: plastic }
+  "IE.Door.Door U=1.2.01":
+    measure: external_doors
+  "IE.Door.Door U=1.8.01":
+    measure: external_doors
+  "NL.Door.Ins.02":
+    measure: external_doors

@@ -2,6 +2,7 @@
 # Recorded from system_setups/household_gas_solar_thermal.py with simulation_parameters/one_day_15min_export.simulation.yaml by the HiSim energy-system recorder v1.
 schema_version: 3
 name: household_gas_solar_thermal
+setup_kind: residential
 description: Household setup with gas boiler and solar thermal system for DHW.
 components:
   Building:
@@ -14,6 +15,9 @@ components:
       - Weather
       - HeatDistributionSystem
       - UTSPConnector
+      - HeatingCurveController
+      - DHWStorage
+      - SimpleHotWaterStorage
   UTSPConnector:
     class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
     preset: couple_both_at_work
@@ -44,6 +48,8 @@ components:
     class: hisim.components.simple_water_storage.SimpleDHWStorage
     preset: standard
     inputs:
+      - Building
+      - Weather
       - UTSPConnector
       - CondensingGasBoiler
       - SolarThermalSystem
@@ -53,6 +59,8 @@ components:
     config:
       sizing_option: SIZE_ACCORDING_TO_GAS_HEATER
     inputs:
+      - Building
+      - Weather
       - HeatDistributionSystem
       - CondensingGasBoiler
   ElectricityMeter:

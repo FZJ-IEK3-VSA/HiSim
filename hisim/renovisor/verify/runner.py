@@ -24,7 +24,7 @@ raised, a probe the request *schema* refuses (the probe is broken), and a base t
 translate. The announced status is the one the document's ``conditions`` give for the probe's own
 request, as the frontend reads it (measure-capabilities 0.5.0), so a pair probe is held to the
 condition its combination announces and every other probe to the unconditional status. A probe a
-*semantic* check refuses (``added_insulation.not_allowed``, ``location.country.unsupported``) is
+*semantic* check refuses (``inventory.contradiction``, ``location.country.unsupported``) is
 refused on purpose: its ``map`` cell is ◐ with the problem code. What does not fail the run is a
 finding: "no effect".
 """
@@ -38,7 +38,7 @@ from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Set, 
 
 from hisim.energy_system.emitter import EnergySystemEmitter
 from hisim.renovisor import TRANSLATOR_VERSION
-from hisim.renovisor.capabilities import Aggregation, Conditions, Probe, ProbeResult, ProbeRunner, value_key
+from hisim.renovisor.capabilities import Aggregation, Conditions, Probe, ProbeResult, ProbeRunner, Refusals, value_key
 from hisim.hisim_commit import HiSimCommit
 from hisim.renovisor.request import Problem, Request, RequestError
 from hisim.renovisor.verify.leaves import ABSENT, Change, RequestLeaves, SystemLeaves, edit_sources
@@ -309,7 +309,8 @@ class Announcements:
     included. Every lookup takes the request it is asked for and applies the entry's ``conditions``
     to it as the shared spec says a consumer does: when one or more hold, the worst of their
     statuses; otherwise the unconditional status. The measure-level word ``supported`` is read back
-    as the report's ``used``.
+    as the report's ``used``, and ``unsupported`` (measure-capabilities 0.6.0), which no mapping
+    report carries, is the worst of all: what the request validation refuses.
     """
 
     def __init__(self, results: Sequence[ProbeResult]) -> None:
@@ -346,11 +347,13 @@ class Announcements:
 
     @staticmethod
     def _resolve(entry: Mapping[str, Any], document: Mapping[str, Any]) -> Announced:
-        """Apply an entry's conditions to one request."""
+        """Apply an entry's conditions to one request: ``unsupported`` where one that holds says so, else the worst report status."""
         holding = tuple(
             condition for condition in entry.get("conditions", []) if Conditions.holds(condition["when"], document)
         )
         words = [str(condition["status"]) for condition in holding] or [str(entry["status"])]
+        if Refusals.UNSUPPORTED in words:
+            return Announced(Refusals.UNSUPPORTED, holding)
         statuses = [ReportStatus.USED if word == "supported" else ReportStatus(word) for word in words]
         return Announced(ReportStatus.worst_of(*statuses).value, holding)
 
@@ -369,15 +372,18 @@ class StatusLine:
         note: The line's sentence.
         announced: The status the capability document announces for the leaf at this value in this
             request, its ``conditions`` applied.
-        removed: Whether the probe removes the leaf rather than setting it; a removed leaf is
-            expected to be ``defaulted`` and is not held to the announcement.
+        removed: Whether the probe removes the leaf or states it null rather than setting it (null and
+            absent say the same, rule 3); a removed leaf is expected to be ``defaulted`` and is not
+            held to the announcement.
         conditions: The document's conditions that hold for this request and gave *announced*;
             empty when the unconditional status did.
 
     A line is below its announcement (:attr:`below_announcement`) when its status ranks under the
     announced one in :attr:`RANK`: ``approximated``, ``defaulted`` or ``not_implemented_yet`` under
     an announced ``used`` (the approximated case by owner decision, 2026-09-26), ``defaulted`` or
-    ``not_implemented_yet`` under an announced ``approximated``.
+    ``not_implemented_yet`` under an announced ``approximated``, and every line under an announced
+    ``unsupported``: the document says the validation refuses the leaf, and a line exists only in a
+    request that was translated.
     """
 
     path: str
@@ -391,7 +397,9 @@ class StatusLine:
     conditions: Tuple[Mapping[str, Any], ...] = ()
 
     #: How much of a leaf a status acts on; an announcement not ranked here promises nothing.
+    #: ``unsupported`` ranks above every report status, so a translated line is always below it.
     RANK: ClassVar[Dict[str, int]] = {
+        Refusals.UNSUPPORTED: 3,
         ReportStatus.USED.value: 2,
         ReportStatus.APPROXIMATED.value: 1,
         ReportStatus.DEFAULTED.value: 0,
@@ -454,7 +462,8 @@ class StatusLines:
         fields = {row["path"]: row for row in report.get("fields", [])}
         measures = {row["id"]: row for row in report.get("measures", [])}
         positions = {
-            str(entry.get("id")): index for index, entry in enumerate(document.get("measures") or [])
+            str(entry.get("id")): index
+            for index, entry in enumerate((document.get("package") or {}).get("measures") or [])
         }
         lines: Dict[str, StatusLine] = {}
         for change in changes:
@@ -477,7 +486,8 @@ class StatusLines:
     ) -> StatusLine:
         """Return the report line one changed leaf reaches, beside what is announced for it in this request."""
         announcements, document = announcing
-        removed = change.after is ABSENT
+        # An explicit null is a removal (rule 3 of the request: null and absent both say "nobody has said").
+        removed = change.after is ABSENT or change.after is None
         path = change.path
         if not path.startswith(f"{RequestLeaves.MEASURES}[id="):
             row = cls._nearest(path, fields)
@@ -544,7 +554,18 @@ class StatusLines:
 
     @staticmethod
     def _nearest(path: str, fields: Mapping[str, Mapping[str, Any]]) -> Optional[Mapping[str, Any]]:
-        """Return the line of *path*, or of the nearest block above it that carries one."""
+        """Return the line of *path*, else the worst line below it, else that of the nearest block above it.
+
+        A leaf of the request diff can be a container the report accounts for leaf by leaf: a list
+        (``residents_type``, the records of ``arrays``) is one leaf of the diff and one line per item
+        in the report, so its lines below it stand for it, the worst of them.
+        """
+        if path in fields:
+            return fields[path]
+        below = [row for key, row in fields.items() if RequestLeaves.is_under(key, path)]
+        if below:
+            worst = ReportStatus.worst_of(*(ReportStatus(str(row["status"])) for row in below))
+            return next(row for row in below if row["status"] == worst.value)
         candidate = path
         while candidate:
             if candidate in fields:
@@ -781,7 +802,7 @@ class VerificationRunner:
         for probe in verification_probes:
             artefacts = cache.get(probe.document, probe.request_hash)
             if artefacts.refusal is not None:
-                results.append(ProbeResult(probe=probe.probe, refused=artefacts.refusal.codes))
+                results.append(ProbeResult.of_problems(probe.probe, artefacts.refusal.problems))
             elif artefacts.report is not None:
                 results.append(ProbeResult.of_report(probe.probe, artefacts.report, artefacts.hits))
         announcements = Announcements(results)
@@ -844,7 +865,7 @@ class VerificationRunner:
     ) -> Tuple[CellState, str]:
         """Stage 1: exactly the probe's change, and for the anchor an empty package."""
         if probe.base_document is None:
-            if probe.document.get(RequestLeaves.MEASURES):
+            if (probe.document.get("package") or {}).get("measures"):
                 return CellState.FAILED, "the anchor carries measures; it must be the mockup with an empty package"
             return CellState.AS_EXPECTED, "the anchor: the vendored mockup with an empty measure list"
         if stray:

@@ -43,9 +43,10 @@ from hisim.renovisor.whitelist import Whitelist
 class MapPalette:
     """The colour of each status on the page, and what the legend calls it.
 
-    Four statuses and one extra distinction: a ``not_implemented_yet`` item that is modelled as
+    Five statuses and one extra distinction: a ``not_implemented_yet`` item that is modelled as
     something else is amber (a substitution the user still gets a simulation for) and one with
-    no model at all is red (a gap). Colours are chosen to stay apart in greyscale, because the
+    no model at all is red (a gap); what the request validation refuses, ``unsupported``
+    (measure-capabilities 0.6.0), is violet. Colours are chosen to stay apart in greyscale, because the
     page is printed as often as it is opened.
     """
 
@@ -57,6 +58,7 @@ class MapPalette:
         "defaulted": ("#e3ecf7", "#173a63", "absent, filled in by the translator"),
         "substituted": ("#fbe3cd", "#7a3a09", "not implemented, modelled as something else"),
         "not_implemented_yet": ("#fadcdc", "#7a1616", "not implemented, no model"),
+        "unsupported": ("#e4dcef", "#3a1d5c", "refused by the request validation"),
     }
 
     @classmethod

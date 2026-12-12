@@ -34,7 +34,6 @@ from hisim.components.loadprofilegenerator_utsp_connector import (
 from hisim.energy_system.channels import FeedRequest
 from hisim.energy_system.document import RawDocument
 from hisim.energy_system.errors import (
-    EnergySystemBindingError,
     EnergySystemFormatError,
     EnergySystemWiringError,
 )
@@ -43,6 +42,7 @@ from hisim.energy_system.feed_resolution import DynamicConnectionResolver
 from hisim.energy_system.loader import EnergySystemReader
 from hisim.energy_system.wiring import WiredSystem
 from hisim.simulationparameters import SimulationParameters
+from tests.functions_for_testing import WiringRules
 
 
 class Systems:
@@ -67,12 +67,21 @@ class Systems:
     preset: aachen
 """
 
-    #: A building taking the weather through its declared defaults. Its remaining inputs — the
-    #: occupancy's heat gains, the heat distribution's delivered power — are optional, so this
-    #: pair is a complete, wireable system on its own.
+    #: A building taking the weather and the heating curve's heating season through its declared defaults. Its
+    #: remaining inputs — the occupancy's heat gains, the heat distribution's delivered power — are optional, so with
+    #: the weather and a heating curve it is a complete, wireable system.
     BUILDING: ClassVar[str] = """  building:
     class: hisim.components.building.Building
     preset: german_single_family_home
+    inputs:
+      - weather
+      - heating_curve
+"""
+
+    #: The heating curve of a house without a water circuit, the building's heating-season source.
+    HEATING_CURVE: ClassVar[str] = """  heating_curve:
+    class: hisim.components.heating_curve.HeatingCurveController
+    preset: direct_room_heating
     inputs:
       - weather
 """
@@ -115,7 +124,7 @@ class Systems:
         Raises:
             EnergySystemError: Whatever the file under test provokes.
         """
-        text = f"schema_version: 3\nname: wiring rule under test\ncomponents:\n{entries}"
+        text = f"schema_version: 3\nname: wiring rule under test\nsetup_kind: demo\ncomponents:\n{entries}"
         model = EnergySystemReader.build(RawDocument.parse_text(text, "inline"), "inline")
         parameters = SimulationParameters.one_day_only(2021, 900)
         parameters.result_directory = str(result_directory)
@@ -145,12 +154,13 @@ def test_a_bare_item_expands_through_the_consumers_declared_defaults(tmp_path: P
     weather and gets eight ports. If the expansion silently produced fewer wires, the building
     would run on default-initialised irradiance and still produce a plausible-looking year.
     """
-    wired = Systems.build(Systems.WEATHER + Systems.BUILDING, tmp_path)
+    wired = Systems.build(Systems.WEATHER + Systems.HEATING_CURVE + Systems.BUILDING, tmp_path)
 
     names = Systems.wire_names(wired)
     assert "weather.TemperatureOutside -> building.TemperatureOutside" in names
     assert "weather.GlobalHorizontalIrradiance -> building.GlobalHorizontalIrradiance" in names
-    assert all(wire.source_name == "weather" for wire in wired.wires)
+    assert "heating_curve.HeatingSeason -> building.HeatingSeason" in names
+    assert all(wire.source_name == "weather" for wire in wired.wires if wire.target_input != "HeatingSeason")
 
 
 @pytest.mark.base
@@ -173,6 +183,8 @@ def test_an_explicit_wire_connects_exactly_the_two_ports_it_names(tmp_path: Path
   hds_controller:
     class: hisim.components.heat_distribution_system.HeatDistributionController
     preset: building_derived
+    config:
+      emitter_design_supply_class: CONVENTIONAL
     inputs:
       - building
       - heating_curve
@@ -415,10 +427,13 @@ def test_a_mandatory_input_nothing_feeds_is_rejected(tmp_path: Path) -> None:
     """
     entries = (
         Systems.WEATHER
+        + Systems.HEATING_CURVE
         + Systems.BUILDING
         + """  hds_controller:
     class: hisim.components.heat_distribution_system.HeatDistributionController
     preset: building_derived
+    config:
+      emitter_design_supply_class: CONVENTIONAL
     inputs:
       - building
 """
@@ -439,14 +454,14 @@ def test_a_feed_addressed_at_a_component_that_aggregates_nothing_is_rejected(tmp
     anything, and reporting it as "no matching channel" would send the author looking for a tag
     problem that does not exist.
     """
+    # The weather aggregates nothing: it declares no channel (the building, which grows inputs for the heat devices
+    # release into its heated zone, is an aggregator).
     entries = (
-        Systems.WEATHER
-        + Systems.OCCUPANCY
-        + """  building:
-    class: hisim.components.building.Building
-    preset: german_single_family_home
+        Systems.OCCUPANCY
+        + """  weather:
+    class: hisim.components.weather.Weather
+    preset: aachen
     inputs:
-      - weather
       - from: occupancy.ElectricalPowerConsumption
         tags: [ELECTRICITY_CONSUMPTION_UNCONTROLLED]
         weight: 999
@@ -457,7 +472,7 @@ def test_a_feed_addressed_at_a_component_that_aggregates_nothing_is_rejected(tmp
         Systems.build(entries, tmp_path)
 
     assert failure.value.error_id.value == "EF-27"
-    assert "building" in str(failure.value) and "not an aggregator" in str(failure.value)
+    assert "weather" in str(failure.value) and "not an aggregator" in str(failure.value)
 
 
 @pytest.mark.base
@@ -519,7 +534,7 @@ def test_a_feed_naming_a_tag_no_vocabulary_knows_is_rejected(tmp_path: Path) -> 
 """
     )
 
-    with pytest.raises(EnergySystemBindingError) as failure:
+    with pytest.raises(EnergySystemWiringError) as failure:
         Systems.build(entries, tmp_path)
 
     assert failure.value.error_id.value == "EF-2A"
@@ -635,6 +650,7 @@ def test_a_derived_port_name_colliding_with_an_existing_one_is_rejected() -> Non
     resolver = DynamicConnectionResolver({"occupancy": occupancy, "meter": meter})
     with pytest.raises(EnergySystemWiringError) as failure:
         resolver.resolve_target("meter", [feed])
+        WiringRules.refuse(resolver.refusals)
 
     assert failure.value.error_id.value == "EF-32"
     assert "ElectricalPowerConsumptionFromoccupancy" in str(failure.value)

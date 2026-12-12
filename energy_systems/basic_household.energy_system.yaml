@@ -2,6 +2,7 @@
 # Recorded from system_setups/basic_household.py with simulation_parameters/one_day_15min_export.simulation.yaml by the HiSim energy-system recorder v1.
 schema_version: 3
 name: basic_household
+setup_kind: residential
 description: Basic household system setup. Shows how to set up a standard system.
 components:
   UTSPConnector:
@@ -10,6 +11,11 @@ components:
   Weather:
     class: hisim.components.weather.Weather
     preset: aachen
+  HeatingCurveController:
+    class: hisim.components.heating_curve.HeatingCurveController
+    preset: direct_room_heating
+    inputs:
+      - Weather
   PVSystem:
     class: hisim.components.generic_pv_system.PVSystem
     preset: rooftop
@@ -43,6 +49,8 @@ components:
     inputs:
       - Weather
       - UTSPConnector
+      - HeatingCurveController
+      - PVSystem
       - input: HeatReceivedInWatt
         from: HeatPump.Heating
       - input: HeatRemovedByCoolingInWatt

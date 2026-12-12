@@ -27,7 +27,7 @@ import yaml
 
 from hisim import loadtypes as lt
 from hisim.config import ConfigurationRefusedError
-from hisim.energy_system.assemblies.model import MonotoneDirection
+from hisim.energy_system.assemblies.model import MonotoneDeclaration, MonotoneDirection
 from hisim.energy_system.assemblies.parameters import ParameterChecks
 from hisim.energy_system.assemblies.resolver import AssemblyResolver, ResolvedAssembly
 from hisim.energy_system.assemblies.testing import checks
@@ -43,11 +43,13 @@ from hisim.energy_system.assemblies.testing.isolation import (
     IsolationRunError,
     bind_optional_partner_ports,
     brought_by_circuit_end,
+    carriers_to_meter,
     facts_needed,
     facts_of_partners,
     isolation_document,
     refusal_in,
     run_isolation,
+    unmetered_carriers,
 )
 from hisim.energy_system.assemblies.model import MemberTemplate
 from hisim.energy_system.assemblies.testing.partners import (
@@ -74,7 +76,16 @@ from hisim.postprocessing.kpi_computation import tolerances
 from hisim.simulationparameters import SimulationParameters
 from scripts import golden_kpis
 from tests.assemblies.helpers import Library, Mocks, Real
-from tests.assemblies.mock_components import MockHeater, MockHeaterConfig, MockTank, MockTankConfig
+from tests.assemblies.mock_components import (
+    MockBoiler,
+    MockBoilerConfig,
+    MockElectricityMeter,
+    MockElectricityMeterConfig,
+    MockHeater,
+    MockHeaterConfig,
+    MockTank,
+    MockTankConfig,
+)
 
 #: A parameter box for the sampler: two numbers (one an integer), an enum, a boolean.
 BOX = f"""
@@ -191,10 +202,11 @@ def test_a_sweep_of_an_all_or_none_of_member_from_an_unstated_base_states_the_ot
 
 @pytest.mark.assemblies
 def test_the_battery_samples_and_sweeps_always_state_both_sizes() -> None:
-    """Catches the real battery losing coverage to the constraint: every sample but the defaults states both sizes.
+    """Catches the real battery losing coverage to the constraint: every size sample states both sizes.
 
-    The PR tier keeps five samples (the defaults and each size's min and max, the other at the middle of its
-    range) and the capacity sweep runs at a stated power from every base, never beside an AUTO power.
+    The PR tier keeps the defaults, each size's min and max (the other at the middle of its range) and one sample
+    per location (device location, #1233), which keeps both sizes AUTO as the constraint allows; the capacity
+    sweep runs at a stated power from every base, never beside an AUTO power.
     """
     _, space = mock("storage/battery", Real.LIBRARY)
     samples = deterministic_samples(space)
@@ -204,9 +216,14 @@ def test_the_battery_samples_and_sweeps_always_state_both_sizes() -> None:
         (30.0, 7750.0),
         (15.5, 500.0),
         (15.5, 15000.0),
+        ("AUTO", "AUTO"),
+        ("AUTO", "AUTO"),
+        ("AUTO", "AUTO"),
     ]
+    assert [sample.values.get("location") for sample in samples][-3:] == ["HEATED_ZONE", "UNHEATED_SPACE", "OUTDOORS"]
     swept = sweeps(space, samples, space.model.tests.monotone[0])  # type: ignore[union-attr]
-    assert sorted(points[0]["power_in_watt"] for _, points in swept) == [500.0, 7750.0, 15000.0]
+    # the three location bases sweep the capacity at the middle power, like the defaults' base
+    assert sorted(points[0]["power_in_watt"] for _, points in swept) == [500.0, 7750.0, 7750.0, 7750.0, 7750.0, 15000.0]
     assert all(ParameterChecks.is_stated(point["power_in_watt"]) for _, points in swept for point in points)
 
 
@@ -315,7 +332,7 @@ def test_the_isolation_system_partners_every_port_that_changes_what_the_assembly
         Real.LIBRARY: TestPartnerRegistry.from_directories(real.directories),
         Mocks.LIBRARY: TestPartnerRegistry.from_directories([Mocks.LIBRARY]),
     }
-    heating_site = ["Weather", "UTSPConnector", "Building", "HeatingCurveController"]
+    heating_site = ["Weather", "UTSPConnector", "HeatingCurveController", "Building"]
     for path, root, components, verbs in (
         (
             "heating/gas_condensing_boiler",
@@ -323,6 +340,8 @@ def test_the_isolation_system_partners_every_port_that_changes_what_the_assembly
             heating_site + ["DHWStorage", "GasMeter", "HeatDistributionController", "HeatDistributionSystem"],
             {
                 "bind": {
+                    "surroundings": "Building",
+                    "outside_air": "Weather",
                     "heating_curve": "HeatingCurveController",
                     "dhw_temperature": "DHWStorage",
                     "space_heating": "HeatDistributionSystem",
@@ -344,7 +363,12 @@ def test_the_isolation_system_partners_every_port_that_changes_what_the_assembly
             ],
             {},
         ),
-        ("storage/battery", Real.LIBRARY, ["Weather", "UTSPConnector", "Building", "PVArray", "EnergyManager"], {}),
+        (
+            "storage/battery",
+            Real.LIBRARY,
+            ["Weather", "UTSPConnector", "HeatingCurveController", "Building", "PVArray", "EnergyManager"],
+            {},
+        ),
         ("supply/electricity_grid", Real.LIBRARY, ["UTSPConnector"], {}),
         (
             "mock/variant_heater",
@@ -358,6 +382,33 @@ def test_the_isolation_system_partners_every_port_that_changes_what_the_assembly
         assert list(document["components"]) == components, path
         entry = document["imports"][SUBJECT]
         assert {verb: entry[verb] for verb in ("bind", "optional-bind") if verb in entry} == verbs, path
+
+
+@pytest.mark.assemblies
+def test_the_heating_curve_reads_the_emitters_of_the_heat_distribution_controller_beside_it_and_else_the_house() -> None:
+    """Catches a partner curve whose emitter rating nobody provides, and a hydronic curve not reading its emitters.
+
+    Beside a boiler the heat distribution controller stands, which states the emitter type and rating: the curve
+    takes its ``beside`` entry, the preset ``building_derived``. Beside a battery the house has no water circuit and
+    no such controller: the curve takes its own entry, the preset ``direct_room_heating``, which sizes the rating
+    from the building. A registry in which two partners a ``beside`` names stand in one system is refused whole.
+    """
+    registry = TestPartnerRegistry.from_directories([Real.LIBRARY])
+    for path, preset in (
+        ("heating/gas_condensing_boiler", "building_derived"),
+        ("storage/battery", "direct_room_heating"),
+    ):
+        assembly, space = mock(path, Real.LIBRARY)
+        curve = isolation_document(assembly, space.defaults(), registry)["components"]["HeatingCurveController"]
+        assert (curve["preset"], "config" in curve) == (preset, False), path
+    doubled = [
+        dataclasses.replace(partner, beside={**partner.beside, "Weather": partner.beside["HeatDistributionController"]})
+        if name == "HeatingCurveController"
+        else partner
+        for name, partner in registry.partners.items()
+    ]
+    with pytest.raises(TestPartnerRegistryError, match="beside each of HeatDistributionController and Weather"):
+        TestPartnerRegistry(doubled, registry.files)
 
 
 @pytest.mark.assemblies
@@ -413,15 +464,62 @@ def test_the_test_building_reads_the_space_heating_of_the_one_heater_or_distribu
     resolver = AssemblyResolver([Real.LIBRARY])
     registry = TestPartnerRegistry.from_directories(resolver.directories)
     for path, expected in (
-        ("heating/electric_resistive", {"heating": SUBJECT}),
-        ("heating/gas_condensing_boiler", {"heating": "HeatDistributionSystem"}),
-        ("heating/district_heating", {"heating": "HeatDistributionSystemWithoutStorage"}),
-        ("supply/oil_tank", {"heating": "HeatDistributionSystem"}),
+        ("heating/electric_resistive", SUBJECT),
+        ("heating/gas_condensing_boiler", "HeatDistributionSystem"),
+        ("heating/district_heating", "HeatDistributionSystemWithoutStorage"),
+        ("supply/oil_tank", "HeatDistributionSystem"),
         ("pv/array", None),
     ):
         assembly = resolver.resolve(path, "test")
         document = isolation_document(assembly, ParameterSpace(assembly.model).defaults(), registry)
-        assert document["components"]["Building"].get("optional-bind") == expected, path
+        assert (document["components"]["Building"].get("optional-bind") or {}).get("heating") == expected, path
+
+
+@pytest.mark.assemblies
+def test_the_test_building_reads_the_heat_every_located_device_beside_it_releases_into_the_heated_zone() -> None:
+    """The test building reads the heated-zone heat of every tank and battery beside it.
+
+    Catches a tank or a battery whose ``HeatToHeatedZoneInWatt`` the test building does not read, which the run
+    refuses (D-h).
+
+    Beside a boiler the building's ``buffer_heat`` port binds the subject's buffer and its ``cylinder_heat`` port the
+    partner cylinder; beside the cylinder under test the subject's cylinder and the heat pump's partner buffer; beside
+    the battery under test its ``battery_heat`` port binds the subject; beside a PV array none of these three ports
+    binds (its inverter's heat is the ``pv_heat`` port's, tested below).
+    """
+    resolver = AssemblyResolver([Real.LIBRARY])
+    registry = TestPartnerRegistry.from_directories(resolver.directories)
+    for path, expected in (
+        ("heating/gas_condensing_boiler", {"buffer_heat": SUBJECT, "cylinder_heat": "DHWStorage"}),
+        ("dhw/indirect_cylinder", {"buffer_heat": "Buffer", "cylinder_heat": SUBJECT}),
+        ("heating/district_heating", {"cylinder_heat": "DHWStorage"}),
+        ("storage/battery", {"battery_heat": SUBJECT}),
+        ("pv/array", {}),
+    ):
+        assembly = resolver.resolve(path, "test")
+        document = isolation_document(assembly, ParameterSpace(assembly.model).defaults(), registry)
+        verbs = document["components"]["Building"].get("optional-bind") or {}
+        ports = ("battery_heat", "buffer_heat", "cylinder_heat")
+        assert {port: verbs[port] for port in ports if port in verbs} == expected, path
+
+
+@pytest.mark.assemblies
+def test_the_test_building_reads_the_heat_of_the_pv_inverter_beside_it() -> None:
+    """Catches a PV array whose ``HeatToHeatedZoneInWatt`` the test building does not read, which the run refuses (D-h).
+
+    Beside the PV array under test the building's ``pv_heat`` port binds the subject; beside a battery the partner
+    ``PVArray`` it is sized from; beside a boiler there is no array and the port stays unbound.
+    """
+    resolver = AssemblyResolver([Real.LIBRARY])
+    registry = TestPartnerRegistry.from_directories(resolver.directories)
+    for path, expected in (
+        ("pv/array", SUBJECT),
+        ("storage/battery", "PVArray"),
+        ("heating/gas_condensing_boiler", None),
+    ):
+        assembly = resolver.resolve(path, "test")
+        document = isolation_document(assembly, ParameterSpace(assembly.model).defaults(), registry)
+        assert (document["components"]["Building"].get("optional-bind") or {}).get("pv_heat") == expected, path
 
 
 @pytest.mark.assemblies
@@ -454,8 +552,11 @@ def test_the_test_building_reading_no_heat_beside_the_electric_heater_fails_both
     resolver = AssemblyResolver([Real.LIBRARY])
     real = TestPartnerRegistry.from_directories(resolver.directories)
     unheated = dict(real.partners["Building"].component)
-    unheated["inputs"] = ["Weather", "UTSPConnector"]
-    del unheated["ports"]
+    unheated["inputs"] = [
+        "Weather", "UTSPConnector", "HeatingCurveController", {"$port": "battery_heat"}, {"$port": "pv_heat"},
+        {"$port": "buffer_heat"}, {"$port": "cylinder_heat"}
+    ]
+    unheated["ports"] = {name: port for name, port in unheated["ports"].items() if name != "heating"}
     registry = TestPartnerRegistry(
         [
             dataclasses.replace(partner, component=unheated) if name == "Building" else partner
@@ -517,7 +618,7 @@ def test_the_isolation_system_binds_a_single_provider_fact_need_to_its_partner(t
 
 @pytest.mark.assemblies
 def test_the_real_site_entries_of_the_test_helpers_equal_the_real_test_partners() -> None:
-    """Catches ``Real.WEATHER``, ``Real.OCCUPANCY`` or ``Real.BUILDING`` drifting from the partner it copies.
+    """Catches ``Real.WEATHER``, ``Real.OCCUPANCY``, ``Real.BUILDING`` or ``Real.HEATING_CURVE_BESIDE_BUILDING`` drifting from its partner.
 
     Example: ``Real.BUILDING`` parsed as YAML is ``{"Building": {"class": ..., "preset": ..., "config": ...,
     "inputs": [...]}}``, and the real library's ``test_partners.yaml`` registers the partner ``Building`` with
@@ -525,7 +626,7 @@ def test_the_real_site_entries_of_the_test_helpers_equal_the_real_test_partners(
     must be among them; a test built from a helper then constructs what an isolation run constructs.
     """
     registry = TestPartnerRegistry.from_directories([Real.LIBRARY])
-    for text in (Real.WEATHER, Real.OCCUPANCY, Real.BUILDING):
+    for text in (Real.WEATHER, Real.OCCUPANCY, Real.BUILDING, Real.HEATING_CURVE_BESIDE_BUILDING):
         ((name, entry),) = yaml.safe_load(text).items()
         partner = dict(registry.partners[name].component)
         shared = set(entry) & set(partner)
@@ -855,10 +956,18 @@ def test_a_port_without_a_registered_test_partner_refuses_naming_the_class() -> 
         ("A: {serves: {class: MockWeather}, component: W}", "write one of {partner: …}"),
         ("A: {serves: {carrier: steam}, component: W}", "'steam' is no energy carrier"),
         ("A: {serves: {partner: MockWeather}, component: {class: x.Y, bogus: 1}}", "does not read"),
+        ("A: {serves: {partner: MockWeather}, beside: {Nobody: W}, component: W}", "beside Nobody, which is no"),
+        (
+            "A: {serves: {partner: MockWeather}, beside: {B: {class: x.Y}}, component: W}\n  B: {component: W}",
+            "has an entry beside B of the class x.Y, not",
+        ),
     ],
 )
 def test_a_registry_that_does_not_read_is_refused_whole(tmp_path: Path, text: str, message: str) -> None:
-    """A duplicate, an unknown requirement, a malformed serves, an unknown carrier, a site entry that does not read."""
+    """A duplicate, an unknown requirement, a malformed serves, an unknown carrier, a site entry that does not read.
+
+    Also a ``beside`` entry naming no partner, or of another class than the partner's own entry.
+    """
     weather = f"{{class: {Mocks.CLASSES}.MockWeather, preset: standard}}"
     (tmp_path / TestPartnerRegistry.FILENAME).write_text(f"partners:\n  {text.replace(': W}', f': {weather}}}')}\n")
     with pytest.raises(TestPartnerRegistryError, match=re.escape(message)):
@@ -1097,7 +1206,7 @@ def test_a_member_refusing_its_configuration_is_handled_and_any_other_error_fail
     refusing_heater(monkeypatch, 1000.0, ValueError)
     crashed = run_isolation(assembly, space.defaults(), registry, resolver, tmp_path / "crashed", "h s0")
     assert crashed.refusal is None
-    with pytest.raises(AssemblyCheckFailure, match="^h s0 run the isolation run: EnergySystemWiringError: EF-33"):
+    with pytest.raises(AssemblyCheckFailure, match=r"(?s)^h s0 run the isolation run: EnergySystemWiringError: The build rules refuse .*- EF-33 constructed: EF-33"):
         checks.check_run(crashed)
     with pytest.raises(AssemblyCheckFailure, match="^h s0 finite every result column: the run did not finish"):
         checks.check_finite(crashed)
@@ -1152,6 +1261,87 @@ def test_a_monotone_sweep_drops_the_points_a_member_refuses(tmp_path: Path, monk
 
 
 @pytest.mark.assemblies
+@pytest.mark.parametrize(
+    ("applies_when", "values", "unmet"),
+    [
+        ({}, {"control": "standard"}, None),
+        ({"control": ("standard", "eco")}, {"control": "eco"}, None),
+        ({"control": ("eco",)}, {"control": "standard"}, "control is standard, and the entry applies only at eco"),
+        ({"power_in_watt": ("none",)}, {"power_in_watt": None}, None),
+        ({"power_in_watt": ("none",)}, {"power_in_watt": 2000.0}, "power_in_watt is 2000.0, and the entry applies only at none"),
+        ({"power_in_watt": ("none",)}, {"power_in_watt": "AUTO"}, "power_in_watt is AUTO, and the entry applies only at none"),
+        (
+            {"control": ("standard",), "with_thermostat": (False,)},
+            {"control": "standard", "with_thermostat": True},
+            "with_thermostat is True, and the entry applies only at False",
+        ),
+    ],
+)
+def test_a_monotone_condition_holds_on_the_values_its_parameters_take(
+    applies_when: Dict[str, Tuple[Any, ...]], values: Dict[str, Any], unmet: Optional[str]
+) -> None:
+    """Catches ``applies_when`` comparing written spellings with resolved values, or ignoring one of its conditions.
+
+    ``none`` is the spelling of a parameter without a value (``None``), so it matches ``None`` and neither a number
+    nor ``AUTO``; every condition of the mapping must hold, and an empty mapping holds everywhere.
+    """
+    _assembly, space = mock("mock/variant_heater")
+    declaration = MonotoneDeclaration(
+        parameter="set_temperature_in_celsius",
+        kpi="Heater energy",
+        member="Heater",
+        direction=MonotoneDirection.INCREASING,
+        applies_when=applies_when,
+    )
+    assert declaration.unmet_condition(values, space.declarations) == unmet
+
+
+@pytest.mark.assemblies
+def test_a_monotone_entry_is_skipped_visibly_from_a_base_its_condition_excludes() -> None:
+    """Catches a sweep running (or passing silently) from a base that does not meet the entry's ``applies_when``.
+
+    From the defaults (``control: standard``) an entry that applies only at ``eco`` raises
+    ``MonotoneNotApplicable`` naming the unmet condition, before any point runs; one that applies at ``standard``
+    goes on to run its first point.
+    """
+    _assembly, space = mock("mock/variant_heater")
+    (defaults, *_) = deterministic_samples(space)
+    started: List[int] = []
+
+    class PointRan(Exception):
+        """Raised by the stand-in run factory, so the test sees that the sweep began to run its points."""
+
+    def run_point(index: int, values: Mapping[str, Any], label: str) -> IsolationRun:
+        """Records the point and stops the sweep there."""
+        del values, label  # the stand-in only records that a point was asked for
+        started.append(index)
+        raise PointRan()
+
+    def entry(control: str) -> MonotoneDeclaration:
+        """The power sweep of the heater, applying only at one thermostat preset."""
+        return MonotoneDeclaration(
+            parameter="power_in_watt",
+            kpi="Heater energy",
+            member="Heater",
+            direction=MonotoneDirection.INCREASING,
+            applies_when={"control": (control,)},
+        )
+
+    with pytest.raises(
+        checks.MonotoneNotApplicable,
+        match=re.escape(
+            "mock/variant_heater sweep of power_in_watt from s000 does not apply: control is standard, and the entry "
+            "applies only at eco"
+        ),
+    ):
+        checks.evaluate_monotone(run_point, space, defaults, entry("eco"))
+    assert not started and not isinstance(checks.MonotoneNotApplicable(""), AssertionError)
+    with pytest.raises(PointRan):
+        checks.evaluate_monotone(run_point, space, defaults, entry("standard"))
+    assert started == [0]
+
+
+@pytest.mark.assemblies
 def test_the_real_heat_pump_refuses_a_w55_scop_above_its_w35_scop_as_a_configuration_refusal(tmp_path: Path) -> None:
     """Catches the box's refused corner failing the contract: both SCOPs in range, W55 above W35, is handled.
 
@@ -1169,3 +1359,64 @@ def test_the_real_heat_pump_refuses_a_w55_scop_above_its_w35_scop_as_a_configura
     with pytest.raises(checks.SampleRefused, match="^hp s0 refused by a member: HeatPump"):
         checks.check_run(run)
     run.release()
+
+
+@pytest.mark.assemblies
+def test_the_carriers_to_meter_are_those_moved_through_a_metered_port_that_no_component_meters() -> None:
+    """A heater's electricity and a boiler's natural gas need meters; beside an electricity meter only the gas does."""
+    parameters = SimulationParameters.one_day_only(2021, 900)
+    heater = MockHeater(parameters, MockHeaterConfig.preset_standard("Heater"))
+    boiler = MockBoiler(parameters, MockBoilerConfig.preset_condensing("Boiler"))
+    meter = MockElectricityMeter(parameters, MockElectricityMeterConfig.preset_standard("Grid"))
+    assert unmetered_carriers([heater, boiler]) == ["electricity", "natural_gas"]
+    assert unmetered_carriers([heater, boiler, meter]) == ["natural_gas"]
+    assert unmetered_carriers([meter]) == []
+
+
+@pytest.mark.assemblies
+def test_a_carrier_to_meter_brings_its_registered_provider_once() -> None:
+    """Catches an isolation system that moves electricity without the meter the energy balance requires (z026).
+
+    Beside an oil boiler the residents' electricity brings the registry's electricity meter, ``Grid``, with the
+    energy manager it requires; beside the mock heater, whose electricity need binds ``Grid`` already, nothing joins;
+    a carrier no partner serves refuses the build by name.
+    """
+    resolver = AssemblyResolver([Real.LIBRARY])
+    registry = TestPartnerRegistry.from_directories(resolver.directories)
+    assembly = resolver.resolve("heating/oil_boiler", "test")
+    defaults = ParameterSpace(assembly.model).defaults()
+    unmetered = list(isolation_document(assembly, defaults, registry)["components"])
+    metered = list(isolation_document(assembly, defaults, registry, ["electricity"])["components"])
+    assert "Grid" not in unmetered
+    assert sorted(metered) == sorted(unmetered + ["EnergyManager", "Grid"])
+    heater, space = mock("mock/variant_heater")
+    mocks = TestPartnerRegistry.from_directories([Mocks.LIBRARY])
+    assert isolation_document(heater, space.defaults(), mocks, ["electricity"]) == isolation_document(
+        heater, space.defaults(), mocks
+    )
+    with pytest.raises(
+        TestPartnerMissingError,
+        match="the metered carrier 'natural_gas' of 'mock/variant_heater' needs a test partner, the provider of "
+        "natural_gas",
+    ):
+        isolation_document(heater, space.defaults(), mocks, ["natural_gas"])
+
+
+@pytest.mark.assemblies
+def test_the_meter_probe_finds_the_residents_electricity_beside_a_boiler(tmp_path: Path) -> None:
+    """The probe build names electricity beside an oil boiler, and nothing once the meter joins.
+
+    A system that does not build gives nothing either: its run raises the same error, which the checks report. Each
+    probe deletes its directory.
+    """
+    resolver = AssemblyResolver([Real.LIBRARY])
+    registry = TestPartnerRegistry.from_directories(resolver.directories)
+    assembly = resolver.resolve("heating/oil_boiler", "test")
+    defaults = ParameterSpace(assembly.model).defaults()
+    document = isolation_document(assembly, defaults, registry)
+    assert carriers_to_meter(document, tmp_path / "probe", resolver) == ["electricity"]
+    metered = isolation_document(assembly, defaults, registry, ["electricity"])
+    assert carriers_to_meter(metered, tmp_path / "probe", resolver) == []
+    broken = dict(document, components={**document["components"], "Weather": {"class": "hisim.components.nowhere.Nothing"}})
+    assert carriers_to_meter(broken, tmp_path / "probe", resolver) == []
+    assert not (tmp_path / "probe").exists()

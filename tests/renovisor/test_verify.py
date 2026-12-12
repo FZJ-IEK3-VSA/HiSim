@@ -9,15 +9,15 @@ the translator or the probe on purpose, one at a time.
 import dataclasses
 import json
 from pathlib import Path
-from typing import Any, Dict, Sequence
+from typing import Any, Dict, List, Sequence
 
 import pytest
 
 from hisim.renovisor import translate as translate_module
-from hisim.renovisor.capabilities import Conditions, Probe, ProbeKind, ProbeSet
+from hisim.renovisor.capabilities import Conditions, Probe, ProbeKind, ProbeResult, ProbeRunner, ProbeSet
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.request import Request
-from hisim.renovisor.translate import Translator
+from hisim.renovisor.translate import Targets, Translator
 from hisim import log
 from hisim.renovisor.verify import LOG_DIRECTORY, VerifyExitCode, hisim_log_in, verify
 from hisim.renovisor.verify.leaves import ABSENT, RequestLeaves
@@ -40,28 +40,35 @@ from hisim.renovisor.whitelist import TranslatorError
 #: The probe of the spec's own worked example: the external insulation's thickness.
 THICKNESS = "option:external_insulation.thickness_in_mm=500"
 
-#: A leaf the translator lists as not implemented: shading has no parameter on the Building.
-SHADING = "field:building.window.outside_shading=True"
+#: A leaf the translator lists as not implemented: the panes have no parameter on the Building.
+PANES = "field:already_performed_measures.windows.glazing_panes=3"
 
-#: A leaf that lands on exactly one configuration field and nothing else.
-AZIMUTH = "field:pv_system.azimuth=0"
+#: A leaf that lands on exactly one configuration field and nothing else, below an occurrence its base adds.
+SHARE = "field:already_performed_measures.photovoltaic_system.size_in_percent_of_roof_area=1"
 
 #: A probe that sends the anchor's own value, and so is measured from its sibling.
-DETACHED = "field:building.building_type=detached_sfh"
+DETACHED = "field:building_config.general.tabula_building_type=SFH"
 
-#: A pair whose leaf is not_implemented_yet beside a heat pump, although the field alone is approximated.
-SCOP_ON_HEAT_PUMP = "pair:seasonal_efficiency_on_heat_pump"
+#: A pair whose emitter is not_implemented_yet beside direct electric heating, although the field alone is used.
+EMITTER_ON_ELECTRIC_HEATING = "pair:surface_heating_on_electric_heating"
 
-#: The single-change probe that makes the capability document announce the SCOP as approximated. The probe's
-#: high end, 400 %, is refused on the gas-boiler base since a boiler's seasonal efficiency is an Ecodesign eta_s of
-#: at most 97 % (hisim-component-physics-4g9.66), so the low end carries the status.
-SCOP = "field:heating.seasonal_efficiency_in_percent=1"
+#: The single-change probe the capability document announces the emitter's status from: used.
+EMITTER = "field:already_performed_measures.heat_distribution_system.type_of_system=surface_heating"
+
+#: A single change the translator approximates: a combi is modelled as a cylinder the generator heats.
+COMBI = "field:already_performed_measures.hot_water_system.type_of_system=from_space_heating_combi"
 
 #: An option probe whose base, ``measure:battery_system``, carries the measure with no option at all.
 BATTERY_CAPACITY = "option:battery_system.capacity_in_kwh=200"
 
 #: A country the semantic checks refuse on purpose: it has no TABULA typology.
-SPAIN = "field:location.country=ES"
+SPAIN = "field:location.country_code=ES"
+
+#: The emitter's path, in the report's spelling.
+EMITTER_PATH = "home_inventory.already_performed_measures.heat_distribution_system.type_of_system"
+
+#: The building's generator's path, which the emitter's condition names.
+GENERATOR_PATH = "home_inventory.already_performed_measures.heating_system.type_of_system"
 
 
 def _probes(*names: str) -> Sequence[Probe]:
@@ -101,11 +108,21 @@ class TestTheAnchorAndTheBases:
         verdict = _verdict(report, "anchor")
         mockup = ContractFiles.request_mockup()
 
-        assert verdict.probe.document["measures"] == []
-        assert verdict.probe.document["house"] == mockup["house"]
+        assert verdict.probe.document["package"]["measures"] == []
+        assert verdict.probe.document["home_inventory"] == mockup["home_inventory"]
         assert verdict.probe.base_document is None
         assert verdict.cells[Stage.REQUEST] is CellState.AS_EXPECTED
         assert verdict.tested.finished
+
+    def test_an_anchor_that_carries_measures_fails_stage_one(self) -> None:
+        """The guard reads the nested ``package.measures``; it used to look the dotted path up as one key and never fired."""
+        anchor = ProbeBases.build(_probes("anchor"))[0]
+        document = dict(anchor.document, package={"measures": [{"id": "external_insulation"}]})
+
+        # pylint: disable=protected-access
+        state, remark = VerificationRunner._request_cell(dataclasses.replace(anchor, document=document), (), ())
+        assert state is CellState.FAILED and "carries measures" in remark
+        assert VerificationRunner._request_cell(anchor, (), ())[0] is CellState.AS_EXPECTED
 
     def test_an_option_is_measured_from_its_measure(self) -> None:
         """The option probe's base switches the measure on, so the diff is the option alone."""
@@ -113,37 +130,37 @@ class TestTheAnchorAndTheBases:
 
         assert probe.base_name == "measure:external_insulation"
         assert [change.path for change in probe.stage_one] == [
-            "measures[id=external_insulation].options.thickness_in_mm"
+            "package.measures[id=external_insulation].options.thickness_in_mm"
         ]
 
     def test_a_value_the_base_already_carries_is_measured_from_its_sibling(self) -> None:
-        """The anchor is detached, so detached_sfh is measured from semi_detached_sfh."""
+        """The anchor is a single-family house, so SFH is measured from TH."""
         probe = ProbeBases.build(_probes(DETACHED))[0]
         (change,) = probe.stage_one
 
-        assert probe.base_name == "field:building.building_type=semi_detached_sfh"
+        assert probe.base_name == "field:building_config.general.tabula_building_type=TH"
         assert (change.path, change.before, change.after) == (
-            "house.building.building_type", "semi_detached_sfh", "detached_sfh"
+            "home_inventory.building_config.general.tabula_building_type", "TH", "SFH"
         )
 
     def test_a_block_field_is_measured_from_its_block_probe(self) -> None:
-        """The prelude that switches the block on is the base, not part of the change."""
-        probe = ProbeBases.build(_probes(AZIMUTH))[0]
+        """The prelude that switches the occurrence on is the base; the change is the leaf, and the ``{}`` it fills."""
+        probe = ProbeBases.build(_probes(SHARE))[0]
 
-        assert probe.base_name == "block:pv_system"
-        assert [change.path for change in probe.stage_one] == ["house.pv_system.azimuth"]
+        assert probe.base_name == "block:photovoltaic_system"
+        assert [change.path for change in probe.stage_one] == [
+            "home_inventory.already_performed_measures.photovoltaic_system",
+            "home_inventory.already_performed_measures.photovoltaic_system.size_in_percent_of_roof_area",
+        ]
 
     def test_building_a_request_leaves_the_probe_as_it_was(self) -> None:
         """Probe.document used to write a shared prelude block into the request and then mutate it."""
-        probe, sibling = _probes(
-            "field:hot_water.supply=separate_heat_pump", "field:hot_water.supply=together_with_heating_system"
-        )
-        before = json.dumps(sibling.house, sort_keys=True)
+        probe, sibling = _probes(SHARE, "field:already_performed_measures.photovoltaic_system.size_in_percent_of_roof_area=100")
+        before = json.dumps(sibling.inventory, sort_keys=True), json.dumps(probe.inventory, sort_keys=True)
 
         probe.document(ProbeSet.anchor())
 
-        assert json.dumps(sibling.house, sort_keys=True) == before
-        assert probe.house["hot_water"] == {"supply": "together_with_heating_system"}
+        assert (json.dumps(sibling.inventory, sort_keys=True), json.dumps(probe.inventory, sort_keys=True)) == before
 
     def test_the_cache_key_is_the_translators_content_hash(self) -> None:
         """One recipe for the harness, the file name and the backend's job id."""
@@ -154,15 +171,15 @@ class TestTheAnchorAndTheBases:
 
     def test_a_sibling_the_validation_accepts_is_preferred(self) -> None:
         """IE is the anchor's own country; ES would be the first sibling but is refused, so NL is the base."""
-        probe = ProbeBases.build(_probes("field:location.country=IE"))[0]
+        probe = ProbeBases.build(_probes("field:location.country_code=IE"))[0]
 
-        assert probe.base_name == "field:location.country=NL"
+        assert probe.base_name == "field:location.country_code=NL"
 
     def test_a_package_is_keyed_by_measure_id(self) -> None:
         """Adding a measure in front of another must not read as a change of the other."""
-        leaves = RequestLeaves.of({"measures": [{"id": "a", "options": {"x": 1}}, {"id": "b"}]})
+        leaves = RequestLeaves.of({"package": {"measures": [{"id": "a", "options": {"x": 1}}, {"id": "b"}]}})
 
-        assert leaves == {"measures[id=a].options.x": 1, "measures[id=b]": {}}
+        assert leaves == {"package.measures[id=a].options.x": 1, "package.measures[id=b]": {}}
 
 
 @pytest.mark.base
@@ -181,12 +198,12 @@ class TestTheThreeStages:
         assert len(verdict.stage_one) == 1 and verdict.stage_one[0].after == 500
         assert line.status == "used"
         assert facade.after < facade.before
-        assert facade.source == "house.building.facade.u_value_in_watt_per_m2_per_kelvin"
+        assert facade.source == "home_inventory.building_config.envelope_details.facade.u_value_in_watt_per_m2_per_kelvin"
         assert set(verdict.cells.values()) == {CellState.AS_EXPECTED}
 
     def test_a_not_implemented_leaf_is_drawn_half(self, runner: VerificationRunner) -> None:
         """Accepted, listed with its note, acted on by nothing: ◐ in both columns."""
-        verdict = _verdict(_run(runner, SHADING), SHADING)
+        verdict = _verdict(_run(runner, PANES), PANES)
 
         assert verdict.stage_two[0].status == "not_implemented_yet"
         assert verdict.stage_two[0].note
@@ -201,72 +218,72 @@ class TestTheThreeStages:
         """The report says used, the file does not change: ○, listed as a finding, not a failure."""
         original = translate_module._TranslationState.write  # pylint: disable=protected-access
 
-        def ignoring_the_azimuth(self: Any, component: str, field_name: str, *arguments: Any, **keywords: Any) -> bool:
-            if field_name == "azimuth":
+        def ignoring_the_share(self: Any, component: str, field_name: str, *arguments: Any, **keywords: Any) -> bool:
+            if field_name == Targets.SHARE_OF_ROOF:
                 return True
             return bool(original(self, component, field_name, *arguments, **keywords))
 
         monkeypatch.setattr(
-            translate_module._TranslationState, "write", ignoring_the_azimuth  # pylint: disable=protected-access
+            translate_module._TranslationState, "write", ignoring_the_share  # pylint: disable=protected-access
         )
-        report = _run(VerificationRunner(), AZIMUTH)
-        verdict = _verdict(report, AZIMUTH)
+        report = _run(VerificationRunner(), SHARE)
+        verdict = _verdict(report, SHARE)
 
         assert verdict.stage_two[0].status == "used"
         assert verdict.stage_three == ()
         assert verdict.cells[Stage.SYSTEM] is CellState.NO_EFFECT
-        assert [issue.probe for issue in report.findings()] == [AZIMUTH]
+        assert [issue.probe for issue in report.findings()] == [SHARE]
         assert not report.failures()
 
     def test_a_translation_that_raises_fails_the_run(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """A probe the translator cannot take is ✖ and a failure by name."""
         original = Translator.translate
 
-        def refusing_the_azimuth(self: Translator, request: Request, applied: Any) -> Any:
-            if (request.document["house"].get("pv_system") or {}).get("azimuth") == 0:
+        def refusing_the_share(self: Translator, request: Request, applied: Any) -> Any:
+            if (request.house_document.get("pv_system") or {}).get("size_in_percent_of_roof_area") == 1:
                 raise TranslatorError("broken on purpose")
             return original(self, request, applied)
 
-        monkeypatch.setattr(Translator, "translate", refusing_the_azimuth)
-        report = _run(VerificationRunner(), AZIMUTH)
-        verdict = _verdict(report, AZIMUTH)
+        monkeypatch.setattr(Translator, "translate", refusing_the_share)
+        report = _run(VerificationRunner(), SHARE)
+        verdict = _verdict(report, SHARE)
 
         assert verdict.cells[Stage.MAPPING] is CellState.FAILED
         assert verdict.cells[Stage.SYSTEM] is CellState.FAILED
-        assert [(issue.code, issue.probe) for issue in report.failures()] == [(IssueCode.TRANSLATION_ERROR, AZIMUTH)]
+        assert [(issue.code, issue.probe) for issue in report.failures()] == [(IssueCode.TRANSLATION_ERROR, SHARE)]
         row = verdict.to_json()
         assert row["error"] == "TranslatorError: broken on purpose"
         assert "Traceback (most recent call last)" in row["traceback"]
-        assert "refusing_the_azimuth" in row["traceback"]
+        assert "refusing_the_share" in row["traceback"]
 
     def test_a_base_that_does_not_translate_is_a_failure(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """The azimuth probe translates, its base block:pv_system raises: ✖ in sys and a failure naming the base."""
+        """The share probe translates, its base block:photovoltaic_system raises: ✖ in sys and a failure naming the base."""
         original = Translator.translate
 
         def refusing_the_base(self: Translator, request: Request, applied: Any) -> Any:
-            pv_system = request.document["house"].get("pv_system") or {}
-            if pv_system and pv_system.get("azimuth") != 0:
+            pv_system = request.house_document.get("pv_system")
+            if pv_system is not None and pv_system.get("size_in_percent_of_roof_area") is None:
                 raise TranslatorError("the base is broken on purpose")
             return original(self, request, applied)
 
         monkeypatch.setattr(Translator, "translate", refusing_the_base)
-        report = VerificationRunner().run(_probes(AZIMUTH))
+        report = VerificationRunner().run(_probes(SHARE))
         verdict = report.verdicts[0]
 
         assert verdict.tested.finished
         assert verdict.cells[Stage.SYSTEM] is CellState.FAILED
         ((code, probe, message),) = [(issue.code, issue.probe, issue.message) for issue in report.failures()]
-        assert (code, probe) == (IssueCode.BASE_NOT_TRANSLATED, AZIMUTH)
-        assert "block:pv_system" in message and "the base is broken on purpose" in message
+        assert (code, probe) == (IssueCode.BASE_NOT_TRANSLATED, SHARE)
+        assert "block:photovoltaic_system" in message and "the base is broken on purpose" in message
 
     def test_an_option_added_to_an_empty_options_block_leaves_the_measure_in_place(
         self, runner: VerificationRunner
     ) -> None:
         """The disappearing ``options: {}`` is structure: the measure is not reported removed; the option is read."""
         verdict = _verdict(_run(runner, BATTERY_CAPACITY), BATTERY_CAPACITY)
-        option = "measures[id=battery_system].options.capacity_in_kwh"
+        option = "package.measures[id=battery_system].options.capacity_in_kwh"
 
-        assert [change.path for change in verdict.stage_one] == ["measures[id=battery_system].options", option]
+        assert [change.path for change in verdict.stage_one] == ["package.measures[id=battery_system].options", option]
         assert [(line.line, line.removed) for line in verdict.stage_two] == [(option, False)]
         assert verdict.stage_two[0].status == "used"
         assert verdict.cells[Stage.MAPPING] is CellState.AS_EXPECTED
@@ -274,16 +291,16 @@ class TestTheThreeStages:
     def test_a_probe_that_changes_two_things_fails_stage_one(self) -> None:
         """A probe generator that slips a second change in is caught by the request diff."""
         broken = Probe(
-            name="field:building.construction_year=2100",
+            name="field:building_config.general.construction_year=2100",
             kind=ProbeKind.FIELD,
-            house={"building.construction_year": 2100, "building.building_type": "bungalow"},
-            subject="house.building.construction_year",
+            inventory={"building_config.general.construction_year": 2100, "building_config.general.tabula_building_type": "TH"},
+            subject="home_inventory.building_config.general.construction_year",
             value=2100,
         )
         report = VerificationRunner().run([broken])
         verdict = report.verdicts[0]
 
-        assert verdict.stray == ("house.building.building_type",)
+        assert verdict.stray == ("home_inventory.building_config.general.tabula_building_type",)
         assert verdict.cells[Stage.REQUEST] is CellState.FAILED
         assert [issue.code for issue in report.failures()] == ["request_diff"]
 
@@ -314,7 +331,7 @@ class TestTheThreeStages:
         )
         report = runner.run([material])
         verdict = report.verdicts[0]
-        option = "measures[id=external_insulation].options.material"
+        option = "package.measures[id=external_insulation].options.material"
 
         assert verdict.stage_one and all(RequestLeaves.is_under(change.path, option) for change in verdict.stage_one)
         assert verdict.stray == ()
@@ -331,13 +348,22 @@ class TestTheThreeStages:
 class TestRefusals:
     """A probe the request schema refuses is broken; one a semantic check refuses is refused on purpose."""
 
+    def test_a_subset_of_one_refused_pair_is_verified(self, runner: VerificationRunner) -> None:
+        """A SCOP beside a gas boiler is refused, and its field has no entry in the subset; the run gives a verdict all the same."""
+        name = "pair:already_performed_measures.heating_system.scop_en14825_w35=1.009,type_of_system=conventional_gas_heating"
+        [pair] = [probe for probe in ProbeSet.build() if probe.name == name]
+        report = runner.run([pair])
+
+        assert [verdict.probe.name for verdict in report.verdicts] == [pair.name]
+        assert report.verdicts[0].tested.refusal is not None
+
     def test_a_probe_the_schema_refuses_is_a_failure_naming_the_schema_error(self) -> None:
         """A construction year that is not a number: ✖ and probe_refused_by_schema, with the code and the path."""
         broken = Probe(
-            name="field:building.construction_year=not-a-year",
+            name="field:building_config.general.construction_year=not-a-year",
             kind=ProbeKind.FIELD,
-            house={"building.construction_year": "not-a-year"},
-            subject="house.building.construction_year",
+            inventory={"building_config.general.construction_year": "not-a-year"},
+            subject="home_inventory.building_config.general.construction_year",
             value="not-a-year",
         )
         report = VerificationRunner().run([broken])
@@ -348,7 +374,7 @@ class TestRefusals:
         assert verdict.cells[Stage.SYSTEM] is CellState.FAILED
         ((code, probe, message),) = [(issue.code, issue.probe, issue.message) for issue in report.failures()]
         assert (code, probe) == (IssueCode.PROBE_REFUSED_BY_SCHEMA, broken.name)
-        assert "type.invalid at house.building.construction_year" in message
+        assert "type.invalid at home_inventory.building_config.general.construction_year" in message
         assert verdict.to_json()["refused"]["by"] == "schema"
 
     def test_a_probe_a_semantic_check_refuses_is_drawn_half_with_its_code(self, runner: VerificationRunner) -> None:
@@ -363,82 +389,128 @@ class TestRefusals:
         assert not report.failures()
         assert verdict.to_json()["refused"]["by"] == "semantic_check"
 
+    def test_a_refused_value_reaches_the_announcements_with_its_problems(
+        self, runner: VerificationRunner, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The verifier aggregates a refusal as the capability run does, so ES is announced ``unsupported`` (measure-capabilities 0.6.0)."""
+        seen: List[ProbeResult] = []
+        original = Announcements.__init__
+
+        def recording(self: Announcements, results: Sequence[ProbeResult]) -> None:
+            seen.extend(results)
+            original(self, results)
+
+        monkeypatch.setattr(Announcements, "__init__", recording)
+        _run(runner, "anchor", SPAIN)
+        [spain] = [result for result in seen if result.probe.name == SPAIN]
+        anchor = ProbeSet.anchor()
+
+        assert spain.refusals == ProbeRunner().run(_probes(SPAIN))[0].refusals
+        assert Announcements(seen).field("home_inventory.location.country_code", "ES", anchor) == Announced("unsupported")
+        assert Announcements(seen).field("home_inventory.location.country_code", "IE", anchor) != Announced("unsupported")
+
+    def test_a_translated_leaf_announced_unsupported_is_a_failure(
+        self, runner: VerificationRunner, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The document says the validation refuses the leaf, yet the request translated: every line is below that announcement."""
+        monkeypatch.setattr(Announcements, "field", lambda self, path, value, document: Announced("unsupported"))
+        report = _run(runner, COMBI)
+        (line,) = _verdict(report, COMBI).stage_two
+
+        assert (line.status, line.announced, line.below_announcement) == ("approximated", "unsupported", True)
+        assert [(issue.code, issue.probe) for issue in report.failures()] == [(IssueCode.STATUS_BELOW_ANNOUNCED, COMBI)]
+
 
 @pytest.mark.base
 class TestConditionalStatuses:
     """A pair is held to the status its condition announces; a single change to the unconditional one."""
 
     def test_a_pair_is_held_to_its_condition(self, runner: VerificationRunner) -> None:
-        """The SCOP is approximated on its own and announced not_implemented_yet beside a heat pump: ◐, no failure."""
-        report = _run(runner, SCOP, SCOP_ON_HEAT_PUMP)
-        verdict = _verdict(report, SCOP_ON_HEAT_PUMP)
-        line = next(line for line in verdict.stage_two if line.path == "house.heating.seasonal_efficiency_in_percent")
+        """The emitter is used on its own and announced not_implemented_yet beside electric heating: ◐, no failure."""
+        report = _run(runner, EMITTER, EMITTER_ON_ELECTRIC_HEATING)
+        verdict = _verdict(report, EMITTER_ON_ELECTRIC_HEATING)
+        line = next(line for line in verdict.stage_two if line.path == EMITTER_PATH)
 
         assert (line.status, line.announced) == ("not_implemented_yet", "not_implemented_yet")
         (condition,) = line.conditions
-        assert condition["when"] == [{"path": "house.heating.type_of_system", "in": ["air_source_heat_pump"]}]
+        assert condition["when"] == [{"path": GENERATOR_PATH, "in": ["electric_heating"]}]
         assert not line.below_announcement
         assert verdict.cells[Stage.MAPPING] is CellState.AS_LISTED
-        assert "where house.heating.type_of_system" in verdict.remarks[Stage.MAPPING]
+        assert f"where {GENERATOR_PATH}" in verdict.remarks[Stage.MAPPING]
         assert not report.failures()
         assert not report.findings()
         row = next(row for row in verdict.to_json()["stage2"] if row["path"] == line.path)
         assert row["conditions"] == [dict(condition)]
 
     def test_the_single_change_is_held_to_the_unconditional_status(self, runner: VerificationRunner) -> None:
-        """The same leaf in a request without a heat pump: no condition holds, approximated is announced."""
-        verdict = _verdict(_run(runner, SCOP), SCOP)
+        """The same leaf in a request with a boiler: no condition holds, used is announced."""
+        verdict = _verdict(_run(runner, EMITTER), EMITTER)
         (line,) = verdict.stage_two
 
-        assert (line.status, line.announced, line.conditions) == ("approximated", "approximated", ())
+        assert (line.status, line.announced, line.conditions) == ("used", "used", ())
 
-    def test_a_condition_better_than_the_unconditional_status_is_as_expected(self, runner: VerificationRunner) -> None:
-        """The flow temperature is not_implemented_yet on a boiler and used on a heat pump: ● for the pair."""
+    def test_a_condition_better_than_the_unconditional_status_is_held_to_the_condition(
+        self, runner: VerificationRunner
+    ) -> None:
+        """A hot-water heat pump is not_implemented_yet on a boiler, approximated on a heat pump: ◐, no failure."""
+        name = "pair:dhw_heat_pump_on_heat_pump"
+        report = _run(runner, "field:already_performed_measures.hot_water_system.type_of_system=outdoor_air_heat_pump_water_heater", name)
+        verdict = _verdict(report, name)
+        line = next(line for line in verdict.stage_two if line.path == "home_inventory.already_performed_measures.hot_water_system.type_of_system")
+
+        assert (line.status, line.announced) == ("approximated", "approximated")
+        assert not line.below_announcement
+        assert verdict.cells[Stage.MAPPING] is CellState.AS_LISTED
+        assert not report.failures()
+
+    def test_a_stated_flow_temperature_is_not_used_on_a_heat_pump_either(self, runner: VerificationRunner) -> None:
+        """The heat pump is rated at its emitters' design-day supply, so the building's stated design flow is listed."""
         name = "pair:flow_temperature_on_heat_pump"
-        verdict = _verdict(_run(runner, "field:heating.flow_temperature_in_celsius=20", name), name)
-        line = next(line for line in verdict.stage_two if line.path == "house.heating.flow_temperature_in_celsius")
+        path = "home_inventory.already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius"
+        report = _run(runner, "field:already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius=20", name)
+        line = next(line for line in _verdict(report, name).stage_two if line.path == path)
 
-        assert (line.status, line.announced) == ("used", "used")
-        assert verdict.cells[Stage.MAPPING] is CellState.AS_EXPECTED
+        assert (line.status, line.announced) == ("not_implemented_yet", "not_implemented_yet")
+        assert not report.failures()
 
     def test_without_its_condition_the_same_pair_fails(
         self, runner: VerificationRunner, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A document that announced no conditions holds the pair to the unconditional status, and it fails."""
         monkeypatch.setattr(Conditions, "attach", lambda measures, fields, results: None)
-        report = _run(runner, SCOP, SCOP_ON_HEAT_PUMP)
+        report = _run(runner, EMITTER, EMITTER_ON_ELECTRIC_HEATING)
 
-        assert _verdict(report, SCOP_ON_HEAT_PUMP).cells[Stage.MAPPING] is CellState.FAILED
+        assert _verdict(report, EMITTER_ON_ELECTRIC_HEATING).cells[Stage.MAPPING] is CellState.FAILED
         assert [(issue.code, issue.probe) for issue in report.failures()] == [
-            ("status_below_announced", SCOP_ON_HEAT_PUMP)
+            ("status_below_announced", EMITTER_ON_ELECTRIC_HEATING)
         ]
 
     def test_a_pair_worse_than_its_condition_fails(
         self, runner: VerificationRunner, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A condition that promised more than the combination reports is a failure naming the condition."""
-        promise = {"when": [{"path": "house.heating.type_of_system", "in": ["air_source_heat_pump"]}],
+        promise = {"when": [{"path": GENERATOR_PATH, "in": ["electric_heating"]}],
                    "status": "approximated", "note": "a promise the pair does not keep"}
         monkeypatch.setattr(
             Announcements, "field", lambda self, path, value, document: Announced("approximated", (promise,))
         )
-        report = _run(runner, SCOP_ON_HEAT_PUMP)
-        verdict = _verdict(report, SCOP_ON_HEAT_PUMP)
+        report = _run(runner, EMITTER_ON_ELECTRIC_HEATING)
+        verdict = _verdict(report, EMITTER_ON_ELECTRIC_HEATING)
 
         assert verdict.cells[Stage.MAPPING] is CellState.FAILED
-        assert "announces approximated (where house.heating.type_of_system" in verdict.remarks[Stage.MAPPING]
-        assert [issue.code for issue in report.failures()] == [IssueCode.STATUS_BELOW_ANNOUNCED]
+        assert f"announces approximated (where {GENERATOR_PATH}" in verdict.remarks[Stage.MAPPING]
+        assert IssueCode.STATUS_BELOW_ANNOUNCED in [issue.code for issue in report.failures()]
 
     def test_a_single_change_below_the_announced_status_still_fails(
         self, runner: VerificationRunner, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Shading is not_implemented_yet; announced as used, its field probe is ✖ and a failure, not a finding."""
+        """The panes are not_implemented_yet; announced as used, their field probe is ✖ and a failure, not a finding."""
         monkeypatch.setattr(Announcements, "field", lambda self, path, value, document: Announced("used"))
-        report = _run(runner, SHADING)
-        verdict = _verdict(report, SHADING)
+        report = _run(runner, PANES)
+        verdict = _verdict(report, PANES)
 
         assert verdict.cells[Stage.MAPPING] is CellState.FAILED
-        assert [(issue.code, issue.probe) for issue in report.failures()] == [("status_below_announced", SHADING)]
+        assert [(issue.code, issue.probe) for issue in report.failures()] == [("status_below_announced", PANES)]
         assert not report.findings()
 
     def test_a_single_change_approximated_where_used_is_announced_fails(
@@ -446,21 +518,21 @@ class TestConditionalStatuses:
     ) -> None:
         """Owner rule of 2026-09-26: approximated under an announced used is below it, as defaulted would be."""
         monkeypatch.setattr(Announcements, "field", lambda self, path, value, document: Announced("used"))
-        report = _run(runner, SCOP)
-        verdict = _verdict(report, SCOP)
+        report = _run(runner, COMBI)
+        verdict = _verdict(report, COMBI)
         (line,) = verdict.stage_two
 
         assert (line.status, line.announced) == ("approximated", "used")
         assert line.below_announcement
         assert verdict.cells[Stage.MAPPING] is CellState.FAILED
         assert [(issue.code, issue.probe) for issue in report.failures()] == [
-            (IssueCode.STATUS_BELOW_ANNOUNCED, SCOP)
+            (IssueCode.STATUS_BELOW_ANNOUNCED, COMBI)
         ]
 
     def test_approximated_as_announced_is_listed_not_failed(self, runner: VerificationRunner) -> None:
         """The same probe against the document's own announcement, approximated: ◐ and no failure."""
-        report = _run(runner, SCOP)
-        verdict = _verdict(report, SCOP)
+        report = _run(runner, COMBI)
+        verdict = _verdict(report, COMBI)
 
         assert (verdict.stage_two[0].status, verdict.stage_two[0].announced) == ("approximated", "approximated")
         assert verdict.cells[Stage.MAPPING] is CellState.AS_LISTED
@@ -472,41 +544,53 @@ class TestCompleteness:
     """Every settable leaf and value of the two contracts has a probe that changes it."""
 
     def test_a_probed_value_is_covered_and_its_other_value_is_named(self) -> None:
-        """Checked against the request schema and the catalogue, never against the probe tables."""
-        gaps = Completeness.missing(ProbeBases.build(_probes(SHADING)))
+        """Checked against the resolved inventory document and the catalogue, never against the probe tables."""
+        gaps = Completeness.missing(ProbeBases.build(_probes(PANES)))
+        panes = "home_inventory.already_performed_measures.windows.glazing_panes"
 
-        assert MissingProbe("house.building.window.outside_shading", "False") in gaps
-        assert MissingProbe("house.building.window.outside_shading", "True") not in gaps
-        assert MissingProbe("measures[id=external_insulation]", "on") in gaps
+        assert MissingProbe(panes, "1") in gaps
+        assert MissingProbe(panes, "3") not in gaps
+        assert MissingProbe("package.measures[id=external_insulation]", "on") in gaps
 
     def test_a_subset_does_not_check_completeness_by_default(self, runner: VerificationRunner) -> None:
         """A handful of probes is incomplete on purpose."""
-        report = _run(runner, SHADING)
+        report = _run(runner, PANES)
 
         assert not report.completeness_checked
         assert not report.missing
 
     def test_the_whole_set_leaves_no_settable_leaf_unprobed(self) -> None:
-        """hisim-qzyv: every leaf of the request schema and the catalogue has a probe that changes it."""
+        """hisim-qzyv: every leaf of the inventory, every occurrence key and option and the catalogue has a probe that changes it."""
         assert not Completeness.missing(ProbeBases.build())
 
     def test_every_field_probe_changes_exactly_its_own_leaf(self) -> None:
-        """Its base is its prelude, or a sibling where the prelude already carries the value: one change either way."""
+        """Its base is its prelude, or a sibling where the prelude already carries the value: one change either way.
+
+        A leaf of an occurrence its base states as ``{}`` also shows the ``{}`` it fills, which is structure, as the
+        empty ``options`` block of a measure is: that change is the occurrence's own path, from ``{}`` to absent. A
+        probe that replaces a whole occurrence (``windows=<null>``) shows the leaves it removes, all under its subject.
+        """
         for probe in ProbeBases.build():
-            if probe.probe.kind is ProbeKind.FIELD:
-                assert [change.path for change in probe.stage_one] == [probe.probe.subject], probe.name
+            if probe.probe.kind is not ProbeKind.FIELD:
+                continue
+            subject = str(probe.probe.subject)
+            changes = [
+                change.path for change in probe.stage_one
+                if not (change.before == {} and change.after is ABSENT and RequestLeaves.is_under(subject, change.path))
+            ]
+            assert subject in changes and all(RequestLeaves.is_under(path, subject) for path in changes), probe.name
 
     def test_an_applicant_and_a_cost_leaf_are_measured_from_their_preludes(self) -> None:
         """The applicant needs no prelude; a cost bound needs the priced measure with a band that stays valid."""
         role, cost = ProbeBases.build(
-            _probes("field:applicant.role=tenant", "field:measures[id=external_insulation].cost.max_in_euro_per_m2=0")
+            _probes("field:applicant.role=tenant", "field:package.measures[id=external_insulation].cost.max_in_euro_per_m2=0")
         )
 
         assert role.base_name == "anchor"
         assert role.category == "applicant"
         (change,) = cost.stage_one
         assert (change.path, change.before, change.after) == (
-            "measures[id=external_insulation].cost.max_in_euro_per_m2", 70, 0
+            "package.measures[id=external_insulation].cost.max_in_euro_per_m2", 70, 0
         )
         assert cost.category == "measure:external_insulation"
 
@@ -517,7 +601,7 @@ class TestTheReport:
 
     def test_the_files_are_written_and_say_the_same(self, runner: VerificationRunner, tmp_path: Path) -> None:
         """The pages are rendered from the JSON, so they cannot disagree."""
-        document = ReportWriter.write(_run(runner, "anchor", THICKNESS, SHADING), tmp_path)
+        document = ReportWriter.write(_run(runner, "anchor", THICKNESS, PANES), tmp_path)
         written: Dict[str, Any] = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
         index = (tmp_path / "index.html").read_text(encoding="utf-8")
 
@@ -535,8 +619,8 @@ class TestTheReport:
 
     def test_two_runs_write_the_same_bytes(self, runner: VerificationRunner, tmp_path: Path) -> None:
         """No clock in any file, so a report is a function of the commit."""
-        ReportWriter.write(_run(runner, SHADING), tmp_path / "one")
-        ReportWriter.write(_run(runner, SHADING), tmp_path / "two")
+        ReportWriter.write(_run(runner, PANES), tmp_path / "one")
+        ReportWriter.write(_run(runner, PANES), tmp_path / "two")
 
         assert (tmp_path / "one" / "report.json").read_bytes() == (tmp_path / "two" / "report.json").read_bytes()
         assert (tmp_path / "one" / "index.html").read_bytes() == (tmp_path / "two" / "index.html").read_bytes()
@@ -552,19 +636,19 @@ class TestTheReport:
         """A no-effect finding and a pair held to its condition, no failure: exit 0, the finding in the report."""
         original_write = translate_module._TranslationState.write  # pylint: disable=protected-access
 
-        def ignoring_the_azimuth(self: Any, component: str, field_name: str, *arguments: Any, **keywords: Any) -> bool:
-            if field_name == "azimuth":
+        def ignoring_the_share(self: Any, component: str, field_name: str, *arguments: Any, **keywords: Any) -> bool:
+            if field_name == Targets.SHARE_OF_ROOF:
                 return True
             return bool(original_write(self, component, field_name, *arguments, **keywords))
 
         monkeypatch.setattr(
-            translate_module._TranslationState, "write", ignoring_the_azimuth  # pylint: disable=protected-access
+            translate_module._TranslationState, "write", ignoring_the_share  # pylint: disable=protected-access
         )
         original_run = VerificationRunner.run
 
         def a_subset(self: VerificationRunner, probes: Any = None, completeness: Any = None) -> VerificationReport:
             del probes, completeness
-            return original_run(self, _probes(AZIMUTH, SCOP, SCOP_ON_HEAT_PUMP), completeness=False)
+            return original_run(self, _probes(SHARE, EMITTER, EMITTER_ON_ELECTRIC_HEATING), completeness=False)
 
         monkeypatch.setattr(VerificationRunner, "run", a_subset)
 
@@ -596,7 +680,7 @@ class TestTheReport:
             Artefacts(request_hash="x")
         with pytest.raises(ValueError):
             VerificationReport(
-                verdicts=(), missing=(MissingProbe("house.x", "any value"),), completeness_checked=False,
+                verdicts=(), missing=(MissingProbe("home_inventory.x", "any value"),), completeness_checked=False,
                 translations=0, lookups=0,
             )
 
@@ -605,7 +689,7 @@ class TestTheReport:
     ) -> None:
         """The command's exit code is the report's verdict; findings never fail it."""
         original = VerificationRunner.run
-        chosen = {"probes": _probes(SHADING)}
+        chosen = {"probes": _probes(PANES)}
 
         def a_subset(self: VerificationRunner, probes: Any = None, completeness: Any = None) -> VerificationReport:
             del probes, completeness
@@ -615,17 +699,17 @@ class TestTheReport:
         assert verify(tmp_path / "passing") is VerifyExitCode.PASSED
 
         chosen["probes"] = [
-            Probe(name="broken", kind=ProbeKind.FIELD, subject="house.building.construction_year",
-                  house={"building.construction_year": 2100, "building.building_type": "bungalow"})
+            Probe(name="broken", kind=ProbeKind.FIELD, subject="home_inventory.building_config.general.construction_year",
+                  inventory={"building_config.general.construction_year": 2100, "building_config.general.tabula_building_type": "TH"})
         ]
         assert verify(tmp_path / "failing") is VerifyExitCode.FAILED
         assert (tmp_path / "failing" / "index.html").is_file()
 
-        chosen["probes"] = _probes(SCOP, SCOP_ON_HEAT_PUMP)
+        chosen["probes"] = _probes(EMITTER, EMITTER_ON_ELECTRIC_HEATING)
         assert verify(tmp_path / "conditional") is VerifyExitCode.PASSED
         written = json.loads((tmp_path / "conditional" / "report.json").read_text(encoding="utf-8"))
         assert written["failures"] == [] and written["findings"] == []
         pages = "".join(
             page.read_text(encoding="utf-8") for page in (tmp_path / "conditional").rglob("*.html")
         )
-        assert "(where house.heating.type_of_system = &quot;air_source_heat_pump&quot;)" in pages
+        assert f"(where {GENERATOR_PATH} = &quot;electric_heating&quot;)" in pages

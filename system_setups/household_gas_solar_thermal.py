@@ -26,6 +26,7 @@ from hisim.components import weather
 from hisim.components import building
 from hisim.components import electricity_meter
 from hisim import log
+from hisim.setup_rules.kinds import SetupKind
 
 
 __authors__ = "Kristina Dabrock"
@@ -61,6 +62,7 @@ def setup_function(
         - Heat Distribution Controller
         - DHW Water Storage
     """
+    my_sim.declare_setup_kind(SetupKind.RESIDENTIAL)
 
     # =================================================================================================================================
     # Set System Parameters
@@ -142,6 +144,7 @@ def setup_function(
             "HeatDistributionController"
         ).resolve(
             SizingContext(
+                generator_design_supply_class=generic_boiler.GenericBoilerConfig.DESIGN_SUPPLY_CLASS,
                 heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
                 conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
                 heating_reference_temperature_in_celsius=(
@@ -203,7 +206,8 @@ def setup_function(
     )
     my_simple_heat_water_storage_config = my_simple_heat_water_storage_config.resolve(
         SizingContext(
-            maximal_thermal_power_in_watt=concrete(my_gas_heater_config.maximal_thermal_power_in_watt)
+            maximal_thermal_power_in_watt=concrete(my_gas_heater_config.maximal_thermal_power_in_watt),
+            technical_room_location=concrete(my_building_config.technical_room_location),
         )
     )
 
@@ -217,6 +221,13 @@ def setup_function(
         heat_distribution_system.HeatDistributionConfig.preset_building_derived("HeatDistributionSystem").resolve(
             SizingContext(
                 water_mass_flow_rate_in_kg_per_second=my_hds_controller_information.water_mass_flow_rate_in_kg_per_second,
+                emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
+                emitter_design_supply_temperature_in_celsius=(
+                    my_hds_controller_information.emitter_design_supply_temperature_in_celsius
+                ),
+                emitter_design_return_temperature_in_celsius=(
+                    my_hds_controller_information.emitter_design_return_temperature_in_celsius
+                ),
                 conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
                 heat_distribution_system_type=my_hds_controller_information.hds_controller_config.heating_system,
                 heat_distribution_cooling_enabled=my_hds_controller_information.hds_controller_config.cooling_enabled,
@@ -249,7 +260,10 @@ def setup_function(
 
     # DHW Storage
     my_dhw_storage_config = simple_water_storage.SimpleDHWStorageConfig.preset_standard("DHWStorage").resolve(
-        SizingContext(number_of_apartments=my_building_information.number_of_apartments)
+        SizingContext(
+            number_of_apartments=my_building_information.number_of_apartments,
+            technical_room_location=concrete(my_building_config.technical_room_location),
+        )
     )
 
     my_dhw_storage = simple_water_storage.SimpleDHWStorage(
@@ -333,12 +347,21 @@ def setup_function(
             heating_reference_temperature_in_celsius=my_weather_config.heating_reference_temperature_in_celsius,
             set_heating_temperature_in_celsius=my_building_information.set_heating_temperature_for_building_in_celsius,
             heat_distribution_system_type=my_hds_controller_information.heat_distribution_system_type,
+            emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
+            emitter_design_supply_temperature_in_celsius=(
+                my_hds_controller_information.emitter_design_supply_temperature_in_celsius
+            ),
+            emitter_design_return_temperature_in_celsius=(
+                my_hds_controller_information.emitter_design_return_temperature_in_celsius
+            ),
         )
     )
     my_heating_curve = heating_curve.HeatingCurveController(
         my_simulation_parameters=my_simulation_parameters, config=my_heating_curve_config
     )
     my_sim.add_component(my_heating_curve, connect_automatically=True)
+    # The temperature the cylinder loses its standby heat to, from the building it stands in
+    my_dhw_storage.connect_only_predefined_connections(my_building, my_weather)
     my_sim.add_component(my_dhw_storage, connect_automatically=False)
     my_sim.add_component(my_simple_water_storage, connect_automatically=True)
     my_sim.add_component(my_electricity_meter, connect_automatically=True)

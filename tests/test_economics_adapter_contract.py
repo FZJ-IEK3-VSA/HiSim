@@ -37,6 +37,7 @@ import pytest
 
 from hisim.component import Component
 from hisim.components.heat_distribution_system import HeatDistributionConfig, HeatDistributionSystemType
+from hisim.components.more_advanced_heat_pump.heat_pump import CompressorControl
 from hisim.components.solar_thermal_system import SolarThermalSystemConfig
 from hisim.config import auto_fields, presets_of
 from hisim.dynamic_component import DynamicComponent
@@ -51,7 +52,7 @@ from hisim.economics.adapter import (
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDataError
 from hisim.economics.facts import ComponentCostFacts, CostRelevance
-from hisim.loadtypes import ComponentType, LoadTypes
+from hisim.loadtypes import ComponentType, InstallationLocation, LoadTypes
 
 
 class AdapterContractScan:
@@ -99,12 +100,18 @@ class AdapterContractScan:
         # The array the rooftop law builds on the fleet's archetype roof of 168.9 m2; the
         # extractor reads it as the capacity it prices.
         "PVSystemConfig.power_in_watt": 22272.28,
+        # Where the array's inverter stands: the technical room of a house with an unheated cellar. The extractor
+        # does not read it, but the sweep resolves the whole configuration.
+        "PVSystemConfig.installation_location": InstallationLocation.UNHEATED_SPACE,
         # The battery the two bslib laws build beside that array: one kWh of storage per kWp,
         # and a C-rate of 0.5 on the array's peak power. The extractor reads the capacity as
         # the size it prices; the inverter power it does not read, but the sweep resolves the
         # whole configuration, so both sizable fields need a value.
         "BatteryConfig.custom_battery_capacity_generic_in_kilowatt_hour": 22.27,
         "BatteryConfig.custom_pv_inverter_power_generic_in_watt": 11136.14,
+        # Where the battery stands: the technical room of a house with an unheated cellar. The extractor does not
+        # read it, but the sweep resolves the whole configuration.
+        "BatteryConfig.installation_location": InstallationLocation.UNHEATED_SPACE,
         # The carrier a gas meter copies from the boiler beside it. The extractor does not read
         # it, but the sweep resolves the whole configuration, so the field needs a value.
         "GasMeterConfig.gas_loadtype": LoadTypes.GAS,
@@ -120,9 +127,20 @@ class AdapterContractScan:
         # The vessel the apartment law gives the single apartment of a single-family house.
         # The extractor reads it as the litres it prices.
         "SimpleDHWStorageConfig.volume_heating_water_storage_in_liter": 250.0,
+        # Where the two vessels stand: the technical room of a house with an unheated cellar. The extractor does not
+        # read it, but the sweep resolves the whole configuration.
+        "SimpleHotWaterStorageConfig.installation_location": InstallationLocation.UNHEATED_SPACE,
+        "SimpleDHWStorageConfig.installation_location": InstallationLocation.UNHEATED_SPACE,
         "HeatDistributionConfig.heating_system": HeatDistributionSystemType.RADIATOR,
         "HeatDistributionConfig.water_mass_flow_rate_in_kg_per_second": 0.5,
+        # The emitters' rating the controller's law gives the reference house. The extractor does not read it, but the
+        # sweep resolves the whole configuration.
+        "HeatDistributionConfig.emitter_design_load_in_watt": 8558.825,
         "HeatDistributionConfig.absolute_conditioned_floor_area_in_m2": 120.0,
+        # The design point of radiators under a boiler, the controller's facts for the reference house. The extractor
+        # does not read it, but the sweep resolves the whole configuration.
+        "HeatDistributionConfig.emitter_design_supply_temperature_in_celsius": 70.0,
+        "HeatDistributionConfig.emitter_design_return_temperature_in_celsius": 55.0,
         # The heat distribution controller's choice, off in its preset. The extractor does not read it.
         "HeatDistributionConfig.cooling_enabled": False,
         # What the area law gives the single apartment of a single-family house.
@@ -133,6 +151,13 @@ class AdapterContractScan:
         # temperature it does not read, but the sweep resolves the whole configuration.
         "MoreAdvancedHeatPumpHPLibConfig.set_thermal_output_power_in_watt": 7780.75,
         "MoreAdvancedHeatPumpHPLibConfig.heating_reference_temperature_in_celsius": -7.0,
+        # The backup heating rod's rating (#1113): the rated thermal power above, capped at 9 kW.
+        "MoreAdvancedHeatPumpHPLibConfig.heating_rod_rated_electrical_power_in_watt": 7780.75,
+        # What the heat pump's own laws give that machine: an inverter compressor (air/water), a minimum output of a
+        # quarter of the rated power and the flow that carries the rated power over 5 K. The extractor reads none.
+        "MoreAdvancedHeatPumpHPLibConfig.compressor_control": CompressorControl.INVERTER,
+        "MoreAdvancedHeatPumpHPLibConfig.minimum_thermal_output_power_in_watt": 1945.19,
+        "MoreAdvancedHeatPumpHPLibConfig.massflow_nominal_secondary_side_in_kg_per_s": 0.3723,
         # The two heat generators the copy law sizes to the archetype's heating load exactly.
         # The extractor reads both as the kilowatts it prices.
         "ElectricHeatingConfig.maximum_electric_power_w": 7780.75,
@@ -522,7 +547,7 @@ def test_a_meter_without_its_output_constant_refuses_instead_of_billing_a_stale_
 
 @pytest.mark.base
 def test_the_heat_distribution_extractor_matches_the_real_emitter_types():
-    """``_hds_facts`` prices floor heating and radiators and declines low-temperature radiators.
+    """``_hds_facts`` prices floor heating, radiators and low-temperature radiators.
 
     Failure mode caught: the emitter match drifting away from ``HeatDistributionSystemType``. The
     enum has been a string enum whose values equal its member names since the string-valued-enum
@@ -542,12 +567,12 @@ def test_the_heat_distribution_extractor_matches_the_real_emitter_types():
     assert radiator.asset_class == ComponentType.HEAT_DISTRIBUTION_SYSTEM_RADIATOR
     assert radiator.size == base.absolute_conditioned_floor_area_in_m2
 
-    # No cost database entry for this one yet; None is the honest answer and becomes an
-    # unresolved reason one level up rather than a dropped component.
-    low_temperature = dataclasses.replace(
-        base, heating_system=HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR
+    low_temperature = _hds_facts(
+        dataclasses.replace(base, heating_system=HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR)
     )
-    assert _hds_facts(low_temperature) is None
+    assert low_temperature is not None
+    assert low_temperature.asset_class == ComponentType.HEAT_DISTRIBUTION_SYSTEM_LOW_TEMPERATURE_RADIATOR
+    assert low_temperature.size == base.absolute_conditioned_floor_area_in_m2
 
 
 @pytest.mark.base

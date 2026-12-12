@@ -179,7 +179,7 @@ These classes inherit from `Component` (`component.py`) and live in the `hisim/c
 - Building and weather: `Building` (`building/building.py`), `Weather` (`weather.py`)
 - Occupancy: `UtspLpgConnector` (`loadprofilegenerator_utsp_connector.py`), which takes the residents' profiles from the LoadProfileGenerator through the UTSP, from a local LoadProfileGenerator or from a shipped profile
 - Generation: `PVSystem` (`generic_pv_system.py`), `SimpleCHP` (`generic_chp/chp.py`)
-- Heat supply: `GenericHeatPump` (`generic_heat_pump.py`) and `MoreAdvancedHeatPumpHPLib` (`more_advanced_heat_pump_hplib.py`), `GenericBoiler` for gas, oil, pellets, wood chips and hydrogen (`generic_boiler.py`), `DistrictHeating` (`generic_district_heating.py`), `ElectricHeating` (`generic_electric_heating.py`), `SolarThermalSystem` (`solar_thermal_system.py`)
+- Heat supply: `GenericHeatPump` (`generic_heat_pump.py`) and `MoreAdvancedHeatPumpHPLib` (`more_advanced_heat_pump/heat_pump.py`), `GenericBoiler` for gas, oil, pellets, wood chips and hydrogen (`generic_boiler.py`), `DistrictHeating` (`generic_district_heating.py`), `ElectricHeating` (`generic_electric_heating.py`), `SolarThermalSystem` (`solar_thermal_system.py`)
 - Storages: `SimpleWaterStorage` for hot water and buffer tanks (`simple_water_storage.py`), `Battery` (`advanced_battery_bslib.py`), `HydrogenStorage` (`generic_electrolyzer_and_h2_storage.py`)
 - Mobility: `Car` (`generic_car.py`), `L1Controller` for charging the car's battery (`controller_l1_generic_ev_charge.py`)
 - Meters and controllers: `ElectricityMeter` (`electricity_meter.py`), `GasMeter` (`gas_meter.py`), `FuelMeter` (`fuel_meter.py`), `HeatingMeter` (`heating_meter.py`); `GenericHeatPumpController` (`generic_heat_pump.py`), `L2GenericEnergyManagementSystem` (`controller_l2_energy_management_system.py`)
@@ -227,6 +227,12 @@ Copyright (C) 2020-2026 Noah Pflugradt, Leander Kotzur, Detlef Stolten, Tjarko T
 You should have received a copy of the MIT License along with this program.
 If not, see https://opensource.org/licenses/MIT
 
+Third-party data files under `hisim/inputs/` keep the licence of their source, stated in
+a `PROVENANCE.md` or `readme.md` beside them; they are not covered by the MIT licence.
+The Denver weather file `hisim/inputs/weather/EPW/Denver_Intl_AP/725650TYCST.epw` is
+redistributed under the licence in `hisim/inputs/weather/EPW/Denver_Intl_AP/LICENSE.md`
+(see Acknowledgement).
+
 ## About Us
 
 <a href="https://www.fz-juelich.de/en/ice/ice-2"><img src="https://www.fz-juelich.de/SharedDocs/Bilder/IEK/IEK-3/Abteilungen2015/VSA_DepartmentPicture_2019-02-04_459x244_2480x1317.jpg?__blob=normal" alt="Juelich Systems Analysis"></a>
@@ -249,6 +255,8 @@ Initiative ["Energy System 2050   A Contribution of the Research Field Energy"](
 <a href="https://www.helmholtz.de/en/"><img src="https://www.helmholtz.de/fileadmin/user_upload/05_aktuelles/Marke_Design/logos/HG_LOGO_S_ENG_RGB.jpg" alt="Helmholtz Logo" width="200px" style="float:right"></a>
 
 For this work weather data is based on data from ["German Weather Service (Deutscher Wetterdienst, DWD)"](https://www.dwd.de/DE/Home/home_node.html) ([terms of use](https://www.dwd.de/DE/service/rechtliche_hinweise/rechtliche_hinweise_node.html)) and ["NREL National Solar Radiation Database"](https://nsrdb.nrel.gov/data-viewer/download/intro/) (License: Creative Commons Attribution 3.0 United States License, Creative Commons BY 4.0); individual values are averaged.
+
+The Denver TMY3 weather file `725650TYCST.epw` used by the building-model verification suite is redistributed unmodified from "Building Energy Simulation Test - Generation Simulation and Reporting" (BESTEST-GSR), Copyright (c) 2026, Alliance for Energy Innovation, LLC, <https://github.com/NatLabRockies/BESTEST-GSR>, under its own licence (see `hisim/inputs/weather/EPW/Denver_Intl_AP/LICENSE.md` and `PROVENANCE.md`); it is not covered by HiSim's MIT licence.
 
 <a href="https://www.dwd.de/"><img src="https://www.dwd.de/SharedDocs/bilder/DE/logos/dwd/dwd_logo_258x69.png?__blob=normal&v=1" alt="DWD Logo" width="200px" style="float:right"></a>
 

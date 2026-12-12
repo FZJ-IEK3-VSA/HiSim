@@ -70,6 +70,11 @@ class ResolutionRuns:
     #: Relative tolerance of the heat drawn at the tap, at every compared resolution.
     TAP_HEAT_RELATIVE_TOLERANCE: float = 0.01
 
+    #: Strict expected failures, by twin and resolution, each with its reason. The heat pump twin's 3600 s tap heat
+    #: missed the 1 % with outlet control while the hot-water charge ran whole steps above 600 s (-1.08 %, measured
+    #: 2026-11-28); the part-load fraction of the charge (bead hisim-heat-pump-model-rework-fpqz.9) brings it within.
+    EXPECTED_FAILURES: ClassVar[Dict[Tuple[str, int], str]] = {}
+
     #: The sums already computed in this test process, by twin and resolution.
     computed: ClassVar[Dict[Tuple[str, int], Dict[str, float]]] = {}
 
@@ -147,9 +152,12 @@ class ResolutionRuns:
 @pytest.mark.parametrize("seconds_per_timestep", [900, 3600])
 @pytest.mark.parametrize("twin", ResolutionRuns.twin_parameters())
 def test_the_hot_water_heat_agrees_across_resolutions(
-    twin: str, seconds_per_timestep: int, tmp_path_factory: pytest.TempPathFactory
+    twin: str, seconds_per_timestep: int, tmp_path_factory: pytest.TempPathFactory, request: pytest.FixtureRequest
 ) -> None:
     """The tap's heat within 1 %, the generators' heat net of the stored heat within the resolution's tolerance."""
+    reason = ResolutionRuns.EXPECTED_FAILURES.get((twin, seconds_per_timestep))
+    if reason is not None:
+        request.applymarker(pytest.mark.xfail(strict=True, reason=reason))
     reference = ResolutionRuns.sums(twin, ResolutionRuns.REFERENCE_SECONDS, tmp_path_factory)
     compared = ResolutionRuns.sums(twin, seconds_per_timestep, tmp_path_factory)
     assert compared["tap_heat_in_kilowatt_hour"] == pytest.approx(

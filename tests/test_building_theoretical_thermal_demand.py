@@ -12,8 +12,11 @@ from hisim.components import loadprofilegenerator_utsp_connector
 from hisim.components import weather
 from hisim.components import building
 from hisim.components import idealized_electric_heater
+from hisim.components import electricity_meter
 from hisim.config import ComponentID, SizingContext
+from hisim.setup_rules.kinds import SetupKind
 from tests.testing_utils import TestingUtils
+from tests.heating_season_rig import heating_season_into
 from tests.idealized_heater_rig import controller_between, heat_into
 
 
@@ -220,6 +223,7 @@ def test_house_with_idealized_electric_heater_for_heating_test(
         my_simulation_parameters=my_simulation_parameters,
         module_filename="household_for_test_building_theoretical_heat_demand",
     )
+    my_sim.declare_setup_kind(SetupKind.DEMO)
     my_sim.set_simulation_parameters(my_simulation_parameters)
 
     # =========================================================================================================================================================
@@ -236,8 +240,19 @@ def test_house_with_idealized_electric_heater_for_heating_test(
     my_sim.add_component(my_weather)
     my_sim.add_component(my_occupancy)
     my_sim.add_component(my_building)
+    # The building reads its heating season from a heating curve, which only serves that here.
+    my_sim.add_component(heating_season_into(my_building, my_weather))
     my_sim.add_component(controller_between(my_building, my_idealized_electric_heater))
     my_sim.add_component(my_idealized_electric_heater)
+    # The electricity of the occupancy and the heater passes a meter: with the weather exempt, no component of this
+    # run is undeclared, so the energy balance fails an electricity port no meter reads (owner decision Q-H).
+    my_sim.add_component(
+        electricity_meter.ElectricityMeter(
+            my_simulation_parameters=my_simulation_parameters,
+            config=electricity_meter.ElectricityMeterConfig.preset_standard("ElectricityMeter"),
+        ),
+        connect_automatically=True,
+    )
 
     my_sim.run_all_timesteps()
 

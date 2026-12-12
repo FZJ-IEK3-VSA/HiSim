@@ -5,13 +5,16 @@ names and derives every quantity the rest of a scenario is sized against. The de
 those facts is on the configuration, in ``config.py``; this module is the physics behind them.
 """
 
+import enum
 import re
 from dataclasses import dataclass
-from typing import ClassVar, Dict, Iterable, List, Optional, Tuple
+from types import MappingProxyType
+from typing import ClassVar, Dict, Iterable, List, Mapping, Optional, Tuple
 
 import pandas as pd
 
 
+from hisim import loadtypes as lt
 from hisim import log, utils
 from hisim.config import concrete
 from hisim.components.building.config import BuildingConfig
@@ -36,6 +39,38 @@ class ZeroReferenceWindowAreaError(ValueError):
     A row with no window data anywhere keeps a window area and scaling factor of 0. A caller
     who wants windows has to name a row whose reference window areas carry them.
     """
+
+
+@enum.unique
+class CellarCondition(str, enum.Enum):
+    """The condition of a TABULA row's cellar, as its column ``Code_CellarCond`` spells it.
+
+    The codes and their meanings come from TABULA's EU.01 geometry method (MOBASY 2021, Annex B.1: the codes ``-``,
+    ``N``, ``P``, ``C`` and ``NI``) and from the rows themselves: ``f_CellarCond``, the heated fraction of the
+    cellar; ``n_Storey_effective`` against ``n_Storey_effective_envelope``; and the floor's sub-elements with their
+    adjustment factors ``b_Transmission_Floor_*``. The meanings of ``NI`` and ``0`` are inferred from the rows and
+    are not yet checked against Annex B.1. In the German national rows ``N`` is the code of nearly every class up to
+    ``.10`` (single-family houses to 2001), ``-`` and ``NI`` are the codes of the classes ``.11`` and ``.12`` (from
+    2002 on).
+    """
+
+    #: An unheated cellar outside the thermal envelope: the floor to the cellar has b = 0.5, and the cellar adds no
+    #: storey to the envelope.
+    UNHEATED = "N"
+    #: A heated (conditioned) cellar: it adds one storey to the heated and to the envelope storey count.
+    HEATED = "C"
+    #: A partly heated cellar: it adds half a storey (``DE.N.MFH.03``, ``DE.N.TH.08``, ``DE.N.TH.10``).
+    PARTLY_HEATED = "P"
+    #: No cellar: the row states no floor to a cellar (``A_Floor_1`` = 0), its floor is ``Floor_2``, "Soil", with
+    #: b = 0.5 (``DE.N.SFH.11``, ``.12``, ``DE.N.MFH.11``, ``.12``).
+    NONE = "-"
+    #: An unheated cellar inside the insulated envelope (inferred): the cellar adds a storey to the envelope count but
+    #: not to the heated one, the floor to the cellar has b = 0 and the cellar's floor to the soil b = 0.5
+    #: (``DE.N.TH.11``, ``.12``).
+    UNHEATED_INSIDE_THE_ENVELOPE = "NI"
+    #: The code of the synthetic-average rows only (``DE.N.SFH-TH.01-06.Gen.SyAv.*``, ``MFH-AB.*``,
+    #: ``DE.TestRegion.*``), which state no geometry; read as "no cellar" by the owner on 2026-11-06.
+    SYNTHETIC_AVERAGE = "0"
 
 
 class BuildingInformation:
@@ -235,7 +270,9 @@ class BuildingInformation:
     #: whose A_Door_1 is 0 is not left doorless when TABULA estimates a door for it: the
     #: door-specific steps :py:meth:`_door_area_in_m2_and_origin` and
     #: :py:meth:`_door_u_value_adjustment_factor_and_origin` substitute the row's
-    #: A_Estim_Door and a door U-value for the missing reference door.
+    #: A_Estim_Door and a door U-value for the missing reference door. A row whose
+    #: A_Door_1 is positive but whose U_Actual_Door_1 is 0 likewise gets a real U-value,
+    #: from its own U_Door_1 or from the same estimate as a doorless row.
     DOOR_ELEMENT: ClassVar[EnvelopeElement] = EnvelopeElement(
         element_name="door",
         area_columns=("A_Door_1",),
@@ -256,6 +293,12 @@ class BuildingInformation:
     #: filled in on every row whose ``A_Door_1`` is 0, and it stands in for the reference
     #: door area of such a row (see :py:meth:`_door_area_in_m2_and_origin`).
     ESTIMATED_DOOR_AREA_COLUMN: ClassVar[str] = "A_Estim_Door"
+    #: TABULA column holding the row's own door U-value [W/(m2 K)], before any refurbishment.
+    #: A row of any variant that states a door area, no door measure code and a
+    #: ``U_Actual_Door_1`` of 0 uses this column when it is positive: TABULA records no door
+    #: work for such a row, so the door is taken as it is. 56 TABULA rows take it (47 of
+    #: variant 002, 6 of 003, 3 of 001).
+    UNREFURBISHED_DOOR_U_VALUE_COLUMN: ClassVar[str] = "U_Door_1"
     #: Door U-value [W/(m2 K)] of an estimated door when neither its own row nor any
     #: national row of its country states a door U-value (Denmark lists no door at all).
     #: The value is the U-value of TABULA's existing Irish door construction
@@ -378,7 +421,8 @@ class BuildingInformation:
         A row without a reference door area gets TABULA's estimated door and a U-value from
         the row, its country's national rows or a default (see
         :py:meth:`_door_area_in_m2_and_origin` and
-        :py:meth:`_door_u_value_adjustment_factor_and_origin`); the report says which.
+        :py:meth:`_door_u_value_adjustment_factor_and_origin`); a row with a door area but no
+        refurbished U-value names its own U_Door_1 or the same estimate. The report says which.
         """
         return [
             f"Door Area [m2]: {self.door_area_in_m2:.2f} ({self._door_area_origin})",
@@ -407,6 +451,76 @@ class BuildingInformation:
             cls._housing_reference_dataframe = housing_reference_dataframe
         return housing_reference_dataframe
 
+    #: The column of the TABULA rows that states the condition of the cellar (:class:`CellarCondition`).
+    CELLAR_CONDITION_COLUMN: ClassVar[str] = "Code_CellarCond"
+
+    #: Where a house's technical room is, by the condition of its cellar. An unheated cellar is an unheated space; a
+    #: heated cellar and a house without a cellar keep the technical room in the heated zone. Owner decisions of
+    #: 2026-11-04: a partly heated cellar has its technical room in the heated part. Owner decision of 2026-11-06: an
+    #: unheated cellar inside the insulated envelope (``NI``, whose floor above has b = 0, so the cellar stays close
+    #: to the indoor temperature) and the synthetic averages (``0``) give the heated zone; both meanings are
+    #: unverified against MOBASY 2021 Annex B.1.
+    TECHNICAL_ROOM_LOCATION_BY_CELLAR_CONDITION: ClassVar[Mapping[CellarCondition, lt.InstallationLocation]] = (
+        MappingProxyType(
+            {
+                CellarCondition.UNHEATED: lt.InstallationLocation.UNHEATED_SPACE,
+                CellarCondition.HEATED: lt.InstallationLocation.HEATED_ZONE,
+                CellarCondition.PARTLY_HEATED: lt.InstallationLocation.HEATED_ZONE,
+                CellarCondition.NONE: lt.InstallationLocation.HEATED_ZONE,
+                CellarCondition.UNHEATED_INSIDE_THE_ENVELOPE: lt.InstallationLocation.HEATED_ZONE,
+                CellarCondition.SYNTHETIC_AVERAGE: lt.InstallationLocation.HEATED_ZONE,
+            }
+        )
+    )
+
+    @staticmethod
+    def technical_room_location_of_cellar_code(cellar_code: str) -> lt.InstallationLocation:
+        """Return where a house's technical room is, from the cellar code of its TABULA row.
+
+        The code is looked up in :attr:`TECHNICAL_ROOM_LOCATION_BY_CELLAR_CONDITION`. For example, ``"N"`` (an
+        unheated cellar) gives ``UNHEATED_SPACE``, and ``"-"`` (no cellar) gives ``HEATED_ZONE``. A code the table
+        does not know is refused, so a new TABULA export cannot slip a meaning past the table.
+
+        Args:
+            cellar_code: The row's ``Code_CellarCond``, for example ``"N"``.
+
+        Returns:
+            The heated zone or an unheated space; never outdoors.
+
+        Raises:
+            ValueError: If the code is not one of :class:`CellarCondition`.
+        """
+        try:
+            cellar_condition = CellarCondition(cellar_code)
+        except ValueError:
+            known = ", ".join(repr(condition.value) for condition in CellarCondition)
+            raise ValueError(
+                f"The TABULA cellar code {cellar_code!r} is unknown, so the technical room's location cannot be "
+                f"derived from it. The known codes are {known}; pin the building's technical_room_location instead."
+            ) from None
+        return BuildingInformation.TECHNICAL_ROOM_LOCATION_BY_CELLAR_CONDITION[cellar_condition]
+
+    @classmethod
+    def cellar_code_of(cls, building_code: str) -> str:
+        """Return the cellar code (``Code_CellarCond``) of the TABULA row a building code names.
+
+        For example, ``"DE.N.SFH.09.Gen.ReEx.001.002"`` (a single-family house of 1995 to 2001) gives ``"N"``.
+
+        Args:
+            building_code: The TABULA/EPISCOPE code of the row.
+
+        Returns:
+            The row's cellar code as the file spells it.
+
+        Raises:
+            ValueError: If no row has that code.
+        """
+        frame = cls.read_housing_reference_dataframe()
+        cellar_codes = frame.loc[frame["Code_BuildingVariant"] == building_code, cls.CELLAR_CONDITION_COLUMN]
+        if cellar_codes.empty:
+            raise ValueError(f"No TABULA row has the building code {building_code!r}, so it states no cellar code.")
+        return str(cellar_codes.iloc[0])
+
     @classmethod
     def national_mean_door_u_values(cls) -> Dict[Tuple[str, Optional[str]], float]:
         """Return the national mean TABULA door U-values [W/(m2 K)], computed at most once per process.
@@ -418,8 +532,9 @@ class BuildingInformation:
         partly refurbished door; the key ``(country, None)`` holds the mean over every
         variant. The U-values are summed left to right in the file's row order, so the value
         does not depend on a library's summation algorithm. A key without such a row is
-        absent from the mapping. The means are the door U-value of an estimated door whose
-        own row states none (see :py:meth:`_door_u_value_adjustment_factor_and_origin`).
+        absent from the mapping. The means are the door U-value of a door whose own row
+        states neither a positive ``U_Actual_Door_1`` nor, for a row with a door area, a
+        positive ``U_Door_1`` (see :py:meth:`_door_u_value_adjustment_factor_and_origin`).
         """
         national_mean_door_u_values = cls._national_mean_door_u_values
         if national_mean_door_u_values is None:
@@ -814,33 +929,43 @@ class BuildingInformation:
     def _door_u_value_adjustment_factor_and_origin(self) -> Tuple[float, float, str]:
         """Return the door's U-value [W/(m2 K)], its adjustment factor and, for the report, the U-value's origin.
 
-        A configured door U-value and a row with a reference door area go through
-        :py:meth:`_element_u_value_and_adjustment_factor` unchanged, so the pinned
-        ``(u * area) / area`` round trip of every row with a door stays bit-identical. A row
-        whose reference door area is 0 but whose door has an area -- TABULA's estimated
-        door, or a configured area -- needs a U-value the weighted average cannot give: the
-        row's own ``U_Actual_Door_1`` when it is positive, else the mean door U-value of
-        its country's national rows of the same refurbishment variant, else that of all
-        their variants (:py:meth:`national_mean_door_u_values`), else the
-        reviewed-later default
-        :py:attr:`DEFAULT_ESTIMATED_DOOR_U_VALUE_IN_WATT_PER_M2_PER_KELVIN`. A door
-        without an area keeps the zero-area guard's raw value, which carries no heat loss.
+        A configured door U-value, including a configured 0, is returned unchanged. A row with
+        a positive reference door area and a positive ``U_Actual_Door_1`` keeps the
+        :py:meth:`_element_u_value_and_adjustment_factor` round trip ``(u * area) / area``
+        bit for bit. A row that states a door area but leaves ``U_Actual_Door_1`` at 0 has no
+        door measure in TABULA: its own ``U_Door_1`` is used when that is positive. A row
+        whose reference door area is 0 but whose door has an area -- TABULA's estimated door,
+        or a configured area -- uses its own ``U_Actual_Door_1`` when positive. Every remaining
+        door takes the mean door U-value of its country's national rows of the same
+        refurbishment variant, else that of all their variants
+        (:py:meth:`national_mean_door_u_values`), else the reviewed-later default
+        :py:attr:`DEFAULT_ESTIMATED_DOOR_U_VALUE_IN_WATT_PER_M2_PER_KELVIN`. A door without
+        an area keeps the zero-area guard's raw value, which carries no heat loss.
         """
         u_value, adjustment_factor = self._element_u_value_and_adjustment_factor(self.DOOR_ELEMENT)
         u_value_column = " / ".join(self.DOOR_ELEMENT.u_value_columns)
         if self.buildingconfig.door_u_value_in_watt_per_m2_per_kelvin is not None:
             return u_value, adjustment_factor, "configured"
         if self._tabula_reference_area_in_m2(self.DOOR_ELEMENT) != 0:
-            return u_value, adjustment_factor, f"TABULA row, {u_value_column}"
-        if self.door_area_in_m2 == 0:
+            if u_value != 0:
+                return u_value, adjustment_factor, f"TABULA row, {u_value_column}"
+            unrefurbished_door_u_value_in_watt_per_m2_per_kelvin = float(
+                self.buildingdata_ref[self.UNREFURBISHED_DOOR_U_VALUE_COLUMN].values[0]
+            )
+            if unrefurbished_door_u_value_in_watt_per_m2_per_kelvin > 0:
+                return unrefurbished_door_u_value_in_watt_per_m2_per_kelvin, adjustment_factor, (
+                    f"TABULA row, {self.UNREFURBISHED_DOOR_U_VALUE_COLUMN}, because {u_value_column} is 0 "
+                    "and the row states no door measure"
+                )
+        elif self.door_area_in_m2 == 0:
             return u_value, adjustment_factor, f"TABULA row, {u_value_column}; unused, the door has no area"
-        if u_value > 0:
+        elif u_value > 0:
             return u_value, adjustment_factor, f"TABULA row, {u_value_column}, although the row states no door area"
         fallback_u_value, fallback_origin = self._door_u_value_and_origin_the_row_does_not_state(u_value_column)
         return fallback_u_value, adjustment_factor, fallback_origin
 
     def _door_u_value_and_origin_the_row_does_not_state(self, u_value_column: str) -> Tuple[float, str]:
-        """Return a door U-value [W/(m2 K)] for a door whose row states none, and its origin.
+        """Return a door U-value [W/(m2 K)] for a row that states no positive U_Actual_Door_1, and its origin.
 
         The mean of the country's national rows of the row's own refurbishment variant comes
         first, then the mean of all their variants, then
@@ -855,12 +980,12 @@ class BuildingInformation:
         if country is not None and variant is not None and (country, variant) in national_means:
             return national_means[(country, variant)], (
                 f"mean {u_value_column} of the {country} national TABULA rows of variant {variant} that "
-                "state a door, because the row states none"
+                "state a door, because the row states no door U-value"
             )
         if country is not None and (country, None) in national_means:
             return national_means[(country, None)], (
                 f"mean {u_value_column} of the {country} national TABULA rows of all variants that state a "
-                f"door, because the row states none and none of variant {variant} states one"
+                f"door, because the row states no door U-value and none of variant {variant} states one"
             )
         return self.DEFAULT_ESTIMATED_DOOR_U_VALUE_IN_WATT_PER_M2_PER_KELVIN, (
             f"default, to be reviewed: neither the row nor any {country} national TABULA row states a door "

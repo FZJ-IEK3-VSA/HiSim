@@ -22,7 +22,7 @@ from hisim import hydronics
 from hisim import log
 from hisim import loadtypes as lt
 from hisim.explicit_state_controller import ExplicitStateController
-from hisim.part_load import PartLoadCommand, PartLoadControl, StartOfStepPartLoadControl
+from hisim.part_load import PartLoadCommand, PartLoadControl, PartLoadRule, StartOfStepPartLoadControl, StartOfStepPartLoadRule
 from hisim.components.configuration import (
     PhysicsConfig,
 )
@@ -84,7 +84,9 @@ class BoilerType(str, Enum):
 
     CONVENTIONAL uses only the heat of combustion, i.e. the lower heating value
     of the fuel; CONDENSING additionally recovers the heat of the water vapour
-    in the waste gases, i.e. the higher heating value. Every member carries its
+    in the waste gases, i.e. the higher heating value. The type picks the basis
+    of the boiler's efficiency curve (:meth:`BoilerEfficiencySources.curve_basis`),
+    not the basis its fuel is reported on, which is the fuel's own. Every member carries its
     own name as its value so that a serialized boiler configuration names the
     type explicitly instead of encoding it as an integer.
     """
@@ -105,6 +107,11 @@ class GenericBoilerConfig(ConfigBase):
     """
 
     MAIN_CLASS = "hisim.components.generic_boiler.GenericBoiler"
+
+    #: The supply temperatures a boiler is built for, contributed as the sizing fact ``generator_design_supply_class``:
+    #: every fuel's boiler is ``CONVENTIONAL``, so the radiators beside it are designed for 70/55 °C (owner decision
+    #: D11 of 2026-12-10).
+    DESIGN_SUPPLY_CLASS: ClassVar[lt.DesignSupplyClass] = lt.DesignSupplyClass.CONVENTIONAL
 
     @staticmethod
     def scale_thermal_power(
@@ -128,36 +135,31 @@ class GenericBoilerConfig(ConfigBase):
         return maximal_thermal_power_in_watt
 
     @staticmethod
-    def heating_value_in_joule_per_m3(energy_carrier: lt.LoadTypes, boiler_type: "BoilerType") -> float:
-        """Returns the heating value of the fuel the way this boiler type exploits it.
+    def heating_value_in_joule_per_m3(energy_carrier: lt.LoadTypes) -> float:
+        """Return the fuel's heating value on the basis its energy is reported on, in J/m3.
 
-        A condensing boiler recovers the latent heat of the flue gas and is therefore
-        rated on the higher heating value; a conventional one loses it and is rated on the
-        lower. Which of the two applies is a property of the configured device, so the
-        choice lives here rather than in the component that later divides by it.
+        Every boiler reports its fuel on the fuel's own calorific basis (:meth:`hisim.loadtypes.CalorificBasis.reported_for`),
+        whatever its type, so one heating value turns any boiler's reported kWh back into the cubic metres or litres it
+        burnt: the higher heating value for gas and hydrogen, the lower for oil, pellets and wood chips. For example,
+        natural gas gives 39.819 MJ/m3 and heating oil 35.358 GJ/m3.
 
         Args:
             energy_carrier: The fuel burnt.
-            boiler_type: Condensing or conventional.
 
         Returns:
             The heating value in joule per cubic metre.
 
         Raises:
-            ValueError: If the carrier has no entry in ``PhysicsConfig`` (district heating
-                burns nothing), or if the boiler type is neither of the two.
+            ValueError: If the carrier has no entry in ``PhysicsConfig`` or no calorific basis (district heating
+                burns nothing).
         """
         properties = PhysicsConfig.get_properties_for_energy_carrier(energy_carrier=energy_carrier)
-        if boiler_type == BoilerType.CONDENSING:
+        if lt.CalorificBasis.reported_for(energy_carrier) == lt.CalorificBasis.GROSS:
             return properties.higher_heating_value_in_joule_per_m3
-        if boiler_type == BoilerType.CONVENTIONAL:
-            return properties.lower_heating_value_in_joule_per_m3
-        raise ValueError(f"Boiler type {boiler_type} is not implemented.")
+        return properties.lower_heating_value_in_joule_per_m3
 
     @classmethod
-    def fuel_constants(
-        cls, energy_carrier: lt.LoadTypes, boiler_type: "BoilerType"
-    ) -> Tuple[Optional[float], Optional[float]]:
+    def fuel_constants(cls, energy_carrier: lt.LoadTypes) -> Tuple[Optional[float], Optional[float]]:
         """Returns the fuel's heating value in kWh per litre and its density in kg per m3.
 
         The pair the fuel meter needs to turn kilowatt hours back into litres and
@@ -172,15 +174,15 @@ class GenericBoilerConfig(ConfigBase):
 
         Args:
             energy_carrier: The fuel burnt.
-            boiler_type: Condensing or conventional, which picks the heating value.
 
         Returns:
-            ``(heating value in kWh/l, density in kg/m3)``, both ``None`` for district heating.
+            ``(heating value in kWh/l, density in kg/m3)``, the heating value on the basis the fuel is reported on,
+            both ``None`` for district heating.
         """
         if energy_carrier == lt.LoadTypes.DISTRICTHEATING:
             return None, None
         # J = kWh/(3.6 * 1e6) and m3 = 1e3 l
-        heating_value_in_kwh_per_liter = cls.heating_value_in_joule_per_m3(energy_carrier, boiler_type) / (3.6 * 1e9)
+        heating_value_in_kwh_per_liter = cls.heating_value_in_joule_per_m3(energy_carrier) / (3.6 * 1e9)
         density_in_kg_per_m3 = PhysicsConfig.get_properties_for_energy_carrier(
             energy_carrier=energy_carrier
         ).density_in_kg_per_m3
@@ -200,6 +202,10 @@ class GenericBoilerConfig(ConfigBase):
     component_id: ComponentID
     energy_carrier: lt.LoadTypes
     boiler_type: BoilerType
+    #: The minimal and the maximal burner (fuel) power, in W, on the boiler's curve basis
+    #: (:meth:`BoilerEfficiencySources.curve_basis`): the NCV for a conventional gas boiler, the GCV for a condensing
+    #: one. The boiler reports the fuel it burns on the fuel's own basis (:meth:`BurnerModulation.on_reported_basis`),
+    #: so a 20 kW conventional gas boiler reports up to 22.19 kW of gas on the GCV.
     minimal_thermal_power_in_watt: Sizable[float] = sized_field(rule=0.0)
     maximal_thermal_power_in_watt: Sizable[float] = sized_field(
         rule=MAXIMAL_POWER_LAW,
@@ -213,7 +219,8 @@ class GenericBoilerConfig(ConfigBase):
     #: (:meth:`BoilerEfficiencySources.curve`); when ``None``, the curve applies unscaled. For example, 0.90 for a
     #: label stating 90 %. The config refuses a value above 0.97; the build refuses one above the boiler's own
     #: ceiling (:meth:`BoilerEfficiencySources.highest_seasonal_efficiency`), which keeps the scaled curve at or below
-    #: 1 on the basis its fuel is booked on, for example 0.8682 for a current conventional gas boiler (NCV).
+    #: 1 on the basis it is stated on (:meth:`BoilerEfficiencySources.curve_basis`), for example 0.8682 for a current
+    #: conventional gas boiler (NCV).
     seasonal_efficiency: Optional[float] = None
     #: The year the boiler was installed, or ``None`` for a current boiler. A year before 2000 picks the IWU 2002 row
     #: of its decade for a gas or oil boiler; ``None`` or a later year takes a current product's data
@@ -242,6 +249,12 @@ class GenericBoilerConfig(ConfigBase):
     #: ``set_temperature_difference_for_full_power`` would raise lifts on which that controller commands full power,
     #: so the supply would end above the one it asked for: keep it at or below that threshold.
     minimal_lift_at_maximal_power_in_kelvin: float = field(default=5.0, metadata={"unit": lt.Units.KELVIN})
+    #: Whether the boiler pumps its space-heating loop (D16 of ``roadmap/fluid_loops_spec.md``). True, the default,
+    #: for a boiler that charges a buffer: its pump moves the flow its lift asks for. False for a boiler without a
+    #: buffer, wired directly to a heat distribution system that pumps the loop: the boiler heats the flow it reads
+    #: through ``WaterInputMassFlowSh`` and passes it on. The build refuses a loop with no or two pump owners, so a
+    #: wrong value is named there.
+    pumps_space_heating_loop: bool = True
     device_co2_footprint_in_kg: Optional[float] = None
     investment_costs_in_euro: Optional[float] = None
     lifetime_in_years: Optional[float] = None
@@ -300,13 +313,14 @@ class GenericBoilerConfig(ConfigBase):
 
     @staticmethod
     def sizing_facts(config: "GenericBoilerConfig", ctx: SizingContext) -> dict:
-        """Contributes the boiler's resolved power band and fuel for the components around it.
+        """Contributes the boiler's resolved power band, fuel and design-supply class for the components around it.
 
         Runs after the boiler itself resolved, so the values are the final concrete numbers
-        whether they came from a law, a preset constant or an override.
+        whether they came from a law, a preset constant or an override. The design-supply class,
+        :attr:`DESIGN_SUPPLY_CLASS`, is what the heat-distribution controller designs its emitters for.
 
-        The fuel half — the carrier and the two constants :meth:`fuel_constants` derives from it
-        and from the boiler type — is what the gas and fuel meters copy instead of repeating, so
+        The fuel half — the carrier and the two constants :meth:`fuel_constants` derives from it —
+        is what the gas and fuel meters copy instead of repeating, so
         a meter accounting this boiler's consumption cannot state a different fuel from the one
         it burns. Both constants are ``None`` for district heating, which burns nothing.
 
@@ -315,23 +329,23 @@ class GenericBoilerConfig(ConfigBase):
             ctx: the sizing context; unused, every value is this config's own.
 
         Returns:
-            dict: the five facts named in :attr:`SIZING_CONTRIBUTIONS`.
+            dict: the six facts named in :attr:`SIZING_CONTRIBUTIONS`.
         """
         del ctx
-        heating_value_in_kwh_per_liter, density_in_kg_per_m3 = GenericBoilerConfig.fuel_constants(
-            config.energy_carrier, config.boiler_type
-        )
+        heating_value_in_kwh_per_liter, density_in_kg_per_m3 = GenericBoilerConfig.fuel_constants(config.energy_carrier)
         return {
             "maximal_thermal_power_in_watt": concrete(config.maximal_thermal_power_in_watt),
             "minimal_thermal_power_in_watt": concrete(config.minimal_thermal_power_in_watt),
             "energy_carrier": config.energy_carrier,
             "heating_value_of_fuel_in_kwh_per_liter": heating_value_in_kwh_per_liter,
             "fuel_density_in_kg_per_m3": density_in_kg_per_m3,
+            "generator_design_supply_class": GenericBoilerConfig.DESIGN_SUPPLY_CLASS,
         }
 
     #: Sizing facts this config contributes: its resolved power band, for consumers that size
-    #: from this boiler (its controller), and its fuel — the carrier plus the two constants
-    #: derived from it — for the meter that accounts what it burns. With two boilers in one
+    #: from this boiler (its controller), its fuel — the carrier plus the two constants
+    #: derived from it — for the meter that accounts what it burns, and its design-supply class
+    #: for the heat-distribution controller that designs the emitters. With two boilers in one
     #: scenario each is addressable as "<its name>.maximal_thermal_power_in_watt" and a consumer
     #: must say which one it means.
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
@@ -342,6 +356,7 @@ class GenericBoilerConfig(ConfigBase):
                 "energy_carrier",
                 "heating_value_of_fuel_in_kwh_per_liter",
                 "fuel_density_in_kg_per_m3",
+                "generator_design_supply_class",
             ),
             compute=sizing_facts,
         ),
@@ -428,44 +443,6 @@ class GenericBoilerConfig(ConfigBase):
 
 
 @unique
-class CalorificBasis(str, Enum):
-    """The calorific value an efficiency is stated on: the gross (GCV) or the net (NCV) calorific value of the fuel.
-
-    The gross calorific value (GCV, Brennwert, Hs) counts the heat the water vapour of the flue gas gives off when it
-    condenses; the net calorific value (NCV, Heizwert, Hi) does not. The same boiler therefore has a higher efficiency
-    on the NCV than on the GCV, by the fuel's ratio GCV/NCV (natural gas 1.109). Ecodesign product fiches state the
-    GCV, IWU 2002 and most German test reports the NCV.
-    """
-
-    GROSS = "GROSS"
-    NET = "NET"
-
-    @classmethod
-    def of_booking(cls, energy_carrier: lt.LoadTypes, boiler_type: BoilerType) -> "CalorificBasis":
-        """Return the basis a boiler's fuel is booked on, the one its efficiency curve must be stated on.
-
-        HiSim books a boiler's fuel in kWh of burner power and turns them into litres or cubic metres with
-        :meth:`GenericBoilerConfig.heating_value_in_joule_per_m3`: the higher heating value for a condensing, the
-        lower for a conventional boiler. A fuel whose two heating values are equal in ``PhysicsConfig`` (pellets and
-        wood chips, which have only an NCV there) is booked on the NCV whatever the boiler type. For example, a
-        condensing gas boiler is booked on the GCV, a conventional oil and every pellet boiler on the NCV.
-
-        Args:
-            energy_carrier: The fuel the boiler burns.
-            boiler_type: Condensing or conventional.
-
-        Returns:
-            The calorific basis of the boiler's fuel.
-        """
-        properties = PhysicsConfig.get_properties_for_energy_carrier(energy_carrier=energy_carrier)
-        has_gross_value = (
-            properties.higher_heating_value_in_joule_per_m3 > properties.lower_heating_value_in_joule_per_m3
-        )
-        if boiler_type == BoilerType.CONDENSING and has_gross_value:
-            return cls.GROSS
-        return cls.NET
-
-
 @unique
 class BoilerVintage(str, Enum):
     """Which generation of boilers an efficiency row describes, chosen by the boiler's installation year.
@@ -525,7 +502,7 @@ class EfficiencyTestPoints:
     IWU 2002 Tab. 2). The 30 % point is taken at a 30 °C return for a condensing boiler (813/2013, same footnote; IWU
     2002 Tab. 3 states a 30 °C mean boiler temperature, read here as the return). A non-condensing boiler has no
     return-temperature term, so its test temperatures do not enter its curve. For example, the Vitodens 200-W fiche
-    gives ``EfficiencyTestPoints(0.877, 0.978, CalorificBasis.GROSS, 0.0030)``.
+    gives ``EfficiencyTestPoints(0.877, 0.978, lt.CalorificBasis.GROSS, 0.0030)``.
     """
 
     #: The efficiency at full load (100 % of the rated output), dimensionless, on :attr:`calorific_basis`.
@@ -533,7 +510,7 @@ class EfficiencyTestPoints:
     #: The efficiency at 30 % load, dimensionless, on :attr:`calorific_basis`.
     efficiency_at_part_load: float
     #: The calorific value both efficiencies are stated on.
-    calorific_basis: CalorificBasis
+    calorific_basis: lt.CalorificBasis
     #: The efficiency a condensing boiler gains per kelvin its return is below the full-load test return, on the
     #: GCV, per K; 0 for a non-condensing boiler.
     condensing_gain_on_gross_basis_per_kelvin: float = 0.0
@@ -543,11 +520,12 @@ class EfficiencyTestPoints:
 
 @dataclass(frozen=True)
 class CombustionEfficiencyCurve(Subcomponent):
-    """A boiler's combustion efficiency over its load and its return temperature, on its booking basis.
+    """A boiler's combustion efficiency over its load and its return temperature, on one calorific basis.
 
-    The combustion efficiency is the heat into the water over the fuel power, on the calorific basis the boiler's
-    fuel is booked on (:meth:`CalorificBasis.of_booking`). The load ratio ``beta`` is the burner (fuel) power over the
-    maximal burner power. The curve passes through the two test points: ``eta_100`` at full load and the 60 °C test
+    The combustion efficiency is the heat into the water over the fuel power. :meth:`BoilerEfficiencySources.curve`
+    states it on the boiler's curve basis (:meth:`BoilerEfficiencySources.curve_basis`); the boiler burns by it on the
+    basis its fuel is reported on (:meth:`BurnerModulation.on_reported_basis`). The load ratio ``beta`` is the
+    burner (fuel) power over the maximal burner power. The curve passes through the two test points: ``eta_100`` at full load and the 60 °C test
     return, ``eta_30`` at 30 % load and the 30 °C test return. Between them it is linear in load, and a condensing
     boiler gains ``g`` per kelvin its return is below 60 °C (BRE, SAP 10 Technical Paper S10TP-12 issue 1.2, 2023:
     0.30 percentage points per kelvin on the GCV for gas, §4.5, and 0.20 for oil, Fig. 2):
@@ -703,12 +681,12 @@ class BoilerEfficiencySources:
     #: 813/2013, document 5593552-01: eta_4 = 87.7 % (full load, 80/60 °C), eta_1 = 97.8 % (30 % load, 30 °C
     #: return), GCV.
     VITODENS_200W_B2HF_11: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
-        0.877, 0.978, CalorificBasis.GROSS, CONDENSING_GAS_GAIN_ON_GROSS_BASIS_PER_KELVIN
+        0.877, 0.978, lt.CalorificBasis.GROSS, CONDENSING_GAS_GAIN_ON_GROSS_BASIS_PER_KELVIN
     )
     #: Current condensing oil boiler: Buderus Logano plus GB125-22 (22 kW, article 7736604146), product fiche to
     #: (EU) 811/2013 and 813/2013, document 6721825297 (2020/10): eta_4 = 91.0 %, eta_1 = 97.5 %, GCV.
     LOGANO_PLUS_GB125_22: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
-        0.910, 0.975, CalorificBasis.GROSS, CONDENSING_OIL_GAIN_ON_GROSS_BASIS_PER_KELVIN
+        0.910, 0.975, lt.CalorificBasis.GROSS, CONDENSING_OIL_GAIN_ON_GROSS_BASIS_PER_KELVIN
     )
     #: Current conventional (low-temperature) boiler: Buderus Logano G125-21 (21 kW oil low-temperature boiler),
     #: Planungsunterlage Logano G125 (Ausgabe 08/2004), section 1.4, "Kennwerte zur Ermittlung der
@@ -716,48 +694,48 @@ class BoilerEfficiencySources:
     #: 813/2013 bars non-condensing boilers up to 400 kW from sale for space heating since 2015 (B1 boilers aside),
     #: so this is the newest household low-temperature boiler data found. Used for gas as well, as IWU 2002 gives gas
     #: and oil low-temperature boilers the same rows.
-    LOGANO_G125_21: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(0.937, 0.960, CalorificBasis.NET)
+    LOGANO_G125_21: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(0.937, 0.960, lt.CalorificBasis.NET)
     #: Pellet boiler: Froeling PE1 Pellet 15, "Produktdaten PE1 Pellet" T6390021_de, data to (EU) 2015/1189:
     #: eta_n = 87.8 % (nominal load), eta_p = 84.5 % (30 % load), GCV.
-    FROELING_PE1_PELLET_15: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(0.878, 0.845, CalorificBasis.GROSS)
+    FROELING_PE1_PELLET_15: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(0.878, 0.845, lt.CalorificBasis.GROSS)
     #: Wood-chip boiler: Hargassner Eco-HK 20 (6-20 kW), brochure "Hackgut" 2020, technical data, "Wirkungsgrad
     #: Volllast / Teillast 93,9 / 91,4 %", NCV (its smallest load, 6 kW, is 30 %).
-    HARGASSNER_ECO_HK_20: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(0.939, 0.914, CalorificBasis.NET)
+    HARGASSNER_ECO_HK_20: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(0.939, 0.914, lt.CalorificBasis.NET)
 
     #: IWU 2002, "Gas-Niedertemperatur-/Brennwertkessel", 80er Jahre: Tab. 2 eta_k,70 = 0.89, Tab. 3
     #: "Gas-Brennwertkessel" eta_30% = 0.97 at 30 °C; NCV, 20 kW.
     IWU_GAS_CONDENSING_1980S: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
-        0.89, 0.97, CalorificBasis.NET, CONDENSING_GAS_GAIN_ON_GROSS_BASIS_PER_KELVIN, follows_size_law=True
+        0.89, 0.97, lt.CalorificBasis.NET, CONDENSING_GAS_GAIN_ON_GROSS_BASIS_PER_KELVIN, follows_size_law=True
     )
     #: IWU 2002, the same rows, 90er Jahre: Tab. 2 eta_k,70 = 0.92, Tab. 3 eta_30% = 1.01; NCV, 20 kW.
     IWU_GAS_CONDENSING_1990S: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
-        0.92, 1.01, CalorificBasis.NET, CONDENSING_GAS_GAIN_ON_GROSS_BASIS_PER_KELVIN, follows_size_law=True
+        0.92, 1.01, lt.CalorificBasis.NET, CONDENSING_GAS_GAIN_ON_GROSS_BASIS_PER_KELVIN, follows_size_law=True
     )
     #: IWU 2002, "Oel-Niedertemperaturkessel/Brennwertkessel", 80er Jahre: Tab. 2 eta_k,70 = 0.89, Tab. 3
     #: "Oel-Brennwertkessel" eta_30% = 0.94 at 30 °C; NCV, 20 kW.
     IWU_OIL_CONDENSING_1980S: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
-        0.89, 0.94, CalorificBasis.NET, CONDENSING_OIL_GAIN_ON_GROSS_BASIS_PER_KELVIN, follows_size_law=True
+        0.89, 0.94, lt.CalorificBasis.NET, CONDENSING_OIL_GAIN_ON_GROSS_BASIS_PER_KELVIN, follows_size_law=True
     )
     #: IWU 2002, the same rows, 90er Jahre: Tab. 2 eta_k,70 = 0.92, Tab. 3 eta_30% = 0.97; NCV, 20 kW.
     IWU_OIL_CONDENSING_1990S: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
-        0.92, 0.97, CalorificBasis.NET, CONDENSING_OIL_GAIN_ON_GROSS_BASIS_PER_KELVIN, follows_size_law=True
+        0.92, 0.97, lt.CalorificBasis.NET, CONDENSING_OIL_GAIN_ON_GROSS_BASIS_PER_KELVIN, follows_size_law=True
     )
     #: IWU 2002, "Gas-/Oel-Niedertemperaturkessel", 80er Jahre: Tab. 2 eta_k,70 = 0.89, Tab. 3 eta_30% = 0.88 at
     #: 40 °C; NCV, 20 kW (the gas and the oil rows are equal).
     IWU_LOW_TEMPERATURE_1980S: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
-        0.89, 0.88, CalorificBasis.NET, follows_size_law=True
+        0.89, 0.88, lt.CalorificBasis.NET, follows_size_law=True
     )
     #: IWU 2002, the same rows, 90er Jahre: Tab. 2 eta_k,70 = 0.92, Tab. 3 eta_30% = 0.92 at 40 °C; NCV, 20 kW.
     IWU_LOW_TEMPERATURE_1990S: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
-        0.92, 0.92, CalorificBasis.NET, follows_size_law=True
+        0.92, 0.92, lt.CalorificBasis.NET, follows_size_law=True
     )
     #: IWU 2002, "Gas-Spezialkessel", 70er Jahre: Tab. 2 eta_k,70 = 0.85, Tab. 3 eta_30% = 0.80 at 50 °C; NCV, 20 kW.
     IWU_GAS_STANDARD_1970S: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
-        0.85, 0.80, CalorificBasis.NET, follows_size_law=True
+        0.85, 0.80, lt.CalorificBasis.NET, follows_size_law=True
     )
     #: IWU 2002, "Oel-Spezialkessel", 70er Jahre: Tab. 2 eta_k,70 = 0.84, Tab. 3 eta_30% = 0.79 at 50 °C; NCV, 20 kW.
     IWU_OIL_STANDARD_1970S: ClassVar[EfficiencyTestPoints] = EfficiencyTestPoints(
-        0.84, 0.79, CalorificBasis.NET, follows_size_law=True
+        0.84, 0.79, lt.CalorificBasis.NET, follows_size_law=True
     )
 
     #: IWU 2002 eq. 2-1, ``eta_k,70 = eta_k,70,20kW - 0.0195 + 0.015 lg Q_n`` (Q_n in kW), constant term,
@@ -804,6 +782,60 @@ class BoilerEfficiencySources:
             return cls.WOOD_CHIPS_GROSS_OVER_NET
         properties = PhysicsConfig.get_properties_for_energy_carrier(energy_carrier=energy_carrier)
         return properties.higher_heating_value_in_joule_per_m3 / properties.lower_heating_value_in_joule_per_m3
+
+    @classmethod
+    def curve_basis(cls, energy_carrier: lt.LoadTypes, boiler_type: BoilerType) -> lt.CalorificBasis:
+        """Return the basis a boiler's efficiency curve and burner powers are stated on, and on which its curve stays at most 1.
+
+        A condensing boiler recovers the latent heat of its flue gas, so its heat is bounded by the fuel's GCV; a
+        conventional one loses it, so its heat is bounded by the NCV. The curve basis is the GCV for a condensing
+        boiler of a fuel whose two heating values differ in ``PhysicsConfig``, and the NCV for every other boiler
+        (pellets and wood chips have only an NCV there). It is not the basis the boiler reports its fuel on, which is
+        the fuel's own (:meth:`hisim.loadtypes.CalorificBasis.reported_for`): :meth:`reported_over_curve_basis` moves
+        the one to the other. For example, a condensing gas boiler has its curve on the GCV, a conventional oil and
+        every pellet boiler on the NCV.
+
+        Args:
+            energy_carrier: The fuel the boiler burns.
+            boiler_type: Condensing or conventional.
+
+        Returns:
+            The calorific basis of the boiler's curve and burner powers.
+        """
+        properties = PhysicsConfig.get_properties_for_energy_carrier(energy_carrier=energy_carrier)
+        has_gross_value = (
+            properties.higher_heating_value_in_joule_per_m3 > properties.lower_heating_value_in_joule_per_m3
+        )
+        if boiler_type == BoilerType.CONDENSING and has_gross_value:
+            return lt.CalorificBasis.GROSS
+        return lt.CalorificBasis.NET
+
+    @classmethod
+    def reported_over_curve_basis(cls, energy_carrier: lt.LoadTypes, boiler_type: BoilerType) -> float:
+        """Return the kWh of fuel on its reported basis per kWh on the boiler's curve basis, dimensionless.
+
+        The boiler burns by a curve on its curve basis (:meth:`curve_basis`) and reports its fuel on the fuel's basis
+        (:meth:`hisim.loadtypes.CalorificBasis.reported_for`), the one its price and emission factor are stated on.
+        The factor is 1 where the two agree, the fuel's GCV/NCV (:meth:`gross_over_net`) for a curve on the NCV and a
+        fuel reported on the GCV, and its inverse for a curve on the GCV and a fuel reported on the NCV. Hydrogen
+        takes the gas boiler's curve, but the factor is hydrogen's own: it converts the fuel, not the curve. For
+        example, a conventional gas boiler gives 1.109 (gas is reported on the GCV), a condensing oil boiler
+        1 / 1.066 = 0.938 (oil is reported on the NCV), a condensing gas, a conventional oil and every pellet boiler 1.
+
+        Args:
+            energy_carrier: The fuel the boiler burns.
+            boiler_type: Condensing or conventional.
+
+        Returns:
+            The fuel energy on the reported basis over the same fuel's energy on the curve basis.
+        """
+        curve_basis = cls.curve_basis(energy_carrier, boiler_type)
+        reported_basis = lt.CalorificBasis.reported_for(energy_carrier)
+        if curve_basis == reported_basis:
+            return 1.0
+        if curve_basis == lt.CalorificBasis.NET:
+            return cls.gross_over_net(energy_carrier)
+        return 1.0 / cls.gross_over_net(energy_carrier)
 
     @classmethod
     def test_points(
@@ -902,7 +934,7 @@ class BoilerEfficiencySources:
         installation_year: Optional[int],
         maximal_power_in_watt: float,
     ) -> CombustionEfficiencyCurve:
-        """Return a boiler's curve from its source row, moved to its size and put on its booking basis.
+        """Return a boiler's curve from its source row, moved to its size and put on its curve basis.
 
         Hydrogen takes the gas boiler's curve as it is: the same efficiencies on the same basis. For example, a
         20 kW condensing gas boiler of 1995 gets IWU's 0.92 / 1.01 (NCV) on the GCV, 0.829 / 0.910.
@@ -914,7 +946,7 @@ class BoilerEfficiencySources:
             maximal_power_in_watt: The maximal burner power, in W, above 0.
 
         Returns:
-            The curve on the calorific basis the boiler's fuel is booked on.
+            The curve on the boiler's curve basis (:meth:`curve_basis`).
         """
         size_correction = cls.size_correction(maximal_power_in_watt)
         source_carrier = lt.LoadTypes.GAS if energy_carrier == lt.LoadTypes.GREEN_HYDROGEN else energy_carrier
@@ -925,14 +957,14 @@ class BoilerEfficiencySources:
             efficiency_at_full_load += size_correction
             efficiency_at_part_load += size_correction
         gross_over_net = cls.gross_over_net(source_carrier)
-        booking = CalorificBasis.of_booking(source_carrier, boiler_type)
+        curve_basis = cls.curve_basis(source_carrier, boiler_type)
         gain_per_kelvin = points.condensing_gain_on_gross_basis_per_kelvin
-        if booking == CalorificBasis.NET:
+        if curve_basis == lt.CalorificBasis.NET:
             gain_per_kelvin *= gross_over_net
-        if points.calorific_basis == CalorificBasis.NET and booking == CalorificBasis.GROSS:
+        if points.calorific_basis == lt.CalorificBasis.NET and curve_basis == lt.CalorificBasis.GROSS:
             efficiency_at_full_load /= gross_over_net
             efficiency_at_part_load /= gross_over_net
-        elif points.calorific_basis == CalorificBasis.GROSS and booking == CalorificBasis.NET:
+        elif points.calorific_basis == lt.CalorificBasis.GROSS and curve_basis == lt.CalorificBasis.NET:
             efficiency_at_full_load *= gross_over_net
             efficiency_at_part_load *= gross_over_net
         return CombustionEfficiencyCurve(
@@ -942,11 +974,11 @@ class BoilerEfficiencySources:
         )
 
     @classmethod
-    def gross_to_booking_factor(cls, energy_carrier: lt.LoadTypes, boiler_type: BoilerType) -> float:
-        """Return the factor that puts an efficiency on the GCV onto the boiler's booking basis, dimensionless.
+    def gross_to_curve_basis_factor(cls, energy_carrier: lt.LoadTypes, boiler_type: BoilerType) -> float:
+        """Return the factor that puts an efficiency on the GCV onto the boiler's curve basis, dimensionless.
 
-        It is the fuel's GCV/NCV for a boiler booked on the NCV (:meth:`CalorificBasis.of_booking`) and 1 for one
-        booked on the GCV. Hydrogen takes the gas boiler's curve as it is, so it takes the gas factor as well. For
+        It is the fuel's GCV/NCV for a boiler whose curve is on the NCV (:meth:`curve_basis`) and 1 for one whose curve
+        is on the GCV. Hydrogen takes the gas boiler's curve as it is, so it takes the gas factor as well. For
         example, a conventional gas boiler gives 1.109, a condensing gas boiler 1, a pellet boiler 1.078.
 
         Args:
@@ -954,10 +986,10 @@ class BoilerEfficiencySources:
             boiler_type: Condensing or conventional.
 
         Returns:
-            ``eta_booking / eta_GCV``.
+            ``eta_curve_basis / eta_GCV``.
         """
         source_carrier = lt.LoadTypes.GAS if energy_carrier == lt.LoadTypes.GREEN_HYDROGEN else energy_carrier
-        if CalorificBasis.of_booking(source_carrier, boiler_type) == CalorificBasis.NET:
+        if cls.curve_basis(source_carrier, boiler_type) == lt.CalorificBasis.NET:
             return cls.gross_over_net(source_carrier)
         return 1.0
 
@@ -974,15 +1006,14 @@ class BoilerEfficiencySources:
 
         A stated ``eta_s`` scales the boiler's curve by ``s = (eta_s + 0.03) k / eta_son`` (:meth:`curve`), so the
         curve's highest point becomes ``s H``, with ``eta_son = 0.85 eta_30 + 0.15 eta_100`` and ``H`` the highest
-        point of the unscaled curve, both on the booking basis, and ``k`` from :meth:`gross_to_booking_factor`. The
-        scaled curve must stay at or below 1 on the basis the boiler's fuel is booked on: above it, the heat exceeds
-        the fuel booked for it and the combustion loss turns negative. Solving ``s H <= 1`` gives the ceiling
-        ``eta_s <= eta_son / (H k) - 0.03``. For a condensing gas or oil boiler, booked on the GCV, that is 1 on the
-        GCV (current condensing gas 0.9545). A non-condensing boiler and every pellet and wood-chip boiler is booked
-        on the NCV, where a non-condensing boiler cannot reach 1 either, so its ceiling lies a fuel's GCV/NCV lower:
-        current conventional gas 0.8682, conventional oil 0.9050, pellets 0.8678, wood chips 0.8624. :meth:`curve`
-        refuses exactly what lies above it, and the RenoVisor request check calls it to refuse such a request
-        before anything runs.
+        point of the unscaled curve, both on the curve basis, and ``k`` from :meth:`gross_to_curve_basis_factor`. The
+        scaled curve must stay at or below 1 on its curve basis: above it, the heat exceeds the fuel burnt for it and
+        the combustion loss turns negative. Solving ``s H <= 1`` gives the ceiling ``eta_s <= eta_son / (H k) - 0.03``.
+        For a condensing gas or oil boiler, whose curve is on the GCV, that is 1 on the GCV (current condensing gas
+        0.9545). A non-condensing boiler and every pellet and wood-chip boiler has its curve on the NCV, where a
+        non-condensing boiler cannot reach 1 either, so its ceiling lies a fuel's GCV/NCV lower: current conventional
+        gas 0.8682, conventional oil 0.9050, pellets 0.8678, wood chips 0.8624. :meth:`curve` refuses exactly what lies
+        above it, and the RenoVisor request check calls it to refuse such a request before anything runs.
 
         Only the IWU rows whose two test points differ depend on the size, through eq. 2-1 (the 1990s and 1980s
         condensing, the 1980s low-temperature and the 1970s standard rows): it adds the same correction to both
@@ -996,7 +1027,7 @@ class BoilerEfficiencySources:
             maximal_power_in_watt: The maximal burner power, in W, above 0.
 
         Returns:
-            The highest ``eta_s`` on the GCV whose scaled curve stays at or below 1 on the booking basis.
+            The highest ``eta_s`` on the GCV whose scaled curve stays at or below 1 on the curve basis.
 
         Raises:
             ValueError: If the power is not finite or not above 0 W, or no source covers the fuel.
@@ -1007,9 +1038,9 @@ class BoilerEfficiencySources:
             installation_year=installation_year,
             maximal_power_in_watt=maximal_power_in_watt,
         )
-        gross_to_booking = cls.gross_to_booking_factor(energy_carrier, boiler_type)
+        gross_to_curve_basis = cls.gross_to_curve_basis_factor(energy_carrier, boiler_type)
         return (
-            unscaled.active_mode_seasonal_efficiency() / (unscaled.highest_efficiency() * gross_to_booking)
+            unscaled.active_mode_seasonal_efficiency() / (unscaled.highest_efficiency() * gross_to_curve_basis)
             - cls.TEMPERATURE_CONTROL_CORRECTION
         )
 
@@ -1028,9 +1059,9 @@ class BoilerEfficiencySources:
         Without a stated seasonal efficiency the curve is :meth:`unscaled_curve`. With one, the curve is scaled so
         that its active-mode seasonal efficiency minus :attr:`TEMPERATURE_CONTROL_CORRECTION`, on the GCV, is the
         stated value: ``s = (eta_s + 0.03) * k / (0.85 eta_30 + 0.15 eta_100)``, where ``k`` is the fuel's GCV/NCV
-        for a boiler booked on the NCV and 1 for one booked on the GCV (:meth:`gross_to_booking_factor`). For
+        for a boiler whose curve is on the NCV and 1 for one on the GCV (:meth:`gross_to_curve_basis_factor`). For
         example, a stated 0.90 on the current condensing gas curve gives ``s = 0.93 / 0.963 = 0.966``. A stated value
-        above :meth:`highest_seasonal_efficiency` is refused: it would lift the curve above 1 on the booking basis.
+        above :meth:`highest_seasonal_efficiency` is refused: it would lift the curve above 1 on its curve basis.
 
         Args:
             energy_carrier: The fuel the boiler burns.
@@ -1041,11 +1072,11 @@ class BoilerEfficiencySources:
                 dimensionless, or ``None``.
 
         Returns:
-            The curve on the boiler's booking basis.
+            The curve on the boiler's curve basis.
 
         Raises:
             ValueError: If the stated value is above :meth:`highest_seasonal_efficiency`, so the scaled curve would
-                exceed 1 somewhere on the basis the boiler's fuel is booked on: the GCV for a condensing gas, oil or
+                exceed 1 somewhere on the boiler's curve basis: the GCV for a condensing gas, oil or
                 hydrogen boiler, the NCV for every other one.
         """
         unscaled = cls.unscaled_curve(
@@ -1056,7 +1087,7 @@ class BoilerEfficiencySources:
         )
         if seasonal_efficiency is None:
             return unscaled
-        gross_to_booking = cls.gross_to_booking_factor(energy_carrier, boiler_type)
+        gross_to_curve_basis = cls.gross_to_curve_basis_factor(energy_carrier, boiler_type)
         highest_seasonal_efficiency = cls.highest_seasonal_efficiency(
             energy_carrier=energy_carrier,
             boiler_type=boiler_type,
@@ -1064,12 +1095,12 @@ class BoilerEfficiencySources:
             maximal_power_in_watt=maximal_power_in_watt,
         )
         if seasonal_efficiency > highest_seasonal_efficiency:
-            on_net_basis = CalorificBasis.of_booking(energy_carrier, boiler_type) == CalorificBasis.NET
+            on_net_basis = cls.curve_basis(energy_carrier, boiler_type) == lt.CalorificBasis.NET
             basis = "net" if on_net_basis else "gross"
             year = f"installed in {installation_year}" if installation_year is not None else "a current one"
             hint = (
-                "the boiler's fuel is booked on the net calorific value, on which a boiler that does not condense "
-                "cannot exceed 1: its heat would exceed the fuel booked for it"
+                "the boiler's efficiency curve is stated on the net calorific value, on which a boiler that does not "
+                "condense cannot exceed 1: its heat would exceed the fuel it burns"
                 if on_net_basis
                 else "the stated value must be the Ecodesign seasonal space heating efficiency eta_s of the energy "
                 "label, on the gross calorific value"
@@ -1080,27 +1111,62 @@ class BoilerEfficiencySources:
                 f"({year}) can take: it would scale the boiler's curve above 1 on the {basis} calorific value; "
                 f"{hint}."
             )
-        target_on_booking_basis = (seasonal_efficiency + cls.TEMPERATURE_CONTROL_CORRECTION) * gross_to_booking
-        return unscaled.scaled(target_on_booking_basis / unscaled.active_mode_seasonal_efficiency())
+        target_on_curve_basis = (seasonal_efficiency + cls.TEMPERATURE_CONTROL_CORRECTION) * gross_to_curve_basis
+        return unscaled.scaled(target_on_curve_basis / unscaled.active_mode_seasonal_efficiency())
 
 
 @dataclass(frozen=True)
 class BurnerModulation(Subcomponent):
-    """A boiler burner's power band and its combustion efficiency across it.
+    """A boiler burner's power band and its combustion efficiency across it, on the basis its fuel is reported on.
 
     The burner modulates between a minimal and a maximal power. Its combustion efficiency, the share of the fuel
     power that becomes heat, follows the boiler's :class:`CombustionEfficiencyCurve` over the load ratio, the burner
     power over the maximal power, and the return temperature of the circuit it fires. A subcomponent built once from
-    the boiler's configuration, so its methods are pure functions of their arguments. For example, a 2-20 kW
-    band on the current condensing gas curve burns at 0.945 at 10 kW on a 40 °C return.
+    the boiler's configuration (:meth:`on_reported_basis`), so its methods are pure functions of their arguments. For
+    example, a 2-20 kW band on the current condensing gas curve burns at 0.945 at 10 kW on a 40 °C return.
     """
 
     #: The lowest power the burner modulates down to, in W.
     minimal_power_in_watt: float
     #: The highest power the burner reaches, in W, above 0.
     maximal_power_in_watt: float
-    #: The combustion efficiency over load and return temperature, on the boiler's booking basis.
+    #: The combustion efficiency over load and return temperature, on the same calorific basis as the two powers.
     efficiency_curve: CombustionEfficiencyCurve
+
+    @classmethod
+    def on_reported_basis(
+        cls,
+        *,
+        minimal_power_in_watt: float,
+        maximal_power_in_watt: float,
+        curve_on_curve_basis: CombustionEfficiencyCurve,
+        reported_over_curve_basis: float,
+    ) -> "BurnerModulation":
+        """Return the burner with its power band and curve moved from the boiler's curve basis to the reported basis.
+
+        The configured burner powers and the curve are stated on the boiler's curve basis
+        (:meth:`BoilerEfficiencySources.curve_basis`); the boiler reports its fuel on the fuel's basis
+        (:meth:`hisim.loadtypes.CalorificBasis.reported_for`). The burner multiplies both powers by ``k``, the kWh on
+        the reported basis per kWh on the curve basis (:meth:`BoilerEfficiencySources.reported_over_curve_basis`), and
+        divides the curve by it. The heat at every control signal, ``P eta``, stays what it is on the curve basis; the
+        fuel it burns is ``k`` times the fuel on the curve basis. For example, a 20 kW current conventional gas boiler
+        (curve on the NCV, ``eta_100`` = 0.937) becomes a 22.19 kW burner on the GCV with ``eta_100`` = 0.845, and
+        makes 18.74 kW of heat at full power on either basis.
+
+        Args:
+            minimal_power_in_watt: The configured minimal burner power, in W, on the curve basis.
+            maximal_power_in_watt: The configured maximal burner power, in W, on the curve basis.
+            curve_on_curve_basis: The boiler's curve on its curve basis (:meth:`BoilerEfficiencySources.curve`).
+            reported_over_curve_basis: ``k``, dimensionless, above 0.
+
+        Returns:
+            The burner whose powers and fuel are on the reported basis.
+        """
+        return cls(
+            minimal_power_in_watt=minimal_power_in_watt * reported_over_curve_basis,
+            maximal_power_in_watt=maximal_power_in_watt * reported_over_curve_basis,
+            efficiency_curve=curve_on_curve_basis.scaled(1.0 / reported_over_curve_basis),
+        )
 
     def commanded_power_in_watt(self, control_signal: float) -> float:
         """Return the burner power a control signal commands, in W: its share of the maximum, at least the minimum.
@@ -1393,16 +1459,22 @@ class GenericBoiler(PhysicsComponent):
     space-heating charge the rest of a hot-water step that ends inside the step: the boiler then fires both circuits in
     the step, the hot-water charge at its requested ratio and the space-heating charge at its requested ratio, with the
     control signal and lift the controller sends for it (``ControlSignalForSpaceHeatingRemainder``,
-    ``TemperatureDeltaForSpaceHeatingRemainderInKelvin``), and the fuel of both adds up.
+    ``TemperatureDeltaForSpaceHeatingRemainderInKelvin``), and the fuel of both adds up. With the actual space-heating
+    ratio the boiler reports the control signal the space-heating charge actually burnt at
+    (``ActualControlSignalShAsFraction``, :meth:`actual_control_signal`), so that its controller can set the signal that
+    lands the buffer on its set temperature from what the boiler ran, not from what it asked for.
 
     Without a buffer the space-heating circuit may run on the heat distribution system's flow: the distribution system
-    pumps its design flow and the boiler, wired to it through ``WaterInputMassFlowSh``, is a heater on that flow, like
-    a district-heating substation without a pump (``roadmap/hydronic_coupling_spec.md``, D25 as amended on 2026-10-22).
+    pumps its design flow and the boiler, configured not to pump its space-heating loop (``pumps_space_heating_loop``
+    false) and reading that flow through ``WaterInputMassFlowSh``, is a heater on that flow, like a district-heating
+    substation without a pump (``roadmap/hydronic_coupling_spec.md``, D25 as amended on 2026-10-22).
     It then holds the commanded power instead of the controller's lift: the supply is the return plus the rise that
     power's heat gives at the flow it reads, throttled at the maximal flow temperature, and it books the heat with that
     flow, so both ends of the circuit book the same water. With no flow it does not fire, like a boiler's flow switch.
     The space-heating circuit then publishes the flow it reads in every step, firing or not
-    (:meth:`fired_on_distribution_flow`). Unwired, the boiler pumps its own flow as before.
+    (:meth:`fired_on_distribution_flow`). Pumping its loop, the default, the boiler moves its own flow and reads the
+    flow that returns through ``WaterInputMassFlowSh`` without using it: each of its two water loops is a fluid loop
+    with a flow in, a flow out and two temperatures (``roadmap/fluid_loops_spec.md``).
 
     A pellet or wood-chip burner keeps its minimum firing time and minimum pause (:class:`BurnerTimes`), the device's
     protection against short cycling: lit, it burns on although its controller asks it to stop, sending the heat to the
@@ -1426,10 +1498,12 @@ class GenericBoiler(PhysicsComponent):
     ControlSignalForSpaceHeatingRemainder = "ControlSignalForSpaceHeatingRemainder"
     TemperatureDeltaForSpaceHeatingRemainderInKelvin = "TemperatureDeltaForSpaceHeatingRemainderInKelvin"
     WaterInputTemperatureSh = "WaterInputTemperatureSh"
-    #: The space-heating circuit's mass flow, in kg/s, when the component at its other end pumps it: a heat
-    #: distribution system that pumps its design flow, with no buffer in between. Optional; unwired, the boiler pumps.
+    #: The space-heating loop's flow arriving at the boiler, in kg/s: the flow it heats when it does not pump the loop
+    #: (a heat distribution system that pumps its design flow, with no buffer in between), else its own flow returning.
     WaterInputMassFlowSh = "WaterInputMassFlowSh"
     WaterInputTemperatureDhw = "WaterInputTemperatureDhw"
+    #: The hot-water loop's flow returning to the boiler, in kg/s: its own flow, passed back by the tank.
+    WaterInputMassFlowDhw = "WaterInputMassFlowDhw"
 
     # Output
     #: The actual part-load ratio of the hot-water charge: the fraction of the step it ran, reported back to the controller.
@@ -1437,6 +1511,10 @@ class GenericBoiler(PhysicsComponent):
     #: The actual part-load ratio of the space-heating charge: the fraction of the step it ran, reported back to the
     #: controller.
     ActualPartLoadRatioSh = "ActualPartLoadRatioSh"
+    #: The control signal the space-heating charge actually burnt at while it ran: its burner power as a fraction of
+    #: the maximal burner power, the commanded signal raised to the burner's minimal power; 0 while the circuit idles.
+    #: The controller reads it with the actual ratio to land the buffer on its set temperature above 600 s.
+    ActualControlSignalShAsFraction = "ActualControlSignalShAsFraction"
     WaterOutputMassFlowSh = "WaterOutputMassFlowSh"
     WaterOutputTemperatureSh = "WaterOutputTemperatureSh"
     EnergyDemandSh = "EnergyDemandSh"
@@ -1507,6 +1585,17 @@ class GenericBoiler(PhysicsComponent):
             actual_ratio_output_name=GenericBoiler.ActualPartLoadRatioSh,
             device_description="the boiler's space-heating charge",
         )
+        self.actual_control_signal_sh_channel: ComponentOutput = self.add_output(
+            self.component_name,
+            GenericBoiler.ActualControlSignalShAsFraction,
+            lt.LoadTypes.ANY,
+            lt.Units.FRACTION,
+            output_description=(
+                "The control signal the space-heating charge actually burnt at while it ran, as a fraction from 0 to 1: "
+                "its burner power over the maximal burner power, so the commanded signal raised to the burner's "
+                "minimal power; 0 while the space-heating circuit does not fire."
+            ),
+        )
         self.control_signal_for_space_heating_remainder_channel: ComponentInput = self.add_input(
             self.component_name,
             GenericBoiler.ControlSignalForSpaceHeatingRemainder,
@@ -1537,14 +1626,15 @@ class GenericBoiler(PhysicsComponent):
         fuel_carrier = EnergyPort.carrier_of_fuel(self.config.energy_carrier)
         # The boiler's two water loops (complete Sankey spec §5.1): the heat it gives is what they carry. It supplies
         # both and cools neither. It always pumps its hot-water loop; whether it pumps its space-heating loop or heats
-        # the distribution system's flow depends on the system (#1117) and is stated in stage 1b of the hydraulic
-        # circuits spec.
+        # the distribution system's flow depends on the system (#1117) and is its configuration's
+        # pumps_space_heating_loop (D16 of roadmap/fluid_loops_spec.md).
         self.space_heating_loop = FluidLoop(
             "space_heating",
             carrier=lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT,
             fluid=LoopFluid.WATER,
             supplies=True,
             may_cool=False,
+            pumps=self.config.pumps_space_heating_loop,
         )
         self.hot_water_loop = FluidLoop(
             "dhw",
@@ -1569,6 +1659,7 @@ class GenericBoiler(PhysicsComponent):
             lt.LoadTypes.WARM_WATER,
             lt.Units.KG_PER_SEC,
             False,
+            fluid_loop=self.space_heating_loop.flow_in,
         )
         self.water_output_mass_flow_sh_channel: ComponentOutput = self.add_output(
             self.component_name,
@@ -1577,7 +1668,8 @@ class GenericBoiler(PhysicsComponent):
             lt.Units.KG_PER_SEC,
             output_description=(
                 "The space-heating circuit's mass flow, kg/s: the flow the boiler's pump runs while it fires and 0 "
-                "while it idles, or, with WaterInputMassFlowSh wired, the flow it reads there, in every step."
+                "while it idles, or, where the boiler does not pump its space-heating loop, the flow it reads at "
+                "WaterInputMassFlowSh, passed on in every step."
             ),
             fluid_loop=self.space_heating_loop.flow_out,
         )
@@ -1623,6 +1715,14 @@ class GenericBoiler(PhysicsComponent):
             lt.Units.CELSIUS,
             False,
             fluid_loop=self.hot_water_loop.temperature_in,
+        )
+        self.water_input_mass_flow_dhw_channel: ComponentInput = self.add_input(
+            self.component_name,
+            GenericBoiler.WaterInputMassFlowDhw,
+            lt.LoadTypes.WARM_WATER,
+            lt.Units.KG_PER_SEC,
+            False,
+            fluid_loop=self.hot_water_loop.flow_in,
         )
         self.water_output_mass_flow_dhw_channel: ComponentOutput = self.add_output(
             self.component_name,
@@ -1768,6 +1868,14 @@ class GenericBoiler(PhysicsComponent):
                 component_class.WaterTemperatureToHeatGenerator,
             )
         )
+        # the boiler's own flow, passed back by the buffer: the space-heating loop's fourth wire
+        connections.append(
+            ComponentConnection(
+                GenericBoiler.WaterInputMassFlowSh,
+                hws_classname,
+                component_class.WaterMassFlowRateToHeatGenerator,
+            )
+        )
         return connections
 
     def get_default_connections_from_simple_dhw_storage(
@@ -1784,6 +1892,14 @@ class GenericBoiler(PhysicsComponent):
                 component_class.StepMeanWaterTemperatureToHeatGeneratorInCelsius,
             )
         )
+        # the boiler's own hot-water flow, passed back by the tank's primary coil: the loop's fourth wire
+        connections.append(
+            ComponentConnection(
+                GenericBoiler.WaterInputMassFlowDhw,
+                hws_classname,
+                component_class.WaterMassFlowRateToHeatGenerator,
+            )
+        )
         return connections
 
     def build(
@@ -1798,6 +1914,8 @@ class GenericBoiler(PhysicsComponent):
         self.minimal_thermal_power_in_watt = self.config.minimal_thermal_power_in_watt
         self.maximal_thermal_power_in_watt = self.config.maximal_thermal_power_in_watt
         self.maximal_flow_temperature_in_celsius = self.config.maximal_flow_temperature_in_celsius
+        #: The combustion efficiency curve on the boiler's curve basis (:meth:`BoilerEfficiencySources.curve_basis`),
+        #: the basis of the two configured powers; the burner burns by it moved to the basis the fuel is reported on.
         self.efficiency_curve = BoilerEfficiencySources.curve(
             energy_carrier=self.energy_carrier,
             boiler_type=self.config.boiler_type,
@@ -1805,10 +1923,13 @@ class GenericBoiler(PhysicsComponent):
             maximal_power_in_watt=self.maximal_thermal_power_in_watt,
             seasonal_efficiency=self.config.seasonal_efficiency,
         )
-        self.burner = BurnerModulation(
+        self.burner = BurnerModulation.on_reported_basis(
             minimal_power_in_watt=self.minimal_thermal_power_in_watt,
             maximal_power_in_watt=self.maximal_thermal_power_in_watt,
-            efficiency_curve=self.efficiency_curve,
+            curve_on_curve_basis=self.efficiency_curve,
+            reported_over_curve_basis=BoilerEfficiencySources.reported_over_curve_basis(
+                self.energy_carrier, self.config.boiler_type
+            ),
         )
         #: The boiler's circulation pump: the flow that carries the commanded heat over the lift the controller asks for,
         #: ``m = P_th / (c lift)``. On a lift close to 0 K that flow has no bound (12 kW at 0.877 over 0.01 K is
@@ -1836,13 +1957,13 @@ class GenericBoiler(PhysicsComponent):
 
         # The fuel constants are derived by the config, which is also what contributes them
         # as sizing facts, so the meter accounting this boiler's consumption reads exactly
-        # the numbers the boiler itself burns by. Condensing/conventional picks the higher
-        # or the lower heating value; an unknown carrier still raises here, as it always did.
+        # the numbers the boiler itself burns by. The heating value is the one on the basis
+        # the fuel is reported on; an unknown carrier still raises here, as it always did.
         self.heating_value_of_fuel_in_joule_per_m3 = GenericBoilerConfig.heating_value_in_joule_per_m3(
-            self.energy_carrier, self.config.boiler_type
+            self.energy_carrier
         )
         heating_value_in_kwh_per_liter, density_in_kg_per_m3 = GenericBoilerConfig.fuel_constants(
-            self.energy_carrier, self.config.boiler_type
+            self.energy_carrier
         )
         # ``fuel_constants`` returns None only for district heating, and the line above already
         # refused that carrier the way it always did, so both values are numbers here.
@@ -1891,7 +2012,7 @@ class GenericBoiler(PhysicsComponent):
         off burns at its minimal power, a twelfth of its maximal one, and one whose controller still names space heating
         with the buffer above its set temperature burns at full power. A burner out for less than its minimum pause
         stays out. Out, no circuit moves water and no fuel is burnt, except that a space-heating circuit on the
-        distribution system's flow (``WaterInputMassFlowSh`` wired) carries that flow at its return. On that flow the
+        distribution system's flow (``pumps_space_heating_loop`` false) carries that flow at its return. On that flow the
         space-heating circuit fires on the flow it reads, not on the lift, and a burner held lit sends its heat into
         that flow; with no flow it does not fire (:meth:`fired_on_distribution_flow`). The decision reads only this
         step's inputs and the burner's state committed at the end of the previous step, so every pass of a step decides
@@ -1923,6 +2044,8 @@ class GenericBoiler(PhysicsComponent):
         firings: Dict[str, BoilerFiring] = {}
         # the requested ratio of each circuit the controller has fired, keyed like the firings
         requested_ratios: Dict[str, float] = {}
+        # the control signal of each circuit the controller has fired, keyed like the firings
+        commanded_signals: Dict[str, float] = {}
         # a circuit without a lift moves no water, so it carries no heat and the controller asks for no fire
         if fired is not None and lift_in_kelvin > 0:
             firing, requested_ratio = self.commanded_firing(
@@ -1930,10 +2053,14 @@ class GenericBoiler(PhysicsComponent):
             )
             circuit_name = "hot_water" if fired is self.hot_water_circuit else "space_heating"
             firings[circuit_name], requested_ratios[circuit_name] = firing, requested_ratio
+            commanded_signals[circuit_name] = control_signal
         if fired is self.hot_water_circuit:
             remainder = self.space_heating_remainder_firing(stsv)
             if remainder is not None:
                 firings["space_heating"], requested_ratios["space_heating"] = remainder
+                commanded_signals["space_heating"] = stsv.get_input_value(
+                    self.control_signal_for_space_heating_remainder_channel
+                )
         asked_to_burn = any(firing.fuel_power_in_watt > 0 for firing in firings.values())
         seconds_per_timestep = self.my_simulation_parameters.seconds_per_timestep
         burner_is_lit = self.burner_times.burner_is_lit(
@@ -1952,17 +2079,51 @@ class GenericBoiler(PhysicsComponent):
                 )
             }
             actual_ratios = {"hot_water": 0.0, "space_heating": 1.0}
+            commanded_signals = {"space_heating": control_signal}
         elif asked_to_burn and not burner_is_lit:
             # held out by the minimum pause
             firings = {}
             actual_ratios = {"hot_water": 0.0, "space_heating": 0.0}
+            commanded_signals = {}
         self.burner_state = self.committed_burner_state.after_step(
             is_lit=any(firing.fuel_power_in_watt > 0 for firing in firings.values()),
             seconds_per_timestep=seconds_per_timestep,
         )
         self.dhw_part_load_command.publish_actual_ratio(stsv, actual_ratios["hot_water"])
         self.space_heating_part_load_command.publish_actual_ratio(stsv, actual_ratios["space_heating"])
+        stsv.set_output_value(
+            self.actual_control_signal_sh_channel,
+            self.actual_control_signal(
+                self.burner,
+                commanded_signal=commanded_signals.get("space_heating"),
+                actual_ratio=actual_ratios["space_heating"],
+            ),
+        )
         self.publish_firings(stsv, space_heating=firings.get("space_heating"), hot_water=firings.get("hot_water"))
+
+    @staticmethod
+    def actual_control_signal(
+        burner: "BurnerModulation", *, commanded_signal: Optional[float], actual_ratio: float
+    ) -> float:
+        """Return the control signal a circuit actually burnt at while it ran, as a fraction from 0 to 1; 0 if it did not run.
+
+        It is the burner power over the maximal burner power (:meth:`BurnerModulation.commanded_power_in_watt`), so a
+        signal below the burner's minimal power counts as that minimum. For example, a 2-20 kW burner commanded 0.05
+        burnt at 0.1, one commanded 0.5 at 0.5, and a circuit the minimum pause held out (actual ratio 0) at 0. Why:
+        the controller sets the signal that lands the buffer on its target from the buffer's rise in this pass, and
+        that rise follows the power the burner ran, not the signal it was sent.
+
+        Args:
+            burner: The boiler's burner.
+            commanded_signal: The control signal the circuit was fired at, from 0 to 1; None if it was not fired.
+            actual_ratio: The fraction of the step the circuit ran, from 0 to 1.
+
+        Returns:
+            The actual control signal, from 0 to 1.
+        """
+        if commanded_signal is None or actual_ratio <= 0.0:
+            return 0.0
+        return burner.commanded_power_in_watt(commanded_signal) / burner.maximal_power_in_watt
 
     def space_heating_remainder_firing(self, stsv: SingleTimeStepValues) -> Optional[Tuple["BoilerFiring", float]]:
         """Return the space-heating charge in the rest of a hot-water step and its requested ratio, or None without one.
@@ -2003,7 +2164,7 @@ class GenericBoiler(PhysicsComponent):
             space_heating: The space-heating circuit's firing, or None while it idles.
             hot_water: The hot-water circuit's firing, or None while it idles.
         """
-        if space_heating is None and self.space_heating_runs_on_distribution_flow():
+        if space_heating is None and not self.space_heating_loop.pumps:
             space_heating = BoilerFiring(
                 fuel_power_in_watt=0.0,
                 stream=hydronics.FluidStream(
@@ -2059,7 +2220,7 @@ class GenericBoiler(PhysicsComponent):
             self.dhw_part_load_command if fired is self.hot_water_circuit else self.space_heating_part_load_command
         )
         requested_ratio = command.requested_ratio(stsv)
-        if fired is self.space_heating_circuit and self.space_heating_runs_on_distribution_flow():
+        if fired is self.space_heating_circuit and not self.space_heating_loop.pumps:
             firing = self.part_loaded_firing_on_distribution_flow(
                 firing, part_load_ratio=requested_ratio, return_temperature_in_celsius=return_temperature_in_celsius
             )
@@ -2086,7 +2247,7 @@ class GenericBoiler(PhysicsComponent):
         the space-heating circuit this way with a lift of 0 K, so it runs at the pump's largest flow for the whole
         step: it is not part-loaded, since the controller that asked it to stop may command a space-heating ratio of
         0 above 600 s, and the burner would then go out before its minimum firing time. A space-heating circuit on the
-        distribution system's flow (``WaterInputMassFlowSh`` wired) ignores the lift and fires on the flow it reads
+        distribution system's flow (``pumps_space_heating_loop`` false) ignores the lift and fires on the flow it reads
         (:meth:`fired_on_distribution_flow`).
 
         Args:
@@ -2101,7 +2262,7 @@ class GenericBoiler(PhysicsComponent):
         """
         commanded_power_in_watt = self.burner.commanded_power_in_watt(control_signal)
         return_temperature_in_celsius = stsv.get_input_value(fired.return_temperature)
-        if fired is self.space_heating_circuit and self.space_heating_runs_on_distribution_flow():
+        if fired is self.space_heating_circuit and not self.space_heating_loop.pumps:
             return self.fired_on_distribution_flow(
                 burner=self.burner,
                 control_signal=control_signal,
@@ -2134,20 +2295,6 @@ class GenericBoiler(PhysicsComponent):
             return_temperature_in_celsius=return_temperature_in_celsius,
             supply_temperature_in_celsius=supply_temperature_in_celsius,
         )
-
-    def space_heating_runs_on_distribution_flow(self) -> bool:
-        """Return whether the space-heating circuit runs on the flow another component pumps: its flow input is wired.
-
-        A boiler without a buffer between it and the heat distribution system is wired to the distribution system's
-        flow (``WaterInputMassFlowSh``), since the distribution system pumps that circuit; every other boiler leaves
-        the input unwired and pumps its own flow. For example, ``gas_boiler_household.energy_system.yaml`` wires it,
-        and every boiler that charges a buffer does not. Read from the wiring in every call, which is one attribute
-        lookup, so a test that wires the input after building the boiler sees it.
-
-        Returns:
-            True when the flow input is wired.
-        """
-        return self.water_input_mass_flow_sh_channel.source_output is not None
 
     @staticmethod
     def fired_on_distribution_flow(
@@ -2665,6 +2812,25 @@ class GenericBoilerControllerConfig(ConfigBase):
     #: If used as secondary heat generator for DHW in hybrid mode.
     secondary_mode: Optional[bool] = False
     hysteresis_water_temperature_offset: float = 10.0
+    #: How far above the heating curve's supply temperature the controller charges the space-heating buffer, in K, when
+    #: it prepares hot water (:attr:`with_domestic_hot_water_preparation`). The buffer's set temperature is then the
+    #: curve's supply temperature plus this offset: space heating lifts the buffer to it, modulates against it, and asks
+    #: for heat below it plus :attr:`hysteresis_water_temperature_offset`. For example, a 45 °C curve and a 5 K offset
+    #: charge the buffer to 50 °C. Why: a hot-water charge has the boiler to itself for up to
+    #: :attr:`maximum_hot_water_priority_time_in_seconds`, and the house lives on the buffer meanwhile; a buffer charged
+    #: only to the curve falls below it at once, and the emitters deliver less from the colder water
+    #: (hisim-component-physics-4g9.128). Without hot-water preparation that charge does not exist, so the controller
+    #: ignores the offset and charges the buffer to the curve: the offset would only raise the emitters' supply above
+    #: the designed curve and burn more fuel for no comfort. The heating curve and the hot-water set temperature are
+    #: not changed; the emitters see the buffer's higher temperature in every step, and the moved space-heating request
+    #: also decides when a hot-water charge yields to space heating. 0 charges to the curve, as before; a negative or
+    #: non-finite value is refused. The default is 5 K, the owner's decision of 2026-12-01 against the comfort target
+    #: of hisim-room-air-dhw-dip-a5by (the room's shortfall below its set point grows at most 0.5 K per 15 min and at
+    #: most 1 K per hot-water charge). On household_gas_building_sizer, full year 2021 at 900 s, 5 K raises the room
+    #: minimum from 18.38 °C to 19.61 °C and takes the degree-hours more than 1 K below the set point from 0.15 to 0,
+    #: for 1.7 % more gas a year, a little more than half of it the buffer's standby loss (310 to 452 kWh) and the
+    #: rest the lower condensing efficiency.
+    buffer_charge_offset_above_heating_curve_in_kelvin: float = field(default=5.0, metadata={"unit": lt.Units.KELVIN})
     #: How long a hot-water charge has priority over space heating before it is interrupted for
     #: :attr:`space_heating_interval_after_hot_water_priority_in_seconds`, in s; 0 means absolute priority
     #: (:class:`~hisim.components.dual_circuit_system.HotWaterPriorityLimit`, which names the sources). Real
@@ -2681,18 +2847,21 @@ class GenericBoilerControllerConfig(ConfigBase):
     )
 
     def __post_init__(self) -> None:
-        """Refuse a minimum runtime or resting time that is negative or not finite, naming the field and the value.
+        """Refuse a minimum time or a buffer charge offset that is negative or not finite, naming the field and value.
 
         The controller turns both times into whole timesteps by rounding down, so a negative time would become 0 or
         a negative count, which means no minimum without a word. For example, the ``on_off`` preset's 0 s (no
-        minimum) and a pellet boiler's 1800 s are accepted, -900 s is refused.
+        minimum) and a pellet boiler's 1800 s are accepted, -900 s is refused. A negative buffer charge offset would
+        charge the buffer below the heating curve, which the emitters then cannot turn into the room's demand; 0 K and
+        5 K are accepted, -1 K is refused.
 
         The hot-water priority times are checked by
         :meth:`~hisim.components.dual_circuit_system.HotWaterPriorityLimit.require_valid_times`.
 
         Raises:
             ValueError: If ``minimum_runtime_in_seconds`` or ``minimum_resting_time_in_seconds`` is not a finite
-                number of at least 0 s, or the hot-water priority times are invalid.
+                number of at least 0 s, if ``buffer_charge_offset_above_heating_curve_in_kelvin`` is not a finite
+                number of at least 0 K, or if the hot-water priority times are invalid.
         """
         for field_name, seconds in (
             ("minimum_runtime_in_seconds", self.minimum_runtime_in_seconds),
@@ -2703,6 +2872,12 @@ class GenericBoilerControllerConfig(ConfigBase):
                     f"The boiler's controller needs {field_name} to be a finite time of at least 0 s, "
                     f"got {seconds!r} s: 0 means no minimum, and a negative time would silently mean the same."
                 )
+        offset_in_kelvin = self.buffer_charge_offset_above_heating_curve_in_kelvin
+        if not math.isfinite(offset_in_kelvin) or offset_in_kelvin < 0.0:
+            raise ValueError(
+                "The boiler's controller needs buffer_charge_offset_above_heating_curve_in_kelvin to be a finite offset "
+                f"of at least 0 K, got {offset_in_kelvin!r} K: a negative offset charges the buffer below the heating curve."
+            )
         HotWaterPriorityLimit.require_valid_times(
             maximum_priority_time_in_seconds=self.maximum_hot_water_priority_time_in_seconds,
             space_heating_interval_in_seconds=self.space_heating_interval_after_hot_water_priority_in_seconds,
@@ -2768,7 +2943,8 @@ class GenericBoilerControllerState(NamedTuple):
     requested_part_load_ratio_dhw: float
     #: The fraction of the step the space-heating charge runs, from 0 to 1.
     requested_part_load_ratio_sh: float
-    #: The buffer temperature a space-heating charge aims at, the heating curve's supply temperature, in °C.
+    #: The buffer temperature a space-heating charge aims at, the heating curve's supply temperature plus the buffer's
+    #: charge offset (0 K without hot-water preparation), in °C.
     target_temperature_sh_in_celsius: float
     #: The control signal of a space-heating charge in the rest of a hot-water step, from 0 to 1.
     control_signal_for_space_heating_remainder: float
@@ -2797,6 +2973,15 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
     ends the step at the warm-water aim, the temperature at which the controller ends the charge
     (``TargetTemperatureDhwInCelsius``, 60 °C), or at most a few hundredths of a kelvin above it, except on a step the
     simulator forces to converge, which ends wherever its last pass left it.
+
+    A space-heating charge into the buffer runs whole steps at and below the threshold: a modulating one with the
+    signal of :meth:`modulate_power`, an on/off one at full signal (1). Above it a modulating controller sends the
+    signal that ends the buffer at its set temperature within the step
+    (:meth:`hisim.part_load.StartOfStepPartLoadRule.raising_signal_and_ratio`), from the buffer's two end temperatures
+    and the signal and ratio the boiler reports it ran (``ActualControlSignalShAsFraction``, ``ActualPartLoadRatioSh``,
+    both mandatory then: :meth:`i_prepare_simulation`); the start-of-step proportional law would alternate between
+    full power and its minimum there (bead hisim-6ehm). An on/off controller keeps full power and sets the fraction of
+    the step by the same rule.
 
     The minimum running time is kept here, in the controller, not in the boiler: a step held in hot-water mode only by
     it gets the rule's requested ratio like any other, which is 0 for a tank that starts at or above the aim, so the
@@ -2828,8 +3013,12 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
     #: The actual part-load ratio of the boiler's space-heating charge: the fraction of the step it ran, as the boiler
     #: reports it.
     ActualPartLoadRatioSh = "ActualPartLoadRatioSh"
+    #: The control signal the boiler's space-heating charge actually burnt at, as the boiler reports it, a fraction
+    #: from 0 to 1; with the actual ratio it sets the signal that lands the buffer on its set temperature above 600 s.
+    ActualControlSignalShAsFraction = "ActualControlSignalShAsFraction"
 
-    # The heating curve's signals: the space-heating supply temperature to aim at, and the heating season.
+    # The heating curve's signals: the space-heating supply temperature the aim is raised from by the buffer's charge
+    # offset, and the heating season.
     SpaceHeatingSupplyTemperatureSetInCelsius = "SpaceHeatingSupplyTemperatureSetInCelsius"
     HeatingSeason = "HeatingSeason"
 
@@ -2845,7 +3034,8 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
     TargetTemperatureDhwInCelsius = "TargetTemperatureDhwInCelsius"
     #: The requested part-load ratio of the boiler's space-heating charge: the fraction of the step it is to run.
     RequestedPartLoadRatioSh = "RequestedPartLoadRatioSh"
-    #: The buffer temperature a space-heating charge aims at: the heating curve's supply temperature.
+    #: The buffer temperature a space-heating charge aims at: the heating curve's supply temperature plus the buffer's
+    #: charge offset (0 K without hot-water preparation).
     TargetTemperatureShInCelsius = "TargetTemperatureShInCelsius"
     #: The control signal and the lift of a space-heating charge in the rest of a hot-water step.
     ControlSignalForSpaceHeatingRemainder = "ControlSignalForSpaceHeatingRemainder"
@@ -2885,6 +3075,15 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         # the supply temperature a hot-water charge aims at: the warm-water aim plus the hysteresis
         self.hot_water_supply_temperature_set_in_celsius: float = (
             self.warm_water_temperature_aim_in_celsius + self.config.hysteresis_water_temperature_offset
+        )
+
+        # the buffer's charge offset above the heating curve applies only with hot-water preparation, the one case in
+        # which a hot-water charge takes the boiler while the house lives on the buffer (the configuration's
+        # buffer_charge_offset_above_heating_curve_in_kelvin); without it the buffer is charged to the curve
+        self.buffer_charge_offset_above_heating_curve_in_kelvin: float = (
+            self.config.buffer_charge_offset_above_heating_curve_in_kelvin
+            if self.config.with_domestic_hot_water_preparation
+            else 0.0
         )
 
         self.minimum_runtime_in_timesteps = self.whole_timesteps(
@@ -2932,6 +3131,15 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
             requested_ratio_output_name=self.RequestedPartLoadRatioSh,
             device_description="the boiler's space-heating charge",
             target_output_name=self.TargetTemperatureShInCelsius,
+        )
+        # Optional when declared; mandatory from i_prepare_simulation on for a controller that lands a buffer by its
+        # signal, which only the declared wiring tells.
+        self.actual_control_signal_sh_channel: ComponentInput = self.add_input(
+            self.component_name,
+            self.ActualControlSignalShAsFraction,
+            lt.LoadTypes.ANY,
+            lt.Units.FRACTION,
+            False,
         )
 
         self.supply_temperature_set_channel: ComponentInput = self.add_input(
@@ -2987,8 +3195,9 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
             lt.LoadTypes.TEMPERATURE,
             lt.Units.KELVIN,
             output_description=(
-                "The lift of a space-heating charge in the rest of a hot-water step: the heating curve's supply "
-                "temperature less the buffer's start temperature, at least a small positive lift; 0 without it."
+                "The lift of a space-heating charge in the rest of a hot-water step: the buffer's set temperature (the "
+                "heating curve's supply temperature plus the buffer's charge offset) less the buffer's start "
+                "temperature, at least a small positive lift; 0 without it."
             ),
         )
         self.supply_temperature_set_for_dhw_in_celsius_channel: ComponentOutput = self.add_output(
@@ -3089,13 +3298,15 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         return connections
 
     def get_default_connections_from_generic_boiler(self) -> List[ComponentConnection]:
-        """Return the default connections from the boiler: the actual part-load ratios its two charges ran with.
+        """Return the default connections from the boiler: its two charges' actual part-load ratios and its space-heating actual signal.
 
-        The controller sets the next requested ratios from the actual ratios the boiler reports, so the boiler's reports
-        are wired back to it. A boiler without hot water reports 0 for it on every step.
+        The controller sets the next requested ratios from the actual ratios the boiler reports, and a modulating one
+        above the part-load threshold its space-heating signal from the actual signal too, so the boiler's reports are
+        wired back to it. A boiler without hot water reports 0 for it on every step.
 
         Returns:
-            The connections of ``ActualPartLoadRatioDhw`` and ``ActualPartLoadRatioSh``.
+            The connections of ``ActualPartLoadRatioDhw``, ``ActualPartLoadRatioSh`` and
+            ``ActualControlSignalShAsFraction``.
         """
         return [
             ComponentConnection(
@@ -3107,6 +3318,11 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
                 GenericBoilerController.ActualPartLoadRatioSh,
                 GenericBoiler.get_classname(),
                 GenericBoiler.ActualPartLoadRatioSh,
+            ),
+            ComponentConnection(
+                GenericBoilerController.ActualControlSignalShAsFraction,
+                GenericBoiler.get_classname(),
+                GenericBoiler.ActualControlSignalShAsFraction,
             ),
         ]
 
@@ -3150,9 +3366,42 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
             temperature_delta_for_space_heating_remainder_in_kelvin=0.0,
         )
 
+    def sets_the_landing_signal(self) -> bool:
+        """Return whether the controller modulates above the part-load threshold, so it lands a buffer by the signal.
+
+        Such a controller, with a buffer wired, sets the space-heating control signal from the signal and the ratio the
+        boiler reports its space-heating charge ran (:meth:`space_heating_charge`). For example, the modulating preset
+        at 900 s returns True; the on/off preset, or any controller at 60 s, False.
+
+        Returns:
+            True for a modulating controller in a run above the part-load threshold.
+        """
+        return self.config.is_modulating and self.my_simulation_parameters.runs_part_load()
+
     def i_prepare_simulation(self) -> None:
-        """Prepare the simulation."""
-        pass
+        """Declare the boiler's two space-heating reports mandatory if the controller lands a buffer by the signal.
+
+        A controller that sets the landing signal (:meth:`sets_the_landing_signal`) and has a buffer connected to its
+        two end-temperature inputs reads ``ActualControlSignalShAsFraction`` and ``ActualPartLoadRatioSh`` in every
+        space-heating step. Both inputs then become mandatory, and the setup rule CB-06 refuses a build that leaves
+        either unconnected, before the first step. Without a buffer, as in ``energy_systems/gas_boiler_household``
+        where the boiler feeds the heat distribution system directly, the controller reads neither, and both stay
+        optional.
+
+        Why here: whether a buffer is wired is not known when the inputs are declared, but by the time the simulator
+        prepares the controller every connection of it has been declared (by ``connect_input`` in a system setup, by
+        the items of an energy-system file, or by the default connections ``Simulator.prepare_calculation`` applies
+        just before), and none is resolved yet. Why at all: an unconnected input reads 0, so every step would fire at
+        full power for the whole step; a one-day probe of the gas twin at 900 s without the signal ended the buffer up
+        to 10 K off its aim, without any warning.
+        """
+        part = self.space_heating_part_load
+        lands_a_buffer = self.sets_the_landing_signal() and all(
+            channel.src_object_name is not None
+            for channel in (part.end_temperature_channel, part.end_temperature_without_circuit_channel)
+        )
+        for component_input in (self.actual_control_signal_sh_channel, part.actual_ratio_channel):
+            component_input.is_mandatory = lands_a_buffer
 
     def i_doublecheck(self, timestep: int, stsv: SingleTimeStepValues) -> None:
         """Doublecheck."""
@@ -3170,8 +3419,15 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         """Decide the boiler's mode and power on the stores' start temperatures, and the part-load ratios of both charges.
 
         For example, a tank that starts at 45 °C, below its 50 °C switch-on point, gives a hot-water charge at the
-        lift to the 70 °C supply set temperature. The decision is returned as a new state and published by
-        :meth:`publish`; a forced pass publishes the state of the last unforced pass (:meth:`publish_forced`).
+        lift to the 70 °C supply set temperature. Space heating aims at the buffer's set temperature, the heating
+        curve's supply temperature plus the configured
+        :attr:`~GenericBoilerControllerConfig.buffer_charge_offset_above_heating_curve_in_kelvin` with hot-water
+        preparation, and the curve's supply temperature alone without it. Every space-heating decision below (the
+        mode, the lift, the modulation, the part-load target) reads that set temperature. So the offset moves the whole
+        space-heating band, the supply the emitters see, and the space-heating request that decides when a hot-water
+        charge yields to space heating; the heating curve and the hot-water set temperature stay as they are. The
+        decision is returned as a new state and published by :meth:`publish`; a forced pass publishes the state of the
+        last unforced pass (:meth:`publish_forced`).
 
         Args:
             timestep: The step.
@@ -3185,7 +3441,11 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         tank_start_temperature_in_celsius: Optional[float] = None
         if self.config.with_domestic_hot_water_preparation:
             tank_start_temperature_in_celsius = stsv.get_input_value(self.water_temperature_dhw_input_channel)
-        supply_temperature_set_in_celsius = stsv.get_input_value(self.supply_temperature_set_channel)
+        # the buffer's set temperature: the heating curve's supply temperature plus the buffer's charge offset, which is
+        # 0 K without hot-water preparation
+        supply_temperature_set_in_celsius = (
+            stsv.get_input_value(self.supply_temperature_set_channel) + self.buffer_charge_offset_above_heating_curve_in_kelvin
+        )
         is_heating_season = stsv.get_input_value(self.heating_season_channel) > 0.5
 
         mode, timer = self.determine_operating_mode(
@@ -3293,8 +3553,12 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         """Return the fraction of the step the space-heating charge runs, and the commands of its two special cases.
 
         At and below the part-load threshold, or without a buffer, a space-heating step runs whole, as always. Above it
-        the fraction ends the buffer at the heating curve's supply temperature
-        (:class:`hisim.part_load.StartOfStepPartLoadControl`), with two cases a whole-step run never needed:
+        the charge ends the buffer at its set temperature, the heating curve's supply temperature plus the buffer's
+        charge offset, by :meth:`hisim.part_load.StartOfStepPartLoadRule.raising_signal_and_ratio`. A modulating
+        controller passes the signal and the ratio the boiler reports it ran and the burner's minimal signal, and gets
+        the control signal that lands the buffer within the step; it runs the whole step unless that signal lies below
+        the burner's minimal power. An on/off controller keeps full power and sets the fraction of the step (through
+        :class:`hisim.part_load.StartOfStepPartLoadControl`), with two cases a whole-step run never needed:
 
         * **A buffer at or above its target that its draw would empty.** The buffer is booked on its start temperature
           and does not see its own fall within the step, so waiting for the next step would let the distribution
@@ -3302,25 +3566,56 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
           lift of its own (:attr:`ASKED_LIFT_OF_A_CHARGE_ABOVE_THE_TARGET_IN_KELVIN`).
         * **The rest of a hot-water step.** A hot-water charge that ends inside the step (requested ratio below 1)
           leaves the rest of the step; in the heating season the space-heating charge may run in it, at most that rest,
-          at full power, with the lift to the supply temperature.
+          at full power, with the lift to the buffer's set temperature. This case is the same for a modulating controller.
+
+        Why a modulating controller does not keep :meth:`modulate_power` above the threshold: that law is proportional
+        to the buffer's start-of-step temperature, and the buffer is a start-of-step node there, so the boiler's whole
+        step moves the buffer by the loop gain ``k H / band`` times the law's own error (``k`` the buffer's rise per
+        watt over a step, ``H`` the maximal power, ``band`` :attr:`GenericBoilerControllerConfig.set_temperature_difference_for_full_power`).
+        For the gas twin's 171 l buffer that is 0.14 at 60 s, 2.2 at 900 s and 8.7 at 3600 s; above 2 the error
+        changes sign and grows each step, so the buffer swings about 4.5 K between full power and the minimum on every
+        other step and the emitters starve on the low ones (bead hisim-6ehm).
 
         Args:
             stsv: The step's values, to read the part-load inputs from.
             mode: The operating mode decided in this pass.
             is_heating_season: Whether the heating curve names a heating day.
             buffer_start_temperature_in_celsius: The buffer's start-of-step temperature, in °C.
-            supply_temperature_set_in_celsius: The heating curve's supply temperature, the charge's target, in °C.
+            supply_temperature_set_in_celsius: The buffer's set temperature, the charge's target: the heating curve's
+                supply temperature plus the buffer's charge offset, in °C.
             requested_hot_water_ratio: The hot-water part-load ratio decided in this pass, from 0 to 1.
             control_signal: The control signal :meth:`burner_command` gave, from 0 to 1.
             temperature_delta_in_kelvin: The lift :meth:`burner_command` asked for, in K.
 
         Returns:
-            The space-heating ratio, the control signal and the lift for the boiler (full power and the small lift for a
-            charge above the target, else the ones given), and the remainder's control signal and lift in K.
+            The space-heating ratio, the control signal and the lift for the boiler (the landing signal of a modulating
+            controller above the threshold, full power and the small lift for an on/off charge above the target, else
+            the ones given), and the remainder's control signal and lift in K.
         """
         part = self.space_heating_part_load
         remainder_signal, remainder_lift_in_kelvin = 0.0, 0.0
-        if mode == HeatingMode.SPACE_HEATING:
+        if mode == HeatingMode.SPACE_HEATING and self.sets_the_landing_signal() and part.store_is_wired():
+            landing_signal, requested_space_heating_ratio = StartOfStepPartLoadRule.raising_signal_and_ratio(
+                actual_signal=PartLoadRule.validated_ratio(
+                    stsv.get_input_value(self.actual_control_signal_sh_channel),
+                    f"{self.actual_control_signal_sh_channel.fullname} (actual control signal)",
+                ),
+                actual_ratio=part.actual_ratio(stsv),
+                end_temperature_in_celsius=stsv.get_input_value(part.end_temperature_channel),
+                end_temperature_without_circuit_in_celsius=stsv.get_input_value(
+                    part.end_temperature_without_circuit_channel
+                ),
+                target_temperature_in_celsius=supply_temperature_set_in_celsius,
+                minimal_signal=float(
+                    self.config.minimal_thermal_power_in_watt / self.config.maximal_thermal_power_in_watt
+                ),
+            )
+            if requested_space_heating_ratio > 0.0:
+                control_signal = landing_signal
+                temperature_delta_in_kelvin = max(
+                    temperature_delta_in_kelvin, self.ASKED_LIFT_OF_A_CHARGE_ABOVE_THE_TARGET_IN_KELVIN
+                )
+        elif mode == HeatingMode.SPACE_HEATING:
             requested_space_heating_ratio = part.next_requested_raising_ratio(
                 stsv, device_runs=True, target_temperature_in_celsius=supply_temperature_set_in_celsius
             )
@@ -3373,7 +3668,8 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
             buffer_start_temperature_in_celsius: The buffer's start-of-step temperature, in °C.
             tank_start_temperature_in_celsius: The hot-water tank's start-of-step temperature, in °C; None without
                 hot-water preparation.
-            supply_temperature_set_in_celsius: The heating curve's supply temperature, in °C.
+            supply_temperature_set_in_celsius: The buffer's set temperature, the heating curve's supply temperature
+                plus the buffer's charge offset, in °C.
 
         Returns:
             The mode and the timer.
@@ -3415,15 +3711,19 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
     ) -> Tuple[float, float]:
         """Return the control signal and the lift the boiler is commanded in ``mode``.
 
-        Space heating lifts to the heating curve's supply temperature, a hot-water charge to the hot-water supply set
+        Space heating lifts to the buffer's set temperature (the heating curve's supply temperature plus the buffer's
+        charge offset), a hot-water charge to the hot-water supply set
         temperature (at least 0 K); a modulating controller scales the signal with the distance to that temperature
-        (:meth:`modulate_power`), an on/off one sends 1. Off sends 0 and 0 K.
+        (:meth:`modulate_power`), an on/off one sends 1. Off sends 0 and 0 K. Above the part-load threshold a modulating
+        space-heating charge replaces this signal with the one that lands the buffer on its set temperature
+        (:meth:`space_heating_charge`).
 
         Args:
             mode: The operating mode.
             buffer_start_temperature_in_celsius: The buffer's start-of-step temperature, in °C.
             tank_start_temperature_in_celsius: The hot-water tank's start-of-step temperature, in °C, or None.
-            supply_temperature_set_in_celsius: The heating curve's supply temperature, in °C.
+            supply_temperature_set_in_celsius: The buffer's set temperature, the heating curve's supply temperature
+                plus the buffer's charge offset, in °C.
 
         Returns:
             The control signal, from 0 to 1, and the lift, in K.
@@ -3482,6 +3782,8 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
             maximum_priority_time_in_seconds=self.config.maximum_hot_water_priority_time_in_seconds,
             space_heating_interval_in_seconds=self.config.space_heating_interval_after_hot_water_priority_in_seconds,
             seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
+            # whole steps: the boiler's controller sets its hot-water ratio after the mode, which this limit decides
+            charged_share_of_step=1.0,
         )
         if requested_mode == HeatingMode.DOMESTIC_HOT_WATER and not charges:
             return HeatingMode.SPACE_HEATING, timer

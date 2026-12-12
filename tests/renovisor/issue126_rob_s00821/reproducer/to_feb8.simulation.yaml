@@ -1,0 +1,10 @@
+# The window of the reproducer hot_water_cycle.energy_system.yaml: 2019-01-01 to 2019-02-08 at 900 s, 3648 steps,
+# enough to reach the failing step 3496 (6 February, 10:00).
+start_date: "2019-01-01T00:00:00"
+end_date: "2019-02-08T00:00:00"
+seconds_per_timestep: 900
+country: "IE"
+logging_level: 3
+post_processing_options:
+  - COMPUTE_KPIS
+  - WRITE_KPIS_TO_JSON

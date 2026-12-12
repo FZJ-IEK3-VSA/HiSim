@@ -99,6 +99,10 @@ class ExampleTransformer(PhysicsComponent):
 
     cost_relevance = CostRelevance.FREE_OF_COST
 
+    #: Why this component declares no energy port; the balance lists it as exempt and never draws it
+    #: (:attr:`hisim.component.Component.ENERGY_PORTS_EXEMPT_BECAUSE`).
+    ENERGY_PORTS_EXEMPT_BECAUSE = "a teaching example that scales signals of any load type and unit; scaling a signal moves no energy"
+
     # A demonstration component that scales one signal by a constant. It models no device, so
     # it has no operating cost -- as opposed to one whose cost model is merely unwritten.
     # See Component.MODELS_NO_DEVICE.
@@ -137,28 +141,28 @@ class ExampleTransformer(PhysicsComponent):
             my_display_config=my_display_config,
         )
         self.input1: ComponentInput = self.add_input(
-            self.transformerconfig.component_id.name,
+            self.component_name,
             ExampleTransformer.TransformerInput1,
             lt.LoadTypes.ANY,
             lt.Units.ANY,
             True,
         )
         self.input2: ComponentInput = self.add_input(
-            self.transformerconfig.component_id.name,
+            self.component_name,
             ExampleTransformer.TransformerInput2,
             lt.LoadTypes.ANY,
             lt.Units.ANY,
             False,
         )
         self.output1: ComponentOutput = self.add_output(
-            self.transformerconfig.component_id.name,
+            self.component_name,
             ExampleTransformer.TransformerOutput1,
             lt.LoadTypes.ANY,
             lt.Units.ANY,
             output_description="Output 1",
         )
         self.output2: ComponentOutput = self.add_output(
-            self.transformerconfig.component_id.name,
+            self.component_name,
             ExampleTransformer.TransformerOutput2,
             lt.LoadTypes.ANY,
             lt.Units.ANY,

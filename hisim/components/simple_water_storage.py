@@ -5,8 +5,9 @@ import importlib
 import dataclasses
 import math
 from dataclasses import dataclass
-from typing import Callable, ClassVar, Dict, Iterable, List, Any, Sequence, Tuple, Optional, TypeVar
+from typing import Callable, ClassVar, Dict, Iterable, List, Any, Mapping, Sequence, Tuple, Optional, TypeVar
 from enum import Enum, unique
+from types import MappingProxyType
 import numpy as np
 import pandas as pd
 from dataclasses_json import dataclass_json
@@ -28,6 +29,7 @@ from hisim.config import (
     ConfigBase,
     ConfigSizingError,
     DisplayConfig,
+    FactContribution,
     OwnFields,
     Sizable,
     Size,
@@ -38,7 +40,9 @@ from hisim.config import (
     preset,
     sized_field,
 )
+from hisim.components.building.building import Building
 from hisim.components.configuration import PhysicsConfig
+from hisim.components.weather import Weather
 from hisim.components import configuration
 from hisim.simulationparameters import SimulationParameters
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass, KpiEntry, KpiHelperClass
@@ -259,6 +263,61 @@ class SimpleHotWaterStorageConfig(ConfigBase):
         unit=lt.Units.LITER,
         note="the generator's power in kW times the litres per kW of the sibling sizing_option",
     )
+    #: Where the vessel stands: in the heated zone, in an unheated space or outdoors. Sizable: left ``AUTO`` it follows
+    #: the building's technical room, the fact ``technical_room_location``; a file pins it for a vessel that stands
+    #: elsewhere. It decides the temperature the standby loss is computed against and where that heat goes.
+    installation_location: Sizable[lt.InstallationLocation] = sized_field(
+        rule=Size.TECHNICAL_ROOM_LOCATION, value_type=lt.InstallationLocation
+    )
+
+    @staticmethod
+    def heat_capacity_in_joule_per_kelvin_of(volume_in_liter: float) -> float:
+        """Return the heat a fully mixed vessel of water takes per kelvin it warms, in J/K.
+
+        The heat capacity is the vessel's water mass, its volume times water's density at 40 °C, times water's specific
+        heat (:class:`hisim.hydronics.Water`). For example, 389.04 l hold 385.93 kg of water and take 1.613 MJ/K;
+        155.6 l take 0.645 MJ/K.
+
+        Args:
+            volume_in_liter: The vessel's volume, in l.
+
+        Returns:
+            The heat capacity, in J/K.
+
+        Raises:
+            ValueError: If the volume is not a finite volume above 0 l.
+        """
+        if not (math.isfinite(volume_in_liter) and volume_in_liter > 0.0):
+            raise ValueError(f"A water vessel's volume is a finite volume above 0 l, got {volume_in_liter!r} l.")
+        return hydronics.Water.DENSITY_KG_PER_LITER * volume_in_liter * hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K
+
+    @staticmethod
+    def sizing_facts(config: "SimpleHotWaterStorageConfig", ctx: SizingContext) -> dict:
+        """Contribute the buffer's heat capacity for the components around it, in J/K.
+
+        Runs after the buffer itself resolved, so the volume is the final number, whether the volume law computed it
+        from the generator's power or the author stated it. The heat pump's space-heating controller reads it to
+        estimate how often the machine cycles on the buffer's hysteresis band where a step is longer than a cycle
+        (:meth:`heat_capacity_in_joule_per_kelvin_of`).
+
+        Args:
+            config: This buffer configuration, fully resolved.
+            ctx: The sizing context; unused, the value is this config's own.
+
+        Returns:
+            The one fact named in :attr:`SIZING_CONTRIBUTIONS`.
+        """
+        del ctx
+        return {
+            "storage_heat_capacity_in_joule_per_kelvin": SimpleHotWaterStorageConfig.heat_capacity_in_joule_per_kelvin_of(
+                float(concrete(config.volume_heating_water_storage_in_liter))
+            )
+        }
+
+    #: Sizing facts this config contributes: the buffer's heat capacity, its water mass times water's specific heat.
+    SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
+        FactContribution(facts=("storage_heat_capacity_in_joule_per_kelvin",), compute=sizing_facts),
+    )
 
     @preset
     @classmethod
@@ -271,13 +330,14 @@ class SimpleHotWaterStorageConfig(ConfigBase):
         What the preset does not fix is how large the tank is:
         ``volume_heating_water_storage_in_liter`` stays ``AUTO`` so that :data:`VOLUME_LAW`
         derives it from the generator's maximal thermal power, and an author who knows the vessel
-        pins the field instead.
+        pins the field instead. Nor does it fix where the tank stands: ``installation_location``
+        stays ``AUTO`` and follows the building's technical room.
 
         Args:
             name: The instance name, which becomes the configuration's component identity.
 
         Returns:
-            SimpleHotWaterStorageConfig: The preset configuration, with the volume unsized.
+            SimpleHotWaterStorageConfig: The preset configuration, with the volume and the location unsized.
         """
         return cls(component_id=ComponentID(name=name))
 
@@ -324,6 +384,12 @@ class SimpleDHWStorageConfig(ConfigBase):
     #: Volume of the vessel. Sizable: left ``AUTO`` it is computed by :data:`VOLUME_LAW` from
     #: the apartment count the building contributes.
     volume_heating_water_storage_in_liter: Sizable[float] = sized_field(rule=VOLUME_LAW, unit=lt.Units.LITER)
+    #: Where the vessel stands: in the heated zone, in an unheated space or outdoors. Sizable: left ``AUTO`` it follows
+    #: the building's technical room, the fact ``technical_room_location``; a file pins it for a vessel that stands
+    #: elsewhere. It decides the temperature the standby loss is computed against and where that heat goes.
+    installation_location: Sizable[lt.InstallationLocation] = sized_field(
+        rule=Size.TECHNICAL_ROOM_LOCATION, value_type=lt.InstallationLocation
+    )
 
     @preset
     @classmethod
@@ -334,13 +400,14 @@ class SimpleDHWStorageConfig(ConfigBase):
         to its surroundings. What the preset does not fix is how large the tank is:
         ``volume_heating_water_storage_in_liter`` stays ``AUTO`` so that :data:`VOLUME_LAW`
         derives it from the building's apartment count, and an author who knows the vessel pins
-        the field instead.
+        the field instead. Nor does it fix where the tank stands: ``installation_location`` stays
+        ``AUTO`` and follows the building's technical room.
 
         Args:
             name: The instance name, which becomes the configuration's component identity.
 
         Returns:
-            SimpleDHWStorageConfig: The preset configuration, with the volume unsized.
+            SimpleDHWStorageConfig: The preset configuration, with the volume and the location unsized.
         """
         return cls(component_id=ComponentID(name=name))
 
@@ -386,6 +453,234 @@ class SimpleWaterStorage(cp.PhysicsComponent):
 
     #: Plausible range of a storage's converged mean water temperature. Outside it the run fails.
     PLAUSIBLE_MEAN_WATER_TEMPERATURE_RANGE_IN_CELSIUS: ClassVar[Tuple[float, float]] = (0.0, 90.0)
+
+    #: The input of the building's indoor air temperature at the start of the step, in °C: the surroundings of a tank in
+    #: the heated zone. The start-of-step value is fixed for the step, so the tank's own heat, which the building takes
+    #: in, does not feed back into the temperature the tank reads while the step iterates.
+    IndoorAirTemperatureInCelsius = "IndoorAirTemperatureInCelsius"
+    #: The input of the temperature of the building's unheated cellar, in °C: the surroundings of a tank in an unheated
+    #: space.
+    UnheatedCellarTemperatureInCelsius = "UnheatedCellarTemperatureInCelsius"
+    #: The input of the outside air temperature, in °C: the surroundings of a tank outdoors.
+    OutsideAirTemperatureInCelsius = "OutsideAirTemperatureInCelsius"
+    #: The output of the temperature the tank loses its standby heat to, in °C: the one of the three temperature inputs
+    #: its installation location picks.
+    SurroundingTemperatureInCelsius = "SurroundingTemperatureInCelsius"
+    #: The output of the standby heat the tank releases into the building's heated zone, in W: its standby loss in the
+    #: heated zone, 0 elsewhere.
+    HeatToHeatedZoneInWatt = "HeatToHeatedZoneInWatt"
+    #: The output of the standby heat the tank loses out of the house, in W: its standby loss in an unheated space or
+    #: outdoors, 0 in the heated zone.
+    HeatLossInWatt = "HeatLossInWatt"
+
+    #: The temperature input a tank computes its standby loss against, by its installation location (owner decision
+    #: D-h of the device-location spec): the building's start-of-step air temperature in the heated zone, its unheated
+    #: cellar in an unheated space, the weather's outside temperature outdoors.
+    SURROUNDING_TEMPERATURE_INPUT_BY_LOCATION: ClassVar[Mapping[lt.InstallationLocation, str]] = MappingProxyType(
+        {
+            lt.InstallationLocation.HEATED_ZONE: IndoorAirTemperatureInCelsius,
+            lt.InstallationLocation.UNHEATED_SPACE: UnheatedCellarTemperatureInCelsius,
+            lt.InstallationLocation.OUTDOORS: OutsideAirTemperatureInCelsius,
+        }
+    )
+
+    def add_surrounding_temperature_inputs(self, installation_location: lt.InstallationLocation) -> ComponentInput:
+        """Add the three temperature inputs a tank may lose its standby heat to, and return the one its location picks.
+
+        The inputs :attr:`IndoorAirTemperatureInCelsius`, :attr:`UnheatedCellarTemperatureInCelsius` and
+        :attr:`OutsideAirTemperatureInCelsius` are mandatory, each with one static default connection, the same for
+        every location: ``Building.TemperatureIndoorAirAtStartOfStepInCelsius``,
+        ``Building.TemperatureUnheatedCellarInCelsius`` and ``Weather.TemperatureOutside``. So a file recorded for a
+        house with an unheated cellar is wired right for a house whose tank stands in the heated zone; the location
+        decides only which input the tank reads (:attr:`SURROUNDING_TEMPERATURE_INPUT_BY_LOCATION`). For example, a
+        tank in an unheated space returns the input of the cellar's temperature. Both tanks call it while they are
+        built, once their configuration has settled the location.
+
+        Args:
+            installation_location: Where the tank stands.
+
+        Returns:
+            The input of the location's temperature, in °C.
+        """
+        inputs = {
+            field_name: self.add_input(
+                self.component_name, field_name, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, True
+            )
+            for field_name in (
+                self.IndoorAirTemperatureInCelsius,
+                self.UnheatedCellarTemperatureInCelsius,
+                self.OutsideAirTemperatureInCelsius,
+            )
+        }
+        self.add_default_connections(
+            [
+                cp.ComponentConnection(
+                    self.IndoorAirTemperatureInCelsius,
+                    Building.get_classname(),
+                    Building.TemperatureIndoorAirAtStartOfStepInCelsius,
+                ),
+                cp.ComponentConnection(
+                    self.UnheatedCellarTemperatureInCelsius,
+                    Building.get_classname(),
+                    Building.TemperatureUnheatedCellarInCelsius,
+                ),
+            ]
+        )
+        self.add_default_connections(
+            [cp.ComponentConnection(self.OutsideAirTemperatureInCelsius, Weather.get_classname(), Weather.TemperatureOutside)]
+        )
+        return inputs[self.SURROUNDING_TEMPERATURE_INPUT_BY_LOCATION[installation_location]]
+
+    #: The output of the picked surrounding temperature (:meth:`add_surroundings_outputs`).
+    surrounding_temperature_output_channel: ComponentOutput
+    #: The output of the standby heat released into the heated zone (:meth:`add_surroundings_outputs`).
+    heat_to_heated_zone_channel: ComponentOutput
+    #: The output of the standby heat lost out of the house (:meth:`add_surroundings_outputs`).
+    heat_loss_channel: ComponentOutput
+
+    def add_surroundings_outputs(
+        self, carrier: lt.EnergyBalanceCarrier, tank_label: str
+    ) -> Tuple[ComponentOutput, ComponentOutput, ComponentOutput]:
+        """Add the picked surrounding temperature and the two fixed outputs of the standby heat the tank releases.
+
+        Owner decision D-h of the device-location spec: the tank states its standby heat on one output per
+        destination, whatever its location. :attr:`HeatToHeatedZoneInWatt` declares
+        :attr:`hisim.energy_port.EnergyPort.HEAT_RELEASED_INTO_THE_HEATED_ZONE` and is read by the building;
+        :attr:`HeatLossInWatt` is a ``LOSS`` of the tank's own carrier, which leaves the house. The location fills one
+        of them (:meth:`publish_surroundings`); the other is 0 in every step and books nothing. For example, a buffer
+        in an unheated cellar publishes its loss on ``HeatLossInWatt`` as a loss of ``SPACE_HEATING_HEAT``.
+
+        Args:
+            carrier: The carrier the tank stores and loses outside the heated zone.
+            tank_label: How the descriptions name the tank, for example ``"buffer"``.
+
+        Returns:
+            The outputs :attr:`SurroundingTemperatureInCelsius`, :attr:`HeatToHeatedZoneInWatt` and
+            :attr:`HeatLossInWatt`, in this order.
+        """
+        surrounding_temperature_output = self.add_output(
+            self.component_name,
+            self.SurroundingTemperatureInCelsius,
+            lt.LoadTypes.TEMPERATURE,
+            lt.Units.CELSIUS,
+            output_description=(
+                f"The temperature the {tank_label} loses its standby heat to, in °C: the one of its inputs "
+                f"{self.IndoorAirTemperatureInCelsius}, {self.UnheatedCellarTemperatureInCelsius} and "
+                f"{self.OutsideAirTemperatureInCelsius} that its installation location (the heated zone, an unheated "
+                "space or outdoors) picks."
+            ),
+        )
+        standby_loss = (
+            f"The standby heat the {tank_label} loses to its surroundings, in W, the mean over the step: its loss "
+            f"coefficient UA times its temperature less {self.SurroundingTemperatureInCelsius}; negative in a step in "
+            "which the surroundings are warmer than the water."
+        )
+        heat_to_heated_zone_output = self.add_output(
+            self.component_name,
+            self.HeatToHeatedZoneInWatt,
+            lt.LoadTypes.HEATING,
+            lt.Units.WATT,
+            output_description=(
+                f"{standby_loss} It carries the number when the {tank_label} stands in the heated zone, where the heat "
+                "enters the building as an internal gain (PRODUCTION of ROOM_HEAT, read by the building), and is 0 "
+                f"in every step elsewhere."
+            ),
+            energy_port=EnergyPort.HEAT_RELEASED_INTO_THE_HEATED_ZONE,
+        )
+        heat_loss_output = self.add_output(
+            self.component_name,
+            self.HeatLossInWatt,
+            lt.LoadTypes.HEATING,
+            lt.Units.WATT,
+            output_description=(
+                f"{standby_loss} It carries the number when the {tank_label} stands in an unheated space or outdoors, "
+                "where the heat leaves the house (a LOSS of the tank's carrier: the building counts an unheated space "
+                "as outside its envelope, and nothing brings the heat back), and is 0 in every step in the heated zone."
+            ),
+            energy_port=EnergyPort(lt.EnergyRole.LOSS, carrier),
+        )
+        return surrounding_temperature_output, heat_to_heated_zone_output, heat_loss_output
+
+    def publish_surroundings(
+        self,
+        stsv: SingleTimeStepValues,
+        installation_location: lt.InstallationLocation,
+        surrounding_temperature_in_celsius: float,
+        standby_heat_loss_in_watt: float,
+    ) -> None:
+        """Publish the picked surrounding temperature and the standby loss on the output of the tank's location.
+
+        The loss goes to :attr:`HeatToHeatedZoneInWatt` in the heated zone and to :attr:`HeatLossInWatt` elsewhere
+        (:attr:`hisim.loadtypes.InstallationLocation.releases_into_heated_zone`); the other output gets 0.
+
+        Args:
+            stsv: The step's values.
+            installation_location: Where the tank stands.
+            surrounding_temperature_in_celsius: The temperature the loss was computed against, in °C.
+            standby_heat_loss_in_watt: The standby loss of the step, in W.
+        """
+        stsv.set_output_value(self.surrounding_temperature_output_channel, surrounding_temperature_in_celsius)
+        if installation_location.releases_into_heated_zone:
+            stsv.set_output_value(self.heat_to_heated_zone_channel, standby_heat_loss_in_watt)
+            stsv.set_output_value(self.heat_loss_channel, 0.0)
+        else:
+            stsv.set_output_value(self.heat_to_heated_zone_channel, 0.0)
+            stsv.set_output_value(self.heat_loss_channel, standby_heat_loss_in_watt)
+
+    @staticmethod
+    def standby_heat_loss_in_kilowatt_hour(
+        heat_to_heated_zone_in_watt: pd.Series, heat_loss_in_watt: pd.Series, seconds_per_timestep: int
+    ) -> float:
+        """Return a tank's standby heat loss over the run, in kWh to one decimal, from its two released-heat outputs.
+
+        The two outputs are summed step by step (one of them is 0 in every step), and the steps in which the tank
+        lost heat are added up; a step in which warmer surroundings heated the tank counts nothing. For example, a
+        tank losing 100 W in four 900 s steps, two on each output, and gaining 50 W in a fifth loses 0.1 kWh. The
+        KPIs "Standby heat loss of Hot water storage" and "Standby heat loss of DHW storage" are this number.
+
+        Args:
+            heat_to_heated_zone_in_watt: The output :attr:`HeatToHeatedZoneInWatt` over the run, in W.
+            heat_loss_in_watt: The output :attr:`HeatLossInWatt` over the run, in W.
+            seconds_per_timestep: The step length, in s.
+
+        Returns:
+            The standby heat loss, in kWh, rounded to one decimal.
+        """
+        released_in_watt = heat_to_heated_zone_in_watt + heat_loss_in_watt
+        return round(
+            KpiHelperClass.compute_total_energy_from_power_timeseries(
+                power_timeseries_in_watt=released_in_watt.loc[released_in_watt > 0.0],
+                time_resolution_in_seconds=seconds_per_timestep,
+            ),
+            1,
+        )
+
+    def standby_heat_loss_kpi_value_in_kilowatt_hour(
+        self, all_outputs: List, postprocessing_results: pd.DataFrame
+    ) -> Optional[float]:
+        """Return the tank's standby heat loss over the run, in kWh, from its two columns; None without them.
+
+        Args:
+            all_outputs: Every output of the run, in the order of the result columns.
+            postprocessing_results: The run's results, one column per output.
+
+        Returns:
+            :meth:`standby_heat_loss_in_kilowatt_hour` of the tank's two released-heat columns.
+        """
+        columns = {
+            output.field_name: index
+            for index, output in enumerate(all_outputs)
+            if output.component_name == self.component_name
+            and output.field_name in (self.HeatToHeatedZoneInWatt, self.HeatLossInWatt)
+            and output.unit == lt.Units.WATT
+        }
+        if len(columns) != 2:
+            return None
+        return self.standby_heat_loss_in_kilowatt_hour(
+            heat_to_heated_zone_in_watt=postprocessing_results.iloc[:, columns[self.HeatToHeatedZoneInWatt]],
+            heat_loss_in_watt=postprocessing_results.iloc[:, columns[self.HeatLossInWatt]],
+            seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
+        )
 
     def check_converged_mean_water_temperature(
         self, mean_water_temperature_in_celsius: float, storage_label: str
@@ -720,8 +1015,14 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
 
     In the energy balance (complete Sankey spec §5.1, hydronic stage E) the buffer tags its circuits as fluid loops
     (:class:`~hisim.energy_port.FluidLoop`): the heat each generator's loop brings, which the generator supplies, and
-    the heat the distribution system's loop takes, which the buffer supplies; its standby loss (``LOSS``, to outdoors: owner decision Q-F, the
-    buffer stands in an unheated room) and the change of the heat it holds (``STORED_CHANGE``). The balance derives
+    the heat the distribution system's loop takes, which the buffer supplies; its standby loss and the change of the
+    heat it holds (``STORED_CHANGE``). The standby loss is ``UA`` times the buffer's temperature less the temperature
+    of its surroundings, which it publishes as :attr:`SurroundingTemperatureInCelsius`: of its three temperature
+    inputs, the one its installation location picks, the building's start-of-step air temperature in the heated zone,
+    the building's unheated cellar in an unheated space, the weather's outside temperature outdoors. The loss goes on
+    one of two fixed outputs: :attr:`HeatToHeatedZoneInWatt`, room heat the building takes in (``PRODUCTION`` of
+    ``ROOM_HEAT``), in the heated zone, and :attr:`HeatLossInWatt`, a ``LOSS`` that leaves the house, elsewhere; the
+    other is 0. The balance derives
     each circuit's heat from the flow and the two temperatures both ends read, so it checks that the buffer's node
     step books what its circuits carry. The mass-mixing path declares the same ports; it is not energy-consistent
     (hydronic coupling spec §4.5), so a run with it fails the balance and names the buffer.
@@ -761,6 +1062,10 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
 
     WaterTemperatureToHeatGenerator = "WaterTemperatureToHeatGenerator"
     WaterTemperatureToSecondaryHeatGenerator = "WaterTemperatureToSecondaryHeatGenerator"
+    #: The flow of each loop, in kg/s, passed back to the member that pumps it, unchanged: a buffer moves no water.
+    WaterMassFlowRateToHeatGenerator = "WaterMassFlowRateToHeatGenerator"
+    WaterMassFlowRateToSecondaryHeatGenerator = "WaterMassFlowRateToSecondaryHeatGenerator"
+    WaterMassFlowRateToHeatDistributionSystem = "WaterMassFlowRateToHeatDistributionSystem"
     WaterMeanTemperatureInStorage = "WaterMeanTemperatureInStorage"
     #: The buffer's temperature at the start of the step, the sensor value its generators' controllers decide on. It
     #: is the start temperature in every path, the stratification path included (owner decision 2026-10-19).
@@ -790,7 +1095,6 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
     ThermalEnergyFromHeatDistribution = "ThermalEnergyFromHeatDistribution"
     ThermalEnergyIncreaseInStorage = "ThermalEnergyIncreaseInStorage"
 
-    StandbyHeatLoss = "StandbyHeatLoss"
     ThermalPowerConsumptionHeatDistribution = "ThermalPowerConsumptionHeatDistribution"
     ThermalPowerFromHeatGenerator = "ThermalPowerFromHeatGenerator"
     ThermalPowerFromSecondaryHeatGenerator = "ThermalPowerFromSecondaryHeatGenerator"
@@ -918,6 +1222,11 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
         self.state_channel: cp.ComponentInput = self.add_input(
             self.component_name, self.State, lt.LoadTypes.ANY, lt.Units.ANY, False
         )
+        #: Where the buffer stands, which decides the temperature it loses its standby heat to and where that heat goes.
+        self.installation_location: lt.InstallationLocation = concrete(self.waterstorageconfig.installation_location)
+        self.surrounding_temperature_channel: ComponentInput = self.add_surrounding_temperature_inputs(
+            self.installation_location
+        )
 
         # Output channels
 
@@ -946,6 +1255,40 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
             lt.Units.CELSIUS,
             output_description=f"here a description for {self.WaterTemperatureToSecondaryHeatGenerator} will follow.",
             fluid_loop=self.secondary_generator_loop.temperature_out if parallel else None,
+        )
+        # The fourth channel of each loop: the flow passed back unchanged. In series with its heat source the buffer
+        # has no generator loops of its own and publishes no generator flow (0 kg/s).
+        self.water_mass_flow_rate_to_heat_generator_channel: ComponentOutput = self.add_output(
+            self.component_name,
+            self.WaterMassFlowRateToHeatGenerator,
+            lt.LoadTypes.WARM_WATER,
+            lt.Units.KG_PER_SEC,
+            output_description=(
+                "The generator loop's flow, kg/s, passed back to the generator unchanged: the buffer pumps nothing."
+            ),
+            fluid_loop=self.generator_loop.flow_out if parallel else None,
+        )
+        self.water_mass_flow_rate_to_secondary_heat_generator_channel: ComponentOutput = self.add_output(
+            self.component_name,
+            self.WaterMassFlowRateToSecondaryHeatGenerator,
+            lt.LoadTypes.WARM_WATER,
+            lt.Units.KG_PER_SEC,
+            output_description=(
+                "The secondary generator loop's flow, kg/s, passed back to that generator unchanged: the buffer pumps "
+                "nothing."
+            ),
+            fluid_loop=self.secondary_generator_loop.flow_out if parallel else None,
+        )
+        self.water_mass_flow_rate_to_heat_distribution_system_channel: ComponentOutput = self.add_output(
+            self.component_name,
+            self.WaterMassFlowRateToHeatDistributionSystem,
+            lt.LoadTypes.WARM_WATER,
+            lt.Units.KG_PER_SEC,
+            output_description=(
+                "The distribution loop's flow, kg/s, passed on to the heat distribution system unchanged: the buffer "
+                "pumps nothing."
+            ),
+            fluid_loop=self.distribution_loop.flow_out,
         )
 
         self.water_temperature_mean_channel: ComponentOutput = self.add_output(
@@ -1044,18 +1387,11 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
             ),
             energy_port=EnergyPort(lt.EnergyRole.STORED_CHANGE, lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT),
         )
-        self.stand_by_heat_loss_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.StandbyHeatLoss,
-            lt.LoadTypes.HEATING,
-            lt.Units.WATT,
-            output_description=(
-                "Heat the buffer loses to its surroundings, in W, the mean over the step; negative in a step in "
-                "which the surroundings are warmer than the water. It leaves the house: the buffer stands in an "
-                "unheated room (owner decision Q-F of the complete Sankey spec)."
-            ),
-            energy_port=EnergyPort(lt.EnergyRole.LOSS, lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT),
-        )
+        (
+            self.surrounding_temperature_output_channel,
+            self.heat_to_heated_zone_channel,
+            self.heat_loss_channel,
+        ) = self.add_surroundings_outputs(lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT, "buffer")
         self.thermal_power_heat_distribution_channel: ComponentOutput = self.add_output(
             self.component_name,
             self.ThermalPowerConsumptionHeatDistribution,
@@ -1117,7 +1453,7 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
         """Get advanced het pump default connections."""
 
         # use importlib for importing the other component in order to avoid circular-import errors
-        component_module_name = "hisim.components.more_advanced_heat_pump_hplib"
+        component_module_name = "hisim.components.more_advanced_heat_pump.heat_pump"
         component_module = importlib.import_module(name=component_module_name)
         component_class = getattr(component_module, "MoreAdvancedHeatPumpHPLib")
         connections = []
@@ -1251,13 +1587,40 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
         balance closes on every step in both. Without it the buffer keeps its earlier mass-mixing law and its
         mixing-factor outlets (:meth:`simulate_stratification_path`), which is not energy-consistent and which no
         recorded energy system uses.
+
+        In every model the buffer first passes each loop's flow on unchanged (:meth:`pass_the_flows_on`).
         """
+        self.pass_the_flows_on(stsv)
         if not self.heat_exchanger_is_present:
             self.simulate_stratification_path(timestep, stsv, force_convergence)
         elif self.runs_start_of_step_node:
             self.simulate_start_of_step_node(stsv)
         else:
             self.simulate_mixed_node(stsv)
+
+    def pass_the_flows_on(self, stsv: SingleTimeStepValues) -> None:
+        """Publish each loop's flow as it arrived: the buffer moves no water, so what flows in flows out.
+
+        For example, a boiler's 0.36 kg/s arriving at ``WaterMassFlowRateFromHeatGenerator`` leaves at
+        ``WaterMassFlowRateToHeatGenerator``, back to the boiler. A buffer in series with its heat source has no
+        generator flows and publishes 0 kg/s there.
+
+        Args:
+            stsv: The step's values.
+        """
+        parallel = self.position_hot_water_storage_in_system == PositionHotWaterStorageInSystemSetup.PARALLEL_TO_HEAT_SOURCE
+        stsv.set_output_value(
+            self.water_mass_flow_rate_to_heat_generator_channel,
+            stsv.get_input_value(self.water_mass_flow_rate_heat_generator_input_channel) if parallel else 0.0,
+        )
+        stsv.set_output_value(
+            self.water_mass_flow_rate_to_secondary_heat_generator_channel,
+            stsv.get_input_value(self.water_mass_flow_rate_secondary_heat_generator_input_channel) if parallel else 0.0,
+        )
+        stsv.set_output_value(
+            self.water_mass_flow_rate_to_heat_distribution_system_channel,
+            stsv.get_input_value(self.water_mass_flow_rate_heat_distribution_system_input_channel),
+        )
 
     def circuit_inflows(self, stsv: SingleTimeStepValues) -> List[hydronics.Inflow]:
         """Return the three streams entering the buffer: both generators' supplies and the distribution's return.
@@ -1296,13 +1659,14 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
         its step mean ``T_mean`` and its end temperature ``T_end`` in closed form. ``T_mean`` is published as the
         return to both generators and as the supply to the distribution system, so each circuit's heat,
         ``m c (T_in - T_mean) dt``, is the same number at both ends once the step's passes have converged; ``T0`` is
-        published for the controllers. The heats and the loss ``UA (T_mean - 20 °C) dt`` close the balance
+        published for the controllers. The heats and the loss ``UA (T_mean - T_amb) dt``, with ``T_amb`` the surrounding
+        temperature the buffer reads (:attr:`SurroundingTemperatureInCelsius`), close the balance
         ``sum of circuits - loss = C (T_end - T0)`` on every pass. The three end temperatures without a circuit carry
         ``T_end``: only the part-load controls read them, and only above the threshold, where this path does not run
         (owner decision Q2 of ``roadmap/two_mode_buffer_spec.md``).
 
         For example, 200 kg at 35 °C, a heat pump bringing 0.3 kg/s at 10 K above the step mean and a floor heating
-        returning 0.5 kg/s at 4 K below it, with 2 W/K to a 20 °C room, converge in five passes of a 60 s step to
+        returning 0.5 kg/s at 4 K below it, with 2 W/K to 20 °C surroundings, converge in five passes of a 60 s step to
         ``T_mean`` = 35.155 °C and ``T_end`` = 35.298 °C; the heat pump brings 752.4 kJ and the floor heating takes
         501.6 kJ.
 
@@ -1314,7 +1678,7 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
             t0_c=start_temperature_in_celsius,
             inflows=self.circuit_inflows(stsv),
             ua_w_per_k=self.heat_loss_coefficient_in_watt_per_kelvin,
-            t_amb_c=self.ambient_temperature_in_celsius,
+            t_amb_c=stsv.get_input_value(self.surrounding_temperature_channel),
             dt_s=self.seconds_per_timestep,
             heat_capacity_j_per_k=self.heat_capacity_in_joule_per_kelvin,
         )
@@ -1402,13 +1766,14 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
         heat distribution system and as the sensor its generators' controllers read, so a generator's heat is
         ``m c (T_sup - T0)``, the distribution's ``m c (T0 - T_ret)``, and the buffer, a start-of-step node
         (:meth:`start_of_step_node_step`), ends at ``T0 + (heats - loss) / C`` with the standby loss
-        ``UA (T0 - 20 °C)``. Every output is computed from the same node step, so the buffer's balance closes on every
-        step, and none of the temperatures it publishes changes while the step iterates. It also publishes its end
-        temperature, and per circuit its end temperature without that circuit, ``T_end`` less the circuit's heat over
-        ``C``: a generator's or the distribution system's controller sets the fraction of a coarse step its device
-        runs from these (:class:`hisim.part_load.StartOfStepPartLoadRule`). For example, a 170 kg buffer at 40 °C
-        that a boiler charges with 0.3 kg/s at 45 °C while the distribution returns 0.27 kg/s at 35 °C over 900 s,
-        losing 3.58 W/K, ends at 40.70 °C.
+        ``UA (T0 - T_amb)`` against the surrounding temperature it reads (:attr:`SurroundingTemperatureInCelsius`).
+        Every output is computed from the same node step, so the buffer's balance closes on every step, and none of
+        the temperatures it publishes changes while the step iterates. It also publishes its end temperature, and per
+        circuit its end temperature without that circuit, ``T_end`` less the circuit's heat over ``C``: a generator's
+        or the distribution system's controller sets the fraction of a coarse step its device runs from these
+        (:class:`hisim.part_load.StartOfStepPartLoadRule`). For example, a 170 kg buffer at 40 °C in 20 °C
+        surroundings that a boiler charges with 0.3 kg/s at 45 °C while the distribution returns 0.27 kg/s at 35 °C
+        over 900 s, losing 3.58 W/K, ends at 40.70 °C.
 
         Args:
             stsv: The step's values.
@@ -1418,7 +1783,7 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
             t0_c=start_temperature_in_celsius,
             inflows=self.circuit_inflows(stsv),
             ua_w_per_k=self.heat_loss_coefficient_in_watt_per_kelvin,
-            t_amb_c=self.ambient_temperature_in_celsius,
+            t_amb_c=stsv.get_input_value(self.surrounding_temperature_channel),
             dt_s=self.seconds_per_timestep,
             heat_capacity_j_per_k=self.heat_capacity_in_joule_per_kelvin,
         )
@@ -1502,7 +1867,12 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
             * (end_temperature_in_celsius - start_temperature_in_celsius)
             / joules_per_watt_hour,
         )
-        stsv.set_output_value(self.stand_by_heat_loss_channel, loss_in_joule / dt_in_seconds)
+        self.publish_surroundings(
+            stsv,
+            self.installation_location,
+            stsv.get_input_value(self.surrounding_temperature_channel),
+            loss_in_joule / dt_in_seconds,
+        )
         stsv.set_output_value(self.thermal_power_heat_distribution_channel, -heat_distribution_in_joule / dt_in_seconds)
         stsv.set_output_value(self.thermal_power_from_heat_generator_channel, heat_primary_in_joule / dt_in_seconds)
         stsv.set_output_value(
@@ -1744,8 +2114,10 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
             thermal_energy_increase_current_vs_previous_mean_temperature_in_watt_hour,
         )
 
-        stsv.set_output_value(
-            self.stand_by_heat_loss_channel,
+        self.publish_surroundings(
+            stsv,
+            self.installation_location,
+            stsv.get_input_value(self.surrounding_temperature_channel),
             self.state.heat_loss_in_watt,
         )
 
@@ -1771,7 +2143,7 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
             mean_water_temperature_in_water_storage_in_celsius=self.mean_water_temperature_in_water_storage_in_celsius,
             heat_transfer_coefficient_in_watt_per_m2_per_kelvin=self.heat_transfer_coefficient_in_watt_per_m2_per_kelvin,
             mass_in_storage_in_kg=self.water_mass_in_storage_in_kg,
-            ambient_temperature_in_celsius=self.ambient_temperature_in_celsius,
+            ambient_temperature_in_celsius=stsv.get_input_value(self.surrounding_temperature_channel),
         )
 
         self.state.temperature_loss_in_celsius_per_timestep = t_loss * self.seconds_per_timestep
@@ -1818,17 +2190,14 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
             storage_volume_in_liter=concrete(self.waterstorageconfig.volume_heating_water_storage_in_liter),
         )
         #: The buffer's heat capacity ``C = M c``, in J/K: 170 kg of water hold 0.71 MJ/K.
-        self.heat_capacity_in_joule_per_kelvin = (
-            self.water_mass_in_storage_in_kg * hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K
+        self.heat_capacity_in_joule_per_kelvin = SimpleHotWaterStorageConfig.heat_capacity_in_joule_per_kelvin_of(
+            float(concrete(self.waterstorageconfig.volume_heating_water_storage_in_liter))
         )
         #: The buffer's standby loss coefficient ``UA`` to its surroundings, in W/K: 2 W/(m² K) over the 3.66 m² of a
         #: 500 l cylinder are 7.3 W/K.
         self.heat_loss_coefficient_in_watt_per_kelvin = (
             self.heat_transfer_coefficient_in_watt_per_m2_per_kelvin * self.storage_surface_in_m2
         )
-
-        # the ambient temperature is here assumed as the basement temperature which is all year 17°C, this is where the water storage is located
-        self.ambient_temperature_in_celsius = 20.0
 
         self.heat_exchanger_is_present = heat_exchanger_is_present
         # if heat exchanger is present, the heat is perfectly exchanged so the water output temperature corresponds to the mean temperature
@@ -1899,29 +2268,17 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
     ) -> List[KpiEntry]:
         """Calculates KPIs for the respective component and return all KPI entries as list."""
         list_of_kpi_entries: List[KpiEntry] = []
-        for index, output in enumerate(all_outputs):
-            if output.component_name == self.component_name:
-                if output.field_name == self.StandbyHeatLoss and output.unit == lt.Units.WATT:
-                    # calc heat loss
-                    heat_loss_in_watt = postprocessing_results.iloc[:, index].loc[
-                        postprocessing_results.iloc[:, index] > 0.0
-                    ]
-                    # get energy from power
-                    heat_loss_in_kilowatt_hour = round(
-                        KpiHelperClass.compute_total_energy_from_power_timeseries(
-                            power_timeseries_in_watt=heat_loss_in_watt,
-                            time_resolution_in_seconds=self.my_simulation_parameters.seconds_per_timestep,
-                        ),
-                        1,
-                    )
-                    heat_loss_entry = KpiEntry(
-                        name="Standby heat loss of Hot water storage",
-                        unit="kWh",
-                        value=heat_loss_in_kilowatt_hour,
-                        tag=KpiTagEnumClass.STORAGE_HOT_WATER_SPACE_HEATING,
-                        description=self.component_name,
-                    )
-                    list_of_kpi_entries.append(heat_loss_entry)
+        heat_loss_in_kilowatt_hour = self.standby_heat_loss_kpi_value_in_kilowatt_hour(all_outputs, postprocessing_results)
+        if heat_loss_in_kilowatt_hour is not None:
+            list_of_kpi_entries.append(
+                KpiEntry(
+                    name="Standby heat loss of Hot water storage",
+                    unit="kWh",
+                    value=heat_loss_in_kilowatt_hour,
+                    tag=KpiTagEnumClass.STORAGE_HOT_WATER_SPACE_HEATING,
+                    description=self.component_name,
+                )
+            )
         return list_of_kpi_entries
 
 
@@ -1949,7 +2306,7 @@ class TemperatureRange:
     A fully mixed node relaxes towards a weighted mean of its inflow and ambient temperatures, so its step mean and
     its end temperature never leave the range of those and its start temperature. The range brackets the hot-water
     tank's tap solve (:meth:`SimpleDHWStorage.solve_tank_step`). For example, a tank at 50 °C charged at 70 °C,
-    refilled at 10 °C and losing heat to a 20 °C room mixes temperatures from 10 to 70 °C.
+    refilled at 10 °C and losing heat to 20 °C surroundings mixes temperatures from 10 to 70 °C.
     """
 
     #: The lowest temperature the node mixes, in °C.
@@ -2023,16 +2380,15 @@ class DhwTankProperties:
     """The constants of a hot-water tank that one tank step computes with.
 
     A value object built once from the configuration, so the tank step is a pure function of its start temperature,
-    its inflows, the demand and these properties. For example, the 250 l preset tank holds 248 kg, has a heat
-    capacity of 1.04 MJ/K and loses 0.83 W/K to a 20 °C room.
+    its inflows, the demand, the temperature of its surroundings and these properties. For example, the 250 l preset
+    tank holds 248 kg, has a heat capacity of 1.04 MJ/K and loses 0.83 W/K to its surroundings. The temperature of the
+    surroundings is not one of them: it is an input of the step, which follows the tank's installation location.
     """
 
     #: The tank's heat capacity ``C = M c``, in J/K.
     heat_capacity_in_joule_per_kelvin: float
-    #: The tank's loss coefficient ``UA`` to the room, in W/K.
+    #: The tank's loss coefficient ``UA`` to its surroundings, in W/K.
     loss_coefficient_in_watt_per_kelvin: float
-    #: The temperature of the room the tank stands in, in °C.
-    ambient_temperature_in_celsius: float
     #: The temperature the household asks its warm water at, in °C.
     tap_temperature_in_celsius: float
     #: The temperature of the mains water that refills the tank, in °C.
@@ -2077,8 +2433,8 @@ class SimpleDHWStorage(SimpleWaterStorage):
 
     A node is a component that holds water and integrates its temperature over the step
     (:class:`hisim.hydronics.MixedNode`): with its start temperature ``T0``, the supply temperature and mass flow of
-    each charging circuit, the cold mains water that refills what the tap takes and the standby loss to a 20 °C room,
-    it computes in closed form the step mean ``T̄`` and the end temperature ``T_end``. Example: a 248 kg tank at
+    each charging circuit, the cold mains water that refills what the tap takes and the standby loss to its
+    surroundings, it computes in closed form the step mean ``T̄`` and the end temperature ``T_end``. Example: a 248 kg tank at
     ``T0 = 50 °C`` charged for 900 s by a boiler at 0.2 kg/s and 70 °C ends at 60.3 °C, with ``T̄ = 55.8 °C``.
 
     The tank publishes ``T̄`` as the return temperature of every charging circuit
@@ -2101,15 +2457,19 @@ class SimpleDHWStorage(SimpleWaterStorage):
 
     In the energy balance (complete Sankey spec §5.1, hydronic stage E) the tank tags each charging coil's circuit as
     a fluid loop (:class:`~hisim.energy_port.FluidLoop`) its generator supplies, the heat drawn at the taps (``PRODUCTION``, to the boundary node
-    "hot water drawn at the taps": the occupancy reads nothing, so it cannot take it in), its standby loss (``LOSS``,
-    to outdoors: owner decision Q-F) and the change of the heat it holds (``STORED_CHANGE``). The unmet hot water is
-    no flow, since it was never delivered, and has no port.
+    "hot water drawn at the taps": the occupancy reads nothing, so it cannot take it in), its standby loss and the
+    change of the heat it holds (``STORED_CHANGE``). The unmet hot water is no flow, since it was never delivered, and
+    has no port.
+
+    The standby loss is ``UA (T̄ - T_amb)``, with ``T_amb`` the temperature of the tank's surroundings, which it
+    publishes as :attr:`SurroundingTemperatureInCelsius`: of its three temperature inputs, the one its installation
+    location picks, the building's start-of-step air temperature in the heated zone, the building's unheated cellar in
+    an unheated space, the weather's outside temperature outdoors. The loss goes on one of two fixed outputs:
+    :attr:`HeatToHeatedZoneInWatt`, room heat the building takes in (``PRODUCTION`` of ``ROOM_HEAT``), in the heated
+    zone, and :attr:`HeatLossInWatt`, a ``LOSS`` that leaves the house, elsewhere; the other is 0 in every step.
     """
 
     cost_relevance = CostRelevance.PRICED
-
-    #: The temperature of the room the tank stands in, which it loses its standby heat to.
-    AMBIENT_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 20.0
 
     #: The tank's temperature before its first step, in °C: a tank at half its usable charge. Below the 40 °C the
     #: household draws its warm water at (``HouseholdWarmWaterDemandConfig.ww_temperature_demand`` minus
@@ -2155,9 +2515,11 @@ class SimpleDHWStorage(SimpleWaterStorage):
     ThermalPowerConsumptionDHW = "ThermalPowerConsumptionDHW"
     ThermalPowerFromHeatGenerator = "ThermalPowerFromHeatGenerator"
     ThermalPowerFromSecondaryHeatGenerator = "ThermalPowerFromSecondaryHeatGenerator"
-    StandbyHeatLoss = "StandbyHeatLoss"
     WaterMassFlowRateOfDHW = "WaterMassFlowRateOfDHW"
     HotWaterMassFlowRateFromStorageInKgPerSecond = "HotWaterMassFlowRateFromStorageInKgPerSecond"
+    #: The flow of each charging coil, in kg/s, passed back to the generator that pumps it, unchanged.
+    WaterMassFlowRateToHeatGenerator = "WaterMassFlowRateToHeatGenerator"
+    WaterMassFlowRateToSecondaryHeatGenerator = "WaterMassFlowRateToSecondaryHeatGenerator"
 
     @utils.measure_execution_time
     def __init__(
@@ -2195,6 +2557,11 @@ class SimpleDHWStorage(SimpleWaterStorage):
             lt.LoadTypes.WARM_WATER,
             lt.Units.LITER,
             True,
+        )
+        #: Where the tank stands, which decides the temperature it loses its standby heat to and where that heat goes.
+        self.installation_location: lt.InstallationLocation = concrete(self.waterstorageconfig.installation_location)
+        self.surrounding_temperature_channel: ComponentInput = self.add_surrounding_temperature_inputs(
+            self.installation_location
         )
         # Each charging coil is a water loop with its own return (owner decision of 2026-10-21 on
         # hisim-dhw-tank-one-return-7kq2): the primary generator reads the first of the two step-mean outputs, the
@@ -2276,6 +2643,29 @@ class SimpleDHWStorage(SimpleWaterStorage):
                 "The tank's step mean temperature T̄, the return temperature of the secondary charging circuit."
             ),
             fluid_loop=self.secondary_generator_loop.temperature_out,
+        )
+        # The fourth channel of each coil's loop: the flow passed back to its generator unchanged.
+        self.water_mass_flow_rate_to_heat_generator_channel: ComponentOutput = self.add_output(
+            self.component_name,
+            self.WaterMassFlowRateToHeatGenerator,
+            lt.LoadTypes.WARM_WATER,
+            lt.Units.KG_PER_SEC,
+            output_description=(
+                "The primary charging circuit's flow, kg/s, passed back to its generator unchanged: the tank pumps "
+                "nothing."
+            ),
+            fluid_loop=self.generator_loop.flow_out,
+        )
+        self.water_mass_flow_rate_to_secondary_heat_generator_channel: ComponentOutput = self.add_output(
+            self.component_name,
+            self.WaterMassFlowRateToSecondaryHeatGenerator,
+            lt.LoadTypes.WARM_WATER,
+            lt.Units.KG_PER_SEC,
+            output_description=(
+                "The secondary charging circuit's flow, kg/s, passed back to its generator unchanged: the tank pumps "
+                "nothing."
+            ),
+            fluid_loop=self.secondary_generator_loop.flow_out,
         )
 
         self.water_temperature_from_heat_generator_channel: ComponentOutput = self.add_output(
@@ -2376,17 +2766,11 @@ class SimpleDHWStorage(SimpleWaterStorage):
             energy_port=EnergyPort(lt.EnergyRole.STORED_CHANGE, lt.EnergyBalanceCarrier.DOMESTIC_HOT_WATER_HEAT),
         )
 
-        self.stand_by_heat_loss_channel: ComponentOutput = self.add_output(
-            self.component_name,
-            self.StandbyHeatLoss,
-            lt.LoadTypes.HEATING,
-            lt.Units.WATT,
-            output_description=(
-                "The standby heat loss of the step to the room, UA (T̄ - T_amb); it leaves the house, as the tank "
-                "stands in an unheated room (owner decision Q-F of the complete Sankey spec)."
-            ),
-            energy_port=EnergyPort(lt.EnergyRole.LOSS, lt.EnergyBalanceCarrier.DOMESTIC_HOT_WATER_HEAT),
-        )
+        (
+            self.surrounding_temperature_output_channel,
+            self.heat_to_heated_zone_channel,
+            self.heat_loss_channel,
+        ) = self.add_surroundings_outputs(lt.EnergyBalanceCarrier.DOMESTIC_HOT_WATER_HEAT, "hot-water tank")
 
         self.thermal_power_dhw_channel: ComponentOutput = self.add_output(
             self.component_name,
@@ -2446,7 +2830,7 @@ class SimpleDHWStorage(SimpleWaterStorage):
         """Get advanced het pump default connections."""
 
         # use importlib for importing the other component in order to avoid circular-import errors
-        component_module_name = "hisim.components.more_advanced_heat_pump_hplib"
+        component_module_name = "hisim.components.more_advanced_heat_pump.heat_pump"
         component_module = importlib.import_module(name=component_module_name)
         component_class = getattr(component_module, "MoreAdvancedHeatPumpHPLib")
         connections = []
@@ -2613,7 +2997,7 @@ class SimpleDHWStorage(SimpleWaterStorage):
         The heat capacity is ``C = M c`` with ``M`` the volume times 0.992 kg/l and ``c`` the hydronics library's
         4180 J/(kg K); the loss coefficient is ``UA``, the configured heat transfer coefficient times the surface of a
         cylinder four radii high. For example, the 250 l preset tank holds 248 kg, ``C = 1.04 MJ/K``, and loses
-        ``UA = 0.83 W/K`` to the room.
+        ``UA = 0.83 W/K`` to its surroundings.
 
         Raises:
             ValueError: If the tank holds no water (a volume of zero or less).
@@ -2630,7 +3014,6 @@ class SimpleDHWStorage(SimpleWaterStorage):
             loss_coefficient_in_watt_per_kelvin=(
                 self.waterstorageconfig.heat_transfer_coefficient_in_watt_per_m2_per_kelvin * storage_surface_in_m2
             ),
-            ambient_temperature_in_celsius=self.AMBIENT_TEMPERATURE_IN_CELSIUS,
             tap_temperature_in_celsius=(
                 warm_water_demand.ww_temperature_demand - warm_water_demand.temperature_difference_hot
             ),
@@ -2808,6 +3191,7 @@ class SimpleDHWStorage(SimpleWaterStorage):
         start_temperature_in_celsius: float,
         generator_inflows: Sequence[hydronics.Inflow],
         demand_in_kg_per_second: float,
+        surrounding_temperature_in_celsius: float,
         tank: DhwTankProperties,
     ) -> DhwTankStep:
         """Return the tank's step with its charging circuits and its tap valve, solved on its own step mean.
@@ -2819,14 +3203,15 @@ class SimpleDHWStorage(SimpleWaterStorage):
         which brackets it (:meth:`solve_bracketed_fixed_point`), to
         :attr:`TAP_SOLVE_TOLERANCE_IN_KELVIN`. Without a demand the node step is evaluated once.
 
-        Example: a 248 kg tank at 55 °C asked for 0.05 kg/s of 40 °C water over 900 s cools to a step mean of
-        52.2 °C and lets out 0.0355 kg/s, about 30 % less than the demand; the heat drawn,
+        Example: a 248 kg tank at 55 °C in 20 °C surroundings asked for 0.05 kg/s of 40 °C water over 900 s cools to
+        a step mean of 52.2 °C and lets out 0.0355 kg/s, about 30 % less than the demand; the heat drawn,
         ``m_hot c (T̄ - 10) dt``, equals the demand ``0.05 c (40 - 10) dt`` to the tolerance.
 
         Args:
             start_temperature_in_celsius: The tank's temperature at the start of the step, in °C.
             generator_inflows: The supply of each charging circuit, in the order the tank books them.
             demand_in_kg_per_second: The warm water the household asks for at the tap temperature, in kg/s.
+            surrounding_temperature_in_celsius: The temperature the tank loses its standby heat to, in °C.
             tank: The tank's constants.
 
         Returns:
@@ -2844,7 +3229,7 @@ class SimpleDHWStorage(SimpleWaterStorage):
                 inflows=list(generator_inflows)
                 + [hydronics.Inflow(hot_water_in_kg_per_second, tank.mains_water_temperature_in_celsius)],
                 ua_w_per_k=tank.loss_coefficient_in_watt_per_kelvin,
-                t_amb_c=tank.ambient_temperature_in_celsius,
+                t_amb_c=surrounding_temperature_in_celsius,
                 dt_s=tank.seconds_per_timestep,
                 heat_capacity_j_per_k=tank.heat_capacity_in_joule_per_kelvin,
             )
@@ -2865,7 +3250,7 @@ class SimpleDHWStorage(SimpleWaterStorage):
         mixed_range = TemperatureRange.of_node(
             t0_c=start_temperature_in_celsius,
             inflows=generator_inflows,
-            fixed_temperatures_c=(tank.mains_water_temperature_in_celsius, tank.ambient_temperature_in_celsius),
+            fixed_temperatures_c=(tank.mains_water_temperature_in_celsius, surrounding_temperature_in_celsius),
         )
         solved_step: DhwTankStep = SimpleDHWStorage.solve_bracketed_fixed_point(
             evaluate=tank_step_at,
@@ -2880,12 +3265,20 @@ class SimpleDHWStorage(SimpleWaterStorage):
     def i_simulate(self, timestep: int, stsv: SingleTimeStepValues, force_convergence: bool) -> None:
         """Integrate the tank over the step, publish its step mean to its charging circuits and book every heat.
 
-        Reads the supply temperature and mass flow of both charging circuits and the household's warm-water demand,
-        solves the step with the tap valve (:meth:`solve_tank_step`) from the saved start temperature, and publishes
+        Reads the supply temperature and mass flow of both charging circuits, the household's warm-water demand and
+        the temperature of the tank's surroundings, solves the step with the tap valve (:meth:`solve_tank_step`) from the saved start temperature, and publishes
         the step mean ``T̄`` as both circuits' return temperature and every heat flow from the same node step, so
         the balance closes (:meth:`publish_tank_step`). The end temperature becomes the state the next step starts
-        from.
+        from. Each coil's flow leaves as it arrived, back to its generator: the tank moves no water.
         """
+        stsv.set_output_value(
+            self.water_mass_flow_rate_to_heat_generator_channel,
+            stsv.get_input_value(self.water_mass_flow_rate_heat_generator_input_channel),
+        )
+        stsv.set_output_value(
+            self.water_mass_flow_rate_to_secondary_heat_generator_channel,
+            stsv.get_input_value(self.water_mass_flow_rate_secondary_heat_generator_input_channel),
+        )
         demand_in_kg_per_second = (
             stsv.get_input_value(self.water_consumption_channel)
             * hydronics.Water.DENSITY_KG_PER_LITER
@@ -2906,6 +3299,7 @@ class SimpleDHWStorage(SimpleWaterStorage):
             start_temperature_in_celsius=start_temperature_in_celsius,
             generator_inflows=generator_inflows,
             demand_in_kg_per_second=demand_in_kg_per_second,
+            surrounding_temperature_in_celsius=stsv.get_input_value(self.surrounding_temperature_channel),
             tank=self.tank,
         )
         self.publish_tank_step(stsv, start_temperature_in_celsius, generator_inflows, demand_in_kg_per_second, tank_step)
@@ -2965,7 +3359,12 @@ class SimpleDHWStorage(SimpleWaterStorage):
             self.thermal_energy_increase_in_storage_channel,
             heat_capacity_in_joule_per_kelvin * (node.t_end_c - start_temperature_in_celsius) / joules_per_watt_hour,
         )
-        stsv.set_output_value(self.stand_by_heat_loss_channel, node.loss_j / dt_in_seconds)
+        self.publish_surroundings(
+            stsv,
+            self.installation_location,
+            stsv.get_input_value(self.surrounding_temperature_channel),
+            node.loss_j / dt_in_seconds,
+        )
         stsv.set_output_value(self.thermal_power_dhw_channel, heat_tap_in_joule / dt_in_seconds)
         stsv.set_output_value(self.thermal_power_from_heat_generator_channel, heat_primary_in_joule / dt_in_seconds)
         stsv.set_output_value(
@@ -3032,27 +3431,6 @@ class SimpleDHWStorage(SimpleWaterStorage):
         list_of_kpi_entries: List[KpiEntry] = []
         for index, output in enumerate(all_outputs):
             if output.component_name == self.component_name:
-                if output.field_name == self.StandbyHeatLoss and output.unit == lt.Units.WATT:
-                    # calc heat loss
-                    heat_loss_in_watt = postprocessing_results.iloc[:, index].loc[
-                        postprocessing_results.iloc[:, index] > 0.0
-                    ]
-                    # get energy from power
-                    heat_loss_in_kilowatt_hour = round(
-                        KpiHelperClass.compute_total_energy_from_power_timeseries(
-                            power_timeseries_in_watt=heat_loss_in_watt,
-                            time_resolution_in_seconds=self.my_simulation_parameters.seconds_per_timestep,
-                        ),
-                        1,
-                    )
-                    heat_loss_entry = KpiEntry(
-                        name="Standby heat loss of DHW storage",
-                        unit="kWh",
-                        value=heat_loss_in_kilowatt_hour,
-                        tag=KpiTagEnumClass.STORAGE_DOMESTIC_HOT_WATER,
-                        description=self.component_name,
-                    )
-                    list_of_kpi_entries.append(heat_loss_entry)
                 if output.field_name == self.ThermalEnergyUnmetDHWInWattHour and output.unit == lt.Units.WATT_HOUR:
                     # the hot-water heat the tank could not cover, summed over the run
                     unmet_in_kilowatt_hour = round(
@@ -3069,4 +3447,15 @@ class SimpleDHWStorage(SimpleWaterStorage):
                             description=self.component_name,
                         )
                     )
+        heat_loss_in_kilowatt_hour = self.standby_heat_loss_kpi_value_in_kilowatt_hour(all_outputs, postprocessing_results)
+        if heat_loss_in_kilowatt_hour is not None:
+            list_of_kpi_entries.append(
+                KpiEntry(
+                    name="Standby heat loss of DHW storage",
+                    unit="kWh",
+                    value=heat_loss_in_kilowatt_hour,
+                    tag=KpiTagEnumClass.STORAGE_DOMESTIC_HOT_WATER,
+                    description=self.component_name,
+                )
+            )
         return list_of_kpi_entries

@@ -49,7 +49,8 @@ from hisim.energy_system.codec import ConfigValueCodec
 from hisim.energy_system.configure import configure_energy_system
 from hisim.energy_system.document import RawDocument
 from hisim.energy_system.loader import EnergySystemReader
-from hisim.energy_system.sizing_bridge import KernelFailure, sizing_sources_bridge
+from hisim.energy_system.sizing_bridge import resolve_sizing, sizing_sources_bridge
+from hisim.setup_rules.sizing import ConsumerPhrasing, KernelFailure
 from hisim.simulationparameters import SimulationParameters
 
 
@@ -99,7 +100,7 @@ class Systems:
         Returns:
             The parsed, unexpanded file.
         """
-        text = f"schema_version: 3\nname: sizing under test\ncomponents:\n{entries}"
+        text = f"schema_version: 3\nname: sizing under test\nsetup_kind: demo\ncomponents:\n{entries}"
         return EnergySystemReader.build(RawDocument.parse_text(text, "inline"), "inline")
 
     @classmethod
@@ -457,6 +458,9 @@ def test_a_source_naming_a_component_that_does_not_provide_the_fact_is_refused()
       heating_system: FLOORHEATING
       water_mass_flow_rate_in_kg_per_second: 0.5
       absolute_conditioned_floor_area_in_m2: 100.0
+      emitter_design_load_in_watt: 5000.0
+      emitter_design_supply_temperature_in_celsius: 35.0
+      emitter_design_return_temperature_in_celsius: 28.0
       cooling_enabled: false
   boiler:
     class: hisim.components.generic_boiler.GenericBoiler
@@ -562,6 +566,9 @@ def test_an_enum_typed_field_written_in_a_file_holds_the_member_afterwards() -> 
       heating_system: FLOORHEATING
       water_mass_flow_rate_in_kg_per_second: 0.5
       absolute_conditioned_floor_area_in_m2: 100.0
+      emitter_design_load_in_watt: 5000.0
+      emitter_design_supply_temperature_in_celsius: 35.0
+      emitter_design_return_temperature_in_celsius: 28.0
       cooling_enabled: false
 """
     )
@@ -882,6 +889,34 @@ def test_the_kernels_ambiguity_and_unprovided_messages_stay_distinguishable() ->
 
 
 @pytest.mark.base
+def test_a_contribution_that_raises_is_a_sizing_fault_at_its_producer() -> None:
+    """Catches an exception of a fact contribution leaving the sizing as a traceback instead of an EF-4X at its entry.
+
+    The wrapped error names another entry, which comes first in the file, so only the kernel's own phrasing locates the
+    fault at the producer whose contribution raised.
+    """
+
+    def unreachable(config: Any, ctx: Any) -> Any:
+        """Fails as a profile source that cannot be reached."""
+        raise ConnectionError("the profile source of 'first' is unreachable")
+
+    class _FailingProvider(_NullProviderConfig):
+        """The null provider, with a contribution that raises."""
+
+        SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
+            FactContribution(facts=("maximal_thermal_power_in_watt",), compute=unreachable),
+        )
+
+    names = ["first", "provider"]
+    configs = [_NullProviderConfig(component_id=ComponentID(name="first")), _FailingProvider(component_id=ComponentID(name="provider"))]
+    outcome = resolve_sizing(configs, {}, names)
+    assert outcome.failure is not None and isinstance(outcome.failure.__cause__, ConnectionError)
+    message = str(outcome.failure)
+    assert KernelFailure.classify(message) is EnergySystemErrorId.SIZING_FAILED
+    assert ConsumerPhrasing.location(message, names) == "components.provider"
+
+
+@pytest.mark.base
 def test_a_many_read_sums_the_listed_providers_and_an_empty_list_is_refused() -> None:
     """Catches a many read summing silently to zero, or failing unclassified.
 
@@ -889,8 +924,6 @@ def test_a_many_read_sums_the_listed_providers_and_an_empty_list_is_refused() ->
     a group switched off may shrink one to ``[]`` -- would sum to a plausible zero, so it is the
     catalogue's ``EF-4G`` naming the consumer, never a number.
     """
-    from hisim.energy_system.sizing_bridge import resolve_sizing
-
     configs = [
         _PowerProviderConfig(component_id=ComponentID(name="left")),
         _PowerProviderConfig(component_id=ComponentID(name="right")),
@@ -900,19 +933,20 @@ def test_a_many_read_sums_the_listed_providers_and_an_empty_list_is_refused() ->
     both = {
         "maximal_thermal_power_in_watt": ["left.maximal_thermal_power_in_watt", "right.maximal_thermal_power_in_watt"]
     }
-    resolved, report = resolve_sizing(configs, {"aggregator": both}, names)
-    single = resolve_sizing(configs[:1] + configs[2:], {}, ["left", "aggregator"])[0][1]
+    sized = resolve_sizing(configs, {"aggregator": both}, names)
+    single = resolve_sizing(configs[:1] + configs[2:], {}, ["left", "aggregator"]).configs[1]
 
     assert single.total_in_watt == 5000.0
-    assert resolved[2].total_in_watt == 10000.0
-    assert [(lookup.source, lookup.many) for lookup in report.lookups if lookup.consumer == "aggregator"] == [
+    assert sized.failure is None and sized.configs[2].total_in_watt == 10000.0
+    assert [(lookup.source, lookup.many) for lookup in sized.report.lookups if lookup.consumer == "aggregator"] == [
         ("left", True),
         ("right", True),
     ]
-    with pytest.raises(EnergySystemSizingError) as raised:
-        resolve_sizing(configs, {"aggregator": {"maximal_thermal_power_in_watt": []}}, names)
-    assert raised.value.error_id is EnergySystemErrorId.SIZING_MANY_READ
-    assert "components.aggregator" in str(raised.value)
+    refused = resolve_sizing(configs, {"aggregator": {"maximal_thermal_power_in_watt": []}}, names)
+    assert refused.failure is not None and not refused.configs
+    message = str(refused.failure)
+    assert KernelFailure.classify(message) is EnergySystemErrorId.SIZING_MANY_READ
+    assert ConsumerPhrasing.location(message, names) == "components.aggregator"
 
 
 @pytest.mark.base

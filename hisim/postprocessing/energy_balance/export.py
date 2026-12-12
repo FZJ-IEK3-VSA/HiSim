@@ -1,53 +1,64 @@
-"""Checks a finished run's energy flows, fails it when they do not hold, and writes its report and Sankeys.
+"""Computes a finished run's energy flows, and writes its report and Sankeys.
 
-The check runs in every simulation (owner, 2026-10-02: always fail hard). :meth:`EnergyBalanceReport.conclude` fails
-the run with :class:`EnergyBalanceError` when a declared port is NaN or infinite, when a component's balance does
-not close, when the two sides of a transfer disagree beyond the tolerance, when only one of two declared
-components books a transfer between them, when a water circuit breaks the rules of :mod:`hisim.energy_port` (two
-components declaring an end on one flow, an end without its match, a circuit pumping water the balance cannot see;
-:attr:`~.ports.DeclaredPorts.circuit_faults`), or, in a run without undeclared components, when a meter publishes
-other than it reads or a metered port passes no meter (:mod:`.meters`); the message names every one of them. A run
-in which no component declares a port passes.
+The balance is computed in every simulation (owner, 2026-10-02: always fail hard), and the setup rules after the run
+judge it before anything else of the post-processing runs (``hisim/setup_rules/results.py`` and
+``hisim/setup_rules/meters.py``): they fail the run with :class:`~hisim.setup_rules.results.EnergyBalanceError` when a
+declared port is NaN or infinite, when a component's balance does not close, when the two sides of a transfer
+disagree beyond the tolerance, when only one of two declared components books a transfer between them, when a fluid
+loop breaks the rules of :mod:`hisim.energy_port` (two components declaring an end on one flow, an end without its
+match, a loop pumping water the balance cannot see; :attr:`~.ports.DeclaredPorts.loop_breaches`), when the supplier
+of a loop that may not cool removes heat from its water beyond the noise
+(:attr:`~.ports.DeclaredPorts.cooling_on_heating_only_loops`), or, in a run
+without undeclared components, when a meter publishes other than it reads or a metered port passes no meter
+(:mod:`.meters`); the violation names every one of them. A run in which no component declares a port passes.
 
 :class:`~hisim.postprocessingoptions.PostProcessingOptions` ``EXPORT_ENERGY_BALANCE`` only decides whether the
-files are written, before the run is failed. ``balance_report.json`` (schema ``hisim.energy_balance/4``) lists, per
+files are written: at the end of the post-processing, or, for a run whose balance the rules refuse, before the
+refusal propagates (:meth:`~hisim.postprocessing.postprocessing_main.PostProcessor.judge_the_results`).
+``balance_report.json`` (schema ``hisim.energy_balance/5``) lists, per
 declared component, the run's consumption / production / loss / storage change in kWh (in total and per carrier), the residual in kWh
 and in percent of the throughput, the worst step and the verdict; then every link between declared components (a
-side that books nothing is null, and a failing link states its reason; a water circuit is a link from its supply
-owner to its receiver, and each end's port lists the circuit's three outputs; an input's port names the output it
-reads); every breach of the circuit rules;
+side that books nothing is null, and a failing link states its reason; a fluid loop is a link from its supply
+owner to its receiver, and each end's port lists the loop's three outputs; an input's port names the output it
+reads); every breach of the loop rules;
 every meter with what it publishes, the ports it reads and whether the two agree; every unmetered port; every
 unlinked port; every undeclared component; and every exempt component with its reason. Beside it,
 ``energy_sankeys/`` holds ``energy_sankey.json`` (every view's nodes and links: ``overall``, the connected graph, and
-one filter per carrier) and one plotly HTML per view, which share one ``plotly.min.js``.
+one filter per carrier, every edge of each) and one plotly HTML per view with a flow to draw, which share one
+``plotly.min.js``. The HTML draws a view made readable (:class:`~.sankey.SankeyDrawing`: ``overall`` starts the PV at
+its electricity, flows below 1 Wh are left out, small nodes merge into "other" nodes, labels are one line); a view
+with nothing left to draw, such as a cooling view with a few mWh, gets no HTML.
 """
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, ClassVar, Dict, List, Optional, Sequence
+from typing import Any, ClassVar, Dict, List, Optional, Sequence, Tuple
 
 import pandas as pd
 
 from hisim import log
 from hisim.component import ComponentOutput
-from hisim.component_wrapper import ComponentWrapper
+from hisim.contracts.port_energies import LoopTag, MeterEnergy, PortEnergies, PortEnergy
 from hisim.postprocessing.energy_balance.check import (
     BalanceCheck,
     ComponentBalance,
-    EnergyBalanceError,
     LinkBalance,
     NonFinitePort,
     Tolerance,
 )
 from hisim.postprocessing.energy_balance.meters import MeterCheck
 from hisim.postprocessing.energy_balance.ports import DeclaredPorts
-from hisim.postprocessing.energy_balance.sankey import SankeyBuilder, SankeyDiagram
+from hisim.postprocessing.energy_balance.sankey import SankeyBuilder, SankeyDiagram, SankeyDrawing
 
 
 class EnergyBalanceReport:
-    """Checks one finished run, writes its report and Sankeys on request, and fails the run when it must."""
+    """Computes the energy balance of one finished run and writes its report and Sankeys on request.
+
+    The setup rules after the run read it and judge it (``hisim/setup_rules/results.py``,
+    ``hisim/setup_rules/meters.py``); :attr:`fails` and :attr:`verdict` say in the report what they refuse.
+    """
 
     #: The report's file name in the result directory.
     REPORT_FILE: ClassVar[str] = "balance_report.json"
@@ -59,20 +70,33 @@ class EnergyBalanceReport:
     #: the roles ``in`` and ``out`` to ``consumption`` and ``production``, and the totals ``in_kwh`` and ``out_kwh`` to
     #: ``consumption_kwh`` and ``production_kwh``; 4 drops each port's ``peer_input`` and ``peer_output`` and adds
     #: ``reads``, the output an input port reads (decision D9 of ``roadmap/fluid_loops_spec.md``).
-    REPORT_SCHEMA: ClassVar[str] = "hisim.energy_balance/4"
+    REPORT_SCHEMA: ClassVar[str] = "hisim.energy_balance/5"
 
     def __init__(
         self,
         results: pd.DataFrame,
         all_outputs: Sequence[ComponentOutput],
-        wrapped_components: Sequence[ComponentWrapper],
+        components: Sequence[Any],
         seconds_per_timestep: float,
         tolerance: Tolerance = Tolerance(),
     ) -> None:
-        """Collect the declared ports of the run and check every declared component and link."""
+        """Collect the declared ports of the run and compute every declared component's balance, every link and every meter.
+
+        Args:
+            results: The result table, one column per output and one row per step.
+            all_outputs: The run's outputs, in the order of the table's columns.
+            components: The components of the run, in the order they were added, with their inputs connected.
+            seconds_per_timestep: The length of one step.
+            tolerance: When a balance, a link or a meter counts as closed.
+
+        Raises:
+            ValueError: As :meth:`~.ports.DeclaredPorts.collect` raises it.
+        """
         self.seconds_per_timestep = seconds_per_timestep
         self.tolerance = tolerance
-        self.declared = DeclaredPorts.collect(results, all_outputs, wrapped_components, seconds_per_timestep)
+        #: The run's components, for the fluid loops they tag (:meth:`port_energies`).
+        self.components: Tuple[Any, ...] = tuple(components)
+        self.declared = DeclaredPorts.collect(results, all_outputs, components, seconds_per_timestep)
         check = BalanceCheck(tolerance)
         self.nonfinite: List[NonFinitePort] = check.nonfinite(self.declared)
         self.balances: List[ComponentBalance] = check.run(self.declared)
@@ -102,21 +126,18 @@ class EnergyBalanceReport:
 
     @property
     def fails(self) -> bool:
-        """Whether a balance, a link, a circuit rule, an enforced meter balance or the enforced metering rule fails."""
+        """Whether a balance, a link, a loop rule, an enforced meter balance or the enforced metering rule fails, as the report states it."""
         return bool(
             self.failing
             or self.failing_links
-            or self.declared.circuit_faults
+            or self.declared.loop_faults
             or self.meter_check.failing
             or self.meter_check.failing_unmetered
         )
 
     def step_time(self, step: Optional[int]) -> Optional[str]:
-        """The time stamp of a step, as the result table indexes it."""
-        index = self.declared.index
-        if step is None or index is None or step >= len(index):
-            return None
-        return str(index[step].isoformat()) if hasattr(index[step], "isoformat") else str(index[step])
+        """The time stamp of a step, as the result table indexes it (:meth:`~.ports.DeclaredPorts.step_time`)."""
+        return None if step is None else self.declared.step_time(step)
 
     def component_entry(self, balance: ComponentBalance) -> Dict[str, Any]:
         """One component's entry of the report."""
@@ -152,7 +173,7 @@ class EnergyBalanceReport:
             "verdict": self.verdict,
             "components": [self.component_entry(balance) for balance in self.balances],
             "links": [link.as_dict() for link in self.links],
-            "circuit_faults": list(self.declared.circuit_faults),
+            "loop_faults": list(self.declared.loop_faults),
             "meters": [meter.as_dict(self.step_time) for meter in self.meter_check.balances],
             "unmetered": self.meter_check.unmetered_entry(),
             "unlinked": [
@@ -175,6 +196,56 @@ class EnergyBalanceReport:
             ],
         }
 
+    def port_energies(self) -> PortEnergies:
+        """Return the energy of every declared port, every fluid loop the components tag and every meter's exchange.
+
+        The record the cost engine reads, built from the balance computed here, so the economics never derives an
+        energy itself. A port's energy is its total over the run, with the steps kept in memory; a meter's import and
+        export are its published totals, with whether they agree with the ports it reads. The loop tags list every
+        loop a component tags, also one the balance does not book: the heat distribution system without a buffer tags
+        its loop but books no heat on it, and still takes part in the heating. For example, in a run with a PV system, a
+        household load and an electricity meter, the PV's electricity production and the load's consumption are ports
+        whose peer is the meter, and the meter's import and export are one meter entry; a gas boiler that heats a
+        buffer adds the loop tag of its space-heating loop.
+
+        Returns:
+            The run's port energies; empty for a run in which no component declares a port, tags a loop or meters.
+        """
+        ports = tuple(
+            PortEnergy(
+                subject=series.component,
+                port=series.port_name,
+                role=series.port.role,
+                carrier=series.port.carrier,
+                environment=series.port.environment,
+                peer=series.peer.name,
+                peer_kind=series.peer.kind,
+                energy_of_simulated_period_in_kwh=series.annual_kilowatt_hours,
+                energy_per_step_in_kwh=series.kilowatt_hours,
+            )
+            for series in self.declared.all_series()
+        )
+        loop_tags: List[LoopTag] = []
+        for component in self.components:
+            # A stand-in without the method tags no loop, as the tests build them.
+            port_sets = getattr(component, "port_sets", None)
+            for port_set in port_sets() if callable(port_sets) else ():
+                loop = port_set.loop
+                loop_tags.append(LoopTag(subject=port_set.component_name, loop=loop.name, carrier=loop.carrier, supplies=loop.supplies))
+        meters = tuple(
+            MeterEnergy(
+                meter=balance.meter,
+                carrier=balance.carrier,
+                import_output=balance.reading.exchange.import_output,
+                export_output=balance.reading.exchange.export_output,
+                import_of_simulated_period_in_kwh=float(balance.reading.import_kilowatt_hours.sum()),
+                export_of_simulated_period_in_kwh=float(balance.reading.export_kilowatt_hours.sum()),
+                agrees=balance.agrees,
+            )
+            for balance in self.meter_check.balances
+        )
+        return PortEnergies(ports=ports, loop_tags=tuple(loop_tags), meters=meters)
+
     def sankeys(self) -> Dict[str, Dict[str, Any]]:
         """Every view of the run's Sankey graph: ``overall``, the connected graph, then one filter per carrier."""
         builder = SankeyBuilder(self.declared, self.balances, self.meter_check.balances, self.links)
@@ -183,6 +254,8 @@ class EnergyBalanceReport:
 
     def write(self, result_directory: str, with_html: bool = True) -> Path:
         """Write the report and the Sankeys into ``result_directory``; this never fails the run.
+
+        The JSON holds every view with every edge; the HTML of a view is written when its drawing has a link left.
 
         Returns:
             The path of ``balance_report.json``.
@@ -198,14 +271,18 @@ class EnergyBalanceReport:
             json.dump(diagrams, stream, indent=2)
         if with_html:
             for name, diagram in diagrams.items():
-                figure = SankeyDiagram.figure(diagram, SankeyDiagram.title(name))
+                drawing = SankeyDrawing.of(diagram, name)
+                if not drawing.links:
+                    continue
+                figure = drawing.figure(SankeyDiagram.title(name))
                 figure.write_html(str(sankey_directory / f"{name}.html"), include_plotlyjs="directory")
         return report_path
 
     def conclude(self, result_directory: Optional[str] = None, with_html: bool = True) -> Optional[Path]:
-        """Fail the run on a port that is not finite, write the files when asked, then fail it on what does not close.
+        """Write the report and the Sankeys when asked, and log what the balance found; this never fails the run.
 
-        A port that is not finite fails the run before anything is written, since no balance can be read from it.
+        The setup rules after the run have judged the balance before (``hisim/setup_rules/results.py``,
+        ``hisim/setup_rules/meters.py``); a run that reaches this passed them.
 
         Args:
             result_directory: Where to write the report and the Sankeys; None writes nothing.
@@ -213,77 +290,17 @@ class EnergyBalanceReport:
 
         Returns:
             The path of ``balance_report.json`` when it was written.
-
-        Raises:
-            EnergyBalanceError: When a declared port is not finite, a balance does not close, a link's two
-                sides disagree beyond the tolerance, only one of two declared components books a transfer, a water
-                circuit breaks the rules of :mod:`hisim.energy_port`, or, in a
-                run without undeclared components, a meter publishes other than it reads or a metered port passes
-                no meter.
         """
-        if self.nonfinite:
-            raise EnergyBalanceError(self.nonfinite_message())
         report_path = None if result_directory is None else self.write(result_directory, with_html)
         meters = self.meter_check.balances
         log.information(
             f"Energy balance: {len(self.balances) - len(self.failing)} of {len(self.balances)} declared components "
             f"close, {len(self.links) - len(self.failing_links)} of {len(self.links)} links between them close, "
-            f"{len(self.declared.circuit_faults)} circuit faults, "
+            f"{len(self.declared.loop_breaches)} loop faults, "
             f"{sum(meter.agrees for meter in meters)} of {len(meters)} meters publish what they read, "
             f"{len(self.meter_check.unmetered)} ports unmetered, "
             f"{len(self.declared.unlinked())} ports unlinked, {len(self.declared.undeclared)} components undeclared, "
             f"{len(self.declared.exempt)} exempt"
             + ("." if report_path is None else f"; report in {report_path}.")
         )
-        if self.fails:
-            raise EnergyBalanceError(self.failure_message(report_path))
         return report_path
-
-    def nonfinite_message(self) -> str:
-        """The error of a run with a declared port that is NaN or infinite, naming every such port."""
-        lines = [
-            f"- energy port {port.name} ({port.series.port.role.value}, {port.series.port.carrier.value}) is NaN or "
-            f"infinite at step {port.first_step} ({self.step_time(port.first_step)}), in {port.steps} steps in all"
-            for port in self.nonfinite
-        ]
-        return "The declared energy flows of this run are not finite:\n" + "\n".join(lines)
-
-    def failure_message(self, report_path: Optional[Path] = None) -> str:
-        """The error of a run whose balances, links or meters do not hold, naming each with its reason."""
-        lines: List[str] = []
-        for balance in self.failing:
-            carriers = ", ".join(
-                f"{carrier} {totals.residual_in_kilowatt_hour:.6g} kWh" for carrier, totals in balance.carriers.items()
-            )
-            worst = balance.worst_step
-            worst_text = (
-                "no step"
-                if worst is None
-                else f"step {worst} ({self.step_time(worst)}): residual {balance.residual_per_step[worst]:.6g} kWh "
-                f"of {balance.throughput_per_step[worst]:.6g} kWh throughput"
-            )
-            lines.append(
-                f"- component {balance.component} ({balance.class_name}): residual {balance.residual:.6g} kWh "
-                f"({balance.residual_percent:.4g} % of {balance.throughput:.6g} kWh throughput); per carrier "
-                f"{carriers}; {int(balance.step_failures.sum())} steps beyond tolerance, worst {worst_text}"
-            )
-        for link in self.failing_links:
-            lines.append(f"- link {link.sender} -> {link.receiver} ({link.carrier}): {link.reason}")
-        for fault in self.declared.circuit_faults:
-            lines.append(f"- circuit: {fault}")
-        for meter in self.meter_check.failing:
-            lines.append(
-                f"- {meter.describe()} ({self.step_time(meter.worst_step)}): the meter reads a flow no port declares, "
-                f"or a port linked to it is not what the meter reads"
-            )
-        for series in self.meter_check.failing_unmetered:
-            lines.append(
-                f"- port {series.name} ({series.port.role.value}, {series.port.carrier.value}, "
-                f"{series.annual_kilowatt_hours:.6g} kWh) passes no meter: its peer is {series.peer.name}"
-            )
-        where = "" if report_path is None else f"\nSee {report_path}."
-        return (
-            f"The energy balance of this run does not close (tolerance: {self.tolerance.describe()}):\n"
-            + "\n".join(lines)
-            + where
-        )

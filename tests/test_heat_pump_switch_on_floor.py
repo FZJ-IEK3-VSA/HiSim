@@ -3,7 +3,8 @@
 import pytest
 
 from hisim.components.heat_distribution_system import HeatDistributionSystemType
-from hisim.components.more_advanced_heat_pump_hplib import (
+from hisim.components.more_advanced_heat_pump.controller_space_heating import (
+    HeatPumpSpaceHeatingMode,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
@@ -24,21 +25,20 @@ def context(room_setpoint: float = ROOM_SETPOINT) -> SizingContext:
     )
 
 
-def controller(mode: int = 1, state: str = "off") -> MoreAdvancedHeatPumpHPLibControllerSpaceHeating:
-    """A floor-heating controller of a house heated to 21 °C, in the given control mode and state."""
+def controller(mode: int = 1) -> MoreAdvancedHeatPumpHPLibControllerSpaceHeating:
+    """A floor-heating controller of a house heated to 21 °C, in the given control mode."""
     config = MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig.preset_standard("SH").resolve(context())
     config.mode = mode
     component = MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         config=config, my_simulation_parameters=SimulationParameters.one_day_only(2021, 900)
     )
-    component.controller_heatpumpmode = state
     return component
 
 
 def after(water: float, flow: float, state: str = "off", modifier: float = 0.0) -> str:
     """The mode-1 controller's mode after one decision."""
-    component = controller(mode=1, state=state)
-    component.conditions_on_off(
+    mode = controller(mode=1).conditions_on_off(
+        HeatPumpSpaceHeatingMode[state.upper()],
         water_temperature_input_in_celsius=water,
         set_heating_flow_temperature_in_celsius=flow,
         summer_heating_mode="on",
@@ -46,13 +46,13 @@ def after(water: float, flow: float, state: str = "off", modifier: float = 0.0) 
         upper_temperature_offset_for_state_conditions_in_celsius=OFFSET,
         lower_temperature_offset_for_state_conditions_in_celsius=OFFSET,
     )
-    return str(component.controller_heatpumpmode)
+    return mode.name.lower()
 
 
 def after_mode_2(water: float, flow: float, state: str = "off") -> str:
     """The mode-2 (heating, cooling, off) controller's mode after one decision, cooling out of season."""
-    component = controller(mode=2, state=state)
-    component.conditions_heating_cooling_off(
+    mode = controller(mode=2).conditions_heating_cooling_off(
+        HeatPumpSpaceHeatingMode[state.upper()],
         water_temperature_input_in_celsius=water,
         set_heating_flow_temperature_in_celsius=flow,
         summer_heating_mode="on",
@@ -61,7 +61,7 @@ def after_mode_2(water: float, flow: float, state: str = "off") -> str:
         upper_temperature_offset_for_state_conditions_in_celsius=OFFSET,
         lower_temperature_offset_for_state_conditions_in_celsius=OFFSET,
     )
-    return str(component.controller_heatpumpmode)
+    return mode.name.lower()
 
 
 def test_a_mild_day_s_floor_heating_starts_when_the_buffer_is_below_the_room_setpoint() -> None:
@@ -112,6 +112,61 @@ def test_the_energy_manager_s_raise_moves_both_points_and_the_floor_too() -> Non
     )
     assert component.heating_switch_temperatures_in_celsius(35.0, OFFSET, OFFSET, 2.0) == pytest.approx((32.0, 42.0))
     assert component.heating_switch_temperatures_in_celsius(14.0, OFFSET, OFFSET, 2.0) == pytest.approx((23.0, 28.0))
+
+
+def test_the_heat_pump_switches_on_at_the_curve_by_default() -> None:
+    """The owner's decision of 2026-12-01 (hisim-component-physics-4g9.129): the band's lower offset is 0 K by default."""
+    config = MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig.preset_standard("SH")
+    assert config.lower_temperature_offset_for_state_conditions_in_celsius == 0.0
+    assert config.upper_temperature_offset_for_state_conditions_in_celsius == 5.0
+
+
+def test_the_default_band_runs_from_the_curve_to_5_k_above_it() -> None:
+    """A 35 °C flow: the default controller switches on below 35 °C and off above 40 °C, an idle one starts at 34.9 °C.
+
+    With the former 5 K lower offset it switched on only below 30 °C, while the emitters already delivered less than
+    the building needed from water below the curve.
+    """
+    component = controller()
+    assert component.heating_switch_temperatures_in_celsius(
+        35.0,
+        component.upper_temperature_offset_for_state_conditions_in_celsius,
+        component.lower_temperature_offset_for_state_conditions_in_celsius,
+        0.0,
+    ) == pytest.approx((35.0, 40.0))
+    assert (
+        component.conditions_on_off(
+            HeatPumpSpaceHeatingMode.OFF,
+            water_temperature_input_in_celsius=34.9,
+            set_heating_flow_temperature_in_celsius=35.0,
+            summer_heating_mode="on",
+            storage_temperature_modifier=0.0,
+            upper_temperature_offset_for_state_conditions_in_celsius=component.upper_temperature_offset_for_state_conditions_in_celsius,
+            lower_temperature_offset_for_state_conditions_in_celsius=component.lower_temperature_offset_for_state_conditions_in_celsius,
+        )
+        == HeatPumpSpaceHeatingMode.HEATING
+    )
+
+
+def test_by_default_mode_2_cooling_ends_at_the_flow_temperature() -> None:
+    """Cooling ends the lower offset below the flow temperature, which is 0 K by default: at 35 °C over a 35 °C flow."""
+    component = controller(mode=2)
+
+    def after_cooling(water_in_celsius: float) -> HeatPumpSpaceHeatingMode:
+        """The mode after one decision of a cooling controller over a 35 °C flow, in the cooling season."""
+        return component.conditions_heating_cooling_off(
+            HeatPumpSpaceHeatingMode.COOLING,
+            water_temperature_input_in_celsius=water_in_celsius,
+            set_heating_flow_temperature_in_celsius=35.0,
+            summer_heating_mode="off",
+            summer_cooling_mode="on",
+            storage_temperature_modifier=0.0,
+            upper_temperature_offset_for_state_conditions_in_celsius=component.upper_temperature_offset_for_state_conditions_in_celsius,
+            lower_temperature_offset_for_state_conditions_in_celsius=component.lower_temperature_offset_for_state_conditions_in_celsius,
+        )
+
+    assert after_cooling(35.1) == HeatPumpSpaceHeatingMode.COOLING
+    assert after_cooling(35.0) == HeatPumpSpaceHeatingMode.OFF
 
 
 def test_mode_2_starts_heating_below_the_room_setpoint() -> None:

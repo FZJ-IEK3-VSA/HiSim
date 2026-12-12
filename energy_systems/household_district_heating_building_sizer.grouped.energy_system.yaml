@@ -3,6 +3,7 @@
 # Grouped by energy_systems/household_district_heating_building_sizer.grouping.yaml from the probe configurations of energy_systems/household_district_heating_building_sizer.probes.yaml.
 schema_version: 3
 name: household_district_heating_building_sizer
+setup_kind: residential
 description: District heating household system setup with building sizing support.
 components:
   Building:
@@ -17,6 +18,10 @@ components:
       - L2EMSElectricityController
       - HeatDistributionSystem
       - UTSPConnector
+      - HeatingCurveController
+      - Battery
+      - DHWStorage
+      - PVSystem
   UTSPConnector:
     class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
     preset: couple_both_at_work
@@ -73,6 +78,8 @@ components:
     class: hisim.components.simple_water_storage.SimpleDHWStorage
     preset: standard
     inputs:
+      - Building
+      - Weather
       - UTSPConnector
       - DistrictHeating
   HeatDistributionSystem:

@@ -12,10 +12,12 @@ from hisim.components import loadprofilegenerator_utsp_connector
 from hisim.components import weather
 from hisim.components import generic_pv_system
 from hisim.components import building
+from hisim.components import heating_curve
 from hisim.components import air_conditioner
 from hisim.components import electricity_meter
 from hisim import loadtypes
-from hisim.config import ComponentID, SizingContext
+from hisim.config import ComponentID, SizingContext, concrete
+from hisim.setup_rules.kinds import SetupKind
 
 
 __authors__ = "Marwa Alfouly, Sebastian Dickler, Kristina Dabrock"
@@ -43,6 +45,7 @@ def setup_function(
         - Weather
         - Photovoltaic System
         - Building
+        - Heating curve (the building's heating season only)
         - Air conditioner and controller
         - Electricity meter
 
@@ -66,6 +69,7 @@ def setup_function(
         7. Cyprus: CY.N.SFH.03.Gen.ReEx.001.003, , construction year: 2007 - 2013
 
     """
+    my_sim.declare_setup_kind(SetupKind.RESIDENTIAL)
 
     # Set general simulation parameters
     year = 2021
@@ -100,34 +104,15 @@ def setup_function(
         "Weather", weather.LocationEnum.SEVILLE, heating_reference_temperature
     )
 
-    my_building_config = building.BuildingConfig(
-        component_id=ComponentID(name="Building"),
-        building_code="ES.ME.SFH.04.Gen.ReEx.001.003",
-        building_heat_capacity_class="medium",
-        initial_internal_temperature_in_celsius=22,
-        set_heating_temperature_in_celsius=20,
-        set_cooling_temperature_in_celsius=24,
-        absolute_conditioned_floor_area_in_m2=None,
-        total_base_area_in_m2=None,
-        number_of_apartments=None,
-        enable_opening_windows=False,
-        max_thermal_building_demand_in_watt=None,
-        floor_u_value_in_watt_per_m2_per_kelvin=None,
-        floor_area_in_m2=None,
-        facade_u_value_in_watt_per_m2_per_kelvin=None,
-        facade_area_in_m2=None,
-        roof_u_value_in_watt_per_m2_per_kelvin=None,
-        roof_area_in_m2=None,
-        window_u_value_in_watt_per_m2_per_kelvin=None,
-        window_area_in_m2=None,
-        door_u_value_in_watt_per_m2_per_kelvin=None,
-        door_area_in_m2=None,
-        device_co2_footprint_in_kg=None,
-        investment_costs_in_euro=None,
-        maintenance_costs_in_euro_per_year=None,
-        subsidy_as_percentage_of_investment_costs=None,
-        lifetime_in_years=None,
-    )
+    # The German reference house's preset with the Spanish archetype: the preset's sized fields (where the
+    # technical room is, from the archetype's cellar code) stay AUTO, so the recorded twin re-sizes them.
+    my_building_config = building.BuildingConfig.preset_german_single_family_home("Building")
+    my_building_config.building_code = "ES.ME.SFH.04.Gen.ReEx.001.003"
+    my_building_config.absolute_conditioned_floor_area_in_m2 = None
+    my_building_config.initial_internal_temperature_in_celsius = 22
+    my_building_config.set_heating_temperature_in_celsius = 20
+    my_building_config.set_cooling_temperature_in_celsius = 24
+    my_building_config.enable_opening_windows = False
     my_building_config.weather_identity = my_weather_config.identity()
     # The design outside temperature is the weather's, not the building's: the building reads
     # it as a sized field, so it is resolved before the component is built.
@@ -161,6 +146,26 @@ def setup_function(
     )
     my_sim.add_component(my_weather)
 
+    """Heating curve"""
+    # The heating curve serves only as the building's season source: the building's theoretical demand heats only in
+    # the heating season and cools only outside it. Nothing reads its supply temperature, because the air conditioner
+    # follows its own controller and the house has no water circuit, so the emitter type is pinned by the preset.
+    my_heating_curve_config = heating_curve.HeatingCurveControllerConfig.preset_direct_room_heating(
+        "HeatingCurveController"
+    ).resolve(
+        SizingContext(
+            heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
+            conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
+            heating_reference_temperature_in_celsius=my_weather_config.heating_reference_temperature_in_celsius,
+            set_heating_temperature_in_celsius=my_building_information.set_heating_temperature_for_building_in_celsius,
+        )
+    )
+    my_heating_curve = heating_curve.HeatingCurveController(
+        my_simulation_parameters=my_simulation_parameters, config=my_heating_curve_config
+    )
+    my_heating_curve.connect_only_predefined_connections(my_weather)
+    my_sim.add_component(my_heating_curve)
+
     """Photovoltaic System"""
     pv_system_power_in_watt = 4e3
     pv_co2_footprint = pv_system_power_in_watt * 1e-3 * 130.7
@@ -189,6 +194,10 @@ def setup_function(
         prediction_horizon=None,
     )
     my_photovoltaic_system_config.weather_identity = my_weather_config.identity()
+    # The inverter stands in the building's technical room.
+    my_photovoltaic_system_config = my_photovoltaic_system_config.resolve(
+        SizingContext(technical_room_location=concrete(my_building_config.technical_room_location))
+    )
     my_photovoltaic_system = generic_pv_system.PVSystem(
         config=my_photovoltaic_system_config,
         my_simulation_parameters=my_simulation_parameters,
@@ -210,6 +219,11 @@ def setup_function(
 
     """Building (2/2)"""
     my_building.connect_only_predefined_connections(my_weather, my_occupancy)
+    my_building.connect_input(
+        my_building.HeatingSeason,
+        my_heating_curve.component_name,
+        my_heating_curve.HeatingSeason,
+    )
     my_building.connect_input(
         my_building.ThermalPowerDelivered,
         my_air_conditioner.component_name,

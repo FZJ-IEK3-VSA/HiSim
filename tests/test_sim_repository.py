@@ -25,11 +25,14 @@ import hisim.simulator as sim
 from hisim import loadtypes as lt
 from hisim import utils
 from hisim.components import building
+from hisim.components import electricity_meter
 from hisim.components import loadprofilegenerator_utsp_connector
 from hisim.components import weather
 from hisim.config import SizingContext
 from hisim.sim_repository import SimRepository
 from hisim.simulator import SimulationParameters
+from hisim.setup_rules.kinds import SetupKind
+from tests.heating_season_rig import heating_season_into
 
 pytestmark: MarkDecorator = pytest.mark.base
 
@@ -233,6 +236,7 @@ def test_household_run_publishes_the_weather_series_into_the_run_repository(
         my_simulation_parameters=my_simulation_parameters,
         module_filename="household_for_test_sim_repository",
     )
+    my_sim.declare_setup_kind(SetupKind.DEMO)
     my_sim.set_simulation_parameters(my_simulation_parameters)
 
     # Build Weather
@@ -319,6 +323,24 @@ def test_household_run_publishes_the_weather_series_into_the_run_repository(
     my_sim.add_component(my_weather)
     my_sim.add_component(my_occupancy)
     my_sim.add_component(my_building)
+    # The building reads its heating season from a heating curve, which only serves that here.
+    my_sim.add_component(heating_season_into(my_building, my_weather))
+    # The occupancy's electricity passes a meter: with the weather exempt, no component of this run is undeclared,
+    # so the energy balance fails an electricity port no meter reads (owner decision Q-H).
+    # It is wired by hand: the test prepares the run twice, and an automatic connection would be added twice.
+    my_electricity_meter = electricity_meter.ElectricityMeter(
+        my_simulation_parameters=my_simulation_parameters,
+        config=electricity_meter.ElectricityMeterConfig.preset_standard("ElectricityMeter"),
+    )
+    my_electricity_meter.add_component_input_and_connect(
+        source_object_name=my_occupancy.component_name,
+        source_component_output=my_occupancy.ElectricalPowerConsumption,
+        source_load_type=lt.LoadTypes.ELECTRICITY,
+        source_unit=lt.Units.WATT,
+        source_tags=[lt.InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED],
+        source_weight=999,
+    )
+    my_sim.add_component(my_electricity_meter)
 
     # Prepare the components explicitly first, so the per-simulation repository can be inspected:
     # ``run_all_timesteps`` prepares them again and then clears the repository at the end of the
@@ -337,3 +359,18 @@ def test_household_run_publishes_the_weather_series_into_the_run_repository(
     assert len(published[weather.Weather.RUN_WINDOW_TEMPERATURE_OUTSIDE]) == my_simulation_parameters.timesteps
     assert len(published[weather.Weather.RUN_WINDOW_AZIMUTH]) == my_simulation_parameters.timesteps
     assert len(published) >= 9
+
+
+def test_the_simulator_uses_the_repository_its_caller_created() -> None:
+    """Catches the simulator replacing a repository it was handed, or creating none when it was handed none.
+
+    A caller that sizes a system before it builds the simulator creates the run's repository first and hands it in;
+    a Python setup, whose simulator exists before it sizes anything, leaves the simulator to create one.
+    """
+    parameters = SimulationParameters.one_day_only(year=2021)
+    handed = SimRepository()
+    with_one = sim.Simulator("", "handed", parameters, simulation_repository=handed)
+    assert with_one.simulation_repository is handed
+    without_one = sim.Simulator("", "own", parameters)
+    assert isinstance(without_one.simulation_repository, SimRepository)
+    assert without_one.simulation_repository is not handed

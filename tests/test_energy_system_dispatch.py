@@ -40,6 +40,7 @@ from hisim.energy_system.errors import EnergySystemWiringError
 from hisim.energy_system.executor import build_energy_system, run_energy_system
 from hisim.energy_system.feed_resolution import DynamicConnectionResolver
 from hisim.simulationparameters import SimulationParameters
+from tests.functions_for_testing import WiringRules
 
 
 class Household:
@@ -49,7 +50,8 @@ class Household:
     factories, so that the test depends on nothing the component sweep has yet to deliver. The
     aggregator's participants are written out in full — production, uncontrolled consumption and
     the controlled battery — because a controlled participant cannot be a bare item: the class's
-    default feeds carry no dispatch target, and the storage channel requires one.
+    default feeds carry no dispatch target, and the storage channel requires one. The household has no building whose
+    technical room the battery could follow, so the battery is pinned outdoors.
     """
 
     #: The battery's controlled feed as it must be written: the dispatch block names the input.
@@ -98,6 +100,7 @@ class Household:
         """
         return f"""schema_version: 3
 name: pv battery ems household
+setup_kind: demo
 components:
   weather:
     class: hisim.components.weather.Weather
@@ -116,6 +119,7 @@ components:
       module_database: CEC_MODULE_DATABASE
       inverter_database: CEC_INVERTER_DATABASE
       power_in_watt: 10000.0
+      installation_location: OUTDOORS
       azimuth: 180
       tilt: 30
       share_of_maximum_pv_potential: 1.0
@@ -145,6 +149,7 @@ components:
       maintenance_costs_in_euro_per_year: null
       subsidy_as_percentage_of_investment_costs: null
       lifetime_in_cycles: 5000.0
+      installation_location: OUTDOORS
 {battery_inputs}  ems:
     class: hisim.components.controller_l2_energy_management_system.L2GenericEnergyManagementSystem
     preset: optimize_own_consumption
@@ -317,7 +322,10 @@ class SignalCollisions:
         return Battery(
             my_simulation_parameters=SimulationParameters.one_day_only(2021, 900),
             config=BatteryConfig.preset_sized_to_pv(name).resolve(
-                SizingContext(pv_peak_power_in_watt=(cls.PV_PEAK_POWER_IN_WATT,))
+                SizingContext(
+                    pv_peak_power_in_watt=(cls.PV_PEAK_POWER_IN_WATT,),
+                    technical_room_location=lt.InstallationLocation.UNHEATED_SPACE,
+                )
             ),
         )
 
@@ -379,6 +387,7 @@ def test_two_participants_may_not_claim_one_control_signal() -> None:
         resolver.resolve_target(
             "ems", [SignalCollisions.feed("battery"), SignalCollisions.feed("battery2")]
         )
+        WiringRules.refuse(resolver.refusals)
 
     assert caught.value.error_id.value == "EF-2B"
     assert "ELECTRICITY_TARGET" in str(caught.value)
@@ -410,6 +419,7 @@ def test_a_signal_the_aggregator_already_publishes_is_refused() -> None:
 
     with pytest.raises(EnergySystemWiringError) as caught:
         resolver.resolve_target("ems", [SignalCollisions.feed("battery")])
+        WiringRules.refuse(resolver.refusals)
 
     assert caught.value.error_id.value == "EF-2B"
     assert "SignalOfSomebodyElse" in str(caught.value)
@@ -444,6 +454,7 @@ def test_a_published_superset_of_a_claim_is_refused_instead_of_shadowed() -> Non
 
     with pytest.raises(EnergySystemWiringError) as caught:
         resolver.resolve_target("ems", [SignalCollisions.feed("battery")])
+        WiringRules.refuse(resolver.refusals)
 
     assert caught.value.error_id.value == "EF-2B"
     assert "SupersetSignal" in str(caught.value)

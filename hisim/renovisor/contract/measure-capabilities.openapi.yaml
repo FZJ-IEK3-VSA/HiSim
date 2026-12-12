@@ -18,7 +18,7 @@
 openapi: 3.1.0
 info:
   title: RenoVisor simulation backend — implemented measures (proposal)
-  version: 0.5.0
+  version: 0.6.0
   description: |
     The measure capabilities of one registered engine version.
 
@@ -50,6 +50,27 @@ info:
     also states something else (see `OptionCondition`). The key is optional,
     so a 0.4.0 document is a valid 0.5.0 document, and a consumer that ignores
     it reads the unconditional status as before.
+
+    REFUSED VALUES AND REQUIRED OPTIONS SINCE 0.6.0 (2026-11-25). A value the
+    request schema admits and the request validation refuses — `solid_fuel_heating`
+    under `house.heating.type_of_system`, `ES` under `location.country` — was left
+    out of its field's `values` and the vocabulary had no word for it
+    (renovisorissues #84). Now it is listed with the status `unsupported`, the
+    `problem_code` the refusal carries in `problems.json` and the refusal's own
+    sentence as `note`; a field whose every probe is refused is listed the same
+    way. A refusal that depends on another leaf — a boiler's seasonal efficiency
+    above what its fuel allows — is a `conditions` entry that carries bounds
+    (see `OptionCondition`). And every option carries its `access_level` from
+    measures.yaml and whether a request that holds the measure must state it
+    (`required`), so a client can tell a mandatory option from an optional one
+    before sending (renovisorissues #98). The two option keys are always written
+    and so are `required` under the strict rule; a 0.5.0 document therefore does
+    not validate as a 0.6.0 one, and a consumer reading documents of older
+    engine versions treats their absence as "unknown", not as "optional". The
+    new status word and the condition bounds are optional additions a consumer
+    that ignores them reads as before, except that such a consumer now sees a
+    refused value where it saw none: it must not offer a value whose status it
+    does not know.
 servers:
   - url: https://host.example/renosfh-backend/api/v1/hisim
     description: The backend; {version} below is resolved from GET /versions → channels.<track>.
@@ -83,12 +104,18 @@ paths:
           announced for a request is the status the `conditions` that apply to
           it give, or the unconditional `status` when none applies. A run that
           reports an option WORSE than announced for it (announced `used`,
-          reported `not_implemented_yet`) is a translator bug.
+          reported `not_implemented_yet`) is a translator bug. The one word no
+          mapping report carries is `unsupported`: a request stating such a
+          value never reaches the translator, and its `problems.json` carries
+          the `problem_code` announced beside the value instead.
         - A submission holding a measure announced here as `not_implemented_yet`
           is accepted and simulated without it; the run's mapping report carries
-          this document's note for it. Only a measure, option or value the
-          catalogue does not have is refused (422, see the calculation-request
-          spec §7).
+          this document's note for it. Refused are a measure, option or value the
+          catalogue does not have (422, see the calculation-request spec §7), a
+          value announced here as `unsupported`, a number outside the bounds
+          announced for it (the field's own, or those of a `conditions` entry
+          that applies) and a measure without one of its `required` options —
+          each with the problem code this document names for it.
         - Immutable for the life of the version: the document is produced at
           registration from the pinned image and never changes afterwards.
       responses:
@@ -158,7 +185,10 @@ components:
             One entry per request path the probes varied or carried — the leaves of
             `house`, and the few paths outside it the mapping reports name (such as
             `location.postcode`) — in path order: the same aggregation as for measure
-            options, over the request instead of the catalogue.
+            options, over the request instead of the catalogue. A path the request
+            validation refuses whatever it holds (an `added_insulation` block, which
+            only the translator may write) is listed `unsupported` at the path the
+            refusal names, with no `values`.
           items: { $ref: '#/components/schemas/ImplementedField' }
         results:
           $ref: '#/components/schemas/ResultFields'
@@ -210,17 +240,42 @@ components:
             mapping_report carries. Shown to the user next to the measure.
     ImplementedOption:
       type: object
-      required: [name, status]
+      required: [name, status, access_level, required]
       additionalProperties: false
       properties:
         name: { type: string, examples: [thickness_in_mm] }
         status:
           type: string
-          enum: [used, approximated, defaulted, not_implemented_yet]
+          enum: [used, approximated, defaulted, not_implemented_yet, unsupported]
           description: |
             The option's own status: how the option as a whole is mapped. Individual
             values carry their own status in `values` and do not change it. This is the
             unconditional status: the one that holds when none of `conditions` applies.
+            `unsupported` is an option the request validation refuses whatever it
+            holds (see `ImplementedValue`); no catalogue option is one today, the word
+            is here so that the option, field and value levels share one vocabulary.
+        access_level:
+          type: string
+          enum: [everyone, experts]
+          description: |
+            The option's `access_level` in measures.yaml, verbatim: `everyone` is an
+            option the fine-tuning page always asks for, `experts` one it may leave to
+            the translator's default (then reported `defaulted`).
+        required:
+          type: boolean
+          description: |
+            Whether a request that holds the measure has to state the option. It is
+            derived, `true` exactly for an `everyone` option, and is what the request
+            validation enforces: a measure without one of its `required` options is
+            refused with `measure.option.missing` (calculation-request.md, "an
+            `everyone` option must be present"). It is independent of `status`: an
+            option can be `required` and `not_implemented_yet` at once
+            (`window_replacement.frame_material`), because the contract requires it
+            and the translator does not act on it; such an option's note says so. A
+            client checks a request against `required` before sending it, and reads
+            `status` to tell the user what the engine does with the value.
+        problem_code:
+          $ref: '#/components/schemas/ProblemCode'
         conditions:
           type: array
           description: "Where the option's status differs in combination with another request leaf; absent when it never does."
@@ -241,6 +296,12 @@ components:
         minimum: { type: number, description: "For numbers — the lowest value probed, from the request schema's bounds." }
         maximum: { type: number, description: "For numbers — the highest value probed, from the request schema's bounds." }
         note: { type: string }
+      # `problem_code` goes with `unsupported` and with nothing else.
+      if:
+        properties: { status: { const: unsupported } }
+        required: [status]
+      then: { required: [problem_code] }
+      else: { not: { required: [problem_code] } }
     ImplementedField:
       type: object
       description: |
@@ -250,8 +311,15 @@ components:
         numeric field carries the request schema's own bounds and no `values`: an
         inclusive bound as `minimum`/`maximum`, an exclusive one as
         `exclusiveMinimum`/`exclusiveMaximum` (JSON Schema's names), and nothing
-        for an end the request schema leaves open — never a value HiSim chose. The
-        probes near both ends count towards the field's own status.
+        for an end the request schema leaves open — never a probe point HiSim
+        chose. Where the request validation accepts less than the schema whatever
+        the rest of the request says (the conditioned floor area, renovisorissues
+        #75), the field carries that narrower range instead, inclusive at both
+        ends; where it accepts less only in combination with another leaf, the
+        field keeps the schema's bounds and a `conditions` entry carries the
+        narrower ones. A number outside the bounds that apply is refused with
+        `range.exceeded`. The probes near both ends count towards the field's own
+        status.
       required: [path, status, substitution]
       additionalProperties: false
       properties:
@@ -261,10 +329,15 @@ components:
           examples: [house.hot_water.supply]
         status:
           type: string
-          enum: [used, approximated, defaulted, not_implemented_yet]
+          enum: [used, approximated, defaulted, not_implemented_yet, unsupported]
           description: |
             The field's own status; its values' statuses do not change it. This is the
             unconditional status: the one that holds when none of `conditions` applies.
+            `unsupported` is a path the request validation refuses whatever it holds
+            (an `added_insulation` block): `problem_code` names the refusal, `note` is
+            its sentence, and the entry carries no `values` and no bounds.
+        problem_code:
+          $ref: '#/components/schemas/ProblemCode'
         conditions:
           type: array
           description: "Where the field's status differs in combination with another request leaf; absent when it never does."
@@ -279,23 +352,52 @@ components:
         exclusiveMaximum: { type: number, description: "For numeric fields — the request schema's exclusive upper bound (the value must be smaller)." }
         substitution: { $ref: '#/components/schemas/Substitution' }
         note: { type: string }
+      # `problem_code` goes with `unsupported` and with nothing else.
+      if:
+        properties: { status: { const: unsupported } }
+        required: [status]
+      then: { required: [problem_code] }
+      else: { not: { required: [problem_code] } }
     ImplementedValue:
       type: object
-      description: One value of an enumerated option or field, with its own status.
+      description: |
+        One value of an enumerated option or field, with its own status. Every
+        value the request schema or the catalogue declares for the leaf is listed,
+        the refused ones included: a consumer that finds a declared value missing
+        here treats the document as invalid, as it does a missing measure.
       required: [value, status, substitution]
       additionalProperties: false
       properties:
         value: {}
         status:
           type: string
-          enum: [used, approximated, not_implemented_yet]
-          description: "The value's unconditional status: the one that holds when none of `conditions` applies."
+          enum: [used, approximated, not_implemented_yet, unsupported]
+          description: |
+            The value's unconditional status: the one that holds when none of
+            `conditions` applies. `unsupported` is a value the request schema admits
+            and the request validation refuses: a request stating it fails before
+            anything is translated (exit 2, `problems.json`) with the code
+            `problem_code` names, and `note` is the refusal's own sentence. It is
+            not `not_implemented_yet`, which is accepted and simulated without
+            effect or with a stand-in; an `unsupported` value has `substitution`
+            `false` and nothing stands in for it. A client does not offer it, and
+            may show the note as the reason. Today: `solid_fuel_heating` under
+            `house.heating.type_of_system` (`heating.type_of_system.unsupported`) and
+            `ES` under `location.country` (`location.country.unsupported`).
+        problem_code:
+          $ref: '#/components/schemas/ProblemCode'
         conditions:
           type: array
           description: "Where this value's status differs in combination with another request leaf; absent when it never does."
           items: { $ref: '#/components/schemas/ValueCondition' }
         substitution: { $ref: '#/components/schemas/Substitution' }
         note: { type: string }
+      # `problem_code` goes with `unsupported` and with nothing else.
+      if:
+        properties: { status: { const: unsupported } }
+        required: [status]
+      then: { required: [problem_code] }
+      else: { not: { required: [problem_code] } }
     OptionCondition:
       type: object
       description: |
@@ -318,6 +420,23 @@ components:
         - A combination no entry names has the unconditional status. The entries
           come from the probe set's combination probes, so a combination no probe
           tries is not announced.
+        - `unsupported` is the status of a combination the request validation
+          refuses (a rated SCOP on a house whose generator is not a heat pump,
+          `heating.scop.not_a_heat_pump`): `problem_code` names the refusal and
+          `note` is its sentence. It is the worst status of the order above.
+        - An entry on a numeric field or option may carry bounds — `minimum`,
+          `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, as on the field — for
+          the range the request validation accepts in that combination (a
+          boiler's seasonal efficiency is at most 97 %, and at most what its fuel
+          allows on a boiler whose curve is on the net calorific value). They
+          replace the field's own bounds while the entry applies, end by end: an
+          end the entry does not state keeps the field's. `status` is then the
+          status a value inside the bounds has, and `problem_code` the code a
+          value outside them is refused with (`range.exceeded`). When several
+          applying entries carry bounds, the tightest end wins — the highest
+          lower bound, the lowest upper bound — as the worst status does. An
+          entry with bounds is written even where its status equals the
+          unconditional one.
 
         A condition carries no `substitution` (owner decision 2026-09-26: a
         stand-in is announced properly or not at all); its `note` says what the
@@ -332,10 +451,41 @@ components:
         when: { $ref: '#/components/schemas/ConditionTerms' }
         status:
           type: string
-          enum: [used, approximated, defaulted, not_implemented_yet]
+          enum: [used, approximated, defaulted, not_implemented_yet, unsupported]
+        problem_code:
+          $ref: '#/components/schemas/ProblemCode'
+        minimum: { type: number, description: "The inclusive lower bound that applies in this combination; absent when the field's own holds." }
+        maximum: { type: number, description: "The inclusive upper bound that applies in this combination; absent when the field's own holds." }
+        exclusiveMinimum: { type: number, description: "The exclusive lower bound that applies in this combination." }
+        exclusiveMaximum: { type: number, description: "The exclusive upper bound that applies in this combination." }
         note:
           type: string
-          description: "The translator's sentence for this combination: the note a run's mapping report carries when the entry applies."
+          description: |
+            The translator's sentence for this combination: the note a run's mapping
+            report carries when the entry applies, or, for an `unsupported` entry
+            and for bounds, the sentence the refusal's `problems.json` entry carries
+            (its stated value left out).
+      # `problem_code` goes with `unsupported` and with bounds, and with nothing else.
+      allOf:
+        - if:
+            properties: { status: { const: unsupported } }
+            required: [status]
+          then: { required: [problem_code] }
+        - if:
+            anyOf:
+              - { required: [minimum] }
+              - { required: [maximum] }
+              - { required: [exclusiveMinimum] }
+              - { required: [exclusiveMaximum] }
+          then: { required: [problem_code] }
+        - if: { required: [problem_code] }
+          then:
+            anyOf:
+              - { properties: { status: { const: unsupported } }, required: [status] }
+              - { required: [minimum] }
+              - { required: [maximum] }
+              - { required: [exclusiveMinimum] }
+              - { required: [exclusiveMaximum] }
     MeasureCondition:
       type: object
       description: "One entry of a measure's `conditions`, as OptionCondition, in the measure level's vocabulary."
@@ -349,15 +499,40 @@ components:
         note: { type: string }
     ValueCondition:
       type: object
-      description: "One entry of an enumerated value's `conditions`, as OptionCondition, in the value level's vocabulary."
+      description: |
+        One entry of an enumerated value's `conditions`, as OptionCondition, in the
+        value level's vocabulary. An `unsupported` entry is a value refused only in
+        combination, with the `problem_code` of the refusal; a value carries no
+        bounds.
       required: [when, status, note]
       additionalProperties: false
       properties:
         when: { $ref: '#/components/schemas/ConditionTerms' }
         status:
           type: string
-          enum: [used, approximated, not_implemented_yet]
+          enum: [used, approximated, not_implemented_yet, unsupported]
+        problem_code:
+          $ref: '#/components/schemas/ProblemCode'
         note: { type: string }
+      # `problem_code` goes with `unsupported` and with nothing else.
+      if:
+        properties: { status: { const: unsupported } }
+        required: [status]
+      then: { required: [problem_code] }
+      else: { not: { required: [problem_code] } }
+    ProblemCode:
+      type: string
+      pattern: '^[a-z_]+(\.[a-z_]+)+$'
+      description: |
+        The code a refusal carries in `problems.json`, verbatim (calculation-request
+        spec §7): `heating.type_of_system.unsupported`, `location.country.unsupported`,
+        `range.exceeded`, `heating.scop.not_a_heat_pump`, `added_insulation.not_allowed`.
+        Present on every entry whose `status` is `unsupported` and on every
+        `conditions` entry that carries bounds, and nowhere else: it says which code
+        a request that states the value, the combination or a number outside the
+        bounds fails with, so a client can match the document against a
+        `problems.json` it later receives.
+      examples: [heating.type_of_system.unsupported]
     ConditionTerms:
       type: array
       description: The terms of one condition, all of which must hold.

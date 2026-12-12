@@ -16,9 +16,13 @@ kind of store its device charges or draws from:
   the solar collector's pump;
 * a start-of-step store, the space-heating buffer above the threshold
   (:meth:`hisim.components.simple_water_storage.SimpleHotWaterStorage.start_of_step_node_step`), uses
-  :class:`StartOfStepPartLoadRule` and :class:`StartOfStepPartLoadControl` (decisions 21 and 22): the boiler's and the
-  heat pump's space-heating charge and the heat distribution system's circuit. The two rules read different inputs; a
-  start-of-step store publishes its end temperature without each circuit, which makes its rules exact.
+  :class:`StartOfStepPartLoadRule` (decisions 21 and 22): the boiler's and the heat pump's space-heating charge and the
+  heat distribution system's circuit. The heat pump, an on/off boiler and the distribution circuit apply it through
+  :class:`StartOfStepPartLoadControl` and set the fraction of the step their device runs, a generator at full power; a
+  modulating boiler's controller calls the rule itself and sets the control signal that lands the buffer for the whole
+  step, and a fraction only below its burner's minimal power (decision 21 as amended on 2026-12-01 and 2026-12-05).
+  The two rules read different inputs; a start-of-step store publishes its end temperature without each circuit,
+  which makes its rules exact.
 
 The pieces:
 
@@ -28,9 +32,10 @@ The pieces:
 * :class:`PartLoadControl` is the part of an L1 controller that reads the store's end-of-step temperature and the
   actual ratio its device reports, applies :class:`PartLoadRule` and publishes the requested ratio and the target it
   aims at.
-* :class:`StartOfStepPartLoadRule` holds the exact rules for a start-of-step store: the requested ratio of a generator
-  that ends the store at its target (``raising_ratio``) and the largest requested ratio of a distribution circuit that
-  keeps the store at or above a floor (``lowering_ratio``). Each lands in one pass once the store's other circuits'
+* :class:`StartOfStepPartLoadRule` holds the exact rules for a start-of-step store: the control signal and the requested
+  ratio of a generator that end the store at its target (``raising_signal_and_ratio``; a generator that runs only at
+  full power gets signal 1 and sets the ratio) and the largest requested ratio of a distribution circuit that keeps the
+  store at or above a floor (``lowering_ratio``). Each lands in one pass once the store's other circuits'
   actual ratios stand; the circuit ends of one store read each other's actual ratios of the pass before and settle
   together within a few passes.
 * :class:`StartOfStepPartLoadControl` is the part of an L1 controller that reads a start-of-step store's end
@@ -58,7 +63,7 @@ Terms:
   on the next step, as a fine-step run does.
 """
 
-from typing import ClassVar, Optional
+from typing import ClassVar, Optional, Tuple
 
 from hisim import loadtypes as lt
 from hisim.component import Component, ComponentInput, ComponentOutput, SingleTimeStepValues
@@ -468,8 +473,10 @@ class StartOfStepPartLoadRule:
     this line for the requested ratio, so it lands in one pass where :class:`PartLoadRule`, which has to take the start
     temperature as the end temperature at ratio 0, alternates while another circuit draws from the store.
 
-    * :meth:`raising_ratio`, for a generator: the requested ratio that ends the store at the aim, the middle of the
-      target band.
+    * :meth:`raising_signal_and_ratio`, for a generator: the control signal and the requested ratio that end the store
+      at the aim, the middle of the target band. The store's rise follows the generator's signal-step, its signal
+      times its ratio, so a generator that runs only at full power sets the ratio, and a modulating one sets the
+      signal for the whole step and a ratio only below its minimal signal.
       A store that starts at or above the target is charged too, when its draws would take it below the target by the
       end of the step: the store does not see its own fall within the step, so waiting for the next step lets it run
       dry first.
@@ -477,58 +484,91 @@ class StartOfStepPartLoadRule:
       temperature at or above a floor, the room temperature a store below which could not heat.
 
     Example: a buffer that would end at 38 °C with a boiler's whole step and at 26 °C without it, with a 32 °C target,
-    gets ``(32.025 − 26) / (38 − 26) = 0.502``. A buffer that would end at 12 °C with the distribution system's whole
+    gets the ratio ``(32.025 − 26) / (38 − 26) = 0.502`` at full power. A buffer that would end at 12 °C with the distribution system's whole
     step and at 30 °C without it, with a 20 °C floor, gets ``(30 − 20) / (30 − 12) = 0.556`` for the distribution.
 
     Both rules are pure functions of their arguments; nothing is kept between passes.
     """
 
     @classmethod
-    def raising_ratio(
+    def raising_signal_and_ratio(
         cls,
         *,
+        actual_signal: float,
         actual_ratio: float,
         end_temperature_in_celsius: float,
         end_temperature_without_circuit_in_celsius: float,
         target_temperature_in_celsius: float,
-    ) -> float:
-        """Return the generator's requested ratio for the next pass: the one that ends the store at the aim.
+        minimal_signal: float,
+    ) -> Tuple[float, float]:
+        """Return the generator's control signal and requested ratio for the next pass: the pair that ends the store at the aim.
+
+        The store books every circuit on its start temperature, so the generator raises the store's end temperature in
+        proportion to its signal-step, the control signal ``s`` it runs at (its power over its maximal power) times the
+        fraction ``r`` of the step it runs. With the signal ``s_actual`` and the ratio ``r_actual`` it reports it ran,
+        the signal-step that ends the store at the aim ``T_aim`` (:meth:`PartLoadRule.aim_temperature_in_celsius`) is
+        ``s_actual r_actual (T_aim − T_wo) / (T_end − T_wo)``. The rule splits it at the generator's minimal signal: at
+        or above it the generator runs the whole step at that signal; below it, it runs at the minimal signal for the
+        fraction of the step that gives the same signal-step.
+
+        A generator that runs only at full power, an on/off boiler or a heat pump here, passes 1 as its actual signal
+        and as its minimal signal; the signal is then 1 whenever it runs, and the ratio is the fraction of the step
+        that lands the store. A modulating boiler passes the signal its burner reports it burnt at and its minimal
+        power over its maximal power; it then runs whole steps at the landing signal, and parts of steps only below
+        its minimal power.
 
         The cases, the first that applies deciding:
 
-        | case | next requested ratio |
+        | case | signal, ratio |
         |---|---|
-        | the store ends at or above the target without the circuit | 0 |
-        | the store ends inside the target band | the actual ratio, unchanged |
-        | the circuit ran nothing, or brought nothing | 1 |
-        | otherwise | ``r_actual (T_aim − T_wo) / (T_end − T_wo)``, clamped to [0, 1] |
+        | the store ends at or above the target without the circuit | 0, 0 |
+        | the store ends inside the target band | ``s_actual``, ``r_actual``, unchanged |
+        | the circuit ran nothing, or brought nothing | 1, 1: a whole step at full power, which the next pass measures |
+        | the landing signal-step is at least the minimal signal | the signal-step at most 1, 1 |
+        | otherwise | the minimal signal, the signal-step over it |
+
+        Example: a store that would end at 38 °C with the whole step of a full-power generator and at 26 °C without it,
+        with a 32 °C target, gets the signal 1 and the ratio ``(32.025 − 26) / (38 − 26) = 0.502``. A store that ends at
+        28.0 °C without a modulating boiler and at 32.0 °C with it at a signal of 0.5 for the whole step, with a
+        33.5 °C target, gets ``0.5 (33.525 − 28.0) / (32.0 − 28.0) = 0.690625`` for the whole step; with a minimal
+        signal of 0.1 and a landing signal-step of 0.05 it gets the signal 0.1 for half the step.
 
         Args:
+            actual_signal: The control signal the generator reports it ran at, from 0 to 1; 1 for one that runs only
+                at full power.
             actual_ratio: The actual ratio the generator reports it ran with, from 0 to 1.
             end_temperature_in_celsius: The store's end temperature as read in this pass, in °C.
             end_temperature_without_circuit_in_celsius: The store's end temperature without this circuit, in °C.
             target_temperature_in_celsius: The store temperature at which the controller ends the charge, in °C.
+            minimal_signal: The generator's minimal power over its maximal power, from 0 to 1; 1 for one that runs
+                only at full power.
 
         Returns:
-            The requested ratio to publish, from 0 to 1.
+            The control signal and the requested ratio to publish, each from 0 to 1.
 
         Raises:
-            ValueError: If the actual ratio lies outside [0, 1].
+            ValueError: If the actual signal, the actual ratio or the minimal signal lies outside [0, 1].
         """
+        PartLoadRule.validated_ratio(actual_signal, "The start-of-step part-load rule's actual signal")
         PartLoadRule.validated_ratio(actual_ratio, "The start-of-step part-load rule's actual ratio")
+        PartLoadRule.validated_ratio(minimal_signal, "The start-of-step part-load rule's minimal signal")
         if end_temperature_without_circuit_in_celsius >= target_temperature_in_celsius:
-            return 0.0
+            return 0.0, 0.0
         deviation_in_kelvin = end_temperature_in_celsius - target_temperature_in_celsius
         if 0.0 <= deviation_in_kelvin <= PartLoadRule.TARGET_BAND_IN_KELVIN:
-            return actual_ratio
+            return actual_signal, actual_ratio
         rise_in_kelvin = end_temperature_in_celsius - end_temperature_without_circuit_in_celsius
-        if actual_ratio == 0.0 or rise_in_kelvin <= 0.0:
-            return 1.0
+        signal_step = actual_signal * actual_ratio
+        if signal_step <= 0.0 or rise_in_kelvin <= 0.0:
+            return 1.0, 1.0
         needed_in_kelvin = (
             PartLoadRule.aim_temperature_in_celsius(target_temperature_in_celsius)
             - end_temperature_without_circuit_in_celsius
         )
-        return min(1.0, max(0.0, actual_ratio * needed_in_kelvin / rise_in_kelvin))
+        landing_signal_step = signal_step * needed_in_kelvin / rise_in_kelvin
+        if landing_signal_step >= minimal_signal:
+            return min(1.0, landing_signal_step), 1.0
+        return minimal_signal, landing_signal_step / minimal_signal
 
     @classmethod
     def lowering_ratio(
@@ -586,11 +626,13 @@ class StartOfStepPartLoadControl:
     * exactly 1 at and below the part-load threshold while it runs, and 1 when no store is wired to the inputs (a
       device feeding a consumer without a store in between runs whole steps);
     * above the threshold, for a device that raises the store, the ratio of
-      :meth:`StartOfStepPartLoadRule.raising_ratio`, at most the budget the controller allows
-      (:meth:`publish_raising`); for a device that lowers it, the ratio of
+      :meth:`StartOfStepPartLoadRule.raising_signal_and_ratio` for a device that runs only at full power (signal and
+      minimal signal 1), at most the budget the controller allows (:meth:`publish_raising`); for a device that lowers it, the ratio of
       :meth:`StartOfStepPartLoadRule.lowering_ratio`, which has no budget (:meth:`publish_lowering`);
-    * under ``force_convergence``, above the threshold with a store wired, the actual ratio the device reports it ran;
-      otherwise the requested ratio of the last unforced pass (:meth:`publish_held`).
+    * under ``force_convergence``, where the controller calls :meth:`publish_held`: above the threshold with a store
+      wired, the actual ratio the device reports it ran; otherwise the requested ratio of the last unforced pass. A
+      controller of a device that lowers the store may instead keep setting its ratio by the rule in a forced pass,
+      as :class:`hisim.components.heat_distribution_system.HeatDistributionController` does.
 
     The inputs are optional, since a controller may run its device without a store. The part keeps no state.
     """
@@ -723,13 +765,17 @@ class StartOfStepPartLoadControl:
             return 0.0
         requested_ratio = 1.0
         if self.runs_fractions():
-            requested_ratio = StartOfStepPartLoadRule.raising_ratio(
+            # The device this part controls runs only at full power: its signal and its minimal signal are 1, so the
+            # rule's signal is 1 whenever it runs and the ratio alone lands the store.
+            _, requested_ratio = StartOfStepPartLoadRule.raising_signal_and_ratio(
+                actual_signal=1.0,
                 actual_ratio=self.actual_ratio(stsv),
                 end_temperature_in_celsius=stsv.get_input_value(self.end_temperature_channel),
                 end_temperature_without_circuit_in_celsius=stsv.get_input_value(
                     self.end_temperature_without_circuit_channel
                 ),
                 target_temperature_in_celsius=target_temperature_in_celsius,
+                minimal_signal=1.0,
             )
         return min(requested_ratio, PartLoadRule.validated_ratio(budget, "The part-load budget"))
 

@@ -31,6 +31,7 @@ from hisim.config.laws import ConfigSizingError
 from hisim.energy_system import EnergySystemErrorId, EnergySystemSizingError, expand_groups
 from hisim.energy_system.configure import ConfiguredSystem, configure_energy_system
 from hisim.energy_system.loader import load_energy_system
+from hisim.loadtypes import InstallationLocation
 
 
 class PinnedTwin:
@@ -158,7 +159,7 @@ class TestExplicitSizes:
         assert caught.value.location == f"components.{PinnedTwin.BATTERY}"
         message = str(caught.value)
         assert f"{field_name} = {value!r} is stated and {left} is left AUTO" in message
-        assert message.endswith("state both or neither.")
+        assert caught.value.problem.endswith("state both or neither.")
 
     def test_without_pins_both_devices_are_sized_by_their_laws(self) -> None:
         """Regression: the recorded twin still sizes the heat pump from the building and the battery from the PV."""
@@ -183,6 +184,7 @@ class TestBothSizesInAPythonSetup:
     def battery(**sizes: float) -> BatteryConfig:
         """The fleet's battery preset with the given sizes stated."""
         config = BatteryConfig.preset_sized_to_pv("Battery")
+        config.installation_location = InstallationLocation.UNHEATED_SPACE
         for field_name, value in sizes.items():
             setattr(config, field_name, value)
         return config

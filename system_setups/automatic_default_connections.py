@@ -13,8 +13,20 @@ from hisim.components import (
     electricity_meter,
     simple_water_storage,
     heat_distribution_system,
-    more_advanced_heat_pump_hplib
 )
+from hisim.components.more_advanced_heat_pump.heat_pump import (
+    MoreAdvancedHeatPumpHPLib,
+    MoreAdvancedHeatPumpHPLibConfig,
+)
+from hisim.components.more_advanced_heat_pump.controller_dhw import (
+    MoreAdvancedHeatPumpHPLibControllerDHW,
+    MoreAdvancedHeatPumpHPLibControllerDHWConfig,
+)
+from hisim.components.more_advanced_heat_pump.controller_space_heating import (
+    MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
+    MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
+)
+from hisim.setup_rules.kinds import SetupKind
 
 
 def setup_function(my_sim: Any, my_simulation_parameters: Optional[SimulationParameters] = None) -> Any:
@@ -36,6 +48,7 @@ def setup_function(my_sim: Any, my_simulation_parameters: Optional[SimulationPar
         - Heat Water Storage
 
     """
+    my_sim.declare_setup_kind(SetupKind.RESIDENTIAL)
 
     # ==== System Parameters ====
 
@@ -93,6 +106,7 @@ def setup_function(my_sim: Any, my_simulation_parameters: Optional[SimulationPar
         SizingContext(
             roof_area_in_m2=my_building_information.roof_area_in_m2,
             weather_identity=my_weather_config.identity(),
+            technical_room_location=concrete(my_building_config.technical_room_location),
         )
     )
     my_photovoltaic_system = generic_pv_system.PVSystem(
@@ -108,6 +122,7 @@ def setup_function(my_sim: Any, my_simulation_parameters: Optional[SimulationPar
             "HeatDistributionController"
         ).resolve(
             SizingContext(
+                generator_design_supply_class=MoreAdvancedHeatPumpHPLibConfig.DESIGN_SUPPLY_CLASS,
                 heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
                 conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
                 heating_reference_temperature_in_celsius=(
@@ -131,37 +146,9 @@ def setup_function(my_sim: Any, my_simulation_parameters: Optional[SimulationPar
         config=my_heat_distribution_controller_config
     )
 
-    # Build Heat Pump Controller for space heating
-    my_heatpump_controller_sh_config = (
-        more_advanced_heat_pump_hplib.MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig.preset_standard(
-            "MoreAdvancedHeatPumpHPLibControllerSH"
-        ).resolve(
-            SizingContext(
-                set_heating_temperature_in_celsius=concrete(
-                    my_building_information.set_heating_temperature_for_building_in_celsius
-                ),
-                heat_distribution_system_type=my_hds_controller_information.heat_distribution_system_type,
-            )
-        )
-    )
-
-    my_heatpump_controller_sh = more_advanced_heat_pump_hplib.MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
-        config=my_heatpump_controller_sh_config, my_simulation_parameters=my_simulation_parameters
-    )
-
-    my_heatpump_controller_dhw_config = (
-        more_advanced_heat_pump_hplib.MoreAdvancedHeatPumpHPLibControllerDHWConfig.preset_standard(
-            "HeatPumpControllerDHW"
-        )
-    )
-
-    # Build Heat Pump Controller for dhw
-    my_heatpump_controller_dhw = more_advanced_heat_pump_hplib.MoreAdvancedHeatPumpHPLibControllerDHW(
-        config=my_heatpump_controller_dhw_config, my_simulation_parameters=my_simulation_parameters
-    )
-
-    # Build Heat Pump (for dhw and space heating)
-    my_heatpump_config = more_advanced_heat_pump_hplib.MoreAdvancedHeatPumpHPLibConfig.preset_air_water(
+    # The heat pump's and the buffer's configurations are resolved before the space-heating controller's: the
+    # controller copies the buffer's heat capacity and the heat pump's minimum times, which the two contribute.
+    my_heatpump_config = MoreAdvancedHeatPumpHPLibConfig.preset_air_water(
         "MoreAdvancedHeatPumpHPLib"
     ).resolve(
         SizingContext(
@@ -173,7 +160,56 @@ def setup_function(my_sim: Any, my_simulation_parameters: Optional[SimulationPar
     )
     my_heatpump_config.with_domestic_hot_water_preparation = True
 
-    my_heatpump = more_advanced_heat_pump_hplib.MoreAdvancedHeatPumpHPLib(
+    my_simple_heat_water_storage_config = simple_water_storage.SimpleHotWaterStorageConfig.preset_buffer(
+        "SimpleHotWaterStorage"
+    )
+    # The litres-per-kilowatt figure is per kind of generator, and the volume law reads the field,
+    # so the option is set on the preset before the configuration is resolved.
+    my_simple_heat_water_storage_config.sizing_option = (
+        simple_water_storage.HotWaterStorageSizingEnum.SIZE_ACCORDING_TO_HEAT_PUMP
+    )
+    my_simple_heat_water_storage_config = my_simple_heat_water_storage_config.resolve(
+        SizingContext(
+            maximal_thermal_power_in_watt=concrete(my_heatpump_config.set_thermal_output_power_in_watt),
+            technical_room_location=concrete(my_building_config.technical_room_location),
+        )
+    )
+
+    # Build Heat Pump Controller for space heating
+    my_heatpump_controller_sh_config = (
+        MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig.preset_standard(
+            "MoreAdvancedHeatPumpHPLibControllerSH"
+        ).resolve(
+            SizingContext(
+                **MoreAdvancedHeatPumpHPLibConfig.minimum_time_facts(my_heatpump_config, SizingContext()),
+                **simple_water_storage.SimpleHotWaterStorageConfig.sizing_facts(
+                    my_simple_heat_water_storage_config, SizingContext()
+                ),
+                set_heating_temperature_in_celsius=concrete(
+                    my_building_information.set_heating_temperature_for_building_in_celsius
+                ),
+                heat_distribution_system_type=my_hds_controller_information.heat_distribution_system_type,
+            )
+        )
+    )
+
+    my_heatpump_controller_sh = MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
+        config=my_heatpump_controller_sh_config, my_simulation_parameters=my_simulation_parameters
+    )
+
+    my_heatpump_controller_dhw_config = (
+        MoreAdvancedHeatPumpHPLibControllerDHWConfig.preset_standard(
+            "HeatPumpControllerDHW"
+        )
+    )
+
+    # Build Heat Pump Controller for dhw
+    my_heatpump_controller_dhw = MoreAdvancedHeatPumpHPLibControllerDHW(
+        config=my_heatpump_controller_dhw_config, my_simulation_parameters=my_simulation_parameters
+    )
+
+    # Build Heat Pump (for dhw and space heating)
+    my_heatpump = MoreAdvancedHeatPumpHPLib(
         config=my_heatpump_config,
         my_simulation_parameters=my_simulation_parameters,
     )
@@ -191,7 +227,10 @@ def setup_function(my_sim: Any, my_simulation_parameters: Optional[SimulationPar
 
     # DHW storage configs
     my_dhw_storage_config = simple_water_storage.SimpleDHWStorageConfig.preset_standard("DHWStorage").resolve(
-        SizingContext(number_of_apartments=my_building_information.number_of_apartments)
+        SizingContext(
+            number_of_apartments=my_building_information.number_of_apartments,
+            technical_room_location=concrete(my_building_config.technical_room_location),
+        )
     )
 
     my_dhw_storage = simple_water_storage.SimpleDHWStorage(
@@ -199,19 +238,6 @@ def setup_function(my_sim: Any, my_simulation_parameters: Optional[SimulationPar
     )
 
     # Build Heat Water Storage
-    my_simple_heat_water_storage_config = simple_water_storage.SimpleHotWaterStorageConfig.preset_buffer(
-        "SimpleHotWaterStorage"
-    )
-    # The litres-per-kilowatt figure is per kind of generator, and the volume law reads the field,
-    # so the option is set on the preset before the configuration is resolved.
-    my_simple_heat_water_storage_config.sizing_option = (
-        simple_water_storage.HotWaterStorageSizingEnum.SIZE_ACCORDING_TO_HEAT_PUMP
-    )
-    my_simple_heat_water_storage_config = my_simple_heat_water_storage_config.resolve(
-        SizingContext(
-            maximal_thermal_power_in_watt=concrete(my_heatpump_config.set_thermal_output_power_in_watt)
-        )
-    )
     my_simple_water_storage = simple_water_storage.SimpleHotWaterStorage(
         config=my_simple_heat_water_storage_config,
         my_simulation_parameters=my_simulation_parameters,
@@ -222,6 +248,13 @@ def setup_function(my_sim: Any, my_simulation_parameters: Optional[SimulationPar
         heat_distribution_system.HeatDistributionConfig.preset_building_derived("HeatDistributionSystem").resolve(
             SizingContext(
                 water_mass_flow_rate_in_kg_per_second=my_hds_controller_information.water_mass_flow_rate_in_kg_per_second,
+                emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
+                emitter_design_supply_temperature_in_celsius=(
+                    my_hds_controller_information.emitter_design_supply_temperature_in_celsius
+                ),
+                emitter_design_return_temperature_in_celsius=(
+                    my_hds_controller_information.emitter_design_return_temperature_in_celsius
+                ),
                 conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
                 heat_distribution_system_type=my_hds_controller_information.hds_controller_config.heating_system,
                 heat_distribution_cooling_enabled=my_hds_controller_information.hds_controller_config.cooling_enabled,
@@ -262,6 +295,13 @@ def setup_function(my_sim: Any, my_simulation_parameters: Optional[SimulationPar
             heating_reference_temperature_in_celsius=my_weather_config.heating_reference_temperature_in_celsius,
             set_heating_temperature_in_celsius=my_building_information.set_heating_temperature_for_building_in_celsius,
             heat_distribution_system_type=my_hds_controller_information.heat_distribution_system_type,
+            emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
+            emitter_design_supply_temperature_in_celsius=(
+                my_hds_controller_information.emitter_design_supply_temperature_in_celsius
+            ),
+            emitter_design_return_temperature_in_celsius=(
+                my_hds_controller_information.emitter_design_return_temperature_in_celsius
+            ),
         )
     )
     my_heating_curve = heating_curve.HeatingCurveController(

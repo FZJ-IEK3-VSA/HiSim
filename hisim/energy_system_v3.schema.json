@@ -7,7 +7,8 @@
   "additionalProperties": false,
   "required": [
     "schema_version",
-    "name"
+    "name",
+    "setup_kind"
   ],
   "properties": {
     "schema_version": {
@@ -20,6 +21,15 @@
     "name": {
       "type": "string",
       "description": "The name of the energy system."
+    },
+    "setup_kind": {
+      "enum": [
+        "demo",
+        "residential",
+        "commercial",
+        "plant"
+      ],
+      "description": "What the system is: a demo (a demonstration or a test rig), a residential or a commercial building, or a plant (a system without a building). It selects the setup rules the system waives."
     },
     "description": {
       "type": "string"
@@ -196,9 +206,9 @@
             "hisim.components.idealized_electric_heater.IdealizedElectricHeater",
             "hisim.components.idealized_electric_heater.IdealizedElectricHeaterController",
             "hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector",
-            "hisim.components.more_advanced_heat_pump_hplib.MoreAdvancedHeatPumpHPLib",
-            "hisim.components.more_advanced_heat_pump_hplib.MoreAdvancedHeatPumpHPLibControllerDHW",
-            "hisim.components.more_advanced_heat_pump_hplib.MoreAdvancedHeatPumpHPLibControllerSpaceHeating",
+            "hisim.components.more_advanced_heat_pump.controller_dhw.MoreAdvancedHeatPumpHPLibControllerDHW",
+            "hisim.components.more_advanced_heat_pump.controller_space_heating.MoreAdvancedHeatPumpHPLibControllerSpaceHeating",
+            "hisim.components.more_advanced_heat_pump.heat_pump.MoreAdvancedHeatPumpHPLib",
             "hisim.components.night_setback_controller.NightSetbackController",
             "hisim.components.simple_air_conditioner.SimpleAirConditioner",
             "hisim.components.simple_air_conditioner.SimpleAirConditionerController",
@@ -390,6 +400,20 @@
                         "const": "AUTO"
                       }
                     ]
+                  },
+                  "installation_location": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "HEATED_ZONE",
+                          "UNHEATED_SPACE",
+                          "OUTDOORS"
+                        ]
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
                   }
                 }
               },
@@ -397,7 +421,8 @@
                 "$ref": "#/$defs/sizing_sources",
                 "propertyNames": {
                   "enum": [
-                    "pv_peak_power_in_watt"
+                    "pv_peak_power_in_watt",
+                    "technical_room_location"
                   ]
                 }
               }
@@ -1065,6 +1090,20 @@
                     "anyOf": [
                       {
                         "type": "string"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
+                  "technical_room_location": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "HEATED_ZONE",
+                          "UNHEATED_SPACE",
+                          "OUTDOORS"
+                        ]
                       },
                       {
                         "const": "AUTO"
@@ -2714,6 +2753,9 @@
                   "minimal_lift_at_maximal_power_in_kelvin": {
                     "type": "number"
                   },
+                  "pumps_space_heating_loop": {
+                    "type": "boolean"
+                  },
                   "device_co2_footprint_in_kg": {
                     "anyOf": [
                       {
@@ -2854,6 +2896,9 @@
                     ]
                   },
                   "hysteresis_water_temperature_offset": {
+                    "type": "number"
+                  },
+                  "buffer_charge_offset_above_heating_curve_in_kelvin": {
                     "type": "number"
                   },
                   "maximum_hot_water_priority_time_in_seconds": {
@@ -3254,6 +3299,9 @@
                 "properties": {
                   "component_id": {},
                   "with_domestic_hot_water_preparation": {
+                    "type": "boolean"
+                  },
+                  "pumps_space_heating_loop": {
                     "type": "boolean"
                   },
                   "device_co2_footprint_in_kg": {
@@ -4115,6 +4163,20 @@
                       }
                     ]
                   },
+                  "installation_location": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "HEATED_ZONE",
+                          "UNHEATED_SPACE",
+                          "OUTDOORS"
+                        ]
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
                   "weather_identity": {
                     "anyOf": [
                       {
@@ -4132,6 +4194,7 @@
                 "propertyNames": {
                   "enum": [
                     "roof_area_in_m2",
+                    "technical_room_location",
                     "weather_identity"
                   ]
                 }
@@ -4199,6 +4262,36 @@
                       }
                     ]
                   },
+                  "emitter_design_load_in_watt": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
+                  "emitter_design_supply_temperature_in_celsius": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
+                  "emitter_design_return_temperature_in_celsius": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
                   "cooling_enabled": {
                     "anyOf": [
                       {
@@ -4216,6 +4309,9 @@
                       "NO_STORAGE_MASS_FLOW_FROM_HEAT_GENERATOR",
                       "NO_STORAGE_MASS_FLOW_FIX"
                     ]
+                  },
+                  "pumps_the_distribution_loop": {
+                    "type": "boolean"
                   },
                   "device_co2_footprint_in_kg": {
                     "anyOf": [
@@ -4274,6 +4370,9 @@
                 "propertyNames": {
                   "enum": [
                     "conditioned_floor_area_in_m2",
+                    "emitter_design_load_in_watt",
+                    "emitter_design_return_temperature_in_celsius",
+                    "emitter_design_supply_temperature_in_celsius",
                     "heat_distribution_cooling_enabled",
                     "heat_distribution_system_type",
                     "water_mass_flow_rate_in_kg_per_second"
@@ -4316,7 +4415,40 @@
                       "LOW_TEMPERATURE_RADIATOR"
                     ]
                   },
+                  "emitter_design_supply_class": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "CONVENTIONAL",
+                          "LOW_TEMPERATURE"
+                        ]
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
                   "heating_load_of_building_in_watt": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
+                  "set_heating_temperature_for_building_in_celsius": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
+                  "emitter_design_load_in_watt": {
                     "anyOf": [
                       {
                         "type": "number"
@@ -4335,7 +4467,9 @@
                 "$ref": "#/$defs/sizing_sources",
                 "propertyNames": {
                   "enum": [
-                    "heating_load_in_watt"
+                    "generator_design_supply_class",
+                    "heating_load_in_watt",
+                    "set_heating_temperature_in_celsius"
                   ]
                 }
               }
@@ -4412,6 +4546,46 @@
                         "const": "AUTO"
                       }
                     ]
+                  },
+                  "building_heating_load_in_watt": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
+                  "emitter_design_load_in_watt": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
+                  "emitter_design_supply_temperature_in_celsius": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
+                  "emitter_design_return_temperature_in_celsius": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
                   }
                 }
               },
@@ -4420,6 +4594,9 @@
                 "propertyNames": {
                   "enum": [
                     "conditioned_floor_area_in_m2",
+                    "emitter_design_load_in_watt",
+                    "emitter_design_return_temperature_in_celsius",
+                    "emitter_design_supply_temperature_in_celsius",
                     "heat_distribution_system_type",
                     "heating_load_in_watt",
                     "heating_reference_temperature_in_celsius",
@@ -4704,7 +4881,184 @@
             "properties": {
               "class": {
                 "enum": [
-                  "hisim.components.more_advanced_heat_pump_hplib.MoreAdvancedHeatPumpHPLib"
+                  "hisim.components.more_advanced_heat_pump.controller_dhw.MoreAdvancedHeatPumpHPLibControllerDHW"
+                ]
+              }
+            },
+            "required": [
+              "class"
+            ]
+          },
+          "then": {
+            "properties": {
+              "preset": {
+                "enum": [
+                  "standard"
+                ]
+              },
+              "constructor": false,
+              "config": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "component_id": {},
+                  "t_min_dhw_storage_in_celsius": {
+                    "type": "number"
+                  },
+                  "t_max_dhw_storage_in_celsius": {
+                    "type": "number"
+                  },
+                  "charge_end_below_target_in_kelvin": {
+                    "type": "number"
+                  },
+                  "maximum_hot_water_priority_time_in_seconds": {
+                    "type": "number"
+                  },
+                  "space_heating_interval_after_hot_water_priority_in_seconds": {
+                    "type": "number"
+                  }
+                }
+              },
+              "sizing_sources": {
+                "$ref": "#/$defs/sizing_sources",
+                "propertyNames": {
+                  "enum": []
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "class": {
+                "enum": [
+                  "hisim.components.more_advanced_heat_pump.controller_space_heating.MoreAdvancedHeatPumpHPLibControllerSpaceHeating"
+                ]
+              }
+            },
+            "required": [
+              "class"
+            ]
+          },
+          "then": {
+            "properties": {
+              "preset": {
+                "enum": [
+                  "standard"
+                ]
+              },
+              "constructor": false,
+              "config": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "component_id": {},
+                  "mode": {
+                    "type": "integer"
+                  },
+                  "set_cooling_threshold_outside_temperature_in_celsius": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "upper_temperature_offset_for_state_conditions_in_celsius": {
+                    "type": "number"
+                  },
+                  "lower_temperature_offset_for_state_conditions_in_celsius": {
+                    "type": "number"
+                  },
+                  "heat_distribution_system_type": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "RADIATOR",
+                          "FLOORHEATING",
+                          "LOW_TEMPERATURE_RADIATOR"
+                        ]
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
+                  "set_heating_temperature_for_building_in_celsius": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
+                  "storage_heat_capacity_in_joule_per_kelvin": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
+                  "heat_pump_minimum_running_time_in_seconds": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
+                  "heat_pump_minimum_idle_time_in_seconds": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  }
+                }
+              },
+              "sizing_sources": {
+                "$ref": "#/$defs/sizing_sources",
+                "propertyNames": {
+                  "enum": [
+                    "heat_distribution_system_type",
+                    "minimum_idle_time_in_seconds",
+                    "minimum_running_time_in_seconds",
+                    "set_heating_temperature_in_celsius",
+                    "storage_heat_capacity_in_joule_per_kelvin"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "class": {
+                "enum": [
+                  "hisim.components.more_advanced_heat_pump.heat_pump.MoreAdvancedHeatPumpHPLib"
                 ]
               }
             },
@@ -4783,8 +5137,28 @@
                       }
                     ]
                   },
+                  "compressor_control": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "INVERTER",
+                          "ON_OFF"
+                        ]
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
                   "minimum_thermal_output_power_in_watt": {
-                    "type": "number"
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
                   },
                   "position_hot_water_storage_in_system": {
                     "enum": [
@@ -4810,7 +5184,14 @@
                     ]
                   },
                   "massflow_nominal_secondary_side_in_kg_per_s": {
-                    "type": "number"
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
                   },
                   "specific_heat_capacity_of_primary_fluid": {
                     "anyOf": [
@@ -4891,6 +5272,16 @@
                         "const": "AUTO"
                       }
                     ]
+                  },
+                  "heating_rod_rated_electrical_power_in_watt": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
                   }
                 }
               },
@@ -4900,141 +5291,6 @@
                   "enum": [
                     "heating_load_in_watt",
                     "heating_reference_temperature_in_celsius"
-                  ]
-                }
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "class": {
-                "enum": [
-                  "hisim.components.more_advanced_heat_pump_hplib.MoreAdvancedHeatPumpHPLibControllerDHW"
-                ]
-              }
-            },
-            "required": [
-              "class"
-            ]
-          },
-          "then": {
-            "properties": {
-              "preset": {
-                "enum": [
-                  "standard"
-                ]
-              },
-              "constructor": false,
-              "config": {
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                  "component_id": {},
-                  "t_min_dhw_storage_in_celsius": {
-                    "type": "number"
-                  },
-                  "t_max_dhw_storage_in_celsius": {
-                    "type": "number"
-                  },
-                  "charge_end_below_target_in_kelvin": {
-                    "type": "number"
-                  },
-                  "maximum_hot_water_priority_time_in_seconds": {
-                    "type": "number"
-                  },
-                  "space_heating_interval_after_hot_water_priority_in_seconds": {
-                    "type": "number"
-                  }
-                }
-              },
-              "sizing_sources": {
-                "$ref": "#/$defs/sizing_sources",
-                "propertyNames": {
-                  "enum": []
-                }
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "class": {
-                "enum": [
-                  "hisim.components.more_advanced_heat_pump_hplib.MoreAdvancedHeatPumpHPLibControllerSpaceHeating"
-                ]
-              }
-            },
-            "required": [
-              "class"
-            ]
-          },
-          "then": {
-            "properties": {
-              "preset": {
-                "enum": [
-                  "standard"
-                ]
-              },
-              "constructor": false,
-              "config": {
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                  "component_id": {},
-                  "mode": {
-                    "type": "integer"
-                  },
-                  "set_cooling_threshold_outside_temperature_in_celsius": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "upper_temperature_offset_for_state_conditions_in_celsius": {
-                    "type": "number"
-                  },
-                  "lower_temperature_offset_for_state_conditions_in_celsius": {
-                    "type": "number"
-                  },
-                  "heat_distribution_system_type": {
-                    "anyOf": [
-                      {
-                        "enum": [
-                          "RADIATOR",
-                          "FLOORHEATING",
-                          "LOW_TEMPERATURE_RADIATOR"
-                        ]
-                      },
-                      {
-                        "const": "AUTO"
-                      }
-                    ]
-                  },
-                  "set_heating_temperature_for_building_in_celsius": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "const": "AUTO"
-                      }
-                    ]
-                  }
-                }
-              },
-              "sizing_sources": {
-                "$ref": "#/$defs/sizing_sources",
-                "propertyNames": {
-                  "enum": [
-                    "heat_distribution_system_type",
-                    "set_heating_temperature_in_celsius"
                   ]
                 }
               }
@@ -5119,7 +5375,13 @@
                   "eta_carnot": {
                     "type": "number"
                   },
-                  "temperature_epsilon_k": {
+                  "evaporator_approach_in_kelvin": {
+                    "type": "number"
+                  },
+                  "condenser_approach_in_kelvin": {
+                    "type": "number"
+                  },
+                  "minimal_refrigerant_lift_in_kelvin": {
                     "type": "number"
                   }
                 }
@@ -5263,6 +5525,9 @@
                   "use_external_massflow_as_signal_input_for_nominal_massflow": {
                     "type": "boolean"
                   },
+                  "pumps_the_brine_loop": {
+                    "type": "boolean"
+                  },
                   "device_co2_footprint_in_kg": {
                     "type": "number"
                   },
@@ -5374,6 +5639,20 @@
                         "const": "AUTO"
                       }
                     ]
+                  },
+                  "installation_location": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "HEATED_ZONE",
+                          "UNHEATED_SPACE",
+                          "OUTDOORS"
+                        ]
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
                   }
                 }
               },
@@ -5381,7 +5660,8 @@
                 "$ref": "#/$defs/sizing_sources",
                 "propertyNames": {
                   "enum": [
-                    "number_of_apartments"
+                    "number_of_apartments",
+                    "technical_room_location"
                   ]
                 }
               }
@@ -5494,6 +5774,20 @@
                         "const": "AUTO"
                       }
                     ]
+                  },
+                  "installation_location": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "HEATED_ZONE",
+                          "UNHEATED_SPACE",
+                          "OUTDOORS"
+                        ]
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
                   }
                 }
               },
@@ -5501,7 +5795,8 @@
                 "$ref": "#/$defs/sizing_sources",
                 "propertyNames": {
                   "enum": [
-                    "maximal_thermal_power_in_watt"
+                    "maximal_thermal_power_in_watt",
+                    "technical_room_location"
                   ]
                 }
               }
@@ -6015,6 +6310,27 @@
                   "rated_power_in_kilowatt": {
                     "type": "number"
                   },
+                  "received_carrier": {
+                    "enum": [
+                      "ELECTRICITY",
+                      "NATURAL_GAS",
+                      "HEATING_OIL",
+                      "PELLETS",
+                      "WOOD_CHIPS",
+                      "HYDROGEN",
+                      "DIESEL",
+                      "DISTRICT_HEAT",
+                      "SPACE_HEATING_HEAT",
+                      "DOMESTIC_HOT_WATER_HEAT",
+                      "COOLING",
+                      "AMBIENT_HEAT",
+                      "SOLAR",
+                      "ROOM_HEAT",
+                      "DRIVING",
+                      "VEHICLE_ELECTRICITY",
+                      "WIND_ELECTRICITY"
+                    ]
+                  },
                   "device_co2_footprint_in_kg": {
                     "anyOf": [
                       {
@@ -6161,7 +6477,8 @@
                           "ES",
                           "DK",
                           "NL",
-                          "BG"
+                          "BG",
+                          "DENVER_INTL_AP"
                         ]
                       },
                       "heating_reference_temperature_in_celsius": {
@@ -6176,7 +6493,8 @@
                               "NSRDB_15MIN",
                               "DWD_10MIN",
                               "ERA5",
-                              "DWD_15MIN"
+                              "DWD_15MIN",
+                              "EPW"
                             ]
                           },
                           {
@@ -6205,7 +6523,8 @@
                           "NSRDB_15MIN",
                           "DWD_10MIN",
                           "ERA5",
-                          "DWD_15MIN"
+                          "DWD_15MIN",
+                          "EPW"
                         ]
                       },
                       "heating_reference_temperature_in_celsius": {
@@ -6233,7 +6552,8 @@
                       "NSRDB_15MIN",
                       "DWD_10MIN",
                       "ERA5",
-                      "DWD_15MIN"
+                      "DWD_15MIN",
+                      "EPW"
                     ]
                   },
                   "heating_reference_temperature_in_celsius": {
@@ -6392,7 +6712,8 @@
             "solar",
             "room_heat",
             "driving",
-            "vehicle_electricity"
+            "vehicle_electricity",
+            "wind_electricity"
           ]
         },
         "outputs": {
@@ -6483,7 +6804,8 @@
             "solar",
             "room_heat",
             "driving",
-            "vehicle_electricity"
+            "vehicle_electricity",
+            "wind_electricity"
           ]
         },
         "outputs": {
@@ -6659,6 +6981,10 @@
                       "STORED_ENERGY_INCREASE",
                       "MAXIMUM_CHARGING_POWER",
                       "MINIMUM_CHARGING_POWER",
+                      "FULL_LOAD_ELECTRICITY",
+                      "MINIMUM_LOAD_ELECTRICITY",
+                      "OWN_NEED_ELECTRICITY",
+                      "OWN_NEED_CHARGE",
                       "CHARGE_DISCHARGE",
                       "CHARGE",
                       "DISCHARGE",
@@ -6695,6 +7021,10 @@
                         "STORED_ENERGY_INCREASE",
                         "MAXIMUM_CHARGING_POWER",
                         "MINIMUM_CHARGING_POWER",
+                        "FULL_LOAD_ELECTRICITY",
+                        "MINIMUM_LOAD_ELECTRICITY",
+                        "OWN_NEED_ELECTRICITY",
+                        "OWN_NEED_CHARGE",
                         "CHARGE_DISCHARGE",
                         "CHARGE",
                         "DISCHARGE",

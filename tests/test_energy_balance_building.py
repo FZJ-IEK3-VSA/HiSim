@@ -47,17 +47,23 @@ class Expected:
         "july": ("2021-07-27", "2021-08-03"),
     }
 
-    #: The building's ports as ``channel -> (role, carrier, peer kind, peer)``; the first four are inputs.
+    #: The building's ports as ``channel -> (role, carrier, peer kind, peer)``; the first eight are inputs. Both tanks, the
+    #: battery and the PV inverter stand in the unheated cellar of the twins' TABULA row, so the four ports of their heat
+    #: into the heated zone book zero.
     PORTS: ClassVar[Dict[str, Tuple[str, str, str, str]]] = {
         "HeatReceivedInWatt": ("consumption", "space_heating_heat", "component", "HeatDistributionSystem"),
         "HeatRemovedByCoolingInWatt": ("production", "cooling", "component", "HeatDistributionSystem"),
         "HeatingByResidents": ("consumption", "room_heat", "component", "UTSPConnector"),
         "HeatingByDevices": ("consumption", "room_heat", "component", "UTSPConnector"),
+        "HeatToHeatedZoneInWattFromBattery": ("consumption", "room_heat", "component", "Battery"),
+        "HeatToHeatedZoneInWattFromSimpleHotWaterStorage": ("consumption", "room_heat", "component", "SimpleHotWaterStorage"),
+        "HeatToHeatedZoneInWattFromDHWStorage": ("consumption", "room_heat", "component", "DHWStorage"),
+        "HeatToHeatedZoneInWattFromPVSystem": ("consumption", "room_heat", "component", "PVSystem"),
         "SolarGainThroughWindows": ("consumption", "solar", "boundary", "sun"),
-        "VentilationLossInWatt": ("loss", "room_heat", "boundary", "outdoors"),
-        "TransmissionLossWindowsAndDoorsInWatt": ("loss", "room_heat", "boundary", "outdoors"),
-        "TransmissionLossOpaqueInWatt": ("loss", "room_heat", "boundary", "outdoors"),
-        "GainsLostThroughWindowsInWatt": ("loss", "room_heat", "boundary", "outdoors"),
+        "VentilationLossInWatt": ("loss", "room_heat", "boundary", "heat loss to outdoors"),
+        "TransmissionLossWindowsAndDoorsInWatt": ("loss", "room_heat", "boundary", "heat loss to outdoors"),
+        "TransmissionLossOpaqueInWatt": ("loss", "room_heat", "boundary", "heat loss to outdoors"),
+        "GainsLostThroughWindowsInWatt": ("loss", "room_heat", "boundary", "heat loss to outdoors"),
         "ThermalMassStoredEnergyIncreaseInWattHour": ("stored_change", "room_heat", "store", "Building · stored"),
     }
 
@@ -68,6 +74,9 @@ class Expected:
         ("Building", "SolarGainThroughWindows"),
         ("UTSPConnector", "HeatingByResidents"),
         ("UTSPConnector", "HeatingByDevices"),
+        ("Battery", "HeatToHeatedZoneInWatt"),
+        ("SimpleHotWaterStorage", "HeatToHeatedZoneInWatt"),
+        ("DHWStorage", "HeatToHeatedZoneInWatt"),
     )
     OUTPUTS: ClassVar[Tuple[Tuple[str, str], ...]] = (("HeatDistributionSystem", "HeatDrawnForCoolingInWatt"),)
     LOSSES: ClassVar[Tuple[str, ...]] = (
@@ -87,7 +96,7 @@ class Expected:
         ("solar", "sun", "Building"),
         ("room_heat", "UTSPConnector", "Building"),
         ("room_heat", "Building", "Building · VentilationLossInWatt"),
-        ("room_heat", "Building · VentilationLossInWatt", "outdoors"),
+        ("room_heat", "Building · VentilationLossInWatt", "heat loss to outdoors"),
         ("room_heat", "Building", "Building · TransmissionLossWindowsAndDoorsInWatt"),
         ("room_heat", "Building", "Building · TransmissionLossOpaqueInWatt"),
         ("room_heat", "Building", "Building · GainsLostThroughWindowsInWatt"),
@@ -235,17 +244,22 @@ def test_the_building_is_linked_to_the_occupancy_the_distribution_system_and_out
 
 
 @pytest.mark.extendedbase2
-def test_only_the_weather_is_undeclared_so_the_meter_check_is_reported(week: Tuple[str, str, Path]) -> None:
-    """With the building declared, the weather is the households' last undeclared component (its exemption is PR 5d).
+def test_no_component_is_undeclared_so_the_meter_check_is_enforced(week: Tuple[str, str, Path]) -> None:
+    """With the building declared and the weather exempt (Sankey PR 5d), no component of the households is undeclared.
 
-    The electricity meter's check therefore stays reported and not enforced (owner decision Q-H); it agrees in every
-    step all the same.
+    The electricity meter's check and the metering rule are therefore enforced (owner decision Q-H); the meter agrees in
+    every step and no port is unmetered.
+
+    Catches: a component that declares no port and states no exemption, and a meter or metered port that would fail
+    the run.
     """
     _, _, results = week
     report: Dict[str, Any] = json.loads((results / "balance_report.json").read_text(encoding="utf-8"))
-    assert [entry["component"] for entry in report["undeclared"]] == ["Weather"]
+    assert report["undeclared"] == []
+    assert {entry["component"]: entry["class"] for entry in report["exempt"]}["Weather"] == "Weather"
     meter = {meter["meter"]: meter for meter in report["meters"]}["ElectricityMeter"]
-    assert meter["verdict"] == "agrees" and meter["enforced"] is False
+    assert meter["verdict"] == "agrees" and meter["enforced"] is True
+    assert report["unmetered"]["enforced"] is True and report["unmetered"]["ports"] == []
 
 
 @pytest.mark.extendedbase2

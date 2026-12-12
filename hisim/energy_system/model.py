@@ -31,6 +31,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from hisim.config import ComponentID
 from hisim.energy_system.imports_model import BindingVerbs, ImportEntry, PlacedPlaceholder, Port, Selection
 from hisim.energy_system.names import NameRules
+from hisim.setup_rules.kinds import SetupKind
 
 
 class SourceReference(BaseModel):
@@ -248,7 +249,9 @@ class ComponentEntry(BaseModel):
     Exactly one of ``preset`` and ``constructor`` is present unless ``config`` is complete on
     its own: giving both is contradictory, giving neither says nothing. Whether a ``config``
     block really is complete depends on the class, so the check made from the file alone is
-    the weaker one that at least one of the three is there.
+    the weaker one that at least one of the three is there. An empty ``config: {}`` counts as
+    written (:meth:`config_is_origin`): it is how a realized record states a configuration that
+    has no field but the component's identity.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -285,6 +288,24 @@ class ComponentEntry(BaseModel):
     observes: Optional[Selection] = None
     #: The flat evaluation order of a top-level entry of a version-4 file (D26 revised, §2.3).
     order: Optional[int] = None
+
+    def config_is_origin(self) -> bool:
+        """Whether the entry's ``config`` block is the whole statement of its configuration.
+
+        That is the case when the entry names neither a preset nor a constructor and writes a
+        ``config`` block, an empty ``config: {}`` included. For example, the realized record of a
+        ``SolarThermalSystemController`` writes ``config: {}``, because its configuration has no
+        field but the component's identity, which the entry's key already carries. An entry that
+        leaves ``config`` out, or writes ``config:`` with nothing under it, writes no block.
+
+        Whether the block was written is pydantic's record of the fields the entry was given
+        (``model_fields_set``): the reader passes ``config`` only when the file writes a mapping
+        under it, and ``model_copy(update=...)`` adds every field it sets.
+
+        Returns:
+            ``True`` when the written ``config`` block alone configures the component.
+        """
+        return self.preset is None and self.constructor is None and "config" in self.model_fields_set
 
     def sizing_references(self) -> Tuple[Tuple[str, SourceReference], ...]:
         """Flattens ``sizing_sources`` into ``(fact, reference)`` pairs.
@@ -398,7 +419,7 @@ class EnergySystemFile(BaseModel):
     """A whole energy-system document as loaded from YAML.
 
     The document has a fixed, small top level: the schema version that pins the format, a
-    name and description, the ungrouped components, the groups, the variants, and a metadata
+    name, the kind of setup it is, a description, the ungrouped components, the groups, the variants, and a metadata
     block only generated files carry. Simulation parameters — time range, resolution,
     post-processing — are deliberately not part of it: the same energy system is run over
     different periods, and mixing the two would force a copy of the system per run.
@@ -431,6 +452,7 @@ class EnergySystemFile(BaseModel):
     TOP_LEVEL_KEYS: ClassVar[Tuple[str, ...]] = (
         "schema_version",
         "name",
+        "setup_kind",
         "description",
         "components",
         "imports",
@@ -441,6 +463,9 @@ class EnergySystemFile(BaseModel):
 
     schema_version: int
     name: str
+    #: What the system is (``setup_kind`` in the file): a demonstration, a residential or a commercial building, or
+    #: a plant. Mandatory and without a default: the setup rules a kind waives depend on it.
+    setup_kind: SetupKind
     description: Optional[str] = None
     components: Mapping[str, ComponentEntry] = Field(default_factory=dict)
     imports: Mapping[str, ImportEntry] = Field(default_factory=dict)

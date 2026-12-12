@@ -84,7 +84,7 @@ def _hds_facts(config: Any) -> Optional[ComponentCostFacts]:
     work.
 
     Returns:
-        The facts, or None for an emitter type with no cost database entry (low-temperature radiators); that None
+        The facts, or None for an emitter type with no cost database entry; that None
             becomes an unresolved subject.
     """
     heating_system = getattr(config, "heating_system", None)
@@ -93,8 +93,10 @@ def _hds_facts(config: Any) -> Optional[ComponentCostFacts]:
         asset_class = ComponentType.HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING
     elif heating_name == "RADIATOR":
         asset_class = ComponentType.HEAT_DISTRIBUTION_SYSTEM_RADIATOR
+    elif heating_name == "LOW_TEMPERATURE_RADIATOR":
+        asset_class = ComponentType.HEAT_DISTRIBUTION_SYSTEM_LOW_TEMPERATURE_RADIATOR
     else:
-        return None  # low-temperature radiators have no cost database entry yet
+        return None
     return ComponentCostFacts(
         asset_class=asset_class,
         size=concrete(config.absolute_conditioned_floor_area_in_m2),
@@ -470,6 +472,9 @@ class DeviceEnergySpecs:
         # device, or the arithmetic of one. The energy they refer to is metered at the device
         # that follows the instruction, and counting both would count it twice.
         "L2GenericEnergyManagementSystem": (),
+        # The hplib heat pump's space-heating controller publishes its own need, the electricity it would run the heat
+        # pump at without the energy manager's raise: a signal, metered at the heat pump.
+        "MoreAdvancedHeatPumpHPLibControllerSpaceHeating": (),
         "FuelCellController": (),
         "L1Controller": (),
         "PTXController": (),
@@ -497,6 +502,9 @@ class DeviceEnergySpecs:
         "IdealizedElectricHeater": (),
         # Auxiliary pump electricity of a solar thermal loop.
         "SolarThermalSystem": (),
+        # The transformer passes on electricity its source (a wind turbine, a PV array) already produced; what it
+        # delivers is the source's generation and what its consumers draw, so a row would count it twice.
+        "Transformer": (),
         # The hydrogen chain (electrolyzers, fuel cells, reversible cells, CHP and their storage):
         # electricity that leaves or enters the house as hydrogen. The balance has no hydrogen
         # terminal, and half of these channels are the same energy seen twice (a load in W beside

@@ -77,6 +77,8 @@ from hisim.energy_system.recording.parameters import ParameterNormalisation
 from hisim.energy_system.recording.session import RecordedFileWriter, RecordingSession
 from hisim.energy_system.resolution import ResolvedDynamicConnection
 from hisim.simulationparameters import SimulationParameters
+from hisim.setup_rules.kinds import SetupKind
+from hisim.setup_rules.rule import SetupRuleViolation
 
 
 class Fixtures:
@@ -222,10 +224,16 @@ class Synthetic:
             components=(producer, consumer),
             wiring=snapshot,
             simulation_parameters=SimulationParameters.one_day_only(2021, 900),
+            setup_kind=SetupKind.DEMO,
         )
 
     @classmethod
-    def aggregator(cls, feed_weight: int, dispatch_weights: Tuple[int, ...]) -> RecordedSystem:
+    def aggregator(
+        cls,
+        feed_weight: int,
+        dispatch_weights: Tuple[int, ...],
+        transfer_defaults: Tuple[str, ...] = (),
+    ) -> RecordedSystem:
         """Builds an observation of one producer feeding an aggregator that grew a port for it.
 
         The aggregator carries one feed and as many unread control outputs as ``dispatch_weights``
@@ -236,6 +244,8 @@ class Synthetic:
             feed_weight: The weight of the aggregator's feed from the producer.
             dispatch_weights: One weight per control output the aggregator grew, all of them
                 created for the producer's class and read by nobody.
+            transfer_defaults: The producer's outputs the aggregator reads by its own declaration as a physics
+                component taking energy in (``ObservedComponent.transfer_defaults``); empty for one that observes.
 
         Returns:
             The observation, with the aggregator second so that it is the component asked.
@@ -270,6 +280,7 @@ class Synthetic:
                 )
                 for index, weight in enumerate(dispatch_weights, start=1)
             ),
+            transfer_defaults={cls.SOURCE: transfer_defaults} if transfer_defaults else {},
         )
         snapshot = WiringSnapshot(
             components=(cls.SOURCE, cls.AGGREGATOR),
@@ -281,6 +292,7 @@ class Synthetic:
             components=(producer, aggregator),
             wiring=snapshot,
             simulation_parameters=SimulationParameters.one_day_only(2021, 900),
+            setup_kind=SetupKind.DEMO,
         )
 
     @classmethod
@@ -693,6 +705,38 @@ def test_a_feed_with_no_control_output_at_all_is_recorded_as_a_measured_particip
 
 
 @pytest.mark.base
+def test_a_physics_component_s_feed_of_its_declared_transfer_is_written_as_a_bare_item() -> None:
+    """A building's feed of a tank's heat into its heated zone is one bare item naming the tank (D-h).
+
+    The building grows the input by its own declaration, from the port the tank's output declares, and a file's bare
+    item expands to the same feed; so every twin lists each tank under the building, whatever the house. Catches the
+    feed transcribed in full, which a reader cannot tell from a hand-made wire.
+    """
+    system = Synthetic.aggregator(feed_weight=999, dispatch_weights=(), transfer_defaults=(Synthetic.MEASURED_OUTPUT,))
+
+    assert InputItemWriter(system).items(system.components[1]) == (DefaultInputs(source=Synthetic.SOURCE),)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("feed_weight", "transfer_defaults"),
+    [(1, ("Power",)), (999, ("Power", "Heat")), (999, ("Heat",))],
+    ids=["ranked", "one output of two", "another output"],
+)
+def test_a_feed_that_is_not_exactly_the_declared_transfer_is_written_in_full(
+    feed_weight: int, transfer_defaults: Tuple[str, ...]
+) -> None:
+    """A ranked feed, or feeds that read more, less or other outputs than declared, stay transcribed.
+
+    Catches a bare item that would expand on the next run to other wires than the ones recorded.
+    """
+    system = Synthetic.aggregator(feed_weight=feed_weight, dispatch_weights=(), transfer_defaults=transfer_defaults)
+
+    (item,) = InputItemWriter(system).items(system.components[1])
+    assert isinstance(item, AggregatorFeed)
+
+
+@pytest.mark.base
 def test_an_absolute_path_under_a_path_named_key_is_refused_naming_the_setup_and_component() -> None:
     """Catches the recorder writing a file that resolves on the machine that produced it alone.
 
@@ -736,6 +780,39 @@ def test_a_recording_refuses_to_overwrite_a_file_it_did_not_write(tmp_path: Path
         encoding="utf-8",
     )
     session.refuse_to_overwrite_a_hand_authored_file()
+
+
+@pytest.mark.base
+def test_a_system_the_build_rules_refuse_is_never_recorded(tmp_path: Path) -> None:
+    """Catches the recorder writing a twin of a system that a run refuses before its first step.
+
+    The setup connects an input of load type electricity to an output of load type heating; the connection itself
+    judges nothing, so the recorder runs the build rules a run runs (``CB-04`` here) and writes no file.
+    """
+    setup = tmp_path / "broken_connection.py"
+    setup.write_text(
+        "from hisim import loadtypes as lt\n"
+        "from hisim.setup_rules.kinds import SetupKind\n"
+        "from tests.test_component_kinds import DeviceProbe, KindProbe\n\n\n"
+        "def setup_function(my_sim, my_simulation_parameters=None):\n"
+        "    my_sim.declare_setup_kind(SetupKind.DEMO)\n"
+        "    my_sim.set_simulation_parameters(my_simulation_parameters)\n"
+        "    source = DeviceProbe(my_simulation_parameters, 'Source', [])\n"
+        "    source.value_output.load_type = lt.LoadTypes.HEATING\n"
+        "    reader = DeviceProbe(my_simulation_parameters, 'Reader', [])\n"
+        "    reader.add_input(reader.component_name, 'In', lt.LoadTypes.ELECTRICITY, lt.Units.ANY, True)\n"
+        "    reader.connect_input('In', 'Source', KindProbe.Value)\n"
+        "    my_sim.add_component(source)\n"
+        "    my_sim.add_component(reader)\n",
+        encoding="utf-8",
+    )
+    session = RecordingSession(setup, tmp_path / "out")
+
+    with pytest.raises(SetupRuleViolation) as refusal:
+        session.record(Fixtures.parameters(tmp_path / "results"))
+
+    assert [fault.code for fault in refusal.value.faults] == ["CB-04"]
+    assert not session.path.exists()
 
 
 @pytest.mark.base

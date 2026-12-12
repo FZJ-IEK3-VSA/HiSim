@@ -439,6 +439,8 @@ def test_describe_config_reports_fields_presets_laws_and_facts_of_the_pilots():
         "energy_carrier",
         "heating_value_of_fuel_in_kwh_per_liter",
         "fuel_density_in_kg_per_m3",
+        # the column of the emitters' design point, which the heat-distribution controller reads (D13)
+        "generator_design_supply_class",
     )
     maximal = next(f for f in description.sizable_fields if f.name == "maximal_thermal_power_in_watt")
     assert maximal.kind is SizableFieldKind.LAW
@@ -588,7 +590,7 @@ def test_describe_config_covers_the_other_pilots_and_rejects_a_non_dataclass():
     heat_distribution = describe_config(HeatDistributionConfig)
     assert [preset.name for preset in heat_distribution.presets] == ["building_derived"]
     assert heat_distribution.presets[0].pinned == ()
-    assert len(heat_distribution.sizable_fields) == 4
+    assert len(heat_distribution.sizable_fields) == 7
     assert not heat_distribution.facts_provided
 
     assert not describe_config(HeatDistributionConfig).constructors
@@ -604,11 +606,12 @@ def test_describe_config_covers_the_other_pilots_and_rejects_a_non_dataclass():
     assert tabula.parameters[0].name == "building_code"
     assert tabula.parameters[0].default is dataclasses.MISSING
     assert {parameter.name for parameter in tabula.parameters} >= {"number_of_apartments", "building_code"}
-    # The building sizes exactly two fields from the system, and the weather provides both: the
-    # design temperature it is computed for and which weather it is computed against (D-21).
+    # The building sizes three fields: the weather provides two, the design temperature it is computed for and which
+    # weather it is computed against (D-21); its own TABULA row decides where its technical room is.
     assert [field.name for field in building.sizable_fields] == [
         "heating_reference_temperature_in_celsius",
         "weather_identity",
+        "technical_room_location",
     ]
     assert "heating_load_in_watt" in building.facts_provided
 

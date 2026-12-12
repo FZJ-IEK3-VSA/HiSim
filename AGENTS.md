@@ -9,7 +9,7 @@ Where each document belongs -- the root, the binding guidelines in `system_docs/
 ## Guidelines for coding
 - All result files should always end up in the results directory directly underneath the repository directory. If that directory doesn't exist it needs to be created.
 - No test should leave any calculation artefact in any other directory
-- Exception — cache directories (hisim-renovisor-translator-epc.22): the directories listed in `SimulationParameters.cache_directories` (or the `HISIM_CACHE_DIRECTORIES` environment variable) are shared state, not output, and are exempt from both rules above. A cache entry is content-keyed and deterministic; keeping it across calculations is wanted. Its location must be a declared directory, never the repository working tree.
+- Exception — cache directories (hisim-renovisor-translator-epc.22): the directories listed in `SimulationParameters.cache_directories` (or, when the parameters list none, the `HISIM_CACHE_DIRECTORIES` environment variable, the one variable naming cache directories; `HISIM_CACHE_DIR` and `HISIM_CACHE_SHARED_DIR` are refused) are shared state, not output, and are exempt from both rules above. A cache entry is content-keyed and deterministic; keeping it across calculations is wanted. Its location must be a declared directory, never the repository working tree.
 - When components expose string constants for field names, connection names, output names, or class-derived identifiers, reference those constants instead of duplicating the literal strings. This keeps connections safe when the constants are renamed or adjusted.
 - Every name that holds a physical quantity carries its unit: Python variables, attributes, function parameters,
   config fields, constants, component input and output names, KPI helpers and test helpers alike. Spell it as the
@@ -37,6 +37,7 @@ Where each document belongs -- the root, the binding guidelines in `system_docs/
   in every docstring; no `print` outside `hisim/log.py` (enforced by `.semgrep/no_print.yml`); commit messages and
   PR descriptions in its form.
 - A change that moves simulation results, or renames an output, KPI, config field or the energy-system format, is made as `system_docs/results_and_interfaces.md` says: KPI deltas in the PR description, goldens blessed only through `golden-update.yml`, refactoring commits free of result changes, a heads-up to the RenoVisor side for a renamed public name.
+- Imports between the parts of `hisim/` follow `system_docs/module_graph.md`: a module imports only the groups its group may import (`system_docs/module_graph.yaml`), nothing by string outside a registry; `tests/test_module_graph.py` fails on a new violation and on a stale entry of its baseline.
 - Tests are written as `system_docs/testing.md` says: one job marker per test, the runtime budget of `base`, a regression test that fails without its fix, explicit configuration over monkeypatching.
 
 ## Pull requests and merging
@@ -56,7 +57,9 @@ Where each document belongs -- the root, the binding guidelines in `system_docs/
 
 - Work that spans several pull requests, changes a model, or changes a public interface in a way one pull request cannot finish starts with a spec in `roadmap/`, written from `roadmap/templates/spec_template.md` and agreed with the owner before the first pull request.
 - A spec holds the design, the numbered and dated owner decisions D1..Dn and a bead table; every todo is a bead, never a list in the spec.
+- A spec or record cites only committed files: a measurement puts its setup and results in the spec, and its reproduction material (scripts, patches, inputs, small result tables, never raw output) in the spec's git tag `measurements/<spec-stem>` (the file name without `_spec.md`, in kebab case), never in main: an orphan commit of one folder `<YYYY-MM-DD>-<name>/` per measurement and a README naming the base commits, how to run each again and the obsolescence beads. The spec cites tag `measurements/<spec-stem>`, `<record>/<path>` (`git fetch origin tag measurements/<spec-stem>`, then `git show measurements/<spec-stem>:<record>/<path>`); the pull request that closes the last obsolescence bead deletes the tag and replaces the citation with "evidence tag `measurements/<spec-stem>` deleted on <date>; the numbers above are the record".
 - A decision is amended under its own number with a dated `*Amendment (owner, YYYY-MM-DD):*` line, never rewritten, in the pull request that acts on it, together with the spec's status line and bead table.
+- What an existing component does is written in its component record, `RECORD_<ClassName>.md` beside its module, from `roadmap/templates/component_record_template.md`: generated interface tables, acceptance criteria tied to their tests by slugs (`@pytest.mark.criterion("<key>/<slug>")`), open findings. A record is not a spec; a pull request that changes the component's behaviour changes its record.
 
 ## Test commands
 
@@ -87,6 +90,9 @@ and what a test must prove.
   (session fixtures in `tests/renovisor/conftest.py`). The first test builds the whole probe set, about
   100 s; run it when you change the translator, the catalogue or the capability document. Run without
   xdist (`-p no:xdist` or `-n 0`), or every worker builds the document again.
+- `verification` — the building-model verification suite against ANSI/ASHRAE 140 (`tests/verification/`).
+  Skips unless `HISIM_VERIFICATION_DATA` names the private reference-data folder; with it, full-year
+  runs. Avoid.
 
 Deselect the slow/networked ones explicitly when running a broader-than-base subset, e.g.:
 ```bash

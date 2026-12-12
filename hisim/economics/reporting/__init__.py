@@ -7,8 +7,8 @@ explanation prose from `report_prose.ReportProse`. This package never computes: 
 `sections`/`sections_charts` -> `assembly`.
 """
 
-from hisim.economics.reporting.charts import _annual_flow_svg, _stacked_subject_svg  # noqa: F401 — unit-tested directly
-from hisim.economics.reporting.sections import _timeline_detail_table  # noqa: F401 — unit-tested directly
+from hisim.economics.reporting.charts import _annual_flow_svg, _stacked_subject_svg  # noqa: F401 # unit-tested directly
+from hisim.economics.reporting.sections import _timeline_detail_table  # noqa: F401 # unit-tested directly
 from hisim.economics.reporting.scaffold import (
     ReportChapters,
     ReportSections,

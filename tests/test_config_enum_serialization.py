@@ -32,13 +32,17 @@ from hisim.config import ConfigBase, SizingContext
 from hisim.components import generic_boiler
 from hisim.components import generic_pv_system
 from hisim.components import heat_distribution_system
-from hisim.components import more_advanced_heat_pump_hplib
+from hisim.components.more_advanced_heat_pump.heat_pump import (
+    CompressorControl,
+    MoreAdvancedHeatPumpHPLibConfig,
+    PositionHotWaterStorageInSystemSetup,
+)
 from hisim.components import simple_heat_source
 from hisim.components import simple_water_storage
 from hisim.components import weather
 
 
-def _air_water_heat_pump_config() -> more_advanced_heat_pump_hplib.MoreAdvancedHeatPumpHPLibConfig:
+def _air_water_heat_pump_config() -> MoreAdvancedHeatPumpHPLibConfig:
     """Builds the air/water heat pump configuration this module round-trips.
 
     The ``air_water`` preset leaves the machine's rated thermal power and the outside
@@ -49,10 +53,14 @@ def _air_water_heat_pump_config() -> more_advanced_heat_pump_hplib.MoreAdvancedH
     Returns:
         MoreAdvancedHeatPumpHPLibConfig: A concrete configuration with every enum field set.
     """
-    config = more_advanced_heat_pump_hplib.MoreAdvancedHeatPumpHPLibConfig.preset_air_water(
+    config = MoreAdvancedHeatPumpHPLibConfig.preset_air_water(
         "MoreAdvancedHeatPumpHPLib"
     )
     config.set_thermal_output_power_in_watt = 8000.0
+    config.heating_rod_rated_electrical_power_in_watt = 8000.0
+    config.compressor_control = CompressorControl.INVERTER
+    config.minimum_thermal_output_power_in_watt = 1800.0
+    config.massflow_nominal_secondary_side_in_kg_per_s = 0.333
     config.heating_reference_temperature_in_celsius = -7.0
     return config
 
@@ -73,7 +81,7 @@ class ConfigEnumSerializationCases:
         weather.WeatherDataSourceEnum,
         heat_distribution_system.HeatDistributionSystemType,
         heat_distribution_system.PositionHotWaterStorageInSystemSetup,
-        more_advanced_heat_pump_hplib.PositionHotWaterStorageInSystemSetup,
+        PositionHotWaterStorageInSystemSetup,
         simple_water_storage.PositionHotWaterStorageInSystemSetup,
         simple_water_storage.HotWaterStorageSizingEnum,
         simple_heat_source.SimpleHeatSourceType,
@@ -100,8 +108,11 @@ class ConfigEnumSerializationCases:
             heat_distribution_system.HeatDistributionConfig.preset_building_derived("HeatDistributionSystem").resolve(
                 SizingContext(
                     water_mass_flow_rate_in_kg_per_second=0.5,
+                    emitter_design_load_in_watt=8558.8,
                     conditioned_floor_area_in_m2=120.0,
                     heat_distribution_system_type=heat_distribution_system.HeatDistributionSystemType.RADIATOR,
+                    emitter_design_supply_temperature_in_celsius=70.0,
+                    emitter_design_return_temperature_in_celsius=55.0,
                     heat_distribution_cooling_enabled=False,
                 )
             )
@@ -116,6 +127,7 @@ class ConfigEnumSerializationCases:
                     heating_reference_temperature_in_celsius=-7.0,
                     set_heating_temperature_in_celsius=20.0,
                     set_cooling_temperature_in_celsius=25.0,
+                    generator_design_supply_class=generic_boiler.GenericBoilerConfig.DESIGN_SUPPLY_CLASS,
                 )
             )
         ),

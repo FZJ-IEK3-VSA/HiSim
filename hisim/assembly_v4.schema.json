@@ -376,7 +376,8 @@
             "solar",
             "room_heat",
             "driving",
-            "vehicle_electricity"
+            "vehicle_electricity",
+            "wind_electricity"
           ]
         },
         "outputs": {
@@ -596,6 +597,10 @@
                       "STORED_ENERGY_INCREASE",
                       "MAXIMUM_CHARGING_POWER",
                       "MINIMUM_CHARGING_POWER",
+                      "FULL_LOAD_ELECTRICITY",
+                      "MINIMUM_LOAD_ELECTRICITY",
+                      "OWN_NEED_ELECTRICITY",
+                      "OWN_NEED_CHARGE",
                       "CHARGE_DISCHARGE",
                       "CHARGE",
                       "DISCHARGE",
@@ -632,6 +637,10 @@
                         "STORED_ENERGY_INCREASE",
                         "MAXIMUM_CHARGING_POWER",
                         "MINIMUM_CHARGING_POWER",
+                        "FULL_LOAD_ELECTRICITY",
+                        "MINIMUM_LOAD_ELECTRICITY",
+                        "OWN_NEED_ELECTRICITY",
+                        "OWN_NEED_CHARGE",
                         "CHARGE_DISCHARGE",
                         "CHARGE",
                         "DISCHARGE",
@@ -1027,6 +1036,16 @@
             "decreasing",
             "constant"
           ]
+        },
+        "applies_when": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "type": "array",
+            "minItems": 1
+          }
         }
       }
     },

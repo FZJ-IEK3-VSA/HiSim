@@ -33,6 +33,7 @@ from hisim import utils
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 from hisim import log
+from hisim.setup_rules.kinds import SetupKind
 
 
 # PATH and FUNC needed to build simulator, PATH is fake
@@ -85,6 +86,7 @@ def test_house(
         my_simulation_parameters=my_simulation_parameters,
         module_filename="household_for_test_fuel_meter",
     )
+    my_sim.declare_setup_kind(SetupKind.DEMO)
     my_sim.set_simulation_parameters(my_simulation_parameters)
     # Set some parameters
     heating_reference_temperature_in_celsius: float = -7.0
@@ -95,7 +97,11 @@ def test_house(
 
     # Build PV
     my_photovoltaic_system_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem").resolve(
-        SizingContext(roof_area_in_m2=120, weather_identity=my_weather_config.identity())
+        SizingContext(
+            roof_area_in_m2=120,
+            weather_identity=my_weather_config.identity(),
+            technical_room_location=lt.InstallationLocation.UNHEATED_SPACE,
+        )
     )
     my_photovoltaic_system = generic_pv_system.PVSystem(
         config=my_photovoltaic_system_config,
@@ -125,6 +131,7 @@ def test_house(
             "HeatDistributionController"
         ).resolve(
             SizingContext(
+                generator_design_supply_class=generic_boiler.GenericBoilerConfig.DESIGN_SUPPLY_CLASS,
                 heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
                 conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
                 heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
@@ -150,6 +157,9 @@ def test_house(
         heat_distribution_system.HeatDistributionConfig.preset_building_derived("HeatDistributionSystem").resolve(
             SizingContext(
                 water_mass_flow_rate_in_kg_per_second=my_hds_controller_information.water_mass_flow_rate_in_kg_per_second,
+                emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
+                emitter_design_supply_temperature_in_celsius=my_hds_controller_information.emitter_design_supply_temperature_in_celsius,
+                emitter_design_return_temperature_in_celsius=my_hds_controller_information.emitter_design_return_temperature_in_celsius,
                 conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
                 heat_distribution_system_type=my_hds_controller_information.hds_controller_config.heating_system,
                 heat_distribution_cooling_enabled=my_hds_controller_information.hds_controller_config.cooling_enabled,
@@ -195,7 +205,8 @@ def test_house(
     )
     my_simple_heat_water_storage_config = my_simple_heat_water_storage_config.resolve(
         SizingContext(
-            maximal_thermal_power_in_watt=concrete(my_oil_heater_config.maximal_thermal_power_in_watt)
+            maximal_thermal_power_in_watt=concrete(my_oil_heater_config.maximal_thermal_power_in_watt),
+            technical_room_location=concrete(my_building_config.technical_room_location),
         )
     )
     my_simple_hot_water_storage = simple_water_storage.SimpleHotWaterStorage(
@@ -205,7 +216,10 @@ def test_house(
 
     # DHW storage
     my_dhw_storage_config = simple_water_storage.SimpleDHWStorageConfig.preset_standard("DHWStorage").resolve(
-        SizingContext(number_of_apartments=my_building_information.number_of_apartments)
+        SizingContext(
+            number_of_apartments=my_building_information.number_of_apartments,
+            technical_room_location=concrete(my_building_config.technical_room_location),
+        )
     )
 
     my_dhw_storage = simple_water_storage.SimpleDHWStorage(
@@ -222,9 +236,7 @@ def test_house(
 
     # Build Fuel Meter
     fuel_heating_value_in_kwh_per_liter, fuel_density_in_kg_per_m3 = (
-        generic_boiler.GenericBoilerConfig.fuel_constants(
-            my_oil_heater_config.energy_carrier, my_oil_heater_config.boiler_type
-        )
+        generic_boiler.GenericBoilerConfig.fuel_constants(my_oil_heater_config.energy_carrier)
     )
     my_fuel_meter_config = fuel_meter.FuelMeterConfig.preset_standard("FuelMeter").resolve(
         SizingContext(
@@ -258,6 +270,9 @@ def test_house(
             heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
             set_heating_temperature_in_celsius=my_building_information.set_heating_temperature_for_building_in_celsius,
             heat_distribution_system_type=my_hds_controller_information.heat_distribution_system_type,
+            emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
+            emitter_design_supply_temperature_in_celsius=my_hds_controller_information.emitter_design_supply_temperature_in_celsius,
+            emitter_design_return_temperature_in_celsius=my_hds_controller_information.emitter_design_return_temperature_in_celsius,
         )
     )
     my_heating_curve = heating_curve.HeatingCurveController(
@@ -349,9 +364,7 @@ def test_the_preset_copies_carrier_and_fuel_constants_from_the_generator_beside_
     stated twice. The expected numbers are the unrounded ones the twins carry -- the deleted
     factory's 9.82 was a rounded oil value every one of these setups overrode.
     """
-    heating_value, density = generic_boiler.GenericBoilerConfig.fuel_constants(
-        carrier, generic_boiler.BoilerType.CONVENTIONAL
-    )
+    heating_value, density = generic_boiler.GenericBoilerConfig.fuel_constants(carrier)
 
     resolved = fuel_meter.FuelMeterConfig.preset_standard("FuelMeter").resolve(
         SizingContext(

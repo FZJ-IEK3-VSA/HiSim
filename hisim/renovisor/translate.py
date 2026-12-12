@@ -48,7 +48,7 @@ from hisim.energy_system.model import (
 from hisim.renovisor import TRANSLATOR_VERSION
 from hisim.renovisor.apply import AppliedPackage, GeneratorRatings, HousePaths, MeasureRegistry, OptionLine, RatingLine, SelectsNothing, apply
 from hisim.renovisor.economics import EconomicContextBuilder, MeasureSubjects, RealizedTwin
-from hisim.renovisor.emitters import DesignDay, EmitterRating, HouseDesignCondition
+from hisim.renovisor.emitters import DesignDay, EmitterDesignPoint, EmitterRating, HouseDesignCondition
 from hisim.renovisor.constants import (
     BatteryLaw,
     BuildingDefaults,
@@ -825,7 +825,6 @@ class Targets:
 
     #: Config fields, by their HiSim names.
     HEATING_SYSTEM: ClassVar[str] = "heating_system"
-    EMITTER_DESIGN_SUPPLY_CLASS: ClassVar[str] = "emitter_design_supply_class"
     SET_HEATING_TEMPERATURE: ClassVar[str] = "set_heating_temperature_in_celsius"
     SHARE_OF_ROOF: ClassVar[str] = "share_of_maximum_pv_potential"
     POWER_IN_WATT: ClassVar[str] = "power_in_watt"
@@ -1029,7 +1028,8 @@ class Translator:
 
         Returns:
             The recorded twin, the editor holding the written house, the report, the edit log, the
-            house's heating load and whether the twin has a water circuit (``has_water_circuit``).
+            house's heating load, whether the twin has a water circuit (``has_water_circuit``) and the
+            house's heat generator.
         """
         house = House.from_dict(applied.house)
         raw = applied.house
@@ -1083,17 +1083,20 @@ class Translator:
             edits=edits,
             heating_load_in_watt=state.design_condition.heating_load_in_watt,
             has_water_circuit=editor.has(Targets.HEAT_DISTRIBUTION_CONTROLLER),
+            generator=generator,
         )
 
     def _base_case_stages(self, request: Request, code: BuildingCode) -> "_Stages":
         """The twin of the request's house as it stands, before any measure of its package.
 
-        Three things read it. Its heating load rates the emitters a package without the emitter
+        Four things read it. Its heating load rates the emitters a package without the emitter
         measure keeps (emitter spec D2): they were sized for this house, through the same building
-        sizing as the package. Whether it has a water circuit decides whether such a package keeps
-        the base case's emitters or gets new ones: a directly electrically heated house has no
-        emitters to keep, so a package that brings its first water circuit gets new emitters (owner
-        decision 2026-12-05, ``EmitterOrigin.FIRST_WATER_CIRCUIT``). And the equipment the house
+        sizing as the package. Its generator's design-supply class is the design point those kept
+        emitters keep (D12): a gas house's radiators stay 70/55 °C beside a planned heat pump.
+        Whether it has a water circuit decides whether such a package keeps the base case's emitters
+        or gets new ones: a directly electrically heated house has no emitters to keep, so a package
+        that brings its first water circuit gets new emitters (owner decision 2026-12-05,
+        ``EmitterOrigin.FIRST_WATER_CIRCUIT``). And the equipment the house
         already has -- its buffer, its cylinder, its emitters, its meters -- is registered at the
         size this twin gives it, which is not the plan twin's: a heat pump's twin buffers at fifty
         litres per kilowatt, an oil boiler's at twenty, and insulation shrinks the load every
@@ -1106,8 +1109,8 @@ class Translator:
             code: The TABULA code the translation already selected for *request*.
 
         Returns:
-            The stages of the unrenovated house: its edited twin, its heating load and whether it
-            has a water circuit.
+            The stages of the unrenovated house: its edited twin, its heating load, whether it
+            has a water circuit and its generator.
         """
         original = apply(request, (), self._whitelist, code=code)
         return self._run_stages(request, original)
@@ -1253,6 +1256,8 @@ class _Stages:
         heating_load_in_watt: The heating load of the house written, in W, as its building sizes it.
         has_water_circuit: Whether the twin has a heat distribution controller, which a directly
             electrically heated house's twin has not.
+        generator: The heat generator of the house written, whose design-supply class the emitters
+            a package keeps from it are designed for (emitter spec D12).
     """
 
     base: EnergySystemFile
@@ -1262,6 +1267,7 @@ class _Stages:
     edits: List[Edit]
     heating_load_in_watt: float
     has_water_circuit: bool
+    generator: HeatGenerator
 
 
 @dataclass
@@ -1939,7 +1945,7 @@ def _heat_distribution(state: _TranslationState, generator: HeatGenerator) -> No
         if state.present(path) or _writes(state, HousePaths.EMITTER_TYPE):
             state.listed(path, word)
         return
-    _emitter_rating(state, member)
+    _emitter_rating(state, member, generator)
     if EmitterSubstitution.is_substituted(requested) and (state.present(path) or _writes(state, HousePaths.EMITTER_TYPE)):
         state.listed(path, word)
         return
@@ -1947,8 +1953,8 @@ def _heat_distribution(state: _TranslationState, generator: HeatGenerator) -> No
         state.report.used(path, target, value=member.name)
 
 
-def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSystemType) -> None:
-    """Rate the emitters of the package and remember them on the design day (emitter spec D2, D3).
+def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSystemType, generator: HeatGenerator) -> None:
+    """Rate the emitters of the package, state their design point and remember them on the design day (emitter spec D2, D3, D12).
 
     A package without the emitter measure keeps the emitters of the house before any measure: the
     translator writes that house's heating load as their rating, ``emitter_design_load_in_watt``. A
@@ -1961,11 +1967,20 @@ def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSyst
     rating under :attr:`~hisim.renovisor.emitters.EmitterRating.REPORT_PATH` and says which rule
     gave it (:class:`~hisim.renovisor.emitters.EmitterOrigin`).
 
+    The emitters' design point is their type's under the design-supply class of the generator they
+    were designed for (:class:`~hisim.renovisor.emitters.EmitterDesignPoint`). Kept emitters keep
+    the base case's generator's, so a gas house's radiators stay 70/55 °C beside a planned heat
+    pump; the house's own and new emitters take the class of the generator beside them, so a heat
+    pump's radiators are 55/45 °C. The class of every origin is written as
+    ``emitter_design_supply_class`` (owner decision of 2026-12-12), so no translated file leaves it
+    ``AUTO``. The rating's line in the report names the design point and its source.
+
     Args:
         state: The translation, its envelope and weather written and the emitter type written onto
             the twin's heat distribution controller.
         emitter_type: The emitter type written, after the substitution of
             :class:`EmitterSubstitution`.
+        generator: The heat generator of the house after the package.
 
     Raises:
         TranslateError: When the stages have not computed the house's design condition, which
@@ -1983,6 +1998,7 @@ def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSyst
         emitter_measure=HousePaths.EMITTER_TYPE in state.applied.written_paths,
         base_case_has_water_circuit=base_case is not None and base_case.has_water_circuit,
     )
+    design_point = EmitterDesignPoint.of(origin, generator, base_case.generator if base_case is not None else None)
     rating = EmitterRating.in_watt(
         origin=origin,
         package_heating_load_in_watt=condition.heating_load_in_watt,
@@ -1991,6 +2007,7 @@ def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSyst
         ),
         room_set_temperature_in_celsius=condition.room_set_temperature_in_celsius,
         emitter_type=emitter_type,
+        design_supply_class=design_point.design_supply_class,
     )
     if not origin.is_new():
         state.write(
@@ -2000,19 +2017,22 @@ def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSyst
             source="the heating load of the request's house before any measure",
             note="the emitters the house keeps, rated at the heating load of the house they were sized for",
         )
-    # Stopgap until bead hisim-renovisor-kept-emitter-design-point-f080 writes the class per emitter origin.
     state.write(
         Targets.HEAT_DISTRIBUTION_CONTROLLER,
-        Targets.EMITTER_DESIGN_SUPPLY_CLASS,
-        lt.DesignSupplyClass.CONVENTIONAL.name,
-        source="the translator's design point of every emitter until the class per emitter origin is written",
-        note="the emitters' design point is the conventional column: radiators 70/55 °C, whatever the generator",
+        EmitterDesignPoint.FIELD,
+        design_point.design_supply_class.name,
+        source=f"the design-supply class of the emitters, {design_point.source()}",
+        note=design_point.note(),
     )
     state.report.defaulted(
         EmitterRating.REPORT_PATH,
         rating,
         note=EmitterRating.note(
-            origin, rating, condition.heating_load_in_watt, condition.room_set_temperature_in_celsius
+            origin,
+            rating,
+            condition.heating_load_in_watt,
+            condition.room_set_temperature_in_celsius,
+            design_point.describe(emitter_type),
         ),
         target=Targets.describe(Targets.HEAT_DISTRIBUTION_CONTROLLER, EmitterRating.FIELD),
     )
@@ -2021,6 +2041,7 @@ def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSyst
         emitter_design_load_in_watt=rating,
         room_set_temperature_in_celsius=condition.room_set_temperature_in_celsius,
         emitter_type=emitter_type,
+        design_supply_class=design_point.design_supply_class,
     )
 
 

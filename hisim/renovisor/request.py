@@ -2518,7 +2518,8 @@ class SemanticChecks:
         ``electric_storage_heater``, which is written as direct electric heating and is no :class:`HeatGenerator`).
         The emitters are the ones the translator writes, after its substitution
         (:class:`~hisim.renovisor.translate.EmitterSubstitution`: a low-temperature radiator runs as floor heating),
-        and the design return is that emitter's :meth:`EmitterDesign.for_type`. Only floor heating, returning at
+        and the design return is that emitter's under a ``CONVENTIONAL`` generator
+        (:meth:`EmitterDesign.for_type_and_class`). Only floor heating, returning at
         28 °C, is reachable inside the bounds' set points of 12 to 28 °C. For example, surface heating at 28 °C is
         refused on ``home_inventory.already_performed_measures.temperature_setpoints.heating_setpoint_in_celsius``;
         at 27 °C, or radiators at 28 °C, it passes.
@@ -2566,7 +2567,9 @@ class SemanticChecks:
                 continue
             requested = HeatDistributionType(emitter_value)
             written = EmitterSubstitution.written_as(requested)
-            design_return_in_celsius = EmitterDesign.for_type(written.hisim_member).maximal_return_temperature_in_celsius
+            design_return_in_celsius = EmitterDesign.for_type_and_class(
+                written.hisim_member, lt.DesignSupplyClass.CONVENTIONAL
+            ).maximal_return_temperature_in_celsius
             if set_point_in_celsius < design_return_in_celsius or path in problems:
                 continue
             simulated_as = "" if written is requested else f", simulated as {written.value}"

@@ -80,7 +80,7 @@ def setup_function(
         )
     assert my_config.archetype_config_ is not None
     assert my_config.energy_system_config_ is not None
-    arche_type_config_ = my_config.archetype_config_
+    arche_type_config_ = my_config.resolved_archetype_config()
     energy_system_config_ = my_config.energy_system_config_
 
     # A rooftop share of zero used to switch off the battery and the energy management system as a

@@ -115,7 +115,7 @@ run configuration in-process and round-tripping it through the JSON contract::
     ...     ModularHouseholdConfig,
     ... )
     >>> from hisim.loadtypes import HeatingSystems
-    >>> archetype = ArcheTypeConfig()  # default German SFH in Aachen
+    >>> archetype = ArcheTypeConfig.preset_german_reference_house()  # named German reference house
     >>> system = EnergySystemConfig(heating_system=HeatingSystems.HEAT_PUMP)
     >>> household = ModularHouseholdConfig(
     ...     archetype_config_=archetype, energy_system_config_=system

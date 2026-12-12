@@ -170,35 +170,35 @@ class SimpleStorage(PhysicsComponent):
         self.previous_state: ExampleStorageState = copy.copy(self.state)
 
         self.charging_input: ComponentInput = self.add_input(
-            self.simplestorageconfig.component_id.name,
+            self.component_name,
             SimpleStorage.ChargingAmount,
             self.simplestorageconfig.loadtype,
             self.simplestorageconfig.unit,
             True,
         )
         self.discharging_input: ComponentInput = self.add_input(
-            self.simplestorageconfig.component_id.name,
+            self.component_name,
             SimpleStorage.DischargingAmount,
             self.simplestorageconfig.loadtype,
             self.simplestorageconfig.unit,
             True,
         )
         self.actual_delta: ComponentOutput = self.add_output(
-            self.simplestorageconfig.component_id.name,
+            self.component_name,
             SimpleStorage.ActualStorageDelta,
             self.simplestorageconfig.loadtype,
             self.simplestorageconfig.unit,
             output_description="Actual Storage Delta",
         )
         self.current_fill: ComponentOutput = self.add_output(
-            self.simplestorageconfig.component_id.name,
+            self.component_name,
             SimpleStorage.CurrentFillLevel,
             self.simplestorageconfig.loadtype,
             self.simplestorageconfig.unit,
             output_description="Current Fill Level",
         )
         self.current_fill_percent: ComponentOutput = self.add_output(
-            self.simplestorageconfig.component_id.name,
+            self.component_name,
             SimpleStorage.CurrentFillLevelPercent,
             self.simplestorageconfig.loadtype,
             lt.Units.PERCENT,

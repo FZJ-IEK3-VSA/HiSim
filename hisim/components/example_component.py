@@ -155,7 +155,7 @@ class ExampleComponent(PhysicsComponent):
         )
 
         self.thermal_energy_delivered_c: ComponentInput = self.add_input(
-            self.examplecomponentconfig.component_id.name,
+            self.component_name,
             self.ThermalEnergyDelivered,
             lt.LoadTypes.HEATING,
             lt.Units.WATT,

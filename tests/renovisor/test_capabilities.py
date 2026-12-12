@@ -88,8 +88,13 @@ from hisim.renovisor.whitelist import TranslatorError, Whitelist
 #: the catalogue (`envelope_element: none`) nor HiSim's building has a basement-wall element, and
 #: say so: both move from `supported` to `approximated` (14 / 8 became 12 / 10). Route E step 4e
 #: (2026-12-05) reads a planned cavity fill's extent, and cavity_wall_insulation moves back to
-#: `supported` (12 / 10 became 13 / 9).
-EXPECTED_TALLY: Dict[str, int] = {"supported": 13, "approximated": 9, "not_implemented_yet": 28}
+#: `supported` (12 / 10 became 13 / 9). Step 4g models two of route E's new insulation measures:
+#: internal_thermal_plaster_insulation is `supported`, a layer like the dry lining's, and
+#: room_in_roof_insulation `approximated`, one layer on the whole roof (13 / 9 / 28 became 14 / 10 / 26);
+#: external_foundation_insulation stays on the list. Contract 7df3b02 (2026-12-10) replaced
+#: electric_vehicle by vehicles, every car of the household, which is on the list as its
+#: predecessor was (14 / 10 / 26 unchanged).
+EXPECTED_TALLY: Dict[str, int] = {"supported": 14, "approximated": 10, "not_implemented_yet": 26}
 
 #: The measures the list carries at measure level, which is what the tally above counts.
 EXPECTED_NOT_IMPLEMENTED = {
@@ -97,16 +102,14 @@ EXPECTED_NOT_IMPLEMENTED = {
     "ventilation_system",
     "shallow_air_tightness_measures",
     "white_appliances",
-    "electric_vehicle",
+    "vehicles",
     "diy_sealing_of_air_leaks",
     "window_thermal_covers",
     "air_conditioners",
     "temperature_control_system",
     "optimize_behaviour_for_self_consumption_of_pv",
     # Contract 12da9bb's measures HiSim has no model for (MeasureRegistry.not_modelled).
-    "internal_thermal_plaster_insulation",
     "external_foundation_insulation",
-    "room_in_roof_insulation",
     "facade_surface",
     "roof_covering",
     "chimney_removal",
@@ -190,7 +193,9 @@ class TestTheProbeSet:
     def test_every_material_probe_sends_a_second_real_row_for_its_measure(self) -> None:
         """hisim-8mjc: the row is one the measure's reverse lookup names, with another conductivity where the file has one.
 
-        A measure materials.yaml names a single row for (the thermal plaster) is probed with that row.
+        A measure materials.yaml names a single row for is probed with that row where its measure probe
+        leaves the material out, and not at all where the measure requires its material: the thermal
+        plaster since step 4g, whose measure probe already sends its one row.
         """
         probed = {
             str(probe.subject).split(".", maxsplit=1)[0]: probe.value
@@ -200,8 +205,15 @@ class TestTheProbeSet:
         with_material = [
             measure_id for measure_id in CatalogueTable.ids() if CatalogueTable.material_option(measure_id)
         ]
+        single_and_required = {
+            measure_id
+            for measure_id in with_material
+            if MaterialRows.alternative(measure_id, ProbeSet.material_for(measure_id)) is None
+            and CatalogueTable.MATERIAL in CatalogueTable.required(measure_id)
+        }
 
-        assert sorted(probed) == sorted(with_material)
+        assert single_and_required == {"internal_thermal_plaster_insulation"}
+        assert sorted(probed) == sorted(set(with_material) - single_and_required)
         for measure_id, material in probed.items():
             assert material in MaterialTable.ids_for(measure_id), measure_id
             base = ProbeSet.material_for(measure_id)
@@ -211,14 +223,19 @@ class TestTheProbeSet:
             assert Material.of(material).thermal_conductivity_w_mk != Material.of(base).thermal_conductivity_w_mk, measure_id
 
     def test_the_bare_baseline_carries_no_optional_block_at_all(self) -> None:
-        """The request the defect of c02bc801 was never exercised by: every occurrence but the generator unstated (null)."""
+        """The request the defect of c02bc801 was never exercised by: every occurrence but the generator unstated (null).
+
+        The five keys every inventory states since contract 7df3b02 are ``{}``: the building has them, nothing more.
+        """
         bare = next(probe for probe in ProbeSet.build() if probe.kind is ProbeKind.BARE)
         inventory = bare.document(ProbeSet.anchor())["home_inventory"]
         stated = inventory["already_performed_measures"]
+        required = SchemaLeaves.required_occurrence_keys()
 
+        assert required == ("windows", "external_doors", "facade_surface", "roof_covering", "temperature_setpoints")
         assert stated["heating_system"] == ProbeSet.anchor()["home_inventory"]["already_performed_measures"]["heating_system"]
-        assert all(value is None for key, value in stated.items() if key != "heating_system")
-        assert "temperature_setpoints" not in stated
+        assert all(stated[key] == {} for key in required)
+        assert all(value is None for key, value in stated.items() if key != "heating_system" and key not in required)
         envelope = inventory["building_config"]["envelope_details"]
         assert "shape" not in envelope["roof"]
         assert not any("u_value_in_watt_per_m2_per_kelvin" in envelope[block] for block in ("roof", "facade", "floor"))
@@ -237,7 +254,7 @@ class TestTheProbeSet:
 
     def test_the_set_is_bigger_than_the_catalogue_and_smaller_than_a_test_suite(self) -> None:
         """About a thousand probes is what a pure translator buys: the whole set runs in under two minutes."""
-        assert 200 < len(ProbeSet.build()) < 1200
+        assert 200 < len(ProbeSet.build()) < 1300
 
     def test_every_settable_leaf_of_the_inventory_and_the_wrapper_is_varied(self) -> None:
         """hisim-qzyv: a field added to the inventory, an occurrence key or option is probed without anybody writing a probe."""
@@ -253,7 +270,7 @@ class TestTheProbeSet:
         for key in SchemaLeaves.occurrence_keys():
             assert f"home_inventory.already_performed_measures.{key}" in settable, key
             for option in CatalogueTable.options_of(key):
-                assert (f"home_inventory.already_performed_measures.{key}.{option.name}" in settable) is not option.plan_only, (key, option.name)
+                assert f"home_inventory.already_performed_measures.{key}.{option.name}" in settable, (key, option.name)
 
     def test_every_probe_passes_the_two_schemas_and_the_contract_triple(self) -> None:
         """A probe a schema refuses would report a malformed request rather than a capability.
@@ -285,7 +302,7 @@ class TestTheProbeSet:
         assert ProbeSet.bound_points("u", Bound(0, 10, low_exclusive=True), integer=False) == (0.01, 10)
         assert ProbeSet.bound_points("n", Bound(0, 5, low_exclusive=True), integer=True) == (1, 5)
         assert ProbeSet.bound_points("y", Bound(1900, 2100), integer=True) == (1900, 2100)
-        assert ProbeSet.bound_points("electric_vehicle.number", Bound(None, 2), integer=True) == ProbeSet.OPEN_END_POINTS["electric_vehicle.number"]
+        assert ProbeSet.bound_points("vehicles.cars.battery_capacity_in_kwh", None, integer=False) == ProbeSet.OPEN_END_POINTS["vehicles.cars.battery_capacity_in_kwh"]
         with pytest.raises(KeyError, match="OPEN_END_POINTS"):
             ProbeSet.bound_points("open", Bound(0, None), integer=False)
         with pytest.raises(KeyError, match="OPEN_END_POINTS"):
@@ -514,6 +531,8 @@ class TestTheDocument:
         measures = {entry["measure_id"]: entry for entry in document.body["measures"]}
 
         assert measures["window_shading"]["substitution"] is False
+        room = measures["room_in_roof_insulation"]
+        assert (room["status"], room["substitution"]) == ("approximated", True), "one layer on the whole roof stands in for it"
         heating = measures["heating_system"]
         hybrid = next(
             value
@@ -659,9 +678,10 @@ class TestTheDocument:
         """Each status selects its variant; absent, it is unrenovated (§5.3).
 
         ``usual_refurb`` is announced ``approximated`` everywhere, by owner decision (2026-09-26):
-        the newest Irish, Dutch and Belgian bands lack variant 002 and fall back to 001, and the
+        the newest Irish and Dutch bands lack variant 002 and fall back to 001, and the
         document's conditions cannot state a year range, so it announces the worse case and its
-        note names the bands. The field keeps its own status, as every enumerated field does.
+        note names the bands, only those of a country a request can name (the table's Belgian bands
+        lack 002 too). The field keeps its own status, as every enumerated field does.
         """
         entry = {item["path"]: item for item in document.body["fields"]}["home_inventory.building_config.general.retrofit_status"]
 
@@ -676,8 +696,9 @@ class TestTheDocument:
         }
         note = values["usual_refurb"]["note"]
         assert "no variant 002 (usual_refurb)" in note
-        for stem in ("BE.N.SFH.05", "IE.N.AB.10", "IE.N.SFH.10", "NL.N.TH.06"):
+        for stem in ("IE.N.AB.10", "IE.N.SFH.10", "NL.N.TH.06"):
             assert stem in note
+        assert "BE.N.SFH.05" not in note
 
     @pytest.mark.renovisor_probes
     def test_the_pairs_are_published_as_conditions(self, document: CapabilityDocument) -> None:
@@ -1271,8 +1292,6 @@ class TestNumericOptions:
 
         for qualified in ("heating_system.power_in_watt", "window_shading.area_in_m2"):
             assert not {"minimum", "maximum"} & set(option(qualified)), qualified
-        vehicles = option("electric_vehicle.number")
-        assert vehicles.get("maximum") == 2 and "minimum" not in vehicles, "the table bounds the count at 2 and leaves 1 a probe point"
 
 
 class TestNumericFields:

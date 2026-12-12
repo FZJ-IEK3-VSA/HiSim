@@ -6,13 +6,14 @@ package of catalogue measures, both in the RenoVisor contract's own form; the ba
 request with `package.measures: []`. There is no variant switch, and nothing in the body identifies
 the submission: the body is the cache key.
 
-## The six commands
+## The seven commands
 
 ```bash
 python -m hisim.renovisor run          request.yaml --out DIR [--period full_year|one_day_15min|one_week_15min]
 python -m hisim.renovisor translate    request.yaml --out DIR
 python -m hisim.renovisor validate     request.yaml
 python -m hisim.renovisor capabilities --out capabilities.json [--measures measures.yaml]
+python -m hisim.renovisor variants     --out refurbishment_variants.json
 python -m hisim.renovisor map          [--out translation_map.html]
 python -m hisim.renovisor verify       --out DIR [--base-files DIR]
 ```
@@ -55,8 +56,43 @@ until HiSim's interface bundle carries them (bead hisim-renovisor-translator-epc
 pattern spells v2 paths (bead hisim-capability-term-paths-5d1a), `ImplementedMeasure` admits
 `required_one_of`, a `problem_code` may carry digits (`heating.scop.w55_above_w35`), and the descriptions of an
 option's `conditions` and of a term say that a term may name a sibling option of the same package entry (a planned
-rating beside `package.measures[id=heating_system].options.type_of_system`). `map` regenerates `roadmap/renovisor/translation_map.html`. `verify` runs tier 1 of the
-path verification (below).
+rating beside `package.measures[id=heating_system].options.type_of_system`). `variants` writes the
+refurbishment-variants document, which the backend serves per image beside the capability document (below). `map`
+regenerates `roadmap/renovisor/translation_map.html`. `verify` runs tier 1 of the path verification (below).
+
+## What a retrofit status means: the refurbishment-variants document
+
+`python -m hisim.renovisor variants --out FILE` writes, for every country, typology and band a request
+can be placed in, the three values of `building_config.general.retrofit_status` as HiSim simulates
+them: the TABULA row (`001`, `002`, `003`; `001` with a `fallback` note where the band lacks `002`), the
+U-value the `Building` uses for each element and its origin sentence, the air infiltration rate, the
+thermal-bridging surcharge (`hisim_default_for_zero_row` where the row says 0, every NL row), and what
+the refurbished variants did to each part of the envelope as occurrences of `measures.yaml` measures,
+with the row's figures as `tabula` provenance, plus the flat `already_performed_measures` object a
+frontend can paste. The spec, its schema and a worked example are the interface bundle
+`hisim/renovisor/interface/`; the command validates the document against that schema and every
+variant's occurrences against the contract's inventory schema, and simulates nothing (seconds).
+
+The TABULA measure codes map onto measures through `hisim/renovisor/tabula_measures.yaml`: one entry
+per code a selectable refurbished row uses, naming the measure or the rule that chooses it by the row
+(`by_roof_type`: `UC` rolled-out attic insulation, `FR` warm roof, `TR` rafters; `by_cellar_condition`:
+`N` basement ceiling, `-` solid ground floor), the `material` where the code names one, and the options
+its words fix. Thickness is `d_Insulation_Measure` x 1000, or the code's own `thickness_in_mm` where the
+two-decimal column rounds it away, and conductivity is thickness over `R`, so the pair reproduces the
+resistance TABULA added. A U-only code (`derive_thickness: true`, `d` = 0, seven `Replace` entries on the
+Irish bands `10`) is different: its row's `R` is 1/U of the whole renovated part, so the layer is the one
+that, added to the `001` part, gives the row's U-value, (1/U_row - 1/U_001) x 0.035 W/(m K) rounded to
+millimetres, at conductivity 0.035. Either way the published layer, added to the unrenovated part by the
+contract's DRAFT series rule, gives the row's U-value; the four Irish 70 mm phenolic floors (`Replace`, a
+new floor fixed at U 0.5) are the one divergence. `IE.N.SFH.10`'s `003` floor gets no occurrence, because
+its row keeps the existing U 0.30. Of the document's 270 insulation entries, 11 are `Replace`. A frontend
+that prefills `cavity_wall_insulation` also states `facade.cavity_wall_exists: true` and
+`facade.cavity_width_in_mm` = the fill's `tabula.insulation_thickness_in_mm`, since a request with a cavity
+fill and no cavity wall is refused. The command fails when a selectable row uses a code without an entry,
+when an entry is unused, or when an entry contradicts the catalogue, `materials.yaml` or the row
+(`variants.TabulaMeasures.problems`). A Dutch `usual_refurb` door carries U 0 and says so in its origin:
+the rows state a door area and no door U-value, and the `Building` takes that as it is
+(hisim-component-physics-4g9.133).
 
 ## The files
 
@@ -159,16 +195,19 @@ A body has five keys: `schema_version: 2`, `contract`, `home_inventory`, `packag
    v1 body with `house` and `location` — is refused with that one problem, `schema_version.unsupported`.
    Then the `contract` block: the three `sha256:` hashes of `homeinventory.yaml`, `measures.yaml` and
    `materials.yaml` must be the ones this release vendors (`contract/PINNED.yaml`, renovisor-api-contract
-   `12da9bb`), else `contract.version.unsupported` per differing field, and nothing further is checked.
+   `7df3b02`), else `contract.version.unsupported` per differing field, and nothing further is checked.
 2. **The inventory** against `homeinventory.resolved.yaml`, which the contract's own resolver
    (`resolve_inventory_measures.py.vendored`) writes from the vendored pair when the copies are refreshed;
    `tests/renovisor/test_contract.py` runs its `--check`. Paths are the request's
    (`home_inventory.already_performed_measures.heating_system.type_of_system`).
 3. **The contract's cross-statement rules** (`InventoryRules`): `inventory.contradiction`, naming both
-   statements — a combi beside a heat pump, a cavity fill without a stated cavity wall, an insulation the
-   stated attic contradicts, two rating points at one temperature, ...
+   statements — a cavity fill without a stated cavity wall, an insulation the stated attic contradicts,
+   two rating points at one temperature, ... (and `measure.option.missing` for a rating point without its
+   temperature, efficiency or capacity). Which generator a combi sits beside is left to the feasibility
+   rules since contract `7df3b02`; the translator models every combi as a cylinder its generator heats.
 4. **HiSim's own checks** (`SemanticChecks`): its required leaves (the country, the TABULA typology, the
-   construction year, the conditioned floor area, the residents and a stated heat generator), its bounds
+   construction year, the conditioned floor area, the residents and a stated heat generator with its
+   `type_of_system`), its bounds
    table (`Bounds`, `range.exceeded`), the country, the states it has no model for
    (`inventory.state.unsupported`: no heat generator, no hot water, no emitters beside a wet generator),
    the generators and emitters it cannot simulate, the package against the catalogue, and a material that
@@ -187,9 +226,11 @@ type's — and the mapping report says so with the value used. `none` is a state
 zero, the plain meter, the twin without a collector (`used`), or a value that selects nothing
 (`approximated`).
 
-**Inputs the contract lacks.** Thirteen inputs the v1 request carried have no place in contract `12da9bb`
-(`inventory.MissingFromContract`, spec §5: a boiler's seasonal efficiency, the living area, the dwelling
-type, ...). Every mapping report carries one `defaulted` line per input with `"missing_from_contract": true`,
+**Inputs the contract lacks.** Nine of the thirteen inputs of spec §5 that the v1 request carried have no
+place in contract `7df3b02` (`inventory.MissingFromContract`: a boiler's seasonal efficiency, the living area,
+the dwelling type, ...); the other four got an inventory key when every measure became one
+(`temperature_control_system`, `optimize_behaviour_for_self_consumption_of_pv`, `diy_sealing_of_air_leaks`,
+`white_appliances`), and a building's occurrence of each is reported like any other listed measure. Every mapping report carries one `defaulted` line per input with `"missing_from_contract": true`,
 the input's v1 path, the default simulated and a note naming the contract file and version. A body that
 states one is refused (`key.unknown`); bead hisim-route-e-missing-inputs-db0d tracks them.
 
@@ -346,16 +387,21 @@ directory as the artifact **`path-verification-report`**.
 
 ## The measure catalogue
 
-The translator speaks the measure catalogue of contract `12da9bb` (route E, 2026-12-04): 50 measures,
+The translator speaks the measure catalogue of contract `7df3b02` (route E, 2026-12-10): 50 measures,
 frozen in `request.py` (`CatalogueTable`) and checked against the vendored `measures.yaml` on every
-build. Route E renamed seven ids and two options so that an id names the thing, not the work done on
+build. Every measure is a key of the inventory's `already_performed_measures`, five of them required
+(`windows`, `external_doors`, `facade_surface`, `roof_covering`, `temperature_setpoints`, always an object),
+and no option has to be stated on the building: `{}` says only that it has the thing. HiSim still needs
+the building's generator type (`required.missing` without it). `electric_vehicle` became `vehicles`, one
+array `cars` holding every car of the household, electric or not, on the building and in a plan; HiSim
+simulates no car (listed), and a list with more than two `electric` cars is `range.exceeded`. Route E renamed seven ids and two options so that an id names the thing, not the work done on
 it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `windows`, `external_doors`, `temperature_setpoints` with `heating_setpoint_in_celsius`,
 `heat_distribution_system`, `white_appliances`, `window_thermal_covers`, ...); an old id is refused as
 `measure.unknown`, an old option as `measure.option.unknown`, and there are no aliases.
 
-- **Required options.** A package entry must state the catalogue's `required_when_stated` options and
-  the ones the translator reads to act (`CatalogueTable.required`: an insulation's `material`, a
-  window's panes, frame and coating, ...); a planned array states its records or its roof share, and
+- **Required options.** A package entry must state the options the translator reads to act
+  (`CatalogueTable.required`: the type of a generator, emitters, a hot-water system, a ventilation and a
+  heating control, an insulation's `material`, a window's panes, frame and coating, ...); a planned array states its records or its roof share, and
   every record its power (`SemanticChecks`). Two options follow the catalogue's rule for their absence
   instead: an unset `solar_thermal_system.supplies` is read as `dhw_only`, and a `temperature_setpoints`
   entry without `heating_setpoint_in_celsius` keeps the house's setpoint; both lines are `defaulted`.
@@ -385,11 +431,20 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   inverter at the rated battery's 0.5 C. The battery is priced, and its embodied CO2 counted, at the rated
   capacity, the size bought: the economic context declares it to the engine (`purchased_sizes_by_subject`),
   for a battery the plan installs and for the building's own. A building's battery stating it as null is
-  simulated as new, `defaulted` with 100. A planned `cavity_wall_insulation` without a `thickness_in_mm` is
-  the facade's `cavity_width_in_mm` (else the default 100 mm, a full cavity) times `fill_extent_in_percent` /
-  100 (unset: the whole width), rounded to the millimetre and at least 1 mm; the width's line is then `used`.
-  A stated thickness is the fill itself (§7.6) and the extent leaves it alone. The building's own fill, its
-  extent included, stays listed with the other existing layers (§3.3.3).
+  simulated as new, `defaulted` with 100. A planned `cavity_wall_insulation` states no thickness (contract
+  `7df3b02`): its layer is the facade's `cavity_width_in_mm` (else the default 100 mm, a full cavity) times
+  `fill_extent_in_percent` / 100 (unset: the whole width), rounded to the millimetre and at least 1 mm; the
+  width's line is then `used`, and a `thickness_in_mm` is refused as an unknown option. The building's own
+  fill, its extent included, stays listed with the other existing layers (§3.3.3).
+- **Thermal plaster and a room in the roof.** A planned `internal_thermal_plaster_insulation` is a layer on
+  the inside of the facade, as a dry lining is (priced `WallInternalInsulation`); a planned
+  `room_in_roof_insulation` is one layer on the whole roof element (priced `RoofInsulationBetweenJoists`, the
+  nearest class the cost database has), approximated because the room's gable and knee walls keep the facade's
+  U-value. Both require their `material`, and without a `thickness_in_mm` take 30 mm and 150 mm, the defaults
+  §7.7 proposes and marks TO BE REVIEWED, which their line says. The building's own layers stay listed with the
+  other existing ones. `external_foundation_insulation` stays listed: EN ISO 13370 treats edge insulation as a
+  correction along the floor's perimeter that needs the insulation's depth or width and the perimeter, which
+  neither the request nor the `Building` has.
 - **Options whose value is a list of records** (`photovoltaic_system.arrays`, the rating points of
   `air_conditioners`) are accepted, record by record: the arrays size the PV (above), the air
   conditioner is listed as a whole until the twins have its group.

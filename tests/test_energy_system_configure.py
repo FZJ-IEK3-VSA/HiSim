@@ -885,6 +885,34 @@ def test_the_kernels_ambiguity_and_unprovided_messages_stay_distinguishable() ->
 
 
 @pytest.mark.base
+def test_a_contribution_that_raises_is_a_sizing_fault_at_its_producer() -> None:
+    """Catches an exception of a fact contribution leaving the sizing as a traceback instead of an EF-4X at its entry.
+
+    The wrapped error names another entry, which comes first in the file, so only the kernel's own phrasing locates the
+    fault at the producer whose contribution raised.
+    """
+
+    def unreachable(config: Any, ctx: Any) -> Any:
+        """Fails as a profile source that cannot be reached."""
+        raise ConnectionError("the profile source of 'first' is unreachable")
+
+    class _FailingProvider(_NullProviderConfig):
+        """The null provider, with a contribution that raises."""
+
+        SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
+            FactContribution(facts=("maximal_thermal_power_in_watt",), compute=unreachable),
+        )
+
+    names = ["first", "provider"]
+    configs = [_NullProviderConfig(component_id=ComponentID(name="first")), _FailingProvider(component_id=ComponentID(name="provider"))]
+    outcome = resolve_sizing(configs, {}, names)
+    assert outcome.failure is not None and isinstance(outcome.failure.__cause__, ConnectionError)
+    message = str(outcome.failure)
+    assert KernelFailure.classify(message) is EnergySystemErrorId.SIZING_FAILED
+    assert ConsumerPhrasing.location(message, names) == "components.provider"
+
+
+@pytest.mark.base
 def test_a_many_read_sums_the_listed_providers_and_an_empty_list_is_refused() -> None:
     """Catches a many read summing silently to zero, or failing unclassified.
 

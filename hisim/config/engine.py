@@ -39,11 +39,11 @@ from __future__ import annotations
 import dataclasses
 from collections import Counter
 from dataclasses import dataclass
-from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple, Union
+from typing import TYPE_CHECKING, Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
 from hisim import log
 from hisim.config import sizing
-from hisim.config.context import SizingContext
+from hisim.config.context import ContributionContext, SizingContext
 from hisim.config.contributions import FactContribution, declared_facts_of
 from hisim.config.laws import Cardinality, ConfigSizingError, SizingError, SizingLaw
 from hisim.config.report import (
@@ -53,6 +53,9 @@ from hisim.config.report import (
     ResolutionReport,
     SweepRecord,
 )
+
+if TYPE_CHECKING:
+    from hisim.sim_repository import SimRepository
 
 #: One entry of a consumer's sources mapping: a qualified reference or a list of them.
 SourceReference = Union[str, Sequence[str]]
@@ -117,6 +120,7 @@ class SizingFactEngine:
         self,
         seed: Optional[SizingContext] = None,
         sources: Optional[Mapping[str, Mapping[str, SourceReference]]] = None,
+        simulation_repository: Optional["SimRepository"] = None,
     ) -> None:
         """Prepares an engine run.
 
@@ -125,7 +129,10 @@ class SizingFactEngine:
                 ``None`` means an empty context.
             sources: Per consumer name, per fact, the qualified reference(s) it shall
                 read. Needed exactly where two or more configs declare one fact.
+            simulation_repository: The repository of the run being sized, which every contribution finds in its
+                :class:`~hisim.config.context.ContributionContext`; ``None`` when no run is being sized.
         """
+        self._simulation_repository = simulation_repository
         base = seed if seed is not None else SizingContext()
         seed_facts = {
             entry.name: getattr(base, entry.name)
@@ -245,7 +252,30 @@ class SizingFactEngine:
                     fact for contribution in contributions for fact in contribution.reads)),
                 contributions=contributions,
             ))
+        self._drop_unread_on_demand_contributions(nodes)
         return nodes
+
+    @staticmethod
+    def _drop_unread_on_demand_contributions(nodes: Sequence[_Node]) -> None:
+        """Keeps an ``on_demand`` contribution only where a configuration of the set reads one of its facts.
+
+        A fact is read when a law of a field still to be sized reads it, or a kept contribution does; the second is
+        followed until nothing more is kept. A dropped contribution's facts stay in the provider table, so binding is
+        unchanged, but they never enter the pool: nothing computes them, and nothing reports them as unread.
+        Example: an occupancy beside no battery keeps its identity fact and drops the yearly sum of its profile.
+        """
+        demanded = {fact for node in nodes for fact, _cardinality in node.needed_facts}
+        while True:
+            kept = [
+                tuple(c for c in node.contributions if not c.on_demand or demanded.intersection(c.facts)) for node in nodes
+            ]
+            reads = {fact for contributions in kept for contribution in contributions for fact in contribution.reads}
+            if reads <= demanded:
+                break
+            demanded |= reads
+        for node, contributions in zip(nodes, kept):
+            node.contributions = contributions
+            node.contribution_reads = tuple(dict.fromkeys(fact for contribution in contributions for fact in contribution.reads))
 
     def validate(self, nodes: Sequence[_Node]) -> None:
         """Phase 2: rejects facts nobody provides, before anything is computed.
@@ -260,9 +290,62 @@ class SizingFactEngine:
                 if not self._providers.get(fact):
                     raise ConfigSizingError(
                         f"'{fact}' needed by '{node.name}' is provided by nobody; providers "
-                        f"of other facts: {self._describe_providers()}. Add the contributing "
-                        "component or seed the fact via the SizingContext."
+                        f"of other facts: {self._describe_providers()}. {self._remedy_for_unprovided(node, fact, nodes)}"
                     )
+
+    @classmethod
+    def _remedy_for_unprovided(cls, node: _Node, fact: str, nodes: Sequence[_Node]) -> str:
+        """Returns the remedy sentence of the refusal of a fact nobody provides, which ``node`` needs.
+
+        A fact only a run knows (:attr:`SizingContext.RUN_SEEDED_FACTS`) is the run's to seed, so the sentence names the
+        sized fields whose laws made it needed and both ways to seed it; any other fact is a component's to provide.
+        Example: an occupancy whose yearly electricity a battery's capacity reads, sized without a run, gives "Only a
+        run knows it, needed for household_electricity_consumption_in_kwh_per_year, which the law of
+        'Battery.capacity_in_kwh' reads: run the system with its simulation parameters, which seed it, or, in a Python
+        setup, seed SizingContext(simulation_year=...)."
+
+        Args:
+            node: the configuration that needs the fact, by a law or by a contribution's reads.
+            fact: the fact nobody provides.
+            nodes: every configuration of the set, searched for the laws that need the fact.
+
+        Returns:
+            The remedy sentence.
+        """
+        if fact not in SizingContext.RUN_SEEDED_FACTS:
+            return "Add the contributing component or seed the fact via the SizingContext."
+        computed = [computed_fact for contribution in node.contributions if fact in contribution.reads for computed_fact in contribution.facts]
+        readers = cls._fields_reading(nodes, {fact, *computed})
+        needed_for = f", needed for {', '.join(computed)}" if computed else ""
+        read_by = f", which the law of {', '.join(repr(reader) for reader in readers)} reads" if readers else ""
+        return (
+            f"Only a run knows it{needed_for}{read_by}: run the system with its simulation parameters, which seed it, "
+            f"or, in a Python setup, seed SizingContext({fact}=...)."
+        )
+
+    @staticmethod
+    def _fields_reading(nodes: Sequence[_Node], facts: Set[str]) -> List[str]:
+        """Returns the ``"<name>.<field>"`` of every field still to be sized whose law reads one of ``facts``, in node order.
+
+        Example: a battery ``Battery`` whose ``AUTO`` capacity reads the household's yearly electricity gives
+        ``["Battery.capacity_in_kwh"]`` for ``{"household_electricity_consumption_in_kwh_per_year"}``.
+
+        Args:
+            nodes: the configurations of the set.
+            facts: the facts asked about.
+
+        Returns:
+            The sized fields reading any of the facts; empty when only a contribution reads them.
+        """
+        fields: List[str] = []
+        for node in nodes:
+            laws = sizing.sizable_fields(type(node.config))
+            for field_name in sizing.auto_fields(node.config):
+                value = getattr(node.config, field_name)
+                law = value if isinstance(value, SizingLaw) else laws.get(field_name)
+                if law is not None and facts.intersection(fact for fact, _cardinality in law.facts_read()):
+                    fields.append(f"{node.name}.{field_name}")
+        return fields
 
     def _describe_providers(self) -> str:
         """Renders the whole provider table for the unprovided-fact error message."""
@@ -490,6 +573,11 @@ class SizingFactEngine:
         while a fact the contributions themselves read is still pending. Values are stored
         under the contributing instance's own name, so two instances of one class never
         overwrite each other and a consumer always reads the provider it was bound to.
+
+        A contribution that fails for any other reason than a :class:`SizingError` (a profile
+        that cannot be loaded, say) is refused as a :class:`ConfigSizingError` naming the
+        producer and the facts it was computing, chained to the original error, so the failure
+        reaches the caller's sizing failure channel with a location rather than as a bare exception.
         """
         read_values: Dict[str, Any] = {}
         for fact in node.contribution_reads:
@@ -497,10 +585,18 @@ class SizingFactEngine:
             if binding.pending:
                 return None
             read_values[fact] = binding.value
-        view = SizingContext(**read_values)
+        view = ContributionContext(**read_values, simulation_repository=self._simulation_repository)
         records: List[ContributionRecord] = []
         for contribution in node.contributions:
-            computed = dict(contribution.compute(node.config, view))
+            try:
+                computed = dict(contribution.compute(node.config, view))
+            except SizingError:
+                raise
+            except Exception as error:  # pylint: disable=broad-except
+                raise ConfigSizingError(
+                    f"the contribution of '{node.name}' ({type(node.config).__name__}) failed to compute "
+                    f"{', '.join(contribution.facts)}: {type(error).__name__}: {error}"
+                ) from error
             if set(computed) != set(contribution.facts):
                 raise SizingError(
                     f"{type(node.config).__name__} '{node.name}' computed the facts "
@@ -575,12 +671,15 @@ class SizingFactEngine:
                 "or on facts nobody computed:\n" + "\n".join(lines)
                 + "\n\nResolution history up to the deadlock:\n" + self.report.render()
             )
+        # A fact only a run knows is seeded into every run and read by no law, only by a contribution, which records
+        # no lookup; it is nothing an author could fix, so it is not listed. Every other seeded fact still is.
         consumed = {(entry.source, entry.fact) for entry in self.report.lookups}
         self.report.unconsumed = sorted(
             (producer, fact)
             for producer, facts in self._pool.items()
             for fact in facts
             if (producer, fact) not in consumed
+            and not (producer == self.SEED_PROVIDER and fact in SizingContext.RUN_SEEDED_FACTS)
         )
         log.information(
             f"Sizing: resolved {len(nodes)} configs in {len(self.report.sweeps)} sweep(s); "
@@ -604,7 +703,7 @@ def resolve_all(
 
     Args:
         configs: Every config of the scenario, order-independent; each must carry a
-            unique ``component_id.name``.
+            unique ``component_id.address`` (its name, outside every assembly).
         seed: Starting facts; ``None`` for an empty context.
         sources: Per consumer name, per fact, the qualified ``"<provider>.<fact>"``
             reference(s) that consumer shall read.

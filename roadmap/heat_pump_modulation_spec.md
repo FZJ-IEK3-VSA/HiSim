@@ -5,7 +5,8 @@ the rejected one (§7), nothing built; §8 is empty. Owner: Noah Pflugradt. Epic
 and hisim-60i6, both P1; the alignment above 600 s is hisim-ef6u). Builds on: `roadmap/hydronic_part_load_spec.md`
 (decisions 11, 16, 21 to 23), `roadmap/two_mode_buffer_spec.md` (§1.1, Q2), `roadmap/heat_pump_model_rework_spec.md`
 (decisions 5 and 15, steps b and d), `hisim/part_load.py`, the backup rod of #1113 and the buffer-size study of
-2026-11-26 (`/home/noah/hisim/agent-tmp/buffer-sizing-review/REPORT.md`, bead hisim-heat-pump-buffer-plan-7e58).
+2026-11-26 (§7.4, tag `measurements/heat-pump-modulation`, `2026-11-26-heat-pump-buffer-sizing/README.md`, bead
+hisim-heat-pump-buffer-plan-7e58).
 
 Code is cited against the worktree branch `heat-pump-modulation-spec` at bad5fa8c2 (code identical to the
 stratified-storage spec branch below it).
@@ -524,9 +525,9 @@ comparison.
 
 ## 7. Measured results
 
-Two throwaway prototypes of 2026-11-26 on the worktree at bad5fa8c2, never committed; patches and scripts under
-`/home/noah/hisim/agent-tmp/hp-modulation/` (`apply_patch.py` for A, `apply_patch_c.py` for C, `run_set.sh`,
-`analyse.py`, `results.csv`). Grouped heat-pump twin, variant `metered_directly` (no energy manager), floor heating,
+Two throwaway prototypes of 2026-11-26 on the worktree at bad5fa8c2, never committed; patches and scripts in
+tag `measurements/heat-pump-modulation`, `2026-11-26-heat-pump-modulation-prototypes/` (`apply_patch.py` for A, `apply_patch_c.py`
+for C, `run_set.sh`, `analyse.py`, `results.csv`). Grouped heat-pump twin, variant `metered_directly` (no energy manager), floor heating,
 7.78 kW, buffers of 20 and 50 l/kW (155.6 and 389.0 l), January and April 2021, 60 s and 900 s. "Before" is the
 unpatched worktree. Starts are the KPI "Number of heat pump starts" (all modes); the mean run is of
 `OnOffStateHeatpump != 0`; electricity is the heat pump's space-heating electricity; the buffer temperatures are the
@@ -652,6 +653,31 @@ from 299 to 15 and 232 to 5 in January, 168 to 109 and 140 to 57 in April; the 2
 from +5.9 / −4.9 / +11.5 / −7.5 % (January 20, January 50, April 20, April 50 l/kW) to −0.8 / +0.4 / −0.9 / −1.8 %; the
 SPF at 50 l/kW fell at 60 s (3.78 → 3.60) because the old on/off cycle had coasted the large buffer to 25 °C and
 charged at a cooler mean, where A held it at the target like 900 s; A's 900 s runs were bit-identical to before.
+
+### 7.4 The buffer-size study of 2026-11-26
+
+The study behind §1's measured consequence, run before the prototypes on origin/main 85d1c6b0b: the grouped heat-pump
+twin (`household_heatpump_building_sizer.grouped`, the file RenoVisor translates every heat-pump house into), its
+default German single-family house of 1958-68 with a 7.78 kW heating load and floor heating, variant
+`metered_directly`, the buffer (`SimpleHotWaterStorage`, unheated technical room) pinned to 10, 20, 35 and 50 l/kW,
+the whole of 2021 at 900 s and 60 s, KPIs only. Starts are the KPI "Number of heat pump starts" (all modes); the mean
+run is of `OnOffStateHeatpump != 0` per heating day. Record: tag `measurements/heat-pump-modulation`, `2026-11-26-heat-pump-buffer-sizing/README.md`
+(the energy-system copies, `run_case.py`, `analyse.py`, `results.csv` with the radiator and energy-manager side checks).
+
+| l/kW (l) | Step | Starts a year | Mean run, h | SPF SH | SH electricity, kWh | Rod, kWh | Buffer loss, kWh | Degree-h > 1 K below | Min room, °C | Buffer max, °C |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 10 (78) | 900 s | 1030 | 6.6 | 4.02 | 2772 | 0 | 218 | 11.7 | 17.1 | 36 |
+| 20 (156) | 900 s | 1421 | 4.6 | 3.99 | 2833 | 0 | 350 | 0.8 | 18.0 | 36 |
+| 35 (272) | 900 s | 1670 | 3.9 | 3.97 | 2883 | 0 | 510 | 0.3 | 18.5 | 36 |
+| 50 (389) | 900 s | 1724 | 3.7 | 3.97 | 2920 | 0 | 647 | 0.3 | 18.4 | 36 |
+| 10 (78) | 60 s | 2088 | 1.11 | 3.11 | 3621 | 54 | 419 | 192.9 | 15.0 | 84.9 |
+| 20 (156) | 60 s | 1980 | 1.14 | 3.69 | 3085 | 0 | 482 | 36.7 | 16.3 | 62.4 |
+| 35 (272) | 60 s | 1868 | 1.21 | 4.04 | 2835 | 0 | 527 | 2.4 | 17.5 | 52.0 |
+| 50 (389) | 60 s | 1645 | 1.38 | 4.17 | 2761 | 0 | 588 | 0.4 | 18.4 | 46.1 |
+
+Side checks at 20 and 50 l/kW: on radiators the SPF stays at 2.49 to 2.59 at both step lengths (the 10 l/kW radiator
+case at 60 s aborted with the buffer at 90.9 °C); with the energy manager and a battery at 900 s, 50 l/kW draws
+46 kWh/a more from the grid than 20 l/kW, the extra heat leaving as standby loss.
 
 ## 8. Open questions
 

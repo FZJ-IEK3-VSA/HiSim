@@ -15,7 +15,7 @@ a file that moves to another package changes group with it. `hisim.components.sh
 
 | group | holds | may import |
 |---|---|---|
-| leaves | loadtypes, units, log, utils, hydronics | nothing |
+| leaves | loadtypes, units, log, utils, hydronics, sim_repository | nothing |
 | physics_constants | `hisim.physics_constants` (empty: PhysicsConfig moves there) | nothing |
 | infrastructure | caching, write guard, result paths, calculation scope and progress | leaves |
 | parameters | simulation parameters, post-processing options | leaves, infrastructure |
@@ -23,7 +23,7 @@ a file that moves to another package changes group with it. `hisim.components.sh
 | contracts | `hisim.contracts` (the types that cross the seams; today the port energies) | leaves, config, parameters |
 | shared_code | `hisim.components.shared` (empty: types several components use) | leaves, config |
 | subcomponents | `hisim.subcomponents` | leaves, config, shared_code |
-| component_model | component, dynamic_component, energy_port, sim_repository, part_load, explicit_state_controller, fluid_loops | the foundation |
+| component_model | component, dynamic_component, energy_port, part_load, explicit_state_controller, fluid_loops | the foundation |
 | components | `hisim.components` | the foundation, component_model, subcomponents, shared_code |
 | postprocessing, economics | their packages | leaves, parameters, contracts, infrastructure |
 | simulator | simulator, component_wrapper, evaluation_order | the foundation, component_model, postprocessing, economics |
@@ -36,6 +36,9 @@ a file that moves to another package changes group with it. `hisim.components.sh
 "The foundation" is leaves, physics_constants, config, parameters, contracts and infrastructure; every group but
 leaves may import physics_constants. The YAML is the authority; the table is a reading aid. The allowed edges must be
 acyclic.
+
+`sim_repository` is a leaf (owner, 2026-12-11): a keyed store that imports only `loadtypes`, which the run's sizing in
+`config` and the run's components share, so the sizing can keep what it loads for the run.
 
 ## The rules
 

@@ -173,8 +173,8 @@ class AccessLevel(str, Enum):
 
     ``EVERYONE`` options are the ones the fine-tuning page shows every user, ``EXPERTS`` options
     the ones it shows experts. Since route E (contract ``12da9bb``) the level no longer says whether
-    a request must state the option -- the catalogue's ``required_when_stated`` and the translator's
-    own needs do (:meth:`CatalogueTable.required`) -- but it still decides a measure's status: a
+    a request must state the option -- the translator's own needs do (:meth:`CatalogueTable.required`)
+    -- but it still decides a measure's status: a
     measure is ``used`` when every ``everyone`` option it carries is (:class:`hisim.renovisor.apply.MeasureStatusRules`),
     as ``measure-capabilities.openapi.yaml`` defines it. An absent ``experts`` option the translator has a
     default for (an insulation's ``thickness_in_mm``) takes it and gets a ``defaulted`` line; any other absent
@@ -217,39 +217,42 @@ class OptionSpec:
         value_type: What kind of value it carries.
         values: The accepted values for an enum or a closed integer option; ``None`` for a free
             number or integer, and for a boolean.
-        required_when_stated: The catalogue's ``required_when_stated``: an occurrence of the measure,
-            or every record of an array option, must state it. Every such option is one the
-            semantic checks require (:meth:`CatalogueTable.required`).
-        plan_only: The catalogue's ``plan_only``: a stage-0 occurrence (what a building already
-            has) does not take the option; the resolved inventory document has no such property.
         fields: For an ``ARRAY`` option, the fields of one record, in the catalogue's order;
             ``None`` for every other option.
+
+    The catalogue marks no option as one an occurrence must state since contract ``7df3b02``
+    (``required_when_stated`` and ``plan_only`` are gone): which options a package entry must state
+    is the translator's table, :meth:`CatalogueTable.required`.
     """
 
     name: str
     access_level: AccessLevel
     value_type: ValueType
     values: Optional[Tuple[Any, ...]] = None
-    required_when_stated: bool = False
-    plan_only: bool = False
     fields: Optional[Tuple["OptionSpec", ...]] = None
 
 
 class CatalogueTable:
-    """The 50 measures of the 2026-12-04 catalogue revision (contract ``12da9bb``, route E), frozen as code.
+    """The 50 measures of the 2026-12-10 catalogue revision (contract ``7df3b02``, route E), frozen as code.
 
-    The semantic checks need the ids, the option names, their access levels, their value lists and
-    the catalogue's ``required_when_stated`` and ``plan_only`` flags, and reading ``measures.yaml``
-    at request time would turn a catalogue edit into a refused user request. So the facts live here
-    and the ``capabilities`` command's first job is to assert that this table equals the vendored
-    file (T-CAT): a catalogue edit then fails the build, by name, before an image is ever published.
-    The measure-level keys of route E (``stage_zero``, ``stage_zero_note``, ``envelope_element``)
-    and every ``note`` are not frozen: which keys a home inventory may state is the resolved
-    inventory document's (:class:`InventorySchema`), read from the vendored contract.
+    The semantic checks need the ids, the option names, their access levels and their value lists,
+    and reading ``measures.yaml`` at request time would turn a catalogue edit into a refused user
+    request. So the facts live here and the ``capabilities`` command's first job is to assert that
+    this table equals the vendored file (T-CAT): a catalogue edit then fails the build, by name,
+    before an image is ever published. The measure-level keys (``envelope_element``, ``note``) are
+    not frozen. Since contract ``7df3b02`` every measure is a key of a home inventory's
+    ``already_performed_measures``, which takes the measure's occurrence, ``none`` or null; the
+    resolved inventory document says so (:class:`InventorySchema`).
 
     The measures whose entry is an empty tuple carry no options at all -- the catalogue writes
     ``options: []`` for them, and a request may send no ``options`` key or an empty one.
     """
+
+    #: The keys a catalogue option may declare: the ones this table freezes, the ``note`` (prose) and
+    #: a ``default`` (an absence rule the measure functions follow). T-CAT fails on any other key, so
+    #: a flag the catalogue adds -- as ``required_when_stated`` and ``plan_only`` were until contract
+    #: ``7df3b02`` -- is a failing build rather than a fact nobody reads.
+    DECLARED_OPTION_KEYS: ClassVar[FrozenSet[str]] = frozenset({"name", "access_level", "value_type", "values", "items", "note", "default"})
 
     #: The ``experts`` option most measures share and no HiSim parameter receives.
     INSTALLATION_YEAR: ClassVar[str] = "installation_year"
@@ -279,7 +282,6 @@ class CatalogueTable:
         ),
         "cavity_wall_insulation": (
             OptionSpec("material", AccessLevel.EVERYONE, ValueType.MATERIAL),
-            OptionSpec("thickness_in_mm", AccessLevel.EXPERTS, ValueType.INTEGER, plan_only=True),
             OptionSpec("fill_extent_in_percent", AccessLevel.EVERYONE, ValueType.NUMBER),
             OptionSpec("declared_thermal_conductivity_in_w_per_m_k", AccessLevel.EXPERTS, ValueType.NUMBER),
             OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
@@ -416,7 +418,6 @@ class CatalogueTable:
                     "mechanical_extract", "demand_controlled_extract", "intermittent_extract_ventilation", "mechanical_ventilation_with_heat_recovery",
                     "window_trickle_vent", "passive_stack_ventilation",
                 ),
-                required_when_stated=True,
             ),
             OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
             OptionSpec("condition", AccessLevel.EXPERTS, ValueType.ENUM, values=("good", "medium", "bad")),
@@ -440,7 +441,6 @@ class CatalogueTable:
                     "biomass_heating", "pellet_heating", "woodchip_heating", "district_heating", "hvo_heating", "hydrogen_heating", "conventional_gas_heating",
                     "conventional_oil_heating", "conventional_lpg_heating", "condensing_gas_heating", "condensing_oil_heating", "condensing_lpg_heating",
                 ),
-                required_when_stated=True,
             ),
             OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
             OptionSpec("condition", AccessLevel.EXPERTS, ValueType.ENUM, values=("good", "medium", "bad")),
@@ -458,7 +458,6 @@ class CatalogueTable:
                 AccessLevel.EVERYONE,
                 ValueType.ENUM,
                 values=("surface_heating", "low_temperature_radiator", "conventional_radiator", "warm_air_heating"),
-                required_when_stated=True,
             ),
             OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
             OptionSpec("condition", AccessLevel.EXPERTS, ValueType.ENUM, values=("good", "medium", "bad")),
@@ -472,9 +471,9 @@ class CatalogueTable:
                 AccessLevel.EXPERTS,
                 ValueType.ARRAY,
                 fields=(
-                    OptionSpec("outdoor_temperature_in_celsius", AccessLevel.EXPERTS, ValueType.NUMBER, required_when_stated=True),
-                    OptionSpec("efficiency", AccessLevel.EXPERTS, ValueType.NUMBER, required_when_stated=True),
-                    OptionSpec("capacity_in_watt", AccessLevel.EXPERTS, ValueType.NUMBER, required_when_stated=True),
+                    OptionSpec("outdoor_temperature_in_celsius", AccessLevel.EXPERTS, ValueType.NUMBER),
+                    OptionSpec("efficiency", AccessLevel.EXPERTS, ValueType.NUMBER),
+                    OptionSpec("capacity_in_watt", AccessLevel.EXPERTS, ValueType.NUMBER),
                 ),
             ),
             OptionSpec(
@@ -482,9 +481,9 @@ class CatalogueTable:
                 AccessLevel.EXPERTS,
                 ValueType.ARRAY,
                 fields=(
-                    OptionSpec("outdoor_temperature_in_celsius", AccessLevel.EXPERTS, ValueType.NUMBER, required_when_stated=True),
-                    OptionSpec("efficiency", AccessLevel.EXPERTS, ValueType.NUMBER, required_when_stated=True),
-                    OptionSpec("capacity_in_watt", AccessLevel.EXPERTS, ValueType.NUMBER, required_when_stated=True),
+                    OptionSpec("outdoor_temperature_in_celsius", AccessLevel.EXPERTS, ValueType.NUMBER),
+                    OptionSpec("efficiency", AccessLevel.EXPERTS, ValueType.NUMBER),
+                    OptionSpec("capacity_in_watt", AccessLevel.EXPERTS, ValueType.NUMBER),
                 ),
             ),
             OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
@@ -500,7 +499,6 @@ class CatalogueTable:
                     "oil_storage_water_heater", "electric_instantaneous_water_heater", "gas_instantaneous_water_heater", "lpg_instantaneous_water_heater",
                     "outdoor_air_heat_pump_water_heater", "indoor_air_heat_pump_water_heater", "exhaust_air_heat_pump_water_heater", "district_heating",
                 ),
-                required_when_stated=True,
             ),
             OptionSpec("storage_volume_in_liter", AccessLevel.EXPERTS, ValueType.INTEGER),
             OptionSpec("immersion_backup", AccessLevel.EXPERTS, ValueType.BOOLEAN),
@@ -558,8 +556,20 @@ class CatalogueTable:
             OptionSpec("rated_power_hydro_in_watt", AccessLevel.EXPERTS, ValueType.NUMBER),
             OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
         ),
-        "electric_vehicle": (
-            OptionSpec("number", AccessLevel.EVERYONE, ValueType.INTEGER),
+        "vehicles": (
+            OptionSpec(
+                "cars",
+                AccessLevel.EVERYONE,
+                ValueType.ARRAY,
+                fields=(
+                    OptionSpec("drivetrain", AccessLevel.EVERYONE, ValueType.ENUM, values=("electric", "gasoline", "diesel")),
+                    OptionSpec("consumption_in_kwh_per_km", AccessLevel.EXPERTS, ValueType.NUMBER),
+                    OptionSpec("consumption_in_liter_per_km", AccessLevel.EXPERTS, ValueType.NUMBER),
+                    OptionSpec("battery_capacity_in_kwh", AccessLevel.EXPERTS, ValueType.NUMBER),
+                    OptionSpec("charging_location", AccessLevel.EVERYONE, ValueType.ENUM, values=("home", "work", "mixed")),
+                    OptionSpec("construction_year", AccessLevel.EVERYONE, ValueType.INTEGER),
+                ),
+            ),
         ),
         "temperature_setpoints": (
             OptionSpec("heating_setpoint_in_celsius", AccessLevel.EVERYONE, ValueType.NUMBER),
@@ -580,16 +590,16 @@ class CatalogueTable:
         "electrical_grid_capacity_check": (),
     }
 
-    #: measure id -> the options a package entry of it must state, beyond the catalogue's
-    #: ``required_when_stated`` ones (:meth:`required`). Since route E (contract ``12da9bb``) an
-    #: ``everyone`` option is one the frontend shows every user, not one every request states: the
-    #: notes let a plan leave a setpoint, a collector's ``supplies`` or a cavity's
-    #: ``fill_extent_in_percent`` unset. These are the ``everyone`` options HiSim refused a package
-    #: without before route E, under their route E names, because the translator reads each of them
-    #: to act and the catalogue says nothing about their absence: the material of the twelve
-    #: insulation measures it models, the panes, frame and coating of a window, the panes and frame
-    #: of a door, a temperature control's type and the number of cars. A measure HiSim does not act on
-    #: requires nothing of its own. An array needs its records or its roof share, either one
+    #: measure id -> the options a package entry of it must state (:meth:`required`). The catalogue
+    #: marks none since contract ``7df3b02`` (an occurrence may be ``{}``), and an ``everyone`` option
+    #: is one the frontend shows every user, not one every request states: the notes let a plan leave
+    #: a setpoint, a collector's ``supplies`` or a cavity's ``fill_extent_in_percent`` unset. These are
+    #: the options the translator reads to act and the catalogue says nothing about their absence:
+    #: the type of a generator, of emitters, of a hot-water system, of a ventilation and of a heating
+    #: control (until ``7df3b02`` the catalogue's own ``required_when_stated``), the material of the
+    #: fourteen insulation measures it models, and the panes, frame and coating of a window and the
+    #: panes and frame of a door. A measure HiSim does not act on requires nothing of its own
+    #: (``vehicles``). An array needs its records or its roof share, either one
     #: (:attr:`REQUIRED_ONE_OF`). Two former entries follow an absence rule of the catalogue instead:
     #: an unset ``supplies`` is read as ``dhw_only``, and an unset ``heating_setpoint_in_celsius``
     #: keeps the house's setpoint (:class:`hisim.renovisor.apply.MeasureRegistry`).
@@ -599,6 +609,7 @@ class CatalogueTable:
             for measure_id in (
                 "external_insulation",
                 "internal_dry_lining_insulation",
+                "internal_thermal_plaster_insulation",
                 "cavity_wall_insulation",
                 "basement_ceiling_insulation",
                 "basement_internal_insulation",
@@ -607,14 +618,27 @@ class CatalogueTable:
                 "suspended_ground_floor_insulation",
                 "warm_roof_insulation",
                 "rafter_insulation",
+                "room_in_roof_insulation",
                 "rolled_out_attic_insulation",
                 "top_floor_ceiling_insulation",
             )
         },
         "windows": ("glazing_panes", "frame_material", "low_emissivity_coating"),
         "external_doors": ("glazing_panes", "frame_material"),
+        "heating_system": ("type_of_system",),
+        "heat_distribution_system": ("type_of_system",),
+        "hot_water_system": ("type_of_system",),
+        "ventilation_system": ("type_of_system",),
         "temperature_control_system": ("type_of_system",),
-        "electric_vehicle": ("number",),
+    }
+
+    #: ``measure_id.option`` of an array option -> the fields every record of it must state, in a
+    #: package entry and on the building alike. ``measures.yaml`` (``7df3b02``) says of
+    #: ``air_conditioners``: "The backend refuses a rating point that lacks its temperature, its
+    #: efficiency or its capacity", so HiSim refuses it too (:meth:`required_fields`).
+    REQUIRED_RECORD_FIELDS: ClassVar[Dict[str, Tuple[str, ...]]] = {
+        "air_conditioners.cooling_rating_points": ("outdoor_temperature_in_celsius", "efficiency", "capacity_in_watt"),
+        "air_conditioners.heating_rating_points": ("outdoor_temperature_in_celsius", "efficiency", "capacity_in_watt"),
     }
 
     #: measure id -> the groups of its options of which a package entry states at least one
@@ -644,8 +668,8 @@ class CatalogueTable:
     def required(cls, measure_id: str) -> Tuple[str, ...]:
         """Return the options a package entry of one measure must state, in the catalogue's order.
 
-        They are the catalogue's ``required_when_stated`` options and the ones the translator needs
-        to act (:attr:`REQUIRED_BY_THE_TRANSLATOR`). Example: ``required("heating_system")`` is
+        They are the options the translator needs to act (:attr:`REQUIRED_BY_THE_TRANSLATOR`), in
+        the catalogue's order. Example: ``required("heating_system")`` is
         ``("type_of_system",)``, ``required("external_doors")`` is
         ``("glazing_panes", "frame_material")``.
 
@@ -658,10 +682,18 @@ class CatalogueTable:
         Raises:
             KeyError: When the id is not in the catalogue.
         """
-        extra = cls.REQUIRED_BY_THE_TRANSLATOR.get(measure_id, ())
-        return tuple(
-            option.name for option in cls.BY_ID[measure_id] if option.required_when_stated or option.name in extra
-        )
+        needed = cls.REQUIRED_BY_THE_TRANSLATOR.get(measure_id, ())
+        return tuple(option.name for option in cls.BY_ID[measure_id] if option.name in needed)
+
+    @classmethod
+    def required_fields(cls, measure_id: str, option: str) -> Tuple[str, ...]:
+        """Return the fields every record of one array option must state (:attr:`REQUIRED_RECORD_FIELDS`).
+
+        Example: ``required_fields("air_conditioners", "cooling_rating_points")`` is
+        ``("outdoor_temperature_in_celsius", "efficiency", "capacity_in_watt")``;
+        ``required_fields("photovoltaic_system", "arrays")`` is ``()``.
+        """
+        return cls.REQUIRED_RECORD_FIELDS.get(f"{measure_id}.{option}", ())
 
     @classmethod
     def options_of(cls, measure_id: str) -> Tuple[OptionSpec, ...]:
@@ -960,8 +992,8 @@ class InventorySchema:
     #: The annotation the resolver puts on every occurrence schema, naming its measure.
     OCCURRENCE_MARK: ClassVar[str] = "x-measure"
 
-    #: The one string an occurrence key takes in place of an occurrence, where the measure's
-    #: ``stage_zero`` is ``possible``: the building does not have it.
+    #: The one string an occurrence key takes in place of an occurrence, every key but the five the
+    #: inventory requires (contract ``7df3b02``): the building does not have it.
     NOT_PERFORMED: ClassVar[str] = "none"
 
     @classmethod
@@ -1506,22 +1538,6 @@ class SolarThermal:
 
 
 @dataclass(frozen=True)
-class ElectricVehicles:
-    """The home-charged electric cars, which are the only vehicles that touch the simulation.
-
-    Args:
-        number: How many cars are charged at the dwelling; one or two.
-    """
-
-    number: int
-
-    @classmethod
-    def from_dict(cls, raw: Mapping[str, Any]) -> "ElectricVehicles":
-        """Build the vehicle block from the renovated house."""
-        return cls(number=int(raw["number"]))
-
-
-@dataclass(frozen=True)
 class House:
     """The whole dwelling, typed, as it stands after the measures were applied.
 
@@ -1540,7 +1556,8 @@ class House:
         hot_water: How hot water is made; ``None`` means the translator's own default applies.
         ventilation, temperature_control, appliances: The three optional blocks that carry one or
             two fields each; the inventory states the ventilation type, a measure writes the rest.
-        pv_system, battery, solar_thermal_system, electric_vehicles: The four optional devices.
+        pv_system, battery, solar_thermal_system: The three optional devices. The household's cars
+            (``vehicles``) reach no part of the house model: HiSim simulates no car yet.
     """
 
     building: Building
@@ -1555,7 +1572,6 @@ class House:
     pv_system: Optional[PvSystem] = None
     battery: Optional[Battery] = None
     solar_thermal_system: Optional[SolarThermal] = None
-    electric_vehicles: Optional[ElectricVehicles] = None
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> "House":
@@ -1586,7 +1602,6 @@ class House:
             pv_system=cls._block(PvSystem, raw.get("pv_system")),
             battery=cls._block(Battery, raw.get("battery")),
             solar_thermal_system=cls._block(SolarThermal, raw.get("solar_thermal_system")),
-            electric_vehicles=cls._block(ElectricVehicles, raw.get("electric_vehicles")),
         )
 
     @classmethod
@@ -1958,11 +1973,17 @@ class Bounds:
         "rolled_out_attic_insulation", "top_floor_ceiling_insulation",
     )
 
+    #: The insulation measures that state a layer's thickness: all but the cavity fill, whose
+    #: thickness is the cavity's width times its ``fill_extent_in_percent`` (contract ``7df3b02``).
+    LAYER_THICKNESS_MEASURES: ClassVar[Tuple[str, ...]] = tuple(
+        measure_id for measure_id in INSULATION_MEASURES if measure_id != "cavity_wall_insulation"
+    )
+
     #: Measure options, for the building's occurrences and the plan's alike.
     BY_ITEM: ClassVar[Dict[str, Bound]] = {
         **{
             f"{measure_id}.thickness_in_mm": Bound(10, 500)
-            for measure_id in INSULATION_MEASURES
+            for measure_id in LAYER_THICKNESS_MEASURES
         },
         **{
             f"{measure_id}.declared_thermal_conductivity_in_w_per_m_k": Bound(
@@ -2005,17 +2026,14 @@ class Bounds:
         "solar_thermal_system.tilt_in_degree": Bound(0, 90),
         "air_conditioners.cooling_rating_points.capacity_in_watt": Bound(0, 50000),
         "air_conditioners.heating_rating_points.capacity_in_watt": Bound(0, 50000),
-        "electric_vehicle.number": Bound(None, 2),
+        "vehicles.cars.construction_year": YEAR,
     }
 
     #: The building's occurrences where its bound differs from the plan's.
     STAGE_ZERO_ITEM: ClassVar[Dict[str, Bound]] = {
         f"{measure_id}.thickness_in_mm": Bound(1, None, origin="the catalogue's note")
-        for measure_id in INSULATION_MEASURES
+        for measure_id in LAYER_THICKNESS_MEASURES
     }
-
-    #: The most electric vehicles a dwelling charges, the length of ``electric_vehicles``.
-    MAXIMUM_VEHICLES: ClassVar[int] = 2
 
     @classmethod
     def of_item(cls, item: str, stage_zero: bool) -> Optional[Bound]:
@@ -2062,15 +2080,6 @@ class Bounds:
                     continue
                 item = InventoryPaths.INDEX.sub("", f"{entry['id']}.{path[len(prefix) + 1:]}")
                 problems.extend(cls._check(path, value, cls.of_item(item, stage_zero=False)))
-        vehicles = _read(document, InventoryPaths.ELECTRIC_VEHICLES)
-        if isinstance(vehicles, list) and len(vehicles) > cls.MAXIMUM_VEHICLES:
-            problems.append(
-                Problem(
-                    path=InventoryPaths.ELECTRIC_VEHICLES,
-                    code=ProblemCode.RANGE_EXCEEDED,
-                    message=f"a dwelling charges at most {cls.MAXIMUM_VEHICLES} electric cars; the inventory states {len(vehicles)}",
-                )
-            )
         return problems
 
     @classmethod
@@ -2109,13 +2118,15 @@ class Bounds:
 class InventoryRules:
     """The contract's cross-statement rules on a home inventory (§6 step 3), ``inventory.contradiction``.
 
-    ``homeinventory.yaml`` (contract ``12da9bb``) lists them in the description of
+    ``homeinventory.yaml`` (contract ``7df3b02``) lists them in the description of
     ``already_performed_measures`` and of the facade, and ``measures.yaml`` in the notes of
     ``cavity_wall_insulation``, ``hot_water_system`` and ``air_conditioners``. Each is one method here,
     and each problem names both statements. What the inventory leaves unstated contradicts nothing.
     The rules the contract leaves open are implemented as written: "without emitters" is
     ``heat_distribution_system: none`` (not null), and only the hot-water options say which kind they
-    apply to.
+    apply to. Which generator a combi sits beside is no rule here since ``7df3b02``: the contract
+    leaves it to the feasibility rules, and the translator models a combi as a cylinder its
+    generator heats, whatever the generator.
     """
 
     #: An insulation measure on the building -> (the inventory path the building states, the values
@@ -2153,11 +2164,6 @@ class InventoryRules:
 
     #: The hot-water types the generator heats, which need a generator stated as an object.
     FROM_SPACE_HEATING: ClassVar[Tuple[str, ...]] = ("from_space_heating_combi", "from_space_heating_cylinder")
-
-    #: The generators a combi cannot sit beside.
-    NO_COMBI_BESIDE: ClassVar[Tuple[str, ...]] = (
-        "air_source_heat_pump", "ground_source_heat_pump", "hybrid_heat_pump", "district_heating",
-    )
 
     #: The ventilation an exhaust-air heat pump water heater needs.
     EXTRACT_VENTILATION: ClassVar[Tuple[str, ...]] = (
@@ -2285,8 +2291,6 @@ class InventoryRules:
         if kind in cls.FROM_SPACE_HEATING:
             if not isinstance(heating, Mapping):
                 problems.append(cls._problem(kind_path, InventoryPaths.occurrence("heating_system"), f"{kind} needs a heat generator stated"))
-            elif kind == "from_space_heating_combi" and generator in cls.NO_COMBI_BESIDE:
-                problems.append(cls._problem(kind_path, f"{heating_path} = {generator!r}", "a combi cannot sit beside this generator"))
             elif generator == "electric_storage_heater" or (generator == "electric_heating" and emitters == "none"):
                 problems.append(
                     cls._problem(kind_path, f"{heating_path} = {generator!r}", f"{kind} needs a generator with a water circuit")
@@ -2309,7 +2313,12 @@ class InventoryRules:
 
     @classmethod
     def _rating_points(cls, measures: Mapping[str, Any]) -> List[Problem]:
-        """Refuse two rating points of one mode at one outdoor temperature."""
+        """Refuse a rating point that lacks a field, and two rating points of one mode at one outdoor temperature.
+
+        ``measures.yaml`` (``7df3b02``): "The backend refuses a rating point that lacks its
+        temperature, its efficiency or its capacity" (:meth:`CatalogueTable.required_fields`), which
+        is ``measure.option.missing`` at the missing field.
+        """
         unit = measures.get("air_conditioners")
         if not isinstance(unit, Mapping):
             return []
@@ -2317,10 +2326,20 @@ class InventoryRules:
         for option in ("cooling_rating_points", "heating_rating_points"):
             seen: Dict[Any, int] = {}
             for index, point in enumerate(unit.get(option) or []):
+                where = f"{InventoryPaths.occurrence_option('air_conditioners', option)}[{index}]"
+                problems.extend(
+                    Problem(
+                        path=f"{where}.{name}",
+                        code=ProblemCode.MEASURE_OPTION_MISSING,
+                        message=f"every record of '{option}' of 'air_conditioners' states '{name}'",
+                    )
+                    for name in CatalogueTable.required_fields("air_conditioners", option)
+                    if isinstance(point, Mapping) and name not in point
+                )
                 temperature = point.get("outdoor_temperature_in_celsius") if isinstance(point, Mapping) else None
                 if temperature is None:
                     continue
-                path = f"{InventoryPaths.occurrence_option('air_conditioners', option)}[{index}].outdoor_temperature_in_celsius"
+                path = f"{where}.outdoor_temperature_in_celsius"
                 if temperature in seen:
                     problems.append(
                         cls._problem(path, f"{option}[{seen[temperature]}]", f"two {option} at {temperature} °C")
@@ -2608,7 +2627,14 @@ class SemanticChecks:
 
     @classmethod
     def _required(cls, inventory: Mapping[str, Any]) -> List[Problem]:
-        """Refuse an inventory without one of HiSim's required leaves, or without a heat generator."""
+        """Refuse an inventory without one of HiSim's required leaves, or without the type of its heat generator.
+
+        The generator selects the base file and no typology supplies one, so the building's
+        ``heating_system`` must be stated with its ``type_of_system``. Since contract ``7df3b02`` the
+        key may be left out (the same statement as null) and an occurrence may be ``{}``; HiSim
+        refuses both, at the key and at ``type_of_system``. ``none`` is refused as a state HiSim has
+        no model for (:attr:`UNSUPPORTED_STATES`).
+        """
         problems = [
             Problem(
                 path=path,
@@ -2618,12 +2644,21 @@ class SemanticChecks:
             for path in cls.REQUIRED_PATHS
             if _read(inventory, path[len(InventoryPaths.ROOT) + 1:]) is None
         ]
-        if (inventory.get("already_performed_measures") or {}).get("heating_system", "") is None:
+        heating = (inventory.get("already_performed_measures") or {}).get(cls.HEATING_MEASURE[0])
+        if heating is None:
             problems.append(
                 Problem(
-                    path=InventoryPaths.occurrence("heating_system"),
+                    path=InventoryPaths.occurrence(cls.HEATING_MEASURE[0]),
                     code=ProblemCode.REQUIRED_MISSING,
                     message="the heat generator has to be stated: the base file is selected by it, and no typology default stands in",
+                )
+            )
+        elif isinstance(heating, Mapping) and heating.get(cls.HEATING_MEASURE[1]) is None:
+            problems.append(
+                Problem(
+                    path=InventoryPaths.occurrence_option(*cls.HEATING_MEASURE),
+                    code=ProblemCode.REQUIRED_MISSING,
+                    message="the heat generator's type has to be stated: the base file is selected by it, and no typology default stands in",
                 )
             )
         return problems
@@ -2652,13 +2687,22 @@ class SemanticChecks:
             Problem(
                 path=InventoryPaths.COUNTRY,
                 code=ProblemCode.LOCATION_COUNTRY_UNSUPPORTED,
-                message=(
-                    f"'{country}' has no TABULA '.N.' building typology, reviewed design temperature or weather "
-                    "station in HiSim, so no archetype can be chosen for a dwelling there"
-                ),
+                message=cls.unsupported_country_message(str(country)),
                 accepted=cls.accepted_countries(),
             )
         ]
+
+    @staticmethod
+    def unsupported_country_message(country: str) -> str:
+        """Return why a country the request schema admits is refused, the sentence of its ``location.country.unsupported``.
+
+        The refurbishment-variants document names each such country with the same sentence, so the
+        two say the same thing. Example: for ``"ES"`` it begins ``'ES' has no TABULA '.N.' building typology``.
+        """
+        return (
+            f"'{country}' has no TABULA '.N.' building typology, reviewed design temperature or weather "
+            "station in HiSim, so no archetype can be chosen for a dwelling there"
+        )
 
     @classmethod
     def _states(cls, inventory: Mapping[str, Any]) -> List[Problem]:
@@ -2911,8 +2955,8 @@ class SemanticChecks:
     def _options(cls, measure_id: str, options: Mapping[str, Any], path: str) -> List[Problem]:
         """Check one measure's options: unknown names, missing required options, bad values.
 
-        An option is required when :meth:`CatalogueTable.required` names it: the catalogue marks it
-        ``required_when_stated``, or the translator reads it to act. Of each group of
+        An option is required when :meth:`CatalogueTable.required` names it: the translator reads it
+        to act. Of each group of
         :meth:`CatalogueTable.required_one_of` at least one option is stated: a planned array states
         its records or its roof share, and one stating neither is refused at ``arrays``.
         """
@@ -3015,8 +3059,8 @@ class SemanticChecks:
                     )
                     continue
                 problems.extend(cls._value(measure_id, field, field_value, f"{where}.{name}"))
-            for name, field in fields.items():
-                if field.required_when_stated and name not in record:
+            for name in CatalogueTable.required_fields(measure_id, spec.name):
+                if name not in record:
                     problems.append(
                         Problem(
                             path=f"{where}.{name}",

@@ -424,6 +424,35 @@ def test_a_sizing_source_for_a_fact_the_class_never_reads_is_refused() -> None:
 
 
 @pytest.mark.base
+def test_a_sizing_source_for_the_runs_year_is_refused() -> None:
+    """Catches a source line for a fact only the run seeds being accepted and then ignored.
+
+    The occupancy's yearly electricity reads the run's year, which no component provides and no line can point at,
+    so ``simulation_year`` is no fact the occupancy reads as far as a file is concerned, and the schema offers no key.
+    """
+    from hisim.components.loadprofilegenerator_utsp_connector import UtspLpgConnectorConfig
+
+    assert "simulation_year" not in facts_read_by(UtspLpgConnectorConfig)
+    with pytest.raises(EnergySystemBindingError) as raised:
+        validate_classes(
+            Systems.of(
+                """  weather:
+    class: hisim.components.weather.Weather
+    preset: aachen
+  occupancy:
+    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    preset: couple_both_at_work
+    sizing_sources:
+      simulation_year: weather.simulation_year
+"""
+            )
+        )
+
+    assert raised.value.error_id is EnergySystemErrorId.FACT_NOT_READ
+    assert "occupancy" in str(raised.value) and "simulation_year" in str(raised.value)
+
+
+@pytest.mark.base
 def test_the_facts_a_class_reads_cover_its_laws_and_its_contributions() -> None:
     """Catches a facts-read list that misses one of the two ways a class can read a fact.
 

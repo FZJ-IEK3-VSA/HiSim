@@ -35,7 +35,7 @@ here runs a simulation.
 
 *the run* -- :mod:`~hisim.renovisor.simulation` (the release's own parameters) and
 :mod:`~hisim.renovisor.run` (validate, translate, simulate, assemble), which
-:mod:`hisim.renovisor.__main__` exposes as six commands.
+:mod:`hisim.renovisor.__main__` exposes as seven commands.
 
 *the result* -- :mod:`~hisim.renovisor.result`, :mod:`~hisim.renovisor.kpis`,
 :mod:`~hisim.renovisor.costs`, :mod:`~hisim.renovisor.layers` and
@@ -46,6 +46,13 @@ pure layers and aggregates it into the document the backend serves per image;
 :mod:`~hisim.renovisor.map` renders the same probe run as one committed HTML page, and
 :mod:`~hisim.renovisor.verify` diffs every probe against its base, stage by stage (path
 verification, tier 1).
+
+*the refurbishment variants* -- :mod:`~hisim.renovisor.variants` writes, without simulating, what each
+``retrofit_status`` means for every house a request can be placed in, as occurrences of the catalogue's
+measures, mapped from TABULA's measure codes by ``tabula_measures.yaml``.
+
+*the interface bundle* -- :mod:`hisim.renovisor.interface` holds the spec, schema and worked example of
+each interface HiSim owns, shipped with every image and served by the backend per version.
 
 The rule the whole package rests on: **fail loudly, except for what is written down.** An
 invalid request is refused by name with every problem at once; a feature the translator has not
@@ -73,7 +80,12 @@ the translator's own build rather than a user's request.
 #: ``4.0.0`` the calculation request's schema version 2 (bead hisim-route-e-request-wrapper-16cb):
 #: the request wraps the contract's home inventory and package, states the contract triple it is
 #: written against, and a v1 body is refused (``schema_version.unsupported``); the mapping report
-#: speaks the request's new paths and flags the inputs the contract lacks (``missing_from_contract``).
+#: speaks the request's new paths and flags the inputs the contract lacks (``missing_from_contract``);
+#: ``5.0.0`` the contract of ``7df3b02`` (2026-12-10): every measure is a key of the inventory and
+#: five keys are required, no option has to be stated on the building, ``electric_vehicle`` is
+#: ``vehicles`` (every car, an array of records) with no alias, so a request naming the old id is
+#: refused, a cavity fill states its extent and no ``thickness_in_mm``, a combi boiler is no longer
+#: refused beside a heat pump or district heating, and four inputs leave ``missing_from_contract``.
 #: The backend reads no version and requires no artifact (owner decision of 2026-09-20); the step
 #: is a changelog marker, nothing keys off it.
-TRANSLATOR_VERSION: str = "4.0.0"
+TRANSLATOR_VERSION: str = "5.0.0"

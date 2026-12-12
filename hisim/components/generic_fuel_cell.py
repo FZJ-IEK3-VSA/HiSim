@@ -169,7 +169,7 @@ class FuelCell(cp.PhysicsComponent):
         # =================================================================================================================================
         # Input channels
         self.demand_profile_target: ComponentInput = self.add_input(
-            self.fuelcellconfig.component_id.name,
+            self.component_name,
             FuelCell.DemandProfile,
             lt.LoadTypes.ELECTRICITY,
             lt.Units.KILOWATT,
@@ -177,7 +177,7 @@ class FuelCell(cp.PhysicsComponent):
         )
 
         self.control_signal: ComponentInput = self.add_input(
-            self.fuelcellconfig.component_id.name,
+            self.component_name,
             FuelCell.ControlSignal,
             lt.LoadTypes.ANY,
             lt.Units.ANY,
@@ -187,7 +187,7 @@ class FuelCell(cp.PhysicsComponent):
         # Output channels
         # Set state output
         self.fuel_cell_state: ComponentOutput = self.add_output(
-            self.fuelcellconfig.component_id.name,
+            self.component_name,
             FuelCell.FuelCellState,
             lt.LoadTypes.ACTIVATION,
             lt.Units.ANY,
@@ -195,7 +195,7 @@ class FuelCell(cp.PhysicsComponent):
         )
 
         self.total_energy_produced: ComponentOutput = self.add_output(
-            self.fuelcellconfig.component_id.name,
+            self.component_name,
             FuelCell.TotalEnergyProduced,
             lt.LoadTypes.ELECTRICITY,
             lt.Units.KWH,
@@ -203,7 +203,7 @@ class FuelCell(cp.PhysicsComponent):
         )
 
         self.produced_water: ComponentOutput = self.add_output(
-            self.fuelcellconfig.component_id.name,
+            self.component_name,
             FuelCell.WaterflowOutput,
             lt.LoadTypes.WATER,
             lt.Units.KG_PER_SEC,
@@ -211,7 +211,7 @@ class FuelCell(cp.PhysicsComponent):
         )
 
         self.current_power_output: ComponentOutput = self.add_output(
-            self.fuelcellconfig.component_id.name,
+            self.component_name,
             FuelCell.PowerOutput,
             lt.LoadTypes.ELECTRICITY,
             lt.Units.WATT,  # for hosuehold use case
@@ -223,7 +223,7 @@ class FuelCell(cp.PhysicsComponent):
             energy_port=EnergyPort(lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.ELECTRICITY),
         )
         self.hydrogen_consumption_channel: ComponentOutput = self.add_output(
-            self.fuelcellconfig.component_id.name,
+            self.component_name,
             FuelCell.HydrogenConsumptionInWatt,
             lt.LoadTypes.GREEN_HYDROGEN,
             lt.Units.WATT,
@@ -234,7 +234,7 @@ class FuelCell(cp.PhysicsComponent):
             energy_port=EnergyPort(lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.HYDROGEN),
         )
         self.conversion_loss_channel: ComponentOutput = self.add_output(
-            self.fuelcellconfig.component_id.name,
+            self.component_name,
             FuelCell.ConversionLossInWatt,
             lt.LoadTypes.GREEN_HYDROGEN,
             lt.Units.WATT,
@@ -246,7 +246,7 @@ class FuelCell(cp.PhysicsComponent):
         )
 
         self.current_hydrogen_demand: ComponentOutput = self.add_output(
-            self.fuelcellconfig.component_id.name,
+            self.component_name,
             FuelCell.HydrogenDemand,
             lt.LoadTypes.GREEN_HYDROGEN,
             lt.Units.KG_PER_SEC,
@@ -254,7 +254,7 @@ class FuelCell(cp.PhysicsComponent):
         )
 
         self.number_cycles: ComponentOutput = self.add_output(
-            self.fuelcellconfig.component_id.name,
+            self.component_name,
             FuelCell.NumberofCycles,
             lt.LoadTypes.ANY,
             lt.Units.ANY,
@@ -263,7 +263,7 @@ class FuelCell(cp.PhysicsComponent):
 
         # Set total ramp-up time output
         self.total_ramp_up_time: ComponentOutput = self.add_output(
-            self.fuelcellconfig.component_id.name,
+            self.component_name,
             FuelCell.TotalRampUpTime,
             lt.LoadTypes.TIME,
             lt.Units.SECONDS,
@@ -272,7 +272,7 @@ class FuelCell(cp.PhysicsComponent):
 
         # Set total ramp-down time output
         self.total_ramp_down_time: ComponentOutput = self.add_output(
-            self.fuelcellconfig.component_id.name,
+            self.component_name,
             FuelCell.TotalRampDownTime,
             lt.LoadTypes.TIME,
             lt.Units.SECONDS,
@@ -281,7 +281,7 @@ class FuelCell(cp.PhysicsComponent):
 
         # current hydrogen output
         self.hydrogen_flow_rate: ComponentOutput = self.add_output(
-            self.fuelcellconfig.component_id.name,
+            self.component_name,
             FuelCell.CurrentHydrogenFlowRate,
             lt.LoadTypes.GREEN_HYDROGEN,
             lt.Units.KG_PER_SEC,
@@ -289,7 +289,7 @@ class FuelCell(cp.PhysicsComponent):
         )
         # Total hydrogen produced
         self.total_hydrogen: ComponentOutput = self.add_output(
-            self.fuelcellconfig.component_id.name,
+            self.component_name,
             FuelCell.TotalHydrogenConsumed,
             lt.LoadTypes.GREEN_HYDROGEN,
             lt.Units.KG,
@@ -297,7 +297,7 @@ class FuelCell(cp.PhysicsComponent):
         )
         # current oxygen output
         self.oxygen_flow_rate: ComponentOutput = self.add_output(
-            self.fuelcellconfig.component_id.name,
+            self.component_name,
             FuelCell.CurrentOxygenFlowRate,
             lt.LoadTypes.OXYGEN,
             lt.Units.KG_PER_SEC,
@@ -305,7 +305,7 @@ class FuelCell(cp.PhysicsComponent):
         )
         # Total oxygen produced
         self.total_oxygen: ComponentOutput = self.add_output(
-            self.fuelcellconfig.component_id.name,
+            self.component_name,
             FuelCell.TotalOxygenConsumed,
             lt.LoadTypes.OXYGEN,
             lt.Units.KG,
@@ -313,7 +313,7 @@ class FuelCell(cp.PhysicsComponent):
         )
         # current water demand
         self.water_flow_rate: ComponentOutput = self.add_output(
-            self.fuelcellconfig.component_id.name,
+            self.component_name,
             FuelCell.CurrentWaterFlowRate,
             lt.LoadTypes.WATER,
             lt.Units.KG_PER_SEC,
@@ -321,7 +321,7 @@ class FuelCell(cp.PhysicsComponent):
         )
         # Total water demand
         self.total_water: ComponentOutput = self.add_output(
-            self.fuelcellconfig.component_id.name,
+            self.component_name,
             FuelCell.TotalWaterProduced,
             lt.LoadTypes.WATER,
             lt.Units.KG,
@@ -329,7 +329,7 @@ class FuelCell(cp.PhysicsComponent):
         )
         # Current efficiency
         self.current_efficiency_state: ComponentOutput = self.add_output(
-            self.fuelcellconfig.component_id.name,
+            self.component_name,
             FuelCell.CurrentEfficiency,
             lt.LoadTypes.ANY,
             lt.Units.PERCENT,
@@ -338,7 +338,7 @@ class FuelCell(cp.PhysicsComponent):
 
         # Total operating time
         self.operating_time: ComponentOutput = self.add_output(
-            self.fuelcellconfig.component_id.name,
+            self.component_name,
             FuelCell.OperatingTime,
             lt.LoadTypes.TIME,
             lt.Units.HOURS,

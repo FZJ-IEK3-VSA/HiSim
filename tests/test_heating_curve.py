@@ -145,6 +145,8 @@ def test_a_file_that_states_the_heating_threshold_keeps_its_configured_value() -
         set_heating_temperature_for_building_in_celsius=20.0,
         building_heating_load_in_watt=6000.0,
         emitter_design_load_in_watt=6600.0,
+        emitter_design_supply_temperature_in_celsius=35.0,
+        emitter_design_return_temperature_in_celsius=28.0,
     )
     curve = HeatingCurveController(my_simulation_parameters=SimulationParameters.one_day_only(2021, 60), config=config)
 
@@ -175,6 +177,8 @@ def season_rig(
         set_heating_temperature_for_building_in_celsius=20.0,
         building_heating_load_in_watt=6000.0,
         emitter_design_load_in_watt=6600.0,
+        emitter_design_supply_temperature_in_celsius=35.0,
+        emitter_design_return_temperature_in_celsius=28.0,
     )
     parameters = simulation_parameters or SimulationParameters.full_year(2021, seconds_per_timestep)
     curve = HeatingCurveController(my_simulation_parameters=parameters, config=config)

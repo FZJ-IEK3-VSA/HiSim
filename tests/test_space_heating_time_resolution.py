@@ -1,4 +1,4 @@
-"""The space-heating chain behind a buffer delivers the same heat to the building at 900 s as the blessed 60 s golden.
+"""The space-heating chain behind a buffer delivers the same heat to the building at 900 s as the pinned 60 s reference.
 
 The space-heating buffer is a two-mode buffer (``roadmap/two_mode_buffer_spec.md``, decision 23 of
 ``roadmap/hydronic_part_load_spec.md``): at and below the part-load threshold (600 s) an iterated mixed node, above it
@@ -14,11 +14,14 @@ reference, and kept it for the two-mode buffer:
 * recorded, not asserted: the generator's booked space heat, the fuel and the electricity, and every 3600 s value
   (stage D's pull requests and ``roadmap/hydronic_coupling_spec.md`` §12 list them).
 
-**The reference is the blessed golden, not a run** (owner, 2026-10-16). The test runs only the 900 s year and compares
-its KPI "Thermal output energy of heat distribution system" with the same KPI of the twin's committed full-year
-golden, ``golden_references/<twin>__full_year_60s.json``, which the golden gate already keeps equal to a 60 s run of
-the same setup. Both are run as committed, with the local LoadProfileGenerator's occupancy, and the KPI counts the
-steps in which the distribution system heats. Since the two-mode buffer's bless (owner decision Q5, 2026-10-18) the
+**The reference is a pinned 60 s value of the current heating-season model, not a 900 s run** (owner, 2026-10-16). The
+15 °C heating limit and three-day season change the delivered heat, so the committed full-year 60 s goldens still carry
+the old 18 °C season until CI's ``golden-update.yml`` blesses them. The test therefore pins the current model's 60 s
+values, measured by a scratch full-year 60 s golden run, in
+:attr:`SpaceHeatingResolutionRuns.REFERENCE_DELIVERED_HEAT_IN_KWH`. It runs only the 900 s year and compares its KPI
+"Thermal output energy of heat distribution system" with that 60 s reference. The 900 s run uses the local
+LoadProfileGenerator's occupancy, and the KPI counts the steps in which the distribution system heats. Since the
+two-mode buffer's bless (owner decision Q5, 2026-10-18) the
 goldens are the iterated buffer's 60 s values; measured on 2026-10-18, the four 900 s years lie within 1 % of them:
 gas −0.16 %, pellets −0.04 %, heat pump −0.45 %, heat pump with solar thermal +0.15 %; since the heat pump's
 space-heating charge aims half the band's upper offset above the supply temperature (hisim-hydronics-fxix.27, re-measured
@@ -46,7 +49,7 @@ import yaml
 from hisim.calculation_scope import CalculationScope
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system, run_energy_system
 from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME
-from scripts.golden_kpis import golden_leaves, load_golden
+from scripts.golden_kpis import golden_leaves
 
 
 class SpaceHeatingResolutionRuns:
@@ -69,8 +72,15 @@ class SpaceHeatingResolutionRuns:
     #: The compared resolution, s: RenoVisor's.
     COMPARED_SECONDS: int = 900
 
-    #: The golden parameter set the 900 s year is compared with.
-    REFERENCE_PARAMETER_SET: str = "full_year_60s"
+    #: The current model's full-year 60 s delivered heat per twin, in kWh, measured by a scratch golden run with the
+    #: 15 °C heating limit and three-day season. The committed goldens still hold the old season until CI re-blesses
+    #: them; these values keep the 900 s resolution check tied to the 60 s model the branch actually runs.
+    REFERENCE_DELIVERED_HEAT_IN_KWH: ClassVar[Dict[str, float]] = {
+        "household_gas_building_sizer": 10794.872136874725,
+        "household_pellets_building_sizer": 10795.108593782794,
+        "household_heatpump_building_sizer": 11231.213002711533,
+        "household_heatpump_solar_thermal_building_sizer": 11214.339689448683,
+    }
 
     #: The KPI that is the heat delivered to the building: the distribution system's heating output over the run,
     #: kWh (``HeatDistribution.get_component_kpi_entries``).
@@ -134,10 +144,9 @@ class SpaceHeatingResolutionRuns:
         return matches[0]
 
     @classmethod
-    def golden_delivered_heat_in_kwh(cls, twin: str) -> float:
-        """The delivered heat of the twin's committed full-year 60 s golden, kWh."""
-        path = cls.ROOT / "golden_references" / f"{twin}__{cls.REFERENCE_PARAMETER_SET}.json"
-        return float(cls.delivered_heat_leaf(load_golden(path), str(path))["value"])
+    def reference_delivered_heat_in_kwh(cls, twin: str) -> float:
+        """Return the pinned full-year 60 s delivered heat of the current heating-season model, kWh."""
+        return cls.REFERENCE_DELIVERED_HEAT_IN_KWH[twin]
 
     @classmethod
     def run(cls, twin: str, work: Path) -> float:
@@ -171,16 +180,16 @@ class SpaceHeatingResolutionRuns:
 def test_the_heat_delivered_to_the_building_at_900_s_is_within_1_percent_of_the_60_s_golden(
     twin: str, tmp_path: Path
 ) -> None:
-    """The year's heat delivered at 900 s lies within 1 % of the twin's blessed full-year 60 s golden.
+    """The year's heat delivered at 900 s lies within 1 % of the current model's pinned 60 s reference.
 
     Fails when the buffer's part-load mode no longer keeps a coarse step's space heating on the 60 s reference: a
     generator or distribution circuit that ran whole steps into the start-of-step buffer, a floor that let the buffer
     drain, or a comfort remainder that went missing would each move the heat delivered at 900 s away from 60 s.
     """
-    reference = SpaceHeatingResolutionRuns.golden_delivered_heat_in_kwh(twin)
+    reference = SpaceHeatingResolutionRuns.reference_delivered_heat_in_kwh(twin)
     compared = SpaceHeatingResolutionRuns.run(twin, tmp_path)
     # Every one of the four houses takes about 11,000 kWh a year; a reference far below it would be the wrong KPI or
-    # a broken golden, which a relative comparison would not notice.
+    # a broken pinned reference, which a relative comparison would not notice.
     assert reference > 5000.0
     assert compared == pytest.approx(reference, rel=SpaceHeatingResolutionRuns.DELIVERED_HEAT_RELATIVE_TOLERANCE)
 

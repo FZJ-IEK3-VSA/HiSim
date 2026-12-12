@@ -10,7 +10,9 @@ package holds it, and nothing here is active unless a run asks for it:
   (:mod:`hisim.rust_engine.trace`, :mod:`hisim.rust_engine.snapshot`);
 - ``python -m hisim.rust_engine diff-traces A B`` names the first call where two traces of one component part.
 
-The simulator calls :func:`prepare_run` once the system is connected and :func:`finish_run` after the last step.
+The simulator calls :func:`prepare_run` once the system is connected and :func:`finish_run` when its loop ends, also
+when the loop raises, so a run that fails still leaves readable traces. The ``replay`` command, the ``HISIM_TRACE_AUDIT``
+audit and the hand-over to the Rust twins live on the engine branch (#1307).
 """
 
 from typing import Any, Dict, List
@@ -32,12 +34,17 @@ def prepare_run(simulator: Any) -> List[str]:
     def header_extra(component: Any) -> Dict[str, Any]:  # pylint: disable=unused-argument
         return {"implementation": "python"}
 
-    paths = trace.install(simulator.wrapped_components, simulator._simulation_parameters.result_directory, header_extra)  # pylint: disable=protected-access
+    parameters = simulator.simulation_parameters
+    paths = trace.install(simulator.wrapped_components, parameters.result_directory, header_extra, parameters.timesteps)
     for path in paths:
         log.information(f"Tracing to {path}")
     return [str(path) for path in paths]
 
 
-def finish_run() -> None:
-    """Close the trace files of the run."""
-    trace.close_all()
+def finish_run(complete: bool = True) -> None:
+    """Close the trace files of the run, each with its end record.
+
+    Args:
+        complete: False when the run's loop raised, so the traces end before its last step.
+    """
+    trace.close_all(complete)

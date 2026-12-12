@@ -100,6 +100,12 @@ Mechanical checks first, run by a script, their results handed to the inspecting
 
 - **State completeness**: record a trace of a short run and replay it on the component (`python -m hisim.rust_engine
   replay`); a call that does not reproduce means state outside save/restore.
+
+  *Correction (2026-12-12, PR #1308):* main has no `replay` command and no `HISIM_TRACE_AUDIT` (§7, 2026-11-25); both
+  live on the engine branch (#1307). On main the replay is a call of `hisim.rust_engine.trace.replay` with
+  `PythonReplayTarget.for_trace`, which leaves the inputs the run left unconnected unconnected; a call that does not
+  reproduce means state outside the snapshot (an `_` attribute included) or a target that calls the component
+  differently from the run.
 - **numpy in the step**: every `np.` call in the step code (vector-unit arithmetic: `exp`, `log`, `power`; numpy
   formulas: `interp`, `polyval`, `round`).
 - **Mutable state beyond the instance**: module-level or class-level mutables written in the step; `SimRepository`

@@ -7,12 +7,26 @@ snapshot therefore walks the component's attributes, the plain objects and datac
 snapshot holds ``state.time_on_heating: 600``, ``previous_state.time_on_heating: 600`` and
 ``heatpump.hplib_heat_pump.delta_t: 5.0``.
 
-What it leaves out: the wiring (inputs, outputs, the simulation parameters, the configuration, which no step changes),
-caches of pure computations, tables (pandas, numpy) and other components. A snapshot is JSON-ready: an enum is its
-value, a float stays a float, so it round-trips bit for bit. A list, tuple or numpy array of numbers and a dict of
-scalars are kept as JSON lists and objects and restored to their type. Containers of objects and containers longer
-than :attr:`StateSnapshot.MAXIMUM_CONTAINER_LENGTH` are left out: a step that mutates one is not replayed faithfully, and
-replaying its trace in shuffled order shows it (:func:`hisim.rust_engine.trace.replay`).
+What it keeps, each restored to its type:
+
+- a scalar (``bool``, ``int``, ``float``, ``str``, ``None``, a numpy scalar; an enum as its value);
+- a list or tuple of scalars, a numpy array of a numeric dtype (bool, integer, float) and a dict of scalars whose keys
+  are all ``str``, each with at most :attr:`StateSnapshot.MAXIMUM_CONTAINER_LENGTH` (4096) items.
+
+What it leaves out:
+
+- every attribute whose name starts with ``_``: state a component keeps in a ``_private`` attribute is not recorded,
+  so a replay of that component disagrees and blames the component (``TariffProvider`` keeps its billing-period peak in
+  ``_peak_so_far_in_kw`` and ``_saved_peak_in_kw``; bead hisim-tariff-peak-public-state-d8af renames them);
+- the wiring (inputs, outputs, the simulation parameters, the configuration, which no step changes), the attributes of
+  :attr:`StateSnapshot.SKIPPED_NAMES`, caches named ``*_cache`` or ``*_memo``, and other components;
+- pandas tables, arrays of other dtypes, sets, dicts with a key that is not ``str``, containers of objects and
+  containers longer than 4096 items. A step that mutates one is not replayed faithfully, and replaying its trace in
+  shuffled order shows it (:func:`hisim.rust_engine.trace.replay`).
+
+A snapshot is JSON-ready in the dialect of Python's ``json`` module: a float stays a float, so it round-trips bit for
+bit, and a NaN or an infinity is written as a bare ``NaN`` or ``Infinity`` token, which strict JSON does not have
+(the module docstring of :mod:`hisim.rust_engine.trace` says how to read it).
 """
 
 import dataclasses

@@ -15,9 +15,13 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import yaml
 
 from hisim.postprocessing.energy_balance.figure.inputs import SankeyInputs, ViewLink, ViewNode
+from hisim.postprocessing.kpi_computation.kpi_address import KpiAddress, KpiFinder
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiSource, KpiTagEnumClass
 
 #: One edge of a view: source, target, kWh, carrier, edge kind, port label.
 Edge = Tuple[str, str, float, Optional[str], str, str]
+#: One KPI of a synthetic ``all_kpis.json``: building, tag, name, the reporting component (None: derived), value, unit.
+Kpi = Tuple[str, KpiTagEnumClass, str, Optional[str], float, str]
 
 
 class SankeySystems:
@@ -27,11 +31,14 @@ class SankeySystems:
     def inputs(
         kinds: Mapping[str, str],
         edges: Sequence[Edge],
-        kpis: Optional[Dict[str, float]] = None,
+        kpis: Optional[Sequence[Kpi]] = None,
         peak: Optional[Dict[str, float]] = None,
         undeclared: Tuple[str, ...] = (),
     ) -> SankeyInputs:
-        """Return the inputs of a view with the given node kinds and edges, over one year at 900 s steps."""
+        """Return the inputs of a view with the given node kinds and edges, over one year at 900 s steps.
+
+        ``kpis`` are the entries of the run's ``all_kpis.json`` (:meth:`kpi_document`); None is a run without the file.
+        """
         nodes = tuple(ViewNode(name, kind) for name, kind in kinds.items())
         links = tuple(ViewLink(s, t, v, c, k, label) for s, t, v, c, k, label in edges)
         return SankeyInputs(
@@ -43,10 +50,24 @@ class SankeySystems:
             verdict="closes",
             run_hours=8760.0,
             seconds_per_timestep=900,
-            kpis=kpis or {},
+            kpis=None if kpis is None else KpiFinder(SankeySystems.kpi_document(kpis)),
             peak_power_in_watt=peak or {},
             title="test",
         )
+
+    @staticmethod
+    def kpi_document(kpis: Sequence[Kpi]) -> Dict[str, Dict[str, Dict[str, Any]]]:
+        """Return an ``all_kpis.json`` document holding the given KPIs, keyed as the KPI preparation keys them.
+
+        Example: ``[("BUI1", KpiTagEnumClass.BUILDING, "Conditioned floor area", "Building", 150.0, "m2")]`` gives
+        ``{"BUI1": {"Building": {"Conditioned floor area (Building)": {... "source": {"name": "Building", ...}}}}}``.
+        """
+        document: Dict[str, Dict[str, Dict[str, Any]]] = {}
+        for building, tag, name, component, value, unit in kpis:
+            source = None if component is None else KpiSource(name=component)
+            entry = KpiEntry(name=name, unit=unit, value=value, tag=tag, source=source, name_of_source_component=component)
+            document.setdefault(building, {}).setdefault(tag.value, {})[KpiAddress.key_for(name, source)] = entry.to_dict()
+        return document
 
     @staticmethod
     def heat_pump_house() -> SankeyInputs:
@@ -100,7 +121,8 @@ class SankeySystems:
             ("Battery", "Battery · Loss", 4.0, "electricity", "loss", "Battery.InverterLossInWatt"),
             ("Battery", "Battery · stored", 1.0, "electricity", "storage", "Battery.Stored"),
         ]
-        return SankeySystems.inputs(kinds, edges, kpis={"Conditioned floor area (Building)": 150.0}, peak={"PV": 10_000.0})
+        floor_area: Kpi = ("BUI1", KpiTagEnumClass.BUILDING, "Conditioned floor area", "Building", 150.0, "m2")
+        return SankeySystems.inputs(kinds, edges, kpis=[floor_area], peak={"PV": 10_000.0})
 
     @staticmethod
     def boiler_fed_twice() -> SankeyInputs:

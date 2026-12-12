@@ -15,8 +15,9 @@ from hisim.postprocessing.energy_balance.figure.graph import Chains, DrawnGraph,
 from hisim.postprocessing.energy_balance.figure.inputs import SankeyInputError, SankeyInputs, ViewLink, ViewNode
 from hisim.postprocessing.energy_balance.figure.metrics import Metrics
 from hisim.postprocessing.energy_balance.figure.style import NodeStyle, SankeyStyle
+from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass
 from hisim import cli
-from tests.sankey_test_systems import Edge, SankeySystems
+from tests.sankey_test_systems import Edge, Kpi, SankeySystems
 
 
 def make_node(name: str, flows: Sequence[Tuple[str, float, Optional[str], FlowKind, str]], kind: str = "component") -> DrawnNode:
@@ -53,10 +54,12 @@ def test_inputs_classes_include_undeclared() -> None:
 
 
 @pytest.mark.base
-def test_inputs_flat_kpis_keeps_numbers_only() -> None:
-    """Only numeric KPIs are kept, the first of a repeated name wins; a string value would break the caption's format."""
-    document = {"B1": {"General": {"Rate": {"value": 70.5}, "Name": {"value": "x"}}}, "B2": {"General": {"Rate": {"value": 1.0}}}}
-    assert SankeyInputs.flat_kpis(document) == {"Rate": 70.5}
+def test_inputs_number_keeps_numbers_only() -> None:
+    """Only a number is a value for the caption; a string, None or a bool would break its format and counts as missing."""
+    assert SankeyInputs.number(70) == 70.0
+    assert SankeyInputs.number("x") is None
+    assert SankeyInputs.number(None) is None
+    assert SankeyInputs.number(True) is None
 
 
 @pytest.mark.base
@@ -66,12 +69,47 @@ def test_inputs_peak_powers_from_realized() -> None:
     assert SankeyInputs.peak_powers(realized) == {"PVSystem": 22272.28}
 
 
+#: Two buildings of one run, each with its own Building, meter and derived rate: what the caption must keep apart.
+TWO_BUILDINGS: List[Kpi] = [
+    ("BUI1", KpiTagEnumClass.BUILDING, "Conditioned floor area", "BUI1_Building", 100.0, "m2"),
+    ("BUI1", KpiTagEnumClass.ELECTRICITY_METER, "Total energy from grid", "BUI1_ElectricityMeter", 1.0, "kWh"),
+    ("BUI1", KpiTagEnumClass.GENERAL, "Self-sufficiency rate of electricity", None, 70.0, "%"),
+    ("BUI2", KpiTagEnumClass.BUILDING, "Conditioned floor area", "BUI2_Building", 400.0, "m2"),
+    ("BUI2", KpiTagEnumClass.ELECTRICITY_METER, "Total energy from grid", "BUI2_ElectricityMeter", 999.0, "kWh"),
+    ("BUI2", KpiTagEnumClass.GENERAL, "Self-sufficiency rate of electricity", None, 20.0, "%"),
+]
+
+
 @pytest.mark.base
-def test_inputs_kpi_by_prefix() -> None:
-    """A KPI is found by the start of its name (the component suffix varies); a missing one is None, never 0."""
-    inputs = SankeySystems.inputs({}, [], kpis={"Total energy from grid (ElectricityMeter)": 5.0})
-    assert inputs.kpi("Total energy from grid") == 5.0
-    assert inputs.kpi("Total energy to grid") is None
+def test_inputs_kpi_by_building_and_by_component() -> None:
+    """A KPI is found by its name per building, and by its name and reporting component; a missing one is None, never 0."""
+    inputs = SankeySystems.inputs({}, [], kpis=[("BUI1", KpiTagEnumClass.ELECTRICITY_METER, "Total energy from grid", "ElectricityMeter", 5.0, "kWh")])
+    assert inputs.kpi_per_building("Total energy from grid") == {"BUI1": 5.0}
+    assert not inputs.kpi_per_building("Total energy to grid")
+    assert inputs.kpi_of_component("Total energy from grid", "ElectricityMeter") == 5.0
+    assert inputs.kpi_of_component("Total energy from grid", "undeclared: ElectricityMeter") == 5.0
+    assert inputs.kpi_of_component("Total energy from grid", "Other") is None
+    assert not SankeySystems.inputs({}, [], kpis=None).kpi_per_building("Total energy from grid")
+
+
+@pytest.mark.base
+def test_inputs_read_each_building_of_a_two_building_run_on_its_own() -> None:
+    """Each building's grid import and each Building's floor area are its own, not the first building's for all."""
+    inputs = SankeySystems.inputs({}, [], kpis=TWO_BUILDINGS)
+    assert inputs.kpi_per_building("Total energy from grid") == {"BUI1": 1.0, "BUI2": 999.0}
+    assert inputs.kpi_of_component("Conditioned floor area", "BUI1_Building") == 100.0
+    assert inputs.kpi_of_component("Conditioned floor area", "BUI2_Building") == 400.0
+
+
+@pytest.mark.base
+def test_inputs_refuse_two_kpis_of_one_name_in_one_building() -> None:
+    """Two meters reporting one KPI name in one building are named in an error, not read as whichever came first."""
+    kpis = [
+        ("BUI1", KpiTagEnumClass.ELECTRICITY_METER, "Total energy from grid", "MeterA", 1.0, "kWh"),
+        ("BUI1", KpiTagEnumClass.ELECTRICITY_METER, "Total energy from grid", "MeterB", 2.0, "kWh"),
+    ]
+    with pytest.raises(ValueError, match=r"(?s)\(MeterA\).*\(MeterB\)"):
+        SankeySystems.inputs({}, [], kpis=kpis).kpi_per_building("Total energy from grid")
 
 
 @pytest.mark.base
@@ -353,14 +391,51 @@ def test_generator_collector_storage_cooler_lines() -> None:
 @pytest.mark.base
 def test_results_line(house: DrawnGraph) -> None:
     """The caption's results name the KPIs the run has and the heat delivered to the rooms; missing KPIs are left out."""
-    inputs = SankeySystems.inputs({}, [], kpis={"Total energy from grid (M)": 50.0, "Self-sufficiency rate of electricity": 70.0})
+    kpis: List[Kpi] = [
+        ("BUI1", KpiTagEnumClass.ELECTRICITY_METER, "Total energy from grid", "M", 50.0, "kWh"),
+        ("BUI1", KpiTagEnumClass.GENERAL, "Self-sufficiency rate of electricity", None, 70.0, "%"),
+    ]
+    inputs = SankeySystems.inputs({}, [], kpis=kpis)
     assert Metrics.results_line(house, inputs) == "Run results: grid import 50 kWh · self-sufficiency 70.0 % · heat delivered to the rooms 150 kWh."
+
+
+@pytest.mark.base
+def test_per_building_writes_one_value_alone_and_several_with_their_buildings() -> None:
+    """One building's value stands alone; several are each named with their building, in order, never summed."""
+    assert Metrics.per_building({"BUI1": 50.0}, Metrics.format_kwh) == "50 kWh"
+    assert Metrics.per_building({"BUI1": 50.0, "BUI2": 12_000.0}, Metrics.format_kwh) == "50 kWh (BUI1), 12.0 MWh (BUI2)"
+
+
+@pytest.mark.base
+def test_a_two_building_result_directory_gives_each_building_its_own_kpis(tmp_path: Path) -> None:
+    """A two-building run read from its result directory: each building's own floor area, grid import and rate.
+
+    Each Building node divides by the floor area its own component reports, and the caption names each building's grid
+    import and rate instead of the first building's for all.
+    """
+    nodes = ["Heater", "BUI1_Building", "BUI2_Building"]
+    links = [
+        {"source": 0, "target": index, "value_kwh": 8760.0, "carrier": "space_heating_heat", "kind": "transfer", "label": f"{nodes[index]}.HeatReceivedInWatt"}
+        for index in (1, 2)
+    ]
+    view = {"overall": {"nodes": [{"name": name, "kind": "component"} for name in nodes], "links": links}}
+    (tmp_path / "energy_sankey.json").write_text(json.dumps(view), encoding="utf-8")
+    (tmp_path / "balance_report.json").write_text(json.dumps({"timesteps": 35040, "seconds_per_timestep": 900, "verdict": "closes"}), encoding="utf-8")
+    (tmp_path / "all_kpis.json").write_text(json.dumps(SankeySystems.kpi_document(TWO_BUILDINGS)), encoding="utf-8")
+    inputs = SankeyInputs.from_result_directory(tmp_path)
+    graph = GraphBuilder.build(inputs)
+    assert Metrics.building_lines(graph.node("BUI1_Building"), inputs) == ["heat to the rooms 88 kWh/(m²·a)"]
+    assert Metrics.building_lines(graph.node("BUI2_Building"), inputs) == ["heat to the rooms 22 kWh/(m²·a)"]
+    assert Metrics.results_line(graph, inputs) == (
+        "Run results: grid import 1.0 kWh (BUI1), 999 kWh (BUI2) · self-sufficiency 70.0 % (BUI1), 20.0 % (BUI2)"
+        " · heat delivered to the rooms 17.5 MWh."
+    )
 
 
 @pytest.mark.base
 def test_results_line_says_when_the_run_wrote_no_kpi_file(house: DrawnGraph) -> None:
     """A result directory without ``all_kpis.json`` gets a caption that says so, not one that quietly shows only the heat."""
-    inputs = SankeySystems.inputs({}, [], kpis={})
+    inputs = SankeySystems.inputs({}, [], kpis=None)
     assert Metrics.results_line(house, inputs) == (
         "Run results: grid exchange and self-consumption unavailable: the result directory has no all_kpis.json"
         " · heat delivered to the rooms 150 kWh."

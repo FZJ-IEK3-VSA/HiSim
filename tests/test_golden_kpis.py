@@ -12,6 +12,7 @@ from typing import Any, Dict
 
 import pytest
 
+from hisim.postprocessing.kpi_computation.kpi_address import KpiAddress
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiSource, KpiTagEnumClass
 from scripts.golden_kpis import (
     ABS_TOL,
@@ -52,15 +53,14 @@ def _entry(
 def test_golden_leaves_keys_every_kpi_by_its_dotted_address_and_stores_its_fields() -> None:
     """The ``{building:{tag:{key:entry}}}`` tree becomes one leaf per KPI, with unit and source fields."""
     building = KpiSource(member="Building", name="Building", display_name="The house", label="mine")
+    floor_area = KpiAddress(building="BUI1", tag="Building", name="Conditioned floor area", source=building)
     raw = {
         "BUI1": {
             "General": {
                 "Self-sufficiency rate of electricity": _entry("Self-sufficiency rate of electricity", 41.2, "%")
             },
             "Building": {
-                "Conditioned floor area (Building)": _entry(
-                    "Conditioned floor area", 121, "m2", building, tag=KpiTagEnumClass.BUILDING
-                ),
+                floor_area.key: _entry("Conditioned floor area", 121, "m2", building, tag=KpiTagEnumClass.BUILDING),
             },
         }
     }
@@ -76,7 +76,7 @@ def test_golden_leaves_keys_every_kpi_by_its_dotted_address_and_stores_its_field
             "name": "Self-sufficiency rate of electricity",
             "source": None,
         },
-        "BUI1.Building.Conditioned floor area (Building)": {
+        floor_area.dotted: {
             "value": 121.0,
             "unit": "m2",
             "building": "BUI1",
@@ -92,7 +92,7 @@ def test_golden_leaves_keys_every_kpi_by_its_dotted_address_and_stores_its_field
             },
         },
     }
-    assert isinstance(leaves["BUI1.Building.Conditioned floor area (Building)"]["value"], float)
+    assert isinstance(leaves[floor_area.dotted]["value"], float)
 
 
 def test_golden_leaves_keep_non_numeric_values_as_they_are() -> None:

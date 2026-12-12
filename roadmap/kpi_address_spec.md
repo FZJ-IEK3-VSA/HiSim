@@ -1,8 +1,10 @@
 # Spec: stable KPI addresses and a way to find them
 
-**Date:** 2026-09-08, revised 2026-10-03 · **Owner:** Noah Pflugradt · **Status:** proposed; step 0 of the
-assemblies staging (`roadmap/declarative_energy_systems/assemblies_spec.md` §13, decisions D5/D15/D18), before its
-step 1 and independent of the hydronic stages (hisim-hydronics-fxix). Bead **hisim-declarative-systems-b3b.1, P1** (the gating step).
+**Date:** 2026-09-08, revised 2026-10-03 and 2026-12-12 · **Owner:** Noah Pflugradt · **Status:** implemented on main
+by PR #882 (df0a839a, merged 2026-10-05); the migration steps and acceptance items were audited on 2026-12-12 in
+PR #1370, which closes hisim-declarative-systems-b3b.1. Step 0 of the assemblies staging (`roadmap/declarative_energy_systems/assemblies_spec.md`
+§13, decisions D5/D15/D18), before its step 1 and independent of the hydronic stages (hisim-hydronics-fxix).
+Bead **hisim-declarative-systems-b3b.1, P1** (the gating step).
 
 ## Problem
 
@@ -86,19 +88,22 @@ entry also keeps `nameOfSourceComponent` = `source.name`:
     "Self-consumption rate": {"value": 41.2, "unit": "%", "source": null}},
   "PV": {
     "Electricity production (pv-east-PVSystem)": {"value": 3120.5, "unit": "kWh",
-      "source": {"import": "pv", "instance": "east", "member": "PVSystem",
+      "source": {"import": "pv", "instance": "east",
+                 "path": [{"import": "pv", "instance": "east"}], "member": "PVSystem",
                  "assembly": "pv/array", "name": "pv-east-PVSystem",
                  "display_name": "PV array, east", "label": "Garage roof panels"}},
     "Electricity production (pv-west-PVSystem)": {"value": 2875.0, "unit": "kWh",
-      "source": {"import": "pv", "instance": "west", "member": "PVSystem",
+      "source": {"import": "pv", "instance": "west",
+                 "path": [{"import": "pv", "instance": "west"}], "member": "PVSystem",
                  "assembly": "pv/array", "name": "pv-west-PVSystem"}}},
   "Heat Pump For Space Heating": {
     "Seasonal performance factor (heating-HeatPump)": {"value": 3.4, "unit": "-",
-      "source": {"import": "heating", "instance": null, "member": "HeatPump",
+      "source": {"import": "heating", "instance": null,
+                 "path": [{"import": "heating", "instance": null}], "member": "HeatPump",
                  "assembly": "heating/air_source_heat_pump", "name": "heating-HeatPump"}}},
   "Building": {
     "Heating load (Building)": {"value": 7.9, "unit": "kW",
-      "source": {"import": null, "instance": null, "member": "Building",
+      "source": {"import": null, "instance": null, "path": [], "member": "Building",
                  "assembly": null, "name": "Building"}}}}}
 ```
 
@@ -116,11 +121,11 @@ address plus value and unit, keyed by the dotted address for readable diffs and 
 "BUI1.Building.Conditioned floor area (Building)": {
   "value": 121.2, "unit": "m2",
   "building": "BUI1", "tag": "Building", "name": "Conditioned floor area",
-  "source": {"import": null, "instance": null, "member": "Building", "assembly": null, "name": "Building"}
+  "source": {"import": null, "instance": null, "path": [], "member": "Building", "assembly": null, "name": "Building"}
 }
 ```
 
-- `source` carries the five identity fields only; `display_name` and `label` are presentation and stay out.
+- `source` carries the six identity fields only; `display_name` and `label` are presentation and stay out.
   A derived KPI carries `source: null`.
 - The gate compares `value` with its tolerances and `unit` exactly; a unit change is a failure of its own kind.
 - A key that disagrees with its fields, a leaf missing a field, or a file in the old flat form is refused by
@@ -207,7 +212,8 @@ energy-system file ships. Until then a flat file's rows carry `source` with `imp
 - Every component entry in every golden's `all_kpis.json` carries a `source` whose `name` equals its
   `nameOfSourceComponent` and the qualifier of its key; every derived entry carries `source: null`.
 - No production or test code outside `kpi_address.py` and `keyed_component_entries` builds or splits
-  a key string; `grep -rn '(\{' tests hisim --include=*.py | grep -i kpi` finds nothing.
+  a key string; `grep -rnE '\{[^}]*\} \(\{[^}]*\}\)"' hisim tests scripts --include=*.py | grep -i kpi` finds only
+  the builder, `KpiAddress.key_for` in `kpi_address.py`.
 - `KpiFinder(...).addresses()` on any golden's source `all_kpis.json` lists every leaf;
   `one(name=..., source=...)` resolves every component KPI without a collision error, and on a
   composed two-array file `addresses(import_key="pv")` returns both arrays' KPIs and nothing else.

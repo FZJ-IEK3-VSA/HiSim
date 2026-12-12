@@ -123,6 +123,23 @@ class TestExitZero:
         assert any(name.startswith("renovisor_") for name in written)
         assert Outputs.RESULT not in written
 
+    def test_translate_accepts_an_emitter_measure_beside_direct_electric_heating(self, tmp_path: Path) -> None:
+        """A request that used to end at exit 3 must translate with the whole emitter measure listed."""
+        request = write_request(
+            tmp_path / "request.json",
+            package={"measures": [
+                {"id": "heating_system", "options": {"type_of_system": "electric_heating"}},
+                {"id": "heat_distribution_system", "options": {"type_of_system": "conventional_radiator"}},
+            ]},
+        )
+        out = tmp_path / "out"
+
+        assert calculation(request, out).translate_only() == ExitCode.FINISHED
+
+        report = json.loads((out / Outputs.MAPPING_REPORT).read_text(encoding="utf-8"))
+        line = next(row for row in report["measures"] if row["id"] == "heat_distribution_system")
+        assert line["status"] == "not_implemented_yet"
+
     def test_run_writes_the_records_and_the_manifest(self, tmp_path: Path) -> None:
         """The manifest says which options ran and which image, so a result can be traced."""
         request = write_request(tmp_path / "request.json", package={"measures": []})

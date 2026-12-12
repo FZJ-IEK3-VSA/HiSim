@@ -353,6 +353,14 @@
 
 # --- heat_distribution_system (heating_installation before contract 12da9bb)
 
+# Direct electric heating has no water circuit, so the whole measure is listed beside it, not just
+# its option: a plan that installs emitters there buys nothing the translator or the cost engine can see.
+- measure: heat_distribution_system
+  when: heating.type_of_system == electric_heating
+  note: The emitters are not installed in the simulation because direct electric heating has no water circuit;
+    the measure is neither simulated nor priced.
+  tracked: hisim-mgsn
+
 - measure: heat_distribution_system.type_of_system
   when: heating.type_of_system == electric_heating
   note: The emitter is not used because direct electric heating has no water circuit.

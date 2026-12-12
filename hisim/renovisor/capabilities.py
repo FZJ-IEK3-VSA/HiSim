@@ -781,6 +781,14 @@ class ProbeSet:
              "already_performed_measures.heat_distribution_system.type_of_system": "conventional_radiator"},
             None,
         ),
+        # The measure itself is listed beside direct electric heating, not only its option (owner
+        # decision 2026-12-10). The condition is read on the renovated house, so a package that
+        # itself installs the generator reaches it; a storage heater is written as electric heating.
+        "pair:emitter_measure_on_planned_electric_heating": (
+            {},
+            [{"id": "heating_system", "options": {"type_of_system": "electric_heating"}},
+             {"id": "heat_distribution_system", "options": {"type_of_system": "conventional_radiator"}}],
+        ),
         # Single glazing has a row in the translator's U-value table without a coating only
         # (constants.OpeningUValues); the probe of glazing_panes 1 sends the coating every windows
         # probe carries and so writes the row as a stand-in, and this pair is the one that reaches

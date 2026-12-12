@@ -8,14 +8,16 @@ spec states every setup, number and conclusion itself; this tag only lets someon
 
 The tag points to an orphan commit: it holds only these records and is not part of main's history. Its files are
 copies of what ran. They are not maintained, not linted and may not run against today's code; the base commit of each
-record is the one it ran on. The records moved here unchanged from main's `roadmap/measurements/` at `c7da17b13` (PR
-#1360).
+record is the one it ran on. The keymark record moved here unchanged from main's `roadmap/measurements/` at `c7da17b13`
+(PR #1360); the rod-share record was added on 2026-12-12 in a commit whose parent is the tag's earlier commit, so the
+earlier content stays reachable.
 
 ## Records
 
 | record | what was measured | base commit | cited in the spec |
 |---|---|---|---|
 | `2026-10-21-heat-pump-keymark-benchmark/` | candidate COP models against the Keymark certificates; defrost formulations over German TRY years | origin/main of 2026-10-21 | §1, decision 2; also `tests/test_heat_pump_carnot_cop.py` |
+| `2026-12-12-rod-share-step-length/` | case B's backup-rod share, electricity and delivered heat at 60/300/900/3600 s under three space-heating charge targets (today's +2.5 K end target, +0 K, the midpoint rule) | 8fa917fbb (PR #1374's runs); cc93dc8e0 with the record's patch (the January-week rerun) | §3.1, §5.1, decision 18 |
 
 Each record's own `README.md` says what was measured, on which commit, which files are kept, how to write again the
 ones that were not, and how to run the measurement again.
@@ -32,11 +34,11 @@ git worktree add --detach <directory> measurements/heat-pump-model-rework
 ## Run again
 
 1. Check out the record's base commit in a scratch worktree (`WORKTREE`) and apply the record's patch where it
-   has one.
+   has one (`2026-12-12-rod-share-step-length/charge_target_strategy.patch`, against cc93dc8e0).
 2. Follow the "Run again" section of the record's README, with the placeholders below set.
 
-The record READMEs were written while the records lived in main under `roadmap/measurements/`. Read a path
-`roadmap/measurements/<record>/...` in them as `<record>/...` at the root of this tag: a command such as `git apply
+The keymark record's README was written while it lived in main under `roadmap/measurements/`. Read a path
+`roadmap/measurements/<record>/...` in it as `<record>/...` at the root of this tag: a command such as `git apply
 "$PWD"/roadmap/measurements/<record>/x.patch` runs from a checkout of this tag with the `roadmap/measurements/` part
 dropped. `../<record>/` is the record beside it here, and "the README of roadmap/measurements/" is this README.
 
@@ -61,6 +63,9 @@ hisim-heat-pump-model-rework-fpqz that are the spec's steps (b), (c) and (d).
   no longer absorbs cycling losses
 - hisim-heat-pump-model-rework-fpqz.5: hplib's thermal-power surface is replaced by a sourced capacity law, and HiSim
   no longer depends on hplib
+
+The rod-share record of 2026-12-12 adds no bead: the bead it answers, hisim-rod-share-step-length-67f0, closed with
+the decision it records (the spec's decision 18).
 
 The pull request that closes the last of them deletes the tag (`git push origin
 :refs/tags/measurements/heat-pump-model-rework`) and replaces the spec's citation with "evidence tag

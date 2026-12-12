@@ -47,7 +47,7 @@ class TestTheMockupUnderBothSchemaVersions:
     V1_TRANSLATOR_VERSION: ClassVar[str] = "3.0.0"
 
     #: The heat-distribution controller's field the v1 translator predates: the emitters' design-supply class, which
-    #: every translation writes since bead hisim-emitter-design-point-by-generator-f3c5.
+    #: every translation writes since bead hisim-renovisor-kept-emitter-design-point-f080 (owner decision 2026-12-12).
     DESIGN_SUPPLY_CLASS_PATH: ClassVar[Tuple[str, str, str]] = (
         "components",
         "HeatDistributionController",
@@ -84,7 +84,8 @@ class TestTheMockupUnderBothSchemaVersions:
         controller_config = v2
         for key in self.DESIGN_SUPPLY_CLASS_PATH:
             controller_config = controller_config[key]
-        assert controller_config.pop(self.DESIGN_SUPPLY_CLASS_FIELD) == "CONVENTIONAL"
+        # The package's new floor heating is designed for its heat pump, the baseline's radiators for its gas boiler.
+        assert controller_config.pop(self.DESIGN_SUPPLY_CLASS_FIELD) == ("LOW_TEMPERATURE" if with_package else "CONVENTIONAL")
         assert v2 == v1
 
     def test_the_v1_mockup_is_refused_by_its_schema_version_alone(self) -> None:

@@ -26,6 +26,7 @@ that member for member, so the two cannot drift.
 from enum import Enum
 from typing import Optional, Tuple
 
+from hisim import loadtypes as lt
 from hisim.components.heating_curve import HeatDistributionSystemType
 
 
@@ -70,6 +71,30 @@ class HeatGenerator(str, Enum):
         SCOP only for them (renovisorissues #8).
         """
         return (cls.AIR_SOURCE_HEAT_PUMP, cls.GROUND_SOURCE_HEAT_PUMP, cls.HYBRID_HEAT_PUMP)
+
+    def design_supply_class(self) -> lt.DesignSupplyClass:
+        """Return the design-supply class of this generator: which column of the emitters' design point table it feeds.
+
+        A heat pump (:meth:`heat_pumps`) is ``LOW_TEMPERATURE``, every other generator with a water circuit
+        ``CONVENTIONAL`` (owner decision D11 of 2026-12-10, ``roadmap/emitters_and_room_temperature_spec.md``
+        §4.8.4). For example, radiators designed for ``air_source_heat_pump`` are 55/45 °C, for
+        ``condensing_gas_heating`` 70/55 °C (``EmitterDesign.for_type_and_class``). The translator uses it for the
+        emitters' design point before the run, which the run's own controller reads from the generator twin's sizing
+        fact ``generator_design_supply_class``; ``tests/renovisor/test_vocabulary.py`` holds the two equal for every
+        generator.
+
+        Returns:
+            The class.
+
+        Raises:
+            ValueError: For ``electric_heating``, which heats the room air without a water circuit, so it has no
+                emitters to design.
+        """
+        if self is HeatGenerator.ELECTRIC_HEATING:
+            raise ValueError(f"{self.value} has no water circuit, so it has no design-supply class")
+        if self in HeatGenerator.heat_pumps():
+            return lt.DesignSupplyClass.LOW_TEMPERATURE
+        return lt.DesignSupplyClass.CONVENTIONAL
 
     @classmethod
     def boilers(cls) -> Tuple["HeatGenerator", ...]:

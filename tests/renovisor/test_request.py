@@ -1467,6 +1467,22 @@ class TestThePackage:
         """Only the generators the check lists skip it; the twins are pinned by test_translate.py."""
         assert SemanticChecks.GENERATORS_WITHOUT_WATER_CIRCUIT == frozenset({HeatGenerator.ELECTRIC_HEATING})
 
+    @pytest.mark.parametrize(
+        "generator_value, has_water_circuit",
+        [
+            ("condensing_gas_heating", True),
+            ("air_source_heat_pump", True),
+            ("district_heating", True),
+            ("electric_heating", False),
+            ("electric_storage_heater", False),
+            ("no_such_generator", False),
+            (None, False),
+        ],
+    )
+    def test_a_stated_generator_has_a_water_circuit_unless_it_heats_the_air(self, generator_value: Any, has_water_circuit: bool) -> None:
+        """Decides whether a package without the emitter measure keeps the building's emitters with their design point."""
+        assert SemanticChecks._has_water_circuit(generator_value) is has_water_circuit  # pylint: disable=protected-access
+
     def test_a_measure_option_is_found_with_its_path(self) -> None:
         """The first entry of the package that states the option, and None when none does."""
         measures = [HEAT_PUMP, room_temperature(24)]

@@ -49,7 +49,6 @@ from referencing.jsonschema import DRAFT202012
 
 from hisim import loadtypes as lt
 from hisim.components.generic_boiler import BoilerType
-from hisim.components.heating_curve import EmitterDesign
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.inventory import InventoryPaths
@@ -2518,11 +2517,14 @@ class SemanticChecks:
         ``electric_storage_heater``, which is written as direct electric heating and is no :class:`HeatGenerator`).
         The emitters are the ones the translator writes, after its substitution
         (:class:`~hisim.renovisor.translate.EmitterSubstitution`: a low-temperature radiator runs as floor heating),
-        and the design return is that emitter's under a ``CONVENTIONAL`` generator
-        (:meth:`EmitterDesign.for_type_and_class`). Only floor heating, returning at
-        28 °C, is reachable inside the bounds' set points of 12 to 28 °C. For example, surface heating at 28 °C is
-        refused on ``home_inventory.already_performed_measures.temperature_setpoints.heating_setpoint_in_celsius``;
-        at 27 °C, or radiators at 28 °C, it passes.
+        and the design return is that emitter's at the design point the translator gives it
+        (:class:`~hisim.renovisor.emitters.EmitterDesignPoint`, emitter spec §4.8.4): under the class of the house's
+        own generator for the building as stated and for new emitters, under the stated generator's for emitters a
+        package keeps. The design return is the lower one for a heat pump: radiators return at 55 °C designed for a
+        boiler and at 45 °C for a heat pump. Only floor heating, returning at 28 °C under both, is reachable inside the
+        bounds' set points of 12 to 28 °C. For example, surface heating at 28 °C is refused on
+        ``home_inventory.already_performed_measures.temperature_setpoints.heating_setpoint_in_celsius``; at 27 °C, or
+        radiators at 28 °C, it passes.
 
         Args:
             inventory: The request's home inventory, as its schema accepted it.
@@ -2532,14 +2534,17 @@ class SemanticChecks:
             One problem per refused set point, on the leaf that states it: the building's occurrence, or the
             measure's option when a measure sets it. A set point both houses refuse on the same leaf is reported once.
         """
-        # Function-local: the translator imports this module, and the substitution is the translator's.
-        from hisim.renovisor.translate import EmitterSubstitution  # pylint: disable=import-outside-toplevel
+        # Function-local: the translator and the emitters import this module, and the substitution is the
+        # translator's, the design point per origin the emitters'.
+        # pylint: disable=import-outside-toplevel
+        from hisim.renovisor.emitters import EmitterDesignPoint, EmitterOrigin, EmitterRating
+        from hisim.renovisor.translate import EmitterSubstitution
 
         occurrences = inventory.get("already_performed_measures") or {}
         stated_set_point = cls._occurrence_option(occurrences, cls.ROOM_TEMPERATURE_MEASURE)
         stated_emitter = cls._occurrence_option(occurrences, cls.EMITTER_MEASURE)[1]
         stated_generator = cls._occurrence_option(occurrences, cls.HEATING_MEASURE)[1]
-        houses = [(stated_set_point, stated_emitter, stated_generator)]
+        houses = [(stated_set_point, stated_emitter, stated_generator, EmitterOrigin.OWN)]
         if measures:
             set_point = cls._measure_option(measures, cls.ROOM_TEMPERATURE_MEASURE) or stated_set_point
             emitter = cls._measure_option(measures, cls.EMITTER_MEASURE)
@@ -2549,10 +2554,15 @@ class SemanticChecks:
                     set_point,
                     stated_emitter if emitter is None else emitter[1],
                     stated_generator if generator is None else generator[1],
+                    EmitterRating.origin(
+                        own_base_case=False,
+                        emitter_measure=emitter is not None,
+                        base_case_has_water_circuit=cls._has_water_circuit(stated_generator),
+                    ),
                 )
             )
         problems: Dict[str, Problem] = {}
-        for (path, set_point_in_celsius), emitter_value, generator_value in houses:
+        for (path, set_point_in_celsius), emitter_value, generator_value, origin in houses:
             # A value outside its vocabulary or range is refused by its own check; this one does not guess.
             if not isinstance(emitter_value, str) or emitter_value not in {member.value for member in HeatDistributionType}:
                 continue
@@ -2567,9 +2577,12 @@ class SemanticChecks:
                 continue
             requested = HeatDistributionType(emitter_value)
             written = EmitterSubstitution.written_as(requested)
-            design_return_in_celsius = EmitterDesign.for_type_and_class(
-                written.hisim_member, lt.DesignSupplyClass.CONVENTIONAL
-            ).maximal_return_temperature_in_celsius
+            design_point = EmitterDesignPoint.of(
+                origin,
+                HeatGenerator(generator_value),
+                HeatGenerator(stated_generator) if origin is EmitterOrigin.KEPT else None,
+            )
+            design_return_in_celsius = design_point.design(written.hisim_member).maximal_return_temperature_in_celsius
             if set_point_in_celsius < design_return_in_celsius or path in problems:
                 continue
             simulated_as = "" if written is requested else f", simulated as {written.value}"
@@ -2584,6 +2597,25 @@ class SemanticChecks:
                 ),
             )
         return list(problems.values())
+
+    @classmethod
+    def _has_water_circuit(cls, generator_value: Any) -> bool:
+        """Return whether a stated generator heats through a water circuit, so a package without new emitters keeps them.
+
+        For example, ``condensing_gas_heating`` does and ``electric_heating`` does not
+        (:attr:`GENERATORS_WITHOUT_WATER_CIRCUIT`); neither does ``electric_storage_heater``, which is written as
+        direct electric heating and is no :class:`HeatGenerator`, nor a value outside the vocabulary, which its own
+        check refuses.
+
+        Args:
+            generator_value: The building's stated ``heating_system.type_of_system``, as the schema accepted it.
+
+        Returns:
+            Whether the generator is a :class:`HeatGenerator` with a water circuit.
+        """
+        if not isinstance(generator_value, str) or generator_value not in {member.value for member in HeatGenerator}:
+            return False
+        return HeatGenerator(generator_value) not in cls.GENERATORS_WITHOUT_WATER_CIRCUIT
 
     @staticmethod
     def _occurrence_option(occurrences: Mapping[str, Any], pair: Tuple[str, str]) -> Tuple[str, Any]:

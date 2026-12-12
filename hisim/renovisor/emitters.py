@@ -1,7 +1,7 @@
 """The emitters of a translated house on the design day, and whether its generator can heat them.
 
-The decisions are D2, D3, D5 and D6 of ``roadmap/emitters_and_room_temperature_spec.md`` (owner,
-2026-11-03, amended 2026-11-07, and the decisions of 2026-11-30 on flag (a)):
+The decisions are D2, D3, D5, D6 and D12 of ``roadmap/emitters_and_room_temperature_spec.md`` (owner,
+2026-11-03, amended 2026-11-07 and 2026-12-10, and the decisions of 2026-11-30 on flag (a)):
 
 * A package without the emitter measure (``heat_distribution_system.type_of_system``) keeps the emitters of the
   base case, the request's house before any measure: the translator writes the base case's heating load as
@@ -13,13 +13,19 @@ The decisions are D2, D3, D5 and D6 of ``roadmap/emitters_and_room_temperature_s
   house without a water circuit its first one, a heat pump in a directly electrically heated house for example,
   with or without the measure (owner decision 2026-12-05).
 * A request without measures is its own base case: its emitters are rated at its own heating load.
+* The emitters' design point follows their type and the design-supply class of the generator they were designed
+  for (D11, :class:`EmitterDesignPoint`): kept emitters keep the base case's generator's (D12), the house's own and
+  new emitters take the class of the generator beside them. The translator writes the class of every origin as
+  ``HeatDistributionController.config.emitter_design_supply_class``, so no translated file leaves it ``AUTO``.
+  Radiators are 70/55 °C under a boiler and 55/45 °C under a heat pump.
 * The heat pump is rated at the supply its emitters need on the design day, ``T_dd`` (§4.3 of the spec), but not
   below the twins' 52 °C until hisim-heat-pump-model-rework-fpqz.5 (owner decision 2026-12-01): the translator
   writes max(T_dd, 52 °C) as its ``flow_temperature_in_celsius`` (§4.6).
 * After the run, ``result.json`` compares ``T_dd`` with the hottest supply the generator can deliver on the
   design day and flags a generator that cannot reach it; the run is never refused for it (D6).
 
-The translator half (:class:`HouseDesignCondition`, :class:`EmitterRating`, :class:`DesignDay`) computes before
+The translator half (:class:`HouseDesignCondition`, :class:`EmitterRating`, :class:`EmitterDesignPoint`,
+:class:`DesignDay`) computes before
 the run through the same ``BuildingInformation`` the building's sizing fact comes from, and rates new emitters and
 derives ``T_dd`` by calling the functions the run itself calls (owner decision 2026-12-08); the result half
 (:class:`GeneratorReach`, :class:`RealizedDesignDay`) reads the realized record, the run's own account of what it
@@ -35,6 +41,7 @@ from hisim.components.heat_distribution_system import HeatDistributionController
 from hisim.components.heating_curve import EmitterDesign, HeatingCurveController
 from hisim.loadtypes import DesignSupplyClass
 from hisim.renovisor.layers import SimulatedEnvelope
+from hisim.renovisor.vocabulary import HeatGenerator
 
 
 class HouseDesignCondition(NamedTuple):
@@ -119,30 +126,32 @@ class EmitterRating:
     #: The mapping report's path for the rating: a derived value, not a request leaf.
     REPORT_PATH: ClassVar[str] = "house.heat_distribution.emitter_design_load_in_watt"
 
-    #: The report's note per origin of the emitters; ``{rating}``, ``{margin}``, ``{load}``, ``{room}`` and
-    #: ``{rated_room}`` are the resolved rating, the margin, the package's heating load, the room set temperature and
-    #: the room of a rating (EN 442-2), the rating and the load in W, the rooms in °C.
+    #: The report's note per origin of the emitters; ``{rating}``, ``{margin}``, ``{load}``, ``{room}``,
+    #: ``{rated_room}`` and ``{design_point}`` are the resolved rating, the margin, the package's heating load, the
+    #: room set temperature, the room of a rating (EN 442-2) and the emitters' design point with its source
+    #: (:meth:`EmitterDesignPoint.describe`), the rating and the load in W, the rooms in °C.
     NOTES: ClassVar[Mapping[EmitterOrigin, str]] = MappingProxyType(
         {
             EmitterOrigin.OWN: (
                 "the request has no measures, so the house is its own base case and its emitters are rated at its own "
-                "heating load, {rating:.0f} W, without a margin (emitter spec D2)"
+                "heating load, {rating:.0f} W at {design_point}, without a margin (emitter spec D2)"
             ),
             EmitterOrigin.KEPT: (
                 "the package keeps the emitters of the house before any measure, so they are rated at its heating "
-                "load, {rating:.0f} W, through the same building sizing as the package (emitter spec D2)"
+                "load, {rating:.0f} W at {design_point}, through the same building sizing as the package (emitter spec "
+                "D2, D12)"
             ),
             EmitterOrigin.NEW_BY_MEASURE: (
                 "the heat_distribution_system measure installs new emitters: the field stays AUTO and its rule sizes them "
                 "at {margin:g} x the package's heating load in rooms at {room:g} °C, {rating:.0f} W at {rated_room:g} °C "
-                "for {load:.0f} W (EmitterDesign.EMITTER_SIZING_MARGIN, emitter spec D3 amended 2026-11-07 and "
-                "2026-12-08)"
+                "for {load:.0f} W, at {design_point} (EmitterDesign.EMITTER_SIZING_MARGIN, emitter spec D3 amended "
+                "2026-11-07 and 2026-12-08)"
             ),
             EmitterOrigin.FIRST_WATER_CIRCUIT: (
                 "the house before any measure has no water circuit, so the package's emitters are new though it has no "
                 "heat_distribution_system measure: the field stays AUTO and its rule sizes them at {margin:g} x the "
-                "package's heating load in rooms at {room:g} °C, {rating:.0f} W at {rated_room:g} °C for {load:.0f} W "
-                "(emitter spec D3 amended 2026-12-08, owner decision 2026-12-05)"
+                "package's heating load in rooms at {room:g} °C, {rating:.0f} W at {rated_room:g} °C for {load:.0f} W, "
+                "at {design_point} (emitter spec D3 amended 2026-12-08, owner decision 2026-12-05)"
             ),
         }
     )
@@ -179,14 +188,17 @@ class EmitterRating:
         base_case_heating_load_in_watt: float,
         room_set_temperature_in_celsius: float,
         emitter_type: HeatDistributionSystemType,
+        design_supply_class: DesignSupplyClass,
     ) -> float:
         """Return the emitters' rating at their design point and 20 °C, in W.
 
         New emitters are rated by ``HeatDistributionControllerConfig.emitter_design_load_for``, the function the
-        sized field's rule calls in the run, with the package's load, the room set temperature and the emitter type
-        the run's controller resolves. For example, the mockup's house of 16,781 W in 21 °C rooms, insulated by the
-        mockup's package down to 11,439 W, keeps radiators of 16,781 W without the emitter measure, and with the
-        measure for 70/55 °C radiators gets new ones of 12,987 W: 1.1 x 11,439 W in its 21 °C rooms, stated at 20 °C.
+        sized field's rule calls in the run, with the package's load, the room set temperature, the emitter type and
+        the design-supply class the run's controller resolves. For example, the mockup's house of 16,781 W in 21 °C
+        rooms, insulated by the mockup's package down to 11,439 W, keeps radiators of 16,781 W without the emitter
+        measure, and with the measure gets new 70/55 °C radiators of 12,987 W beside a boiler: 1.1 x 11,439 W in its
+        21 °C rooms, stated at 20 °C. A rating in W is stated at the design point, so new 55/45 °C radiators beside a
+        heat pump giving the same heat are larger at the same rating's room.
 
         Args:
             origin: Where the emitters come from (:meth:`origin`).
@@ -195,6 +207,8 @@ class EmitterRating:
             base_case_heating_load_in_watt: The heating load of the house before any measure, in W.
             room_set_temperature_in_celsius: The room temperature the house after the package is heated to, in °C.
             emitter_type: The emitter type written into the file.
+            design_supply_class: The class the emitters are designed for (:class:`EmitterDesignPoint`); read for new
+                emitters only, whose rating the rule computes at that design point.
 
         Returns:
             The rating: the house's own load for its own emitters, the base case's load for kept ones, the sized
@@ -209,7 +223,7 @@ class EmitterRating:
                 heating_load_of_building_in_watt=package_heating_load_in_watt,
                 set_heating_temperature_for_building_in_celsius=room_set_temperature_in_celsius,
                 heating_system=emitter_type,
-                emitter_design_supply_class=DesignSupplyClass.CONVENTIONAL,
+                emitter_design_supply_class=design_supply_class,
             )
         if origin is EmitterOrigin.KEPT:
             return base_case_heating_load_in_watt
@@ -222,6 +236,7 @@ class EmitterRating:
         rating_in_watt: float,
         package_heating_load_in_watt: float,
         room_set_temperature_in_celsius: float,
+        design_point: str,
     ) -> str:
         """Return the mapping report's sentence for the rating, with the numbers it was computed from.
 
@@ -230,6 +245,7 @@ class EmitterRating:
             rating_in_watt: The rating :meth:`in_watt` returned, in W.
             package_heating_load_in_watt: The heating load of the house after the package, in W.
             room_set_temperature_in_celsius: The room temperature the house after the package is heated to, in °C.
+            design_point: The emitters' design point and its source, :meth:`EmitterDesignPoint.describe`.
 
         Returns:
             The note of :attr:`NOTES` for the origin, filled in.
@@ -240,6 +256,120 @@ class EmitterRating:
             load=package_heating_load_in_watt,
             room=room_set_temperature_in_celsius,
             rated_room=EmitterDesign.DESIGN_ROOM_TEMPERATURE_IN_CELSIUS,
+            design_point=design_point,
+        )
+
+
+@dataclass(frozen=True)
+class EmitterDesignPoint:
+    """The design-supply class a package's emitters are designed for, by their origin (emitter spec D11, D12, §4.8.4).
+
+    The class picks the emitters' design point from the table of D11 (``EmitterDesign.for_type_and_class``):
+    radiators are 70/55 °C designed for a boiler, 55/45 °C for a heat pump. Kept emitters keep the design point they
+    were rated at, the base case's generator's class (D12): the rating in W is stated at the design point, so a gas
+    house's 16,781 W of radiators read at 55/45 °C beside a planned heat pump would be 1.57 times larger radiators,
+    and the number would not show it. The house's own emitters and new ones are designed for the generator beside
+    them, the house's after the package, the class the run's controller would resolve from that generator's sizing
+    fact. The translator writes the class of every origin explicitly as
+    ``HeatDistributionController.config.emitter_design_supply_class`` (owner decision of 2026-12-12), so every
+    translated file states its emitters' design point and a file differs from its base case's only where the class
+    does. For example, a gas house renovated with a heat pump and no emitter measure keeps 70/55 °C radiators; with
+    the measure, or as a house of its own on a heat pump, it has 55/45 °C ones.
+
+    Args:
+        origin: Where the emitters come from.
+        design_supply_class: The class of the generator they are designed for.
+        generator: That generator, the base case's for kept emitters, the house's after the package otherwise.
+    """
+
+    #: The configuration field of ``HeatDistributionController`` that carries the class.
+    FIELD: ClassVar[str] = "emitter_design_supply_class"
+
+    #: Where the class comes from, per origin of the emitters, for the report's rating note and the edit's source;
+    #: ``{generator}`` is the generator's catalogue value.
+    SOURCES: ClassVar[Mapping[EmitterOrigin, str]] = MappingProxyType(
+        {
+            EmitterOrigin.OWN: "designed for the house's own {generator}",
+            EmitterOrigin.KEPT: "kept from the base case's {generator}",
+            EmitterOrigin.NEW_BY_MEASURE: "designed for the package's {generator}",
+            EmitterOrigin.FIRST_WATER_CIRCUIT: "designed for the package's {generator}",
+        }
+    )
+
+    #: Why the class is written, per origin of the emitters, for the edit log's note.
+    NOTES: ClassVar[Mapping[EmitterOrigin, str]] = MappingProxyType(
+        {
+            EmitterOrigin.OWN: "the house's own emitters, at the design point of its own generator (emitter spec D11)",
+            EmitterOrigin.KEPT: "the emitters the house keeps, at the design point they were rated at (emitter spec D12)",
+            EmitterOrigin.NEW_BY_MEASURE: "the new emitters, at the design point of the generator beside them (emitter spec D11)",
+            EmitterOrigin.FIRST_WATER_CIRCUIT: "the new emitters, at the design point of the generator beside them (emitter spec D11)",
+        }
+    )
+
+    origin: EmitterOrigin
+    design_supply_class: DesignSupplyClass
+    generator: HeatGenerator
+
+    @classmethod
+    def of(
+        cls, origin: EmitterOrigin, house_generator: HeatGenerator, base_case_generator: Optional[HeatGenerator]
+    ) -> "EmitterDesignPoint":
+        """Return the class the emitters of one origin are designed for, and the generator it is taken from.
+
+        For example, ``of(KEPT, AIR_SOURCE_HEAT_PUMP, CONDENSING_GAS_HEATING)`` is ``CONVENTIONAL`` from the gas
+        boiler, ``of(NEW_BY_MEASURE, AIR_SOURCE_HEAT_PUMP, CONDENSING_GAS_HEATING)`` ``LOW_TEMPERATURE`` from the heat
+        pump.
+
+        Args:
+            origin: Where the emitters come from (:meth:`EmitterRating.origin`).
+            house_generator: The generator of the house after the package: the one the package installs, or the
+                house's own when it installs none.
+            base_case_generator: The generator of the house before any measure; ``None`` for a request that is its
+                own base case.
+
+        Returns:
+            The design point's class with its origin and generator.
+
+        Raises:
+            ValueError: For kept emitters without a base case's generator, which a kept origin always has, or for a
+                generator without a water circuit (``HeatGenerator.design_supply_class``).
+        """
+        if origin is EmitterOrigin.KEPT:
+            if base_case_generator is None:
+                raise ValueError("kept emitters need the generator of the house before any measure")
+            generator = base_case_generator
+        else:
+            generator = house_generator
+        return cls(origin=origin, design_supply_class=generator.design_supply_class(), generator=generator)
+
+    def source(self) -> str:
+        """Return where the class comes from, e.g. ``"kept from the base case's condensing_gas_heating"``."""
+        return self.SOURCES[self.origin].format(generator=self.generator.value)
+
+    def note(self) -> str:
+        """Return why the class is written, for the edit log."""
+        return self.NOTES[self.origin]
+
+    def design(self, emitter_type: HeatDistributionSystemType) -> EmitterDesign:
+        """Return the design point of emitters of a type under this class, ``EmitterDesign.for_type_and_class``."""
+        return EmitterDesign.for_type_and_class(emitter_type, self.design_supply_class)
+
+    def describe(self, emitter_type: HeatDistributionSystemType) -> str:
+        """Return the design point and its source as the mapping report states it.
+
+        For example, kept radiators of a gas house: ``"70/55 °C, the CONVENTIONAL column, kept from the base case's
+        condensing_gas_heating"``.
+
+        Args:
+            emitter_type: The emitter type written into the file.
+
+        Returns:
+            One phrase: supply/return in °C, the class and where it comes from.
+        """
+        design = self.design(emitter_type)
+        return (
+            f"{design.maximal_supply_temperature_in_celsius:g}/{design.maximal_return_temperature_in_celsius:g} °C, "
+            f"the {self.design_supply_class.name} column, {self.source()}"
         )
 
 
@@ -252,6 +382,8 @@ class DesignDay:
         emitter_design_load_in_watt: The emitters' rating at their design point and 20 °C, Q_n, in W.
         room_set_temperature_in_celsius: The room temperature the house is heated to, in °C.
         emitter_type: The emitter type written into the file.
+        design_supply_class: The class the emitters are designed for (:class:`EmitterDesignPoint`), which with their
+            type gives their design point.
     """
 
     #: The mapping report's path for the design-day supply of the emitters: a derived value.
@@ -267,11 +399,13 @@ class DesignDay:
     #: smaller than today's twins.
     HEAT_PUMP_MINIMAL_RATING_FLOW_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 52.0
 
-    #: The report's note; ``{emitter}``, ``{rating}``, ``{load}``, ``{room}``, ``{supply}``, ``{target}`` and
-    #: ``{flow}`` are the emitters, their rating, the house's load, its room set temperature, T_dd, the heat pump's
+    #: The report's note; ``{emitter}``, ``{rating}``, ``{design_supply}``, ``{design_return}``, ``{design_class}``,
+    #: ``{load}``, ``{room}``, ``{supply}``, ``{target}`` and ``{flow}`` are the emitters, their rating, their design
+    #: supply and return, their design-supply class, the house's load, its room set temperature, T_dd, the heat pump's
     #: rating field and the value written there.
     NOTE: ClassVar[str] = (
-        "the supply the {emitter} emitters of {rating:.0f} W need on the design day in a house of {load:.0f} W "
+        "the supply the {emitter} emitters of {rating:.0f} W at {design_supply:g}/{design_return:g} °C (the "
+        "{design_class} column, emitter spec D11) need on the design day in a house of {load:.0f} W "
         "heated to {room:g} °C, {supply:.1f} °C, the heating curve at the heating reference temperature (emitter spec §4.3); {target} is "
         "written as max(T_dd, 52 °C) = {flow:.1f} °C until hisim-heat-pump-model-rework-fpqz.5 (owner decision "
         "2026-12-01)"
@@ -281,19 +415,26 @@ class DesignDay:
     emitter_design_load_in_watt: float
     room_set_temperature_in_celsius: float
     emitter_type: HeatDistributionSystemType
+    design_supply_class: DesignSupplyClass
+
+    def emitter_design(self) -> EmitterDesign:
+        """Return the emitters' design point, their type's under their class (``EmitterDesign.for_type_and_class``)."""
+        return EmitterDesign.for_type_and_class(self.emitter_type, self.design_supply_class)
 
     def supply_temperature_in_celsius(self) -> float:
         """Return the supply the heating curve sets on the design day for these emitters, T_dd, in °C.
 
         It is :meth:`HeatingCurveController.design_day_supply_temperature_in_celsius` with this house's load, the
         emitters' rating, the room set temperature and the emitter design the run's curve resolves, so the heat pump
-        is rated at the supply the run's own curve asks for on the design day.
+        is rated at the supply the run's own curve asks for on the design day. For example, a building heat pump's own
+        55/45 °C radiators rated at the house's 16,781 W need 58.9 °C in its 21 °C rooms, as 70/55 °C ones need
+        75.0 °C.
         """
         return HeatingCurveController.design_day_supply_temperature_in_celsius(
             building_heating_load_in_watt=self.building_heating_load_in_watt,
             emitter_design_load_in_watt=self.emitter_design_load_in_watt,
             room_set_temperature_in_celsius=self.room_set_temperature_in_celsius,
-            emitter_design=EmitterDesign.for_type_and_class(self.emitter_type, DesignSupplyClass.CONVENTIONAL),
+            emitter_design=self.emitter_design(),
         )
 
     @classmethod
@@ -326,9 +467,13 @@ class DesignDay:
             The note.
         """
         supply = self.supply_temperature_in_celsius()
+        design = self.emitter_design()
         return self.NOTE.format(
             emitter=self.emitter_type.name,
             rating=self.emitter_design_load_in_watt,
+            design_supply=design.maximal_supply_temperature_in_celsius,
+            design_return=design.maximal_return_temperature_in_celsius,
+            design_class=self.design_supply_class.name,
             load=self.building_heating_load_in_watt,
             room=self.room_set_temperature_in_celsius,
             supply=supply,
@@ -451,8 +596,9 @@ class RealizedDesignDay:
     """The design-day supply the run's heating curve sets, read from the realized record.
 
     The realized ``HeatingCurveController`` carries every input of the curve on the design day, resolved: the
-    building's heating load, the emitters' rating, their type, the room set temperature. Its supply there is
-    ``T_dd``, the supply flag (a) compares with the generator's reach.
+    building's heating load, the emitters' rating, their type, their design supply and return (which the
+    heat-distribution controller resolved from its design-supply class), the room set temperature. Its supply there
+    is ``T_dd``, the supply flag (a) compares with the generator's reach.
     """
 
     #: The component of every hydronic twin that carries the curve.
@@ -464,8 +610,9 @@ class RealizedDesignDay:
 
         Args:
             curve_config: The realized ``HeatingCurveController`` configuration: ``building_heating_load_in_watt``,
-                ``emitter_design_load_in_watt``, ``set_heating_temperature_for_building_in_celsius`` and
-                ``heat_distribution_system_type`` (a member or its name).
+                ``emitter_design_load_in_watt``, ``set_heating_temperature_for_building_in_celsius``,
+                ``heat_distribution_system_type`` (a member or its name),
+                ``emitter_design_supply_temperature_in_celsius`` and ``emitter_design_return_temperature_in_celsius``.
 
         Returns:
             T_dd, in °C. For example, 70/55 °C radiators rated at exactly their house's own load, as the mockup's
@@ -478,7 +625,11 @@ class RealizedDesignDay:
             building_heating_load_in_watt=float(curve_config["building_heating_load_in_watt"]),
             emitter_design_load_in_watt=float(curve_config["emitter_design_load_in_watt"]),
             room_set_temperature_in_celsius=float(curve_config["set_heating_temperature_for_building_in_celsius"]),
-            emitter_design=EmitterDesign.for_type_and_class(emitter_type, DesignSupplyClass.CONVENTIONAL),
+            emitter_design=EmitterDesign.at(
+                emitter_type,
+                float(curve_config["emitter_design_supply_temperature_in_celsius"]),
+                float(curve_config["emitter_design_return_temperature_in_celsius"]),
+            ),
         )
 
 

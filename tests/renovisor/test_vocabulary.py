@@ -7,14 +7,19 @@ inventory document ``homeinventory.resolved.yaml`` and compare them member for m
 value added tomorrow is a failing test today, which is what "invent none" means in practice.
 """
 
+from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 import pytest
 
+from hisim import loadtypes as lt
 from hisim.components.heat_distribution_system import HeatDistributionSystemType
+from hisim.energy_system.loader import load_energy_system
 from hisim.renovisor.apply import MeasureRegistry
 from hisim.renovisor.contract import ContractFiles
+from hisim.renovisor.economics import RealizedTwin
 from hisim.renovisor.request import SemanticChecks
+from hisim.renovisor.translate import BaseFiles
 from hisim.renovisor.vocabulary import (
     FrameMaterial,
     HeatDistributionType,
@@ -141,6 +146,39 @@ class TestTheMappingsThatAreEnumDefinitions:
         """An element is its own block of ``envelope_details``, so nothing has to translate between the two."""
         envelope = inventory_properties("building_config", "envelope_details")
         assert {element.value for element in ThermalElement} <= set(envelope)
+
+
+@pytest.mark.base
+class TestTheDesignSupplyClassOfAGenerator:
+    """``HeatGenerator.design_supply_class`` agrees with the class each generator's twin publishes (spec §4.8.4).
+
+    The translator states the emitters' design point before the run from the catalogue's generator; the run's
+    heat-distribution controller resolves it from the sizing fact ``generator_design_supply_class`` of the twin's
+    generator. Detect, not prevent: a generator whose twin publishes another class fails here.
+    """
+
+    REPOSITORY = Path(__file__).resolve().parents[2]
+
+    @pytest.mark.parametrize("generator", list(HeatGenerator), ids=lambda member: member.value)
+    def test_it_is_the_class_the_twins_controller_resolves(self, generator: HeatGenerator) -> None:
+        """Realize the generator's recorded twin and read the class its heat-distribution controller sized."""
+        model = load_energy_system(self.REPOSITORY / BaseFiles.DIRECTORY / BaseFiles.select(generator, False))
+        configs = {name: config for name, _, config in RealizedTwin.of(model).components}
+        controller = configs.get("HeatDistributionController")
+
+        if controller is None:
+            with pytest.raises(ValueError, match="no water circuit"):
+                generator.design_supply_class()
+            return
+        assert generator.design_supply_class() is controller.emitter_design_supply_class
+
+    def test_a_heat_pump_is_low_temperature_and_every_other_water_circuit_conventional(self) -> None:
+        """The two columns of D11: the three heat pumps against the boilers and district heating."""
+        for generator in HeatGenerator:
+            if generator is HeatGenerator.ELECTRIC_HEATING:
+                continue
+            expected = lt.DesignSupplyClass.LOW_TEMPERATURE if generator in HeatGenerator.heat_pumps() else lt.DesignSupplyClass.CONVENTIONAL
+            assert generator.design_supply_class() is expected
 
 
 @pytest.mark.base

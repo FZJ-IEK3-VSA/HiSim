@@ -57,7 +57,7 @@ opex_techno_economic_parameters = {
             "gas_footprint_in_kg_per_kwh": 0.24,  # kgCO2eq/kWh
             "oil_costs_in_euro_per_l": 1.159835766,  # EUR/l
             "oil_footprint_in_kg_per_l": 3.2,  # kgCO2eq/l
-            "diesel_costs_in_euro_per_l": 128.90,  # EUR/l  # Source: [3]
+            "diesel_costs_in_euro_per_l": 1.2890,  # EUR/l  # Source: [3]
             "diesel_footprint_in_kg_per_l": 2.0,  # kgCO2eq/l
             "pellet_costs_in_euro_per_t": 247,  # EUR/t # Source: [13]
             "pellet_footprint_in_kg_per_kwh": 0.036,  # kgCo2eq/kWh # Source: [8]

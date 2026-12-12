@@ -48,9 +48,11 @@ were resolved with a documented default to keep the implementation moving; they 
    comment vs 0.2 rate).
 2. **Legacy `ENERGY_MANAGEMENT_SYSTEM` investment comment says "EUR/kW" but the key is absolute EUR** → hisim-cost-data-l07.2
    (`investment_costs_in_euro: 3500`). Migrated as absolute (per_unit = null); needs review.
-3. **`opex_techno_economic_parameters` mixes carriers and units** (oil in €/l, pellets in €/t, → hisim-cost-data-l07.3
-   diesel absurdly `128.90` €/l for DE/2018 — an obvious typo for 1.2890). Migrated 1:1 (parity),
-   but the DE/2018 diesel price should be corrected in a data PR.
+3. **`opex_techno_economic_parameters` mixes carriers and units — RESOLVED** (2026-12-12, data PR) → hisim-cost-data-l07.3
+   oil is quoted in €/l, pellets in €/t, and DE/2018 diesel was `128.90` €/l — the Statista source's
+   128.9 ct/l read as euros. Both the legacy table and `energy_prices_DE.json` now state `1.2890` €/l,
+   i.e. `0.13153061224489796` €/kWh at 9.8 kWh/l, and the price row's note names the published
+   128.9 ct/l. The mixed native units of the legacy table remain for → hisim-legacy-cost-cutover-7300.
 4. **VAT status of legacy prices unknown** (see Q5 above): all migrated energy prices and device → hisim-cost-data-l07.4
    costs are treated as household-final prices; `tax_and_levy_share` is only filled where a source
    exists, otherwise 0 with an EXPERT_ESTIMATE source — macroeconomic results for migrated data are

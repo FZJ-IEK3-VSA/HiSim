@@ -23,10 +23,11 @@ from hisim.economics import sources
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.database import CostDatabase
+from hisim.economics.plausibility import PlausibilityConfig
 from hisim.economics.provenance import ParameterOrigin, ProvenanceLedger
 from hisim.economics.sources import SourceRegistry
 from hisim import loadtypes as lt
-from hisim.components.configuration import PhysicsConfig
+from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig, PhysicsConfig
 from hisim.loadtypes import ComponentType
 
 pytestmark = pytest.mark.base
@@ -678,3 +679,62 @@ class TestCalorificBasisOfPriceRows:
             json.dump(raw, file)
         with pytest.raises(CostDataError, match="energy_prices_IE.json:NATURAL_GAS@2026: a NATURAL_GAS row must state"):
             CostDatabase(directory)
+
+
+class TestDieselPrices:
+    """The shipped diesel prices agree with their source's per-litre quote and stay plausible.
+
+    Statista's German series publishes 128.9 ct/l for 2018, i.e. 1.289 EUR/l; the migration read
+    the cents as euros and shipped 128.90 EUR/l in both the legacy table and the cost database.
+    HiSim converts a per-litre diesel quote with the 9.8 kWh/l heating value generic_car uses.
+    """
+
+    #: Diesel's lower heating value in kWh/l, the value `generic_car` and `CostDatabase` convert with.
+    DIESEL_ENERGY_CONTENT_IN_KWH_PER_LITER = 9.8
+    #: Statista's 2018 German quote, 128.9 ct/l, expressed in EUR/l.
+    CORRECTED_DE_2018_PRICE_IN_EURO_PER_LITER = 1.289
+    #: The same quote after the migration's cents-for-euros mistake.
+    TYPO_DE_2018_PRICE_IN_EURO_PER_LITER = 128.9
+    #: A deliberately wide expert estimate for a diesel retail price, in EUR/kWh; it catches unit mistakes.
+    PLAUSIBLE_MINIMUM_PRICE_IN_EURO_PER_KWH = 0.05
+    PLAUSIBLE_MAXIMUM_PRICE_IN_EURO_PER_KWH = 0.40
+
+    def test_de_2018_price_and_every_shipped_diesel_price_are_plausible(self, database: CostDatabase) -> None:
+        """A cents-for-euros typo or any other 100-fold diesel price mistake fails this test.
+
+        The DE/2018 best-estimate price times 9.8 kWh/l is 1.289 EUR/l to within 1e-9 EUR/l, its
+        note names the published 128.9 ct/l, the legacy table agrees, and every shipped diesel
+        price in every country, year and uncertainty slot lies between 0.05 and 0.40 EUR/kWh.
+        """
+        shipped = database.get_energy_price(EnergyCarrier.DIESEL, 2018, "DE")
+        price_in_euro_per_liter = shipped.working_price_in_euro_per_kwh.best_estimate * self.DIESEL_ENERGY_CONTENT_IN_KWH_PER_LITER
+        assert price_in_euro_per_liter == pytest.approx(self.CORRECTED_DE_2018_PRICE_IN_EURO_PER_LITER, abs=1e-9)
+        assert shipped.notes is not None
+        assert "1.289 EUR/l (published as 128.9 ct/l)" in shipped.notes
+        legacy = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(2018, "DE")
+        assert legacy.diesel_costs_in_euro_per_l == pytest.approx(self.CORRECTED_DE_2018_PRICE_IN_EURO_PER_LITER, abs=1e-9)
+
+        for country, entries in database.energy_prices.items():
+            for entry in entries:
+                if entry.carrier != EnergyCarrier.DIESEL:
+                    continue
+                band = entry.working_price_in_euro_per_kwh
+                for price_in_euro_per_kwh in (band.minimum, band.best_estimate, band.maximum):
+                    assert self.PLAUSIBLE_MINIMUM_PRICE_IN_EURO_PER_KWH <= price_in_euro_per_kwh <= self.PLAUSIBLE_MAXIMUM_PRICE_IN_EURO_PER_KWH, (
+                        country,
+                        entry.year,
+                        price_in_euro_per_kwh,
+                    )
+
+    def test_the_shipped_plausibility_range_accepts_the_fix_and_rejects_the_typo(self) -> None:
+        """The lifecycle report's diesel range would have warned on the typo and stays quiet on the fix."""
+        minimum_in_euro_per_kwh, maximum_in_euro_per_kwh = PlausibilityConfig.load().effective_price_ranges[
+            EnergyCarrier.DIESEL.value
+        ]
+        corrected_price_in_euro_per_kwh = (
+            self.CORRECTED_DE_2018_PRICE_IN_EURO_PER_LITER / self.DIESEL_ENERGY_CONTENT_IN_KWH_PER_LITER
+        )
+        typo_price_in_euro_per_kwh = self.TYPO_DE_2018_PRICE_IN_EURO_PER_LITER / self.DIESEL_ENERGY_CONTENT_IN_KWH_PER_LITER
+
+        assert minimum_in_euro_per_kwh <= corrected_price_in_euro_per_kwh <= maximum_in_euro_per_kwh
+        assert typo_price_in_euro_per_kwh > maximum_in_euro_per_kwh

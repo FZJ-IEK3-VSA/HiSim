@@ -139,7 +139,9 @@ class InterchangeableProviders:
     #: family shares its power band because exactly one of its members is present in a
     #: scenario and every consumer of the band is indifferent to which. The fuel facts are
     #: shared for the same reason one step further on: the meter accounts whatever the one
-    #: generator delivers, be that a burnt fuel or heat off a network.
+    #: generator delivers, be that a burnt fuel or heat off a network. The design-supply class is
+    #: shared by the generators with a water circuit: the heat-distribution controller designs its
+    #: emitters for whichever one feeds it.
     ALLOWED: Dict[str, Set[str]] = {
         "maximal_thermal_power_in_watt": {
             "GenericBoilerConfig",
@@ -151,6 +153,11 @@ class InterchangeableProviders:
         "energy_carrier": {"GenericBoilerConfig", "DistrictHeatingConfig"},
         "heating_value_of_fuel_in_kwh_per_liter": {"GenericBoilerConfig", "DistrictHeatingConfig"},
         "fuel_density_in_kg_per_m3": {"GenericBoilerConfig", "DistrictHeatingConfig"},
+        "generator_design_supply_class": {
+            "GenericBoilerConfig",
+            "MoreAdvancedHeatPumpHPLibConfig",
+            "DistrictHeatingConfig",
+        },
     }
 
 
@@ -325,12 +332,15 @@ class PilotWireFormat:
             "energy_carrier",
             "heating_value_of_fuel_in_kwh_per_liter",
             "fuel_density_in_kg_per_m3",
+            "generator_design_supply_class",
         ),
         "HeatDistributionControllerConfig": (
             "water_mass_flow_rate_in_kg_per_second",
             "emitter_design_load_in_watt",
             "heat_distribution_system_type",
             "heat_distribution_cooling_enabled",
+            "emitter_design_supply_temperature_in_celsius",
+            "emitter_design_return_temperature_in_celsius",
         ),
         "BuildingConfig": (
             "heating_load_in_watt",
@@ -344,6 +354,7 @@ class PilotWireFormat:
         "PVSystemConfig": ("pv_peak_power_in_watt",),
         "MoreAdvancedHeatPumpHPLibConfig": (
             "maximal_thermal_power_in_watt",
+            "generator_design_supply_class",
             "minimum_running_time_in_seconds",
             "minimum_idle_time_in_seconds",
         ),
@@ -353,6 +364,7 @@ class PilotWireFormat:
             "energy_carrier",
             "heating_value_of_fuel_in_kwh_per_liter",
             "fuel_density_in_kg_per_m3",
+            "generator_design_supply_class",
         ),
         "BatteryConfig": (),
         "GasMeterConfig": (),

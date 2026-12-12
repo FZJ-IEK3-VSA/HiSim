@@ -90,8 +90,9 @@ that prefills `cavity_wall_insulation` also states `facade.cavity_wall_exists: t
 `facade.cavity_width_in_mm` = the fill's `tabula.insulation_thickness_in_mm`, since a request with a cavity
 fill and no cavity wall is refused. The command fails when a selectable row uses a code without an entry,
 when an entry is unused, or when an entry contradicts the catalogue, `materials.yaml` or the row
-(`variants.TabulaMeasures.problems`). A Dutch `usual_refurb` door carries U 0 and says so in its origin:
-the rows state a door area and no door U-value, and the `Building` takes that as it is
+(`variants.TabulaMeasures.problems`). A Dutch `usual_refurb` door carries the row's unrefurbished
+`U_Door_1` (3.5, 1.65 or 2.0 W/(m2 K)) and says so in its origin: the rows state a door area, no door
+measure and a refurbished door U-value of 0, so the `Building` takes the door as it is
 (hisim-component-physics-4g9.133).
 
 ## The files
@@ -264,7 +265,7 @@ one the variant's stands. A stated one is written to
 `Building.config.<element>_u_value_in_watt_per_m2_per_kelvin` and fixes the element's transmission
 adjustment factor (floor 0.5, others 1). A missing one leaves that field unset, so the `Building`
 keeps the row's area-weighted U-value and adjustment factor (for a row whose door U-value is `0`,
-its estimated door); the report calls it `defaulted` and names the value and the row. An
+the row's own `U_Door_1` when it states one, otherwise the estimate); the report calls it `defaulted` and names the value and the row. An
 insulation measure on such an element starts from the row's U-value (§4.3's `U_existing`), and the
 arithmetic note says so; the written U-value then switches the adjustment factor from the row's
 `b_Transmission` to the fixed one, and the note names both numbers. The variant is its whole row: the `Building` also reads the row's air

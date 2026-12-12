@@ -11,6 +11,7 @@ import json
 
 import pytest
 
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.postprocessing.energy_balance.figure.graph import Chains, DrawnGraph, DrawnNode, Flow, FlowKind, GraphBuilder, Link, Role, Roles, TreeEdge, Trees
 from hisim.postprocessing.energy_balance.figure.inputs import SankeyInputError, SankeyInputs, ViewLink, ViewNode
 from hisim.postprocessing.energy_balance.figure.metrics import Metrics
@@ -390,8 +391,13 @@ def test_style_from_document_and_lookups() -> None:
 
 @pytest.mark.base
 def test_style_load_reads_the_shipped_table() -> None:
-    """The shipped style table loads and names the heat pump; a broken file would stop every figure."""
-    assert SankeyStyle.load().kinds["MoreAdvancedHeatPumpHPLib"].title == "Heat pump"
+    """The shipped style table loads, names the heat pump and gives the backup rod's port a readable name."""
+    style = SankeyStyle.load()
+    assert style.kinds["MoreAdvancedHeatPumpHPLib"].title == "Heat pump"
+    assert style.port_names[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod] == (
+        "Heating rod electricity",
+        "Heating rod electricity",
+    )
 
 
 @pytest.mark.base

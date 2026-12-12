@@ -12,6 +12,9 @@ from typing import ClassVar, Dict, List, Tuple
 
 import pytest
 
+from hisim.components.more_advanced_heat_pump.controller_dhw import (
+    MoreAdvancedHeatPumpHPLibControllerDHW,
+)
 from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
 )
@@ -132,6 +135,8 @@ class OutletControlCase:
             hot_water_return_temperature_in_celsius=45.0,
             space_heating_set_temperature_in_celsius=return_in_celsius,
             hot_water_supply_set_temperature_in_celsius=None,
+            space_heating_set_temperature_without_raise_in_celsius=return_in_celsius,
+            hot_water_supply_set_temperature_without_raise_in_celsius=None,
         )
 
 
@@ -276,6 +281,33 @@ class TestTheSetPointWiring:
         set_point = heat_pump.set_temperature_hp_space_heating
         assert set_point.field_name == MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH
         assert set_point.is_mandatory
+
+    @pytest.mark.parametrize("position", list(PositionHotWaterStorageInSystemSetup))
+    def test_every_arrangement_reads_both_unraised_set_points_from_their_controllers(
+        self, position: PositionHotWaterStorageInSystemSetup
+    ) -> None:
+        """Catches a heat pump that would have to read the energy manager's modifier to know its rod's shortfall."""
+        heat_pump = SingleStep.heat_pump(position)
+        space_heating_controller = MoreAdvancedHeatPumpHPLibControllerSpaceHeating.get_classname()
+        hot_water_controller = MoreAdvancedHeatPumpHPLibControllerDHW.get_classname()
+        assert (
+            ComponentConnection(
+                MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureWithoutRaiseInCelsius,
+                space_heating_controller,
+                MoreAdvancedHeatPumpHPLibControllerSpaceHeating.TargetTemperatureWithoutRaiseInCelsius,
+            )
+            in heat_pump.default_connections[space_heating_controller]
+        )
+        assert (
+            ComponentConnection(
+                MoreAdvancedHeatPumpHPLib.SupplyTemperatureSetWithoutRaiseInCelsius,
+                hot_water_controller,
+                MoreAdvancedHeatPumpHPLibControllerDHW.SupplyTemperatureSetWithoutRaiseInCelsius,
+            )
+            in heat_pump.default_connections[hot_water_controller]
+        )
+        assert not heat_pump.set_temperature_without_raise_hp_space_heating.is_mandatory
+        assert not heat_pump.supply_temperature_set_without_raise_in_celsius_channel.is_mandatory
 
 
 class TestTheSizedFields:

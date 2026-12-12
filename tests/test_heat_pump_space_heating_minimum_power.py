@@ -92,6 +92,8 @@ def mild_day_conditions() -> HeatPumpStepConditions:
         hot_water_return_temperature_in_celsius=45.0,
         space_heating_set_temperature_in_celsius=30.5,
         hot_water_supply_set_temperature_in_celsius=55.0,
+        space_heating_set_temperature_without_raise_in_celsius=30.5,
+        hot_water_supply_set_temperature_without_raise_in_celsius=55.0,
     )
 
 

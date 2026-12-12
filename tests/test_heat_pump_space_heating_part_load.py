@@ -25,7 +25,7 @@ from hisim.components.more_advanced_heat_pump.heat_pump import (
     MoreAdvancedHeatPumpHPLib,
     PositionHotWaterStorageInSystemSetup,
 )
-from hisim.components.more_advanced_heat_pump.backup_rod import BackupHeatingRod
+from hisim.components.more_advanced_heat_pump.backup_rod import BackupHeatingRod, RodHeatingCircuit
 from hisim.components.more_advanced_heat_pump.hplib_operation import (
     HeatPumpOperation,
     HeatPumpStepConditions,
@@ -51,10 +51,13 @@ def space_heating_at(part_load_ratio: float) -> HeatPumpOperation:
         The step.
     """
     heating = BackupHeatingRod(rated_electrical_power_in_watt=9000.0).heating(
-        part_load_ratio=part_load_ratio,
-        mass_flow_in_kg_per_second=0.4,
-        return_temperature_in_celsius=30.0,
-        required_outlet_temperature_in_celsius=35.0,
+        RodHeatingCircuit(
+            part_load_ratio=part_load_ratio,
+            mass_flow_in_kg_per_second=0.4,
+            return_temperature_in_celsius=30.0,
+            required_outlet_temperature_in_celsius=35.0,
+            required_outlet_temperature_without_raise_in_celsius=35.0,
+        ),
         compressor_thermal_capacity_in_watt=9000.0,
         compressor_maximal_outlet_temperature_in_celsius=60.0,
         compressor_cop=4.0,
@@ -66,6 +69,8 @@ def space_heating_at(part_load_ratio: float) -> HeatPumpOperation:
         hot_water_return_temperature_in_celsius=45.0,
         space_heating_set_temperature_in_celsius=35.0,
         hot_water_supply_set_temperature_in_celsius=None,
+        space_heating_set_temperature_without_raise_in_celsius=35.0,
+        hot_water_supply_set_temperature_without_raise_in_celsius=None,
     )
     return HeatPumpOperation.space_heating(conditions, heating=heating, electrical_power_brine_pump_in_watt=100.0, eer=0.0)
 

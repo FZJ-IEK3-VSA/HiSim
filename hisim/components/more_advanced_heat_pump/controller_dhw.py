@@ -203,7 +203,9 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
 
     The controller also keeps the charge it would run without the energy manager's raise and publishes whether the
     commanded charge is that own need (``ChargesWithoutRaise``), so the energy manager counts only such a charge's draw
-    as the heat pump's own need.
+    as the heat pump's own need. It publishes the unraised supply set temperature
+    (``SupplyTemperatureSetWithoutRaiseInCelsius``) beside the raised one, so the heat pump's backup rod covers only
+    a shortfall against the hot water the house needs without the raise.
 
     Above the part-load threshold (``SimulationParameters.part_load_above_seconds``) a step is longer than the end of a
     charge, so the controller commands the fraction of the step the charge runs (``RequestedPartLoadRatioDhw``), the
@@ -233,6 +235,9 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
     State_dhw = "StateDHW"
     #: The hot-water supply temperature the controller aims at: ``t_max`` plus the energy manager's raise.
     SupplyTemperatureSetForDHWInCelsius = "SupplyTemperatureSetForDHWInCelsius"
+    #: The hot-water supply temperature the same controller would aim at without the raise, in °C. The heat pump
+    #: reads it to bound its backup rod's shortfall; 0 raise gives the same value as the raised set temperature.
+    SupplyTemperatureSetWithoutRaiseInCelsius = "SupplyTemperatureSetWithoutRaiseInCelsius"
     #: 1 while the heat pump charges the tank on a charge the controller would run without the raise, else 0.
     ChargesWithoutRaise = "ChargesWithoutRaise"
     #: The requested part-load ratio of the hot-water charge: the fraction of the step the heat pump is to charge.
@@ -304,6 +309,19 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
                 "The hot-water supply temperature the controller aims at, t_max plus the energy manager's raise "
                 "(60 °C by default). The heat pump's hot-water supply stops at it, and a charge ends once the tank "
                 "is within the controller's charge end (2 K by default) of it."
+            ),
+        )
+
+        self.supply_temperature_set_without_raise_in_celsius_channel: ComponentOutput = self.add_output(
+            self.component_name,
+            self.SupplyTemperatureSetWithoutRaiseInCelsius,
+            LoadTypes.TEMPERATURE,
+            Units.CELSIUS,
+            output_description=(
+                "The hot-water supply temperature the controller would aim at without the energy manager's raise, "
+                "t_max (60 °C by default), in °C. The heat pump's backup rod covers a shortfall against this outlet "
+                "only; a raise above the compressor's maximal outlet is capped there instead. Equals "
+                "SupplyTemperatureSetForDHWInCelsius with no raise."
             ),
         )
 
@@ -592,7 +610,7 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
         return supply_temperature_set_in_celsius - self.config.charge_end_below_target_in_kelvin
 
     def publish(self, *, stsv: SingleTimeStepValues, state: HeatPumpDhwControllerState) -> None:
-        """Write the outputs that belong to ``state``: the commanded charge with its ratio, target and set temperature.
+        """Write the outputs that belong to ``state``: the charge, its ratio, target and both supply set temperatures.
 
         The own charge (``ChargesWithoutRaise``) is written as well.
 
@@ -603,6 +621,10 @@ class MoreAdvancedHeatPumpHPLibControllerDHW(ExplicitStateController[HeatPumpDhw
         stsv.set_output_value(self.state_dhw_channel, state.commanded_charge.value)
         stsv.set_output_value(
             self.supply_temperature_set_for_dhw_in_celsius_channel, state.supply_temperature_set_for_dhw_in_celsius
+        )
+        stsv.set_output_value(
+            self.supply_temperature_set_without_raise_in_celsius_channel,
+            self.config.t_max_dhw_storage_in_celsius,
         )
         charges_on_its_own = (
             state.commanded_charge == HeatPumpDhwState.ON and state.charge_without_raise == HeatPumpDhwState.ON

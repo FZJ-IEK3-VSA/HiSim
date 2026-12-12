@@ -26,6 +26,7 @@ from hisim import loadtypes as lt
 from hisim.components.more_advanced_heat_pump.backup_rod import (
     BackupHeatingRod,
     RodAssistedHeating,
+    RodHeatingCircuit,
 )
 from hisim.components.more_advanced_heat_pump.hplib_operation import HplibResult
 from hisim.components.more_advanced_heat_pump.controller_dhw import (
@@ -287,6 +288,13 @@ class SingleStep:
             MoreAdvancedHeatPumpHPLib.SupplyTemperatureSetForDHWInCelsius: SingleStep.UNLIMITING_SET_TEMPERATURE_IN_CELSIUS,
             MoreAdvancedHeatPumpHPLib.RequestedPartLoadRatioSh: 1.0,
             MoreAdvancedHeatPumpHPLib.RequestedPartLoadRatioDhw: 1.0,
+            MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureWithoutRaiseInCelsius: values.get(
+                MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH, 0.0
+            ),
+            MoreAdvancedHeatPumpHPLib.SupplyTemperatureSetWithoutRaiseInCelsius: values.get(
+                MoreAdvancedHeatPumpHPLib.SupplyTemperatureSetForDHWInCelsius,
+                SingleStep.UNLIMITING_SET_TEMPERATURE_IN_CELSIUS,
+            ),
             **values,
         }
         fakes: List[cp.ComponentOutput] = []
@@ -325,10 +333,13 @@ def compressor_only_heating(cop: float) -> RodAssistedHeating:
         The step.
     """
     return BackupHeatingRod(rated_electrical_power_in_watt=9000.0).heating(
-        part_load_ratio=1.0,
-        mass_flow_in_kg_per_second=0.4,
-        return_temperature_in_celsius=30.04,
-        required_outlet_temperature_in_celsius=35.0,
+        RodHeatingCircuit(
+            part_load_ratio=1.0,
+            mass_flow_in_kg_per_second=0.4,
+            return_temperature_in_celsius=30.04,
+            required_outlet_temperature_in_celsius=35.0,
+            required_outlet_temperature_without_raise_in_celsius=35.0,
+        ),
         compressor_thermal_capacity_in_watt=10000.0,
         compressor_maximal_outlet_temperature_in_celsius=60.0,
         compressor_cop=cop,

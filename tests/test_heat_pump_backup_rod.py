@@ -15,14 +15,21 @@ from typing import ClassVar, Dict, List, Tuple
 import pandas as pd
 import pytest
 
+from hisim import hydronics
+from hisim.components.more_advanced_heat_pump.controller_space_heating import (
+    MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
+)
 from hisim.components.more_advanced_heat_pump.heat_pump import (
     MoreAdvancedHeatPumpHPLib,
     MoreAdvancedHeatPumpHPLibConfig,
     PositionHotWaterStorageInSystemSetup,
 )
+from hisim.components.simple_water_storage import SimpleHotWaterStorage
+from hisim.part_load import StartOfStepPartLoadRule
 from hisim.components.more_advanced_heat_pump.backup_rod import (
     BackupHeatingRod,
     RodAssistedHeating,
+    RodHeatingCircuit,
 )
 from hisim.components.more_advanced_heat_pump.seasonal_cop import (
     ScopApplication,
@@ -59,6 +66,8 @@ class RodCase:
         part_load_ratio: float = 1.0,
         capacity_in_watt: float = 10000.0,
         maximal_outlet_in_celsius: float = 75.0,
+        required_outlet_in_celsius: float = REQUIRED_OUTLET_IN_CELSIUS,
+        required_outlet_without_raise_in_celsius: float = REQUIRED_OUTLET_IN_CELSIUS,
     ) -> RodAssistedHeating:
         """Return the circuit's step shared between a compressor and a rod.
 
@@ -67,15 +76,20 @@ class RodCase:
             part_load_ratio: The fraction of the step the request asks for at full load.
             capacity_in_watt: The compressor's thermal capacity, in W.
             maximal_outlet_in_celsius: The compressor's maximal outlet, in °C.
+            required_outlet_in_celsius: The raised outlet the step asks for, in °C.
+            required_outlet_without_raise_in_celsius: The outlet the step needs without a raise, in °C.
 
         Returns:
             The step.
         """
         return BackupHeatingRod(rated_electrical_power_in_watt=rated_electrical_power_in_watt).heating(
-            part_load_ratio=part_load_ratio,
-            mass_flow_in_kg_per_second=cls.MASS_FLOW_IN_KG_PER_SECOND,
-            return_temperature_in_celsius=cls.RETURN_IN_CELSIUS,
-            required_outlet_temperature_in_celsius=cls.REQUIRED_OUTLET_IN_CELSIUS,
+            RodHeatingCircuit(
+                part_load_ratio=part_load_ratio,
+                mass_flow_in_kg_per_second=cls.MASS_FLOW_IN_KG_PER_SECOND,
+                return_temperature_in_celsius=cls.RETURN_IN_CELSIUS,
+                required_outlet_temperature_in_celsius=required_outlet_in_celsius,
+                required_outlet_temperature_without_raise_in_celsius=required_outlet_without_raise_in_celsius,
+            ),
             compressor_thermal_capacity_in_watt=capacity_in_watt,
             compressor_maximal_outlet_temperature_in_celsius=maximal_outlet_in_celsius,
             compressor_cop=2.5,
@@ -174,6 +188,61 @@ class TestTheShareBetweenCompressorAndRod:
     def test_a_rod_rated_above_the_shortfall_adds_no_more_than_the_shortfall(self) -> None:
         """The rod is capped by the lift beyond the maximal outlet, not run at its rating: 9 kW rated, 5016 W drawn."""
         assert RodCase.heating(maximal_outlet_in_celsius=62.0).heating_rod_electrical_power_in_watt == pytest.approx(5016.0)
+
+    @pytest.mark.parametrize(
+        ("raised_outlet_in_celsius", "unraised_outlet_in_celsius", "maximal_outlet_in_celsius", "expected_outlet_in_celsius"),
+        [(65.0, 65.0, 75.0, 65.0), (75.0, 61.0, 62.0, 62.0), (75.0, 65.0, 62.0, 65.0)],
+    )
+    def test_the_outlet_aim_caps_a_raise_and_floors_it_at_the_unraised_outlet(
+        self,
+        raised_outlet_in_celsius: float,
+        unraised_outlet_in_celsius: float,
+        maximal_outlet_in_celsius: float,
+        expected_outlet_in_celsius: float,
+    ) -> None:
+        """Catches an aim that follows a raised outlet or stops below a real unraised shortfall."""
+        assert BackupHeatingRod.outlet_aim_temperature_in_celsius(
+            required_outlet_temperature_in_celsius=raised_outlet_in_celsius,
+            required_outlet_temperature_without_raise_in_celsius=unraised_outlet_in_celsius,
+            compressor_maximal_outlet_temperature_in_celsius=maximal_outlet_in_celsius,
+        ) == expected_outlet_in_celsius
+
+    def test_a_raise_above_the_compressors_maximum_runs_no_rod(self) -> None:
+        """Catches a rod that covers a raised target: the compressor stops at 62 °C, the rod's own target is 61 °C."""
+        heating = RodCase.heating(
+            maximal_outlet_in_celsius=62.0, required_outlet_in_celsius=75.0, required_outlet_without_raise_in_celsius=61.0
+        )
+        assert heating.heating_rod_electrical_power_in_watt == 0.0
+        assert heating.outlet_temperature_in_celsius == pytest.approx(62.0)
+        assert heating.compressor_thermal_power_in_watt == pytest.approx(RodCase.HEAT_PER_KELVIN_IN_WATT_PER_KELVIN * 2.0)
+
+    def test_a_raise_beside_a_real_shortfall_covers_only_the_unraised_outlet(self) -> None:
+        """Catches a rod that follows the raised 75 °C target: it must still add the 3 K to the unraised 65 °C."""
+        raised = RodCase.heating(
+            maximal_outlet_in_celsius=62.0, required_outlet_in_celsius=75.0, required_outlet_without_raise_in_celsius=65.0
+        )
+        unraised = RodCase.heating(maximal_outlet_in_celsius=62.0)
+        assert raised.heating_rod_electrical_power_in_watt == pytest.approx(5016.0)
+        assert raised.outlet_temperature_in_celsius == pytest.approx(65.0)
+        assert raised.thermal_power_in_watt == unraised.thermal_power_in_watt
+
+    def test_a_part_loaded_raise_above_the_compressors_maximum_scales_the_capped_outlet_heat(self) -> None:
+        """Catches a capped part-load step that books whole-step heat into an averaged flow."""
+        heating = RodCase.heating(
+            part_load_ratio=0.5,
+            maximal_outlet_in_celsius=62.0,
+            required_outlet_in_celsius=75.0,
+            required_outlet_without_raise_in_celsius=61.0,
+        )
+        assert heating.heating_rod_electrical_power_in_watt == 0.0
+        assert heating.outlet_temperature_in_celsius == pytest.approx(62.0)
+        assert heating.mass_flow_in_kg_per_second == pytest.approx(0.5 * RodCase.MASS_FLOW_IN_KG_PER_SECOND)
+        assert heating.thermal_power_in_watt == pytest.approx(0.5 * RodCase.HEAT_PER_KELVIN_IN_WATT_PER_KELVIN * 2.0)
+
+    def test_an_unraised_outlet_above_the_raised_outlet_is_refused(self) -> None:
+        """A reversed raise would ask the rod to cool the raised part of a target."""
+        with pytest.raises(ValueError, match="outlet without the raise"):
+            RodCase.heating(required_outlet_in_celsius=64.0, required_outlet_without_raise_in_celsius=65.0)
 
     def test_a_step_at_ratio_zero_books_nothing(self) -> None:
         """No flow, heat or electricity, the outlet at the return and a COP of 0."""
@@ -345,6 +414,248 @@ class TestTheHeatPumpWithItsRod:
             0.5 * whole[MoreAdvancedHeatPumpHPLib.ThermalOutputPowerSH]
         )
         assert whole[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod] > 0.0
+
+
+class RaisedOutletCase:
+    """One heat-pump step whose controller has raised the required outlet above the compressor's limit."""
+
+    #: The field names of the required outlets without the raise, which the L1 controllers publish.
+    SPACE_HEATING_WITHOUT_RAISE = MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureWithoutRaiseInCelsius
+    HOT_WATER_WITHOUT_RAISE = MoreAdvancedHeatPumpHPLib.SupplyTemperatureSetWithoutRaiseInCelsius
+
+    #: The source and the hot-water return of the cases: at 0 °C the compressor stops at about 69.04 °C.
+    SOURCE_IN_CELSIUS: ClassVar[float] = 0.0
+    SPACE_HEATING_RETURN_IN_CELSIUS: ClassVar[float] = 66.0
+    HOT_WATER_RETURN_IN_CELSIUS: ClassVar[float] = 68.5
+    #: A buffer large enough that one 900 s charge at the capped outlet cannot heat it past that outlet.
+    BUFFER_MASS_IN_KG: ClassVar[float] = 1000.0
+
+    @staticmethod
+    def maximal_outlet_in_celsius() -> float:
+        """Return the compressor's maximal outlet at the source temperature of the cases, in °C."""
+        heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL)
+        return heat_pump.heatpump.maximal_outlet_temperature_in_celsius(0.0, 0.0)
+
+    @classmethod
+    def space_heating(
+        cls,
+        *,
+        set_point_in_celsius: float,
+        set_point_without_raise_in_celsius: float,
+        part_load_ratio: float = 1.0,
+        seconds_per_timestep: int = 60,
+    ) -> Dict[str, float]:
+        """Return one space-heating step at a raised set point and the set point without the raise."""
+        return SingleStep.step(
+            SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep),
+            {
+                MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: cls.SOURCE_IN_CELSIUS,
+                MoreAdvancedHeatPumpHPLib.TemperatureAmbient: cls.SOURCE_IN_CELSIUS,
+                MoreAdvancedHeatPumpHPLib.TemperatureInputSecondarySH: cls.SPACE_HEATING_RETURN_IN_CELSIUS,
+                MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH: set_point_in_celsius,
+                cls.SPACE_HEATING_WITHOUT_RAISE: set_point_without_raise_in_celsius,
+                MoreAdvancedHeatPumpHPLib.TemperatureInputSecondaryDHW: 45.0,
+                MoreAdvancedHeatPumpHPLib.OnOffSwitchSH: 1,
+                MoreAdvancedHeatPumpHPLib.RequestedPartLoadRatioSh: part_load_ratio,
+            },
+        )
+
+    @classmethod
+    def hot_water(
+        cls,
+        *,
+        position: PositionHotWaterStorageInSystemSetup,
+        set_point_in_celsius: float,
+        set_point_without_raise_in_celsius: float,
+        part_load_ratio: float = 1.0,
+        seconds_per_timestep: int = 60,
+    ) -> Dict[str, float]:
+        """Return one hot-water step at a raised set point and the set point without the raise."""
+        return SingleStep.step(
+            SingleStep.heat_pump(position, seconds_per_timestep),
+            {
+                MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: cls.SOURCE_IN_CELSIUS,
+                MoreAdvancedHeatPumpHPLib.TemperatureAmbient: cls.SOURCE_IN_CELSIUS,
+                MoreAdvancedHeatPumpHPLib.TemperatureInputSecondarySH: 30.0,
+                MoreAdvancedHeatPumpHPLib.TemperatureInputSecondaryDHW: cls.HOT_WATER_RETURN_IN_CELSIUS,
+                MoreAdvancedHeatPumpHPLib.SupplyTemperatureSetForDHWInCelsius: set_point_in_celsius,
+                cls.HOT_WATER_WITHOUT_RAISE: set_point_without_raise_in_celsius,
+                MoreAdvancedHeatPumpHPLib.OnOffSwitchDHW: 2,
+                MoreAdvancedHeatPumpHPLib.RequestedPartLoadRatioDhw: part_load_ratio,
+            },
+        )
+
+
+class TestTheRodIgnoresTheEnergyManagersRaise:
+    """The rod covers a shortfall against the unraised outlet, never the raised part of a target."""
+
+    @staticmethod
+    def compressor_heat_in_watt(outputs: Dict[str, float], *, circuit: str, maximal_outlet_in_celsius: float) -> float:
+        """Return the heat the flow carries between the return and the compressor's maximal outlet, in W."""
+        mass_flow = outputs[MoreAdvancedHeatPumpHPLib.MassFlowOutputSH if circuit == "space heating" else MoreAdvancedHeatPumpHPLib.MassFlowOutputDHW]
+        return_in_celsius = outputs[
+            MoreAdvancedHeatPumpHPLib.TemperatureInputSH if circuit == "space heating" else MoreAdvancedHeatPumpHPLib.TemperatureInputDHW
+        ]
+        return hydronics.circuit_power_w(
+            mass_flow_kg_per_s=mass_flow, t_supply_c=maximal_outlet_in_celsius, t_return_c=return_in_celsius
+        )
+
+    def test_a_raise_beyond_the_space_heating_limit_runs_no_rod_and_caps_the_outlet(self) -> None:
+        """Catches a rod that heats a PV-surplus raise: the unraised 68 °C target lies below the 69.04 °C limit."""
+        outputs = RaisedOutletCase.space_heating(set_point_in_celsius=75.0, set_point_without_raise_in_celsius=68.0)
+        maximal_outlet_in_celsius = RaisedOutletCase.maximal_outlet_in_celsius()
+        assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod] == 0.0
+        assert outputs[MoreAdvancedHeatPumpHPLib.TemperatureOutputSH] == pytest.approx(maximal_outlet_in_celsius, abs=0.02)
+        assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH] > 0.0
+        assert outputs[MoreAdvancedHeatPumpHPLib.MassFlowOutputSH] > 0.0
+
+    @pytest.mark.parametrize("position", list(PositionHotWaterStorageInSystemSetup))
+    def test_a_raise_beyond_the_hot_water_limit_runs_no_rod_and_caps_the_outlet(
+        self, position: PositionHotWaterStorageInSystemSetup
+    ) -> None:
+        """Catches a rod that heats a PV-surplus hot-water raise: the unraised 69.0 °C target lies below the limit."""
+        outputs = RaisedOutletCase.hot_water(
+            position=position, set_point_in_celsius=69.5, set_point_without_raise_in_celsius=69.0
+        )
+        maximal_outlet_in_celsius = RaisedOutletCase.maximal_outlet_in_celsius()
+        assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod] == 0.0
+        assert outputs[MoreAdvancedHeatPumpHPLib.TemperatureOutputDHW] == pytest.approx(maximal_outlet_in_celsius, abs=0.02)
+        assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW] > 0.0
+        assert outputs[MoreAdvancedHeatPumpHPLib.MassFlowOutputDHW] > 0.0
+
+    def test_without_a_raise_a_space_heating_shortfall_keeps_the_rods_heat(self) -> None:
+        """Catches a rod that stops covering a real shortfall: a 71 °C set point lies above the 69.04 °C limit."""
+        outputs = RaisedOutletCase.space_heating(set_point_in_celsius=71.0, set_point_without_raise_in_celsius=71.0)
+        maximal_outlet_in_celsius = RaisedOutletCase.maximal_outlet_in_celsius()
+        expected_rod_in_watt = hydronics.circuit_power_w(
+            mass_flow_kg_per_s=outputs[MoreAdvancedHeatPumpHPLib.MassFlowOutputSH],
+            t_supply_c=outputs[MoreAdvancedHeatPumpHPLib.TemperatureOutputSH],
+            t_return_c=maximal_outlet_in_celsius,
+        )
+        assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod] == pytest.approx(expected_rod_in_watt)
+        assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod] > 0.0
+
+    @pytest.mark.parametrize("position", list(PositionHotWaterStorageInSystemSetup))
+    def test_without_a_raise_a_hot_water_shortfall_keeps_the_rods_heat(
+        self, position: PositionHotWaterStorageInSystemSetup
+    ) -> None:
+        """Catches a rod that stops covering a real hot-water shortfall: 69.2 °C lies above the 69.04 °C limit."""
+        outputs = RaisedOutletCase.hot_water(
+            position=position, set_point_in_celsius=69.2, set_point_without_raise_in_celsius=69.2
+        )
+        maximal_outlet_in_celsius = RaisedOutletCase.maximal_outlet_in_celsius()
+        expected_rod_in_watt = hydronics.circuit_power_w(
+            mass_flow_kg_per_s=outputs[MoreAdvancedHeatPumpHPLib.MassFlowOutputDHW],
+            t_supply_c=outputs[MoreAdvancedHeatPumpHPLib.TemperatureOutputDHW],
+            t_return_c=maximal_outlet_in_celsius,
+        )
+        assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod] == pytest.approx(expected_rod_in_watt)
+        assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod] > 0.0
+
+    def test_a_900_s_part_loaded_raise_ends_the_buffer_below_the_cap_and_closes_the_heat_balance(self) -> None:
+        """Catches a coarse step that plans its ratio with an outlet the compressor cannot reach."""
+        whole = RaisedOutletCase.space_heating(
+            set_point_in_celsius=75.0,
+            set_point_without_raise_in_celsius=68.0,
+            seconds_per_timestep=900,
+        )
+        maximal_outlet_in_celsius = RaisedOutletCase.maximal_outlet_in_celsius()
+        assert whole[MoreAdvancedHeatPumpHPLib.TemperatureOutputSH] == pytest.approx(maximal_outlet_in_celsius, abs=0.02)
+        heat_capacity_in_joule_per_kelvin = (
+            RaisedOutletCase.BUFFER_MASS_IN_KG * hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K
+        )
+        start_in_celsius = RaisedOutletCase.SPACE_HEATING_RETURN_IN_CELSIUS
+        full_step = SimpleHotWaterStorage.start_of_step_node_step(
+            t0_c=start_in_celsius,
+            inflows=[
+                hydronics.Inflow(
+                    whole[MoreAdvancedHeatPumpHPLib.MassFlowOutputSH],
+                    whole[MoreAdvancedHeatPumpHPLib.TemperatureOutputSH],
+                )
+            ],
+            ua_w_per_k=0.0,
+            t_amb_c=start_in_celsius,
+            dt_s=900.0,
+            heat_capacity_j_per_k=heat_capacity_in_joule_per_kelvin,
+        )
+        without_heat_pump_in_celsius = (
+            full_step.t_end_c - full_step.heat_in_j_per_inflow[0] / heat_capacity_in_joule_per_kelvin
+        )
+        _, raised_ratio = StartOfStepPartLoadRule.raising_signal_and_ratio(
+            actual_signal=1.0,
+            actual_ratio=1.0,
+            end_temperature_in_celsius=full_step.t_end_c,
+            end_temperature_without_circuit_in_celsius=without_heat_pump_in_celsius,
+            target_temperature_in_celsius=75.0,
+            minimal_signal=1.0,
+        )
+        part_load_ratio = MoreAdvancedHeatPumpHPLibControllerSpaceHeating.pv_mode_part_load_ratio(
+            own_part_load_ratio=0.0,
+            electrical_power_target_in_watt=1000.0,
+            full_load_electrical_power_in_watt=2000.0,
+            raised_part_load_ratio=raised_ratio,
+        )
+        assert part_load_ratio == pytest.approx(0.5)
+        part = RaisedOutletCase.space_heating(
+            set_point_in_celsius=75.0,
+            set_point_without_raise_in_celsius=68.0,
+            part_load_ratio=part_load_ratio,
+            seconds_per_timestep=900,
+        )
+        part_step = SimpleHotWaterStorage.start_of_step_node_step(
+            t0_c=start_in_celsius,
+            inflows=[
+                hydronics.Inflow(
+                    part[MoreAdvancedHeatPumpHPLib.MassFlowOutputSH],
+                    part[MoreAdvancedHeatPumpHPLib.TemperatureOutputSH],
+                )
+            ],
+            ua_w_per_k=0.0,
+            t_amb_c=start_in_celsius,
+            dt_s=900.0,
+            heat_capacity_j_per_k=heat_capacity_in_joule_per_kelvin,
+        )
+        assert part_step.t_end_c <= maximal_outlet_in_celsius
+        carried_heat_in_watt = hydronics.circuit_power_w(
+            mass_flow_kg_per_s=part[MoreAdvancedHeatPumpHPLib.MassFlowOutputSH],
+            t_supply_c=part[MoreAdvancedHeatPumpHPLib.TemperatureOutputSH],
+            t_return_c=part[MoreAdvancedHeatPumpHPLib.TemperatureInputSH],
+        )
+        assert part[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod] == 0.0
+        assert part[MoreAdvancedHeatPumpHPLib.ThermalOutputPowerSH] == pytest.approx(carried_heat_in_watt)
+        assert part[MoreAdvancedHeatPumpHPLib.ThermalOutputPowerSH] == pytest.approx(
+            part[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH] * part[MoreAdvancedHeatPumpHPLib.COP]
+            + part[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod]
+        )
+
+    def test_a_raise_beside_a_space_heating_shortfall_lifts_only_to_the_unraised_target(self) -> None:
+        """Catches a rod that lifts a raised 75 °C target: only the unraised 71 °C shortfall may be covered."""
+        raised = RaisedOutletCase.space_heating(set_point_in_celsius=75.0, set_point_without_raise_in_celsius=71.0)
+        unraised = RaisedOutletCase.space_heating(set_point_in_celsius=71.0, set_point_without_raise_in_celsius=71.0)
+        assert raised[MoreAdvancedHeatPumpHPLib.TemperatureOutputSH] == pytest.approx(
+            unraised[MoreAdvancedHeatPumpHPLib.TemperatureOutputSH], abs=1e-6
+        )
+        assert raised[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod] == pytest.approx(
+            unraised[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod], abs=1e-6
+        )
+
+    @pytest.mark.parametrize("position", list(PositionHotWaterStorageInSystemSetup))
+    def test_a_raise_beside_a_hot_water_shortfall_lifts_only_to_the_unraised_target(
+        self, position: PositionHotWaterStorageInSystemSetup
+    ) -> None:
+        """Catches a rod that lifts a raised 69.5 °C hot-water target: only the unraised 69.2 °C shortfall may be covered."""
+        raised = RaisedOutletCase.hot_water(
+            position=position, set_point_in_celsius=69.5, set_point_without_raise_in_celsius=69.2
+        )
+        unraised = RaisedOutletCase.hot_water(
+            position=position, set_point_in_celsius=69.2, set_point_without_raise_in_celsius=69.2
+        )
+        assert raised[MoreAdvancedHeatPumpHPLib.TemperatureOutputDHW] == pytest.approx(
+            unraised[MoreAdvancedHeatPumpHPLib.TemperatureOutputDHW], abs=1e-6
+        )
+        assert raised[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod] == pytest.approx(
+            unraised[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod], abs=1e-6
+        )
 
 
 class TestTheRodsSize:

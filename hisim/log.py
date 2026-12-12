@@ -192,3 +192,8 @@ def log(prio: int, message: str, logging_message_path: str|None = None) -> None:
 def log_profile_file(message: str, logging_message_path: str|None = None) -> None:
     """Write log message to logfile."""
     logger.log(LogPrio.PROFILE, message, logging_message_path, True)
+
+
+def reset_for_calculation() -> None:
+    """Return the process-wide logger to its state before any calculation, so the next one starts fresh."""
+    logger.reset()

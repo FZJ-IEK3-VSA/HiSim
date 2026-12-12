@@ -49,6 +49,7 @@ from typing import ClassVar, Dict, Iterator, List, Mapping, Optional, Sequence, 
 from pylpg import lpg_execution
 
 from hisim import log
+from hisim.calculation_state import register_per_calculation_reset
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
@@ -268,6 +269,11 @@ class PylpgWorkspace:
     #: The reasons for not using the preinstalled binaries that were already logged by this process,
     #: so a run of many households says it once rather than once per household.
     _reported_preinstallation_problems: ClassVar[Set[str]] = set()
+
+    @classmethod
+    def reset_for_calculation(cls) -> None:
+        """Clear the preinstallation problems already logged, so each calculation logs its own."""
+        cls._reported_preinstallation_problems.clear()
 
     @classmethod
     def preinstalled_binary_root(cls) -> Optional[pathlib.Path]:
@@ -909,3 +915,13 @@ class LpgBaseIndexPool:
         child = dict(os.environ if environment is None else environment)
         child[PylpgWorkspace.INDEX_ENVIRONMENT_VARIABLE] = str(base_index)
         return child
+
+
+def reset_for_calculation() -> None:
+    """Reset the warn-once bookkeeping of the LoadProfileGenerator workspace."""
+    PylpgWorkspace.reset_for_calculation()
+
+
+register_per_calculation_reset(
+    "hisim.components.pylpg_workspace:PylpgWorkspace._reported_preinstallation_problems", reset_for_calculation
+)

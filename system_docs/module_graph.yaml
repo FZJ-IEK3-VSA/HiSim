@@ -21,7 +21,7 @@ forbid_private_names_across_groups: true
 groups:
   leaves:
     description: plain helpers and vocabularies that import nothing of HiSim
-    modules: [hisim.loadtypes, hisim.units, hisim.log, hisim.utils, hisim.hydronics]
+    modules: [hisim.loadtypes, hisim.units, hisim.log, hisim.utils, hisim.hydronics, hisim.calculation_state]
     may_import: []
   physics_constants:
     description: physical constants (PhysicsConfig, today in components.configuration); empty until it moves

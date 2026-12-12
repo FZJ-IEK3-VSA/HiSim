@@ -15,6 +15,7 @@ from types import MappingProxyType
 from typing import ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple
 
 from hisim import log
+from hisim.calculation_state import register_per_calculation_reset
 from hisim.contracts.port_energies import PortEnergies
 from hisim.economics.actors import (
     AllocationContext,
@@ -139,6 +140,14 @@ class _PriceBasisYearWarnings:
     """
 
     WARNED: set = set()
+
+
+def reset_for_calculation() -> None:
+    """Clear the warn-once keys, so each calculation in a reused process logs its own price-basis warnings."""
+    _PriceBasisYearWarnings.WARNED.clear()
+
+
+register_per_calculation_reset("hisim.economics.evaluator:_PriceBasisYearWarnings.WARNED", reset_for_calculation)
 
 
 def effective_price_basis_year(

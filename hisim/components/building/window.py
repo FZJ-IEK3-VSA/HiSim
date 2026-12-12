@@ -7,11 +7,59 @@ verbatim from the former single-module ``building.py``.
 
 import math
 from functools import lru_cache
-from typing import ClassVar
+from typing import ClassVar, NamedTuple
 
 import pvlib
 
 from hisim import log
+
+
+class WindowSolarCache:
+    """The size of the pure memo of plane-of-array irradiances, shared by every window in the process."""
+
+    MAXIMUM_ENTRIES: ClassVar[int] = 16
+
+
+class WindowIrradiance(NamedTuple):
+    """Every input of the irradiance on a window's plane, in degrees and watts per square metre."""
+
+    sun_azimuth_in_degree: float
+    direct_normal_irradiance_in_watt_per_m2: float
+    diffuse_horizontal_irradiance_in_watt_per_m2: float
+    global_horizontal_irradiance_in_watt_per_m2: float
+    direct_normal_irradiance_extra_in_watt_per_m2: float
+    apparent_zenith_in_degree: float
+    window_tilt_angle_in_degree: float
+    window_azimuth_angle_in_degree: float
+    albedo: float
+
+
+@lru_cache(maxsize=WindowSolarCache.MAXIMUM_ENTRIES)
+def _plane_of_array_global_irradiance_in_watt_per_m2(irradiance: WindowIrradiance) -> float:
+    """Return the global irradiance on a window's plane, in W/m², from the weather and the window's geometry.
+
+    pvlib sums beam, sky-diffuse and ground-reflected irradiance under an isotropic sky. The whole
+    input is the cache key, so a window of a later calculation can never read another window's
+    answer: previously the memo hung on the instance method and was keyed by the object's identity.
+
+    Args:
+        irradiance: The nine weather, geometry and ground-reflectivity inputs, in degrees and W/m².
+
+    Returns:
+        The plane-of-array global irradiance, in W/m².
+    """
+    poa_irrad = pvlib.irradiance.get_total_irradiance(
+        irradiance.window_tilt_angle_in_degree,
+        irradiance.window_azimuth_angle_in_degree,
+        irradiance.apparent_zenith_in_degree,
+        irradiance.sun_azimuth_in_degree,
+        irradiance.direct_normal_irradiance_in_watt_per_m2,
+        irradiance.global_horizontal_irradiance_in_watt_per_m2,
+        irradiance.diffuse_horizontal_irradiance_in_watt_per_m2,
+        irradiance.direct_normal_irradiance_extra_in_watt_per_m2,
+        albedo=irradiance.albedo,
+    )
+    return float(poa_irrad["poa_global"])
 
 
 # =====================================================================================================================================
@@ -106,7 +154,6 @@ class Window:
 
     # Calculate solar heat gain through windows.
     # (** Check header)
-    @lru_cache(maxsize=16)
     def calc_solar_heat_gains(
         self,
         sun_azimuth,
@@ -149,24 +196,26 @@ class Window:
                 log.warning("window azimuth angle was set to 0 south because no value was set.")
                 self.warning_message_already_shown = True
 
-        poa_irrad = pvlib.irradiance.get_total_irradiance(
-            window_tilt_angle,
-            window_azimuth_angle,
-            apparent_zenith,
-            sun_azimuth,
-            direct_normal_irradiance,
-            global_horizontal_irradiance,
-            diffuse_horizontal_irradiance,
-            direct_normal_irradiance_extra,
-            albedo=self.ALBEDO,
+        poa_global_in_watt_per_m2 = _plane_of_array_global_irradiance_in_watt_per_m2(
+            WindowIrradiance(
+                sun_azimuth_in_degree=sun_azimuth,
+                direct_normal_irradiance_in_watt_per_m2=direct_normal_irradiance,
+                diffuse_horizontal_irradiance_in_watt_per_m2=diffuse_horizontal_irradiance,
+                global_horizontal_irradiance_in_watt_per_m2=global_horizontal_irradiance,
+                direct_normal_irradiance_extra_in_watt_per_m2=direct_normal_irradiance_extra,
+                apparent_zenith_in_degree=apparent_zenith,
+                window_tilt_angle_in_degree=window_tilt_angle,
+                window_azimuth_angle_in_degree=window_azimuth_angle,
+                albedo=self.ALBEDO,
+            )
         )
 
-        if not math.isfinite(poa_irrad["poa_global"]):
+        if not math.isfinite(poa_global_in_watt_per_m2):
             raise ValueError(
-                f"The irradiance on a window's plane is {poa_irrad['poa_global']}, not a finite number, "
+                f"The irradiance on a window's plane is {poa_global_in_watt_per_m2}, not a finite number, "
                 f"from a direct normal {direct_normal_irradiance}, diffuse horizontal "
                 f"{diffuse_horizontal_irradiance} and global horizontal {global_horizontal_irradiance} "
                 f"W/m² at zenith {apparent_zenith}°. A gap in the weather file carries straight through."
             )
 
-        return poa_irrad["poa_global"] * reduction_factor_with_area
+        return poa_global_in_watt_per_m2 * reduction_factor_with_area

@@ -278,6 +278,14 @@ class TestTheArchetypeEnvelope:
         assert door.origin.startswith("mean U_Actual_Door_1 of the IE national TABULA rows of variant 001")
         assert door.adjustment_factor == 1.0
 
+    def test_a_dutch_usual_refurbishment_reports_its_own_door_u_value(self) -> None:
+        """NL.N.SFH.03 002 states a door area but no refurbished U-value; the reported door would otherwise lose no heat."""
+        door = ArchetypeEnvelope.of("NL.N.SFH.03.Gen.ReEx.001.002", 140).elements[ThermalElement.DOOR]
+
+        assert door.u_value_in_watt_per_m2_per_kelvin == 3.5
+        assert door.origin == "TABULA row, U_Door_1, because U_Actual_Door_1 is 0 and the row states no door measure"
+        assert door.adjustment_factor == 1.0
+
     def test_the_floor_keeps_the_rows_adjustment_factor(self) -> None:
         """An element left to the row keeps the row's b_Transmission 0.5, not a fixed factor."""
         floor = ArchetypeEnvelope.of("IE.N.SFH.05.Gen.ReEx.001.001", 140).elements[ThermalElement.FLOOR]

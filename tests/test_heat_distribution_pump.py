@@ -63,6 +63,8 @@ class HdsRig:
             absolute_conditioned_floor_area_in_m2=self.FLOOR_AREA_IN_M2,
             emitter_design_load_in_watt=self.EMITTER_DESIGN_LOAD_IN_WATT,
             heating_system=heat_distribution_system.HeatDistributionSystemType.FLOORHEATING,
+            emitter_design_supply_temperature_in_celsius=35.0,
+            emitter_design_return_temperature_in_celsius=28.0,
             cooling_enabled=cooling_enabled,
         )
         self.hds = HeatDistribution(
@@ -173,6 +175,8 @@ def test_a_circuit_that_pumps_its_own_design_flow_refuses_a_design_flow_of_zero(
         absolute_conditioned_floor_area_in_m2=HdsRig.FLOOR_AREA_IN_M2,
         emitter_design_load_in_watt=HdsRig.EMITTER_DESIGN_LOAD_IN_WATT,
         heating_system=heat_distribution_system.HeatDistributionSystemType.FLOORHEATING,
+        emitter_design_supply_temperature_in_celsius=35.0,
+        emitter_design_return_temperature_in_celsius=28.0,
         cooling_enabled=False,
     )
     with pytest.raises(ValueError, match="water_mass_flow_rate_in_kg_per_second is 0.0 kg/s"):
@@ -303,6 +307,8 @@ def test_the_distribution_loop_is_tagged_whole_in_every_position_and_pumps_where
         absolute_conditioned_floor_area_in_m2=HdsRig.FLOOR_AREA_IN_M2,
         emitter_design_load_in_watt=HdsRig.EMITTER_DESIGN_LOAD_IN_WATT,
         heating_system=heat_distribution_system.HeatDistributionSystemType.FLOORHEATING,
+        emitter_design_supply_temperature_in_celsius=35.0,
+        emitter_design_return_temperature_in_celsius=28.0,
         cooling_enabled=False,
         pumps_the_distribution_loop=pumps,
     )

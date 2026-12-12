@@ -850,14 +850,13 @@ not 5 K below it).
 - **Step length**: the same week at 60, 900 and 3,600 s on `gas_boiler_household` and
   `household_heatpump_building_sizer`: delivered heat and fuel or electricity within 1 % of the 60 s run
   (`modelling_guide.md` §3). Case B (the heat pump on 70/55 °C radiators sized to the unrenovated house, Appendix A.7)
-  is outside that tolerance today: the rod's share of the week's electricity is about 40 % at 60 s and about 60 % at
-  900 s, and the reached supply lies below the curve at 60 s and above it at 900 s. The cause lies outside this spec:
-  above 600 s the heat pump charges toward a target 2.5 K above the set point (fxix.27, on main today), so at 900 s it
-  heats from water that is too hot for it and its outlet limit passes the heat to the rod. The owner decided on 2026-12-12 to keep
-  the +2.5 K: the midpoint rule failed the criterion on a fresh measurement (decision 18 and §5.1 of
-  `heat_pump_model_rework_spec.md`), so results at steps above 600 s keep carrying the effect for a heat pump on
-  70/55 °C radiators. A heat pump whose radiators are sized at 55/45 °C (the default since #1369) draws no rod in this
-  week at any step length.
+  was outside that tolerance on 2026-11-07: the rod's share of the week's electricity was about 40 % at 60 s and
+  about 60 % at 900 s, and the reached supply lay below the curve at 60 s and above it at 900 s. The suspected cause
+  was the heat pump's charge target above 600 s, 2.5 K above the set point (fxix.27). Since #1113, case B is within
+  1 % for the week and within 2 % for the year with that target. A midpoint rule measured against it failed the
+  criterion, so the owner kept the +2.5 K on 2026-12-12 (decision 18 and §5.1 of `heat_pump_model_rework_spec.md`).
+  A heat pump whose radiators are sized at 55/45 °C (the default since #1369) draws no rod in this week at any step
+  length.
 - **Goldens**: every hydronic twin through the golden gate after the re-bless.
 - **RenoVisor**: `tests/renovisor/` base tests, the `renovisor_probes` job, `verify --out DIR` exits 0, the flag
   probe of §6.
@@ -1191,8 +1190,8 @@ Stated plainly (2026-11-07): this case depends on the step length. The rod's sha
 reached supply lies below the curve at 60 s (63.94–64.84 °C against 65.71 °C) and above it at 900 s (67.75–68.07 °C
 against 65.67 °C). The curve's design-day value itself differs between the step lengths, 65.71 °C at 60 s against
 65.67 °C at 900 s, and 06.001 at 60 s reads 65.70 °C in the `pv` run against 65.71 °C in `base`; neither difference is
-explained here. The delivered heat and the electricity of this case are outside the 1 %
-step-length tolerance of §7. The cause is the +2.5 K charge target above 600 s, not this spec; the owner kept that target
+explained here. On 2026-11-07 the delivered heat and the electricity of this case were outside the
+1 % step-length tolerance of §7; since #1113 they are within it (`heat_pump_model_rework_spec.md` §5.1). The cause is the +2.5 K charge target above 600 s, not this spec; the owner kept that target
 on 2026-12-12, after the midpoint rule failed the criterion (§7; decision 18 and §5.1 of
 `heat_pump_model_rework_spec.md`).
 

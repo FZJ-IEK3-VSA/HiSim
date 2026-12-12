@@ -129,7 +129,7 @@ from __future__ import annotations
 
 import dataclasses
 import enum
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import ClassVar, Dict, FrozenSet, Mapping, Optional, Tuple
 
@@ -593,6 +593,11 @@ class FluidLoop:
             every other member of the loop passes the flow it reads on unchanged. Fixed in code where the component
             can only pump or never pumps, from its configuration where it can do either (D16 of
             ``roadmap/fluid_loops_spec.md``, for example a boiler's ``pumps_space_heating_loop``).
+        design_supply_temperature_in_celsius: The maximal supply temperature of the emitters at the receiving end on
+            the design day, in °C; None where the loop declares no emitter. Metadata of the receiving end: it is left
+            out of a loop's identity, since two members describe the same loop.
+        design_limit_source: Where the design supply limit comes from, for example
+            ``"EmitterDesign.for_type(FLOORHEATING)"``; None when no limit is declared.
     """
 
     name: str
@@ -602,6 +607,8 @@ class FluidLoop:
     supplies: bool
     may_cool: bool
     pumps: bool
+    design_supply_temperature_in_celsius: Optional[float] = field(default=None, compare=False)
+    design_limit_source: Optional[str] = field(default=None, compare=False)
 
     #: The heat a loop can carry while it heats: space heating, hot water, or the environment's heat on a collector loop.
     LOOP_CARRIERS: ClassVar[Tuple[lt.EnergyBalanceCarrier, ...]] = (
@@ -612,6 +619,9 @@ class FluidLoop:
 
     def __post_init__(self) -> None:
         """Refuse an empty name, a carrier that is no loop's heat, a fluid that is no :class:`LoopFluid` and a non-bool flag.
+
+        A design supply limit and its source belong together: a limit without a source would leave the balance report
+        unable to say where the number came from.
 
         Raises:
             FluidLoopError: For any of the above, naming the loop.
@@ -628,6 +638,11 @@ class FluidLoop:
         for flag, value in (("supplies", self.supplies), ("may_cool", self.may_cool), ("pumps", self.pumps)):
             if not isinstance(value, bool):
                 raise FluidLoopError(f"The fluid loop {self.name!r} states {flag} as True or False, got {value!r}.")
+        if (self.design_supply_temperature_in_celsius is None) != (self.design_limit_source is None):
+            raise FluidLoopError(
+                f"The fluid loop {self.name!r} names its design supply limit and its source together, got "
+                f"{self.design_supply_temperature_in_celsius!r} and {self.design_limit_source!r}."
+            )
 
     @property
     def flow_in(self) -> "FluidLoopChannel":

@@ -167,6 +167,30 @@ def test_the_distribution_system_takes_the_buffer_s_loop_and_heats_the_building(
 
 
 @pytest.mark.extendedbase2
+def test_the_distribution_loop_statistics_show_the_floor_heating_design_supply(twin: Tuple[str, Path]) -> None:
+    """The week's distribution loop carries the floor heating's 35 °C limit and no other loop declares one."""
+    _, results = twin
+    loops = report_of(results)["statistics"]["loops"]
+    entry = loops[Expected.DISTRIBUTION_LOOP]
+    assert (entry["supplier"], entry["receiver"], entry["carrier"]) == (
+        "SimpleHotWaterStorage",
+        "HeatDistributionSystem",
+        "space_heating_heat",
+    )
+    assert set(entry["columns"]) == {"mass_flow", "supply_temperature", "return_temperature"}
+    assert entry["columns"]["mass_flow"] == "HeatDistributionSystem.WaterMassFlowHDS"
+    assert entry["design_supply_limit_in_celsius"] == 35.0
+    assert entry["design_limit_source"] == "EmitterDesign.for_type(FLOORHEATING)"
+    assert entry["steps_with_flow"] > 0
+    assert entry["hours_with_flow"] == pytest.approx(entry["steps_with_flow"] * 0.25)
+    assert 0.0 < entry["hours_with_flow"] <= 168.0
+    assert 0.0 <= entry["hours_above_design_supply"] <= entry["hours_with_flow"]
+    assert entry["supply_mean_flow_weighted_in_celsius"] <= entry["supply_p99_flow_weighted_in_celsius"]
+    limit_keys = {"design_supply_limit_in_celsius", "design_limit_source", "hours_above_design_supply"}
+    assert all(not limit_keys & set(other) for label, other in loops.items() if label != Expected.DISTRIBUTION_LOOP)
+
+
+@pytest.mark.extendedbase2
 def test_every_loop_is_one_link_whose_ends_book_the_same_heat(twin: Tuple[str, Path]) -> None:
     """Both ends of a loop derive its heat from the same three outputs: sent equals received to the last bit."""
     setup, results = twin

@@ -403,10 +403,12 @@ class HeatDistribution(cp.PhysicsComponent):
         )
         self.refuse_a_pumping_flag_the_position_contradicts()
         self.refuse_a_design_flow_that_moves_no_water()
+        #: The type of emitter the circuit feeds; its design point gives the loop's maximal supply temperature.
+        self.emitter_type: HeatDistributionSystemType = concrete(self.heat_distribution_system_config.heating_system)
         #: The emitters' law, which caps the heat the circuit gives the building.
         self.emitter_law = EmitterLaw(
             emitter_design_load_in_watt=float(concrete(self.heat_distribution_system_config.emitter_design_load_in_watt)),
-            emitter_design=EmitterDesign.for_type(concrete(self.heat_distribution_system_config.heating_system)),
+            emitter_design=EmitterDesign.for_type(self.emitter_type),
         )
         #: The circuit's own pump, a constant pump at the design flow, where it pumps that flow itself; None where it
         #: reads the flow its heat generator pumps.
@@ -434,6 +436,8 @@ class HeatDistribution(cp.PhysicsComponent):
             supplies=False,
             may_cool=self.cooling_enabled,
             pumps=self.heat_distribution_system_config.pumps_the_distribution_loop,
+            design_supply_temperature_in_celsius=self.emitter_law.emitter_design.maximal_supply_temperature_in_celsius,
+            design_limit_source=f"EmitterDesign.for_type({self.emitter_type.name})",
         )
 
         self.build()

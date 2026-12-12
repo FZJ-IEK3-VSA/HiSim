@@ -78,10 +78,13 @@ class DeviceEntry:
     (`facts.ComponentCostFacts`); this row supplies the money. A lookup for year Y takes the entry with the greatest
     `valid_from_year <= Y`, so a price change adds a row instead of editing one.
 
-    Units: monetary fields are euro (or euro per `per_unit`); `maintenance_rate_per_year` is a share of the gross
-    investment, `fixed_operation_cost_in_euro_per_year` an absolute amount; `service_life_in_years` is exact, not
-    banded.
+    Units: monetary fields are euro (or euro per `per_unit`); `maintenance_rate_per_year` is a dimensionless share of
+    the gross investment in [0, 1], `fixed_operation_cost_in_euro_per_year` an absolute amount; `service_life_in_years`
+    is exact, not banded.
     """
+
+    #: Largest admissible maintenance rate, a dimensionless share of gross investment per year.
+    MAX_MAINTENANCE_RATE_PER_YEAR: ClassVar[float] = 1.0
 
     #: Mapping of `per_unit` strings in device entries to size units of ComponentCostFacts.
     PER_UNIT_TO_SIZE_UNIT: ClassVar[Dict[Optional[str], Units]] = {
@@ -126,6 +129,28 @@ class DeviceEntry:
     price_basis: str = "NET"
     notes: Optional[str] = None
     data_file: str = ""
+
+    @staticmethod
+    def check_maintenance_rate_per_year(rate: UncertainValue, context: str) -> None:
+        """Refuse a yearly maintenance rate outside the dimensionless interval [0, 1] in every band slot.
+
+        A maintenance rate is a share of the gross investment; an absolute yearly amount such as a metering fee belongs
+        in `fixed_operation_cost_in_euro_per_year`. The band is already ordered, so its minimum and maximum bound the
+        best estimate too. For example, 0.015 [0.01 | 0.025] passes and 2.4 is refused.
+
+        Args:
+            rate: The parsed rate band, from a data row or a scenario overlay.
+            context: The file, row and field location quoted in the error.
+
+        Raises:
+            CostDataError: If any slot is negative or above `MAX_MAINTENANCE_RATE_PER_YEAR`.
+        """
+        if rate.minimum < 0.0 or rate.maximum > DeviceEntry.MAX_MAINTENANCE_RATE_PER_YEAR:
+            raise CostDataError(
+                f"{context}: maintenance_rate_per_year must lie within [0, "
+                f"{DeviceEntry.MAX_MAINTENANCE_RATE_PER_YEAR}] in every band slot, got {rate!r}; an absolute yearly "
+                "fee belongs in fixed_operation_cost_in_euro_per_year."
+            )
 
     @property
     def size_unit(self) -> Units:

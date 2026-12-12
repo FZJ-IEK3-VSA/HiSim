@@ -25,6 +25,7 @@ from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.database import CostDatabase
 from hisim.economics.provenance import ParameterOrigin, ProvenanceLedger
 from hisim.economics.sources import SourceRegistry
+from hisim.economics.uncertainty import UncertainValue
 from hisim import loadtypes as lt
 from hisim.components.configuration import PhysicsConfig
 from hisim.loadtypes import ComponentType
@@ -678,3 +679,70 @@ class TestCalorificBasisOfPriceRows:
             json.dump(raw, file)
         with pytest.raises(CostDataError, match="energy_prices_IE.json:NATURAL_GAS@2026: a NATURAL_GAS row must state"):
             CostDatabase(directory)
+
+
+class TestMaintenanceRateRange:
+    """A maintenance rate is a share of gross investment, never an absolute yearly fee.
+
+    The shipped DE/2024 meter rows used to state 2.4 and 1.8, i.e. 240 % and 180 % of the investment per year. The
+    shipped-data check below would have failed on those rows; the loader and overlay checks keep them from returning.
+    """
+
+    @staticmethod
+    def _meter_row_path(directory: str) -> str:
+        """Return the path of the writable copy of the German device file."""
+        return os.path.join(directory, "devices_DE.json")
+
+    def test_every_shipped_rate_is_a_share_of_the_investment(self, database):
+        """The old 2.4 and 1.8 meter rates would fail this data-file check."""
+        maximum = catalog_entries.DeviceEntry.MAX_MAINTENANCE_RATE_PER_YEAR
+        for country, entries in database.devices.items():
+            for entry in entries:
+                rate = entry.maintenance_rate_per_year
+                assert 0.0 <= rate.minimum <= rate.best_estimate <= rate.maximum <= maximum, (
+                    country,
+                    entry.entry_key,
+                    rate,
+                )
+
+    @pytest.mark.parametrize(
+        "rate",
+        [
+            UncertainValue.exact(2.4),
+            UncertainValue(best_estimate=0.8, minimum=0.5, maximum=1.2),
+            UncertainValue(best_estimate=-0.1, minimum=-0.2, maximum=0.0),
+        ],
+    )
+    def test_an_out_of_range_band_is_refused(self, rate: UncertainValue):
+        """A rate above one in the best estimate or the band, or a negative rate, is not a share."""
+        with pytest.raises(CostDataError, match="maintenance_rate_per_year must lie within"):
+            catalog_entries.DeviceEntry.check_maintenance_rate_per_year(rate, "devices_XX.json:METER@2024")
+
+    def test_the_upper_bound_is_a_valid_rate(self):
+        """A rate of exactly one is the largest admissible share and must stay usable."""
+        catalog_entries.DeviceEntry.check_maintenance_rate_per_year(UncertainValue.exact(1.0), "valid row")
+
+    @pytest.mark.parametrize("rate", [2.4, {"min": 0.5, "best_estimate": 0.8, "max": 1.2}])
+    def test_the_loader_refuses_an_old_meter_rate(self, tmp_path, rate: object):
+        """Both a scalar and a banded rate above one fail at the data-file boundary."""
+        directory = _clone_database(tmp_path)
+        path = self._meter_row_path(directory)
+        with open(path, encoding="utf-8") as file:
+            data = json.load(file)
+        meter_row = next(
+            item
+            for item in data["entries"]
+            if item["component_type"] == "ELECTRICITY_METER" and item["valid_from_year"] == 2024
+        )
+        meter_row["maintenance_rate_per_year"] = rate
+        with open(path, "w", encoding="utf-8") as file:
+            json.dump(data, file)
+        with pytest.raises(CostDataError, match="maintenance_rate_per_year must lie within"):
+            CostDatabase(directory)
+
+    def test_a_scenario_overlay_cannot_reintroduce_the_old_rate(self, database):
+        """A sweep cannot bypass the same data-file range through an overlay."""
+        with pytest.raises(CostDataError, match="maintenance_rate_per_year must lie within"):
+            database.with_overlays(
+                {"devices_DE.ELECTRICITY_METER@2024.maintenance_rate_per_year": 2.4}, scenario_id="test"
+            )

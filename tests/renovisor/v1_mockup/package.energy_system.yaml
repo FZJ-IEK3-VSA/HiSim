@@ -104,6 +104,10 @@ components:
         from: Weather.DailyAverageOutsideTemperatures
       - input: TemperatureInputPrimary
         from: Weather.DailyAverageOutsideTemperatures
+      - input: RelativeHumidityOutsideInPercent
+        from: Weather.RelativeHumidity
+      - input: PressureOutsideInPascal
+        from: Weather.Pressure
   DHWStorage:
     class: hisim.components.simple_water_storage.SimpleDHWStorage
     preset: standard

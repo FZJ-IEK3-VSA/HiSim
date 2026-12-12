@@ -39,6 +39,10 @@ components:
       - HeatPumpControllerDHW
       - DHWStorage
       - SimpleHotWaterStorage
+      - input: PressureOutsideInPascal
+        from: Weather.Pressure
+      - input: RelativeHumidityOutsideInPercent
+        from: Weather.RelativeHumidity
       - input: TemperatureAmbient
         from: Weather.DailyAverageOutsideTemperatures
       - input: TemperatureInputPrimary

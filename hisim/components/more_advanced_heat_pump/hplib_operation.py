@@ -132,6 +132,12 @@ class HeatPumpStepConditions:
     space_heating_set_temperature_in_celsius: float
     #: The hot-water supply temperature the hot-water controller aims at, in °C, or None without hot water.
     hot_water_supply_set_temperature_in_celsius: Optional[float]
+    #: The outdoor relative humidity the air-source machine's defrost reads, in %; 0 in a test that steps the
+    #: component without a weather source, which is dry air and so has no defrost.
+    relative_humidity_in_percent: float = 0.0
+    #: The station pressure at which the humidity ratio of the outdoor air is computed, in Pa; 0 in a test without a
+    #: weather source. A positive humidity at a pressure of 0 is refused by the defrost law.
+    pressure_in_pascal: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -225,6 +231,9 @@ class HeatPumpOperation:
     mass_flow_space_heating_in_kg_per_second: float
     #: The hot-water circuit's mass flow, in kg/s.
     mass_flow_hot_water_in_kg_per_second: float
+    #: Heat the reverse cycle rejects outdoors to melt the ice, in W; 0 without defrosting. Its own ambient-heat
+    #: loss port books it, so the step's three ambient parts stay the non-defrost exchange.
+    defrost_heat_to_ambient_in_watt: float = 0.0
 
     @property
     def total_thermal_power_in_watt(self) -> float:
@@ -249,9 +258,15 @@ class HeatPumpOperation:
         Signed: negative while the machine cools (it rejects the heat it draws plus its electricity) and in a step that
         heats at a coefficient of performance below 1, which the SCOP calibration on top of the Carnot-efficiency COP
         can give. The energy balance reads its three parts, :attr:`heat_from_ambient_in_watt`,
-        :attr:`heat_to_ambient_in_watt` and :attr:`electricity_lost_in_watt`, whose difference it is.
+        :attr:`heat_to_ambient_in_watt` and :attr:`electricity_lost_in_watt`, whose difference it is. A defrost step's
+        rejected heat is booked on :attr:`defrost_heat_to_ambient_in_watt` instead and added back here, so the three
+        parts and that fourth port together close the step.
         """
-        return self.total_thermal_power_in_watt - self.total_electrical_power_in_watt
+        return (
+            self.total_thermal_power_in_watt
+            - self.total_electrical_power_in_watt
+            + self.defrost_heat_to_ambient_in_watt
+        )
 
     @property
     def cools(self) -> bool:
@@ -260,13 +275,13 @@ class HeatPumpOperation:
 
     @property
     def heat_from_ambient_in_watt(self) -> float:
-        """Return the heat the machine takes from its source in a step that does not cool, in W, >= 0.
+        """Return the net heat the machine takes from its source in a step, in W, >= 0.
 
-        For example, 8,000 W of heat delivered for 2,000 W of electricity take 6,000 W from the outside air. Zero in a
-        cooling step, and in a step whose electricity exceeds its heat (:attr:`electricity_lost_in_watt`).
+        For example, 8,000 W of heat delivered for 2,000 W of electricity take 6,000 W from the outside air. Zero in
+        a pure cooling step and in a step whose electricity exceeds its heat (:attr:`electricity_lost_in_watt`). A
+        step that heats one circuit while its reverse cycle draws heat from another can still have a positive net
+        intake: the defrost heat it rejected outdoors is netted off it, so the three parts keep its balance closed.
         """
-        if self.cools:
-            return 0.0
         return max(self.thermal_power_from_environment_in_watt, 0.0)
 
     @property

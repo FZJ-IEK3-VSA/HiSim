@@ -20,8 +20,8 @@ forbid_private_names_across_groups: true
 
 groups:
   leaves:
-    description: plain helpers and vocabularies that import nothing of HiSim
-    modules: [hisim.loadtypes, hisim.units, hisim.log, hisim.utils, hisim.hydronics]
+    description: plain helpers, vocabularies and the run's keyed store (sim_repository), importing nothing outside this group
+    modules: [hisim.loadtypes, hisim.units, hisim.log, hisim.utils, hisim.hydronics, hisim.sim_repository]
     may_import: []
   physics_constants:
     description: physical constants (PhysicsConfig, today in components.configuration); empty until it moves
@@ -52,8 +52,8 @@ groups:
     modules: [hisim.subcomponents]
     may_import: [leaves, physics_constants, config, shared_code]
   component_model:
-    description: the component base classes, ports, simulation repository and fluid-loop walk
-    modules: [hisim.component, hisim.dynamic_component, hisim.energy_port, hisim.sim_repository, hisim.part_load, hisim.explicit_state_controller, hisim.fluid_loops]
+    description: the component base classes, ports and fluid-loop walk
+    modules: [hisim.component, hisim.dynamic_component, hisim.energy_port, hisim.part_load, hisim.explicit_state_controller, hisim.fluid_loops]
     may_import: [leaves, physics_constants, config, parameters, contracts, infrastructure]
   components:
     description: the components, one folder or module each

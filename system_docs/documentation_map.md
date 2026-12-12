@@ -44,6 +44,12 @@ authority. It changes by pull request, with the owner's agreement.
 - **Records**: measured findings and closed issue logs, kept so that old pull requests and beads can still be
   followed (`roadmap/simulation_issues.md`, `roadmap/cost_module_issues.md`). A record whose items moved to beads
   says so in its first lines.
+- **Measurement records**: not in main. The scripts, patches, inputs and small result tables that reproduce the
+  measurements a spec cites live in the spec's git tag `measurements/<spec-stem>`, an orphan commit holding one
+  folder `<YYYY-MM-DD>-<name>/` per measurement and a README naming the base commits, how to run each again and the
+  obsolescence beads; the pull request that closes the last of those deletes the tag (AGENTS.md, "Specs and
+  decisions"). The spec itself states the setup and the results; raw output is never kept. A spec or record cites
+  only committed files and these tags.
 - **Templates**: `roadmap/templates/`.
 
 A spec is a design record, not a rule for the code: docstrings never cite it (`coding_style.md` §6), and a guide
@@ -56,13 +62,19 @@ good is written into a guideline in `system_docs/`.
 - **A `README.md` in a directory describes that directory**: `energy_systems/README.md`,
   `system_setups/README.md`, `system_setups/economic_example/README.md`, `simulation_parameters/README.md`,
   `golden_references/README.md`, `hisim/economics/README.md`, `hisim/cost_database/spot_series/README.md`,
-  `scripts/hpc_harness/README.md`, `roadmap/renovisor/README.md`, and the data provenance notes under
-  `hisim/inputs/`.
+  `scripts/hpc_harness/README.md`, `roadmap/renovisor/README.md`, `hisim/renovisor/interface/README.md`, and the
+  data provenance notes under `hisim/inputs/`.
 - **Package usage pages** stay in their package: `hisim/renovisor/how_to_use.md`.
 - **A component record** stands beside the module of its component class, `RECORD_<ClassName>.md`: what the
   existing class does at its ports, the acceptance criteria its tests prove, and its open findings, written from
   `roadmap/templates/component_record_template.md` and kept current with the code. It is not a spec: a spec is a
   design agreed before the work, a record describes the code that exists. Records are not packaged.
+- **The specs and schemas of the interfaces HiSim owns** live in the interface bundle
+  `hisim/renovisor/interface/`, shipped with every image and served by the backend per version (owner decision
+  of 2026-12-05): the spec, its core page, its JSON Schema and a worked example, listed in the bundle's
+  `README.md`. They are not in `roadmap/`, because each one describes what an image writes, and the tests hold
+  the image to it. Specs of interfaces HiSim shares with other parties stay in renovisorissues until they move
+  (hisim-renovisor-translator-epc.31).
 - **CI documentation** stays beside the workflows: `.github/ci-monitoring.md`.
 - **`docs/`** is the Sphinx documentation published on Read the Docs, built by `.github/workflows/docs-build.yml`.
 - **`paper/`** is the JOSS paper. **`obsolete/`** is frozen text, never edited.

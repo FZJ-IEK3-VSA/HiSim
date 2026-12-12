@@ -10,7 +10,7 @@ Insulation`) stay as they are, and every one of them resolves to exactly one `ma
 through a new field on that row — the note's own second option ("offer material classes; the class
 is a field on each row").
 
-Ground rules as in step 10 §0 (worktree `/home/noah/hisim/HiSim-renovisor`, branch
+Ground rules as in step 10 §0 (worktree `HiSim-renovisor`, branch
 `material-classes` off current `origin/main`, no commits, class-scope constants, plain complete
 docstrings, 120 columns; flake8/mypy/pylint-critical/prospector clean on every touched file; the
 three CI mypy runs; new tests `@pytest.mark.base`, run once from `tests/` as CI does). **Invent no

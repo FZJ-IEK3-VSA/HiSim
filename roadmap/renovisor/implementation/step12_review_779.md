@@ -6,7 +6,7 @@ evaluated finding by finding against the code on 2026-09-20; the owner took the 
 §1 in an interview the same day. Everything lands as new commits on PR #779 (branch
 `renovisor-staged-economics`).
 
-Ground rules as in step 10 §0 (worktree `/home/noah/hisim/HiSim-renovisor`, no commits, class-scope
+Ground rules as in step 10 §0 (worktree `HiSim-renovisor`, no commits, class-scope
 constants, plain complete docstrings, 120 columns; flake8/mypy/pylint-critical/prospector clean on
 every file touched; the three CI mypy runs). New tests `@pytest.mark.base` unless they run a
 simulation. Keep test runs targeted. **Invent no numbers.**

@@ -49,7 +49,8 @@ import csv
 import re
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import ClassVar, Dict, FrozenSet, List, Mapping, Optional, Tuple
+from types import MappingProxyType
+from typing import ClassVar, Collection, Dict, FrozenSet, List, Mapping, Optional, Tuple
 
 from hisim import utils
 from hisim.components.building import BuildingConfig, BuildingInformation
@@ -206,6 +207,18 @@ class TabulaIndex:
         return frozenset(match.group(0) for match, _ in cls._rows())
 
     @classmethod
+    @lru_cache(maxsize=1)
+    def rows_by_code(cls) -> Mapping[str, Mapping[str, str]]:
+        """Return every generic-example row of the table by its code, each column as the CSV spells it.
+
+        Example: ``rows_by_code()["IE.N.SFH.05.Gen.ReEx.001.002"]["Code_Measure_Wall_1"]`` is
+        ``"IE.Wall.Fill Bead10cm.01"``, and its ``"U_Actual_Wall_1"`` is ``"0,320"`` -- a decimal comma,
+        as the processed table writes every number. The mapping and each row are read-only, because
+        the result is cached for the process.
+        """
+        return MappingProxyType({match.group(0): MappingProxyType(row) for match, row in cls._rows()})
+
+    @classmethod
     def countries(cls) -> FrozenSet[str]:
         """Return every country code that has generic-example rows in the table."""
         return frozenset(country for country, _ in cls.bands())
@@ -216,20 +229,26 @@ class TabulaIndex:
         return frozenset(typology for indexed, typology in cls.bands() if indexed == country)
 
     @classmethod
-    def bands_without(cls, variant: str) -> Tuple[str, ...]:
-        """Return every band of the index that lacks one refurbishment variant, as sorted code stems.
+    def bands_without(cls, variant: str, countries: Collection[str]) -> Tuple[str, ...]:
+        """Return every band of the given countries that lacks one refurbishment variant, as sorted code stems.
+
+        Example: ``bands_without("002", ("IE", "NL"))`` names ``IE.N.SFH.10`` but not ``BE.N.SFH.05``, which
+        lacks ``002`` too, because Belgium is not among the countries asked for.
 
         Args:
             variant: The three-digit variant, e.g. ``"002"``.
+            countries: The country codes whose bands are listed; a caller passes the countries a request
+                may name, so a note never lists a band no request can reach.
 
         Returns:
-            ``<CC>.N.<TYPE>.<NN>`` per band that has no row of *variant*, sorted; empty when every
-            band has one.
+            ``<CC>.N.<TYPE>.<NN>`` per band of *countries* that has no row of *variant*, sorted; empty
+            when every such band has one.
         """
         return tuple(
             sorted(
                 f"{country}.N.{typology}.{band.band}"
                 for (country, typology), bands in cls.bands().items()
+                if country in countries
                 for band in bands
                 if variant not in band.variants
             )
@@ -292,19 +311,52 @@ class BuildingCodeSelector:
         if band_note is not None:
             notes.append(band_note)
         status = retrofit_status if retrofit_status is not None else RetrofitStatus.UNRENOVATED
+        return cls.in_band(country, typology, band, status, tuple(notes))
+
+    @classmethod
+    def in_band(
+        cls,
+        country: str,
+        typology: str,
+        band: AgeBand,
+        status: RetrofitStatus,
+        notes: Tuple[str, ...] = (),
+    ) -> BuildingCode:
+        """Return the code one retrofit status selects in a known band, ``001`` with the note where the band lacks the variant.
+
+        Example: ``in_band("IE", "SFH", <band 10>, RetrofitStatus.USUAL_REFURB)`` is
+        ``IE.N.SFH.10.Gen.ReEx.001.001`` with a variant note, because TABULA has no ``002`` for that band.
+
+        Args:
+            country: The ISO country code.
+            typology: The TABULA typology code, e.g. ``"SFH"``.
+            band: One band of :meth:`TabulaIndex.bands` for that country and typology.
+            status: The retrofit status, which selects the variant.
+            notes: The sentences on how the band was approximated, carried into the code unchanged.
+
+        Returns:
+            The code with its notes.
+        """
         variant, variant_note = cls._variant(band, status, f"{country}.N.{typology}.{band.band}")
         code = f"{country}.N.{typology}.{band.band}.Gen.ReEx.001.{variant}"
-        return BuildingCode(code=code, typology=typology, notes=tuple(notes), variant_note=variant_note)
+        return BuildingCode(code=code, typology=typology, notes=notes, variant_note=variant_note)
 
     @classmethod
     def _variant(cls, band: AgeBand, status: RetrofitStatus, stem: str) -> Tuple[str, Optional[str]]:
-        """Return the variant a status selects in one band, or ``001`` with the note naming the missing one."""
+        """Return the variant a status selects in one band, or ``001`` with the note naming the missing one.
+
+        The note lists every band without the variant in the countries a request may name
+        (:meth:`SemanticChecks.accepted_countries`), not the Belgian bands the table also has.
+        """
+        # request.py imports this module where it needs it, so this import stays local too.
+        from hisim.renovisor.request import SemanticChecks  # pylint: disable=import-outside-toplevel
+
         if status.variant in band.variants:
             return status.variant, None
         return TabulaIndex.EXISTING_STATE, (
             f"the TABULA table has no variant {status.variant} ({status.value}) for {stem}; its "
             f"existing state {TabulaIndex.EXISTING_STATE} is used, as in every band without it "
-            f"({', '.join(TabulaIndex.bands_without(status.variant))})"
+            f"({', '.join(TabulaIndex.bands_without(status.variant, SemanticChecks.accepted_countries()))})"
         )
 
     @classmethod

@@ -1,0 +1,58 @@
+# Request rob-s00821 of renovisorissues #126 (the backend's robustness study, 2026-11-27), restated by hand
+# from calculation-request schema version 1 to version 2 on 2026-12-10 for bead hisim-component-physics-4g9.132.
+# Every v1 value has its v2 field (the comments name the v1 field where it differs) except one:
+# `building_type: bungalow`, which v2 cannot state. v1 simulated a bungalow as SFH, so the TABULA code is the same
+# (IE.N.SFH.10.Gen.ReEx.001.003). The hot-water system was unstated in v1 and defaulted to the heating system's.
+# Moved to contract 7df3b02 on 2026-12-11: its hashes, `windows` an object, and the two keys every inventory now
+# states, `facade_surface` and `roof_covering`, as {}. Read by tests/renovisor/test_issue126_rob_s00821.py.
+schema_version: 2
+contract:
+  home_inventory_version: sha256:8d98aa6a40d74b2751a21252075daf8af71389384b7a5b22b524859773a692d9
+  measures_version: sha256:789e83dfa4cc6d494c0200db47cfdcd8f399ccdf96491fe1122cc254f920c6ef
+  materials_version: sha256:91a55433c369f5f8dda81c2cf35bd21ddf8f39eaf18ef38050c137c719c9de80
+home_inventory:
+  location:
+    country_code: IE                       # v1 location.country
+  building_config:
+    general:
+      tabula_building_type: SFH            # v1 building_type bungalow, which v1 simulated as SFH
+      construction_year: 2015
+      conditioned_floor_area_in_m2: 147    # v1 absolute_conditioned_floor_area_in_m2
+      retrofit_status: advanced_refurb
+    envelope_details:
+      facade:
+        u_value_in_watt_per_m2_per_kelvin: 4.498
+      floor:
+        u_value_in_watt_per_m2_per_kelvin: 6.033
+      # roof: v1 roof {} -> nothing stated
+  occupancy_config:
+    residents_count: 1
+  already_performed_measures:
+    heating_system:
+      type_of_system: air_source_heat_pump
+      installation_year: 2026
+    heat_distribution_system:
+      type_of_system: conventional_radiator
+    hot_water_system:
+      type_of_system: from_space_heating_cylinder   # v1 defaulted hot_water to together_with_heating_system
+    hot_water_tank_and_pipe_insulation: null
+    ventilation_system: null
+    air_conditioners: none
+    photovoltaic_system:
+      arrays:
+        - power_in_watt: 81657
+    battery_system: none
+    solar_thermal_system:
+      collector_area_in_m2: 100
+      supplies: dhw_only
+    windows: {}                            # v1 window {}
+    external_doors:
+      u_value_in_watt_per_m2_per_kelvin: 1.022
+    facade_surface: {}
+    roof_covering: {}
+    temperature_setpoints:
+      heating_setpoint_in_celsius: 18.9
+package:
+  measures: []
+applicant:
+  main_residence: true

@@ -133,6 +133,7 @@ class Simulator:
         setup_function: str = "setup_function",
         my_module_config: Optional[str] = None,
         force_log_connections: bool = False,
+        simulation_repository: Optional[sim_repository.SimRepository] = None,
     ) -> None:
         """Initializes the simulator with module path, parameters, and setup config.
 
@@ -144,6 +145,10 @@ class Simulator:
             setup_function: Name of the setup function to call within the module.
             my_module_config: Optional module configuration identifier.
             force_log_connections: If True, forces logging of component connections.
+            simulation_repository: The run's repository, which every added component shares
+                (:meth:`add_component`). A caller that sizes the system before it builds the simulator creates it first
+                and hands it in, so the run has one repository from its sizing on; ``None`` creates a new one, which is
+                what a Python setup needs, since its simulator exists before the setup sizes anything.
         """
 
         # When set, the simulation parameters used for this run always log component
@@ -191,7 +196,9 @@ class Simulator:
         #: or a plant. ``None`` until the setup declares it, and a run that never declares it is refused before its
         #: first step: the kind selects the setup rules the system waives, and no default stands in for it.
         self.setup_kind: Optional[SetupKind] = None
-        self.simulation_repository = sim_repository.SimRepository()
+        self.simulation_repository: sim_repository.SimRepository = (
+            simulation_repository if simulation_repository is not None else sim_repository.SimRepository()
+        )
         self.results_data_frame: pd.DataFrame
         self.iteration_logging_path: str = ""
         self.config_dictionary: Dict[str, Any] = {}

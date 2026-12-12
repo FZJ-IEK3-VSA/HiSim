@@ -416,7 +416,7 @@ class PVSystem(cp.PhysicsComponent):
         production_in_kwh: float = 0.0
         for index, output in enumerate(all_outputs):
             if (
-                output.component_name == self.config.component_id.name
+                output.component_name == self.component_name
                 and output.load_type == lt.LoadTypes.ELECTRICITY
                 and output.field_name == self.ElectricityEnergyOutput
                 and output.unit == lt.Units.WATT_HOUR

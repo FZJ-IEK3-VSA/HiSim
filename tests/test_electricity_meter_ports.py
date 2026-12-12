@@ -35,13 +35,14 @@ from hisim.setup_rules.kinds import SetupKind
 class MeteredHouse:
     """A heat pump, a battery and an electricity meter connected automatically, ready to be driven one step."""
 
-    #: The heat pump's electricity ports, all four read as consumption.
+    #: The heat pump's electricity ports, all read as consumption, including the starts' extra draw.
     HEAT_PUMP_PORTS: Tuple[str, ...] = (
         MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH,
         MoreAdvancedHeatPumpHPLib.ElectricalInputPowerForCooling,
         MoreAdvancedHeatPumpHPLib.ElectricalInputPowerBrinePump,
         MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod,
         MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW,
+        MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss,
     )
 
     def __init__(self, directory: Path, with_domestic_hot_water_preparation: bool = True) -> None:
@@ -180,7 +181,7 @@ def test_a_heat_pump_without_hot_water_gives_the_meter_no_hot_water_feed(tmp_pat
     house = MeteredHouse(tmp_path, with_domestic_hot_water_preparation=False)
     house.wire()
     heat_pump_reads = sorted(output for source, output, _ in house.reads() if source == "HeatPump")
-    assert heat_pump_reads == sorted(MeteredHouse.HEAT_PUMP_PORTS[:4])
+    assert heat_pump_reads == sorted(port for port in MeteredHouse.HEAT_PUMP_PORTS if port != MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW)
 
 
 @pytest.mark.base

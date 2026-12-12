@@ -883,7 +883,8 @@ def test_passive_cooling_books_the_heat_its_flow_draws_and_only_the_brine_pump_s
     """Passive cooling through the brine runs no compressor; booking compressor electricity or another heat would fail.
 
     A 25 °C return cooled towards a 20 °C set temperature at the nominal 0.333 kg/s: the circuit draws
-    ``0.333 * 4180 * 5`` W, its supply is 20 °C, and only the brine pump's 100 W is electricity.
+    ``0.333 * 4180 * 5`` W and its supply is 20 °C. The only electricity of the run is the brine pump's 100 W
+    and the one start's loss, published on both its consumption and its loss port.
     """
     config = MoreAdvancedHeatPumpHPLibConfig.preset_air_water("HeatPump")
     config.set_thermal_output_power_in_watt = 10000.0
@@ -912,6 +913,9 @@ def test_passive_cooling_books_the_heat_its_flow_draws_and_only_the_brine_pump_s
     )
     assert outputs[MoreAdvancedHeatPumpHPLib.TemperatureOutputSH] == pytest.approx(20.0, abs=1e-12)
     assert outputs[MoreAdvancedHeatPumpHPLib.ThermalOutputPowerSH] == pytest.approx(-0.333 * 4180.0 * 5.0, rel=1e-12)
-    assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerTotal] == 100.0
+    start_up_loss_in_watt = heat_pump.nominal_electrical_power_in_watt
+    assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss] == pytest.approx(start_up_loss_in_watt)
+    assert outputs[MoreAdvancedHeatPumpHPLib.StartUpLossPowerInWatt] == pytest.approx(start_up_loss_in_watt)
+    assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerTotal] == pytest.approx(100.0 + start_up_loss_in_watt)
     assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerForCooling] == 0.0
     assert outputs[MoreAdvancedHeatPumpHPLib.COP] == 0.0

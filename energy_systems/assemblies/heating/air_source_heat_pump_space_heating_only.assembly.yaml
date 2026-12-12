@@ -78,7 +78,7 @@ interface:
                                TemperatureInputPrimary: DailyAverageOutsideTemperatures}}
                       # the class's default connections from Weather are not these two (G2): named as the twin writes them
     heating_curve:    {into: [ControllerSH], partner: HeatingCurveController}       # a set-point need (G1): supply set point and heating season
-    electricity:      {carrier: electricity, outputs: [HeatPump.ElectricalInputPowerSH]}
+    electricity:      {carrier: electricity, outputs: [HeatPump.ElectricalInputPowerSH, HeatPump.ElectricalInputPowerStartUpLoss]}
     ems_modifier:     {into: [ControllerSH], partner: L2GenericEnergyManagementSystem, optional: true}
   provides:
     space_heating:    {circuit: space_heating, member: Buffer}
@@ -97,6 +97,8 @@ tests:
     - {output: HeatPump.ElectricalInputPowerForCooling, unit: WATT, min: 0, max: 20000}       # zero: heating only
     - {output: HeatPump.ElectricalInputPowerBrinePump, unit: WATT, min: 0, max: 1000}         # zero for an air source
     - {output: HeatPump.ElectricalInputPowerHeatingRod, unit: WATT, min: 0, max: 9000}        # at most its 9 kW rating
+    - {output: HeatPump.ElectricalInputPowerStartUpLoss, unit: WATT, min: 0, max: 20000}  # one start at full nominal power
+    - {output: HeatPump.StartUpLossPowerInWatt, unit: WATT, min: 0, max: 20000}          # the same power as a loss
     - {output: HeatPump.TemperatureInputSH, unit: CELSIUS, min: 0, max: 90}
     - {output: HeatPump.TemperatureOutputSH, unit: CELSIUS, min: 0, max: 90}
     - {output: HeatPump.ThermalPowerInputFromEnvironment, unit: WATT, min: -5000, max: 40000}

@@ -308,7 +308,6 @@ class TestCliAndExports:
         from hisim.economics.exports import write_lifecycle_kpis
         from hisim.economics.perspectives import ActorScope
         from hisim.economics.results import EvaluationMatrix
-        from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 
         facts = ComponentCostFacts(
             asset_class=ComponentType.HEAT_PUMP,
@@ -344,16 +343,13 @@ class TestCliAndExports:
         with open(write_lifecycle_kpis(matrix, str(tmp_path)), encoding="utf-8") as file:
             published = json.load(file)["Lifecycle costs"]
 
-        # lifecycle_kpis.json holds one group of flat entries; wrapped as one building with one
-        # tag, the finder resolves each of them by its name field, with no key spelled here.
-        finder = KpiFinder({"BUI1": {"Lifecycle costs": published}})
-        landlord = finder.one(name="Net present cost of landlord [EUR] (landlord)")[1]
-        tenant = finder.one(name="Net present cost of tenant [EUR] (landlord)")[1]
-        system = finder.one(name="Net present cost over 20 years [EUR] (system)")[1]
+        landlord = published["Net present cost of landlord [EUR] (landlord)"]
+        tenant = published["Net present cost of tenant [EUR] (landlord)"]
+        system = published["Net present cost over 20 years [EUR] (system)"]
         for slot in ("value", "valueMin", "valueMax"):
             assert landlord[slot] + tenant[slot] == pytest.approx(system[slot])
         # A perspective that allocated nothing to a payer contributes no actor KPI at all.
-        assert not finder.addresses(name="Net present cost of landlord [EUR] (system)")
+        assert "Net present cost of landlord [EUR] (system)" not in published
 
     def test_scenario_cube_cli(self, tmp_path):
         """The re-pricing CLI writes scenario_cube.csv/json."""

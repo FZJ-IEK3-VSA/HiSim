@@ -853,10 +853,11 @@ not 5 K below it).
   is outside that tolerance today: the rod's share of the week's electricity is about 40 % at 60 s and about 60 % at
   900 s, and the reached supply lies below the curve at 60 s and above it at 900 s. The cause lies outside this spec:
   above 600 s the heat pump charges toward a target 2.5 K above the set point (fxix.27, on main today), so at 900 s it
-  heats from water that is too hot for it and its outlet limit passes the heat to the rod. Which charge target replaces
-  the +2.5 K (it, or the midpoint rule) is decided after #1113 lands, on a fresh measurement (owner, 2026-11-07), and
-  does not block this spec. Until then, results at steps above 600 s carry the effect. Investigation: see bead
-  hisim-rod-share-step-length-67f0.
+  heats from water that is too hot for it and its outlet limit passes the heat to the rod. The owner decided on 2026-12-12 to keep
+  the +2.5 K: the midpoint rule failed the criterion on a fresh measurement (decision 18 and §5.1 of
+  `heat_pump_model_rework_spec.md`), so results at steps above 600 s keep carrying the effect for a heat pump on
+  70/55 °C radiators. A heat pump whose radiators are sized at 55/45 °C (the default since #1369) draws no rod in this
+  week at any step length.
 - **Goldens**: every hydronic twin through the golden gate after the re-bless.
 - **RenoVisor**: `tests/renovisor/` base tests, the `renovisor_probes` job, `verify --out DIR` exits 0, the flag
   probe of §6.
@@ -1191,9 +1192,9 @@ reached supply lies below the curve at 60 s (63.94–64.84 °C against 65.71 °C
 against 65.67 °C). The curve's design-day value itself differs between the step lengths, 65.71 °C at 60 s against
 65.67 °C at 900 s, and 06.001 at 60 s reads 65.70 °C in the `pv` run against 65.71 °C in `base`; neither difference is
 explained here. The delivered heat and the electricity of this case are outside the 1 %
-step-length tolerance of §7. The cause is the +2.5 K charge target above 600 s, not this spec; the owner decided on
-2026-11-07 that the target's replacement is chosen after #1113 and that the spec is not blocked (§7, bead
-hisim-rod-share-step-length-67f0).
+step-length tolerance of §7. The cause is the +2.5 K charge target above 600 s, not this spec; the owner kept that target
+on 2026-12-12, after the midpoint rule failed the criterion (§7; decision 18 and §5.1 of
+`heat_pump_model_rework_spec.md`).
 
 ### A.8 Yearly heat against ideal delivery, by variant (900 s, % of the ideal-delivery heat)
 

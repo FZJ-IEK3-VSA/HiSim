@@ -329,6 +329,12 @@ Two limits are printed rather than implied. The knob list is what the file does 
 grouped file's guarantees reach exactly as far as its probe list: a list that toggles each fork on
 its own has tested no two of them together, so the report names every combination nobody exercised.
 
+A variant option that no probe column selects is hand-authored in the committed grouped file and
+named under `configurations:` in the decision, for example a component switch the setup's module
+configuration cannot reach. Re-recording carries that option's components over from the committed
+file, so the freshness job keeps it; its contents are reviewed in the file rather than proved by a
+probe run.
+
 The workbook is a scratch artefact and is git-ignored; the probe list and the grouping decision are
 committed and reviewed. Re-probing a setup carries the committed decision back into the workbook, so
 a setup that grew a component is asked about that row and no other.

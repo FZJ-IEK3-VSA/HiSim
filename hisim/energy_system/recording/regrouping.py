@@ -83,18 +83,22 @@ class GroupedSystemBuilder:
     Where an entry comes from follows the world it describes. A component at the top level or in a
     group is written as the baseline recorded it, because the file as written *is* the baseline
     column. A component inside a variant option is written as the first column selecting that
-    option recorded it, because that is the only place that world was observed.
+    option recorded it, because that is the only place that world was observed. An option no probe
+    selects can be authored in the committed grouped file, for example a switch nobody can reach
+    from the setup's module configuration; its components are carried over on a re-recording.
     """
 
-    def __init__(self, grouping: Grouping, matrix: ProbeMatrix) -> None:
+    def __init__(self, grouping: Grouping, matrix: ProbeMatrix, preserved: Optional[EnergySystemFile] = None) -> None:
         """Prepares the builder for one setup.
 
         Args:
             grouping: The decisions a person made, already checked against the matrix.
             matrix: The three-state table and the recordings behind it.
+            preserved: The committed grouped file, whose options no probe selected are kept.
         """
         self.grouping = grouping
         self.matrix = matrix
+        self.preserved = preserved
         self.baseline = matrix.recordings[matrix.baseline]
 
     def build(self) -> EnergySystemFile:
@@ -148,24 +152,45 @@ class GroupedSystemBuilder:
 
         Returns:
             One variant per name, each option holding the entries the columns selecting it recorded.
+            An option nobody selected holds the components of the committed grouped file.
         """
         variants = {}
         for name, options in self.grouping.variant_options().items():
             written = {}
             for option in options:
-                written[option] = VariantOption(
-                    name=option,
-                    components=self._members(
-                        self.grouping.members(AssignmentKind.VARIANT, name, option),
-                        self._columns_selecting(name, option),
-                    ),
+                columns = self._columns_selecting(name, option)
+                components = (
+                    self._members(self.grouping.members(AssignmentKind.VARIANT, name, option), columns)
+                    if columns
+                    else self._preserved_option_components(name, option)
                 )
+                written[option] = VariantOption(name=option, components=components)
             variants[name] = Variant(
                 name=name,
                 selected=self.grouping.selection(self.matrix.baseline).variants.get(name, options[0]),
                 options=written,
             )
         return variants
+
+    def _preserved_option_components(self, variant: str, option: str) -> Dict[str, ComponentEntry]:
+        """Return the components of an option no probe observed, from the committed grouped file.
+
+        Args:
+            variant: The variant the option belongs to.
+            option: The option nobody selected.
+
+        Returns:
+            Its components, or an empty mapping when no committed grouped file carries the option.
+        """
+        if self.preserved is None:
+            return {}
+        previous_variant = self.preserved.variants.get(variant)
+        if previous_variant is None:
+            return {}
+        previous_option = previous_variant.options.get(option)
+        if previous_option is None:
+            return {}
+        return dict(previous_option.components)
 
     def _members(self, components: Tuple[str, ...], columns: Tuple[str, ...]) -> Dict[str, ComponentEntry]:
         """Collects the entries of one switch's members, each from the first column that has it.
@@ -472,14 +497,17 @@ class ColumnRealizer:
         return header + EnergySystemEmitter.render(self.document(column))
 
 
-def apply_grouping(grouping: Grouping, matrix: ProbeMatrix) -> EnergySystemFile:
+def apply_grouping(
+    grouping: Grouping, matrix: ProbeMatrix, preserved: Optional[EnergySystemFile] = None
+) -> EnergySystemFile:
     """Builds the grouped energy-system file one decision and one set of probe runs describe.
 
     Args:
         grouping: The decisions, already checked against the matrix.
         matrix: The three-state table and the recordings behind it.
+        preserved: The committed grouped file, whose options no probe selected are kept.
 
     Returns:
         The grouped file, switches at the baseline column's positions.
     """
-    return GroupedSystemBuilder(grouping, matrix).build()
+    return GroupedSystemBuilder(grouping, matrix, preserved).build()

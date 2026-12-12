@@ -25,6 +25,7 @@ import argparse
 from pathlib import Path
 from typing import ClassVar, Optional, TextIO
 
+from hisim.energy_system.loader import parse_energy_system
 from hisim.energy_system.recording.grouping import Grouping
 from hisim.energy_system.recording.grouping_io import dump_grouping, read_grouping
 from hisim.energy_system.recording.grouping_overview import OverviewPage, OverviewSweep, write_overview
@@ -113,6 +114,18 @@ class GroupingPaths:
             The caller's path, or ``energy_systems/<stem>.grouping.xlsx``.
         """
         return Path(given) if given else cls.directory(setup) / f"{setup.stem}{cls.WORKBOOK_SUFFIX}"
+
+    @classmethod
+    def grouped(cls, setup: Path) -> Path:
+        """Return the committed grouped energy-system file of one setup.
+
+        Args:
+            setup: The setup whose grouped file is wanted.
+
+        Returns:
+            The path in ``energy_systems/``, whether or not the file exists yet.
+        """
+        return cls.directory(setup) / f"{setup.stem}{GroupingPass.GROUPED_SUFFIX}"
 
     @classmethod
     def grouping(cls, setup: Path, given: Optional[str]) -> Path:
@@ -245,10 +258,12 @@ class GroupingCommands:
         probe_list = ProbeList.read(root / decision.probes)
         parameters = Path(arguments.simulation_parameters)
         directory = Path(arguments.out) if arguments.out else GroupingPaths.directory(setup)
+        committed_grouped = GroupingPaths.grouped(setup)
+        preserved = parse_energy_system(committed_grouped) if committed_grouped.exists() else None
         with ProbeRunner.work_directory(root) as work_dir:
             matrix = GroupingPass.matrix(probe_list, setup, parameters, work_dir)
             _, _, report = GroupingPass.regroup(
-                decision, matrix, probe_list, setup, parameters, directory
+                decision, matrix, probe_list, setup, parameters, directory, preserved
             )
         for line in report.describe():
             print(line, file=out)

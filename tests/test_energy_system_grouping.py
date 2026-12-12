@@ -30,6 +30,7 @@ from hisim.cli import main as cli_main
 from hisim.energy_system.errors import EnergySystemRecordingError
 from hisim.energy_system.groups import GroupExpander
 from hisim.energy_system.loader import dump_energy_system, parse_energy_system
+from hisim.energy_system.model import VariantOption
 from hisim.energy_system.recording.session import RecordedFileWriter
 from hisim.energy_system.recording.grouping import (
     Assignment,
@@ -405,6 +406,50 @@ def test_the_grouped_file_has_the_shape_the_assignments_describe() -> None:
     assert variant.selected == "with_battery"
     assert list(variant.options["with_battery"].components) == ["meter", "battery"]
     assert list(variant.options["metered_directly"].components) == ["meter"]
+
+
+@pytest.mark.base
+def test_an_option_no_probe_selects_is_carried_over_from_the_committed_file() -> None:
+    """Catches a re-recording dropping a variant option a person added by hand.
+
+    A switch the setup's module configuration cannot reach has no probe column, so the matrix has
+    no entries to rebuild it from. Its committed components are the only record of the world, and
+    a fresh grouping pass has to carry them over instead of writing an empty option.
+    """
+    matrix = Fork.matrix()
+    decision = dataclasses.replace(
+        Fork.decision(),
+        configurations=(
+            *Fork.decision().configurations,
+            ConfigurationSelection("hand_written", variants={"electricity_management": "hand_written"}),
+        ),
+    )
+    check_grouping(decision, matrix)
+    observed = GroupedSystemBuilder(Fork.decision(), matrix).build()
+    variant = observed.variants["electricity_management"]
+    meter = variant.options["with_battery"].components["meter"].model_copy(update={"config": {"off": False}})
+    preserved = observed.model_copy(
+        update={
+            "variants": {
+                "electricity_management": variant.model_copy(
+                    update={
+                        "options": {
+                            **variant.options,
+                            "hand_written": VariantOption(name="hand_written", components={"meter": meter}),
+                        }
+                    }
+                )
+            }
+        }
+    )
+
+    without_preservation = GroupedSystemBuilder(decision, matrix).build()
+    assert without_preservation.variants["electricity_management"].options["hand_written"].components == {}
+
+    grouped = GroupedSystemBuilder(decision, matrix, preserved).build()
+    carried = grouped.variants["electricity_management"].options["hand_written"].components
+    assert list(carried) == ["meter"]
+    assert carried["meter"].config == {"off": False}
 
 
 @pytest.mark.base

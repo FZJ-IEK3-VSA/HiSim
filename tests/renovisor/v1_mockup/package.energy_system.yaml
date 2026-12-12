@@ -280,3 +280,115 @@ variants:
                 tags:
                   - ELECTRICITY_CONSUMPTION_UNCONTROLLED
                 weight: 999
+      ems_off_with_battery:
+        components:
+          ElectricityMeter:
+            class: hisim.components.electricity_meter.ElectricityMeter
+            preset: standard
+            inputs:
+              - from: Battery.ChargingPower
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
+              - from: Battery.DischargingPower
+                tags:
+                  - ELECTRICITY_PRODUCTION
+                weight: 999
+              - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerBrinePump
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
+              - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
+              - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerForCooling
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
+              - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
+              - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
+              - from: PVSystem.ElectricityOutput
+                component_type: PV
+                tags:
+                  - ELECTRICITY_PRODUCTION
+                weight: 999
+              - from: UTSPConnector.ElectricalPowerConsumption
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
+          Battery:
+            class: hisim.components.advanced_battery_bslib.Battery
+            preset: sized_to_pv
+          L2EMSElectricityController:
+            class: hisim.components.controller_l2_energy_management_system.L2GenericEnergyManagementSystem
+            preset: optimize_own_consumption
+            config:
+              incentive_signals_are_on: false
+            inputs:
+              - from: Battery.AcBatteryPowerUsed
+                component_type: BATTERY
+                tags:
+                  - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
+                weight: 6
+                dispatch:
+                  target_input: LoadingPowerInput
+              - from: Battery.MaximumChargingPowerInWatt
+                component_type: BATTERY
+                tags:
+                  - MAXIMUM_CHARGING_POWER
+                weight: 999
+              - from: Battery.MinimumChargingPowerInWatt
+                component_type: BATTERY
+                tags:
+                  - MINIMUM_CHARGING_POWER
+                weight: 999
+              - from: HeatPumpControllerDHW.ChargesWithoutRaise
+                component_type: HEAT_PUMP_DHW
+                tags:
+                  - OWN_NEED_CHARGE
+                weight: 999
+              - from: MoreAdvancedHeatPumpHPLibControllerSH.OwnNeedElectricalPowerInWatt
+                component_type: HEAT_PUMP_BUILDING
+                tags:
+                  - OWN_NEED_ELECTRICITY
+                weight: 999
+              - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW
+                component_type: HEAT_PUMP_DHW
+                tags:
+                  - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
+                weight: 3
+                dispatch: {}
+              - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH
+                component_type: HEAT_PUMP_BUILDING
+                tags:
+                  - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
+                weight: 2
+                dispatch: {}
+              - from: MoreAdvancedHeatPumpHPLib.ElectricalPowerAtFullLoadSpaceHeatingInWatt
+                component_type: HEAT_PUMP_BUILDING
+                tags:
+                  - FULL_LOAD_ELECTRICITY
+                weight: 999
+              - from: MoreAdvancedHeatPumpHPLib.ElectricalPowerAtMinimumLoadSpaceHeatingInWatt
+                component_type: HEAT_PUMP_BUILDING
+                tags:
+                  - MINIMUM_LOAD_ELECTRICITY
+                weight: 999
+              - from: PVSystem.ElectricityOutput
+                component_type: PV
+                tags:
+                  - ELECTRICITY_PRODUCTION
+                weight: 999
+              - from: UTSPConnector.ElectricalPowerConsumption
+                component_type: RESIDENTS
+                tags:
+                  - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
+                weight: 1
+                dispatch: {}

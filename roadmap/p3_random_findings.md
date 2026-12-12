@@ -232,7 +232,7 @@ without, since the recording run has already filled the caches). Honest caveat, 
 extension would **not** have caught F-26, which needs a timestep to fail. Closing that class of defect means
 simulating.
 
-### F-28 — KPI keys carry aggregator port names **[verified]** → hisim-declarative-systems-b3b.1
+### F-28 — KPI keys carry aggregator port names **[verified]** → hisim-ems-priority-kpi-name-3949
 After F-24 was fixed, every EMS household still failed on four KPI keys **whose values were identical**:
 `Priority for Input_Battery_AcBatteryPowerUsed_6` against `Priority for AcBatteryPowerUsedFromBattery`. The
 EMS builds `KpiEntry(name=f"Priority for {input_sorted.field_name}")`, so a port name is embedded in a KPI

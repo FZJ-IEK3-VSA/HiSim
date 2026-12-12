@@ -4,64 +4,50 @@ openapi: 3.1.0
 info:
   title: RenoVisor Home Inventory
   version: 0.3.0-draft
-  description: "PROPOSAL of 2026-12-02 (route E), not yet read by the P1 engine or the\nbackend: the home inventory\
-    \ in which every field that an option of a\nmeasure in `measures.yaml` covers is gone. In their place\n`already_performed_measures`\
-    \ holds one key per measure, whose value is that\nmeasure's occurrence. This file writes out neither the keys\
-    \ nor their\nfields: it takes both from `measures.yaml` by one reference\n(`x-measures`, see the conventions\
-    \ below). What an inventory could state\nand can no longer state anywhere is named in a comment where it was.\n\
-    \nThe file does not stand on its own: which measures a building can state,\nand what an occurrence of each may\
-    \ state, is in `measures.yaml`. `resolve_inventory_measures.py` (in the P1 repository\nunder `ContractProposals/`,\
-    \ in the contract repository under\n`.github/scripts/`) expands the references into a self-contained OpenAPI\n\
+  description: "The home inventory of the RenoVisor API contract: the `HomeInventoryInput`\nschema - the editable\
+    \ building data a home inventory is made of - with\n`HomeInventoryFields`, which holds its members, and the\
+    \ three enums it\nuses, `ComponentCondition`, `NotPerformed` and `GrantScheme`. Read by the\nP1 engine; not\
+    \ yet by the backend.\n\nWhat the building already has is stated under `already_performed_measures`.\nThis file\
+    \ writes out neither its keys nor their fields: it takes both from\n`measures.yaml` by one reference (`x-measures`,\
+    \ below), so it does not\nstand on its own. `resolve_inventory_measures.py` (in the P1\nrepository under `ContractProposals/`,\
+    \ in the contract repository under\n`.github/scripts/`) expands the reference into a self-contained OpenAPI\n\
     document - the form a consumer validates against - and validates\ninventories against it. Whether the expanded\
-    \ document is itself kept in\nthe contract repository, and which of the two `openapi.yaml` refers to, is\nopen.\n\
-    \nThe `HomeInventoryInput` schema - the editable building data a home\ninventory is made of - with `HomeInventoryFields`,\
-    \ which holds its\nmembers, and the three enums it uses, `ComponentCondition`, `NotPerformed`\nand `GrantScheme`.\n\
-    \nThis is the one part of the RenoVisor API contract that other projects\nconsume on its own, so it lives in\
-    \ its own file. `openapi.yaml` does not\ncopy the home inventory; it refers to its file by relative reference,\
-    \ the\nPOST /homeinventories body to `#/components/schemas/HomeInventoryInput`\nthere and the stored `HomeInventory`\
-    \ to `#/components/schemas/HomeInventoryFields`.\n(In the P1 repository, where this proposal lies beside the\
-    \ inventory the\nengine reads, `openapi.yaml` still refers to that one.)\n\nThe two files are always shipped\
-    \ together, side by side. Every `$ref`\ninside this file is local (`#/components/schemas/...`), so it resolves\
-    \ on\nits own as well, and an OpenAPI 3.1 tool can read it as a document in its\nown right. Read that way, `already_performed_measures`\
-    \ is any object:\nwhat it may hold is known only once the reference is expanded from\n`measures.yaml`.\n\nConventions,\
-    \ the contract-status tags (`x-contract-status: provisional`\nmarks a backend-owned payload that will change\
-    \ as the models mature) and\nthe version number are those of `openapi.yaml`; see its description. Two\nmore\
-    \ hold in this file (owner decisions of 2026-10-13, IdentityAndPathway.md\nQ16):\n\n  - Closed objects. Every\
-    \ object states `additionalProperties: false`, so\n    an unknown key is refused at any depth. The one exception\
-    \ is the top\n    level of `HomeInventoryFields`, which holds the members of\n    `HomeInventoryInput`. `HomeInventoryInput`\
-    \ closes that level with\n    `unevaluatedProperties: false`, and `openapi.yaml`'s `HomeInventory`\n    adds\
-    \ its `id` to the same members and closes them the same way; a\n    top level closed inside `HomeInventoryFields`\
-    \ would refuse that `id`.\n    A body is validated against `HomeInventoryInput`, never against\n    `HomeInventoryFields`.\n\
-    \  - `x-unordered`. Every array states `x-unordered: true` or\n    `x-unordered: false`; there is no default.\
-    \ `true`: the order of the\n    entries carries no meaning, and the content identifier `hi_id` sorts\n    the\
-    \ list by its entries' RFC 8785 bytes before hashing, so two bodies\n    listing the same entries in another\
-    \ order are one home inventory.\n    `false`: the order carries meaning and is kept.\n\nA third is new in this\
-    \ draft:\n\n  - `x-measures`. Only on `already_performed_measures`. `x-measures:\n    measures.yaml` makes that\
-    \ object closed, with one key per measure that\n    declares a `stage_zero` in `measures.yaml`, under the measure's\
-    \ id.\n    This file writes none of the keys out; the `required` beside the\n    reference names the keys an\
-    \ inventory cannot leave out. A key's value\n    is the measure's occurrence, `none` (the schema `NotPerformed`;\
-    \ not\n    offered where the measure's `stage_zero` is `always`, since every\n    building has what such a measure\
-    \ describes) or null. A measure's\n    `stage_zero_note` there is its key's description.\n\n    An occurrence\
-    \ is a closed object with one property per option of the\n    measure: under the option's name, with the JSON\
-    \ type of its\n    `value_type` and, where the option lists `values`, exactly those\n    values. A `material`\
-    \ option, which states no value type there, is a\n    string: the `asp_id` of a row of `materials.yaml` whose\
-    \ `measures` name\n    the measure, checked by the backend. An option of `value_type: array`\n    is an array\
-    \ of closed objects with the fields its `items` declare; it\n    is left out or holds at least one record, and\
-    \ a record states a field\n    or leaves it out (no null). Every other option may be left out or\n    null.\
-    \ Either way it is not stated, which reads as unknown unless the\n    option's declaration gives its absence\
-    \ a meaning: a `default` (carried\n    over as such), or what its note says, such as no buffer store where\n\
-    \    `heating_system` states no `storage_volume_in_liter`. An option marked\n    `required_when_stated` must\
-    \ be stated, and a record field marked so\n    must be stated in every record. An option marked `plan_only`\
-    \ is no\n    property of the object: the inventory cannot state it, because it\n    follows from what the inventory\
-    \ states elsewhere (so far one, the\n    thickness of a cavity fill).\n\n    Every array option is `x-unordered:\
-    \ true`, as `measures.yaml` declares\n    its arrays: an unordered collection of records. Where a record is\n\
-    \    identified by a field of its own (a rating point by its outdoor\n    temperature), the backend refuses\
-    \ two records with the same value\n    there.\n\n    Nothing about a measure or its options is stated in this\
-    \ file. A\n    measure or an option added to, changed in or removed from\n    `measures.yaml` changes what an\
-    \ inventory may state with no edit\n    here, unless a description here names it. The expanded property\n  \
-    \  carries the option's `note` as its description, where it has one, and\n    its `access_level` (`everyone`\
-    \ or `experts`) as `x-access-level`.\n    Numeric bounds are stated in those descriptions only and are not\n\
-    \    checked (the first author, 2026-12-02).\n"
+    \ document is itself kept in\nthe contract repository, and which of the two `openapi.yaml` refers to, is\nopen.\
+    \ Every `$ref` here is local, so an OpenAPI 3.1 tool can also read\nthis file unexpanded; `already_performed_measures`\
+    \ is then any object.\n\nThis is the one part of the contract that other projects consume on its\nown, so it\
+    \ lives in its own file. `openapi.yaml` refers to it by relative\nreference - the POST /homeinventories body\
+    \ to `HomeInventoryInput`, the\nstored `HomeInventory` to `HomeInventoryFields` - and the two files are\nalways\
+    \ shipped together.\n\nThe conventions, the contract-status tags (`x-contract-status: provisional`\nmarks a\
+    \ backend-owned payload that will change as the models mature) and\nthe version number are those of `openapi.yaml`;\
+    \ see its description. Three\nmore hold in this file (the first two owner decisions of 2026-10-13,\nIdentityAndPathway.md\
+    \ Q16):\n\n  - Closed objects. Every object states `additionalProperties: false`, so\n    an unknown key is\
+    \ refused at any depth. Two objects are closed in\n    another way: `already_performed_measures`, by `x-measures`\
+    \ (below),\n    and the top level of `HomeInventoryFields`, which\n    `HomeInventoryInput` closes with `unevaluatedProperties:\
+    \ false`;\n    `openapi.yaml`'s `HomeInventory` adds its `id` and closes it the same\n    way, which a top level\
+    \ closed inside `HomeInventoryFields` would\n    refuse.\n  - `x-unordered`. Every array states `x-unordered:\
+    \ true` or\n    `x-unordered: false`; there is no default. `true`: the order of the\n    entries carries no\
+    \ meaning, and the content identifier `hi_id` sorts\n    the list by its entries' RFC 8785 bytes before hashing,\
+    \ so two bodies\n    listing the same entries in another order are one home inventory.\n    `false`: the order\
+    \ carries meaning and is kept.\n  - `x-measures: measures.yaml`, on `already_performed_measures` only. It\n\
+    \    makes that object closed, with one key per measure of `measures.yaml`,\n    under the measure's id, the\
+    \ measure's `note` as the key's description.\n    A key's value is the measure's occurrence, `none` (`NotPerformed`)\
+    \ or\n    null; a key the block lists under `required` is always there and\n    always an occurrence.\n\n  \
+    \  An occurrence is a closed object with one property per option of the\n    measure: under the option's name,\
+    \ with the JSON type of its\n    `value_type` and, where the option lists `values`, exactly those\n    values;\
+    \ the option's `note`, where it has one, is its description,\n    its `access_level` (`everyone` or `experts`)\
+    \ its `x-access-level`. A\n    `material` option, which states no value type, is a string: the\n    `asp_id`\
+    \ of a row of `materials.yaml` whose `measures` name the\n    measure, checked by the backend. An option of\
+    \ `value_type: array` is\n    an array, `x-unordered: true`, of closed objects with the fields its\n    `items`\
+    \ declare; it is left out or holds at least one record, and a\n    record states a field or leaves it out (no\
+    \ null). Where a record is\n    identified by a field of its own (a rating point by its outdoor\n    temperature),\
+    \ the backend refuses two records with the same value\n    there, and a record that leaves it out. Every other\
+    \ option may be left\n    out or null. Either way it is not stated, which reads as unknown\n    unless the option's\
+    \ declaration\n    gives its absence a meaning: a `default` (carried over as such), or\n    what its note says,\
+    \ such as no buffer store where `heating_system`\n    states no `storage_volume_in_liter`. No option has to\
+    \ be stated: `{}`\n    says the building has the measure and nothing more.\n\n    Nothing about a measure or\
+    \ its options is stated in this file: a\n    change to `measures.yaml` changes what an inventory may state with\
+    \ no\n    edit here, unless a description here names it. Numeric bounds are\n    stated in the options' notes\
+    \ only and are not checked (the first\n    author, 2026-12-02).\n"
 components:
   schemas:
     HomeInventoryInput:
@@ -84,9 +70,7 @@ components:
 
             location-derived heating reference temperature, and the country
 
-            prefix of the TABULA building_code. (snake_cased from Noah''s Fable RenoVisor
-
-            calc-contract''s camelCase location block.)
+            prefix of the TABULA building_code.
 
             '
           properties:
@@ -437,25 +421,19 @@ components:
                 typology, not by omitting `door`.
 
 
-                DRAFT. The U-values of the windows and of the doors are not
+                The `window` and `door` blocks hold the areas only: the U-values
 
-                here: each is `u_value_in_watt_per_m2_per_kelvin` of its
+                of the windows and the doors are those of their occurrences in
 
-                occurrence, `already_performed_measures.windows` and
+                `already_performed_measures`, the typology''s standing in where
 
-                `already_performed_measures.external_doors`, and the typology''s
+                one is left out. For the facade, the roof and the floor, a
 
-                value stands in where it is left out. The `window` and `door`
+                U-value left out follows the DRAFT rule of
 
-                blocks keep the areas only. The highest U-value of any window is
+                `already_performed_measures`, which can give another value than
 
-                no longer stated (the first author, 2026-12-02). For the facade,
-
-                the roof and the floor, a U-value left out follows the DRAFT rule
-
-                of `already_performed_measures`, which can give another value
-
-                than the typology''s for the building''s variant.
+                the typology''s for the building''s variant.
 
                 '
               properties:
@@ -894,118 +872,6 @@ components:
               - null
               description: Optional. Commuting-distance profile; resolved backend-side to a fixed HiSim travel-route-set
                 reference (name + GUID).
-        energy_system_config:
-          type: object
-          additionalProperties: false
-          description: 'DRAFT. What is left of the installed systems: the vehicles. Every
-
-            field of this block that an option of `measures.yaml` covers has moved
-
-            to `already_performed_measures`, and the blocks `heating_system`,
-
-            `hot_water_system`, `ventilation_system`, `air_conditioning_system`,
-
-            `photovoltaics`, `battery_storage`, `solar_thermal_system` and
-
-            `water_storage` have gone with all their fields. Three of those fields
-
-            have not moved and are no longer stated (the first author, 2026-12-02):
-
-            the buffer store''s own year - its volume is
-
-            `storage_volume_in_liter` of `already_performed_measures.heating_system` -
-
-            and the ventilation''s `air_flow_rate_in_m3_per_hour` and
-
-            `electric_power_in_watt`, which may become options of the measure
-
-            `ventilation_system` later.
-
-            '
-          properties:
-            vehicles:
-              type: object
-              additionalProperties: false
-              description: 'Household vehicles, split by drivetrain so the two never share a
-
-                field set. Each list holds 0..n cars, and an entry
-
-                only carries the fields that apply to its own drivetrain.
-
-                '
-              properties:
-                electric_vehicles:
-                  type: array
-                  x-unordered: true
-                  description: Battery-electric cars (0..n).
-                  items:
-                    type: object
-                    additionalProperties: false
-                    properties:
-                      model:
-                        type: string
-                        examples:
-                        - EV_1
-                      consumption_in_kwh_per_km:
-                        type:
-                        - number
-                        - 'null'
-                        examples:
-                        - 0.15
-                      battery_capacity_in_kwh:
-                        type:
-                        - number
-                        - 'null'
-                        examples:
-                        - 60
-                      construction_year:
-                        type:
-                        - integer
-                        - 'null'
-                        examples:
-                        - 2020
-                        description: Optional. Year the vehicle was manufactured; lets the backend estimate age-based
-                          condition.
-                      charging_location:
-                        type:
-                        - string
-                        - 'null'
-                        examples:
-                        - home
-                        - work
-                        - mixed
-                fossil_vehicles:
-                  type: array
-                  x-unordered: true
-                  description: Combustion cars (0..n).
-                  items:
-                    type: object
-                    additionalProperties: false
-                    properties:
-                      fuel_source:
-                        type: string
-                        enum:
-                        - gasoline
-                        - diesel
-                        description: What the vehicle runs on.
-                      model:
-                        type: string
-                        examples:
-                        - ICE_1
-                      consumption_in_liter_per_km:
-                        type:
-                        - number
-                        - 'null'
-                        examples:
-                        - 0.06
-                      construction_year:
-                        type:
-                        - integer
-                        - 'null'
-                        examples:
-                        - 2014
-                        description: Optional. Year the vehicle was manufactured; lets the backend estimate age-based
-                          condition.
         condition_assessment:
           type: object
           additionalProperties: false
@@ -1016,7 +882,7 @@ components:
             still have life left in it, or is it due for replacement now?*
 
 
-            DRAFT. The condition of a component that `already_performed_measures`
+            The condition of a component that `already_performed_measures`
 
             states is the `condition` option of its occurrence there: the heat
 
@@ -1026,11 +892,7 @@ components:
 
             shading, the windows, the doors, the facade''s outer skin and the roof
 
-            covering. What is left here are the conditions no measure carries;
-
-            the block `energy_systems` has gone, and with it the buffer store''s
-
-            condition, which is no longer stated (the first author, 2026-12-02).
+            covering. This block holds the conditions no measure carries.
 
 
             Every field is optional — an omitted component means "not assessed",
@@ -1044,9 +906,7 @@ components:
             building_elements:
               type: object
               additionalProperties: false
-              description: 'Condition of the envelope, one entry per element. Moved: `external_facade` is the `condition`
-                of `already_performed_measures.facade_surface`, `roof_covering` that of `already_performed_measures.roof_covering`,
-                `windows` that of `already_performed_measures.windows`, `house_door` that of `already_performed_measures.external_doors`.'
+              description: Condition of the envelope, one entry per element.
               properties:
                 exterior_walls:
                   allOf:
@@ -1073,59 +933,48 @@ components:
           x-measures: measures.yaml
           additionalProperties: false
           required:
-          - heating_system
-          - heat_distribution_system
-          - hot_water_system
-          - hot_water_tank_and_pipe_insulation
-          - ventilation_system
-          - air_conditioners
-          - photovoltaic_system
-          - battery_system
-          - solar_thermal_system
           - windows
           - external_doors
+          - facade_surface
+          - roof_covering
+          - temperature_setpoints
           description: "What the building has before any pathway begins, measure by measure: its\nheat generator\
             \ and emitters, its hot water, its ventilation and cooling,\nits PV, battery and collector, its insulation\
-            \ and shading, its windows,\ndoors, facade and roof covering as they stand. Each key is the id of a\n\
-            measure in `measures.yaml`, and its value is that measure's stage-0\noccurrence: the building is planned\
-            \ from as one that has it, and the\nrules read it as done (one exception is open, see the `stage_zero_note`\n\
-            of `cavity_wall_insulation` there). The keys are the measures a building\ncan have before a pathway,\
-            \ those that declare a `stage_zero` there. This\nfile writes none of them out: `x-measures` above is\
-            \ the reference to them all\n(see this file's conventions). A measure is stated at most once, by its\n\
-            key.\n\nA value makes one of three statements:\n\n  - an object - the building has it, and the object's\
-            \ fields say what\n    is known about it. They are the measure's own options in\n    `measures.yaml`;\
-            \ this file repeats none of them.\n  - `none` - the building does not have it: no hot water system,\
-            \ no\n    PV, no external insulation. Not offered by a measure whose\n    `stage_zero` is `always`.\n\
-            \  - null - nobody has said. The backend then takes its default and\n    reports it. Leaving a key out\
-            \ is the same statement as null.\n\nWhat the default is depends on the key:\n\n  - the nine installations,\
-            \ `window_shading` and\n    `window_thermal_covers`: no typology supplies them, so the\n    building\
-            \ is taken not to have them;\n  - an insulation measure: what the TABULA typology records for the\n\
-            \    building's variant. The typology records work on the roof, the\n    wall or the floor, not a measure,\
-            \ so the backend assumes one\n    measure for each such element (for the wall,\n    `external_insulation`)\
-            \ and names it in its report. Every other\n    insulation measure but the cavity fill is taken as not\
-            \ carried\n    out;\n  - `cavity_wall_insulation`: the typology's classification of the\n    wall. A\
-            \ cavity whose build-up mentions insulation in it is\n    taken as full, any other cavity as unfilled;\n\
-            \  - `windows`, `external_doors`, `facade_surface` and\n    `roof_covering`: every building has what\
-            \ they describe, so the\n    occurrence exists whatever is stated. Left out or null, nothing\n    is\
-            \ known about it but what the typology supplies: the U-value\n    of the windows and of the doors, and\
-            \ the windows' frame\n    material and fewest panes where it classifies them. These four\n    take no\
-            \ `none`;\n  - `temperature_setpoints`, the setpoints the building is run\n    at: the typology's heating\
-            \ setpoint, and no cooling setpoint,\n    since no typology supplies one. It takes no `none` either.\n\
-            \nThe eleven keys under `required` cannot be left out: the nine\ninstallations, the windows and the\
-            \ doors. A sender has to say something about each of\nthem, so that a building without heating or hot\
-            \ water is never read\nout of a key somebody forgot; null on them is a statement, and the\nbackend reports\
-            \ the default it took. Each statement stands for its own\nmeasure only: stating the heat generator says\
-            \ nothing about the\ninsulation, and `none` on one insulation measure says nothing about\nanother.\n\
-            \nU-values (DRAFT rule, to be settled with the loader; it replaces the\nrule that a stated list is the\
-            \ building's whole history). Where the\nfacade, roof or floor block of `building_config.envelope_details`\n\
-            states no U-value, what the backend takes depends on whether that\nelement's insulation is settled.\
-            \ It is settled unless the backend\nwould have to assume a measure for the element from the typology's\n\
-            record: so wherever the typology records no work on the element, as\non an unrenovated variant, and\
-            \ elsewhere once the measure the backend\nwould assume is stated here, as an object or `none`.\n\n \
-            \ - Settled: the typology's unrenovated value, lowered by the layers\n    stated for the element (the\
-            \ insulation measures whose\n    `envelope_element` in `measures.yaml` is that element and that\n  \
-            \  have a key here, the fill of a cavity among the facade's: see\n    the `stage_zero_note` of `cavity_wall_insulation`).\
-            \ A layer\n    without a declared conductivity takes its material's typical\n    conductivity from `materials.yaml`.\
+            \ and shading, its windows,\ndoors, facade and roof covering as they stand, the household's cars, and\n\
+            what has been carried out on it, such as an assessment. Each key is the\nid of a\nmeasure in `measures.yaml`,\
+            \ and its value is that measure's stage-0\noccurrence: the building is planned from as one that has\
+            \ it, and the\nrules read it as done (one exception is open, see the `note` of\n`cavity_wall_insulation`\
+            \ there). Keys and fields: see `x-measures`\nin this file's conventions. A measure is stated at most\
+            \ once, by its\nkey.\n\nA value makes one of three statements:\n\n  - an object - the building has it,\
+            \ or it has been carried out, and\n    the object's fields, the measure's options, say what is known\n\
+            \    about it.\n  - `none` - the building does not have it: no hot water system, no\n    PV, no external\
+            \ insulation, no car.\n  - null - nobody has said. The backend then takes its default and\n    reports\
+            \ it. Leaving a key out is the same statement as null.\n\nThe five keys under `required` are what every\
+            \ building has: its\nwindows, its external doors, its facade, its roof covering and the\nsetpoints it\
+            \ is run at. What they leave out the typology supplies\nwhere it can: the U-value of the windows and\
+            \ of the doors, the\nwindows' frame material and fewest panes where it classifies them, and\nthe heating\
+            \ setpoint (no typology supplies a cooling setpoint).\n\nWhat the default for null is depends on the\
+            \ key:\n\n  - an insulation measure: what the TABULA typology records for the\n    building's variant.\
+            \ The typology records work on the roof, the\n    wall or the floor, not a measure, so the backend assumes\
+            \ one\n    measure for each such element (for the wall,\n    `external_insulation`) and names it in\
+            \ its report. Every other\n    insulation measure but the cavity fill is taken as not carried\n    out;\n\
+            \  - `cavity_wall_insulation`: the typology's classification of the\n    wall. A cavity whose build-up\
+            \ mentions insulation in it is\n    taken as full, any other cavity as unfilled; where the\n    typology\
+            \ does not say whether the walls have a cavity, no\n    fill is taken, and the backend reports that;\n\
+            \  - every other measure outside `required`: no typology supplies\n    it, so the building is taken\
+            \ not to have it, and the measure not\n    to have been carried out. That holds for the heat generator\
+            \ and\n    the hot water system too: a sender who leaves them out gets a\n    building without them.\n\
+            \nEach statement stands for its own measure only: stating the heat\ngenerator says nothing about the\
+            \ insulation, and `none` on one\ninsulation measure says nothing about another.\n\nU-values (DRAFT rule,\
+            \ to be settled). Where the facade, roof or floor\nblock of `building_config.envelope_details` states\
+            \ no U-value, what\nthe backend takes depends on whether that element's insulation is\nsettled. It is\
+            \ settled unless the backend would have to assume a\nmeasure for the element from the typology's record:\
+            \ so wherever the\ntypology records no work on the element, as on an unrenovated variant,\nand elsewhere\
+            \ once the measure the backend would assume is stated\nhere, as an object or `none`.\n\n  - Settled:\
+            \ the typology's unrenovated value, lowered by the layers\n    stated for the element (the insulation\
+            \ measures whose\n    `envelope_element` in `measures.yaml` is that element and that\n    have a key\
+            \ here, the fill of a cavity among the facade's: see\n    the `note` of `cavity_wall_insulation`). A\
+            \ layer\n    without a declared conductivity takes its material's typical\n    conductivity from `materials.yaml`.\
             \ Where a layer states no\n    thickness (for a cavity fill that counts: where the cavity's\n    width\
             \ is not stated), or neither a conductivity nor a material,\n    the typology's refurbished value is\
             \ taken instead. With no layer\n    stated, that is the unrenovated value, whatever renovation state\n\
@@ -1139,21 +988,23 @@ components:
             \ (`none`),\n`suspended_ground_floor_insulation` a floor that is not stated as solid\n(`suspended: false`)\
             \ and `solid_ground_floor_insulation` one not stated\nas suspended. The backend refuses an occurrence\
             \ the stated building\ncontradicts; what the inventory leaves unstated contradicts nothing.\nOne measure\
-            \ asks for more: `cavity_wall_insulation` as an object needs\na cavity wall stated, as the field `cavity_fill`\
-            \ did before it (see\nits `stage_zero_note`).\nThe `installation_year` of an insulation measure, of\
-            \ the shading and\nof the window covers is not before\n`building_config.general.construction_year` where\
-            \ that is stated.\n\nStatements that depend on each other. As today, the backend refuses:\na `hot_water_system`\
-            \ of type `from_space_heating_combi` or\n`from_space_heating_cylinder` unless `heating_system` is stated\
-            \ as an\nobject; a combi beside a heat pump or `district_heating`; either of\nthe two beside `electric_heating`\
-            \ without emitters, or beside\n`electric_storage_heater`; an `exhaust_air_heat_pump_water_heater`\n\
-            unless `ventilation_system` is `mechanical_extract`,\n`demand_controlled_extract` or\n`mechanical_ventilation_with_heat_recovery`;\
+            \ asks for more: `cavity_wall_insulation` as an object needs\na cavity wall stated (see its `note`).\n\
+            The `installation_year` of an insulation measure, of the shading and\nof the window covers is not before\n\
+            `building_config.general.construction_year` where that is stated.\n\nStatements that depend on each\
+            \ other. The backend refuses:\na `hot_water_system` of type `from_space_heating_combi` or\n`from_space_heating_cylinder`\
+            \ unless `heating_system` is stated as an\nobject; either of the two beside `electric_heating` without\
+            \ emitters,\nor beside `electric_storage_heater`; an `exhaust_air_heat_pump_water_heater`\nunless `ventilation_system`\
+            \ is `mechanical_extract`,\n`demand_controlled_extract` or\n`mechanical_ventilation_with_heat_recovery`;\
             \ a hot water option\nstated for a type it does not apply to, such as a store volume on an\ninstantaneous\
             \ heater; a collector (`solar_thermal_system` as an\nobject) beside a `hot_water_system` that is `none`\
             \ or null; and\n`hot_water_tank_and_pipe_insulation` as an object beside one. (DRAFT:\nwhether \"without\
             \ emitters\" means `heat_distribution_system: none` only,\nor null too, is open. So is whether an option\
             \ stated for a kind it\ndoes not apply to is refused on the other installations as it is\nfor hot water:\
-            \ a heat recovery efficiency on an extract-only system,\na design flow temperature on warm-air heating.\
-            \ Nothing checks those\ntoday.)\n"
+            \ a heat recovery efficiency on an extract-only system,\na design flow temperature on warm-air heating,\
+            \ a battery capacity on\na diesel car. Nothing checks those today.)\n\nWhich generator a combi may sit\
+            \ beside is left to the feasibility\nrules, not refused here: a combi beside an `air_source_heat_pump`,\
+            \ a\n`ground_source_heat_pump` or `district_heating` makes every plan that\nkeeps both infeasible. Beside\
+            \ a `hybrid_heat_pump` it is allowed, since\nthe hybrid's boiler can be a combi.\n"
           properties:
             external_insulation:
               oneOf:
@@ -1288,59 +1139,45 @@ components:
               - $ref: '#/components/schemas/NotPerformed'
               - type: 'null'
             cavity_wall_insulation:
-              description: 'What the wall cavity already holds: an object where there is insulation in it, `none`
+              description: 'The insulation in the wall cavity. On a building: an object where the cavity holds
 
-                where the cavity is unfilled or the wall has no cavity (`wall_type` and
+                insulation, `none` where it is unfilled or the wall has no cavity (`wall_type` and
 
                 `cavity_wall_exists` of the inventory''s `building_config.envelope_details.facade` say
 
-                which of the two). Where walls differ, the least filled cavity, since that is where cavity
+                which of the two); where walls differ, the least filled cavity, since that is where
 
-                fill can still go. `fill_extent_in_percent` says how far the cavity is filled, as the
+                cavity fill can still go. The measure states no thickness: the cavity''s width is a fact
 
-                share of its width the fill takes up: 100 is a full cavity, which takes no further fill;
+                about the building (the inventory''s `facade.cavity_width_in_mm`), and the fill''s
 
-                below 100 it is partly filled and can be topped up; left out, the cavity is read as full.
+                thickness is the share of that width `fill_extent_in_percent` states, on a building and
 
-                It is a percentage so that nothing is stated twice: the fill''s thickness is
+                in a plan alike. The backend refuses a fill beside a width of 0, and an object unless a
 
-                `facade.cavity_width_in_mm` times that share, and `thickness_in_mm` is therefore an option
+                cavity wall is stated (`cavity_wall_exists` true, or `wall_type` `cavity_wall`): here,
 
-                of a plan only (`plan_only`). The backend refuses a fill beside a width of 0, and an
+                unlike for the other measures, silence is not enough. In the facade U-value (DRAFT, as
 
-                object unless a cavity wall is stated (`cavity_wall_exists` true, or `wall_type`
+                the rule on `already_performed_measures` in the inventory) the fill counts only where
 
-                `cavity_wall`): here, unlike for the other measures, silence is not enough. In the facade
+                the largest wall is a cavity wall, and not where the typology''s own wall already holds a
 
-                U-value (DRAFT, as the rule on `already_performed_measures` in the inventory) the fill
+                fill, whose value has it already; a fill that does not count leaves the U-value as it is
 
-                counts only where the largest wall is a cavity wall, and not where the typology''s own wall
+                without the fill. Where it counts, it is a layer of that thickness, and where the width
 
-                already holds a fill, whose value has it already; a fill that does not count leaves the
+                is not stated the typology''s refurbished value is taken. Where cavities differ, the
 
-                U-value as it is without the fill. Where it counts, it is a layer as thick as the cavity''s
+                U-value derived from the least filled one stands for the whole facade although it is
 
-                width times the share, the whole width where no extent is stated, and where the width is
+                that one cavity''s; a sender who knows the facade''s U-value states it. A partly filled
 
-                not stated the typology''s refurbished value is taken. Where cavities differ, the width and
+                cavity is not read as done: a top-up is the measure planned again and states the whole
 
-                the extent are those of the least filled one, and the U-value derived from them stands for
+                fill, the existing part included, with the extent it then has. One statement cannot be
 
-                the whole facade although it is that one cavity''s; a sender who knows the facade''s U-value
-
-                states it. Two points are open, to be settled with the loader. (1) Unlike every other
-
-                measure, a partly filled cavity is not to be read as done: the rule that a cavity is
-
-                filled only once (`cavity_wall_only_once` in the P1 repository''s `dependencies.yaml`)
-
-                fires today on any fill stated as done and would bar the top-up, so it has to change; only
-
-                a full cavity bars a further fill. (2) One statement the inventory''s old field
-
-                `cavity_fill` could make cannot be made here: a partly filled cavity of which nobody can
-
-                say how far it is filled. The extent is a number, an estimate included.'
+                made: a partly filled cavity of which nobody can say how far it is filled.'
               oneOf:
               - x-measure: cavity_wall_insulation
                 type: object
@@ -1390,132 +1227,128 @@ components:
               - $ref: '#/components/schemas/NotPerformed'
               - type: 'null'
             windows:
-              description: 'The windows in place, all of them together. `u_value_in_watt_per_m2_per_kelvin` is the
+              description: 'The windows, all of them together. On a building: `u_value_in_watt_per_m2_per_kelvin`
 
-                area-weighted average over every window, the figure the transmission term uses, and
+                is the area-weighted average over every window, the figure the transmission term uses,
 
-                `frame_material` the material covering the largest window area; left out, the typology''s
+                and `frame_material` the material covering the largest window area, and left out, the
 
-                value and its classification of the windows stand in for these two. `installation_year` is
+                typology''s value and its classification of the windows stand in for these two;
 
-                the oldest window''s, and unknown when left out; `condition` is one judgement over the
+                `installation_year` is the oldest window''s, and unknown when left out; `condition` is one
 
-                glazing and frames across the dwelling, and not assessed when left out. `glazing_panes` is
+                judgement over the glazing and frames across the dwelling, and not assessed when left
 
-                the fewest panes of any window (1 single, 2 double, 3 triple); left out, the typology''s
+                out; `glazing_panes` is the fewest panes of any window (1 single, 2 double, 3 triple),
 
-                classification stands in where it has one.'
-              oneOf:
-              - x-measure: windows
-                type: object
-                additionalProperties: false
-                properties:
-                  glazing_panes:
-                    type:
-                    - integer
-                    - 'null'
-                    enum:
-                    - 1
-                    - 2
-                    - 3
-                    - null
-                    x-access-level: everyone
-                    description: 'The number of panes of glass in the windows: 1 single, 2 double, 3 triple. On
-                      the
+                and left out, the typology''s classification stands in where it has one.'
+              x-measure: windows
+              type: object
+              additionalProperties: false
+              properties:
+                glazing_panes:
+                  type:
+                  - integer
+                  - 'null'
+                  enum:
+                  - 1
+                  - 2
+                  - 3
+                  - null
+                  x-access-level: everyone
+                  description: 'The number of panes of glass in the windows: 1 single, 2 double, 3 triple. On the
 
-                      windows in place, the fewest panes of any window. Single glazing is a state the
+                    windows in place, the fewest panes of any window. Single glazing is a state the
 
-                      windows in place may have, not one a plan installs. P1 package generator: the U-value
+                    windows in place may have, not one a plan installs. P1 package generator: the U-value
 
-                      of a generated package follows from glazing_panes by the table in P1''s
+                    of a generated package follows from glazing_panes by the table in P1''s
 
-                      option_policy.yaml; pane counts whose U-value misses the country''s minimum requirement
+                    option_policy.yaml; pane counts whose U-value misses the country''s minimum requirement
 
-                      are not offered.'
-                  frame_material:
-                    type:
-                    - string
-                    - 'null'
-                    enum:
-                    - wood
-                    - plastic
-                    - metal
-                    - composite
-                    - null
-                    x-access-level: everyone
-                    description: "The material of the window frames. On the windows in place, where frames differ,\
-                      \ the\nmaterial covering the largest window area; not a worst case, since a material has no\n\
-                      order and no frame is the weakest. Left unstated on the windows in place, the\ntypology's\
-                      \ classification of the window build-up stands; a stated value overrides it\nwith what a survey\
-                      \ found.\n- `wood` - timber frames.\n- `plastic` - PVC or uPVC.\n- `metal` - aluminium or\
-                      \ steel.\n- `composite` - a frame of more than one material, wood/aluminium being the common\n\
-                      \  one."
-                  low_emissivity_coating:
-                    type:
-                    - boolean
-                    - 'null'
-                    x-access-level: everyone
-                    description: 'Whether the window glazing carries a low-emissivity coating: true where the unit
-                      is
+                    are not offered.'
+                frame_material:
+                  type:
+                  - string
+                  - 'null'
+                  enum:
+                  - wood
+                  - plastic
+                  - metal
+                  - composite
+                  - null
+                  x-access-level: everyone
+                  description: "The material of the window frames. On the windows in place, where frames differ,\
+                    \ the\nmaterial covering the largest window area; not a worst case, since a material has no\n\
+                    order and no frame is the weakest. Left unstated on the windows in place, the\ntypology's classification\
+                    \ of the window build-up stands; a stated value overrides it\nwith what a survey found.\n- `wood`\
+                    \ - timber frames.\n- `plastic` - PVC or uPVC.\n- `metal` - aluminium or steel.\n- `composite`\
+                    \ - a frame of more than one material, wood/aluminium being the common\n  one."
+                low_emissivity_coating:
+                  type:
+                  - boolean
+                  - 'null'
+                  x-access-level: everyone
+                  description: 'Whether the window glazing carries a low-emissivity coating: true where the unit
+                    is
 
-                      coated at all, whatever the number of coated surfaces.'
-                  u_value_in_watt_per_m2_per_kelvin:
-                    type:
-                    - number
-                    - 'null'
-                    x-access-level: experts
-                    description: 'The whole-window U-value in W/(m²·K). On the windows in place, the area-weighted
+                    coated at all, whatever the number of coated surfaces.'
+                u_value_in_watt_per_m2_per_kelvin:
+                  type:
+                  - number
+                  - 'null'
+                  x-access-level: experts
+                  description: 'The whole-window U-value in W/(m²·K). On the windows in place, the area-weighted
 
-                      average over every window in its current state; on planned windows, the U-value of the
+                    average over every window in its current state; on planned windows, the U-value of the
 
-                      windows installed. P1 package generator: the U-value of a generated package follows
+                    windows installed. P1 package generator: the U-value of a generated package follows
 
-                      from glazing_panes by the table in P1''s option_policy.yaml; pane counts whose U-value
+                    from glazing_panes by the table in P1''s option_policy.yaml; pane counts whose U-value
 
-                      misses the country''s minimum requirement are not offered.'
-                  condition:
-                    type:
-                    - string
-                    - 'null'
-                    enum:
-                    - good
-                    - medium
-                    - bad
-                    - null
-                    x-access-level: experts
-                    description: 'The assessed condition of the windows: glazing and frames across the dwelling.
-                      On the
+                    misses the country''s minimum requirement are not offered.'
+                condition:
+                  type:
+                  - string
+                  - 'null'
+                  enum:
+                  - good
+                  - medium
+                  - bad
+                  - null
+                  x-access-level: experts
+                  description: 'The assessed condition of the windows: glazing and frames across the dwelling. On
+                    the
 
-                      windows in place it is the condition reported by the user; left unstated it means not
+                    windows in place it is the condition reported by the user; left unstated it means not
 
-                      assessed, and the backend can fall back to an age-based estimate from the option
+                    assessed, and the backend can fall back to an age-based estimate from the option
 
-                      `installation_year`. On planned windows it is the condition the work leaves, `good`
+                    `installation_year`. On planned windows it is the condition the work leaves, `good`
 
-                      for new work.
+                    for new work.
 
-                      - `good` - no replacement is due on condition grounds.
+                    - `good` - no replacement is due on condition grounds.
 
-                      - `medium` - serviceable, but a candidate for bundling into a nearby phase.
+                    - `medium` - serviceable, but a candidate for bundling into a nearby phase.
 
-                      - `bad` - at the end of its service life; the replacement should be scheduled now.'
-                  installation_year:
-                    type:
-                    - integer
-                    - 'null'
-                    x-access-level: experts
-                    description: 'The year the windows went in. On the windows in place, the year they were last
+                    - `bad` - at the end of its service life; the replacement should be scheduled now.'
+                installation_year:
+                  type:
+                  - integer
+                  - 'null'
+                  x-access-level: experts
+                  description: 'The year the windows went in. On the windows in place, the year they were last
 
-                      replaced; where they went in at different times, the OLDEST of them, which describes
+                    replaced; where they went in at different times, the OLDEST of them, which describes
 
-                      the windows worth acting on rather than the windows on average. There it lets the
+                    the windows worth acting on rather than the windows on average. There it lets the
 
-                      backend estimate their age-based condition, and an unstated year means unknown, which
+                    backend estimate their age-based condition, and an unstated year means unknown, which
 
-                      is NOT the same statement as never replaced. On planned windows, the year the plan
+                    is NOT the same statement as never replaced. On planned windows, the year the plan
 
-                      puts them in, which may be a future year.'
-              - type: 'null'
+                    puts them in, which may be a future year.'
             window_shading:
               description: Shutters, roller shutters, blinds and awnings, outside or inside.
               oneOf:
@@ -1597,190 +1430,181 @@ components:
               - $ref: '#/components/schemas/NotPerformed'
               - type: 'null'
             external_doors:
-              description: 'The external doors in place. `u_value_in_watt_per_m2_per_kelvin` is their U-value in
-                their
+              description: 'The external doors. On a building, `u_value_in_watt_per_m2_per_kelvin` is their current
 
-                current state; left out, the typology''s value stands in. `glazing_panes` counts 0 for a
+                U-value, and left out, the typology''s value stands in. `glazing_panes` counts 0 for a
 
                 solid door and 1 for single glazing.'
-              oneOf:
-              - x-measure: external_doors
-                type: object
-                additionalProperties: false
-                properties:
-                  glazing_panes:
-                    type:
-                    - integer
-                    - 'null'
-                    enum:
-                    - 0
-                    - 1
-                    - 2
-                    - 3
-                    - null
-                    x-access-level: everyone
-                    description: 'The number of panes of glass in the door: 0 for a solid door, 1 single, 2 double,
-                      3
+              x-measure: external_doors
+              type: object
+              additionalProperties: false
+              properties:
+                glazing_panes:
+                  type:
+                  - integer
+                  - 'null'
+                  enum:
+                  - 0
+                  - 1
+                  - 2
+                  - 3
+                  - null
+                  x-access-level: everyone
+                  description: 'The number of panes of glass in the door: 0 for a solid door, 1 single, 2 double,
+                    3
 
-                      triple. Single glazing is a state a door in place may have, not one a plan installs.
+                    triple. Single glazing is a state a door in place may have, not one a plan installs.
 
-                      P1 package generator: the U-value of a generated package follows from glazing_panes by
+                    P1 package generator: the U-value of a generated package follows from glazing_panes by
 
-                      the table in P1''s option_policy.yaml; pane counts whose U-value misses the country''s
+                    the table in P1''s option_policy.yaml; pane counts whose U-value misses the country''s
 
-                      minimum requirement are not offered.'
-                  frame_material:
-                    type:
-                    - string
-                    - 'null'
-                    enum:
-                    - wood
-                    - plastic
-                    - metal
-                    - composite
-                    - null
-                    x-access-level: everyone
-                    description: 'The material of the door leaf, specified the way a window frame is; each value
-                      means
+                    minimum requirement are not offered.'
+                frame_material:
+                  type:
+                  - string
+                  - 'null'
+                  enum:
+                  - wood
+                  - plastic
+                  - metal
+                  - composite
+                  - null
+                  x-access-level: everyone
+                  description: 'The material of the door leaf, specified the way a window frame is; each value means
 
-                      the same as in the option `frame_material` of the measure `windows`.
+                    the same as in the option `frame_material` of the measure `windows`.
 
-                      - `wood` - timber.
+                    - `wood` - timber.
 
-                      - `plastic` - PVC or uPVC.
+                    - `plastic` - PVC or uPVC.
 
-                      - `metal` - aluminium or steel.
+                    - `metal` - aluminium or steel.
 
-                      - `composite` - more than one material, wood/aluminium being the common one.'
-                  u_value_in_watt_per_m2_per_kelvin:
-                    type:
-                    - number
-                    - 'null'
-                    x-access-level: experts
-                    description: 'The U-value of the external doors in W/(m²·K). On the doors in place, their U-value
-                      in
+                    - `composite` - more than one material, wood/aluminium being the common one.'
+                u_value_in_watt_per_m2_per_kelvin:
+                  type:
+                  - number
+                  - 'null'
+                  x-access-level: experts
+                  description: 'The U-value of the external doors in W/(m²·K). On the doors in place, their U-value
+                    in
 
-                      their current state; on planned doors, the U-value of the doors installed. P1 package
+                    their current state; on planned doors, the U-value of the doors installed. P1 package
 
-                      generator: the U-value of a generated package follows from glazing_panes by the table
+                    generator: the U-value of a generated package follows from glazing_panes by the table
 
-                      in P1''s option_policy.yaml; pane counts whose U-value misses the country''s minimum
+                    in P1''s option_policy.yaml; pane counts whose U-value misses the country''s minimum
 
-                      requirement are not offered.'
-                  condition:
-                    type:
-                    - string
-                    - 'null'
-                    enum:
-                    - good
-                    - medium
-                    - bad
-                    - null
-                    x-access-level: experts
-                    description: 'The assessed condition of the main entrance door and the other external doors.
-                      On the
+                    requirement are not offered.'
+                condition:
+                  type:
+                  - string
+                  - 'null'
+                  enum:
+                  - good
+                  - medium
+                  - bad
+                  - null
+                  x-access-level: experts
+                  description: 'The assessed condition of the main entrance door and the other external doors. On
+                    the
 
-                      doors in place it is the condition reported by the user; left unstated it means not
+                    doors in place it is the condition reported by the user; left unstated it means not
 
-                      assessed, and the backend can fall back to an age-based estimate from the option
+                    assessed, and the backend can fall back to an age-based estimate from the option
 
-                      `installation_year`.
+                    `installation_year`.
 
-                      - `good` - no replacement is due on condition grounds.
+                    - `good` - no replacement is due on condition grounds.
 
-                      - `medium` - serviceable, but a candidate for bundling into a nearby phase.
+                    - `medium` - serviceable, but a candidate for bundling into a nearby phase.
 
-                      - `bad` - at the end of its service life; the replacement should be scheduled now.'
-                  installation_year:
-                    type:
-                    - integer
-                    - 'null'
-                    x-access-level: experts
-                    description: 'The installation year of the external doors. On the doors in place, the year they
-                      were
+                    - `bad` - at the end of its service life; the replacement should be scheduled now.'
+                installation_year:
+                  type:
+                  - integer
+                  - 'null'
+                  x-access-level: experts
+                  description: 'The installation year of the external doors. On the doors in place, the year they
+                    were
 
-                      last replaced; it lets the backend estimate their age-based condition, and an unstated
+                    last replaced; it lets the backend estimate their age-based condition, and an unstated
 
-                      year means unknown, which is NOT the same statement as never replaced.'
-              - type: 'null'
+                    year means unknown, which is NOT the same statement as never replaced.'
             facade_surface:
-              description: 'The facade in place: the `condition` of its outer skin (render, cladding, paintwork
-                and
+              description: 'The facade: the `condition` of its outer skin (render, cladding, paintwork and
 
                 any existing external wall insulation) and its `finish`. Where walls differ, the finish
 
                 that sheds rain worst.'
-              oneOf:
-              - x-measure: facade_surface
-                type: object
-                additionalProperties: false
-                properties:
-                  condition:
-                    type:
-                    - string
-                    - 'null'
-                    enum:
-                    - good
-                    - medium
-                    - bad
-                    - null
-                    x-access-level: experts
-                    description: 'The assessed condition of the facade''s outer skin: render, cladding, paintwork
-                      and any
+              x-measure: facade_surface
+              type: object
+              additionalProperties: false
+              properties:
+                condition:
+                  type:
+                  - string
+                  - 'null'
+                  enum:
+                  - good
+                  - medium
+                  - bad
+                  - null
+                  x-access-level: experts
+                  description: 'The assessed condition of the facade''s outer skin: render, cladding, paintwork
+                    and any
 
-                      existing external wall insulation. On the facade in place it is the condition reported
+                    existing external wall insulation. On the facade in place it is the condition reported
 
-                      by the user, and left unstated it means not assessed; on a planned repair it is the
+                    by the user, and left unstated it means not assessed; on a planned repair it is the
 
-                      condition the work leaves, `good` for new work.
+                    condition the work leaves, `good` for new work.
 
-                      - `good` - no replacement is due on condition grounds.
+                    - `good` - no replacement is due on condition grounds.
 
-                      - `medium` - serviceable, but a candidate for bundling into a nearby phase.
+                    - `medium` - serviceable, but a candidate for bundling into a nearby phase.
 
-                      - `bad` - at the end of its service life; the replacement should be scheduled now.'
-                  finish:
-                    type:
-                    - string
-                    - 'null'
-                    enum:
-                    - impervious_cladding_full_height
-                    - impervious_cladding_above_facing_masonry
-                    - render_full_height
-                    - render_above_facing_masonry
-                    - facing_masonry_tooled_flush_joints
-                    - facing_masonry_recessed_joints
-                    - facing_masonry_flush_sills_and_copings
-                    - ventilated_facade
-                    - null
-                    x-access-level: experts
-                    description: "The outer face of the external wall, by the facing columns of Approved Document\
-                      \ C\nTable 4; it decides how much driving rain reaches the construction behind it. On the\n\
-                      facade in place, where walls differ, the one that sheds rain worst. A planned repair\nthat\
-                      \ states no finish keeps the one in place; one that changes it states the new\nfinish (rendering\
-                      \ over facing masonry, say).\n- `impervious_cladding_full_height` - tiles, slates, boards\
-                      \ or panels over the whole\n  wall.\n- `impervious_cladding_above_facing_masonry` - tiles,\
-                      \ slates, boards or panels above a\n  masonry plinth.\n- `render_full_height` - a rendered\
-                      \ wall, over the whole height.\n- `render_above_facing_masonry` - a rendered wall above a\
-                      \ masonry plinth.\n- `facing_masonry_tooled_flush_joints` - fair-faced brick or stone with\
-                      \ flush or\n  tooled joints.\n- `facing_masonry_recessed_joints` - fair-faced brick or stone\
-                      \ with recessed mortar\n  joints, which hold water against the brick.\n- `facing_masonry_flush_sills_and_copings`\
-                      \ - facing masonry whose sills and copings\n  sit flush, without drips that throw water clear.\n\
-                      - `ventilated_facade` - a cladding hung on a substructure with a ventilated gap behind\n \
-                      \ it (rainscreen, vorgehängte hinterlüftete Fassade); Table 4 has no column of its own\n \
-                      \ for it, and the rules give it the limits of `impervious_cladding_full_height`."
-                  hydrophobic_coating:
-                    type:
-                    - boolean
-                    - 'null'
-                    x-access-level: experts
-                    description: 'Whether the facade has a water-repellent treatment (a silane or siloxane cream
-                      or
+                    - `bad` - at the end of its service life; the replacement should be scheduled now.'
+                finish:
+                  type:
+                  - string
+                  - 'null'
+                  enum:
+                  - impervious_cladding_full_height
+                  - impervious_cladding_above_facing_masonry
+                  - render_full_height
+                  - render_above_facing_masonry
+                  - facing_masonry_tooled_flush_joints
+                  - facing_masonry_recessed_joints
+                  - facing_masonry_flush_sills_and_copings
+                  - ventilated_facade
+                  - null
+                  x-access-level: experts
+                  description: "The outer face of the external wall, by the facing columns of Approved Document\
+                    \ C\nTable 4; it decides how much driving rain reaches the construction behind it. On the\n\
+                    facade in place, where walls differ, the one that sheds rain worst. A planned repair\nthat states\
+                    \ no finish keeps the one in place; one that changes it states the new\nfinish (rendering over\
+                    \ facing masonry, say).\n- `impervious_cladding_full_height` - tiles, slates, boards or panels\
+                    \ over the whole\n  wall.\n- `impervious_cladding_above_facing_masonry` - tiles, slates, boards\
+                    \ or panels above a\n  masonry plinth.\n- `render_full_height` - a rendered wall, over the whole\
+                    \ height.\n- `render_above_facing_masonry` - a rendered wall above a masonry plinth.\n- `facing_masonry_tooled_flush_joints`\
+                    \ - fair-faced brick or stone with flush or\n  tooled joints.\n- `facing_masonry_recessed_joints`\
+                    \ - fair-faced brick or stone with recessed mortar\n  joints, which hold water against the brick.\n\
+                    - `facing_masonry_flush_sills_and_copings` - facing masonry whose sills and copings\n  sit flush,\
+                    \ without drips that throw water clear.\n- `ventilated_facade` - a cladding hung on a substructure\
+                    \ with a ventilated gap behind\n  it (rainscreen, vorgehängte hinterlüftete Fassade); Table\
+                    \ 4 has no column of its own\n  for it, and the rules give it the limits of `impervious_cladding_full_height`."
+                hydrophobic_coating:
+                  type:
+                  - boolean
+                  - 'null'
+                  x-access-level: experts
+                  description: 'Whether the facade has a water-repellent treatment (a silane or siloxane cream or
 
-                      impregnation), which cuts the rain the masonry absorbs, and with it how the wall
+                    impregnation), which cuts the rain the masonry absorbs, and with it how the wall
 
-                      dries; this matters behind internal insulation (DIN 4108-3 hydrophobisation).'
-              - type: 'null'
+                    dries; this matters behind internal insulation (DIN 4108-3 hydrophobisation).'
             basement_ceiling_insulation:
               oneOf:
               - x-measure: basement_ceiling_insulation
@@ -2266,79 +2090,96 @@ components:
               - $ref: '#/components/schemas/NotPerformed'
               - type: 'null'
             roof_covering:
-              description: 'The roof covering in place: tiles or slates, underlay, flashings, gutters.'
+              description: 'The roof covering: tiles or slates, underlay, flashings, gutters.'
+              x-measure: roof_covering
+              type: object
+              additionalProperties: false
+              properties:
+                type_of_system:
+                  type:
+                  - string
+                  - 'null'
+                  enum:
+                  - concrete_tiles
+                  - clay_tiles
+                  - slate
+                  - metal
+                  - bitumen_membrane
+                  - green_roof
+                  - null
+                  x-access-level: everyone
+                  description: 'The kind of outer covering on the roof, which keeps the rain out and is laid on
+                    the
+
+                    battens or the deck.
+
+                    - `concrete_tiles` - concrete tiles.
+
+                    - `clay_tiles` - clay tiles.
+
+                    - `slate` - slate.
+
+                    - `metal` - a metal covering.
+
+                    - `bitumen_membrane` - a bitumen membrane.
+
+                    - `green_roof` - a green roof.'
+                reflective_paint:
+                  type:
+                  - boolean
+                  - 'null'
+                  x-access-level: experts
+                  description: 'Whether the covering carries a reflective (cool roof) coating or paint, which lowers
+
+                    the solar gain through the roof.'
+                condition:
+                  type:
+                  - string
+                  - 'null'
+                  enum:
+                  - good
+                  - medium
+                  - bad
+                  - null
+                  x-access-level: experts
+                  description: 'The assessed condition of the roof surface itself: tiles or slates, underlay,
+
+                    flashings, gutters. On the covering in place it is the condition reported by the user,
+
+                    and left unstated it means not assessed; on a planned covering it is the condition the
+
+                    work leaves, `good` for new work.
+
+                    - `good` - no replacement is due on condition grounds.
+
+                    - `medium` - serviceable, but a candidate for bundling into a nearby phase.
+
+                    - `bad` - at the end of its service life; the replacement should be scheduled now.'
+                installation_year:
+                  type:
+                  - integer
+                  - 'null'
+                  x-access-level: experts
+                  description: The installation year of the roof covering.
+            chimney_removal:
+              description: 'On a building: an object where a disused chimney has been taken out, `none` where one
+
+                still stands.'
               oneOf:
-              - x-measure: roof_covering
+              - x-measure: chimney_removal
                 type: object
                 additionalProperties: false
                 properties:
-                  type_of_system:
+                  extent:
                     type:
                     - string
                     - 'null'
                     enum:
-                    - concrete_tiles
-                    - clay_tiles
-                    - slate
-                    - metal
-                    - bitumen_membrane
-                    - green_roof
+                    - complete
+                    - internal
                     - null
                     x-access-level: everyone
-                    description: 'The kind of outer covering on the roof, which keeps the rain out and is laid on
-                      the
-
-                      battens or the deck.
-
-                      - `concrete_tiles` - concrete tiles.
-
-                      - `clay_tiles` - clay tiles.
-
-                      - `slate` - slate.
-
-                      - `metal` - a metal covering.
-
-                      - `bitumen_membrane` - a bitumen membrane.
-
-                      - `green_roof` - a green roof.'
-                  reflective_paint:
-                    type:
-                    - boolean
-                    - 'null'
-                    x-access-level: experts
-                    description: 'Whether the covering carries a reflective (cool roof) coating or paint, which
-                      lowers
-
-                      the solar gain through the roof.'
-                  condition:
-                    type:
-                    - string
-                    - 'null'
-                    enum:
-                    - good
-                    - medium
-                    - bad
-                    - null
-                    x-access-level: experts
-                    description: 'The assessed condition of the roof surface itself: tiles or slates, underlay,
-
-                      flashings, gutters. On the covering in place it is the condition reported by the user,
-
-                      and left unstated it means not assessed; on a planned covering it is the condition the
-
-                      work leaves, `good` for new work.
-
-                      - `good` - no replacement is due on condition grounds.
-
-                      - `medium` - serviceable, but a candidate for bundling into a nearby phase.
-
-                      - `bad` - at the end of its service life; the replacement should be scheduled now.'
-                  installation_year:
-                    type:
-                    - integer
-                    - 'null'
-                    x-access-level: experts
-                    description: The installation year of the roof covering.
+              - $ref: '#/components/schemas/NotPerformed'
               - type: 'null'
             ventilation_system:
               description: 'The dwelling''s purpose-provided ventilation, mechanical or passive. `none` where the
@@ -2350,11 +2191,11 @@ components:
               - x-measure: ventilation_system
                 type: object
                 additionalProperties: false
-                required:
-                - type_of_system
                 properties:
                   type_of_system:
-                    type: string
+                    type:
+                    - string
+                    - 'null'
                     enum:
                     - mechanical_extract
                     - demand_controlled_extract
@@ -2362,6 +2203,7 @@ components:
                     - mechanical_ventilation_with_heat_recovery
                     - window_trickle_vent
                     - passive_stack_ventilation
+                    - null
                     x-access-level: everyone
                     description: "The ventilation provision: the first four values are mechanical, the last two\
                       \ passive.\nInfiltration alone is not a value: it is no provision at all, not provision with\
@@ -2421,15 +2263,64 @@ components:
                       and leaves it unstated.
               - $ref: '#/components/schemas/NotPerformed'
               - type: 'null'
+            dehumidifier:
+              oneOf:
+              - x-measure: dehumidifier
+                type: object
+                additionalProperties: false
+                properties:
+                  type_of_system:
+                    type:
+                    - string
+                    - 'null'
+                    enum:
+                    - stand_alone_dehumidifier
+                    - ventilating_dehumidifier
+                    - null
+                    x-access-level: everyone
+              - $ref: '#/components/schemas/NotPerformed'
+              - type: 'null'
+            shallow_air_tightness_measures:
+              oneOf:
+              - x-measure: shallow_air_tightness_measures
+                type: object
+                additionalProperties: false
+                properties: {}
+              - $ref: '#/components/schemas/NotPerformed'
+              - type: 'null'
             hot_water_tank_and_pipe_insulation:
               description: 'Whether the store, where there is one, and the hot-water pipework are insulated: `{}`
                 says
 
                 they are, `none` that they are not, null that nobody has said. The measure has no options.
 
-                An object needs `hot_water_system` stated as an object.'
+                On a building, `{}` needs `hot_water_system` stated as an object.'
               oneOf:
               - x-measure: hot_water_tank_and_pipe_insulation
+                type: object
+                additionalProperties: false
+                properties: {}
+              - $ref: '#/components/schemas/NotPerformed'
+              - type: 'null'
+            hydraulic_balancing:
+              oneOf:
+              - x-measure: hydraulic_balancing
+                type: object
+                additionalProperties: false
+                properties: {}
+              - $ref: '#/components/schemas/NotPerformed'
+              - type: 'null'
+            radiator_reflector_panels:
+              oneOf:
+              - x-measure: radiator_reflector_panels
+                type: object
+                additionalProperties: false
+                properties: {}
+              - $ref: '#/components/schemas/NotPerformed'
+              - type: 'null'
+            low_energy_lighting:
+              oneOf:
+              - x-measure: low_energy_lighting
                 type: object
                 additionalProperties: false
                 properties: {}
@@ -2444,9 +2335,7 @@ components:
 
                 heat pump; a heat pump states its rated heat output and its SCOP for the two applications,
 
-                W35 and W55. A heat pump''s output of unknown rating condition, which a field
-
-                `power_in_watt` of the inventory''s old heating block could hold, can no longer be stated.
+                W35 and W55. A heat pump''s output of unknown rating condition cannot be stated.
 
                 Three kinds have no simulation target today, `ground_source_heat_pump` and the two
 
@@ -2459,11 +2348,11 @@ components:
               - x-measure: heating_system
                 type: object
                 additionalProperties: false
-                required:
-                - type_of_system
                 properties:
                   type_of_system:
-                    type: string
+                    type:
+                    - string
+                    - 'null'
                     enum:
                     - air_source_heat_pump
                     - ground_source_heat_pump
@@ -2483,6 +2372,7 @@ components:
                     - condensing_gas_heating
                     - condensing_oil_heating
                     - condensing_lpg_heating
+                    - null
                     x-access-level: everyone
                     description: "The heat generator, and only the generator; a heat pump's source is part of the\
                       \ value.\nA solar thermal collector is not a value here: it is the measure\n`solar_thermal_system`,\
@@ -2556,11 +2446,15 @@ components:
 
                       heating circuit, which serves hydraulic decoupling, minimum run times and a heat
 
-                      pump''s defrost energy; unset where there is none. The domestic hot water cylinder is
+                      pump''s defrost energy; unset where there is none. The store has no year or condition
 
-                      not this store: its volume is the option `storage_volume_in_liter` of the measure
+                      of its own: it is taken to be as old as the generator and in its condition, the
 
-                      `hot_water_system`.'
+                      options `installation_year` and `condition` of this occurrence. The domestic hot
+
+                      water cylinder is not this store: its volume is the option `storage_volume_in_liter`
+
+                      of the measure `hot_water_system`.'
                   electric_backup_heater:
                     type:
                     - boolean
@@ -2654,23 +2548,22 @@ components:
               description: 'The emitters heat is delivered through, with their pipework. Their `installation_year`
                 and
 
-                `condition` are their own: the generator''s do not stand in. Their
-
-                `design_flow_temperature_in_celsius` can be stated only together with their type.'
+                `condition` are their own: the generator''s do not stand in.'
               oneOf:
               - x-measure: heat_distribution_system
                 type: object
                 additionalProperties: false
-                required:
-                - type_of_system
                 properties:
                   type_of_system:
-                    type: string
+                    type:
+                    - string
+                    - 'null'
                     enum:
                     - surface_heating
                     - low_temperature_radiator
                     - conventional_radiator
                     - warm_air_heating
+                    - null
                     x-access-level: everyone
                     description: "The emitter type heat is delivered through.\n- `surface_heating` - any large low-temperature\
                       \ emitting surface: underfloor circuits,\n  wall heating and ceiling heating, which share\
@@ -2734,19 +2627,9 @@ components:
               - $ref: '#/components/schemas/NotPerformed'
               - type: 'null'
             air_conditioners:
-              description: 'The cooling unit. Its rating points are one record per outdoor temperature in each mode,
+              description: 'The cooling unit. The backend refuses a rating point that lacks its temperature, its
 
-                each stating its temperature, its efficiency (output over electrical input: the EER when
-
-                cooling, the COP when heating) and its capacity. A point is identified by its temperature:
-
-                the order of the records carries no meaning, and two records of one mode at the same
-
-                temperature are refused. A cooling-only unit states no heating points. The coldest heating
-
-                point should sit at or below the location''s design temperature, or the backend has to
-
-                extrapolate the curve.'
+                efficiency or its capacity.'
               oneOf:
               - x-measure: air_conditioners
                 type: object
@@ -2800,10 +2683,6 @@ components:
                             at
 
                             35 °C, the standard rating point, is the unit''s nameplate size.'
-                      required:
-                      - outdoor_temperature_in_celsius
-                      - efficiency
-                      - capacity_in_watt
                     x-access-level: experts
                     description: 'The unit''s cooling-mode rating points, one record per point at an outdoor temperature;
 
@@ -2852,10 +2731,6 @@ components:
                             at
 
                             7 °C, the standard rating point, is the unit''s size.'
-                      required:
-                      - outdoor_temperature_in_celsius
-                      - efficiency
-                      - capacity_in_watt
                     x-access-level: experts
                     description: 'The unit''s heating-mode rating points, one record per point at an outdoor temperature;
 
@@ -2913,7 +2788,9 @@ components:
 
                 the one serving the largest floor area. Which option applies to which `type_of_system` is
 
-                said in the options'' notes; the backend refuses an option stated where it does not apply.
+                said in the options'' notes; on a building, the backend refuses one stated where it does
+
+                not apply.
 
                 A dwelling whose only hot water is electric showers states
 
@@ -2926,11 +2803,11 @@ components:
               - x-measure: hot_water_system
                 type: object
                 additionalProperties: false
-                required:
-                - type_of_system
                 properties:
                   type_of_system:
-                    type: string
+                    type:
+                    - string
+                    - 'null'
                     enum:
                     - from_space_heating_combi
                     - from_space_heating_cylinder
@@ -2944,6 +2821,7 @@ components:
                     - indoor_air_heat_pump_water_heater
                     - exhaust_air_heat_pump_water_heater
                     - district_heating
+                    - null
                     x-access-level: everyone
                     description: "What heats the dwelling's domestic hot water: one system per dwelling, and where\
                       \ there\nare several, the one serving the largest floor area. The energy carrier and a heat\n\
@@ -3102,18 +2980,58 @@ components:
                       but the measure `white_appliances`.'
               - $ref: '#/components/schemas/NotPerformed'
               - type: 'null'
+            temperature_control_system:
+              oneOf:
+              - x-measure: temperature_control_system
+                type: object
+                additionalProperties: false
+                properties:
+                  type_of_system:
+                    type:
+                    - string
+                    - 'null'
+                    enum:
+                    - traditional_thermostats
+                    - smart_heating_control_system
+                    - energy_management_system
+                    - null
+                    x-access-level: everyone
+              - $ref: '#/components/schemas/NotPerformed'
+              - type: 'null'
+            white_appliances:
+              description: 'Energy-efficient white goods. On a building: an object where the household''s are,
+
+                `none` where they are not.'
+              oneOf:
+              - x-measure: white_appliances
+                type: object
+                additionalProperties: false
+                properties: {}
+              - $ref: '#/components/schemas/NotPerformed'
+              - type: 'null'
+            consumer_unit:
+              description: 'On a building: an object where the consumer unit and the installation behind it have
+
+                been renewed, `none` where they have not.'
+              oneOf:
+              - x-measure: consumer_unit
+                type: object
+                additionalProperties: false
+                properties: {}
+              - $ref: '#/components/schemas/NotPerformed'
+              - type: 'null'
             photovoltaic_system:
               description: 'The photovoltaic installation, one record of `arrays` per array: the modules that share
 
-                one plane and were installed together. `{}` says there is an installation and nothing more
+                one plane and were installed together. `size_in_percent_of_roof_area` is the share of
 
-                about it. `size_in_percent_of_roof_area` is the share of the inventory''s
+                the inventory''s `building_config.envelope_details.roof.pv_potential` the arrays cover,
 
-                `building_config.envelope_details.roof.pv_potential` the arrays cover, in whole percent.
+                in whole percent.
 
-                Stated, it has to be the arrays'' summed power against that potential, rounded to a whole
+                Stated on a building, it has to be the arrays'' summed power against that potential,
 
-                percent, and it needs both stated; left out, it follows from the two.'
+                rounded to a whole percent, and it needs both stated; left out, it follows from the two.'
               oneOf:
               - x-measure: photovoltaic_system
                 type: object
@@ -3377,44 +3295,132 @@ components:
                     description: Inclination of the collector from horizontal (0 = flat), from 0 to 90 degrees.
               - $ref: '#/components/schemas/NotPerformed'
               - type: 'null'
+            other_electricity_generation:
+              oneOf:
+              - x-measure: other_electricity_generation
+                type: object
+                additionalProperties: false
+                properties:
+                  rated_power_wind_in_watt:
+                    type:
+                    - number
+                    - 'null'
+                    x-access-level: experts
+                  rated_power_hydro_in_watt:
+                    type:
+                    - number
+                    - 'null'
+                    x-access-level: experts
+                  installation_year:
+                    type:
+                    - integer
+                    - 'null'
+                    x-access-level: experts
+              - $ref: '#/components/schemas/NotPerformed'
+              - type: 'null'
+            vehicles:
+              description: 'The household''s cars, one record of `cars` per car; on a building, `none` where the
+
+                household has no car. A plan states the cars after the measure: replacing a combustion
+
+                car by an electric one is the same list with that car''s record replaced by the electric
+
+                car''s. Which field applies to which `drivetrain` is said in the fields'' notes.'
+              oneOf:
+              - x-measure: vehicles
+                type: object
+                additionalProperties: false
+                properties:
+                  cars:
+                    type: array
+                    minItems: 1
+                    x-unordered: true
+                    items:
+                      type: object
+                      additionalProperties: false
+                      properties:
+                        drivetrain:
+                          type: string
+                          enum:
+                          - electric
+                          - gasoline
+                          - diesel
+                          x-access-level: everyone
+                          description: 'What the car runs on: `electric` for a battery-electric car, `gasoline`
+                            or
+
+                            `diesel` for a combustion car.'
+                        consumption_in_kwh_per_km:
+                          type: number
+                          x-access-level: experts
+                          description: Electricity use per kilometre driven, in kWh. Electric cars only.
+                        consumption_in_liter_per_km:
+                          type: number
+                          x-access-level: experts
+                          description: Fuel use per kilometre driven, in litres. Combustion cars only.
+                        battery_capacity_in_kwh:
+                          type: number
+                          x-access-level: experts
+                          description: Capacity of the traction battery, in kWh. Electric cars only.
+                        charging_location:
+                          type: string
+                          enum:
+                          - home
+                          - work
+                          - mixed
+                          x-access-level: everyone
+                          description: Where the car is charged. Electric cars only.
+                        construction_year:
+                          type: integer
+                          x-access-level: everyone
+                          description: The year the car was built; lets the backend estimate its condition by age.
+                    x-access-level: everyone
+              - $ref: '#/components/schemas/NotPerformed'
+              - type: 'null'
             temperature_setpoints:
               description: 'The setpoints the building is run at, in degrees Celsius: the heating setpoint as the
 
                 option `heating_setpoint_in_celsius`, the cooling setpoint as
 
-                `cooling_setpoint_in_celsius`. Either may be left out, and so may the key: the
+                `cooling_setpoint_in_celsius`. On a building, either may be left out: the typology''s
 
-                typology''s heating setpoint then stands in, and the cooling setpoint is unknown, since no
+                heating setpoint then stands in, and the cooling setpoint is unknown. They are also the
 
-                typology supplies one. They are also the simulation''s two setpoints.'
+                simulation''s two setpoints.'
+              x-measure: temperature_setpoints
+              type: object
+              additionalProperties: false
+              properties:
+                heating_setpoint_in_celsius:
+                  type:
+                  - number
+                  - 'null'
+                  x-access-level: everyone
+                  description: 'The heating setpoint the building is run at, in degrees Celsius: on the building
+                    as it
+
+                    is, its current setpoint; in a plan, the setpoint after the change. A plan that leaves
+
+                    it unset keeps the heating setpoint in place.'
+                cooling_setpoint_in_celsius:
+                  type:
+                  - number
+                  - 'null'
+                  x-access-level: everyone
+                  description: 'The cooling setpoint the building is run at, in degrees Celsius: the room temperature
+
+                    above which it is cooled. On the building as it is, its current setpoint; in a plan,
+
+                    the setpoint after the change. A plan that leaves it unset keeps the cooling setpoint
+
+                    in place.'
+            diy_sealing_of_air_leaks:
               oneOf:
-              - x-measure: temperature_setpoints
+              - x-measure: diy_sealing_of_air_leaks
                 type: object
                 additionalProperties: false
-                properties:
-                  heating_setpoint_in_celsius:
-                    type:
-                    - number
-                    - 'null'
-                    x-access-level: everyone
-                    description: 'The heating setpoint the building is run at, in degrees Celsius: on the building
-                      as it
-
-                      is, its current setpoint; in a plan, the setpoint after the change. A plan that leaves
-
-                      it unset keeps the heating setpoint in place.'
-                  cooling_setpoint_in_celsius:
-                    type:
-                    - number
-                    - 'null'
-                    x-access-level: everyone
-                    description: 'The cooling setpoint the building is run at, in degrees Celsius: the room temperature
-
-                      above which it is cooled. On the building as it is, its current setpoint; in a plan,
-
-                      the setpoint after the change. A plan that leaves it unset keeps the cooling setpoint
-
-                      in place.'
+                properties: {}
+              - $ref: '#/components/schemas/NotPerformed'
               - type: 'null'
             window_thermal_covers:
               description: Thermal curtains and insulating covers for the windows.
@@ -3434,6 +3440,82 @@ components:
                       that is stated. On existing covers it is left unset when unknown, which is not the
 
                       same statement as the building''s construction year.'
+              - $ref: '#/components/schemas/NotPerformed'
+              - type: 'null'
+            optimize_behaviour_for_self_consumption_of_pv:
+              oneOf:
+              - x-measure: optimize_behaviour_for_self_consumption_of_pv
+                type: object
+                additionalProperties: false
+                properties: {}
+              - $ref: '#/components/schemas/NotPerformed'
+              - type: 'null'
+            hygrothermal_assessment:
+              description: 'Moisture-protection proof of a wall build-up with internal insulation: Glaser period
+                balance or coupled heat-and-moisture simulation (WTA 6-5, EN 15026). Not needed for a proof-free
+                construction (DIN 4108-3:2024 5.3.2.2, WTA 6-4 6.2.2) — a wall without driving-rain load whose internal
+                insulation has R ≤ 0.5 m²K/W, or 0.5 < R ≤ 1.0 m²K/W with s_d,i ≥ 0.5 m for the insulation layer
+                including its inner lining and no room air reaching behind it. The rules require the assessment
+                for every internal insulation and do not test the exemption (decided 2026-09-30): at the sampled
+                dry-lining thicknesses of 40–80 mm only wood wool board at 40 mm stays below R = 0.5.'
+              oneOf:
+              - x-measure: hygrothermal_assessment
+                type: object
+                additionalProperties: false
+                properties:
+                  includes_mould_growth:
+                    type:
+                    - boolean
+                    - 'null'
+                    x-access-level: experts
+              - $ref: '#/components/schemas/NotPerformed'
+              - type: 'null'
+            ventilation_concept:
+              description: 'Lüftungskonzept: decides whether infiltration suffices for moisture protection or ventilation
+                measures are needed. May conclude that none are.'
+              oneOf:
+              - x-measure: ventilation_concept
+                type: object
+                additionalProperties: false
+                properties: {}
+              - $ref: '#/components/schemas/NotPerformed'
+              - type: 'null'
+            wooden_beam_end_survey:
+              oneOf:
+              - x-measure: wooden_beam_end_survey
+                type: object
+                additionalProperties: false
+                properties: {}
+              - $ref: '#/components/schemas/NotPerformed'
+              - type: 'null'
+            airtightness_test:
+              description: Blower-door test of the envelope (n50 or q50) after the measures, to verify the airtightness
+                target and choose the ventilation tier; with leak detection where the target is missed.
+              oneOf:
+              - x-measure: airtightness_test
+                type: object
+                additionalProperties: false
+                properties: {}
+              - $ref: '#/components/schemas/NotPerformed'
+              - type: 'null'
+            overheating_risk_assessment:
+              description: Assessment of the summer overheating risk before or after insulation and airtightness
+                measures (DIN 4108-2 summer thermal protection proof, PAS 2035 8.2.31).
+              oneOf:
+              - x-measure: overheating_risk_assessment
+                type: object
+                additionalProperties: false
+                properties: {}
+              - $ref: '#/components/schemas/NotPerformed'
+              - type: 'null'
+            electrical_grid_capacity_check:
+              description: Check by a qualified electrician of the requirements a heat pump, an instantaneous electric
+                water heater or a wallbox places on the electricity supply and the house connection.
+              oneOf:
+              - x-measure: electrical_grid_capacity_check
+                type: object
+                additionalProperties: false
+                properties: {}
               - $ref: '#/components/schemas/NotPerformed'
               - type: 'null'
         selected_grant_schemes:

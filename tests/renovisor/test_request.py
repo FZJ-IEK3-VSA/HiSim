@@ -292,7 +292,8 @@ class TestTheInventorySchema:
         assert (problem.path, problem.code) == (
             "home_inventory.already_performed_measures.heating_system.type_of_system", ProblemCode.ENUM_UNKNOWN
         )
-        assert problem.accepted == CatalogueTable.option("heating_system", "type_of_system").values  # type: ignore[union-attr]
+        # Since contract 7df3b02 no option is required, so the resolved document's enum admits null (not stated) too.
+        assert problem.accepted == (*CatalogueTable.option("heating_system", "type_of_system").values, None)  # type: ignore[union-attr, misc]
 
     def test_a_word_other_than_none_is_an_unknown_enum_value_accepting_none(self) -> None:
         """An occurrence key takes an object, ``none`` or null; another string names the one word it takes."""
@@ -486,18 +487,6 @@ class TestTheInventoryRules:
             id="a cylinder heated by the generator needs a generator stated",
         ),
         pytest.param(
-            [
-                ("already_performed_measures.heating_system", {"type_of_system": "air_source_heat_pump"}),
-                ("already_performed_measures.hot_water_system", {"type_of_system": "from_space_heating_combi"}),
-            ],
-            [
-                ("already_performed_measures.heating_system", {"type_of_system": "air_source_heat_pump"}),
-                ("already_performed_measures.hot_water_system", {"type_of_system": "from_space_heating_cylinder"}),
-            ],
-            "already_performed_measures.hot_water_system.type_of_system",
-            id="a combi cannot sit beside a heat pump",
-        ),
-        pytest.param(
             [("already_performed_measures.heating_system", {"type_of_system": "electric_storage_heater"})],
             [
                 ("already_performed_measures.heating_system", {"type_of_system": "electric_storage_heater"}),
@@ -569,6 +558,30 @@ class TestTheInventoryRules:
         assert [problem.path for problem in problems] == [f"home_inventory.{path}"]
         assert "(beside home_inventory." in problems[0].message or "(beside cooling_rating_points" in problems[0].message
         assert codes_of(patched(kept)) == []
+
+    @pytest.mark.parametrize(
+        "generator", ["air_source_heat_pump", "ground_source_heat_pump", "hybrid_heat_pump", "district_heating"]
+    )
+    def test_a_combi_beside_any_generator_is_left_to_the_feasibility_rules(self, generator: str) -> None:
+        """Contract 7df3b02: which generator a combi sits beside is no refusal of the backend's, so none of HiSim's either."""
+        document = patched(
+            [
+                ("already_performed_measures.heating_system", {"type_of_system": generator}),
+                ("already_performed_measures.hot_water_system", {"type_of_system": "from_space_heating_combi"}),
+            ]
+        )
+
+        assert ("home_inventory.already_performed_measures.hot_water_system.type_of_system", ProblemCode.INVENTORY_CONTRADICTION.value) not in codes_of(document)
+
+    def test_a_rating_point_without_its_three_fields_is_refused_at_each_missing_one(self) -> None:
+        """measures.yaml: the backend refuses a rating point that lacks its temperature, its efficiency or its capacity."""
+        document = patched([("already_performed_measures.air_conditioners", {"cooling_rating_points": [{"efficiency": 3.5}]})])
+
+        point = "home_inventory.already_performed_measures.air_conditioners.cooling_rating_points[0]"
+        assert codes_of(document) == [
+            (f"{point}.outdoor_temperature_in_celsius", ProblemCode.MEASURE_OPTION_MISSING.value),
+            (f"{point}.capacity_in_watt", ProblemCode.MEASURE_OPTION_MISSING.value),
+        ]
 
     def test_an_inventory_that_states_nothing_contradicts_nothing(self) -> None:
         """What the inventory leaves unstated is never read as a contradiction."""
@@ -841,14 +854,14 @@ class TestTheBounds:
         """Cars, the set point, the roof share and a declared conductivity: each option has its bound."""
         document = mockup()
         document["package"]["measures"] = [
-            {"id": "electric_vehicle", "options": {"number": 5}},
+            {"id": "vehicles", "options": {"cars": [{"drivetrain": "electric", "construction_year": 1800}]}},
             {"id": "temperature_setpoints", "options": {"heating_setpoint_in_celsius": 40}},
             {"id": "photovoltaic_system", "options": {"size_in_percent_of_roof_area": 0}},
             {"id": "external_insulation", "options": {"material": "eps_rigid_board", "declared_thermal_conductivity_in_w_per_m_k": 0}},
         ]
 
         assert codes_of(document) == [
-            ("package.measures[0].options.number", ProblemCode.RANGE_EXCEEDED.value),
+            ("package.measures[0].options.cars[0].construction_year", ProblemCode.RANGE_EXCEEDED.value),
             ("package.measures[1].options.heating_setpoint_in_celsius", ProblemCode.RANGE_EXCEEDED.value),
             ("package.measures[2].options.size_in_percent_of_roof_area", ProblemCode.RANGE_EXCEEDED.value),
             ("package.measures[3].options.declared_thermal_conductivity_in_w_per_m_k", ProblemCode.RANGE_EXCEEDED.value),
@@ -865,11 +878,18 @@ class TestTheBounds:
             ("package.measures[3].options.arrays[0].power_in_watt", ProblemCode.RANGE_EXCEEDED.value),
         ]
 
-    def test_more_electric_vehicles_than_a_dwelling_charges_are_refused(self) -> None:
-        """A dwelling charges at most two cars; the inventory's third vehicle is ``range.exceeded`` at the list."""
-        document = set_at(mockup(), "home_inventory.energy_system_config", {"vehicles": {"electric_vehicles": [{}, {}, {}]}})
+    def test_any_number_of_cars_is_accepted_while_cars_are_not_simulated(self) -> None:
+        """Cars are listed ``not_implemented_yet`` (owner, 2026-12-11), so no number of them is refused, electric or not.
 
-        assert codes_of(document) == [(InventoryPaths.ELECTRIC_VEHICLES, ProblemCode.RANGE_EXCEEDED.value)]
+        Contract 7df3b02: ``vehicles.cars`` holds every car. HiSim simulates none from the request, so it sets no
+        limit on them; the work that models cars decides its own.
+        """
+        electric = {"drivetrain": "electric", "charging_location": "home"}
+        document = mockup()
+        stage_zero(document)["vehicles"] = {"cars": [electric, electric, electric, {"drivetrain": "diesel"}]}
+        document["package"]["measures"] = [{"id": "vehicles", "options": {"cars": [electric, electric, electric]}}]
+
+        assert codes_of(document) == []
 
 
 @pytest.mark.base
@@ -1478,7 +1498,7 @@ class TestThePackage:
         A ``temperature_setpoints`` measure that sets 28 °C over floor heating is still refused, on its option.
         """
         document = house_heated_to(21, "surface_heating", "conventional_gas_heating", [])
-        del stage_zero(document)["temperature_setpoints"]
+        stage_zero(document)["temperature_setpoints"] = {}
 
         assert codes_of(document) == []
 

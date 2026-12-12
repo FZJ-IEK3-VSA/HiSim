@@ -4,111 +4,83 @@ info:
   title: RenoVisor Home Inventory
   version: 0.3.0-draft
   description: |
-    PROPOSAL of 2026-12-02 (route E), not yet read by the P1 engine or the
-    backend: the home inventory in which every field that an option of a
-    measure in `measures.yaml` covers is gone. In their place
-    `already_performed_measures` holds one key per measure, whose value is that
-    measure's occurrence. This file writes out neither the keys nor their
-    fields: it takes both from `measures.yaml` by one reference
-    (`x-measures`, see the conventions below). What an inventory could state
-    and can no longer state anywhere is named in a comment where it was.
+    The home inventory of the RenoVisor API contract: the `HomeInventoryInput`
+    schema - the editable building data a home inventory is made of - with
+    `HomeInventoryFields`, which holds its members, and the three enums it
+    uses, `ComponentCondition`, `NotPerformed` and `GrantScheme`. Read by the
+    P1 engine; not yet by the backend.
 
-    The file does not stand on its own: which measures a building can state,
-    and what an occurrence of each may state, is in `measures.yaml`. `resolve_inventory_measures.py` (in the P1 repository
-    under `ContractProposals/`, in the contract repository under
-    `.github/scripts/`) expands the references into a self-contained OpenAPI
+    What the building already has is stated under `already_performed_measures`.
+    This file writes out neither its keys nor their fields: it takes both from
+    `measures.yaml` by one reference (`x-measures`, below), so it does not
+    stand on its own. `resolve_inventory_measures.py` (in the P1
+    repository under `ContractProposals/`, in the contract repository under
+    `.github/scripts/`) expands the reference into a self-contained OpenAPI
     document - the form a consumer validates against - and validates
     inventories against it. Whether the expanded document is itself kept in
     the contract repository, and which of the two `openapi.yaml` refers to, is
-    open.
+    open. Every `$ref` here is local, so an OpenAPI 3.1 tool can also read
+    this file unexpanded; `already_performed_measures` is then any object.
 
-    The `HomeInventoryInput` schema - the editable building data a home
-    inventory is made of - with `HomeInventoryFields`, which holds its
-    members, and the three enums it uses, `ComponentCondition`, `NotPerformed`
-    and `GrantScheme`.
+    This is the one part of the contract that other projects consume on its
+    own, so it lives in its own file. `openapi.yaml` refers to it by relative
+    reference - the POST /homeinventories body to `HomeInventoryInput`, the
+    stored `HomeInventory` to `HomeInventoryFields` - and the two files are
+    always shipped together.
 
-    This is the one part of the RenoVisor API contract that other projects
-    consume on its own, so it lives in its own file. `openapi.yaml` does not
-    copy the home inventory; it refers to its file by relative reference, the
-    POST /homeinventories body to `#/components/schemas/HomeInventoryInput`
-    there and the stored `HomeInventory` to `#/components/schemas/HomeInventoryFields`.
-    (In the P1 repository, where this proposal lies beside the inventory the
-    engine reads, `openapi.yaml` still refers to that one.)
-
-    The two files are always shipped together, side by side. Every `$ref`
-    inside this file is local (`#/components/schemas/...`), so it resolves on
-    its own as well, and an OpenAPI 3.1 tool can read it as a document in its
-    own right. Read that way, `already_performed_measures` is any object:
-    what it may hold is known only once the reference is expanded from
-    `measures.yaml`.
-
-    Conventions, the contract-status tags (`x-contract-status: provisional`
+    The conventions, the contract-status tags (`x-contract-status: provisional`
     marks a backend-owned payload that will change as the models mature) and
-    the version number are those of `openapi.yaml`; see its description. Two
-    more hold in this file (owner decisions of 2026-10-13, IdentityAndPathway.md
-    Q16):
+    the version number are those of `openapi.yaml`; see its description. Three
+    more hold in this file (the first two owner decisions of 2026-10-13,
+    IdentityAndPathway.md Q16):
 
       - Closed objects. Every object states `additionalProperties: false`, so
-        an unknown key is refused at any depth. The one exception is the top
-        level of `HomeInventoryFields`, which holds the members of
-        `HomeInventoryInput`. `HomeInventoryInput` closes that level with
-        `unevaluatedProperties: false`, and `openapi.yaml`'s `HomeInventory`
-        adds its `id` to the same members and closes them the same way; a
-        top level closed inside `HomeInventoryFields` would refuse that `id`.
-        A body is validated against `HomeInventoryInput`, never against
-        `HomeInventoryFields`.
+        an unknown key is refused at any depth. Two objects are closed in
+        another way: `already_performed_measures`, by `x-measures` (below),
+        and the top level of `HomeInventoryFields`, which
+        `HomeInventoryInput` closes with `unevaluatedProperties: false`;
+        `openapi.yaml`'s `HomeInventory` adds its `id` and closes it the same
+        way, which a top level closed inside `HomeInventoryFields` would
+        refuse.
       - `x-unordered`. Every array states `x-unordered: true` or
         `x-unordered: false`; there is no default. `true`: the order of the
         entries carries no meaning, and the content identifier `hi_id` sorts
         the list by its entries' RFC 8785 bytes before hashing, so two bodies
         listing the same entries in another order are one home inventory.
         `false`: the order carries meaning and is kept.
-
-    A third is new in this draft:
-
-      - `x-measures`. Only on `already_performed_measures`. `x-measures:
-        measures.yaml` makes that object closed, with one key per measure that
-        declares a `stage_zero` in `measures.yaml`, under the measure's id.
-        This file writes none of the keys out; the `required` beside the
-        reference names the keys an inventory cannot leave out. A key's value
-        is the measure's occurrence, `none` (the schema `NotPerformed`; not
-        offered where the measure's `stage_zero` is `always`, since every
-        building has what such a measure describes) or null. A measure's
-        `stage_zero_note` there is its key's description.
+      - `x-measures: measures.yaml`, on `already_performed_measures` only. It
+        makes that object closed, with one key per measure of `measures.yaml`,
+        under the measure's id, the measure's `note` as the key's description.
+        A key's value is the measure's occurrence, `none` (`NotPerformed`) or
+        null; a key the block lists under `required` is always there and
+        always an occurrence.
 
         An occurrence is a closed object with one property per option of the
         measure: under the option's name, with the JSON type of its
         `value_type` and, where the option lists `values`, exactly those
-        values. A `material` option, which states no value type there, is a
-        string: the `asp_id` of a row of `materials.yaml` whose `measures` name
-        the measure, checked by the backend. An option of `value_type: array`
-        is an array of closed objects with the fields its `items` declare; it
-        is left out or holds at least one record, and a record states a field
-        or leaves it out (no null). Every other option may be left out or
-        null. Either way it is not stated, which reads as unknown unless the
-        option's declaration gives its absence a meaning: a `default` (carried
-        over as such), or what its note says, such as no buffer store where
-        `heating_system` states no `storage_volume_in_liter`. An option marked
-        `required_when_stated` must be stated, and a record field marked so
-        must be stated in every record. An option marked `plan_only` is no
-        property of the object: the inventory cannot state it, because it
-        follows from what the inventory states elsewhere (so far one, the
-        thickness of a cavity fill).
-
-        Every array option is `x-unordered: true`, as `measures.yaml` declares
-        its arrays: an unordered collection of records. Where a record is
+        values; the option's `note`, where it has one, is its description,
+        its `access_level` (`everyone` or `experts`) its `x-access-level`. A
+        `material` option, which states no value type, is a string: the
+        `asp_id` of a row of `materials.yaml` whose `measures` name the
+        measure, checked by the backend. An option of `value_type: array` is
+        an array, `x-unordered: true`, of closed objects with the fields its
+        `items` declare; it is left out or holds at least one record, and a
+        record states a field or leaves it out (no null). Where a record is
         identified by a field of its own (a rating point by its outdoor
         temperature), the backend refuses two records with the same value
-        there.
+        there, and a record that leaves it out. Every other option may be left
+        out or null. Either way it is not stated, which reads as unknown
+        unless the option's declaration
+        gives its absence a meaning: a `default` (carried over as such), or
+        what its note says, such as no buffer store where `heating_system`
+        states no `storage_volume_in_liter`. No option has to be stated: `{}`
+        says the building has the measure and nothing more.
 
-        Nothing about a measure or its options is stated in this file. A
-        measure or an option added to, changed in or removed from
-        `measures.yaml` changes what an inventory may state with no edit
-        here, unless a description here names it. The expanded property
-        carries the option's `note` as its description, where it has one, and
-        its `access_level` (`everyone` or `experts`) as `x-access-level`.
-        Numeric bounds are stated in those descriptions only and are not
-        checked (the first author, 2026-12-02).
+        Nothing about a measure or its options is stated in this file: a
+        change to `measures.yaml` changes what an inventory may state with no
+        edit here, unless a description here names it. Numeric bounds are
+        stated in the options' notes only and are not checked (the first
+        author, 2026-12-02).
 
 components:
   schemas:
@@ -133,20 +105,17 @@ components:
           description: |
             Where the building is. Selects the climate/weather file, the
             location-derived heating reference temperature, and the country
-            prefix of the TABULA building_code. (snake_cased from Noah's Fable RenoVisor
-            calc-contract's camelCase location block.)
+            prefix of the TABULA building_code.
           properties:
             country_code: { type: string, examples: [IE], description: "ISO 3166-1 alpha-2 country code. Drives climate/weather selection and the country prefix of the TABULA building_code." }
             region: { type: string, examples: [Dublin], description: "Optional. Refines the weather file / climate zone within the country." }
             eircode_or_postcode: { type: string, examples: ["D14 AB12"], description: "Optional. Finer localisation (future: address lookup)." }
 
-            # The four fields below are facts about the PLOT rather than the structure,
-            # which is why they sit here and not under `building_config`. They share one
-            # property that makes them a distinct kind of input: no renovation can change
-            # any of them. A district heating main is laid by a utility and a designation
-            # is lifted by an authority, so a rule reading one of these is a hard
-            # precondition rather than a preference, and a measure it blocks is not merely
-            # expensive but unavailable.
+            # The fields below are facts about the PLOT rather than the structure,
+            # hence here and not under `building_config`. No renovation can change any of
+            # them (a district heating main is laid by a utility, a designation lifted by an
+            # authority), so a rule reading one is a hard precondition rather than a
+            # preference, and a measure it blocks is not merely expensive but unavailable.
 
             heritage_protection_status:
               type: [string, 'null']
@@ -351,9 +320,6 @@ components:
 
                     Omit the field when it is not known; absent and `none` differ as they do
                     on `attic`. An enum rather than two booleans, for the reason given there.
-                # Moved: the heating and the cooling setpoint are the two options of
-                # `already_performed_measures.temperature_setpoints` (the first author,
-                # 2026-12-02).
                 retrofit_status: { type: string, enum: [unrenovated, usual_refurb, advanced_refurb], description: "Envelope refurbishment level. Maps to the TABULA building_code variant suffix: unrenovated -> .001 (existing/unrefurbished), usual_refurb -> .002 (usual refurbishment), advanced_refurb -> .003 (advanced refurbishment)." }
                 max_thermal_building_demand_in_watt: { type: [number, 'null'] }
 
@@ -376,16 +342,13 @@ components:
                 dwelling genuinely without an external door is described by the
                 typology, not by omitting `door`.
 
-                DRAFT. The U-values of the windows and of the doors are not
-                here: each is `u_value_in_watt_per_m2_per_kelvin` of its
-                occurrence, `already_performed_measures.windows` and
-                `already_performed_measures.external_doors`, and the typology's
-                value stands in where it is left out. The `window` and `door`
-                blocks keep the areas only. The highest U-value of any window is
-                no longer stated (the first author, 2026-12-02). For the facade,
-                the roof and the floor, a U-value left out follows the DRAFT rule
-                of `already_performed_measures`, which can give another value
-                than the typology's for the building's variant.
+                The `window` and `door` blocks hold the areas only: the U-values
+                of the windows and the doors are those of their occurrences in
+                `already_performed_measures`, the typology's standing in where
+                one is left out. For the facade, the roof and the floor, a
+                U-value left out follows the DRAFT rule of
+                `already_performed_measures`, which can give another value than
+                the typology's for the building's variant.
 
               properties:
 
@@ -478,18 +441,6 @@ components:
                         contradiction the backend refuses. Otherwise omit it to use the
                         typology's classification.
                     cavity_width_in_mm: { type: [integer, 'null'], minimum: 0, examples: [30], description: "Width of the cavity between the two leaves of the external wall, as built - measured leaf to leaf. ONLY applicable where a cavity wall is stated - `cavity_wall_exists` true, or `wall_type` `cavity_wall`; leave null/omit otherwise, and omit when unknown. Beside a fill - `already_performed_measures.cavity_wall_insulation` stated as an object - it is at least 1: a filled cavity has a width, and the backend refuses 0 there. Where cavities differ, the width of the cavity that key describes." }
-                    # Moved: what the cavity already holds is
-                    # `already_performed_measures.cavity_wall_insulation` (the first author,
-                    # 2026-12-02). Its `material` and `installation_year` are what
-                    # `cavity_fill_material` and `cavity_fill_installation_year` were. `none`
-                    # there is what `empty` was, and beside a wall without a cavity what
-                    # `none` was. An object is what `full` was, and with a
-                    # `fill_extent_in_percent` below 100 what `partly_filled` was. Not
-                    # carried over: a partly filled cavity of which nobody can say how far
-                    # it is filled can no longer be stated (see that key).
-
-                    # Moved: the outer face of the wall is `finish` of
-                    # `already_performed_measures.facade_surface`.
 
                 roof:
                   type: object
@@ -500,10 +451,6 @@ components:
                     worst_u_value_in_watt_per_m2_per_kelvin: { type: [number, 'null'], examples: [1.1], description: "The HIGHEST U-value of any roof sub-element, where `u_value_in_watt_per_m2_per_kelvin` in this block is the area-weighted average of all of them. Same split as `floor` and `facade`. Omit when the roof is not broken down." }
                     installation_year: { type: [integer, 'null'], examples: [2003], description: "Optional. Year the roof build-up was last renovated; lets the backend estimate age-based condition. Omit when unknown - which is NOT the same statement as `never renovated`." }
                     shape: { type: [string, 'null'], enum: [pitched, flat, null], examples: [pitched], description: "The roof's form - `pitched` or `flat` - which decides which roof measures apply at all, since the two share almost no insulation approach. TABULA's `Code_RoofType` with its third code `UC` left out: that one names where the thermal envelope runs (at the ceiling below an unheated attic), not a form, and `building_config.general.attic` states it. Omit to use the typology's roof form." }
-                    # The share of this potential an installation covers is stated by its
-                    # occurrence, `size_in_percent_of_roof_area` of
-                    # `already_performed_measures.photovoltaic_system` (the first author,
-                    # 2026-12-02); left out there, it follows from this list and the arrays.
                     pv_potential:
                       type: array
                       x-unordered: true
@@ -543,24 +490,7 @@ components:
                     `already_performed_measures.windows`. There is no
                     orientation split for now.
                   properties:
-                    # Moved: the area-weighted average U-value over every window is
-                    # `u_value_in_watt_per_m2_per_kelvin` of
-                    # `already_performed_measures.windows` (the first author,
-                    # 2026-12-02).
                     area_in_m2: { type: [number, 'null'], examples: [28.6], description: "Total window area, summed over every window sub-element rather than taken from the largest." }
-                    # Gone: the highest U-value of any window
-                    # (`worst_u_value_in_watt_per_m2_per_kelvin`) is no longer stated (the
-                    # first author, 2026-12-02). Open, for the loader: the backend also
-                    # filled this field from the typology where nobody stated it, and it
-                    # is the only source of the fact that the rule against replacing
-                    # windows with a low U-value reads
-                    # (`do_not_replace_windows_with_a_low_u_value` in the P1 repository's
-                    # `dependencies.yaml`). That fact needs a new source: the typology's
-                    # windows directly, or the U-value of the windows' occurrence.
-                    # Moved: the windows' year is `installation_year` of
-                    # `already_performed_measures.windows`, their frames its
-                    # `frame_material`, and the fewest panes of any window its `glazing_panes`
-                    # (1 single, 2 double, 3 triple).
 
                 door:
                   type: object
@@ -571,12 +501,7 @@ components:
                     Their area. Their U-value, year and condition are stated by
                     `already_performed_measures.external_doors`.
                   properties:
-                    # Moved: the doors' U-value is `u_value_in_watt_per_m2_per_kelvin` of
-                    # `already_performed_measures.external_doors` (the first author,
-                    # 2026-12-02).
                     area_in_m2: { type: [number, 'null'], examples: [4.2], description: "Total external door area." }
-                    # Moved: the doors' year is `installation_year` of
-                    # `already_performed_measures.external_doors`.
 
         occupancy_config:
           type: object
@@ -598,60 +523,6 @@ components:
               description: "Optional. Commuting-distance profile; resolved backend-side to a fixed HiSim travel-route-set reference (name + GUID)."
 
 
-        energy_system_config:
-          type: object
-          additionalProperties: false
-          description: |
-            DRAFT. What is left of the installed systems: the vehicles. Every
-            field of this block that an option of `measures.yaml` covers has moved
-            to `already_performed_measures`, and the blocks `heating_system`,
-            `hot_water_system`, `ventilation_system`, `air_conditioning_system`,
-            `photovoltaics`, `battery_storage`, `solar_thermal_system` and
-            `water_storage` have gone with all their fields. Three of those fields
-            have not moved and are no longer stated (the first author, 2026-12-02):
-            the buffer store's own year - its volume is
-            `storage_volume_in_liter` of `already_performed_measures.heating_system` -
-            and the ventilation's `air_flow_rate_in_m3_per_hour` and
-            `electric_power_in_watt`, which may become options of the measure
-            `ventilation_system` later.
-          properties:
-
-            vehicles:
-              type: object
-              additionalProperties: false
-              description: |
-                Household vehicles, split by drivetrain so the two never share a
-                field set. Each list holds 0..n cars, and an entry
-                only carries the fields that apply to its own drivetrain.
-              properties:
-
-                electric_vehicles:
-                  type: array
-                  x-unordered: true
-                  description: Battery-electric cars (0..n).
-                  items:
-                    type: object
-                    additionalProperties: false
-                    properties:
-                      model: { type: string, examples: ["EV_1"] }
-                      consumption_in_kwh_per_km: { type: [number, 'null'], examples: [0.15] }
-                      battery_capacity_in_kwh: { type: [number, 'null'], examples: [60] }
-                      construction_year: { type: [integer, 'null'], examples: [2020], description: "Optional. Year the vehicle was manufactured; lets the backend estimate age-based condition." }
-                      charging_location: { type: [string, 'null'], examples: ["home", "work", "mixed"] }
-
-                fossil_vehicles:
-                  type: array
-                  x-unordered: true
-                  description: Combustion cars (0..n).
-                  items:
-                    type: object
-                    additionalProperties: false
-                    properties:
-                      fuel_source: { type: string, enum: [gasoline, diesel], description: "What the vehicle runs on." }
-                      model: { type: string, examples: ["ICE_1"] }
-                      consumption_in_liter_per_km: { type: [number, 'null'], examples: [0.06] }
-                      construction_year: { type: [integer, 'null'], examples: [2014], description: "Optional. Year the vehicle was manufactured; lets the backend estimate age-based condition." }
-
         condition_assessment:
           type: object
           additionalProperties: false
@@ -660,14 +531,12 @@ components:
             the scheduling page. Helps answer the question: *does this component
             still have life left in it, or is it due for replacement now?*
 
-            DRAFT. The condition of a component that `already_performed_measures`
+            The condition of a component that `already_performed_measures`
             states is the `condition` option of its occurrence there: the heat
             generator, the emitters, the hot water system, the ventilation, the air
             conditioner, the battery, the collector, each PV array, the window
             shading, the windows, the doors, the facade's outer skin and the roof
-            covering. What is left here are the conditions no measure carries;
-            the block `energy_systems` has gone, and with it the buffer store's
-            condition, which is no longer stated (the first author, 2026-12-02).
+            covering. This block holds the conditions no measure carries.
 
             Every field is optional — an omitted component means "not assessed",
             and the backend can fall back to an age-based estimate from the
@@ -677,7 +546,7 @@ components:
             building_elements:
               type: object
               additionalProperties: false
-              description: "Condition of the envelope, one entry per element. Moved: `external_facade` is the `condition` of `already_performed_measures.facade_surface`, `roof_covering` that of `already_performed_measures.roof_covering`, `windows` that of `already_performed_measures.windows`, `house_door` that of `already_performed_measures.external_doors`."
+              description: "Condition of the envelope, one entry per element."
               properties:
                 exterior_walls: { allOf: [{ $ref: '#/components/schemas/ComponentCondition' }], description: "The load-bearing wall construction behind the facade (cracks, damp, masonry condition)." }
                 interior_walls: { allOf: [{ $ref: '#/components/schemas/ComponentCondition' }], description: "Internal partition walls and surfaces." }
@@ -689,47 +558,44 @@ components:
           type: object
           x-measures: measures.yaml
           required:
-            - heating_system
-            - heat_distribution_system
-            - hot_water_system
-            - hot_water_tank_and_pipe_insulation
-            - ventilation_system
-            - air_conditioners
-            - photovoltaic_system
-            - battery_system
-            - solar_thermal_system
             - windows
             - external_doors
+            - facade_surface
+            - roof_covering
+            - temperature_setpoints
           description: |
             What the building has before any pathway begins, measure by measure: its
             heat generator and emitters, its hot water, its ventilation and cooling,
             its PV, battery and collector, its insulation and shading, its windows,
-            doors, facade and roof covering as they stand. Each key is the id of a
+            doors, facade and roof covering as they stand, the household's cars, and
+            what has been carried out on it, such as an assessment. Each key is the
+            id of a
             measure in `measures.yaml`, and its value is that measure's stage-0
             occurrence: the building is planned from as one that has it, and the
-            rules read it as done (one exception is open, see the `stage_zero_note`
-            of `cavity_wall_insulation` there). The keys are the measures a building
-            can have before a pathway, those that declare a `stage_zero` there. This
-            file writes none of them out: `x-measures` above is the reference to them all
-            (see this file's conventions). A measure is stated at most once, by its
+            rules read it as done (one exception is open, see the `note` of
+            `cavity_wall_insulation` there). Keys and fields: see `x-measures`
+            in this file's conventions. A measure is stated at most once, by its
             key.
 
             A value makes one of three statements:
 
-              - an object - the building has it, and the object's fields say what
-                is known about it. They are the measure's own options in
-                `measures.yaml`; this file repeats none of them.
+              - an object - the building has it, or it has been carried out, and
+                the object's fields, the measure's options, say what is known
+                about it.
               - `none` - the building does not have it: no hot water system, no
-                PV, no external insulation. Not offered by a measure whose
-                `stage_zero` is `always`.
+                PV, no external insulation, no car.
               - null - nobody has said. The backend then takes its default and
                 reports it. Leaving a key out is the same statement as null.
 
-            What the default is depends on the key:
+            The five keys under `required` are what every building has: its
+            windows, its external doors, its facade, its roof covering and the
+            setpoints it is run at. What they leave out the typology supplies
+            where it can: the U-value of the windows and of the doors, the
+            windows' frame material and fewest panes where it classifies them, and
+            the heating setpoint (no typology supplies a cooling setpoint).
 
-              - the nine installations, `window_shading` and
-                `window_thermal_covers`: no typology supplies them, so the
-                building is taken not to have them;
+            What the default for null is depends on the key:
+
               - an insulation measure: what the TABULA typology records for the
                 building's variant. The typology records work on the roof, the
                 wall or the floor, not a measure, so the backend assumes one
@@ -739,42 +605,33 @@ components:
                 out;
               - `cavity_wall_insulation`: the typology's classification of the
                 wall. A cavity whose build-up mentions insulation in it is
-                taken as full, any other cavity as unfilled;
-              - `windows`, `external_doors`, `facade_surface` and
-                `roof_covering`: every building has what they describe, so the
-                occurrence exists whatever is stated. Left out or null, nothing
-                is known about it but what the typology supplies: the U-value
-                of the windows and of the doors, and the windows' frame
-                material and fewest panes where it classifies them. These four
-                take no `none`;
-              - `temperature_setpoints`, the setpoints the building is run
-                at: the typology's heating setpoint, and no cooling setpoint,
-                since no typology supplies one. It takes no `none` either.
+                taken as full, any other cavity as unfilled; where the
+                typology does not say whether the walls have a cavity, no
+                fill is taken, and the backend reports that;
+              - every other measure outside `required`: no typology supplies
+                it, so the building is taken not to have it, and the measure not
+                to have been carried out. That holds for the heat generator and
+                the hot water system too: a sender who leaves them out gets a
+                building without them.
 
-            The eleven keys under `required` cannot be left out: the nine
-            installations, the windows and the doors. A sender has to say something about each of
-            them, so that a building without heating or hot water is never read
-            out of a key somebody forgot; null on them is a statement, and the
-            backend reports the default it took. Each statement stands for its own
-            measure only: stating the heat generator says nothing about the
-            insulation, and `none` on one insulation measure says nothing about
-            another.
+            Each statement stands for its own measure only: stating the heat
+            generator says nothing about the insulation, and `none` on one
+            insulation measure says nothing about another.
 
-            U-values (DRAFT rule, to be settled with the loader; it replaces the
-            rule that a stated list is the building's whole history). Where the
-            facade, roof or floor block of `building_config.envelope_details`
-            states no U-value, what the backend takes depends on whether that
-            element's insulation is settled. It is settled unless the backend
-            would have to assume a measure for the element from the typology's
-            record: so wherever the typology records no work on the element, as
-            on an unrenovated variant, and elsewhere once the measure the backend
-            would assume is stated here, as an object or `none`.
+            U-values (DRAFT rule, to be settled). Where the facade, roof or floor
+            block of `building_config.envelope_details` states no U-value, what
+            the backend takes depends on whether that element's insulation is
+            settled. It is settled unless the backend would have to assume a
+            measure for the element from the typology's record: so wherever the
+            typology records no work on the element, as on an unrenovated variant,
+            and elsewhere once the measure the backend would assume is stated
+            here, as an object or `none`.
 
               - Settled: the typology's unrenovated value, lowered by the layers
                 stated for the element (the insulation measures whose
                 `envelope_element` in `measures.yaml` is that element and that
                 have a key here, the fill of a cavity among the facade's: see
-                the `stage_zero_note` of `cavity_wall_insulation`). A layer
+                the `note` of `cavity_wall_insulation`). A layer
                 without a declared conductivity takes its material's typical
                 conductivity from `materials.yaml`. Where a layer states no
                 thickness (for a cavity fill that counts: where the cavity's
@@ -800,18 +657,16 @@ components:
             as suspended. The backend refuses an occurrence the stated building
             contradicts; what the inventory leaves unstated contradicts nothing.
             One measure asks for more: `cavity_wall_insulation` as an object needs
-            a cavity wall stated, as the field `cavity_fill` did before it (see
-            its `stage_zero_note`).
+            a cavity wall stated (see its `note`).
             The `installation_year` of an insulation measure, of the shading and
             of the window covers is not before
             `building_config.general.construction_year` where that is stated.
 
-            Statements that depend on each other. As today, the backend refuses:
+            Statements that depend on each other. The backend refuses:
             a `hot_water_system` of type `from_space_heating_combi` or
             `from_space_heating_cylinder` unless `heating_system` is stated as an
-            object; a combi beside a heat pump or `district_heating`; either of
-            the two beside `electric_heating` without emitters, or beside
-            `electric_storage_heater`; an `exhaust_air_heat_pump_water_heater`
+            object; either of the two beside `electric_heating` without emitters,
+            or beside `electric_storage_heater`; an `exhaust_air_heat_pump_water_heater`
             unless `ventilation_system` is `mechanical_extract`,
             `demand_controlled_extract` or
             `mechanical_ventilation_with_heat_recovery`; a hot water option
@@ -823,8 +678,14 @@ components:
             or null too, is open. So is whether an option stated for a kind it
             does not apply to is refused on the other installations as it is
             for hot water: a heat recovery efficiency on an extract-only system,
-            a design flow temperature on warm-air heating. Nothing checks those
-            today.)
+            a design flow temperature on warm-air heating, a battery capacity on
+            a diesel car. Nothing checks those today.)
+
+            Which generator a combi may sit beside is left to the feasibility
+            rules, not refused here: a combi beside an `air_source_heat_pump`, a
+            `ground_source_heat_pump` or `district_heating` makes every plan that
+            keeps both infeasible. Beside a `hybrid_heat_pump` it is allowed, since
+            the hybrid's boiler can be a combi.
 
         selected_grant_schemes:
           type: array

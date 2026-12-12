@@ -1645,7 +1645,6 @@ class TestHoldUnderForcedConvergence:
             manager.domestic_hot_water_storage_temperature_offset_value
         )
 
-
     @pytest.mark.base
     def test_off_mode_publishes_no_incentives_in_unforced_and_forced_passes(self) -> None:
         """Catches an off switch that still raises set temperatures, targets the heat pump, or decides in a forced pass.

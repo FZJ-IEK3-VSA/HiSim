@@ -435,6 +435,7 @@ def test_the_july_window_reads_july_not_january(tmp_path: Path) -> None:
         occupancy = UtspLpgConnector(
             my_simulation_parameters=parameters, config=UtspLpgConnectorConfig.preset_couple_both_at_work("Occupancy")
         )
+        occupancy.build(None)
         published[window] = (
             repository.get_entry(Weather.RUN_WINDOW_TEMPERATURE_OUTSIDE),
             occupancy.electricity_consumption,

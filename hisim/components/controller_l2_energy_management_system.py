@@ -40,6 +40,10 @@ class EMSConfig(ConfigBase):
     MAIN_CLASS = "hisim.components.controller_l2_energy_management_system.L2GenericEnergyManagementSystem"
 
     component_id: ComponentID
+    # Off means the manager still meters the house, offers the surplus to the battery and the car, and publishes the
+    # grid balance and the consumers' grid shares, but sends no set-temperature raises, no heat-pump power target and
+    # no other incentive signal. All presets leave it on.
+    incentive_signals_are_on: bool = True
     # control strategy, more or less obsolete because only "optimize_own_consumption" is used at the moment.
     strategy: str = "optimize_own_consumption"
     # limit for peak shaving option, more or less obsolete because only "optimize_own_consumption" is used at the moment.
@@ -257,6 +261,8 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
     ElectricityToBuildingFromDistrictEMSOutput = "ElectricityToBuildingFromDistrictEMSOutput"
     #: The electrical power target for the space-heating heat pump in PV mode, 0 outside it; read by its controller.
     HeatPumpElectricalPowerTargetInWatt = "HeatPumpElectricalPowerTargetInWatt"
+    #: 1 while the manager sends no incentive signals, 0 while it sends them; read by the car's L1 controller.
+    SurplusControlIsOff = "SurplusControlIsOff"
 
     PeakShavingStatus = "PeakShavingStatus"
 
@@ -529,6 +535,18 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
                 "heat pump's own need plus the raise's budget, kept between its minimum-load and full-load "
                 "electricity (pv_mode_power_target_in_watt). The heat pump's space-heating controller turns it into "
                 "a part-load ratio. A signal, not a draw."
+            ),
+        )
+
+        self.surplus_control_is_off_channel: cp.ComponentOutput = self.add_output(
+            object_name=self.component_name,
+            field_name=self.SurplusControlIsOff,
+            load_type=lt.LoadTypes.ANY,
+            unit=lt.Units.BINARY,
+            output_description=(
+                "1 while the manager sends no incentive signals and only dispatches the battery for self-consumption, "
+                "0 while it sends them. The car's charge controller reads it and charges at full station power "
+                "until its battery is full when it is 1."
             ),
         )
 
@@ -1575,6 +1593,11 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         forced pass sees -2,000 W because the raised heat pump draws more, the modifiers stay raised while the grid
         balance shows the -2,000 W and the battery is offered the surplus of this pass.
 
+        With ``incentive_signals_are_on`` false the manager decides no raise at all: every pass, forced or not,
+        publishes zero modifiers and a zero power target, keeps its state unraised, and publishes 1 on
+        ``SurplusControlIsOff``. The offers, the grid balance, the total consumption, the district pass-through and
+        the consumers' grid shares do not change.
+
         The offers are not held: the battery's power follows the surplus continuously within its limits, so it has no
         edge to flip across, and holding its offer would let it charge from the grid on a surplus that is gone. Its
         own decisions belong in a battery controller of its own.
@@ -1606,6 +1629,7 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         district_electricity_unused = stsv.get_input_value(component_input=self.electricity_to_building_from_district)
 
         stsv.set_output_value(self.electricity_to_building_from_district_output, district_electricity_unused)
+        stsv.set_output_value(self.surplus_control_is_off_channel, 0.0 if self.ems_config.incentive_signals_are_on else 1.0)
 
         # get total production and consumptions
         production_in_watt = (
@@ -1633,9 +1657,14 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
                 heat_pump_own_need_in_watt=own_need_in_watt,
             )
             available_surplus_electricity_in_watt = surplus_after_participants.grid_balance_in_watt
-            if not force_convergence:
+            decision: Optional[RaiseDecision] = None
+            if not self.ems_config.incentive_signals_are_on:
+                decision = RaiseDecision(set_temperatures_are_raised=False, power_target_in_watt=0.0)
+                self.state = EMSState(set_temperatures_are_raised=False)
+            elif not force_convergence:
                 decision = self.decide_raise(stsv, surplus_after_participants, own_need_in_watt)
                 self.state = EMSState(set_temperatures_are_raised=decision.set_temperatures_are_raised)
+            if decision is not None:
                 self.modify_set_temperatures_for_components_in_case_of_surplus_electricity(
                     set_temperatures_are_raised=decision.set_temperatures_are_raised,
                     stsv=stsv,

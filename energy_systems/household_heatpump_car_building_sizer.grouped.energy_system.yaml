@@ -152,6 +152,7 @@ components:
     inputs:
       - CarBattery_1
       - Car_2_22kW_Charging_Power_avg_Speed_30_kmh_0
+      - L2EMSElectricityController
 variants:
   electricity_management:
     selected: ems_with_battery

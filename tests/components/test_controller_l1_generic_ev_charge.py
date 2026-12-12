@@ -7,14 +7,18 @@ simulator does (restore every component's state, then simulate each in turn, unt
 evaluation orders, with the car parked at its station and the battery starting just below its set point.
 """
 
-from typing import List, Tuple
+from typing import ClassVar, List, Tuple
 
 import pytest
 from utspclient.helpers.lpgdata import ChargingStationSets
 
 from hisim import component as cp
 from hisim import loadtypes as lt
-from hisim.components import advanced_ev_battery_bslib, controller_l1_generic_ev_charge
+from hisim.components import (
+    advanced_ev_battery_bslib,
+    controller_l1_generic_ev_charge,
+    controller_l2_energy_management_system,
+)
 from hisim.config import ComponentID
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
@@ -23,19 +27,26 @@ from tests import functions_for_testing as fft
 class ParkedCarStep:
     """One step of a car parked at its home station, with its battery and charge controller wired as in a house.
 
-    The car's consumption, its location and the energy manager's offer are fixed inputs of the step. The battery
-    starts the step at a given state of charge; the controller's set point is 0.4.
+    The car's consumption, its location, the energy manager's offer and its surplus-control-off signal are fixed
+    inputs of the step. The battery starts the step at a given state of charge; the controller's set point is 0.4.
     """
 
     #: The controller's state-of-charge set point, between 0 and 1.
     SET_STATE_OF_CHARGE: float = 0.4
     #: The car's location code for "at its home station" (``L1Controller.charging_location`` for a home station).
     AT_HOME: float = 1.0
+    #: The rated charging power of the 11 kW home station, in W.
+    STATION_POWER_IN_WATT: ClassVar[float] = 11000.0
     #: The most passes a converging step may take before the simulator forces it (``Simulator``: after 11 tries).
     PASSES_BEFORE_FORCING: int = 12
 
     def __init__(
-        self, state_of_charge_at_start: float, surplus_offered_in_watt: float, previous_state_of_charge_at_start: float
+        self,
+        state_of_charge_at_start: float,
+        surplus_offered_in_watt: float,
+        previous_state_of_charge_at_start: float,
+        surplus_control_is_off: float = 0.0,
+        connect_surplus_control_is_off: bool = True,
     ) -> None:
         """Build and wire the battery, the controller and the fixed inputs.
 
@@ -46,6 +57,8 @@ class ParkedCarStep:
             state_of_charge_at_start: The battery's state of charge when the step starts, between 0 and 1.
             surplus_offered_in_watt: The surplus the energy manager offers the car, in W.
             previous_state_of_charge_at_start: The state of charge the previous step started with, between 0 and 1.
+            surplus_control_is_off: The energy manager's binary signal; 1 switches surplus control off.
+            connect_surplus_control_is_off: Whether the signal is wired, which a house without a manager leaves out.
         """
         parameters = SimulationParameters.one_day_only(2021, 60)
         config = controller_l1_generic_ev_charge.ChargingStationConfig.for_charging_station_set(
@@ -67,21 +80,25 @@ class ParkedCarStep:
         consumption = fake("CarConsumption", lt.LoadTypes.ELECTRICITY, lt.Units.WATT)
         location = fake("CarLocation", lt.LoadTypes.ANY, lt.Units.ANY)
         offer = fake("SurplusOffered", lt.LoadTypes.ELECTRICITY, lt.Units.WATT)
+        off_signal = fake("SurplusControlIsOff", lt.LoadTypes.ANY, lt.Units.BINARY)
         self.controller.car_consumption_channel.source_output = consumption
         self.controller.car_location_channel.source_output = location
         self.controller.electricity_target_from_ems_channel.source_output = offer
+        if connect_surplus_control_is_off:
+            self.controller.surplus_control_is_off_channel.source_output = off_signal
         self.controller.state_of_charge_at_start_of_step_channel.source_output = (
             self.battery.state_of_charge_at_start_of_step_channel
         )
         self.controller.ac_battery_power_channel.source_output = self.battery.p_bs
         self.battery.p_set.source_output = self.controller.electricity_to_or_from_car_battery_channel
 
-        parts = [self.controller, self.battery, consumption, location, offer]
+        parts = [self.controller, self.battery, consumption, location, offer, off_signal]
         fft.add_global_index_of_components(parts)
         self.stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs(parts))
         self.stsv.values[consumption.global_index] = 0.0
         self.stsv.values[location.global_index] = self.AT_HOME
         self.stsv.values[offer.global_index] = surplus_offered_in_watt
+        self.stsv.values[off_signal.global_index] = surplus_control_is_off
         self.stsv.values[self.battery.state_of_charge_at_start_of_step_channel.global_index] = (
             previous_state_of_charge_at_start
         )
@@ -254,6 +271,66 @@ def test_above_the_set_point_the_offer_is_bounded_by_the_threshold_and_the_stati
     )
 
     assert command_in_watt == expected_command_in_watt
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("controller_first", [False, True])
+@pytest.mark.parametrize(
+    ("state_of_charge_at_start", "expected_command_in_watt"),
+    [(0.6, ParkedCarStep.STATION_POWER_IN_WATT), (1.0, 0.0)],
+)
+def test_surplus_control_off_charges_at_station_power_until_the_battery_is_full(
+    controller_first: bool, state_of_charge_at_start: float, expected_command_in_watt: float
+) -> None:
+    """Catches the off signal letting a set point or an empty offer stop a parked car from charging fully.
+
+    At 0.6, above the 0.4 set point and offered no surplus, the car charges at the station's 11 kW. At 1.0 it
+    does not charge, so the command stops at the battery's real limit rather than at the configured set point.
+    """
+    step = ParkedCarStep(
+        state_of_charge_at_start=state_of_charge_at_start,
+        surplus_offered_in_watt=0.0,
+        previous_state_of_charge_at_start=state_of_charge_at_start,
+        surplus_control_is_off=1.0,
+    )
+
+    commands_in_watt, _ = step.run(controller_first=controller_first)
+
+    assert set(commands_in_watt) == {expected_command_in_watt}
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("connect_surplus_control_is_off", [True, False])
+def test_a_zero_or_unconnected_off_signal_keeps_the_set_point_rule(connect_surplus_control_is_off: bool) -> None:
+    """Catches an unwired off signal or a zero signal being read as permission to ignore the set point.
+
+    A car at 0.6 above its 0.4 set point, offered no surplus, does not charge with the manager's incentives on.
+    An unconnected input reads 0, so a house without an energy manager behaves exactly as before.
+    """
+    step = ParkedCarStep(
+        state_of_charge_at_start=0.6,
+        surplus_offered_in_watt=0.0,
+        previous_state_of_charge_at_start=0.6,
+        surplus_control_is_off=0.0,
+        connect_surplus_control_is_off=connect_surplus_control_is_off,
+    )
+
+    commands_in_watt, _ = step.run(controller_first=True)
+
+    assert commands_in_watt[-1] == 0.0
+
+
+@pytest.mark.base
+def test_the_charge_controller_declares_the_energy_managers_off_signal() -> None:
+    """Catches the off signal being spelled differently at its two ends or not being a default connection.
+
+    Declarative files wire a bare energy-manager input through this declaration, so a missing or renamed port would
+    leave the car on surplus control in a house whose manager sends no incentives.
+    """
+    (connection,) = controller_l1_generic_ev_charge.L1Controller.get_default_connections_from_energy_management_system()
+
+    assert connection.target_input_name == controller_l1_generic_ev_charge.L1Controller.SurplusControlIsOff
+    assert connection.source_output_name == controller_l2_energy_management_system.L2GenericEnergyManagementSystem.SurplusControlIsOff
 
 
 @pytest.mark.base

@@ -1399,6 +1399,9 @@
                 "additionalProperties": false,
                 "properties": {
                   "component_id": {},
+                  "incentive_signals_are_on": {
+                    "type": "boolean"
+                  },
                   "strategy": {
                     "type": "string"
                   },

@@ -556,18 +556,23 @@ def test_house(
     )
 
 
-def _energy_manager() -> controller_l2_energy_management_system.L2GenericEnergyManagementSystem:
+def _energy_manager(incentive_signals_are_on: bool = True) -> controller_l2_energy_management_system.L2GenericEnergyManagementSystem:
     """Builds a bare energy manager, the way every setup with one does.
+
+    Args:
+        incentive_signals_are_on: Whether the manager publishes set-temperature raises and a heat-pump target.
 
     Returns:
         A freshly constructed controller, before anything has been wired to it.
     """
+    config = controller_l2_energy_management_system.EMSConfig.preset_optimize_own_consumption(
+        "L2EMSElectricityController"
+    )
+    config.incentive_signals_are_on = incentive_signals_are_on
     manager: controller_l2_energy_management_system.L2GenericEnergyManagementSystem = (
         controller_l2_energy_management_system.L2GenericEnergyManagementSystem(
             my_simulation_parameters=SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60 * 15),
-            config=controller_l2_energy_management_system.EMSConfig.preset_optimize_own_consumption(
-                "L2EMSElectricityController"
-            ),
+            config=config,
         )
     )
     return manager
@@ -1128,15 +1133,20 @@ class TestSurplusHysteresis:
             return [output for output in candidates if output is not None]
 
     @staticmethod
-    def manager_with_pv_and_heat_pump_outputs() -> Tuple[
+    def manager_with_pv_and_heat_pump_outputs(
+        incentive_signals_are_on: bool = True,
+    ) -> Tuple[
         controller_l2_energy_management_system.L2GenericEnergyManagementSystem, "TestSurplusHysteresis.ParticipantOutputs"
     ]:
         """Build an energy manager fed by a PV system and a hot-water heat pump steered at weight 3.
 
+        Args:
+            incentive_signals_are_on: Whether the manager publishes incentive signals.
+
         Returns:
             The manager and the participants' outputs.
         """
-        manager = _energy_manager()
+        manager = _energy_manager(incentive_signals_are_on)
         pv_output = cp.ComponentOutput(
             "PV",
             "ElectricityOutput",
@@ -1488,15 +1498,18 @@ class TestHoldUnderForcedConvergence:
         )
         return draw, signal
 
-    def house(self) -> "TestHoldUnderForcedConvergence.House":
+    def house(self, incentive_signals_are_on: bool = True) -> "TestHoldUnderForcedConvergence.House":
         """Build the house, index every output as the simulator would, and set the draws and battery limits.
 
         Each heat pump draws 1,000 W; the battery takes up to 1,500 W and nothing below 200 W.
 
+        Args:
+            incentive_signals_are_on: Whether the manager publishes incentive signals.
+
         Returns:
             The house, its start-of-step state saved.
         """
-        manager, outputs = TestSurplusHysteresis.manager_with_pv_and_heat_pump_outputs()
+        manager, outputs = TestSurplusHysteresis.manager_with_pv_and_heat_pump_outputs(incentive_signals_are_on)
         space_heating_draw, space_heating_signal = self.steered_participant(
             manager, "SpaceHeatingHeatPump", lt.ComponentType.HEAT_PUMP_BUILDING, 2
         )
@@ -1626,6 +1639,101 @@ class TestHoldUnderForcedConvergence:
         assert house.value(manager.domestic_hot_water_storage_temperature_modifier) == (
             manager.domestic_hot_water_storage_temperature_offset_value
         )
+
+
+    @pytest.mark.base
+    def test_off_mode_publishes_no_incentives_in_unforced_and_forced_passes(self) -> None:
+        """Catches an off switch that still raises set temperatures, targets the heat pump, or decides in a forced pass.
+
+        The same large surplus raises all three modifiers and sends the heat pump 3,000 W with the switch on. With
+        the switch off every incentive stays at zero, even in the forced pass whose deficit would end a raise, and
+        the car's charge controller is told that surplus control is off.
+        """
+        off_house = self.house(incentive_signals_are_on=False)
+        on_house = self.house()
+        assert controller_l2_energy_management_system.EMSConfig.preset_optimize_own_consumption("Default").incentive_signals_are_on
+
+        for house, incentives_are_on in ((off_house, False), (on_house, True)):
+            house.one_pass(
+                pv_production_in_watt=self.UNFORCED_PV_PRODUCTION_IN_WATT,
+                car_draw_in_watt=0.0,
+                battery_power_in_watt=0.0,
+                forced=False,
+            )
+            house.one_pass(
+                pv_production_in_watt=self.FORCED_PV_PRODUCTION_IN_WATT,
+                car_draw_in_watt=1000.0,
+                battery_power_in_watt=-200.0,
+                forced=True,
+            )
+            manager = house.manager
+            expected_building_modifier = manager.building_indoor_temperature_offset_in_kelvin if incentives_are_on else 0.0
+            expected_storage_modifier = (
+                manager.space_heating_water_storage_temperature_offset_value if incentives_are_on else 0.0
+            )
+            expected_hot_water_modifier = (
+                manager.domestic_hot_water_storage_temperature_offset_value if incentives_are_on else 0.0
+            )
+            assert house.value(manager.building_indoor_temperature_modifier) == expected_building_modifier
+            assert house.value(manager.space_heating_water_storage_temperature_modifier) == expected_storage_modifier
+            assert house.value(manager.domestic_hot_water_storage_temperature_modifier) == expected_hot_water_modifier
+            expected_power_target = pytest.approx(3000.0, rel=1e-9) if incentives_are_on else 0.0
+            assert house.value(manager.heat_pump_electrical_power_target) == expected_power_target
+            assert house.value(manager.surplus_control_is_off_channel) == (0.0 if incentives_are_on else 1.0)
+            assert manager.state.set_temperatures_are_raised is incentives_are_on
+
+    @pytest.mark.base
+    def test_off_mode_keeps_offers_grid_balance_and_consumers_grid_shares(self) -> None:
+        """Catches the off switch also turning off self-consumption dispatch, metering or the consumers' grid shares.
+
+        A deficit step decides no raise with the switch on, so every other output has to be identical with it off:
+        the car's and the battery's offers, the grid balance, the total consumption, the district pass-through and
+        the heat pumps' grid-share signals.
+        """
+        off_house = self.house(incentive_signals_are_on=False)
+        on_house = self.house()
+        for house in (off_house, on_house):
+            house.one_pass(
+                pv_production_in_watt=self.FORCED_PV_PRODUCTION_IN_WATT,
+                car_draw_in_watt=1000.0,
+                battery_power_in_watt=-200.0,
+                forced=False,
+            )
+        assert on_house.value(on_house.manager.building_indoor_temperature_modifier) == 0.0
+
+        # Both houses read the same inputs and the dispatch is pure arithmetic; 1e-9 W only absorbs float noise.
+        for output in (
+            off_house.battery_offer,
+            off_house.car_offer,
+            off_house.space_heating_signal,
+            off_house.hot_water_signal,
+            off_house.manager.total_electricity_to_or_from_grid,
+            off_house.manager.total_electricity_consumption_channel,
+            off_house.manager.electricity_to_building_from_district_output,
+        ):
+            assert off_house.value(output) == pytest.approx(on_house.value(output), abs=1e-9)
+
+    @pytest.mark.base
+    def test_off_mode_still_reports_component_kpis(self) -> None:
+        """Catches off mode leaving the manager without the sorted inputs its dispatch KPIs read.
+
+        Two steps of a space-heating grid share of -500 W and -1,000 W at 900 s give 0.375 kWh from the grid.
+        """
+        house = self.house(incentive_signals_are_on=False)
+        house.one_pass(
+            pv_production_in_watt=self.FORCED_PV_PRODUCTION_IN_WATT,
+            car_draw_in_watt=1000.0,
+            battery_power_in_watt=-200.0,
+            forced=False,
+        )
+        results = pd.DataFrame({house.space_heating_signal.field_name: [-500.0, -1000.0]})
+
+        entries = house.manager.component_kpi_entries(all_outputs=[house.space_heating_signal], postprocessing_results=results)
+
+        grid_share = [entry for entry in entries if entry.name == "Space heating heat pump electricity from grid"]
+        assert len(grid_share) == 1
+        assert grid_share[0].unit == "kWh"
+        assert grid_share[0].value == pytest.approx(0.375, rel=1e-9)
 
 
 class TestPvMode:

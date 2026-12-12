@@ -114,8 +114,8 @@ Every device is a `Component` subclass, through the one kind base class it inher
   `MAIN_CLASS` and offering its named defaults as `@preset` classmethods (`preset_<name>(cls, name)`).
   The `get_default_*` factories the P4 sweep replaced are gone; a value the surrounding system
   decides is a `sized_field(rule=...)` rather than an argument
-- Has a `DisplayConfig`, whose `pretty_name` (when set) is its display name in the KPI results
-  (`KpiSource.display_name`)
+- Has a `DisplayConfig`, whose `pretty_name` (when set) names the component in the KPI results unless its
+  `ComponentID` carries a display name of its own, as every assembly member's does (`KpiSource.for_component`)
 
 ### Dynamic components (`hisim/dynamic_component.py`)
 `DynamicComponent` extends `Component` to support a variable number of inputs/outputs resolved at runtime by matching `LoadTypes`, `Units`, and tags (`ComponentType` / `InandOutputType` from `loadtypes.py`).

@@ -160,7 +160,7 @@ For this you list the respective `PostProcessingOptions` (`hisim/postprocessingo
 Component Classes
 -----------
 All HiSim component classes are stored in the `hisim/components` directory and inherit from the parent class `Component` (`hisim/component.py`). They can be used in your energy-system file to customize different configurations.
-Every component has a `ConfigBase` dataclass holding its parameters and a `DisplayConfig` whose `pretty_name` (when set) is its display name in the KPI results.
+Every component has a `ConfigBase` dataclass holding its parameters and a `DisplayConfig` whose `pretty_name` (when set) names the component in the KPI results, unless its `ComponentID` carries a display name of its own, as every assembly member's does (`KpiSource.for_component`).
 A `Component` child class has to have the following methods implemented:
 
 * i_prepare_simulation: called once before the time-step loop

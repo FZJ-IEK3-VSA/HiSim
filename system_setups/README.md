@@ -98,6 +98,8 @@ The `post_processing_options` array accepts any combination of the following str
 | `WRITE_KPIS_TO_JSON`                            | Write KPI results to a JSON file                                    |
 | `WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER`         | Write KPIs in the format expected by the building sizer             |
 | `PROVIDE_DETAILED_ITERATION_LOGGING`            | Write per-timestep convergence details to a log file                |
+| `COMPUTE_LIFECYCLE_COSTS`                       | Run the lifecycle cost engine (`roadmap/cost_spec.md`); writes new files only |
+| `LIFECYCLE_COST_REPORT`                         | Also write the lifecycle reports (`cost_summary.md`, `lifecycle_report.html`, charts); implies `COMPUTE_LIFECYCLE_COSTS` |
 
 ### Pre-defined simulation JSON files
 

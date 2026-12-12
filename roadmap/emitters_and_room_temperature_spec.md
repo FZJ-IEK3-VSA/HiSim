@@ -1191,8 +1191,8 @@ reached supply lies below the curve at 60 s (63.94–64.84 °C against 65.71 °C
 against 65.67 °C). The curve's design-day value itself differs between the step lengths, 65.71 °C at 60 s against
 65.67 °C at 900 s, and 06.001 at 60 s reads 65.70 °C in the `pv` run against 65.71 °C in `base`; neither difference is
 explained here. On 2026-11-07 the delivered heat and the electricity of this case were outside the
-1 % step-length tolerance of §7; since #1113 they are within it (`heat_pump_model_rework_spec.md` §5.1). The cause is the +2.5 K charge target above 600 s, not this spec; the owner kept that target
-on 2026-12-12, after the midpoint rule failed the criterion (§7; decision 18 and §5.1 of
+1 % step-length tolerance of §7; since #1113 they are within it, with the +2.5 K charge target above
+600 s that the owner kept on 2026-12-12 after a midpoint rule failed the criterion (§7; decision 18 and §5.1 of
 `heat_pump_model_rework_spec.md`).
 
 ### A.8 Yearly heat against ideal delivery, by variant (900 s, % of the ideal-delivery heat)

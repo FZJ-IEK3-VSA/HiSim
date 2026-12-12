@@ -889,6 +889,8 @@ class EconomicEvaluator:
         context = perspective.installation_context
         include_investment = context != InstallationContext.OPERATING_ONLY
         macro = perspective.accounting == Accounting.MACROECONOMIC
+        # The solver values a soft loan's repayment grant on the same principal financing will book.
+        financed_share = perspective.financing.financed_share if perspective.financing is not None else 1.0
 
         replacement_flows_for_reserve: List[Tuple[int, UncertainValue]] = []
         replacement_flows_by_subject: List[Tuple[str, int, UncertainValue]] = []
@@ -1027,6 +1029,7 @@ class EconomicEvaluator:
                     parameters=params,
                     price_basis_year=price_basis_year,
                     cost_factor=(level.purchase(subject) if level.shifts else 1.0) * booked,
+                    financed_share=financed_share,
                 )
                 if subsidy_result.decision is not None:
                     decisions.append(subsidy_result.decision)

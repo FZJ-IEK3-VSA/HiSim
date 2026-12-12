@@ -68,13 +68,16 @@ def build_subsidy_flows(
     parameters: EconomicParameters,
     price_basis_year: int,
     cost_factor: float = 1.0,
+    financed_share: float = 1.0,
 ) -> SubsidyApplicationResult:
     """Return the SUBSIDY flows of one measure.
 
     It builds the measure record the solver needs (costs by category, INSTALL or REPLACE, VAT rate, annualized energy
     sold), runs the cumulation solver over the schemes the perspective admits and lays each award out by payout kind.
     The costs are gross, before any other support, so eligible-cost caps bind on the figure the legal texts mean.
-    Scheme validity is tested against `price_basis_year`, the economic "today", not the simulated weather year.
+    Scheme validity is tested against `price_basis_year`, the economic "today", not the simulated weather year. The
+    perspective's financed share is handed to the solver, so a soft loan's repayment grant is valued on the loan
+    principal financing will book, not on the gross measure cost.
 
     Args:
         costing: The measure's resolved costing: cost blocks, facts for the eligibility conditions, VAT
@@ -93,6 +96,8 @@ def build_subsidy_flows(
         cost_factor: Price level of year 0 relative to the price basis year for this purchase
             (`evaluator.YearZeroPriceLevel.purchase`); 1.0 for a stated price. The solver sees the cost in year-0
             money.
+        financed_share: Share of the year-0 net investment the perspective's loan finances, in [0, 1]; 1.0 when the
+            perspective buys for cash, so the solver values a repayment grant on the whole net measure cost.
 
     Returns:
         The result: negative, revenue-mirrored SUBSIDY entries in nominal euros of their year, and the solver's
@@ -140,6 +145,7 @@ def build_subsidy_flows(
         price_basis_year,
         params.discount_factor,
         admits=subsidy_mode.admits,
+        financed_share=financed_share,
     )
     result.decision = decision
     for award in decision.applied:

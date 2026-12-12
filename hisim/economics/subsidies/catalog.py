@@ -607,9 +607,8 @@ class LoanTermsBenefit(Benefit):
 
     A subsidized loan overrides the financing plan: ``calculators/financing_application.py`` substitutes these
     terms into the :class:`~hisim.economics.financing.FinancingPlan`, and the benefit shows as interest not paid. The
-    repayment grant is the part paid as support. The solver values it on the gross measure cost, while the financing
-    applies it to the loan principal; the two differ when less than the full cost is financed (the shipped KfW rate is
-    0.0).
+    repayment grant is the part paid as support. Both the subsidy solver and financing value it as a share of the loan
+    principal, which is less than the measure's gross cost whenever less than the whole cost is financed.
     """
 
     interest_rate: float  # nominal annual rate of the subsidized loan

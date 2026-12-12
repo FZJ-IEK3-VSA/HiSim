@@ -2,8 +2,9 @@
 
 A loan barely changes the net present cost but changes the liquidity profile completely, replacing one year-0 outflow
 with years of payments; that monthly figure is what the `owner_monthly` perspective shows. This module holds the
-plan description and the pure schedule mathematics. The principal basis, repayment grants and timeline entries are
-decided in `calculators/financing_application.py`; soft-loan overrides come from the subsidy package.
+plan description, the one rule that sizes the principal and the pure schedule mathematics. The subsidy solver uses
+that same principal rule to value a repayment grant; repayment grants and timeline entries are decided in
+`calculators/financing_application.py`; soft-loan overrides come from the subsidy package.
 """
 
 from __future__ import annotations
@@ -66,6 +67,34 @@ class FinancingPlan:
             raise ValueError("financed_share must be within [0, 1].")
         if self.term_in_years < 1:
             raise ValueError("term_in_years must be >= 1.")
+
+
+def loan_principal_in_euro(year0_net_investment: UncertainValue, financed_share: float) -> UncertainValue:
+    """Return the loan principal per band slot: the financed share of the year-0 investment net of upfront grants.
+
+    The net investment is the signed sum of the year-0 INVESTMENT, PLANNING, REMOVAL and SUBSIDY entries, so a slot
+    whose grants exceed its investment finances nothing. Clamping per slot keeps the band ordered. For example,
+    30,000 EUR with a 10,000 EUR upfront grant and a 60 % financed share give a 12,000 EUR principal; a 20 %
+    repayment grant on it is 2,400 EUR. The financing application and the subsidy solver both call this function,
+    so the grant the solver values is the grant financing books.
+
+    Args:
+        year0_net_investment: Signed year-0 investment net of upfront support as a band in euro; a negative slot
+            means support covers the investment in that world.
+        financed_share: Share of the net investment that is borrowed, in [0, 1].
+
+    Returns:
+        The principal as a cost-positive, non-negative band in euro.
+
+    Raises:
+        ValueError: If `financed_share` is negative, since scaling would invert the band.
+    """
+    financed_basis = UncertainValue(
+        best_estimate=max(0.0, year0_net_investment.best_estimate),
+        minimum=max(0.0, year0_net_investment.minimum),
+        maximum=max(0.0, year0_net_investment.maximum),
+    )
+    return financed_basis.scale(financed_share)
 
 
 def loan_flows(

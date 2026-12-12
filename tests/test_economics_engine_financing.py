@@ -15,7 +15,7 @@ from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
 from hisim.economics.facts import BillingDeterminants, ComponentCostFacts
-from hisim.economics.financing import FinancingPlan, LoanType, loan_flows
+from hisim.economics.financing import FinancingPlan, LoanType, loan_flows, loan_principal_in_euro
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import (
     Accounting,
@@ -134,6 +134,25 @@ class TestOperatingView:
         assert CostCategory.REPLACEMENT not in categories
         # One 1000 EUR replacement, zero rates: reserve = 1000/15 per year, NPV = 1000.
         assert categories[CostCategory.REPLACEMENT_RESERVE] == pytest.approx(1000.0)
+
+
+class TestLoanPrincipalRule:
+    """The one principal rule both financing and the subsidy solver use (§7 B3)."""
+
+    def test_the_principal_is_the_financed_share_of_the_net_investment(self):
+        """30,000 EUR net at 60 % financing gives an 18,000 EUR principal."""
+        assert loan_principal_in_euro(UncertainValue.exact(30000.0), 0.6) == UncertainValue.exact(18000.0)
+
+    def test_a_slot_whose_grants_exceed_its_cost_finances_nothing(self):
+        """The clamp is per slot: a negative LOW-world net becomes zero, the other slots keep their values."""
+        net = UncertainValue(best_estimate=1000.0, minimum=-3900.0, maximum=4800.0)
+        principal = loan_principal_in_euro(net, 0.6)
+        assert (principal.minimum, principal.best_estimate, principal.maximum) == pytest.approx((0.0, 600.0, 2880.0))
+
+    def test_a_negative_financed_share_is_refused(self):
+        """A share below zero would invert the band, so scaling refuses it."""
+        with pytest.raises(ValueError, match="non-negative factors"):
+            loan_principal_in_euro(UncertainValue.exact(1000.0), -0.1)
 
 
 class TestFinancing:

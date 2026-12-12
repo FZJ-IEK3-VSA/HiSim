@@ -172,10 +172,10 @@ address's **serialization**: `<import>[-<instance>]-…-<Member>`, e.g. `pv-east
   today (`base.py:187-195`), so a later change of separator or order is only a column rename with one golden re-bless.
 - It is **stable**: built only from authored keys, never from an index or an order; the RenoVisor keeps one instance key
   per system id across all stages of a plan (§10.4).
-- **KPI addresses.** A component KPI is keyed `"<name> (<source component>)"` (`name_of_source_component`,
-  `hisim/component.py:658-659`), today only when two sources collide
-  (`hisim/postprocessing/kpi_computation/kpi_preparation.py:1868`); the proposed `roadmap/kpi_address_spec.md` makes the
-  qualifier unconditional (`KpiAddress.source`). With assemblies the source's `name` is the serialized address, and
+- **KPI addresses.** A component KPI is keyed `"<name> (<source component>)"` whether or not another source reports the
+  same name: `roadmap/kpi_address_spec.md`, implemented by PR #882, made the qualifier unconditional (`KpiAddress.key_for`
+  in `hisim/postprocessing/kpi_computation/kpi_address.py`); before it, the qualifier appeared only when two sources
+  collided. With assemblies the source's `name` is the serialized address, and
   `KpiSource` carries the structured address beside it in its field `path`, every step outermost first as `{import,
   instance}` and `[]` for a site component (decided, owner, 2026-10-04), so a reader filters "every KPI of import
   `pv`" on `path` without splitting strings.

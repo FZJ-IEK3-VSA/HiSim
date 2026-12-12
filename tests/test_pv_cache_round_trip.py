@@ -78,7 +78,9 @@ class OneDayPv:
 
     def component(self) -> generic_pv_system.PVSystem:
         """Return an unprepared PV component wired to the published weather window."""
-        pv_system = generic_pv_system.PVSystem(config=self.pv_config, my_simulation_parameters=self.parameters)
+        pv_system: generic_pv_system.PVSystem = generic_pv_system.PVSystem(
+            config=self.pv_config, my_simulation_parameters=self.parameters
+        )
         pv_system.set_sim_repo(self.repository)
         return pv_system
 
@@ -312,12 +314,13 @@ def test_a_one_day_pv_twin_cold_and_cached_have_identical_result_columns(
         ),
         encoding="utf-8",
     )
-    results: list[pd.DataFrame] = []
+    results: dict[str, pd.DataFrame] = {}
     for label in ("cold", "cached"):
         built = run_energy_system(OneDayTwin.ENERGY_SYSTEM, parameters, result_directory=str(work / label / "results"))
-        results.append(built.simulator.results_data_frame)
+        results[label] = built.simulator.results_data_frame
 
-    cold, cached = results
+    cold = results["cold"]
+    cached = results["cached"]
     assert cold.equals(cached)
     assert_frames_are_bit_identical(cold, cached)
     entries = list(cache_directory.glob(f"{generic_pv_system.ARTIFACT_KIND}_*.cache"))

@@ -12,7 +12,7 @@ import importlib
 import math
 from enum import Enum, unique
 from dataclasses import dataclass
-from typing import ClassVar, List, NamedTuple, Optional, Tuple
+from typing import ClassVar, List, NamedTuple, Optional, Protocol, Tuple
 
 import pandas as pd
 from dataclasses_json import dataclass_json
@@ -171,6 +171,54 @@ class HeatPumpSpaceHeatingMode(int, Enum):
     HEATING = 1
 
 
+class SpaceHeatingChargeTargetStrategy(Protocol):
+    """A law that returns the buffer end temperature a space-heating charge aims at, in °C.
+
+    The strategy reads the heating curve's supply temperature, the energy manager's raise, the hysteresis band's upper
+    offset and the buffer's start temperature. The controller holds one strategy on its class, so the law stays a pure
+    function instead of becoming a field in the configuration users write.
+    """
+
+    def __call__(
+        self,
+        *,
+        supply_temperature_set_in_celsius: float,
+        storage_temperature_modifier_in_kelvin: float,
+        upper_temperature_offset_in_kelvin: float,
+        start_temperature_in_celsius: float,
+        share_of_upper_offset: float,
+        part_load_is_active: bool,
+    ) -> float:
+        """Return the end-of-step buffer temperature the heat pump's charge aims at, in °C."""
+        ...
+
+
+class SpaceHeatingEndTarget:
+    """Strategy for the shipped space-heating charge target: end the step at a share of the band's upper offset.
+
+    The strategy ignores the start temperature and the part-load flag. A measurement can substitute another law of the
+    same signature on the controller class without a branch in the controller's step; only this law ships.
+    """
+
+    @staticmethod
+    def at_half_offset_in_celsius(
+        *,
+        supply_temperature_set_in_celsius: float,
+        storage_temperature_modifier_in_kelvin: float,
+        upper_temperature_offset_in_kelvin: float,
+        start_temperature_in_celsius: float,
+        share_of_upper_offset: float,
+        part_load_is_active: bool,
+    ) -> float:
+        """Return the supply temperature plus the raise and a share of the upper offset, in °C."""
+        del start_temperature_in_celsius, part_load_is_active
+        return (
+            supply_temperature_set_in_celsius
+            + storage_temperature_modifier_in_kelvin
+            + share_of_upper_offset * upper_temperature_offset_in_kelvin
+        )
+
+
 class AccumulatedStarts(NamedTuple):
     """The compressor starts the cycle estimate publishes in one step, and the fraction of a start it carries on.
 
@@ -260,7 +308,9 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
     Under ``force_convergence``, above the threshold with the buffer wired, the requested-ratio port carries the actual
     ratio the heat pump reports it ran with (``ActualPartLoadRatioSh``); otherwise it keeps the value of the last
     unforced pass
-    (:meth:`hisim.part_load.StartOfStepPartLoadControl.publish_held`).
+    (:meth:`hisim.part_load.StartOfStepPartLoadControl.publish_held`). The target law is a Strategy held on the class
+    (:attr:`TARGET_TEMPERATURE_STRATEGY`), so its arithmetic is a pure function; the shipped strategy ends the step at
+    half the band's upper offset above the raised supply temperature.
 
     The controller keeps its whole memory in one :class:`HeatPumpSpaceHeatingControllerState` and leaves saving,
     restoring and forcing to :class:`hisim.explicit_state_controller.ExplicitStateController`: :meth:`decide` returns
@@ -334,6 +384,9 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
     #: (hisim-hydronics-fxix.27): half the upper offset, so a charge above the part-load threshold ends the buffer where the
     #: on/off controller holds it on average at 60 s, and the heat pump charges at the COP of the 60 s run.
     SHARE_OF_UPPER_OFFSET_IN_TARGET: ClassVar[float] = 0.5
+
+    #: The charge-target law the controller calls, chosen once on the class instead of through a configuration field.
+    TARGET_TEMPERATURE_STRATEGY: ClassVar[SpaceHeatingChargeTargetStrategy] = SpaceHeatingEndTarget.at_half_offset_in_celsius
 
     def __init__(
         self,
@@ -752,6 +805,8 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             supply_temperature_set_in_celsius=heating_flow_temperature_from_heat_distribution_system,
             storage_temperature_modifier_in_kelvin=storage_temperature_modifier,
             upper_temperature_offset_in_kelvin=self.upper_temperature_offset_for_state_conditions_in_celsius,
+            start_temperature_in_celsius=water_temperature_input_in_celsius,
+            part_load_is_active=self.space_heating_part_load.runs_part_load,
         )
         requested_part_load_ratio = self.space_heating_part_load.next_requested_raising_ratio(
             stsv, device_runs=mode == HeatPumpSpaceHeatingMode.HEATING, target_temperature_in_celsius=target_temperature_in_celsius
@@ -772,6 +827,8 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             supply_temperature_set_in_celsius=heating_flow_temperature_from_heat_distribution_system,
             storage_temperature_modifier_in_kelvin=0.0,
             upper_temperature_offset_in_kelvin=self.upper_temperature_offset_for_state_conditions_in_celsius,
+            start_temperature_in_celsius=water_temperature_input_in_celsius,
+            part_load_is_active=self.space_heating_part_load.runs_part_load,
         )
         starts = self.estimated_compressor_starts(
             stsv,
@@ -1073,36 +1130,39 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         supply_temperature_set_in_celsius: float,
         storage_temperature_modifier_in_kelvin: float,
         upper_temperature_offset_in_kelvin: float,
+        start_temperature_in_celsius: float,
+        part_load_is_active: bool,
     ) -> float:
-        """Return the buffer temperature a space-heating charge ends the step at above the part-load threshold, in °C.
+        """Return the buffer end temperature a space-heating charge aims at under the class's strategy, in °C.
 
-        It is the heating curve's supply temperature, raised by the energy manager's modifier and by half the upper
-        offset of the controller's hysteresis band (:attr:`SHARE_OF_UPPER_OFFSET_IN_TARGET`). Example: a 35 °C supply
-        temperature, a 5 K raise and the default 5 K upper offset give a 42.5 °C target; without a raise 37.5 °C.
+        The shipped law (:attr:`TARGET_TEMPERATURE_STRATEGY`) ends the step at the heating curve's supply temperature,
+        raised by the energy manager's modifier and by half the upper offset of the controller's hysteresis band
+        (:attr:`SHARE_OF_UPPER_OFFSET_IN_TARGET`). For example, a 35 °C supply, a 5 K raise and a 5 K upper offset give
+        42.5 °C; without a raise, 37.5 °C. Half the offset was chosen on 2026-10-19 because the end-at-supply target
+        made the heat-pump twin's space-heating electricity 4.3 % lower at 900 s than at 60 s, while half the offset
+        brought it within 1 %. The raise also lifts the buffer the energy manager uses to store surplus as heat.
 
-        Why half the upper offset (owner decision of 2026-10-19, hisim-hydronics-fxix.27): at 60 s the on/off controller lets the
-        buffer swing up to its switch-off point, the supply temperature plus the upper offset, so the heat pump charges
-        at a hotter outlet and a lower COP than a charge that stops at the supply temperature. A target at the supply
-        temperature made the heat pump's space-heating electricity of the heat-pump twin 4.3 % lower at 900 s than at
-        60 s; at half the upper offset it lies within 1 % (measured 2026-10-19). A target at the switch-off point itself
-        is worse, because the buffer then coasts down to the switch-on point for whole steps. The offset comes from the
-        controller's own band, so a configured band moves the target with it. The raise also lifts the buffer the
-        energy manager uses to store surplus electricity as heat.
+        The start temperature and the part-load flag are passed to the strategy so a measurement can substitute a law
+        that reads them; the shipped law does not. No configuration field chooses a law.
 
         Args:
             supply_temperature_set_in_celsius: The heating curve's supply temperature, in °C.
             storage_temperature_modifier_in_kelvin: The energy manager's raise of the buffer, in K; 0 without one.
             upper_temperature_offset_in_kelvin: How far the buffer may rise above the supply temperature before the
-                on/off controller switches heating off, in K: the configuration's
-                ``upper_temperature_offset_for_state_conditions_in_celsius``.
+                on/off controller switches heating off, in K.
+            start_temperature_in_celsius: The buffer's start-of-step temperature, in °C.
+            part_load_is_active: Whether the run's steps are above the part-load threshold.
 
         Returns:
             The target, in °C.
         """
-        return (
-            supply_temperature_set_in_celsius
-            + storage_temperature_modifier_in_kelvin
-            + cls.SHARE_OF_UPPER_OFFSET_IN_TARGET * upper_temperature_offset_in_kelvin
+        return cls.TARGET_TEMPERATURE_STRATEGY(
+            supply_temperature_set_in_celsius=supply_temperature_set_in_celsius,
+            storage_temperature_modifier_in_kelvin=storage_temperature_modifier_in_kelvin,
+            upper_temperature_offset_in_kelvin=upper_temperature_offset_in_kelvin,
+            start_temperature_in_celsius=start_temperature_in_celsius,
+            share_of_upper_offset=cls.SHARE_OF_UPPER_OFFSET_IN_TARGET,
+            part_load_is_active=part_load_is_active,
         )
 
     def conditions_on_off(

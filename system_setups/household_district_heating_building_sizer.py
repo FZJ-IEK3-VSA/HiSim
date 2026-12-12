@@ -334,6 +334,7 @@ def setup_function(
         "HeatDistributionController"
     ).resolve(
         SizingContext(
+            generator_design_supply_class=generic_district_heating.DistrictHeatingConfig.DESIGN_SUPPLY_CLASS,
             heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
             conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
             heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
@@ -366,6 +367,12 @@ def setup_function(
             set_heating_temperature_in_celsius=my_building_information.set_heating_temperature_for_building_in_celsius,
             heat_distribution_system_type=my_hds_controller_information.heat_distribution_system_type,
             emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
+            emitter_design_supply_temperature_in_celsius=(
+                my_hds_controller_information.emitter_design_supply_temperature_in_celsius
+            ),
+            emitter_design_return_temperature_in_celsius=(
+                my_hds_controller_information.emitter_design_return_temperature_in_celsius
+            ),
         )
     )
     my_heating_curve = heating_curve.HeatingCurveController(
@@ -415,6 +422,12 @@ def setup_function(
             SizingContext(
                 water_mass_flow_rate_in_kg_per_second=my_hds_controller_information.water_mass_flow_rate_in_kg_per_second,
                 emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
+                emitter_design_supply_temperature_in_celsius=(
+                    my_hds_controller_information.emitter_design_supply_temperature_in_celsius
+                ),
+                emitter_design_return_temperature_in_celsius=(
+                    my_hds_controller_information.emitter_design_return_temperature_in_celsius
+                ),
                 conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
                 heat_distribution_system_type=my_hds_controller_information.hds_controller_config.heating_system,
                 heat_distribution_cooling_enabled=my_hds_controller_information.hds_controller_config.cooling_enabled,

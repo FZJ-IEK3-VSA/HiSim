@@ -16,7 +16,7 @@ does, and the translator version its ``description`` names (3.0.0 then, 4.0.0 no
 """
 
 from pathlib import Path
-from typing import Any, ClassVar, Dict
+from typing import Any, ClassVar, Dict, Tuple
 
 import pytest
 import yaml
@@ -46,6 +46,15 @@ class TestTheMockupUnderBothSchemaVersions:
     DESCRIPTION_KEY: ClassVar[str] = "description"
     V1_TRANSLATOR_VERSION: ClassVar[str] = "3.0.0"
 
+    #: The heat-distribution controller's field the v1 translator predates: the emitters' design-supply class, which
+    #: every translation writes since bead hisim-emitter-design-point-by-generator-f3c5.
+    DESIGN_SUPPLY_CLASS_PATH: ClassVar[Tuple[str, str, str]] = (
+        "components",
+        "HeatDistributionController",
+        "config",
+    )
+    DESIGN_SUPPLY_CLASS_FIELD: ClassVar[str] = "emitter_design_supply_class"
+
     @classmethod
     def translated(cls, with_package: bool) -> Dict[str, Any]:
         """Return the v2 mockup's translation, with its package or as its baseline, as parsed YAML."""
@@ -64,11 +73,18 @@ class TestTheMockupUnderBothSchemaVersions:
 
     @pytest.mark.parametrize(("with_package", "file_name"), [(True, "package.energy_system.yaml"), (False, "baseline.energy_system.yaml")])
     def test_the_energy_system_is_the_v1_translators_but_for_its_name(self, with_package: bool, file_name: str) -> None:
-        """Every key of the file is the v1 translator's, but the name and the translator version of the description."""
+        """Every key of the file is the v1 translator's, but the name, the translator version and one newer field.
+
+        The newer field is the emitters' design-supply class, which the v1 translator did not write.
+        """
         v2 = self.translated(with_package)
         v1 = self.recorded(file_name)
         assert v2.pop(self.NAME_KEY) != v1.pop(self.NAME_KEY)
         assert v2.pop(self.DESCRIPTION_KEY) == v1.pop(self.DESCRIPTION_KEY).replace(self.V1_TRANSLATOR_VERSION, TRANSLATOR_VERSION)
+        controller_config = v2
+        for key in self.DESIGN_SUPPLY_CLASS_PATH:
+            controller_config = controller_config[key]
+        assert controller_config.pop(self.DESIGN_SUPPLY_CLASS_FIELD) == "CONVENTIONAL"
         assert v2 == v1
 
     def test_the_v1_mockup_is_refused_by_its_schema_version_alone(self) -> None:

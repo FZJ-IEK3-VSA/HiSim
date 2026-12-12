@@ -16,10 +16,11 @@ the building package necessarily imports ``ConfigBase`` from this package, so a
 module-level import here would close the cycle.
 
 A fact whose *type* comes from outside the package — ``heat_distribution_system_type``
-from ``hisim.components``, ``energy_carrier`` from ``hisim.loadtypes`` — is annotated as
-a string and its type imported under ``TYPE_CHECKING`` only. Nothing is imported at
-runtime, so the layering rule holds exactly as it does for a purely numeric fact, while
-type checkers and readers still see what the fact is. ``hisim.loadtypes`` is no
+from ``hisim.components``, ``energy_carrier`` and ``generator_design_supply_class`` from
+``hisim.loadtypes`` — is annotated as a string and its type imported under
+``TYPE_CHECKING`` only. Nothing is imported at runtime, so the layering rule holds
+exactly as it does for a purely numeric fact, while type checkers and readers still see
+what the fact is. ``hisim.loadtypes`` is no
 exception to the rule: it sits above this package and is treated like any other module
 of the rest of HiSim.
 """
@@ -40,7 +41,7 @@ FactValue = Optional[Union[float, Tuple[float, ...]]]
 if TYPE_CHECKING:
     from hisim.components.building.config import BuildingConfig
     from hisim.components.heating_curve import HeatDistributionSystemType
-    from hisim.loadtypes import InstallationLocation, LoadTypes
+    from hisim.loadtypes import DesignSupplyClass, InstallationLocation, LoadTypes
     from hisim.sim_repository import SimRepository
 
 
@@ -66,6 +67,14 @@ class SizingContext:
     #: contributes it; the distribution system and the heating curve read it.
     emitter_design_load_in_watt: FactValue = None
     heat_distribution_system_type: Optional["HeatDistributionSystemType"] = None
+    #: The supply temperature of the emitters' design point, in °C: the water's temperature on the design day at a
+    #: 20 °C room, by the emitter type and the generator's design-supply class (70 °C for radiators under a boiler,
+    #: 55 °C under a heat pump). The heat-distribution controller contributes it; the heating curve and the
+    #: distribution system read it.
+    emitter_design_supply_temperature_in_celsius: FactValue = None
+    #: The return temperature of the emitters' design point, in °C (55 °C for radiators under a boiler, 45 °C under a
+    #: heat pump). The heat-distribution controller contributes it beside the supply.
+    emitter_design_return_temperature_in_celsius: FactValue = None
     #: Whether the heat distribution controller may open the circuit's valve for cooling; the distribution system
     #: refuses a cooling command when it is false.
     heat_distribution_cooling_enabled: Optional[bool] = None
@@ -89,6 +98,10 @@ class SizingContext:
     minimum_running_time_in_seconds: FactValue = None
     #: The shortest pause a heat generator keeps once it stopped, in s, its device protection; 0 for none.
     minimum_idle_time_in_seconds: FactValue = None
+    #: The supply temperatures the space-heating generator is built for, ``CONVENTIONAL`` for a boiler or district
+    #: heating and ``LOW_TEMPERATURE`` for a heat pump: the column of the emitters' design point table. The generator's
+    #: config contributes it; the heat-distribution controller reads it.
+    generator_design_supply_class: Optional["DesignSupplyClass"] = None
     #: Where the building's technical room is, the heated zone or an unheated space: the place every device stands
     #: unless its own configuration names another one. The building derives it from its TABULA row's cellar code.
     technical_room_location: Optional["InstallationLocation"] = None
@@ -215,6 +228,10 @@ class Size:
         "water_mass_flow_rate_in_kg_per_second")
     EMITTER_DESIGN_LOAD_IN_WATT: ClassVar[_FactTerm] = _FactTerm("emitter_design_load_in_watt")
     HEAT_DISTRIBUTION_SYSTEM_TYPE: ClassVar[_FactTerm] = _FactTerm("heat_distribution_system_type")
+    EMITTER_DESIGN_SUPPLY_TEMPERATURE_IN_CELSIUS: ClassVar[_FactTerm] = _FactTerm(
+        "emitter_design_supply_temperature_in_celsius")
+    EMITTER_DESIGN_RETURN_TEMPERATURE_IN_CELSIUS: ClassVar[_FactTerm] = _FactTerm(
+        "emitter_design_return_temperature_in_celsius")
     HEAT_DISTRIBUTION_COOLING_ENABLED: ClassVar[_FactTerm] = _FactTerm("heat_distribution_cooling_enabled")
     NUMBER_OF_RESIDENTS: ClassVar[_FactTerm] = _FactTerm("number_of_residents")
     HOUSEHOLD_ELECTRICITY_CONSUMPTION_IN_KWH_PER_YEAR: ClassVar[_FactTerm] = _FactTerm(
@@ -229,6 +246,7 @@ class Size:
         "storage_heat_capacity_in_joule_per_kelvin")
     MINIMUM_RUNNING_TIME_IN_SECONDS: ClassVar[_FactTerm] = _FactTerm("minimum_running_time_in_seconds")
     MINIMUM_IDLE_TIME_IN_SECONDS: ClassVar[_FactTerm] = _FactTerm("minimum_idle_time_in_seconds")
+    GENERATOR_DESIGN_SUPPLY_CLASS: ClassVar[_FactTerm] = _FactTerm("generator_design_supply_class")
     TECHNICAL_ROOM_LOCATION: ClassVar[_FactTerm] = _FactTerm("technical_room_location")
     ENERGY_CARRIER: ClassVar[_FactTerm] = _FactTerm("energy_carrier")
     HEATING_VALUE_OF_FUEL_IN_KWH_PER_LITER: ClassVar[_FactTerm] = _FactTerm(

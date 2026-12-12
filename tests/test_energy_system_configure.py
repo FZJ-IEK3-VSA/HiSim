@@ -459,6 +459,8 @@ def test_a_source_naming_a_component_that_does_not_provide_the_fact_is_refused()
       water_mass_flow_rate_in_kg_per_second: 0.5
       absolute_conditioned_floor_area_in_m2: 100.0
       emitter_design_load_in_watt: 5000.0
+      emitter_design_supply_temperature_in_celsius: 35.0
+      emitter_design_return_temperature_in_celsius: 28.0
       cooling_enabled: false
   boiler:
     class: hisim.components.generic_boiler.GenericBoiler
@@ -565,6 +567,8 @@ def test_an_enum_typed_field_written_in_a_file_holds_the_member_afterwards() -> 
       water_mass_flow_rate_in_kg_per_second: 0.5
       absolute_conditioned_floor_area_in_m2: 100.0
       emitter_design_load_in_watt: 5000.0
+      emitter_design_supply_temperature_in_celsius: 35.0
+      emitter_design_return_temperature_in_celsius: 28.0
       cooling_enabled: false
 """
     )

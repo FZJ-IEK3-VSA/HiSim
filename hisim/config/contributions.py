@@ -32,12 +32,19 @@ class FactContribution:
     resolution, only the values do — ``compute`` may return ``None`` for a fact whose
     feature is off, and a consumer reading such a null fact fails hard with a
     "provided as null by X" attribution. ``compute`` receives the (by then fully
-    resolved) config and the context view and must return exactly the declared keys.
+    resolved) config and the context view, a :class:`~hisim.config.context.ContributionContext` that carries the
+    facts it reads and the repository of the run being sized, and must return exactly the declared keys.
 
     Which consumer reads which provider is deliberately *not* declared here: every
     declaring instance is addressable as ``"<instance name>.<fact>"``, a bare fact binds
     when exactly one instance in the resolved set declares it, and every other case is
     decided by the consumer's explicit sources mapping.
+
+    An ``on_demand`` contribution is computed only when a configuration of the resolved set reads one of its facts,
+    through a law of a field still to be sized or the reads of another contribution that is computed. Its facts are
+    declared as always, so binding and ambiguity do not depend on it; it is for a value that costs something to
+    compute, such as the yearly sum of the occupancy's load profile, which would otherwise load the profile in every
+    sizing run, whether anything reads the sum or not.
     """
 
     #: Name of the class attribute under which a config class declares its
@@ -48,6 +55,7 @@ class FactContribution:
     facts: Tuple[str, ...]
     compute: Callable[[Any, SizingContext], Mapping[str, Any]]
     reads: Tuple[str, ...] = ()
+    on_demand: bool = False
 
     def __post_init__(self) -> None:
         """Validates the declared fact names against the SizingContext registry.

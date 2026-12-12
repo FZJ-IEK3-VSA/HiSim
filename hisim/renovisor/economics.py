@@ -1345,6 +1345,7 @@ class EconomicContextBuilder:
             extra_cost_facts=[*facts, *kept_elements],
             technical_attributes_by_subject=self._technical_attributes(facts),
             costless_subjects=self._costless_equipment(result),
+            purchased_sizes_by_subject=self._purchased_sizes(),
             living_area_in_m2=living_area,
             heated_floor_area_in_m2=self._floor_area(),
         )
@@ -2366,6 +2367,35 @@ class EconomicContextBuilder:
             installed = self._plan_twin.cost_facts(equipment.component_class)
             if installed is not None:
                 result.subjects[installed[0]] = measure_id
+
+    #: Percent in a whole, for turning a battery's state of health into a share.
+    PERCENT: ClassVar[float] = 100.0
+
+    def _purchased_sizes(self) -> Dict[str, float]:
+        """The battery's rated capacity as the size it is priced at, where a stated state of health fades the simulated one.
+
+        The translator runs a battery stating ``state_of_health_in_percent`` at its usable capacity,
+        the rated capacity times the share (``translate._usable_capacity``), and the cost adapter
+        reads the size from that configuration. A battery is bought, and its embodied CO2 counted,
+        at its rated capacity, so the context declares that size for the engine
+        (:attr:`~hisim.economics.bridge.EconomicContext.purchased_sizes_by_subject`): the simulated
+        capacity divided by the share, the inverse of the translator's product. This holds for the
+        battery a plan installs and for the building's own, whose replacements are new batteries of
+        its rated size. Example: 10 kWh at 80 % is simulated with 8 kWh and priced as 10 kWh.
+
+        Returns:
+            The battery's subject -> its rated capacity in kWh; empty when the house has no battery,
+            its battery states no state of health, or the twin has no priced battery.
+        """
+        battery = self._house.battery
+        health = None if battery is None else battery.state_of_health_in_percent
+        if health is None or self._plan_twin is None:
+            return {}
+        device = DeviceAssets.of_measure("battery_system")
+        simulated = self._plan_twin.facts_of_component(device.component)
+        if simulated is None:
+            return {}
+        return {device.component: simulated.size * self.PERCENT / health}
 
     def _costless_equipment(self, result: EconomicContextResult) -> Dict[str, CostlessPart]:
         """The equipment of this run that is part of a device's system, each with why it costs nothing.

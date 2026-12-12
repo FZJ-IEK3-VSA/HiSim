@@ -459,6 +459,8 @@ def test_a_source_naming_a_component_that_does_not_provide_the_fact_is_refused()
       water_mass_flow_rate_in_kg_per_second: 0.5
       absolute_conditioned_floor_area_in_m2: 100.0
       emitter_design_load_in_watt: 5000.0
+      emitter_design_supply_temperature_in_celsius: 35.0
+      emitter_design_return_temperature_in_celsius: 28.0
       cooling_enabled: false
   boiler:
     class: hisim.components.generic_boiler.GenericBoiler
@@ -565,6 +567,8 @@ def test_an_enum_typed_field_written_in_a_file_holds_the_member_afterwards() -> 
       water_mass_flow_rate_in_kg_per_second: 0.5
       absolute_conditioned_floor_area_in_m2: 100.0
       emitter_design_load_in_watt: 5000.0
+      emitter_design_supply_temperature_in_celsius: 35.0
+      emitter_design_return_temperature_in_celsius: 28.0
       cooling_enabled: false
 """
     )
@@ -882,6 +886,34 @@ def test_the_kernels_ambiguity_and_unprovided_messages_stay_distinguishable() ->
 
     assert KernelFailure.classify(unprovided) is EnergySystemErrorId.SIZING_UNPROVIDED
     assert KernelFailure.classify(ambiguous) is EnergySystemErrorId.SIZING_AMBIGUOUS
+
+
+@pytest.mark.base
+def test_a_contribution_that_raises_is_a_sizing_fault_at_its_producer() -> None:
+    """Catches an exception of a fact contribution leaving the sizing as a traceback instead of an EF-4X at its entry.
+
+    The wrapped error names another entry, which comes first in the file, so only the kernel's own phrasing locates the
+    fault at the producer whose contribution raised.
+    """
+
+    def unreachable(config: Any, ctx: Any) -> Any:
+        """Fails as a profile source that cannot be reached."""
+        raise ConnectionError("the profile source of 'first' is unreachable")
+
+    class _FailingProvider(_NullProviderConfig):
+        """The null provider, with a contribution that raises."""
+
+        SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
+            FactContribution(facts=("maximal_thermal_power_in_watt",), compute=unreachable),
+        )
+
+    names = ["first", "provider"]
+    configs = [_NullProviderConfig(component_id=ComponentID(name="first")), _FailingProvider(component_id=ComponentID(name="provider"))]
+    outcome = resolve_sizing(configs, {}, names)
+    assert outcome.failure is not None and isinstance(outcome.failure.__cause__, ConnectionError)
+    message = str(outcome.failure)
+    assert KernelFailure.classify(message) is EnergySystemErrorId.SIZING_FAILED
+    assert ConsumerPhrasing.location(message, names) == "components.provider"
 
 
 @pytest.mark.base

@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence, TextIO, Tuple
 
 from hisim.cli_exit import ExitCodes
+from hisim.config.context import SizingContext
 from hisim.config.introspection import ConfigDescription, ConstructorInfo, FieldInfo
 from hisim.energy_system.bindings import facts_read_by
 from hisim.energy_system.classes import validate_classes
@@ -287,9 +288,10 @@ class FactsRenderer(Report):
     two constructs — an independent add-on and an exclusive choice — to whoever authored it.
     """
 
-    #: Width the fact column is padded to before the list of components, and the wider width the
-    #: resolution section needs because its left column carries a component name as well.
-    FACT_WIDTH: int = 46
+    #: Width the fact column is padded to before the list of components: the longest fact name
+    #: (a field of :class:`SizingContext`) and two spaces, so no fact runs into its components; and
+    #: the wider width the resolution section needs because its left column carries a component name as well.
+    FACT_WIDTH: int = max(len(field.name) for field in dataclasses.fields(SizingContext)) + 2
     CONSUMER_WIDTH: int = 54
 
     #: Width the knob names are padded to before their value, wide enough for the dotted

@@ -16,6 +16,7 @@ from typing import Optional
 import pytest
 
 from hisim.renovisor.constants import DesignTemperatures
+from hisim.renovisor.request import SemanticChecks
 from hisim.renovisor.tabula import (
     AgeBand,
     ArchetypeEnvelope,
@@ -59,6 +60,16 @@ class TestTheIndex:
     def test_ireland_carries_three_of_the_four_typologies_the_inventory_can_name(self) -> None:
         """SFH, TH and AB; Ireland has no generic MFH rows."""
         assert TabulaIndex.typologies("IE") >= {"SFH", "TH", "AB"}
+
+    def test_a_row_is_read_by_its_code_with_every_column_as_the_table_spells_it(self) -> None:
+        """The usual refurbishment of the mockup's band fills the cavity with 10 cm of beads; U 0.32 with a decimal comma."""
+        row = TabulaIndex.rows_by_code()["IE.N.SFH.05.Gen.ReEx.001.002"]
+
+        assert row["Code_Measure_Wall_1"] == "IE.Wall.Fill Bead10cm.01"
+        assert row["U_Actual_Wall_1"] == "0,320"
+        assert set(TabulaIndex.rows_by_code()) == TabulaIndex.codes()
+        with pytest.raises(TypeError):
+            row["U_Actual_Wall_1"] = "0,1"  # type: ignore[index]
 
     def test_every_simulable_country_has_a_reviewed_design_temperature(self) -> None:
         """Every country a request can name carries a reviewed design temperature.
@@ -170,10 +181,27 @@ class TestTheVariant:
             "NL.N.AB.06", "NL.N.MFH.06", "NL.N.SFH.06", "NL.N.TH.06",
         )
 
-        assert TabulaIndex.bands_without("002") == expected
-        assert not TabulaIndex.bands_without("001")
+        assert TabulaIndex.bands_without("002", ("BE", "IE", "NL")) == expected
+        assert not TabulaIndex.bands_without("001", ("BE", "IE", "NL"))
+
+    def test_the_fallback_note_names_only_bands_of_countries_a_request_may_name(self) -> None:
+        """The note lists the six Irish and Dutch bands without ``002``, not the Belgian ones no request reaches."""
+        expected = ("IE.N.AB.10", "IE.N.SFH.10", "NL.N.AB.06", "NL.N.MFH.06", "NL.N.SFH.06", "NL.N.TH.06")
+
+        assert TabulaIndex.bands_without("002", SemanticChecks.accepted_countries()) == expected
         note = select(TabulaBuildingType.SFH, 2015, retrofit_status=RetrofitStatus.USUAL_REFURB).variant_note
-        assert note is not None and all(stem in note for stem in expected)
+        assert note is not None and note.endswith(f"({', '.join(expected)})")
+        assert "BE." not in note
+
+    def test_a_known_band_selects_its_variant_as_the_year_would(self) -> None:
+        """``in_band`` is ``select`` without the year: band 10 has no ``002`` and falls back with the same note."""
+        band = {band.band: band for band in TabulaIndex.bands()[("IE", "SFH")]}["10"]
+
+        selection = BuildingCodeSelector.in_band("IE", "SFH", band, RetrofitStatus.USUAL_REFURB)
+
+        assert selection == select(TabulaBuildingType.SFH, 2015, retrofit_status=RetrofitStatus.USUAL_REFURB)
+        assert selection.code == "IE.N.SFH.10.Gen.ReEx.001.001"
+        assert not selection.notes
 
     def test_an_advanced_refurbishment_of_the_newest_band_has_its_own_variant(self) -> None:
         """``003`` is present wherever ``002`` is, and in the newest Irish band without it."""
@@ -248,6 +276,14 @@ class TestTheArchetypeEnvelope:
 
         assert door.u_value_in_watt_per_m2_per_kelvin == pytest.approx(2.872571428571429, abs=1e-12)
         assert door.origin.startswith("mean U_Actual_Door_1 of the IE national TABULA rows of variant 001")
+        assert door.adjustment_factor == 1.0
+
+    def test_a_dutch_usual_refurbishment_reports_its_own_door_u_value(self) -> None:
+        """NL.N.SFH.03 002 states a door area but no refurbished U-value; the reported door would otherwise lose no heat."""
+        door = ArchetypeEnvelope.of("NL.N.SFH.03.Gen.ReEx.001.002", 140).elements[ThermalElement.DOOR]
+
+        assert door.u_value_in_watt_per_m2_per_kelvin == 3.5
+        assert door.origin == "TABULA row, U_Door_1, because U_Actual_Door_1 is 0 and the row states no door measure"
         assert door.adjustment_factor == 1.0
 
     def test_the_floor_keeps_the_rows_adjustment_factor(self) -> None:

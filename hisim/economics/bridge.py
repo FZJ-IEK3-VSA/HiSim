@@ -131,6 +131,10 @@ class EconomicContext:
     - `technical_attributes_by_subject`: per-subject values merged into the extracted facts for subsidy conditions
       (SCOP, refrigerant, achieved U-value).
     - `costless_subjects`: components that are part of another's purchase (`CostlessPart`).
+    - `purchased_sizes_by_subject`: the size a component is bought and priced at, where the simulation runs it at
+      another, by subject name. Example: a battery with a state of health of 80 % is simulated with 8 of its rated
+      10 kWh, but a replacement buys, and the database prices, 10 kWh; `{"Battery": 10.0}` replaces the extracted
+      size, in the component's own size unit, for the investment and the embodied CO2 alike.
     - `living_area_in_m2`, `heated_floor_area_in_m2`, `current_cold_rent_in_euro_per_m2_month`,
       `building_specific_emissions_in_kg_per_m2_a`: what the CO2 split and the modernization levy need to
       divide costs between landlord and tenant.
@@ -156,6 +160,9 @@ class EconomicContext:
     # that comes with a battery): they stay cost subjects, priced at zero, and live that system's
     # life.
     costless_subjects: Dict[str, CostlessPart] = field(default_factory=dict)
+    # The size each subject is bought at, by subject name, where it differs from the size the
+    # simulation runs (a faded battery), in the size unit the adapter extracts:
+    purchased_sizes_by_subject: Dict[str, float] = field(default_factory=dict)
     # Actor-model context (§6.3, §6.4):
     living_area_in_m2: Optional[float] = None
     heated_floor_area_in_m2: Optional[float] = None
@@ -893,8 +900,8 @@ def _merge_context(inputs: EvaluationInputs, context: EconomicContext) -> None:
     """Merge the setup-declared `EconomicContext` into the simulation-derived inputs, in place.
 
     The register, the subsidy context and the extra cost subjects are added; technical attributes are updated into the
-    extracted facts; each scalar fills a gap and never overrides an extracted value. "Declared" means `is not None`, so
-    a declared 0.0 (a rent-free unit) is kept.
+    extracted facts; a declared purchased size replaces the extracted size of its subject; each scalar fills a gap and
+    never overrides an extracted value. "Declared" means `is not None`, so a declared 0.0 (a rent-free unit) is kept.
 
     Args:
         inputs: The simulation-derived record, mutated in place.
@@ -912,6 +919,12 @@ def _merge_context(inputs: EvaluationInputs, context: EconomicContext) -> None:
         if extra_attributes is not None:
             matched_subjects.add(subject_facts.subject)
             subject_facts.facts.technical_attributes.update(extra_attributes)
+    resized_subjects = set()
+    for subject_facts in inputs.cost_facts:
+        purchased = context.purchased_sizes_by_subject.get(subject_facts.subject)
+        if purchased is not None:
+            resized_subjects.add(subject_facts.subject)
+            subject_facts.facts = replace(subject_facts.facts, size=purchased)
     zeroed_subjects = set()
     for subject_facts in inputs.cost_facts:
         part = context.costless_subjects.get(subject_facts.subject)
@@ -936,6 +949,14 @@ def _merge_context(inputs: EvaluationInputs, context: EconomicContext) -> None:
             "Lifecycle cost engine: EconomicContext.costless_subjects names subject(s) that no "
             f"extracted cost subject matches, so those parts were not zeroed: "
             f"{', '.join(unmatched_costless)}. Known subjects: {known_subjects}."
+        )
+    unmatched_sizes = sorted(set(context.purchased_sizes_by_subject) - resized_subjects)
+    if unmatched_sizes:
+        # The same typo here would price the device at the size it is simulated with.
+        log.warning(
+            "Lifecycle cost engine: EconomicContext.purchased_sizes_by_subject names subject(s) that no "
+            f"extracted cost subject matches, so they are priced at their simulated size: "
+            f"{', '.join(unmatched_sizes)}. Known subjects: {known_subjects}."
         )
     for name in EconomicContext.NON_NEGATIVE_FIELDS:
         # `is not None`, not truthiness: a declared 0.0 is a statement, not an absent value.

@@ -48,7 +48,7 @@ def test_the_supply_temperature_follows_the_curve_of_the_emitter(
         room_set_temperature_in_celsius=20.0,
         room_set_temperature_raise_in_kelvin=raise_in_kelvin,
         heating_reference_temperature_in_celsius=-7.0,
-        emitter_design=EmitterDesign.for_type(emitter),
+        emitter_design=EmitterDesign.for_type_and_class(emitter, lt.DesignSupplyClass.CONVENTIONAL),
         emitter_load_scale=1.0,
     ) == pytest.approx(expected_supply_temperature_in_celsius, rel=1e-15)
 
@@ -62,7 +62,7 @@ def test_the_cooling_supply_never_falls_below_19_celsius() -> None:
             room_set_temperature_in_celsius=18.0,
             room_set_temperature_raise_in_kelvin=0.0,
             heating_reference_temperature_in_celsius=-7.0,
-            emitter_design=EmitterDesign.for_type(HeatDistributionSystemType.FLOORHEATING),
+            emitter_design=EmitterDesign.for_type_and_class(HeatDistributionSystemType.FLOORHEATING, lt.DesignSupplyClass.CONVENTIONAL),
             emitter_load_scale=0.5,
         )
         == HeatingCurveController.MINIMAL_COOLING_SUPPLY_TEMPERATURE_IN_CELSIUS
@@ -100,6 +100,8 @@ def test_the_heating_threshold_is_computed_from_the_building_it_serves() -> None
         SizingContext.for_building(default_building).with_facts(
             heating_reference_temperature_in_celsius=-7.0,
             heat_distribution_system_type=HeatDistributionSystemType.FLOORHEATING,
+            emitter_design_supply_temperature_in_celsius=35.0,
+            emitter_design_return_temperature_in_celsius=28.0,
             emitter_design_load_in_watt=8000.0,
         )
     )
@@ -115,6 +117,8 @@ def test_the_heating_threshold_is_computed_from_the_building_it_serves() -> None
                 heating_reference_temperature_in_celsius=-7.0,
                 set_heating_temperature_in_celsius=20.0,
                 heat_distribution_system_type=HeatDistributionSystemType.FLOORHEATING,
+                emitter_design_supply_temperature_in_celsius=35.0,
+                emitter_design_return_temperature_in_celsius=28.0,
                 emitter_design_load_in_watt=8000.0,
             )
         )
@@ -138,6 +142,8 @@ class TestWiredCurve:
             component_id=ComponentID(name="HeatingCurveController"),
             set_heating_threshold_outside_temperature_in_celsius=18.0,
             heat_distribution_system_type=HeatDistributionSystemType.FLOORHEATING,
+            emitter_design_supply_temperature_in_celsius=35.0,
+            emitter_design_return_temperature_in_celsius=28.0,
             heating_reference_temperature_in_celsius=-7.0,
             set_heating_temperature_for_building_in_celsius=20.0,
             building_heating_load_in_watt=6000.0,
@@ -207,7 +213,7 @@ def test_a_curve_point_off_the_curve_is_refused(
             room_set_temperature_in_celsius=20.0,
             room_set_temperature_raise_in_kelvin=raise_in_kelvin,
             heating_reference_temperature_in_celsius=reference_temperature_in_celsius,
-            emitter_design=EmitterDesign.for_type(HeatDistributionSystemType.FLOORHEATING),
+            emitter_design=EmitterDesign.for_type_and_class(HeatDistributionSystemType.FLOORHEATING, lt.DesignSupplyClass.CONVENTIONAL),
             emitter_load_scale=1.0,
         )
 
@@ -219,6 +225,8 @@ def test_a_curve_whose_design_day_is_not_colder_than_the_room_is_refused_when_bu
         component_id=ComponentID(name="HeatingCurveController"),
         set_heating_threshold_outside_temperature_in_celsius=18.0,
         heat_distribution_system_type=HeatDistributionSystemType.FLOORHEATING,
+        emitter_design_supply_temperature_in_celsius=35.0,
+        emitter_design_return_temperature_in_celsius=28.0,
         heating_reference_temperature_in_celsius=20.0,
         set_heating_temperature_for_building_in_celsius=20.0,
         building_heating_load_in_watt=6000.0,
@@ -251,6 +259,8 @@ def test_a_curve_temperature_that_is_not_finite_is_refused_when_built(
     config = HeatingCurveControllerConfig(
         component_id=ComponentID(name="HeatingCurveController"),
         heat_distribution_system_type=HeatDistributionSystemType.FLOORHEATING,
+        emitter_design_supply_temperature_in_celsius=35.0,
+        emitter_design_return_temperature_in_celsius=28.0,
         building_heating_load_in_watt=6000.0,
         emitter_design_load_in_watt=6600.0,
         **fields,
@@ -261,6 +271,43 @@ def test_a_curve_temperature_that_is_not_finite_is_refused_when_built(
 
 class TestEmitterDesign:
     """The design point's log-mean excess over a room, and the conversion of an emitter's heat from one room to another."""
+
+    @staticmethod
+    @pytest.mark.base
+    @pytest.mark.parametrize(
+        ("emitter", "design_supply_class", "expected_supply_in_celsius", "expected_return_in_celsius", "expected_exponent"),
+        [
+            (HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.CONVENTIONAL, 70.0, 55.0, 1.3),
+            (HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.LOW_TEMPERATURE, 55.0, 45.0, 1.3),
+            (HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR, lt.DesignSupplyClass.CONVENTIONAL, 55.0, 45.0, 1.2),
+            (HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR, lt.DesignSupplyClass.LOW_TEMPERATURE, 45.0, 35.0, 1.2),
+            (HeatDistributionSystemType.FLOORHEATING, lt.DesignSupplyClass.CONVENTIONAL, 35.0, 28.0, 1.1),
+            (HeatDistributionSystemType.FLOORHEATING, lt.DesignSupplyClass.LOW_TEMPERATURE, 35.0, 28.0, 1.1),
+        ],
+    )
+    def test_the_design_point_follows_the_table_of_the_emitter_type_and_the_design_supply_class(
+        emitter: HeatDistributionSystemType,
+        design_supply_class: lt.DesignSupplyClass,
+        expected_supply_in_celsius: float,
+        expected_return_in_celsius: float,
+        expected_exponent: float,
+    ) -> None:
+        """Catches a cell of the owner's table of 2026-12-10 that drifted, or an exponent that follows the generator."""
+        assert EmitterDesign.for_type_and_class(emitter, design_supply_class) == EmitterDesign(
+            maximal_supply_temperature_in_celsius=expected_supply_in_celsius,
+            maximal_return_temperature_in_celsius=expected_return_in_celsius,
+            exponent=expected_exponent,
+        )
+
+    @staticmethod
+    @pytest.mark.base
+    @pytest.mark.parametrize("emitter", list(HeatDistributionSystemType))
+    def test_a_design_point_at_stated_temperatures_keeps_the_exponent_of_its_type(emitter: HeatDistributionSystemType) -> None:
+        """Catches a design point built from two temperatures that loses the type's exponent or swaps the temperatures."""
+        design = EmitterDesign.at(emitter, 52.5, 41.0)
+        assert design.maximal_supply_temperature_in_celsius == 52.5
+        assert design.maximal_return_temperature_in_celsius == 41.0
+        assert design.exponent == EmitterDesign.for_type_and_class(emitter, lt.DesignSupplyClass.CONVENTIONAL).exponent
 
     @staticmethod
     @pytest.mark.base
@@ -277,7 +324,7 @@ class TestEmitterDesign:
         emitter: HeatDistributionSystemType, room_temperature_in_celsius: float, expected_in_kelvin: float
     ) -> None:
         """Catches a log-mean excess taken over 20 °C whatever the room, or with supply and return swapped."""
-        assert EmitterDesign.for_type(emitter).log_mean_excess_in_kelvin(room_temperature_in_celsius) == pytest.approx(
+        assert EmitterDesign.for_type_and_class(emitter, lt.DesignSupplyClass.CONVENTIONAL).log_mean_excess_in_kelvin(room_temperature_in_celsius) == pytest.approx(
             expected_in_kelvin, rel=1e-15
         )
 
@@ -287,7 +334,7 @@ class TestEmitterDesign:
     def test_a_room_not_below_the_design_return_is_refused(room_temperature_in_celsius: float) -> None:
         """Catches an undefined log-mean excess, such as floor heating returning at 28 °C into a 28 °C room."""
         with pytest.raises(ValueError, match="design return"):
-            EmitterDesign.for_type(HeatDistributionSystemType.FLOORHEATING).log_mean_excess_in_kelvin(
+            EmitterDesign.for_type_and_class(HeatDistributionSystemType.FLOORHEATING, lt.DesignSupplyClass.CONVENTIONAL).log_mean_excess_in_kelvin(
                 room_temperature_in_celsius
             )
 
@@ -295,7 +342,7 @@ class TestEmitterDesign:
     @pytest.mark.base
     def test_the_conversion_follows_the_log_mean_excess_to_the_exponent() -> None:
         """Catches a conversion without the exponent, inverted, or in the wrong direction: floor heating 7,000 W at 20 °C."""
-        floor_heating = EmitterDesign.for_type(HeatDistributionSystemType.FLOORHEATING)
+        floor_heating = EmitterDesign.for_type_and_class(HeatDistributionSystemType.FLOORHEATING, lt.DesignSupplyClass.CONVENTIONAL)
         ratio = floor_heating.log_mean_excess_in_kelvin(22.0) / floor_heating.log_mean_excess_in_kelvin(20.0)
         in_the_warmer_room_in_watt = floor_heating.rating_for_room_in_watt(
             rating_in_watt=7000.0, rated_room_temperature_in_celsius=20.0, room_temperature_in_celsius=22.0
@@ -316,7 +363,7 @@ class TestEmitterDesign:
         """Catches a conversion that moves the heat at 20 °C by a rounding, which would move every twin and golden."""
         for rating_in_watt in (6633.000000000001, 8558.825, 16270.0):
             assert (
-                EmitterDesign.for_type(emitter).rating_for_room_in_watt(
+                EmitterDesign.for_type_and_class(emitter, lt.DesignSupplyClass.CONVENTIONAL).rating_for_room_in_watt(
                     rating_in_watt=rating_in_watt,
                     rated_room_temperature_in_celsius=EmitterDesign.DESIGN_ROOM_TEMPERATURE_IN_CELSIUS,
                     room_temperature_in_celsius=EmitterDesign.DESIGN_ROOM_TEMPERATURE_IN_CELSIUS,
@@ -357,7 +404,7 @@ class TestEmitterScale:
         with_margin_in_celsius: float,
     ) -> None:
         """Catches a curve that ignores the emitters' size, applies the margin twice or not at all, or inverts L / Q_n."""
-        emitter_design = EmitterDesign.for_type(emitter)
+        emitter_design = EmitterDesign.for_type_and_class(emitter, lt.DesignSupplyClass.CONVENTIONAL)
         assert HeatingCurveController.design_day_supply_temperature_in_celsius(
             building_heating_load_in_watt=load_in_watt,
             emitter_design_load_in_watt=rating_in_watt,
@@ -375,7 +422,7 @@ class TestEmitterScale:
     @pytest.mark.parametrize("emitter", list(HeatDistributionSystemType))
     def test_a_new_emitter_reaches_exactly_its_design_supply_on_the_design_day(emitter: HeatDistributionSystemType) -> None:
         """Catches a sizing margin that does not cancel for a new emitter: a curve above the type's design supply."""
-        emitter_design = EmitterDesign.for_type(emitter)
+        emitter_design = EmitterDesign.for_type_and_class(emitter, lt.DesignSupplyClass.CONVENTIONAL)
         load_in_watt = 6030.0
         rating_in_watt = EmitterDesign.EMITTER_SIZING_MARGIN * load_in_watt
         scale = HeatingCurveController.emitter_load_scale(
@@ -416,7 +463,7 @@ class TestEmitterScale:
                 building_heating_load_in_watt=6030.0,
                 emitter_design_load_in_watt=EmitterDesign.EMITTER_SIZING_MARGIN * 6030.0,
                 room_set_temperature_in_celsius=20.0,
-                emitter_design=EmitterDesign.for_type(HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR),
+                emitter_design=EmitterDesign.for_type_and_class(HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR, lt.DesignSupplyClass.CONVENTIONAL),
             )
             < 56.8
         )
@@ -429,7 +476,7 @@ class TestEmitterScale:
             building_heating_load_in_watt=6030.0,
             emitter_design_load_in_watt=16270.0,
             room_set_temperature_in_celsius=20.0,
-            emitter_design=EmitterDesign.for_type(HeatDistributionSystemType.RADIATOR),
+            emitter_design=EmitterDesign.for_type_and_class(HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.CONVENTIONAL),
         ) == pytest.approx(6030.0 / 16270.0 * 1.1, rel=1e-15)
 
     @staticmethod
@@ -440,7 +487,7 @@ class TestEmitterScale:
         70/55 °C radiators rated 16,270 W at 20 °C give 16270 x (40.0327 / 42.0551) ** 1.3 = 15,260 W at their design
         supply and return in a 22 °C room, so the house of 6,030 W gets the scale 6030 / 15260 x 1.1 = 0.4347.
         """
-        radiator = EmitterDesign.for_type(HeatDistributionSystemType.RADIATOR)
+        radiator = EmitterDesign.for_type_and_class(HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.CONVENTIONAL)
         heat_in_the_room_in_watt = 16270.0 * (
             radiator.log_mean_excess_in_kelvin(22.0) / radiator.log_mean_excess_in_kelvin(20.0)
         ) ** 1.3
@@ -461,7 +508,7 @@ class TestEmitterScale:
         emitter: HeatDistributionSystemType, room_set_temperature_in_celsius: float
     ) -> None:
         """Catches a curve whose scale for emitters sized to a warmer room drops below 1 and the supply with it."""
-        emitter_design = EmitterDesign.for_type(emitter)
+        emitter_design = EmitterDesign.for_type_and_class(emitter, lt.DesignSupplyClass.CONVENTIONAL)
         rating_in_watt = emitter_design.rating_for_room_in_watt(
             rating_in_watt=EmitterDesign.EMITTER_SIZING_MARGIN * 6030.0,
             rated_room_temperature_in_celsius=room_set_temperature_in_celsius,
@@ -484,7 +531,7 @@ class TestEmitterScale:
                 building_heating_load_in_watt=load_in_watt,
                 emitter_design_load_in_watt=rating_in_watt,
                 room_set_temperature_in_celsius=20.0,
-                emitter_design=EmitterDesign.for_type(HeatDistributionSystemType.RADIATOR),
+                emitter_design=EmitterDesign.for_type_and_class(HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.CONVENTIONAL),
             )
 
     @staticmethod
@@ -500,7 +547,7 @@ class TestEmitterScale:
         assert HeatingCurveController.supply_temperature_for_load_fraction_in_celsius(
             scaled_load_fraction=scaled_load_fraction,
             room_temperature_in_celsius=20.0,
-            emitter_design=EmitterDesign.for_type(HeatDistributionSystemType.FLOORHEATING),
+            emitter_design=EmitterDesign.for_type_and_class(HeatDistributionSystemType.FLOORHEATING, lt.DesignSupplyClass.CONVENTIONAL),
         ) == pytest.approx(expected_in_celsius, rel=1e-14)
 
     @staticmethod
@@ -511,6 +558,8 @@ class TestEmitterScale:
             component_id=ComponentID(name="HeatingCurveController"),
             set_heating_threshold_outside_temperature_in_celsius=18.0,
             heat_distribution_system_type=HeatDistributionSystemType.RADIATOR,
+            emitter_design_supply_temperature_in_celsius=70.0,
+            emitter_design_return_temperature_in_celsius=55.0,
             heating_reference_temperature_in_celsius=-7.0,
             set_heating_temperature_for_building_in_celsius=20.0,
             building_heating_load_in_watt=6030.0,
@@ -537,7 +586,11 @@ class TestEmitterScale:
     @staticmethod
     @pytest.mark.base
     def test_direct_room_heating_sizes_its_rating_with_the_margin() -> None:
-        """Catches a direct-room-heating curve that cannot resolve without a heat-distribution controller."""
+        """Catches a direct-room-heating curve that cannot resolve without a heat-distribution controller.
+
+        Its emitter is a radiator at the ``CONVENTIONAL`` design point, 70/55 °C: a room heater has no generator with a
+        design-supply class.
+        """
         resolved = HeatingCurveControllerConfig.preset_direct_room_heating("HeatingCurveController").resolve(
             SizingContext(
                 heating_load_in_watt=6000.0,
@@ -548,6 +601,10 @@ class TestEmitterScale:
         )
         assert resolved.emitter_design_load_in_watt == pytest.approx(6600.0, rel=1e-15)
         assert resolved.building_heating_load_in_watt == 6000.0
+        assert (resolved.emitter_design_supply_temperature_in_celsius, resolved.emitter_design_return_temperature_in_celsius) == (
+            70.0,
+            55.0,
+        )
 
 
 class TestCurveColumnOfBuilding:

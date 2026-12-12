@@ -68,10 +68,12 @@ class LayerDefaults:
     ``thickness_in_mm`` is an ``experts`` option of every insulation measure (of
     ``basement_internal_insulation`` and ``top_floor_ceiling_insulation`` too since contract
     ``882a8c1``, hisim-1h7f), so most requests leave it out and the translator supplies one; this
-    table holds the twelve the translator models. Each
+    table holds the fourteen the translator models. Each
     number is the typical installed thickness of that build-up as the frontend side's
-    specification §4.2 tabulates it; every use is a ``defaulted`` line in the mapping report
-    naming the value.
+    specification tabulates it; every use is a ``defaulted`` line in the mapping report
+    naming the value. The two measures of contract ``12da9bb`` among them,
+    ``internal_thermal_plaster_insulation`` and ``room_in_roof_insulation``, take values the
+    specification proposes and marks for review (:attr:`PROPOSED_FOR_REVIEW`), and their line says so.
     """
 
     # Source: calculation-request.md §4.2, "thickness_in_mm default" column. Typical installed
@@ -79,7 +81,7 @@ class LayerDefaults:
     BY_MEASURE: ClassVar[Dict[str, int]] = {
         "external_insulation": 100,
         "internal_dry_lining_insulation": 60,
-        "cavity_wall_insulation": 100,
+        "cavity_wall_insulation": 100,  # since contract 7df3b02 the width a fill fills where the facade states none
         "basement_ceiling_insulation": 100,
         "basement_internal_insulation": 80,
         "basement_external_insulation": 100,
@@ -89,12 +91,19 @@ class LayerDefaults:
         "rafter_insulation": 150,
         "rolled_out_attic_insulation": 300,
         "top_floor_ceiling_insulation": 200,
+        # Source: calculation-request.md §7.7 (renovisorissues d44f78b), "Translator defaults for
+        # `experts` options": the values of the measures new in contract 12da9bb are proposed there
+        # and marked TO BE REVIEWED; the owner has not reviewed them yet.
+        "internal_thermal_plaster_insulation": 30,
+        "room_in_roof_insulation": 150,
     }
 
-    # Source: calculation-request.md §4.2, "100, capped at 150" for cavity_wall_insulation. A
-    # cavity cannot be filled deeper than it is wide, and 150 mm is the widest cavity the Irish
-    # country pack describes. TO BE REVIEWED.
-    CAVITY_MAXIMUM_IN_MM: ClassVar[int] = 150
+    #: The measures whose default the specification proposes and the owner has still to review, with
+    #: the words their ``defaulted`` line adds after the value (calculation-request.md §7.7).
+    PROPOSED_FOR_REVIEW: ClassVar[Dict[str, str]] = {
+        measure_id: "default proposed by calculation-request.md §7.7, TO BE REVIEWED by the owner"
+        for measure_id in ("internal_thermal_plaster_insulation", "room_in_roof_insulation")
+    }
 
     # Source: translator-implementation-spec.md §4, "option defaults: air_barrier true". The
     # option has no HiSim target either way, so the default only decides what the report says.
@@ -266,6 +275,10 @@ class BatteryLaw:
     # would size it, at the smallest days_to_cover the request schema's house.battery admits: one
     # day of the household electricity the run simulates. TO BE REVIEWED.
     DAYS_TO_COVER_WHEN_UNSIZED: ClassVar[int] = 1
+
+    # Source: the catalogue's note on battery_system.state_of_health_in_percent, "100 being as
+    # new": the state of health a battery stating none, or null, is simulated with.
+    STATE_OF_HEALTH_AS_NEW_IN_PERCENT: ClassVar[float] = 100.0
 
 
 class OccupancyMode(str, Enum):

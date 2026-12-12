@@ -182,7 +182,7 @@ the frontend side's `calculation-request` specification; the decision register i
 `roadmap/renovisor/challenges.md` (§9, §12 and the decisions of §13), and the implementation specs are
 under `roadmap/renovisor/implementation/`. One page of usage: `hisim/renovisor/how_to_use.md`.
 
-Commands: `python -m hisim.renovisor {run|translate|validate|capabilities|map|verify}`. Exit codes 0 finished,
+Commands: `python -m hisim.renovisor {run|translate|validate|capabilities|variants|map|verify}`. Exit codes 0 finished,
 2 the request is not a request (`problems.json` lists every fault), 3 a translator error
 (`translator_error.json`), 5 HiSim refused the file, the simulation raised or the lifecycle cost engine failed
 (a RenoVisor run requires the costs: `SimulationParameters.require_lifecycle_costs`; plain HiSim only logs). `verify --out DIR` is tier 1
@@ -207,7 +207,10 @@ arithmetic), `tabula.py` (the archetype, every `.N.` country), `translate.py` (t
 at their design-day supply, and flag (a) of the result), `report.py` (`mapping_report.json`), `whitelist.py` +
 `not_implemented_yet.yaml` (the one list of what is accepted and not acted on), `simulation.py`, `run.py`,
 `result.py`/`kpis.py`/`costs.py`/`layers.py`/`provenance.py` (`result.json`), `capabilities.py` (the probe
-set and the document the backend serves per image), `map.py` (generates the committed
+set and the document the backend serves per image), `variants.py` + `tabula_measures.yaml` (the
+refurbishment-variants document: what TABULA's usual and advanced refurbishment are per house, as
+`measures.yaml` occurrences), `interface/` (the image's interface bundle: the specs and schemas of the
+interfaces HiSim owns, served per version by the backend), `map.py` (generates the committed
 `roadmap/renovisor/translation_map.html`; regenerate with `python -m hisim.renovisor map` whenever the
 catalogue, the registry or the bindings change, or `tests/renovisor/test_map.py` fails), `verify/` (the
 path-verification harness, tier 1: `probes.py` chooses each probe's base and checks completeness against

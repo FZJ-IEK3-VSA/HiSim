@@ -21,8 +21,10 @@ from typing import Any, Dict, Optional, Tuple
 
 import pytest
 
+from hisim.economics import bridge
 from hisim.economics.bridge import CostlessPart
 from hisim.economics.carriers import EnergyCarrier
+from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
 from hisim.economics.adapter import FactsExtractors
 from hisim.economics.facts import ComponentCostFacts, ExistingAssetRegister, InstallationYearOrigin
 from hisim.economics.serialization import (
@@ -419,6 +421,40 @@ class TestTheEnvelopeCostSubjects:
         facts = {entry.subject: entry.facts for entry in built.context.extra_cost_facts}
         assert facts["external_insulation"].size == 173.0
         assert facts["external_insulation"].size_unit is Units.SQUARE_METER
+
+    @pytest.mark.parametrize(
+        "measure_id, material, element_area, asset_class",
+        [
+            ("internal_thermal_plaster_insulation", "lime_cork_clay_based_insulating_plaster", "facade_area_in_m2",
+             ComponentType.WALL_INTERNAL_INSULATION),
+            ("room_in_roof_insulation", "eps_rigid_board", "roof_area_in_m2", ComponentType.ROOF_INSULATION_BETWEEN_JOISTS),
+        ],
+    )
+    def test_the_new_insulation_measures_are_priced_from_their_band_over_their_element(
+        self, measure_id: str, material: str, element_area: str, asset_class: ComponentType
+    ) -> None:
+        """Step 4g: the thermal plaster and the room in the roof are layer measures, priced as the others are.
+
+        The mockup's facade measure is swapped for the new one with the same band: its subject is the
+        measure id, its asset class the one its build-up position names (the room in the roof the
+        nearest the cost database has), and its investment the band times the element's area.
+        """
+        document = _mockup()
+        entry = next(measure for measure in document["package"]["measures"] if measure["id"] == "external_insulation")
+        band = entry["cost"]
+        entry.update(id=measure_id, options={"material": material})
+
+        built = _built(document, _building(**{element_area: 90.0}))
+
+        assert measure_id not in built.unpriced_subjects
+        facts = {entry.subject: entry.facts for entry in built.context.extra_cost_facts}
+        assert facts[measure_id].asset_class is asset_class
+        assert facts[measure_id].size == 90.0
+        investment = facts[measure_id].investment_cost_override_in_euro
+        assert investment is not None
+        assert (investment.minimum, investment.maximum) == pytest.approx(
+            (band["min_in_euro_per_m2"] * 90.0, band["max_in_euro_per_m2"] * 90.0)
+        )
 
 
 def _without_element_areas(document: Dict[str, Any]) -> Dict[str, Any]:
@@ -1584,6 +1620,53 @@ class TestTheControllerIsPartOfTheBattery:
         assert translated.economic_context.costless_subjects == {}
 
 
+@pytest.mark.base
+class TestAFadedBatteryIsPricedAtItsRatedCapacity:
+    """Owner decision 2026-12-10 (review of PR #1328): a battery is bought at its rated capacity, whatever its state of health.
+
+    The simulation runs the usable capacity, rated capacity times the state of health, and the
+    cost adapter reads the size from that configuration; the economic context declares the rated
+    capacity, which the engine prices the investment and the embodied CO2 by.
+    """
+
+    @staticmethod
+    def _priced_battery(translated: Any) -> ComponentCostFacts:
+        """The battery's cost facts as the engine prices them: the adapter's, merged with the economic context."""
+        found = RealizedTwin.of(translated.model).cost_facts("Battery")
+        assert found is not None
+        inputs = EvaluationInputs(simulation_year=2024, simulated_period_fraction=1.0, cost_facts=[SubjectCostFacts(*found)])
+        bridge._merge_context(inputs, translated.economic_context)  # pylint: disable=protected-access
+        return inputs.cost_facts[0].facts
+
+    def test_a_planned_battery_is_simulated_at_its_usable_capacity_and_priced_at_its_rated_one(self) -> None:
+        """10 kWh at 80 %: the twin holds 8 kWh, and the investment is priced for 10 kWh."""
+        document = _battery_house(existing=False, measure=True)
+        document["package"]["measures"][0]["options"] = {"capacity_in_kwh": 10, "state_of_health_in_percent": 80}
+        translated = _translated(document)
+
+        found = RealizedTwin.of(translated.model).cost_facts("Battery")
+        assert found is not None and found[1].size == pytest.approx(8.0)
+        assert translated.economic_context.purchased_sizes_by_subject == {found[0]: pytest.approx(10.0)}
+        assert self._priced_battery(translated).size == pytest.approx(10.0)
+
+    def test_the_buildings_faded_battery_is_priced_at_its_rated_capacity_too(self) -> None:
+        """Its replacements are new batteries of its rated size: 8 kWh at 75 % runs 6 kWh and is priced as 8 kWh."""
+        document = _battery_house(existing=True, measure=False)
+        document["home_inventory"]["already_performed_measures"]["battery_system"]["state_of_health_in_percent"] = 75
+        translated = _translated(document)
+
+        found = RealizedTwin.of(translated.model).cost_facts("Battery")
+        assert found is not None and found[1].size == pytest.approx(6.0)
+        assert self._priced_battery(translated).size == pytest.approx(8.0)
+
+    @pytest.mark.parametrize("existing, measure", [(True, False), (False, True), (False, False)])
+    def test_a_battery_without_a_state_of_health_declares_no_size(self, existing: bool, measure: bool) -> None:
+        """The simulated capacity is the rated one, so the engine prices the size the adapter extracts."""
+        translated = _translated(_battery_house(existing, measure))
+
+        assert translated.economic_context.purchased_sizes_by_subject == {}
+
+
 class TestEveryMeasureHasASubject:
     """Every measure the translator acts on stands for a cost subject (renovisorissues #58).
 
@@ -1846,7 +1929,6 @@ class FabricPlan:
     @classmethod
     def _stage(cls, built: Any, index: int, measures: Tuple[str, ...]) -> Any:
         # pylint: disable=import-outside-toplevel
-        from hisim.economics.evaluator import EvaluationInputs
         from hisim.economics.facts import BillingDeterminants
         from hisim.economics.staged import Stage
 

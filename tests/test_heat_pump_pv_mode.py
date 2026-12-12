@@ -277,6 +277,36 @@ class SpaceHeatingControllerPasses:
         return {output.field_name: self.stsv.values[output.global_index] for output in self.controller.outputs}
 
 
+@pytest.mark.base
+def test_no_energy_manager_raise_reaches_the_buffer_or_the_heat_pump_outside_the_heating_season() -> None:
+    """Catches a PV-mode raise that lifts the heat pump's target or starts a charge on an off-season day.
+
+    The building's own gate is tested with the building; here the space-heating controller is the L1 receiver of the
+    buffer raise. Its mode, requested ratio and published target must equal an unraised off-season pass, also with a
+    PV-mode power target. In the heating season the same raise still belongs to the target.
+    """
+    passes = SpaceHeatingControllerPasses(900)
+    unraised = passes.one_pass(HeatingSeason=0.0)
+    raised = passes.one_pass(
+        HeatingSeason=0.0,
+        SimpleHotWaterStorageTemperatureModifier=10.0,
+        ElectricalPowerTargetFromEnergyManagerInWatt=1200.0,
+    )
+
+    assert raised[MoreAdvancedHeatPumpHPLibControllerSpaceHeating.State_SH] == HeatPumpSpaceHeatingMode.OFF.value
+    assert raised[MoreAdvancedHeatPumpHPLibControllerSpaceHeating.RequestedPartLoadRatioSh] == 0.0
+    assert raised[MoreAdvancedHeatPumpHPLibControllerSpaceHeating.OwnNeedElectricalPowerInWatt] == 0.0
+    assert raised[MoreAdvancedHeatPumpHPLibControllerSpaceHeating.TargetTemperatureShInCelsius] == unraised[
+        MoreAdvancedHeatPumpHPLibControllerSpaceHeating.TargetTemperatureShInCelsius
+    ]
+
+    in_season_unraised = passes.one_pass(HeatingSeason=1.0)
+    in_season_raised = passes.one_pass(HeatingSeason=1.0, SimpleHotWaterStorageTemperatureModifier=10.0)
+    assert in_season_raised[MoreAdvancedHeatPumpHPLibControllerSpaceHeating.TargetTemperatureShInCelsius] > (
+        in_season_unraised[MoreAdvancedHeatPumpHPLibControllerSpaceHeating.TargetTemperatureShInCelsius]
+    )
+
+
 class TestOwnNeed:
     """The space-heating controller's own need: its decision without the raise, from the state at the step's start."""
 

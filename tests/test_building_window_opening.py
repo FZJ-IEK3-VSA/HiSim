@@ -127,12 +127,15 @@ class EmitterDay:
     SET_HEATING_TEMPERATURE_IN_CELSIUS: float = 28.0
 
     @classmethod
-    def run(cls, *, is_heating_season: bool, uses_emitters: bool) -> AiredDay:
+    def run(
+        cls, *, is_heating_season: bool, uses_emitters: bool, building_temperature_modifier_in_kelvin: float = 0.0
+    ) -> AiredDay:
         """Simulate the scaled building through the synthetic day and record its windows, room temperature and passes.
 
         Args:
             is_heating_season: The heating season the building reads on every step.
             uses_emitters: True to heat with the emitters' feedback, False to heat with the snapshot's fixed profile.
+            building_temperature_modifier_in_kelvin: The energy manager's raise of the heating set temperature, in K.
 
         Returns:
             The windows, the air temperature in °C and the pass count of every step.
@@ -158,6 +161,9 @@ class EmitterDay:
                 stsv.values[source_output.global_index] = input_vectors[channel_name][timestep]
             # The whole day in or outside the heating season, in place of the snapshot's switch late in the day.
             stsv.values[heating_season_source.global_index] = 1.0 if is_heating_season else 0.0
+            stsv.values[source_outputs["building_temperature_modifier_channel"].global_index] = (
+                building_temperature_modifier_in_kelvin
+            )
             building.i_save_state()
             passes = cls.converge_step(building, stsv, timestep) if uses_emitters else cls.simulate_once(building, stsv, timestep)
             outputs: Dict[str, float] = OneDaySnapshot.read_outputs(building, stsv)
@@ -281,6 +287,32 @@ def test_outside_the_heating_season_the_building_is_cooled_and_never_heated(redi
 
     assert all(value == 0.0 for value in day.theoretical_heating_demand_in_watt_per_step)
     assert min(day.theoretical_cooling_demand_in_watt_per_step) < 0.0
+
+
+@pytest.mark.base
+def test_no_energy_manager_raise_reaches_the_building_outside_the_heating_season(redirected_solar_gain_cache) -> None:
+    """Catches the building following a raised heating set temperature on an off-season day.
+
+    The building is the physics receiver of the manager's building raise. Outside the season it holds the cooling set
+    temperature, so the raise may move neither the ideal demand nor the published room air. In the season the same
+    raise still asks for more heat. The heating curve's and heat-pump controller's gates have their own tests.
+    """
+    del redirected_solar_gain_cache
+    outside_unraised = EmitterDay.run(is_heating_season=False, uses_emitters=False)
+    outside_raised = EmitterDay.run(
+        is_heating_season=False, uses_emitters=False, building_temperature_modifier_in_kelvin=2.0
+    )
+    assert outside_raised.theoretical_heating_demand_in_watt_per_step == outside_unraised.theoretical_heating_demand_in_watt_per_step
+    assert outside_raised.theoretical_cooling_demand_in_watt_per_step == outside_unraised.theoretical_cooling_demand_in_watt_per_step
+    assert outside_raised.indoor_air_temperature_in_celsius_per_step == outside_unraised.indoor_air_temperature_in_celsius_per_step
+
+    in_season_unraised = EmitterDay.run(is_heating_season=True, uses_emitters=False)
+    in_season_raised = EmitterDay.run(
+        is_heating_season=True, uses_emitters=False, building_temperature_modifier_in_kelvin=2.0
+    )
+    assert sum(in_season_raised.theoretical_heating_demand_in_watt_per_step) > sum(
+        in_season_unraised.theoretical_heating_demand_in_watt_per_step
+    )
 
 
 @pytest.mark.base

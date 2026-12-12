@@ -34,6 +34,7 @@ import yaml
 
 from hisim import log
 from hisim import simulator as sim
+from hisim.sim_repository import SimRepository
 from hisim.calculation_scope import CalculationScope
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.assemblies.record import ImportRecord
@@ -63,6 +64,8 @@ from hisim.setup_rules.subjects import BoundDocument, BuiltDocument, ConfiguredD
 from hisim.setup_rules.wiring import UnconsumedSource
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import (
+    ComponentTraceSettings,
+    ComponentTraceSettingsError,
     PartLoadThresholdError,
     SimulationParameters,
     SimulationWindowError,
@@ -95,6 +98,9 @@ class SimulationParametersReader:
 
     #: Key holding the post-processing options, which arrive as member names.
     OPTIONS_KEY: str = "post_processing_options"
+
+    #: Key holding the call recorder's settings, which arrive as a mapping (:class:`ComponentTraceSettings`).
+    COMPONENT_TRACE_KEY: str = "component_trace"
 
     @classmethod
     def read(cls, path: Path) -> SimulationParameters:
@@ -147,7 +153,8 @@ class SimulationParametersReader:
             EnergySystemFormatError: ``EF-07`` if a date or an option cannot be interpreted, if
                 ``PLOT_SANKEY`` comes without ``COMPUTE_KPIS``, if a key is not a parameter at all, if the window breaks the window contract
                 (:meth:`SimulationParameters.validated_window`), if ``weather_year`` is not a year in
-                range, or if ``part_load_above_seconds`` is not a step length.
+                range, if ``part_load_above_seconds`` is not a step length, or if ``component_trace`` is not a
+                valid :class:`ComponentTraceSettings` mapping.
         """
         prepared = dict(values)
         for key in cls.DATE_KEYS:
@@ -156,8 +163,10 @@ class SimulationParametersReader:
         prepared[cls.OPTIONS_KEY] = cls._options(prepared.get(cls.OPTIONS_KEY) or [], location)
         cls.refuse_sankey_without_kpis(prepared[cls.OPTIONS_KEY], location)
         try:
+            if prepared.get(cls.COMPONENT_TRACE_KEY) is not None:
+                prepared[cls.COMPONENT_TRACE_KEY] = ComponentTraceSettings.from_mapping(prepared[cls.COMPONENT_TRACE_KEY])
             return SimulationParameters(**prepared)
-        except (TypeError, SimulationWindowError, WeatherYearError, PartLoadThresholdError) as error:
+        except (TypeError, SimulationWindowError, WeatherYearError, PartLoadThresholdError, ComponentTraceSettingsError) as error:
             raise EnergySystemFormatError(
                 EnergySystemErrorId.MALFORMED_BLOCK,
                 location,
@@ -332,6 +341,10 @@ class EnergySystemExecutor:
         self.assembly_resolver = assembly_resolver
         self.source_lines = source_lines
         self.document = document
+        #: The run's repository, the store its components share. It is created with the executor, before anything is
+        #: sized; the sizing gets it (``configure_energy_system``), and :meth:`register` hands it to the simulator, so
+        #: the run has this one repository from its sizing to its last step.
+        self.simulation_repository = SimRepository()
 
     def build(self) -> BuiltEnergySystem:
         """Runs every stage from the loaded file to a registered simulator, then the build rules of the file, then connects it.
@@ -406,6 +419,7 @@ class EnergySystemExecutor:
                 file=file,
                 source_map=imports.source_map,
                 year=self.simulation_parameters.year,
+                simulation_repository=self.simulation_repository,
             )
             wired = wire_energy_system(
                 expanded,
@@ -520,6 +534,8 @@ class EnergySystemExecutor:
             expansion: What the expansion resolved, for the variant selections that name the
                 run alongside the file's own name.
 
+        The simulator shares the executor's repository (:attr:`simulation_repository`) rather than creating its own.
+
         Returns:
             The simulator, holding no component yet.
         """
@@ -529,6 +545,7 @@ class EnergySystemExecutor:
             setup_function=model.name,
             my_module_config=None,
             my_simulation_parameters=self.simulation_parameters,
+            simulation_repository=self.simulation_repository,
         )
         simulator.scenario_name = self.scenario_name_of(model, expansion)
         simulator.description = model.description or ""

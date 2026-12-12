@@ -6,7 +6,7 @@ main document; nothing here is a requirement.
 
 ---
 
-Repo `/home/noah/hisim/HiSim`, branch `energy_system_files`. Read-only survey; nothing was modified.
+The HiSim repository, branch `energy_system_files`. Read-only survey; nothing was modified.
 
 **Scope**: 24 setup modules (`system_setups/*.py` minus `__init__.py`), 7 849 lines total. Every one defines exactly one top-level `def setup_function(...)`; **no module has a second `setup_function` variant, no module has an `if __name__ == "__main__"` block, and no module defines a class.** (`electrolyzer_with_renewables.py:156` has the invocation in a trailing comment only.)
 

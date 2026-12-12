@@ -140,10 +140,9 @@ TOUCHED: Dict[str, Set[str]] = {
         "solar_thermal_system.azimuth",
         "solar_thermal_system.tilt",
     },
-    "electric_vehicle": {"electric_vehicles.number"},
     "temperature_setpoints": {"building.set_heating_temperature_in_celsius"},
     "optimize_behaviour_for_self_consumption_of_pv": {"occupancy.pv_self_consumption_optimised"},
-    # The measures of contract 12da9bb HiSim has no model for write nothing (MeasureRegistry.not_modelled).
+    # The measures HiSim has no model for, the household's cars among them, write nothing (MeasureRegistry.not_modelled).
     **{measure_id: set() for measure_id in MeasureRegistry.NOT_MODELLED},
 }
 
@@ -340,21 +339,22 @@ class TestInsulationLayers:
         assert absent.layers[0].thickness_defaulted
         assert absent.measures[0].status is measure_status
 
-    def test_a_cavity_deeper_than_the_cavity_is_capped_and_said_so(self) -> None:
-        """A cavity cannot be filled deeper than it is wide; the cap is an approximation."""
-        applied = apply(
-            anchor(),
-            measures_of({"id": "cavity_wall_insulation", "options": {
-                "material": ProbeSet.material(), "thickness_in_mm": 400}}),
-            whitelist(),
+    def test_a_planned_cavity_fill_without_an_extent_fills_the_cavity_and_says_so(self) -> None:
+        """Contract 7df3b02: a plan that leaves the extent unset fills the cavity; the extent's line is defaulted and names the width."""
+        applied = apply(anchor(), measures_of({"id": "cavity_wall_insulation", "options": {"material": ProbeSet.material()}}), whitelist())
+
+        default = LayerDefaults.thickness_of("cavity_wall_insulation")
+        assert (applied.layers[0].thickness_in_mm, applied.layers[0].thickness_defaulted) == (default, True)
+        options = {option.name: option for option in applied.measures[0].options}
+        assert "thickness_in_mm" not in options, "a cavity fill has no thickness option since contract 7df3b02"
+        assert options["fill_extent_in_percent"].status is ReportStatus.USED, "the catalogue reads an unset extent as a full cavity"
+        assert f"the plan fills the cavity (the catalogue's note): the translator's default cavity width for cavity_wall_insulation, {default} mm" in (
+            options["fill_extent_in_percent"].note or ""
         )
+        assert applied.measures[0].status is ReportStatus.USED
 
-        assert applied.layers[0].thickness_in_mm == LayerDefaults.CAVITY_MAXIMUM_IN_MM
-        line = next(option for option in applied.measures[0].options if option.name == "thickness_in_mm")
-        assert line.status is ReportStatus.APPROXIMATED
-
-    def test_a_planned_cavity_fills_extent_scales_the_default_thickness(self) -> None:
-        """The default stands for a full cavity: filled to 40 % it is a 40 mm layer, and the measure is used."""
+    def test_a_planned_cavity_fills_extent_scales_the_default_width(self) -> None:
+        """The default width stands for the cavity: filled to 40 % it is a 40 mm layer, and the measure is used."""
         applied = apply(
             anchor(),
             measures_of({"id": "cavity_wall_insulation", "options": {"material": ProbeSet.material(), "fill_extent_in_percent": 40}}),
@@ -365,24 +365,9 @@ class TestInsulationLayers:
         assert applied.layers[0].thickness_in_mm == round(default * 0.4)
         assert applied.layers[0].thickness_defaulted
         options = {option.name: option for option in applied.measures[0].options}
-        assert options["thickness_in_mm"].status is ReportStatus.DEFAULTED
-        assert "filled to 40 % it is 40 mm" in (options["thickness_in_mm"].note or "")
         assert options["fill_extent_in_percent"].status is ReportStatus.USED
         assert f"{default} mm x 40 / 100 = 40 mm" in (options["fill_extent_in_percent"].note or "")
         assert applied.measures[0].status is ReportStatus.USED
-
-    def test_a_stated_cavity_fill_thickness_is_the_fill_whatever_its_extent(self) -> None:
-        """calculation-request.md §7.6: a planned fill is as thick as it states; the extent leaves the layer alone."""
-        applied = apply(
-            anchor(),
-            measures_of({"id": "cavity_wall_insulation", "options": {
-                "material": ProbeSet.material(), "thickness_in_mm": 80, "fill_extent_in_percent": 50}}),
-            whitelist(),
-        )
-
-        assert applied.layers[0].thickness_in_mm == 80
-        line = next(option for option in applied.measures[0].options if option.name == "fill_extent_in_percent")
-        assert (line.status, line.note) == (ReportStatus.USED, MeasureRegistry.FILL_EXTENT_WITH_THICKNESS_NOTE)
 
     def test_a_full_cavity_fill_extent_writes_what_a_plan_without_one_writes(self) -> None:
         """Unset, the plan fills the cavity (the catalogue's note), so 100 % is the same layer and the same U-value."""
@@ -421,9 +406,9 @@ class TestInsulationLayers:
         applied = apply(request_of(house), measures_of({"id": "cavity_wall_insulation", "options": options}), whitelist())
 
         assert (applied.layers[0].thickness_in_mm, applied.layers[0].thickness_defaulted) == (thickness_in_mm, True)
-        line = next(option for option in applied.measures[0].options if option.name == "thickness_in_mm")
-        assert line.status is ReportStatus.DEFAULTED
-        assert f"the facade's stated cavity_width_in_mm is {width_in_mm} mm" in (line.note or "")
+        line = next(option for option in applied.measures[0].options if option.name == "fill_extent_in_percent")
+        assert line.status is ReportStatus.USED
+        assert f"the facade's stated cavity_width_in_mm, {width_in_mm} mm" in (line.note or "")
 
     @pytest.mark.parametrize(
         "measure_id",

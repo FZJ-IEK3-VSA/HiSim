@@ -233,7 +233,7 @@
     },
     "MeasureId": {
       "type": "string",
-      "description": "An id of measures.yaml with a stage_zero. Fourteen are listed: the ten the document uses today and four more envelope measures with a stage_zero that a later mapping may name; the enum grows with the mapping file.",
+      "description": "An id of measures.yaml. Fourteen are listed: the ten the document uses today and four more envelope measures that a later mapping may name; the enum grows with the mapping file.",
       "enum": [
         "rolled_out_attic_insulation",
         "top_floor_ceiling_insulation",

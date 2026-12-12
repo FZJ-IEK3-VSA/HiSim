@@ -53,6 +53,127 @@ class SimulationWindowError(ValueError):
     """
 
 
+class ComponentTraceSettingsError(ValueError):
+    """A ``component_trace`` setting that names no component or no timestep, or is not a mapping of known keys.
+
+    Raised by :class:`ComponentTraceSettings` at construction and by :meth:`ComponentTraceSettings.from_mapping`, so a
+    simulation-parameters file with such a setting is refused before anything runs.
+    """
+
+
+@dataclass(frozen=True)
+class ComponentTraceSettings:
+    """Which components a run records call by call, and in which timesteps (``SimulationParameters.component_trace``).
+
+    The call recorder (:mod:`hisim.component_trace`) writes every ``i_simulate`` of the named components, with its
+    inputs, outputs and state, to ``<result directory>/traces/<component name>.jsonl.gz``. A name is a class name
+    (``GenericBoiler``) or a component name; ``*`` names every component. The timesteps run from ``first_timestep``
+    to ``last_timestep``, both included; ``None`` leaves that end open. Example:
+    ``ComponentTraceSettings(("GenericBoiler",), first_timestep=96, last_timestep=191)`` records the boiler in the
+    second day of a 900 s run. In a simulation-parameters file it reads::
+
+        component_trace:
+          components: [GenericBoiler]
+          first_timestep: 96
+          last_timestep: 191
+
+    A range that starts after the run's last timestep is refused when the recorder is installed, since only the run
+    knows its number of timesteps.
+
+    Attributes:
+        components: The class or component names to record, at least one; ``*`` for all.
+        first_timestep: The first timestep recorded; ``None`` for the run's first.
+        last_timestep: The last timestep recorded, included; ``None`` for the run's last.
+
+    Raises:
+        ComponentTraceSettingsError: If ``components`` is not a non-empty tuple of non-empty strings, a bound is not
+            an integer or negative, or ``first_timestep`` lies after ``last_timestep``.
+    """
+
+    components: Tuple[str, ...]
+    first_timestep: Optional[int] = None
+    last_timestep: Optional[int] = None
+
+    #: The keys of the ``component_trace`` mapping in a simulation-parameters file.
+    KEYS: ClassVar[Tuple[str, ...]] = ("components", "first_timestep", "last_timestep")
+
+    #: The name that records every component.
+    ALL_COMPONENTS: ClassVar[str] = "*"
+
+    def __post_init__(self) -> None:
+        """Refuse a setting that would record nothing or other timesteps than asked for (class docstring)."""
+        if not isinstance(self.components, tuple) or not self.components:
+            raise ComponentTraceSettingsError(
+                f"component_trace.components must name at least one class or component (or '*' for all) as a tuple of strings, "
+                f"not {self.components!r}."
+            )
+        for name in self.components:
+            if not isinstance(name, str) or not name.strip():
+                raise ComponentTraceSettingsError(f"component_trace.components holds {name!r}, which is no class or component name.")
+        for key, bound in (("first_timestep", self.first_timestep), ("last_timestep", self.last_timestep)):
+            if bound is not None and (isinstance(bound, bool) or not isinstance(bound, int) or bound < 0):
+                raise ComponentTraceSettingsError(f"component_trace.{key} must be a timestep, an integer >= 0, or None; got {bound!r}.")
+        if self.first_timestep is not None and self.last_timestep is not None and self.first_timestep > self.last_timestep:
+            raise ComponentTraceSettingsError(
+                f"component_trace covers no timestep: first_timestep {self.first_timestep} lies after last_timestep {self.last_timestep}."
+            )
+
+    @classmethod
+    def from_mapping(cls, values: Any) -> ComponentTraceSettings:
+        """The settings a simulation-parameters file's ``component_trace`` mapping describes.
+
+        Example: ``{"components": ["GenericBoiler"], "first_timestep": 96}`` gives
+        ``ComponentTraceSettings(("GenericBoiler",), 96, None)``. The list of components becomes a tuple; a single
+        string is one name.
+
+        Args:
+            values: The mapping the file holds under ``component_trace``.
+
+        Returns:
+            The settings.
+
+        Raises:
+            ComponentTraceSettingsError: If ``values`` is not a mapping, holds a key other than :attr:`KEYS` or lacks
+                ``components``, or the settings are refused (class docstring).
+        """
+        if not isinstance(values, dict):
+            raise ComponentTraceSettingsError(f"component_trace must be a mapping with the keys {list(cls.KEYS)}, not {values!r}.")
+        unknown = sorted(str(key) for key in values if key not in cls.KEYS)
+        if unknown:
+            raise ComponentTraceSettingsError(f"component_trace has the keys {list(cls.KEYS)}, not {unknown}.")
+        if "components" not in values:
+            raise ComponentTraceSettingsError("component_trace must name its components (components: [GenericBoiler], or ['*'] for all).")
+        components = values["components"]
+        return cls(
+            (components,) if isinstance(components, str) else tuple(components) if isinstance(components, list) else components,
+            values.get("first_timestep"),
+            values.get("last_timestep"),
+        )
+
+    def covers(self, timestep: int) -> bool:
+        """Whether the timestep lies in the recorded range.
+
+        Example: with the range 96 to 191, the timesteps 96 and 191 are covered, 95 and 192 are not.
+        """
+        return (self.first_timestep is None or timestep >= self.first_timestep) and (self.last_timestep is None or timestep <= self.last_timestep)
+
+    def wants(self, component: Any) -> bool:
+        """Whether the component is recorded: its class name or its component name is named, or ``*`` is."""
+        return (
+            self.ALL_COMPONENTS in self.components
+            or type(component).__name__ in self.components
+            or getattr(component, "component_name", None) in self.components
+        )
+
+    def unmatched(self, components: Sequence[Any]) -> List[str]:
+        """The names that match no class name and no component name of these components (``*`` always matches).
+
+        Example: ``GenericBoilr`` (a typo) against a run with a ``GenericBoiler`` is returned, ``GenericBoiler`` is not.
+        """
+        known = {type(component).__name__ for component in components} | {getattr(component, "component_name", None) for component in components}
+        return [name for name in self.components if name != self.ALL_COMPONENTS and name not in known]
+
+
 @dataclass()
 class SimulationParameters:
 
@@ -87,6 +208,7 @@ class SimulationParameters:
         cache_directories: Optional[Sequence[str]] = None,
         weather_year: Optional[int] = None,
         part_load_above_seconds: Optional[float] = None,
+        component_trace: Optional[ComponentTraceSettings] = None,
     ):
         """Initialize the SimulationParameters.
 
@@ -157,6 +279,9 @@ class SimulationParameters:
                 ``None`` (the default) means
                 :attr:`PART_LOAD_ABOVE_SECONDS_DEFAULT`, 600 s; a number at least 0 otherwise, anything else raises
                 :class:`PartLoadThresholdError`.
+            component_trace: The components the run records call by call (:class:`ComponentTraceSettings`,
+                :mod:`hisim.component_trace`). ``None`` (the default) records nothing, and the simulator does not
+                import the recorder. Recording changes no result.
 
         Raises:
             SimulationWindowError: If the window breaks the window contract.
@@ -205,6 +330,11 @@ class SimulationParameters:
         # reason as the four above: at its default, every key, record and file this object produces stays
         # byte-identical.
         self.part_load_above_seconds: float = self.validated_part_load_above_seconds(part_load_above_seconds)
+        # The call recorder's settings (hisim.component_trace). A plain attribute for the same round-trip reason as
+        # the five above, and left out of the unique key and the written parameter files: recording changes no result.
+        if component_trace is not None and not isinstance(component_trace, ComponentTraceSettings):
+            raise ComponentTraceSettingsError(f"component_trace must be a ComponentTraceSettings or None, not {component_trace!r}.")
+        self.component_trace: Optional[ComponentTraceSettings] = component_trace
 
     #: The length of the days a window is made of. A window is a whole number of these.
     SECONDS_PER_DAY: ClassVar[int] = SimulationDay.SECONDS_PER_DAY

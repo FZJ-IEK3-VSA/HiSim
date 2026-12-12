@@ -100,6 +100,19 @@ Mechanical checks first, run by a script, their results handed to the inspecting
 
 - **State completeness**: record a trace of a short run and replay it on the component (`python -m hisim.rust_engine
   replay`); a call that does not reproduce means state outside save/restore.
+
+  *Correction (2026-12-12, PR #1308):* main has no `replay` command and no `HISIM_TRACE_AUDIT` (§7, 2026-11-25); both
+  live on the engine branch (#1307). On main the replay is a call of `hisim.component_trace.trace.replay` with
+  `PythonReplayTarget.for_trace`, which leaves the inputs the run left unconnected unconnected; a call that does not
+  reproduce means state outside the snapshot (an `_` attribute included) or a target that calls the component
+  differently from the run.
+
+  *Note (2026-12-12, owner decision):* on main the recorder is `hisim/component_trace/`, and a run is traced by
+  setting `SimulationParameters.component_trace` (in a simulation-parameters file:
+  `component_trace: {components: [GenericBoiler], first_timestep: 96, last_timestep: 191}`), not by environment
+  variables; `diff-traces` is `python -m hisim.component_trace diff-traces`. The engine branch (#1307) keeps
+  `HISIM_TRACE_COMPONENTS`, `HISIM_TRACE_STEPS` and `hisim.rust_engine` until it is rebased; the `replay` command
+  above and the audit in §7 describe that branch.
 - **numpy in the step**: every `np.` call in the step code (vector-unit arithmetic: `exp`, `log`, `power`; numpy
   formulas: `interp`, `polyval`, `round`).
 - **Mutable state beyond the instance**: module-level or class-level mutables written in the step; `SimRepository`
@@ -164,7 +177,8 @@ does not run goldens.
 The host runs the goldens of every covered setup in mixed mode, full year, at 900 s and 60 s. A miss goes through:
 
 1. Re-run the missing setup with the trace recorder on, once in Python and once in mixed mode.
-2. `python -m hisim.rust_engine diff-traces` names the first call where they part.
+2. `python -m hisim.component_trace diff-traces` (`hisim.rust_engine` on the engine branch, #1307) names the first call
+   where they part.
 3. If that call's outputs differ beyond D7's tolerance: a tool (§9) turns the call (inputs, state before, expected
    outputs and state after) into a fixed harness case, `tests/rust_twins/cases/<component>/*.json`, which every
    implementation replays. The case must fail on the twin; then the twin is re-converted against it (step 4).

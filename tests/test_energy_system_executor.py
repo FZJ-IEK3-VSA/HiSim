@@ -349,3 +349,23 @@ def test_a_parameters_file_naming_an_unknown_option_is_rejected(tmp_path: Path) 
     assert failure.value.error_id.value == "EF-07"
     assert "EXPORT_TO_CSF" in str(failure.value)
     assert "Did you mean: EXPORT_TO_CSV" in str(failure.value)
+
+
+@pytest.mark.base
+def test_the_components_share_the_repository_the_executor_created(tmp_path: Path) -> None:
+    """Catches a run with two repositories: the simulator creating its own instead of the one the executor made.
+
+    The executor creates the run's repository before it sizes anything, so that the sizing and the run can share what
+    one of them loaded. That holds only when the simulator, and through it every component, uses that same object.
+    """
+    executor = EnergySystemExecutor(
+        model=parse_energy_system(Fixtures.MINIMAL),
+        simulation_parameters=Fixtures.parameters(tmp_path),
+        source_directory=str(Fixtures.MINIMAL.parent),
+        source_filename=Fixtures.MINIMAL.stem,
+    )
+    built = executor.build()
+    assert built.simulator.simulation_repository is executor.simulation_repository
+    components = [wrapped.my_component for wrapped in built.simulator.wrapped_components]
+    assert components, "the mockup has components"
+    assert all(component.simulation_repository is executor.simulation_repository for component in components)

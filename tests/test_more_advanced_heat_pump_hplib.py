@@ -83,6 +83,17 @@ def test_a_thermal_power_that_is_not_finite_or_below_1_watt_is_refused_before_th
 
 
 @pytest.mark.base
+def test_the_heat_pump_contributes_the_low_temperature_design_supply_class() -> None:
+    """Catches a heat pump whose radiators would be designed for a boiler's 70/55 °C instead of 55/45 °C.
+
+    The heat-distribution controller reads the class as the sizing fact ``generator_design_supply_class``; every heat
+    pump is ``LOW_TEMPERATURE`` (owner decision D11 of 2026-12-10).
+    """
+    facts = MoreAdvancedHeatPumpHPLibConfig.sizing_facts(_eight_kilowatt_heat_pump_config(), SizingContext())
+    assert facts["generator_design_supply_class"] is lt.DesignSupplyClass.LOW_TEMPERATURE
+
+
+@pytest.mark.base
 @pytest.mark.parametrize(("thermal_power_in_watt", "set_power_in_watt"), [(8000.0, 8000), (1.0, 1)])
 def test_a_heat_pump_is_built_at_its_stated_power(thermal_power_in_watt: float, set_power_in_watt: int) -> None:
     """Catches a guard that refuses a valid power or changes it: the power is passed to hplib's fit as stated.

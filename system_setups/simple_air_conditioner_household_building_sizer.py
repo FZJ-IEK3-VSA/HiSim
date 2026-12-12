@@ -70,7 +70,7 @@ def setup_function(
             "Using the heatpump household default config instead."
         )
     assert my_config.archetype_config_ is not None
-    arche_type_config_ = my_config.archetype_config_
+    arche_type_config_ = my_config.resolved_archetype_config()
 
     # Set Simulation Parameters
     if my_simulation_parameters is None:

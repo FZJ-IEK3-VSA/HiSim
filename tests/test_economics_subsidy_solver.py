@@ -674,6 +674,7 @@ class TestSubsidyModeFiltersBeforeTheSolve:
         )
         assert unfiltered and not filtered
 
+
 class TestTheRepaymentGrantFollowsTheLoanPrincipal:
     """§7 B3: the solver and financing value a repayment grant on the same loan principal.
 

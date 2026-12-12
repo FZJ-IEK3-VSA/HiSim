@@ -500,6 +500,7 @@ class TestTheEvaluatorStatesWhatThePackageInstalls:
         package = EconomicEvaluator._with_package(inputs, InstallationContext.GREENFIELD).package
         assert package.installed_asset_classes == ("HeatPump",)
 
+
 class TestTheEvaluatorValuesARepaymentGrantOnTheLoanPrincipal:
     """§7 B3 wiring: the perspective's financed share reaches the subsidy solver through the evaluator."""
 

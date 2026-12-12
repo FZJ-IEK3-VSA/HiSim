@@ -140,9 +140,12 @@ def check_every_step(outputs: Mapping[str, ArrayLike]) -> Dict[str, int]:
 
     The flow's heat is ``m c (T_out - T_in)`` from the heat pump's own mass-flow, outlet and return outputs, in the
     order :func:`hisim.hydronics.circuit_power_w` evaluates it. On every heating step (a flow and a COP above 0) the
-    electricity of the compressor and the backup heating rod is that heat over the COP. On every cooling step (a negative booked heat) the electricity for
-    cooling is the heat drawn over hplib's EER, ``ElectricalInputPowerForCooling = -P_th / EER``. On a step without
-    flow the booked heat and the electricity are zero.
+    electricity of the compressor and the backup heating rod is that heat over the COP. On every active-cooling step (a
+    negative booked heat and no defrost) the electricity for cooling is the heat drawn over hplib's EER,
+    ``ElectricalInputPowerForCooling = -P_th / EER``. A reverse-cycle defrost also books a negative heat, but its
+    compressor electricity stays on the mode's own output and its active-cooling electricity is zero; the heat drawn
+    is reported on ``DefrostHeatFromCircuitInWatt``. On a step without flow the booked heat and the electricity are
+    zero.
 
     Args:
         outputs: The heat pump's outputs by field name, one value per step.
@@ -158,6 +161,15 @@ def check_every_step(outputs: Mapping[str, ArrayLike]) -> Dict[str, int]:
     electrical_power_heating_rod_in_watt = np.asarray(
         outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod], dtype=float
     )
+    defrost_heat_in_watt = np.asarray(outputs[MoreAdvancedHeatPumpHPLib.DefrostHeatFromCircuitInWatt], dtype=float)
+    defrosting = defrost_heat_in_watt > 0.0
+    sum_of_electrical_ports_in_watt = (
+        np.asarray(outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH], dtype=float)
+        + np.asarray(outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW], dtype=float)
+        + electrical_power_for_cooling_in_watt
+        + np.asarray(outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerBrinePump], dtype=float)
+        + electrical_power_heating_rod_in_watt
+    )
     running_steps: Dict[str, int] = {}
     for circuit, (mass_flow, t_out, t_in, thermal, electrical) in HeatPumpTwins.CIRCUITS.items():
         mass_flow_in_kg_per_second = np.asarray(outputs[mass_flow], dtype=float)
@@ -171,7 +183,7 @@ def check_every_step(outputs: Mapping[str, ArrayLike]) -> Dict[str, int]:
         )
         running = mass_flow_in_kg_per_second > 0.0
         heating = running & (cop > 0.0)
-        cooling = booked_power_in_watt < 0.0
+        cooling = (booked_power_in_watt < 0.0) & ~defrosting
         np.testing.assert_allclose(
             consumed_electrical_power_in_watt[heating] + electrical_power_heating_rod_in_watt[heating],
             booked_power_in_watt[heating] / cop[heating],
@@ -184,9 +196,18 @@ def check_every_step(outputs: Mapping[str, ArrayLike]) -> Dict[str, int]:
             rtol=1e-12,
             err_msg=circuit,
         )
+        np.testing.assert_allclose(
+            electrical_power_for_cooling_in_watt[defrosting], 0.0, rtol=1e-12, err_msg=f"{circuit}: defrost is not active cooling"
+        )
         assert not booked_power_in_watt[~running].any(), circuit
         assert not consumed_electrical_power_in_watt[~running].any(), circuit
         running_steps[circuit] = int(running.sum())
+    np.testing.assert_allclose(
+        sum_of_electrical_ports_in_watt,
+        np.asarray(outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerTotal], dtype=float),
+        rtol=1e-12,
+        err_msg="the total electricity is the sum of the compressor's, rod's and brine pump's ports",
+    )
     return running_steps
 
 

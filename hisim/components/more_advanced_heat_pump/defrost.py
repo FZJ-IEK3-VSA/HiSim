@@ -409,8 +409,8 @@ class AirSourceDefrost(Subcomponent):
         """Return the heat drawn from the water circuit and the compressor electricity of one defrost, in W.
 
         The reversed cycle gives the outdoor coil ``Q_coil`` over :attr:`DEFROST_DURATION_IN_SECONDS`. At its COP the
-        compressor draws ``Q_coil / (COP dt)`` and the water circuit gives the rest. For example, 994.6 kJ over 300 s
-        at a COP of 3 draw 2209 W from the water and 1105 W of electricity.
+        compressor draws ``Q_coil / (COP dt)`` and the water circuit gives the rest. For example, 994.6 kJ over 180 s
+        at a COP of 4 draw 4144 W from the water and 1381 W of electricity.
 
         Args:
             coil_heat_in_joule: The heat the whole event's outdoor coil needs, in J, 0 or more.
@@ -570,11 +570,11 @@ def operation_with_defrost(
     """Return a heat pump step with its defrost share blended into its circuits, powers and outlets.
 
     A defrost share of the step runs the reversed cycle: its space-heating loop carries the melt heat out of the water
-    at the nominal flow, its compressor electricity is the cooling electricity, and no heat is delivered to either
-    circuit. The heating share is the operation as computed. Every field is the weighted mean of the two, and each
-    outlet follows from the heat and the flow of its circuit, so the loop still books exactly the heat its water
-    carries. For example, a whole 60 s step of defrost at 2210 W and 0.333 kg/s publishes an outlet 1.59 K below the
-    space-heating return, 1105 W of cooling electricity and a COP of 0.
+    at the nominal flow, its compressor electricity sits on the mode's own electricity output, and no heat is delivered
+    to either circuit. The heating share is the operation as computed. Every field is the weighted mean of the two, and
+    each outlet follows from the heat and the flow of its circuit, so the loop still books exactly the heat its water
+    carries. For example, a whole 60 s step of defrost at 4144 W and 0.333 kg/s publishes an outlet 2.98 K below the
+    space-heating return, 1381 W of compressor electricity and a COP of 0.
 
     Args:
         operation: The defrost-free step at the frost-derated capacity and COP.
@@ -611,19 +611,20 @@ def operation_with_defrost(
     electrical_space_heating = heating_share * operation.electrical_power_space_heating_in_watt
     electrical_hot_water = heating_share * operation.electrical_power_hot_water_in_watt
     electrical_heating_rod = heating_share * operation.electrical_power_heating_rod_in_watt
-    electrical_cooling = blend(operation.electrical_power_cooling_in_watt, electrical_in_watt)
+    electrical_cooling = heating_share * operation.electrical_power_cooling_in_watt
     electrical_brine_pump = heating_share * operation.electrical_power_brine_pump_in_watt
+    # A reverse cycle is still the compressor running in the mode the machine is in: its electricity belongs on the
+    # space-heating or hot-water output the energy manager and the KPIs read, not on the active-cooling output.
+    if operation.mass_flow_hot_water_in_kg_per_second > 0.0:
+        electrical_hot_water += share * electrical_in_watt
+    else:
+        electrical_space_heating += share * electrical_in_watt
     heating_electricity_in_watt = electrical_space_heating + electrical_hot_water + electrical_heating_rod
     cop = (
         (thermal_space_heating_in_watt + thermal_hot_water_in_watt) / heating_electricity_in_watt
         if heating_electricity_in_watt > 0.0 and thermal_space_heating_in_watt >= 0.0 and thermal_hot_water_in_watt >= 0.0
         else 0.0
     )
-    # The water-side EER is the heat the reverse cycle removes from that circuit over its electricity. A step that
-    # also heated the space-heating circuit removes the net heat, so the published EER stays the law of its own flow.
-    eer = heat_in_watt / electrical_in_watt
-    if thermal_space_heating_in_watt < 0.0 and electrical_cooling > 0.0:
-        eer = -thermal_space_heating_in_watt / electrical_cooling
     return HeatPumpOperation(
         thermal_power_space_heating_in_watt=thermal_space_heating_in_watt,
         thermal_power_hot_water_in_watt=thermal_hot_water_in_watt,
@@ -633,7 +634,7 @@ def operation_with_defrost(
         electrical_power_brine_pump_in_watt=electrical_brine_pump,
         electrical_power_heating_rod_in_watt=electrical_heating_rod,
         cop=cop,
-        eer=eer if electrical_in_watt > 0.0 else operation.eer,
+        eer=heat_in_watt / electrical_in_watt if electrical_in_watt > 0.0 else operation.eer,
         outlet_temperature_space_heating_in_celsius=_outlet_temperature_in_celsius(
             thermal_power_in_watt=thermal_space_heating_in_watt,
             mass_flow_in_kg_per_second=mass_flow_space_heating,

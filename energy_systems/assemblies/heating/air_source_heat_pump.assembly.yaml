@@ -119,7 +119,8 @@ tests:
   # Water stays liquid, flows below hplib's 75 °C limit plus margin. The controllers' only power output is the
   # space-heating controller's own need, a signal bounded by the heat pump's electricity; they have no temperature output.
   bounds:
-    - {output: HeatPump.ThermalOutputPowerSH, unit: WATT, min: 0, max: 40000}
+    - {output: HeatPump.ThermalOutputPowerSH, unit: WATT, min: -40000, max: 40000}
+      # negative while a reverse-cycle defrost draws its melt heat out of the water circuit
     - {output: HeatPump.ElectricalInputPowerSH, unit: WATT, min: 0, max: 20000}               # 40 kW at a COP >= 2
     - {output: HeatPump.ElectricalInputPowerForCooling, unit: WATT, min: 0, max: 20000}       # zero: heating only
     - {output: HeatPump.ElectricalInputPowerBrinePump, unit: WATT, min: 0, max: 1000}         # zero for an air source
@@ -133,7 +134,8 @@ tests:
       # ambient heat; hplib books a small negative value at part load (measured -1.0 to 19.9 kW)
     - {output: HeatPump.ThermalPowerDeliveredForSpaceHeating, unit: WATT, min: 0, max: 40000}
     - {output: HeatPump.ThermalPowerDrawnForCooling, unit: WATT, min: -40000, max: 40000}     # zero here; sign unchecked
-    - {output: HeatPump.ThermalEnergySH, unit: WATT_HOUR, min: 0, max: 10000}
+    - {output: HeatPump.ThermalEnergySH, unit: WATT_HOUR, min: -10000, max: 10000}
+      # the same defrost draw, per step at 900 s
     - {output: HeatPump.ElectricalEnergySH, unit: WATT_HOUR, min: 0, max: 5000}
     - {output: HeatPump.CumulativeThermalEnergySH, unit: WATT_HOUR, min: 0, max: 1000000}
     - {output: HeatPump.CumulativeElectricalEnergySH, unit: WATT_HOUR, min: 0, max: 500000}
@@ -201,6 +203,10 @@ tests:
     - {output: Buffer.ThermalPowerConsumptionHeatDistribution, unit: WATT, min: -40000, max: 40000}
     - {output: Buffer.ThermalPowerFromHeatGenerator, unit: WATT, min: -40000, max: 40000}
     - {output: Buffer.ThermalPowerFromSecondaryHeatGenerator, unit: WATT, min: -40000, max: 40000}    # zero here
+    - {output: HeatPump.DefrostHeatFromCircuitInWatt, unit: WATT, min: 0, max: 40000}
+      # the melt heat the reverse cycle takes out of the water circuit; zero without frosting
+    - {output: HeatPump.DefrostHeatToAmbientInWatt, unit: WATT, min: 0, max: 40000}
+      # that heat plus the defrost electricity, rejected outdoors at the evaporator
   monotone:
     - {parameter: scop_en14825_w35, kpi: Total electrical input energy of SH heat pump, member: HeatPump,
        direction: decreasing, applies_when: {scop_en14825_w55: [none]}}

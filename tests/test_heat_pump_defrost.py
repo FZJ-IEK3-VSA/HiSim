@@ -7,11 +7,9 @@ seasonal heat (``scripts/fit_heat_pump_defrost.py``). Dry air is the defrost-fre
 turns the physics off.
 """
 
-from pathlib import Path
 from typing import Dict, List, Tuple
 
 import pytest
-import yaml
 
 from hisim import component as cp
 from hisim import hydronics
@@ -262,7 +260,8 @@ def test_a_reverse_cycle_event_books_its_melt_heat_electricity_and_ambient_rejec
     )
     assert operation.thermal_power_space_heating_in_watt == pytest.approx(-heat_in_watt)
     assert carried == pytest.approx(-heat_in_watt)
-    assert operation.electrical_power_cooling_in_watt == pytest.approx(electrical_in_watt)
+    assert operation.electrical_power_space_heating_in_watt == pytest.approx(electrical_in_watt)
+    assert operation.electrical_power_cooling_in_watt == 0.0
     assert operation.total_electrical_power_in_watt == pytest.approx(electrical_in_watt)
     assert operation.cop == 0.0
     assert operation.eer == pytest.approx(heat_in_watt / electrical_in_watt)

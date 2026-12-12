@@ -748,6 +748,12 @@ class TestTheDocument:
                 "note": "The emitter is not used because direct electric heating has no water circuit.",
             }]
         assert "conditions" not in emitters["low_temperature_radiator"]
+        # The measure itself is listed when a plan installs direct electric heating with it: the
+        # condition names the planned generator, not the building's, and the note says no cost row.
+        planned_electric = [{"path": "package.measures[id=heating_system].options.type_of_system", "in": ["electric_heating"]}]
+        [condition] = measures["heat_distribution_system"]["conditions"]
+        assert (condition["when"], condition["status"]) == (planned_electric, "not_implemented_yet")
+        assert "neither simulated nor priced" in condition["note"]
 
     @pytest.mark.renovisor_probes
     def test_the_worst_case_pair_is_no_condition(self, document: CapabilityDocument) -> None:
@@ -796,8 +802,10 @@ class TestTheDocument:
         # a SCOP refused beside the fourteen; the backup heater, true and false, beside the fourteen.
         building = 2 * (14 + 2) + 6 + 3 + 2 * 3
         plan = 6 + 2 * (14 + 2) + 2 * (14 + 2) + 3 + 2 * 14
-        # And the single-glazing pair's condition on windows.low_emissivity_coating (the uncoated row).
-        assert len(found) == 11 + 2 * (15 + 2) + building + plan + 1 == 194
+        # And the single-glazing pair's condition on windows.low_emissivity_coating (the uncoated row),
+        # and the emitter measure beside a planned direct-electric generator: one condition on the
+        # measure (the whole measure is listed) and one on the emitter value (its option is listed).
+        assert len(found) == 11 + 2 * (15 + 2) + building + plan + 1 + 2 == 196
 
     @pytest.mark.base
     def test_a_pair_with_the_entrys_status_but_its_own_note_is_a_condition(self) -> None:
@@ -2078,7 +2086,7 @@ class TestEveryConditionHolds:
         return bool(word == condition["status"] and (note or f"{word} when the request also states {Conditions.describe(condition['when'])}") == condition["note"])
 
     def test_every_condition_holds_for_its_terms_and_needs_each_of_them(self, document: CapabilityDocument) -> None:
-        """All 194 conditions hold on the probe they qualify plus their terms, and none holds with a term left out."""
+        """All 196 conditions hold on the probe they qualify plus their terms, and none holds with a term left out."""
         runner = ProbeRunner()
         measured = {result.probe.name: result for result in document.results}
         failures = []
@@ -2094,5 +2102,5 @@ class TestEveryConditionHolds:
                 if self._holds(without, level, leaf, condition):
                     failures.append((f"holds without {term}", probe.name, condition))
 
-        assert len(cases) == 194
+        assert len(cases) == 196
         assert not failures

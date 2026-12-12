@@ -25,9 +25,11 @@ nothing. `capabilities` writes the document the backend serves as `GET /measures
 image; where a pair probe (two changes at once) reports a leaf differently from its unconditional
 status, the leaf carries a `conditions` entry (measure-capabilities 0.6.0) whose terms are the pair's
 other change — an emitter is `not_implemented_yet` where the building heats with `electric_heating`,
-which has no water circuit. The probe set varies every leaf of the inventory, including every key of
-`already_performed_measures` (`none`, null), every option of its occurrence, and null wherever a field's schema
-enum declares it (`climate_type`, `attic`, `roof.shape`, ...), so every declared value is listed with its status. A numeric field or option
+which has no water circuit, and the `heat_distribution_system` measure is `not_implemented_yet` as a
+whole where a plan installs direct electric heating beside it. The probe set varies every leaf of the
+inventory, including every key of `already_performed_measures` (`none`, null), every option of its
+occurrence, and null wherever a field's schema enum declares it (`climate_type`, `attic`,
+`roof.shape`, ...), so every declared value is listed with its status. A numeric field or option
 publishes HiSim's own bound (`request.Bounds`, the table the validation enforces), or, where that table
 has no entry, the bound the schemas declare and steps 1 and 2 enforce (the applicant's household size and
 income, the facade's cavity width). What the validation refuses in every request is listed `unsupported` with the
@@ -292,6 +294,14 @@ line names.
   report it; T_dd comes from the run's heating curve the same way). So does a package that
   gives a house without a water circuit its first one (a heat pump in a directly electrically heated
   house), with or without the measure (owner decision 2026-12-05).
+- **Beside direct electric heating the whole `heat_distribution_system` measure is
+  `not_implemented_yet`**: the electric-heating twin has no `HeatDistributionController`, so the
+  measure is listed with its sentence, names no target, is not acted on and gets no cost row (owner
+  decision 2026-12-10). The condition is read on the renovated house, so a package that itself
+  installs `electric_heating` — or `electric_storage_heater`, written as direct electric heating —
+  is listed too, for every emitter value. A package that brings a water circuit instead keeps the
+  measure `used` and priced. An emitter stated on the building keeps its own option-level
+  `not_implemented_yet` line.
 - The mapping report states the rating under the derived path
   `house.heat_distribution.emitter_design_load_in_watt` (`defaulted`, with the rule that gave it).
 - A room set point not below the design return of the emitters that heat the room, in the house as
@@ -461,10 +471,12 @@ typology, a contradiction between two statements of the inventory, a `package.me
 band whose cheap end is above its expensive end or whose prices are negative: each is a refusal
 (exit 2) naming every problem at once. A feature the translator has not implemented is a **note**
 in the mapping report and the calculation runs — but only if it is an entry of
-`hisim/renovisor/not_implemented_yet.yaml`. Anything the translator cannot map that is not in
-that file fails the translator's own build (exit 3), never the user's request — an insulation
-build-up position with no cost-database asset class and a building whose archetype or design
-temperature the existing generator cannot be sized from are both of that kind.
+`hisim/renovisor/not_implemented_yet.yaml`. A measure listed at measure level is acted on by
+nothing: its report line names no HiSim target and the economics stage names no cost subject for it.
+Anything the translator cannot map that is not in that file fails the translator's own build (exit 3),
+never the user's request — an insulation build-up position with no cost-database asset class and a
+building whose archetype or design temperature the existing generator cannot be sized from are both
+of that kind.
 
 `biomass_heating` is not refused: it runs on the pellet twin, and its logs are priced and their CO2
 counted as wood pellets, which the mapping report notes.

@@ -1947,8 +1947,10 @@ def _resolve(contexts: Sequence[MeasureContext], house: Mapping[str, Any], white
     build. Every measure that wrote no target, and every measure the list conditions on the
     renovated house, is asked at measure level; a measure with no target and no entry fails the
     build unless its function declared that the occurrence changes no target
-    (:meth:`MeasureContext.declare_no_target`). Every option value is asked about last, because
-    an unimplemented value narrows one run's report line without changing what the measure is.
+    (:meth:`MeasureContext.declare_no_target`). A listed measure is acted on by nothing, so its
+    line names no target either, even where its function wrote one before the renovated house was
+    known. Every option value is asked about last, because an unimplemented value narrows one run's
+    report line without changing what the measure is.
     """
     for context in contexts:
         for unmapped, line in context.unmapped:
@@ -1957,6 +1959,7 @@ def _resolve(contexts: Sequence[MeasureContext], house: Mapping[str, Any], white
         if entry is not None:
             context.line.status = ReportStatus.NOT_IMPLEMENTED_YET
             context.line.note = entry.note
+            context.line.targets.clear()
         elif not context.line.targets and not context.no_target_declared:
             raise _no_entry(context.measure.id)
         _resolve_values(context, house, whitelist)

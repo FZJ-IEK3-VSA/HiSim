@@ -25,7 +25,7 @@ from hisim.renovisor.apply import MeasureRegistry, SelectsNothing, apply
 from hisim.renovisor.capabilities import ProbeSet
 from hisim.renovisor.constants import BuildingDefaults, DesignTemperatures, RoofDefaults, StorageDefaults
 from hisim.renovisor.contract import ContractFiles
-from hisim.renovisor.economics import RealizedTwin
+from hisim.renovisor.economics import EconomicsStageRecords, RealizedTwin
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.layers import SimulatedEnvelope
 from hisim.renovisor.report import MappingReport, ReportError
@@ -1370,6 +1370,62 @@ class TestTheEmitterOnDirectElectricHeating:
 
         line = system.report.line("home_inventory.already_performed_measures.heat_distribution_system.type_of_system")
         assert line is not None and (line.status, line.value) == (ReportStatus.USED, member)
+
+
+@pytest.mark.base
+class TestAnEmitterMeasureOnDirectElectricHeating:
+    """A plan that brings direct electric heating and new emitters lists the whole measure."""
+
+    NOTE = (
+        "The emitters are not installed in the simulation because direct electric heating has no water circuit; "
+        "the measure is neither simulated nor priced."
+    )
+
+    @pytest.mark.parametrize("generator", ["electric_heating", "electric_storage_heater"])
+    @pytest.mark.parametrize(
+        "emitter", ["conventional_radiator", "surface_heating", "low_temperature_radiator"]
+    )
+    def test_the_measure_is_listed_and_buys_nothing(self, generator: str, emitter: str) -> None:
+        """A plan that would end at exit 3 here must translate without an emitter controller, target or cost row."""
+        document = baseline()
+        document["package"]["measures"] = [
+            {"id": "heating_system", "options": {"type_of_system": generator}},
+            {"id": "heat_distribution_system", "options": {"type_of_system": emitter}},
+        ]
+        system = translate(document)
+        system.report.assert_complete(document)
+
+        line = next(row for row in system.report.measures() if row["id"] == "heat_distribution_system")
+        assert (line["status"], line["note"], line["targets"]) == (
+            ReportStatus.NOT_IMPLEMENTED_YET.value, self.NOTE, []
+        )
+        assert not config_of(system, Targets.HEAT_DISTRIBUTION_CONTROLLER)
+
+        record = EconomicsStageRecords.of_report(system.report.to_json())
+        assert record.measures == ("heating_system",)
+        assert "heat_distribution_system" not in record.subjects.values()
+        assert record.subjects.get("ElectricHeating") == "heating_system"
+
+    def test_a_heat_pump_bringing_the_first_water_circuit_still_uses_the_measure(self) -> None:
+        """A wet generator in the package must keep the emitter measure used and priced, not listed."""
+        document = baseline(
+            {"already_performed_measures.heating_system": {"type_of_system": "electric_heating"}}
+        )
+        document["package"]["measures"] = [
+            {"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}},
+            {"id": "heat_distribution_system", "options": {"type_of_system": "surface_heating"}},
+        ]
+        system = translate(document)
+        system.report.assert_complete(document)
+
+        line = next(row for row in system.report.measures() if row["id"] == "heat_distribution_system")
+        assert line["status"] == ReportStatus.USED.value
+        assert config_of(system, Targets.HEAT_DISTRIBUTION_CONTROLLER)
+
+        record = EconomicsStageRecords.of_report(system.report.to_json())
+        assert record.measures == ("heating_system", "heat_distribution_system")
+        assert record.subjects.get("HeatDistributionSystem") == "heat_distribution_system"
+        assert record.subjects.get("MoreAdvancedHeatPumpHPLib") == "heating_system"
 
 
 @pytest.mark.base

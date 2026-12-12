@@ -1,10 +1,11 @@
 """Record what chosen components do in every call of a run, replay it, and find where two runs part.
 
-**Recording.** ``HISIM_TRACE_COMPONENTS`` names the components to trace, by class name or component name, comma
-separated (for example ``MoreAdvancedHeatPumpHPLib``); a name that matches no component of the run is warned about.
-``HISIM_TRACE_STEPS`` limits it to a range of timesteps, ``first:last`` inclusive (all by default; ``first:`` and
-``:last`` leave one end open); a range without a colon, with a negative bound or with ``first > last`` is refused.
-:func:`install` wraps those components' wrappers, and each traced component gets one file,
+**Recording.** ``SimulationParameters.component_trace``
+(:class:`~hisim.simulationparameters.ComponentTraceSettings`) names the components to trace, by class name or
+component name (for example ``MoreAdvancedHeatPumpHPLib``, or ``*`` for all), and optionally a range of timesteps,
+``first_timestep`` to ``last_timestep`` inclusive; a name that matches no component of the run is warned about. When
+it is set, the simulator calls :meth:`ComponentTrace.install`, which wraps those components' wrappers, and closes the
+returned :class:`ComponentTrace` when its loop ends or raises. Each traced component gets one file,
 ``<result directory>/traces/<component name>.jsonl.gz``, one record per line:
 
 - ``header``: the component's name and class, its input and output names in their order, the inputs the run left
@@ -12,9 +13,9 @@ separated (for example ``MoreAdvancedHeatPumpHPLib``); a name that matches no co
   state when tracing starts (``baseline``; every call records only the paths that differ from it);
 - ``save`` and ``restore``: the simulator saved or restored the component's state, with the timestep;
 - ``call``: one ``i_simulate`` — the timestep, the pass within it (0, 1, ...), ``force_convergence``, every input's
-  value by name, the state before and after (:class:`~hisim.rust_engine.snapshot.StateSnapshot`), every output's
+  value by name, the state before and after (:class:`~hisim.component_trace.snapshot.StateSnapshot`), every output's
   value after the call and the names of those the call set;
-- ``end``: the last record, written when the simulator closes the trace, also when the run raised: ``calls`` counts the
+- ``end``: the last record, written when the simulator closes the traces, also when the run raised: ``calls`` counts the
   call records, and ``complete`` is false when the run stopped with an exception. A file without it was cut off (the
   process was killed), and :func:`read` refuses it.
 
@@ -36,84 +37,27 @@ the target does not call the component as the run did, for example one that feed
 A ``Building`` cannot be replayed after its run at all: the simulator clears the simulation repository the building
 reads in its step.
 
-**Diff** (:func:`first_divergence`, ``python -m hisim.rust_engine diff-traces A B``) finds the first call where two
+**Diff** (:func:`first_divergence`, ``python -m hisim.component_trace diff-traces A B``) finds the first call where two
 traces of the same component disagree, for example two runs before and after a change to the component.
 
-What is not here: a ``replay`` command, the ``HISIM_TRACE_AUDIT`` audit of every class and the hand-over to the Rust
-twins live on the engine branch (#1307); here a replay is a call of the functions below.
+What is not here: a ``replay`` command, the audit of every class (``HISIM_TRACE_AUDIT``) and the hand-over to the Rust
+twins live on the engine branch (#1307), which also still selects the traced components by environment variables
+until it is rebased; here a replay is a call of the functions below.
 """
 
 import gzip
 import itertools
 import json
 import math
-import os
 import random
 import struct
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Set
 
 from hisim import log
-from hisim.rust_engine.snapshot import StateSnapshot
-
-COMPONENTS_VARIABLE = "HISIM_TRACE_COMPONENTS"
-STEPS_VARIABLE = "HISIM_TRACE_STEPS"
-
-
-@dataclass
-class TraceSelection:
-    """Which components and timesteps to trace, read from the environment."""
-
-    names: Tuple[str, ...]
-    first_timestep: int = 0
-    last_timestep: Optional[int] = None
-
-    @classmethod
-    def from_environment(cls) -> Optional["TraceSelection"]:
-        """The selection ``HISIM_TRACE_COMPONENTS`` and ``HISIM_TRACE_STEPS`` describe, or None when nothing is traced.
-
-        ``HISIM_TRACE_STEPS=96:191`` traces the timesteps 96 to 191, both included; ``96:`` traces from 96 to the end and
-        ``:191`` from the start to 191. A range that is meant but malformed is refused rather than read as something
-        else, so a run never finishes with traces of other steps than the ones asked for.
-
-        Raises:
-            ValueError: If ``HISIM_TRACE_STEPS`` has no colon (``96``), a bound that is no integer or negative, or a
-                first timestep after the last (``50:10``).
-        """
-        names = tuple(name.strip() for name in os.environ.get(COMPONENTS_VARIABLE, "").split(",") if name.strip())
-        if not names:
-            return None
-        steps = os.environ.get(STEPS_VARIABLE, "").strip()
-        if not steps:
-            return cls(names)
-        first, colon, last = (part.strip() for part in steps.partition(":"))
-        expected = f"{STEPS_VARIABLE} must be 'first:last', two timesteps with first <= last (an end may be left empty)"
-        if not colon:
-            raise ValueError(f"{expected}; got {steps!r}, which has no colon.")
-        try:
-            first_timestep, last_timestep = int(first or 0), int(last) if last else None
-        except ValueError as error:
-            raise ValueError(f"{expected}; got {steps!r}.") from error
-        if first_timestep < 0 or (last_timestep is not None and last_timestep < first_timestep):
-            raise ValueError(f"{expected}; got {steps!r}, which covers no timestep.")
-        return cls(names, first_timestep, last_timestep)
-
-    def wants(self, component: Any) -> bool:
-        """Whether the component is traced, by its class name or its component name; ``*`` traces every component."""
-        return "*" in self.names or type(component).__name__ in self.names or getattr(component, "component_name", None) in self.names
-
-    def covers(self, timestep: int) -> bool:
-        """Whether the timestep lies in the traced range."""
-        return timestep >= self.first_timestep and (self.last_timestep is None or timestep <= self.last_timestep)
-
-    def unmatched(self, components: Sequence[Any]) -> List[str]:
-        """The names that match no class name and no component name of these components (``*`` always matches).
-
-        Example: ``GenericBoilr`` (a typo) against a run with a ``GenericBoiler`` is returned, ``GenericBoiler`` is not.
-        """
-        known = {type(component).__name__ for component in components} | {getattr(component, "component_name", None) for component in components}
-        return [name for name in self.names if name != "*" and name not in known]
+from hisim.component_trace.snapshot import StateSnapshot
+from hisim.simulationparameters import ComponentTraceSettings
 
 
 class _RecordingValues:
@@ -133,18 +77,18 @@ class _RecordingValues:
 
 
 def state_of(component: Any) -> Dict[str, Any]:
-    """The component's state, as its snapshot (:class:`~hisim.rust_engine.snapshot.StateSnapshot`)."""
+    """The component's state, as its snapshot (:class:`~hisim.component_trace.snapshot.StateSnapshot`)."""
     return StateSnapshot.take(component)
 
 
 class TraceRecorder:
     """The recorder of one component, wrapped around its component wrapper (module docstring)."""
 
-    def __init__(self, wrapper: Any, selection: TraceSelection, directory: Path, header_extra: Dict[str, Any]) -> None:
+    def __init__(self, wrapper: Any, settings: ComponentTraceSettings, directory: Path, header_extra: Dict[str, Any]) -> None:
         """Open the component's trace file, write its header and wrap the wrapper's step, save and restore."""
         self.wrapper = wrapper
         self.component = wrapper.my_component
-        self.selection = selection
+        self.settings = settings
         self.path = directory / f"{self.component.component_name}.jsonl.gz"
         self.timestep = -1
         self.pass_index = 0
@@ -152,7 +96,7 @@ class TraceRecorder:
         self.calls = 0
         #: The state when tracing starts; every call records only the paths that differ from it (:func:`read` puts the
         #: whole state back together), so a value that no call changes, a prepared table of up to
-        #: :attr:`~hisim.rust_engine.snapshot.StateSnapshot.MAXIMUM_CONTAINER_LENGTH` numbers for example, is written
+        #: :attr:`~hisim.component_trace.snapshot.StateSnapshot.MAXIMUM_CONTAINER_LENGTH` numbers for example, is written
         #: once, in the header. Longer tables are never written: the snapshot leaves them out.
         self.baseline = state_of(self.component)
         directory.mkdir(parents=True, exist_ok=True)
@@ -190,19 +134,19 @@ class TraceRecorder:
         self._save()
         self.timestep += 1
         self.pass_index = 0
-        if self.selection.covers(self.timestep):
+        if self.settings.covers(self.timestep):
             self._write({"event": "save", "timestep": self.timestep})
 
     def restore_state(self) -> None:
         """Restore the component's state and note it."""
         self._restore()
-        if self.selection.covers(self.timestep):
+        if self.settings.covers(self.timestep):
             self._write({"event": "restore", "timestep": self.timestep})
 
     def calculate_component(self, timestep: int, single_time_step_values: Any, force_convergence: bool) -> None:
         """Run the component's step and record it, when the timestep is traced."""
         self.timestep = timestep
-        if not self.selection.covers(timestep):
+        if not self.settings.covers(timestep):
             self._calculate(timestep, single_time_step_values, force_convergence)
             return
         inputs = {
@@ -246,65 +190,114 @@ class TraceRecorder:
             self.file.close()
 
 
-_RECORDERS: List[TraceRecorder] = []
+class ComponentTrace:
+    """The trace recorders of one run: built by :meth:`install`, held by the simulator and closed by :meth:`close`.
 
+    The simulator builds it only when ``SimulationParameters.component_trace`` is set; a run without the setting never
+    imports this package. Example of the call site::
 
-def install(wrapped_components: Sequence[Any], result_directory: str, header_extra: Callable[[Any], Dict[str, Any]],
-            timesteps: Optional[int] = None) -> List[Path]:
-    """Wrap the traced components of a run; return their trace files. Does nothing when nothing is traced.
-
-    Each recorder is registered as soon as it is built, so :func:`close_all` closes it even when building a later one
-    raises. A name in ``HISIM_TRACE_COMPONENTS`` that matches no component is logged as a warning naming the run's
-    classes and components, since the run would otherwise finish without the trace it was meant to write.
-
-    Args:
-        wrapped_components: The simulator's component wrappers.
-        result_directory: The run's result directory; the traces go to its ``traces`` directory.
-        header_extra: What to add to a component's header.
-        timesteps: The run's number of timesteps; a step range that starts after the last one is refused.
-
-    Raises:
-        ValueError: If ``HISIM_TRACE_STEPS`` is malformed (:meth:`TraceSelection.from_environment`) or starts after the
-            run's last timestep.
-    """
-    selection = TraceSelection.from_environment()
-    if selection is None:
-        return []
-    if timesteps is not None and selection.first_timestep >= timesteps:
-        raise ValueError(f"{STEPS_VARIABLE} starts at timestep {selection.first_timestep}, but the run has {timesteps} timesteps (0 to {timesteps - 1}).")
-    components = [wrapper.my_component for wrapper in wrapped_components]
-    for name in selection.unmatched(components):
-        log.warning(
-            f"{COMPONENTS_VARIABLE} names {name!r}, which is neither the class nor the name of a component of this run, so it traces nothing. "
-            f"The classes are {sorted({type(component).__name__ for component in components})}, "
-            f"the components {sorted(str(getattr(component, 'component_name', '')) for component in components)}."
-        )
-    directory = Path(result_directory) / "traces"
-    paths: List[Path] = []
-    for wrapper in wrapped_components:
-        if selection.wants(wrapper.my_component):
-            recorder = TraceRecorder(wrapper, selection, directory, header_extra(wrapper.my_component))
-            _RECORDERS.append(recorder)
-            paths.append(recorder.path)
-    return paths
-
-
-def close_all(complete: bool = True) -> None:
-    """Close every open trace file, each with its end record; the simulator calls it when its loop ends or raises.
-
-    Every recorder is closed even when closing one raises; the first error is raised after the last is closed.
-
-    Args:
-        complete: False when the run stopped with an exception (:meth:`TraceRecorder.close`).
-    """
-    errors: List[Exception] = []
-    while _RECORDERS:
+        traces = ComponentTrace.install(simulator, settings)
         try:
-            _RECORDERS.pop().close(complete)
-        except Exception as error:  # pylint: disable=broad-except
-            errors.append(error)
-    if errors:
-        raise errors[0]
+            ...  # the timestep loop
+        finally:
+            traces.close(complete=loop_completed)
+    """
+
+    def __init__(self) -> None:
+        """No recorder yet; :meth:`install` and :meth:`install_on` add them."""
+        self.recorders: List[TraceRecorder] = []
+
+    @property
+    def paths(self) -> List[Path]:
+        """The trace files, one per traced component, in the order the components were added."""
+        return [recorder.path for recorder in self.recorders]
+
+    @classmethod
+    def install(cls, simulator: Any, settings: ComponentTraceSettings) -> "ComponentTrace":
+        """Wrap the traced components of a connected simulator; each trace header names the implementation ``python``.
+
+        Args:
+            simulator: The simulator, its components connected.
+            settings: The components and timesteps to record.
+
+        Returns:
+            The recorders, for the simulator to close when its loop ends or raises.
+
+        Raises:
+            ValueError: If the step range starts after the run's last timestep (:meth:`install_on`).
+        """
+
+        def header_extra(component: Any) -> Dict[str, Any]:  # pylint: disable=unused-argument
+            return {"implementation": "python"}
+
+        parameters = simulator.simulation_parameters
+        traces = cls.install_on(simulator.wrapped_components, settings, parameters.result_directory, header_extra, parameters.timesteps)
+        for path in traces.paths:
+            log.information(f"Tracing to {path}")
+        return traces
+
+    @classmethod
+    def install_on(cls, wrapped_components: Sequence[Any], settings: ComponentTraceSettings, result_directory: str,
+                   header_extra: Callable[[Any], Dict[str, Any]], timesteps: Optional[int] = None) -> "ComponentTrace":
+        """Wrap the traced components among these wrappers; their traces go to ``<result_directory>/traces/``.
+
+        A name in ``component_trace.components`` that matches no component is logged as a warning naming the run's
+        classes and components, since the run would otherwise finish without the trace it was meant to write. When
+        building a recorder raises, the recorders built before it are closed, marked incomplete, before the error goes
+        on, so no file is left open.
+
+        Args:
+            wrapped_components: The simulator's component wrappers.
+            settings: The components and timesteps to record.
+            result_directory: The run's result directory.
+            header_extra: What to add to a component's header.
+            timesteps: The run's number of timesteps; a step range that starts after the last one is refused.
+
+        Returns:
+            The recorders.
+
+        Raises:
+            ValueError: If ``settings.first_timestep`` lies after the run's last timestep.
+        """
+        first_timestep = settings.first_timestep or 0
+        if timesteps is not None and first_timestep >= timesteps:
+            raise ValueError(
+                f"component_trace.first_timestep is {first_timestep}, but the run has {timesteps} timesteps (0 to {timesteps - 1})."
+            )
+        components = [wrapper.my_component for wrapper in wrapped_components]
+        for name in settings.unmatched(components):
+            log.warning(
+                f"component_trace.components names {name!r}, which is neither the class nor the name of a component of this run, "
+                f"so it traces nothing. The classes are {sorted({type(component).__name__ for component in components})}, "
+                f"the components {sorted(str(getattr(component, 'component_name', '')) for component in components)}."
+            )
+        directory = Path(result_directory) / "traces"
+        traces = cls()
+        try:
+            for wrapper in wrapped_components:
+                if settings.wants(wrapper.my_component):
+                    traces.recorders.append(TraceRecorder(wrapper, settings, directory, header_extra(wrapper.my_component)))
+        except Exception:
+            traces.close(complete=False)
+            raise
+        return traces
+
+    def close(self, complete: bool = True) -> None:
+        """Close every open trace file, each with its end record; the simulator calls it when its loop ends or raises.
+
+        Every recorder is closed even when closing one raises; the first error is raised after the last is closed.
+
+        Args:
+            complete: False when the run stopped with an exception (:meth:`TraceRecorder.close`).
+        """
+        errors: List[Exception] = []
+        while self.recorders:
+            try:
+                self.recorders.pop().close(complete)
+            except Exception as error:  # pylint: disable=broad-except
+                errors.append(error)
+        if errors:
+            raise errors[0]
 
 
 # ---------------------------------------------------------------------------------------------- reading and replay

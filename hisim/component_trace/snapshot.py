@@ -22,11 +22,11 @@ What it leaves out:
   :attr:`StateSnapshot.SKIPPED_NAMES`, caches named ``*_cache`` or ``*_memo``, and other components;
 - pandas tables, arrays of other dtypes, sets, dicts with a key that is not ``str``, containers of objects and
   containers longer than 4096 items. A step that mutates one is not replayed faithfully, and replaying its trace in
-  shuffled order shows it (:func:`hisim.rust_engine.trace.replay`).
+  shuffled order shows it (:func:`hisim.component_trace.trace.replay`).
 
 A snapshot is JSON-ready in the dialect of Python's ``json`` module: a float stays a float, so it round-trips bit for
 bit, and a NaN or an infinity is written as a bare ``NaN`` or ``Infinity`` token, which strict JSON does not have
-(the module docstring of :mod:`hisim.rust_engine.trace` says how to read it).
+(the module docstring of :mod:`hisim.component_trace.trace` says how to read it).
 """
 
 import dataclasses

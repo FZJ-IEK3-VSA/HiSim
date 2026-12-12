@@ -61,8 +61,8 @@ rules:
         - /hisim/renovisor/run.py
         - /hisim/renovisor/simulation.py
         # The trace recorder: one file per traced component, below the run's result directory
-        # (<result directory>/traces/), only when HISIM_TRACE_COMPONENTS asks for it.
-        - /hisim/rust_engine/trace.py
+        # (<result directory>/traces/), only when SimulationParameters.component_trace asks for it.
+        - /hisim/component_trace/trace.py
         # Cache managers: entries go to SimulationParameters.cache_locations() through
         # hisim.caching.atomic_cache_write; the LoadProfileGenerator's binaries are installed and
         # its calculations computed below the cache directory (PylpgWorkspace.binary_root and

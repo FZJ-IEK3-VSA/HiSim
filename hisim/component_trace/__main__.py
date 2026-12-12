@@ -1,6 +1,6 @@
 """Find where two traces part.
 
-``python -m hisim.rust_engine diff-traces A B [--rel-tol X] [--abs-tol X]``
+``python -m hisim.component_trace diff-traces A B [--rel-tol X] [--abs-tol X]``
     prints the first call where two traces of one component disagree. Exit 0 when none does, 1 when they part, and 2
     when a trace cannot be read (missing, cut off, not a trace) or holds no calls.
 """
@@ -10,12 +10,12 @@ import sys
 from pathlib import Path
 
 from hisim import log
-from hisim.rust_engine import trace
+from hisim.component_trace import trace
 
 
 def main() -> int:
     """Run the command."""
-    parser = argparse.ArgumentParser(prog="python -m hisim.rust_engine", description=__doc__,
+    parser = argparse.ArgumentParser(prog="python -m hisim.component_trace", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     diff = commands.add_parser("diff-traces", help="the first call where two traces part")

@@ -1,10 +1,10 @@
-"""The trace recorder of ``hisim/rust_engine/``.
+"""The call recorder of ``hisim/component_trace/``.
 
 A snapshot that restores bit for bit, a recording of every call of the traced components, a replay that agrees with
 the component that recorded it, and a diff that names the first call where two traces part.
 
-Nothing in ``hisim/rust_engine/`` is active unless a run sets ``HISIM_TRACE_COMPONENTS``; the end-to-end test checks
-both that a traced run records and replays, and that an untraced run writes no trace.
+Nothing in ``hisim/component_trace/`` runs unless the simulation parameters set ``component_trace``; the tests check
+that a traced run records and replays, that an untraced run writes no trace, and that it never imports the package.
 """
 
 import dataclasses
@@ -24,9 +24,11 @@ import pytest
 from hisim import component as cp
 from hisim import loadtypes as lt
 from hisim.config import ComponentID
-from hisim.energy_system.executor import run_energy_system
-from hisim.rust_engine import trace
-from hisim.rust_engine.snapshot import StateSnapshot
+from hisim.component_trace import trace
+from hisim.component_trace.snapshot import StateSnapshot
+from hisim.energy_system.errors import EnergySystemFormatError
+from hisim.energy_system.executor import SimulationParametersReader, run_energy_system
+from hisim.simulationparameters import ComponentTraceSettings, ComponentTraceSettingsError, SimulationParameters
 from tests.test_simulator_pass_limit import slow_loop_simulator
 
 REPOSITORY = Path(__file__).resolve().parent.parent
@@ -56,15 +58,15 @@ def write_trace(path: Path, calls: List[Dict[str, Any]], header: Optional[Dict[s
 
 
 def stand_in_wrapper(name: str) -> types.SimpleNamespace:
-    """A component wrapper around a component with no ports whose step does nothing, as :func:`trace.install` sees it."""
+    """A component wrapper around a component with no ports whose step does nothing, as ``ComponentTrace.install_on`` sees it."""
     component = types.SimpleNamespace(component_name=name, inputs=[], outputs=[])
     return types.SimpleNamespace(my_component=component, calculate_component=lambda *_: None, save_state=lambda: None,
                                  restore_state=lambda: None)
 
 
 def run_diff_command(first: Path, second: Path) -> int:
-    """The exit code of ``python -m hisim.rust_engine diff-traces first second``."""
-    command = [sys.executable, "-m", "hisim.rust_engine", "diff-traces", str(first), str(second)]
+    """The exit code of ``python -m hisim.component_trace diff-traces first second``."""
+    command = [sys.executable, "-m", "hisim.component_trace", "diff-traces", str(first), str(second)]
     return subprocess.run(command, cwd=REPOSITORY, capture_output=True, check=False).returncode
 
 
@@ -140,72 +142,109 @@ def test_the_diff_command_exits_by_whether_the_traces_agree(tmp_path: Path) -> N
     assert run_diff_command(empty, empty) == 2
 
 
+def traced_parameters_file(path: Path, component_trace: str) -> Path:
+    """A copy of the one-day 900 s parameters file with this ``component_trace`` block (YAML) appended."""
+    path.write_text(ONE_DAY_AT_900_S.read_text(encoding="utf-8") + component_trace, encoding="utf-8")
+    return path
+
+
 @pytest.mark.base
-def test_the_trace_selection_reads_names_and_steps(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Names by class or component name, an inclusive step range, nothing traced without names."""
+def test_the_settings_name_components_and_an_inclusive_step_range() -> None:
+    """Names by class or component name, ``*`` for all; the range includes both ends, and an open end is open."""
 
     class GenericBoiler:  # pylint: disable=too-few-public-methods
         """A component of that class name."""
 
         component_name = "Boiler"
 
-    monkeypatch.delenv(trace.COMPONENTS_VARIABLE, raising=False)
-    assert trace.TraceSelection.from_environment() is None
-    monkeypatch.setenv(trace.COMPONENTS_VARIABLE, "GenericBoiler, Building")
-    monkeypatch.setenv(trace.STEPS_VARIABLE, "96:191")
-    selection = trace.TraceSelection.from_environment()
-    assert selection is not None and selection.names == ("GenericBoiler", "Building")
-    assert selection.covers(96) and selection.covers(191) and not selection.covers(192) and not selection.covers(95)
-    assert selection.wants(GenericBoiler())
-    assert trace.TraceSelection(("Boiler",)).wants(GenericBoiler()) and trace.TraceSelection(("*",)).wants(GenericBoiler())
-    assert not trace.TraceSelection(("Building",)).wants(GenericBoiler())
-    monkeypatch.setenv(trace.STEPS_VARIABLE, "96:")
-    assert trace.TraceSelection.from_environment() == trace.TraceSelection(("GenericBoiler", "Building"), 96, None)
-    monkeypatch.setenv(trace.STEPS_VARIABLE, ":191")
-    assert trace.TraceSelection.from_environment() == trace.TraceSelection(("GenericBoiler", "Building"), 0, 191)
+    settings = ComponentTraceSettings(("GenericBoiler", "Building"), 96, 191)
+    assert settings.covers(96) and settings.covers(191) and not settings.covers(192) and not settings.covers(95)
+    assert settings.wants(GenericBoiler())
+    assert ComponentTraceSettings(("Boiler",)).wants(GenericBoiler()) and ComponentTraceSettings(("*",)).wants(GenericBoiler())
+    assert not ComponentTraceSettings(("Building",)).wants(GenericBoiler())
+    assert ComponentTraceSettings(("GenericBoiler",), 96).covers(10**9) and not ComponentTraceSettings(("GenericBoiler",), 96).covers(95)
+    assert ComponentTraceSettings(("GenericBoiler",), last_timestep=191).covers(0)
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("steps, reason", [("soon", "has no colon"), ("96", "has no colon"), ("50:10", "covers no timestep"),
-                                           ("-1:10", "covers no timestep"), ("a:10", "first:last")])
-def test_a_malformed_step_range_is_refused(monkeypatch: pytest.MonkeyPatch, steps: str, reason: str) -> None:
-    """A range without a colon, with a bound that is no integer or negative, or ending before it starts is refused."""
-    monkeypatch.setenv(trace.COMPONENTS_VARIABLE, "GenericBoiler")
-    monkeypatch.setenv(trace.STEPS_VARIABLE, steps)
-    with pytest.raises(ValueError, match=reason):
-        trace.TraceSelection.from_environment()
+@pytest.mark.parametrize("components, first, last, reason", [
+    ((), None, None, "must name at least one"),
+    (["GenericBoiler"], None, None, "as a tuple of strings"),
+    (("",), None, None, "no class or component name"),
+    (("GenericBoiler",), 50, 10, "covers no timestep"),
+    (("GenericBoiler",), -1, 10, "first_timestep must be a timestep"),
+    (("GenericBoiler",), None, -1, "last_timestep must be a timestep"),
+    (("GenericBoiler",), "96", None, "first_timestep must be a timestep"),
+    (("GenericBoiler",), True, None, "first_timestep must be a timestep"),
+])
+def test_settings_that_cover_no_component_or_no_timestep_are_refused(components: Any, first: Any, last: Any, reason: str) -> None:
+    """An empty component list, a bound that is no integer or negative, or a range ending before it starts is refused."""
+    with pytest.raises(ComponentTraceSettingsError, match=reason):
+        ComponentTraceSettings(components, first, last)
+
+
+@pytest.mark.base
+def test_the_simulation_parameters_hold_the_settings_and_refuse_anything_else() -> None:
+    """``component_trace`` is None by default, takes the settings, and refuses a mapping handed in code."""
+    parameters = SimulationParameters.one_day_only(2021, 900)
+    assert parameters.component_trace is None
+    settings = ComponentTraceSettings(("GenericBoiler",))
+    assert SimulationParameters(parameters.start_date, parameters.end_date, 900, component_trace=settings).component_trace is settings
+    with pytest.raises(ComponentTraceSettingsError, match="must be a ComponentTraceSettings or None"):
+        SimulationParameters(parameters.start_date, parameters.end_date, 900, component_trace={"components": ["GenericBoiler"]})  # type: ignore[arg-type]
+
+
+@pytest.mark.base
+def test_a_parameters_file_with_component_trace_gives_the_settings(tmp_path: Path) -> None:
+    """The key ``component_trace`` of a simulation-parameters file becomes the settings; without it there are none."""
+    path = traced_parameters_file(tmp_path / "traced.simulation.yaml",
+                                  "component_trace:\n  components: [GenericBoiler, HeatDistribution]\n  first_timestep: 4\n  last_timestep: 7\n")
+    assert SimulationParametersReader.read(path).component_trace == ComponentTraceSettings(("GenericBoiler", "HeatDistribution"), 4, 7)
+    single = traced_parameters_file(tmp_path / "single.simulation.yaml", "component_trace:\n  components: GenericBoiler\n")
+    assert SimulationParametersReader.read(single).component_trace == ComponentTraceSettings(("GenericBoiler",))
+    assert SimulationParametersReader.read(ONE_DAY_AT_900_S).component_trace is None
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("block, reason", [
+    ("component_trace:\n  components: []\n", "must name at least one"),
+    ("component_trace:\n  first_timestep: 4\n", "must name its components"),
+    ("component_trace:\n  components: [GenericBoiler]\n  steps: 4\n", "not \\['steps'\\]"),
+    ("component_trace:\n  components: [GenericBoiler]\n  first_timestep: 9\n  last_timestep: 4\n", "covers no timestep"),
+    ("component_trace: GenericBoiler\n", "must be a mapping"),
+])
+def test_a_parameters_file_with_a_malformed_component_trace_is_refused(tmp_path: Path, block: str, reason: str) -> None:
+    """A malformed ``component_trace`` block is refused as a malformed parameters file, with the settings' reason."""
+    path = traced_parameters_file(tmp_path / "bad.simulation.yaml", block)
+    with pytest.raises(EnergySystemFormatError, match=reason):
+        SimulationParametersReader.read(path)
 
 
 @pytest.mark.base
 def test_install_warns_about_names_that_match_no_component(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A typo in the component names is logged with the run's names; ``*`` and a name that matches are not."""
+    """A typo in the component names is logged with the run's names and the settings field; ``*`` and a match are not."""
     warnings: List[str] = []
     monkeypatch.setattr(trace.log, "warning", lambda message, *_args, **_kwargs: warnings.append(message))
-    monkeypatch.setenv(trace.COMPONENTS_VARIABLE, "boiler,GenericBoilr,*")
-    monkeypatch.delenv(trace.STEPS_VARIABLE, raising=False)
-    try:
-        paths = trace.install([stand_in_wrapper("boiler")], str(tmp_path), lambda component: {})
-    finally:
-        trace.close_all()
+    traces = trace.ComponentTrace.install_on([stand_in_wrapper("boiler")], ComponentTraceSettings(("boiler", "GenericBoilr", "*")),
+                                             str(tmp_path), lambda component: {})
+    paths = traces.paths
+    traces.close()
     assert [path.name for path in paths] == ["boiler.jsonl.gz"]
-    assert len(warnings) == 1 and "'GenericBoilr'" in warnings[0] and "['boiler']" in warnings[0]
+    assert len(warnings) == 1 and "component_trace.components names 'GenericBoilr'" in warnings[0] and "['boiler']" in warnings[0]
 
 
 @pytest.mark.base
-def test_install_refuses_a_step_range_after_the_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_install_refuses_a_step_range_after_the_run(tmp_path: Path) -> None:
     """A range that starts after the run's last timestep would leave every trace empty; it is refused."""
-    monkeypatch.setenv(trace.COMPONENTS_VARIABLE, "*")
-    monkeypatch.setenv(trace.STEPS_VARIABLE, "96:200")
     with pytest.raises(ValueError, match="the run has 96 timesteps"):
-        trace.install([stand_in_wrapper("boiler")], str(tmp_path), lambda component: {}, timesteps=96)
+        trace.ComponentTrace.install_on([stand_in_wrapper("boiler")], ComponentTraceSettings(("*",), 96, 200), str(tmp_path),
+                                        lambda component: {}, timesteps=96)
     assert not (tmp_path / "traces").exists()
 
 
 @pytest.mark.base
-def test_every_recorder_is_closed_even_when_building_or_closing_another_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A recorder built before one that raises is registered, and closing goes on past a recorder whose close raises."""
-    monkeypatch.setenv(trace.COMPONENTS_VARIABLE, "*")
-    monkeypatch.delenv(trace.STEPS_VARIABLE, raising=False)
+def test_every_recorder_is_closed_even_when_building_or_closing_another_fails(tmp_path: Path) -> None:
+    """A recorder built before one that raises is closed by the install, and closing goes on past a failing close."""
 
     def header_extra(component: Any) -> Dict[str, Any]:
         if component.component_name == "second":
@@ -213,8 +252,9 @@ def test_every_recorder_is_closed_even_when_building_or_closing_another_fails(tm
         return {}
 
     with pytest.raises(RuntimeError):
-        trace.install([stand_in_wrapper("first"), stand_in_wrapper("second")], str(tmp_path), header_extra)
-    assert [recorder.component.component_name for recorder in trace._RECORDERS] == ["first"]  # pylint: disable=protected-access
+        trace.ComponentTrace.install_on([stand_in_wrapper("first"), stand_in_wrapper("second")], ComponentTraceSettings(("*",)),
+                                        str(tmp_path), header_extra)
+    assert list(trace.read(tmp_path / "traces" / "first.jsonl.gz"))[-1] == {"event": "end", "calls": 0, "complete": False}
     closed: List[str] = []
 
     class FailingRecorder:  # pylint: disable=too-few-public-methods
@@ -225,32 +265,65 @@ def test_every_recorder_is_closed_even_when_building_or_closing_another_fails(tm
             closed.append(f"failing {complete}")
             raise OSError("disk full")
 
-    trace._RECORDERS.append(FailingRecorder())  # type: ignore[arg-type]  # pylint: disable=protected-access
+    traces = trace.ComponentTrace.install_on([stand_in_wrapper("third")], ComponentTraceSettings(("*",)), str(tmp_path), lambda component: {})
+    traces.recorders.insert(0, FailingRecorder())  # type: ignore[arg-type]
     with pytest.raises(OSError, match="disk full"):
-        trace.close_all(complete=False)
-    assert closed == ["failing False"] and not trace._RECORDERS  # pylint: disable=protected-access
-    records = list(trace.read(tmp_path / "traces" / "first.jsonl.gz"))
-    assert records[-1] == {"event": "end", "calls": 0, "complete": False}
+        traces.close(complete=False)
+    assert closed == ["failing False"] and not traces.recorders
+    assert list(trace.read(tmp_path / "traces" / "third.jsonl.gz"))[-1] == {"event": "end", "calls": 0, "complete": False}
 
 
 @pytest.mark.base
-def test_a_run_that_raises_leaves_readable_traces_marked_as_ending_early(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_run_that_raises_leaves_readable_traces_marked_as_ending_early(tmp_path: Path) -> None:
     """A run that stops at the pass limit closes its traces: every call is readable and the end record says it stopped.
 
     The leader of the slowly contracting loop needs more than the 100 passes a 60 s step allows, so the simulator
     raises in step 0; the trace still ends with its end record, which counts the calls and is marked incomplete.
     """
-    monkeypatch.setenv(trace.COMPONENTS_VARIABLE, "SlowLeader")
-    monkeypatch.delenv(trace.STEPS_VARIABLE, raising=False)
     simulator, leader = slow_loop_simulator(tmp_path, seconds_per_timestep=60)
+    simulator.simulation_parameters.component_trace = ComponentTraceSettings(("SlowLeader",))
     with pytest.raises(ValueError, match="More than 100 passes in time step 0"):
         simulator.run_all_timesteps()
-    assert not trace._RECORDERS  # pylint: disable=protected-access
     [path] = list((tmp_path / "results").rglob("*.jsonl.gz"))
     records = list(trace.read(path))
     calls = [record for record in records if record["event"] == "call"]
     assert len(calls) == leader.passes_per_step()[0] > 100
     assert records[-1] == {"event": "end", "calls": len(calls), "complete": False}
+
+
+@pytest.mark.base
+def test_an_untraced_run_never_imports_the_recorder() -> None:
+    """With ``component_trace`` unset, a whole run, loop and post-processing, leaves the package unimported.
+
+    A fresh interpreter runs a day of the slowly contracting loop at 3600 s, so no other test's import can hide one,
+    and prints the ``hisim.component_trace`` modules in ``sys.modules`` afterwards: none.
+    """
+    script = (
+        "import sys, tempfile\n"
+        "from pathlib import Path\n"
+        "from tests.test_simulator_pass_limit import slow_loop_simulator\n"
+        "with tempfile.TemporaryDirectory() as directory:\n"
+        "    simulator, _ = slow_loop_simulator(Path(directory), seconds_per_timestep=3600)\n"
+        "    assert simulator.simulation_parameters.component_trace is None\n"
+        "    simulator.run_all_timesteps()\n"
+        "print(sorted(name for name in sys.modules if name.startswith('hisim.component_trace')))\n"
+    )
+    completed = subprocess.run([sys.executable, "-c", script], cwd=REPOSITORY, capture_output=True, text=True, check=False)
+    assert completed.returncode == 0, completed.stderr[-3000:]
+    assert completed.stdout.strip().splitlines()[-1] == "[]"
+
+
+@pytest.mark.base
+def test_an_untraced_run_writes_no_traces_directory(tmp_path: Path) -> None:
+    """``component_trace=None`` leaves the result directory without ``traces/``; the same run traced has one file."""
+    untraced, _ = slow_loop_simulator(tmp_path / "untraced", seconds_per_timestep=3600)
+    untraced.run_all_timesteps()
+    assert (tmp_path / "untraced" / "results").is_dir()
+    assert not list((tmp_path / "untraced" / "results").rglob("traces"))
+    traced, _ = slow_loop_simulator(tmp_path / "traced", seconds_per_timestep=3600)
+    traced.simulation_parameters.component_trace = ComponentTraceSettings(("Leader",))
+    traced.run_all_timesteps()
+    assert [path.name for path in (tmp_path / "traced" / "results").rglob("*.jsonl.gz")] == ["Leader.jsonl.gz"]
 
 
 @pytest.mark.base
@@ -433,21 +506,21 @@ def test_a_traced_run_records_every_call_and_replays_on_its_components(tmp_path:
     Each trace names the component's ports in their order and the inputs the run left unconnected, and holds a call
     for every step; replayed on the component that recorded it, with those inputs unconnected, in the recorded order
     and shuffled, every call gives the recorded outputs and state bit for bit, so all four are functions of their
-    snapshot and inputs. The same run without the variable writes no trace.
+    snapshot and inputs. The parameters file asks for the trace (``component_trace``); the same run without it writes
+    no trace.
     """
-    monkeypatch.setenv(trace.COMPONENTS_VARIABLE, ",".join(TRACED))
-    monkeypatch.delenv(trace.STEPS_VARIABLE, raising=False)
+    parameters = traced_parameters_file(tmp_path / "traced.simulation.yaml", f"component_trace:\n  components: [{', '.join(TRACED)}]\n")
     # The simulator releases its components after the run, so they are taken from the recorders as the run installs them.
     recorders: List[trace.TraceRecorder] = []
-    install = trace.install
+    install = trace.ComponentTrace.install
 
-    def keeping_the_recorders(*arguments: Any) -> List[Path]:
-        paths = install(*arguments)
-        recorders.extend(trace._RECORDERS)  # pylint: disable=protected-access
-        return paths
+    def keeping_the_recorders(simulator: Any, settings: ComponentTraceSettings) -> trace.ComponentTrace:
+        traces = install(simulator, settings)
+        recorders.extend(traces.recorders)
+        return traces
 
-    monkeypatch.setattr(trace, "install", keeping_the_recorders)
-    run_energy_system(ENERGY_SYSTEM, ONE_DAY_AT_900_S, result_directory=str(tmp_path / "traced"))
+    monkeypatch.setattr(trace.ComponentTrace, "install", keeping_the_recorders)
+    run_energy_system(ENERGY_SYSTEM, parameters, result_directory=str(tmp_path / "traced"))
     traces = tmp_path / "traced" / "traces"
     components = {type(recorder.component).__name__: recorder.component for recorder in recorders}
     assert sorted(components) == sorted(TRACED)
@@ -477,6 +550,5 @@ def test_a_traced_run_records_every_call_and_replays_on_its_components(tmp_path:
     # The controllers are in the test for their unconnected inputs: each step tests whether some input is wired.
     assert unconnected["GenericBoilerController"] and unconnected["HeatDistributionController"]
 
-    monkeypatch.delenv(trace.COMPONENTS_VARIABLE)
     run_energy_system(ENERGY_SYSTEM, ONE_DAY_AT_900_S, result_directory=str(tmp_path / "untraced"))
     assert not (tmp_path / "untraced" / "traces").exists()

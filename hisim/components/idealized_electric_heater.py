@@ -7,17 +7,16 @@ and the heater, a device without limits or losses, delivers what it is told.
 from __future__ import annotations
 
 # Owned
-from typing import ClassVar, List, Tuple
+from typing import ClassVar, List
 from dataclasses import dataclass
 from dataclasses_json import dataclass_json
 import pandas as pd
 import hisim.component as cp
 from hisim.component import StatelessComponent
 from hisim.component import OpexCostDataClass, CapexCostDataClass
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, FactContribution, SizingContext, preset
+from hisim.config import ConfigBase, ComponentID, DisplayConfig, preset
 from hisim.simulationparameters import SimulationParameters
 from hisim import loadtypes as lt
-from hisim.components.room_set_points import RoomSetPointOutputs, RoomSetPointSignals
 from hisim.energy_port import EnergyPort
 from hisim import utils
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry
@@ -38,7 +37,8 @@ class IdealizedHeaterConfig(ConfigBase):
 
         IdealizedHeaterConfig.preset_standard("IdealizedHeater")
 
-    The appliance has no configuration beyond its identity: its L1 controller owns the room band.
+    The appliance has no configuration beyond its identity: the room band belongs to the house's room thermostat
+    (:class:`hisim.components.room_thermostat.RoomThermostat`).
     """
 
     MAIN_CLASS = "hisim.components.idealized_electric_heater.IdealizedElectricHeater"
@@ -64,10 +64,10 @@ class IdealizedHeaterConfig(ConfigBase):
 @dataclass_json
 @dataclass
 class IdealizedHeaterControllerConfig(ConfigBase):
-    """Configuration of the idealized heater's controller: the room band it owns.
+    """Configuration of the idealized heater's controller, which has no parameters of its own.
 
-    The controller asks the heater for exactly the building's theoretical demand and owns a narrower room band than
-    the reference house's, so making it follow the building's default band would change every building test::
+    The controller asks the heater for exactly the building's theoretical demand, so its configuration is only its
+    identity::
 
         IdealizedHeaterControllerConfig.preset_standard("IdealizedHeaterController")
     """
@@ -75,39 +75,11 @@ class IdealizedHeaterControllerConfig(ConfigBase):
     MAIN_CLASS = "hisim.components.idealized_electric_heater.IdealizedElectricHeaterController"
 
     component_id: ComponentID
-    #: Indoor temperature below which the heater's controller asks for heat, in °C.
-    set_heating_temperature_in_celsius: float = 19.5
-    #: Indoor temperature above which the heater's controller asks for cooling, in °C.
-    set_cooling_temperature_in_celsius: float = 23.5
-
-    @staticmethod
-    def sizing_facts(config: "IdealizedHeaterControllerConfig", ctx: SizingContext) -> dict:
-        """Return the heating set point this thermostat contributes to the house, in °C.
-
-        Args:
-            config: This controller's configuration.
-            ctx: The sizing context; unused, the configuration owns both values.
-
-        Returns:
-            The fact named in :attr:`SIZING_CONTRIBUTIONS`.
-        """
-        del ctx
-        return {
-            "set_heating_temperature_in_celsius": config.set_heating_temperature_in_celsius,
-        }
-
-    #: Sizing fact this config contributes: the heating set point belongs to this L1 controller.
-    SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
-        FactContribution(
-            facts=("set_heating_temperature_in_celsius",),
-            compute=sizing_facts,
-        ),
-    )
 
     @preset
     @classmethod
     def preset_standard(cls, name: str) -> "IdealizedHeaterControllerConfig":
-        """The controller the building tests hold their indoor temperature with: 19.5 °C heating and 23.5 °C cooling.
+        """The controller the building tests hold their indoor temperature with.
 
         Args:
             name: The instance name, which becomes the configuration's component identity.
@@ -165,21 +137,9 @@ class IdealizedElectricHeaterController(StatelessComponent, cp.L1ControllerCompo
             lt.Units.WATT,
             output_description="The thermal power the heater is to deliver, in W; negative for cooling.",
         )
-        #: The configured and effective room band this thermostat owns and publishes every pass.
-        self.room_set_point_outputs = RoomSetPointOutputs(self)
-        #: The energy manager's raise and the night setback, read by this thermostat alone.
-        self.room_set_point_signals = RoomSetPointSignals(self)
 
     def i_simulate(self, timestep: int, stsv: cp.SingleTimeStepValues, force_convergence: bool) -> None:
-        """Publish the room band and ask the heater for the building's theoretical demand."""
-        self.room_set_point_outputs.publish(
-            stsv,
-            self.room_set_point_signals.effective_values(
-                stsv,
-                set_heating_temperature_in_celsius=self.config.set_heating_temperature_in_celsius,
-                set_cooling_temperature_in_celsius=self.config.set_cooling_temperature_in_celsius,
-            ),
-        )
+        """Ask the heater for the building's theoretical demand."""
         stsv.set_output_value(
             self.thermal_power_set_channel, stsv.get_input_value(self.theoretical_thermal_building_channel)
         )

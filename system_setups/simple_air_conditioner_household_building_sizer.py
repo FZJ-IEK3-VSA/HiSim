@@ -24,6 +24,7 @@ from hisim.components import loadprofilegenerator_utsp_connector
 from hisim.config import SizingContext
 from hisim.components import building
 from hisim.components import heating_curve
+from hisim.components import room_thermostat
 from hisim.components import simple_air_conditioner
 from hisim.components import electricity_meter
 from hisim.result_path_provider import ResultPathProviderSingleton, SortingOptionEnum
@@ -109,7 +110,6 @@ def setup_function(
     )
 
     my_building_config = building.BuildingConfig.preset_german_single_family_home("Building")
-    set_heating_temperature_in_celsius = 20.0
     my_building_config.building_code = building_code
     my_building_config.total_base_area_in_m2 = total_base_area_in_m2
     my_building_config.absolute_conditioned_floor_area_in_m2 = (
@@ -145,6 +145,14 @@ def setup_function(
     )
 
     # =================================================================================================================================
+    # Build the room thermostat, the L2 controller that owns the room band the building reads: 20 °C heating and
+    # 25 °C cooling. The simple air conditioner's controller keeps its own control band.
+    my_room_thermostat = room_thermostat.RoomThermostat(
+        my_simulation_parameters=my_simulation_parameters,
+        config=room_thermostat.RoomThermostatConfig.preset_reference_band("RoomThermostat"),
+    )
+
+    # =================================================================================================================================
     # Build Heating Curve
     # The heating curve serves only as the building's season source: the building's theoretical demand heats only in
     # the heating season and cools only outside it, and the occupants open the windows only outside it. Nothing reads
@@ -158,13 +166,13 @@ def setup_function(
             heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
             conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
             heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
-            set_heating_temperature_in_celsius=set_heating_temperature_in_celsius,
+            set_heating_temperature_in_celsius=my_room_thermostat.config.set_heating_temperature_in_celsius,
         )
     )
     my_heating_curve = heating_curve.HeatingCurveController(
         my_simulation_parameters=my_simulation_parameters, config=my_heating_curve_config
     )
-    my_heating_curve.connect_only_predefined_connections(my_weather)
+    my_heating_curve.connect_only_predefined_connections(my_weather, my_room_thermostat)
 
     # =================================================================================================================================
     # Build Simple Air Conditioner
@@ -200,7 +208,10 @@ def setup_function(
     # Weather: add (no auto-connect needed)
     my_sim.add_component(my_weather)
 
-    # Heating curve: add (wired to the weather above)
+    # Room thermostat: add (no energy manager and no night setback signal it)
+    my_sim.add_component(my_room_thermostat)
+
+    # Heating curve: add (wired to the weather and the room thermostat above)
     my_sim.add_component(my_heating_curve)
 
     # AC: add with auto-connect (connects to Weather, Building, Controller via default connections)

@@ -18,7 +18,6 @@ from hisim import loadtypes as lt
 from hisim import log, utils
 from hisim.config import concrete
 from hisim.components.building.config import BuildingConfig
-from hisim.components.room_set_points import RoomSetPointDefaults
 
 
 class ZeroReferenceWindowAreaError(ValueError):
@@ -336,10 +335,6 @@ class BuildingInformation:
 
         self.buildingconfig = config
 
-        # The building's characterization golden records the reference house's comfort band. It is not a control
-        # input: the L1 thermostat owns the live set points and publishes them through its ports.
-        self.set_heating_temperature_for_building_in_celsius = RoomSetPointDefaults.SET_HEATING_TEMPERATURE_IN_CELSIUS
-        self.set_cooling_temperature_for_building_in_celsius = RoomSetPointDefaults.SET_COOLING_TEMPERATURE_IN_CELSIUS
         self.heating_reference_temperature_in_celsius = concrete(
             self.buildingconfig.heating_reference_temperature_in_celsius
         )

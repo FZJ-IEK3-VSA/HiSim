@@ -42,6 +42,11 @@ components:
       guid: ''
       calculation_index_for_local_lpg: null
       cars: null
+  room_thermostat:
+    class: hisim.components.room_thermostat.RoomThermostat
+    config: # built from preset: reference_band
+      set_heating_temperature_in_celsius: 20.0
+      set_cooling_temperature_in_celsius: 25.0
   building:
     class: hisim.components.building.Building
     config: # built from preset: german_single_family_home
@@ -73,6 +78,7 @@ components:
       technical_room_location: UNHEATED_SPACE # sized from self.building_code=DE.N.SFH.05.Gen.ReEx.001.002
     inputs:
       - weather
+      - room_thermostat
       - occupancy
       - hds
       - heating_curve
@@ -85,19 +91,20 @@ components:
       set_heating_threshold_outside_temperature_in_celsius: 18.0 # sized from building.heating_load_in_watt=7780.752200000001, building.conditioned_floor_area_in_m2=121.2
       heat_distribution_system_type: FLOORHEATING # sized from hds_controller.heat_distribution_system_type=FLOORHEATING
       heating_reference_temperature_in_celsius: -7.0 # sized from weather.heating_reference_temperature_in_celsius=-7.0
-      set_heating_temperature_for_building_in_celsius: 20.0 # sized from hds_controller.set_heating_temperature_in_celsius=20.0
+      set_heating_temperature_for_building_in_celsius: 20.0 # sized from room_thermostat.set_heating_temperature_in_celsius=20.0
       building_heating_load_in_watt: 7780.752200000001 # sized from building.heating_load_in_watt=7780.752200000001
       emitter_design_load_in_watt: 8558.825 # sized from hds_controller.emitter_design_load_in_watt=8558.825
       emitter_design_supply_temperature_in_celsius: 35.0 # sized from hds_controller.emitter_design_supply_temperature_in_celsius=35.0
       emitter_design_return_temperature_in_celsius: 28.0 # sized from hds_controller.emitter_design_return_temperature_in_celsius=28.0
     inputs:
       - weather
+      - room_thermostat
     sizing_sources:
       heating_load_in_watt: building.heating_load_in_watt # unique provider, written for re-execution
       conditioned_floor_area_in_m2: building.conditioned_floor_area_in_m2 # unique provider, written for re-execution
       heat_distribution_system_type: hds_controller.heat_distribution_system_type # unique provider, written for re-execution
       heating_reference_temperature_in_celsius: weather.heating_reference_temperature_in_celsius # unique provider, written for re-execution
-      set_heating_temperature_in_celsius: hds_controller.set_heating_temperature_in_celsius # unique provider, written for re-execution
+      set_heating_temperature_in_celsius: room_thermostat.set_heating_temperature_in_celsius # unique provider, written for re-execution
       emitter_design_load_in_watt: hds_controller.emitter_design_load_in_watt # unique provider, written for re-execution
       emitter_design_supply_temperature_in_celsius: hds_controller.emitter_design_supply_temperature_in_celsius # unique provider, written for re-execution
       emitter_design_return_temperature_in_celsius: hds_controller.emitter_design_return_temperature_in_celsius # unique provider, written for re-execution
@@ -107,9 +114,8 @@ components:
       heating_system: FLOORHEATING
       emitter_design_supply_class: CONVENTIONAL # sized from boiler.generator_design_supply_class=CONVENTIONAL
       heating_load_of_building_in_watt: 7780.75 # sized from building.heating_load_in_watt=7780.752200000001
-      set_heating_temperature_in_celsius: 20.0
-      set_cooling_temperature_in_celsius: 25.0
-      emitter_design_load_in_watt: 8558.825 # sized from self.heating_load_of_building_in_watt=7780.75, self.set_heating_temperature_in_celsius=20.0, self.heating_system=FLOORHEATING
+      set_heating_temperature_for_building_in_celsius: 20.0 # sized from room_thermostat.set_heating_temperature_in_celsius=20.0
+      emitter_design_load_in_watt: 8558.825 # sized from self.heating_load_of_building_in_watt=7780.75, self.set_heating_temperature_for_building_in_celsius=20.0, self.heating_system=FLOORHEATING, self.emitter_design_supply_class=CONVENTIONAL
       cooling_enabled: false
     inputs:
       - building
@@ -117,6 +123,7 @@ components:
     sizing_sources:
       generator_design_supply_class: boiler.generator_design_supply_class # unique provider, written for re-execution
       heating_load_in_watt: building.heating_load_in_watt # unique provider, written for re-execution
+      set_heating_temperature_in_celsius: room_thermostat.set_heating_temperature_in_celsius # unique provider, written for re-execution
   hds:
     class: hisim.components.heat_distribution_system.HeatDistribution
     config: # built from preset: building_derived

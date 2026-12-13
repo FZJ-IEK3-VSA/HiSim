@@ -24,6 +24,37 @@ from hisim.components.air_conditioner import (
 from hisim.config import ComponentID, DisplayConfig
 
 
+class ThermostatBand:
+    """The room thermostat's effective band the controller tests decide against: 20 °C heating and 24 °C cooling.
+
+    That is the band of the air-conditioned house, whose room thermostat publishes it to the controller every step.
+    """
+
+    HEATING_SET_TEMPERATURE_IN_CELSIUS: float = 20.0
+    COOLING_SET_TEMPERATURE_IN_CELSIUS: float = 24.0
+
+    @classmethod
+    def decide(
+        cls, testee: AirConditionerController, state: AirConditionerControllerState, timestep: int
+    ) -> AirConditionerControllerState:
+        """Return the controller's decision for a step under this band.
+
+        Args:
+            testee: The controller.
+            state: The state committed at the end of the previous step.
+            timestep: The step being decided.
+
+        Returns:
+            The decided state.
+        """
+        return testee.decide(
+            state,
+            timestep,
+            heating_set_temperature_in_celsius=cls.HEATING_SET_TEMPERATURE_IN_CELSIUS,
+            cooling_set_temperature_in_celsius=cls.COOLING_SET_TEMPERATURE_IN_CELSIUS,
+        )
+
+
 def given_default_testee(
     config_overwrite: Optional[Dict[str, Any]] = None,
     seconds_per_timestep: int = 60,
@@ -113,7 +144,8 @@ def test_mode_switches_at_the_set_points_and_stops_one_kelvin_inside_the_band(
     """An idle unit starts outside the 20-24 °C band, and a running one at minimum power stops 1 K back inside it."""
     testee = given_default_testee()
 
-    decided = testee.decide(
+    decided = ThermostatBand.decide(
+        testee,
         committed(committed_mode, indoor_air_temperature_deg_c, AirConditionerController.MINIMUM_POWER_FRACTION), 100
     )
 
@@ -145,7 +177,8 @@ def test_minimum_runtime_and_idle_time_hold_the_mode(
     """The unit keeps running for the minimum runtime and stays off for the minimum idle time."""
     testee = given_default_testee({"minimum_runtime_s": 60 * 15, "minimum_idle_time_s": 60 * 10})
 
-    decided = testee.decide(
+    decided = ThermostatBand.decide(
+        testee,
         committed(committed_mode, indoor_air_temperature_deg_c, AirConditionerController.MINIMUM_POWER_FRACTION),
         timestep,
     )
@@ -163,18 +196,18 @@ def test_minimum_runtime_and_idle_time_count_from_the_step_the_unit_started_and_
     75, 10 steps after its stop.
     """
     testee = given_default_testee({"minimum_runtime_s": 60 * 15, "minimum_idle_time_s": 60 * 10})
-    state = testee.decide(committed(Mode.OFF, 19.0), 50)
+    state = ThermostatBand.decide(testee, committed(Mode.OFF, 19.0), 50)
     assert state.mode == Mode.HEATING
 
     modes_on_hot_air: List[Mode] = []
     for timestep in range(51, 66):
         state.indoor_air_temperature_deg_c = 30.0
-        state = testee.decide(state, timestep)
+        state = ThermostatBand.decide(testee, state, timestep)
         modes_on_hot_air.append(state.mode)
     modes_on_cold_air: List[Mode] = []
     for timestep in range(66, 76):
         state.indoor_air_temperature_deg_c = 0.0
-        state = testee.decide(state, timestep)
+        state = ThermostatBand.decide(testee, state, timestep)
         modes_on_cold_air.append(state.mode)
 
     assert modes_on_hot_air == [Mode.HEATING] * 14 + [Mode.OFF]
@@ -210,7 +243,8 @@ def test_power_ramps_by_the_distance_from_the_set_point_it_holds(
     """Below the held set point the power rises, above it the power falls, between the minimum and 1."""
     testee = given_default_testee()
 
-    decided = testee.decide(
+    decided = ThermostatBand.decide(
+        testee,
         committed(committed_mode, indoor_air_temperature_deg_c, committed_power_fraction), 100
     )
 
@@ -234,7 +268,7 @@ def test_a_unit_back_inside_the_band_ramps_down_before_it_stops(
     """Soft stop: above the minimum power the unit keeps running and ramps its power down."""
     testee = given_default_testee()
 
-    decided = testee.decide(committed(committed_mode, indoor_air_temperature_deg_c, 0.7), 100)
+    decided = ThermostatBand.decide(testee, committed(committed_mode, indoor_air_temperature_deg_c, 0.7), 100)
 
     assert decided.mode == committed_mode
     assert decided.power_fraction == pytest.approx(expected_power_fraction)
@@ -255,7 +289,7 @@ def test_the_soft_stop_ends_within_the_bound(committed_mode: Mode, indoor_air_te
     state = committed(committed_mode, indoor_air_temperature_deg_c, 1.0)
     powers: List[float] = []
     for timestep in range(100, 200):
-        state = testee.decide(state, timestep)
+        state = ThermostatBand.decide(testee, state, timestep)
         if state.mode == Mode.OFF:
             break
         powers.append(state.power_fraction)
@@ -293,14 +327,6 @@ def test_a_hysteresis_of_zero_or_nan_is_refused(hysteresis_in_kelvin: float) -> 
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("field_name", ["heating_set_temperature_deg_c", "cooling_set_temperature_deg_c"])
-def test_a_set_point_that_is_not_finite_is_refused(field_name: str) -> None:
-    """Catches a NaN set point, which passes the order check because every comparison with NaN is false."""
-    with pytest.raises(ValueError, match=rf"finite {field_name}, got nan"):
-        given_default_testee({field_name: float("nan")})
-
-
-@pytest.mark.base
 @pytest.mark.parametrize("field_name", ["minimum_runtime_s", "minimum_idle_time_s"])
 @pytest.mark.parametrize("seconds", [-900.0, float("nan"), float("inf")])
 def test_a_minimum_time_that_is_negative_or_not_finite_is_refused(field_name: str, seconds: float) -> None:
@@ -321,39 +347,13 @@ def test_a_ramp_time_that_is_not_a_finite_positive_time_is_refused(ramp_time_s: 
 
 
 @pytest.mark.base
-@pytest.mark.parametrize(
-    "heating_set_temperature_deg_c, cooling_set_temperature_deg_c", [(26.0, 20.0), (22.0, 22.0)]
-)
-def test_a_heating_set_point_at_or_above_the_cooling_set_point_is_refused(
-    heating_set_temperature_deg_c: float, cooling_set_temperature_deg_c: float
-) -> None:
-    """With heating 26 °C and cooling 20 °C an idle unit would heat a 21-25 °C room, so the controller refuses it.
-
-    Equal set points leave no comfort band at all and are refused the same way.
-    """
-    with pytest.raises(
-        ValueError,
-        match=(
-            r"heating_set_temperature_deg_c below cooling_set_temperature_deg_c, "
-            rf"got {heating_set_temperature_deg_c} °C and {cooling_set_temperature_deg_c} °C"
-        ),
-    ):
-        given_default_testee(
-            {
-                "heating_set_temperature_deg_c": heating_set_temperature_deg_c,
-                "cooling_set_temperature_deg_c": cooling_set_temperature_deg_c,
-            }
-        )
-
-
-@pytest.mark.base
 def test_decide_leaves_the_committed_state_untouched_and_waits_for_a_first_sample() -> None:
     """``decide`` leaves the state it is given unchanged, and before the first sample the unit stays as it is."""
     testee = given_default_testee()
     committed_state = committed(Mode.OFF, 10.0)
 
-    testee.decide(committed_state, 100)
-    unsampled = testee.decide(committed(Mode.OFF, None), 100)
+    ThermostatBand.decide(testee, committed_state, 100)
+    unsampled = ThermostatBand.decide(testee, committed(Mode.OFF, None), 100)
 
     assert committed_state.mode == Mode.OFF
     assert committed_state.power_fraction == 0.0
@@ -377,10 +377,10 @@ def given_wired_testee(
     config_overwrite: Optional[Dict[str, Any]] = None,
     seconds_per_timestep: int = 60,
 ) -> Tuple[AirConditionerController, component.SingleTimeStepValues]:
-    """Builds a controller whose input reads slot 0 of a six-slot step-values array.
+    """Builds a controller whose inputs read slots 0, 2 and 3 of a four-slot step-values array.
 
-    Slot 0 stands for the building's indoor air temperature, slot 1 is the controller's signal and slots 2 to 5
-    are the room set points the controller publishes.
+    Slot 0 stands for the building's indoor air temperature, slot 1 is the controller's signal, and slots 2 and 3
+    hold the room thermostat's effective heating and cooling set points, the :class:`ThermostatBand`.
 
     Args:
         config_overwrite: Configuration fields to set after the preset, by name.
@@ -400,12 +400,33 @@ def given_wired_testee(
     indoor_air_temperature_output.global_index = 0
     testee.indoor_air_temperature_channel.source_output = indoor_air_temperature_output
     testee.operation_modulating_signal_channel.global_index = 1
-    outputs = testee.room_set_point_outputs
-    outputs.set_heating_temperature_channel.global_index = 2
-    outputs.set_cooling_temperature_channel.global_index = 3
-    outputs.effective_set_heating_temperature_channel.global_index = 4
-    outputs.effective_set_cooling_temperature_channel.global_index = 5
-    return testee, component.SingleTimeStepValues(6)
+    stsv = component.SingleTimeStepValues(4)
+    for slot, (channel, field_name, temperature_in_celsius) in enumerate(
+        (
+            (
+                testee.effective_set_heating_temperature_channel,
+                "EffectiveSetHeatingTemperatureInCelsius",
+                ThermostatBand.HEATING_SET_TEMPERATURE_IN_CELSIUS,
+            ),
+            (
+                testee.effective_set_cooling_temperature_channel,
+                "EffectiveSetCoolingTemperatureInCelsius",
+                ThermostatBand.COOLING_SET_TEMPERATURE_IN_CELSIUS,
+            ),
+        ),
+        start=2,
+    ):
+        band_output = component.ComponentOutput(
+            "FakeRoomThermostat",
+            field_name,
+            loadtypes.LoadTypes.TEMPERATURE,
+            loadtypes.Units.CELSIUS,
+            component_id=ComponentID("FakeRoomThermostat"),
+        )
+        band_output.global_index = slot
+        channel.source_output = band_output
+        stsv.values[slot] = temperature_in_celsius
+    return testee, stsv
 
 
 def run_one_pass(
@@ -428,7 +449,7 @@ def run_one_pass(
     stsv.values[0] = indoor_air_temperature_deg_c
     testee.i_restore_state()
     testee.i_simulate(timestep, stsv, False)
-    return stsv.values[testee.operation_modulating_signal_channel.global_index]
+    return stsv.values[1]
 
 
 @pytest.mark.base

@@ -13,6 +13,7 @@ from hisim.components import weather
 from hisim.components import generic_pv_system
 from hisim.components import building
 from hisim.components import heating_curve
+from hisim.components import room_thermostat
 from hisim.components import air_conditioner
 from hisim.components import electricity_meter
 from hisim import loadtypes
@@ -110,7 +111,6 @@ def setup_function(
     my_building_config.building_code = "ES.ME.SFH.04.Gen.ReEx.001.003"
     my_building_config.absolute_conditioned_floor_area_in_m2 = None
     my_building_config.initial_internal_temperature_in_celsius = 22
-    set_heating_temperature_in_celsius = 20
     my_building_config.enable_opening_windows = False
     my_building_config.weather_identity = my_weather_config.identity()
     # The design outside temperature is the weather's, not the building's: the building reads
@@ -127,6 +127,16 @@ def setup_function(
         my_simulation_parameters=my_simulation_parameters,
     )
     my_building_information = building.BuildingInformation(config=my_building_config)
+
+    """Room thermostat"""
+    # The L2 controller that owns the room band: the building, the heating curve and the air conditioner's controller
+    # read it. The house holds 20 °C while heating and 24 °C while cooling.
+    my_room_thermostat_config = room_thermostat.RoomThermostatConfig.preset_reference_band("RoomThermostat")
+    my_room_thermostat_config.set_heating_temperature_in_celsius = 20.0
+    my_room_thermostat_config.set_cooling_temperature_in_celsius = 24.0
+    my_room_thermostat = room_thermostat.RoomThermostat(
+        my_simulation_parameters=my_simulation_parameters, config=my_room_thermostat_config
+    )
 
     """ Occupancy Profile """
     my_occupancy_config = loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
@@ -156,13 +166,14 @@ def setup_function(
             heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
             conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
             heating_reference_temperature_in_celsius=my_weather_config.heating_reference_temperature_in_celsius,
-            set_heating_temperature_in_celsius=set_heating_temperature_in_celsius,
+            set_heating_temperature_in_celsius=my_room_thermostat_config.set_heating_temperature_in_celsius,
         )
     )
     my_heating_curve = heating_curve.HeatingCurveController(
         my_simulation_parameters=my_simulation_parameters, config=my_heating_curve_config
     )
-    my_heating_curve.connect_only_predefined_connections(my_weather)
+    my_heating_curve.connect_only_predefined_connections(my_weather, my_room_thermostat)
+    my_sim.add_component(my_room_thermostat)
     my_sim.add_component(my_heating_curve)
 
     """Photovoltaic System"""

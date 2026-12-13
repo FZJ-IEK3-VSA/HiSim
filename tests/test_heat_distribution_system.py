@@ -11,7 +11,6 @@ from scipy.optimize import brentq
 from hisim import component as cp
 from hisim.components import heat_distribution_system, building, heating_curve
 from hisim.components.heating_curve import HeatingCurveController
-from hisim.components.room_set_points import RoomSetPointDefaults
 from hisim import loadtypes as lt
 from hisim.simulationparameters import SimulationParameters
 from hisim.config import ComponentID, ConfigSizingError, SizingContext, concrete
@@ -97,7 +96,7 @@ def simulate_hds_for_a_given_theoretical_heating_demand_from_building(
     ).resolve(
         SizingContext(
             heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
-            set_heating_temperature_in_celsius=RoomSetPointDefaults.SET_HEATING_TEMPERATURE_IN_CELSIUS,
+            set_heating_temperature_in_celsius=20.0,
             generator_design_supply_class=lt.DesignSupplyClass.CONVENTIONAL,
         )
     )
@@ -267,7 +266,7 @@ class TestValveState:
         config = heat_distribution_system.HeatDistributionControllerConfig(
             component_id=ComponentID(name="HeatDistributionController"),
             heating_load_of_building_in_watt=8000.0,
-            set_heating_temperature_in_celsius=20.0,
+            set_heating_temperature_for_building_in_celsius=20.0,
             emitter_design_load_in_watt=8800.0,
             emitter_design_supply_class=lt.DesignSupplyClass.CONVENTIONAL,
             cooling_enabled=cooling_enabled,
@@ -801,7 +800,7 @@ class TestEmitterSizing:
         """Catches a sizing law that describe would print differently from the one the controller applies."""
         assert heat_distribution_system.HeatDistributionControllerConfig.EMITTER_DESIGN_LOAD_LAW.describe() == (
             '1.1 * Self("heating_load_of_building_in_watt") * (ΔT_lm,n at 20 °C / ΔT_lm,n at '
-            'Self("set_heating_temperature_in_celsius")) ** n of Self("heating_system") at its design '
+            'Self("set_heating_temperature_for_building_in_celsius")) ** n of Self("heating_system") at its design '
             'point under Self("emitter_design_supply_class")'
         )
 
@@ -813,7 +812,7 @@ class TestEmitterSizing:
         """Catches a rating not converted from the room to 20 °C, or converted the wrong way: smaller in a warmer room."""
         assert heat_distribution_system.HeatDistributionControllerConfig.emitter_design_load_for(
             heating_load_of_building_in_watt=6030.0,
-            set_heating_temperature_in_celsius=set_point_in_celsius,
+            set_heating_temperature_for_building_in_celsius=set_point_in_celsius,
             heating_system=heat_distribution_system.HeatDistributionSystemType.FLOORHEATING,
             emitter_design_supply_class=lt.DesignSupplyClass.CONVENTIONAL,
         ) == pytest.approx(expected_rating_in_watt, abs=0.005)
@@ -830,7 +829,6 @@ class TestEmitterSizing:
         """Return the controller's preset for an emitter type in a house of 6,030 W at a set point, its rating AUTO or written."""
         config = heat_distribution_system.HeatDistributionControllerConfig.preset_building_derived("HeatDistributionController")
         config.heating_system = emitter
-        config.set_heating_temperature_in_celsius = set_point_in_celsius
         if emitter_design_load_in_watt is not None:
             config.emitter_design_load_in_watt = emitter_design_load_in_watt
         return config.resolve(
@@ -850,7 +848,7 @@ class TestEmitterSizing:
         decimals (``Size.WATER_MASS_FLOW_RATE_IN_KG_PER_SECOND.rounded(2)``) and would miss 1e-6 by that alone.
         """
         emitter_design = heat_distribution_system.EmitterDesign.for_type_and_class(config.heating_system, lt.DesignSupplyClass.CONVENTIONAL)
-        set_point_in_celsius = concrete(config.set_heating_temperature_in_celsius)
+        set_point_in_celsius = concrete(config.set_heating_temperature_for_building_in_celsius)
         law = heat_distribution_system.EmitterLaw(
             emitter_design_load_in_watt=concrete(config.emitter_design_load_in_watt), emitter_design=emitter_design
         )

@@ -136,24 +136,27 @@ class TestHouseDesignCondition:
     def test_a_milder_design_temperature_gives_a_smaller_load(self) -> None:
         """Ireland's -3 °C against Aachen's -7 °C: the house loses less heat on its design day."""
         config = {"building_code": "IE.N.SFH.05.Gen.ReEx.001.001", "absolute_conditioned_floor_area_in_m2": 140.0,
-                  "number_of_apartments": 1, "set_heating_temperature_in_celsius": 21.0}
+                  "number_of_apartments": 1}
 
         at_minus_three = HouseDesignCondition.of(config, -3.0, room_set_temperature_in_celsius=21.0)
         at_minus_seven = HouseDesignCondition.of(config, -7.0, room_set_temperature_in_celsius=21.0)
 
         assert 0.0 < at_minus_three.heating_load_in_watt < at_minus_seven.heating_load_in_watt
-        assert at_minus_three.room_set_temperature_in_celsius == 21.0
 
     def test_it_is_the_load_the_run_sizes_with(self) -> None:
-        """The translator's number equals the realized heating curve's, for the house before and after a package."""
+        """The translator's numbers equal the realized heating curve's, for the house before and after a package.
+
+        The room set temperature is the room thermostat's, which the curve is sized for through the fact.
+        """
         for measures in ([], [HEAT_PUMP_MEASURE, insulation()]):
             system = translate(mockup(measures))
-            curve = realized(system)["HeatingCurveController"]
+            realized_configs = realized(system)
+            curve = realized_configs["HeatingCurveController"]
 
             condition = HouseDesignCondition.of(
                 _building_config(system),
                 DesignTemperatures.BY_COUNTRY["IE"],
-                room_set_temperature_in_celsius=curve.set_heating_temperature_for_building_in_celsius,
+                room_set_temperature_in_celsius=realized_configs["RoomThermostat"].set_heating_temperature_in_celsius,
             )
             assert condition.heating_load_in_watt == pytest.approx(curve.building_heating_load_in_watt)
             assert condition.room_set_temperature_in_celsius == curve.set_heating_temperature_for_building_in_celsius
@@ -211,7 +214,7 @@ class TestEmitterRating:
         assert rating == pytest.approx(rating_in_watt, abs=0.01)
         assert rating == HeatDistributionControllerConfig.emitter_design_load_for(
             heating_load_of_building_in_watt=load_in_watt,
-            set_heating_temperature_in_celsius=room_set_temperature_in_celsius,
+            set_heating_temperature_for_building_in_celsius=room_set_temperature_in_celsius,
             heating_system=emitter_type,
             emitter_design_supply_class=DesignSupplyClass.CONVENTIONAL,
         )

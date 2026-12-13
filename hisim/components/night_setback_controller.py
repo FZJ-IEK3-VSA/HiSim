@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 """Night setback controller.
 
-This component provides a temperature offset for a building's L1 room thermostat.
+This component provides a temperature offset for a building's room thermostat.
 It returns a configurable setback value during the configured night window
-and zero otherwise. Every room thermostat reads the offset through its night-setback
-input, which lowers the effective heating set temperature during the night.
+and zero otherwise. The room thermostat (L2) reads the offset through its night-setback
+input and lowers its effective heating set point by it during the night.
 """
 
 from dataclasses import dataclass
@@ -83,8 +83,8 @@ class NightSetbackController(cp.L2ControllerComponent):
     """Generates a configurable night setback temperature modifier.
 
     The component emits a negative temperature offset during the configured
-    night window and zero otherwise. Every L1 room thermostat connects the output
-    through its night-setback input to reduce the effective heating set temperature.
+    night window and zero otherwise. The room thermostat reads the output through its
+    night-setback input to lower its effective heating set point.
     """
 
     cost_relevance = CostRelevance.FREE_OF_COST
@@ -133,7 +133,7 @@ class NightSetbackController(cp.L2ControllerComponent):
             # Window wraps across midnight.
             self._night_mode = "wrap"
 
-        # The modifier is a temperature difference, so it is declared in kelvin, as the thermostats' inputs are.
+        # The modifier is a temperature difference, so it is declared in kelvin, as the thermostat's input is.
         self.building_temperature_modifier_channel: cp.ComponentOutput = self.add_output(
             self.component_name,
             self.BuildingTemperatureModifierInKelvin,

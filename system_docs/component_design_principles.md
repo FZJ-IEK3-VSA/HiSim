@@ -15,9 +15,9 @@ component whose class inherits none or more than one.
 | Kind | Examples | Reads | Sends | Decides |
 |---|---|---|---|---|
 | Data source | weather, CSV loader, UTSP/LPG connector | nothing from other components | data, to anyone | nothing |
-| Physics | heat pump, boiler, storage tank, building, heat distribution, PV, battery | data sources, port quantities of the physics it is connected to, commands of its L1 controller | port quantities to the physics it is connected to; sensor values | nothing; it only enforces its own physical and safety limits, including minimum run and idle times (device protection) |
+| Physics | heat pump, boiler, storage tank, building, heat distribution, PV, battery | data sources, port quantities of the physics it is connected to, commands of its L1 controller; never an L2 signal, except the listed exception of bead hisim-building-band-exception-b896 | port quantities to the physics it is connected to; sensor values | nothing; it only enforces its own physical and safety limits, including minimum run and idle times (device protection) |
 | L1 controller | heat pump controller, boiler controller, heat distribution controller | data sources, sensor values of physics, signals of L2 controllers | commands to exactly one device | on/off, mode, set point and run fraction of its device |
-| L2 controller | energy management system, PtX energy management, heating curve | anything except meters | incentive signals to L1 controllers, never to a device | coordination between devices: priorities, prices, set-point shifts |
+| L2 controller | energy management system, PtX energy management, heating curve, room thermostat | anything except meters | incentive signals to L1 controllers, never to a device | coordination between devices: priorities, prices, set-point shifts; the room band (`RoomThermostat`) |
 | Meter | electricity, gas, heat and fuel meters | port quantities of physics | reports for KPIs and post-processing; nothing in the simulation reads a meter, except the listed exceptions of bead hisim-repo-cleanup-o6a.22 | nothing; it never acts on what it reads |
 
 - A data source does not react to the simulation: its outputs for a step are the same in every iteration.
@@ -27,6 +27,14 @@ component whose class inherits none or more than one.
   L1 controller's decision.
 - A set point several L1 controllers share, such as the heating curve's supply temperature, comes from an L2
   controller, never from one L1 controller to another.
+- The room band (heating and cooling set point, in °C) is owned by the one `RoomThermostat` (L2) of a Building; the
+  energy manager's raise and the night setback shift it there, and every L1 controller that decides on a room temperature
+  reads the effective band from it. No L1 controller owns a room set point.
+- No L2 signal reaches a physics component, except the listed exception of bead hisim-building-band-exception-b896: the `Building` reads the
+  `RoomThermostat`'s band for three non-physical uses — its theoretical demand (which drives `HeatDistribution`'s delivery
+  until PR 3 of hisim-component-physics-4g9.37), its window-opening rule (the cooling set point) and its comfort KPIs and
+  report. The exception closes when PR 3 and hisim-airing-books-no-heat-uws3 remove those uses; the KPIs then read the
+  thermostat's published columns (B11).
 - Minimum run and idle times protect the device, so physics enforces them, like a maximum temperature. A
   controller may hold stricter times of its own.
 - Nothing in the simulation reads a meter, except the listed exceptions of bead hisim-repo-cleanup-o6a.22 (for example
@@ -41,7 +49,9 @@ component whose class inherits none or more than one.
   warns of the cycle; so an ordering rule is broken only between the members of a cycle. An L2 signal read by
   another L2 controller, such as the energy manager's raise the heating curve applies, thus reaches the reader in
   the same pass; a command reaches its device in the same pass, and the device's answer reaches the controller in the
-  next pass together with the answer of the store it charges.
+  next pass together with the answer of the store it charges. An L2 output read by a physics component, such as the
+  Building's read of the room thermostat under the listed exception, does not make that component a device of anyone:
+  the device rule concerns L1 outputs only.
 
 ## B. Principles
 

@@ -17,11 +17,15 @@ components:
   occupancy:
     class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
     preset: couple_both_at_work
+  room_thermostat:
+    class: hisim.components.room_thermostat.RoomThermostat
+    preset: reference_band
   building:
     class: hisim.components.building.Building
     preset: german_single_family_home
     inputs:
       - weather
+      - room_thermostat
       - occupancy
       - hds
       - heating_curve
@@ -30,6 +34,7 @@ components:
     preset: building_derived
     inputs:
       - weather
+      - room_thermostat
   hds_controller:
     class: hisim.components.heat_distribution_system.HeatDistributionController
     preset: building_derived

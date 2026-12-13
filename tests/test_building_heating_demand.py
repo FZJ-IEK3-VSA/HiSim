@@ -14,11 +14,13 @@ from hisim.components import loadprofilegenerator_utsp_connector
 from hisim.components import weather
 from hisim.components import building
 from hisim.components import idealized_electric_heater
+from hisim.components import room_thermostat
 from hisim.components import electricity_meter
 from hisim import log
 from hisim import utils
 from hisim.config import ComponentID, SizingContext
 from hisim.setup_rules.kinds import SetupKind
+from tests.heating_season_rig import room_thermostat_into
 from tests.idealized_heater_rig import controller_between, heat_into
 
 __authors__ = "Vitor Hugo Bellotto Zago, Noah Pflugradt"
@@ -70,9 +72,9 @@ def test_house_with_idealized_electric_heater_for_testing_heating_demand(
     year = 2021
     seconds_per_timestep = 60 * 60
 
-    # Set the room thermostat
-    set_heating_temperature_in_celsius = 19.5
-    set_cooling_temperature_in_celsius = 20.5
+    # Set Fake Heater
+    set_heating_temperature_for_building_in_celsius = 19.5
+    set_cooling_temperature_for_building_in_celsius = 20.5
 
     # =========================================================================================================================================================
     # Build Components
@@ -133,13 +135,8 @@ def test_house_with_idealized_electric_heater_for_testing_heating_demand(
     # Build Weather
     my_weather = weather.Weather(config=my_weather_config, my_simulation_parameters=my_simulation_parameters)
     # Build Fake Heater Config
-    my_idealized_heater_controller_config = idealized_electric_heater.IdealizedHeaterControllerConfig(
-        component_id=ComponentID(name="IdealizedHeaterController"),
-        set_heating_temperature_in_celsius=set_heating_temperature_in_celsius,
-        set_cooling_temperature_in_celsius=set_cooling_temperature_in_celsius,
-    )
-    my_idealized_electric_heater_config = idealized_electric_heater.IdealizedHeaterConfig.preset_standard(
-        "IdealizedElectricHeater"
+    my_idealized_electric_heater_config = idealized_electric_heater.IdealizedHeaterConfig(
+        component_id=ComponentID(name="IdealizedElectricHeater"),
     )
     # Build Fake Heater
     my_idealized_electric_heater = idealized_electric_heater.IdealizedElectricHeater(
@@ -189,6 +186,15 @@ def test_house_with_idealized_electric_heater_for_testing_heating_demand(
         my_occupancy.HeatingByDevices,
     )
     heat_into(my_building, my_idealized_electric_heater)
+    # The room thermostat owns the band the building holds: 19.5 °C heating, 20.5 °C cooling.
+    my_room_thermostat = room_thermostat_into(
+        my_building,
+        room_thermostat.RoomThermostatConfig(
+            component_id=ComponentID(name="RoomThermostat"),
+            set_heating_temperature_in_celsius=set_heating_temperature_for_building_in_celsius,
+            set_cooling_temperature_in_celsius=set_cooling_temperature_for_building_in_celsius,
+        ),
+    )
 
     # =========================================================================================================================================================
     # Add Components to Simulator and run all timesteps
@@ -196,7 +202,8 @@ def test_house_with_idealized_electric_heater_for_testing_heating_demand(
     my_sim.add_component(my_weather)
     my_sim.add_component(my_occupancy)
     my_sim.add_component(my_building)
-    my_sim.add_component(controller_between(my_building, my_idealized_electric_heater, my_idealized_heater_controller_config))
+    my_sim.add_component(my_room_thermostat)
+    my_sim.add_component(controller_between(my_building, my_idealized_electric_heater))
     my_sim.add_component(my_idealized_electric_heater)
     # The electricity of the occupancy and the heater passes a meter: with the weather exempt, no component of this
     # run is undeclared, so the energy balance fails an electricity port no meter reads (owner decision Q-H).

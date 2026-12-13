@@ -3,7 +3,7 @@
 import math
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, ClassVar, Dict, List, Optional, Tuple
+from typing import Any, ClassVar, Dict, List, Optional
 from dataclasses_json import dataclass_json
 
 import numpy as np
@@ -15,7 +15,7 @@ from hisim.component import (
     CapexCostDataClass,
     OpexCostDataClass,
 )
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, FactContribution, SizingContext, constructor, preset
+from hisim.config import ConfigBase, ComponentID, DisplayConfig, constructor, preset
 from hisim.components.configuration import (
     EmissionFactorsAndCostsForFuelsConfig,
 )
@@ -28,7 +28,7 @@ from hisim.postprocessing.cost_and_emission_computation.capex_computation import
 from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, Units
 from hisim.components.weather import Weather
 from hisim.components.building import Building
-from hisim.components.room_set_points import RoomSetPointOutputs, RoomSetPointSignals
+from hisim.components.room_thermostat import RoomThermostat
 from hisim import utils
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
@@ -920,14 +920,16 @@ class AirConditioner(cp.PhysicsComponent):
 @dataclass_json
 @dataclass
 class AirConditionerControllerConfig(ConfigBase):
-    """Configuration of the air conditioner's controller: two set points, a hysteresis band and run times.
+    """Configuration of the air conditioner's controller: a hysteresis band and run times.
 
-    The controller holds the indoor air at :attr:`heating_set_temperature_deg_c` while it heats
-    and at :attr:`cooling_set_temperature_deg_c` while it cools. The unit switches on when the
-    air leaves the comfort band between the two set points, and switches off only once the air
-    is :attr:`hysteresis_in_kelvin` back inside it: heating stops above 20 + 1 = 21 °C, cooling
-    below 24 - 1 = 23 °C. While it runs, the controller ramps the unit's power by the distance
-    from the set point it holds, so the air settles on that set point instead of drooping
+    The controller holds the indoor air at the room thermostat's effective heating set point
+    while it heats and at its effective cooling set point while it cools; the two set points
+    belong to the thermostat (:class:`hisim.components.room_thermostat.RoomThermostat`), which
+    the controller reads every step. The unit switches on when the air leaves the comfort band
+    between the two set points, and switches off only once the air is
+    :attr:`hysteresis_in_kelvin` back inside it: with a 20/24 °C band, heating stops above
+    20 + 1 = 21 °C, cooling below 24 - 1 = 23 °C. While it runs, the controller ramps the
+    unit's power by the distance from the set point it holds, so the air settles on that set point instead of drooping
     below it; :attr:`ramp_time_to_full_power_at_one_kelvin_s` says how fast. The two minimum
     times keep the unit running, or keep it off, for a while whatever the air says, so it
     does not chatter on and off.
@@ -936,20 +938,13 @@ class AirConditionerControllerConfig(ConfigBase):
 
         AirConditionerControllerConfig.preset_standard("AirConditionerController")
 
-    Nothing here is derived from the building. These are the temperatures the residents ask
-    for and the cycling limits of the machine, so no field is sizable and the preset takes
-    nothing but the instance name.
+    Nothing here is derived from the building. These are the cycling limits of the machine, so
+    no field is sizable and the preset takes nothing but the instance name.
     """
 
     MAIN_CLASS = "hisim.components.air_conditioner.AirConditionerController"
 
     component_id: ComponentID
-    #: Indoor air temperature the unit holds while heating, in °C. Below it an idle unit
-    #: starts heating.
-    heating_set_temperature_deg_c: float = 20.0
-    #: Indoor air temperature the unit holds while cooling, in °C. Above it an idle unit
-    #: starts cooling.
-    cooling_set_temperature_deg_c: float = 24.0
     #: Shortest time the unit stays in heating or cooling once it has started, in seconds.
     #: Rounded down to whole time steps, so a value below one time step imposes nothing. 0
     #: means no minimum; a negative or non-finite time is refused.
@@ -959,9 +954,8 @@ class AirConditionerControllerConfig(ConfigBase):
     #: around the set point.
     minimum_idle_time_s: float = 900.0
     #: Width of the hysteresis band, in kelvin: how far back inside the comfort band the air
-    #: must be before a running unit stops. Heating stops above
-    #: ``heating_set_temperature_deg_c + hysteresis_in_kelvin`` and cooling below
-    #: ``cooling_set_temperature_deg_c - hysteresis_in_kelvin``.
+    #: must be before a running unit stops. Heating stops above the effective heating set point
+    #: plus ``hysteresis_in_kelvin`` and cooling below the effective cooling set point minus it.
     hysteresis_in_kelvin: float = 1.0
     #: How fast the unit's power follows the air, in seconds: the time the controller takes
     #: to ramp the power from zero to full while the air stays one kelvin on the wrong side of
@@ -969,37 +963,13 @@ class AirConditionerControllerConfig(ConfigBase):
     #: ramps down the same way.
     ramp_time_to_full_power_at_one_kelvin_s: float = 1800.0
 
-    @staticmethod
-    def sizing_facts(config: "AirConditionerControllerConfig", ctx: SizingContext) -> dict:
-        """Return the room set points this thermostat contributes to the house, in °C.
-
-        Args:
-            config: This controller's configuration.
-            ctx: The sizing context; unused, the configuration owns both values.
-
-        Returns:
-            The fact named in :attr:`SIZING_CONTRIBUTIONS`.
-        """
-        del ctx
-        return {
-            "set_heating_temperature_in_celsius": config.heating_set_temperature_deg_c,
-        }
-
-    #: Sizing fact this config contributes: the heating set point belongs to the air conditioner's L1 controller.
-    SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
-        FactContribution(
-            facts=("set_heating_temperature_in_celsius",),
-            compute=sizing_facts,
-        ),
-    )
-
     @preset
     @classmethod
     def preset_standard(cls, name: str) -> "AirConditionerControllerConfig":
-        """The one comfort band the fleet runs: hold 20 °C while heating, 24 °C while cooling.
+        """The cycling limits the fleet runs with, around the band of the house's room thermostat.
 
-        The field defaults are that band, with one kelvin of hysteresis (heating stops above
-        21 °C, cooling below 23 °C), half an hour from zero to full power per kelvin of
+        The field defaults are one kelvin of hysteresis (with a 20/24 °C band, heating stops
+        above 21 °C, cooling below 23 °C), half an hour from zero to full power per kelvin of
         deviation, and the unit held for half an hour once it starts and a quarter of an hour
         once it stops.
 
@@ -1091,7 +1061,8 @@ class AirConditionerController(cp.L1ControllerComponent):
 
     It decides in two parts:
 
-    * **Mode, with hysteresis and minimum times.** An idle unit starts heating below the
+    * **Mode, with hysteresis and minimum times.** The set points are the room thermostat's
+      effective band, read every step. An idle unit starts heating below the
       heating set point (20 °C) or cooling above the cooling set point (24 °C), once it has
       been off for the minimum idle time. A heating unit stops once the air is above the
       heating set point plus the hysteresis (21 °C), a cooling unit once it is below the
@@ -1143,6 +1114,8 @@ class AirConditionerController(cp.L1ControllerComponent):
     cost_relevance = CostRelevance.FREE_OF_COST
 
     TemperatureIndoorAir: ClassVar[str] = "TemperatureIndoorAir"
+    EffectiveSetHeatingTemperatureInCelsius: ClassVar[str] = "EffectiveSetHeatingTemperatureInCelsius"
+    EffectiveSetCoolingTemperatureInCelsius: ClassVar[str] = "EffectiveSetCoolingTemperatureInCelsius"
     ElectricityInput: ClassVar[str] = "ElectricityInput"
     OperatingState: ClassVar[str] = "OperatingState"
     ModulatingPowerSignal: ClassVar[str] = "ModulatingPowerSignal"
@@ -1175,12 +1148,10 @@ class AirConditionerController(cp.L1ControllerComponent):
 
         Raises:
             ValueError: If the hysteresis is not a finite positive number; the soft stop needs it to
-                end (see the class docstring). If a set point is not finite. If the ramp time is not a
-                finite number of seconds above 0; the power changes by the step length over it, so 0
-                divides by zero and a negative time lowers the power of a unit whose room is too cold.
-                If the heating set point is not below the cooling set point; an idle unit would then
-                heat a room that is warm enough. If the minimum runtime or idle time is negative or not
-                finite; a negative time would silently mean no minimum.
+                end (see the class docstring). If the ramp time is not a finite number of seconds above
+                0; the power changes by the step length over it, so 0 divides by zero and a negative
+                time lowers the power of a unit whose room is too cold. If the minimum runtime or idle
+                time is negative or not finite; a negative time would silently mean no minimum.
         """
         if not math.isfinite(config.hysteresis_in_kelvin) or config.hysteresis_in_kelvin <= 0.0:
             raise ValueError(
@@ -1196,22 +1167,6 @@ class AirConditionerController(cp.L1ControllerComponent):
                 f"0 s, got {ramp_time_s!r} s: the power changes each step by the step length over this time, so 0 "
                 "divides by zero and a negative time lowers the power while the room is on the wrong side of the "
                 "set point."
-            )
-        for field_name, temperature_in_celsius in (
-            ("heating_set_temperature_deg_c", config.heating_set_temperature_deg_c),
-            ("cooling_set_temperature_deg_c", config.cooling_set_temperature_deg_c),
-        ):
-            if not math.isfinite(temperature_in_celsius):
-                raise ValueError(
-                    f"The air conditioner's controller needs a finite {field_name}, got {temperature_in_celsius!r} "
-                    "°C: the unit compares the room air with it in every step."
-                )
-        if config.heating_set_temperature_deg_c >= config.cooling_set_temperature_deg_c:
-            raise ValueError(
-                "The air conditioner's controller needs heating_set_temperature_deg_c below "
-                f"cooling_set_temperature_deg_c, got {config.heating_set_temperature_deg_c} °C and "
-                f"{config.cooling_set_temperature_deg_c} °C: the comfort band lies between the two, and with the "
-                "heating set point on top an idle unit heats a room that is already above the cooling set point."
             )
         for field_name, seconds in (
             ("minimum_runtime_s", config.minimum_runtime_s),
@@ -1264,6 +1219,20 @@ class AirConditionerController(cp.L1ControllerComponent):
             Units.CELSIUS,
             True,
         )
+        self.effective_set_heating_temperature_channel = self.add_input(
+            self.component_name,
+            self.EffectiveSetHeatingTemperatureInCelsius,
+            LoadTypes.TEMPERATURE,
+            Units.CELSIUS,
+            True,
+        )
+        self.effective_set_cooling_temperature_channel = self.add_input(
+            self.component_name,
+            self.EffectiveSetCoolingTemperatureInCelsius,
+            LoadTypes.TEMPERATURE,
+            Units.CELSIUS,
+            True,
+        )
 
         self.operation_modulating_signal_channel = self.add_output(
             self.component_name,
@@ -1272,14 +1241,11 @@ class AirConditionerController(cp.L1ControllerComponent):
             Units.PERCENT,
             output_description="Power modulation signal for the air conditioner",
         )
-        #: The configured and effective room band this thermostat owns and publishes every pass.
-        self.room_set_point_outputs = RoomSetPointOutputs(self)
-        #: The energy manager's raise and the night setback, read by this thermostat alone.
-        self.room_set_point_signals = RoomSetPointSignals(self)
 
         self.add_default_connections(
             self.get_default_connections_from_building()
         )
+        self.add_default_connections(self.get_default_connections_from_room_thermostat())
 
     def get_default_connections_from_building(self) -> List[cp.ComponentConnection]:
         """Connects the component's input to the building temperature."""
@@ -1292,6 +1258,26 @@ class AirConditionerController(cp.L1ControllerComponent):
                 Building.get_classname(),
                 Building.TemperatureIndoorAir,
             )
+        ]
+
+    @staticmethod
+    def get_default_connections_from_room_thermostat() -> List[cp.ComponentConnection]:
+        """Return the connections of the room thermostat's effective heating and cooling set points.
+
+        Returns:
+            The two connections.
+        """
+        return [
+            cp.ComponentConnection(
+                AirConditionerController.EffectiveSetHeatingTemperatureInCelsius,
+                RoomThermostat.get_classname(),
+                RoomThermostat.EffectiveSetHeatingTemperatureInCelsius,
+            ),
+            cp.ComponentConnection(
+                AirConditionerController.EffectiveSetCoolingTemperatureInCelsius,
+                RoomThermostat.get_classname(),
+                RoomThermostat.EffectiveSetCoolingTemperatureInCelsius,
+            ),
         ]
 
     def i_prepare_simulation(self) -> None:
@@ -1315,11 +1301,7 @@ class AirConditionerController(cp.L1ControllerComponent):
     def write_to_report(self) -> List[str]:
         """Writes to report."""
 
-        return self.config.get_string_dict() + [
-            "Air Conditioner Controller",
-            f"Heating set temperature: {self.config.heating_set_temperature_deg_c} °C",
-            f"Cooling set temperature: {self.config.cooling_set_temperature_deg_c} °C",
-        ]
+        return self.config.get_string_dict() + ["Air Conditioner Controller"]
 
     @staticmethod
     def get_cost_capex(
@@ -1365,7 +1347,12 @@ class AirConditionerController(cp.L1ControllerComponent):
                 signal written to it.
             force_convergence: Unused; the signal is the same in every pass anyway.
         """
-        decided_state = self.decide(self.previous_state, timestep)
+        decided_state = self.decide(
+            self.previous_state,
+            timestep,
+            heating_set_temperature_in_celsius=stsv.get_input_value(self.effective_set_heating_temperature_channel),
+            cooling_set_temperature_in_celsius=stsv.get_input_value(self.effective_set_cooling_temperature_channel),
+        )
         decided_state.indoor_air_temperature_deg_c = stsv.get_input_value(
             self.indoor_air_temperature_channel
         )
@@ -1373,14 +1360,6 @@ class AirConditionerController(cp.L1ControllerComponent):
         stsv.set_output_value(
             self.operation_modulating_signal_channel,
             self.get_signed_power_fraction(decided_state),
-        )
-        self.room_set_point_outputs.publish(
-            stsv,
-            self.room_set_point_signals.effective_values(
-                stsv,
-                set_heating_temperature_in_celsius=self.config.heating_set_temperature_deg_c,
-                set_cooling_temperature_in_celsius=self.config.cooling_set_temperature_deg_c,
-            ),
         )
 
     @staticmethod
@@ -1400,13 +1379,18 @@ class AirConditionerController(cp.L1ControllerComponent):
         return 0.0
 
     def decide(
-        self, committed_state: AirConditionerControllerState, timestep: int
+        self,
+        committed_state: AirConditionerControllerState,
+        timestep: int,
+        *,
+        heating_set_temperature_in_celsius: float,
+        cooling_set_temperature_in_celsius: float,
     ) -> AirConditionerControllerState:
         """Decides mode and power for this step from the state committed at the end of the previous one.
 
-        A function of its arguments and the controller's fixed configuration: besides
-        ``committed_state`` and ``timestep`` it reads only the set points and the hysteresis
-        of :attr:`config`, the minimum runtime and idle time in steps and the power change per
+        A function of its arguments and the controller's fixed configuration: besides its
+        arguments it reads only the hysteresis of :attr:`config`, the minimum runtime and idle
+        time in steps and the power change per
         kelvin and step, all fixed when the controller is built. It reads the sampled indoor
         air temperature in ``committed_state`` and returns a new state, changing neither
         ``committed_state`` nor the controller, so the same arguments always give the same
@@ -1416,6 +1400,10 @@ class AirConditionerController(cp.L1ControllerComponent):
         Args:
             committed_state: The state committed at the end of the previous step.
             timestep: Index of the time step being decided.
+            heating_set_temperature_in_celsius: The room thermostat's effective heating set point
+                of this step, in °C.
+            cooling_set_temperature_in_celsius: The room thermostat's effective cooling set point
+                of this step, in °C.
 
         Returns:
             The state for this step; its sampled temperature is still the committed one, for
@@ -1426,16 +1414,14 @@ class AirConditionerController(cp.L1ControllerComponent):
         if indoor_air_temperature_deg_c is None:
             return decided_state
 
-        heating_set_temperature_deg_c = self.config.heating_set_temperature_deg_c
-        cooling_set_temperature_deg_c = self.config.cooling_set_temperature_deg_c
         hysteresis_in_kelvin = self.config.hysteresis_in_kelvin
 
         if committed_state.mode == AirConditionerControllerMode.OFF:
             if timestep - committed_state.deactivation_time_step < self.minimum_resting_time_in_timesteps:
                 return decided_state
-            if indoor_air_temperature_deg_c < heating_set_temperature_deg_c:
+            if indoor_air_temperature_deg_c < heating_set_temperature_in_celsius:
                 decided_state.mode = AirConditionerControllerMode.HEATING
-            elif indoor_air_temperature_deg_c > cooling_set_temperature_deg_c:
+            elif indoor_air_temperature_deg_c > cooling_set_temperature_in_celsius:
                 decided_state.mode = AirConditionerControllerMode.COOLING
             else:
                 return decided_state
@@ -1445,9 +1431,9 @@ class AirConditionerController(cp.L1ControllerComponent):
             may_stop = timestep - committed_state.activation_time_step >= self.minimum_runtime_in_timesteps
             heating = committed_state.mode == AirConditionerControllerMode.HEATING
             back_inside_band = (
-                indoor_air_temperature_deg_c > heating_set_temperature_deg_c + hysteresis_in_kelvin
+                indoor_air_temperature_deg_c > heating_set_temperature_in_celsius + hysteresis_in_kelvin
                 if heating
-                else indoor_air_temperature_deg_c < cooling_set_temperature_deg_c - hysteresis_in_kelvin
+                else indoor_air_temperature_deg_c < cooling_set_temperature_in_celsius - hysteresis_in_kelvin
             )
             at_minimum_power = committed_state.power_fraction <= self.MINIMUM_POWER_FRACTION
             if may_stop and back_inside_band and at_minimum_power:
@@ -1457,9 +1443,9 @@ class AirConditionerController(cp.L1ControllerComponent):
                 return decided_state
 
         if decided_state.mode == AirConditionerControllerMode.HEATING:
-            deviation_in_kelvin = heating_set_temperature_deg_c - indoor_air_temperature_deg_c
+            deviation_in_kelvin = heating_set_temperature_in_celsius - indoor_air_temperature_deg_c
         else:
-            deviation_in_kelvin = indoor_air_temperature_deg_c - cooling_set_temperature_deg_c
+            deviation_in_kelvin = indoor_air_temperature_deg_c - cooling_set_temperature_in_celsius
         decided_state.power_fraction = min(
             max(
                 decided_state.power_fraction

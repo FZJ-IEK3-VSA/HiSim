@@ -137,6 +137,7 @@ imports:
 - {importer: "hisim.components.night_setback_controller", imported: "hisim.economics.facts", name: "CostRelevance", count: 1, bead: "hisim-seam-contracts-3f1a"}
 - {importer: "hisim.components.night_setback_controller", imported: "hisim.postprocessing.kpi_computation.kpi_structure", name: "KpiEntry", count: 1, bead: "hisim-seam-contracts-3f1a"}
 - {importer: "hisim.components.random_numbers", imported: "hisim.economics.facts", name: "CostRelevance", count: 1, bead: "hisim-seam-contracts-3f1a"}
+- {importer: "hisim.components.room_thermostat", imported: "hisim.economics.facts", name: "CostRelevance", count: 1, bead: "hisim-seam-contracts-3f1a"}
 - {importer: "hisim.components.simple_air_conditioner", imported: "hisim.economics.facts", name: "CostRelevance", count: 1, bead: "hisim-seam-contracts-3f1a"}
 - {importer: "hisim.components.simple_air_conditioner", imported: "hisim.postprocessing.cost_and_emission_computation.capex_computation", name: "prorate_to_simulated_period", count: 1, bead: "hisim-legacy-cost-cutover-7300"}
 - {importer: "hisim.components.simple_air_conditioner", imported: "hisim.postprocessing.kpi_computation.kpi_structure", name: "KpiEntry", count: 1, bead: "hisim-seam-contracts-3f1a"}

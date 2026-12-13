@@ -70,12 +70,24 @@ class HeatPumpHouse:
 
     @classmethod
     def without_energy_manager(cls) -> str:
-        """The composed file without its energy manager and battery: the twin's ``metered_directly``."""
+        """The composed file without its energy manager and battery: the twin's ``metered_directly``.
+
+        Every ``optional-bind`` item that names a removed import goes with it, whatever the port, and an
+        ``optional-bind`` left empty goes too: the room thermostat's ``temperature_modifier`` bound to ``control`` and
+        the building's ``battery_heat`` bound to ``battery`` alike.
+        """
         document = cls.document()
-        for key in ("control", "battery"):
+        removed = ("control", "battery")
+        for key in removed:
             del document["imports"][key]
         for entry in list(document["components"].values()) + list(document["imports"].values()):
-            if "control" in entry.get("optional-bind", {}).values():
+            bindings = entry.get("optional-bind")
+            if bindings is None:
+                continue
+            kept = {port: import_name for port, import_name in bindings.items() if import_name not in removed}
+            if kept:
+                entry["optional-bind"] = kept
+            else:
                 del entry["optional-bind"]
         return cls.text(document)
 
@@ -123,7 +135,11 @@ def battery_house(*lines: str, batteries: Tuple[str, ...] = ("battery",)) -> str
     (:meth:`Real.building_beside_batteries`).
     """
     return site(
-        Real.WEATHER, Real.OCCUPANCY, Real.HEATING_CURVE_BESIDE_BUILDING, Real.building_beside_batteries(*batteries)
+        Real.WEATHER,
+        Real.OCCUPANCY,
+        Real.ROOM_THERMOSTAT,
+        Real.HEATING_CURVE_BESIDE_BUILDING,
+        Real.building_beside_batteries(*batteries),
     ) + imports(*lines)
 
 

@@ -72,7 +72,6 @@ from hisim import component as cp
 from hisim.caching import CacheSettings
 from hisim.config import ComponentID, SizingContext
 from hisim.components.building import Building, BuildingConfig
-from hisim.components.room_set_points import RoomSetPointDefaults
 from hisim.components.weather import Weather
 from hisim.simulationparameters import SimulationParameters
 from tests import building_golden_support as golden_support
@@ -130,7 +129,11 @@ class SyntheticDayProfiles:
     #: A second heat source, switched on at midday, proves both inputs are summed.
     THERMAL_POWER_CHP_IN_WATT: float = 600.0
     THERMAL_POWER_CHP_FIRST_TIMESTEP: int = 48
-    #: The set-heating-temperature modifier (the EMS surplus signal) is raised for a window.
+    #: The room thermostat's configured band, the reference house's: 20 °C heating, 25 °C cooling.
+    SET_HEATING_TEMPERATURE_IN_CELSIUS: float = 20.0
+    SET_COOLING_TEMPERATURE_IN_CELSIUS: float = 25.0
+    #: The energy manager's raise of the heating set point (its PV surplus signal), which the room thermostat adds to
+    #: its effective heating set point for a window.
     BUILDING_TEMPERATURE_MODIFIER_IN_KELVIN: float = 2.0
     BUILDING_TEMPERATURE_MODIFIER_FIRST_TIMESTEP: int = 40
     BUILDING_TEMPERATURE_MODIFIER_LAST_TIMESTEP: int = 55
@@ -225,12 +228,11 @@ class SyntheticDayProfiles:
         """Return one full-day vector per ``Building`` input channel the harness drives.
 
         That is every channel the component declares except the optional loop ports ``heat_received_channel`` and
-        ``heat_removed_by_cooling_channel``, which stay unconnected and read 0 W. The set-point ports are wired
-        separately as constant vectors, so the pinned input profiles stay the ones the physics snapshot describes.
-        The keys are the component's input-channel attribute names, which is how the wiring below connects a profile
-        to the channel it belongs to. Listing them explicitly (rather than discovering channels by introspection) is
-        deliberate: the mapping from physical quantity to channel must be stated by the harness, not guessed from
-        declaration order.
+        ``heat_removed_by_cooling_channel``, which stay unconnected and read 0 W, and the four set-point channels,
+        whose vectors depend on the variant's band (:meth:`set_point_vectors`). The keys are the component's
+        input-channel attribute names, which is how the wiring below connects a profile to the channel it belongs to.
+        Listing them explicitly (rather than discovering channels by introspection) is deliberate: the mapping from
+        physical quantity to channel must be stated by the harness, not guessed from declaration order.
         """
         timesteps = range(cls.TIMESTEPS)
         return {
@@ -257,10 +259,36 @@ class SyntheticDayProfiles:
             "device_heat_gain_channel": [cls.DEVICE_HEAT_GAIN_IN_WATT for _ in timesteps],
             "thermal_power_delivered_channel": [cls.thermal_power_delivered_in_watt(step) for step in timesteps],
             "thermal_power_chp_channel": [cls.thermal_power_chp_in_watt(step) for step in timesteps],
-            "building_temperature_modifier_channel": [
-                cls.building_temperature_modifier_in_kelvin(step) for step in timesteps
-            ],
             "heating_season_channel": [cls.heating_season(step) for step in timesteps],
+        }
+
+    @classmethod
+    def set_point_vectors(
+        cls, *, set_heating_temperature_in_celsius: float, set_cooling_temperature_in_celsius: float
+    ) -> Dict[str, List[float]]:
+        """Return the four set-point vectors a room thermostat with this band publishes over the day, in °C.
+
+        The configured band is constant. The effective heating set point is the configured one plus the energy
+        manager's afternoon raise (:meth:`building_temperature_modifier_in_kelvin`), as the thermostat adds it; the
+        effective cooling set point is the configured one. For example, a 20 °C heating set point gives 22 °C from
+        timestep 40 to 47 and 20 °C otherwise.
+
+        Args:
+            set_heating_temperature_in_celsius: The configured heating set point, in °C.
+            set_cooling_temperature_in_celsius: The configured cooling set point, in °C.
+
+        Returns:
+            One full-day vector per set-point channel of the building.
+        """
+        timesteps = range(cls.TIMESTEPS)
+        return {
+            "set_heating_temperature_channel": [set_heating_temperature_in_celsius for _ in timesteps],
+            "set_cooling_temperature_channel": [set_cooling_temperature_in_celsius for _ in timesteps],
+            "effective_set_heating_temperature_channel": [
+                set_heating_temperature_in_celsius + cls.building_temperature_modifier_in_kelvin(step)
+                for step in timesteps
+            ],
+            "effective_set_cooling_temperature_channel": [set_cooling_temperature_in_celsius for _ in timesteps],
         }
 
     @classmethod
@@ -316,6 +344,8 @@ class OneDaySnapshot:
     #: Golden sections.
     METADATA_SECTION: str = "metadata"
     INPUT_SECTION: str = "synthetic_inputs"
+    #: The golden sections of the set-point inputs, one per variant: the variants' bands differ.
+    SET_POINT_INPUT_SECTION_PREFIX: str = "set_point_inputs_"
     OUTPUT_SECTION_PREFIX: str = "outputs_"
     #: Variant names, used both as golden key suffixes and as test parameters.
     DEFAULT_VARIANT_NAME: str = "default_config"
@@ -333,15 +363,6 @@ class OneDaySnapshot:
     #: What this harness publishes instead of a weather series digest. It identifies the synthetic
     #: day in the solar-gains cache key, which is the only thing an artifact key has to do.
     SYNTHETIC_WEATHER_ARTIFACT_KEY: str = "synthetic-one-day-profiles"
-    #: The building's set-point input channels, held by its room-set-point channel group.
-    ROOM_SET_POINT_CHANNEL_NAMES: Tuple[str, ...] = (
-        "set_heating_temperature_channel",
-        "set_cooling_temperature_channel",
-        "effective_set_heating_temperature_channel",
-        "effective_set_cooling_temperature_channel",
-    )
-    #: The old L2 modifier vector stays in the pinned input profiles but is no longer a Building input.
-    UNWIRED_INPUT_CHANNELS: Tuple[str, ...] = ("building_temperature_modifier_channel",)
 
     @classmethod
     def variant_names(cls) -> List[str]:
@@ -349,57 +370,65 @@ class OneDaySnapshot:
         return [cls.DEFAULT_VARIANT_NAME, cls.SCALED_VARIANT_NAME]
 
     @classmethod
+    def set_point_input_section_name(cls, variant_name: str) -> str:
+        """Return the golden section holding the set-point input vectors of one variant."""
+        return f"{cls.SET_POINT_INPUT_SECTION_PREFIX}{variant_name}"
+
+    @classmethod
     def output_section_name(cls, variant_name: str) -> str:
         """Return the golden section holding the output vectors of one variant."""
         return f"{cls.OUTPUT_SECTION_PREFIX}{variant_name}"
 
     @classmethod
-    def room_set_points_for(cls, variant_name: str) -> Tuple[float, float]:
-        """Return the heating and cooling set points of one snapshot variant, in °C."""
-        if variant_name == cls.SCALED_VARIANT_NAME:
-            return (
-                RoomSetPointDefaults.SET_HEATING_TEMPERATURE_IN_CELSIUS,
-                cls.SCALED_VARIANT_SET_COOLING_TEMPERATURE_IN_CELSIUS,
-            )
-        return (
-            RoomSetPointDefaults.SET_HEATING_TEMPERATURE_IN_CELSIUS,
-            RoomSetPointDefaults.SET_COOLING_TEMPERATURE_IN_CELSIUS,
-        )
+    def input_vectors_for(
+        cls, variant_name: str, *, set_heating_temperature_in_celsius: Optional[float] = None
+    ) -> Dict[str, List[float]]:
+        """Return the full-day vector of every input channel the harness drives for one variant.
 
-    @classmethod
-    def input_vectors_for(cls, variant_name: str, *, set_heating_temperature_in_celsius: Optional[float] = None) -> Dict[str, List[float]]:
-        """Return the synthetic day's inputs with the thermostat's effective heating set point.
+        That is the synthetic day (:meth:`SyntheticDayProfiles.input_vectors`) and the four set-point vectors of the
+        variant's band: the reference heating set point, or the one given, and the variant's cooling set point
+        (:attr:`SCALED_VARIANT_SET_COOLING_TEMPERATURE_IN_CELSIUS` for the scaled variant).
 
-        The pinned modifier profile is the energy manager's raise. The thermostat applies it before the building reads
-        the effective set point, so the harness adds it to that vector instead of wiring an L2 signal into physics.
+        Args:
+            variant_name: The snapshot variant.
+            set_heating_temperature_in_celsius: A configured heating set point other than the reference one, in °C.
+
+        Returns:
+            One vector per input channel, keyed by the building's channel attribute name.
         """
-        vectors = {
+        return {
             **SyntheticDayProfiles.input_vectors(),
-            **cls.room_set_point_input_vectors(variant_name),
+            **SyntheticDayProfiles.set_point_vectors(
+                set_heating_temperature_in_celsius=(
+                    SyntheticDayProfiles.SET_HEATING_TEMPERATURE_IN_CELSIUS
+                    if set_heating_temperature_in_celsius is None
+                    else set_heating_temperature_in_celsius
+                ),
+                set_cooling_temperature_in_celsius=(
+                    cls.SCALED_VARIANT_SET_COOLING_TEMPERATURE_IN_CELSIUS
+                    if variant_name == cls.SCALED_VARIANT_NAME
+                    else SyntheticDayProfiles.SET_COOLING_TEMPERATURE_IN_CELSIUS
+                ),
+            ),
         }
-        heating_in_celsius = (
-            set_heating_temperature_in_celsius
-            if set_heating_temperature_in_celsius is not None
-            else vectors["set_heating_temperature_channel"][0]
-        )
-        if set_heating_temperature_in_celsius is not None:
-            vectors["set_heating_temperature_channel"] = [heating_in_celsius] * SyntheticDayProfiles.TIMESTEPS
-        vectors["effective_set_heating_temperature_channel"] = [
-            heating_in_celsius + modifier for modifier in vectors["building_temperature_modifier_channel"]
-        ]
-        return vectors
 
     @classmethod
-    def room_set_point_input_vectors(cls, variant_name: str) -> Dict[str, List[float]]:
-        """Return constant day-long vectors for the four set-point inputs, in °C."""
-        heating, cooling = cls.room_set_points_for(variant_name)
-        values = {
-            "set_heating_temperature_channel": heating,
-            "set_cooling_temperature_channel": cooling,
-            "effective_set_heating_temperature_channel": heating,
-            "effective_set_cooling_temperature_channel": cooling,
+    def encoded_set_point_vectors(cls, variant_name: str) -> Dict[str, List[Any]]:
+        """Return the four set-point input vectors of one variant as the golden records them.
+
+        Args:
+            variant_name: The snapshot variant.
+
+        Returns:
+            One encoded vector per set-point channel: the inputs of :meth:`input_vectors_for` that
+            :meth:`SyntheticDayProfiles.input_vectors` does not hold.
+        """
+        physical_channels = SyntheticDayProfiles.input_vectors()
+        return {
+            channel_name: [golden_support.encode_value(value) for value in vector]
+            for channel_name, vector in cls.input_vectors_for(variant_name).items()
+            if channel_name not in physical_channels
         }
-        return {name: [value] * SyntheticDayProfiles.TIMESTEPS for name, value in values.items()}
 
     @classmethod
     def config_for(cls, variant_name: str) -> BuildingConfig:
@@ -470,18 +499,8 @@ class OneDaySnapshot:
         a whole profile from the run.
         """
         source_outputs: Dict[str, cp.ComponentOutput] = {}
-        profiles = {
-            **SyntheticDayProfiles.input_vectors(),
-            **cls.room_set_point_input_vectors(variant_name),
-        }
-        for channel_name in profiles:
-            if channel_name in cls.UNWIRED_INPUT_CHANNELS:
-                continue
-            channel = (
-                getattr(building.room_set_point_inputs, channel_name)
-                if channel_name in cls.ROOM_SET_POINT_CHANNEL_NAMES
-                else getattr(building, channel_name)
-            )
+        for channel_name in cls.input_vectors_for(variant_name):
+            channel = getattr(building, channel_name)
             source_output = cp.ComponentOutput(
                 cls.SYNTHETIC_SOURCE_NAME,
                 channel.field_name,
@@ -596,6 +615,7 @@ class OneDaySnapshot:
             },
         }
         for variant_name, result in results.items():
+            payload[cls.set_point_input_section_name(variant_name)] = cls.encoded_set_point_vectors(variant_name)
             payload[cls.output_section_name(variant_name)] = dict(result.output_vectors)
         return payload
 
@@ -788,6 +808,12 @@ def test_one_day_synthetic_inputs_match_golden(
     }
     differences = OneDaySnapshot.describe_vector_differences(expected_vectors, actual_vectors)
     assert not differences, f"The synthetic input profiles no longer match the golden:\n{differences}"
+    for variant_name in OneDaySnapshot.variant_names():
+        differences = OneDaySnapshot.describe_vector_differences(
+            one_day_golden[OneDaySnapshot.set_point_input_section_name(variant_name)],
+            OneDaySnapshot.encoded_set_point_vectors(variant_name),
+        )
+        assert not differences, f"The set-point inputs of {variant_name} no longer match the golden:\n{differences}"
 
 
 @pytest.mark.buildingtest

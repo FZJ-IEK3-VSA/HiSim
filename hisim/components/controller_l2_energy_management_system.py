@@ -272,7 +272,7 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
 
     TotalElectricityToOrFromGrid = "TotalElectricityToOrFromGrid"
     TotalElectricityConsumption = "TotalElectricityConsumption"
-    BuildingTemperatureModifierInKelvin = "BuildingTemperatureModifierInKelvin"  # read by room thermostats, heating curve
+    BuildingTemperatureModifierInKelvin = "BuildingTemperatureModifierInKelvin"  # read by the room thermostat
     DomesticHotWaterStorageTemperatureModifier = (
         "DomesticHotWaterStorageTemperatureModifier"  # used for L1HeatPumpController  # Todo: change name?
     )
@@ -507,8 +507,8 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
                 "The raise of the building's heating set temperature, a temperature difference in K. It equals "
                 "the configured building offset (building_indoor_temperature_offset_in_kelvin) while the PV "
                 "surplus after the battery raises the set temperatures and a heat pump heating the building "
-                "(HEAT_PUMP_BUILDING) is among the ranked participants, else 0. The building and the heating curve "
-                "add it to the room set temperature."
+                "(HEAT_PUMP_BUILDING) is among the ranked participants, else 0. Read by the room thermostat, "
+                "which adds it to its heating set point."
             ),
         )
 

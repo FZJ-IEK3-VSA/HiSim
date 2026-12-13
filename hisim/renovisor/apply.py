@@ -1610,13 +1610,13 @@ class MeasureRegistry:
 
     @classmethod
     def temperature_setpoints(cls, context: MeasureContext) -> None:
-        """Change the heating setpoint on the L1 room thermostat.
+        """Change the heating setpoint on the house's room thermostat.
 
         The cooling setpoint the measure may state as well (contract ``12da9bb``) has no target and
         is deferred to the list. A plan that leaves the heating setpoint unset keeps it in place, as
         the catalogue says: nothing is written, no target is named, and the option is reported
         ``defaulted`` with the setpoint the house keeps. The building's occurrence may leave it out
-        as well: the ``Building``'s default then stands, which the translator reports ``defaulted``.
+        as well: the ``RoomThermostat``'s own then stands, which the translator reports ``defaulted``.
         """
         _measure_id, option = SemanticChecks.ROOM_TEMPERATURE_MEASURE
         setpoint = context.option(option)
@@ -1629,7 +1629,7 @@ class MeasureRegistry:
         if setpoint is not None:
             context.effects.set(HousePaths.SET_HEATING_TEMPERATURE, setpoint)
             context.record(option, ReportStatus.USED)
-        context.target("HeatDistributionController.config.set_heating_temperature_in_celsius")
+        context.target("RoomThermostat.config.set_heating_temperature_in_celsius")
 
     #: The note of a ``temperature_setpoints`` entry that leaves the heating setpoint unset.
     SETPOINT_KEPT_NOTE: ClassVar[str] = (
@@ -1641,7 +1641,7 @@ class MeasureRegistry:
     #: building that states none either.
     SETPOINT_UNSTATED_NOTE: ClassVar[str] = (
         "absent from the request; a plan that leaves it unset keeps the heating setpoint in place, and the "
-        "building states none, so the Building's own stands"
+        "building states none, so the thermostat's own stands"
     )
 
     @classmethod

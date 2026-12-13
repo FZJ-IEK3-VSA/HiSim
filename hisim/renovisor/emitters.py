@@ -69,7 +69,7 @@ class HouseDesignCondition(NamedTuple):
             building_config: The ``Building`` configuration fields, the config block merged with the constructor
                 arguments.
             heating_reference_temperature_in_celsius: The outside design temperature the weather carries, in °C.
-            room_set_temperature_in_celsius: The heating set point the L1 thermostat owns, in °C.
+            room_set_temperature_in_celsius: The heating set point the room thermostat owns, in °C.
 
         Returns:
             The heating load and the room set temperature.
@@ -211,7 +211,7 @@ class EmitterRating:
         if origin.is_new():
             return HeatDistributionControllerConfig.emitter_design_load_for(
                 heating_load_of_building_in_watt=package_heating_load_in_watt,
-                set_heating_temperature_in_celsius=room_set_temperature_in_celsius,
+                set_heating_temperature_for_building_in_celsius=room_set_temperature_in_celsius,
                 heating_system=emitter_type,
                 emitter_design_supply_class=DesignSupplyClass.CONVENTIONAL,
             )

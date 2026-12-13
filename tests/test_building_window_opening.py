@@ -372,7 +372,7 @@ class RaisedDay:
         stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*source_outputs.values(), building]))
         building.i_prepare_simulation()
         input_vectors = OneDaySnapshot.input_vectors_for(OneDaySnapshot.SCALED_VARIANT_NAME)
-        raised_set_point_in_celsius = OneDaySnapshot.room_set_points_for(OneDaySnapshot.SCALED_VARIANT_NAME)[0] + cls.RAISE_IN_KELVIN
+        raised_set_point_in_celsius = SyntheticDayProfiles.SET_HEATING_TEMPERATURE_IN_CELSIUS + cls.RAISE_IN_KELVIN
         input_vectors["effective_set_heating_temperature_channel"] = [
             raised_set_point_in_celsius
         ] * SyntheticDayProfiles.TIMESTEPS

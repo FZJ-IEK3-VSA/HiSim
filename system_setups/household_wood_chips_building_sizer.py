@@ -7,6 +7,7 @@ from utspclient.helpers.lpgpythonbindings import JsonReference
 from hisim.simulator import SimulationParameters
 from hisim.config import SizingContext, concrete
 from hisim.components import heating_curve
+from hisim.components import room_thermostat
 from hisim.components import loadprofilegenerator_utsp_connector
 from hisim.components import weather
 from hisim.components import generic_pv_system
@@ -241,6 +242,16 @@ def setup_function(
     # Add to simulator
     my_sim.add_component(my_building, connect_automatically=True)
 
+    # Build the room thermostat, the L2 controller that owns the room band: the building, the heating curve and the
+    # emitters read the set points from it
+    my_room_thermostat_config = room_thermostat.RoomThermostatConfig.preset_reference_band("RoomThermostat")
+    my_room_thermostat_config.set_heating_temperature_in_celsius = set_heating_temperature_in_celsius
+    my_room_thermostat_config.set_cooling_temperature_in_celsius = set_cooling_temperature_in_celsius
+    my_room_thermostat = room_thermostat.RoomThermostat(
+        my_simulation_parameters=my_simulation_parameters, config=my_room_thermostat_config
+    )
+    my_sim.add_component(my_room_thermostat)
+
     # Build Occupancy
     # Mode, households and cache directory stay explicit fields rather than for_household()
     # arguments: the constructor also clears name_of_predefined_loadprofile once the generator
@@ -309,7 +320,6 @@ def setup_function(
             conditioned_floor_area_in_m2=scaled_area,
             heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
             set_heating_temperature_in_celsius=set_heating_temperature_in_celsius,
-            set_cooling_temperature_in_celsius=set_cooling_temperature_in_celsius,
         )
     )
     # The emitter is the author's choice, not a property of the building, so it stays a plain field.
@@ -527,6 +537,8 @@ def setup_function(
         # the meter reads every electricity port by its role, the battery's too, never the energy manager's balance
         my_sim.add_component(my_electricity_meter, connect_automatically=True)
         my_sim.add_component(my_advanced_battery)
+        # The energy manager raises the room thermostat's heating set point on a PV surplus.
+        my_room_thermostat.connect_only_predefined_connections(my_electricity_controller)
         my_sim.add_component(my_electricity_controller, connect_automatically=True)
 
     # without an energy manager the meter reads every electricity port all the same

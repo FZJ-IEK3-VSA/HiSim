@@ -56,8 +56,8 @@ components:
     preset: standard
     inputs:
       - MoreAdvancedHeatPumpHPLib
-      - Weather
       - HeatingCurveController
+      - Weather
       - SimpleHotWaterStorage
   HeatDistributionSystem:
     class: hisim.components.heat_distribution_system.HeatDistribution

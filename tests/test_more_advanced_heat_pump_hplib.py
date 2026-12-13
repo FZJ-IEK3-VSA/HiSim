@@ -215,6 +215,7 @@ def test_heat_pump_hplib_new() -> None:
         time_on_cooling=0,
         on_off_previous=1,
         published_time_on_heating=3600,
+        published_time_on_cooling=0,
         published_time_off=0,
         published_on_off_previous=1,
         cumulative_electrical_energy_tot_in_watt_hour=0,

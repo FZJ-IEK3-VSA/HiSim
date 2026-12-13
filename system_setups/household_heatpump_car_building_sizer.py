@@ -18,6 +18,7 @@ from hisim.components import generic_pv_system
 from hisim.components import building
 from hisim.components import (
     advanced_battery_bslib,
+    controller_l1_battery,
     controller_l2_energy_management_system,
     simple_water_storage,
     heat_distribution_system,
@@ -621,8 +622,8 @@ def setup_function(
                 )
 
         # -----------------------------------------------------------------------------------------------------------------
-        # Add outputs to EMS
-        loading_power_input_for_battery_in_watt = my_electricity_controller.add_component_output(
+        # Offer the surplus to the battery's L1 controller, which commands the battery
+        electricity_offer_to_battery_in_watt = my_electricity_controller.add_component_output(
             source_output_name="ChargingPowerForBattery_",
             source_tags=[lt.ComponentType.BATTERY, lt.InandOutputType.ELECTRICITY_TARGET],
             source_weight=6,
@@ -630,12 +631,17 @@ def setup_function(
             source_unit=lt.Units.WATT,
             output_description="Target electricity for Battery Control. ",
         )
-
-        # -----------------------------------------------------------------------------------------------------------------
-        # Connect Battery
+        my_battery_controller = controller_l1_battery.BatteryController(
+            my_simulation_parameters=my_simulation_parameters,
+            config=controller_l1_battery.BatteryControllerConfig.preset_pass_through("BatteryController"),
+        )
+        my_battery_controller.connect_dynamic_input(
+            input_fieldname=controller_l1_battery.BatteryController.ElectricityOfferFromEMSInWatt,
+            src_object=electricity_offer_to_battery_in_watt,
+        )
         my_advanced_battery.connect_dynamic_input(
             input_fieldname=advanced_battery_bslib.Battery.LoadingPowerInput,
-            src_object=loading_power_input_for_battery_in_watt,
+            src_object=my_battery_controller.loading_power_setpoint_channel,
         )
 
         # =================================================================================================================================
@@ -649,6 +655,7 @@ def setup_function(
 
         # the meter reads every electricity port by its role, the battery's too, never the energy manager's balance
         my_sim.add_component(my_electricity_meter, connect_automatically=True)
+        my_sim.add_component(my_battery_controller)
         my_sim.add_component(my_advanced_battery)
         # The energy manager raises the room thermostat's heating set point on a PV surplus.
         my_room_thermostat.connect_only_predefined_connections(my_electricity_controller)

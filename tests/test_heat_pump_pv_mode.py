@@ -142,6 +142,7 @@ def test_the_full_load_is_the_compressor_s_draw_at_its_capacity_without_the_rod(
         hot_water_return_temperature_in_celsius=0.0,
         space_heating_set_temperature_in_celsius=0.0,
         hot_water_supply_set_temperature_in_celsius=None,
+        minimal_cooling_supply_temperature_in_celsius=19.0,  # a heating step: the cooling floor is unused
         space_heating_set_temperature_without_raise_in_celsius=0.0,
         hot_water_supply_set_temperature_without_raise_in_celsius=None,
     )

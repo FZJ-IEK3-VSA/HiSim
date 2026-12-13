@@ -430,7 +430,10 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
       heat in the house's room, times the sizing margin (:meth:`emitter_load_scale`), so oversized emitters get a
       cooler supply;
     - ``HeatingSeason``, 1 on a day whose mean outside temperature is at or below the heating threshold and 0 otherwise
-      (:meth:`is_heating_season`), which every L1 controller of space heating obeys.
+      (:meth:`is_heating_season`), which every L1 controller of space heating obeys;
+    - ``CondensationFloorTemperatureInCelsius``, the lowest supply temperature a cooling circuit may carry
+      (:attr:`MINIMAL_COOLING_SUPPLY_TEMPERATURE_IN_CELSIUS`), the same in every step. The curve owns this limit and
+      applies it to its own cooling supply; an L1 controller that cools reads it from this output.
 
     The curve holds no state. Like the L1 controllers it is frozen while the simulator forces a step to converge:
     its outputs then keep the values of the last free pass.
@@ -450,6 +453,8 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
     # Outputs
     SpaceHeatingSupplyTemperatureSetInCelsius = "SpaceHeatingSupplyTemperatureSetInCelsius"
     HeatingSeason = "HeatingSeason"
+    #: The lowest supply temperature of a cooling circuit, in °C: :attr:`MINIMAL_COOLING_SUPPLY_TEMPERATURE_IN_CELSIUS`.
+    CondensationFloorTemperatureInCelsius = "CondensationFloorTemperatureInCelsius"
 
     def __init__(
         self,
@@ -540,6 +545,16 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
                 "1 while the day's mean outside temperature is at or below the heating threshold, else 0."
             ),
             aggregation=lt.OutputAggregation.MEAN,
+        )
+        self.condensation_floor_temperature_channel: ComponentOutput = self.add_output(
+            self.component_name,
+            self.CondensationFloorTemperatureInCelsius,
+            lt.LoadTypes.TEMPERATURE,
+            lt.Units.CELSIUS,
+            output_description=(
+                "The lowest supply temperature a cooling circuit may carry, in °C: colder water would let the room air "
+                "condense on a floor heating. The same in every step."
+            ),
         )
         self.add_default_connections(self.get_default_connections_from_weather())
         self.add_default_connections(self.get_default_connections_from_room_thermostat())
@@ -768,7 +783,7 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
         )
 
     def i_simulate(self, timestep: int, stsv: SingleTimeStepValues, force_convergence: bool) -> None:
-        """Publish the supply temperature set point and the heating season of this step.
+        """Publish the supply temperature set point, the heating season and the condensation floor of this step.
 
         Under forced convergence the outputs keep the values of the last free pass, as the L1 controllers' do.
         """
@@ -797,6 +812,7 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
                 )
             ),
         )
+        stsv.set_output_value(self.condensation_floor_temperature_channel, self.MINIMAL_COOLING_SUPPLY_TEMPERATURE_IN_CELSIUS)
 
     def write_to_report(self) -> List[str]:
         """Return the report lines of the heating curve: its configuration.

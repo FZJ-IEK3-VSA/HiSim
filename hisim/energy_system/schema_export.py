@@ -241,8 +241,10 @@ class SchemaBuilder:
                         "additionalProperties": False,
                         "properties": {
                             "target_input": {"$ref": "#/$defs/name"},
+                            "target_component": {"$ref": "#/$defs/name"},
                             "tags": {"type": "array", "items": {"type": "string"}},
                         },
+                        "dependentRequired": {"target_component": ["target_input"]},
                     },
                 },
             },
@@ -320,10 +322,15 @@ class SchemaBuilder:
                 "additionalProperties": False,
                 "properties": {
                     "target_input": {"$ref": "#/$defs/name"},
+                    "target_component": {"$ref": "#/$defs/name"},
                     "via": {"$ref": "#/$defs/name"},
                     "optional": {"type": "boolean"},
                 },
-                "oneOf": [{"required": ["target_input"]}, {"required": ["via"], "not": {"required": ["optional"]}}],
+                "oneOf": [
+                    {"required": ["target_input"]},
+                    {"required": ["via"], "not": {"anyOf": [{"required": ["optional"]}, {"required": ["target_component"]}]}},
+                ],
+                "dependentRequired": {"target_component": ["target_input"]},
             },
             "circuit": {"$ref": "#/$defs/name"},
             "member": names,

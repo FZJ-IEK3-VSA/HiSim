@@ -203,6 +203,18 @@ class TestWiredCurve:
         assert stsv.values[curve.heating_season_channel.global_index] == 0.0
 
     @pytest.mark.base
+    def test_it_publishes_its_condensation_floor_in_every_step(self) -> None:
+        """Catches a floor that lives only as a constant: the curve, its one owner, publishes it for the L1 controllers."""
+        curve, day_mean, set_point_output, stsv = self.curve_with_inputs()
+        stsv.set_output_value(set_point_output, 20.0)
+        for day_mean_in_celsius in (5.0, 25.0):
+            stsv.set_output_value(day_mean, day_mean_in_celsius)
+            curve.i_simulate(0, stsv, False)
+            assert stsv.values[curve.condensation_floor_temperature_channel.global_index] == (
+                HeatingCurveController.MINIMAL_COOLING_SUPPLY_TEMPERATURE_IN_CELSIUS
+            )
+
+    @pytest.mark.base
     def test_it_is_frozen_under_forced_convergence(self) -> None:
         """Catches a curve that keeps moving the set point after the simulator froze the controllers of a step."""
         curve, day_mean, set_point_output, stsv = self.curve_with_inputs()

@@ -462,7 +462,7 @@ def test_the_renaming_table_declares_one_meaning_per_legacy_port() -> None:
     assert pairs[("ElectricityMeter", "Input_PVSystem_ElectricityOutput_0")] == "ElectricityOutputFromPVSystem"
     assert (
         pairs[("L2EMSElectricityController", "LoadingPowerInputForBattery_6")]
-        == "DispatchToBattery_LoadingPowerInput"
+        == "DispatchToBattery_ElectricityOfferFromEMSInWatt"
     )
     renaming = DeclaredPortRenamings.port_renaming()
     assert renaming.rename("ElectricityMeter", "SomethingNobodyDeclared") == "SomethingNobodyDeclared"

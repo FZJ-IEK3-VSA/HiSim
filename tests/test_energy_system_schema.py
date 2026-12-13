@@ -280,6 +280,28 @@ def test_an_unknown_component_class_is_rejected(validator: Any) -> None:
 
 
 @pytest.mark.base
+def test_a_dispatch_target_component_needs_a_target_input(validator: Any) -> None:
+    """Catches a schema that marks valid the pair-less dispatch block the loader and the model refuse.
+
+    ``target_component`` names the component whose input the control signal feeds, so without ``target_input`` it
+    names no input at all; an editor bound to the schema has to underline it as the loader would.
+    """
+    def manager_with(dispatch: Dict[str, Any]) -> Dict[str, Any]:
+        feed = {"from": "battery.AcBatteryPowerUsed", "tags": ["ELECTRICITY_CONSUMPTION_EMS_CONTROLLED"], "weight": 6, "dispatch": dispatch}
+        return Documents.with_entry(
+            {
+                "class": "hisim.components.controller_l2_energy_management_system.L2GenericEnergyManagementSystem",
+                "preset": "optimize_own_consumption",
+                "inputs": [feed],
+            }
+        )
+
+    paired = {"target_input": "ElectricityOfferFromEMSInWatt", "target_component": "controller"}
+    assert errors_of(validator, manager_with(paired)) == []
+    assert errors_of(validator, manager_with({"target_component": "controller"}))
+
+
+@pytest.mark.base
 def test_auto_is_accepted_on_a_sizable_field_and_refused_elsewhere(validator: Any) -> None:
     """Catches the sizing sentinel leaking into fields no law can size.
 

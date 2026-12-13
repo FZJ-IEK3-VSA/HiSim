@@ -12,6 +12,10 @@ from typing import ClassVar, Dict, List, Tuple
 
 import pytest
 
+from hisim.components.more_advanced_heat_pump.controller_dhw import (
+    MoreAdvancedHeatPumpHPLibControllerDHW,
+    MoreAdvancedHeatPumpHPLibControllerDHWConfig,
+)
 from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
 )
@@ -22,10 +26,17 @@ from hisim.components.more_advanced_heat_pump.heat_pump import (
     PositionHotWaterStorageInSystemSetup,
 )
 from hisim.components.more_advanced_heat_pump.hplib_operation import HeatPumpStepConditions
-from hisim.component import ComponentConnection
-from hisim.config import SizingContext
+from hisim import component as cp
+from hisim.component import Component, ComponentConnection
+from hisim.component_wrapper import ComponentWrapper
+from hisim.config import ComponentID, SizingContext
+from hisim.setup_rules.components import MandatoryInputConnected
+from hisim.setup_rules.kinds import SetupKind
+from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
+from hisim.setup_rules.subjects import BuiltSystem
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import ConstantFlowPump
+from tests import functions_for_testing as fft
 from tests.test_heat_pump_flow_booking import SingleStep
 
 pytestmark = pytest.mark.base
@@ -132,6 +143,8 @@ class OutletControlCase:
             hot_water_return_temperature_in_celsius=45.0,
             space_heating_set_temperature_in_celsius=return_in_celsius,
             hot_water_supply_set_temperature_in_celsius=None,
+            space_heating_set_temperature_without_raise_in_celsius=return_in_celsius,
+            hot_water_supply_set_temperature_without_raise_in_celsius=None,
         )
 
 
@@ -276,6 +289,106 @@ class TestTheSetPointWiring:
         set_point = heat_pump.set_temperature_hp_space_heating
         assert set_point.field_name == MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH
         assert set_point.is_mandatory
+
+    @pytest.mark.parametrize("position", list(PositionHotWaterStorageInSystemSetup))
+    def test_every_arrangement_reads_both_unraised_set_points_from_their_controllers(
+        self, position: PositionHotWaterStorageInSystemSetup
+    ) -> None:
+        """Catches a heat pump that would have to read the energy manager's modifier to know its rod's shortfall.
+
+        Both inputs are mandatory, so a system that leaves one unwired is refused at build instead of running the rod
+        on the raise again.
+        """
+        heat_pump = SingleStep.heat_pump(position)
+        space_heating_controller = MoreAdvancedHeatPumpHPLibControllerSpaceHeating.get_classname()
+        hot_water_controller = MoreAdvancedHeatPumpHPLibControllerDHW.get_classname()
+        assert (
+            ComponentConnection(
+                MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureWithoutRaiseInCelsius,
+                space_heating_controller,
+                MoreAdvancedHeatPumpHPLibControllerSpaceHeating.TargetTemperatureWithoutRaiseInCelsius,
+            )
+            in heat_pump.default_connections[space_heating_controller]
+        )
+        assert (
+            ComponentConnection(
+                MoreAdvancedHeatPumpHPLib.SupplyTemperatureSetWithoutRaiseInCelsius,
+                hot_water_controller,
+                MoreAdvancedHeatPumpHPLibControllerDHW.SupplyTemperatureSetWithoutRaiseInCelsius,
+            )
+            in heat_pump.default_connections[hot_water_controller]
+        )
+        assert heat_pump.set_temperature_without_raise_hp_space_heating.is_mandatory
+        assert heat_pump.supply_temperature_set_without_raise_in_celsius_channel.is_mandatory
+
+
+class WiredBuild:
+    """A component wired to fake sources on every input but the ones a test leaves out, then judged by CB-06, a namespace."""
+
+    #: The name of the fake component every wired input reads from.
+    SOURCE_NAME: ClassVar[str] = "FakeSource"
+
+    @classmethod
+    def build(cls, component: Component, *, left_out: Tuple[str, ...] = ()) -> None:
+        """Wire ``component`` to fakes less ``left_out``, prepare and connect it, and run the setup rule CB-06.
+
+        Args:
+            component: The component under test, not yet wired.
+            left_out: The inputs that stay unconnected.
+
+        Raises:
+            SetupRuleViolation: If a mandatory input stays unconnected (``MandatoryInputConnected``, CB-06).
+        """
+        fakes: List[cp.ComponentOutput] = []
+        for component_input in component.inputs:
+            if component_input.field_name in left_out:
+                continue
+            fakes.append(
+                cp.ComponentOutput(
+                    cls.SOURCE_NAME,
+                    component_input.field_name,
+                    component_input.loadtype,
+                    component_input.unit,
+                    component_id=ComponentID(cls.SOURCE_NAME),
+                )
+            )
+            component.connect_input(component_input.field_name, cls.SOURCE_NAME, component_input.field_name)
+        wrapper = ComponentWrapper(component, is_cachable=False, connect_automatically=False)
+        wrapper.prepare_calculation()
+        wrapper.connect_inputs(fakes)
+        fft.ComponentRules.registry([MandatoryInputConnected]).run(
+            RuleStage.BUILD, BuiltSystem(components=(component,), outputs=tuple(fakes)), SetupKind.RESIDENTIAL
+        )
+
+
+class TestAnUnwiredSetPointIsRefused:
+    """The unraised set points and the hot-water limit are mandatory: a system without one does not build."""
+
+    @pytest.mark.parametrize(
+        "unwired_input",
+        [
+            MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureWithoutRaiseInCelsius,
+            MoreAdvancedHeatPumpHPLib.SupplyTemperatureSetWithoutRaiseInCelsius,
+        ],
+    )
+    def test_a_heat_pump_without_an_unraised_set_point_is_refused(self, unwired_input: str) -> None:
+        """Catches an optional unraised set point: unwired, it reads 0 °C and the rod silently stops covering a shortfall."""
+        with pytest.raises(SetupRuleViolation, match=f"{unwired_input} .*is not connected"):
+            WiredBuild.build(SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL), left_out=(unwired_input,))
+
+    def test_a_hot_water_controller_without_the_heat_pumps_limit_is_refused(self) -> None:
+        """Catches an optional limit: unwired, it reads 0 °C and every raised charge silently ends at the unraised 58 °C."""
+        controller = MoreAdvancedHeatPumpHPLibControllerDHW(
+            my_simulation_parameters=SimulationParameters.one_day_only(2021, 60),
+            config=MoreAdvancedHeatPumpHPLibControllerDHWConfig.preset_standard("HeatPumpControllerDHW"),
+        )
+        unwired_input = MoreAdvancedHeatPumpHPLibControllerDHW.MaximalOutletTemperatureForDHWInCelsius
+        with pytest.raises(SetupRuleViolation, match=f"{unwired_input} .*is not connected"):
+            WiredBuild.build(controller, left_out=(unwired_input,))
+
+    def test_a_heat_pump_wired_on_every_input_builds(self) -> None:
+        """Catches a refusal that comes from the harness, not from the input left out."""
+        WiredBuild.build(SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL))
 
 
 class TestTheSizedFields:

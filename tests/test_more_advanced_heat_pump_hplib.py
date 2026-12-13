@@ -83,6 +83,17 @@ def test_a_thermal_power_that_is_not_finite_or_below_1_watt_is_refused_before_th
 
 
 @pytest.mark.base
+def test_the_heat_pump_contributes_the_low_temperature_design_supply_class() -> None:
+    """Catches a heat pump whose radiators would be designed for a boiler's 70/55 °C instead of 55/45 °C.
+
+    The heat-distribution controller reads the class as the sizing fact ``generator_design_supply_class``; every heat
+    pump is ``LOW_TEMPERATURE`` (owner decision D11 of 2026-12-10).
+    """
+    facts = MoreAdvancedHeatPumpHPLibConfig.sizing_facts(_eight_kilowatt_heat_pump_config(), SizingContext())
+    assert facts["generator_design_supply_class"] is lt.DesignSupplyClass.LOW_TEMPERATURE
+
+
+@pytest.mark.base
 @pytest.mark.parametrize(("thermal_power_in_watt", "set_power_in_watt"), [(8000.0, 8000), (1.0, 1)])
 def test_a_heat_pump_is_built_at_its_stated_power(thermal_power_in_watt: float, set_power_in_watt: int) -> None:
     """Catches a guard that refuses a valid power or changes it: the power is passed to hplib's fit as stated.
@@ -242,6 +253,9 @@ def test_heat_pump_hplib_new() -> None:
     heatpump.t_in_secondary_dhw.source_output = t_in_secondary_dhw
     heatpump.t_amb.source_output = t_amb
     heatpump.set_temperature_hp_space_heating.source_output = set_point_space_heating
+    # no energy manager's raise: each unraised set point reads the same fake as its raised one
+    heatpump.set_temperature_without_raise_hp_space_heating.source_output = set_point_space_heating
+    heatpump.supply_temperature_set_without_raise_in_celsius_channel.source_output = supply_temperature_set_for_dhw
 
     # Add Global Index and set values for fake Inputs
     fft.add_global_index_of_components(

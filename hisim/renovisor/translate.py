@@ -825,6 +825,7 @@ class Targets:
 
     #: Config fields, by their HiSim names.
     HEATING_SYSTEM: ClassVar[str] = "heating_system"
+    EMITTER_DESIGN_SUPPLY_CLASS: ClassVar[str] = "emitter_design_supply_class"
     SET_HEATING_TEMPERATURE: ClassVar[str] = "set_heating_temperature_in_celsius"
     SHARE_OF_ROOF: ClassVar[str] = "share_of_maximum_pv_potential"
     POWER_IN_WATT: ClassVar[str] = "power_in_watt"
@@ -1999,6 +2000,14 @@ def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSyst
             source="the heating load of the request's house before any measure",
             note="the emitters the house keeps, rated at the heating load of the house they were sized for",
         )
+    # Stopgap until bead hisim-renovisor-kept-emitter-design-point-f080 writes the class per emitter origin.
+    state.write(
+        Targets.HEAT_DISTRIBUTION_CONTROLLER,
+        Targets.EMITTER_DESIGN_SUPPLY_CLASS,
+        lt.DesignSupplyClass.CONVENTIONAL.name,
+        source="the translator's design point of every emitter until the class per emitter origin is written",
+        note="the emitters' design point is the conventional column: radiators 70/55 °C, whatever the generator",
+    )
     state.report.defaulted(
         EmitterRating.REPORT_PATH,
         rating,

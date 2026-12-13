@@ -6,8 +6,9 @@ Investigate total consumption, total grid consumption and grid injection.
 
 import os
 import json
+import dataclasses
 from dataclasses import dataclass
-from typing import ClassVar, List, Optional, Tuple, cast
+from typing import Any, ClassVar, Dict, Iterator, List, Optional, Tuple, cast
 import pytest
 import numpy as np
 import pandas as pd
@@ -41,6 +42,7 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
 )
 from hisim import utils
 from hisim.config import ComponentID, DisplayConfig, SizingContext, concrete
+from hisim.energy_system.schema_export import build_schema
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource
 import hisim.loadtypes as lt
@@ -177,6 +179,7 @@ def test_house(
             "HeatDistributionController"
         ).resolve(
             SizingContext(
+                generator_design_supply_class=MoreAdvancedHeatPumpHPLibConfig.DESIGN_SUPPLY_CLASS,
                 heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
                 conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
                 heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
@@ -211,6 +214,8 @@ def test_house(
             set_heating_temperature_in_celsius=my_building_information.set_heating_temperature_for_building_in_celsius,
             heat_distribution_system_type=my_hds_controller_information.heat_distribution_system_type,
             emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
+            emitter_design_supply_temperature_in_celsius=my_hds_controller_information.emitter_design_supply_temperature_in_celsius,
+            emitter_design_return_temperature_in_celsius=my_hds_controller_information.emitter_design_return_temperature_in_celsius,
         )
     )
     my_heating_curve = heating_curve.HeatingCurveController(
@@ -321,6 +326,8 @@ def test_house(
         SizingContext(
             water_mass_flow_rate_in_kg_per_second=my_hds_controller_information.water_mass_flow_rate_in_kg_per_second,
             emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
+            emitter_design_supply_temperature_in_celsius=my_hds_controller_information.emitter_design_supply_temperature_in_celsius,
+            emitter_design_return_temperature_in_celsius=my_hds_controller_information.emitter_design_return_temperature_in_celsius,
             conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
             heat_distribution_system_type=my_hds_controller_information.hds_controller_config.heating_system,
             heat_distribution_cooling_enabled=my_hds_controller_information.hds_controller_config.cooling_enabled,
@@ -2040,3 +2047,55 @@ def test_the_energy_manager_state_is_iteration_safe() -> None:
     replayed_decision = manager.state
     assert replayed_decision.set_temperatures_are_raised
     assert replayed.values == first.values
+
+
+class TestANegativeStorageOffsetIsRefused:
+    """The energy manager's two storage offsets are raises, 0 or more, refused below where they are configured."""
+
+    OFFSETS: ClassVar[Tuple[str, ...]] = (
+        "space_heating_water_storage_temperature_offset_value",
+        "domestic_hot_water_storage_temperature_offset_value",
+    )
+
+    @pytest.mark.base
+    @pytest.mark.parametrize("field_name", OFFSETS)
+    @pytest.mark.parametrize("offset", [-5.0, float("nan")])
+    def test_the_config_refuses_it_naming_the_field(self, field_name: str, offset: float) -> None:
+        """Catches a negative raise that would put the raised set point below the unraised one mid-run.
+
+        The heat pump's backup rod then refuses the step somewhere in the year, far from the cause; the configuration
+        refuses it at once, naming the field.
+        """
+        preset = controller_l2_energy_management_system.EMSConfig.preset_optimize_own_consumption("EMS")
+        changes: Dict[str, Any] = {field_name: offset}
+        with pytest.raises(ValueError, match=field_name):
+            dataclasses.replace(preset, **changes)
+
+    @pytest.mark.base
+    @pytest.mark.parametrize("field_name", OFFSETS)
+    def test_zero_is_accepted(self, field_name: str) -> None:
+        """Catches a bound that refuses the offset that raises nothing."""
+        preset = controller_l2_energy_management_system.EMSConfig.preset_optimize_own_consumption("EMS")
+        changes: Dict[str, Any] = {field_name: 0.0}
+        config = dataclasses.replace(preset, **changes)
+        assert getattr(config, field_name) == 0.0
+
+    @staticmethod
+    def schemas_of_property(node: Any, name: str) -> Iterator[Any]:
+        """Yield the schema of every property called ``name`` anywhere in a JSON Schema document."""
+        if isinstance(node, dict):
+            properties = node.get("properties")
+            if isinstance(properties, dict) and name in properties:
+                yield properties[name]
+            for value in node.values():
+                yield from TestANegativeStorageOffsetIsRefused.schemas_of_property(value, name)
+        elif isinstance(node, list):
+            for value in node:
+                yield from TestANegativeStorageOffsetIsRefused.schemas_of_property(value, name)
+
+    @pytest.mark.base
+    @pytest.mark.parametrize("field_name", OFFSETS)
+    def test_the_energy_system_schema_states_the_minimum(self, field_name: str) -> None:
+        """Catches a schema that lets an editor write a negative offset the configuration refuses."""
+        schema = build_schema([controller_l2_energy_management_system.L2GenericEnergyManagementSystem])
+        assert list(self.schemas_of_property(schema, field_name)) == [{"type": "number", "minimum": 0.0}]

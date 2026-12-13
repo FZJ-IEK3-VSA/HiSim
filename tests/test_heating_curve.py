@@ -33,7 +33,7 @@ from hisim.simulationparameters import SimulationParameters
             0.0,
             2.0,
             60.81079437589793,
-        ),  # the energy manager's raise lifts the curve
+        ),  # the energy manager's raise, in the thermostat's effective set point, lifts the curve
     ],
 )
 def test_the_supply_temperature_follows_the_curve_of_the_emitter(
@@ -42,11 +42,11 @@ def test_the_supply_temperature_follows_the_curve_of_the_emitter(
     raise_in_kelvin: float,
     expected_supply_temperature_in_celsius: float,
 ) -> None:
-    """Catches a curve that misses the emitter's design point, drops the manager's raise, or falls below the room."""
+    """Catches a curve that misses the emitter's design point, drops the effective set point, or falls below the room."""
     assert HeatingCurveController.supply_temperature_set_in_celsius(
         daily_average_outside_temperature_in_celsius=outside_temperature_in_celsius,
         room_set_temperature_in_celsius=20.0,
-        room_set_temperature_raise_in_kelvin=raise_in_kelvin,
+        effective_room_set_temperature_in_celsius=20.0 + raise_in_kelvin,
         heating_reference_temperature_in_celsius=-7.0,
         emitter_design=EmitterDesign.for_type_and_class(emitter, lt.DesignSupplyClass.CONVENTIONAL),
         emitter_load_scale=1.0,
@@ -60,13 +60,30 @@ def test_the_cooling_supply_never_falls_below_19_celsius() -> None:
         HeatingCurveController.supply_temperature_set_in_celsius(
             daily_average_outside_temperature_in_celsius=30.0,
             room_set_temperature_in_celsius=18.0,
-            room_set_temperature_raise_in_kelvin=0.0,
+            effective_room_set_temperature_in_celsius=18.0,
             heating_reference_temperature_in_celsius=-7.0,
             emitter_design=EmitterDesign.for_type_and_class(HeatDistributionSystemType.FLOORHEATING, lt.DesignSupplyClass.CONVENTIONAL),
             emitter_load_scale=0.5,
         )
         == HeatingCurveController.MINIMAL_COOLING_SUPPLY_TEMPERATURE_IN_CELSIUS
     )
+
+
+@pytest.mark.base
+def test_the_cooling_branch_follows_the_configured_set_point_and_not_the_effective_one() -> None:
+    """Catches a cooling branch that follows the raised set point: a 21 °C day in a 20 °C house raised to 22 °C cools.
+
+    The branch compares the day mean with the configured room set temperature, as before the effective set point
+    replaced the raise, so a raise while the day is warmer than the room changes nothing.
+    """
+    assert HeatingCurveController.supply_temperature_set_in_celsius(
+        daily_average_outside_temperature_in_celsius=21.0,
+        room_set_temperature_in_celsius=20.0,
+        effective_room_set_temperature_in_celsius=22.0,
+        heating_reference_temperature_in_celsius=-7.0,
+        emitter_design=EmitterDesign.for_type_and_class(HeatDistributionSystemType.FLOORHEATING, lt.DesignSupplyClass.CONVENTIONAL),
+        emitter_load_scale=1.0,
+    ) == 20.0
 
 
 @pytest.mark.base
@@ -99,6 +116,7 @@ def test_the_heating_threshold_is_computed_from_the_building_it_serves() -> None
     resolved = HeatingCurveControllerConfig.preset_building_derived("HeatingCurveController").resolve(
         SizingContext.for_building(default_building).with_facts(
             heating_reference_temperature_in_celsius=-7.0,
+            set_heating_temperature_in_celsius=20.0,
             heat_distribution_system_type=HeatDistributionSystemType.FLOORHEATING,
             emitter_design_supply_temperature_in_celsius=35.0,
             emitter_design_return_temperature_in_celsius=28.0,
@@ -136,7 +154,7 @@ class TestWiredCurve:
         """Build a floor-heating curve for an 18 °C threshold with its two inputs wired to stand-in outputs.
 
         Returns:
-            The curve, the day-mean output, the raise output and the step values.
+            The curve, the day-mean output, the thermostat's effective set-point output and the step values.
         """
         config = HeatingCurveControllerConfig(
             component_id=ComponentID(name="HeatingCurveController"),
@@ -155,22 +173,26 @@ class TestWiredCurve:
         day_mean = cp.ComponentOutput(
             "Weather", "DayMean", lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, component_id=ComponentID(name="Weather")
         )
-        raise_output = cp.ComponentOutput(
-            "EMS", "Raise", lt.LoadTypes.TEMPERATURE, lt.Units.KELVIN, component_id=ComponentID(name="EMS")
+        set_point_output = cp.ComponentOutput(
+            "RoomThermostat",
+            "EffectiveSetHeatingTemperatureInCelsius",
+            lt.LoadTypes.TEMPERATURE,
+            lt.Units.CELSIUS,
+            component_id=ComponentID(name="RoomThermostat"),
         )
         curve.daily_average_outside_temperature_channel.source_output = day_mean
-        curve.building_temperature_modifier_channel.source_output = raise_output
-        outputs = [day_mean, raise_output, *curve.outputs]
+        curve.effective_room_set_temperature_channel.source_output = set_point_output
+        outputs = [day_mean, set_point_output, *curve.outputs]
         for index, output in enumerate(outputs):
             output.global_index = index
-        return curve, day_mean, raise_output, cp.SingleTimeStepValues(len(outputs))
+        return curve, day_mean, set_point_output, cp.SingleTimeStepValues(len(outputs))
 
     @pytest.mark.base
     def test_it_publishes_the_supply_temperature_and_the_season(self) -> None:
-        """Catches a curve whose outputs do not follow its inputs: a missing raise, or a season on the wrong side."""
-        curve, day_mean, raise_output, stsv = self.curve_with_inputs()
+        """Catches a curve whose outputs do not follow its inputs: a missing set point, or a season on the wrong side."""
+        curve, day_mean, set_point_output, stsv = self.curve_with_inputs()
         stsv.set_output_value(day_mean, 5.0)
-        stsv.set_output_value(raise_output, 0.0)
+        stsv.set_output_value(set_point_output, 20.0)
         curve.i_simulate(0, stsv, False)
         assert stsv.values[curve.supply_temperature_set_channel.global_index] == pytest.approx(
             28.79073817878373, rel=1e-15
@@ -183,8 +205,8 @@ class TestWiredCurve:
     @pytest.mark.base
     def test_it_publishes_its_condensation_floor_in_every_step(self) -> None:
         """Catches a floor that lives only as a constant: the curve, its one owner, publishes it for the L1 controllers."""
-        curve, day_mean, raise_output, stsv = self.curve_with_inputs()
-        stsv.set_output_value(raise_output, 0.0)
+        curve, day_mean, set_point_output, stsv = self.curve_with_inputs()
+        stsv.set_output_value(set_point_output, 20.0)
         for day_mean_in_celsius in (5.0, 25.0):
             stsv.set_output_value(day_mean, day_mean_in_celsius)
             curve.i_simulate(0, stsv, False)
@@ -195,11 +217,11 @@ class TestWiredCurve:
     @pytest.mark.base
     def test_it_is_frozen_under_forced_convergence(self) -> None:
         """Catches a curve that keeps moving the set point after the simulator froze the controllers of a step."""
-        curve, day_mean, raise_output, stsv = self.curve_with_inputs()
+        curve, day_mean, set_point_output, stsv = self.curve_with_inputs()
         stsv.set_output_value(day_mean, 5.0)
-        stsv.set_output_value(raise_output, 0.0)
+        stsv.set_output_value(set_point_output, 20.0)
         curve.i_simulate(0, stsv, False)
-        stsv.set_output_value(raise_output, 2.0)
+        stsv.set_output_value(set_point_output, 22.0)
         curve.i_simulate(0, stsv, True)
         assert stsv.values[curve.supply_temperature_set_channel.global_index] == pytest.approx(
             28.79073817878373, rel=1e-15
@@ -210,8 +232,8 @@ class TestWiredCurve:
 @pytest.mark.parametrize(
     ("outside_temperature_in_celsius", "raise_in_kelvin", "reference_temperature_in_celsius"),
     [
-        (19.0, -2.0, -7.0),  # a negative raise puts the raised room below the day mean: a negative load fraction
-        (5.0, math.nan, -7.0),  # a NaN raise
+        (19.0, -2.0, -7.0),  # a setback puts the effective room below the day mean: a negative load fraction
+        (5.0, math.nan, -7.0),  # a NaN set point
         (5.0, 0.0, 20.0),  # a design day as warm as the room: a division by zero
     ],
 )
@@ -223,7 +245,7 @@ def test_a_curve_point_off_the_curve_is_refused(
         HeatingCurveController.supply_temperature_set_in_celsius(
             daily_average_outside_temperature_in_celsius=outside_temperature_in_celsius,
             room_set_temperature_in_celsius=20.0,
-            room_set_temperature_raise_in_kelvin=raise_in_kelvin,
+            effective_room_set_temperature_in_celsius=20.0 + raise_in_kelvin,
             heating_reference_temperature_in_celsius=reference_temperature_in_celsius,
             emitter_design=EmitterDesign.for_type_and_class(HeatDistributionSystemType.FLOORHEATING, lt.DesignSupplyClass.CONVENTIONAL),
             emitter_load_scale=1.0,
@@ -446,7 +468,7 @@ class TestEmitterScale:
         on_the_design_day_in_celsius = HeatingCurveController.supply_temperature_set_in_celsius(
             daily_average_outside_temperature_in_celsius=-7.0,
             room_set_temperature_in_celsius=20.0,
-            room_set_temperature_raise_in_kelvin=0.0,
+            effective_room_set_temperature_in_celsius=20.0,
             heating_reference_temperature_in_celsius=-7.0,
             emitter_design=emitter_design,
             emitter_load_scale=scale,
@@ -581,17 +603,21 @@ class TestEmitterScale:
         day_mean = cp.ComponentOutput(
             "Weather", "DayMean", lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, component_id=ComponentID(name="Weather")
         )
-        raise_output = cp.ComponentOutput(
-            "EMS", "Raise", lt.LoadTypes.TEMPERATURE, lt.Units.KELVIN, component_id=ComponentID(name="EMS")
+        set_point_output = cp.ComponentOutput(
+            "RoomThermostat",
+            "EffectiveSetHeatingTemperatureInCelsius",
+            lt.LoadTypes.TEMPERATURE,
+            lt.Units.CELSIUS,
+            component_id=ComponentID(name="RoomThermostat"),
         )
         curve.daily_average_outside_temperature_channel.source_output = day_mean
-        curve.building_temperature_modifier_channel.source_output = raise_output
-        outputs = [day_mean, raise_output, *curve.outputs]
+        curve.effective_room_set_temperature_channel.source_output = set_point_output
+        outputs = [day_mean, set_point_output, *curve.outputs]
         for index, output in enumerate(outputs):
             output.global_index = index
         stsv = cp.SingleTimeStepValues(len(outputs))
         stsv.set_output_value(day_mean, -7.0)
-        stsv.set_output_value(raise_output, 0.0)
+        stsv.set_output_value(set_point_output, 20.0)
         curve.i_simulate(0, stsv, False)
         assert stsv.values[curve.supply_temperature_set_channel.global_index] == pytest.approx(45.07367766359432, rel=1e-12)
 

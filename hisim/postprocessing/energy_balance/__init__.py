@@ -5,12 +5,13 @@ the declared ports and the meters of a run and finds each port's peer through th
 also through the exempt controllers, or a component that moves energy, else the port's carrier default; ``check``
 computes each component's balance and each link between declared components (both sides must book it); ``meters``
 computes per step whether each meter publishes what it reads from the declared ports linked to it, and which
-metered ports pass no meter; ``sankey`` draws the yearly flows as one connected graph with one filter per carrier,
-and makes each view readable for its HTML (solar losses netted in ``overall``, small nodes merged, one-line labels);
-``export`` writes the report and the Sankeys into the result directory. The balance is computed in every
-simulation, and the setup rules after the run (``hisim/setup_rules/results.py``, ``hisim/setup_rules/meters.py``)
-fail the run with :class:`~hisim.setup_rules.results.EnergyBalanceError` when it does not hold;
-:class:`~hisim.postprocessingoptions.PostProcessingOptions` ``EXPORT_ENERGY_BALANCE`` only writes the files.
+metered ports pass no meter; ``statistics`` computes each resolved fluid loop's flow-weighted supply and return
+temperatures and its hours above the emitters' design supply; ``sankey`` draws the yearly flows as one connected
+graph with one filter per carrier, and makes each view readable for its HTML (solar losses netted in ``overall``,
+small nodes merged, one-line labels); ``export`` writes the report and the Sankeys into the result directory. The
+balance is computed in every simulation, and the setup rules after the run (``hisim/setup_rules/results.py``,
+``hisim/setup_rules/meters.py``) fail the run with :class:`~hisim.setup_rules.results.EnergyBalanceError` when it
+does not hold; :class:`~hisim.postprocessingoptions.PostProcessingOptions` ``EXPORT_ENERGY_BALANCE`` only writes the files.
 
 Coverage: the heat generators, the electricity devices and the occupancy declare their ports, the meters their
 published exchanges; the water storages and the heat distribution system behind a buffer tag their water circuits

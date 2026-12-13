@@ -85,7 +85,7 @@ def test_equal_weights_make_the_weighted_p99_the_documented_inverse_cdf() -> Non
     """Five equally weighted supplies have cumulative fractions 0.2 to 1.0, whose 0.99 interpolation is 49.5 °C."""
     mass_flow = np.array([0.2, 0.2, 0.2, 0.2, 0.2], dtype=float)
     supply = np.array([10.0, 20.0, 30.0, 40.0, 50.0], dtype=float)
-    assert LoopStatistics.SUPPLY_PERCENTILE == 0.99
+    assert LoopStatistics.SUPPLY_QUANTILE == 0.99
     plain_inverse_cdf = np.interp(0.99, np.arange(1, 6) / 5, np.sort(supply))
     assert plain_inverse_cdf == pytest.approx(49.5)
     weighted = LoopStatistics.supply_p99_flow_weighted_in_celsius(
@@ -102,11 +102,15 @@ def test_unequal_weights_make_the_weighted_p99_the_hand_computed_interpolation()
     assert LoopStatistics.supply_p99_flow_weighted_in_celsius(supply_temperature_in_celsius=supply, mass_flow_in_kg_per_second=mass_flow) == pytest.approx(expected)
 
 
-@pytest.mark.parametrize(("seconds_per_timestep", "hours"), [(60.0, 1.0 / 60.0), (900.0, 0.25)])
+@pytest.mark.parametrize(("seconds_per_timestep", "hours"), [(60.0, 2.0 / 60.0), (900.0, 0.5)])
 def test_hours_above_design_supply_count_only_flowing_steps_strictly_above_the_limit(seconds_per_timestep: float, hours: float) -> None:
-    """One step is hot with flow, one sits exactly at the limit, one is hot but idle, and one is cold with flow."""
-    mass_flow = np.array([0.1, 0.2, 0.0, 0.3], dtype=float)
-    supply = np.array([36.0, 35.0, 40.0, 0.0], dtype=float)
+    """Two steps are hot with flow, one sits exactly at the limit, one is hot but idle, and one is cold with flow.
+
+    Two flowing steps above and one below make the count asymmetric: a reversed comparison would give one step, a
+    comparison that counts the limit itself three.
+    """
+    mass_flow = np.array([0.1, 0.2, 0.0, 0.3, 0.4], dtype=float)
+    supply = np.array([36.0, 35.0, 40.0, 0.0, 37.0], dtype=float)
     assert LoopStatistics.hours_above_design_supply(
         supply_temperature_in_celsius=supply,
         mass_flow_in_kg_per_second=mass_flow,

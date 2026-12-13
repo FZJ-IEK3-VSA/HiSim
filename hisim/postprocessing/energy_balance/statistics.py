@@ -19,15 +19,15 @@ class LoopStatistics:
 
     A step counts as flowing when its mass flow is greater than :attr:`FLOW_THRESHOLD_IN_KG_PER_SECOND`. A stopped
     pump's numerical noise below that threshold must not dilute a mean; a loop with no flowing step has no water
-    temperature, so every temperature statistic is None. The supply percentile is the inverse of the mass-flow-weighted
+    temperature, so every temperature statistic is None. The supply quantile is the inverse of the mass-flow-weighted
     empirical distribution: the sorted supply values with their cumulative weight fractions, interpolated at 0.99.
     """
 
     #: A step's mass flow above which the loop carries water, in kg/s: the noise floor of a stopped pump.
     FLOW_THRESHOLD_IN_KG_PER_SECOND: ClassVar[float] = 1e-9
-    #: The quantile of the flow-weighted supply the report calls the loop's maximum, dimensionless. A single hot
-    #: step of a long run must not set the label alone.
-    SUPPLY_PERCENTILE: ClassVar[float] = 0.99
+    #: The quantile of the flow-weighted supply the report calls the loop's maximum: the fraction of the loop's water
+    #: at or below it, between 0 and 1. A single hot step of a long run must not set the label alone.
+    SUPPLY_QUANTILE: ClassVar[float] = 0.99
     #: The length of one hour, in s.
     SECONDS_PER_HOUR: ClassVar[float] = 3600.0
 
@@ -156,7 +156,7 @@ class LoopStatistics:
         weights = np.asarray(mass_flow_in_kg_per_second, dtype=float)[flowing]
         order = np.argsort(supplies)
         cumulative_weight_fraction = np.cumsum(weights[order]) / weights.sum()
-        return float(np.interp(LoopStatistics.SUPPLY_PERCENTILE, cumulative_weight_fraction, supplies[order]))
+        return float(np.interp(LoopStatistics.SUPPLY_QUANTILE, cumulative_weight_fraction, supplies[order]))
 
     @staticmethod
     def supply_mean_time_average_in_celsius(*, supply_temperature_in_celsius: np.ndarray, mass_flow_in_kg_per_second: np.ndarray) -> Optional[float]:

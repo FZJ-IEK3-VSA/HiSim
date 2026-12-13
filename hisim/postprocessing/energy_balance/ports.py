@@ -796,24 +796,30 @@ class DeclaredPorts:
                     loop_columns=columns,
                 )
                 self.by_component.setdefault(name, []).append(series)
-        self.resolved_loops = self.resolved_loop_records(heat_of, values_of, ends_of)
+        self.resolved_loops = self.resolved_loop_records(heat_of, values_of, ends_of, loops.design_limits)
 
     @staticmethod
     def resolved_loop_records(
         heat_of: Mapping[Tuple[LoopColumns, float], Optional[np.ndarray]],
         values_of: Mapping[Tuple[LoopColumns, float], Tuple[np.ndarray, np.ndarray, np.ndarray]],
         ends_of: Mapping[Tuple[LoopColumns, float], List[Tuple[str, FluidLoopPortSet, Optional[str]]]],
+        design_limits: Mapping[Tuple[Tuple[str, str], FrozenSet[Tuple[str, str]]], Tuple[float, str]],
     ) -> List[ResolvedLoop]:
         """Return one record per fluid loop whose heat the balance derived, for the report's loop statistics.
 
         A record names the supplying and receiving ends, the carrier and the three result columns' values. A loop
-        whose flow or step was refused is left out, since its statistics cannot be computed. The design supply limit
-        comes from the receiving end's emitter; the other end declares none.
+        whose flow or step was refused is left out, since its statistics cannot be computed. Where the balance booked
+        only one end, the other is named from the wiring's peer of that end, else ``"unlinked"``: a boiler's end alone
+        gives the boiler as supplier and the distribution system it feeds as receiver. The design supply limit is the
+        receiving end's emitter's, looked up by the loop's columns in ``design_limits``
+        (:meth:`Wiring.design_limits`), so it is found even when the receiving end is not booked.
 
         Args:
             heat_of: The loop's derived heat per step, keyed by its columns and fluid's specific heat; None when refused.
             values_of: The loop's mass flow, supply temperature and return temperature columns, by the same key.
             ends_of: Every resolved end as (component, port set, other end or None), by the same key.
+            design_limits: ``(limit in °C, source)`` of every loop whose receiving end declares one, by
+                :attr:`LoopColumns.key`.
 
         Returns:
             One record per loop with a derived heat, in the order the ends were resolved.
@@ -833,7 +839,7 @@ class DeclaredPorts:
             else:
                 supplier = (receiving[0][2] or unlinked) if receiving else unlinked
                 receiver = receiving[0][0] if receiving else unlinked
-            declaring = [end for end in receiving + supplying if end[1].loop.design_supply_temperature_in_celsius is not None]
+            limit = design_limits.get(columns.key)
             mass_flow, supply, returned = values_of[key]
             records.append(
                 ResolvedLoop(
@@ -844,10 +850,8 @@ class DeclaredPorts:
                     mass_flow_in_kg_per_second=mass_flow,
                     supply_temperature_in_celsius=supply,
                     return_temperature_in_celsius=returned,
-                    design_supply_temperature_in_celsius=(
-                        declaring[0][1].loop.design_supply_temperature_in_celsius if declaring else None
-                    ),
-                    design_limit_source=declaring[0][1].loop.design_limit_source if declaring else None,
+                    design_supply_temperature_in_celsius=None if limit is None else limit[0],
+                    design_limit_source=None if limit is None else limit[1],
                 )
             )
         return records
@@ -1117,6 +1121,9 @@ class LoopWiring:
             or two suppliers (:meth:`Wiring.pairing_fault`).
         shared_flow_faults: Every mass flow that more than one component besides its owner declares a loop on.
         node_end_faults: Every loop end an exempt component or a meter declares; such an end is not resolved.
+        design_limits: The design supply limit of every loop whose receiving end declares one, as
+            ``(limit in °C, source)`` by :attr:`LoopColumns.key`; read from every component's
+            :meth:`hisim.component.Component.port_sets`, so a loop end the balance does not book still gives its limit.
     """
 
     ends: List[Tuple[str, FluidLoopPortSet, LoopColumns, Optional[str]]] = field(default_factory=list)
@@ -1124,6 +1131,7 @@ class LoopWiring:
     pairing_faults: List[LoopFault] = field(default_factory=list)
     shared_flow_faults: List[LoopFault] = field(default_factory=list)
     node_end_faults: List[LoopFault] = field(default_factory=list)
+    design_limits: Dict[Tuple[Tuple[str, str], FrozenSet[Tuple[str, str]]], Tuple[float, str]] = field(default_factory=dict)
 
     @property
     def breaches(self) -> List[LoopFault]:
@@ -1414,13 +1422,15 @@ class Wiring:
         on one mass flow ("one reader"), an end whose other end declares ports but not the same loop ("every member
         or none"), a loop with no or two suppliers (rule 4 of §3.3 of ``roadmap/fluid_loops_spec.md``), and an end
         that an exempt component or a meter declares, which moves no water of its own and is not resolved. The build
-        refuses them through the energy-port setup rules; the balance after the run reads them again.
+        refuses them through the energy-port setup rules; the balance after the run reads them again. The design
+        supply limit of each loop is collected separately (:meth:`design_limits`), from every end a component
+        declares, so the limit of an end the balance does not book reaches the report all the same.
 
         Args:
             components: The components of the run, in the order of the run.
 
         Returns:
-            The resolved ends with their peers, the open ends and the faults by rule.
+            The resolved ends with their peers, the open ends, the design supply limits and the faults by rule.
 
         Raises:
             FluidLoopError: If a component tags a loop by half, which the build refuses first (setup rule ``FL-01``).
@@ -1468,7 +1478,40 @@ class Wiring:
             for flow, names in declaring.items()
             if len(names) > 1
         )
+        wired.design_limits = self.design_limits(components)
         return wired
+
+    def design_limits(self, components: Sequence[Any]) -> Dict[Tuple[Tuple[str, str], FrozenSet[Tuple[str, str]]], Tuple[float, str]]:
+        """The design supply limit of every loop whose receiving end declares one, by :attr:`LoopColumns.key`.
+
+        Every port set a component declares is read (:meth:`hisim.component.Component.port_sets`), not only those the
+        balance books (:meth:`hisim.component.Component.port_sets_in_the_energy_balance`). For example, a heat
+        distribution system without a buffer books no ports (bead hisim-pnw7), but its distribution loop still
+        declares the emitters' 35 °C design supply, and the boiler's end of the same loop resolves to the same three
+        outputs; the report then states the limit on that loop. Only a receiving end can declare a limit
+        (:class:`hisim.energy_port.FluidLoop` refuses one on a supplying end), and an end whose inputs are not
+        connected resolves to no outputs and gives none. A stand-in without ``port_sets`` gives the port sets the
+        balance books.
+
+        Args:
+            components: The components of the run, in the order of the run.
+
+        Returns:
+            ``(limit in °C, source)`` per loop.
+        """
+        limits: Dict[Tuple[Tuple[str, str], FrozenSet[Tuple[str, str]]], Tuple[float, str]] = {}
+        for component in components:
+            declare = getattr(component, "port_sets", None)
+            port_sets = tuple(declare()) if callable(declare) else DeclaredPorts.port_sets_of(component)
+            for port_set in port_sets:
+                limit = port_set.loop.design_supply_temperature_in_celsius
+                source = port_set.loop.design_limit_source
+                if limit is None or source is None:
+                    continue
+                columns, _ = self.resolve_loop(component.component_name, port_set)
+                if columns is not None:
+                    limits[columns.key] = (limit, source)
+        return limits
 
     def pairing_fault(
         self,

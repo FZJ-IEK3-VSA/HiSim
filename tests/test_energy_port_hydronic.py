@@ -161,6 +161,16 @@ def test_a_design_supply_limit_is_metadata_and_does_not_change_a_loop_s_identity
         dataclasses.replace(plain, design_supply_temperature_in_celsius=35.0)
 
 
+def test_a_supplying_end_may_not_declare_a_design_supply_limit() -> None:
+    """The limit is the receiving end's emitters'; a generator that declared one would have it reported as theirs."""
+    with pytest.raises(FluidLoopError, match="supplies its loop .* the limit belongs to the receiving end's emitters"):
+        dataclasses.replace(
+            Loops.loop(supplies=True, pumps=True),
+            design_supply_temperature_in_celsius=35.0,
+            design_limit_source="EmitterDesign.at(FLOORHEATING, 35.0, 28.0)",
+        )
+
+
 def test_a_loop_s_name_is_free_text_and_its_carriers_are_the_heats() -> None:
     """A component may name as many loops as its configuration has, "apartment 3" too; each loop carrier is accepted."""
     for carrier in FluidLoop.LOOP_CARRIERS:

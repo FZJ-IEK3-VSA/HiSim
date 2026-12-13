@@ -594,8 +594,9 @@ class FluidLoop:
             can only pump or never pumps, from its configuration where it can do either (D16 of
             ``roadmap/fluid_loops_spec.md``, for example a boiler's ``pumps_space_heating_loop``).
         design_supply_temperature_in_celsius: The maximal supply temperature of the emitters at the receiving end on
-            the design day, in °C; None where the loop declares no emitter. Metadata of the receiving end: it is left
-            out of a loop's identity, since two members describe the same loop.
+            the design day, in °C; None where the loop declares no emitter. Only a receiving end
+            (``supplies=False``) may declare it. Metadata of that end: it is left out of a loop's identity, since two
+            members describe the same loop.
         design_limit_source: Where the design supply limit comes from, for example
             ``"EmitterDesign.at(FLOORHEATING, 35.0, 28.0)"``; None when no limit is declared.
     """
@@ -621,7 +622,8 @@ class FluidLoop:
         """Refuse an empty name, a carrier that is no loop's heat, a fluid that is no :class:`LoopFluid` and a non-bool flag.
 
         A design supply limit and its source belong together: a limit without a source would leave the balance report
-        unable to say where the number came from.
+        unable to say where the number came from. The limit is the receiving end's emitter's, so a supplying end
+        (``supplies=True``) that declares one is refused: the balance report reads the limit of the receiving end only.
 
         Raises:
             FluidLoopError: For any of the above, naming the loop.
@@ -642,6 +644,11 @@ class FluidLoop:
             raise FluidLoopError(
                 f"The fluid loop {self.name!r} names its design supply limit and its source together, got "
                 f"{self.design_supply_temperature_in_celsius!r} and {self.design_limit_source!r}."
+            )
+        if self.supplies and self.design_supply_temperature_in_celsius is not None:
+            raise FluidLoopError(
+                f"The fluid loop {self.name!r} supplies its loop (supplies=True) and declares a design supply limit of "
+                f"{self.design_supply_temperature_in_celsius!r} °C: the limit belongs to the receiving end's emitters."
             )
 
     @property

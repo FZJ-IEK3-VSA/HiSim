@@ -243,7 +243,8 @@ def test_without_a_buffer_the_distribution_system_is_undeclared_and_the_tank_clo
     Without a buffer the distribution system publishes the previous step's heat (hisim-pnw7), and in
     ``gas_boiler_household`` the boiler books a flow of its own on the loop the distribution system pumps
     (hisim-boiler-circuit-flow-gap-g2mx), so its balance would not close; it declares no ports until they land. The
-    generator's space-heating circuit ends at it as an undeclared node, and a tank, where there is one, closes.
+    generator's space-heating circuit ends at it as an undeclared node, and a tank, where there is one, closes. Its
+    distribution loop still declares the floor heating's design supply, so the loop's statistics state the limit.
     """
     results = run_household(tmp_path, setup)
     report = report_of(results)
@@ -253,6 +254,11 @@ def test_without_a_buffer_the_distribution_system_is_undeclared_and_the_tank_clo
     generator = "boiler" if setup == "gas_boiler_household" else "DistrictHeating"
     links = overall_links(results)
     assert ("space_heating_heat", generator, f"undeclared: {distribution}") in links
+    entry = report["statistics"]["loops"][f"loop {distribution}.WaterMassFlowHDS"]
+    assert (entry["supplier"], entry["receiver"]) == (generator, distribution)
+    assert entry["design_supply_limit_in_celsius"] == 35.0
+    assert entry["design_limit_source"] == "EmitterDesign.at(FLOORHEATING, 35.0, 28.0)"
+    assert 0.0 <= entry["hours_above_design_supply"] <= entry["hours_with_flow"]
     if setup == "household_district_heating_building_sizer":
         closes_in_every_step(balance_entry(results, "DHWStorage"))
         assert ("domestic_hot_water_heat", "DistrictHeating", "DHWStorage") in links

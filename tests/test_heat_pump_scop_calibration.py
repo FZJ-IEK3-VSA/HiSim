@@ -122,6 +122,12 @@ class ConstantMachine:
         return {"P_th": self.FULL_LOAD_THERMAL_POWER_IN_WATT, "COP": self.FULL_LOAD_COP}
 
 
+class LowCopMachine(ConstantMachine):
+    """The constant machine with a full-load COP of 1.2, which cycling degrades below 1."""
+
+    FULL_LOAD_COP = 1.2
+
+
 class TestTheCyclingTerm:
     """EN 14825's Cdh in a bin below the minimum output, and what it does to the calibration."""
 
@@ -185,8 +191,7 @@ class TestTheCyclingTerm:
         Catches the COP-1 rule applied before the cycling term only: the compressor would be billed at 0.814, below
         the heater it is meant to hand over to, and a rating would no longer rise with its calibration factor.
         """
-        machine = ConstantMachine()
-        machine.FULL_LOAD_COP = 1.2
+        machine = LowCopMachine()
         demand = ConstantMachine.FULL_LOAD_THERMAL_POWER_IN_WATT / StandardizedSeasonalCop.DESIGN_SIZING_PART_LOAD * OneBinRating.part_load(12)
         capacity_ratio = demand / ConstantMachine.FULL_LOAD_THERMAL_POWER_IN_WATT
         assert StandardizedSeasonalCop.cycling_cop(

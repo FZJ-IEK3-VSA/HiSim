@@ -225,9 +225,10 @@ class Building(DynamicComponent, cp.PhysicsComponent):
     GlobalHorizontalIrradiance = "GlobalHorizontalIrradiance"
     TemperatureOutside = "TemperatureOutside"
 
-    # Inputs -> room thermostat. The building reads the room band of its RoomThermostat (L2), the one L2 signal that
-    # reaches a physics component, an exception listed in system_docs/component_design_principles.md §A: the
-    # configured band for its window rule, report and comfort KPIs, the effective band for its theoretical demand.
+    # Inputs -> room thermostat. The building reads the room band of its RoomThermostat (L2); with the heating curve's
+    # HeatingSeason below, one of the two L2 signals that reach a physics component, an exception listed in
+    # system_docs/component_design_principles.md §A: the configured band for its window rule, report and comfort KPIs,
+    # the effective band for its theoretical demand.
     SetHeatingTemperatureInCelsius = RoomThermostat.SetHeatingTemperatureInCelsius
     SetCoolingTemperatureInCelsius = RoomThermostat.SetCoolingTemperatureInCelsius
     EffectiveSetHeatingTemperatureInCelsius = RoomThermostat.EffectiveSetHeatingTemperatureInCelsius
@@ -236,7 +237,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
     # Inputs -> heating curve
     #: 1 on a day of the heating season, else 0: the heating curve's daily signal. The theoretical demand heats only in
     #: the heating season and cools only outside it, and the occupants open the windows only outside it, so every
-    #: building reads it (mandatory).
+    #: building reads it (mandatory). An L2 signal into physics, under the same listed exception as the room band.
     HeatingSeason = "HeatingSeason"
 
     # Outputs

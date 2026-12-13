@@ -314,7 +314,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 56.521749
+    "value": 56.542784
   },
   "BUI1.Costs.Costs of grid gas for simulated period": {
     "building": "BUI1",
@@ -338,7 +338,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 56.521749
+    "value": 56.542784
   },
   "BUI1.Costs.Investment costs for equipment only heatpump per simulated period": {
     "building": "BUI1",
@@ -426,7 +426,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 106.111749
+    "value": 106.13278399999999
   },
   "BUI1.Costs.Total costs only heatpump for simulated period": {
     "building": "BUI1",
@@ -442,7 +442,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 93.25174899999999
+    "value": 93.272784
   },
   "BUI1.Electricity Meter.CO2 footprint of electricity consumption from grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -457,7 +457,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kg",
-    "value": 77.14559999999999
+    "value": 77.17429999999999
   },
   "BUI1.Electricity Meter.Max power from grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -502,7 +502,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kW",
-    "value": 1.1199880650947942
+    "value": 1.120414776667533
   },
   "BUI1.Electricity Meter.Mean power to grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -562,7 +562,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "Euro",
-    "value": 56.521749
+    "value": 56.542784
   },
   "BUI1.Electricity Meter.Total energy from grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -577,7 +577,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kWh",
-    "value": 188.15799493592544
+    "value": 188.22968248014556
   },
   "BUI1.Electricity Meter.Total energy to grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -624,7 +624,7 @@
     "source": null,
     "tag": "Emissions",
     "unit": "kg",
-    "value": 77.14559999999999
+    "value": 77.17429999999999
   },
   "BUI1.Emissions.CO2 footprint of grid gas for simulated period": {
     "building": "BUI1",
@@ -648,7 +648,7 @@
     "source": null,
     "tag": "Emissions",
     "unit": "kg",
-    "value": 84.87559999999999
+    "value": 84.90429999999999
   },
   "BUI1.Emissions.Total CO2 emissions only heatpump for simulated period": {
     "building": "BUI1",
@@ -664,7 +664,7 @@
     "source": null,
     "tag": "Emissions",
     "unit": "kg",
-    "value": 83.50559999999999
+    "value": 83.53429999999999
   },
   "BUI1.Energy Management System.Domestic hot water heat pump electricity from grid (MoreAdvancedHeatPumpHPLib)": {
     "building": "BUI1",
@@ -807,7 +807,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 0.30887691997620265
+    "value": 0.3088385336073022
   },
   "BUI1.General.PV production": {
     "building": "BUI1",
@@ -823,7 +823,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 188.15799493592544
+    "value": 188.22968248014556
   },
   "BUI1.General.Ratio between Building production and total consumption": {
     "building": "BUI1",
@@ -839,7 +839,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 29.337089565729062
+    "value": 29.32666097324863
   },
   "BUI1.General.Ratio between Windturbine production and total consumption": {
     "building": "BUI1",
@@ -855,7 +855,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 29.337089565729062
+    "value": 29.32666097324863
   },
   "BUI1.General.Relative electricity demand from grid": {
     "building": "BUI1",
@@ -863,7 +863,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 66.92745376955904
+    "value": 66.9036615712762
   },
   "BUI1.General.Self-consumption of electricity": {
     "building": "BUI1",
@@ -871,7 +871,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 83.87492985152849
+    "value": 83.89214621383263
   },
   "BUI1.General.Self-consumption rate according to solar htw berlin": {
     "building": "BUI1",
@@ -887,7 +887,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 101.66658163821636
+    "value": 101.68744995616078
   },
   "BUI1.General.Self-sufficiency rate according to solar htw berlin": {
     "building": "BUI1",
@@ -895,7 +895,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 33.07254623044096
+    "value": 33.0963384287238
   },
   "BUI1.General.Self-sufficiency rate of electricity": {
     "building": "BUI1",
@@ -903,7 +903,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 29.826016113618593
+    "value": 29.821533700985132
   },
   "BUI1.General.Total electricity consumption": {
     "building": "BUI1",
@@ -911,7 +911,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 281.21398959893645
+    "value": 281.3139895989364
   },
   "BUI1.General.Total electricity production": {
     "building": "BUI1",
@@ -927,7 +927,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 33.07
+    "value": 33.1
   },
   "BUI1.General.Windturbine production": {
     "building": "BUI1",
@@ -1191,6 +1191,21 @@
     "tag": "Heat Pump For SH and DHW",
     "unit": "%",
     "value": 0.0
+  },
+  "BUI1.Heat Pump For SH and DHW.Start-up loss energy of the heat pump (MoreAdvancedHeatPumpHPLib)": {
+    "building": "BUI1",
+    "name": "Start-up loss energy of the heat pump",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "MoreAdvancedHeatPumpHPLib",
+      "name": "MoreAdvancedHeatPumpHPLib",
+      "path": []
+    },
+    "tag": "Heat Pump For SH and DHW",
+    "unit": "kWh",
+    "value": 0.0716875442253898
   },
   "BUI1.Heat Pump For Space Heating.Cooling hours of SH heat pump (MoreAdvancedHeatPumpHPLib)": {
     "building": "BUI1",

@@ -215,6 +215,7 @@ class PilotWireFormat:
         "SolarThermalSystemConfig": ("flat_plate",),
         "SolarThermalSystemControllerConfig": ("standard",),
         "NightSetbackConfig": ("standard",),
+        "RoomThermostatConfig": ("reference_band",),
         "generic_chp.CHPConfig": ("gas", "hydrogen"),
         "advanced_fuel_cell.CHPConfig": ("hydrogen",),
         "L1CHPControllerConfig": ("gas", "hydrogen", "gas_with_buffer", "hydrogen_with_buffer"),
@@ -281,6 +282,7 @@ class PilotWireFormat:
         "SolarThermalSystemConfig": (),
         "SolarThermalSystemControllerConfig": (),
         "NightSetbackConfig": (),
+        "RoomThermostatConfig": (),
         "generic_chp.CHPConfig": (),
         "advanced_fuel_cell.CHPConfig": (),
         "L1CHPControllerConfig": (),
@@ -347,8 +349,6 @@ class PilotWireFormat:
             "number_of_apartments",
             "conditioned_floor_area_in_m2",
             "roof_area_in_m2",
-            "set_heating_temperature_in_celsius",
-            "set_cooling_temperature_in_celsius",
             "technical_room_location",
         ),
         "PVSystemConfig": ("pv_peak_power_in_watt",),
@@ -389,6 +389,7 @@ class PilotWireFormat:
         "SolarThermalSystemConfig": (),
         "SolarThermalSystemControllerConfig": (),
         "NightSetbackConfig": (),
+        "RoomThermostatConfig": ("set_heating_temperature_in_celsius",),
         "generic_chp.CHPConfig": (),
         "advanced_fuel_cell.CHPConfig": (),
         "L1CHPControllerConfig": (),
@@ -725,6 +726,7 @@ def test_the_preset_and_fact_names_are_the_stored_wire_format():
     from hisim.components.generic_chp.controller import L1CHPControllerConfig
     from hisim.components.simple_water_storage import SimpleDHWStorageConfig, SimpleHotWaterStorageConfig
     from hisim.components.night_setback_controller import NightSetbackConfig
+    from hisim.components.room_thermostat import RoomThermostatConfig
     from hisim.components.solar_thermal_system import (
         SolarThermalSystemConfig,
         SolarThermalSystemControllerConfig,
@@ -784,6 +786,7 @@ def test_the_preset_and_fact_names_are_the_stored_wire_format():
         "SolarThermalSystemConfig": SolarThermalSystemConfig,
         "SolarThermalSystemControllerConfig": SolarThermalSystemControllerConfig,
         "NightSetbackConfig": NightSetbackConfig,
+        "RoomThermostatConfig": RoomThermostatConfig,
         "generic_chp.CHPConfig": GenericCHPConfig,
         "advanced_fuel_cell.CHPConfig": FuelCellCHPConfig,
         "L1CHPControllerConfig": L1CHPControllerConfig,

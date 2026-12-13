@@ -126,7 +126,6 @@ class ConfigEnumSerializationCases:
                     conditioned_floor_area_in_m2=120.0,
                     heating_reference_temperature_in_celsius=-7.0,
                     set_heating_temperature_in_celsius=20.0,
-                    set_cooling_temperature_in_celsius=25.0,
                     generator_design_supply_class=generic_boiler.GenericBoilerConfig.DESIGN_SUPPLY_CLASS,
                 )
             )

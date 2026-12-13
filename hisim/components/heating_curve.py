@@ -30,7 +30,7 @@ from hisim.component import (
     SingleTimeStepValues,
     StatelessComponent,
 )
-from hisim.components.controller_l2_energy_management_system import L2GenericEnergyManagementSystem
+from hisim.components.room_thermostat import RoomThermostat
 from hisim.components.weather import Weather
 from hisim.config import (
     ComponentID,
@@ -335,7 +335,10 @@ class HeatingCurveControllerConfig(ConfigBase):
     heating_reference_temperature_in_celsius: Sizable[float] = sized_field(
         rule=Size.HEATING_REFERENCE_TEMPERATURE_IN_CELSIUS
     )
-    #: The room temperature the building is heated to, in °C; the lowest supply temperature of the curve.
+    #: The room temperature the building is heated to, in °C, the room thermostat's configured heating set point (the
+    #: fact ``set_heating_temperature_in_celsius``). It is read at configuration time, for the emitters' scale in the
+    #: house's room and for the supply of the cooling branch; per step the heating branch reads the thermostat's
+    #: effective set point through :attr:`HeatingCurveController.EffectiveSetHeatingTemperatureInCelsius`.
     set_heating_temperature_for_building_in_celsius: Sizable[float] = sized_field(
         rule=Size.SET_HEATING_TEMPERATURE_IN_CELSIUS
     )
@@ -418,8 +421,8 @@ class HeatingCurveControllerConfig(ConfigBase):
 class HeatingCurveController(StatelessComponent, L2ControllerComponent):
     """L2 controller of space heating: the supply temperature set point of the heating curve, and the heating season.
 
-    Every step it reads the day's mean outside temperature and the energy manager's raise of the room set
-    temperature, and publishes:
+    Every step it reads the day's mean outside temperature and the room thermostat's effective heating set point (the
+    configured one with the energy manager's raise and the night setback applied), and publishes:
 
     - ``SpaceHeatingSupplyTemperatureSetInCelsius``, the supply temperature the space-heating circuit needs
       (:meth:`supply_temperature_set_in_celsius`), which the generators' L1 controllers aim at. The curve is drawn for
@@ -445,7 +448,7 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
 
     # Inputs
     DailyAverageOutsideTemperature = "DailyAverageOutsideTemperature"
-    BuildingTemperatureModifierInKelvin = "BuildingTemperatureModifierInKelvin"
+    EffectiveSetHeatingTemperatureInCelsius = "EffectiveSetHeatingTemperatureInCelsius"
 
     # Outputs
     SpaceHeatingSupplyTemperatureSetInCelsius = "SpaceHeatingSupplyTemperatureSetInCelsius"
@@ -519,12 +522,12 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
         self.daily_average_outside_temperature_channel: ComponentInput = self.add_input(
             self.component_name, self.DailyAverageOutsideTemperature, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, True
         )
-        self.building_temperature_modifier_channel: ComponentInput = self.add_input(
+        self.effective_room_set_temperature_channel: ComponentInput = self.add_input(
             self.component_name,
-            self.BuildingTemperatureModifierInKelvin,
+            self.EffectiveSetHeatingTemperatureInCelsius,
             lt.LoadTypes.TEMPERATURE,
-            lt.Units.KELVIN,
-            mandatory=False,
+            lt.Units.CELSIUS,
+            mandatory=True,
         )
         self.supply_temperature_set_channel: ComponentOutput = self.add_output(
             self.component_name,
@@ -554,7 +557,7 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
             ),
         )
         self.add_default_connections(self.get_default_connections_from_weather())
-        self.add_default_connections(self.get_default_connections_from_energy_management_system())
+        self.add_default_connections(self.get_default_connections_from_room_thermostat())
 
     @staticmethod
     def get_default_connections_from_weather() -> List[ComponentConnection]:
@@ -572,17 +575,17 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
         ]
 
     @staticmethod
-    def get_default_connections_from_energy_management_system() -> List[ComponentConnection]:
-        """Return the connection of the energy manager's raise of the room set temperature.
+    def get_default_connections_from_room_thermostat() -> List[ComponentConnection]:
+        """Return the connection of the room thermostat's effective heating set point.
 
         Returns:
             The one connection.
         """
         return [
             ComponentConnection(
-                HeatingCurveController.BuildingTemperatureModifierInKelvin,
-                L2GenericEnergyManagementSystem.get_classname(),
-                L2GenericEnergyManagementSystem.BuildingTemperatureModifierInKelvin,
+                HeatingCurveController.EffectiveSetHeatingTemperatureInCelsius,
+                RoomThermostat.get_classname(),
+                RoomThermostat.EffectiveSetHeatingTemperatureInCelsius,
             )
         ]
 
@@ -718,7 +721,7 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
         *,
         daily_average_outside_temperature_in_celsius: float,
         room_set_temperature_in_celsius: float,
-        room_set_temperature_raise_in_kelvin: float,
+        effective_room_set_temperature_in_celsius: float,
         heating_reference_temperature_in_celsius: float,
         emitter_design: EmitterDesign,
         emitter_load_scale: float,
@@ -728,17 +731,20 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
         On a heating day the load fraction is ``x = (T_room - T_out) / (T_room - T_ref)``, 0 at the room set
         temperature and 1 on the design day. It is scaled by the emitters' scale, ``x_e = x * s``
         (:meth:`emitter_load_scale`), and the supply is the one the emitter needs for that share of its design heat
-        (:meth:`supply_temperature_for_load_fraction_in_celsius`). The scaled fraction is not clamped at 1. The energy
-        manager's raise lifts the room set temperature of this heating branch. On a day warmer than the unraised room
-        set temperature (cooling) the supply is the unraised room set temperature, but not below
-        :attr:`MINIMAL_COOLING_SUPPLY_TEMPERATURE_IN_CELSIUS`; neither the raise nor the scale applies there. For
+        (:meth:`supply_temperature_for_load_fraction_in_celsius`). The scaled fraction is not clamped at 1. The heating
+        branch uses the room thermostat's effective heating set point, ``T_room`` above, which carries the energy
+        manager's raise and the night setback. On a day warmer than the configured room set temperature (cooling) the
+        supply is the configured room set temperature, but not below
+        :attr:`MINIMAL_COOLING_SUPPLY_TEMPERATURE_IN_CELSIUS`; neither the shifts nor the scale apply there. For
         example, a floor heating (35 °C, n = 1.1) sized to its house (scale 1) for a 20 °C room and a -7 °C design day
         asks for 28.8 °C on a 5 °C day; 70/55 °C radiators with the scale 0.408 ask for 36.0 °C on that day.
 
         Args:
             daily_average_outside_temperature_in_celsius: The day's mean outside temperature, in °C.
-            room_set_temperature_in_celsius: The room temperature the building is heated to, in °C.
-            room_set_temperature_raise_in_kelvin: The energy manager's raise of the room set temperature, in K.
+            room_set_temperature_in_celsius: The configured room temperature the building is heated to, in °C; the
+                cooling branch reads it.
+            effective_room_set_temperature_in_celsius: The room thermostat's effective heating set point of the step,
+                in °C; the heating branch reads it.
             heating_reference_temperature_in_celsius: The outside temperature of the design day, in °C.
             emitter_design: The design point of the emitter.
             emitter_load_scale: The factor the load fraction is scaled by for the emitters' size, dimensionless.
@@ -747,33 +753,32 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
             The supply temperature, in °C.
 
         Raises:
-            ValueError: If the raised room set temperature is not warmer than the design day, or if the load fraction
-                is negative or NaN, as a negative raise that puts the raised room below the day mean or a NaN raise
-                would make it.
+            ValueError: If the effective room set temperature is not warmer than the design day, or if the load
+                fraction is negative or NaN, as a setback that puts the effective room below the day mean or a NaN set
+                point would make it.
         """
         if room_set_temperature_in_celsius < daily_average_outside_temperature_in_celsius:
             return max(
                 room_set_temperature_in_celsius, HeatingCurveController.MINIMAL_COOLING_SUPPLY_TEMPERATURE_IN_CELSIUS
             )
-        raised_room_set_temperature_in_celsius = room_set_temperature_in_celsius + room_set_temperature_raise_in_kelvin
-        if not raised_room_set_temperature_in_celsius > heating_reference_temperature_in_celsius:
+        if not effective_room_set_temperature_in_celsius > heating_reference_temperature_in_celsius:
             raise ValueError(
-                f"The heating curve's raised room set temperature, {raised_room_set_temperature_in_celsius} °C, must "
-                f"be warmer than its design day, {heating_reference_temperature_in_celsius} °C."
+                f"The heating curve's effective room set temperature, {effective_room_set_temperature_in_celsius} °C, "
+                f"must be warmer than its design day, {heating_reference_temperature_in_celsius} °C."
             )
-        load_fraction = (raised_room_set_temperature_in_celsius - daily_average_outside_temperature_in_celsius) / (
-            raised_room_set_temperature_in_celsius - heating_reference_temperature_in_celsius
+        load_fraction = (effective_room_set_temperature_in_celsius - daily_average_outside_temperature_in_celsius) / (
+            effective_room_set_temperature_in_celsius - heating_reference_temperature_in_celsius
         )
         if not load_fraction >= 0.0:
             raise ValueError(
                 f"The heating curve's load fraction must be at least 0, got {load_fraction} from a day mean of "
-                f"{daily_average_outside_temperature_in_celsius} °C, a room set temperature of "
-                f"{room_set_temperature_in_celsius} °C raised by {room_set_temperature_raise_in_kelvin} K and a design "
-                f"day of {heating_reference_temperature_in_celsius} °C."
+                f"{daily_average_outside_temperature_in_celsius} °C, an effective room set temperature of "
+                f"{effective_room_set_temperature_in_celsius} °C and a design day of "
+                f"{heating_reference_temperature_in_celsius} °C."
             )
         return HeatingCurveController.supply_temperature_for_load_fraction_in_celsius(
             scaled_load_fraction=load_fraction * emitter_load_scale,
-            room_temperature_in_celsius=raised_room_set_temperature_in_celsius,
+            room_temperature_in_celsius=effective_room_set_temperature_in_celsius,
             emitter_design=emitter_design,
         )
 
@@ -792,7 +797,7 @@ class HeatingCurveController(StatelessComponent, L2ControllerComponent):
             self.supply_temperature_set_in_celsius(
                 daily_average_outside_temperature_in_celsius=daily_average_outside_temperature_in_celsius,
                 room_set_temperature_in_celsius=self.room_set_temperature_in_celsius,
-                room_set_temperature_raise_in_kelvin=stsv.get_input_value(self.building_temperature_modifier_channel),
+                effective_room_set_temperature_in_celsius=stsv.get_input_value(self.effective_room_set_temperature_channel),
                 heating_reference_temperature_in_celsius=self.heating_reference_temperature_in_celsius,
                 emitter_design=self.emitter_design,
                 emitter_load_scale=self.load_fraction_scale,

@@ -74,7 +74,7 @@ class StartOfStepDay:
         building = Building(config=config, my_simulation_parameters=OneDaySnapshot.simulation_parameters())
         building.set_sim_repo(OneDaySnapshot.repository_with_synthetic_weather())
         source_outputs = OneDaySnapshot.wire_synthetic_inputs(building)
-        input_vectors = SyntheticDayProfiles.input_vectors()
+        input_vectors = OneDaySnapshot.input_vectors_for(OneDaySnapshot.DEFAULT_VARIANT_NAME)
 
         fft.add_global_index_of_components([*source_outputs.values(), building])
         delivered_heat_index = source_outputs[cls.DELIVERED_HEAT_CHANNEL_NAME].global_index

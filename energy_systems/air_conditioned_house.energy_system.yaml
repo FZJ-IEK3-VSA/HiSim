@@ -16,11 +16,17 @@ components:
       data_source: NSRDB
       heating_reference_temperature_in_celsius: 5.7
       predictive_control: false
+  RoomThermostat:
+    class: hisim.components.room_thermostat.RoomThermostat
+    preset: reference_band
+    config:
+      set_cooling_temperature_in_celsius: 24.0
   HeatingCurveController:
     class: hisim.components.heating_curve.HeatingCurveController
     preset: direct_room_heating
     inputs:
       - Weather
+      - RoomThermostat
   PVSystem:
     class: hisim.components.generic_pv_system.PVSystem
     config:
@@ -91,10 +97,10 @@ components:
     config:
       building_code: ES.ME.SFH.04.Gen.ReEx.001.003
       absolute_conditioned_floor_area_in_m2: null
-      set_cooling_temperature_in_celsius: 24.0
       weather_identity: Seville/NSRDB/weather/NSRDB/Seville/Seville
     inputs:
       - Weather
+      - RoomThermostat
       - UTSPConnector
       - HeatingCurveController
       - PVSystem
@@ -108,6 +114,7 @@ components:
     class: hisim.components.air_conditioner.AirConditionerController
     preset: standard
     inputs:
+      - RoomThermostat
       - Building
   ElectricityMeter:
     class: hisim.components.electricity_meter.ElectricityMeter

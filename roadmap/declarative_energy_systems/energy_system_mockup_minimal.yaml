@@ -28,12 +28,17 @@ components:
     class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
     preset: couple_both_at_work             # CHR01 couple both at work
 
+  room_thermostat:
+    class: hisim.components.room_thermostat.RoomThermostat
+    preset: reference_band                  # the room band, 20 °C heating and 25 °C cooling
+
   building:
     class: hisim.components.building.Building
     preset: german_single_family_home       # German SFH; RenoVisor instead writes
                                             # constructor: {for_tabula_code: {building_code: …}}
     inputs:
       - weather
+      - room_thermostat         # the room band
       - occupancy
       - hds
       - heating_curve           # the heating season: heat only in it, cool only outside it
@@ -43,6 +48,7 @@ components:
     preset: building_derived                # the supply set point and the heating season, by the weather
     inputs:
       - weather
+      - room_thermostat                     # the effective heating set point
 
   hds_controller:
     class: hisim.components.heat_distribution_system.HeatDistributionController

@@ -211,6 +211,7 @@
             "hisim.components.more_advanced_heat_pump.controller_space_heating.MoreAdvancedHeatPumpHPLibControllerSpaceHeating",
             "hisim.components.more_advanced_heat_pump.heat_pump.MoreAdvancedHeatPumpHPLib",
             "hisim.components.night_setback_controller.NightSetbackController",
+            "hisim.components.room_thermostat.RoomThermostat",
             "hisim.components.simple_air_conditioner.SimpleAirConditioner",
             "hisim.components.simple_air_conditioner.SimpleAirConditionerController",
             "hisim.components.simple_heat_source.SimpleHeatSource",
@@ -757,12 +758,6 @@
                 "additionalProperties": false,
                 "properties": {
                   "component_id": {},
-                  "heating_set_temperature_deg_c": {
-                    "type": "number"
-                  },
-                  "cooling_set_temperature_deg_c": {
-                    "type": "number"
-                  },
                   "minimum_runtime_s": {
                     "type": "number"
                   },
@@ -1017,12 +1012,6 @@
                         "type": "null"
                       }
                     ]
-                  },
-                  "set_heating_temperature_in_celsius": {
-                    "type": "number"
-                  },
-                  "set_cooling_temperature_in_celsius": {
-                    "type": "number"
                   },
                   "enable_opening_windows": {
                     "type": "boolean"
@@ -4709,13 +4698,7 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "component_id": {},
-                  "set_heating_temperature_for_building_in_celsius": {
-                    "type": "number"
-                  },
-                  "set_cooling_temperature_for_building_in_celsius": {
-                    "type": "number"
-                  }
+                  "component_id": {}
                 }
               },
               "sizing_sources": {
@@ -5371,6 +5354,49 @@
                   },
                   "night_end_time_in_hours": {
                     "type": "integer"
+                  }
+                }
+              },
+              "sizing_sources": {
+                "$ref": "#/$defs/sizing_sources",
+                "propertyNames": {
+                  "enum": []
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "class": {
+                "enum": [
+                  "hisim.components.room_thermostat.RoomThermostat"
+                ]
+              }
+            },
+            "required": [
+              "class"
+            ]
+          },
+          "then": {
+            "properties": {
+              "preset": {
+                "enum": [
+                  "reference_band"
+                ]
+              },
+              "constructor": false,
+              "config": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "component_id": {},
+                  "set_heating_temperature_in_celsius": {
+                    "type": "number"
+                  },
+                  "set_cooling_temperature_in_celsius": {
+                    "type": "number"
                   }
                 }
               },

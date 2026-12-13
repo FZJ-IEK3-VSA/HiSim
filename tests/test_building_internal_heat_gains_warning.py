@@ -68,7 +68,7 @@ def run_building(wire_internal_heat_gains: bool, recorded_warnings: List[str]) -
     building.set_sim_repo(OneDaySnapshot.repository_with_synthetic_weather())
     input_vectors = {
         channel_name: vector
-        for channel_name, vector in SyntheticDayProfiles.input_vectors().items()
+        for channel_name, vector in OneDaySnapshot.input_vectors_for(OneDaySnapshot.DEFAULT_VARIANT_NAME).items()
         if wire_internal_heat_gains or channel_name not in INTERNAL_HEAT_GAIN_CHANNELS
     }
     source_outputs: Dict[str, cp.ComponentOutput] = {}

@@ -7,6 +7,7 @@ from utspclient.helpers.lpgpythonbindings import JsonReference
 from hisim.simulator import SimulationParameters
 from hisim.config import SizingContext, concrete
 from hisim.components import heating_curve
+from hisim.components import room_thermostat
 from hisim.components import loadprofilegenerator_utsp_connector
 from hisim.components import weather
 from hisim.components import generic_pv_system
@@ -131,8 +132,8 @@ def setup_function(
         raise ValueError("Heating system needs to be hydrogen heating for this system setup.")
 
     heating_reference_temperature_in_celsius = -7.0
-    building_set_heating_temperature_in_celsius = 20.0
-    building_set_cooling_temperature_in_celsius = 25.0
+    set_heating_temperature_in_celsius = 20.0
+    set_cooling_temperature_in_celsius = 25.0
 
     # Set Weather
     weather_location = arche_type_config_.weather_location
@@ -188,8 +189,6 @@ def setup_function(
 
     my_building_config = building.BuildingConfig.preset_german_single_family_home("Building")
     my_building_config.max_thermal_building_demand_in_watt = max_thermal_building_demand_in_watt
-    my_building_config.set_heating_temperature_in_celsius = building_set_heating_temperature_in_celsius
-    my_building_config.set_cooling_temperature_in_celsius = building_set_cooling_temperature_in_celsius
     my_building_config.building_code = building_code
     my_building_config.total_base_area_in_m2 = total_base_area_in_m2
     my_building_config.absolute_conditioned_floor_area_in_m2 = absolute_conditioned_floor_area_in_m2
@@ -222,6 +221,16 @@ def setup_function(
     my_building = building.Building(config=my_building_config, my_simulation_parameters=my_simulation_parameters)
     # Add to simulator
     my_sim.add_component(my_building, connect_automatically=True)
+
+    # Build the room thermostat, the L2 controller that owns the room band: the building, the heating curve and the
+    # emitters read the set points from it
+    my_room_thermostat_config = room_thermostat.RoomThermostatConfig.preset_reference_band("RoomThermostat")
+    my_room_thermostat_config.set_heating_temperature_in_celsius = set_heating_temperature_in_celsius
+    my_room_thermostat_config.set_cooling_temperature_in_celsius = set_cooling_temperature_in_celsius
+    my_room_thermostat = room_thermostat.RoomThermostat(
+        my_simulation_parameters=my_simulation_parameters, config=my_room_thermostat_config
+    )
+    my_sim.add_component(my_room_thermostat)
 
     # Build Occupancy
     # Mode, households and cache directory stay explicit fields rather than for_household()
@@ -279,8 +288,7 @@ def setup_function(
             heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
             conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
             heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
-            set_heating_temperature_in_celsius=my_building_information.set_heating_temperature_for_building_in_celsius,
-            set_cooling_temperature_in_celsius=my_building_information.set_cooling_temperature_for_building_in_celsius,
+            set_heating_temperature_in_celsius=set_heating_temperature_in_celsius,
         )
     )
     # The emitter is the author's choice, not a property of the building, so it stays a plain field.
@@ -305,7 +313,7 @@ def setup_function(
             heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
             conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
             heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
-            set_heating_temperature_in_celsius=my_building_information.set_heating_temperature_for_building_in_celsius,
+            set_heating_temperature_in_celsius=set_heating_temperature_in_celsius,
             heat_distribution_system_type=my_hds_controller_information.heat_distribution_system_type,
             emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
             emitter_design_supply_temperature_in_celsius=(
@@ -487,6 +495,8 @@ def setup_function(
         my_sim.add_component(my_electricity_meter, connect_automatically=True)
         my_sim.add_component(my_battery_controller)
         my_sim.add_component(my_advanced_battery)
+        # The energy manager raises the room thermostat's heating set point on a PV surplus.
+        my_room_thermostat.connect_only_predefined_connections(my_electricity_controller)
         my_sim.add_component(my_electricity_controller, connect_automatically=True)
 
     # without an energy manager the meter reads every electricity port all the same

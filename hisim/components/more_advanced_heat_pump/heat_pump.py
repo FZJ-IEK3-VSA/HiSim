@@ -568,6 +568,15 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     ratio it ran with (``ActualPartLoadRatioSh``): the requested ratio, 1 for a step it keeps running on its own, 0 in
     any other mode.
 
+    A cooling charge (``State_SH`` -1) runs the same requested part-load ratio: the space-heating controller's
+    lowering rule ends the buffer at its cooling target, so a coarse step cools only for that share of it. The machine
+    publishes the averaged flow at its guarded outlet and books the heat that flow carries, the compressor's
+    electricity at hplib's EER and the brine pump's electricity for that share. The machine cools no water below the
+    condensation floor the controller sends (``CoolingSupplyTemperatureFloorInCelsius``), and a return already below
+    it gets no lift, so a cooling step cannot heat; where hplib would supply colder water the machine delivers less
+    cooling at the floor temperature. A cooling step at ratio 0 runs nothing and is idle, as a space-heating step at
+    ratio 0 is (:meth:`published_mode`). Passive brine cooling runs the same ratio and the same floor.
+
     A hot-water charge its hot-water controller commands runs the requested part-load ratio that controller sends
     (``RequestedPartLoadRatioDhw``) the same way, through the same law (:meth:`rod_assisted_heating`): 1 at and below
     the part-load threshold, and above it the fraction of the step that ends the cylinder at the controller's charge
@@ -625,6 +634,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     #: The space-heating set point, in °C: the outlet the machine holds while it heats the building, its space-heating
     #: controller's target; passive cooling cools towards it.
     SetHeatingTemperatureSH = "SetHeatingTemperatureSH"
+    #: The lowest temperature the machine may supply while cooling, in °C: its L1 controller's condensation floor.
+    CoolingSupplyTemperatureFloorInCelsius = "CoolingSupplyTemperatureFloorInCelsius"
     #: The space-heating set point the same controller would hold without the energy manager's raise, in °C.
     SetHeatingTemperatureWithoutRaiseInCelsius = "SetHeatingTemperatureWithoutRaiseInCelsius"
     #: The requested part-load ratio: the fraction of the step the space-heating controller commands a space-heating
@@ -829,6 +840,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             time_on_cooling=0,
             on_off_previous=0,
             published_time_on_heating=0,
+            published_time_on_cooling=0,
             published_time_off=0,
             published_on_off_previous=0,
             cumulative_thermal_energy_tot_in_watt_hour=0,
@@ -1069,6 +1081,16 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         self.set_temperature_hp_space_heating: ComponentInput = self.add_input(
             self.component_name,
             self.SetHeatingTemperatureSH,
+            LoadTypes.TEMPERATURE,
+            Units.CELSIUS,
+            True,
+        )
+        # The dew-point floor is an L1 signal: the heating curve owns the condensation limit, the space-heating
+        # controller forwards it, and physics only clamps its cooling outlet at the value it is sent. Mandatory, so a
+        # heat pump without it is refused instead of cooling below the floor.
+        self.cooling_supply_temperature_floor_channel: ComponentInput = self.add_input(
+            self.component_name,
+            self.CoolingSupplyTemperatureFloorInCelsius,
             LoadTypes.TEMPERATURE,
             Units.CELSIUS,
             True,
@@ -1584,6 +1606,13 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 MoreAdvancedHeatPumpHPLibControllerSpaceHeating.CompressorStartsInStep,
             )
         )
+        connections.append(
+            ComponentConnection(
+                MoreAdvancedHeatPumpHPLib.CoolingSupplyTemperatureFloorInCelsius,
+                hpc_classname,
+                MoreAdvancedHeatPumpHPLibControllerSpaceHeating.CoolingSupplyTemperatureFloorInCelsius,
+            )
+        )
         return connections
 
     def get_default_connections_from_heat_pump_controller_dhw(
@@ -1897,6 +1926,35 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         ) * self.scop_calibration.factor(outlet_temperature_in_celsius)
 
     @staticmethod
+    def cooling_outlet_temperature_in_celsius(
+        *,
+        return_temperature_in_celsius: float,
+        unguarded_outlet_temperature_in_celsius: float,
+        minimal_cooling_supply_temperature_in_celsius: float,
+    ) -> float:
+        """Return a cooling circuit's outlet temperature, in °C, guarded against condensation and against heating.
+
+        The outlet is the machine's unguarded answer raised to the dew-point floor its L1 controller sends, then
+        capped at the circuit's return: a return colder than the floor leaves no lift at all, and the circuit supplies
+        its own return without cooling. For example, a 25 °C return, an unguarded outlet of 20 °C and a 19 °C floor
+        give 20 °C; with an unguarded outlet of 10 °C they give 19 °C. An 18 °C return with the same floor gives
+        18 °C, so a cooling branch cannot heat a circuit that is already cold.
+
+        Args:
+            return_temperature_in_celsius: The water returning to the machine, in °C.
+            unguarded_outlet_temperature_in_celsius: The outlet hplib or the passive brine branch would supply
+                without the floor, in °C.
+            minimal_cooling_supply_temperature_in_celsius: The lowest supply the controller allows, in °C.
+
+        Returns:
+            The guarded outlet, in °C, between the return and the floor where the floor lies below it.
+        """
+        return min(
+            return_temperature_in_celsius,
+            max(unguarded_outlet_temperature_in_celsius, minimal_cooling_supply_temperature_in_celsius),
+        )
+
+    @staticmethod
     def active_cooling_electrical_power_in_watt(*, thermal_power_in_watt: float, eer: float) -> float:
         """Return the electricity an actively cooling heat pump draws for the heat its circuit removes, in W.
 
@@ -1936,10 +1994,6 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     #: EN 14511 W35 rating. Hot water runs hplib's flow at it, and the space-heating capacity at an outlet is hplib's
     #: answer at a return this lift below that outlet (:meth:`capacity_at_outlet`).
     NOMINAL_LIFT_IN_KELVIN: ClassVar[float] = MoreAdvancedHeatPumpHPLibConfig.RATED_LIFT_IN_KELVIN
-
-    #: The lift that stands for zero in passive cooling, in K: a set temperature equal to the return is answered with
-    #: this vanishing lift instead of zero.
-    VANISHING_LIFT_IN_KELVIN: ClassVar[float] = 0.00000001
 
     @staticmethod
     def nominal_flow_operating_point(
@@ -2141,7 +2195,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         published_on_off = self.published_mode(on_off=on_off, actual_ratio=actual_ratio)
         published_timers = HeatPumpRunTimers(
             time_on_heating_in_seconds=self.state.published_time_on_heating,
-            time_on_cooling_in_seconds=self.state.time_on_cooling,
+            time_on_cooling_in_seconds=self.state.published_time_on_cooling,
             time_off_in_seconds=self.state.published_time_off,
         )
         self.publish_operation(
@@ -2270,14 +2324,15 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     ) -> float:
         """Return the actual ratio, the fraction of the step the space-heating charge runs.
 
-        A space-heating step the controller commands runs the requested ratio; a space-heating step the heat pump keeps
+        A space-heating or a cooling step the controller commands runs the requested ratio; a step the heat pump keeps
         running against its controller (its minimum running time) runs the whole step, 1; a step in any other mode
-        runs 0. For example, a heat pump in space heating whose controller sends 0.4 runs 0.4 of the step.
+        runs 0. For example, a heat pump in space heating whose controller sends 0.4 runs 0.4 of the step, and one
+        cooling a buffer whose controller sends 0.6 cools for 0.6 of it.
 
         Args:
             stsv: The step's values, to read the requested ratio from.
-            on_off: The mode the heat pump runs after its minimum times, 1 for space heating.
-            on_off_space_heating: The space-heating controller's signal, 1 for heating.
+            on_off: The mode the heat pump runs after its minimum times, 1 for space heating, -1 for cooling.
+            on_off_space_heating: The space-heating controller's signal, 1 for heating, -1 for cooling.
 
         Returns:
             The actual ratio, from 0 to 1.
@@ -2285,9 +2340,13 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         Raises:
             ValueError: If the controller sent a ratio outside [0, 1].
         """
-        if on_off == 1 and on_off_space_heating == 1:
-            return self.space_heating_part_load_command.requested_ratio(stsv)
         if on_off == 1:
+            if on_off_space_heating == 1:
+                return self.space_heating_part_load_command.requested_ratio(stsv)
+            return 1.0
+        if on_off == -1:
+            if on_off_space_heating == -1:
+                return self.space_heating_part_load_command.requested_ratio(stsv)
             return 1.0
         return 0.0
 
@@ -2328,17 +2387,18 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         times and everything else that decides what the machine does read it, so a ratio-0 step neither locks the
         machine off for its minimum idle time nor ends its minimum running time; a real machine would not stop for
         an hour because one step needed no charge. At and below the threshold the ratio is 1 whenever the heat pump
-        heats, so both modes are the same there. For example, mode 1 at ratio 0 gives 0, mode 1 at ratio 0.3 gives 1
-        and mode 2 (hot water) at ratio 0 gives 2.
+        heats, so both modes are the same there. A cooling step (-1) follows the same rule: its ratio comes from the
+        same controller's lowering rule, and at ratio 0 it runs nothing. For example, mode 1 at ratio 0 gives 0, mode
+        1 at ratio 0.3 gives 1, mode -1 at ratio 0 gives 0 and mode 2 (hot water) at ratio 0 gives 2.
 
         Args:
             on_off: The control mode, after the minimum times: 1 space heating, 2 hot water, -1 cooling, 0 off.
-            actual_ratio: The actual space-heating part-load ratio (:meth:`space_heating_actual_ratio`).
+            actual_ratio: The actual space-heating or cooling part-load ratio (:meth:`space_heating_actual_ratio`).
 
         Returns:
             The published mode.
         """
-        if on_off == 1 and actual_ratio == 0.0:
+        if on_off in (1, -1) and actual_ratio == 0.0:
             return 0
         return on_off
 
@@ -2369,6 +2429,9 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 if with_hot_water
                 else None
             ),
+            minimal_cooling_supply_temperature_in_celsius=stsv.get_input_value(
+                self.cooling_supply_temperature_floor_channel
+            ),
         )
 
     def operation_in_mode(
@@ -2384,7 +2447,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
 
         1 heats the building, holding the space-heating set point for the space-heating ratio's share of the step, 2
         charges the hot water for the hot-water ratio's share of the step, -1 cools the building (passively through the
-        brine, or actively), 0 is off.
+        brine, or actively) for the space-heating ratio's share of the step and is idle at ratio 0, 0 is off.
 
         Raises:
             ValueError: If ``on_off`` is no known mode.
@@ -2394,7 +2457,12 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         if on_off == 2:
             return self.hot_water(conditions, timers, part_load_ratio=hot_water_part_load_ratio)
         if on_off == -1:
-            return self.passive_cooling(conditions) if self.passive_cooling_with_brine else self.active_cooling(conditions)
+            if space_heating_part_load_ratio == 0.0:
+                # a cooling charge that runs no share of the step is idle: no flow, its outlet its return
+                return HeatPumpOperation.idle(conditions)
+            if self.passive_cooling_with_brine:
+                return self.passive_cooling(conditions, part_load_ratio=space_heating_part_load_ratio)
+            return self.active_cooling(conditions, part_load_ratio=space_heating_part_load_ratio)
         if on_off == 0:
             return HeatPumpOperation.idle(conditions)
         raise ValueError("Unknown mode for Advanced HPLib On_Off.")
@@ -2675,42 +2743,70 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             eer=results.eer,
         )
 
-    def passive_cooling(self, conditions: "HeatPumpStepConditions") -> "HeatPumpOperation":
+    def passive_cooling(self, conditions: "HeatPumpStepConditions", *, part_load_ratio: float) -> "HeatPumpOperation":
         """Return a passive cooling step through the brine: the nominal flow cooled by up to 5 K, no compressor.
 
-        The circuit is cooled towards the space-heating set temperature, by at most 5 K; only the brine pump draws
-        electricity, so the COP is 0 and the EER is reported as 1.
+        The circuit is cooled towards the space-heating set temperature, by at most 5 K and never below the
+        controller's condensation floor; a return colder than the set temperature or the floor gets no lift at all
+        instead of being heated. Only the brine pump draws electricity, so the COP is 0 and the EER is 1. The
+        step runs the part-load ratio's share of that flow, heat and pump electricity.
+
+        Args:
+            conditions: The step's temperatures, with the return, the set point and the condensation floor.
+            part_load_ratio: The fraction of the step the cooling charge runs, from 0 to 1.
+
+        Returns:
+            The step's powers, outlet and flow.
         """
         return_in_celsius = conditions.space_heating_return_temperature_in_celsius
-        mass_flow_in_kg_per_second = self.m_dot_ref
-        self.heatpump.delta_t = min(
-            return_in_celsius - conditions.space_heating_set_temperature_in_celsius, self.NOMINAL_LIFT_IN_KELVIN
+        cooling_lift_in_kelvin = max(
+            0.0,
+            min(
+                return_in_celsius - conditions.space_heating_set_temperature_in_celsius,
+                self.NOMINAL_LIFT_IN_KELVIN,
+            ),
         )
-        if self.heatpump.delta_t == 0:
-            self.heatpump.delta_t = self.VANISHING_LIFT_IN_KELVIN
-        outlet_in_celsius = return_in_celsius - self.heatpump.delta_t
-        thermal_power_in_watt = hydronics.circuit_power_w(
-            mass_flow_kg_per_s=mass_flow_in_kg_per_second, t_supply_c=outlet_in_celsius, t_return_c=return_in_celsius
+        outlet_in_celsius = self.cooling_outlet_temperature_in_celsius(
+            return_temperature_in_celsius=return_in_celsius,
+            unguarded_outlet_temperature_in_celsius=return_in_celsius - cooling_lift_in_kelvin,
+            minimal_cooling_supply_temperature_in_celsius=conditions.minimal_cooling_supply_temperature_in_celsius,
         )
         self.heatpump.delta_t = outlet_in_celsius - return_in_celsius
+        thermal_power_in_watt = part_load_ratio * hydronics.circuit_power_w(
+            mass_flow_kg_per_s=self.m_dot_ref, t_supply_c=outlet_in_celsius, t_return_c=return_in_celsius
+        )
         return HeatPumpOperation.cooling(
             conditions,
             thermal_power_in_watt=thermal_power_in_watt,
             electrical_power_cooling_in_watt=0.0,
-            electrical_power_brine_pump_in_watt=self.electrical_input_power_brine_pump_in_watt,
+            electrical_power_brine_pump_in_watt=part_load_ratio * self.electrical_input_power_brine_pump_in_watt,
             cop=0,
             eer=1,
             outlet_temperature_in_celsius=outlet_in_celsius,
-            mass_flow_in_kg_per_second=mass_flow_in_kg_per_second,
+            mass_flow_in_kg_per_second=part_load_ratio * self.m_dot_ref,
         )
 
-    def active_cooling(self, conditions: "HeatPumpStepConditions") -> "HeatPumpOperation":
-        """Return an active cooling step: hplib's flow and outlet in cooling mode, the electricity at its EER.
+    def active_cooling(self, conditions: "HeatPumpStepConditions", *, part_load_ratio: float) -> "HeatPumpOperation":
+        """Return an active cooling step: hplib's flow and its outlet, guarded against condensation, at its EER.
 
-        The circuit's water carries the heat drawn, which is negative, and the compressor's electricity is that heat
-        over hplib's EER (:meth:`active_cooling_electrical_power_in_watt`).
+        hplib answers the circuit's return with a flow and an outlet 5 K colder. Where that outlet lies below the
+        space-heating controller's condensation floor, the machine supplies the floor instead and so draws less
+        cooling at the same flow; a return at or below the floor leaves no lift. The circuit's water carries the heat
+        drawn, which is negative, and the compressor's electricity is that heat over hplib's EER
+        (:meth:`active_cooling_electrical_power_in_watt`). The step runs the part-load ratio's share of that flow, heat,
+        compressor electricity and brine pump electricity.
+
+        A known simplification: where the floor raises the outlet, the EER is still hplib's at its colder 5 K point,
+        not at the warmer outlet the machine supplies, so the electricity is about 3 % high in such a step (21 °C
+        return, 19 °C floor: EER 5.60 against 5.80). Step d of the heat-pump rework replaces hplib's cooling EER.
+
+        Args:
+            conditions: The step's temperatures, with the return and the condensation floor.
+            part_load_ratio: The fraction of the step the cooling charge runs, from 0 to 1.
+
+        Returns:
+            The step's powers, outlet and flow.
         """
-        self.heatpump.delta_t = self.NOMINAL_LIFT_IN_KELVIN
         return_in_celsius = conditions.space_heating_return_temperature_in_celsius
         results = self.hplib_result(
             conditions,
@@ -2718,9 +2814,15 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             mode=2,
             operation_mode="cooling_building",
         )
-        thermal_power_in_watt = hydronics.circuit_power_w(
+        outlet_in_celsius = self.cooling_outlet_temperature_in_celsius(
+            return_temperature_in_celsius=return_in_celsius,
+            unguarded_outlet_temperature_in_celsius=results.outlet_temperature_in_celsius,
+            minimal_cooling_supply_temperature_in_celsius=conditions.minimal_cooling_supply_temperature_in_celsius,
+        )
+        self.heatpump.delta_t = outlet_in_celsius - return_in_celsius
+        thermal_power_in_watt = part_load_ratio * hydronics.circuit_power_w(
             mass_flow_kg_per_s=results.mass_flow_in_kg_per_second,
-            t_supply_c=results.outlet_temperature_in_celsius,
+            t_supply_c=outlet_in_celsius,
             t_return_c=return_in_celsius,
         )
         return HeatPumpOperation.cooling(
@@ -2729,11 +2831,11 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             electrical_power_cooling_in_watt=self.active_cooling_electrical_power_in_watt(
                 thermal_power_in_watt=thermal_power_in_watt, eer=results.eer
             ),
-            electrical_power_brine_pump_in_watt=self.electrical_input_power_brine_pump_in_watt,
+            electrical_power_brine_pump_in_watt=part_load_ratio * self.electrical_input_power_brine_pump_in_watt,
             cop=results.cop,
             eer=results.eer,
-            outlet_temperature_in_celsius=results.outlet_temperature_in_celsius,
-            mass_flow_in_kg_per_second=results.mass_flow_in_kg_per_second,
+            outlet_temperature_in_celsius=outlet_in_celsius,
+            mass_flow_in_kg_per_second=part_load_ratio * results.mass_flow_in_kg_per_second,
         )
 
     @staticmethod
@@ -2812,7 +2914,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         a space-heating step at ratio 0, within one heating run of the control track, is no start of its own. Above
         the part-load threshold the machine cycles inside such steps, and its space-heating controller estimates those
         starts and commands them (``commanded_starts``); they are added to the on/off and the space-heating counters.
-        At and below the threshold the commanded starts are 0 and no step runs at ratio 0. For example, a machine that
+        At and below the threshold the commanded starts are 0 and no step runs at ratio 0. Cooling resumed after a
+        cooling step at ratio 0 counts as a start: no estimate commands cooling starts. For example, a machine that
         was off and heats the building in this step counts one more space-heating switch and one more switch on; one
         that heats again after a step at ratio 0 with 1 commanded start counts one of each as well, with 0 commanded
         starts none.
@@ -2974,6 +3077,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         self.state.time_off = control.timers.time_off_in_seconds
         self.state.on_off_previous = control.on_off
         self.state.published_time_on_heating = published.timers.time_on_heating_in_seconds
+        self.state.published_time_on_cooling = published.timers.time_on_cooling_in_seconds
         self.state.published_time_off = published.timers.time_off_in_seconds
         self.state.published_on_off_previous = published.on_off
         self.state.cumulative_thermal_energy_tot_in_watt_hour = totals.cumulative_thermal_total_in_watt_hour
@@ -3801,11 +3905,10 @@ class MoreAdvancedHeatPumpHPLibState:
 
     The control track (``time_on_heating``, ``time_off``, ``time_on_cooling``, ``on_off_previous``) is the mode the
     heat pump ran on after its minimum times and how long it has been in it; the minimum running and idle times and
-    the start-up ramp read it. The published track (``published_time_on_heating``, ``published_time_off``,
-    ``published_on_off_previous``) is what the machine ran, where a space-heating step at a part-load ratio of 0 is
-    off (:meth:`MoreAdvancedHeatPumpHPLib.published_mode`); the published on/off state, timers, switch counters and
-    KPIs follow it. The cooling timer is the same on both tracks, since only a space-heating step differs, so it is
-    stored once. For example, at 900 s after a space-heating step at ratio 0 that followed 600 s of heating,
+    the start-up ramp read it. The published track (``published_time_on_heating``, ``published_time_on_cooling``,
+    ``published_time_off``, ``published_on_off_previous``) is what the machine ran, where a space-heating or cooling
+    step at a part-load ratio of 0 is off (:meth:`MoreAdvancedHeatPumpHPLib.published_mode`); the published on/off
+    state, timers, switch counters and KPIs follow it. For example, at 900 s after a space-heating step at ratio 0 that followed 600 s of heating,
     ``time_on_heating`` is 1500 and ``on_off_previous`` 1, while ``published_time_off`` is 900,
     ``published_time_on_heating`` 0 and ``published_on_off_previous`` 0.
     """
@@ -3820,6 +3923,8 @@ class MoreAdvancedHeatPumpHPLibState:
     on_off_previous: float
     #: How long the published track has been heating, in s.
     published_time_on_heating: int
+    #: How long the published track has been cooling, in s.
+    published_time_on_cooling: int
     #: How long the published track has been off, in s.
     published_time_off: int
     #: The published mode of the step before, as :attr:`on_off_previous`.
@@ -3850,6 +3955,7 @@ class MoreAdvancedHeatPumpHPLibState:
             self.time_on_cooling,
             self.on_off_previous,
             self.published_time_on_heating,
+            self.published_time_on_cooling,
             self.published_time_off,
             self.published_on_off_previous,
             self.cumulative_thermal_energy_tot_in_watt_hour,

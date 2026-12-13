@@ -134,6 +134,9 @@ class HeatPumpStepConditions:
     #: The hot-water supply temperature the hot-water controller aims at, in °C, or None without hot water: the
     #: raised outlet the controller asks for.
     hot_water_supply_set_temperature_in_celsius: Optional[float]
+    #: The lowest temperature a cooling circuit may be supplied at, in °C: the heating curve's condensation floor,
+    #: which the space-heating controller forwards.
+    minimal_cooling_supply_temperature_in_celsius: float
     #: The space-heating outlet the controller would hold without the energy manager's raise, in °C.
     space_heating_set_temperature_without_raise_in_celsius: float
     #: The hot-water supply temperature without the raise, in °C, or None without hot water.

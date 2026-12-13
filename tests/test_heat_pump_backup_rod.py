@@ -730,6 +730,7 @@ class TestTheCapacityLookupWithoutARaise:
                 hot_water_supply_set_temperature_in_celsius=SingleStep.UNLIMITING_SET_TEMPERATURE_IN_CELSIUS,
                 space_heating_set_temperature_without_raise_in_celsius=70.0,
                 hot_water_supply_set_temperature_without_raise_in_celsius=SingleStep.UNLIMITING_SET_TEMPERATURE_IN_CELSIUS,
+                minimal_cooling_supply_temperature_in_celsius=19.0,
             ),
             outlet_temperature_in_celsius=maximal_outlet_in_celsius,
         )

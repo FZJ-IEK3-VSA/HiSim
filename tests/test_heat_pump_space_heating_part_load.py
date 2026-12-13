@@ -69,6 +69,7 @@ def space_heating_at(part_load_ratio: float) -> HeatPumpOperation:
         hot_water_return_temperature_in_celsius=45.0,
         space_heating_set_temperature_in_celsius=35.0,
         hot_water_supply_set_temperature_in_celsius=None,
+        minimal_cooling_supply_temperature_in_celsius=19.0,  # a heating step: the cooling floor is unused
         space_heating_set_temperature_without_raise_in_celsius=35.0,
         hot_water_supply_set_temperature_without_raise_in_celsius=None,
     )

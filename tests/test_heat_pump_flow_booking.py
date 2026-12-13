@@ -254,6 +254,7 @@ class SingleStep:
             time_on_cooling=0,
             on_off_previous=1,
             published_time_on_heating=600,
+            published_time_on_cooling=0,
             published_time_off=0,
             published_on_off_previous=1,
             cumulative_thermal_energy_tot_in_watt_hour=0,

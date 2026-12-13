@@ -375,23 +375,35 @@ class SchemaLeaves:
         return dict(fields["properties"]["already_performed_measures"]["properties"])
 
     @classmethod
+    def required_occurrence_keys(cls) -> Tuple[str, ...]:
+        """Return the ``already_performed_measures`` keys every inventory states as an object: since contract ``7df3b02`` five.
+
+        Example: ``("windows", "external_doors", "facade_surface", "roof_covering", "temperature_setpoints")``.
+        """
+        fields = ContractFiles.resolved_inventory()["components"]["schemas"]["HomeInventoryFields"]
+        return tuple(fields["properties"]["already_performed_measures"].get("required", ()))
+
+    @classmethod
     def takes_none(cls, key: str) -> bool:
-        """Return whether one occurrence key takes ``none`` (its measure's ``stage_zero`` is ``possible``)."""
-        return any("$ref" in branch for branch in cls.occurrence_keys()[key]["oneOf"])
+        """Return whether one occurrence key takes ``none``: since contract ``7df3b02`` all but the five required keys do.
+
+        A key the inventory requires is always an occurrence, so its schema has no ``none`` branch;
+        any other key's choice has one, the ``NotPerformed`` reference.
+        """
+        return any("$ref" in branch for branch in cls.occurrence_keys()[key].get("oneOf", ()))
 
     @classmethod
     def occurrence_leaves(cls) -> List[Tuple[str, Dict[str, Any]]]:
         """Return one leaf per occurrence key (its statement) and one per option its occurrence takes.
 
         The option leaves carry the catalogue's facts (:class:`OptionSpec`) under the key
-        ``x-option``; a ``plan_only`` option is no property of a building's occurrence.
+        ``x-option``.
         """
         leaves: List[Tuple[str, Dict[str, Any]]] = []
         for key in cls.occurrence_keys():
             leaves.append((InventoryPaths.occurrence(key), {"x-occurrence": key}))
             for option in CatalogueTable.options_of(key):
-                if not option.plan_only:
-                    leaves.append((InventoryPaths.occurrence_option(key, option.name), {"x-option": option}))
+                leaves.append((InventoryPaths.occurrence_option(key, option.name), {"x-option": option}))
         return leaves
 
     #: The four bound keywords of JSON Schema, which are also the capability document's keys.
@@ -647,7 +659,9 @@ class ProbeSet:
             for measure_id in CatalogueTable.ids()
             if CatalogueTable.option(measure_id, "declared_thermal_conductivity_in_w_per_m_k") is not None
         },
-        "electric_vehicle.number": (1, 2),
+        "vehicles.cars.consumption_in_kwh_per_km": (0.1, 0.3),
+        "vehicles.cars.consumption_in_liter_per_km": (0.04, 0.1),
+        "vehicles.cars.battery_capacity_in_kwh": (20, 100),
         "window_shading.solar_transmittance": (0.1, 0.9),
         "window_shading.area_in_m2": (1, 50),
         "heating_system.storage_volume_in_liter": (50, 1000),
@@ -661,7 +675,7 @@ class ProbeSet:
         "air_conditioners.cooling_rating_points.efficiency": (2, 6),
         "air_conditioners.heating_rating_points.outdoor_temperature_in_celsius": (-15, 12),
         "air_conditioners.heating_rating_points.efficiency": (2, 5),
-        **{f"{measure_id}.thickness_in_mm.stage_zero": (1, 300) for measure_id in Bounds.INSULATION_MEASURES},
+        **{f"{measure_id}.thickness_in_mm.stage_zero": (1, 300) for measure_id in Bounds.LAYER_THICKNESS_MEASURES},
     }
 
     #: The values the free-text leaves are probed with, by full request path; each is a value no base
@@ -682,8 +696,6 @@ class ProbeSet:
         "home_inventory.occupancy_config.residents_employment_status": (
             ["full_time"], ["half_time"], ["unemployed"], ["education"], ["retired"],
         ),
-        InventoryPaths.ELECTRIC_VEHICLES: ([{"model": "the capability probe set's car"}],),
-        "home_inventory.energy_system_config.vehicles.fossil_vehicles": ([{"fuel_source": "diesel", "model": "a diesel car"}],),
         "home_inventory.selected_grant_schemes": (
             ["enhanced_rate_first_time_buyer"], ["enhanced_rate_social_welfare"], ["warmer_homes_scheme"],
         ),
@@ -899,6 +911,7 @@ class ProbeSet:
         """Build the probe set from the tables; :meth:`build` remembers what this returns."""
         anchor = cls.anchor()[InventoryPaths.ROOT]
         stated = anchor.get("already_performed_measures") or {}
+        required = SchemaLeaves.required_occurrence_keys()
         bare: Dict[str, Any] = {
             "building_config.envelope_details.roof.shape": None,
             **{
@@ -908,9 +921,10 @@ class ProbeSet:
             **{
                 f"already_performed_measures.{key}": Probe.NULL
                 for key in stated
-                if key != "heating_system"
+                if key != "heating_system" and key not in required
             },
-            "already_performed_measures.temperature_setpoints": None,
+            # The keys every inventory states (contract 7df3b02) say no more than that the building has them.
+            **{f"already_performed_measures.{key}": {} for key in required},
         }
         probes: List[Probe] = [
             Probe(name="anchor", kind=ProbeKind.ANCHOR),
@@ -1187,13 +1201,16 @@ class ProbeSet:
         Returns:
             Every enum value; both booleans; for a number, both ends of HiSim's bound or the points
             of :attr:`OPEN_END_POINTS`; for a string or a list, :attr:`FREE_VALUES` or
-            :attr:`LIST_VALUES`; for an occurrence key, ``none`` where it takes it and null.
+            :attr:`LIST_VALUES`; for an occurrence key, ``none`` and null, or ``{}`` alone for one of the
+            five keys every inventory states as an object (contract ``7df3b02``), which takes neither.
 
         Raises:
             KeyError: When a leaf is of a kind no rule and no table decides.
         """
         if "x-occurrence" in leaf:
             key = str(leaf["x-occurrence"])
+            if key in SchemaLeaves.required_occurrence_keys():
+                return (), FieldShape.ENUMERATED
             return ((InventorySchema.NOT_PERFORMED,) if SchemaLeaves.takes_none(key) else ()) + (Probe.NULL,), FieldShape.ENUMERATED
         if "x-option" in leaf:
             option: OptionSpec = leaf["x-option"]
@@ -1309,14 +1326,26 @@ class ProbeSet:
             measures = [{**cls.package(measure_id), "cost": dict(band)}]
         return Probe(name=f"prelude:{path}", kind=ProbeKind.FIELD, inventory=inventory, measures=measures)
 
+    #: The keys whose occurrence a probe states with its type where the anchor states none: the
+    #: four installations whose ``type_of_system`` the catalogue required until contract ``7df3b02``,
+    #: so that a probe of one of their options describes a definite device. Any other key's
+    #: occurrence is ``{}``.
+    TYPED_OCCURRENCES: ClassVar[Tuple[str, ...]] = (
+        "heating_system", "heat_distribution_system", "hot_water_system", "ventilation_system",
+    )
+
     @classmethod
     def occurrence(cls, key: str) -> Dict[str, Any]:
-        """Return the smallest stage-0 occurrence of one key: its ``required_when_stated`` options, first values."""
-        return {
-            option.name: cls.first_value(key, option)
-            for option in CatalogueTable.options_of(key)
-            if option.required_when_stated and not option.plan_only
-        }
+        """Return the stage-0 occurrence a probe states for one key: its type's first value, or ``{}``.
+
+        Example: ``occurrence("ventilation_system")`` is ``{"type_of_system": "mechanical_extract"}``,
+        ``occurrence("battery_system")`` is ``{}`` (:attr:`TYPED_OCCURRENCES`).
+        """
+        if key not in cls.TYPED_OCCURRENCES:
+            return {}
+        spec = CatalogueTable.option(key, "type_of_system")
+        assert spec is not None, f"{key} has no type_of_system"
+        return {spec.name: cls.first_value(key, spec)}
 
     @classmethod
     def _field_probes(cls) -> List[Probe]:
@@ -2572,8 +2601,8 @@ class Aggregation:
     def required(cls, measure_id: str, name: str) -> bool:
         """Return whether a request holding one measure has to state one option, as the validation enforces it.
 
-        It is :meth:`CatalogueTable.required`: the catalogue's ``required_when_stated`` options and
-        the ones the translator reads to act. Since route E (contract ``12da9bb``) that is no longer
+        It is :meth:`CatalogueTable.required`: the options the translator reads to act (the catalogue
+        marks none since contract ``7df3b02``). Since route E (contract ``12da9bb``) that is no longer
         every ``everyone`` option, which measure-capabilities 0.6.0's description assumes (bead
         hisim-request-v2-spec-gaps-9c42); the document publishes what a request is refused without.
         A planned array states its records or its roof share, either one, so neither alone is required;
@@ -3010,10 +3039,11 @@ def assert_catalogue_matches(
 def _declared_shape(option: Mapping[str, Any]) -> Tuple[Any, ...]:
     """Return what T-CAT compares of one catalogue option, as ``measures.yaml`` declares it.
 
-    The shape is ``(name, access level, value type, values, required_when_stated, plan_only,
-    fields)``, where ``fields`` is the same shape for every field of an array option's records and
-    ``None`` for any other option. Example: ``windows.glazing_panes`` is ``("glazing_panes",
-    "everyone", "integer", (1, 2, 3), False, False, None)``.
+    The shape is ``(name, access level, value type, values, fields)``, where ``fields`` is the same
+    shape for every field of an array option's records and ``None`` for any other option. Example:
+    ``windows.glazing_panes`` is ``("glazing_panes", "everyone", "integer", (1, 2, 3), None)``. A
+    key the comparison does not read, such as a ``required_when_stated`` or a ``plan_only`` the
+    catalogue dropped with contract ``7df3b02``, fails it (:attr:`CatalogueTable.DECLARED_OPTION_KEYS`).
 
     Args:
         option: One entry of a measure's ``options`` (or of an array option's ``items``).
@@ -3021,14 +3051,15 @@ def _declared_shape(option: Mapping[str, Any]) -> Tuple[Any, ...]:
     Returns:
         The tuple :func:`_frozen_shape` returns for the frozen table's equal option.
     """
+    unread = sorted(set(option) - CatalogueTable.DECLARED_OPTION_KEYS)
+    if unread:
+        raise AssertionError(f"the catalogue option {option.get('name')!r} declares {unread}, which the frozen table does not carry")
     items = option.get("items")
     return (
         str(option["name"]),
         str(option["access_level"]),
         _declared_value_type(option),
         tuple(option["values"]) if option.get("values") is not None else None,
-        bool(option.get("required_when_stated", False)),
-        bool(option.get("plan_only", False)),
         tuple(_declared_shape(field) for field in items) if items is not None else None,
     )
 
@@ -3040,15 +3071,13 @@ def _frozen_shape(option: OptionSpec) -> Tuple[Any, ...]:
         option: One option of :attr:`CatalogueTable.BY_ID`.
 
     Returns:
-        ``(name, access level, value type, values, required_when_stated, plan_only, fields)``.
+        ``(name, access level, value type, values, fields)``.
     """
     return (
         option.name,
         option.access_level.value,
         option.value_type.value,
         option.values,
-        option.required_when_stated,
-        option.plan_only,
         tuple(_frozen_shape(field) for field in option.fields) if option.fields is not None else None,
     )
 

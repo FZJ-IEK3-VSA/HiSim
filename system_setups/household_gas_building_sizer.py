@@ -13,6 +13,7 @@ from hisim.components import generic_pv_system
 from hisim.components import building
 from hisim.components import (
     advanced_battery_bslib,
+    controller_l1_battery,
     controller_l2_energy_management_system,
     simple_water_storage,
     heat_distribution_system,
@@ -119,8 +120,6 @@ def setup_function(
         # my_simulation_parameters.post_processing_options.append(PostProcessingOptions.PLOT_CARPET)
         # my_simulation_parameters.post_processing_options.append(PostProcessingOptions.EXPORT_TO_CSV)
         my_simulation_parameters.logging_level = 3
-
-    simu_params_year = my_simulation_parameters.year
 
     my_simulation_parameters.country = "DE"
     my_sim.set_simulation_parameters(my_simulation_parameters)
@@ -257,21 +256,9 @@ def setup_function(
     my_occupancy_config.data_acquisition_mode = loadprofilegenerator_utsp_connector.LpgDataAcquisitionMode.USE_LOCAL_LPG
     my_occupancy_config.household = lpg_households
     my_occupancy_config.cache_dir_path = cache_dir_path_utsp
-    if my_simulation_parameters.year > 2025:
-
-        my_occ_simulation_parameters = my_simulation_parameters
-        my_occ_simulation_parameters.year = default_year
-        my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
-            config=my_occupancy_config, my_simulation_parameters=my_occ_simulation_parameters
-        )
-        print(
-            f"Use lpg profiles from standard year {my_occ_simulation_parameters.year} because future years cause error during utc conversion."
-        )
-        my_simulation_parameters.year = simu_params_year
-    else:
-        my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
-            config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
-        )
+    my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
+        config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
+    )
 
     # Add to simulator
     my_sim.add_component(my_occupancy)
@@ -312,6 +299,7 @@ def setup_function(
         "HeatDistributionController"
     ).resolve(
         SizingContext(
+            generator_design_supply_class=generic_boiler.GenericBoilerConfig.DESIGN_SUPPLY_CLASS,
             heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
             conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
             heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
@@ -344,6 +332,12 @@ def setup_function(
             set_heating_temperature_in_celsius=my_building_information.set_heating_temperature_for_building_in_celsius,
             heat_distribution_system_type=my_hds_controller_information.heat_distribution_system_type,
             emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
+            emitter_design_supply_temperature_in_celsius=(
+                my_hds_controller_information.emitter_design_supply_temperature_in_celsius
+            ),
+            emitter_design_return_temperature_in_celsius=(
+                my_hds_controller_information.emitter_design_return_temperature_in_celsius
+            ),
         )
     )
     my_heating_curve = heating_curve.HeatingCurveController(
@@ -423,6 +417,12 @@ def setup_function(
             SizingContext(
                 water_mass_flow_rate_in_kg_per_second=my_hds_controller_information.water_mass_flow_rate_in_kg_per_second,
                 emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
+                emitter_design_supply_temperature_in_celsius=(
+                    my_hds_controller_information.emitter_design_supply_temperature_in_celsius
+                ),
+                emitter_design_return_temperature_in_celsius=(
+                    my_hds_controller_information.emitter_design_return_temperature_in_celsius
+                ),
                 conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
                 heat_distribution_system_type=my_hds_controller_information.hds_controller_config.heating_system,
                 heat_distribution_cooling_enabled=my_hds_controller_information.hds_controller_config.cooling_enabled,
@@ -482,8 +482,8 @@ def setup_function(
         )
 
         # -----------------------------------------------------------------------------------------------------------------
-        # Add outputs to EMS
-        loading_power_input_for_battery_in_watt = my_electricity_controller.add_component_output(
+        # Offer the surplus to the battery's L1 controller, which commands the battery
+        electricity_offer_to_battery_in_watt = my_electricity_controller.add_component_output(
             source_output_name="LoadingPowerInputForBattery_",
             source_tags=[lt.ComponentType.BATTERY, lt.InandOutputType.ELECTRICITY_TARGET],
             source_weight=6,
@@ -491,12 +491,17 @@ def setup_function(
             source_unit=lt.Units.WATT,
             output_description="Target electricity for Battery Control. ",
         )
-
-        # -----------------------------------------------------------------------------------------------------------------
-        # Connect Battery
+        my_battery_controller = controller_l1_battery.BatteryController(
+            my_simulation_parameters=my_simulation_parameters,
+            config=controller_l1_battery.BatteryControllerConfig.preset_pass_through("BatteryController"),
+        )
+        my_battery_controller.connect_dynamic_input(
+            input_fieldname=controller_l1_battery.BatteryController.ElectricityOfferFromEMSInWatt,
+            src_object=electricity_offer_to_battery_in_watt,
+        )
         my_advanced_battery.connect_dynamic_input(
             input_fieldname=advanced_battery_bslib.Battery.LoadingPowerInput,
-            src_object=loading_power_input_for_battery_in_watt,
+            src_object=my_battery_controller.loading_power_setpoint_channel,
         )
 
         # =================================================================================================================================
@@ -504,6 +509,7 @@ def setup_function(
 
         # the meter reads every electricity port by its role, the battery's too, never the energy manager's balance
         my_sim.add_component(my_electricity_meter, connect_automatically=True)
+        my_sim.add_component(my_battery_controller)
         my_sim.add_component(my_advanced_battery)
         my_sim.add_component(my_electricity_controller, connect_automatically=True)
 

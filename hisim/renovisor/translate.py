@@ -825,6 +825,7 @@ class Targets:
 
     #: Config fields, by their HiSim names.
     HEATING_SYSTEM: ClassVar[str] = "heating_system"
+    EMITTER_DESIGN_SUPPLY_CLASS: ClassVar[str] = "emitter_design_supply_class"
     SET_HEATING_TEMPERATURE: ClassVar[str] = "set_heating_temperature_in_celsius"
     SHARE_OF_ROOF: ClassVar[str] = "share_of_maximum_pv_potential"
     POWER_IN_WATT: ClassVar[str] = "power_in_watt"
@@ -1432,9 +1433,9 @@ def _envelope(state: _TranslationState) -> None:
 
 
 def _cavity_width(state: _TranslationState) -> None:
-    """Report the facade's cavity width ``used`` where a planned cavity fill without a stated thickness filled it.
+    """Report the facade's cavity width ``used`` where a planned cavity fill filled it.
 
-    Such a fill is the width times ``fill_extent_in_percent`` / 100, the whole width without one
+    A cavity fill states no thickness (contract ``7df3b02``): it is the width times ``fill_extent_in_percent`` / 100, the whole width without one
     (:meth:`MeasureRegistry._cavity_fill_of`), so the width reaches the facade's U-value through the
     layer. Without such a fill the width is on the list: the building's own fill is not applied to the
     facade (hisim-route-e-existing-layers-8b5d). Example: a 60 mm cavity and a planned fill of
@@ -1447,15 +1448,14 @@ def _cavity_width(state: _TranslationState) -> None:
         return
     state.report.used(
         path, Targets.describe(Targets.BUILDING, Targets.element_u_value(ThermalElement.FACADE)), value=width,
-        note="the planned cavity fill states no thickness_in_mm, so it is this width times its fill_extent_in_percent / 100, "
-        "the whole width without one",
+        note="a planned cavity fill is this width times its fill_extent_in_percent / 100, the whole width without one",
     )
 
 
 def _set_point(state: _TranslationState) -> None:
     """Write the heating setpoint the house states, or report the ``Building``'s own when it states none.
 
-    The inventory's ``temperature_setpoints`` may be left out (``stage_zero: always``): the
+    The inventory's ``temperature_setpoints`` may state no heating setpoint (``{}``): the
     typology's heating setpoint then stands in (§3.3.6), which in HiSim is the twin's recorded
     ``Building`` value, left unwritten, or the ``BuildingConfig`` default where the twin records
     none. The ``defaulted`` line names whichever of the two the run simulates.
@@ -2000,6 +2000,14 @@ def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSyst
             source="the heating load of the request's house before any measure",
             note="the emitters the house keeps, rated at the heating load of the house they were sized for",
         )
+    # Stopgap until bead hisim-renovisor-kept-emitter-design-point-f080 writes the class per emitter origin.
+    state.write(
+        Targets.HEAT_DISTRIBUTION_CONTROLLER,
+        Targets.EMITTER_DESIGN_SUPPLY_CLASS,
+        lt.DesignSupplyClass.CONVENTIONAL.name,
+        source="the translator's design point of every emitter until the class per emitter origin is written",
+        note="the emitters' design point is the conventional column: radiators 70/55 °C, whatever the generator",
+    )
     state.report.defaulted(
         EmitterRating.REPORT_PATH,
         rating,
@@ -2614,13 +2622,16 @@ def _comfort(state: _TranslationState) -> None:
 
 
 def _devices(state: _TranslationState) -> None:
-    """Write the three devices the twins carry -- the array, the battery, the collector -- and report the cars."""
+    """Write the three devices the twins carry -- the array, the battery, the collector -- and report the travel routes.
+
+    The household's cars are the stage-0 occurrence ``vehicles`` (contract ``7df3b02``), reported
+    with every other listed occurrence; the travel routes that would drive them are listed here.
+    """
     _photovoltaics(state)
     _battery(state)
     _solar_thermal(state)
-    for path in (InventoryPaths.ELECTRIC_VEHICLES, InventoryPaths.TRAVEL_ROUTE_SET):
-        if state.present(path):
-            state.listed(path, state.stated(path) if not isinstance(state.stated(path), list) else None)
+    if state.present(InventoryPaths.TRAVEL_ROUTE_SET):
+        state.listed(InventoryPaths.TRAVEL_ROUTE_SET, state.stated(InventoryPaths.TRAVEL_ROUTE_SET))
 
 
 def _photovoltaics(state: _TranslationState) -> None:

@@ -168,6 +168,7 @@
             "hisim.components.air_conditioner.AirConditionerController",
             "hisim.components.building.Building",
             "hisim.components.building.building.Building",
+            "hisim.components.controller_l1_battery.BatteryController",
             "hisim.components.controller_l1_electrolyzer_h2.ElectrolyzerController",
             "hisim.components.controller_l1_example_controller.SimpleController",
             "hisim.components.controller_l1_fuel_cell.FuelCellController",
@@ -1129,6 +1130,43 @@
             "properties": {
               "class": {
                 "enum": [
+                  "hisim.components.controller_l1_battery.BatteryController"
+                ]
+              }
+            },
+            "required": [
+              "class"
+            ]
+          },
+          "then": {
+            "properties": {
+              "preset": {
+                "enum": [
+                  "pass_through"
+                ]
+              },
+              "constructor": false,
+              "config": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "component_id": {}
+                }
+              },
+              "sizing_sources": {
+                "$ref": "#/$defs/sizing_sources",
+                "propertyNames": {
+                  "enum": []
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "class": {
+                "enum": [
                   "hisim.components.controller_l1_electrolyzer_h2.ElectrolyzerController"
                 ]
               }
@@ -1409,10 +1447,12 @@
                     "type": "number"
                   },
                   "domestic_hot_water_storage_temperature_offset_value": {
-                    "type": "number"
+                    "type": "number",
+                    "minimum": 0.0
                   },
                   "space_heating_water_storage_temperature_offset_value": {
-                    "type": "number"
+                    "type": "number",
+                    "minimum": 0.0
                   },
                   "device_co2_footprint_in_kg": {
                     "anyOf": [
@@ -4272,6 +4312,26 @@
                       }
                     ]
                   },
+                  "emitter_design_supply_temperature_in_celsius": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
+                  "emitter_design_return_temperature_in_celsius": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
                   "cooling_enabled": {
                     "anyOf": [
                       {
@@ -4351,6 +4411,8 @@
                   "enum": [
                     "conditioned_floor_area_in_m2",
                     "emitter_design_load_in_watt",
+                    "emitter_design_return_temperature_in_celsius",
+                    "emitter_design_supply_temperature_in_celsius",
                     "heat_distribution_cooling_enabled",
                     "heat_distribution_system_type",
                     "water_mass_flow_rate_in_kg_per_second"
@@ -4393,6 +4455,19 @@
                       "LOW_TEMPERATURE_RADIATOR"
                     ]
                   },
+                  "emitter_design_supply_class": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "CONVENTIONAL",
+                          "LOW_TEMPERATURE"
+                        ]
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
                   "heating_load_of_building_in_watt": {
                     "anyOf": [
                       {
@@ -4432,6 +4507,7 @@
                 "$ref": "#/$defs/sizing_sources",
                 "propertyNames": {
                   "enum": [
+                    "generator_design_supply_class",
                     "heating_load_in_watt",
                     "set_heating_temperature_in_celsius"
                   ]
@@ -4530,6 +4606,26 @@
                         "const": "AUTO"
                       }
                     ]
+                  },
+                  "emitter_design_supply_temperature_in_celsius": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
+                  },
+                  "emitter_design_return_temperature_in_celsius": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
                   }
                 }
               },
@@ -4539,6 +4635,8 @@
                   "enum": [
                     "conditioned_floor_area_in_m2",
                     "emitter_design_load_in_watt",
+                    "emitter_design_return_temperature_in_celsius",
+                    "emitter_design_supply_temperature_in_celsius",
                     "heat_distribution_system_type",
                     "heating_load_in_watt",
                     "heating_reference_temperature_in_celsius",
@@ -5317,7 +5415,13 @@
                   "eta_carnot": {
                     "type": "number"
                   },
-                  "temperature_epsilon_k": {
+                  "evaporator_approach_in_kelvin": {
+                    "type": "number"
+                  },
+                  "condenser_approach_in_kelvin": {
+                    "type": "number"
+                  },
+                  "minimal_refrigerant_lift_in_kelvin": {
                     "type": "number"
                   }
                 }
@@ -6589,6 +6693,9 @@
             "target_input": {
               "$ref": "#/$defs/name"
             },
+            "target_component": {
+              "$ref": "#/$defs/name"
+            },
             "via": {
               "$ref": "#/$defs/name"
             },
@@ -6607,12 +6714,26 @@
                 "via"
               ],
               "not": {
-                "required": [
-                  "optional"
+                "anyOf": [
+                  {
+                    "required": [
+                      "optional"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "target_component"
+                    ]
+                  }
                 ]
               }
             }
-          ]
+          ],
+          "dependentRequired": {
+            "target_component": [
+              "target_input"
+            ]
+          }
         },
         "circuit": {
           "$ref": "#/$defs/name"
@@ -7145,12 +7266,20 @@
             "target_input": {
               "$ref": "#/$defs/name"
             },
+            "target_component": {
+              "$ref": "#/$defs/name"
+            },
             "tags": {
               "type": "array",
               "items": {
                 "type": "string"
               }
             }
+          },
+          "dependentRequired": {
+            "target_component": [
+              "target_input"
+            ]
           }
         }
       }

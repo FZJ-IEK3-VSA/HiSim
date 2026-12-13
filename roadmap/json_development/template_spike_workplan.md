@@ -65,7 +65,7 @@ Never push; the user pushes from another machine.
 ## Gates (run before committing; all must be clean)
 
 ```bash
-cd /home/noah/hisim/HiSim
+# from the repository root
 local_python_env/bin/python -m pytest tests/test_scenario_v2_schema.py tests/test_scenario_v2_contract.py \
     tests/test_scenario_v2_templates.py tests/test_sizing.py tests/test_sizing_engine.py -q
 # when component configs / setups changed, additionally:

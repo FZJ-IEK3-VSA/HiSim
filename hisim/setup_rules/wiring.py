@@ -391,18 +391,20 @@ class DispatchRuleHolds(WiringRule):
     """What it checks: a dispatch block where and only where the channel dispatches, a rank only where it may, dispatch tags as the channel's.
 
     A feed carries a dispatch block exactly when its channel dispatches; a rank other than the monitored-only weight only on
-    a channel that may dispatch; and written dispatch tags equal to the channel's.
+    a channel that may dispatch; written dispatch tags equal to the channel's; and a ``dispatch.target_component`` names a
+    component of the file that commands the feed's participant, one whose output the participant reads.
 
     Why: a channel that never dispatches can only measure, so its participant needs the reserved monitored-only
     weight and no dispatch block; a channel that always dispatches needs a rank and an output to write to; written
-    dispatch tags document the channel's and may not override them.
+    dispatch tags document the channel's and may not override them; a target component that does not command the participant
+    would let a controller act on the offer the manager meant for another device.
 
     Example of a fault: ``EF-29 at components.ems.inputs: the feed 'battery.AcBatteryPowerUsed' -> 'ems' (weight 6) has
     no dispatch block, but the channel ... of the aggregator 'ems' (...) dispatches to every participant on it and
     needs an output to write to.``.
 
     How to fix: add or remove the dispatch block or the rank as the channel requires; omit ``dispatch.tags`` to inherit
-    the channel's.
+    the channel's; name the participant's own controller as ``dispatch.target_component``.
     """
 
     CODE = "EF-29"

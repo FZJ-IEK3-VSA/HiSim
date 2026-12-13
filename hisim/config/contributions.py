@@ -32,7 +32,8 @@ class FactContribution:
     resolution, only the values do — ``compute`` may return ``None`` for a fact whose
     feature is off, and a consumer reading such a null fact fails hard with a
     "provided as null by X" attribution. ``compute`` receives the (by then fully
-    resolved) config and the context view and must return exactly the declared keys.
+    resolved) config and the context view, a :class:`~hisim.config.context.ContributionContext` that carries the
+    facts it reads and the repository of the run being sized, and must return exactly the declared keys.
 
     Which consumer reads which provider is deliberately *not* declared here: every
     declaring instance is addressable as ``"<instance name>.<fact>"``, a bare fact binds

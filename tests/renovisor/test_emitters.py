@@ -23,6 +23,7 @@ from hisim.components.heat_distribution_system import HeatDistributionController
 from hisim.energy_system.executor import build_energy_system, write_records
 from hisim.energy_system.path_resolver import PathResolver
 from hisim.energy_system.record import ConfigBlockWriter
+from hisim.loadtypes import DesignSupplyClass
 from hisim.renovisor.capabilities import ProbeSet
 from hisim.renovisor.constants import DesignTemperatures
 from hisim.renovisor.contract import ContractFiles
@@ -210,6 +211,7 @@ class TestEmitterRating:
             heating_load_of_building_in_watt=load_in_watt,
             set_heating_temperature_for_building_in_celsius=room_set_temperature_in_celsius,
             heating_system=emitter_type,
+            emitter_design_supply_class=DesignSupplyClass.CONVENTIONAL,
         )
 
     def test_a_request_without_measures_rates_its_own_emitters_at_its_own_load(self) -> None:

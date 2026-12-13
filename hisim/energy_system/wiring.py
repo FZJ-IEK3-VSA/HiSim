@@ -314,7 +314,8 @@ class WiringPlanner:
             for feed in feeds:
                 self._collect_feed(observer, self._feed_from(observer, feed))
         self.written_wire_count = len(self.wires)
-        for wire in self.resolver.resolve_all(self.feeds_by_target):
+        commands = frozenset((wire.source_name, wire.target_name) for wire in self.wires)
+        for wire in self.resolver.resolve_all(self.feeds_by_target, commands):
             self.wires.append(self._wire_from_resolution(wire))
         self.refusals.extend(self.resolver.refusals)
         return self.wires
@@ -375,6 +376,7 @@ class WiringPlanner:
             dispatch_target_input=dispatch.target_input if dispatch is not None else None,
             dispatch_tags=dispatch_tags,
             has_dispatch=dispatch is not None,
+            dispatch_target_component=dispatch.target_component if dispatch is not None else None,
             origin=f"the feed on '{item.source}' of '{consumer}'",
         )
 

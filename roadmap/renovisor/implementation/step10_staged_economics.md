@@ -15,7 +15,7 @@ second horizon (`ShortHorizonEvaluation`); `hisim/economics/` has `EvaluationInp
 bundle `hisim/cost_database/perspectives_default.json`, and the worked-example library under
 `tools/worked_examples/` with its attestation.
 
-Ground rules as in step 3 §0 (worktree `/home/noah/hisim/HiSim-renovisor`, interpreter and
+Ground rules as in step 3 §0 (worktree `HiSim-renovisor`, interpreter and
 `PYTHONPATH`, no commits, class-scope constants, plain complete docstrings, 120 columns, flake8 +
 mypy clean on `hisim/economics`, `hisim/renovisor` and the tests; prospector clean on every file
 you touch — run `prospector --profile .prospector.yml <file>`; the three CI mypy runs). New tests

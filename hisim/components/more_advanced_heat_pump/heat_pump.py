@@ -569,12 +569,15 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     heating through such a step, so a ratio-0 step neither starts the minimum idle time nor ends the minimum running
     time. At and below the part-load threshold the ratio is 1 whenever the heat pump heats, and both tracks are the same.
 
-    Every start has a price: the step it happens in books ``P_el,nominal * t_start_loss`` of extra electricity on
-    ``ElectricalInputPowerStartUpLoss`` and the same power as a loss on ``StartUpLossPowerInWatt``, so the device's
-    energy balance closes without the electricity becoming heat in either circuit. The 60 s loss time comes from the
-    whole deficit of EN 14825's Cdh cycling test (:class:`En14825Cycling`); the rating applies that Cdh only below
-    the machine's minimum output, while the simulation applies no degradation coefficient at all, because its cycles
-    are explicit. The start-up ramp stays a timing effect beside this loss.
+    Every compressor start has a price: a start is a step whose compressor runs after a step in which it did not, and
+    the step it happens in books ``P_el,full * t_start_loss`` of extra electricity on ``ElectricalInputPowerStartUpLoss``
+    and the same power as a loss on ``StartUpLossPowerInWatt``, so the device's energy balance closes without the
+    electricity becoming heat in either circuit. ``P_el,full`` is the compressor's full-load electricity of the step in
+    the mode the start enters (:meth:`full_load_electrical_power_of_mode_in_watt`), and the 60 s loss time comes from
+    the whole deficit of an EN 14825 Cdh cycling test (:class:`En14825Cycling`). The rating applies that Cdh only
+    below the machine's minimum output, while the simulation applies no degradation coefficient at all, because its
+    cycles are explicit. A mode entry without the compressor, passive cooling through the brine, books no loss. The
+    start-up ramp stays a timing effect beside this loss.
 
     Starts and running time: at and below the part-load threshold the heat pump counts a start whenever it runs after
     an off step (``CounterOnOff``, ``CounterSwitchToSH``), and a step it heats in is a step of running time. Above the
@@ -598,6 +601,10 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     #: (:meth:`get_component_kpi_entries`); RenoVisor's result reads them.
     HEATING_ROD_ELECTRICITY_KPI: ClassVar[str] = "Electrical input energy of the backup heating rod"
     HEATING_ROD_SHARE_OF_HEAT_KPI: ClassVar[str] = "Share of the heat pump's heat from the backup heating rod"
+    #: The name of the KPI of the compressor starts' extra electricity over the run, in kWh
+    #: (:meth:`get_component_kpi_entries`); the electricity totals include it, the SPF and the per-mode
+    #: electricity do not yet.
+    START_UP_LOSS_ENERGY_KPI: ClassVar[str] = "Start-up loss energy of the heat pump"
 
     # Inputs
     OnOffSwitchSH = "OnOffSwitchSH"  # 1 = on space heating,  0 = 0ff , -1 = cooling
@@ -849,9 +856,6 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         # hplib's thermal power, outlet and flow with the Carnot-efficiency COP and without hplib's heating rod.
         self.heatpump = CarnotCopHeatPump(hpl.HeatPump(self.parameters))
         self.heatpump.delta_t = 5
-        #: The compressor's nominal electrical power, in W: hplib's reference electrical power of the fitted machine,
-        #: the full-power draw a start's loss is measured against (:meth:`start_up_loss_power_in_watt`).
-        self.nominal_electrical_power_in_watt = self.heatpump.p_el_ref
         self.scop_calibration = self.calibration_of(config, self.heatpump)
         #: The backup heating rod inside the machine, which covers the compressor's shortfall at a COP of 1.
         self.backup_heating_rod = BackupHeatingRod(
@@ -1155,8 +1159,9 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             load_type=LoadTypes.ELECTRICITY,
             unit=Units.WATT,
             output_description=(
-                "Extra electricity the compressor's starts draw in this step, in W: each start draws an energy of "
-                "P_el,nominal times the start-up loss time, spread over the step as a mean power; part of "
+                "Extra electricity the compressor's starts draw in this step, in W: each start draws an energy of the "
+                "compressor's full-load electricity in the mode it enters times the start-up loss time, spread over "
+                "the step as a mean power; 0 in a step whose compressor does not run. Part of "
                 "ElectricalInputPowerTotalHeatpump. It is also published as StartUpLossPowerInWatt, its loss to "
                 "the outdoors, since it becomes no heat in either circuit."
             ),
@@ -1183,7 +1188,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             unit=Units.ANY,
             output_description=(
                 "COP of heating: the heat delivered over the electricity of the compressor and the backup heating rod; "
-                "0 while not heating."
+                "0 while not heating. A steady-state COP: it excludes the starts' extra electricity, "
+                "ElectricalInputPowerStartUpLoss."
             ),
         )
         self.eer: ComponentOutput = self.add_output(
@@ -1823,12 +1829,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 f"(group 2) machines only, and this one is hplib group {heatpump.group_id}."
             )
         machine = f"the {StandardizedSeasonalCop.RATED_GROUPS[int(heatpump.group_id)]} Carnot-efficiency COP"
-        part_load = PartLoadRating(
-            compressor_control=CompressorControl(concrete(config.compressor_control)),
-            minimum_thermal_output_power_in_watt=float(concrete(config.minimum_thermal_output_power_in_watt)),
-        )
         try:
-            return ScopCalibration.of(heatpump, w35, w55, machine=machine, part_load=part_load)
+            return ScopCalibration.of(heatpump, w35, w55, machine=machine, part_load=PartLoadRating.of_config(config))
         except ValueError as error:
             raise ValueError(f"{config.component_id.name}: {error}") from error
 
@@ -2020,15 +2022,18 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
 
     @staticmethod
     def start_up_loss_power_in_watt(
-        *, number_of_starts: int, nominal_electrical_power_in_watt: float, seconds_per_timestep: int
+        *, number_of_starts: int, full_load_electrical_power_in_watt: float, seconds_per_timestep: int
     ) -> float:
         """Return the mean power of the extra electricity a step's compressor starts draw, in W.
 
-        Every start draws `E_start = P_el,nominal * t_start_loss` of electricity that never becomes heat, with
-        `t_start_loss` derived from the whole deficit of EN 14825's Cdh test cycle
-        (:class:`En14825Cycling`). The step books `number_of_starts * E_start` as a mean power over its length, so a
-        start in a 60 s step of a 5 kW machine (t_start_loss 60 s) publishes 5000 W, the same start in a 900 s step
-        333 W. Above the part-load threshold the starts are the controller's hysteresis-cycle estimate, whose
+        Every start draws `E_start = P_el,full * t_start_loss` of electricity that never becomes heat, where `P_el,full`
+        is the compressor's full-load electricity in the step and the mode the start enters
+        (:meth:`full_load_electrical_power_of_mode_in_watt`) and `t_start_loss` is derived from the whole deficit of an
+        EN 14825 Cdh test cycle (:class:`En14825Cycling`). It is the draw that goes with the full-load COP the
+        derivation equates, and it follows the weather and the SCOP calibration. The step books
+        `number_of_starts * E_start` as a mean power over its length, so a start in a 60 s step of a compressor whose
+        full load draws 1,237 W (t_start_loss 60 s) publishes 1,237 W, 20.6 Wh, and the same start in a 900 s step
+        82.5 W. Above the part-load threshold the starts are the controller's hysteresis-cycle estimate, whose
         fractional counts accumulate into whole commanded starts; the loss follows those commands, so a long cycle
         books one E_start on the step its estimate crosses a whole start.
 
@@ -2038,27 +2043,71 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
 
         Args:
             number_of_starts: The starts the step books, 0 or more, whole or estimated.
-            nominal_electrical_power_in_watt: The machine's nominal electrical power, in W.
+            full_load_electrical_power_in_watt: The compressor's full-load electricity in the mode the starts enter,
+                in W, 0 or more.
             seconds_per_timestep: The step length, in s.
 
         Returns:
             The step's mean start-up loss power, in W.
 
         Raises:
-            ValueError: If a start count is negative, the nominal power is not positive or the step is not positive.
+            ValueError: If a start count is negative, the full-load electricity is negative or not a number, or the
+                step is not positive.
         """
         if number_of_starts < 0:
             raise ValueError(f"A step books 0 or more compressor starts, got {number_of_starts!r}.")
-        if not nominal_electrical_power_in_watt > 0.0:
-            raise ValueError(f"A machine's nominal electrical power is above 0 W, got {nominal_electrical_power_in_watt!r} W.")
+        if not full_load_electrical_power_in_watt >= 0.0:
+            raise ValueError(
+                f"A compressor's full-load electricity is 0 W or more, got {full_load_electrical_power_in_watt!r} W."
+            )
         if not seconds_per_timestep > 0:
             raise ValueError(f"A step lasts more than 0 s, got {seconds_per_timestep!r} s.")
         return (
             number_of_starts
-            * nominal_electrical_power_in_watt
+            * full_load_electrical_power_in_watt
             * En14825Cycling.START_UP_LOSS_TIME_IN_SECONDS
             / seconds_per_timestep
         )
+
+    def full_load_electrical_power_of_mode_in_watt(
+        self, *, on_off: float, conditions: "HeatPumpStepConditions", space_heating_full_load_electrical_power_in_watt: float
+    ) -> float:
+        """Return the compressor's full-load electricity in the mode a start enters, at the step's temperatures, in W.
+
+        A start's loss is an equivalent time of this draw (:meth:`start_up_loss_power_in_watt`). Space heating (1)
+        takes the step's ``ElectricalPowerAtFullLoadSpaceHeatingInWatt``, which the heat pump publishes from the
+        buffer's start-of-step temperature (:meth:`space_heating_power_range_in_watt`); hot water (2) the same
+        quantity at the hot-water circuit's return (:meth:`full_load_heating`); active cooling (-1) the compressor's
+        electricity of a whole cooling step (:meth:`active_cooling` at ratio 1). For example, the household twin's
+        7.8 kW air/water machine draws about 1,240 W at full space-heating load on a mild April day. hplib's reference
+        electrical power ``p_el_ref`` is not used: it belongs to hplib's own COP plane, which the Carnot-efficiency COP
+        replaced, and it lies 1.3 to 5 times above any draw the simulated machine has.
+
+        Args:
+            on_off: The mode the start enters: 1 space heating, 2 hot water, -1 active cooling.
+            conditions: The step's temperatures.
+            space_heating_full_load_electrical_power_in_watt: The step's ``ElectricalPowerAtFullLoadSpaceHeatingInWatt``.
+
+        Returns:
+            The compressor's full-load electricity in that mode, in W.
+
+        Raises:
+            ValueError: If the mode runs no compressor: off (0), or cooling of a machine that cools passively.
+        """
+        if on_off == 1:
+            return space_heating_full_load_electrical_power_in_watt
+        if on_off == 2:
+            return self.full_load_heating(
+                conditions,
+                return_temperature_in_celsius=conditions.hot_water_return_temperature_in_celsius,
+                operation_mode="heating_dhw",
+            ).compressor_electrical_power_in_watt
+        if on_off == -1 and not self.passive_cooling_with_brine:
+            lift_of_the_step_in_kelvin = self.heatpump.delta_t
+            electrical_power_in_watt = self.active_cooling(conditions, part_load_ratio=1.0).electrical_power_cooling_in_watt
+            self.heatpump.delta_t = lift_of_the_step_in_kelvin
+            return electrical_power_in_watt
+        raise ValueError(f"The heat pump's compressor runs in no mode {on_off!r} start, so it has no full load there.")
 
     @staticmethod
     def nominal_flow_operating_point(
@@ -2280,6 +2329,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 ),
             ),
             commanded_starts=int(stsv.get_input_value(self.compressor_starts_channel)),
+            space_heating_full_load_electrical_power_in_watt=power_range.full_load_electrical_power_in_watt,
         )
 
     def space_heating_power_range_in_watt(
@@ -2322,24 +2372,10 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             return memo[1]
         # hplib_result sets hplib's lift to its 5 K; the lift published for the step is the operation's, and an idle
         # step keeps the one published before
-        lift_of_the_step_in_kelvin = self.heatpump.delta_t
-        results = self.hplib_result(
+        full_load = self.full_load_heating(
             conditions,
             return_temperature_in_celsius=start_temperature_in_celsius,
-            mode=1,
             operation_mode=self.SPACE_HEATING_OPERATION_MODE,
-        )
-        self.heatpump.delta_t = lift_of_the_step_in_kelvin
-        full_load = self.rod_assisted_heating(
-            conditions,
-            results,
-            RodHeatingCircuit(
-                part_load_ratio=1.0,
-                mass_flow_in_kg_per_second=results.mass_flow_in_kg_per_second,
-                return_temperature_in_celsius=start_temperature_in_celsius,
-                required_outlet_temperature_in_celsius=results.outlet_temperature_in_celsius,
-                required_outlet_temperature_without_raise_in_celsius=results.outlet_temperature_in_celsius,
-            ),
         )
         power_range = SpaceHeatingPowerRange(
             full_load_electrical_power_in_watt=full_load.compressor_electrical_power_in_watt,
@@ -2351,6 +2387,46 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         )
         self.space_heating_power_range_memo = (key, power_range)
         return power_range
+
+    def full_load_heating(
+        self, conditions: "HeatPumpStepConditions", *, return_temperature_in_celsius: float, operation_mode: str
+    ) -> "RodAssistedHeating":
+        """Return a whole heating step at hplib's operating point for one circuit's return, shared with the backup rod.
+
+        hplib is asked at the step's source and ambient temperatures and the given return, at its nominal 5 K lift
+        (:meth:`hplib_result`), and the step at part-load ratio 1 is shared between the compressor and the rod as a
+        heating step is (:meth:`rod_assisted_heating`). The space-heating power range takes it at the buffer's
+        start-of-step temperature, a hot-water start's loss at the tank's return. The machine's lift is restored
+        afterwards, so the step's own operation keeps the lift it published. For example, the compressor's share of
+        it is ``ElectricalPowerAtFullLoadSpaceHeatingInWatt``.
+
+        Args:
+            conditions: The step's temperatures.
+            return_temperature_in_celsius: The circuit's return hplib is asked at, in °C.
+            operation_mode: The circuit hplib is evaluated for, part of its cache key.
+
+        Returns:
+            The full-load step's heat and electricity of the compressor and of the rod.
+        """
+        lift_of_the_step_in_kelvin = self.heatpump.delta_t
+        results = self.hplib_result(
+            conditions,
+            return_temperature_in_celsius=return_temperature_in_celsius,
+            mode=1,
+            operation_mode=operation_mode,
+        )
+        self.heatpump.delta_t = lift_of_the_step_in_kelvin
+        return self.rod_assisted_heating(
+            conditions,
+            results,
+            RodHeatingCircuit(
+                part_load_ratio=1.0,
+                mass_flow_in_kg_per_second=results.mass_flow_in_kg_per_second,
+                return_temperature_in_celsius=return_temperature_in_celsius,
+                required_outlet_temperature_in_celsius=results.outlet_temperature_in_celsius,
+                required_outlet_temperature_without_raise_in_celsius=results.outlet_temperature_in_celsius,
+            ),
+        )
 
     @staticmethod
     def minimum_load_electrical_power_in_watt(
@@ -3056,14 +3132,18 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         control: "HeatPumpModeTrack",
         published: "HeatPumpModeTrack",
         commanded_starts: int,
+        space_heating_full_load_electrical_power_in_watt: float,
     ) -> None:
         """Publish the step's circuits, powers, energies, totals and counters, and store them in the state.
 
         The energies and running totals come from :meth:`stepped_energy_totals`, the counters from
         :meth:`switch_counters`. The growth of ``CounterOnOff`` in this step is the number of starts, explicit or
-        estimated, and :meth:`start_up_loss_power_in_watt` turns them into extra electricity, published as a
-        consumption on ``ElectricalInputPowerStartUpLoss`` and as an equal loss on ``StartUpLossPowerInWatt``, and
-        added to the total. The on/off state, ``TimeOnHeating``,
+        estimated; in a step whose compressor draws electricity, :meth:`start_up_loss_power_in_watt` turns them into
+        extra electricity at the compressor's full load in the step's mode
+        (:meth:`full_load_electrical_power_of_mode_in_watt`), published as a consumption on
+        ``ElectricalInputPowerStartUpLoss`` and as an equal loss on ``StartUpLossPowerInWatt``, and added to the
+        total. A mode entry whose compressor stays off, passive cooling through the brine, counts as a start of the
+        machine but books no loss. The on/off state, ``TimeOnHeating``,
         ``TimeOnCooling``, ``TimeOff``, the counters and the source circuit's flow come from the published track, what
         the machine ran; the state stores both tracks, and the next step's minimum times read only the control track.
         For example, at 900 s a space-heating step at ratio 0 publishes state 0 and a growing ``TimeOff`` while the
@@ -3076,16 +3156,24 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             control: The control mode and its timers after the step.
             published: The published mode and its timers after the step (:meth:`published_mode`).
             commanded_starts: The compressor starts the space-heating controller estimated for this step, 0 or more.
+            space_heating_full_load_electrical_power_in_watt: The step's ``ElectricalPowerAtFullLoadSpaceHeatingInWatt``,
+                the full load a space-heating start's loss is measured against.
         """
         counters = self.switch_counters(
             on_off=published.on_off, control_on_off=control.on_off, state=self.state, commanded_starts=commanded_starts
         )
         starts_in_step = counters.on_off - self.state.counter_onoff
-        start_up_loss_power_in_watt = self.start_up_loss_power_in_watt(
-            number_of_starts=starts_in_step,
-            nominal_electrical_power_in_watt=self.nominal_electrical_power_in_watt,
-            seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
-        )
+        start_up_loss_power_in_watt = 0.0
+        if starts_in_step > 0 and operation.compressor_electrical_power_in_watt > 0.0:
+            start_up_loss_power_in_watt = self.start_up_loss_power_in_watt(
+                number_of_starts=starts_in_step,
+                full_load_electrical_power_in_watt=self.full_load_electrical_power_of_mode_in_watt(
+                    on_off=published.on_off,
+                    conditions=conditions,
+                    space_heating_full_load_electrical_power_in_watt=space_heating_full_load_electrical_power_in_watt,
+                ),
+                seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
+            )
         totals = self.stepped_energy_totals(
             operation=operation,
             state=self.state,
@@ -3429,7 +3517,9 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
 
         The electricity for space heating and for hot water, and so the seasonal performance factor, include the
         backup heating rod's electricity in that mode (:meth:`heating_rod_energies_in_kilowatt_hour`); the rod's
-        electricity and its share of the heat pump's heat are KPIs of their own.
+        electricity and its share of the heat pump's heat are KPIs of their own. The compressor starts' extra
+        electricity over the run is its own KPI, :attr:`START_UP_LOSS_ENERGY_KPI`; it is part of the heat pump's
+        total electricity and not yet of the SPF or the per-mode electricity (bead hisim-start-up-loss-spf-5e4b).
         """
 
         output_heating_energy_in_kilowatt_hour: float = 0.0
@@ -3448,6 +3538,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         dhw_heat_pump_total_electricity_consumption_in_kilowatt_hour: Optional[float] = None
         dhw_heat_pump_heating_energy_output_in_kilowatt_hour: Optional[float] = None
         heating_rod_power_in_watt: pd.Series = pd.Series([], dtype=float)
+        start_up_loss_energy_in_kilowatt_hour: Optional[float] = None
         on_off_state: pd.Series = pd.Series([], dtype=float)
         counter_on_off: pd.Series = pd.Series([], dtype=float)
         space_heating_thermal_power_in_watt: pd.Series = pd.Series([], dtype=float)
@@ -3457,6 +3548,11 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             if output.component_name == self.component_name:
                 if output.field_name == self.ElectricalInputPowerHeatingRod:
                     heating_rod_power_in_watt = postprocessing_results.iloc[:, index]
+                if output.field_name == self.ElectricalInputPowerStartUpLoss:
+                    start_up_loss_energy_in_kilowatt_hour = KpiHelperClass.compute_total_energy_from_power_timeseries(
+                        power_timeseries_in_watt=postprocessing_results.iloc[:, index],
+                        time_resolution_in_seconds=self.my_simulation_parameters.seconds_per_timestep,
+                    )
                 if output.field_name == self.HeatPumpOnOffState:
                     on_off_state = postprocessing_results.iloc[:, index]
                 elif output.field_name == self.CounterOnOff:
@@ -3706,6 +3802,16 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 name=self.HEATING_ROD_SHARE_OF_HEAT_KPI,
                 unit="%",
                 value=heating_rod_share_of_heat_in_percent,
+                tag=KpiTagEnumClass.HEATPUMP_SPACE_HEATING_AND_DOMESTIC_HOT_WATER,
+                description=self.component_name,
+            )
+        )
+
+        list_of_kpi_entries.append(
+            KpiEntry(
+                name=self.START_UP_LOSS_ENERGY_KPI,
+                unit="kWh",
+                value=start_up_loss_energy_in_kilowatt_hour,
                 tag=KpiTagEnumClass.HEATPUMP_SPACE_HEATING_AND_DOMESTIC_HOT_WATER,
                 description=self.component_name,
             )

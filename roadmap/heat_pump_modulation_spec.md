@@ -340,8 +340,9 @@ Cycling losses, without double counting (rework decision 5):
   1.0 for an inverter, with `CR` = demand over D2's minimum output. That reproduces what the datasheet's SCOP contains,
   so the calibration factor stops absorbing it.
 - **In the simulation**: no Cdh. The machine's own cycles are explicit (this spec at ≤ 600 s; the ratio's bookkeeping
-  above, hisim-ef6u), and each start books the start-up loss of step b (`E_start = P_el,nominal · t_start_loss`, derived
-  from the Cdh test cycles, rework decision 15). This spec reduces the number of starts (§7); step b prices them.
+  above, hisim-ef6u), and each start books the start-up loss of step b (`E_start = P_el,full · t_start_loss`, derived
+  from the Cdh test cycles, rework decision 15; `P_el,full` is the step's full-load compressor electricity in the mode
+  the start enters, and a start without the compressor, passive cooling, books none: rework spec §3.2, as built). This spec reduces the number of starts (§7); step b prices them.
 - **The ramp and step b's loss do not count the same thing twice.** The ramp books less heat in the first minutes of a
   run at proportionally less electricity (the law's power times `1 − e^(−t/τ)`, over the same COP), so it moves heat
   later in the run and changes neither the electricity per kWh of heat nor the run's total: the buffer is lower by

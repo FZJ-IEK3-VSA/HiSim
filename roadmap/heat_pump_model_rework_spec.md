@@ -209,6 +209,27 @@ point; the result cache stays.
   (an equivalent time of full-power electricity for the pressure build-up and the cold heat exchanger), taken in
   the first step of a run so the energy balance closes. `t_start_loss` is derived from the EN 14825 Cdh test cycles
   (decision 15); the derivation is in the step's PR.
+  *As built (owner decisions of 2026-12-13, PR review of step b):*
+  * **What a start is.** A start books the loss only in a step whose compressor draws electricity: a step whose
+    compressor runs after a step in which it did not. A brine machine entering passive cooling runs only its brine
+    pump and books no loss; the `Number of heat pump starts` KPI keeps counting mode entries.
+  * **`P_el,nominal` is the step's own full-load electricity** in the mode the start enters: the published
+    `ElectricalPowerAtFullLoadSpaceHeatingInWatt` for space heating, the same quantity at the tank's return for hot
+    water, a whole active-cooling step's compressor electricity for cooling. It is the draw that goes with the
+    full-load COP the derivation equates, and it follows the weather and the SCOP calibration. hplib's `p_el_ref`
+    is not used: it scales hplib's own COP plane, which step a replaced, and lies 1.3 to 5 times above any draw the
+    simulated machine has.
+  * **`t_start_loss` = 60 s, provisional.** It assumes a 10 min on / 10 min off test cycle (CR 0.5, Cdh 0.9:
+    600 s · 0.1 · 0.5 / 0.5); that cycle is HiSim's assumption, not a cited clause of EN 14825:2022. 60 s lies
+    inside the 1-2 min of Q7. A sourced compressor warm-up time per start replaces it (bead
+    hisim-compressor-warm-up-source-8c3e).
+  * **Every compressor control pays it, the inverter too.** The rating's Cdh of 1.0 for an inverter does not
+    contradict this (decision 5): the rating answers the label, measured where an inverter modulates, so its
+    rating points hardly cycle; the simulated starts answer the run, and each is a real pressure build-up.
+  * **KPIs.** The loss is its own KPI, `Start-up loss energy of the heat pump` (kWh), and part of
+    `ElectricalInputPowerTotalHeatpump`, the meter, the costs and CO2. The SPF and the per-mode electricity
+    exclude it until bead hisim-start-up-loss-spf-5e4b attributes each start's loss to the mode it enters; the
+    per-step `COP` output is a steady-state COP and excludes it.
 * Verified against the certified A12 points (§5).
 
 ### 3.3 Step (c): humidity and defrost (children .6 and .3)
@@ -420,6 +441,9 @@ questions stay here with their answers, so a reader of an earlier draft finds wh
 * **Q7 — Start-up loss.** Which source for `t_start_loss` (EN 14825 Cdh test cycles, field data, AixLib)? Order of
   magnitude 1-2 min of full electrical power per start.
   *Decided (decision 15):* derived from the EN 14825 Cdh test cycles, consistent with the rating method.
+  *As built (2026-12-13):* 60 s of the step's full-load electricity per compressor start, provisional until a
+  sourced warm-up time replaces the assumed 10 min / 10 min test cycle (§3.2, bead
+  hisim-compressor-warm-up-source-8c3e).
 * **Q8 — Brine.** The pooled brine fit gains little (10.0 → 9.6 %) and its hot-water COP is +13 % against EN 16147
   (29 units). Keep the pooled brine fit, or wait for step b's Cdh before judging?
   *Decided (decision 16):* keep the pooled brine fit now; re-judge after step b's cycling term.

@@ -64,6 +64,8 @@ class HeatPumpResolutionRuns:
             ``delivered_heat_in_kwh``: the heat the distribution system delivered to the building;
             ``space_heating_electricity_in_kwh``: the heat pump compressor's space-heating electricity;
             ``hot_water_electricity_in_kwh``: its hot-water electricity;
+            ``start_up_loss_electricity_in_kwh``: the electricity its compressor starts booked as a start-up loss,
+            held to the starts' band (:attr:`START_UP_LOSS_RELATIVE_TOLERANCE`);
             ``lowest_room_temperature_in_celsius`` and ``backup_rod_electricity_in_kwh``, recorded only.
         """
         if seconds_per_timestep not in cls.computed:
@@ -115,6 +117,7 @@ class HeatPumpResolutionRuns:
             "space_heating_electricity_in_kwh": energy_in_kwh(heat_pump, MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH),
             "hot_water_electricity_in_kwh": energy_in_kwh(heat_pump, MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW),
             "backup_rod_electricity_in_kwh": energy_in_kwh(heat_pump, MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod),
+            "start_up_loss_electricity_in_kwh": energy_in_kwh(heat_pump, MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss),
             "lowest_room_temperature_in_celsius": float(column("Building", "TemperatureIndoorAir").min()),
         }
 
@@ -128,6 +131,10 @@ class HeatPumpResolutionRuns:
         "space_heating_electricity_in_kwh",
         "hot_water_electricity_in_kwh",
     )
+
+    #: The tolerance of the start-up loss at 900 s against 60 s, a fraction: the starts' 25 % band (owner decision of
+    #: 2026-11-26), since the loss is a fixed energy per start and the 900 s starts are the controller's estimate.
+    START_UP_LOSS_RELATIVE_TOLERANCE: ClassVar[float] = 0.25
 
 
 @pytest.mark.extendedbase2
@@ -150,6 +157,27 @@ def test_the_heat_pump_s_energies_at_900_s_lie_within_1_percent_of_60_s(
     assert compared[energy_name] == pytest.approx(
         reference[energy_name], rel=HeatPumpResolutionRuns.RELATIVE_TOLERANCE
     ), energy_name
+
+
+@pytest.mark.extendedbase2
+@pytest.mark.xdist_group("tests/test_heat_pump_time_resolution.py::runs")
+def test_the_start_up_loss_at_900_s_lies_within_the_starts_band_of_60_s(tmp_path_factory: pytest.TempPathFactory) -> None:
+    """The compressor starts' start-up loss at 900 s lies within 25 % of 60 s, and is a small share of the electricity.
+
+    The loss is the starts times 60 s of the step's full-load electricity, so it follows the starts, whose 900 s
+    estimate is held to 25 % of the 60 s count. Catches a loss that depends on the step length beyond the starts (a
+    per-step loss instead of a per-start one, or one not spread over the step) and a loss scaled by a power the
+    machine never draws: either would move it far outside the band or above 2 % of the heat pump's electricity.
+    """
+    reference = HeatPumpResolutionRuns.energies(HeatPumpResolutionRuns.REFERENCE_SECONDS, tmp_path_factory)
+    compared = HeatPumpResolutionRuns.energies(900, tmp_path_factory)
+    name = "start_up_loss_electricity_in_kwh"
+    print(f"{name}: 60 s {reference[name]:.3f}, 900 s {compared[name]:.3f}")
+    assert reference[name] > 0.0
+    assert compared[name] == pytest.approx(reference[name], rel=HeatPumpResolutionRuns.START_UP_LOSS_RELATIVE_TOLERANCE)
+    for energies in (reference, compared):
+        compressor_in_kwh = energies["space_heating_electricity_in_kwh"] + energies["hot_water_electricity_in_kwh"]
+        assert energies[name] < 0.02 * compressor_in_kwh
 
 
 class BlessedStarts:

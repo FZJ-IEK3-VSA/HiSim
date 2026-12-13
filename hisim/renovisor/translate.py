@@ -2435,7 +2435,7 @@ def _heat_pump_scop_of(config: Any, option: str) -> float:
     import hplib.hplib as hpl
 
     from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotCopHeatPump
-    from hisim.components.more_advanced_heat_pump.cycling import CompressorControl, PartLoadRating
+    from hisim.components.more_advanced_heat_pump.cycling import PartLoadRating
     from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
     from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopApplication, StandardizedSeasonalCop
 
@@ -2450,11 +2450,7 @@ def _heat_pump_scop_of(config: Any, option: str) -> float:
     machine.delta_t = 5
     calibration = MoreAdvancedHeatPumpHPLib.calibration_of(config, machine)
     application = ScopApplication.W35 if option.endswith("w35") else ScopApplication.W55
-    part_load = PartLoadRating(
-        compressor_control=CompressorControl(concrete(config.compressor_control)),
-        minimum_thermal_output_power_in_watt=float(concrete(config.minimum_thermal_output_power_in_watt)),
-    )
-    return StandardizedSeasonalCop.of(machine, application, calibration, part_load=part_load)
+    return StandardizedSeasonalCop.of(machine, application, calibration, part_load=PartLoadRating.of_config(config))
 
 
 def _boiler_installation_year(state: _TranslationState, generator: HeatGenerator) -> None:

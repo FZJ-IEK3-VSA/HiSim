@@ -16,8 +16,12 @@ and checks every output:
 * an output that carries only one of the two -- a flag without its port, or an electricity port of one of the three
   roles without its flag -- is listed in :attr:`FlagPortAgreement.ONE_SIDED`, with the reason it is one-sided.
 
-The list may only shrink. An entry whose output now carries both tags or neither fails the test, so the entry is
-removed in the change that fixes its output, and a new one-sided output is added only by a change a reviewer sees.
+The list may only shrink, with one exception: it may grow by a new share of an output already listed as a flagged
+total, with its reason, since such a share must carry a port and no flag for the same reason as its siblings.
+An entry whose output now carries both tags or neither fails the test, so the entry is removed in the change that
+fixes its output, and any other new one-sided output is added only by a change a reviewer sees. Amended on
+2026-12-13 (bead hisim-heat-pump-model-rework-fpqz.4): the heat pump's start-up loss, a new share of the flagged
+``ElectricalInputPowerTotalHeatpump``, was added under this exception.
 """
 
 import dataclasses
@@ -107,7 +111,8 @@ class FlagPortAgreement:
     )
 
     #: Every output that carries one of the two tags without the other, as (component class, output name), with the
-    #: reason. The list may only shrink.
+    #: reason. The list may only shrink, or grow by a new share of a flagged total (module docstring, amended
+    #: 2026-12-13).
     ONE_SIDED: ClassVar[Mapping[Tuple[type, str], str]] = {
         (MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH): HEAT_PUMP_MODE_REASON,
         (MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW): HEAT_PUMP_MODE_REASON,

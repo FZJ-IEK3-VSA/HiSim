@@ -8,8 +8,8 @@ hot water preparation is disabled.
 import pytest
 from tests import functions_for_testing as fft
 from hisim import component as cp
+from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.heat_pump import (
-    CompressorControl,
     PositionHotWaterStorageInSystemSetup,
     MoreAdvancedHeatPumpHPLib,
     MoreAdvancedHeatPumpHPLibConfig,

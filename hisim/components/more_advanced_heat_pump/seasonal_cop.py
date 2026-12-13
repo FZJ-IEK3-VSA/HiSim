@@ -3,9 +3,11 @@
 :class:`StandardizedSeasonalCop` rates a machine by the bin method of EN 14825 (average climate) for the two
 applications of :class:`ScopApplication`, W35 and W55. :class:`ScopCalibration` finds the factors on the compressor's
 COP that make that rating give exactly the SCOPs a datasheet states, so a heat pump configured with a stated SCOP
-performs like it. The rating's mild bins carry EN 14825's cycling degradation coefficient, so the factors no longer
-absorb a machine's cycling losses. For example, ``ScopCalibration.of(heatpump, scop_w35=4.6, scop_w55=3.4)`` returns
-the calibration the component applies to every hplib result.
+performs like it. Every bin whose demand lies below the machine's minimum output carries EN 14825's cycling
+degradation coefficient: for an on/off unit nearly the whole season, for an inverter only the bins below its minimum.
+So the factors no longer absorb a machine's cycling losses. For example,
+``ScopCalibration.of(heatpump, scop_w35=4.6, scop_w55=3.4, part_load=PartLoadRating.of_config(config))`` returns the
+calibration the component applies to every hplib result.
 """
 
 import math
@@ -51,18 +53,23 @@ class StandardizedSeasonalCop(Subcomponent):
       configuration's minimum for an inverter and the machine's full output in the bin for an
       on/off unit, whose compressor cannot modulate; Cdh is 1.0 for an inverter and 0.9 for an
       on/off unit (:class:`PartLoadRating`). Whatever the demand exceeds the machine's output is
-      met by an electric back-up heater at COP 1, as is a bin whose COP is 1 or less.
+      met by an electric back-up heater at COP 1, as is a bin whose COP, after the cycling term,
+      is 1 or less.
 
     Source: EN 14825:2022, average climate (bins -10 to +15 °C, 4910 h) and the variable-outlet
     lines of its low- (W35) and medium-temperature (W55) applications. For a brine/water machine
     (hplib group 2) the brine enters at :attr:`BRINE_TEMPERATURE` in every bin, EN 14825's rating
     condition, while the ambient term still follows the bin. Any other hplib group is refused.
-    The cycling term is what a datasheet's SCOP contains at the mild bins, so the calibration
-    factor :class:`ScopCalibration` solves for no longer absorbs a machine's cycling losses.
+    The cycling term is what a datasheet's SCOP contains in every bin whose demand lies below the
+    minimum output -- for an on/off unit nearly the whole season (22 of the 26 W55 bins of hplib's
+    generic brine/water machine), for an inverter only the bins below its minimum -- so the
+    calibration factor :class:`ScopCalibration` solves for no longer absorbs a machine's cycling
+    losses.
 
     Example::
 
-        StandardizedSeasonalCop.of(heatpump, ScopApplication.W55)   # 3.33 for the air/water Carnot law
+        part_load = PartLoadRating(CompressorControl.INVERTER, 2500.0)
+        StandardizedSeasonalCop.of(heatpump, ScopApplication.W55, part_load=part_load)   # 3.33 for the air/water law
     """
 
     #: Outdoor bin temperature in °C and its hours in the EN 14825 average heating season.
@@ -138,7 +145,8 @@ class StandardizedSeasonalCop(Subcomponent):
 
         Args:
             full_load_cop: The machine's COP at the bin's temperatures, dimensionless, above 0.
-            capacity_ratio: Demand over minimum output, dimensionless, in [0, 1].
+            capacity_ratio: Demand over minimum output, dimensionless, in (0, 1]: a bin with no demand
+                does not cycle, and at 0 the inverter's Cdh of 1.0 would divide by zero.
             cycling_degradation_coefficient: Cdh, dimensionless, in (0, 1].
 
         Returns:
@@ -149,8 +157,8 @@ class StandardizedSeasonalCop(Subcomponent):
         """
         if not full_load_cop > 0.0:
             raise ValueError(f"A bin's full-load COP is above 0, got {full_load_cop!r}.")
-        if not 0.0 <= capacity_ratio <= 1.0:
-            raise ValueError(f"A cycling bin's capacity ratio lies in [0, 1], got {capacity_ratio!r}.")
+        if not 0.0 < capacity_ratio <= 1.0:
+            raise ValueError(f"A cycling bin's capacity ratio lies in (0, 1], got {capacity_ratio!r}.")
         if not 0.0 < cycling_degradation_coefficient <= 1.0:
             raise ValueError(f"Cdh lies in (0, 1], got {cycling_degradation_coefficient!r}.")
         return (
@@ -166,7 +174,7 @@ class StandardizedSeasonalCop(Subcomponent):
         application: ScopApplication,
         calibration: Optional["ScopCalibration"] = None,
         *,
-        part_load: Optional[PartLoadRating] = None,
+        part_load: PartLoadRating,
     ) -> float:
         """Return the seasonal COP of one heat pump for one application.
 
@@ -176,8 +184,8 @@ class StandardizedSeasonalCop(Subcomponent):
                 only read, through pure ``simulate`` calls.
             application: The rating's application, which picks the outlet-temperature line.
             calibration: Applied to every call when given, so the calibrated machine is rated.
-            part_load: The machine's compressor control and minimum thermal output, in W; without it
-                the default follows the machine's hplib group (:meth:`PartLoadRating.default_of_group`).
+            part_load: The machine's compressor control and minimum thermal output, in W; a heat
+                pump's configuration gives it through :meth:`PartLoadRating.of_config`.
 
         Returns:
             Heat delivered over electricity drawn across the season.
@@ -191,8 +199,6 @@ class StandardizedSeasonalCop(Subcomponent):
                 "the EN 14825 rating here covers air/water (hplib group 1) and brine/water (group 2) "
                 f"machines only, and this one is hplib group {heatpump.group_id:g}."
             )
-        if part_load is None:
-            part_load = PartLoadRating.default_of_group(int(heatpump.group_id))
 
         def run(outdoor: float, flow: float) -> Tuple[float, float]:
             source = outdoor if heatpump.group_id == 1 else cls.BRINE_TEMPERATURE
@@ -227,6 +233,10 @@ class StandardizedSeasonalCop(Subcomponent):
                     capacity_ratio=demand / minimum_output,
                     cycling_degradation_coefficient=part_load.cycling_degradation_coefficient,
                 )
+                if cop <= CarnotCopHeatPump.HPLIB_HEATING_ROD_ALONE_MAXIMAL_COP:
+                    # the back-up heater rule holds after the cycling term too, which keeps each rating
+                    # continuous and non-decreasing in its factor (ScopCalibration's solve rests on it)
+                    by_heat_pump = 0.0
             heat += hours * demand
             electricity += hours * ((by_heat_pump / cop if by_heat_pump else 0.0) + demand - by_heat_pump)
         return heat / electricity
@@ -266,7 +276,7 @@ class ScopCalibration(Subcomponent):
 
     Example::
 
-        calibration = ScopCalibration.of(heatpump, scop_w35=4.6, scop_w55=3.4)
+        calibration = ScopCalibration.of(heatpump, scop_w35=4.6, scop_w55=3.4, part_load=part_load)
         calibration.apply(heatpump.simulate(...), mode=1)
     """
 
@@ -301,7 +311,7 @@ class ScopCalibration(Subcomponent):
         scop_w55: Optional[float],
         machine: str = "the Carnot-efficiency COP",
         *,
-        part_load: Optional[PartLoadRating] = None,
+        part_load: PartLoadRating,
     ) -> "ScopCalibration":
         """Return the factors that bring the machine, rated by the bin method, to the stated SCOPs.
 
@@ -322,7 +332,7 @@ class ScopCalibration(Subcomponent):
             scop_w55: The stated W55 rating, or ``None``.
             machine: How a refusal names the machine, e.g. "the air/water Carnot-efficiency COP".
             part_load: The machine's compressor control and minimum thermal output, in W, applied to
-                every rating of the solve; without it the default follows the machine's hplib group.
+                every rating of the solve (:meth:`PartLoadRating.of_config`).
 
         Raises:
             ValueError: When no factors between :attr:`MINIMUM_FACTOR` and :attr:`MAXIMUM_FACTOR`

@@ -11,8 +11,8 @@
 <h2>Worked example</h2><h3>The request (the vendored mockup)</h3><pre>{
   &quot;schema_version&quot;: 2,
   &quot;contract&quot;: {
-    &quot;home_inventory_version&quot;: &quot;sha256:961203e045aeba4497d2ee260cc598a2946b4363dadbd74cd9bd9a4eed691514&quot;,
-    &quot;measures_version&quot;: &quot;sha256:eb0eda3e20486e6aeb39ae0b39962da3f4fc3b35038e9b5fcdebfc6b839748e0&quot;,
+    &quot;home_inventory_version&quot;: &quot;sha256:8d98aa6a40d74b2751a21252075daf8af71389384b7a5b22b524859773a692d9&quot;,
+    &quot;measures_version&quot;: &quot;sha256:789e83dfa4cc6d494c0200db47cfdcd8f399ccdf96491fe1122cc254f920c6ef&quot;,
     &quot;materials_version&quot;: &quot;sha256:91a55433c369f5f8dda81c2cf35bd21ddf8f39eaf18ef38050c137c719c9de80&quot;
   },
   &quot;home_inventory&quot;: {
@@ -66,6 +66,8 @@
       &quot;external_doors&quot;: {
         &quot;u_value_in_watt_per_m2_per_kelvin&quot;: 3.0
       },
+      &quot;facade_surface&quot;: {},
+      &quot;roof_covering&quot;: {},
       &quot;temperature_setpoints&quot;: {
         &quot;heating_setpoint_in_celsius&quot;: 21
       }
@@ -167,7 +169,7 @@
     &quot;size_in_percent_of_roof_area&quot;: 60
   }
 }</pre><h3>The energy-system file, from household_heatpump_building_sizer.grouped.energy_system.yaml</h3><pre>schema_version: 3
-name: renovisor_117627ba4c3415e3
+name: renovisor_a690139ad40dea61
 setup_kind: residential
 description: RenoVisor translator 4.1.0 from base household_heatpump_building_sizer.grouped.energy_system.yaml
 components:
@@ -229,6 +231,7 @@ components:
     config:
       set_heating_temperature_in_celsius: 21.0
       heating_system: FLOORHEATING
+      emitter_design_supply_class: CONVENTIONAL
     inputs:
       - HeatDistributionSystem
       - L2EMSElectricityController
@@ -455,16 +458,16 @@ variants:
     &quot;commit&quot;: &quot;&lt;commit&gt;&quot;,
     &quot;request_schema_version&quot;: 2,
     &quot;contract&quot;: {
-      &quot;commit&quot;: &quot;12da9bb6890b0f70a577c99e4d2b7bfeec18a14a&quot;,
-      &quot;home_inventory_version&quot;: &quot;sha256:961203e045aeba4497d2ee260cc598a2946b4363dadbd74cd9bd9a4eed691514&quot;,
-      &quot;measures_version&quot;: &quot;sha256:eb0eda3e20486e6aeb39ae0b39962da3f4fc3b35038e9b5fcdebfc6b839748e0&quot;,
+      &quot;commit&quot;: &quot;7df3b0278069cba4ef87de151d6e0a5b7435d6fc&quot;,
+      &quot;home_inventory_version&quot;: &quot;sha256:8d98aa6a40d74b2751a21252075daf8af71389384b7a5b22b524859773a692d9&quot;,
+      &quot;measures_version&quot;: &quot;sha256:789e83dfa4cc6d494c0200db47cfdcd8f399ccdf96491fe1122cc254f920c6ef&quot;,
       &quot;materials_version&quot;: &quot;sha256:91a55433c369f5f8dda81c2cf35bd21ddf8f39eaf18ef38050c137c719c9de80&quot;
     },
     &quot;hisim_commit&quot;: &quot;&lt;commit&gt;&quot;,
     &quot;legacy_factors&quot;: &quot;placeholder&quot;
   },
   &quot;base_file&quot;: &quot;household_heatpump_building_sizer.grouped.energy_system.yaml&quot;,
-  &quot;energy_system_file&quot;: &quot;renovisor_117627ba4c3415e3.energy_system.yaml&quot;,
+  &quot;energy_system_file&quot;: &quot;renovisor_a690139ad40dea61.energy_system.yaml&quot;,
   &quot;fields&quot;: [
     {
       &quot;path&quot;: &quot;applicant.main_residence&quot;,
@@ -483,22 +486,22 @@ variants:
       &quot;path&quot;: &quot;contract.home_inventory_version&quot;,
       &quot;status&quot;: &quot;used&quot;,
       &quot;target&quot;: &quot;the translator itself&quot;,
-      &quot;value&quot;: &quot;sha256:961203e045aeba4497d2ee260cc598a2946b4363dadbd74cd9bd9a4eed691514&quot;,
-      &quot;note&quot;: &quot;the contract revision this release vendors (renovisor-api-contract 12da9bb)&quot;
+      &quot;value&quot;: &quot;sha256:8d98aa6a40d74b2751a21252075daf8af71389384b7a5b22b524859773a692d9&quot;,
+      &quot;note&quot;: &quot;the contract revision this release vendors (renovisor-api-contract 7df3b02)&quot;
     },
     {
       &quot;path&quot;: &quot;contract.materials_version&quot;,
       &quot;status&quot;: &quot;used&quot;,
       &quot;target&quot;: &quot;the translator itself&quot;,
       &quot;value&quot;: &quot;sha256:91a55433c369f5f8dda81c2cf35bd21ddf8f39eaf18ef38050c137c719c9de80&quot;,
-      &quot;note&quot;: &quot;the contract revision this release vendors (renovisor-api-contract 12da9bb)&quot;
+      &quot;note&quot;: &quot;the contract revision this release vendors (renovisor-api-contract 7df3b02)&quot;
     },
     {
       &quot;path&quot;: &quot;contract.measures_version&quot;,
       &quot;status&quot;: &quot;used&quot;,
       &quot;target&quot;: &quot;the translator itself&quot;,
-      &quot;value&quot;: &quot;sha256:eb0eda3e20486e6aeb39ae0b39962da3f4fc3b35038e9b5fcdebfc6b839748e0&quot;,
-      &quot;note&quot;: &quot;the contract revision this release vendors (renovisor-api-contract 12da9bb)&quot;
+      &quot;value&quot;: &quot;sha256:789e83dfa4cc6d494c0200db47cfdcd8f399ccdf96491fe1122cc254f920c6ef&quot;,
+      &quot;note&quot;: &quot;the contract revision this release vendors (renovisor-api-contract 7df3b02)&quot;
     },
     {
       &quot;path&quot;: &quot;economic_context.existing_assets.DHWStorage&quot;,
@@ -591,6 +594,12 @@ variants:
       &quot;note&quot;: &quot;overriding this element&#x27;s U-value also fixes its transmission adjustment factor (floor 0.5, others 1) instead of taking the TABULA row&#x27;s&quot;
     },
     {
+      &quot;path&quot;: &quot;home_inventory.already_performed_measures.facade_surface&quot;,
+      &quot;status&quot;: &quot;not_implemented_yet&quot;,
+      &quot;value&quot;: {},
+      &quot;note&quot;: &quot;No facade surface in HiSim; its condition and finish change nothing the simulation models.&quot;
+    },
+    {
       &quot;path&quot;: &quot;home_inventory.already_performed_measures.heat_distribution_system.type_of_system&quot;,
       &quot;status&quot;: &quot;not_implemented_yet&quot;,
       &quot;value&quot;: &quot;low_temperature_radiator&quot;,
@@ -643,6 +652,12 @@ variants:
       &quot;target&quot;: &quot;PVSystem.config.tilt&quot;,
       &quot;value&quot;: 30.0,
       &quot;note&quot;: &quot;the tilt of a pitched roof&quot;
+    },
+    {
+      &quot;path&quot;: &quot;home_inventory.already_performed_measures.roof_covering&quot;,
+      &quot;status&quot;: &quot;not_implemented_yet&quot;,
+      &quot;value&quot;: {},
+      &quot;note&quot;: &quot;No roof covering in HiSim; its type and a reflective paint change nothing the simulation models.&quot;
     },
     {
       &quot;path&quot;: &quot;home_inventory.already_performed_measures.solar_thermal_system&quot;,
@@ -806,17 +821,10 @@ variants:
       &quot;note&quot;: &quot;Every household is simulated as a working couple (CHR01) until the LoadProfileGenerator is in the image.&quot;
     },
     {
-      &quot;path&quot;: &quot;house.appliances.white_appliances&quot;,
-      &quot;status&quot;: &quot;defaulted&quot;,
-      &quot;value&quot;: &quot;new_efficient&quot;,
-      &quot;note&quot;: &quot;Not in contract sha256:eb0eda3e20486e6aeb39ae0b39962da3f4fc3b35038e9b5fcdebfc6b839748e0 (measures.yaml): whether the large appliances are new and efficient has no inventory key; the precomputed occupancy profile has a fixed appliance intensity&quot;,
-      &quot;missing_from_contract&quot;: true
-    },
-    {
       &quot;path&quot;: &quot;house.building.building_type&quot;,
       &quot;status&quot;: &quot;defaulted&quot;,
       &quot;value&quot;: null,
-      &quot;note&quot;: &quot;Not in contract sha256:961203e045aeba4497d2ee260cc598a2946b4363dadbd74cd9bd9a4eed691514 (homeinventory.yaml): whether the dwelling is detached, semi-detached, terraced or an apartment has no field; the dwelling band of a subsidy that pays by house type follows from tabula_building_type (SFH detached, AB and MFH apartment, TH undetermined)&quot;,
+      &quot;note&quot;: &quot;Not in contract sha256:8d98aa6a40d74b2751a21252075daf8af71389384b7a5b22b524859773a692d9 (homeinventory.yaml): whether the dwelling is detached, semi-detached, terraced or an apartment has no field; the dwelling band of a subsidy that pays by house type follows from tabula_building_type (SFH detached, AB and MFH apartment, TH undetermined)&quot;,
       &quot;missing_from_contract&quot;: true
     },
     {
@@ -830,21 +838,21 @@ variants:
       &quot;path&quot;: &quot;house.building.living_area_in_m2&quot;,
       &quot;status&quot;: &quot;defaulted&quot;,
       &quot;value&quot;: null,
-      &quot;note&quot;: &quot;Not in contract sha256:961203e045aeba4497d2ee260cc598a2946b4363dadbd74cd9bd9a4eed691514 (homeinventory.yaml): the living area has no field; the conditioned floor area stands in for it in the cost lines that scale with the living area&quot;,
+      &quot;note&quot;: &quot;Not in contract sha256:8d98aa6a40d74b2751a21252075daf8af71389384b7a5b22b524859773a692d9 (homeinventory.yaml): the living area has no field; the conditioned floor area stands in for it in the cost lines that scale with the living area&quot;,
       &quot;missing_from_contract&quot;: true
     },
     {
       &quot;path&quot;: &quot;house.building.tabula_building_code&quot;,
       &quot;status&quot;: &quot;defaulted&quot;,
       &quot;value&quot;: null,
-      &quot;note&quot;: &quot;Not in contract sha256:961203e045aeba4497d2ee260cc598a2946b4363dadbd74cd9bd9a4eed691514 (homeinventory.yaml): the TABULA code cannot be named; it is always derived from the country, the typology, the construction year and the retrofit status&quot;,
+      &quot;note&quot;: &quot;Not in contract sha256:8d98aa6a40d74b2751a21252075daf8af71389384b7a5b22b524859773a692d9 (homeinventory.yaml): the TABULA code cannot be named; it is always derived from the country, the typology, the construction year and the retrofit status&quot;,
       &quot;missing_from_contract&quot;: true
     },
     {
       &quot;path&quot;: &quot;house.electric_vehicles.charging_power_in_watt&quot;,
       &quot;status&quot;: &quot;defaulted&quot;,
       &quot;value&quot;: 11000,
-      &quot;note&quot;: &quot;Not in contract sha256:961203e045aeba4497d2ee260cc598a2946b4363dadbd74cd9bd9a4eed691514 (homeinventory.yaml): a wallbox&#x27;s power has no field; 11 kW is assumed, and the vehicles are not simulated yet&quot;,
+      &quot;note&quot;: &quot;Not in contract sha256:789e83dfa4cc6d494c0200db47cfdcd8f399ccdf96491fe1122cc254f920c6ef (measures.yaml): a wallbox&#x27;s power has no field; 11 kW is assumed, and the vehicles are not simulated yet&quot;,
       &quot;missing_from_contract&quot;: true
     },
     {
@@ -858,7 +866,7 @@ variants:
       &quot;path&quot;: &quot;house.heating.cooking_range&quot;,
       &quot;status&quot;: &quot;defaulted&quot;,
       &quot;value&quot;: false,
-      &quot;note&quot;: &quot;Not in contract sha256:eb0eda3e20486e6aeb39ae0b39962da3f4fc3b35038e9b5fcdebfc6b839748e0 (measures.yaml): whether the generator is a range cooker has no option; HiSim has no component for one either&quot;,
+      &quot;note&quot;: &quot;Not in contract sha256:789e83dfa4cc6d494c0200db47cfdcd8f399ccdf96491fe1122cc254f920c6ef (measures.yaml): whether the generator is a range cooker has no option; HiSim has no component for one either&quot;,
       &quot;missing_from_contract&quot;: true
     },
     {
@@ -877,49 +885,28 @@ variants:
       &quot;path&quot;: &quot;house.heating.seasonal_efficiency_in_percent&quot;,
       &quot;status&quot;: &quot;defaulted&quot;,
       &quot;value&quot;: null,
-      &quot;note&quot;: &quot;Not in contract sha256:eb0eda3e20486e6aeb39ae0b39962da3f4fc3b35038e9b5fcdebfc6b839748e0 (measures.yaml): a boiler&#x27;s Ecodesign seasonal efficiency has no option on heating_system; the boiler type&#x27;s efficiency curve is used unscaled, by the decade of its installation_year&quot;,
+      &quot;note&quot;: &quot;Not in contract sha256:789e83dfa4cc6d494c0200db47cfdcd8f399ccdf96491fe1122cc254f920c6ef (measures.yaml): a boiler&#x27;s Ecodesign seasonal efficiency has no option on heating_system; the boiler type&#x27;s efficiency curve is used unscaled, by the decade of its installation_year&quot;,
       &quot;missing_from_contract&quot;: true
     },
     {
       &quot;path&quot;: &quot;house.heating.secondary&quot;,
       &quot;status&quot;: &quot;defaulted&quot;,
       &quot;value&quot;: null,
-      &quot;note&quot;: &quot;Not in contract sha256:eb0eda3e20486e6aeb39ae0b39962da3f4fc3b35038e9b5fcdebfc6b839748e0 (measures.yaml): a secondary heater has no key; HiSim has no component for one either&quot;,
+      &quot;note&quot;: &quot;Not in contract sha256:789e83dfa4cc6d494c0200db47cfdcd8f399ccdf96491fe1122cc254f920c6ef (measures.yaml): a secondary heater has no key; HiSim has no component for one either&quot;,
       &quot;missing_from_contract&quot;: true
     },
     {
       &quot;path&quot;: &quot;house.occupancy.home_office_days_per_week&quot;,
       &quot;status&quot;: &quot;defaulted&quot;,
       &quot;value&quot;: null,
-      &quot;note&quot;: &quot;Not in contract sha256:961203e045aeba4497d2ee260cc598a2946b4363dadbd74cd9bd9a4eed691514 (homeinventory.yaml): the days worked at home have no field; no LoadProfileGenerator parameter read them either&quot;,
-      &quot;missing_from_contract&quot;: true
-    },
-    {
-      &quot;path&quot;: &quot;house.occupancy.pv_self_consumption_optimised&quot;,
-      &quot;status&quot;: &quot;defaulted&quot;,
-      &quot;value&quot;: false,
-      &quot;note&quot;: &quot;Not in contract sha256:eb0eda3e20486e6aeb39ae0b39962da3f4fc3b35038e9b5fcdebfc6b839748e0 (measures.yaml): whether the household already shifts its loads into the sunshine has no inventory key; simulated as not optimised, the array metered directly without a battery&quot;,
+      &quot;note&quot;: &quot;Not in contract sha256:8d98aa6a40d74b2751a21252075daf8af71389384b7a5b22b524859773a692d9 (homeinventory.yaml): the days worked at home have no field; no LoadProfileGenerator parameter read them either&quot;,
       &quot;missing_from_contract&quot;: true
     },
     {
       &quot;path&quot;: &quot;house.solar_thermal_system.collector_type&quot;,
       &quot;status&quot;: &quot;defaulted&quot;,
       &quot;value&quot;: &quot;flat_plate&quot;,
-      &quot;note&quot;: &quot;Not in contract sha256:eb0eda3e20486e6aeb39ae0b39962da3f4fc3b35038e9b5fcdebfc6b839748e0 (measures.yaml): a collector&#x27;s type has no option; every solar-thermal twin records the flat-plate preset&quot;,
-      &quot;missing_from_contract&quot;: true
-    },
-    {
-      &quot;path&quot;: &quot;house.temperature_control.type_of_system&quot;,
-      &quot;status&quot;: &quot;defaulted&quot;,
-      &quot;value&quot;: &quot;traditional_thermostats&quot;,
-      &quot;note&quot;: &quot;Not in contract sha256:eb0eda3e20486e6aeb39ae0b39962da3f4fc3b35038e9b5fcdebfc6b839748e0 (measures.yaml): the heating control the house has has no inventory key; simulated with traditional thermostats, one constant set point&quot;,
-      &quot;missing_from_contract&quot;: true
-    },
-    {
-      &quot;path&quot;: &quot;house.ventilation.air_tightness&quot;,
-      &quot;status&quot;: &quot;defaulted&quot;,
-      &quot;value&quot;: &quot;as_built&quot;,
-      &quot;note&quot;: &quot;Not in contract sha256:eb0eda3e20486e6aeb39ae0b39962da3f4fc3b35038e9b5fcdebfc6b839748e0 (measures.yaml): how far the envelope was sealed has no inventory key; simulated as built, with the TABULA row&#x27;s air infiltration&quot;,
+      &quot;note&quot;: &quot;Not in contract sha256:789e83dfa4cc6d494c0200db47cfdcd8f399ccdf96491fe1122cc254f920c6ef (measures.yaml): a collector&#x27;s type has no option; every solar-thermal twin records the flat-plate preset&quot;,
       &quot;missing_from_contract&quot;: true
     },
     {

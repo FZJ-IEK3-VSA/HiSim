@@ -22,6 +22,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Dict, Iterator, Mapping, Optional, Sequence, Tuple
 
+from hisim.config.context import SizingContext
 from hisim.config.contributions import FactContribution
 from hisim.config.introspection import ConfigDescription
 from hisim.config.presets import ConfigBuilder
@@ -161,6 +162,8 @@ def facts_read_by(config_class: type) -> Tuple[str, ...]:
     facts of their own before they can compute the facts they publish. Both are legitimate
     targets of a ``sizing_sources`` line, so both are collected here, and collecting them in
     one function keeps the validator and any future description surface from disagreeing.
+    A fact the run seeds (:attr:`SizingContext.RUN_SEEDED_FACTS`, the run's year) is left out:
+    no component provides it, so no ``sizing_sources`` line could name where it comes from.
 
     Args:
         config_class: A configuration dataclass.
@@ -174,4 +177,4 @@ def facts_read_by(config_class: type) -> Tuple[str, ...]:
             facts.add(fact)
     for contribution in getattr(config_class, FactContribution.CLASS_ATTRIBUTE, ()):
         facts.update(contribution.reads)
-    return tuple(sorted(facts))
+    return tuple(sorted(facts.difference(SizingContext.RUN_SEEDED_FACTS)))

@@ -1,0 +1,328 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/FZJ-IEK3-VSA/HiSim/blob/main/hisim/renovisor/interface/refurbishment-variants.schema.json",
+  "title": "RenoVisor refurbishment variants document, version 1",
+  "description": "What TABULA's usual (002) and advanced (003) refurbishment mean for every house HiSim can simulate, as occurrences of measures of the contract's measures.yaml. Produced by `python -m hisim.renovisor variants` once per engine image, served at GET /api/v1/hisim/{version}/refurbishment-variants. Strict: every key HiSim always writes is required and no undeclared key is admitted. The rules are refurbishment-variants.md.",
+  "type": "object",
+  "required": ["schema_version", "engine", "engine_version", "translator", "countries", "unsupported_countries"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": 1 },
+    "engine": { "const": "hisim" },
+    "engine_version": {
+      "type": "string",
+      "description": "`hisim-<commit>`, as the capability document spells it."
+    },
+    "translator": { "$ref": "#/$defs/Translator" },
+    "countries": {
+      "type": "array",
+      "description": "One entry per country the request accepts and HiSim serves, in country-code order.",
+      "items": { "$ref": "#/$defs/Country" }
+    },
+    "unsupported_countries": {
+      "type": "array",
+      "description": "One entry per country the request schema admits and HiSim refuses, with the problem code a request gets.",
+      "items": { "$ref": "#/$defs/UnsupportedCountry" }
+    }
+  },
+  "$defs": {
+    "Translator": {
+      "type": "object",
+      "description": "The translation layer that produced the document: the mapping report's header (calculation-request.md section 8) plus the TABULA table.",
+      "required": ["version", "commit", "hisim_commit", "request_schema_version", "contract", "tabula_dataset"],
+      "additionalProperties": false,
+      "properties": {
+        "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+        "commit": { "type": "string" },
+        "hisim_commit": { "type": "string" },
+        "request_schema_version": { "type": "integer", "minimum": 2 },
+        "contract": {
+          "type": "object",
+          "description": "The contract revision the occurrences are written against; compared by the frontend with its own checkout.",
+          "required": ["commit", "home_inventory_version", "measures_version", "materials_version"],
+          "additionalProperties": false,
+          "properties": {
+            "commit": { "type": "string" },
+            "home_inventory_version": { "$ref": "#/$defs/Sha256" },
+            "measures_version": { "$ref": "#/$defs/Sha256" },
+            "materials_version": { "$ref": "#/$defs/Sha256" }
+          }
+        },
+        "tabula_dataset": {
+          "type": "object",
+          "required": ["file", "sha256"],
+          "additionalProperties": false,
+          "properties": {
+            "file": { "type": "string", "description": "The processed TABULA table's path inside HiSim." },
+            "sha256": { "$ref": "#/$defs/Sha256" }
+          }
+        }
+      }
+    },
+    "Sha256": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "Country": {
+      "type": "object",
+      "required": ["country_code", "typologies"],
+      "additionalProperties": false,
+      "properties": {
+        "country_code": { "type": "string", "pattern": "^[A-Z]{2}$" },
+        "typologies": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/Typology" }
+        }
+      }
+    },
+    "UnsupportedCountry": {
+      "type": "object",
+      "required": ["country_code", "problem_code", "note"],
+      "additionalProperties": false,
+      "properties": {
+        "country_code": { "type": "string", "pattern": "^[A-Z]{2}$" },
+        "problem_code": { "type": "string" },
+        "note": { "type": "string" }
+      }
+    },
+    "Typology": {
+      "type": "object",
+      "required": ["tabula_building_type", "bands"],
+      "additionalProperties": false,
+      "properties": {
+        "tabula_building_type": { "type": "string", "enum": ["SFH", "TH", "MFH", "AB"] },
+        "bands": {
+          "type": "array",
+          "minItems": 1,
+          "description": "In band order; every band of the index for this country and typology.",
+          "items": { "$ref": "#/$defs/Band" }
+        }
+      }
+    },
+    "Band": {
+      "type": "object",
+      "required": ["band", "construction_year_from", "construction_year_to", "tabula_code_stem", "variants"],
+      "additionalProperties": false,
+      "properties": {
+        "band": { "type": "string", "pattern": "^\\d{2}$" },
+        "construction_year_from": { "type": "integer" },
+        "construction_year_to": {
+          "type": ["integer", "null"],
+          "description": "null for the open-ended newest band (TABULA writes 9999)."
+        },
+        "tabula_code_stem": {
+          "type": "string",
+          "pattern": "^[A-Z]{2}\\.N\\.(SFH|TH|MFH|AB)\\.\\d{2}\\.Gen\\.ReEx\\.001$"
+        },
+        "variants": {
+          "type": "object",
+          "description": "Keyed by retrofit_status; all three always present.",
+          "required": ["unrenovated", "usual_refurb", "advanced_refurb"],
+          "additionalProperties": false,
+          "properties": {
+            "unrenovated": { "$ref": "#/$defs/Variant" },
+            "usual_refurb": { "$ref": "#/$defs/Variant" },
+            "advanced_refurb": { "$ref": "#/$defs/Variant" }
+          }
+        }
+      }
+    },
+    "Variant": {
+      "type": "object",
+      "required": [
+        "retrofit_status",
+        "tabula_variant",
+        "tabula_code",
+        "fallback",
+        "air_infiltration_rate_per_hour",
+        "thermal_bridging_surcharge_in_watt_per_m2_per_kelvin",
+        "thermal_bridging_surcharge_origin",
+        "elements",
+        "already_performed_measures"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "retrofit_status": { "$ref": "#/$defs/RetrofitStatus" },
+        "tabula_variant": {
+          "type": "string",
+          "enum": ["001", "002", "003"],
+          "description": "The variant of the row simulated: 001 on a fallback."
+        },
+        "tabula_code": {
+          "type": "string",
+          "pattern": "^[A-Z]{2}\\.N\\.(SFH|TH|MFH|AB)\\.\\d{2}\\.Gen\\.ReEx\\.001\\.00[123]$"
+        },
+        "fallback": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "description": "The band lacks the wanted variant; HiSim simulates the existing state and the values here are its.",
+              "required": ["retrofit_status", "note"],
+              "additionalProperties": false,
+              "properties": {
+                "retrofit_status": { "const": "unrenovated" },
+                "note": { "type": "string" }
+              }
+            }
+          ]
+        },
+        "air_infiltration_rate_per_hour": {
+          "type": "number",
+          "minimum": 0,
+          "description": "The row's n_air_infiltration, applied in every run with this retrofit_status."
+        },
+        "thermal_bridging_surcharge_in_watt_per_m2_per_kelvin": {
+          "type": "number",
+          "minimum": 0,
+          "description": "What the Building uses: the row's delta_U_ThermalBridging, or HiSim's 0.1 for a row that says 0."
+        },
+        "thermal_bridging_surcharge_origin": {
+          "type": "string",
+          "enum": ["tabula_row", "hisim_default_for_zero_row"]
+        },
+        "elements": {
+          "type": "object",
+          "required": ["roof", "facade", "floor", "window", "door"],
+          "additionalProperties": false,
+          "properties": {
+            "roof": { "$ref": "#/$defs/Element" },
+            "facade": { "$ref": "#/$defs/Element" },
+            "floor": { "$ref": "#/$defs/Element" },
+            "window": { "$ref": "#/$defs/Element" },
+            "door": { "$ref": "#/$defs/Element" }
+          }
+        },
+        "already_performed_measures": {
+          "type": "object",
+          "description": "The inventory-shaped object: one key per measure id the variant stands for, each an occurrence; {} on unrenovated and on a fallback. Derived from elements by the larger-area rule.",
+          "propertyNames": { "$ref": "#/$defs/MeasureId" },
+          "additionalProperties": { "$ref": "#/$defs/Occurrence" }
+        }
+      }
+    },
+    "RetrofitStatus": { "type": "string", "enum": ["unrenovated", "usual_refurb", "advanced_refurb"] },
+    "Element": {
+      "type": "object",
+      "required": ["u_value_in_watt_per_m2_per_kelvin", "u_value_origin", "measures"],
+      "additionalProperties": false,
+      "properties": {
+        "u_value_in_watt_per_m2_per_kelvin": {
+          "type": "number",
+          "minimum": 0,
+          "description": "The value the Building uses for a request that leaves the element unstated (tabula.py ElementDefault). 0 where the row states 0 and HiSim estimates nothing."
+        },
+        "u_value_origin": {
+          "type": "string",
+          "description": "HiSim's own sentence saying where the value comes from."
+        },
+        "measures": {
+          "type": "array",
+          "description": "One entry per sub-element the variant did something to, in sub-element order; empty where it did nothing.",
+          "items": { "$ref": "#/$defs/MeasureEntry" }
+        }
+      }
+    },
+    "MeasureEntry": {
+      "type": "object",
+      "required": ["id", "options", "tabula"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/MeasureId" },
+        "options": { "$ref": "#/$defs/Occurrence" },
+        "tabula": { "$ref": "#/$defs/TabulaProvenance" }
+      }
+    },
+    "MeasureId": {
+      "type": "string",
+      "description": "An id of measures.yaml. Fourteen are listed: the ten the document uses today and four more envelope measures that a later mapping may name; the enum grows with the mapping file.",
+      "enum": [
+        "rolled_out_attic_insulation",
+        "top_floor_ceiling_insulation",
+        "warm_roof_insulation",
+        "rafter_insulation",
+        "room_in_roof_insulation",
+        "cavity_wall_insulation",
+        "external_insulation",
+        "internal_dry_lining_insulation",
+        "internal_thermal_plaster_insulation",
+        "solid_ground_floor_insulation",
+        "suspended_ground_floor_insulation",
+        "basement_ceiling_insulation",
+        "windows",
+        "external_doors"
+      ]
+    },
+    "Occurrence": {
+      "type": "object",
+      "description": "A stage-0 occurrence in the form already_performed_measures takes: the measure's own options, in the contract's types. Which options a given measure takes is the contract's; this schema admits the union and HiSim validates each occurrence against the contract's expanded inventory schema at build.",
+      "additionalProperties": false,
+      "properties": {
+        "material": { "type": "string", "description": "A materials.yaml asp_id whose row lists the measure." },
+        "thickness_in_mm": { "type": "integer", "minimum": 1 },
+        "declared_thermal_conductivity_in_w_per_m_k": { "type": "number", "exclusiveMinimum": 0 },
+        "fill_extent_in_percent": { "type": "number", "exclusiveMinimum": 0, "maximum": 100 },
+        "installation_year": { "type": "integer" },
+        "glazing_panes": { "type": "integer", "enum": [0, 1, 2, 3] },
+        "frame_material": { "type": "string", "enum": ["wood", "plastic", "metal", "composite"] },
+        "low_emissivity_coating": { "type": "boolean" },
+        "u_value_in_watt_per_m2_per_kelvin": { "type": "number", "exclusiveMinimum": 0 },
+        "condition": { "type": "string", "enum": ["good", "medium", "bad"] }
+      }
+    },
+    "TabulaProvenance": {
+      "type": "object",
+      "description": "What the row says about the sub-element, so the frontend can show the code's words and the verifier can recompute the occurrence.",
+      "required": [
+        "sub_element",
+        "measure_code",
+        "measure_type",
+        "mapping_rule",
+        "area_in_m2",
+        "insulation_thickness_in_mm",
+        "thickness_origin",
+        "added_thermal_resistance_in_m2_k_per_w",
+        "u_value_unrenovated_in_watt_per_m2_per_kelvin",
+        "u_value_in_watt_per_m2_per_kelvin",
+        "target_u_value_in_watt_per_m2_per_kelvin",
+        "g_value"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "sub_element": {
+          "type": "string",
+          "enum": ["Roof_1", "Roof_2", "Wall_1", "Wall_2", "Wall_3", "Floor_1", "Floor_2", "Window_1", "Window_2", "Door_1"]
+        },
+        "measure_code": { "type": "string", "description": "Code_Measure_<sub-element>, verbatim." },
+        "measure_type": { "type": "string", "enum": ["Add", "Replace", "ReplaceInsulation"] },
+        "mapping_rule": {
+          "type": "string",
+          "enum": ["code", "roof_type", "cellar_condition"],
+          "description": "How the mapping file resolved the code: the entry names the measure, or the row's Code_RoofType or Code_CellarCond chose it."
+        },
+        "area_in_m2": { "type": "number", "exclusiveMinimum": 0, "description": "A_Calc_<sub-element>, the row's reference area (not scaled to any house)." },
+        "insulation_thickness_in_mm": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "description": "d_Insulation_Measure x 1000, as the row has it; 0 on a U-only code; null for windows and doors."
+        },
+        "thickness_origin": {
+          "type": ["string", "null"],
+          "enum": ["tabula_row", "mapping_file", "derived_from_resistance", null],
+          "description": "Where the occurrence's thickness_in_mm comes from: the row's column, the code's own figure stated by the mapping file, or for a U-only code the layer at HiSim's assumed 0.035 W/(m K) that, added to the unrenovated part, gives the row's U-value, (1/U_row - 1/U_001) x 0.035; null for windows and doors."
+        },
+        "added_thermal_resistance_in_m2_k_per_w": { "type": ["number", "null"], "minimum": 0, "description": "R_Measure_<sub-element>, as the row has it; on a U-only code's row the resistance of the whole renovated part (1/U_Actual), not of an added layer." },
+        "u_value_unrenovated_in_watt_per_m2_per_kelvin": {
+          "type": "number",
+          "minimum": 0,
+          "description": "The 001 row's U_Actual of the same sub-element: what the contract's DRAFT rule starts from."
+        },
+        "u_value_in_watt_per_m2_per_kelvin": { "type": "number", "minimum": 0, "description": "U_Actual_<sub-element> of this variant's row." },
+        "target_u_value_in_watt_per_m2_per_kelvin": {
+          "type": ["number", "null"],
+          "exclusiveMinimum": 0,
+          "description": "The figure a U-only code names (`Wall U = 0.14`); null otherwise."
+        },
+        "g_value": { "type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "g_gl_n_Measure for a window; null otherwise." }
+      }
+    }
+  }
+}

@@ -114,7 +114,8 @@ Every device is a `Component` subclass, through the one kind base class it inher
   `MAIN_CLASS` and offering its named defaults as `@preset` classmethods (`preset_<name>(cls, name)`).
   The `get_default_*` factories the P4 sweep replaced are gone; a value the surrounding system
   decides is a `sized_field(rule=...)` rather than an argument
-- Has a `DisplayConfig` to control webtool/report visibility
+- Has a `DisplayConfig`, whose `pretty_name` (when set) names the component in the KPI results unless its
+  `ComponentID` carries a display name of its own, as every assembly member's does (`KpiSource.for_component`)
 
 ### Dynamic components (`hisim/dynamic_component.py`)
 `DynamicComponent` extends `Component` to support a variable number of inputs/outputs resolved at runtime by matching `LoadTypes`, `Units`, and tags (`ComponentType` / `InandOutputType` from `loadtypes.py`).
@@ -131,7 +132,7 @@ Two ways to wire components together:
 Each `.py` file contains a `setup_function(sim, sim_params)` that instantiates components and connects them — the imperative input. Every setup has a recorded declarative twin in `energy_systems/<stem>.energy_system.yaml`. Simulation parameters (time range, resolution, post-processing options) live in separate `.simulation.json` files like `2021_minutely_plots.simulation.json`, which both modes read.
 
 ### Post-processing (`hisim/postprocessing/`)
-`PostProcessor` is invoked after simulation. Behavior is controlled by `PostProcessingOptions` flags set on `SimulationParameters`. Key options: `COMPUTE_KPIS`, `PLOT_LINE`, `EXPORT_TO_CSV`, `GENERATE_PDF_REPORT`, `MAKE_RESULT_JSON_FOR_WEBTOOL`. KPI computation lives in `postprocessing/kpi_computation/`. Results land in a `results/` subdirectory next to the scenario file.
+`PostProcessor` is invoked after simulation. Behavior is controlled by `PostProcessingOptions` flags set on `SimulationParameters`. Key options: `COMPUTE_KPIS`, `PLOT_LINE`, `EXPORT_TO_CSV`, `GENERATE_PDF_REPORT`. KPI computation lives in `postprocessing/kpi_computation/`. Results land in a `results/` subdirectory next to the scenario file.
 
 ### Where a run may write (`hisim/write_guard.py`, `hisim/calculation_scope.py`)
 Every calculation -- `hisim_main` (both modes), `run_energy_system`, the RenoVisor run, the economics
@@ -182,7 +183,7 @@ the frontend side's `calculation-request` specification; the decision register i
 `roadmap/renovisor/challenges.md` (§9, §12 and the decisions of §13), and the implementation specs are
 under `roadmap/renovisor/implementation/`. One page of usage: `hisim/renovisor/how_to_use.md`.
 
-Commands: `python -m hisim.renovisor {run|translate|validate|capabilities|map|verify}`. Exit codes 0 finished,
+Commands: `python -m hisim.renovisor {run|translate|validate|capabilities|variants|map|verify}`. Exit codes 0 finished,
 2 the request is not a request (`problems.json` lists every fault), 3 a translator error
 (`translator_error.json`), 5 HiSim refused the file, the simulation raised or the lifecycle cost engine failed
 (a RenoVisor run requires the costs: `SimulationParameters.require_lifecycle_costs`; plain HiSim only logs). `verify --out DIR` is tier 1
@@ -207,7 +208,10 @@ arithmetic), `tabula.py` (the archetype, every `.N.` country), `translate.py` (t
 at their design-day supply, and flag (a) of the result), `report.py` (`mapping_report.json`), `whitelist.py` +
 `not_implemented_yet.yaml` (the one list of what is accepted and not acted on), `simulation.py`, `run.py`,
 `result.py`/`kpis.py`/`costs.py`/`layers.py`/`provenance.py` (`result.json`), `capabilities.py` (the probe
-set and the document the backend serves per image), `map.py` (generates the committed
+set and the document the backend serves per image), `variants.py` + `tabula_measures.yaml` (the
+refurbishment-variants document: what TABULA's usual and advanced refurbishment are per house, as
+`measures.yaml` occurrences), `interface/` (the image's interface bundle: the specs and schemas of the
+interfaces HiSim owns, served per version by the backend), `map.py` (generates the committed
 `roadmap/renovisor/translation_map.html`; regenerate with `python -m hisim.renovisor map` whenever the
 catalogue, the registry or the bindings change, or `tests/renovisor/test_map.py` fails), `verify/` (the
 path-verification harness, tier 1: `probes.py` chooses each probe's base and checks completeness against

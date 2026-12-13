@@ -26,6 +26,7 @@ from hisim import loadtypes as lt
 from hisim.components.more_advanced_heat_pump.backup_rod import (
     BackupHeatingRod,
     RodAssistedHeating,
+    RodHeatingCircuit,
 )
 from hisim.components.more_advanced_heat_pump.hplib_operation import HplibResult
 from hisim.components.more_advanced_heat_pump.controller_dhw import (
@@ -278,7 +279,8 @@ class SingleStep:
         """Step ``heat_pump`` once with its inputs set from ``values`` by field name (0 for the rest).
 
         The hot-water set temperature is :attr:`UNLIMITING_SET_TEMPERATURE_IN_CELSIUS` unless ``values`` names one, and
-        the space-heating and the hot-water part-load ratios are 1, the whole step, unless ``values`` names them.
+        the space-heating and the hot-water part-load ratios are 1, the whole step, unless ``values`` names them. Each
+        set point without the energy manager's raise equals its raised set point, no raise, unless ``values`` names it.
 
         Returns:
             Every output of the heat pump by field name.
@@ -287,6 +289,13 @@ class SingleStep:
             MoreAdvancedHeatPumpHPLib.SupplyTemperatureSetForDHWInCelsius: SingleStep.UNLIMITING_SET_TEMPERATURE_IN_CELSIUS,
             MoreAdvancedHeatPumpHPLib.RequestedPartLoadRatioSh: 1.0,
             MoreAdvancedHeatPumpHPLib.RequestedPartLoadRatioDhw: 1.0,
+            MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureWithoutRaiseInCelsius: values.get(
+                MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH, 0.0
+            ),
+            MoreAdvancedHeatPumpHPLib.SupplyTemperatureSetWithoutRaiseInCelsius: values.get(
+                MoreAdvancedHeatPumpHPLib.SupplyTemperatureSetForDHWInCelsius,
+                SingleStep.UNLIMITING_SET_TEMPERATURE_IN_CELSIUS,
+            ),
             **values,
         }
         fakes: List[cp.ComponentOutput] = []
@@ -325,10 +334,13 @@ def compressor_only_heating(cop: float) -> RodAssistedHeating:
         The step.
     """
     return BackupHeatingRod(rated_electrical_power_in_watt=9000.0).heating(
-        part_load_ratio=1.0,
-        mass_flow_in_kg_per_second=0.4,
-        return_temperature_in_celsius=30.04,
-        required_outlet_temperature_in_celsius=35.0,
+        RodHeatingCircuit(
+            part_load_ratio=1.0,
+            mass_flow_in_kg_per_second=0.4,
+            return_temperature_in_celsius=30.04,
+            required_outlet_temperature_in_celsius=35.0,
+            required_outlet_temperature_without_raise_in_celsius=35.0,
+        ),
         compressor_thermal_capacity_in_watt=10000.0,
         compressor_maximal_outlet_temperature_in_celsius=60.0,
         compressor_cop=cop,
@@ -687,9 +699,12 @@ class DhwControllerTable:
     Each row is (state before, tank start temperature in °C, energy manager's raise in K, state after). The rows
     cover every transition of :meth:`MoreAdvancedHeatPumpHPLibControllerDHW.next_state` with the default charge end of
     2 K and the boundary values of each condition: the switch-on below 40 °C, the switch-off 2 K below 60 °C plus the
-    raise, and the surplus switch-on below 58 °C while a raise is active.
+    raise, and the surplus switch-on below 58 °C while a raise is active. The heat pump reaches the 75 °C maximal
+    hot-water supply, so its limit never stops a raised charge here.
     """
 
+    #: The highest supply the heat pump reports for a raise, in °C: the default maximal hot-water supply.
+    MAXIMAL_OUTLET_IN_CELSIUS = 75.0
     OFF = HeatPumpDhwState.OFF
     ON = HeatPumpDhwState.ON
     ROWS = [
@@ -728,6 +743,7 @@ def test_the_hot_water_controller_takes_every_transition_of_its_table(
             charge_end_below_target_in_kelvin=MoreAdvancedHeatPumpHPLibControllerDHWConfig.preset_standard(
                 "HeatPumpControllerDHW"
             ).charge_end_below_target_in_kelvin,
+            maximal_outlet_temperature_in_celsius=DhwControllerTable.MAXIMAL_OUTLET_IN_CELSIUS,
         )
         == expected
     )
@@ -758,6 +774,7 @@ def test_the_hot_water_controller_ends_a_charge_at_its_configured_distance_below
             minimum_temperature_in_celsius=40.0,
             maximum_temperature_in_celsius=60.0,
             charge_end_below_target_in_kelvin=3.0,
+            maximal_outlet_temperature_in_celsius=DhwControllerTable.MAXIMAL_OUTLET_IN_CELSIUS,
         )
         == expected
     )
@@ -825,6 +842,10 @@ def test_the_hot_water_charge_ends_two_kelvin_below_the_set_temperature(
         fakes[MoreAdvancedHeatPumpHPLibControllerDHW.WaterTemperatureInputFromDHWStorage], start_temperature_in_celsius
     )
     stsv.set_output_value(fakes[MoreAdvancedHeatPumpHPLibControllerDHW.DHWStorageTemperatureModifier], raise_in_kelvin)
+    stsv.set_output_value(
+        fakes[MoreAdvancedHeatPumpHPLibControllerDHW.MaximalOutletTemperatureForDHWInCelsius],
+        DhwControllerTable.MAXIMAL_OUTLET_IN_CELSIUS,
+    )
     controller.state_at_step_start = controller.state_at_step_start._replace(charge=HeatPumpDhwState.ON)
     controller.i_simulate(timestep=0, stsv=stsv, force_convergence=False)
     assert controller.state_of_last_free_pass.charge == expected_state

@@ -204,8 +204,10 @@ class HeatPumpSpaceHeatingControllerState(NamedTuple):
     mode: HeatPumpSpaceHeatingMode
     #: The fraction of the step the space-heating charge is to run, from 0 to 1.
     requested_part_load_ratio_sh: float
-    #: The buffer temperature the space-heating charge aims at, in °C.
+    #: The buffer temperature the space-heating charge aims at, in °C, with the energy manager's raise.
     target_temperature_sh_in_celsius: float
+    #: The buffer temperature the charge would aim at without the energy manager's raise, in °C.
+    target_temperature_without_raise_in_celsius: float
     #: The hysteresis decision at the switch points without the energy manager's raise, which the next step starts
     #: from.
     mode_without_raise: HeatPumpSpaceHeatingMode
@@ -278,7 +280,9 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
     the heat pump runs only where the compressor falls short and is not steered by the target. The
     controller publishes the own need's electricity (``OwnNeedElectricalPowerInWatt``): what it would run without the
     raise, from the state at the step's start (:class:`HeatPumpSpaceHeatingControllerState`), so the energy manager
-    can decide the raise without its own effect in the figure it decides on.
+    can decide the raise without its own effect in the figure it decides on. It also publishes the target without the
+    raise (``TargetTemperatureWithoutRaiseInCelsius``) beside the raised target: the heat pump's backup rod covers
+    only a shortfall against that outlet, never the raised part of a target.
 
     Cycle estimate: above the part-load threshold a step is longer than the heat pump's cycles, and the heat pump's
     on/off state cannot show the starts inside it. The controller, which owns the hysteresis band, estimates them from
@@ -324,6 +328,9 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
     RequestedPartLoadRatioSh = "RequestedPartLoadRatioSh"
     #: The buffer temperature the space-heating charge aims at.
     TargetTemperatureShInCelsius = "TargetTemperatureShInCelsius"
+    #: The buffer temperature the same charge would aim at without the energy manager's raise, in °C. The heat pump
+    #: reads it to bound its backup rod's shortfall; 0 raise gives the same value as the raised target.
+    TargetTemperatureWithoutRaiseInCelsius = "TargetTemperatureWithoutRaiseInCelsius"
     #: The space-heating electricity the controller would run the heat pump at without the energy manager's raise.
     OwnNeedElectricalPowerInWatt = "OwnNeedElectricalPowerInWatt"
     #: The compressor starts the cycle estimate counts in this step, a whole number (:meth:`estimated_compressor_starts`).
@@ -431,6 +438,19 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             requested_ratio_output_name=self.RequestedPartLoadRatioSh,
             device_description="the heat pump's space-heating charge",
             target_output_name=self.TargetTemperatureShInCelsius,
+        )
+
+        self.target_temperature_without_raise_channel: ComponentOutput = self.add_output(
+            self.component_name,
+            self.TargetTemperatureWithoutRaiseInCelsius,
+            LoadTypes.TEMPERATURE,
+            Units.CELSIUS,
+            output_description=(
+                "The buffer temperature the space-heating charge would end the step at without the energy manager's "
+                "raise, in °C. The heat pump's backup rod covers a shortfall against this outlet only; a raise above "
+                "the compressor's maximal outlet is capped there instead. Equals TargetTemperatureShInCelsius with no "
+                "raise."
+            ),
         )
 
         # PV mode: the energy manager's target, and the heat pump's full load the target and the own need are
@@ -690,6 +710,7 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             mode=HeatPumpSpaceHeatingMode.OFF,
             requested_part_load_ratio_sh=0.0,
             target_temperature_sh_in_celsius=0.0,
+            target_temperature_without_raise_in_celsius=0.0,
             mode_without_raise=HeatPumpSpaceHeatingMode.OFF,
             part_load_ratio_without_raise_sh=1.0,
             own_need_electrical_power_in_watt=0.0,
@@ -783,6 +804,7 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             mode=mode,
             requested_part_load_ratio_sh=requested_part_load_ratio,
             target_temperature_sh_in_celsius=target_temperature_in_celsius,
+            target_temperature_without_raise_in_celsius=target_without_raise_in_celsius,
             mode_without_raise=mode_without_raise,
             part_load_ratio_without_raise_sh=self.space_heating_part_load.next_requested_raising_ratio(
                 stsv, device_runs=True, target_temperature_in_celsius=target_without_raise_in_celsius
@@ -1039,7 +1061,7 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         return AccumulatedStarts(whole_starts=whole_starts, remainder=max(total - whole_starts, 0.0))
 
     def publish(self, *, stsv: SingleTimeStepValues, state: HeatPumpSpaceHeatingControllerState) -> None:
-        """Write the outputs that belong to ``state``: the mode, the requested ratio, its target and the own need.
+        """Write the outputs that belong to ``state``: the mode, the ratio, both targets and the own need.
 
         Args:
             stsv: The step's values, to write the outputs to.
@@ -1049,6 +1071,9 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         stsv.set_output_value(self.space_heating_part_load.requested_ratio_channel, state.requested_part_load_ratio_sh)
         if self.space_heating_part_load.target_channel is not None:
             stsv.set_output_value(self.space_heating_part_load.target_channel, state.target_temperature_sh_in_celsius)
+        stsv.set_output_value(
+            self.target_temperature_without_raise_channel, state.target_temperature_without_raise_in_celsius
+        )
         stsv.set_output_value(self.own_need_channel, state.own_need_electrical_power_in_watt)
         stsv.set_output_value(self.compressor_starts_channel, state.compressor_starts_in_step)
 

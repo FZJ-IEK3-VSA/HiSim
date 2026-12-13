@@ -276,7 +276,7 @@ class ComponentName(PhysicsComponent):
         self.rated_power_in_watt: float = concrete(config.rated_power_in_watt)
 
         self.input_from_other_component: ComponentInput = self.add_input(
-            object_name=self.componentnameconfig.component_id.name,
+            object_name=self.component_name,
             field_name=self.InputFromOtherComponent,
             load_type=loadtypes.LoadTypes.ELECTRICITY,
             unit=loadtypes.Units.WATT,
@@ -284,7 +284,7 @@ class ComponentName(PhysicsComponent):
         )
 
         self.output_with_state: ComponentOutput = self.add_output(
-            object_name=self.componentnameconfig.component_id.name,
+            object_name=self.component_name,
             field_name=self.OutputWithState,
             load_type=loadtypes.LoadTypes.ELECTRICITY,
             unit=loadtypes.Units.WATT_HOUR,
@@ -296,7 +296,7 @@ class ComponentName(PhysicsComponent):
         )
 
         self.output_without_state: ComponentOutput = self.add_output(
-            object_name=self.componentnameconfig.component_id.name,
+            object_name=self.component_name,
             field_name=self.OutputWithoutState,
             load_type=loadtypes.LoadTypes.ELECTRICITY,
             unit=loadtypes.Units.WATT,
@@ -309,7 +309,7 @@ class ComponentName(PhysicsComponent):
         )
 
         self.conversion_loss: ComponentOutput = self.add_output(
-            object_name=self.componentnameconfig.component_id.name,
+            object_name=self.component_name,
             field_name=self.ConversionLossInWatt,
             load_type=loadtypes.LoadTypes.ELECTRICITY,
             unit=loadtypes.Units.WATT,

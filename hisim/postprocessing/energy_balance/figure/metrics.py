@@ -7,7 +7,7 @@ where the metric is per year (kWh/kWp, kWh/(m²a)).
 
 from __future__ import annotations
 
-from typing import ClassVar, List, Optional, Tuple
+from typing import Callable, ClassVar, List, Mapping, Optional, Tuple
 
 from hisim import loadtypes as lt
 from hisim.postprocessing.energy_balance.figure.graph import DrawnGraph, DrawnNode, FlowKind, GraphBuilder, Role
@@ -23,8 +23,15 @@ class Metrics:
     MWH_FROM_KWH: ClassVar[float] = 10_000.0
     #: An electric heater's efficiency is 100 % by construction; from this many percent up it is not written.
     TRIVIAL_EFFICIENCY_PERCENT: ClassVar[float] = 99.95
-    #: The KPI name prefix of the conditioned floor area, in m².
+    #: The name of the Building's KPI of its conditioned floor area, in m².
     FLOOR_AREA_KPI: ClassVar[str] = "Conditioned floor area"
+    #: The caption's energy KPIs over the run, in kWh, each with its label.
+    GRID_KPIS: ClassVar[Tuple[Tuple[str, str], ...]] = (("Total energy from grid", "grid import"), ("Total energy to grid", "grid export"))
+    #: The caption's rate KPIs, in %, each with its label.
+    RATE_KPIS: ClassVar[Tuple[Tuple[str, str], ...]] = (
+        ("Self-consumption rate of electricity", "self-consumption"),
+        ("Self-sufficiency rate of electricity", "self-sufficiency"),
+    )
 
     @staticmethod
     def format_kwh(value_kwh: float) -> str:
@@ -108,8 +115,12 @@ class Metrics:
 
     @staticmethod
     def building_lines(node: DrawnNode, inputs: SankeyInputs) -> List[str]:
-        """Return a building's space heating per conditioned floor area and year, or nothing without the floor area."""
-        area = inputs.kpi(Metrics.FLOOR_AREA_KPI)
+        """Return a building's space heating per conditioned floor area and year, or nothing without the floor area.
+
+        The floor area is the one this Building component reports, so in a run with several buildings each node is
+        divided by its own area.
+        """
+        area = inputs.kpi_of_component(Metrics.FLOOR_AREA_KPI, node.name)
         heat = sum(f.value_kwh for f in node.flows_where(is_input=True, kind=FlowKind.LINK, carrier=lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT.value))
         if not area or heat <= 0:
             return []
@@ -156,23 +167,37 @@ class Metrics:
         return f"EER {eer:.1f}" if eer is not None else None
 
     @staticmethod
+    def per_building(values: Mapping[str, float], formatted: Callable[[float], str]) -> str:
+        """Return one KPI's values for the caption: the value alone for one building, else each with its building.
+
+        Example: ``{"BUI1": 50.0}`` gives "50 kWh"; ``{"BUI1": 50.0, "BUI2": 999.0}`` gives "50 kWh (BUI1), 999 kWh
+        (BUI2)". A rate cannot be added over buildings, and whether one building's meter already counts another's is
+        not known here, so no value is summed.
+        """
+        if len(values) == 1:
+            return formatted(next(iter(values.values())))
+        return ", ".join(f"{formatted(value)} ({building})" for building, value in values.items())
+
+    @staticmethod
     def results_line(graph: DrawnGraph, inputs: SankeyInputs) -> str:
         """Return the caption's line of key results: grid exchange, self-consumption and self-sufficiency, heat delivered.
 
         A KPI the run lacks is left out; when the result directory holds no ``all_kpis.json`` at all, the line says so
         instead of silently showing only the heat (a run with ``PLOT_SANKEY`` always writes the file; a directory
         redrawn from an older run may lack it). The heat to the rooms is the space-heating heat the buildings receive,
-        the heat removed the cooling the buildings give off, both from the drawn flows.
+        the heat removed the cooling the buildings give off, both from the drawn flows. The KPIs are read per building
+        (:meth:`SankeyInputs.kpi_per_building`); a run with several buildings names each building's value
+        (:meth:`per_building`).
         """
-        parts = [] if inputs.kpis else ["grid exchange and self-consumption unavailable: the result directory has no all_kpis.json"]
-        for prefix, label in (("Total energy from grid", "grid import"), ("Total energy to grid", "grid export")):
-            value = inputs.kpi(prefix)
-            if value is not None:
-                parts.append(f"{label} {Metrics.format_kwh(value)}")
-        for prefix, label in (("Self-consumption rate of electricity", "self-consumption"), ("Self-sufficiency rate of electricity", "self-sufficiency")):
-            value = inputs.kpi(prefix)
-            if value is not None:
-                parts.append(f"{label} {value:.1f} %")
+        parts = [] if inputs.kpis is not None else ["grid exchange and self-consumption unavailable: the result directory has no all_kpis.json"]
+        for name, label in Metrics.GRID_KPIS:
+            values = inputs.kpi_per_building(name)
+            if values:
+                parts.append(f"{label} {Metrics.per_building(values, Metrics.format_kwh)}")
+        for name, label in Metrics.RATE_KPIS:
+            values = inputs.kpi_per_building(name)
+            if values:
+                parts.append(f"{label} {Metrics.per_building(values, lambda rate: f'{rate:.1f} %')}")
         heat = cooling = 0.0
         for node in graph.nodes:
             if graph.roles[node.name] is Role.BUILDING:

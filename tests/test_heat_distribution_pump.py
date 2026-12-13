@@ -7,13 +7,14 @@ the valve shut the circuit now moves no water and returns its inlet unchanged.
 """
 
 from dataclasses import dataclass
-from typing import ClassVar, Mapping
+from typing import ClassVar, Mapping, Tuple
 
 import pytest
 
 from hisim import loadtypes as lt
 from hisim.components import heat_distribution_system
 from hisim.components.heat_distribution_system import HeatDistribution, PositionHotWaterStorageInSystemSetup
+from hisim.components.heating_curve import EmitterDesign, HeatDistributionSystemType
 from hisim.config import ComponentID
 from hisim.energy_port import EnergyPort, LoopQuantity
 from hisim.simulationparameters import SimulationParameters
@@ -47,7 +48,13 @@ class HdsRig:
     EMITTER_DESIGN_LOAD_IN_WATT: ClassVar[float] = 0.27 * 4180.0 * 7.0
 
     def __init__(
-        self, position: PositionHotWaterStorageInSystemSetup, seconds_per_timestep: int = 900, *, cooling_enabled: bool = False
+        self,
+        position: PositionHotWaterStorageInSystemSetup,
+        seconds_per_timestep: int = 900,
+        *,
+        cooling_enabled: bool = False,
+        heating_system: HeatDistributionSystemType = HeatDistributionSystemType.FLOORHEATING,
+        design_supply_and_return_in_celsius: Tuple[float, float] = (35.0, 28.0),
     ) -> None:
         """Build the heat distribution system and its fake sources.
 
@@ -55,6 +62,9 @@ class HdsRig:
             position: Where the storage sits, which decides who pumps.
             seconds_per_timestep: The step length, in s.
             cooling_enabled: Whether the circuit may cool; off, as in every preset, unless a test cools.
+            heating_system: The emitter type; floor heating unless a test names another.
+            design_supply_and_return_in_celsius: The emitters' design supply and return, in °C; floor heating's
+                35/28 unless a test names another.
         """
         config = heat_distribution_system.HeatDistributionConfig(
             component_id=ComponentID(name="HeatDistributionSystem"),
@@ -62,9 +72,9 @@ class HdsRig:
             position_hot_water_storage_in_system=position,
             absolute_conditioned_floor_area_in_m2=self.FLOOR_AREA_IN_M2,
             emitter_design_load_in_watt=self.EMITTER_DESIGN_LOAD_IN_WATT,
-            heating_system=heat_distribution_system.HeatDistributionSystemType.FLOORHEATING,
-            emitter_design_supply_temperature_in_celsius=35.0,
-            emitter_design_return_temperature_in_celsius=28.0,
+            heating_system=heating_system,
+            emitter_design_supply_temperature_in_celsius=design_supply_and_return_in_celsius[0],
+            emitter_design_return_temperature_in_celsius=design_supply_and_return_in_celsius[1],
             cooling_enabled=cooling_enabled,
         )
         self.hds = HeatDistribution(
@@ -286,6 +296,35 @@ def test_the_distribution_loop_may_cool_exactly_where_the_configuration_enables_
     """
     hds = HdsRig(PositionHotWaterStorageInSystemSetup.PARALLEL, cooling_enabled=cooling_enabled).hds
     assert hds.distribution_loop.may_cool is cooling_enabled
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("heating_system", "design_supply_and_return_in_celsius", "source"),
+    [
+        (HeatDistributionSystemType.FLOORHEATING, (35.0, 28.0), "EmitterDesign.at(FLOORHEATING, 35.0, 28.0)"),
+        (HeatDistributionSystemType.RADIATOR, (55.0, 45.0), "EmitterDesign.at(RADIATOR, 55.0, 45.0)"),
+        (HeatDistributionSystemType.RADIATOR, (70.0, 55.0), "EmitterDesign.at(RADIATOR, 70.0, 55.0)"),
+    ],
+)
+def test_the_distribution_loop_declares_the_configured_emitter_design_supply(
+    heating_system: HeatDistributionSystemType, design_supply_and_return_in_celsius: Tuple[float, float], source: str
+) -> None:
+    """Catches a loop whose design limit is not the configured design supply, a hard-coded 35 °C, or an unnamed source.
+
+    Floor heating 35/28, radiators 55/45 under a heat pump and 70/55 under a boiler are the configured design points
+    of #1369; the loop declares the design point the emitter law rates the emitters at.
+    """
+    hds = HdsRig(
+        PositionHotWaterStorageInSystemSetup.PARALLEL,
+        heating_system=heating_system,
+        design_supply_and_return_in_celsius=design_supply_and_return_in_celsius,
+    ).hds
+    design = EmitterDesign.at(heating_system, *design_supply_and_return_in_celsius)
+    assert hds.emitter_law.emitter_design == design
+    assert hds.distribution_loop.design_supply_temperature_in_celsius == design.maximal_supply_temperature_in_celsius
+    assert hds.distribution_loop.design_supply_temperature_in_celsius == design_supply_and_return_in_celsius[0]
+    assert hds.distribution_loop.design_limit_source == source
 
 
 @pytest.mark.base

@@ -11,8 +11,10 @@ the compressor cannot. What lives where:
 - ``controller_dhw.py`` -- the domestic-hot-water L1 controller, its configuration, its states and its state tuple.
 - ``carnot_cop.py`` -- the Carnot-efficiency COP law (:class:`~.carnot_cop.CarnotEfficiencyCop`) and the compressor
   that combines it with hplib's thermal power (:class:`~.carnot_cop.CarnotCopHeatPump`).
-- ``backup_rod.py`` -- the backup heating rod (:class:`~.backup_rod.BackupHeatingRod`) and one heating circuit's step
-  shared between the compressor and the rod (:class:`~.backup_rod.RodAssistedHeating`).
+- ``backup_rod.py`` -- the backup heating rod (:class:`~.backup_rod.BackupHeatingRod`), one heating circuit's request
+  to it with the outlet raised by the energy manager and the one without the raise
+  (:class:`~.backup_rod.RodHeatingCircuit`), and the resulting step shared between the compressor and the rod
+  (:class:`~.backup_rod.RodAssistedHeating`).
 - ``seasonal_cop.py`` -- the EN 14825 seasonal COP (:class:`~.seasonal_cop.StandardizedSeasonalCop`) and the
   calibration of the COP to a datasheet SCOP (:class:`~.seasonal_cop.ScopCalibration`).
 - ``cycling.py`` -- the compressor control (:class:`~.cycling.CompressorControl`), EN 14825's cycling term of a
@@ -24,9 +26,8 @@ the compressor cannot. What lives where:
 
 The modules import each other in one direction only: ``backup_rod`` <- ``hplib_operation``, ``carnot_cop`` <-
 ``seasonal_cop``, ``cycling`` <- ``seasonal_cop`` and ``heat_pump``, ``controller_space_heating`` <- ``controller_dhw``,
-and ``heat_pump`` imports all of them; the one
-way back, the space-heating controller's default connection to the heat pump, imports ``heat_pump`` inside the method
-that needs it.
+and ``heat_pump`` imports all of them; the two ways back, the two controllers' default connections to the heat pump,
+import ``heat_pump`` inside the method that needs it.
 
 This ``__init__`` re-exports nothing: every name is imported from the module that defines it, and an energy-system file
 names a class by that module, for example ``hisim.components.more_advanced_heat_pump.heat_pump.MoreAdvancedHeatPumpHPLib``.

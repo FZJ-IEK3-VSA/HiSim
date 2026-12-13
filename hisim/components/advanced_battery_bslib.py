@@ -13,6 +13,7 @@ import pandas as pd
 # Import modules from HiSim
 from hisim.component import (
     PhysicsComponent,
+    ComponentConnection,
     ComponentInput,
     ComponentOutput,
     SingleTimeStepValues,
@@ -33,6 +34,7 @@ from hisim.config import (
     sized_field,
 )
 from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
+from hisim.components.controller_l1_battery import BatteryController
 from hisim.economics.facts import ComponentCostFacts, CostRelevance
 from hisim.energy_port import EnergyPort
 from hisim.economics.uncertainty import UncertainValue
@@ -276,7 +278,7 @@ class Battery(PhysicsComponent):
     are loaded within the init for a specific or generic battery type.
 
     Components to connect to:
-    (1) Energy Management System
+    (1) BatteryController, its L1 controller, which commands :attr:`LoadingPowerInput`
 
     The battery's losses, its inverter's and its cells', go where it stands (owner decision D-h of
     ``roadmap/device_location_spec.md``): it publishes their sum on one of two fixed outputs,
@@ -386,6 +388,7 @@ class Battery(PhysicsComponent):
             unit=Units.WATT,
             mandatory=True,
         )
+        self.add_default_connections(self.get_default_connections_from_battery_controller())
 
         # Define component outputs
         self.ac_battery_power_channel: ComponentOutput = self.add_output(
@@ -519,6 +522,25 @@ class Battery(PhysicsComponent):
             ),
             energy_port=EnergyPort(EnergyRole.LOSS, EnergyBalanceCarrier.ELECTRICITY),
         )
+
+    @staticmethod
+    def get_default_connections_from_battery_controller() -> List[ComponentConnection]:
+        """Return the one connection that lets the battery's L1 controller command its power.
+
+        The battery is physics and takes no decision of its own; its set point comes from the L1 controller that
+        reads the energy manager's offer. A system without a controller leaves this default unmatched, so the
+        battery's mandatory input has to be wired explicitly or the build is refused.
+
+        Returns:
+            The connection from the controller's set-point output to :attr:`LoadingPowerInput`.
+        """
+        return [
+            ComponentConnection(
+                Battery.LoadingPowerInput,
+                BatteryController.get_classname(),
+                BatteryController.LoadingPowerSetpointInWatt,
+            )
+        ]
 
     def i_save_state(self) -> None:
         """Saves the state."""

@@ -14,18 +14,18 @@ grouping table or re-record.
 
 | Setup[^order] | Variant groups | Options | Components per option | Overrides |
 | --- | --- | --- | --- | --- |
-| [`household_district_heating_building_sizer`](#household_district_heating_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 3, 1 | 5 |
-| [`household_electric_heating_building_sizer`](#household_electric_heating_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 3, 1 | 4 |
-| [`household_gas_building_sizer`](#household_gas_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 3, 1 | 7 |
+| [`household_district_heating_building_sizer`](#household_district_heating_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 4, 1 | 5 |
+| [`household_electric_heating_building_sizer`](#household_electric_heating_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 4, 1 | 4 |
+| [`household_gas_building_sizer`](#household_gas_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 4, 1 | 7 |
 | [`household_gas_solar_thermal`](#household_gas_solar_thermal) | — | — | — | 1 |
-| [`household_gas_solar_thermal_building_sizer`](#household_gas_solar_thermal_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 3, 1 | 7 |
-| [`household_heatpump_building_sizer`](#household_heatpump_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 3, 1 | 7 |
-| [`household_heatpump_car_building_sizer`](#household_heatpump_car_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 3, 1 | 7 |
-| [`household_heatpump_solar_thermal_building_sizer`](#household_heatpump_solar_thermal_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 3, 1 | 7 |
-| [`household_hydrogen_boiler_building_sizer`](#household_hydrogen_boiler_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 3, 1 | 7 |
-| [`household_oil_building_sizer`](#household_oil_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 3, 1 | 7 |
-| [`household_pellets_building_sizer`](#household_pellets_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 3, 1 | 7 |
-| [`household_wood_chips_building_sizer`](#household_wood_chips_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 3, 1 | 7 |
+| [`household_gas_solar_thermal_building_sizer`](#household_gas_solar_thermal_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 4, 1 | 7 |
+| [`household_heatpump_building_sizer`](#household_heatpump_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 4, 1 | 7 |
+| [`household_heatpump_car_building_sizer`](#household_heatpump_car_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 4, 1 | 7 |
+| [`household_heatpump_solar_thermal_building_sizer`](#household_heatpump_solar_thermal_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 4, 1 | 7 |
+| [`household_hydrogen_boiler_building_sizer`](#household_hydrogen_boiler_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 4, 1 | 7 |
+| [`household_oil_building_sizer`](#household_oil_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 4, 1 | 7 |
+| [`household_pellets_building_sizer`](#household_pellets_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 4, 1 | 7 |
+| [`household_wood_chips_building_sizer`](#household_wood_chips_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 4, 1 | 7 |
 | [`simple_air_conditioner_household_building_sizer`](#simple_air_conditioner_household_building_sizer) | — | — | — | 1 |
 | [`air_conditioned_house`](#air_conditioned_house) | *not grouped yet* | — | — | — |
 | [`automatic_default_connections`](#automatic_default_connections) | *not grouped yet* | — | — | — |
@@ -57,7 +57,7 @@ flowchart TD
     fixed["fixed in every configuration (6)<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>DistrictHeatingController<br/>DHWStorage<br/>FuelMeter"]
     knobs["knobs, stated at the baseline value (5)<br/>Building<br/>PVSystem<br/>HeatDistributionController<br/>DistrictHeating<br/>HeatDistributionSystem"]
     group1["variant group: electricity_management"]
-    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>L2EMSElectricityController"]
+    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
     optB["metered_directly<br/>ElectricityMeter"]
 
     setup --> fixed
@@ -78,6 +78,7 @@ flowchart TD
 | --- | --- | --- |
 | `ElectricityMeter` | `variant:electricity_management` | Present in every configuration and wired differently: it reads every electricity port by its role, so beside the energy manager it also reads the battery's charging and discharging, which exist only there. A group can add and remove a component but cannot rewire one that survives, so this is the row that forces a variant. Written out in full in both options. |
 | `Battery` | `variant:electricity_management/ems_with_battery` | Exists only in the world that has an energy manager; the setup builds the two together and there is no battery-without-manager mode. Its capacity also follows the rooftop share, which stays a knob on top of the membership. |
+| `BatteryController` | `variant:electricity_management/ems_with_battery` | The battery's L1 controller appears with the battery and the manager; it passes the manager's offer to the battery and is absent in the metered world. |
 | `L2EMSElectricityController` | `variant:electricity_management/ems_with_battery` | The other half of that world; the meter reads none of its outputs. |
 | `Building` | `override` | Only the TABULA code moves. The envelope behind it - the U-values, the areas, the heat capacity class - is looked up by the component itself and never written into the file, so one archetype instead of another is a value a consumer picks and the component and its wiring are the same either way. |
 | `PVSystem` | `override` | Only the installed peak power moves, and only with the rooftop share. Nothing appears or disappears, so this is a number a consumer picks, not a part of the household. A share of zero is refused when the setup is built, so the knob's range is (0, 1] and no value it can take flips the household into another variant. |
@@ -111,7 +112,7 @@ flowchart TD
     fixed["fixed in every configuration (4)<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>DHWStorage"]
     knobs["knobs, stated at the baseline value (4)<br/>Building<br/>PVSystem<br/>ElectricHeatingController<br/>ElectricHeating"]
     group1["variant group: electricity_management"]
-    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>L2EMSElectricityController"]
+    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
     optB["metered_directly<br/>ElectricityMeter"]
 
     setup --> fixed
@@ -132,6 +133,7 @@ flowchart TD
 | --- | --- | --- |
 | `ElectricityMeter` | `variant:electricity_management` | Present in every configuration and wired differently: it reads every electricity port by its role, so beside the energy manager it also reads the battery's charging and discharging, which exist only there. A group can add and remove a component but cannot rewire one that survives, so this is the row that forces a variant. Written out in full in both options. |
 | `Battery` | `variant:electricity_management/ems_with_battery` | Exists only in the world that has an energy manager; the setup builds the two together and there is no battery-without-manager mode. Its capacity also follows the rooftop share, which stays a knob on top of the membership. |
+| `BatteryController` | `variant:electricity_management/ems_with_battery` | The battery's L1 controller appears with the battery and the manager; it passes the manager's offer to the battery and is absent in the metered world. |
 | `L2EMSElectricityController` | `variant:electricity_management/ems_with_battery` | The other half of that world; the meter reads none of its outputs. |
 | `Building` | `override` | Only the TABULA code moves. The envelope behind it - the U-values, the areas, the heat capacity class - is looked up by the component itself and never written into the file, so one archetype instead of another is a value a consumer picks and the component and its wiring are the same either way. |
 | `PVSystem` | `override` | Only the installed peak power moves, and only with the rooftop share. Nothing appears or disappears, so this is a number a consumer picks, not a part of the household. A share of zero is refused when the setup is built, so the knob's range is (0, 1] and no value it can take flips the household into another variant. |
@@ -163,7 +165,7 @@ flowchart TD
     fixed["fixed in every configuration (5)<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>DHWStorage<br/>GasMeter"]
     knobs["knobs, stated at the baseline value (7)<br/>Building<br/>PVSystem<br/>HeatDistributionController<br/>CondensingGasBoiler<br/>ModulatingBoilerController<br/>SimpleHotWaterStorage<br/>HeatDistributionSystem"]
     group1["variant group: electricity_management"]
-    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>L2EMSElectricityController"]
+    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
     optB["metered_directly<br/>ElectricityMeter"]
 
     setup --> fixed
@@ -184,6 +186,7 @@ flowchart TD
 | --- | --- | --- |
 | `ElectricityMeter` | `variant:electricity_management` | Present in every configuration and wired differently: it reads every electricity port by its role, so beside the energy manager it also reads the battery's charging and discharging, which exist only there. A group can add and remove a component but cannot rewire one that survives, so this is the row that forces a variant. Written out in full in both options. |
 | `Battery` | `variant:electricity_management/ems_with_battery` | Exists only in the world that has an energy manager; the setup builds the two together and there is no battery-without-manager mode. Its capacity also follows the rooftop share, which stays a knob on top of the membership. |
+| `BatteryController` | `variant:electricity_management/ems_with_battery` | The battery's L1 controller appears with the battery and the manager; it passes the manager's offer to the battery and is absent in the metered world. |
 | `L2EMSElectricityController` | `variant:electricity_management/ems_with_battery` | The other half of that world; the meter reads none of its outputs. |
 | `Building` | `override` | Only the TABULA code moves. The envelope behind it - the U-values, the areas, the heat capacity class - is looked up by the component itself and never written into the file, so one archetype instead of another is a value a consumer picks and the component and its wiring are the same either way. |
 | `PVSystem` | `override` | Only the installed peak power moves, and only with the rooftop share. Nothing appears or disappears, so this is a number a consumer picks, not a part of the household. A share of zero is refused when the setup is built, so the knob's range is (0, 1] and no value it can take flips the household into another variant. |
@@ -254,7 +257,7 @@ flowchart TD
     fixed["fixed in every configuration (7)<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>SolarThermalSystem<br/>SolarThermalSystemController<br/>DHWStorage<br/>GasMeter"]
     knobs["knobs, stated at the baseline value (7)<br/>Building<br/>PVSystem<br/>HeatDistributionController<br/>CondensingGasBoiler<br/>ModulatingBoilerController<br/>SimpleHotWaterStorage<br/>HeatDistributionSystem"]
     group1["variant group: electricity_management"]
-    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>L2EMSElectricityController"]
+    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
     optB["metered_directly<br/>ElectricityMeter"]
 
     setup --> fixed
@@ -275,6 +278,7 @@ flowchart TD
 | --- | --- | --- |
 | `ElectricityMeter` | `variant:electricity_management` | Present in every configuration and wired differently: it reads every electricity port by its role, so beside the energy manager it also reads the battery's charging and discharging, which exist only there. A group can add and remove a component but cannot rewire one that survives, so this is the row that forces a variant. Written out in full in both options. |
 | `Battery` | `variant:electricity_management/ems_with_battery` | Exists only in the world that has an energy manager; the setup builds the two together and there is no battery-without-manager mode. Its capacity also follows the rooftop share, which stays a knob on top of the membership. |
+| `BatteryController` | `variant:electricity_management/ems_with_battery` | The battery's L1 controller appears with the battery and the manager; it passes the manager's offer to the battery and is absent in the metered world. |
 | `L2EMSElectricityController` | `variant:electricity_management/ems_with_battery` | The other half of that world; the meter reads none of its outputs. |
 | `Building` | `override` | Only the TABULA code moves. The envelope behind it - the U-values, the areas, the heat capacity class - is looked up by the component itself and never written into the file, so one archetype instead of another is a value a consumer picks and the component and its wiring are the same either way. |
 | `PVSystem` | `override` | Only the installed peak power moves, and only with the rooftop share. Nothing appears or disappears, so this is a number a consumer picks, not a part of the household. A share of zero is refused when the setup is built, so the knob's range is (0, 1] and no value it can take flips the household into another variant. The solar thermal collector's area is not on this axis: it is four square metres per dwelling and the rooftop share never reaches it. |
@@ -310,7 +314,7 @@ flowchart TD
     fixed["fixed in every configuration (5)<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>HeatPumpControllerDHW<br/>DHWStorage"]
     knobs["knobs, stated at the baseline value (7)<br/>Building<br/>PVSystem<br/>HeatDistributionController<br/>MoreAdvancedHeatPumpHPLibControllerSH<br/>MoreAdvancedHeatPumpHPLib<br/>SimpleHotWaterStorage<br/>HeatDistributionSystem"]
     group1["variant group: electricity_management"]
-    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>L2EMSElectricityController"]
+    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
     optB["metered_directly<br/>ElectricityMeter"]
 
     setup --> fixed
@@ -331,6 +335,7 @@ flowchart TD
 | --- | --- | --- |
 | `ElectricityMeter` | `variant:electricity_management` | Present in every configuration and wired differently: it reads every electricity port by its role, so beside the energy manager it also reads the battery's charging and discharging, which exist only there. A group can add and remove a component but cannot rewire one that survives, so this is the row that forces a variant. Written out in full in both options. |
 | `Battery` | `variant:electricity_management/ems_with_battery` | Exists only in the world that has an energy manager; the setup builds the two together and there is no battery-without-manager mode. Its capacity also follows the rooftop share, which stays a knob on top of the membership. |
+| `BatteryController` | `variant:electricity_management/ems_with_battery` | The battery's L1 controller appears with the battery and the manager; it passes the manager's offer to the battery and is absent in the metered world. |
 | `L2EMSElectricityController` | `variant:electricity_management/ems_with_battery` | The other half of that world; the meter reads none of its outputs. |
 | `Building` | `override` | Only the TABULA code moves. The envelope behind it - the U-values, the areas, the heat capacity class - is looked up by the component itself and never written into the file, so one archetype instead of another is a value a consumer picks and the component and its wiring are the same either way. |
 | `PVSystem` | `override` | Only the installed peak power moves, and only with the rooftop share. Nothing appears or disappears, so this is a number a consumer picks, not a part of the household. A share of zero is refused when the setup is built, so the knob's range is (0, 1] and no value it can take flips the household into another variant. |
@@ -366,7 +371,7 @@ flowchart TD
     fixed["fixed in every configuration (8)<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>HeatPumpControllerDHW<br/>DHWStorage<br/>Car_2_22kW_Charging_Power_avg_Speed_30_kmh_0<br/>CarBattery_1<br/>L1EVChargeControl_1"]
     knobs["knobs, stated at the baseline value (7)<br/>Building<br/>PVSystem<br/>HeatDistributionController<br/>MoreAdvancedHeatPumpHPLibControllerSH<br/>MoreAdvancedHeatPumpHPLib<br/>SimpleHotWaterStorage<br/>HeatDistributionSystem"]
     group1["variant group: electricity_management"]
-    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>L2EMSElectricityController"]
+    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
     optB["metered_directly<br/>ElectricityMeter"]
 
     setup --> fixed
@@ -387,6 +392,7 @@ flowchart TD
 | --- | --- | --- |
 | `ElectricityMeter` | `variant:electricity_management` | Present in every configuration and wired differently: it reads every electricity port by its role, so beside the energy manager it also reads the battery's charging and discharging, which exist only there; the car's charge controller is read in both, until the car battery declares its ports. A group can add and remove a component but cannot rewire one that survives, so this is the row that forces a variant. Written out in full in both options. |
 | `Battery` | `variant:electricity_management/ems_with_battery` | Exists only in the world that has an energy manager; the setup builds the two together and there is no battery-without-manager mode. Its capacity also follows the rooftop share, which stays a knob on top of the membership. This is the stationary battery, not the car's. |
+| `BatteryController` | `variant:electricity_management/ems_with_battery` | The battery's L1 controller appears with the battery and the manager; it passes the manager's offer to the battery and is absent in the metered world. |
 | `L2EMSElectricityController` | `variant:electricity_management/ems_with_battery` | The other half of that world; the meter reads none of its outputs. The manager takes the car controller's charging power as a controlled consumption here, and the meter takes it as an uncontrolled one in both options, so the car triple itself is identical in both and the whole difference is written on this row and the meter's. |
 | `Building` | `override` | Only the TABULA code moves. The envelope behind it - the U-values, the areas, the heat capacity class - is looked up by the component itself and never written into the file, so one archetype instead of another is a value a consumer picks and the component and its wiring are the same either way. |
 | `PVSystem` | `override` | Only the installed peak power moves, and only with the rooftop share. Nothing appears or disappears, so this is a number a consumer picks, not a part of the household. A share of zero is refused when the setup is built, so the knob's range is (0, 1] and no value it can take flips the household into another variant. The car battery is not on this axis: its capacity is the car's, not the roof's. |
@@ -422,7 +428,7 @@ flowchart TD
     fixed["fixed in every configuration (7)<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>SolarThermalSystem<br/>SolarThermalSystemController<br/>DHWStorage<br/>HeatPumpControllerDHW"]
     knobs["knobs, stated at the baseline value (7)<br/>Building<br/>PVSystem<br/>HeatDistributionController<br/>MoreAdvancedHeatPumpHPLib<br/>SimpleHotWaterStorage<br/>HeatDistributionSystem<br/>MoreAdvancedHeatPumpHPLibControllerSH"]
     group1["variant group: electricity_management"]
-    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>L2EMSElectricityController"]
+    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
     optB["metered_directly<br/>ElectricityMeter"]
 
     setup --> fixed
@@ -443,6 +449,7 @@ flowchart TD
 | --- | --- | --- |
 | `ElectricityMeter` | `variant:electricity_management` | Present in every configuration and wired differently: it reads every electricity port by its role, so beside the energy manager it also reads the battery's charging and discharging, which exist only there. A group can add and remove a component but cannot rewire one that survives, so this is the row that forces a variant. Written out in full in both options. |
 | `Battery` | `variant:electricity_management/ems_with_battery` | Exists only in the world that has an energy manager; the setup builds the two together and there is no battery-without-manager mode. Its capacity also follows the rooftop share, which stays a knob on top of the membership. |
+| `BatteryController` | `variant:electricity_management/ems_with_battery` | The battery's L1 controller appears with the battery and the manager; it passes the manager's offer to the battery and is absent in the metered world. |
 | `L2EMSElectricityController` | `variant:electricity_management/ems_with_battery` | The other half of that world; the meter reads none of its outputs. |
 | `Building` | `override` | Only the TABULA code moves. The envelope behind it - the U-values, the areas, the heat capacity class - is looked up by the component itself and never written into the file, so one archetype instead of another is a value a consumer picks and the component and its wiring are the same either way. |
 | `PVSystem` | `override` | Only the installed peak power moves, and only with the rooftop share. Nothing appears or disappears, so this is a number a consumer picks, not a part of the household. A share of zero is refused when the setup is built, so the knob's range is (0, 1] and no value it can take flips the household into another variant. The solar thermal collector's area is not on this axis: it is four square metres per dwelling and the rooftop share never reaches it. |
@@ -478,7 +485,7 @@ flowchart TD
     fixed["fixed in every configuration (5)<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>DHWStorage<br/>GasMeter"]
     knobs["knobs, stated at the baseline value (7)<br/>Building<br/>PVSystem<br/>HeatDistributionController<br/>CondensingHydrogenBoiler<br/>ModulatingBoilerController<br/>SimpleHotWaterStorage<br/>HeatDistributionSystem"]
     group1["variant group: electricity_management"]
-    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>L2EMSElectricityController"]
+    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
     optB["metered_directly<br/>ElectricityMeter"]
 
     setup --> fixed
@@ -499,6 +506,7 @@ flowchart TD
 | --- | --- | --- |
 | `ElectricityMeter` | `variant:electricity_management` | Present in every configuration and wired differently: it reads every electricity port by its role, so beside the energy manager it also reads the battery's charging and discharging, which exist only there. A group can add and remove a component but cannot rewire one that survives, so this is the row that forces a variant. Written out in full in both options. |
 | `Battery` | `variant:electricity_management/ems_with_battery` | Exists only in the world that has an energy manager; the setup builds the two together and there is no battery-without-manager mode. Its capacity also follows the rooftop share, which stays a knob on top of the membership. |
+| `BatteryController` | `variant:electricity_management/ems_with_battery` | The battery's L1 controller appears with the battery and the manager; it passes the manager's offer to the battery and is absent in the metered world. |
 | `L2EMSElectricityController` | `variant:electricity_management/ems_with_battery` | The other half of that world; the meter reads none of its outputs. |
 | `Building` | `override` | Only the TABULA code moves. The envelope behind it - the U-values, the areas, the heat capacity class - is looked up by the component itself and never written into the file, so one archetype instead of another is a value a consumer picks and the component and its wiring are the same either way. |
 | `PVSystem` | `override` | Only the installed peak power moves, and only with the rooftop share. Nothing appears or disappears, so this is a number a consumer picks, not a part of the household. A share of zero is refused when the setup is built, so the knob's range is (0, 1] and no value it can take flips the household into another variant. |
@@ -534,7 +542,7 @@ flowchart TD
     fixed["fixed in every configuration (5)<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>DHWStorage<br/>FuelMeter"]
     knobs["knobs, stated at the baseline value (7)<br/>Building<br/>PVSystem<br/>HeatDistributionController<br/>ConventionalOilBoiler<br/>ModulatingBoilerController<br/>SimpleHotWaterStorage<br/>HeatDistributionSystem"]
     group1["variant group: electricity_management"]
-    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>L2EMSElectricityController"]
+    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
     optB["metered_directly<br/>ElectricityMeter"]
 
     setup --> fixed
@@ -555,6 +563,7 @@ flowchart TD
 | --- | --- | --- |
 | `ElectricityMeter` | `variant:electricity_management` | Present in every configuration and wired differently: it reads every electricity port by its role, so beside the energy manager it also reads the battery's charging and discharging, which exist only there. A group can add and remove a component but cannot rewire one that survives, so this is the row that forces a variant. Written out in full in both options. |
 | `Battery` | `variant:electricity_management/ems_with_battery` | Exists only in the world that has an energy manager; the setup builds the two together and there is no battery-without-manager mode. Its capacity also follows the rooftop share, which stays a knob on top of the membership. |
+| `BatteryController` | `variant:electricity_management/ems_with_battery` | The battery's L1 controller appears with the battery and the manager; it passes the manager's offer to the battery and is absent in the metered world. |
 | `L2EMSElectricityController` | `variant:electricity_management/ems_with_battery` | The other half of that world; the meter reads none of its outputs. |
 | `Building` | `override` | Only the TABULA code moves. The envelope behind it - the U-values, the areas, the heat capacity class - is looked up by the component itself and never written into the file, so one archetype instead of another is a value a consumer picks and the component and its wiring are the same either way. |
 | `PVSystem` | `override` | Only the installed peak power moves, and only with the rooftop share. Nothing appears or disappears, so this is a number a consumer picks, not a part of the household. A share of zero is refused when the setup is built, so the knob's range is (0, 1] and no value it can take flips the household into another variant. |
@@ -590,7 +599,7 @@ flowchart TD
     fixed["fixed in every configuration (5)<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>DHWStorage<br/>FuelMeter"]
     knobs["knobs, stated at the baseline value (7)<br/>Building<br/>PVSystem<br/>HeatDistributionController<br/>ConventionalPelletBoiler<br/>PelletBoilerController<br/>SimpleHotWaterStorage<br/>HeatDistributionSystem"]
     group1["variant group: electricity_management"]
-    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>L2EMSElectricityController"]
+    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
     optB["metered_directly<br/>ElectricityMeter"]
 
     setup --> fixed
@@ -611,6 +620,7 @@ flowchart TD
 | --- | --- | --- |
 | `ElectricityMeter` | `variant:electricity_management` | Present in every configuration and wired differently: it reads every electricity port by its role, so beside the energy manager it also reads the battery's charging and discharging, which exist only there. A group can add and remove a component but cannot rewire one that survives, so this is the row that forces a variant. Written out in full in both options. |
 | `Battery` | `variant:electricity_management/ems_with_battery` | Exists only in the world that has an energy manager; the setup builds the two together and there is no battery-without-manager mode. Its capacity also follows the rooftop share, which stays a knob on top of the membership. |
+| `BatteryController` | `variant:electricity_management/ems_with_battery` | The battery's L1 controller appears with the battery and the manager; it passes the manager's offer to the battery and is absent in the metered world. |
 | `L2EMSElectricityController` | `variant:electricity_management/ems_with_battery` | The other half of that world; the meter reads none of its outputs. |
 | `Building` | `override` | Only the TABULA code moves. The envelope behind it - the U-values, the areas, the heat capacity class - is looked up by the component itself and never written into the file, so one archetype instead of another is a value a consumer picks and the component and its wiring are the same either way. |
 | `PVSystem` | `override` | Only the installed peak power moves, and only with the rooftop share. Nothing appears or disappears, so this is a number a consumer picks, not a part of the household. A share of zero is refused when the setup is built, so the knob's range is (0, 1] and no value it can take flips the household into another variant. |
@@ -646,7 +656,7 @@ flowchart TD
     fixed["fixed in every configuration (5)<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>DHWStorage<br/>FuelMeter"]
     knobs["knobs, stated at the baseline value (7)<br/>Building<br/>PVSystem<br/>HeatDistributionController<br/>ConventionalWoodChipBoiler<br/>WoodChipBoilerController<br/>SimpleHotWaterStorage<br/>HeatDistributionSystem"]
     group1["variant group: electricity_management"]
-    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>L2EMSElectricityController"]
+    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
     optB["metered_directly<br/>ElectricityMeter"]
 
     setup --> fixed
@@ -667,6 +677,7 @@ flowchart TD
 | --- | --- | --- |
 | `ElectricityMeter` | `variant:electricity_management` | Present in every configuration and wired differently: it reads every electricity port by its role, so beside the energy manager it also reads the battery's charging and discharging, which exist only there. A group can add and remove a component but cannot rewire one that survives, so this is the row that forces a variant. Written out in full in both options. |
 | `Battery` | `variant:electricity_management/ems_with_battery` | Exists only in the world that has an energy manager; the setup builds the two together and there is no battery-without-manager mode. Its capacity also follows the rooftop share, which stays a knob on top of the membership. |
+| `BatteryController` | `variant:electricity_management/ems_with_battery` | The battery's L1 controller appears with the battery and the manager; it passes the manager's offer to the battery and is absent in the metered world. |
 | `L2EMSElectricityController` | `variant:electricity_management/ems_with_battery` | The other half of that world; the meter reads none of its outputs. |
 | `Building` | `override` | Only the TABULA code moves. The envelope behind it - the U-values, the areas, the heat capacity class - is looked up by the component itself and never written into the file, so one archetype instead of another is a value a consumer picks and the component and its wiring are the same either way. |
 | `PVSystem` | `override` | Only the installed peak power moves, and only with the rooftop share. Nothing appears or disappears, so this is a number a consumer picks, not a part of the household. A share of zero is refused when the setup is built, so the knob's range is (0, 1] and no value it can take flips the household into another variant. |
@@ -797,14 +808,14 @@ flowchart TD
 
 ## `dynamic_components`
 
-Recorded from `system_setups/dynamic_components.py`, described in the recorded twin as "Dynamic Components Module." Its 10 components are listed below. Not grouped yet: a single recorded configuration, no probe list, so the page can state its inventory and nothing else.
+Recorded from `system_setups/dynamic_components.py`, described in the recorded twin as "Dynamic Components Module." Its 12 components are listed below. Not grouped yet: a single recorded configuration, no probe list, so the page can state its inventory and nothing else.
 
 ### Shape
 
 ```mermaid
 flowchart TD
     setup["dynamic_components"]
-    components["components (10)<br/>Battery1<br/>Battery2<br/>CHP1<br/>CHP2<br/>L2EMSElectricityController<br/>Weather<br/>UTSPConnector<br/>PVSystem<br/>ElectricityMeter<br/>HydrogenMeter"]
+    components["components (12)<br/>BatteryController1<br/>BatteryController2<br/>Battery1<br/>Battery2<br/>CHP1<br/>CHP2<br/>L2EMSElectricityController<br/>Weather<br/>UTSPConnector<br/>PVSystem<br/>ElectricityMeter<br/>HydrogenMeter"]
 
     setup --> components
 ```

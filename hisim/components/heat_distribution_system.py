@@ -412,11 +412,14 @@ class HeatDistribution(cp.PhysicsComponent):
         )
         self.refuse_a_pumping_flag_the_position_contradicts()
         self.refuse_a_design_flow_that_moves_no_water()
-        #: The emitters' law, which caps the heat the circuit gives the building.
+        #: The type of emitter the circuit feeds; its design point gives the loop's maximal supply temperature.
+        self.emitter_type: HeatDistributionSystemType = concrete(self.heat_distribution_system_config.heating_system)
+        #: The emitters' law, which caps the heat the circuit gives the building; its design point is the one the
+        #: distribution loop declares as its design supply limit.
         self.emitter_law = EmitterLaw(
             emitter_design_load_in_watt=float(concrete(self.heat_distribution_system_config.emitter_design_load_in_watt)),
             emitter_design=EmitterDesign.at(
-                concrete(self.heat_distribution_system_config.heating_system),
+                self.emitter_type,
                 float(concrete(self.heat_distribution_system_config.emitter_design_supply_temperature_in_celsius)),
                 float(concrete(self.heat_distribution_system_config.emitter_design_return_temperature_in_celsius)),
             ),
@@ -439,7 +442,9 @@ class HeatDistribution(cp.PhysicsComponent):
         #: the energy balance books it only where the system declares its energy ports
         #: (:meth:`port_sets_in_the_energy_balance`). Its generator end supplies it; it may cool exactly where the
         #: configuration enables cooling (``cooling_enabled``), so one configuration line decides both what the circuit
-        #: does and what its loop declares; whether it pumps the loop is ``pumps_the_distribution_loop``.
+        #: does and what its loop declares; whether it pumps the loop is ``pumps_the_distribution_loop``. Its design
+        #: supply limit is the emitter law's design supply, which the balance report's loop statistics read in every
+        #: position.
         self.distribution_loop = FluidLoop(
             "distribution",
             carrier=lt.EnergyBalanceCarrier.SPACE_HEATING_HEAT,
@@ -447,6 +452,12 @@ class HeatDistribution(cp.PhysicsComponent):
             supplies=False,
             may_cool=self.cooling_enabled,
             pumps=self.heat_distribution_system_config.pumps_the_distribution_loop,
+            design_supply_temperature_in_celsius=self.emitter_law.emitter_design.maximal_supply_temperature_in_celsius,
+            design_limit_source=(
+                f"EmitterDesign.at({self.emitter_type.name}, "
+                f"{self.emitter_law.emitter_design.maximal_supply_temperature_in_celsius!r}, "
+                f"{self.emitter_law.emitter_design.maximal_return_temperature_in_celsius!r})"
+            ),
         )
 
         self.build()

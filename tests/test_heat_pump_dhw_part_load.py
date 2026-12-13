@@ -45,6 +45,7 @@ class ControllerPass:
     REQUESTED: ClassVar[str] = MoreAdvancedHeatPumpHPLibControllerDHW.RequestedPartLoadRatioDhw
     TARGET: ClassVar[str] = MoreAdvancedHeatPumpHPLibControllerDHW.TargetTemperatureDhwInCelsius
     STATE: ClassVar[str] = MoreAdvancedHeatPumpHPLibControllerDHW.State_dhw
+    MAXIMAL_OUTLET: ClassVar[str] = MoreAdvancedHeatPumpHPLibControllerDHW.MaximalOutletTemperatureForDHWInCelsius
 
     @staticmethod
     def controller(seconds_per_timestep: int) -> Tuple[MoreAdvancedHeatPumpHPLibControllerDHW, object, Dict[str, object]]:
@@ -100,9 +101,16 @@ def test_above_600_s_the_controller_requests_the_ratio_that_ends_the_tank_at_the
 
 
 def test_the_energy_manager_s_raise_lifts_the_charge_end_the_ratio_aims_at() -> None:
-    """With a 10 K raise the charge ends at 68 °C, and the ratio aims there."""
+    """With a 10 K raise and a heat pump that reaches 75 °C the charge ends at 68 °C, and the ratio aims there."""
     outputs = ControllerPass.first_pass(
-        900, {ControllerPass.START: 50.0, ControllerPass.END: 74.0, ControllerPass.ACTUAL: 1.0, ControllerPass.RAISE: 10.0}
+        900,
+        {
+            ControllerPass.START: 50.0,
+            ControllerPass.END: 74.0,
+            ControllerPass.ACTUAL: 1.0,
+            ControllerPass.RAISE: 10.0,
+            ControllerPass.MAXIMAL_OUTLET: 75.0,
+        },
     )
     assert outputs[ControllerPass.TARGET] == 68.0
     assert outputs[ControllerPass.REQUESTED] == pytest.approx((68.025 - 50.0) / (74.0 - 50.0))

@@ -6714,12 +6714,26 @@
                 "via"
               ],
               "not": {
-                "required": [
-                  "optional"
+                "anyOf": [
+                  {
+                    "required": [
+                      "optional"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "target_component"
+                    ]
+                  }
                 ]
               }
             }
-          ]
+          ],
+          "dependentRequired": {
+            "target_component": [
+              "target_input"
+            ]
+          }
         },
         "circuit": {
           "$ref": "#/$defs/name"
@@ -7261,6 +7275,11 @@
                 "type": "string"
               }
             }
+          },
+          "dependentRequired": {
+            "target_component": [
+              "target_input"
+            ]
           }
         }
       }

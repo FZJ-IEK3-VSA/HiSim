@@ -314,7 +314,8 @@ class WiringPlanner:
             for feed in feeds:
                 self._collect_feed(observer, self._feed_from(observer, feed))
         self.written_wire_count = len(self.wires)
-        for wire in self.resolver.resolve_all(self.feeds_by_target):
+        commands = frozenset((wire.source_name, wire.target_name) for wire in self.wires)
+        for wire in self.resolver.resolve_all(self.feeds_by_target, commands):
             self.wires.append(self._wire_from_resolution(wire))
         self.refusals.extend(self.resolver.refusals)
         return self.wires

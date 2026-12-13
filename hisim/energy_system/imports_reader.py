@@ -108,7 +108,8 @@ class ImportsReader:
         "ports": (PortKind.NEED, PortKind.CIRCUIT, PortKind.CARRIER),
     }
 
-    #: The keys of a provided output's ``controllable`` block (§4.4): one of the first two.
+    #: The keys of a provided output's ``controllable`` block (§4.4): exactly one of ``target_input`` and ``via``,
+    #: ``target_component`` beside a ``target_input`` only, and ``optional``.
     CONTROLLABLE_KEYS: ClassVar[Tuple[str, ...]] = ("target_input", "target_component", "via", "optional")
 
     #: The keys a section allows of a kind; the rest a port of that kind there must not carry.

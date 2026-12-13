@@ -17,30 +17,38 @@ from hisim.energy_system.executor import run_energy_system
 
 pytestmark = pytest.mark.extendedbase
 
-ROOT = Path(__file__).resolve().parents[1]
 
-#: The flat recorded twins with an energy manager and a grid meter. The car twin needs the local LoadProfileGenerator
-#: and is covered by its own system tests; grouped and composed files build the same systems as their flat twin.
-TWINS: ClassVar[Tuple[str, ...]] = (
-    "household_district_heating_building_sizer",
-    "household_electric_heating_building_sizer",
-    "household_gas_building_sizer",
-    "household_gas_solar_thermal_building_sizer",
-    "household_heatpump_building_sizer",
-    "household_heatpump_solar_thermal_building_sizer",
-    "household_hydrogen_boiler_building_sizer",
-    "household_oil_building_sizer",
-    "household_pellets_building_sizer",
-    "household_wood_chips_building_sizer",
-)
+class Agreement:
+    """The twins the agreement is checked on, the tolerance and the result columns it compares."""
 
-#: The simulator's convergence threshold, in W: two independent sums of the same converged ports may differ by the
-#: last bits of float arithmetic, but not by a value a controller would have acted on.
-TOLERANCE_IN_WATT: ClassVar[float] = 1e-4
+    ROOT: ClassVar[Path] = Path(__file__).resolve().parents[1]
 
-MANAGER_BALANCE = "TotalElectricityToOrFromGrid"
-METER_EXPORT = "ElectricityToGridInWatt"
-METER_IMPORT = "ElectricityFromGridInWatt"
+    #: The flat recorded twins with an energy manager and a grid meter. The car twin is left out because it needs the
+    #: local LoadProfileGenerator; measured for the review of PR 1372, it agrees to 3.5e-5 W at most. Grouped and
+    #: composed files build the same systems as their flat twin.
+    TWINS: ClassVar[Tuple[str, ...]] = (
+        "household_district_heating_building_sizer",
+        "household_electric_heating_building_sizer",
+        "household_gas_building_sizer",
+        "household_gas_solar_thermal_building_sizer",
+        "household_heatpump_building_sizer",
+        "household_heatpump_solar_thermal_building_sizer",
+        "household_hydrogen_boiler_building_sizer",
+        "household_oil_building_sizer",
+        "household_pellets_building_sizer",
+        "household_wood_chips_building_sizer",
+    )
+
+    #: The simulator's convergence threshold, in W: two independent sums of the same converged ports may differ by the
+    #: last bits of float arithmetic, but not by a value a controller would have acted on.
+    TOLERANCE_IN_WATT: ClassVar[float] = 1e-4
+
+    #: The manager's own grid balance, in W; positive for export.
+    MANAGER_BALANCE: ClassVar[str] = "TotalElectricityToOrFromGrid"
+
+    #: The meter's export and import, in W.
+    METER_EXPORT: ClassVar[str] = "ElectricityToGridInWatt"
+    METER_IMPORT: ClassVar[str] = "ElectricityFromGridInWatt"
 
 
 def column(frame: Any, component: str, field_name: str) -> np.ndarray:
@@ -51,14 +59,14 @@ def column(frame: Any, component: str, field_name: str) -> np.ndarray:
     return np.asarray(frame[matches[0]].to_numpy(dtype=float), dtype=float)
 
 
-@pytest.mark.parametrize("setup", TWINS)
+@pytest.mark.parametrize("setup", Agreement.TWINS)
 def test_the_manager_balance_and_the_meter_sum_agree_per_step(setup: str, tmp_path: Path) -> None:
     """Catches a meter billing the manager's number, or a device port one of the two sums misses.
 
     The run is one winter day at 900 s from the recorded twin, offline. ``manager - (export - import)`` is checked in
     every step; a difference beyond the convergence tolerance names the twin and the largest step.
     """
-    twin_text = (ROOT / "energy_systems" / f"{setup}.energy_system.yaml").read_text(encoding="utf-8")
+    twin_text = (Agreement.ROOT / "energy_systems" / f"{setup}.energy_system.yaml").read_text(encoding="utf-8")
     twin = tmp_path / "household.energy_system.yaml"
     twin.write_text(twin_text.replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
     parameters = tmp_path / "period.simulation.yaml"
@@ -74,12 +82,12 @@ def test_the_manager_balance_and_the_meter_sum_agree_per_step(setup: str, tmp_pa
     built = run_energy_system(twin, parameters, result_directory=str(tmp_path / "results"))
     frame = built.simulator.results_data_frame
 
-    manager = column(frame, "L2EMSElectricityController", MANAGER_BALANCE)
-    meter = column(frame, "ElectricityMeter", METER_EXPORT) - column(frame, "ElectricityMeter", METER_IMPORT)
+    manager = column(frame, "L2EMSElectricityController", Agreement.MANAGER_BALANCE)
+    meter = column(frame, "ElectricityMeter", Agreement.METER_EXPORT) - column(frame, "ElectricityMeter", Agreement.METER_IMPORT)
     difference = manager - meter
 
     assert len(manager) == len(meter) == 96
-    assert np.max(np.abs(difference)) <= TOLERANCE_IN_WATT, (
+    assert np.max(np.abs(difference)) <= Agreement.TOLERANCE_IN_WATT, (
         f"{setup}: the manager's balance and the meter's sum differ by up to {np.max(np.abs(difference))} W "
         f"in step {int(np.argmax(np.abs(difference)))}"
     )

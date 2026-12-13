@@ -80,6 +80,7 @@ class Observer:
                 f"{feed.source}.{feed.output} [{feed.component_type or '-'}; {', '.join(feed.tags)}] weight "
                 f"{feed.weight}"
                 + (f", dispatch {feed.dispatch.target_input or '{}'}" if feed.dispatch is not None else "")
+                + (f" on {feed.dispatch.target_component}" if feed.dispatch is not None and feed.dispatch.target_component else "")
                 for feed in self.feeds
             ],
         }

@@ -1,10 +1,11 @@
 """The energy manager signals controllers only, and the grid meter sums the devices' ports.
 
 Bead hisim-component-physics-4g9.38. An L2 controller sends incentive signals to L1 controllers, never a command to
-physics, and nothing in the simulation reads a meter. These tests walk every recorded twin and every assembly of the
-library, so a battery wired straight to the manager or a meter fed the manager's balance fails at build time rather
-than as a wrong grid bill. The one known exception is the building's set-temperature modifier: bead
-hisim-component-physics-4g9.37 moves that signal to the heat-distribution L1 controller in its PR 2.
+physics, and nothing in the simulation reads a meter, except the listed exceptions of bead hisim-repo-cleanup-o6a.22.
+These tests walk every recorded twin and every assembly of the library, so a battery wired straight to the manager or
+a meter fed the manager's balance fails in this test rather than as a wrong grid bill. Two exceptions are named: the
+building's set-temperature modifier, until bead hisim-component-physics-4g9.37 moves that signal off the building, and
+the two CHPs of the dynamic_components demo, until bead hisim-chp-dispatch-l1-a0a8 gives the CHP an L1 controller.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ from __future__ import annotations
 import importlib
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Mapping, Tuple, Type, cast
+from typing import Any, ClassVar, Dict, Iterator, List, Mapping, Tuple, Type, cast
 
 import pytest
 import yaml
@@ -23,25 +24,32 @@ from hisim.components.controller_l2_energy_management_system import L2GenericEne
 
 pytestmark = pytest.mark.base
 
-ROOT = Path(__file__).resolve().parents[1]
-ENERGY_SYSTEMS = ROOT / "energy_systems"
-ASSEMBLIES = ENERGY_SYSTEMS / "assemblies"
-RENOVISOR_TWINS = ROOT / "tests" / "renovisor"
-TEST_TWINS = ROOT / "tests" / "energy_systems"
 
-#: The kinds an L2 signal may reach: its own level and the L1 controllers it coordinates.
-CONTROLLER_KINDS: Tuple[Type[Any], ...] = (L1ControllerComponent, L2ControllerComponent)
+class Fleet:
+    """Where the recorded twins and the assembly library live, and the classes and exceptions the walks name."""
 
-#: The one output of the manager that still reaches physics, and the bead that will move it to an L1 controller.
-BUILDING_MODIFIER_EXCEPTION = (Building, L2GenericEnergyManagementSystem.BuildingTemperatureModifierInKelvin)
+    ROOT: ClassVar[Path] = Path(__file__).resolve().parents[1]
+    ENERGY_SYSTEMS: ClassVar[Path] = ROOT / "energy_systems"
+    ASSEMBLIES: ClassVar[Path] = ENERGY_SYSTEMS / "assemblies"
+    RENOVISOR_TWINS: ClassVar[Path] = ROOT / "tests" / "renovisor"
+    TEST_TWINS: ClassVar[Path] = ROOT / "tests" / "energy_systems"
 
-#: The demo twin's two CHPs still take the manager's dispatch straight into a device input. This is a separate
-#: finding, recorded as a bead in /out/NEW_BEADS.md; the battery L1 of this change does not touch the CHP demo.
-CHP_DISPATCH_EXCEPTION = ("dynamic_components.energy_system.yaml", ("CHP1", "CHP2"))
+    #: The kinds an L2 signal may reach: its own level and the L1 controllers it coordinates.
+    CONTROLLER_KINDS: ClassVar[Tuple[Type[Any], ...]] = (L1ControllerComponent, L2ControllerComponent)
 
-BATTERY_CLASS = "hisim.components.advanced_battery_bslib.Battery"
-BATTERY_CONTROLLER_CLASS = "hisim.components.controller_l1_battery.BatteryController"
-MANAGER_CLASS = "hisim.components.controller_l2_energy_management_system.L2GenericEnergyManagementSystem"
+    #: One of the two outputs of the manager that still reach physics; bead hisim-component-physics-4g9.37 moves it.
+    BUILDING_MODIFIER_EXCEPTION: ClassVar[Tuple[Type[Any], str]] = (
+        Building,
+        L2GenericEnergyManagementSystem.BuildingTemperatureModifierInKelvin,
+    )
+
+    #: The other: the demo twin's two CHPs take the manager's dispatch straight into a device input, until bead
+    #: hisim-chp-dispatch-l1-a0a8 gives the CHP an L1 controller as the battery has.
+    CHP_DISPATCH_EXCEPTION: ClassVar[Tuple[str, Tuple[str, ...]]] = ("dynamic_components.energy_system.yaml", ("CHP1", "CHP2"))
+
+    BATTERY_CLASS: ClassVar[str] = "hisim.components.advanced_battery_bslib.Battery"
+    BATTERY_CONTROLLER_CLASS: ClassVar[str] = "hisim.components.controller_l1_battery.BatteryController"
+    MANAGER_CLASS: ClassVar[str] = "hisim.components.controller_l2_energy_management_system.L2GenericEnergyManagementSystem"
 
 
 @lru_cache(maxsize=None)
@@ -90,20 +98,20 @@ def source_of(item: Any) -> Tuple[str, str | None]:
 
 def twin_files() -> List[Path]:
     """Return every recorded twin, grouped variant, composed file and RenoVisor fixture twin."""
-    files = sorted(ENERGY_SYSTEMS.glob("*.energy_system.yaml"))
-    files += sorted(RENOVISOR_TWINS.rglob("*.energy_system.yaml"))
-    files += sorted(TEST_TWINS.glob("*.energy_system.yaml"))
+    files = sorted(Fleet.ENERGY_SYSTEMS.glob("*.energy_system.yaml"))
+    files += sorted(Fleet.RENOVISOR_TWINS.rglob("*.energy_system.yaml"))
+    files += sorted(Fleet.TEST_TWINS.glob("*.energy_system.yaml"))
     return files
 
 
 def test_no_manager_output_reaches_physics_or_a_meter_in_any_recorded_twin() -> None:
     """Catches an L2 signal wired to a device or a meter anywhere in the recorded fleet.
 
-    The manager's building modifier is the one named exception; the test also checks that Building's own default
+    The manager's building modifier is the named exception here; the test also checks that Building's own default
     connection from the manager names exactly that output, so a second signal to physics cannot hide behind it.
     """
     building_defaults = Building.get_default_connections_from_energy_management_system(cast(Any, None))
-    assert [connection.source_output_name for connection in building_defaults] == [BUILDING_MODIFIER_EXCEPTION[1]]
+    assert [connection.source_output_name for connection in building_defaults] == [Fleet.BUILDING_MODIFIER_EXCEPTION[1]]
 
     faults: List[str] = []
     for path in twin_files():
@@ -117,13 +125,13 @@ def test_no_manager_output_reaches_physics_or_a_meter_in_any_recorded_twin() -> 
                 target_kind = kinds.get(target_name)
                 for item in entry.get("inputs", []):
                     source_name, output = source_of(item)
-                    if classes.get(source_name) != MANAGER_CLASS:
+                    if classes.get(source_name) != Fleet.MANAGER_CLASS:
                         continue
-                    if target_kind in CONTROLLER_KINDS:
+                    if target_kind in Fleet.CONTROLLER_KINDS:
                         continue
                     if (
                         classes.get(target_name) == f"{Building.__module__}.{Building.__name__}"
-                        and (output is None or output == BUILDING_MODIFIER_EXCEPTION[1])
+                        and (output is None or output == Fleet.BUILDING_MODIFIER_EXCEPTION[1])
                     ):
                         continue
                     faults.append(
@@ -151,9 +159,9 @@ def test_every_dispatch_that_commands_an_input_targets_a_controller() -> None:
                         continue
                     source_name, _ = source_of(item)
                     component = dispatch.get("target_component") or source_name
-                    if path.name == CHP_DISPATCH_EXCEPTION[0] and source_name in CHP_DISPATCH_EXCEPTION[1]:
+                    if path.name == Fleet.CHP_DISPATCH_EXCEPTION[0] and source_name in Fleet.CHP_DISPATCH_EXCEPTION[1]:
                         continue
-                    if kinds.get(component) not in CONTROLLER_KINDS:
+                    if kinds.get(component) not in Fleet.CONTROLLER_KINDS:
                         faults.append(f"{path.name}: {target_name} dispatch of {item.get('from')} targets {component}")
     assert not faults, "dispatch back-channels into devices:\n" + "\n".join(sorted(set(faults)))
 
@@ -165,21 +173,21 @@ def test_every_battery_of_a_recorded_twin_has_its_l1_controller() -> None:
         document = yaml.safe_load(path.read_text(encoding="utf-8"))
         for scope in component_scopes(document):
             classes = classes_of(scope)
-            batteries = [name for name, class_path in classes.items() if class_path == BATTERY_CLASS]
+            batteries = [name for name, class_path in classes.items() if class_path == Fleet.BATTERY_CLASS]
             if not batteries:
                 continue
-            controllers = {name for name, class_path in classes.items() if class_path == BATTERY_CONTROLLER_CLASS}
+            controllers = {name for name, class_path in classes.items() if class_path == Fleet.BATTERY_CONTROLLER_CLASS}
             for battery in batteries:
                 inputs = scope[battery].get("inputs", [])
                 if not any(isinstance(item, str) and item in controllers for item in inputs):
-                    faults.append(f"{path.name}: {battery} has no {BATTERY_CONTROLLER_CLASS}")
+                    faults.append(f"{path.name}: {battery} has no {Fleet.BATTERY_CONTROLLER_CLASS}")
     assert not faults, "batteries without their L1 controller:\n" + "\n".join(sorted(set(faults)))
 
 
 def test_every_controllable_assembly_output_names_a_controller_component() -> None:
     """Catches the assembly library offering a device input as the target of an L2 dispatch signal."""
     faults: List[str] = []
-    for path in sorted(ASSEMBLIES.rglob("*.assembly.yaml")):
+    for path in sorted(Fleet.ASSEMBLIES.rglob("*.assembly.yaml")):
         document = yaml.safe_load(path.read_text(encoding="utf-8"))
         components = document.get("components", {})
         kinds = {name: kind_of(entry["class"]) for name, entry in components.items() if isinstance(entry, dict) and "class" in entry}
@@ -190,7 +198,7 @@ def test_every_controllable_assembly_output_names_a_controller_component() -> No
             if "target_input" not in controllable:
                 continue
             target = controllable.get("target_component")
-            if target is None or kinds.get(target) not in CONTROLLER_KINDS:
+            if target is None or kinds.get(target) not in Fleet.CONTROLLER_KINDS:
                 faults.append(f"{path.name}: {port_name} targets {target!r}")
     assert not faults, "assembly dispatch targets that are not controllers:\n" + "\n".join(sorted(set(faults)))
 
@@ -233,6 +241,6 @@ def test_the_meter_of_every_recorded_twin_reads_no_controller_output() -> None:
                     continue
                 for item in entry.get("inputs", []):
                     source_name, _ = source_of(item)
-                    if classes.get(source_name) == MANAGER_CLASS:
+                    if classes.get(source_name) == Fleet.MANAGER_CLASS:
                         faults.append(f"{path.name}: {name} reads {source_name}")
     assert not faults, "meters reading a controller:\n" + "\n".join(sorted(set(faults)))

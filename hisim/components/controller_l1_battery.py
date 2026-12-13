@@ -50,9 +50,9 @@ class BatteryController(cp.StatelessComponent, cp.L1ControllerComponent):
 
     An L2 controller coordinates the house through signals to L1 controllers; it never commands a device directly.
     This component is the L1 for :class:`~hisim.components.advanced_battery_bslib.Battery`, so the manager's offer
-    reaches a controller and the battery's set point comes from that controller. With no manager in the system the
-    unconnected offer reads 0 W and the controller commands an idle battery, as an unconnected
-    ``LoadingPowerInput`` did before.
+    reaches a controller and the battery's set point comes from that controller. The offer input is mandatory: a
+    battery whose controller no manager offers to is refused at build time, as a battery with an unconnected
+    ``LoadingPowerInput`` was before, instead of running a year with an idle battery.
 
     The controller holds no state: every pass reads the offer and publishes the same value, so
     :class:`~hisim.component.StatelessComponent` supplies its save and restore hooks.
@@ -95,7 +95,7 @@ class BatteryController(cp.StatelessComponent, cp.L1ControllerComponent):
             field_name=self.ElectricityOfferFromEMSInWatt,
             load_type=lt.LoadTypes.ELECTRICITY,
             unit=lt.Units.WATT,
-            mandatory=False,
+            mandatory=True,
         )
         self.loading_power_setpoint_channel: cp.ComponentOutput = self.add_output(
             object_name=self.component_name,
@@ -108,24 +108,11 @@ class BatteryController(cp.StatelessComponent, cp.L1ControllerComponent):
             ),
         )
 
-    @staticmethod
-    def loading_power_setpoint_in_watt(*, electricity_offer_in_watt: float) -> float:
-        """Return the battery's AC power set point from the L2 offer, in W.
-
-        The first law is a pass-through: the L1 controller leaves the L2 coordination decision unchanged, so positive
-        offers command charging and negative offers command discharging. For example, 3,000 W gives 3,000 W,
-        -500 W gives -500 W and 0 W gives an idle battery.
-
-        Args:
-            electricity_offer_in_watt: The surplus the energy manager offers, in W; negative for a deficit.
-
-        Returns:
-            The battery's power set point, in W.
-        """
-        return electricity_offer_in_watt
-
     def i_simulate(self, timestep: int, stsv: cp.SingleTimeStepValues, force_convergence: bool) -> None:
         """Read the L2 offer and command the battery with the same power, in W.
+
+        The law is a pass-through: positive offers command charging and negative offers command discharging, so
+        3,000 W gives 3,000 W and -500 W gives -500 W.
 
         Args:
             timestep: The index of the step, which a stateless controller does not read.
@@ -134,10 +121,7 @@ class BatteryController(cp.StatelessComponent, cp.L1ControllerComponent):
         """
         del timestep, force_convergence
         offer_in_watt = stsv.get_input_value(self.electricity_offer_from_ems_channel)
-        stsv.set_output_value(
-            self.loading_power_setpoint_channel,
-            self.loading_power_setpoint_in_watt(electricity_offer_in_watt=offer_in_watt),
-        )
+        stsv.set_output_value(self.loading_power_setpoint_channel, offer_in_watt)
 
     def write_to_report(self) -> List[str]:
         """Return the controller's configuration as report lines."""

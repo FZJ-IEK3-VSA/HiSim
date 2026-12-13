@@ -22,7 +22,7 @@ therefore done once for the whole system, before any entry is written.
 
 from __future__ import annotations
 
-from typing import ClassVar, Dict, List, Optional, Sequence, Set, Tuple
+from typing import AbstractSet, ClassVar, Dict, List, Optional, Sequence, Set, Tuple
 
 from hisim import loadtypes as lt
 from hisim.energy_system.channels import FeedRequest
@@ -102,12 +102,13 @@ class InputItemWriter:
         """Decides, once for the whole system, which feed each grown control output belongs to.
 
         Two matchings are needed, because the two ways a control signal can end up are different. An
-        output another component reads names its consumer through the wiring, which settles the
-        pairing outright, supplies the participant input to write and marks that wire as already
-        described — writing it again at the consumer would make the aggregator create the port
-        and then find it occupied. The consumer may be the participant itself or another component,
-        such as its L1 controller; the format spells the latter as `dispatch.target_component`. An
-        output nobody reads names no consumer, so it is matched on the participant *class* it was
+        output another component reads names its consumer through the wiring, which supplies the input
+        to write and the component that input sits on, and marks that wire as already described —
+        writing it again at the consumer would make the aggregator create the port and then find it
+        occupied. The consumer may be the participant itself, which settles the pairing outright, or
+        another component, such as its L1 controller, which the format spells as
+        ``dispatch.target_component`` and which is paired by the feed's weight (:meth:`_back_channel`).
+        An output nobody reads names no consumer, so it is matched on the participant *class* it was
         created for, and on the weight when a class has more than one.
 
         Raises:
@@ -117,11 +118,15 @@ class InputItemWriter:
         for aggregator in self.recorded.components:
             if not aggregator.feeds:
                 continue
+            feed_labels = {entry.port_label for entry in aggregator.feeds}
+            participants = frozenset(
+                wire.source_component for wire in self.recorded.wires_into(aggregator.name) if wire.target_input in feed_labels
+            )
             for wire in self.recorded.wires_into(aggregator.name):
                 feed = next((entry for entry in aggregator.feeds if entry.port_label == wire.target_input), None)
                 if feed is None:
                     continue
-                dispatch = self._back_channel(aggregator, wire.source_component, feed.weight)
+                dispatch = self._back_channel(aggregator, wire.source_component, feed.weight, participants)
                 if dispatch is None:
                     continue
                 self.dispatch_of[(aggregator.name, feed.port_label)] = dispatch
@@ -136,14 +141,23 @@ class InputItemWriter:
                     )
 
     def _back_channel(
-        self, aggregator: ObservedComponent, participant: str, weight: int
+        self, aggregator: ObservedComponent, participant: str, weight: int, participants: AbstractSet[str]
     ) -> Optional[ObservedDispatch]:
         """Finds the control output one participant's feed carries, or reports that it has none.
+
+        Three matchings are tried in order. An output the participant reads itself belongs to its feed outright. An
+        output another component reads, such as the participant's L1 controller, is matched on the feed's weight,
+        but only among outputs whose reader is no participant of this aggregator: an output a participant reads is
+        that participant's, so a second participant at the same weight must not take it. For example, a heat pump
+        and an electric heater both at weight 2, where the heat pump reads its output and the heater's is read by
+        nobody, pair the heater's feed with its own unread output. An output nobody reads is matched last, on the
+        participant's class and the weight.
 
         Args:
             aggregator: The aggregator, carrying its grown outputs.
             participant: Runtime name of the participant the feed comes from.
             weight: The feed's weight, used to tell two outputs of one class apart.
+            participants: Runtime names of every component that feeds this aggregator.
 
         Returns:
             The back-channel, or ``None`` when this participant is one the aggregator only
@@ -157,11 +171,13 @@ class InputItemWriter:
         # another of its feeds (a battery's charging limits beside its steered power).
         if weight == self.MEASURED_ONLY_WEIGHT:
             return None
-        # A control signal may feed the participant's own input or the input of another component,
-        # such as the L1 controller of the device this feed measures. The output's weight still
-        # identifies the feed; a feed whose signal nobody reads falls through to the recorded-only
-        # outputs below.
-        read = [entry for entry in aggregator.dispatches if entry.consumer is not None and entry.weight == weight]
+        read = [entry for entry in aggregator.dispatches if entry.consumer == participant]
+        if not read:
+            read = [
+                entry
+                for entry in aggregator.dispatches
+                if entry.consumer is not None and entry.consumer not in participants and entry.weight == weight
+            ]
         if read:
             return self._narrowed(read, weight, aggregator, participant)
         producer = self.by_name.get(participant)

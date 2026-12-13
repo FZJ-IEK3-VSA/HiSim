@@ -269,7 +269,11 @@ class HeatDistributionConfig(ConfigBase):
 
 @dataclass
 class HeatDistributionSystemState:
-    """The heat distribution system's values of the latest pass: its temperatures, its heat and the emitters' shortfall."""
+    """The heat distribution system's values of the latest pass: its temperatures, its flow, its heat and the shortfall.
+
+    The flow is kept with the temperatures and the heat, so a circuit that publishes the previous step's values (one
+    without a buffer) publishes its flow from that step too, and flow, temperatures and heat describe one step.
+    """
 
     water_output_temperature_in_celsius: float = 25.0
     water_input_temperature_in_celsius: float = 25.0
@@ -278,6 +282,8 @@ class HeatDistributionSystemState:
     thermal_power_delivered_in_watt: float = 0.0
     #: The heat the emitters at full flow fall short of the building's ideal heating demand, in W.
     emitter_shortfall_in_watt: float = 0.0
+    #: The flow drawn from the hot end, in kg/s: the one the circuit publishes on its fluid loop.
+    mass_flow_drawn_in_kg_per_second: float = 0.0
 
     def self_copy(self) -> "HeatDistributionSystemState":
         """Copy the Heat Distribution State."""
@@ -287,6 +293,7 @@ class HeatDistributionSystemState:
             effective_supply_temperature_in_celsius=self.effective_supply_temperature_in_celsius,
             thermal_power_delivered_in_watt=self.thermal_power_delivered_in_watt,
             emitter_shortfall_in_watt=self.emitter_shortfall_in_watt,
+            mass_flow_drawn_in_kg_per_second=self.mass_flow_drawn_in_kg_per_second,
         )
 
 
@@ -296,9 +303,9 @@ class HeatDistribution(cp.PhysicsComponent):
     It simulates the heat exchange between heat generator and building.
 
     Its circuit is the fluid loop ``distribution``, tagged on its four channels in every position: the supply it
-    reads (``WaterTemperatureInput``), the return it publishes (``WaterTemperatureOutput``), the flow it pumps or
-    passes on (``WaterMassFlowHDS``) and the flow arriving (``WaterMassFlowInput``), which it computes with only where
-    it does not pump (``pumps_the_distribution_loop``).
+    reads (``WaterTemperatureInput``), the return it publishes (``WaterTemperatureOutput``), the flow it draws from the
+    hot end where it pumps, or passes on where it does not (``WaterMassFlowHDS``), and the flow arriving
+    (``WaterMassFlowInput``), which it computes with only where it does not pump (``pumps_the_distribution_loop``).
 
     In the energy balance (complete Sankey spec §5.1, hydronic stage E) the system declares its ports behind a
     buffer (``PARALLEL``), where it books this step's heat on the buffer's start-of-step temperature: its end of the
@@ -320,12 +327,18 @@ class HeatDistribution(cp.PhysicsComponent):
     :meth:`exchange_with_the_building`). A too-small emitter or a too-cool supply therefore leaves the room colder;
     ``EmitterShortfallInWatt`` reports by how much the emitters fell short of the ideal heating demand.
 
-    The circuit mixes internally, so a hot buffer or generator never reaches the emitters. They see at most their
-    design supply plus :attr:`SUPPLY_MARGIN_ABOVE_DESIGN_IN_KELVIN` (``T_eff``), whatever the inlet ``T_in`` is. The
-    emitter circuit runs its flow ``m_emitter`` at ``T_eff`` and returns ``T_ret``; the circuit draws only
+    Where the circuit has its own pump (``PARALLEL``, ``NO_STORAGE_MASS_FLOW_FIX``) it mixes internally, so a hot
+    buffer or generator never reaches the emitters. They see at most their design supply plus
+    :attr:`SUPPLY_MARGIN_ABOVE_DESIGN_IN_KELVIN` (``T_eff``), whatever the inlet ``T_in`` is. The emitter circuit runs
+    its flow ``m_emitter`` at ``T_eff`` and returns ``T_ret``; the circuit draws only
     ``m_drawn = m_emitter (T_eff - T_ret) / (T_in - T_ret)`` from the hot end and recirculates the rest. Both ends
     therefore book the same heat, ``m_drawn c (T_in - T_ret) = m_emitter c (T_eff - T_ret)``. The system publishes
     ``m_drawn`` on its fluid loop, ``T_ret`` as the loop's return and ``T_eff`` beside its inlet ``T_in``.
+
+    Where the circuit has no pump of its own (``SERIES``, ``NO_STORAGE_MASS_FLOW_FROM_HEAT_GENERATOR``) it cannot
+    recirculate its return, so it does not mix: its emitters see the inlet, and it passes on the flow its generator
+    pumps. A step in which water flows at an inlet above the emitters' maximal supply is refused after it converged
+    (:meth:`refuse_an_unmixable_hot_inlet`, owner decision of 2026-12-13).
     """
 
     cost_relevance = CostRelevance.PRICED
@@ -342,7 +355,8 @@ class HeatDistribution(cp.PhysicsComponent):
 
     # Outputs
     WaterTemperatureInlet = "WaterTemperatureInlet"
-    #: What the emitters get after internal mixing, in °C: the inlet capped at the emitter's maximal supply.
+    #: What the emitters get, in °C: where the circuit has its own pump, the inlet capped at the emitters' design
+    #: supply plus :attr:`SUPPLY_MARGIN_ABOVE_DESIGN_IN_KELVIN`; where it has none, the inlet.
     EffectiveSupplyTemperatureInCelsius = "EffectiveSupplyTemperatureInCelsius"
     WaterTemperatureOutput = "WaterTemperatureOutput"
     WaterTemperatureDifference = "WaterTemperatureDifference"
@@ -364,16 +378,49 @@ class HeatDistribution(cp.PhysicsComponent):
     #: The 2 K are a margin for a boiler of the last kind, whose buffer settles a little below the curve between
     #: charges, so the KPI marks a supply that stays well below the curve, not that control band.
     SUPPLY_BELOW_CURVE_TOLERANCE_IN_KELVIN: ClassVar[float] = 2.0
-    #: How far above an emitter type's design supply its mixing valve may let the circuit deliver, in K. Source: EN
-    #: 1264-2 limits a heated floor's surface to 29 °C in living zones; the floor's 35/28 °C design point is the
-    #: supply that keeps it there, so 5 K is the short-term control margin of the valve, far below the 45–55 °C
-    #: manufacturer limit, which protects the screed from damage and is not a comfort limit. The same margin applies
-    #: to the other emitter types of :meth:`EmitterDesign.for_type` (55/45 °C and 70/55 °C). Owner decision of
-    #: 2026-12-10: the mixing valve is internal to this component, not a component of its own.
+    #: How far above the emitters' design supply the circuit's internal mixing valve lets their supply go, in K, one
+    #: value for every emitter type. The cap is the configured design supply
+    #: (``emitter_design_supply_temperature_in_celsius``, from :meth:`EmitterDesign.for_type_and_class`) plus this
+    #: margin: 35 + 5 = 40 °C for a floor heating, 55 + 5 = 60 °C for radiators under a heat pump, 70 + 5 = 75 °C for
+    #: radiators under a boiler. Source: owner
+    #: decision of 2026-12-10, bead hisim-floor-heating-50c-supply-a325, which also put the valve inside this component.
+    #: No standard states a margin above the design supply; the standards state absolute limits that protect the
+    #: floor from damage. EN 1264-4:2021, 4.2.2.5.1, asks for a safety device, independent of the control unit, that
+    #: cuts the floor circuit's heat before the temperature around the pipes exceeds the screed's limit, which
+    #: manufacturers' safety thermostats set at 55 °C; the BEAMA guide to underfloor heating controls for domestic
+    #: properties asks for a high-limit thermostat at 60 °C. The floor's comfort limit, EN 1264-2's 29 °C surface in
+    #: occupied zones, is kept by the 35/28 °C design point, not by this margin.
     SUPPLY_MARGIN_ABOVE_DESIGN_IN_KELVIN: ClassVar[float] = 5.0
-    #: The maximal temperature of the water arriving from the buffer or generator, in °C, so a hot buffer stays
-    #: visible beside the emitters' effective supply. RenoVisor's result reads KPI names as addresses.
+    #: The heat distribution system reports two KPI families (owner decision D1 of 2026-12-13). The emitter family
+    #: keeps the names the system reported before it mixed: the mean, maximal and minimal "flow temperature",
+    #: "return temperature" and "temperature difference" (flow less return) of heat distribution system. A heating
+    #: circuit's flow temperature is the water entering its emitters, after the mixing valve; wherever the circuit
+    #: does not mix it is the inlet, so those KPIs keep their values there. The inlet family, the constants below,
+    #: reports the hot end before the valve, what the buffer or generator delivers: the mean, maximal and minimal
+    #: inlet temperature and the temperature difference between inlet and return. The return is one temperature, the
+    #: water leaving the emitters, which is also the water flowing back to the hot end, so it is reported once, in the
+    #: emitter family. RenoVisor's result reads KPI names as addresses.
+    MEAN_FLOW_TEMPERATURE_KPI: ClassVar[str] = "Mean flow temperature of heat distribution system"
+    MAXIMAL_FLOW_TEMPERATURE_KPI: ClassVar[str] = "Max flow temperature of heat distribution system"
+    MINIMAL_FLOW_TEMPERATURE_KPI: ClassVar[str] = "Min flow temperature of heat distribution system"
+    MEAN_RETURN_TEMPERATURE_KPI: ClassVar[str] = "Mean return temperature of heat distribution system"
+    MAXIMAL_RETURN_TEMPERATURE_KPI: ClassVar[str] = "Max return temperature of heat distribution system"
+    MINIMAL_RETURN_TEMPERATURE_KPI: ClassVar[str] = "Min return temperature of heat distribution system"
+    MEAN_FLOW_RETURN_DIFFERENCE_KPI: ClassVar[str] = "Mean temperature difference of heat distribution system"
+    MAXIMAL_FLOW_RETURN_DIFFERENCE_KPI: ClassVar[str] = "Max temperature difference of heat distribution system"
+    MINIMAL_FLOW_RETURN_DIFFERENCE_KPI: ClassVar[str] = "Min temperature difference of heat distribution system"
+    MEAN_INLET_TEMPERATURE_KPI: ClassVar[str] = "Mean inlet temperature of heat distribution system"
     MAXIMAL_INLET_TEMPERATURE_KPI: ClassVar[str] = "Max inlet temperature of heat distribution system"
+    MINIMAL_INLET_TEMPERATURE_KPI: ClassVar[str] = "Min inlet temperature of heat distribution system"
+    MEAN_INLET_RETURN_DIFFERENCE_KPI: ClassVar[str] = (
+        "Mean temperature difference between inlet and return of heat distribution system"
+    )
+    MAXIMAL_INLET_RETURN_DIFFERENCE_KPI: ClassVar[str] = (
+        "Max temperature difference between inlet and return of heat distribution system"
+    )
+    MINIMAL_INLET_RETURN_DIFFERENCE_KPI: ClassVar[str] = (
+        "Min temperature difference between inlet and return of heat distribution system"
+    )
     #: The names of the three emitter KPIs (:meth:`emitter_kpi_entries`), spelled from their constants so a changed
     #: tolerance renames its KPI with it; RenoVisor's result reads them.
     SUPPLY_BELOW_CURVE_HOURS_KPI: ClassVar[str] = (
@@ -535,7 +582,9 @@ class HeatDistribution(cp.PhysicsComponent):
             lt.Units.CELSIUS,
             output_description=(
                 "The water temperature arriving from the buffer or generator, in °C: the hot end of the circuit, "
-                "which may be charged above the emitters' design supply."
+                "which may be charged above the emitters' design supply. Behind a buffer it is this step's; without "
+                "a buffer it is the previous step's, as are all of the circuit's outputs, and in a step without flow "
+                "it is the pipe water's temperature, relaxed toward the room."
             ),
         )
         self.effective_supply_temperature_channel: cp.ComponentOutput = self.add_output(
@@ -544,9 +593,10 @@ class HeatDistribution(cp.PhysicsComponent):
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
             output_description=(
-                "The water temperature entering the emitters, in °C: the inlet capped at the emitter type's design "
-                "supply plus the circuit's mixing margin. The circuit mixes the hot inlet with its own return so "
-                "the emitters never see a hotter supply."
+                "The water temperature entering the emitters, in °C. Where the circuit has its own pump it is the "
+                "inlet capped at the emitters' design supply plus the circuit's mixing margin: the circuit mixes a "
+                "hotter inlet with its own return, so the emitters never see a hotter supply. Where it has no pump "
+                "of its own it does not mix, and this is the inlet."
             ),
         )
         self.water_temperature_outlet_channel: cp.ComponentOutput = self.add_output(
@@ -615,9 +665,11 @@ class HeatDistribution(cp.PhysicsComponent):
             lt.LoadTypes.WARM_WATER,
             lt.Units.KG_PER_SEC,
             output_description=(
-                "The mass flow drawn from the buffer or generator, in kg/s: the emitter circuit's design flow while "
-                "the inlet is below the emitters' maximal supply, less while the circuit mixes a hotter inlet with "
-                "its own return (times the part-load ratio behind a buffer), 0 while the valve stops it."
+                "The mass flow drawn from the buffer or generator, in kg/s. Where the circuit has its own pump: its "
+                "design flow while the inlet is at or below the emitters' maximal supply, less while it mixes a "
+                "hotter inlet with its own return (times the part-load ratio behind a buffer), 0 while the valve "
+                "stops the pump. Where it has none: the flow its heat generator pumps, read at WaterMassFlowInput "
+                "and passed on. Without a buffer it is the previous step's, with the temperatures and the heat."
             ),
             fluid_loop=self.distribution_loop.flow_out,
         )
@@ -784,26 +836,63 @@ class HeatDistribution(cp.PhysicsComponent):
         # pass
 
     def i_doublecheck(self, timestep: int, stsv: cp.SingleTimeStepValues) -> None:
-        """Doublecheck."""
-        pass
+        """Refuse a converged step in which a circuit without its own pump carried an inlet its emitters may not see."""
+        self.refuse_an_unmixable_hot_inlet(timestep)
 
     def write_to_report(self) -> List[str]:
         """Write important variables to report."""
         return self.heat_distribution_system_config.get_string_dict()
+
+    def refuse_an_unmixable_hot_inlet(self, timestep: int) -> None:
+        """Refuse a step in which water flowed through a circuit without its own pump at an inlet above the emitters' cap.
+
+        A mixing valve holds the emitters at their maximal supply by recirculating their return, which needs a pump on
+        the emitter side. Where the heat generator pumps the circuit (``SERIES``,
+        ``NO_STORAGE_MASS_FLOW_FROM_HEAT_GENERATOR``) the circuit therefore does not mix, and an inlet above the cap
+        would reach the emitters. It is checked once per step, on the converged values, so a pass that has not yet
+        converged is not refused. For example, a floor heating capped at 40 °C on a heat pump that pumps 0.27 kg/s at
+        45 °C through it is refused; the same heat pump at 38 °C, or at 45 °C with no flow, is not. Owner decision of
+        2026-12-13 (bead hisim-floor-heating-50c-supply-a325): fail loudly, no silent mixing.
+
+        Args:
+            timestep: The converged step, named in the message.
+
+        Raises:
+            ValueError: If the circuit has no pump of its own, water flowed and the inlet exceeded the cap, naming the
+                position, the temperatures and what to change.
+        """
+        if (
+            self.pump is None
+            and self.state.mass_flow_drawn_in_kg_per_second > 0.0
+            and self.state.water_input_temperature_in_celsius > self.maximal_emitter_supply_temperature_in_celsius
+        ):
+            raise ValueError(
+                f"{self.component_name}: at position {self.position_hot_water_storage_in_system.value} the heat "
+                "distribution system has no pump of its own, so it cannot mix its return into a hot supply, and in "
+                f"timestep {timestep} its emitters would see {self.state.water_input_temperature_in_celsius:.2f} °C, "
+                f"above their maximal supply of {self.maximal_emitter_supply_temperature_in_celsius:.2f} °C (design "
+                f"supply plus {self.SUPPLY_MARGIN_ABOVE_DESIGN_IN_KELVIN:.1f} K). Give the circuit its own pump: put a "
+                "buffer in front of it (PARALLEL) or let it pump its design flow (NO_STORAGE_MASS_FLOW_FIX, "
+                "pumps_the_distribution_loop: true); or keep the generator's supply at or below the emitters' maximal "
+                "supply."
+            )
 
     def i_simulate(self, timestep: int, stsv: cp.SingleTimeStepValues, force_convergence: bool) -> None:
         """Simulate the heat distribution system.
 
         Where the system pumps its own design flow (a buffer in front of it, or a district-heating substation without
         a pump), the pump stops while the controller's valve is shut: the circuit then moves no water, carries no heat
-        and returns its inlet temperature unchanged (:meth:`pump_stopped_by_the_valve`). Before, it went on pumping the
+        and returns its effective supply, the inlet capped at the emitters' maximal supply, as the water standing in the
+        emitters (:meth:`pump_stopped_by_the_valve`). Before, it went on pumping the
         design flow with the valve shut and returned the inlet cooled by a hundredth of its difference to the room,
         so the buffer booked heat into a circuit that delivered none to the building.
 
         Behind a buffer (``PARALLEL``) the circuit publishes this step's heat and temperatures: the buffer sends its
         start-of-step temperature as the inlet, the circuit caps it at the emitters' maximal supply, returns that
         effective supply less what the building takes, and both ends book ``m_drawn c (T_in - T_ret)`` from the same
-        values. Without a buffer the outputs still lag one step. The heat is the building's ideal demand, capped by
+        values. Without a buffer the outputs, the drawn flow among them, still lag one step. Only a circuit with its
+        own pump mixes; one without passes its generator's flow on at the inlet temperature
+        (:meth:`refuse_an_unmixable_hot_inlet`). The heat is the building's ideal demand, capped by
         the emitters' law at the emitter circuit's flow, its effective supply and the room's start-of-step
         temperature (:meth:`exchange_with_the_building`), so the return stays between the effective supply and the
         room. A supply on the wrong side of the room, for example 16 °C while heating a room at 20 °C, returns
@@ -829,9 +918,14 @@ class HeatDistribution(cp.PhysicsComponent):
         )
         residence_temperature_input_in_celsius = stsv.get_input_value(self.residence_temperature_input_channel)
         water_temperature_input_in_celsius = stsv.get_input_value(self.water_temperature_input_channel)
-        effective_supply_temperature_in_celsius = self.emitter_supply_temperature_in_celsius(
-            inlet_temperature_in_celsius=water_temperature_input_in_celsius,
-            maximal_emitter_supply_temperature_in_celsius=self.maximal_emitter_supply_temperature_in_celsius,
+        # only a circuit with its own pump can recirculate its return through a mixing valve
+        effective_supply_temperature_in_celsius = (
+            self.emitter_supply_temperature_in_celsius(
+                inlet_temperature_in_celsius=water_temperature_input_in_celsius,
+                maximal_emitter_supply_temperature_in_celsius=self.maximal_emitter_supply_temperature_in_celsius,
+            )
+            if self.pump is not None
+            else water_temperature_input_in_celsius
         )
 
         pump_stands = self.pump is not None and self.pump_stopped_by_the_valve(state_controller)
@@ -848,11 +942,12 @@ class HeatDistribution(cp.PhysicsComponent):
 
         emitter_shortfall_in_watt = 0.0
         if pump_stands:
-            # the valve is shut and the pump stands: no water moves, no heat is exchanged
-            water_temperature_output_in_celsius = water_temperature_input_in_celsius
+            # the valve is shut and the pump stands: no water moves, no heat is exchanged, and the water standing in the
+            # emitters behind the valve is at most at their effective supply
+            water_temperature_output_in_celsius = effective_supply_temperature_in_celsius
             thermal_power_delivered_in_watt = 0.0
         elif emitter_mass_flow_in_kg_per_second == 0:
-            # important for heating system without buffer storage
+            # reached only by a circuit without its own pump whose generator pumps nothing: the pipe water relaxes
             (
                 water_temperature_input_in_celsius,
                 water_temperature_output_in_celsius,
@@ -860,10 +955,7 @@ class HeatDistribution(cp.PhysicsComponent):
             ) = self.determine_water_temperature_input_output_effective_thermal_power_without_mass_flow(
                 residence_temperature_in_celsius=residence_temperature_input_in_celsius,
             )
-            effective_supply_temperature_in_celsius = self.emitter_supply_temperature_in_celsius(
-                inlet_temperature_in_celsius=water_temperature_input_in_celsius,
-                maximal_emitter_supply_temperature_in_celsius=self.maximal_emitter_supply_temperature_in_celsius,
-            )
+            effective_supply_temperature_in_celsius = water_temperature_input_in_celsius
         else:
             if state_controller in (1, -1):
                 exchange = self.exchange_with_the_building(
@@ -915,9 +1007,10 @@ class HeatDistribution(cp.PhysicsComponent):
                 effective_supply_temperature_in_celsius=effective_supply_temperature_in_celsius,
                 thermal_power_delivered_in_watt=thermal_power_delivered_in_watt,
                 emitter_shortfall_in_watt=emitter_shortfall_in_watt,
+                mass_flow_drawn_in_kg_per_second=mass_flow_drawn_in_kg_per_second,
             )
         else:
-            # without a buffer the outputs still lag one step
+            # without a buffer the outputs, the flow among them, still lag one step
             published = self.state
         stsv.set_output_value(self.water_temperature_inlet_channel, published.water_input_temperature_in_celsius)
         stsv.set_output_value(self.effective_supply_temperature_channel, published.effective_supply_temperature_in_celsius)
@@ -929,10 +1022,7 @@ class HeatDistribution(cp.PhysicsComponent):
         stsv.set_output_value(self.thermal_power_delivered_channel, published.thermal_power_delivered_in_watt)
         stsv.set_output_value(self.heat_delivered_channel, max(0.0, published.thermal_power_delivered_in_watt))
         stsv.set_output_value(self.heat_drawn_for_cooling_channel, max(0.0, -published.thermal_power_delivered_in_watt))
-        stsv.set_output_value(
-            self.water_mass_flow_channel,
-            mass_flow_drawn_in_kg_per_second,
-        )
+        stsv.set_output_value(self.water_mass_flow_channel, published.mass_flow_drawn_in_kg_per_second)
         stsv.set_output_value(self.emitter_shortfall_channel, published.emitter_shortfall_in_watt)
 
         # write values to state
@@ -941,6 +1031,7 @@ class HeatDistribution(cp.PhysicsComponent):
         self.state.effective_supply_temperature_in_celsius = effective_supply_temperature_in_celsius
         self.state.thermal_power_delivered_in_watt = thermal_power_delivered_in_watt
         self.state.emitter_shortfall_in_watt = emitter_shortfall_in_watt
+        self.state.mass_flow_drawn_in_kg_per_second = mass_flow_drawn_in_kg_per_second
 
     def port_sets_in_the_energy_balance(self) -> Tuple[cp.FluidLoopPortSet, ...]:
         """Return the distribution loop where the system declares its energy ports, behind a buffer; else none.
@@ -1230,25 +1321,27 @@ class HeatDistribution(cp.PhysicsComponent):
         all_outputs: List[cp.ComponentOutput],
         postprocessing_results: pd.DataFrame,
     ) -> List[KpiEntry]:
-        """Calculates KPIs for the respective component and return all KPI entries as list."""
+        """Return the heat distribution system's KPIs: its heat, its two temperature families and the emitter KPIs.
 
-        thermal_output_energy_in_kilowatt_hour: Optional[float] = None
-        mean_flow_temperature_in_celsius: Optional[float] = None
-        mean_return_temperature_in_celsius: Optional[float] = None
-        mean_temperature_difference_between_flow_and_return_in_celsius: Optional[float] = None
-        min_flow_temperature_in_celsius: Optional[float] = None
-        min_return_temperature_in_celsius: Optional[float] = None
-        min_temperature_difference_between_flow_and_return_in_celsius: Optional[float] = None
-        max_effective_supply_temperature_in_celsius: Optional[float] = None
-        max_inlet_temperature_in_celsius: Optional[float] = None
-        max_return_temperature_in_celsius: Optional[float] = None
-        max_temperature_difference_between_flow_and_return_in_celsius: Optional[float] = None
-        flow_temperature_list_in_celsius: pd.Series = pd.Series([])
-        effective_supply_temperature_list_in_celsius: pd.Series = pd.Series([])
-        return_temperature_list_in_celsius: pd.Series = pd.Series([])
-        emitter_shortfall_in_watt: pd.Series = pd.Series([])
+        The emitter family describes the water after the mixing valve: the mean, maximal and minimal flow temperature
+        (``EffectiveSupplyTemperatureInCelsius``), return temperature and flow less return. The inlet family describes
+        the hot end before the valve, what the buffer or generator delivers (``WaterTemperatureInlet``): the mean,
+        maximal and minimal inlet temperature and inlet less return. The attribute comment above
+        :attr:`MEAN_FLOW_TEMPERATURE_KPI` says why the emitter family keeps the old names. The emitter KPIs follow
+        (:meth:`emitter_kpi_entries`).
 
+        Args:
+            all_outputs: Every output of the run, in the order of the result columns.
+            postprocessing_results: The run's results, one column per output.
+
+        Returns:
+            The entries.
+        """
         list_of_kpi_entries: List[KpiEntry] = []
+        inlet_temperatures_in_celsius: pd.Series = pd.Series([])
+        flow_temperatures_in_celsius: pd.Series = pd.Series([])
+        return_temperatures_in_celsius: pd.Series = pd.Series([])
+        emitter_shortfall_in_watt: pd.Series = pd.Series([])
         for index, output in enumerate(all_outputs):
             if output.component_name == self.component_name:
                 if (
@@ -1265,151 +1358,77 @@ class HeatDistribution(cp.PhysicsComponent):
                         power_timeseries_in_watt=thermal_output_power_values_in_watt,
                         time_resolution_in_seconds=self.my_simulation_parameters.seconds_per_timestep,
                     )
-                    thermal_output_energy_hds_entry = KpiEntry(
-                        name="Thermal output energy of heat distribution system",
-                        unit="kWh",
-                        value=thermal_output_energy_in_kilowatt_hour,
-                        tag=KpiTagEnumClass.HEAT_DISTRIBUTION_SYSTEM,
-                        description=self.component_name,
+                    list_of_kpi_entries.append(
+                        KpiEntry(
+                            name="Thermal output energy of heat distribution system",
+                            unit="kWh",
+                            value=thermal_output_energy_in_kilowatt_hour,
+                            tag=KpiTagEnumClass.HEAT_DISTRIBUTION_SYSTEM,
+                            description=self.component_name,
+                        )
                     )
-                    list_of_kpi_entries.append(thermal_output_energy_hds_entry)
-
                 elif output.field_name == self.WaterTemperatureInlet:
-                    flow_temperature_list_in_celsius = postprocessing_results.iloc[:, index]
+                    inlet_temperatures_in_celsius = postprocessing_results.iloc[:, index]
                 elif output.field_name == self.EffectiveSupplyTemperatureInCelsius:
-                    effective_supply_temperature_list_in_celsius = postprocessing_results.iloc[:, index]
+                    flow_temperatures_in_celsius = postprocessing_results.iloc[:, index]
                 elif output.field_name == self.WaterTemperatureOutput:
-                    return_temperature_list_in_celsius = postprocessing_results.iloc[:, index]
+                    return_temperatures_in_celsius = postprocessing_results.iloc[:, index]
                 elif output.field_name == self.EmitterShortfallInWatt:
                     emitter_shortfall_in_watt = postprocessing_results.iloc[:, index]
 
-        # get mean, max and min values of flow and return temperatures
-        temperature_diff_flow_and_return_in_celsius = (
-            flow_temperature_list_in_celsius - return_temperature_list_in_celsius
-        )
-        (
-            mean_temperature_difference_between_flow_and_return_in_celsius,
-            max_temperature_difference_between_flow_and_return_in_celsius,
-            min_temperature_difference_between_flow_and_return_in_celsius,
-        ) = KpiHelperClass.compute_mean_max_min_values(
-            list_or_pandas_series=temperature_diff_flow_and_return_in_celsius
-        )
-
-        (
-            mean_flow_temperature_in_celsius,
-            max_inlet_temperature_in_celsius,
-            min_flow_temperature_in_celsius,
-        ) = KpiHelperClass.compute_mean_max_min_values(list_or_pandas_series=flow_temperature_list_in_celsius)
-
-        (
-            _,
-            max_effective_supply_temperature_in_celsius,
-            _,
-        ) = KpiHelperClass.compute_mean_max_min_values(
-            list_or_pandas_series=effective_supply_temperature_list_in_celsius
-        )
-
-        (
-            mean_return_temperature_in_celsius,
-            max_return_temperature_in_celsius,
-            min_return_temperature_in_celsius,
-        ) = KpiHelperClass.compute_mean_max_min_values(list_or_pandas_series=return_temperature_list_in_celsius)
-
-        # make kpi entries and append to list
-        mean_flow_temperature_hds_entry = KpiEntry(
-            name="Mean flow temperature of heat distribution system",
-            unit="°C",
-            value=mean_flow_temperature_in_celsius,
-            tag=KpiTagEnumClass.HEAT_DISTRIBUTION_SYSTEM,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(mean_flow_temperature_hds_entry)
-
-        mean_return_temperature_hds_entry = KpiEntry(
-            name="Mean return temperature of heat distribution system",
-            unit="°C",
-            value=mean_return_temperature_in_celsius,
-            tag=KpiTagEnumClass.HEAT_DISTRIBUTION_SYSTEM,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(mean_return_temperature_hds_entry)
-
-        mean_temperature_difference_hds_entry = KpiEntry(
-            name="Mean temperature difference of heat distribution system",
-            unit="°C",
-            value=mean_temperature_difference_between_flow_and_return_in_celsius,
-            tag=KpiTagEnumClass.HEAT_DISTRIBUTION_SYSTEM,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(mean_temperature_difference_hds_entry)
-
-        max_flow_temperature_hds_entry = KpiEntry(
-            name="Max flow temperature of heat distribution system",
-            unit="°C",
-            value=max_effective_supply_temperature_in_celsius,
-            tag=KpiTagEnumClass.HEAT_DISTRIBUTION_SYSTEM,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(max_flow_temperature_hds_entry)
-
-        max_inlet_temperature_hds_entry = KpiEntry(
-            name=self.MAXIMAL_INLET_TEMPERATURE_KPI,
-            unit="°C",
-            value=max_inlet_temperature_in_celsius,
-            tag=KpiTagEnumClass.HEAT_DISTRIBUTION_SYSTEM,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(max_inlet_temperature_hds_entry)
-
-        max_return_temperature_hds_entry = KpiEntry(
-            name="Max return temperature of heat distribution system",
-            unit="°C",
-            value=max_return_temperature_in_celsius,
-            tag=KpiTagEnumClass.HEAT_DISTRIBUTION_SYSTEM,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(max_return_temperature_hds_entry)
-
-        max_temperature_difference_hds_entry = KpiEntry(
-            name="Max temperature difference of heat distribution system",
-            unit="°C",
-            value=max_temperature_difference_between_flow_and_return_in_celsius,
-            tag=KpiTagEnumClass.HEAT_DISTRIBUTION_SYSTEM,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(max_temperature_difference_hds_entry)
-
-        min_flow_temperature_hds_entry = KpiEntry(
-            name="Min flow temperature of heat distribution system",
-            unit="°C",
-            value=min_flow_temperature_in_celsius,
-            tag=KpiTagEnumClass.HEAT_DISTRIBUTION_SYSTEM,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(min_flow_temperature_hds_entry)
-
-        min_return_temperature_hds_entry = KpiEntry(
-            name="Min return temperature of heat distribution system",
-            unit="°C",
-            value=min_return_temperature_in_celsius,
-            tag=KpiTagEnumClass.HEAT_DISTRIBUTION_SYSTEM,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(min_return_temperature_hds_entry)
-
-        min_temperature_difference_hds_entry = KpiEntry(
-            name="Min temperature difference of heat distribution system",
-            unit="°C",
-            value=min_temperature_difference_between_flow_and_return_in_celsius,
-            tag=KpiTagEnumClass.HEAT_DISTRIBUTION_SYSTEM,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(min_temperature_difference_hds_entry)
+        # each row: the series, then the names of its mean, maximum and minimum, and their unit
+        families: List[Tuple[pd.Series, Tuple[str, str, str], str]] = [
+            (
+                flow_temperatures_in_celsius,
+                (self.MEAN_FLOW_TEMPERATURE_KPI, self.MAXIMAL_FLOW_TEMPERATURE_KPI, self.MINIMAL_FLOW_TEMPERATURE_KPI),
+                "°C",
+            ),
+            (
+                return_temperatures_in_celsius,
+                (self.MEAN_RETURN_TEMPERATURE_KPI, self.MAXIMAL_RETURN_TEMPERATURE_KPI, self.MINIMAL_RETURN_TEMPERATURE_KPI),
+                "°C",
+            ),
+            (
+                flow_temperatures_in_celsius - return_temperatures_in_celsius,
+                (
+                    self.MEAN_FLOW_RETURN_DIFFERENCE_KPI,
+                    self.MAXIMAL_FLOW_RETURN_DIFFERENCE_KPI,
+                    self.MINIMAL_FLOW_RETURN_DIFFERENCE_KPI,
+                ),
+                "°C",
+            ),
+            (
+                inlet_temperatures_in_celsius,
+                (self.MEAN_INLET_TEMPERATURE_KPI, self.MAXIMAL_INLET_TEMPERATURE_KPI, self.MINIMAL_INLET_TEMPERATURE_KPI),
+                "°C",
+            ),
+            (
+                inlet_temperatures_in_celsius - return_temperatures_in_celsius,
+                (
+                    self.MEAN_INLET_RETURN_DIFFERENCE_KPI,
+                    self.MAXIMAL_INLET_RETURN_DIFFERENCE_KPI,
+                    self.MINIMAL_INLET_RETURN_DIFFERENCE_KPI,
+                ),
+                "K",
+            ),
+        ]
+        for series, names, unit in families:
+            values = KpiHelperClass.compute_mean_max_min_values(list_or_pandas_series=series)
+            for name, value in zip(names, values):
+                list_of_kpi_entries.append(
+                    KpiEntry(
+                        name=name,
+                        unit=unit,
+                        value=value,
+                        tag=KpiTagEnumClass.HEAT_DISTRIBUTION_SYSTEM,
+                        description=self.component_name,
+                    )
+                )
         list_of_kpi_entries.extend(
             self.emitter_kpi_entries(
                 all_outputs=all_outputs,
                 postprocessing_results=postprocessing_results,
-                supply_temperatures_in_celsius=flow_temperature_list_in_celsius,
+                supply_temperatures_in_celsius=inlet_temperatures_in_celsius,
                 emitter_shortfall_in_watt=emitter_shortfall_in_watt,
             )
         )
@@ -1431,12 +1450,14 @@ class HeatDistribution(cp.PhysicsComponent):
         (:meth:`hours_of_supply_below_the_curve`), a generator that did not reach the curve; and the hours and the
         energy in which the emitters at full flow gave less than the building's ideal heating demand
         (``EmitterShortfallInWatt``), emitters too small for their supply. The first is left out for a building
-        without a heating curve.
+        without a heating curve. The first reads the inlet, before the mixing valve, not the emitters' capped supply:
+        it judges whether the generator reached the curve (owner decision D1 of 2026-12-13). Emitters starved by the
+        cap show in the shortfall, which is computed at the capped supply.
 
         Args:
             all_outputs: Every output of the run, in the order of the result columns.
             postprocessing_results: The run's results, one column per output.
-            supply_temperatures_in_celsius: The circuit's supply temperature per step, in °C.
+            supply_temperatures_in_celsius: The circuit's inlet temperature per step, the hot end's, in °C.
             emitter_shortfall_in_watt: The emitters' shortfall per step, in W.
 
         Returns:

@@ -648,9 +648,15 @@ Each is a unit test asserting every node's per-step balance (relative 1e-6) and 
    tank is a node; the A→B circuit's supply is A's `T̄`, its return B's `T̄`.
 2. **Buffer charging a DHW tank through a coil.** The coil is a circuit from the buffer (supply `T̄_buf`) whose
    return is `T̄_dhw + (T̄_buf − T̄_dhw) e^(−UA_coil/(m c))` (an ε-NTU exchanger, algebraic in the step means).
-3. **Mixing valves.** The tap valve of §4.3, and a space-heating mixing valve that blends the buffer's supply with
-   the HDS return to a set flow temperature: an algebraic component with two inflows and one outflow; its mass
-   split is chosen from start-of-step values, its outlet temperature is the mass-weighted mean.
+3. **Mixing valves.** The tap valve of §4.3, and the space-heating mixing valve. *Decided otherwise (owner,
+   2026-12-10 and 2026-12-13, bead hisim-floor-heating-50c-supply-a325):* the space-heating valve is not a component
+   of its own but internal to `HeatDistribution`. It caps the emitters' supply at their design supply plus
+   `HeatDistribution.SUPPLY_MARGIN_ABOVE_DESIGN_IN_KELVIN` (5 K), not at a set flow temperature, and draws from the
+   hot end only `m_drawn = m_emitter (T_eff − T_ret)/(T_in − T_ret)`, which it publishes on the distribution loop,
+   so both ends book the same heat in the same step. It mixes only where the circuit has its own pump (`PARALLEL`,
+   `NO_STORAGE_MASS_FLOW_FIX`), since recirculating the return needs a pump on the emitter side; a circuit its
+   generator pumps (`SERIES`, `NO_STORAGE_MASS_FLOW_FROM_HEAT_GENERATOR`) passes the flow on unmixed, and a converged
+   step in which it carries an inlet above the cap is refused. The emitters spec, §4.9, holds the details.
 4. **Generator → HDS without a buffer.** District heating directly on the HDS pipe-water node: per step, the heat
    district heating books equals the pipe water's `ΔU` plus the heat delivered to the building.
 5. **Cooling into a buffer.** A heat pump with `T_sup < T_ret` lowers the buffer; the storage side books `Q < 0`

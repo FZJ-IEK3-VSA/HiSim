@@ -768,6 +768,36 @@ electricity (§5, Appendix B).
 
 The `not_implemented_yet.yaml` entries for `design_flow_temperature_in_celsius` stay as they are (Q2 of §9).
 
+### 4.9 The emitters' maximal supply: the internal mixing valve (bead hisim-floor-heating-50c-supply-a325)
+
+Decided 2026-12-10 and 2026-12-13; built in PR #1375. A buffer charged on PV surplus (the energy manager's 10 K raise
+plus the controller's hysteresis) reached 42.9 °C at 900 s and 44.3 °C at 60 s in front of a floor designed for 35 °C.
+`HeatDistribution` therefore holds its emitters at most at their configured design supply plus
+`SUPPLY_MARGIN_ABOVE_DESIGN_IN_KELVIN` = 5 K: 40 °C for a floor, 60 °C for radiators under a heat pump, 75 °C for
+radiators under a boiler (§4.8). The valve is internal to the component, not a component of its own.
+
+- **Mixing.** The emitters run their flow `m_emitter` at `T_eff = min(T_in, cap)`; the circuit draws
+  `m_drawn = m_emitter (T_eff − T_ret)/(T_in − T_ret)` from the hot end and publishes it on the distribution loop, so
+  both ends book `m_drawn c (T_in − T_ret) = m_emitter c (T_eff − T_ret)`. Below the cap every result is unchanged.
+  With the valve shut the return reported is the capped supply, never the hot inlet.
+- **Only with its own pump (D3, 2026-12-13).** A mixing valve recirculates the return, which needs a pump on the
+  emitter side, so only `PARALLEL` and `NO_STORAGE_MASS_FLOW_FIX` mix. Where the generator pumps the circuit
+  (`SERIES`, `NO_STORAGE_MASS_FLOW_FROM_HEAT_GENERATOR`) the flow is passed on unmixed and a converged step that
+  carries water at an inlet above the cap is refused, naming the position and asking for a pump or a buffer. Without
+  a buffer the circuit's outputs lag one step; its published flow now lags with its temperatures and heat.
+- **Two KPI families (D1, 2026-12-13).** The emitter family keeps the old names: mean, max and min "flow temperature",
+  "return temperature" and "temperature difference" of heat distribution system, read after the valve. The inlet
+  family is new: mean, max and min "inlet temperature" and "temperature difference between inlet and return",
+  read before the valve. The return is one temperature and is reported once. The hours below the heating curve
+  (§4.5) read the inlet, since they judge the generator; the emitters' shortfall is computed at the capped supply.
+- **The 5 K (D4, 2026-12-13).** Source: owner decision of 2026-12-10, one value for every emitter type. No standard
+  or manufacturer states a margin above the design supply. What they state are absolute limits against damage:
+  EN 1264-4:2021, 4.2.2.5.1, requires a safety device, independent of the control unit, that cuts the floor
+  circuit's heat before the temperature around the pipes exceeds the screed's limit; manufacturers' safety
+  thermostats for floor heating are set at 55 °C (Danfoss, Würth); the BEAMA guide to underfloor heating controls for
+  domestic properties asks for a high-limit thermostat at 60 °C. Those limits lie far above 40 °C and would never
+  bind. The comfort limit, EN 1264-2's 29 °C floor surface in occupied zones, is kept by the 35/28 °C design point.
+
 ## 5. What changes and what does not
 
 - **Results.** Every hydronic twin moves: the cap takes −0.3 to 0 % of the yearly heat (Appendix A.8, `cap`), and
@@ -1054,7 +1084,7 @@ hp = the hplib heat pump sized at A−7/W52 (16,270 W → P_th,ref 16,544 W; 11,
 | suffix A | the valve reads the air temperature before the occupants' airing reset (uws3) |
 | pvsurf, pvpisurfA | floor heat into the surface node |
 | pvsb | pv with the bracketed secant step |
-| pvmix, pvmixsb, pvpimixsbA | exploratory: pv with a mixing valve that blends return water into the buffer's water so the emitter's supply is at most the heating curve's set point (`EMITTER_MIX` in `prototype_emitter.patch`, `scripts/run_one.sh`); pvmixsb adds the bracketed secant step; pvpimixsbA is the centred 2 K band with T_i = 1 h, the secant step, the mixing valve and the pre-airing air temperature. They are in the per-run tables the scripts write (`table_all.csv`, `decompose.csv`; not committed) and left out of the tables below (added 2026-11-07) |
+| pvmix, pvmixsb, pvpimixsbA | exploratory: pv with a mixing valve that blends return water into the buffer's water so the emitter's supply is at most the heating curve's set point (`EMITTER_MIX` in `prototype_emitter.patch`, `scripts/run_one.sh`); pvmixsb adds the bracketed secant step; pvpimixsbA is the centred 2 K band with T_i = 1 h, the secant step, the mixing valve and the pre-airing air temperature. The mixing valve HiSim keeps is the internal one of §4.9. They are in the per-run tables the scripts write (`table_all.csv`, `decompose.csv`; not committed) and left out of the tables below (added 2026-11-07) |
 
 ### A.4 The law and the heat pump's limits (printed by `scripts/law_check.py` and `scripts/hplib_limits.py`)
 

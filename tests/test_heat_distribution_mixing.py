@@ -1,14 +1,15 @@
 """The heat distribution system caps the emitters' supply internally and draws only the flow that carries its heat.
 
-A buffer charged on PV surplus can be far hotter than a floor heating is designed for. The circuit mixes that water
-with its own return instead of letting it into the floor: the emitters see ``min(T_in, T_design + 5 K)``, the flow
-published on the fluid loop is reduced so both ends book the same heat, and the hot inlet stays visible in its own
-output and KPI. The hot end may keep its temperature; the floor does not see it.
+A buffer charged on PV surplus can be far hotter than a floor heating is designed for. A circuit with its own pump
+mixes that water with its own return instead of letting it into the floor: the emitters see
+``min(T_in, T_design + 5 K)``, the flow published on the fluid loop is reduced so both ends book the same heat, and the
+hot inlet stays visible in its own output and KPI family. A circuit without its own pump cannot mix, and a converged
+step that carries a hotter inlet into its emitters is refused.
 """
 
 import json
 from pathlib import Path
-from typing import Any, ClassVar, Dict, List, Sequence, Tuple
+from typing import Any, ClassVar, Dict, List, NamedTuple, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
@@ -16,25 +17,35 @@ import pytest
 import yaml
 
 from hisim import component as cp
-from hisim.components.building import Building
+from hisim.components import heat_distribution_system as hds_module
+from hisim.components.building.building import Building
 from hisim.components.controller_l2_energy_management_system import L2GenericEnergyManagementSystem
-from hisim.components.heat_distribution_system import HeatDistribution, HeatDistributionSystemType, PositionHotWaterStorageInSystemSetup
-from hisim.components.heating_curve import EmitterDesign
+from hisim.components.heat_distribution_system import HeatDistribution, PositionHotWaterStorageInSystemSetup
 from hisim.components.simple_water_storage import SimpleHotWaterStorage
+from hisim.config import ComponentID
 from hisim.energy_system.executor import run_energy_system
 from hisim.hydronics import Water
+from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME
+from hisim.simulationparameters import SimulationParameters
+from tests.part_load_rigs import AllInputsRig
 from tests.test_energy_balance_generators import balance_entry
 from tests.test_heat_distribution_pump import HdsRig
 
-#: The emitters' design supply plus the sourced mixing margin, in °C: 35 °C + 5 K for a floor heating.
-MAXIMAL_EMITTER_SUPPLY_IN_CELSIUS: float = (
-    EmitterDesign.for_type(HeatDistributionSystemType.FLOORHEATING).maximal_supply_temperature_in_celsius
-    + HeatDistribution.SUPPLY_MARGIN_ABOVE_DESIGN_IN_KELVIN
-)
+
+@pytest.fixture(name="floor_cap_in_celsius")
+def fixture_floor_cap_in_celsius() -> float:
+    """The rig's floor heating's maximal emitter supply, in °C, read from the component: 35 °C design + 5 K."""
+    return float(HdsRig(PositionHotWaterStorageInSystemSetup.PARALLEL).hds.maximal_emitter_supply_temperature_in_celsius)
 
 
 @pytest.mark.base
-def test_a_hot_inlet_is_capped_and_the_drawn_flow_carries_exactly_the_same_heat() -> None:
+def test_the_floor_cap_is_the_configured_design_supply_plus_the_margin(floor_cap_in_celsius: float) -> None:
+    """Catches a cap that no longer follows the configured design supply (35 °C for the rig's floor) plus 5 K."""
+    assert floor_cap_in_celsius == 35.0 + HeatDistribution.SUPPLY_MARGIN_ABOVE_DESIGN_IN_KELVIN == 40.0
+
+
+@pytest.mark.base
+def test_a_hot_inlet_is_capped_and_the_drawn_flow_carries_exactly_the_same_heat(floor_cap_in_celsius: float) -> None:
     """Catches a supply above the emitters' limit or a drawn flow that books more or less heat than they deliver.
 
     With 50 °C in, 28 °C back and a 40 °C limit the emitters see 40 °C and the circuit draws 12/22 of their flow;
@@ -45,7 +56,7 @@ def test_a_hot_inlet_is_capped_and_the_drawn_flow_carries_exactly_the_same_heat(
     emitter_mass_flow_in_kg_per_second = 0.27
     effective = HeatDistribution.emitter_supply_temperature_in_celsius(
         inlet_temperature_in_celsius=inlet_temperature_in_celsius,
-        maximal_emitter_supply_temperature_in_celsius=MAXIMAL_EMITTER_SUPPLY_IN_CELSIUS,
+        maximal_emitter_supply_temperature_in_celsius=floor_cap_in_celsius,
     )
     drawn = HeatDistribution.mass_flow_drawn_in_kg_per_second(
         inlet_temperature_in_celsius=inlet_temperature_in_celsius,
@@ -64,11 +75,13 @@ def test_a_hot_inlet_is_capped_and_the_drawn_flow_carries_exactly_the_same_heat(
 
 @pytest.mark.base
 @pytest.mark.parametrize("inlet_temperature_in_celsius", [28.0, 35.0, 40.0])
-def test_an_inlet_below_or_at_the_limit_draws_the_whole_emitter_flow(inlet_temperature_in_celsius: float) -> None:
+def test_an_inlet_below_or_at_the_limit_draws_the_whole_emitter_flow(
+    inlet_temperature_in_celsius: float, floor_cap_in_celsius: float
+) -> None:
     """Catches mixing arithmetic applied below the limit, which would change every unchanged result."""
     effective = HeatDistribution.emitter_supply_temperature_in_celsius(
         inlet_temperature_in_celsius=inlet_temperature_in_celsius,
-        maximal_emitter_supply_temperature_in_celsius=MAXIMAL_EMITTER_SUPPLY_IN_CELSIUS,
+        maximal_emitter_supply_temperature_in_celsius=floor_cap_in_celsius,
     )
     drawn = HeatDistribution.mass_flow_drawn_in_kg_per_second(
         inlet_temperature_in_celsius=inlet_temperature_in_celsius,
@@ -81,16 +94,25 @@ def test_an_inlet_below_or_at_the_limit_draws_the_whole_emitter_flow(inlet_tempe
 
 
 @pytest.mark.base
-@pytest.mark.parametrize(("inlet_temperature_in_celsius", "return_temperature_in_celsius"), [(28.0, 28.0), (25.0, 30.0), (50.0, 50.0)])
-def test_an_inlet_at_or_below_the_return_does_not_divide(inlet_temperature_in_celsius: float, return_temperature_in_celsius: float) -> None:
-    """Catches a division by zero or a negative drawn flow when the inlet is no hotter than the return."""
-    effective = HeatDistribution.emitter_supply_temperature_in_celsius(
-        inlet_temperature_in_celsius=inlet_temperature_in_celsius,
-        maximal_emitter_supply_temperature_in_celsius=MAXIMAL_EMITTER_SUPPLY_IN_CELSIUS,
-    )
+@pytest.mark.parametrize(
+    ("inlet_temperature_in_celsius", "effective_supply_temperature_in_celsius", "return_temperature_in_celsius"),
+    [(28.0, 28.0, 28.0), (25.0, 25.0, 30.0), (50.0, 40.0, 50.0), (50.0, 40.0, 45.0)],
+    ids=["inlet-at-return", "inlet-below-return", "capped-inlet-at-return", "return-above-capped-supply"],
+)
+def test_each_guard_draws_the_whole_flow_without_dividing(
+    inlet_temperature_in_celsius: float,
+    effective_supply_temperature_in_celsius: float,
+    return_temperature_in_celsius: float,
+) -> None:
+    """Catches a division by zero, a negative drawn flow, or a mixing ratio applied where the circuit cannot mix.
+
+    The rows reach the three guards of :meth:`HeatDistribution.mass_flow_drawn_in_kg_per_second`: an inlet at or below
+    the cap (first two), an inlet at or below the return (first three), and a return above the capped supply, which a
+    cooling circuit or a shut valve's standing water can give (last row, 50 °C in, 40 °C capped, 45 °C back).
+    """
     assert HeatDistribution.mass_flow_drawn_in_kg_per_second(
         inlet_temperature_in_celsius=inlet_temperature_in_celsius,
-        effective_supply_temperature_in_celsius=effective,
+        effective_supply_temperature_in_celsius=effective_supply_temperature_in_celsius,
         return_temperature_in_celsius=return_temperature_in_celsius,
         emitter_mass_flow_in_kg_per_second=0.27,
     ) == 0.27
@@ -111,6 +133,7 @@ def test_zero_heat_at_a_capped_supply_draws_nothing() -> None:
 def test_a_step_with_mixing_caps_the_supply_publishes_the_drawn_flow_and_closes_its_balance() -> None:
     """Catches a component that caps only its KPI, publishes the emitter flow, or books heat on the wrong side."""
     rig = HdsRig(PositionHotWaterStorageInSystemSetup.PARALLEL)
+    cap_in_celsius = rig.hds.maximal_emitter_supply_temperature_in_celsius
     step = rig.step(valve_state=1, supply_in_celsius=50.0, demand_in_watt=3000.0, room_in_celsius=20.0)
     outputs = step.outputs
     return_temperature_in_celsius = outputs[HeatDistribution.WaterTemperatureOutput]
@@ -118,22 +141,35 @@ def test_a_step_with_mixing_caps_the_supply_publishes_the_drawn_flow_and_closes_
     delivered_in_watt = outputs[HeatDistribution.ThermalPowerDelivered]
 
     assert outputs[HeatDistribution.WaterTemperatureInlet] == 50.0
-    assert outputs[HeatDistribution.EffectiveSupplyTemperatureInCelsius] == MAXIMAL_EMITTER_SUPPLY_IN_CELSIUS
+    assert outputs[HeatDistribution.EffectiveSupplyTemperatureInCelsius] == cap_in_celsius
     assert delivered_in_watt == pytest.approx(3000.0)
     assert drawn_in_kg_per_second < HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND
     assert drawn_in_kg_per_second == pytest.approx(
-        HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND
-        * (MAXIMAL_EMITTER_SUPPLY_IN_CELSIUS - return_temperature_in_celsius)
-        / (50.0 - return_temperature_in_celsius)
+        HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND * (cap_in_celsius - return_temperature_in_celsius) / (50.0 - return_temperature_in_celsius)
     )
     heat_from_hot_end_in_watt = drawn_in_kg_per_second * Water.SPECIFIC_HEAT_J_PER_KG_K * (50.0 - return_temperature_in_celsius)
     heat_to_emitters_in_watt = (
-        HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND
-        * Water.SPECIFIC_HEAT_J_PER_KG_K
-        * (MAXIMAL_EMITTER_SUPPLY_IN_CELSIUS - return_temperature_in_celsius)
+        HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND * Water.SPECIFIC_HEAT_J_PER_KG_K * (cap_in_celsius - return_temperature_in_celsius)
     )
     assert heat_from_hot_end_in_watt == pytest.approx(delivered_in_watt, abs=1e-9)
     assert heat_from_hot_end_in_watt == pytest.approx(heat_to_emitters_in_watt, abs=1e-9)
+
+
+@pytest.mark.base
+def test_a_shut_valve_behind_a_hot_inlet_returns_the_capped_supply() -> None:
+    """Catches a shut valve that publishes the hot inlet as the emitters' return, above their capped supply.
+
+    With the valve shut no water moves; the water standing in the emitters is at most at their capped supply, so the
+    return equals it (owner decision of 2026-12-13, V3) and the emitter family's maximal return never exceeds its
+    maximal flow temperature.
+    """
+    rig = HdsRig(PositionHotWaterStorageInSystemSetup.PARALLEL)
+    outputs = rig.step(valve_state=0, supply_in_celsius=50.0, demand_in_watt=0.0, room_in_celsius=20.0).outputs
+    assert outputs[HeatDistribution.WaterTemperatureInlet] == 50.0
+    assert outputs[HeatDistribution.EffectiveSupplyTemperatureInCelsius] == rig.hds.maximal_emitter_supply_temperature_in_celsius
+    assert outputs[HeatDistribution.WaterTemperatureOutput] == rig.hds.maximal_emitter_supply_temperature_in_celsius
+    assert outputs[HeatDistribution.WaterMassFlowHDS] == 0.0
+    assert outputs[HeatDistribution.ThermalPowerDelivered] == 0.0
 
 
 @pytest.mark.base
@@ -166,23 +202,143 @@ def test_a_chain_without_a_buffer_publishes_the_drawn_flow_to_its_generator() ->
     steps run before they are read.
     """
     rig = HdsRig(PositionHotWaterStorageInSystemSetup.NO_STORAGE_MASS_FLOW_FIX)
+    cap_in_celsius = rig.hds.maximal_emitter_supply_temperature_in_celsius
     for _ in range(2):
         step = rig.step(valve_state=1, supply_in_celsius=50.0, demand_in_watt=3000.0, room_in_celsius=20.0)
     outputs = step.outputs
     return_temperature_in_celsius = outputs[HeatDistribution.WaterTemperatureOutput]
     expected_in_kg_per_second = (
-        HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND
-        * (MAXIMAL_EMITTER_SUPPLY_IN_CELSIUS - return_temperature_in_celsius)
-        / (50.0 - return_temperature_in_celsius)
+        HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND * (cap_in_celsius - return_temperature_in_celsius) / (50.0 - return_temperature_in_celsius)
     )
     assert outputs[HeatDistribution.WaterMassFlowHDS] == pytest.approx(expected_in_kg_per_second)
     assert outputs[HeatDistribution.WaterMassFlowHDS] < HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND
-    assert outputs[HeatDistribution.EffectiveSupplyTemperatureInCelsius] == MAXIMAL_EMITTER_SUPPLY_IN_CELSIUS
+    assert outputs[HeatDistribution.EffectiveSupplyTemperatureInCelsius] == cap_in_celsius
 
 
 @pytest.mark.base
-def test_the_maximal_flow_kpi_reads_the_effective_supply_and_the_inlet_kpi_the_hot_buffer() -> None:
-    """Catches a maximal-supply KPI still reading the inlet, or a new KPI that hides the hot buffer."""
+def test_a_chain_without_a_buffer_publishes_flow_temperatures_and_heat_of_one_step() -> None:
+    """Catches a circuit without a buffer that publishes this step's flow beside the previous step's heat.
+
+    Without a buffer the outputs lag one step. A step with the valve shut, then one with it open: the second publishes
+    the first step's values, flow 0 with heat 0, and only the third publishes the design flow with its heat.
+    """
+    rig = HdsRig(PositionHotWaterStorageInSystemSetup.NO_STORAGE_MASS_FLOW_FIX)
+    rig.step(valve_state=0, supply_in_celsius=35.0, demand_in_watt=3000.0, room_in_celsius=20.0)
+    opened = rig.step(valve_state=1, supply_in_celsius=35.0, demand_in_watt=3000.0, room_in_celsius=20.0).outputs
+    assert opened[HeatDistribution.WaterMassFlowHDS] == 0.0
+    assert opened[HeatDistribution.ThermalPowerDelivered] == 0.0
+    running = rig.step(valve_state=1, supply_in_celsius=35.0, demand_in_watt=3000.0, room_in_celsius=20.0).outputs
+    assert running[HeatDistribution.WaterMassFlowHDS] == HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND
+    assert running[HeatDistribution.ThermalPowerDelivered] == pytest.approx(
+        HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND
+        * Water.SPECIFIC_HEAT_J_PER_KG_K
+        * (running[HeatDistribution.WaterTemperatureInlet] - running[HeatDistribution.WaterTemperatureOutput])
+    )
+
+
+class NonPumpingRig:
+    """A heat distribution system whose heat generator pumps its circuit, on fake inputs, simulated for single steps.
+
+    It serves the positions in which the circuit has no pump of its own (``SERIES``,
+    ``NO_STORAGE_MASS_FLOW_FROM_HEAT_GENERATOR``) and reads its flow at ``WaterMassFlowInput``. The floor heating is
+    the one of :class:`tests.test_heat_distribution_pump.HdsRig`.
+    """
+
+    def __init__(self, position: PositionHotWaterStorageInSystemSetup) -> None:
+        """Build the heat distribution system and its fake sources.
+
+        Args:
+            position: A position in which the heat generator pumps the circuit.
+        """
+        config = hds_module.HeatDistributionConfig(
+            component_id=ComponentID(name="HeatDistributionSystem"),
+            water_mass_flow_rate_in_kg_per_second=HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND,
+            position_hot_water_storage_in_system=position,
+            absolute_conditioned_floor_area_in_m2=HdsRig.FLOOR_AREA_IN_M2,
+            emitter_design_load_in_watt=HdsRig.EMITTER_DESIGN_LOAD_IN_WATT,
+            heating_system=hds_module.HeatDistributionSystemType.FLOORHEATING,
+            emitter_design_supply_temperature_in_celsius=35.0,
+            emitter_design_return_temperature_in_celsius=28.0,
+            cooling_enabled=False,
+            pumps_the_distribution_loop=False,
+        )
+        self.hds = HeatDistribution(config=config, my_simulation_parameters=SimulationParameters.one_day_only(2021, 900))
+        self.stsv, self.fakes = AllInputsRig.build(self.hds)
+
+    def step(self, *, supply_in_celsius: float, flow_in_kg_per_second: float, timestep: int = 0) -> Dict[str, float]:
+        """Run one heating step from the saved state, check it as the simulator does, save it and return the outputs.
+
+        Args:
+            supply_in_celsius: The inlet temperature the generator sends, in °C.
+            flow_in_kg_per_second: The flow the generator pumps, in kg/s.
+            timestep: The step number.
+
+        Returns:
+            The published outputs by field name.
+        """
+        values = {
+            HeatDistribution.State: 1,
+            HeatDistribution.WaterTemperatureInput: supply_in_celsius,
+            HeatDistribution.TheoreticalThermalBuildingDemand: 3000.0,
+            HeatDistribution.ResidenceTemperatureIndoorAir: 20.0,
+            HeatDistribution.RequestedPartLoadRatio: 1.0,
+            HeatDistribution.WaterMassFlowInput: flow_in_kg_per_second,
+        }
+        self.hds.i_restore_state()
+        outputs = AllInputsRig.step(self.hds, self.stsv, self.fakes, values, timestep=timestep)
+        self.hds.i_doublecheck(timestep, self.stsv)
+        self.hds.i_save_state()
+        return outputs
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    "position",
+    [PositionHotWaterStorageInSystemSetup.SERIES, PositionHotWaterStorageInSystemSetup.NO_STORAGE_MASS_FLOW_FROM_HEAT_GENERATOR],
+)
+def test_a_circuit_without_its_own_pump_refuses_a_hot_inlet_naming_its_position(
+    position: PositionHotWaterStorageInSystemSetup,
+) -> None:
+    """Catches a circuit without its own pump that mixes silently, or lets a hot inlet into its emitters unnoticed.
+
+    Without a pump on the emitter side no return can be recirculated, so a 50 °C inlet with flow into a floor capped at
+    40 °C is refused once the step has converged; the message names the position and what to change.
+    """
+    rig = NonPumpingRig(position)
+    with pytest.raises(ValueError, match=rf"at position {position.value}.*50\.00 °C.*40\.00 °C.*own pump"):
+        rig.step(supply_in_celsius=50.0, flow_in_kg_per_second=0.27, timestep=7)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    "position",
+    [PositionHotWaterStorageInSystemSetup.SERIES, PositionHotWaterStorageInSystemSetup.NO_STORAGE_MASS_FLOW_FROM_HEAT_GENERATOR],
+)
+@pytest.mark.parametrize(
+    ("supply_in_celsius", "flow_in_kg_per_second"), [(38.0, 0.27), (40.0, 0.27), (50.0, 0.0)], ids=["below", "at", "no-flow"]
+)
+def test_a_circuit_without_its_own_pump_passes_its_flow_on_unmixed(
+    position: PositionHotWaterStorageInSystemSetup, supply_in_celsius: float, flow_in_kg_per_second: float
+) -> None:
+    """Catches a refusal of an inlet at or below the cap or of a hot inlet without flow, or a flow that is not passed on.
+
+    Such a circuit does not mix: its emitters see the inlet, and it publishes the flow its generator pumps unchanged,
+    a step late like every output of a circuit without a buffer, so the second of two equal steps is read.
+    """
+    rig = NonPumpingRig(position)
+    for timestep in range(2):
+        outputs = rig.step(supply_in_celsius=supply_in_celsius, flow_in_kg_per_second=flow_in_kg_per_second, timestep=timestep)
+    assert outputs[HeatDistribution.WaterMassFlowHDS] == flow_in_kg_per_second
+    assert outputs[HeatDistribution.EffectiveSupplyTemperatureInCelsius] == outputs[HeatDistribution.WaterTemperatureInlet]
+
+
+@pytest.mark.base
+def test_the_two_kpi_families_read_the_emitter_side_and_the_inlet_side() -> None:
+    """Catches an emitter KPI that reads the hot inlet, or an inlet KPI that hides the hot buffer.
+
+    Two steps: 35 °C in and out at 30 °C, then 50 °C in, capped at 40 °C, back at 28 °C. The emitter family (the old
+    names) reads 35/40 °C flow and 5/12 K spread; the inlet family reads 35/50 °C and 5/22 K.
+    """
     rig = HdsRig(PositionHotWaterStorageInSystemSetup.PARALLEL)
     hds = rig.hds
     outputs = hds.outputs
@@ -194,11 +350,45 @@ def test_the_maximal_flow_kpi_reads_the_effective_supply_and_the_inlet_kpi_the_h
     values[:, by_field[HeatDistribution.ThermalPowerDelivered]] = [100.0, 200.0]
     results = pd.DataFrame(values)
     entries = {
-        entry.name: entry.value
+        entry.name: (entry.value, entry.unit)
         for entry in hds.get_component_kpi_entries(all_outputs=list(outputs), postprocessing_results=results)
     }
-    assert entries["Max flow temperature of heat distribution system"] == 40.0
-    assert entries[HeatDistribution.MAXIMAL_INLET_TEMPERATURE_KPI] == 50.0
+    expected = {
+        HeatDistribution.MEAN_FLOW_TEMPERATURE_KPI: (37.5, "°C"),
+        HeatDistribution.MAXIMAL_FLOW_TEMPERATURE_KPI: (40.0, "°C"),
+        HeatDistribution.MINIMAL_FLOW_TEMPERATURE_KPI: (35.0, "°C"),
+        HeatDistribution.MEAN_RETURN_TEMPERATURE_KPI: (29.0, "°C"),
+        HeatDistribution.MAXIMAL_RETURN_TEMPERATURE_KPI: (30.0, "°C"),
+        HeatDistribution.MINIMAL_RETURN_TEMPERATURE_KPI: (28.0, "°C"),
+        HeatDistribution.MEAN_FLOW_RETURN_DIFFERENCE_KPI: (8.5, "°C"),
+        HeatDistribution.MAXIMAL_FLOW_RETURN_DIFFERENCE_KPI: (12.0, "°C"),
+        HeatDistribution.MINIMAL_FLOW_RETURN_DIFFERENCE_KPI: (5.0, "°C"),
+        HeatDistribution.MEAN_INLET_TEMPERATURE_KPI: (42.5, "°C"),
+        HeatDistribution.MAXIMAL_INLET_TEMPERATURE_KPI: (50.0, "°C"),
+        HeatDistribution.MINIMAL_INLET_TEMPERATURE_KPI: (35.0, "°C"),
+        HeatDistribution.MEAN_INLET_RETURN_DIFFERENCE_KPI: (13.5, "K"),
+        HeatDistribution.MAXIMAL_INLET_RETURN_DIFFERENCE_KPI: (22.0, "K"),
+        HeatDistribution.MINIMAL_INLET_RETURN_DIFFERENCE_KPI: (5.0, "K"),
+    }
+    assert {name: entries[name] for name in expected} == expected
+    # the old names stay with the emitter family, the one the system reported before it mixed
+    assert HeatDistribution.MAXIMAL_FLOW_TEMPERATURE_KPI == "Max flow temperature of heat distribution system"
+
+
+class TwinRun(NamedTuple):
+    """One run of the floor-heated heat-pump twin: its columns, outputs, KPI leaves, result path and emitters' cap."""
+
+    results: pd.DataFrame
+    outputs: List[cp.ComponentOutput]
+    leaves: Dict[str, Any]
+    results_path: Path
+    maximal_emitter_supply_in_celsius: float
+
+    def column(self, component_name: str, field_name: str) -> pd.Series:
+        """Return one output's column of the run, by its component and field name."""
+        matches = [output for output in self.outputs if output.component_name == component_name and output.field_name == field_name]
+        assert len(matches) == 1, (component_name, field_name, len(matches))
+        return self.results.iloc[:, matches[0].global_index]
 
 
 class FloorHeatingRuns:
@@ -209,12 +399,15 @@ class FloorHeatingRuns:
     HDS_COMPONENT: ClassVar[str] = "HeatDistributionSystem"
     EMS_COMPONENT: ClassVar[str] = "L2EMSElectricityController"
     BUFFER_COMPONENT: ClassVar[str] = "SimpleHotWaterStorage"
-    BUILDING_COMPONENT: ClassVar[str] = "Building"
     YEAR: ClassVar[Tuple[str, str]] = ("2021-01-01T00:00:00", "2022-01-01T00:00:00")
     JULY_WEEK: ClassVar[Tuple[str, str]] = ("2021-07-12T00:00:00", "2021-07-19T00:00:00")
-    #: Hours with the indoor air below 20 °C over 2021 before the internal mixing existed, measured on this branch
-    #: with the twin as committed (local occupancy, Aachen TRY, 2021). The comfort test allows 1 % more.
-    HOURS_BELOW_20_CELSIUS_BEFORE_MIXING: ClassVar[Dict[int, float]] = {900: 1490.75, 60: 1238.72}
+    #: The Building's heating-season underheating KPI (hours more than 0.5 K below its heating set temperature) of the
+    #: twin over 2021 at 900 s, with the local occupancy profile, in h. Source: measured on 2026-12-13 on the merge of
+    #: main 902f36aa1 into bead/hisim-floor-heating-50c-supply-a325, with the owner decisions of that day applied, by
+    #: this test's run and by ``scripts/golden_check.py --pairs household_heatpump_building_sizer:full_year_900s``; it
+    #: equals main's committed golden of that pair, so the mixing costs no comfort.
+    UNDERHEATING_HOURS_AT_900_SECONDS: ClassVar[float] = 1.25
+    #: The comfort the mixing may cost, as a factor on the recorded hours: 1 % (the bead's acceptance criterion).
     COMFORT_TOLERANCE: ClassVar[float] = 1.01
 
     @classmethod
@@ -226,8 +419,8 @@ class FloorHeatingRuns:
         options: Sequence[str],
         *,
         predefined_profile: bool = True,
-    ) -> Tuple[pd.DataFrame, List[cp.ComponentOutput], Dict[str, Any], Path]:
-        """Run the twin over one window and return its results, outputs, KPI leaves and result directory.
+    ) -> TwinRun:
+        """Run the twin over one window and return its results, outputs, KPI leaves, result directory and cap.
 
         Args:
             work: A directory of the test, in which the parameters and results are written.
@@ -237,7 +430,7 @@ class FloorHeatingRuns:
             predefined_profile: Whether the occupancy reads the shipped profile instead of the local LPG.
 
         Returns:
-            The per-step results, the outputs in the order of their columns, the KPIs by name and the results path.
+            The run.
         """
         work.mkdir(parents=True, exist_ok=True)
         text = cls.TWIN.read_text(encoding="utf-8")
@@ -261,7 +454,7 @@ class FloorHeatingRuns:
         )
         results = work / "results"
         built = run_energy_system(energy_system, parameters, result_directory=str(results))
-        kpis = json.loads((results / "all_kpis.json").read_text(encoding="utf-8"))
+        kpis = json.loads((results / ALL_KPIS_FILE_NAME).read_text(encoding="utf-8"))
         leaves = {
             leaf["name"]: leaf["value"]
             for building in kpis.values()
@@ -269,16 +462,14 @@ class FloorHeatingRuns:
             for leaf in (group.values() if isinstance(group, dict) else [])
             if isinstance(leaf, dict) and "name" in leaf
         }
-        return built.simulator.results_data_frame, built.simulator.all_outputs, leaves, results
-
-    @staticmethod
-    def column(
-        results: pd.DataFrame, outputs: Sequence[cp.ComponentOutput], component_name: str, field_name: str
-    ) -> pd.Series:
-        """Return one output's column of a run, by its component and field name."""
-        matches = [output for output in outputs if output.component_name == component_name and output.field_name == field_name]
-        assert len(matches) == 1, (component_name, field_name, len(matches))
-        return results.iloc[:, matches[0].global_index]
+        (hds,) = [component for _, component in built.wired.components if isinstance(component, HeatDistribution)]
+        return TwinRun(
+            results=built.simulator.results_data_frame,
+            outputs=built.simulator.all_outputs,
+            leaves=leaves,
+            results_path=results,
+            maximal_emitter_supply_in_celsius=hds.maximal_emitter_supply_temperature_in_celsius,
+        )
 
 
 @pytest.mark.extendedbase
@@ -287,74 +478,58 @@ def test_a_july_week_with_the_raise_on_mixes_and_closes_the_component_balance(tm
     """Catches a floor that sees the PV-raised buffer, or a reduced flow that no longer balances the circuit.
 
     In the July week at 60 s the energy manager raises the space-heating storage in thousands of steps and the
-    buffer goes above 40 °C; the emitters must never follow it, and the declared component balance must close in
-    every step of the week.
+    buffer goes above 40 °C; the emitters must never follow it, their return never exceeds their supply, and the
+    declared component balance must close in every step of the week.
     """
-    results, outputs, _, results_path = FloorHeatingRuns.run(
+    run = FloorHeatingRuns.run(
         tmp_path, 60, FloorHeatingRuns.JULY_WEEK, ("EXPORT_ENERGY_BALANCE", "COMPUTE_KPIS", "WRITE_KPIS_TO_JSON")
     )
-    inlet = FloorHeatingRuns.column(results, outputs, FloorHeatingRuns.HDS_COMPONENT, HeatDistribution.WaterTemperatureInlet)
-    effective = FloorHeatingRuns.column(
-        results, outputs, FloorHeatingRuns.HDS_COMPONENT, HeatDistribution.EffectiveSupplyTemperatureInCelsius
+    hds = FloorHeatingRuns.HDS_COMPONENT
+    inlet = run.column(hds, HeatDistribution.WaterTemperatureInlet)
+    effective = run.column(hds, HeatDistribution.EffectiveSupplyTemperatureInCelsius)
+    raise_modifier = run.column(
+        FloorHeatingRuns.EMS_COMPONENT, L2GenericEnergyManagementSystem.SpaceHeatingWaterStorageTemperatureModifier
     )
-    raise_modifier = FloorHeatingRuns.column(
-        results,
-        outputs,
-        FloorHeatingRuns.EMS_COMPONENT,
-        L2GenericEnergyManagementSystem.SpaceHeatingWaterStorageTemperatureModifier,
-    )
-    drawn = FloorHeatingRuns.column(results, outputs, FloorHeatingRuns.HDS_COMPONENT, HeatDistribution.WaterMassFlowHDS)
-    returned = FloorHeatingRuns.column(results, outputs, FloorHeatingRuns.HDS_COMPONENT, HeatDistribution.WaterTemperatureOutput)
-    buffer_flow = FloorHeatingRuns.column(
-        results, outputs, FloorHeatingRuns.BUFFER_COMPONENT, SimpleHotWaterStorage.WaterMassFlowRateToHeatDistributionSystem
-    )
-    buffer_draw = FloorHeatingRuns.column(
-        results, outputs, FloorHeatingRuns.BUFFER_COMPONENT, SimpleHotWaterStorage.ThermalPowerConsumptionHeatDistribution
-    )
+    drawn = run.column(hds, HeatDistribution.WaterMassFlowHDS)
+    returned = run.column(hds, HeatDistribution.WaterTemperatureOutput)
+    buffer_flow = run.column(FloorHeatingRuns.BUFFER_COMPONENT, SimpleHotWaterStorage.WaterMassFlowRateToHeatDistributionSystem)
+    buffer_draw = run.column(FloorHeatingRuns.BUFFER_COMPONENT, SimpleHotWaterStorage.ThermalPowerConsumptionHeatDistribution)
     assert (raise_modifier > 0).any()
-    assert inlet.max() > MAXIMAL_EMITTER_SUPPLY_IN_CELSIUS
-    assert effective.max() <= MAXIMAL_EMITTER_SUPPLY_IN_CELSIUS + 1e-9
+    assert inlet.max() > run.maximal_emitter_supply_in_celsius
+    assert effective.max() <= run.maximal_emitter_supply_in_celsius + 1e-9
+    assert (returned <= effective + 1e-9).all()
     # the buffer's start-of-step node, and therefore the part-load lowering rule, books the reduced drawn flow
-    assert np.allclose(buffer_flow.to_numpy(), drawn.to_numpy(), atol=1e-12)
-    assert np.allclose(
-        buffer_draw.to_numpy(),
-        drawn.to_numpy() * Water.SPECIFIC_HEAT_J_PER_KG_K * (inlet.to_numpy() - returned.to_numpy()),
-        atol=1e-9,
-    )
-    entry = balance_entry(results_path, FloorHeatingRuns.HDS_COMPONENT)
+    assert np.allclose(buffer_flow.to_numpy(), drawn.to_numpy(), rtol=0, atol=1e-12)
+    # the buffer books m_drawn c (T_in - T_ret) on the values of its own pass, which may lie one pass before the
+    # circuit's: a return that moved less than the convergence threshold, so each step's heat agrees within
+    # m_drawn c times that threshold (measured: at most 4e-6 W, 2e-6 relative, in this week)
+    booked_by_the_circuit_in_watt = drawn.to_numpy() * Water.SPECIFIC_HEAT_J_PER_KG_K * (inlet.to_numpy() - returned.to_numpy())
+    convergence_bound_in_watt = drawn.to_numpy() * Water.SPECIFIC_HEAT_J_PER_KG_K * cp.SingleTimeStepValues.CONVERGENCE_THRESHOLD
+    assert (np.abs(buffer_draw.to_numpy() - booked_by_the_circuit_in_watt) <= convergence_bound_in_watt + 1e-9).all()
+    entry = balance_entry(run.results_path, FloorHeatingRuns.HDS_COMPONENT)
     assert entry["verdict"] == "closes" and entry["worst_step"] is None
     assert abs(entry["residual_kwh"]) <= 1e-6
 
 
 @pytest.mark.extendedbase
-@pytest.mark.parametrize("seconds_per_timestep", [900, 60])
-def test_the_floor_heating_keeps_its_design_supply_and_its_comfort_over_the_year(
-    seconds_per_timestep: int, tmp_path: Path
-) -> None:
-    """Catches a supply above the emitters' limit in either resolution, or a comfort loss of more than 1 %.
+def test_the_floor_heating_keeps_its_design_supply_and_its_comfort_over_the_year(tmp_path: Path) -> None:
+    """Catches a supply above the emitters' limit over a year at 900 s, or a comfort loss of more than 1 %.
 
-    The twin runs over 2021 as committed, with the local occupancy profile, at 900 s and at 60 s. The maximal
-    effective supply must stay at the floor's 35 °C design supply plus the 5 K margin; hours below 20 °C may not
-    grow by more than 1 % against the measured pre-mixing year; the maximal-flow KPI reads the effective supply
-    and the maximal-inlet KPI keeps the hot buffer visible.
+    The twin runs over 2021 as committed, with the local occupancy profile, at 900 s. The maximal effective supply must
+    stay at the floor's 35 °C design supply plus the 5 K margin; the Building's heating-season underheating hours may
+    not exceed the recorded hours by more than 1 %; the maximal-flow KPI reads the effective supply and the
+    maximal-inlet KPI keeps the hot buffer visible. The 60 s year is pinned by its golden pair
+    (household_heatpump_building_sizer__full_year_60s), not here (owner decision of 2026-12-13).
     """
-    results, outputs, leaves, _ = FloorHeatingRuns.run(
-        tmp_path,
-        seconds_per_timestep,
-        FloorHeatingRuns.YEAR,
-        ("COMPUTE_KPIS", "WRITE_KPIS_TO_JSON"),
-        predefined_profile=False,
+    run = FloorHeatingRuns.run(
+        tmp_path, 900, FloorHeatingRuns.YEAR, ("COMPUTE_KPIS", "WRITE_KPIS_TO_JSON"), predefined_profile=False
     )
-    inlet = FloorHeatingRuns.column(results, outputs, FloorHeatingRuns.HDS_COMPONENT, HeatDistribution.WaterTemperatureInlet)
-    effective = FloorHeatingRuns.column(
-        results, outputs, FloorHeatingRuns.HDS_COMPONENT, HeatDistribution.EffectiveSupplyTemperatureInCelsius
+    inlet = run.column(FloorHeatingRuns.HDS_COMPONENT, HeatDistribution.WaterTemperatureInlet)
+    effective = run.column(FloorHeatingRuns.HDS_COMPONENT, HeatDistribution.EffectiveSupplyTemperatureInCelsius)
+    assert inlet.max() > run.maximal_emitter_supply_in_celsius  # the mixing is exercised in this year
+    assert effective.max() <= run.maximal_emitter_supply_in_celsius + 1e-9
+    assert run.leaves[Building.HEATING_SEASON_UNDERHEATING_HOURS_KPI] <= (
+        FloorHeatingRuns.UNDERHEATING_HOURS_AT_900_SECONDS * FloorHeatingRuns.COMFORT_TOLERANCE
     )
-    room = FloorHeatingRuns.column(results, outputs, FloorHeatingRuns.BUILDING_COMPONENT, Building.TemperatureIndoorAir)
-    assert inlet.max() > MAXIMAL_EMITTER_SUPPLY_IN_CELSIUS  # the mixing is exercised in this year
-    assert effective.max() <= MAXIMAL_EMITTER_SUPPLY_IN_CELSIUS + 1e-9
-    hours_below_20_celsius = float((room < 20.0).sum()) * seconds_per_timestep / 3600
-    assert hours_below_20_celsius <= (
-        FloorHeatingRuns.HOURS_BELOW_20_CELSIUS_BEFORE_MIXING[seconds_per_timestep] * FloorHeatingRuns.COMFORT_TOLERANCE
-    )
-    assert leaves["Max flow temperature of heat distribution system"] == pytest.approx(effective.max(), abs=1e-9)
-    assert leaves[HeatDistribution.MAXIMAL_INLET_TEMPERATURE_KPI] == pytest.approx(inlet.max(), abs=1e-9)
+    assert run.leaves[HeatDistribution.MAXIMAL_FLOW_TEMPERATURE_KPI] == pytest.approx(effective.max(), abs=1e-9)
+    assert run.leaves[HeatDistribution.MAXIMAL_INLET_TEMPERATURE_KPI] == pytest.approx(inlet.max(), abs=1e-9)

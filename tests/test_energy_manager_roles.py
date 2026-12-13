@@ -1,11 +1,12 @@
-"""The energy manager signals controllers only, and the grid meter sums the devices' ports.
+"""The L2 controllers signal controllers only, and the grid meter sums the devices' ports.
 
 Bead hisim-component-physics-4g9.38. An L2 controller sends incentive signals to L1 controllers, never a command to
 physics, and nothing in the simulation reads a meter, except the listed exceptions of bead hisim-repo-cleanup-o6a.22.
 These tests walk every recorded twin and every assembly of the library, so a battery wired straight to the manager or
-a meter fed the manager's balance fails in this test rather than as a wrong grid bill. Two exceptions are named: the
-building's set-temperature modifier, until bead hisim-component-physics-4g9.37 moves that signal off the building, and
-the two CHPs of the dynamic_components demo, until bead hisim-chp-dispatch-l1-a0a8 gives the CHP an L1 controller.
+a meter fed the manager's balance fails in this test rather than as a wrong grid bill. The exceptions are named: the
+building's read of the room thermostat's band (and of the heating curve's heating season, which serves the same two
+uses) until bead hisim-building-band-exception-b896 closes it, and the two CHPs of the dynamic_components demo, until
+bead hisim-chp-dispatch-l1-a0a8 gives the CHP an L1 controller.
 """
 
 from __future__ import annotations
@@ -13,14 +14,15 @@ from __future__ import annotations
 import importlib
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, ClassVar, Dict, Iterator, List, Mapping, Tuple, Type, cast
+from typing import Any, ClassVar, Dict, Iterator, List, Mapping, Tuple, Type
 
 import pytest
 import yaml
 
 from hisim.component import ComponentKinds, L1ControllerComponent, L2ControllerComponent, MeterComponent
 from hisim.components.building.building import Building
-from hisim.components.controller_l2_energy_management_system import L2GenericEnergyManagementSystem
+from hisim.components.heating_curve import HeatingCurveController
+from hisim.components.room_thermostat import RoomThermostat
 
 pytestmark = pytest.mark.base
 
@@ -37,11 +39,19 @@ class Fleet:
     #: The kinds an L2 signal may reach: its own level and the L1 controllers it coordinates.
     CONTROLLER_KINDS: ClassVar[Tuple[Type[Any], ...]] = (L1ControllerComponent, L2ControllerComponent)
 
-    #: One of the two outputs of the manager that still reach physics; bead hisim-component-physics-4g9.37 moves it.
-    BUILDING_MODIFIER_EXCEPTION: ClassVar[Tuple[Type[Any], str]] = (
-        Building,
-        L2GenericEnergyManagementSystem.BuildingTemperatureModifierInKelvin,
-    )
+    #: The L2 outputs that still reach physics, each by its source class and the physics class reading it: the
+    #: building reads the room thermostat's band for its theoretical demand, its window rule and its comfort KPIs, and
+    #: the heating curve's heating season for the same demand and window rule, until bead
+    #: hisim-building-band-exception-b896 closes the exception (system_docs/component_design_principles.md §A).
+    BUILDING_EXCEPTIONS: ClassVar[Mapping[Tuple[Type[Any], Type[Any]], Tuple[str, ...]]] = {
+        (RoomThermostat, Building): (
+            RoomThermostat.SetHeatingTemperatureInCelsius,
+            RoomThermostat.SetCoolingTemperatureInCelsius,
+            RoomThermostat.EffectiveSetHeatingTemperatureInCelsius,
+            RoomThermostat.EffectiveSetCoolingTemperatureInCelsius,
+        ),
+        (HeatingCurveController, Building): (HeatingCurveController.HeatingSeason,),
+    }
 
     #: The other: the demo twin's two CHPs take the manager's dispatch straight into a device input, until bead
     #: hisim-chp-dispatch-l1-a0a8 gives the CHP an L1 controller as the battery has.
@@ -53,11 +63,17 @@ class Fleet:
 
 
 @lru_cache(maxsize=None)
+def class_of(class_path: str) -> Type[Any]:
+    """Return the component class a dotted path names, as a file may spell it through a package that re-exports it."""
+    module_name, _, class_name = class_path.rpartition(".")
+    component_class: Type[Any] = getattr(importlib.import_module(module_name), class_name)
+    return component_class
+
+
+@lru_cache(maxsize=None)
 def kind_of(class_path: str) -> Type[Any]:
     """Return the one kind base class of a component class named by its dotted path."""
-    module_name, _, class_name = class_path.rpartition(".")
-    component_class = getattr(importlib.import_module(module_name), class_name)
-    return ComponentKinds.of(component_class)
+    return ComponentKinds.of(class_of(class_path))
 
 
 def component_scopes(node: Any, inherited: Mapping[str, Any] | None = None) -> Iterator[Dict[str, Any]]:
@@ -104,14 +120,20 @@ def twin_files() -> List[Path]:
     return files
 
 
-def test_no_manager_output_reaches_physics_or_a_meter_in_any_recorded_twin() -> None:
+def test_no_l2_output_reaches_physics_or_a_meter_in_any_recorded_twin() -> None:
     """Catches an L2 signal wired to a device or a meter anywhere in the recorded fleet.
 
-    The manager's building modifier is the named exception here; the test also checks that Building's own default
-    connection from the manager names exactly that output, so a second signal to physics cannot hide behind it.
+    Every L2 controller is walked, not the energy manager alone. The building's read of the room thermostat's band and
+    of the heating curve's season are the named exceptions; the test also checks that the building's default
+    connections from those two classes name exactly the excepted outputs, so a further L2 signal into the building
+    cannot hide behind a bare input item.
     """
-    building_defaults = Building.get_default_connections_from_energy_management_system(cast(Any, None))
-    assert [connection.source_output_name for connection in building_defaults] == [Fleet.BUILDING_MODIFIER_EXCEPTION[1]]
+    for source_class, defaults in (
+        (RoomThermostat, Building.get_default_connections_from_room_thermostat()),
+        (HeatingCurveController, Building.get_default_connections_from_heating_curve()),
+    ):
+        excepted = Fleet.BUILDING_EXCEPTIONS[(source_class, Building)]
+        assert [connection.source_output_name for connection in defaults] == list(excepted), source_class.__name__
 
     faults: List[str] = []
     for path in twin_files():
@@ -125,20 +147,20 @@ def test_no_manager_output_reaches_physics_or_a_meter_in_any_recorded_twin() -> 
                 target_kind = kinds.get(target_name)
                 for item in entry.get("inputs", []):
                     source_name, output = source_of(item)
-                    if classes.get(source_name) != Fleet.MANAGER_CLASS:
+                    if kinds.get(source_name) is not L2ControllerComponent or target_kind in Fleet.CONTROLLER_KINDS:
                         continue
-                    if target_kind in Fleet.CONTROLLER_KINDS:
-                        continue
-                    if (
-                        classes.get(target_name) == f"{Building.__module__}.{Building.__name__}"
-                        and (output is None or output == Fleet.BUILDING_MODIFIER_EXCEPTION[1])
-                    ):
+                    excepted = (
+                        Fleet.BUILDING_EXCEPTIONS.get((class_of(classes[source_name]), class_of(classes[target_name])), ())
+                        if target_name in classes
+                        else ()
+                    )
+                    if excepted and (output is None or output in excepted):
                         continue
                     faults.append(
                         f"{path.name}: {source_name}.{output or 'default'} -> {target_name} "
                         f"({getattr(target_kind, '__name__', 'unknown')})"
                     )
-    assert not faults, "manager outputs reaching physics or a meter:\n" + "\n".join(sorted(set(faults)))
+    assert not faults, "L2 outputs reaching physics or a meter:\n" + "\n".join(sorted(set(faults)))
 
 
 def test_every_dispatch_that_commands_an_input_targets_a_controller() -> None:

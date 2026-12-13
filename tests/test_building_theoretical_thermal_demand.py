@@ -16,7 +16,7 @@ from hisim.components import electricity_meter
 from hisim.config import ComponentID, SizingContext
 from hisim.setup_rules.kinds import SetupKind
 from tests.testing_utils import TestingUtils
-from tests.heating_season_rig import heating_season_into
+from tests.heating_season_rig import heating_season_into, room_thermostat_into
 from tests.idealized_heater_rig import controller_between, heat_into
 
 
@@ -46,8 +46,6 @@ def _build_components(
     exactly the building's theoretical thermal demand.
     """
     # Set Fake Heater set temperatures
-    set_heating_temperature_for_building_in_celsius = 20
-    set_cooling_temperature_for_building_in_celsius = 22
 
     # Build Weather
     my_weather_config = weather.WeatherConfig.preset_aachen("Weather")
@@ -57,8 +55,6 @@ def _build_components(
     # Build Fake Heater Config
     my_idealized_electric_heater_config = idealized_electric_heater.IdealizedHeaterConfig(
         component_id=ComponentID(name="IdealizedElectricHeater"),
-        set_heating_temperature_for_building_in_celsius=set_heating_temperature_for_building_in_celsius,
-        set_cooling_temperature_for_building_in_celsius=set_cooling_temperature_for_building_in_celsius,
     )
     # Build Fake Heater
     my_idealized_electric_heater = idealized_electric_heater.IdealizedElectricHeater(
@@ -240,8 +236,12 @@ def test_house_with_idealized_electric_heater_for_heating_test(
     my_sim.add_component(my_weather)
     my_sim.add_component(my_occupancy)
     my_sim.add_component(my_building)
-    # The building reads its heating season from a heating curve, which only serves that here.
-    my_sim.add_component(heating_season_into(my_building, my_weather))
+    # The room thermostat owns the reference band the building holds, 20 °C heating and 25 °C cooling.
+    my_room_thermostat = room_thermostat_into(my_building)
+    my_sim.add_component(my_room_thermostat)
+    # The building reads its room band from a room thermostat and its heating season from a heating curve, which only
+    # serve that here.
+    my_sim.add_component(heating_season_into(my_building, my_weather, my_room_thermostat))
     my_sim.add_component(controller_between(my_building, my_idealized_electric_heater))
     my_sim.add_component(my_idealized_electric_heater)
     # The electricity of the occupancy and the heater passes a meter: with the weather exempt, no component of this

@@ -132,7 +132,7 @@ class ThermalMassBalanceRun:
         )
         building.set_sim_repo(OneDaySnapshot.repository_with_synthetic_weather())
         source_outputs = OneDaySnapshot.wire_synthetic_inputs(building)
-        input_vectors = SyntheticDayProfiles.input_vectors()
+        input_vectors = OneDaySnapshot.input_vectors_for(OneDaySnapshot.DEFAULT_VARIANT_NAME)
         fft.add_global_index_of_components([*source_outputs.values(), building])
         stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*source_outputs.values(), building]))
         building.i_prepare_simulation()

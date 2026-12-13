@@ -15,14 +15,15 @@ without undeclared components, when a meter publishes other than it reads or a m
 :class:`~hisim.postprocessingoptions.PostProcessingOptions` ``EXPORT_ENERGY_BALANCE`` only decides whether the
 files are written: at the end of the post-processing, or, for a run whose balance the rules refuse, before the
 refusal propagates (:meth:`~hisim.postprocessing.postprocessing_main.PostProcessor.judge_the_results`).
-``balance_report.json`` (schema ``hisim.energy_balance/5``) lists, per
+``balance_report.json`` (schema ``hisim.energy_balance/6``) lists, per
 declared component, the run's consumption / production / loss / storage change in kWh (in total and per carrier), the residual in kWh
 and in percent of the throughput, the worst step and the verdict; then every link between declared components (a
 side that books nothing is null, and a failing link states its reason; a fluid loop is a link from its supply
 owner to its receiver, and each end's port lists the loop's three outputs; an input's port names the output it
 reads); every breach of the loop rules;
 every meter with what it publishes, the ports it reads and whether the two agree; every unmetered port; every
-unlinked port; every undeclared component; and every exempt component with its reason. Beside it,
+unlinked port; every undeclared component; and every exempt component with its reason. Its ``statistics.loops``
+lists every resolved fluid loop's flow-weighted temperatures and the hours above the emitter's design supply. Beside it,
 ``energy_sankeys/`` holds ``energy_sankey.json`` (every view's nodes and links: ``overall``, the connected graph, and
 one filter per carrier, every edge of each) and one plotly HTML per view with a flow to draw, which share one
 ``plotly.min.js``. The HTML draws a view made readable (:class:`~.sankey.SankeyDrawing`: ``overall`` starts the PV at
@@ -34,7 +35,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, ClassVar, Dict, List, Optional, Sequence, Tuple
+from typing import Any, ClassVar, Dict, List, Optional, Sequence, Tuple, TypedDict
 
 import pandas as pd
 
@@ -51,6 +52,30 @@ from hisim.postprocessing.energy_balance.check import (
 from hisim.postprocessing.energy_balance.meters import MeterCheck
 from hisim.postprocessing.energy_balance.ports import DeclaredPorts
 from hisim.postprocessing.energy_balance.sankey import SankeyBuilder, SankeyDiagram, SankeyDrawing
+from hisim.postprocessing.energy_balance.statistics import LoopStatistics
+
+
+class LoopStatisticsEntry(TypedDict):
+    """The flow-weighted statistics of one fluid loop, as ``balance_report.json`` writes them."""
+
+    supplier: str
+    receiver: str
+    carrier: str
+    columns: Dict[str, str]
+    steps_with_flow: int
+    hours_with_flow: float
+    supply_mean_flow_weighted_in_celsius: Optional[float]
+    return_mean_flow_weighted_in_celsius: Optional[float]
+    supply_p99_flow_weighted_in_celsius: Optional[float]
+    supply_mean_time_average_in_celsius: Optional[float]
+
+
+class LoopStatisticsEntryWithLimit(LoopStatisticsEntry, total=False):
+    """A loop statistics entry with the three keys an emitter's design supply limit adds."""
+
+    design_supply_limit_in_celsius: float
+    design_limit_source: str
+    hours_above_design_supply: float
 
 
 class EnergyBalanceReport:
@@ -69,8 +94,9 @@ class EnergyBalanceReport:
     #: The report's schema: 2 adds the meters, the unmetered and unlinked ports and the exempt components; 3 renames
     #: the roles ``in`` and ``out`` to ``consumption`` and ``production``, and the totals ``in_kwh`` and ``out_kwh`` to
     #: ``consumption_kwh`` and ``production_kwh``; 4 drops each port's ``peer_input`` and ``peer_output`` and adds
-    #: ``reads``, the output an input port reads (decision D9 of ``roadmap/fluid_loops_spec.md``).
-    REPORT_SCHEMA: ClassVar[str] = "hisim.energy_balance/5"
+    #: ``reads``, the output an input port reads (decision D9 of ``roadmap/fluid_loops_spec.md``); 5 names the fluid
+    #: loops and their faults; 6 adds ``statistics.loops``, the flow-weighted statistics of every resolved loop.
+    REPORT_SCHEMA: ClassVar[str] = "hisim.energy_balance/6"
 
     def __init__(
         self,
@@ -194,7 +220,59 @@ class EnergyBalanceReport:
                 {"component": name, "class": self.declared.class_names.get(name, ""), "reason": reason}
                 for name, reason in self.declared.exempt.items()
             ],
+            "statistics": {"loops": self.loop_statistics()},
         }
+
+    def loop_statistics(self) -> Dict[str, LoopStatisticsEntryWithLimit]:
+        """Return the flow-weighted statistics of every fluid loop the balance resolved, keyed by the loop's label.
+
+        Each entry names the two ends, the carrier and the three columns the statistics are computed from. A loop
+        whose receiving end declares a design supply limit also states the limit, its source and the hours with flow
+        above it; a loop without one has none of those three keys. A loop without a flowing step has ``None`` in every
+        temperature field. The numbers are written unrounded, as every other number of this report is.
+
+        Returns:
+            One entry per resolved loop, keyed by ``loop <component>.<mass flow output>``.
+        """
+        entries: Dict[str, LoopStatisticsEntryWithLimit] = {}
+        for loop in self.declared.resolved_loops:
+            mass_flow = loop.mass_flow_in_kg_per_second
+            supply = loop.supply_temperature_in_celsius
+            returned = loop.return_temperature_in_celsius
+            entry: LoopStatisticsEntryWithLimit = {
+                "supplier": loop.supplier,
+                "receiver": loop.receiver,
+                "carrier": loop.carrier,
+                "columns": loop.columns.as_dict(),
+                "steps_with_flow": LoopStatistics.steps_with_flow(mass_flow),
+                "hours_with_flow": LoopStatistics.hours_with_flow(mass_flow, self.seconds_per_timestep),
+                "supply_mean_flow_weighted_in_celsius": LoopStatistics.supply_mean_flow_weighted_in_celsius(
+                    supply_temperature_in_celsius=supply, mass_flow_in_kg_per_second=mass_flow
+                ),
+                "return_mean_flow_weighted_in_celsius": LoopStatistics.return_mean_flow_weighted_in_celsius(
+                    return_temperature_in_celsius=returned, mass_flow_in_kg_per_second=mass_flow
+                ),
+                "supply_p99_flow_weighted_in_celsius": LoopStatistics.supply_p99_flow_weighted_in_celsius(
+                    supply_temperature_in_celsius=supply, mass_flow_in_kg_per_second=mass_flow
+                ),
+                "supply_mean_time_average_in_celsius": LoopStatistics.supply_mean_time_average_in_celsius(
+                    supply_temperature_in_celsius=supply, mass_flow_in_kg_per_second=mass_flow
+                ),
+            }
+            limit = loop.design_supply_temperature_in_celsius
+            if limit is not None:
+                source = loop.design_limit_source
+                assert source is not None, f"The loop {loop.columns.label} declares a design supply limit without a source."
+                entry["design_supply_limit_in_celsius"] = limit
+                entry["design_limit_source"] = source
+                entry["hours_above_design_supply"] = LoopStatistics.hours_above_design_supply(
+                    supply_temperature_in_celsius=supply,
+                    mass_flow_in_kg_per_second=mass_flow,
+                    design_supply_limit_in_celsius=limit,
+                    seconds_per_timestep=self.seconds_per_timestep,
+                )
+            entries[loop.columns.label] = entry
+        return entries
 
     def port_energies(self) -> PortEnergies:
         """Return the energy of every declared port, every fluid loop the components tag and every meter's exchange.

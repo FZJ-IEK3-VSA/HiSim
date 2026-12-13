@@ -151,6 +151,12 @@ temperature that answers 0.84 K per kW within the step, which its measured setti
 the measured settings of §4.7 and the prerequisites hisim-airing-books-no-heat-uws3 and
 hisim-ems-raise-within-step-er89.
 
+*Open at PR 3 (2026-12-13):* what becomes of `TheoreticalThermalBuildingDemand` once the valve delivers the heat — a
+report output computed from the thermostat's effective band, or removed — is decided when PR 3 is specified, not now.
+Until then the building reads the thermostat's band and the heating curve's `HeatingSeason` under the listed exception of
+`component_design_principles.md`; bead hisim-building-band-exception-b896 closes the exception when D8 is revisited for
+PR 3 and uws3 has landed.
+
 **D9 — the low-temperature radiator's cost row is added and the translator's substitution (written as floor heating)
 dropped, after the sizing** (owner, 2026-11-03, bead hisim-renovisor-translator-epc.1, P2). With emitter sizing the
 substitution distorts more: a package with low-temperature radiators would run at floor heating's 35 °C instead of
@@ -628,16 +634,30 @@ of 70 °C, and a curve designed for −3 °C asks for a hotter supply on every d
 Bead hisim-component-physics-4g9.37 builds the thermostat after this spec's two PRs. What the old spec decided and
 still holds:
 
-- **Ownership.** The room set points (`set_heating_temperature_in_celsius`, `set_cooling_temperature_in_celsius`)
-  move from `BuildingConfig` to `HeatDistributionControllerConfig`; the controller publishes them each step; the
-  sizing fact `set_heating_temperature_in_celsius` comes from the controller's `SIZING_CONTRIBUTIONS`.
-- **Signal path.** The energy manager's raise and the night setback go to the thermostat (L1), the raise also to the
-  heating curve (L2 to L2); the building publishes its air temperature; no L2 signal reaches physics; the demand
-  becomes a report output.
+- **Ownership** (owner, 2026-12-13). The room set points (`set_heating_temperature_in_celsius`,
+  `set_cooling_temperature_in_celsius`) move from `BuildingConfig` to `RoomThermostatConfig`, the configuration of a new
+  L2 controller `RoomThermostat` (`hisim/components/room_thermostat.py`) that commands no device. Every house with a
+  Building has exactly one, including houses without a heating system. It publishes the configured band and the effective
+  band each step; the sizing fact `set_heating_temperature_in_celsius` comes from its `SIZING_CONTRIBUTIONS`. No L1
+  controller owns a room set point: the heat-distribution, electric-heating, air-conditioner, simple-air-conditioner and
+  idealized-heater controllers read the band as an ordinary L2 signal where they decide on a room temperature. Rule of §A:
+  a set point several L1 controllers share comes from an L2 controller; the L2 row decides set-point shifts.
+- **Signal path.** The energy manager's raise and the night setback go to the room thermostat (L2 to L2), which applies
+  both to the heating set point and publishes the effective band; the heating curve reads the effective heating set
+  point from the thermostat (L2 to L2) and no longer reads the raise itself; the building publishes its air temperature;
+  the demand becomes a report output. Until PR 3 and uws3, the building reads two L2 signals: the thermostat's band, for
+  its theoretical demand, its window-opening rule and its comfort KPIs, and the heating curve's `HeatingSeason`, for the
+  same demand and window rule. They are the only L2 signals that reach physics, listed as one exception in
+  `system_docs/component_design_principles.md` and closed by bead hisim-building-band-exception-b896: after PR 3 the
+  L1 valve controller decides on the season whether to heat, and the window rule's use goes with uws3.
 
-      energy manager (L2) --BuildingTemperatureModifierInKelvin--> thermostat (L1) --valve opening--> HeatDistribution
-                          \--(the same signal)--> heating curve (L2) --supply set point--> generator L1
-      building (physics) --TemperatureIndoorAir--> thermostat (L1)
+      energy manager (L2) --BuildingTemperatureModifierInKelvin--> room thermostat (L2)
+      night setback (L2)  --BuildingTemperatureModifierInKelvin--> room thermostat (L2)
+      room thermostat (L2) --EffectiveSetHeatingTemperatureInCelsius--> heating curve (L2) --supply set point--> generator L1
+      room thermostat (L2) --effective band--> heat-distribution controller (L1) --valve opening--> HeatDistribution   [PR 3]
+      room thermostat (L2) --band--> building (physics)   [exception; closes with PR 3 + uws3]
+      heating curve (L2) --HeatingSeason--> building (physics)   [exception; closes with PR 3 + uws3]
+      building (physics) --TemperatureIndoorAir--> heat-distribution controller (L1)   [PR 3]
       HeatDistribution (physics) --HeatDeliveredInWatt--> building (physics)
 
 - **The controller** is an `ExplicitStateController` (#1142): one immutable state, `decide` and `publish`.
@@ -667,8 +687,11 @@ Replaced parts of the old spec, one line each:
   thermostat replaces it later;
 - the stages 1, 2a, 2b, 2c, 3 (old §6): replaced by §6 below;
 - the open questions Q1–Q8: Q2, Q3, Q4 decided here; Q1 (which air temperature) measured: the pass's air temperature,
-  before the airing reset (uws3); Q5 (report set points), Q6 (fold or split) and Q8 (electric heating) stay with bead
-  4g9.37; Q7 (the generator's cue without a buffer) goes to pnw7's spec.
+  before the airing reset (uws3); Q7 (the generator's cue without a buffer) goes to pnw7's spec;
+- Q5, Q6 and Q8 decided (owner, 2026-12-13): Q6 split, the thermostat is its own L2 component, `RoomThermostat`, not the
+  heat-distribution controller; Q8 direct electric heating has the same `RoomThermostat` and `ElectricHeatingController`
+  owns nothing; Q5 the building's report and comfort KPIs show the band it reads from the thermostat (under the listed
+  exception), so the report keeps its lines.
 
 ### 4.8 The design point by emitter type and generator (D11–D14)
 
@@ -1024,6 +1047,8 @@ hisim-heat-pump-outlet-limit-2vq7 (a configured outlet limit and a rod power of 
 | hisim-component-physics-4g9.37 (P1, components) | the room thermostat (§4.7) | – |
 | hisim-airing-books-no-heat-uws3 (P2, components) | airing booked as a heat flow; prerequisite of 4g9.37 | – |
 | hisim-ems-raise-within-step-er89 (P2, components) | D10, the er89 row of §6: the raise decided with information about its own effect (Q1 of §9, decided); prerequisite of 4g9.37 | – |
+| hisim-building-band-exception-b896 (P2, components) | the Building stops reading the room thermostat's band and the heating curve's season; closes the listed exception of L2 signals into physics once PR 3 of 4g9.37 and uws3 remove their uses (§4.7) | – |
+| hisim-simple-ac-start-of-step-d1dc (P2, components) | `SimpleAirConditioner` switches on the in-step indoor temperature, so its cooling depends on the evaluation order; fix on the start-of-step temperature and fold its control band into the room thermostat; moves its goldens, lands after #1353 and outside the D41 window | – |
 | hisim-floor-heating-60s-underheats-so91 (P3, components) | the floor-heating house underheats at 60 s with ideal delivery (Appendix A.9) | – |
 | hisim-pnw7 (P3) | the generator's cue without a buffer; takes the old spec's Q7 | – |
 | hisim-emitter-design-point-by-generator-f3c5 (P2, components) | PR 3 of §6: D11 and D13, the generator's design-supply class fact and the controller's design point from it (§4.8.1 to §4.8.3) | – |

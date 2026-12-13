@@ -4,6 +4,7 @@ from typing import Optional, Any
 from hisim.simulator import SimulationParameters
 from hisim.config import SizingContext, concrete
 from hisim.components import heating_curve
+from hisim.components import room_thermostat
 from hisim.components import (
     electricity_meter,
     gas_meter,
@@ -85,6 +86,13 @@ def setup_function(my_sim: Any, my_simulation_parameters: Optional[SimulationPar
     )
     my_building_information = my_building.my_building_information
 
+    # Build the room thermostat, the L2 controller that owns the room band the building, the heating curve and the
+    # emitters read
+    my_room_thermostat = room_thermostat.RoomThermostat(
+        my_simulation_parameters=my_simulation_parameters,
+        config=room_thermostat.RoomThermostatConfig.preset_reference_band("RoomThermostat"),
+    )
+
     # Build occupancy
     my_occupancy_config = loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
     my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
@@ -115,12 +123,7 @@ def setup_function(my_sim: Any, my_simulation_parameters: Optional[SimulationPar
                 heating_reference_temperature_in_celsius=(
                     my_weather_config.heating_reference_temperature_in_celsius
                 ),
-                set_heating_temperature_in_celsius=(
-                    my_building_information.set_heating_temperature_for_building_in_celsius
-                ),
-                set_cooling_temperature_in_celsius=(
-                    my_building_information.set_cooling_temperature_for_building_in_celsius
-                ),
+                set_heating_temperature_in_celsius=my_room_thermostat.config.set_heating_temperature_in_celsius,
             )
         )
     )
@@ -218,7 +221,9 @@ def setup_function(my_sim: Any, my_simulation_parameters: Optional[SimulationPar
 
     # The building reads the heat the distribution system delivers (ThermalPowerDelivered); without it the boiler
     # heats a buffer whose heat reaches no room.
-    my_building.connect_only_predefined_connections(my_weather, my_occupancy, my_heat_distribution_system)
+    my_building.connect_only_predefined_connections(
+        my_weather, my_occupancy, my_heat_distribution_system, my_room_thermostat
+    )
     # The building reads the standby heat the buffer releases into its heated zone (HeatToHeatedZoneInWatt), which is
     # 0 in every step while the buffer stands in an unheated cellar; a run refuses that output unread.
     my_building.connect_with_dynamic_connections_list(
@@ -240,7 +245,7 @@ def setup_function(my_sim: Any, my_simulation_parameters: Optional[SimulationPar
             heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
             conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
             heating_reference_temperature_in_celsius=my_weather_config.heating_reference_temperature_in_celsius,
-            set_heating_temperature_in_celsius=my_building_information.set_heating_temperature_for_building_in_celsius,
+            set_heating_temperature_in_celsius=my_room_thermostat.config.set_heating_temperature_in_celsius,
             heat_distribution_system_type=my_hds_controller_information.heat_distribution_system_type,
             emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
             emitter_design_supply_temperature_in_celsius=(
@@ -256,6 +261,7 @@ def setup_function(my_sim: Any, my_simulation_parameters: Optional[SimulationPar
     my_heating_curve = heating_curve.HeatingCurveController(
         my_simulation_parameters=my_simulation_parameters, config=my_heating_curve_config
     )
+    my_sim.add_component(my_room_thermostat)
     my_sim.add_component(my_heating_curve, connect_automatically=True)
     # The building reads the heating season: its theoretical demand heats only in the heating season and cools only
     # outside it.

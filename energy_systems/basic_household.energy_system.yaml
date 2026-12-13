@@ -11,11 +11,15 @@ components:
   Weather:
     class: hisim.components.weather.Weather
     preset: aachen
+  RoomThermostat:
+    class: hisim.components.room_thermostat.RoomThermostat
+    preset: reference_band
   HeatingCurveController:
     class: hisim.components.heating_curve.HeatingCurveController
     preset: direct_room_heating
     inputs:
       - Weather
+      - RoomThermostat
   PVSystem:
     class: hisim.components.generic_pv_system.PVSystem
     preset: rooftop
@@ -48,6 +52,7 @@ components:
       weather_identity: Aachen/DWD_TRY/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center
     inputs:
       - Weather
+      - RoomThermostat
       - UTSPConnector
       - HeatingCurveController
       - PVSystem

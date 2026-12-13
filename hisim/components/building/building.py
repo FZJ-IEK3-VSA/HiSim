@@ -7,6 +7,7 @@ moved verbatim from the former single-module ``building.py``.
 """
 
 import importlib
+import math
 from typing import Any, ClassVar, List, NamedTuple, Optional, Tuple, Union
 
 import numpy as np
@@ -24,6 +25,7 @@ from hisim.components.building.information import BuildingInformation
 from hisim.components.building import solar_gains
 from hisim.components.building.solar_gains import SolarGainsInputs, WindowGeometry, produce_solar_gains
 from hisim.components.heating_curve import HeatingCurveController
+from hisim.components.room_thermostat import RoomThermostat
 from hisim.components.loadprofilegenerator_utsp_connector import UtspLpgConnector
 from hisim.components.weather import Weather
 from hisim.loadtypes import OutputPostprocessingRules
@@ -223,13 +225,19 @@ class Building(DynamicComponent, cp.PhysicsComponent):
     GlobalHorizontalIrradiance = "GlobalHorizontalIrradiance"
     TemperatureOutside = "TemperatureOutside"
 
-    # Inputs -> energy management system
-    BuildingTemperatureModifierInKelvin = "BuildingTemperatureModifierInKelvin"
+    # Inputs -> room thermostat. The building reads the room band of its RoomThermostat (L2); with the heating curve's
+    # HeatingSeason below, one of the two L2 signals that reach a physics component, an exception listed in
+    # system_docs/component_design_principles.md §A: the configured band for its window rule, report and comfort KPIs,
+    # the effective band for its theoretical demand.
+    SetHeatingTemperatureInCelsius = RoomThermostat.SetHeatingTemperatureInCelsius
+    SetCoolingTemperatureInCelsius = RoomThermostat.SetCoolingTemperatureInCelsius
+    EffectiveSetHeatingTemperatureInCelsius = RoomThermostat.EffectiveSetHeatingTemperatureInCelsius
+    EffectiveSetCoolingTemperatureInCelsius = RoomThermostat.EffectiveSetCoolingTemperatureInCelsius
 
     # Inputs -> heating curve
     #: 1 on a day of the heating season, else 0: the heating curve's daily signal. The theoretical demand heats only in
     #: the heating season and cools only outside it, and the occupants open the windows only outside it, so every
-    #: building reads it (mandatory).
+    #: building reads it (mandatory). An L2 signal into physics, under the same listed exception as the room band.
     HeatingSeason = "HeatingSeason"
 
     # Outputs
@@ -247,9 +255,8 @@ class Building(DynamicComponent, cp.PhysicsComponent):
     #: value no pass of the step moves, for components that decide on the room temperature within the step.
     #: On the first step it is the configured initial indoor temperature.
     TemperatureIndoorAirAtStartOfStepInCelsius = "TemperatureIndoorAirAtStartOfStepInCelsius"
-    #: The heating set temperature the building heats to in this step, in °C: the configured one plus
-    #: :attr:`BuildingTemperatureModifierInKelvin` (0 K when nothing feeds that input). The underheating KPIs read it
-    #: (:meth:`lowered_heating_set_temperatures_in_celsius`).
+    #: The effective heating set temperature the thermostat publishes in this step, in °C. The underheating KPIs
+    #: read it (:meth:`lowered_heating_set_temperatures_in_celsius`).
     SetHeatingTemperatureOfStepInCelsius = "SetHeatingTemperatureOfStepInCelsius"
     TotalThermalPowerToResidence = "TotalThermalPowerToResidence"
     SolarGainThroughWindows = "SolarGainThroughWindows"
@@ -363,9 +370,11 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         # =================================================================================================================================
         # Initialization of variables
 
-        self.set_heating_temperature_in_celsius = self.buildingconfig.set_heating_temperature_in_celsius
-        self.set_cooling_temperature_in_celsius = self.buildingconfig.set_cooling_temperature_in_celsius
         self.window_open: int = 0
+        #: The room thermostat's configured heating and cooling set points, in °C, as the last pass read them from
+        #: its outputs; NaN until the first pass. The report and the comfort KPIs read them after the run.
+        self.set_heating_temperature_in_celsius: float = math.nan
+        self.set_cooling_temperature_in_celsius: float = math.nan
 
         #: The produced solar-gain series, one value per timestep. ``None`` until the first
         #: simulated timestep fetches it; see :meth:`fetch_solar_heat_gains_through_windows`.
@@ -513,12 +522,25 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             energy_port=EnergyPort(lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.ROOM_HEAT),
         )
 
-        self.building_temperature_modifier_channel: cp.ComponentInput = self.add_input(
+        self.set_heating_temperature_channel: cp.ComponentInput = self.add_input(
+            self.component_name, self.SetHeatingTemperatureInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, True
+        )
+        self.set_cooling_temperature_channel: cp.ComponentInput = self.add_input(
+            self.component_name, self.SetCoolingTemperatureInCelsius, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS, True
+        )
+        self.effective_set_heating_temperature_channel: cp.ComponentInput = self.add_input(
             self.component_name,
-            self.BuildingTemperatureModifierInKelvin,
+            self.EffectiveSetHeatingTemperatureInCelsius,
             lt.LoadTypes.TEMPERATURE,
-            lt.Units.KELVIN,
-            mandatory=False,
+            lt.Units.CELSIUS,
+            True,
+        )
+        self.effective_set_cooling_temperature_channel: cp.ComponentInput = self.add_input(
+            self.component_name,
+            self.EffectiveSetCoolingTemperatureInCelsius,
+            lt.LoadTypes.TEMPERATURE,
+            lt.Units.CELSIUS,
+            True,
         )
         self.heating_season_channel: cp.ComponentInput = self.add_input(
             self.component_name,
@@ -694,11 +716,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             self.SetHeatingTemperatureOfStepInCelsius,
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
-            output_description=(
-                "The heating set temperature the building heats to in this step, in °C: the configured set temperature "
-                f"plus {self.BuildingTemperatureModifierInKelvin}, which an energy manager raises and a night setback "
-                "lowers; without that input it is the configured set temperature."
-            ),
+            output_description="The effective heating set temperature the thermostat publishes in this step, in °C.",
         )
         self.add_energy_port_outputs()
 
@@ -709,8 +727,8 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         self.add_default_connections(self.get_default_connections_from_utsp_occupancy())
         self.add_default_connections(self.get_default_connections_from_hds())
         self.add_default_connections(self.get_default_connections_from_electric_heater())
-        self.add_default_connections(self.get_default_connections_from_energy_management_system())
         self.add_default_connections(self.get_default_connections_from_heating_curve())
+        self.add_default_connections(self.get_default_connections_from_room_thermostat())
 
     def add_energy_port_outputs(self) -> None:
         """Add the outputs that state the heated zone's losses and stored heat, each with its energy port.
@@ -934,25 +952,6 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         )
         return connections
 
-    def get_default_connections_from_energy_management_system(
-        self,
-    ):
-        """Get energy management system default connections."""
-        # use importlib for importing the other component in order to avoid circular-import errors
-        component_module_name = "hisim.components.controller_l2_energy_management_system"
-        component_module = importlib.import_module(name=component_module_name)
-        component_class = getattr(component_module, "L2GenericEnergyManagementSystem")
-        connections = []
-        ems_classname = component_class.get_classname()
-        connections.append(
-            cp.ComponentConnection(
-                Building.BuildingTemperatureModifierInKelvin,
-                ems_classname,
-                component_class.BuildingTemperatureModifierInKelvin,
-            )
-        )
-        return connections
-
     @staticmethod
     def get_default_connections_from_heating_curve() -> List[cp.ComponentConnection]:
         """Return the default connection from the heating curve: the heating season it publishes.
@@ -966,6 +965,23 @@ class Building(DynamicComponent, cp.PhysicsComponent):
                 HeatingCurveController.get_classname(),
                 HeatingCurveController.HeatingSeason,
             ),
+        ]
+
+    @staticmethod
+    def get_default_connections_from_room_thermostat() -> List[cp.ComponentConnection]:
+        """Return the default connections from the room thermostat: its configured and its effective band.
+
+        Returns:
+            One connection per set-point input, from the thermostat's output of the same name.
+        """
+        return [
+            cp.ComponentConnection(name, RoomThermostat.get_classname(), name)
+            for name in (
+                Building.SetHeatingTemperatureInCelsius,
+                Building.SetCoolingTemperatureInCelsius,
+                Building.EffectiveSetHeatingTemperatureInCelsius,
+                Building.EffectiveSetCoolingTemperatureInCelsius,
+            )
         ]
 
     def declares_default_connections(self) -> bool:
@@ -1042,7 +1058,10 @@ class Building(DynamicComponent, cp.PhysicsComponent):
 
         temperature_outside_in_celsius = stsv.get_input_value(self.temperature_outside_channel)
 
-        building_temperature_modifier_in_kelvin = stsv.get_input_value(self.building_temperature_modifier_channel)
+        # The configured band is configuration of the thermostat, constant over the run; the building keeps the value
+        # of the last pass for its report and comfort KPIs.
+        self.set_heating_temperature_in_celsius = stsv.get_input_value(self.set_heating_temperature_channel)
+        self.set_cooling_temperature_in_celsius = stsv.get_input_value(self.set_cooling_temperature_channel)
 
         thermal_power_delivered_in_watt = 0.0
         if self.thermal_power_delivered_channel.source_output is not None:
@@ -1125,15 +1144,13 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         else:
             self.window_open = 0
 
-        # increase set_heating_temperature when connected to EnergyManagementSystem and surplus electricity available
-        set_heating_temperature_modified_in_celsius = (
-            self.set_heating_temperature_in_celsius + building_temperature_modifier_in_kelvin
-        )
+        # The thermostat owns the room band and has already applied both L2 shifts to its effective set point.
+        set_heating_temperature_modified_in_celsius = stsv.get_input_value(self.effective_set_heating_temperature_channel)
 
         theoretical_thermal_building_demand_in_watt = self.calc_theoretical_thermal_building_demand_for_building(
             is_heating_season=is_heating_season,
             set_heating_temperature_in_celsius=set_heating_temperature_modified_in_celsius,
-            set_cooling_temperature_in_celsius=self.set_cooling_temperature_in_celsius,
+            set_cooling_temperature_in_celsius=stsv.get_input_value(self.effective_set_cooling_temperature_channel),
             previous_thermal_mass_temperature_in_celsius=previous_thermal_mass_temperature_in_celsius,
             outside_temperature_in_celsius=temperature_outside_in_celsius,
             next_thermal_mass_temperature_in_celsius=next_thermal_mass_temperature_in_celsius,
@@ -1677,6 +1694,8 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         )
 
         lines.append(f"Total Window Area [m2]: {self.total_scaled_windows_area:.2f}")
+        lines.append(f"Set heating temperature in celsius: {self.set_heating_temperature_in_celsius}")
+        lines.append(f"Set cooling temperature in celsius: {self.set_cooling_temperature_in_celsius}")
         lines.extend(self.my_building_information.door_report_lines)
 
         lines.append("-------------------------------------------------------------------------------------------")
@@ -1796,12 +1815,12 @@ class Building(DynamicComponent, cp.PhysicsComponent):
     ) -> np.ndarray:
         """Return per step the heating set temperature the underheating KPIs measure against, in °C.
 
-        That is the configured set temperature lowered by a negative :attr:`BuildingTemperatureModifierInKelvin`, but
-        not raised by a positive one: ``set_heating_temperature + min(modifier, 0)``, read from the building's own
-        :attr:`SetHeatingTemperatureOfStepInCelsius`. A room held at a night setback's lowered set temperature is not
-        cold, while the energy manager's raise stores surplus electricity as heat and a room that misses it is not
-        cold either (spec ``roadmap/emitters_and_room_temperature_spec.md`` §4.5, amendment of 2026-12-07). For
-        example, a 20 °C set temperature with a -4 K setback gives 16 °C, with a +2 K raise 20 °C.
+        That is the room thermostat's effective heating set point of the step (:attr:`SetHeatingTemperatureOfStepInCelsius`),
+        capped at its configured one: ``min(effective, configured)``. A room held at a night setback's lowered set
+        temperature is not cold, while the energy manager's raise stores surplus electricity as heat and a room that
+        misses it is not cold either (spec ``roadmap/emitters_and_room_temperature_spec.md`` §4.5, amendment of
+        2026-12-07). For example, a 20 °C set temperature with a -4 K setback gives 16 °C, with a +2 K raise 20 °C. The
+        building sees only the sum of the two shifts, so in a step with both the raise counts: +2 K and -4 K give 18 °C.
 
         Args:
             all_outputs: Every output of the run, in the order of the result columns.
@@ -2766,8 +2785,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
 
         Args:
             is_heating_season: Whether this day belongs to the heating season, the heating curve's ``HeatingSeason``.
-            set_heating_temperature_in_celsius: The heating set temperature of this step, the energy manager's raise
-                included, in °C.
+            set_heating_temperature_in_celsius: The thermostat's effective heating set temperature of this step, in °C.
             set_cooling_temperature_in_celsius: The cooling set temperature, in °C.
             previous_thermal_mass_temperature_in_celsius: The thermal mass temperature at the start of the step, in °C.
             outside_temperature_in_celsius: The outside air temperature, in °C.

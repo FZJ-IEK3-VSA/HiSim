@@ -8,6 +8,7 @@ from hisim.components import weather
 from hisim.components import generic_pv_system
 from hisim.components import building
 from hisim.components import heating_curve
+from hisim.components import room_thermostat
 from hisim.components import generic_heat_pump
 from hisim.components import electricity_meter
 from hisim import loadtypes
@@ -89,6 +90,12 @@ def setup_function(
     # Build Weather
     my_weather = weather.Weather(config=my_weather_config, my_simulation_parameters=my_simulation_parameters)
 
+    # Build the room thermostat, the L2 controller that owns the room band the building and the heating curve read
+    my_room_thermostat = room_thermostat.RoomThermostat(
+        my_simulation_parameters=my_simulation_parameters,
+        config=room_thermostat.RoomThermostatConfig.preset_reference_band("RoomThermostat"),
+    )
+
     # Build Heating Curve
     # The heating curve serves only as the building's season source: the building's theoretical demand heats only in
     # the heating season and cools only outside it. Nothing reads its supply temperature, because the heat pump follows
@@ -101,13 +108,13 @@ def setup_function(
             heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
             conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
             heating_reference_temperature_in_celsius=my_weather_config.heating_reference_temperature_in_celsius,
-            set_heating_temperature_in_celsius=my_building_information.set_heating_temperature_for_building_in_celsius,
+            set_heating_temperature_in_celsius=my_room_thermostat.config.set_heating_temperature_in_celsius,
         )
     )
     my_heating_curve = heating_curve.HeatingCurveController(
         my_simulation_parameters=my_simulation_parameters, config=my_heating_curve_config
     )
-    my_heating_curve.connect_only_predefined_connections(my_weather)
+    my_heating_curve.connect_only_predefined_connections(my_weather, my_room_thermostat)
 
     # Build PV
     my_photovoltaic_system_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
@@ -186,7 +193,7 @@ def setup_function(
         source_weight=default_source_weight,
     )
 
-    my_building.connect_only_predefined_connections(my_weather, my_occupancy, my_heating_curve)
+    my_building.connect_only_predefined_connections(my_weather, my_occupancy, my_heating_curve, my_room_thermostat)
     # The building reads the heat the PV inverter releases into its heated zone (HeatToHeatedZoneInWatt), which is 0
     # in every step while the inverter stands in an unheated cellar; a run refuses that output unread.
     my_building.connect_with_dynamic_connections_list(
@@ -224,6 +231,7 @@ def setup_function(
 
     my_sim.add_component(my_occupancy)
     my_sim.add_component(my_weather)
+    my_sim.add_component(my_room_thermostat)
     my_sim.add_component(my_heating_curve)
     my_sim.add_component(my_photovoltaic_system)
     my_sim.add_component(my_electricity_meter)

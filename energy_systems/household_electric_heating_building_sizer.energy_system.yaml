@@ -14,13 +14,18 @@ components:
       weather_identity: Aachen/DWD_TRY/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center
     inputs:
       - Weather
-      - L2EMSElectricityController
+      - RoomThermostat
       - ElectricHeating
       - UTSPConnector
       - HeatingCurveController
       - Battery
       - DHWStorage
       - PVSystem
+  RoomThermostat:
+    class: hisim.components.room_thermostat.RoomThermostat
+    preset: reference_band
+    inputs:
+      - L2EMSElectricityController
   UTSPConnector:
     class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
     preset: couple_both_at_work
@@ -45,8 +50,8 @@ components:
     class: hisim.components.heating_curve.HeatingCurveController
     preset: direct_room_heating
     inputs:
-      - L2EMSElectricityController
       - Weather
+      - RoomThermostat
   ElectricHeatingController:
     class: hisim.components.generic_electric_heating.ElectricHeatingController
     preset: standard

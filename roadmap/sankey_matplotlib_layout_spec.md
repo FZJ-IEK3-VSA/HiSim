@@ -109,7 +109,9 @@ balance report, not read from a CSV** (owner, 2026-11-08): mean supply and retur
 the steps the loop carries heat (not the plain time average, which includes idle steps), the maximum as the 99th
 percentile of the flow-weighted supply, and the hours above the emitter's design supply (red when exceeded); for
 the hot-water tank the hours below 40 °C and at or above 60 °C. Consequence: §5, the balance report schema moves
-from `hisim.energy_balance/5` to 6 (loops) and 7 (device and storage states).
+from `hisim.energy_balance/5` to 6 (loops) and 7 (device and storage states). The loop statistics describe the
+inlet of the receiving end; the emitter side, after a mixing valve (#1375), is reported by the heat distribution's
+own KPIs.
 
 **D9 — Plausibility ranges live in a versioned table in the repository, every range with its source, and a source
 enters the table only after a person checked it against the original** (owner, 2026-11-08). The prototype's nine
@@ -306,9 +308,9 @@ already sanctions.
 `EnergyBalanceReport` (`hisim/postprocessing/energy_balance/export.py`) has the result table and every loop's
 three columns (`LoopColumns`, `ports.py`); the statistics are computed there, once per run, and written under a
 new top-level key `statistics` of `balance_report.json`. Two schema steps: 6 adds `statistics.loops`, 7 adds
-`statistics.states` and `statistics.site`. Both are additive; every reader of schema 5 (RenoVisor's `result.py`
-reads the verdict) keeps working. `REPORT_SCHEMA` moves accordingly, and `tests/test_energy_balance.py` pins the
-new keys on a hand-built table.
+`statistics.states` and `statistics.site`. Both are additive; every reader of schema 5 keeps working (RenoVisor
+reads no balance report, and the Sankey figure's inputs read neither the schema string nor `statistics`).
+`REPORT_SCHEMA` moves accordingly, and `tests/test_energy_balance.py` pins the new keys on a hand-built table.
 
 ### 5.1 Loops (schema 6)
 
@@ -324,7 +326,7 @@ One entry per fluid loop the balance resolved (`DeclaredPorts.add_loops`), keyed
       "steps_with_flow": 22305, "hours_with_flow": 5576.25,
       "supply_mean_flow_weighted_in_celsius": 32.33, "return_mean_flow_weighted_in_celsius": 30.47,
       "supply_p99_flow_weighted_in_celsius": 43.07, "supply_mean_time_average_in_celsius": 32.40,
-      "design_supply_limit_in_celsius": 35.0, "design_limit_source": "EmitterDesign.for_type(FLOORHEATING)",
+      "design_supply_limit_in_celsius": 35.0, "design_limit_source": "EmitterDesign.at(FLOORHEATING, 35.0, 28.0)",
       "hours_above_design_supply": 1257.0
     }
   }
@@ -343,13 +345,20 @@ Definitions, each a static function of `LoopStatistics` in a new module
   interpolate the temperature at 0.99 (`numpy.interp`, as the prototype's `weighted_percentile`).
 - `supply_mean_time_average_in_celsius`: the plain mean of the supply column over all steps, kept so a reader sees
   why the KPI "Mean flow temperature" differs.
-- `design_supply_limit_in_celsius` and `hours_above_design_supply`: present when the receiving end declares a
-  design supply temperature; the hours with flow in which the supply exceeds it. The heat distribution system
-  declares it: `FluidLoop` (`hisim/energy_port.py`) gains an optional `design_supply_temperature_in_celsius`,
-  which `HeatDistribution` sets from
-  `EmitterDesign.for_type(config.heating_system).maximal_supply_temperature_in_celsius`
-  (`hisim/components/heating_curve.py`); `design_limit_source` names the emitter type. No other loop has a limit in
-  v1 (a tank coil has no design supply).
+- `design_supply_limit_in_celsius`, `design_limit_source` and `hours_above_design_supply`: present when the
+  receiving end declares a design supply temperature; the hours with flow in which the supply exceeds it. The heat
+  distribution system declares it: `FluidLoop` (`hisim/energy_port.py`) gains an optional
+  `design_supply_temperature_in_celsius` with its `design_limit_source`, which only a receiving end
+  (`supplies=False`) may declare. `HeatDistribution` sets it from its emitter law's design point,
+  `EmitterDesign.at(heating_system, configured design supply, configured design return)`
+  (`hisim/components/heating_curve.py`), the configured design point of #1369 (floor heating 35/28, radiators 55/45
+  under a heat pump or 70/55 under a boiler); `design_limit_source` writes that call with the exact values (`repr`),
+  for example `"EmitterDesign.at(FLOORHEATING, 35.0, 28.0)"`. The limit is read from every port set a component
+  declares, not only from the ends the balance books, so a distribution system without a buffer, which books no
+  ports yet (bead hisim-pnw7), still gives its loop the limit. No other loop has a limit in v1 (a tank coil has no
+  design supply).
+- What the statistics describe: the loop's own three columns, so the statistics describe the inlet of the
+  receiving end; the emitter side, after a mixing valve (#1375), is reported by the heat distribution's own KPIs.
 
 ### 5.2 Device and storage states (schema 7): the statistic tag
 

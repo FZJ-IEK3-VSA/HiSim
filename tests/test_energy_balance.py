@@ -10,7 +10,7 @@ equal what it reads in every step; a gap is never absorbed.
 
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, ClassVar, Dict, List, Optional, Sequence, Tuple
 
 import json
 import re
@@ -23,10 +23,10 @@ from hisim import component as cp
 from hisim import loadtypes as lt
 from hisim.components.configuration import PhysicsConfig
 from hisim.config import ComponentID
-from hisim.energy_port import EnergyPort, MeteredExchange
+from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, LoopQuantity, MeteredExchange
 from hisim.postprocessing.energy_balance import EnergyBalanceReport
 from hisim.postprocessing.energy_balance.check import RoleTotals
-from hisim.postprocessing.energy_balance.ports import DeclaredPorts, Peer, PeerKind, Wiring
+from hisim.postprocessing.energy_balance.ports import DeclaredPorts, LoopColumns, Peer, PeerKind, Wiring
 from hisim.postprocessing.energy_balance.sankey import SankeyDiagram
 from hisim.postprocessing.postprocessing_main import PostProcessor
 from hisim.postprocessingoptions import PostProcessingOptions
@@ -130,6 +130,78 @@ def report(
     components: List[Any] = [
         stand_in(name, (classes or {}).get(name), (inputs or {}).get(name, []), [o for o in outputs if o.component_name == name])
         for name in names
+    ]
+    return EnergyBalanceReport(table, outputs, components, seconds_per_timestep)
+
+
+def loop_end(component_name: str, loop: FluidLoop, names: Dict[LoopQuantity, str]) -> cp.FluidLoopPortSet:
+    """One end of a hand-built fluid loop, each tagged quantity naming a stand-in channel."""
+    return cp.FluidLoopPortSet(
+        component_name, loop, {quantity: SimpleNamespace(field_name=name) for quantity, name in names.items()}
+    )
+
+
+def loop_report(
+    mass_flow_in_kg_per_second: Sequence[float],
+    supply_temperature_in_celsius: Sequence[float],
+    return_temperature_in_celsius: Sequence[float],
+    *,
+    seconds_per_timestep: int = 900,
+    design_supply_temperature_in_celsius: Optional[float] = None,
+    receiver_books_ports: bool = True,
+) -> EnergyBalanceReport:
+    """The balance report of one boiler-to-tank fluid loop over a few hand-built steps.
+
+    The boiler publishes the flow and the supply, the tank the return. The tank's receiving end may declare the floor
+    heating's design supply limit; the boiler's end never does. With ``receiver_books_ports`` false the tank declares
+    its end but books no ports in the balance, as a heat distribution system without a buffer does (hisim-pnw7).
+    """
+    columns: List[Column] = [
+        ("Boiler", "Flow", lt.Units.KG_PER_SEC, None, mass_flow_in_kg_per_second),
+        ("Boiler", "Supply", lt.Units.CELSIUS, None, supply_temperature_in_celsius),
+        ("Tank", "Return", lt.Units.CELSIUS, None, return_temperature_in_celsius),
+    ]
+    outputs = [output(component, field, unit, port) for component, field, unit, port, _ in columns]
+    steps = len(mass_flow_in_kg_per_second)
+    table = pd.DataFrame(
+        np.array([values for *_, values in columns], dtype=float).T.reshape(steps, len(columns)),
+        index=pd.date_range("2021-01-01", periods=steps, freq=f"{seconds_per_timestep}s"),
+    )
+    source = None if design_supply_temperature_in_celsius is None else "EmitterDesign.at(FLOORHEATING, 35.0, 28.0)"
+    boiler_loop = FluidLoop("space_heating", carrier=SH, fluid=LoopFluid.WATER, supplies=True, may_cool=False, pumps=True)
+    tank_loop = FluidLoop(
+        "generator",
+        carrier=SH,
+        fluid=LoopFluid.WATER,
+        supplies=False,
+        may_cool=False,
+        pumps=False,
+        design_supply_temperature_in_celsius=design_supply_temperature_in_celsius,
+        design_limit_source=source,
+    )
+    boiler_end = loop_end(
+        "Boiler",
+        boiler_loop,
+        {LoopQuantity.FLOW_OUT: "Flow", LoopQuantity.TEMPERATURE_OUT: "Supply", LoopQuantity.TEMPERATURE_IN: "Return"},
+    )
+    tank_end = loop_end(
+        "Tank",
+        tank_loop,
+        {LoopQuantity.FLOW_IN: "Flow", LoopQuantity.TEMPERATURE_IN: "Supply", LoopQuantity.TEMPERATURE_OUT: "Return"},
+    )
+    inputs = {
+        "Boiler": [wired_input("Return", "Tank", "Return")],
+        "Tank": [wired_input("Flow", "Boiler", "Flow"), wired_input("Supply", "Boiler", "Supply")],
+    }
+    components: List[Any] = [
+        SimpleNamespace(
+            component_name=name,
+            inputs=inputs[name],
+            outputs=[channel for channel in outputs if channel.component_name == name],
+            port_sets=lambda end=end: (end,),
+            port_sets_in_the_energy_balance=lambda end=end, books=books: (end,) if books else (),
+        )
+        for name, end, books in (("Boiler", boiler_end, True), ("Tank", tank_end, receiver_books_ports))
     ]
     return EnergyBalanceReport(table, outputs, components, seconds_per_timestep)
 
@@ -1282,7 +1354,8 @@ def test_grid_import_and_export_are_what_the_meter_publishes_and_the_meter_node_
     assert kinds["Meter"] == "meter" and kinds["grid import"] == "boundary"
 
     written = json.loads(balance_report.write(str(tmp_path), with_html=False).read_text())
-    assert written["schema"] == "hisim.energy_balance/5" and "buses" not in written
+    assert written["schema"] == "hisim.energy_balance/6" and "buses" not in written
+    assert written["statistics"] == {"loops": {}}
     (entry,) = written["meters"]
     assert entry["meter"] == "Meter" and entry["carrier"] == "electricity"
     assert entry["published_import_kwh"] == pytest.approx(0.6) and entry["published_export_kwh"] == pytest.approx(0.6)
@@ -1598,3 +1671,189 @@ def test_links_are_coloured_by_carrier_and_every_carrier_has_a_colour() -> None:
     assert SankeyDiagram.link_colour("electricity") == "rgba(0,114,178,0.45)"
     assert SankeyDiagram.link_colour(None) == "rgba(153,153,153,0.45)"
     assert set(SankeyDiagram.CARRIER_COLOURS) == set(lt.EnergyBalanceCarrier)
+
+
+# --- the loop statistics of schema 6 ------------------------------------------------------------------------------
+
+
+@pytest.mark.base
+def test_the_report_pins_schema_six_and_every_loop_statistic_key(tmp_path: Path) -> None:
+    """A hand-built loop reports all thirteen keys, the weighted numbers and the hours above its 35 °C limit.
+
+    Two flowing steps lie above the limit and one below it, so a reversed comparison would report 0.25 h, not 0.5 h.
+    """
+    balance_report = loop_report(
+        [0.0, 0.1, 0.3, 0.1],
+        [20.0, 40.0, 50.0, 30.0],
+        [15.0, 30.0, 40.0, 25.0],
+        design_supply_temperature_in_celsius=35.0,
+    )
+    written = json.loads(balance_report.write(str(tmp_path), with_html=False).read_text())
+    assert written["schema"] == "hisim.energy_balance/6"
+    loops = written["statistics"]["loops"]
+    assert set(loops) == {"loop Boiler.Flow"}
+    entry = loops["loop Boiler.Flow"]
+    assert set(entry) == {
+        "supplier",
+        "receiver",
+        "carrier",
+        "columns",
+        "steps_with_flow",
+        "hours_with_flow",
+        "supply_mean_flow_weighted_in_celsius",
+        "return_mean_flow_weighted_in_celsius",
+        "supply_p99_flow_weighted_in_celsius",
+        "supply_mean_time_average_in_celsius",
+        "design_supply_limit_in_celsius",
+        "design_limit_source",
+        "hours_above_design_supply",
+    }
+    assert (entry["supplier"], entry["receiver"], entry["carrier"]) == ("Boiler", "Tank", "space_heating_heat")
+    assert entry["columns"] == {
+        "mass_flow": "Boiler.Flow",
+        "supply_temperature": "Boiler.Supply",
+        "return_temperature": "Tank.Return",
+    }
+    assert entry["steps_with_flow"] == 3 and entry["hours_with_flow"] == pytest.approx(0.75)
+    assert entry["supply_mean_flow_weighted_in_celsius"] == pytest.approx(22.0 / 0.5)
+    assert entry["return_mean_flow_weighted_in_celsius"] == pytest.approx(17.5 / 0.5)
+    assert entry["supply_p99_flow_weighted_in_celsius"] == pytest.approx(40.0 + (0.99 - 0.4) / 0.6 * 10.0)
+    assert entry["supply_mean_time_average_in_celsius"] == pytest.approx(35.0)
+    assert entry["design_supply_limit_in_celsius"] == 35.0
+    assert entry["design_limit_source"] == "EmitterDesign.at(FLOORHEATING, 35.0, 28.0)"
+    assert entry["hours_above_design_supply"] == pytest.approx(0.5)
+
+
+@pytest.mark.base
+def test_a_loop_without_a_design_limit_has_none_of_the_limit_keys() -> None:
+    """A loop whose receiving end names no emitter gets none of the three limit keys."""
+    balance_report = loop_report([0.1, 0.0], [40.0, 20.0], [30.0, 10.0])
+    entry = balance_report.report()["statistics"]["loops"]["loop Boiler.Flow"]
+    assert not {"design_supply_limit_in_celsius", "design_limit_source", "hours_above_design_supply"} & set(entry)
+
+
+@pytest.mark.base
+def test_a_loop_without_flow_has_zero_steps_and_null_temperatures_in_the_report() -> None:
+    """An idle loop reports no water temperature instead of a plain mean of its idle supply column."""
+    balance_report = loop_report([0.0, 0.0], [20.0, 20.0], [15.0, 15.0])
+    entry = balance_report.report()["statistics"]["loops"]["loop Boiler.Flow"]
+    assert entry["steps_with_flow"] == 0 and entry["hours_with_flow"] == 0.0
+    for name in (
+        "supply_mean_flow_weighted_in_celsius",
+        "return_mean_flow_weighted_in_celsius",
+        "supply_p99_flow_weighted_in_celsius",
+        "supply_mean_time_average_in_celsius",
+    ):
+        assert entry[name] is None
+
+
+class LoopRecords:
+    """Hand-built inputs of :meth:`DeclaredPorts.resolved_loop_records`: one boiler-to-tank loop and its two ends."""
+
+    #: The loop's three outputs: the boiler's flow and supply, the tank's return.
+    COLUMNS: ClassVar[LoopColumns] = LoopColumns(("Boiler", "Flow"), ("Boiler", "Supply"), ("Tank", "Return"))
+    #: The key the balance keeps a loop's values under: its columns and its fluid's specific heat, in J/(kg K).
+    KEY: ClassVar[Tuple[LoopColumns, float]] = (COLUMNS, LoopFluid.WATER.specific_heat_j_per_kg_k)
+    #: The receiving end's design supply limit, in °C, and its source.
+    LIMIT: ClassVar[Tuple[float, str]] = (35.0, "EmitterDesign.at(FLOORHEATING, 35.0, 28.0)")
+
+    @classmethod
+    def boiler_end(cls) -> cp.FluidLoopPortSet:
+        """The boiler's supplying end, which declares no limit."""
+        loop = FluidLoop("space_heating", carrier=SH, fluid=LoopFluid.WATER, supplies=True, may_cool=False, pumps=True)
+        return loop_end(
+            "Boiler", loop, {LoopQuantity.FLOW_OUT: "Flow", LoopQuantity.TEMPERATURE_OUT: "Supply", LoopQuantity.TEMPERATURE_IN: "Return"}
+        )
+
+    @classmethod
+    def tank_end(cls) -> cp.FluidLoopPortSet:
+        """The tank's receiving end, which declares the limit."""
+        loop = FluidLoop(
+            "generator",
+            carrier=SH,
+            fluid=LoopFluid.WATER,
+            supplies=False,
+            may_cool=False,
+            pumps=False,
+            design_supply_temperature_in_celsius=cls.LIMIT[0],
+            design_limit_source=cls.LIMIT[1],
+        )
+        return loop_end(
+            "Tank", loop, {LoopQuantity.FLOW_IN: "Flow", LoopQuantity.TEMPERATURE_IN: "Supply", LoopQuantity.TEMPERATURE_OUT: "Return"}
+        )
+
+    @classmethod
+    def records(
+        cls, ends: List[Tuple[str, cp.FluidLoopPortSet, Optional[str]]], with_limit: bool
+    ) -> List[Any]:
+        """The records of the loop with these booked ends, with or without the receiving end's declared limit."""
+        values = (np.array([0.1, 0.0]), np.array([40.0, 20.0]), np.array([30.0, 15.0]))
+        return DeclaredPorts.resolved_loop_records(
+            {cls.KEY: np.array([0.5, 0.0])},
+            {cls.KEY: values},
+            {cls.KEY: ends},
+            {cls.COLUMNS.key: cls.LIMIT} if with_limit else {},
+        )
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("booked", "with_limit", "supplier", "receiver"),
+    [
+        ("both", True, "Boiler", "Tank"),
+        ("supplier with a peer", True, "Boiler", "Tank"),
+        ("supplier without a peer", False, "Boiler", "unlinked"),
+        ("receiver", True, "Boiler", "Tank"),
+    ],
+)
+def test_a_resolved_loop_record_names_both_ends_and_takes_the_limit_declared_at_the_receiving_end(
+    booked: str, with_limit: bool, supplier: str, receiver: str
+) -> None:
+    """Catches a record that names an unbooked end "unlinked" although the wiring knows it, or loses its limit.
+
+    The supplier alone is the boiler house without a buffer: the distribution system books no ports, but the wiring
+    names it as the boiler's peer and its declared limit reaches the record. A supplier with no peer has no receiver.
+    """
+    ends: Dict[str, List[Tuple[str, cp.FluidLoopPortSet, Optional[str]]]] = {
+        "both": [("Boiler", LoopRecords.boiler_end(), "Tank"), ("Tank", LoopRecords.tank_end(), "Boiler")],
+        "supplier with a peer": [("Boiler", LoopRecords.boiler_end(), "Tank")],
+        "supplier without a peer": [("Boiler", LoopRecords.boiler_end(), None)],
+        "receiver": [("Tank", LoopRecords.tank_end(), "Boiler")],
+    }
+    records = LoopRecords.records(ends[booked], with_limit)
+    assert len(records) == 1
+    record = records[0]
+    assert (record.supplier, record.receiver, record.carrier) == (supplier, receiver, "space_heating_heat")
+    assert record.columns == LoopRecords.COLUMNS
+    assert record.mass_flow_in_kg_per_second.tolist() == [0.1, 0.0]
+    expected_limit = LoopRecords.LIMIT if with_limit else (None, None)
+    assert (record.design_supply_temperature_in_celsius, record.design_limit_source) == expected_limit
+
+
+@pytest.mark.base
+def test_a_loop_whose_heat_was_refused_gets_no_record() -> None:
+    """A loop with a negative flow has no heat, so its statistics cannot be computed and it is left out."""
+    records = DeclaredPorts.resolved_loop_records(
+        {LoopRecords.KEY: None},
+        {LoopRecords.KEY: (np.array([-0.1]), np.array([40.0]), np.array([30.0]))},
+        {LoopRecords.KEY: [("Boiler", LoopRecords.boiler_end(), "Tank")]},
+        {LoopRecords.COLUMNS.key: LoopRecords.LIMIT},
+    )
+    assert not records
+
+
+@pytest.mark.base
+def test_the_design_limit_reaches_the_report_when_the_receiving_end_books_no_ports() -> None:
+    """Catches a limit read only from the booked ends: a distribution system without a buffer books none (hisim-pnw7).
+
+    The tank stand-in declares its end through ``port_sets`` but books none in the balance, as the distribution system
+    without a buffer does; the boiler's end alone resolves the loop, and the tank's declared limit is still reported.
+    """
+    balance_report = loop_report(
+        [0.1, 0.1], [40.0, 30.0], [30.0, 25.0], design_supply_temperature_in_celsius=35.0, receiver_books_ports=False
+    )
+    entry = balance_report.report()["statistics"]["loops"]["loop Boiler.Flow"]
+    assert (entry["supplier"], entry["receiver"]) == ("Boiler", "Tank")
+    assert entry["design_supply_limit_in_celsius"] == 35.0
+    assert entry["design_limit_source"] == "EmitterDesign.at(FLOORHEATING, 35.0, 28.0)"
+    assert entry["hours_above_design_supply"] == pytest.approx(0.25)

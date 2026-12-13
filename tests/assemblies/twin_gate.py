@@ -89,7 +89,11 @@ class TwinGate:
             elif "input" in item:
                 inputs.append({**item, "from": self.renamed(item["from"])})
             else:
-                feeds.append({**item, "from": self.renamed(item["from"])})
+                feed = {**item, "from": self.renamed(item["from"])}
+                dispatch = feed.get("dispatch")
+                if isinstance(dispatch, dict) and "target_component" in dispatch:
+                    feed["dispatch"] = {**dispatch, "target_component": self.renamed(dispatch["target_component"])}
+                feeds.append(feed)
         result = {key: value for key, value in entry.items() if key not in ("inputs", "sizing_sources")}
         if inputs or feeds:
             result["inputs"] = inputs + sorted(feeds, key=lambda feed: feed["from"])

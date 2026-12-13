@@ -41,12 +41,13 @@ class ComposedTwin:
     """
 
     #: The members every household twin's composed file imports under the same keys and twin names: the cylinder,
-    #: the array, the battery, the energy manager and the grid meter.
+    #: the array, the battery, its L1 controller, the energy manager and the grid meter.
     HOUSEHOLD_MEMBERS: ClassVar[Mapping[str, str]] = MappingProxyType(
         {
             "dhw-DHWStorage": "DHWStorage",
             "pv-pv_system-PVSystem": "PVSystem",
             "battery-battery-Battery": "Battery",
+            "battery-battery-BatteryController": "BatteryController",
             "control-EMS": "L2EMSElectricityController",
             "grid-ElectricityMeter": "ElectricityMeter",
         }
@@ -65,7 +66,7 @@ class ComposedTwin:
 
         Example: ``ComposedTwin.household("household_oil_building_sizer", {"heating-Boiler": "ConventionalOilBoiler",
         ...})`` maps the boiler, its controller, the buffer and the oil meter as given, and the cylinder, the array,
-        the battery, the energy manager and the grid meter as :attr:`HOUSEHOLD_MEMBERS` does. Every household twin
+        the battery and its L1 controller, the energy manager and the grid meter as :attr:`HOUSEHOLD_MEMBERS` does. Every household twin
         imports those five assemblies under the same keys, so the table states them once.
 
         Args:

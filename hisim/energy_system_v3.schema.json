@@ -168,6 +168,7 @@
             "hisim.components.air_conditioner.AirConditionerController",
             "hisim.components.building.Building",
             "hisim.components.building.building.Building",
+            "hisim.components.controller_l1_battery.BatteryController",
             "hisim.components.controller_l1_electrolyzer_h2.ElectrolyzerController",
             "hisim.components.controller_l1_example_controller.SimpleController",
             "hisim.components.controller_l1_fuel_cell.FuelCellController",
@@ -1119,6 +1120,43 @@
                     "heating_reference_temperature_in_celsius",
                     "weather_identity"
                   ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "class": {
+                "enum": [
+                  "hisim.components.controller_l1_battery.BatteryController"
+                ]
+              }
+            },
+            "required": [
+              "class"
+            ]
+          },
+          "then": {
+            "properties": {
+              "preset": {
+                "enum": [
+                  "pass_through"
+                ]
+              },
+              "constructor": false,
+              "config": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "component_id": {}
+                }
+              },
+              "sizing_sources": {
+                "$ref": "#/$defs/sizing_sources",
+                "propertyNames": {
+                  "enum": []
                 }
               }
             }
@@ -6655,6 +6693,9 @@
             "target_input": {
               "$ref": "#/$defs/name"
             },
+            "target_component": {
+              "$ref": "#/$defs/name"
+            },
             "via": {
               "$ref": "#/$defs/name"
             },
@@ -6673,12 +6714,26 @@
                 "via"
               ],
               "not": {
-                "required": [
-                  "optional"
+                "anyOf": [
+                  {
+                    "required": [
+                      "optional"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "target_component"
+                    ]
+                  }
                 ]
               }
             }
-          ]
+          ],
+          "dependentRequired": {
+            "target_component": [
+              "target_input"
+            ]
+          }
         },
         "circuit": {
           "$ref": "#/$defs/name"
@@ -7211,12 +7266,20 @@
             "target_input": {
               "$ref": "#/$defs/name"
             },
+            "target_component": {
+              "$ref": "#/$defs/name"
+            },
             "tags": {
               "type": "array",
               "items": {
                 "type": "string"
               }
             }
+          },
+          "dependentRequired": {
+            "target_component": [
+              "target_input"
+            ]
           }
         }
       }

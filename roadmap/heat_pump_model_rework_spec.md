@@ -1,10 +1,12 @@
 # Spec: the heat pump model gets a Carnot-efficiency COP, a part-load penalty, defrosting and a sourced capacity law
 
 Status: decided; implementation per step. Decisions (1) to (7) taken by the owner on 2026-10-21, decisions (8) to
-(17) on 2026-11-07, decision (18) on 2026-12-12 (§2); §8 keeps the review questions with their answers, none is open.
+(17) on 2026-11-07, decision (18) on 2026-12-12 (§2), decision 8 amended on 2026-11-08 for the PV-surplus raise (§3.1);
+§8 keeps the review questions with their answers, none is open.
 Owner: Noah Pflugradt. Epic: hisim-heat-pump-model-rework-fpqz (P1); children .1 research (closed), .2 COP layer,
 .3 defrost, .4 part load and cycling, .5 capacity law, .6 outdoor humidity, hisim-heat-pump-backup-rod-a121 the
-backup heating rod (decision 8). Evidence: hisim-x2mu (closed).
+backup heating rod (decision 8), hisim-backup-rod-runs-on-ems-raise-9485 its PV-surplus correction (decision 8 as
+amended). Evidence: hisim-x2mu (closed).
 
 The model in question is `MoreAdvancedHeatPumpHPLib` (`hisim/components/more_advanced_heat_pump/heat_pump.py`, model
 parts in `carnot_cop.py`, `backup_rod.py`, `hplib_operation.py` and `seasonal_cop.py` beside it). It calls hplib (https://github.com/FZJ-IEK3-VSA/hplib) for the
@@ -140,23 +142,26 @@ as hplib's COP-1 fit artefact:
   (consumption of electricity), and is also counted in `ElectricalInputPowerTotalHeatpump`, which the meter reads;
   its heat goes into the same flow as the compressor's (the space-heating or the hot-water outlet), so the heat
   ports do not change. The balance and the KPIs thereby see the rod's electricity apart from the compressor's.
-* **When.** Only where the compressor falls short, in one of two cases: (1) the heat the controller asks for in the
-  step exceeds the compressor's thermal capacity at the current source and outlet temperature (hplib's thermal
-  power until step d replaces the capacity surface); (2) the required outlet exceeds the compressor's maximal
-  outlet. That limit is the configured maximal supply temperature of hisim-heat-pump-outlet-limit-2vq7 once it
+* **When** (as amended by the owner on 2026-11-26 and 2026-11-08, below). Only where the outlet the controller needs
+  without the energy manager's raise exceeds the compressor's maximal outlet. A request above the compressor's
+  thermal capacity below that limit, case (1) of the original decision, is no longer a trigger (owner, 2026-11-26):
+  the heat pump holds its outlet at a set point, so its request is a control target, not a demand, and what the
+  compressor cannot deliver below its maximal outlet is not delivered. That limit is the configured maximal supply temperature of hisim-heat-pump-outlet-limit-2vq7 once it
   exists; until then the outlet at which hplib's fitted plane reaches COP 1 at the current source temperature
   stands in, the line at which hplib switched to its rod: for the 8 kW Generic air unit 56.7 °C at A-7, 69.0 °C at
   A0 and 81.4 °C at A7, so a house on 70/55 radiators needs the rod on the coldest days until 2vq7 brings the
-  configured limit. In both cases the compressor runs at its continuous COP (the law above) and its full capacity, and
-  the rod adds only the missing heat, at COP 1, up to its rated power: in case (1) the requested heat minus the
-  compressor's capacity, in case (2) the heat that lifts the compressor's flow from its maximal outlet to the
-  required outlet, `m_flow · c_p · (T_required − T_max)`. What the rod cannot cover is not delivered. Where the
+  configured limit. The compressor runs at its continuous COP (the law above) up to its capacity at its maximal outlet,
+  and the rod adds only the missing heat, at COP 1, up to its rated power: the heat that lifts the compressor's flow
+  from its maximal outlet to the outlet required without the raise, `m_flow · c_p · (T_unraised − T_max)`. What the
+  rod cannot cover is not delivered. Where the
   compressor copes, the rod does not run at all: no rod on a mild day, and no rod inside the rating (the bins of
   `StandardizedSeasonalCop` are covered by the compressor; the rod is not part of the calibration).
 * **Per step.** The rod decision is an energy decision per step, requested heat against the compressor's capacity
   over the step, not a fixed return temperature as hplib's switch was. Above 600 s, where the heating side runs
   the compressor for a part of the step (the start-of-step part-load rule), the rod covers only the missing share
-  of the step as well: `E_rod = min(Q_requested − Q_compressor,max, P_rod · Δt)`, never the whole step because the
+  of the step as well: `E_rod = min(Q_unraised − Q_up_to_T_max, P_rod · Δt)`, with `Q_unraised` the step's request at
+  the outlet required without the raise and `Q_up_to_T_max` the heat its flow carries up to the compressor's maximal
+  outlet, never the whole step because the
   return crossed a line. This removes one cause of hisim-rod-share-step-length-67f0 (case B, January week: 37-41 % rod
   share at 60 s against 59-60 % at 900 s), hplib's whole-step switch at a fixed return. The investigation of
   2026-11-07 found the larger cause outside the heat pump: above 600 s the heat pump charges toward a target 2.5 K
@@ -170,6 +175,20 @@ as hplib's COP-1 fit artefact:
   moot as stated above. #1113 (child .2, open) keeps its Carnot COP and, instead of removing the rod, adds the
   backup rod: the sized field, the rod output and its port, the two triggers, the per-step share and the tests of
   §5; bead hisim-heat-pump-backup-rod-a121 holds the work.
+
+*Amendment (owner, 2026-11-08, decision 8):* the raised part of a storage target is not a shortfall the backup rod
+covers. The energy manager lifts the space-heating and hot-water targets on PV surplus, so an outlet it asks for can
+lie above the compressor's maximal outlet while the outlet the house needs without the raise lies below it. The rod
+runs only where the unraised outlet exceeds that limit, and lifts only to the unraised outlet; the compressor charges
+towards the raised outlet but is capped at its maximal outlet, with the rod off for the raised part. Both L1
+controllers publish the outlet they would ask for without the raise beside the raised one, so the physics component
+never reads the energy manager's modifier. Above 600 s the part-load ratio follows the capped outlet through the
+store's end temperature, and the heat booked is the heat the averaged flow carries. A raised hot-water charge ends
+where the tank can get to: the heat pump publishes the highest hot-water supply a raise reaches
+(`MaximalOutletTemperatureForDHWInCelsius`, its compressor's maximal outlet, at most the maximal hot-water supply), and
+the hot-water controller aims a raised charge at `max(t_max, min(t_max + raise, that limit))`, ending it the charge
+end below (owner, 2026-12-12); without it, below about -0.6 °C outside a raised charge never ended while the raise
+lasted. Bead hisim-backup-rod-runs-on-ems-raise-9485 holds the work; its verification is the second rod row of §5.
 
 **Cooling** (mode 2) stays hplib's EER.
 
@@ -265,7 +284,8 @@ Key references (the full 2020-2026 review of 41 entries with DOIs is in the rese
 | a | The implemented law, calibrated per unit, against the Keymark population (same ten points as hisim-x2mu) | mean abs. error air ≈ 7.7 %, brine ≈ 9.6 %; A-7/W52 median within ±15 % |
 | a | Unit tests: the curve at the Keymark points, exact rating at stated SCOPs (air and brine, several pairs), the lift guard, a calibrated generic air unit at A-7/W52 vs a certificate (fails on main at about -33 %) | pass |
 | a | Full year 2021, `household_heatpump_building_sizer` at 60 s and 900 s, solar variant at 900 s: space-heating and hot-water electricity, SPF, cycles, before/after | reported in the PR |
-| a | The backup rod (decision 8), unit tests: the rod runs only on a shortfall (requested heat above the compressor's capacity, or the required outlet above the compressor's maximal outlet); it adds only the missing heat at COP 1, up to its rated power; its electricity is on its own output and port and in the total; a mild day runs no rod; the outlet-limit trigger fires at the interim limit and, once hisim-heat-pump-outlet-limit-2vq7 exists, at the configured limit | pass |
+| a | The backup rod (decision 8, as amended on 2026-11-26), unit tests: the rod runs only on a shortfall, the required outlet above the compressor's maximal outlet, and not for requested heat above the compressor's capacity; it adds only the missing heat at COP 1, up to its rated power; its electricity is on its own output and port and in the total; a mild day runs no rod; the outlet-limit trigger fires at the interim limit and, once hisim-heat-pump-outlet-limit-2vq7 exists, at the configured limit | pass |
+| a | The PV-surplus raise (decision 8 as amended, bead hisim-backup-rod-runs-on-ems-raise-9485): for space heating and hot water, a raised outlet above the compressor's limit with no unraised shortfall runs no rod and caps the outlet at the limit, a real shortfall is lifted only to the unraised outlet, and a 900 s part-loaded step under a capped raise runs no rod, ends the buffer at or below the limit and books the heat its flow carries; with no raise, a set point above the limit gets the compressor's capacity at the limit; a raised hot-water charge ends at the heat pump's published limit less the charge end, never below the unraised end; both unraised set points and the limit are mandatory inputs. December week at 900 s: raised hot-water steps that deliver little back to the base's level. Full year 2021 at 900 s: no rod energy caused by a raise | pass |
 | a | Case B of hisim-rod-share-step-length-67f0 (heat pump on 70/55 radiators, January week) at 60, 300, 900 and 3600 s: rod share, reached supply, delivered heat, electricity; the energy balance with the rod's port | reported in §5.1; the charge target is decided (decision 18); balance closes |
 | b | Keymark A12/W24 and A12/W30 points with the rating's Cdh, by machine type | brine A12/W30 error from +15 % towards 0; air not worse |
 | b | Starts × start-up loss in a full year, energy balance closes | reported |
@@ -349,7 +369,9 @@ that adds the strategy switch to the controller, which main never received, and 
 
 * **Goldens.** Every golden of a setup with `MoreAdvancedHeatPumpHPLib` moves at steps a, b (start-up loss), c
   and d. The coordinator blesses them per step; the PR lists which. At step a they move with the uncalibrated
-  default, the pooled Keymark unit (decision 13).
+  default, the pooled Keymark unit (decision 13). The PV-surplus correction of decision 8 moves four full-year
+  heat-pump goldens with an energy manager: `household_heatpump_building_sizer` and
+  `household_heatpump_car_building_sizer`, each at 60 s and 900 s; its PR lists the leaves it re-blesses.
 * **RenoVisor.** Every heat-pump calculation's electricity, SPF and costs move at steps a, c and d (b mostly for
   brine). Each such PR carries a heads-up note for the frontend (renovisorissues). The stated SCOP pair still
   rates exactly; the range of SCOP pairs the calibration can reach changes with the new shape, so a pair refused

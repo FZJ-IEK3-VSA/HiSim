@@ -254,6 +254,9 @@ def test_heat_pump_hplib_new() -> None:
     heatpump.t_in_secondary_dhw.source_output = t_in_secondary_dhw
     heatpump.t_amb.source_output = t_amb
     heatpump.set_temperature_hp_space_heating.source_output = set_point_space_heating
+    # no energy manager's raise: each unraised set point reads the same fake as its raised one
+    heatpump.set_temperature_without_raise_hp_space_heating.source_output = set_point_space_heating
+    heatpump.supply_temperature_set_without_raise_in_celsius_channel.source_output = supply_temperature_set_for_dhw
 
     # Add Global Index and set values for fake Inputs
     fft.add_global_index_of_components(

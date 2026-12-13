@@ -1409,10 +1409,12 @@
                     "type": "number"
                   },
                   "domestic_hot_water_storage_temperature_offset_value": {
-                    "type": "number"
+                    "type": "number",
+                    "minimum": 0.0
                   },
                   "space_heating_water_storage_temperature_offset_value": {
-                    "type": "number"
+                    "type": "number",
+                    "minimum": 0.0
                   },
                   "device_co2_footprint_in_kg": {
                     "anyOf": [

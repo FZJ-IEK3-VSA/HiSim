@@ -93,6 +93,8 @@ def mild_day_conditions() -> HeatPumpStepConditions:
         space_heating_set_temperature_in_celsius=30.5,
         hot_water_supply_set_temperature_in_celsius=55.0,
         minimal_cooling_supply_temperature_in_celsius=19.0,  # a heating step: the cooling floor is unused
+        space_heating_set_temperature_without_raise_in_celsius=30.5,
+        hot_water_supply_set_temperature_without_raise_in_celsius=55.0,
     )
 
 

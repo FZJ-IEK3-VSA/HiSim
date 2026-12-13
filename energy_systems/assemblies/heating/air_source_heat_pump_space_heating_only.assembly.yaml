@@ -126,6 +126,8 @@ tests:
       # the heating curve's supply temperature plus the energy manager's raise, at which the charge ends the buffer
     - {output: ControllerSH.CoolingSupplyTemperatureFloorInCelsius, unit: CELSIUS, min: 19, max: 19}
       # the heating curve's condensation floor (19 °C), which the controller forwards to guard the cooling outlet
+    - {output: ControllerSH.TargetTemperatureWithoutRaiseInCelsius, unit: CELSIUS, min: 0, max: 100}
+      # the same target without the energy manager's raise; equal to it with no raise
     - {output: ControllerSH.OwnNeedElectricalPowerInWatt, unit: WATT, min: 0, max: 20000}
       # the space-heating electricity the controller would run without the energy manager's raise: at most the full load
     - {output: HeatPump.ElectricalPowerAtFullLoadSpaceHeatingInWatt, unit: WATT, min: 0, max: 20000}

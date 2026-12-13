@@ -44,6 +44,23 @@ above all, which several setups point at a cluster path — is absent by design,
 running the same file are running the same thing. The option names are the members of
 `hisim.postprocessingoptions.PostProcessingOptions`; an unknown one is refused by name.
 
+## Recording components call by call
+
+The optional key `component_trace` asks the run to record every call of chosen components — inputs, state before
+and after, outputs — to `<result directory>/traces/<component name>.jsonl.gz` (`hisim/component_trace/`):
+
+```yaml
+component_trace:
+  components: [GenericBoiler, HeatDistribution]   # class or component names; ["*"] for all
+  first_timestep: 96                               # optional, included
+  last_timestep: 191                               # optional, included
+```
+
+It changes no result and is not part of a file's identity: the comparison, the name and the file a run writes
+leave it out (`ComponentTraceSettings` in `hisim/simulationparameters.py`). Leave it out of the files in this
+directory; put it in a copy for a debugging run. `python -m hisim.component_trace diff-traces A B` names the first
+call where two traces of one component part.
+
 ## The names are derived, not invented
 
 `<horizon>_<resolution>_<purpose>.simulation.yaml`, built by

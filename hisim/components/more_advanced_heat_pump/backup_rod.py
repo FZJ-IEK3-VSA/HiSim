@@ -1,17 +1,39 @@
 """The electric backup heating rod inside the hplib heat pump, which lifts the water beyond the compressor's maximal outlet.
 
 :class:`BackupHeatingRod` holds the rod's rated electrical power and decides, per step, how much heat it adds at a COP
-of 1: only where the required outlet exceeds the compressor's maximal outlet. :class:`RodAssistedHeating` is one heating
-circuit's step shared between the compressor and the rod: the heat and electricity of each, the averaged flow and the
-outlet the circuit publishes.
+of 1: only where the outlet the circuit needs without the energy manager's raise exceeds the compressor's maximal
+outlet. :class:`RodHeatingCircuit` is one circuit's request, with both the raised and the unraised outlet.
+:class:`RodAssistedHeating` is the resulting step shared between the compressor and the rod: the heat and electricity
+of each, the averaged flow and the outlet the circuit publishes.
 """
 
 import math
 from dataclasses import dataclass
-from typing import ClassVar
+from typing import ClassVar, NamedTuple
 
 from hisim import hydronics
 from hisim.subcomponents.base import Subcomponent
+
+
+class RodHeatingCircuit(NamedTuple):
+    """One heating circuit's request to the compressor and its backup heating rod for one step.
+
+    The raised required outlet is the outlet the L1 controller asks for with the energy manager's raise. The required
+    outlet without the raise is what the same controller would ask for without it; both are equal when nothing is
+    raised. The rod covers only a shortfall against the second outlet, while the compressor may charge towards the
+    first, up to its maximal outlet.
+    """
+
+    #: The fraction of the step the request asks for at full load, from 0 to 1.
+    part_load_ratio: float
+    #: The circuit's flow at full load, in kg/s.
+    mass_flow_in_kg_per_second: float
+    #: The circuit's return temperature, in °C.
+    return_temperature_in_celsius: float
+    #: The outlet the step asks for, including the energy manager's raise, in °C.
+    required_outlet_temperature_in_celsius: float
+    #: The outlet the step would ask for without the raise, in °C.
+    required_outlet_temperature_without_raise_in_celsius: float
 
 
 @dataclass(frozen=True)
@@ -67,9 +89,10 @@ class BackupHeatingRod(Subcomponent):
     """The electric backup heating rod inside the heat pump: it adds the heat the compressor cannot, at a COP of 1.
 
     Real air/water and brine/water units ship with an electric heating element for the coldest days. The rod heats the
-    same water as the compressor and runs only where the required outlet exceeds the compressor's maximal outlet
-    (:meth:`CarnotCopHeatPump.maximal_outlet_temperature_in_celsius`): the compressor lifts the circuit's flow to its
-    maximal outlet, and the rod lifts it on to the required outlet, ``m c (T_required - T_max)``.
+    same water as the compressor and runs only where the outlet required without the energy manager's raise exceeds the
+    compressor's maximal outlet (:meth:`CarnotCopHeatPump.maximal_outlet_temperature_in_celsius`): the compressor lifts
+    the circuit's flow to its maximal outlet, and the rod lifts it on to that unraised outlet,
+    ``m c (T_unraised - T_max)``. A raise the compressor cannot reach is capped at its maximal outlet instead.
 
     The rod does not fill a request above the compressor's capacity (owner decision of 2026-11-26). The heat pump holds
     its outlet at a set point, so its request is a control target, not a demand: a cold return after a hot-water charge
@@ -78,11 +101,11 @@ class BackupHeatingRod(Subcomponent):
     What the compressor cannot deliver below its maximal outlet is not delivered, and the circuit's outlet falls short.
 
     The decision is one of energy over the whole step (:meth:`heating`): the compressor runs at its full output for as
-    much of the step as the request needs, and the rod covers only the part of the request the compressor could not
-    deliver even at unlimited capacity, the heat beyond its maximal outlet, ``E_rod = min(Q_requested - m c (T_max -
-    T_return) dt, P_rod dt)``. What the rod cannot cover either is not delivered. Its electricity is the heat pump's
-    output ``ElectricalInputPowerHeatingRod`` with its own energy port; the rod is no part of the EN 14825 rating or the
-    SCOP calibration.
+    much of the step as the raised request needs, and the rod covers only the part of the unraised request the
+    compressor could not deliver even at unlimited capacity, the heat beyond its maximal outlet,
+    ``E_rod = min(Q_unraised - m c (T_max - T_return) dt, P_rod dt)``. What the rod cannot cover either is not
+    delivered. Its electricity is the heat pump's output ``ElectricalInputPowerHeatingRod`` with its own energy port;
+    the rod is no part of the EN 14825 rating or the SCOP calibration.
 
     Source of the default rating (:attr:`DEFAULT_LARGEST_RATED_ELECTRICAL_POWER_IN_WATT`, spec §3.1): the residential
     indoor units of the main manufacturers carry one element class of 6 or 9 kW, switchable in 3 kW stages by the
@@ -113,58 +136,87 @@ class BackupHeatingRod(Subcomponent):
                 f"{self.rated_electrical_power_in_watt}."
             )
 
+    @staticmethod
+    def outlet_aim_temperature_in_celsius(
+        *,
+        required_outlet_temperature_in_celsius: float,
+        required_outlet_temperature_without_raise_in_celsius: float,
+        compressor_maximal_outlet_temperature_in_celsius: float,
+    ) -> float:
+        """Return the outlet a raised circuit aims at, capped at the compressor's limit and floored at its own need, in °C.
+
+        The compressor charges towards the raised outlet but never above its maximal outlet, and the rod lifts only to
+        the outlet the circuit would need without the raise. For example, a 75 °C raised outlet, a 68 °C unraised
+        outlet and a 69 °C compressor limit give 69 °C; with a 71 °C unraised outlet they give 71 °C.
+
+        Args:
+            required_outlet_temperature_in_celsius: The raised outlet the controller asks for, in °C.
+            required_outlet_temperature_without_raise_in_celsius: The outlet without the raise, in °C.
+            compressor_maximal_outlet_temperature_in_celsius: The compressor's maximal outlet, in °C.
+
+        Returns:
+            The outlet the compressor and the rod together aim at, in °C.
+        """
+        return max(
+            required_outlet_temperature_without_raise_in_celsius,
+            min(required_outlet_temperature_in_celsius, compressor_maximal_outlet_temperature_in_celsius),
+        )
+
     def heating(
         self,
+        circuit: RodHeatingCircuit,
         *,
-        part_load_ratio: float,
-        mass_flow_in_kg_per_second: float,
-        return_temperature_in_celsius: float,
-        required_outlet_temperature_in_celsius: float,
         compressor_thermal_capacity_in_watt: float,
         compressor_maximal_outlet_temperature_in_celsius: float,
         compressor_cop: float,
     ) -> RodAssistedHeating:
         """Return a heating circuit's step shared between the compressor and the rod.
 
-        All powers are averages over the step. The request is the part-load ratio's share of the full-load heat at the
-        required outlet, ``P_req = r m c (T_required - T_return)``. What the flow carries up to the compressor's maximal
-        outlet is ``P_outlet = m c (min(T_max, T_required) - T_return)``, at least 0, and the compressor's most over the
-        whole step is the smaller of that and its capacity, ``P_cmax = min(P_cap, P_outlet)``. The compressor delivers
-        ``min(P_req, P_cmax)`` and runs that share of the step at full output; the rod adds the heat beyond the maximal
-        outlet, ``min(max(P_req - P_outlet, 0), P_rod)``, and nothing for a request above the capacity. The circuit
-        publishes the averaged flow ``r m`` at the required outlet, or, where the compressor and the rod together fall
-        short, at the lower outlet that flow reaches with the delivered heat.
+        All powers are averages over the step. The compressor's request is the part-load ratio's share of the full-load
+        heat at the raised outlet, ``P_req = r m c (T_raised - T_return)``. What the flow carries up to the compressor's
+        maximal outlet is ``P_outlet = m c (min(T_max, T_raised) - T_return)``, at least 0, and the compressor's most
+        over the whole step is the smaller of that and its capacity, ``P_cmax = min(P_cap, P_outlet)``. The compressor
+        delivers ``min(P_req, P_cmax)``. The rod's request is the same share of the full-load heat at the unraised
+        outlet, ``P_own = r m c (T_unraised - T_return)``; it adds ``min(max(P_own - P_outlet, 0), P_rod)`` and never
+        covers the raised part of a target or a request above the capacity. The circuit publishes the averaged flow
+        ``r m`` at :meth:`outlet_aim_temperature_in_celsius`, or at the lower outlet the delivered heat reaches.
 
-        For example, 0.4 kg/s from a 60 °C return to a 65 °C required outlet (8360 W), a compressor of 8 kW capacity
+        For example, 0.4 kg/s from a 60 °C return to a 65 °C unraised outlet (8360 W), a compressor of 8 kW capacity
         whose maximal outlet is 62 °C at a COP of 2.5, and a 9 kW rod: at ratio 1 the compressor delivers 3344 W for
         1337.6 W and the rod 5016 W; at ratio 0.4 the request of 3344 W is what the compressor delivers over the whole
-        step at its smaller lift, so the rod stays off, at 0.16 kg/s and 65 °C. With a 2 kW rod at ratio 1 the circuit
-        gets 5344 W and an outlet of 63.2 °C. A compressor of 6 kW capacity below a 75 °C maximal outlet delivers its
-        6000 W of the 8360 W, the rod stays off and the outlet is 63.59 °C.
+        step at its smaller lift, so the rod stays off, at 0.16 kg/s and 65 °C. With a 75 °C raised outlet and the
+        same unraised 65 °C outlet, the rod still adds only its 5016 W and the published outlet stays at 65 °C.
 
         Args:
-            part_load_ratio: The fraction of the step the request asks for at full load, from 0 to 1.
-            mass_flow_in_kg_per_second: The circuit's flow at full load, in kg/s.
-            return_temperature_in_celsius: The circuit's return temperature, in °C.
-            required_outlet_temperature_in_celsius: The outlet the step asks for, in °C.
+            circuit: The step's flow, return temperature, part-load ratio and raised and unraised outlets.
             compressor_thermal_capacity_in_watt: The compressor's thermal capacity at the step's temperatures, in W.
             compressor_maximal_outlet_temperature_in_celsius: The compressor's maximal outlet, in °C.
-            compressor_cop: The compressor's COP at its own outlet, the lower of the required and the maximal outlet,
+            compressor_cop: The compressor's COP at its own outlet, the lower of the raised and the maximal outlet,
                 dimensionless; above 0 wherever the compressor delivers heat.
 
         Returns:
             The step's heat, electricity, flow and outlet.
 
         Raises:
-            ValueError: If the compressor delivers heat at a COP of 0 or less, which would book infinite or negative
-                electricity.
+            ValueError: If the unraised outlet lies above the raised one, or the compressor delivers heat at a COP of
+                0 or less, which would book infinite or negative electricity.
         """
-        heat_per_kelvin_in_watt_per_kelvin = mass_flow_in_kg_per_second * hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K
-        full_load_heat_in_watt = heat_per_kelvin_in_watt_per_kelvin * max(
-            required_outlet_temperature_in_celsius - return_temperature_in_celsius, 0.0
+        if circuit.required_outlet_temperature_without_raise_in_celsius > circuit.required_outlet_temperature_in_celsius:
+            raise ValueError(
+                "A heating circuit's outlet without the raise is at most its raised outlet, got "
+                f"{circuit.required_outlet_temperature_without_raise_in_celsius} °C above "
+                f"{circuit.required_outlet_temperature_in_celsius} °C."
+            )
+        heat_per_kelvin_in_watt_per_kelvin = (
+            circuit.mass_flow_in_kg_per_second * hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K
         )
-        requested_heat_in_watt = part_load_ratio * full_load_heat_in_watt
-        mass_flow_averaged_in_kg_per_second = part_load_ratio * mass_flow_in_kg_per_second
+        requested_heat_in_watt = circuit.part_load_ratio * heat_per_kelvin_in_watt_per_kelvin * max(
+            circuit.required_outlet_temperature_in_celsius - circuit.return_temperature_in_celsius, 0.0
+        )
+        requested_heat_without_raise_in_watt = circuit.part_load_ratio * heat_per_kelvin_in_watt_per_kelvin * max(
+            circuit.required_outlet_temperature_without_raise_in_celsius - circuit.return_temperature_in_celsius, 0.0
+        )
+        mass_flow_averaged_in_kg_per_second = circuit.part_load_ratio * circuit.mass_flow_in_kg_per_second
         if requested_heat_in_watt <= 0.0:
             # Nothing requested: the step runs nothing (ratio 0), or its water passes at no lift.
             return RodAssistedHeating(
@@ -173,32 +225,41 @@ class BackupHeatingRod(Subcomponent):
                 heating_rod_electrical_power_in_watt=0.0,
                 compressor_running_share=0.0,
                 mass_flow_in_kg_per_second=mass_flow_averaged_in_kg_per_second,
-                outlet_temperature_in_celsius=return_temperature_in_celsius,
+                outlet_temperature_in_celsius=circuit.return_temperature_in_celsius,
             )
         heat_up_to_maximal_outlet_in_watt = max(
             heat_per_kelvin_in_watt_per_kelvin
             * (
-                min(compressor_maximal_outlet_temperature_in_celsius, required_outlet_temperature_in_celsius)
-                - return_temperature_in_celsius
+                min(compressor_maximal_outlet_temperature_in_celsius, circuit.required_outlet_temperature_in_celsius)
+                - circuit.return_temperature_in_celsius
             ),
             0.0,
         )
         compressor_maximal_heat_in_watt = max(min(compressor_thermal_capacity_in_watt, heat_up_to_maximal_outlet_in_watt), 0.0)
         compressor_heat_in_watt = min(requested_heat_in_watt, compressor_maximal_heat_in_watt)
         rod_heat_in_watt = min(
-            max(requested_heat_in_watt - heat_up_to_maximal_outlet_in_watt, 0.0), self.rated_electrical_power_in_watt
+            max(requested_heat_without_raise_in_watt - heat_up_to_maximal_outlet_in_watt, 0.0),
+            self.rated_electrical_power_in_watt,
         )
-        if compressor_heat_in_watt + rod_heat_in_watt < requested_heat_in_watt:
-            outlet_in_celsius = return_temperature_in_celsius + (compressor_heat_in_watt + rod_heat_in_watt) / (
-                mass_flow_averaged_in_kg_per_second * hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K
-            )
-        else:
-            outlet_in_celsius = required_outlet_temperature_in_celsius
+        outlet_aim_in_celsius = self.outlet_aim_temperature_in_celsius(
+            required_outlet_temperature_in_celsius=circuit.required_outlet_temperature_in_celsius,
+            required_outlet_temperature_without_raise_in_celsius=(
+                circuit.required_outlet_temperature_without_raise_in_celsius
+            ),
+            compressor_maximal_outlet_temperature_in_celsius=compressor_maximal_outlet_temperature_in_celsius,
+        )
+        heat_to_outlet_aim_in_watt = circuit.part_load_ratio * heat_per_kelvin_in_watt_per_kelvin * max(
+            outlet_aim_in_celsius - circuit.return_temperature_in_celsius, 0.0
+        )
+        delivered_heat_in_watt = min(compressor_heat_in_watt + rod_heat_in_watt, heat_to_outlet_aim_in_watt)
+        outlet_in_celsius = circuit.return_temperature_in_celsius + delivered_heat_in_watt / (
+            mass_flow_averaged_in_kg_per_second * hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K
+        )
         # The heat the published flow carries, so the booked heat is exactly the flow's; the compressor books the rest.
         carried_heat_in_watt = hydronics.circuit_power_w(
             mass_flow_kg_per_s=mass_flow_averaged_in_kg_per_second,
             t_supply_c=outlet_in_celsius,
-            t_return_c=return_temperature_in_celsius,
+            t_return_c=circuit.return_temperature_in_celsius,
         )
         compressor_heat_in_watt = max(carried_heat_in_watt - rod_heat_in_watt, 0.0)
         if compressor_heat_in_watt > 0.0 and not compressor_cop > 0.0:

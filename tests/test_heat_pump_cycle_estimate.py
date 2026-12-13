@@ -270,7 +270,7 @@ class HeatPumpCounters:
         """A state with counters at 0 and the two modes of the step before."""
         return MoreAdvancedHeatPumpHPLibState(
             time_on_heating=0, time_off=0, time_on_cooling=0, on_off_previous=control_before,
-            published_time_on_heating=0, published_time_off=0, published_on_off_previous=published_before,
+            published_time_on_heating=0, published_time_on_cooling=0, published_time_off=0, published_on_off_previous=published_before,
             cumulative_thermal_energy_tot_in_watt_hour=0.0, cumulative_thermal_energy_space_heating_in_watt_hour=0.0,
             cumulative_thermal_energy_dhw_in_watt_hour=0.0, cumulative_electrical_energy_tot_in_watt_hour=0.0,
             cumulative_electrical_energy_space_heating_in_watt_hour=0.0,

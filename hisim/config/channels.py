@@ -281,11 +281,14 @@ class ResolvedDispatch:
     the input optional expresses that without inventing a fake port.
 
     The tags are the fully resolved ones the created output will carry: the channel's dispatch
-    tags plus the participant's own component type.
+    tags plus the participant's own component type. The target component is optional: without
+    it the back-channel feeds an input of the participant itself, with it an input of another
+    component, such as the participant's L1 controller.
     """
 
     target_input: Optional[str]
     tags: Tuple[ConnectionTag, ...]
+    target_component: Optional[str] = None
 
 
 @dataclass(frozen=True)

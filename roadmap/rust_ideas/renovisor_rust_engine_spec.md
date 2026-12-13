@@ -341,6 +341,14 @@ local agents. Nothing is blocked (D8).
   the simulator spec), but it records no inputs, no state, no single component call and no exact value, so the
   recorder is new work beside it, not an extension of it.
 
+  *Note (2026-12-12, owner decision, PR #1308):* on main the recorder is the package `hisim/component_trace/` (the
+  call recorder, not part of the engine) and a run asks for it through `SimulationParameters.component_trace`
+  (`ComponentTraceSettings`: the components and an optional first and last timestep; the key `component_trace` in a
+  `*.simulation.yaml` or `.json`), not through environment variables, which the owner ruled out as a side channel
+  that hampers systematic testing and reproducibility. The simulator imports the package only when the setting is
+  set. The engine branch (#1307) still uses `HISIM_TRACE_COMPONENTS` and `HISIM_TRACE_STEPS` and `hisim/rust_engine/`
+  for the recorder until it is rebased onto main.
+
 ### 4.6 The acceptance set (D3)
 
 Measured 2026-11-25: the components of RenoVisor's `*_building_sizer*` energy systems are 30 classes. Of the 23

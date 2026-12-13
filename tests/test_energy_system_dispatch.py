@@ -39,6 +39,7 @@ from hisim.energy_system.channels import FeedRequest
 from hisim.energy_system.errors import EnergySystemWiringError
 from hisim.energy_system.executor import build_energy_system, run_energy_system
 from hisim.energy_system.feed_resolution import DynamicConnectionResolver
+from hisim.energy_system.model import DispatchSpec
 from hisim.simulationparameters import SimulationParameters
 from tests.functions_for_testing import WiringRules
 
@@ -459,3 +460,128 @@ def test_a_published_superset_of_a_claim_is_refused_instead_of_shadowed() -> Non
     assert caught.value.error_id.value == "EF-2B"
     assert "SupersetSignal" in str(caught.value)
     assert "containment" in str(caught.value)
+
+
+class ControlledHousehold:
+    """The household of :class:`Household` with the battery's L1 controller between the manager and the battery.
+
+    The manager's feed on the battery names the controller as ``dispatch.target_component``, so its offer reaches the
+    controller, and the battery reads its power command from the controller through a bare item.
+    """
+
+    #: The battery's controlled feed, whose dispatch feeds the controller's offer input.
+    BATTERY_FEED_TO_CONTROLLER: ClassVar[str] = """      - from: battery.AcBatteryPowerUsed
+        component_type: BATTERY
+        tags: [ELECTRICITY_CONSUMPTION_EMS_CONTROLLED]
+        weight: 6
+        dispatch: {target_input: ElectricityOfferFromEMSInWatt, target_component: controller}
+"""
+
+    #: The battery's inputs and the controller entry, written where :meth:`Household.text` puts the battery's inputs.
+    CONTROLLER: ClassVar[str] = """    inputs:
+      - controller
+  controller:
+    class: hisim.components.controller_l1_battery.BatteryController
+    preset: pass_through
+"""
+
+    #: The recorded two-battery demo, whose feeds name ``BatteryController1`` and ``BatteryController2``.
+    TWO_BATTERY_DEMO: ClassVar[Path] = (
+        Path(__file__).resolve().parents[1] / "energy_systems" / "dynamic_components.energy_system.yaml"
+    )
+
+    @classmethod
+    def write(cls, directory: Path, battery_feed: str) -> Path:
+        """Writes the household with the controller into a test directory.
+
+        Args:
+            directory: The test's temporary directory.
+            battery_feed: The battery's item in the manager's ``inputs`` list.
+
+        Returns:
+            The path of the written file.
+        """
+        return Household.write(directory, battery_feed, battery_inputs=cls.CONTROLLER)
+
+
+@pytest.mark.base
+def test_the_manager_s_offer_reaches_the_battery_s_controller_and_the_controller_commands_the_battery(
+    tmp_path: Path,
+) -> None:
+    """Catches ``dispatch.target_component`` wiring the back-channel anywhere but the named controller's input."""
+    path = ControlledHousehold.write(tmp_path, ControlledHousehold.BATTERY_FEED_TO_CONTROLLER)
+
+    built = build_energy_system(path, Household.parameters(tmp_path))
+
+    wires = {
+        f"{wire.source_name}.{wire.source_output} -> {wire.target_name}.{wire.target_input}"
+        for wire in built.wired.wires
+    }
+    assert "ems.DispatchTobattery_ElectricityOfferFromEMSInWatt -> controller.ElectricityOfferFromEMSInWatt" in wires
+    assert "controller.LoadingPowerSetpointInWatt -> battery.LoadingPowerInput" in wires
+
+
+@pytest.mark.base
+def test_a_battery_controller_no_manager_offers_to_is_refused_at_build(tmp_path: Path) -> None:
+    """Catches a battery that builds and idles a whole run because its controller is offered nothing.
+
+    The controller's offer input is mandatory, so a battery whose manager feed carries ``dispatch: {}`` is refused,
+    as a battery with an unconnected power input was before the controller existed. The refusal names the
+    controller's input, where the missing wire would end.
+    """
+    path = ControlledHousehold.write(tmp_path, Household.BATTERY_FEED_WITHOUT_TARGET)
+
+    with pytest.raises(EnergySystemWiringError) as caught:
+        build_energy_system(path, Household.parameters(tmp_path))
+
+    assert "EF-31" in str(caught.value)
+    assert "controller.ElectricityOfferFromEMSInWatt" in str(caught.value)
+
+
+@pytest.mark.base
+def test_a_dispatch_target_component_the_file_does_not_declare_is_refused(tmp_path: Path) -> None:
+    """Catches a misspelt ``dispatch.target_component`` ending in a ``KeyError`` instead of a located refusal."""
+    path = ControlledHousehold.write(
+        tmp_path,
+        ControlledHousehold.BATTERY_FEED_TO_CONTROLLER.replace("target_component: controller", "target_component: controler"),
+    )
+
+    with pytest.raises(EnergySystemWiringError) as caught:
+        build_energy_system(path, Household.parameters(tmp_path))
+
+    message = str(caught.value)
+    assert "EF-29" in message
+    assert "'controler'" in message
+    assert "not a component of this energy system" in message
+
+
+@pytest.mark.base
+def test_two_swapped_dispatch_targets_are_refused(tmp_path: Path) -> None:
+    """Catches each battery's controller acting on the offer the manager meant for the other battery.
+
+    In the two-battery demo, swapping the two feeds' target components builds a system in which the manager ranks
+    and books battery 1 while battery 2 acts on that offer. A target component must command the participant its
+    feed measures, so both swapped feeds are refused, each naming its target.
+    """
+    text = ControlledHousehold.TWO_BATTERY_DEMO.read_text(encoding="utf-8")
+    text = text.replace("target_component: BatteryController1", "target_component: SWAPPED")
+    text = text.replace("target_component: BatteryController2", "target_component: BatteryController1")
+    text = text.replace("target_component: SWAPPED", "target_component: BatteryController2")
+    path = tmp_path / "two_batteries.energy_system.yaml"
+    path.write_text(text.replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
+
+    with pytest.raises(EnergySystemWiringError) as caught:
+        build_energy_system(path, Household.parameters(tmp_path))
+
+    message = str(caught.value)
+    assert "EF-29" in message
+    assert "'BatteryController2', which commands no input of 'Battery1'" in message
+    assert "'BatteryController1', which commands no input of 'Battery2'" in message
+
+
+@pytest.mark.base
+def test_a_dispatch_specification_with_a_target_component_and_no_target_input_cannot_be_built() -> None:
+    """Catches a pair-less dispatch built in code, which the emitter would write into a file the loader refuses."""
+    assert DispatchSpec(target_input="ElectricityOfferFromEMSInWatt", target_component="controller").target_component == "controller"
+    with pytest.raises(ValueError, match="needs a target_input"):
+        DispatchSpec(target_component="controller")

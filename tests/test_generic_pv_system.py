@@ -133,7 +133,7 @@ def test_photovoltaic_cec() -> None:
     wires it to an Aachen weather component, and asserts the electricity output
     (317.54909574468854 W, 340.552602382255 W with the Enphase IQ8P microinverters before the family)
     and energy output at timestep 655. The low-light step moves more than the yearly yield (-7.19 %
-    here, far more than over the year) because the string inverter's start-up and part-load behaviour
+    here against -1.37 % over the full year at 900 s) because the string inverter's start-up and part-load behaviour
     differ most at a few hundred watts.
     """
     my_pvs_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")

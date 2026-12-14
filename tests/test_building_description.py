@@ -2,9 +2,10 @@
 
 Each rule of the description classes has its own test: a number must be an ``int`` or a ``float`` (a ``bool`` is
 refused), finite and in its range; the source must name something; every element must be of its exact class; the solar
-windows must be a tuple of windows; the apartment count must be an integer of at least one; a window's azimuth must be
-``None`` exactly when it is horizontal. A dictionary with a key the classes do not know is refused, at the top level
-and inside a nested element or window.
+windows must be a tuple of windows; the apartment count must be an integer of at least one; the azimuth of a window or
+a sky-facing surface must be ``None`` exactly when it is horizontal; a surface's solar absorptance is ``None`` or in
+[0, 1]. A dictionary with a key the classes do not know is refused, at the top level and inside a nested element or
+window.
 """
 
 import dataclasses
@@ -14,8 +15,14 @@ from typing import Any
 import pytest
 from dataclasses_json.undefined import UndefinedParameterError
 
-from hisim.components.building import BuildingDescription, ElementDescription, OpaqueElementDescription, WindowDescription
-from hisim.components.building.description import Range, Ranges, require_a_number_in_range
+from hisim.components.building import (
+    BuildingDescription,
+    ElementDescription,
+    OpaqueElementDescription,
+    SkyFacingSurfaceDescription,
+    WindowDescription,
+)
+from hisim.components.building.description import Range, Ranges, require_a_number_in_range, require_an_azimuth_exactly_when_tilted
 
 #: A south window of 6.3 m² with the optics of the default German single-family home.
 SOUTH_WINDOW = WindowDescription(
@@ -26,6 +33,16 @@ SOUTH_WINDOW = WindowDescription(
     glass_solar_transmittance=0.6,
     nonperpendicular_reduction_factor=0.9,
     external_shading_vertical_reduction_factor=0.6,
+)
+
+#: The south quarter of the walls of the default German single-family home, with the building's absorptance.
+SOUTH_WALL = SkyFacingSurfaceDescription(
+    area_in_m2=35.3,
+    u_value_in_watt_per_m2_per_kelvin=0.234,
+    tilt_angle_in_degrees=90.0,
+    azimuth_angle_in_degrees=180.0,
+    external_shading_reduction_factor=0.6,
+    solar_absorptance=None,
 )
 
 #: A valid description of a small house, each test changes one field of it.
@@ -236,6 +253,94 @@ def test_a_tilted_window_needs_an_azimuth() -> None:
     """Fails if a tilted window passes without an azimuth."""
     with pytest.raises(TypeError, match=r"WindowDescription\.azimuth_angle_in_degrees must be a number, not None"):
         dataclasses.replace(SOUTH_WINDOW, azimuth_angle_in_degrees=None)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(("tilt", "azimuth"), [(0.0, None), (0, None), (45.0, 0.0), (90.0, 359.9), (1e-9, 180)])
+def test_an_azimuth_stated_exactly_when_tilted_passes(tilt: float, azimuth: Any) -> None:
+    """Fails if a horizontal plane without an azimuth, or a tilted one with an azimuth in range, is refused."""
+    require_an_azimuth_exactly_when_tilted("Owner", "plane", tilt, azimuth)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("tilt", "azimuth", "error", "text"),
+    [
+        (0.0, 180.0, ValueError, r"^Owner\.azimuth_angle_in_degrees must be None for a horizontal plane \(tilt 0\), not 180\.0$"),
+        (90.0, None, TypeError, r"^Owner\.azimuth_angle_in_degrees must be a number, not None"),
+        (90.0, 360.0, ValueError, r"^Owner\.azimuth_angle_in_degrees must be in \[0, 360\), not 360\.0$"),
+        (90.0, math.nan, ValueError, r"^Owner\.azimuth_angle_in_degrees must be a finite number"),
+    ],
+)
+def test_an_azimuth_on_a_horizontal_plane_or_none_on_a_tilted_one_is_refused(tilt: float, azimuth: Any, error: type, text: str) -> None:
+    """Fails if a horizontal plane passes with an azimuth, or a tilted one without a finite azimuth in [0, 360)."""
+    with pytest.raises(error, match=text):
+        require_an_azimuth_exactly_when_tilted("Owner", "plane", tilt, azimuth)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("field_name", "value"),
+    [
+        ("area_in_m2", -1.0),
+        ("u_value_in_watt_per_m2_per_kelvin", -0.1),
+        ("tilt_angle_in_degrees", 90.5),
+        ("tilt_angle_in_degrees", -1.0),
+        ("azimuth_angle_in_degrees", 360.0),
+        ("azimuth_angle_in_degrees", -1.0),
+        ("external_shading_reduction_factor", 1.1),
+        ("external_shading_reduction_factor", -0.1),
+        ("solar_absorptance", 1.1),
+        ("solar_absorptance", -0.1),
+        ("solar_absorptance", math.nan),
+    ],
+)
+def test_a_surface_number_outside_its_range_is_refused(field_name: str, value: float) -> None:
+    """Fails if a number of a sky-facing surface outside its range, or a solar absorptance outside [0, 1], passes."""
+    with pytest.raises(ValueError, match=rf"SkyFacingSurfaceDescription\.{field_name} must be"):
+        dataclasses.replace(SOUTH_WALL, **{field_name: value})
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("value", [True, "0.6"])
+def test_a_surface_absorptance_that_is_no_number_is_refused(value: Any) -> None:
+    """Fails if a bool or a text passes as a surface's solar absorptance, which only ``None`` may replace."""
+    with pytest.raises(TypeError, match=r"SkyFacingSurfaceDescription\.solar_absorptance must be a number"):
+        dataclasses.replace(SOUTH_WALL, solar_absorptance=value)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("absorptance", [None, 0.0, 0.9, 1])
+def test_a_surface_states_its_absorptance_or_none(absorptance: Any) -> None:
+    """Fails if a surface is refused with no absorptance of its own or with one in [0, 1] (D13)."""
+    assert dataclasses.replace(SOUTH_WALL, solar_absorptance=absorptance).solar_absorptance == absorptance
+
+
+@pytest.mark.base
+def test_a_horizontal_surface_has_no_azimuth_and_a_tilted_one_needs_one() -> None:
+    """Fails if a flat roof is refused without an azimuth or accepted with one, or a wall passes without one."""
+    flat_roof = dataclasses.replace(SOUTH_WALL, tilt_angle_in_degrees=0.0, azimuth_angle_in_degrees=None)
+    assert flat_roof.azimuth_angle_in_degrees is None
+    with pytest.raises(ValueError, match=r"SkyFacingSurfaceDescription\.azimuth_angle_in_degrees must be None for a horizontal surface"):
+        dataclasses.replace(SOUTH_WALL, tilt_angle_in_degrees=0.0)
+    with pytest.raises(TypeError, match=r"SkyFacingSurfaceDescription\.azimuth_angle_in_degrees must be a number, not None"):
+        dataclasses.replace(SOUTH_WALL, azimuth_angle_in_degrees=None)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("surface", [SOUTH_WALL, dataclasses.replace(SOUTH_WALL, solar_absorptance=0.9)])
+def test_a_surface_reads_back_what_it_writes(surface: SkyFacingSurfaceDescription) -> None:
+    """Fails if ``to_dict`` and ``from_dict`` lose a value of a surface, its absorptance of ``None`` included."""
+    assert SkyFacingSurfaceDescription.from_dict(surface.to_dict()) == surface  # type: ignore[attr-defined]
+
+
+@pytest.mark.base
+def test_a_surface_refuses_an_unknown_key() -> None:
+    """Fails if a misspelt key of a surface is dropped silently."""
+    raw = SOUTH_WALL.to_dict()  # type: ignore[attr-defined]
+    raw["absorptance"] = 0.9
+    with pytest.raises(UndefinedParameterError, match="absorptance"):
+        SkyFacingSurfaceDescription.from_dict(raw)  # type: ignore[attr-defined]
 
 
 @pytest.mark.base

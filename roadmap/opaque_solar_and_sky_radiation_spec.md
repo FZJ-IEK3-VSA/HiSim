@@ -2,8 +2,9 @@
 
 Status: draft (2026-11-26, revised 2026-11-27 after review); nothing is built. The decisions D1 to D13 are all decided
 (owner, 2026-11-27, 2026-12-02 and 2026-12-09; each carries its date). The work starts now, in parallel to the building
-description spec (Q4). Owner: Nicolai Gölz. Epic: none yet. Builds on: nothing on `main` for the TABULA rules;
-`roadmap/building_description_spec.md` (branch `building/explicit-description`) for the field of D4.
+description spec (Q4). Owner: Nicolai Gölz. Epic: none yet. Builds on: the TABULA building derivation of
+`roadmap/building_description_spec.md` (`hisim/components/building/tabula_derivation.py`, its first pull request) for
+the TABULA rules, and its `BuildingDescription` for the field of D4.
 
 Clause and equation numbers are those of ISO/FDIS 13790:2007; those of ISO 6946:2017, the standard 11.3.4 and 11.3.5
 name for R_se and U_c, carry its number. ISO 52016-1:2017, which supersedes ISO 13790, and ASHRAE 140-2023 are cited
@@ -84,11 +85,11 @@ their product, as the facade's g-value.
 
 *Amendment (owner, 2026-12-09):* R_se and h_r are configuration fields as well, with the values of the table as their
 defaults, by the rule of D13: a default is a proposal, and a stated value replaces it. HiSim computes with the
-standards' values unless a configuration says otherwise; a described building can state the surface coefficients of
-its case. The two fields are independent: ISO 6946 Annex C ties them, R_se = 1 / (h_ce + h_r), and keeping a configured
-pair consistent is the configuration's matter. ε stays without a field; it is the reason for the default of h_r only.
-Consequence: four configuration fields instead of two (§4.6); R_se is key material of the solar-gains cache, since
-A_sol contains it.
+standards' values unless a configuration says otherwise; an explicit building can state the surface coefficients of its
+case. The two fields are independent: ISO 6946 Annex C ties them, R_se = 1 / (h_ce + h_r), and keeping a configured pair
+consistent is the configuration's matter. ε stays without a field; it is the reason for the default of h_r only.
+Consequence: four configuration fields instead of two (§4.6); R_se is key material of the solar-gains cache, since A_sol
+contains it.
 
 **D3 — A TABULA building spreads its exposed wall area in four equal quarters over south, east, north and west**
 (owner, 2026-12-02). I_sol,k of Eq. 44 needs an orientation per element, and TABULA states wall areas without one;
@@ -96,16 +97,16 @@ the windows are the only oriented elements of a row, and their four vertical pla
 Consequence: no irradiance of a new plane is needed; a terraced house with two free facades is approximated as if it
 had four, which the building's report states.
 
-**D4 — The sky-facing surfaces are a quantity of the building description: the TABULA interpretation derives them,
-a described building states them** (owner, 2026-12-02). `roadmap/building_description_spec.md` (owner,
-2026-11-26) states every quantity the physics needs in final form, with TABULA as one source of it. The list of
-surfaces with area, U-value, tilt, azimuth, shading factor and solar absorptance is such a quantity: for a TABULA row
-stage 1 derives it by D3, D5, D7, D8 and D12; a described building, first the verification cases, writes it directly,
+**D4 — The sky-facing surfaces are a quantity of the building description: the TABULA building derivation derives them,
+an explicit building states them** (owner, 2026-12-02). `roadmap/building_description_spec.md` (owner, 2026-11-26)
+states every quantity the physics needs in final form, with TABULA as one source of it. The list of surfaces with area,
+U-value, tilt, azimuth, shading factor and solar absorptance is such a quantity: for a TABULA row the TABULA building
+derivation derives it by D3, D5, D7, D8 and D12; an explicit building, first the verification cases, writes it directly,
 every wall at its own orientation. Consequence: the field joins `BuildingDescription` as a mandatory tuple, empty
 allowed (no absorbed radiation and no sky term for opaque elements); the sky term of the windows and the door follows
-from `windows`, `window` and `door` without a new field; the derivation is a function of the row-derived quantities
-and the configuration only, so that spec's stage 1 calls it unchanged; the field is the third pull request, after that
-spec's first (Q4, §9).
+from `solar_windows`, `window` and `door` without a new field; the derivation is a function of the row-derived
+quantities and the configuration only, so that spec's TABULA building derivation calls it unchanged; the field is the
+third pull request, after that spec's first (Q4, §9).
 
 **D5 — A TABULA pitched roof stands at 45° in four equal quarters, a flat roof is horizontal** (owner, 2026-11-27).
 TABULA states the pitch through `Code_RoofType` (German rows: TR pitched 415, FR flat 108, UC upper ceiling 39, unknown
@@ -128,11 +129,11 @@ south (α 0.6, F_sh 0.6), beside the 1549 kWh of §4.7. Consequence: each window
 vertical, 1 horizontal) with the window U-value; the door is vertical with the door U-value.
 
 *Amendment (owner, 2026-12-09):* a window radiates with its area per direction, `scaled_window_areas_in_m2` of a TABULA
-row and `windows` of a description, not with the area of the window element, which the transmission uses. The catalogue
-states the two apart, and they differ for 630 of the 2850 codes HiSim builds, the default house among them: 25.0 m² per
-direction against 27.1 m². The area per direction carries the tilt that F_r needs. Consequence: where the two differ,
-the U · A of the windows' sky term is not that of H_tr,w, 32.5 against 35.2 W/K for the default house; §4.7 computes
-with the area per direction.
+row and `solar_windows` of a description, not with the area of the window element, which the transmission uses. The
+catalogue states the two apart, and they differ for 627 of the 2847 codes HiSim builds, the default house among them:
+25.0 m² per direction against 27.1 m². The area per direction carries the tilt that F_r needs. Consequence: where the
+two differ, the U · A of the windows' sky term is not that of H_tr,w, 32.5 against 35.2 W/K for the default house; §4.7
+computes with the area per direction.
 
 **D7 — An opaque surface is shaded by TABULA's factor for its plane, the walls by `F_sh_vert` and the roof by
 `F_sh_hor`, applied to the total irradiance; F_r keeps the unshaded value** (owner, 2026-12-02). 11.4.4 defines
@@ -140,8 +141,8 @@ F_sh,O for the surface concerned and lets a national body prescribe tabulated va
 vertical and 0.8 for horizontal surfaces in every German row, and the windows apply their factor to the total plane
 irradiance today. 11.4.6 states its F_r for unshaded surfaces; applying 0.5 to a wall whose F_sh of 0.6 says it has
 obstacles is our choice, like the 0.854 of D5: obstacles would lower the sky term of the walls, and neither standard
-gives a value for it. A described surface states its own shading factor. Consequence: one more
-column of the row is read, `F_sh_hor` (`BuildingModelParameters.get_constants` reads `F_sh_vert` only today); no new
+gives a value for it. A surface of an explicit building states its own shading factor. Consequence: one more column of
+the row is read, `F_sh_hor` (`TabulaBuildingDerivation.get_constants` reads `F_sh_vert` only today); no new
 configuration field. Observation, not changed here: the TABULA windows apply `F_sh_vert` to a horizontal window too
 (`Building.get_windows`), where `F_sh_hor` is the row's value; 48 German rows have such a window.
 
@@ -152,21 +153,21 @@ neither sun nor sky, and the sun that warms the space behind it is the second su
 ignored (except sunspaces). The floor never counts (ground or cellar). In the German rows the rule removes the second
 wall sub-area of 24 rows (b 0.5 or 0) and no roof sub-area; in the whole catalogue 13 roof sub-areas have b = 0 (nine
 Austrian, four Irish rows) and are excluded too. Consequence: the transmission keeps its own rule, the row's largest b
-for the whole element (`BuildingModelParameters.EnvelopeElement`), so a wall sub-area can count in the transmission and not
-here; the two uses of the row differ there on purpose. A configured wall or roof area, or a configured U-value, carries
-b = 1, as the transmission treats it; the roof's share stays D12's.
+for the whole element (`TabulaBuildingDerivation.EnvelopeElement`), so a wall sub-area can count in the transmission and
+not here; the two uses of the row differ there on purpose. A configured wall or roof area, or a configured U-value,
+carries b = 1, as the transmission treats it; the roof's share stays D12's.
 
 **D9 — U_c is the element's U-value without the thermal-bridging surcharge and without a correction for a ventilated
 layer** (owner, 2026-12-02). Eq. 46 and 47 take the transmittance of the opaque part in accordance with ISO 6946;
 thermal bridges enter ISO 13790 through H_tr alone (8.3.1 Eq. 18, 8.3.2.7), as HiSim adds them
-(`BuildingModelParameters._thermal_bridging_conductance_in_watt_per_kelvin`, ΔU times the envelope area). 11.3.4 also asks
-for a corrected U-value in Eq. 46 for an element with a ventilated layer, its example a tiled roof, because the air
-behind the tiles carries part of the absorbed heat away; ISO 6946 6.9.4 computes such an element without the ventilated
-layer and everything outside it, with the resistance of still air on the outside, so a TABULA U-value of a tiled roof is
-the uncorrected value 11.3.4 speaks of; TABULA states no such layer, so no correction is made and the absorbed radiation
-of a tiled roof is an upper bound. That is a named deviation. Consequence: the terms use the element values of
-`element_values()`; for the default house the surcharge is 46 W/K beside 140 W/K of exposed element conductance, so
-spreading it over the elements would raise both terms by a third, without a basis in the standard.
+(`BuildingModelParameters.heat_conductance_thermal_bridging_in_watt_per_kelvin`, ΔU times the envelope area). 11.3.4
+also asks for a corrected U-value in Eq. 46 for an element with a ventilated layer, its example a tiled roof, because
+the air behind the tiles carries part of the absorbed heat away; ISO 6946 6.9.4 computes such an element without the
+ventilated layer and everything outside it, with the resistance of still air on the outside, so a TABULA U-value of a
+tiled roof is the uncorrected value 11.3.4 speaks of; TABULA states no such layer, so no correction is made and the
+absorbed radiation of a tiled roof is an upper bound. That is a named deviation. Consequence: the terms use the element
+values of `element_values()`; for the default house the surcharge is 46 W/K beside 140 W/K of exposed element
+conductance, so spreading it over the elements would raise both terms by a third, without a basis in the standard.
 
 **D10 — h_r is the constant 5 ε of 11.4.6, not Eq. 52 evaluated per timestep** (owner, 2026-12-02). Eq. 52 needs
 the mean of the outer surface temperature and the sky temperature; the 5R1C network has no outer surface temperature
@@ -201,21 +202,21 @@ area but three, and 0 for every UC and unknown row. Consequence: a ceiling under
 no absorbed radiation (the attic's roof is D8's second sum); the 80 mixed rows are approximated by the share; a
 configured `roof_area_in_m2` or `roof_u_value_in_watt_per_m2_per_kelvin` replaces the row's areas or U-value only, the
 share, the type and the tilt stay the row's, so a configured roof on a UC row faces the sky with share 0 like the
-row's own. The derivation refuses, by row name, a roof with a share above 0 whose `Code_RoofType` is neither TR nor FR
-(21 rows: France 12, Hungary 6, Serbia 3, all coded UC beside a roof estimate) and a roof area with neither estimate
-(none today), instead of guessing a tilt or dividing 0 by 0.
+row's own. The TABULA building derivation refuses, by row name, a roof with a share above 0 whose `Code_RoofType` is
+neither TR nor FR (21 rows: France 12, Hungary 6, Serbia 3, all coded UC beside a roof estimate) and a roof area with
+neither estimate (none today), instead of guessing a tilt or dividing 0 by 0.
 
 **D13 — The building's α is a default: a surface that states its own solar absorptance keeps it, a surface that states
 none takes `opaque_solar_absorptance`** (owner, 2026-12-09). A default is a proposal that a more specific statement
 replaces, and the rule is the same on both paths. It stands where the building's source states no value: the TABULA
 table has no column for α, R_se or h_r, while a quantity a row states, the infiltration rate for one, takes none. The
-TABULA derivation states no α for a wall or roof surface, so the configured value reaches them all; a described surface
-states its own, as the ASHRAE 140 cases with α 0.1 and 0.9 will, or leaves it open. The configuration field thus acts
-beside a `description` too, so the description spec's refusal of a field without effect in the chosen path (its D6) does
-not concern it. Windows and the door keep α_k = 0 (D6). Consequence: `solar_absorptance` of a surface is optional,
-`null` meaning the building's α; it is the one field of a description with a default, an exception to that spec's rule
-that every field is stated. One expression in `envelope.py` resolves α_k for every surface, with no distinction between
-the two paths.
+TABULA building derivation states no α for a wall or roof surface, so the configured value reaches them all; a surface
+of an explicit building states its own, as the ASHRAE 140 cases with α 0.1 and 0.9 will, or leaves it open. The
+configuration field thus acts beside a `description` too, so the description spec's refusal of a field without effect in
+the chosen path (its D6) does not concern it. Windows and the door keep α_k = 0 (D6). Consequence: `solar_absorptance`
+of a surface is optional, `null` meaning the building's α; it is the one field of a description with a default, an
+exception to that spec's rule that every field is stated. One expression in `envelope.py` resolves α_k for every
+surface, with no distinction between the two paths.
 
 ## 3. Terms
 
@@ -271,7 +272,8 @@ H_tr,em, is the same loss on the other side of the element; D1 does not take it.
 
 ### 4.2 Which surfaces count, with which geometry
 
-For a TABULA row, after the floor-area scaling the transmission uses (`BuildingModelParameters.get_building_area_parameters`):
+For a TABULA row, after the floor-area scaling the transmission uses
+(`TabulaBuildingDerivation.get_building_area_parameters`):
 
 | Surface | Counts when | Area, U-value | Tilt β, azimuth | F_r | F_sh | α_k |
 |---|---|---|---|---|---|---|
@@ -285,15 +287,16 @@ Walls and roof follow one rule: each group carries Σ_i U_i · A_i of its expose
 of D12, in four equal quarters (one plane for a flat roof); a configured area or U-value stands in for the row's
 (D8, D12). A_sol and Φ_r are linear in U · A, so no area-weighted U-value is needed.
 
-For a described building (D4) the list is used as written; each entry is one surface of the table with its own tilt,
-azimuth, shading factor and α_k. The windows and the door of the description give the sky term of the last two rows.
+For an explicit building (D4) the list is used as written; each entry is one surface of the table with its own tilt,
+azimuth, shading factor and α_k. The solar windows and the door of the description give the sky term of the last two
+rows.
 
 ### 4.3 The per-surface terms
 
 The F_r formula is fixed in the code; R_se, h_r, α and Δθ_er are configuration fields with the defaults of D2 (the
 default of h_r is 5 ε with ε = 0.9; ε itself is no field). α_k of a surface is its own solar absorptance where it
-states one and the configured α where it states none (D13): the TABULA derivation states none for a wall or roof
-surface and 0 for a window or the door; a described surface states its own or leaves it open.
+states one and the configured α where it states none (D13): the TABULA building derivation states none for a wall or
+roof surface and 0 for a window or the door; a surface of an explicit building states its own or leaves it open.
 
 ```
 A_sol,k  = α_k · R_se · U_k · A_k                        [m²]   Eq. 46; α_k by D13, 0 for a window or door
@@ -312,7 +315,7 @@ is one number computed with the building. The timestep loop gains two additions 
 
 | Quantity | Module, function | When | Cached |
 |---|---|---|---|
-| The sky-facing surfaces of a TABULA row (D3, D5, D7, D8, D12) | `building/model_parameters.py`, the stage-1 pipeline (`get_building_heat_transfer_parameters` today, `BuildingDescription.from_tabula` once the description spec is built); the surface dataclass in a new module `building/envelope.py` | with the building | – |
+| The sky-facing surfaces of a TABULA row (D3, D5, D7, D8, D12) | `building/tabula_derivation.py`, the TABULA building derivation (`TabulaBuildingDerivation.get_building_heat_transfer_parameters`, reached through `BuildingDescription.from_tabula`); the surface dataclass in a new module `building/envelope.py` | with the building | – |
 | A_sol,k, Φ_r,k and Φ_sky,k of one surface, F_r(β) | `building/envelope.py`, pure functions of the surface and the configured values | with the building | – |
 | Φ_sky = Σ_k Φ_sky,k = Σ_k F_r,k · Φ_r,k, one number | `building/envelope.py`, pure function; kept by `Building.build` | with the building | – |
 | I_k(t) per distinct plane (tilt, azimuth) | `building/solar_gains.py`: the plane irradiance now inside `window.Window.calc_solar_heat_gains`, computed once per plane and timestep and multiplied by every F_sh · A_sol on that plane, windows and surfaces alike | before the first timestep | yes |
@@ -352,7 +355,7 @@ carrier; the "gains lost through windows" term uses the net Φ_sol. The theoreti
   `external_surface_resistance_in_m2_kelvin_per_watt: float = 0.04` (R_se) and
   `external_radiative_heat_transfer_coefficient_in_watt_per_m2_per_kelvin: float = 4.5` (h_r). Each is refused unless
   finite and ≥ 0, the absorptance also unless ≤ 1, and R_se unless R_se · U_k ≤ 1 for every surface, the inward share
-  of §4.1 being no more than the whole. All four act on a TABULA building and on a described one; the absorptance is
+  of §4.1 being no more than the whole. All four act on a TABULA building and on an explicit one; the absorptance is
   the default of every surface that states none (D13).
 - `BuildingDescription.sky_facing_surfaces` (D4): a tuple of surfaces, mandatory, may be empty; each with
   `area_in_m2`, `u_value_in_watt_per_m2_per_kelvin`, `tilt_angle_in_degrees` (0 to 90), `azimuth_angle_in_degrees`
@@ -417,12 +420,12 @@ Peaks: a wall quarter under 836 W/m² gains 99 W, a 45° roof quarter under 1022
   A surface that states no α takes the configured one; a surface that states 0.9 keeps it beside a configured 0.6
   (D13). With R_se configured as 0.05 m²K/W the same wall absorbs 150 W and its Φ_r is 24.75 W; with h_r configured
   as 4.0 W/(m²K) beside the default R_se its Φ_r is 17.6 W (D2).
-- The TABULA derivation on named rows: the default house (TR, share 1, wall 2 excluded; four wall quarters, four roof
-  quarters, the five window entries of the row, one door); a UC row (share 0, no roof surface); one of the 80 mixed rows
-  (share between 0 and 1); a row with a configured facade area (b = 1), one with a configured roof U-value and a UC row
-  with a configured roof area (share 0, no roof surface); one of the 21 UC rows with a roof estimate, refused by name;
-  an Irish flat-roof row whose second roof sub-area has b = 0 (excluded, D8). The window entries of the default house
-  carry the areas per direction, 25.0 m² together (D6).
+- The TABULA building derivation on named rows: the default house (TR, share 1, wall 2 excluded; four wall quarters,
+  four roof quarters, the five window entries of the row, one door); a UC row (share 0, no roof surface); one of the 80
+  mixed rows (share between 0 and 1); a row with a configured facade area (b = 1), one with a configured roof U-value
+  and a UC row with a configured roof area (share 0, no roof surface); one of the 21 UC rows with a roof estimate,
+  refused by name; an Irish flat-roof row whose second roof sub-area has b = 0 (excluded, D8). The window entries of the
+  default house carry the areas per direction, 25.0 m² together (D6).
 - The quarter rule: the four wall quarters sum to Σ U_i · A_i of the exposed sub-areas, the roof quarters to the
   roof's share.
 - The producer: the second column is zero in a dark timestep; a surface on a window's plane uses the window's
@@ -477,20 +480,20 @@ Q1 to Q4 are decided; nothing is open.
 
 ## 9. Beads
 
-Three pull requests, one bead each. The first adds no configuration field and changes no simulation result: it computes
-with the constants of D2, the KPI goldens and the twins stay, and the characterization golden gains the attributes. Its
-one behaviour change is D12's refusal: the 21 rows the golden pins with numbers today get a refusal entry in their
-place, listed in the pull request; everything else in it is verifiable as unchanged, as D9 of the description spec does
-it. The second adds the four configuration fields and carries the one result change, the whole golden gate and the
-comparison of every TABULA building before and after (§6); the third waits for `BuildingDescription` on `main` and
-holds neither of the first two. A surface carries its own α_k from the first pull request on, so the third adds a
-field and no rule. A fourth bead holds the measurement with the weather's sky temperature (§6), which follows the
-second pull request and adds no code to the package. The epic and its beads are created once the draft is agreed;
-until then the table names them.
+Three pull requests, one bead each. The first builds on the description spec's first pull request, whose TABULA building
+derivation it extends, and adds no configuration field and changes no simulation result: it computes with the constants
+of D2, the KPI goldens and the twins stay, and the characterization golden gains the attributes. Its one behaviour
+change is D12's refusal: the 21 rows the golden pins with numbers today get a refusal entry in their place, listed in
+the pull request; everything else in it is verifiable as unchanged, as D9 of the description spec does it. The second
+adds the four configuration fields and carries the one result change, the whole golden gate and the comparison of every
+TABULA building before and after (§6); the third waits for `BuildingDescription` on `main` and holds neither of the
+first two. A surface carries its own α_k from the first pull request on, so the third adds a field and no rule. A fourth
+bead holds the measurement with the weather's sky temperature (§6), which follows the second pull request and adds no
+code to the package. The epic and its beads are created once the draft is agreed; until then the table names them.
 
 | Bead | Content | PR |
 |---|---|---|
-| to be created (P2) | the first pull request: `envelope.py` with its tests; the TABULA derivation with the surface list and the sky term as attributes, with tests on named rows and the refusals (§6); the report lines; the golden's regeneration (new attributes, the 21 refusals) | – |
+| to be created (P2) | the first pull request: `envelope.py` with its tests; the TABULA building derivation with the surface list and the sky term as attributes, with tests on named rows and the refusals (§6); the report lines; the golden's regeneration (new attributes, the 21 refusals) | – |
 | to be created (P2) | the second pull request: the four configuration fields; the producer column and the shared planes; the composition in `i_simulate`; the outputs and ports; the energy-balance and switch-off tests; the goldens and twins; the RenoVisor heads-up; the comparison of every TABULA building before and after on the cluster (§6) | – |
 | to be created (P2) | the third pull request: `sky_facing_surfaces` on `BuildingDescription`; after the description spec's first pull request | – |
 | to be created (P2) | the measurement with the weather's sky temperature against the constant (§6): the measurement script with its tests, the runs and their numbers in §7; after the second pull request | – |

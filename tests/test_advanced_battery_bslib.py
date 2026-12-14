@@ -85,10 +85,11 @@ def test_advanced_battery_bslib() -> None:
 
     # Check if set power is charged
     assert stsv.values[my_advanced_battery.ac_battery_power_channel.global_index] == 4000  # noqa B101
-    assert stsv.values[my_advanced_battery.dc_battery_power_channel.global_index] == 3807.546  # noqa B101
-    # The battery starts half charged, and one minute at 3807.546 W DC adds 0.0061852 to its state of charge.
+    # SG1's curve at 80 % of the 5 kW rating loses 101.304 W, plus the fixed 30 W idle loss.
+    assert stsv.values[my_advanced_battery.dc_battery_power_channel.global_index] == pytest.approx(3868.696, rel=1e-12)  # noqa B101
+    # The battery starts half charged, and one minute at 3868.696 W DC adds 0.0062846 to its state of charge.
     assert stsv.values[my_advanced_battery.state_of_charge_channel.global_index] == pytest.approx(  # noqa B101
-        advanced_battery_bslib.Battery.INITIAL_STATE_OF_CHARGE + 0.006185227970066665, rel=1e-12
+        advanced_battery_bslib.Battery.INITIAL_STATE_OF_CHARGE + 0.00628456404909751, rel=1e-12
     )
 
 
@@ -276,11 +277,11 @@ def test_a_battery_cannot_be_sized_without_an_array_beside_it() -> None:
 class TestTheChargingLimits:
     """The battery publishes, from its state at the step's start, the largest and smallest power it charges with."""
 
-    #: A generic bslib battery of 11.1 kWh with an inverter of 11.1 kW.
+    #: A generic bslib battery of 11.1 kWh with an inverter of 11.1 kW, whose minimum is the 30 W idle loss.
     PARAMETERS = advanced_battery_bslib.BslibChargingParameters(
         capacity_in_watt_hour=11100.0,
         rated_charging_power_in_watt=11100.0,
-        minimum_charging_power_in_watt=202.353,
+        minimum_charging_power_in_watt=30.0,
         recharge_threshold_state_of_charge=0.98,
     )
 
@@ -289,7 +290,8 @@ class TestTheChargingLimits:
         (0.0, False, 60, 11100.0),
         (0.5, False, 60, 11100.0),
         (0.999, False, 60, 666.0),
-        (0.999, False, 900, 0.0),
+        (0.999, False, 900, 44.4),
+        (0.9995, False, 900, 0.0),
         (0.995, False, 900, 222.0),
         (1.0, False, 60, 0.0),
         (1.0000001, False, 60, 0.0),
@@ -304,8 +306,8 @@ class TestTheChargingLimits:
     def test_every_maximum_of_the_table(self, state_of_charge: float, blocked: bool, seconds_per_timestep: int, expected_in_watt: float) -> None:
         """Catches a maximum beyond the rated power or what fills the battery in the step, or one it refuses.
 
-        The battery refuses any power while it is full and any power at or below its minimum charging power: 0.999 at
-        900 s could fill at 44.4 W, below the minimum of 202.4 W, so the maximum is 0 W there.
+        The battery refuses any power while it is full and any power at or below its minimum charging power: 0.9995 at
+        900 s could fill at 22.2 W, below the minimum of 30 W, so the maximum is 0 W there.
         """
         maximum_in_watt = advanced_battery_bslib.Battery.maximum_charging_power_in_watt(
             self.PARAMETERS, state_of_charge=state_of_charge, recharging_is_blocked=blocked, seconds_per_timestep=seconds_per_timestep
@@ -322,11 +324,11 @@ class TestTheChargingLimits:
 
     @pytest.mark.base
     def test_the_adapter_reads_the_bslib_battery(self) -> None:
-        """Catches an adapter that reads the wrong bslib attributes: SG1 scales its minimum with the inverter power."""
+        """Catches an adapter that reads the wrong bslib attributes: the generic system's minimum is the 30 W idle loss."""
         battery = battery_with_set_point_input()[0]
         assert battery.charging_parameters.capacity_in_watt_hour == 10000.0
         assert battery.charging_parameters.rated_charging_power_in_watt == 5000.0
-        assert battery.charging_parameters.minimum_charging_power_in_watt == pytest.approx(18.23 * 5)
+        assert battery.charging_parameters.minimum_charging_power_in_watt == pytest.approx(30.0)
         assert battery.charging_parameters.recharge_threshold_state_of_charge == 0.98
 
     @pytest.mark.base
@@ -442,26 +444,29 @@ class TestTheChargingLimits:
         """Catches a minimum-charging-power output that is never set or carries another value than the adapter's.
 
         The energy manager takes nothing from a share at or below this output, so a wrong value there changes the
-        manager's distribution of the surplus. SG1 with 5 kW scales its minimum to 18.23 W per kW, 91.15 W.
+        manager's distribution of the surplus. The generic system's minimum is its fixed idle loss, 30 W at any rating.
         """
         battery, _, stsv = battery_with_set_point_input()
         battery.state = advanced_battery_bslib.BatteryState(state_of_charge=0.5)
         battery.i_simulate(0, stsv, False)
-        assert stsv.values[battery.minimum_charging_power_channel.global_index] == pytest.approx(18.23 * 5)
+        assert stsv.values[battery.minimum_charging_power_channel.global_index] == pytest.approx(30.0)
 
     @pytest.mark.base
     def test_a_battery_that_could_take_no_more_than_its_minimum_publishes_0_watt_and_takes_nothing(self) -> None:
         """Catches a published maximum below the minimum, a power the battery refuses.
 
-        At a state of charge of 0.99985 the 10 kWh battery has 1.5 Wh left, which fill within 60 s at 90 W, below its
-        minimum of 91.15 W. bslib then takes nothing even when offered 1,000 W, so the published maximum is 0 W.
+        At a state of charge of 0.99996 the 10 kWh battery has 0.4 Wh left, which fill within 60 s at 24 W, below its
+        minimum of 30 W. bslib then charges nothing even when offered 1,000 W and idles on its standby draw, so the
+        published maximum is 0 W.
         """
         battery, set_point, stsv = battery_with_set_point_input()
-        battery.state = advanced_battery_bslib.BatteryState(state_of_charge=0.99985)
+        battery.state = advanced_battery_bslib.BatteryState(state_of_charge=0.99996)
         stsv.values[set_point.global_index] = 1000.0
         battery.i_simulate(0, stsv, False)
         assert stsv.values[battery.maximum_charging_power_channel.global_index] == 0.0
-        assert stsv.values[battery.ac_battery_power_channel.global_index] == 0.0
+        assert stsv.values[battery.ac_battery_power_channel.global_index] == pytest.approx(16.0)
+        assert stsv.values[battery.standby_power_channel.global_index] == pytest.approx(16.0)
+        assert stsv.values[battery.dc_battery_power_channel.global_index] == 0.0
 
     @pytest.mark.base
     def test_the_battery_is_safe_to_iterate(self) -> None:
@@ -488,8 +493,15 @@ class TestTheChargingLimits:
         assert outputs_after([4000.0, -3000.0, 50.0]) == outputs_after([])
 
 
-def battery_with_set_point_input() -> Tuple[advanced_battery_bslib.Battery, cp.ComponentOutput, cp.SingleTimeStepValues]:
-    """Build a generic 10 kWh, 5 kW battery at 60 s steps whose set point a stand-in output feeds.
+def battery_with_set_point_input(
+    *, inverter_power_in_watt: float = 5000.0, capacity_in_kilowatt_hour: float = 10.0, system_id: str = "SG1"
+) -> Tuple[advanced_battery_bslib.Battery, cp.ComponentOutput, cp.SingleTimeStepValues]:
+    """Build a bslib battery, by default a generic 10 kWh, 5 kW one, at 60 s steps whose set point a stand-in output feeds.
+
+    Args:
+        inverter_power_in_watt: The inverter's rated power, in W.
+        capacity_in_kilowatt_hour: The usable capacity, in kWh.
+        system_id: The bslib system.
 
     Returns:
         The battery, the set-point output and the step values.
@@ -498,8 +510,9 @@ def battery_with_set_point_input() -> Tuple[advanced_battery_bslib.Battery, cp.C
     config = advanced_battery_bslib.BatteryConfig(
         installation_location=lt.InstallationLocation.UNHEATED_SPACE,
         component_id=ComponentID(name="Battery"),
-        custom_pv_inverter_power_generic_in_watt=5000.0,
-        custom_battery_capacity_generic_in_kilowatt_hour=10.0,
+        system_id=system_id,
+        custom_pv_inverter_power_generic_in_watt=inverter_power_in_watt,
+        custom_battery_capacity_generic_in_kilowatt_hour=capacity_in_kilowatt_hour,
     )
     battery = advanced_battery_bslib.Battery(config=config, my_simulation_parameters=parameters)
     set_point = cp.ComponentOutput(
@@ -712,3 +725,317 @@ def test_the_losses_are_the_differences_of_the_three_published_numbers(
         seconds_per_timestep=900.0,
     )
     assert quarter_hour_losses_in_watt == pytest.approx(expected)
+
+
+class TestMeasuredIdleLosses:
+    """The generic battery loses a fixed idle loss whatever its rating and draws a standby power while it idles."""
+
+    @staticmethod
+    def discharge_efficiency(inverter_power_in_watt: float, ac_output_in_watt: float) -> float:
+        """Return the battery's AC output over the DC power it takes from its cells in one 60 s step, half charged.
+
+        Args:
+            inverter_power_in_watt: The inverter's rated power, in W.
+            ac_output_in_watt: The AC power the battery is asked to discharge, in W; positive.
+
+        Returns:
+            The discharge efficiency, as a share.
+        """
+        battery, set_point, stsv = battery_with_set_point_input(inverter_power_in_watt=inverter_power_in_watt)
+        battery.state = advanced_battery_bslib.BatteryState(state_of_charge=0.5)
+        stsv.values[set_point.global_index] = -ac_output_in_watt
+        battery.i_simulate(0, stsv, False)
+        ac_in_watt = stsv.values[battery.ac_battery_power_channel.global_index]
+        dc_in_watt = stsv.values[battery.dc_battery_power_channel.global_index]
+        assert ac_in_watt == pytest.approx(-ac_output_in_watt)
+        return ac_in_watt / dc_in_watt
+
+    @pytest.mark.base
+    @pytest.mark.parametrize(
+        ("inverter_power_in_watt", "ac_output_in_watt", "lowest", "highest"),
+        [
+            # HTW Berlin and aquu, Stromspeicher-Inspektion 2026, p. 22: at 100 W the 10 kW inverters reach 66 % to 86 %,
+            (10_000.0, 100.0, 0.66, 0.86),
+            # the 4.6 kW inverters 75 % to 84 %,
+            (4_600.0, 100.0, 0.75, 0.84),
+            # and at 300 W the 10 kW inverters lose 6 % to 21 %.
+            (10_000.0, 300.0, 0.79, 0.94),
+        ],
+    )
+    def test_the_part_load_efficiency_lies_in_the_measured_range(
+        self, inverter_power_in_watt: float, ac_output_in_watt: float, lowest: float, highest: float
+    ) -> None:
+        """Catches an idle loss that scales with the rating again: SG1's own 193 W at 10 kW could not discharge 100 W.
+
+        With the fixed 30 W idle loss both classes discharge 100 W at about 77 % and 300 W at about 91 %.
+        """
+        efficiency = self.discharge_efficiency(inverter_power_in_watt, ac_output_in_watt)
+        assert lowest <= efficiency <= highest
+
+    @pytest.mark.base
+    @pytest.mark.parametrize("inverter_power_in_watt", [2500.0, 5000.0, 11136.14])
+    def test_the_minimum_power_is_the_idle_loss_at_any_rating(self, inverter_power_in_watt: float) -> None:
+        """Catches a minimum power that still scales with the rating, which sends small night loads to the grid.
+
+        The battery discharges 31 W and charges 31 W, just above the 30 W idle loss, and idles at 29 W, just below it:
+        then its AC power is its standby draw alone.
+        """
+        for set_point_in_watt, expected_in_watt in ((-31.0, -31.0), (31.0, 31.0), (-29.0, 0.0), (29.0, 0.0)):
+            battery, set_point, stsv = battery_with_set_point_input(inverter_power_in_watt=inverter_power_in_watt)
+            battery.state = advanced_battery_bslib.BatteryState(state_of_charge=0.5)
+            stsv.values[set_point.global_index] = set_point_in_watt
+            battery.i_simulate(0, stsv, False)
+            ac_in_watt = stsv.values[battery.ac_battery_power_channel.global_index]
+            standby_in_watt = stsv.values[battery.standby_power_channel.global_index]
+            assert ac_in_watt - standby_in_watt == pytest.approx(expected_in_watt)
+
+    @pytest.mark.base
+    @pytest.mark.parametrize("state_of_charge", [0.0, 0.5, 1.0])
+    def test_an_idle_battery_draws_its_standby_power_on_its_own_output(self, state_of_charge: float) -> None:
+        """Catches a standby draw that misses its port, its own output or the heat it ends as where the battery stands.
+
+        Asked for nothing, the battery idles empty, half charged or full: it draws 16 W from the house through its
+        charging port, tells so on its standby output, moves nothing into its cells, loses nothing in its inverter or
+        cells, and releases the 16 W as heat out of the house from its unheated space. The whole AC power the energy
+        manager reads is the 16 W.
+        """
+        battery, set_point, stsv = battery_with_set_point_input()
+        battery.state = advanced_battery_bslib.BatteryState(state_of_charge=state_of_charge)
+        stsv.values[set_point.global_index] = 0.0
+        battery.i_simulate(0, stsv, False)
+
+        def value(channel: cp.ComponentOutput) -> float:
+            return float(stsv.values[channel.global_index])
+
+        assert value(battery.standby_power_channel) == pytest.approx(16.0)
+        assert value(battery.ac_battery_power_channel) == pytest.approx(16.0)
+        assert value(battery.charging_power_channel) == pytest.approx(16.0)
+        assert value(battery.dc_battery_power_channel) == 0.0
+        assert value(battery.inverter_loss_channel) == 0.0
+        assert value(battery.cell_loss_channel) == 0.0
+        assert value(battery.heat_loss_channel) == pytest.approx(16.0)
+        assert value(battery.heat_to_heated_zone_channel) == 0.0
+        assert value(battery.state_of_charge_channel) == state_of_charge
+
+    @pytest.mark.base
+    def test_a_running_battery_draws_no_standby_power(self) -> None:
+        """Catches a standby draw added to a step in which the battery charges or discharges."""
+        for set_point_in_watt in (2000.0, -2000.0):
+            battery, set_point, stsv = battery_with_set_point_input()
+            battery.state = advanced_battery_bslib.BatteryState(state_of_charge=0.5)
+            stsv.values[set_point.global_index] = set_point_in_watt
+            battery.i_simulate(0, stsv, False)
+            assert stsv.values[battery.standby_power_channel.global_index] == 0.0
+            assert stsv.values[battery.ac_battery_power_channel.global_index] == pytest.approx(set_point_in_watt)
+
+    @pytest.mark.base
+    @pytest.mark.parametrize(
+        ("inverter_power_in_watt", "expected_coefficient_in_watt_per_kilowatt"), [(5000.0, 6.0), (10_000.0, 3.0), (2500.0, 12.0)]
+    )
+    def test_the_generic_system_gets_the_fixed_idle_loss_and_the_standby_draw(
+        self, inverter_power_in_watt: float, expected_coefficient_in_watt_per_kilowatt: float
+    ) -> None:
+        """Catches a constant coefficient that bslib does not scale back to 30 W, or a standby draw left at SG1's 0 W.
+
+        bslib multiplies the coefficient by the rating in kW, so 30 W needs 6 W per kW at 5 kW and 3 W per kW at 10 kW.
+        """
+        battery = advanced_battery_bslib.BslibMeasuredIdleLosses.ac_battery(
+            system_id="SG1", inverter_power_in_watt=inverter_power_in_watt, capacity_in_kilowatt_hour=10.0
+        )
+        # pylint: disable=protected-access  # the adapter's whole job is these private bslib attributes
+        assert battery._AC2BAT_C_IN == pytest.approx(expected_coefficient_in_watt_per_kilowatt)
+        assert battery._BAT2AC_C_OUT == pytest.approx(expected_coefficient_in_watt_per_kilowatt)
+        assert battery._P_AC2BAT_MIN == battery._P_BAT2AC_MIN == 30.0
+        assert battery._P_SYS_SOC0_AC == battery._P_SYS_SOC1_AC == 16.0
+        assert battery._ETA_BAT == pytest.approx(0.95)  # SG1's cell efficiency stays
+        # pylint: enable=protected-access
+
+    @pytest.mark.base
+    def test_a_tested_system_keeps_its_own_lab_parameters(self) -> None:
+        """Catches the generic idle loss and standby written over a lab-measured system such as S2 (Siemens Junelight)."""
+        battery = advanced_battery_bslib.BslibMeasuredIdleLosses.ac_battery(
+            system_id="S2", inverter_power_in_watt=5000.0, capacity_in_kilowatt_hour=10.0
+        )
+        # pylint: disable=protected-access  # the adapter's whole job is these private bslib attributes
+        assert battery._P_AC2BAT_MIN == pytest.approx(35.85)
+        assert battery._P_SYS_SOC0_AC == pytest.approx(12.1)
+        assert battery._P_SYS_SOC1_AC == pytest.approx(14.9)
+        # pylint: enable=protected-access
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("ac_power_in_watt", "dc_power_in_watt", "expected_in_watt"),
+    [
+        (16.0, 0.0, 16.0),  # the generic system idling
+        (14.9, -0.1, 14.9),  # S2 full: its battery management takes 0.1 W from the cells
+        (1000.0, 950.0, 0.0),  # charging
+        (-1000.0, -1060.0, 0.0),  # discharging
+        (0.0, 0.0, 0.0),  # idle without a standby draw
+    ],
+)
+def test_the_standby_power_is_a_positive_ac_power_without_dc_power_into_the_cells(
+    ac_power_in_watt: float, dc_power_in_watt: float, expected_in_watt: float
+) -> None:
+    """Catches a standby draw taken for charging, or a charging or discharging step taken for standby."""
+    assert advanced_battery_bslib.Battery.standby_power_in_watt(
+        ac_power_in_watt=ac_power_in_watt, dc_power_in_watt=dc_power_in_watt
+    ) == pytest.approx(expected_in_watt)
+
+
+class TestStandbyInTheKpisAndTheOpex:
+    """The battery reports its standby energy as a KPI of its own; the charging KPI leaves it out, the OPEX prices it."""
+
+    @pytest.mark.base
+    def test_the_standby_energy_is_reported_apart_and_counted_in_the_charging(self) -> None:
+        """Catches a standby draw booked as charging, which lowers the round trip, or one the KPIs' consumption misses.
+
+        Two hours of charging at 2 kW, ten hours of idling and an hour and a half of discharging at 2 kW: the standby
+        KPI is the 0.16 kWh of the idle hours (0.2 rounded), the building's battery KPIs count 4 kWh charged and 3 kWh
+        discharged, a round trip of 75 %, and the 0.16 kWh count with the building's consumption.
+        """
+        battery, outputs, frame = TestStoredEnergyAndLosses.run_steps([2000.0] * 120 + [0.0] * 600 + [-2000.0] * 90, 0.2)
+        entries = {entry.name: entry.value for entry in battery.get_component_kpi_entries(outputs, frame)}
+        assert entries == {advanced_battery_bslib.Battery.STANDBY_ENERGY_KPI: pytest.approx(0.2)}
+        standby_in_kilowatt_hour = frame.iloc[:, outputs.index(battery.standby_power_channel)].sum() * 60 / 3.6e6
+        assert standby_in_kilowatt_hour == pytest.approx(0.16)
+        preparation = TestStoredEnergyAndLosses.bare_kpi_preparation(battery)
+        filtered = preparation.filter_results_according_to_postprocessing_flags(
+            all_outputs=outputs, results=frame, building_objects_in_district=battery.component_id.building_label
+        )
+        charged, discharged, _ = preparation.compute_battery_kpis(result_dataframe=filtered)
+        assert (charged, discharged) == pytest.approx((4.0, 3.0))
+        assert filtered["total_consumption"].sum() * 60 / 3.6e6 == pytest.approx(standby_in_kilowatt_hour)
+
+    @pytest.mark.base
+    def test_the_opex_prices_the_standby_with_the_round_trip_loss(self) -> None:
+        """Catches an OPEX that leaves the standby draw unpriced: the battery uses it up as surely as its losses.
+
+        An hour of charging at 2 kW and ten hours of idling: the lost electricity is the charge less what the cells
+        hold more at the end, plus the 0.16 kWh of standby.
+        """
+        battery, outputs, frame = TestStoredEnergyAndLosses.run_steps([2000.0] * 60 + [0.0] * 600, 0.5)
+        charged_without_standby_in_kilowatt_hour = 2.0
+        stored_in_kilowatt_hour = frame.iloc[:, outputs.index(battery.stored_energy_increase_channel)].sum() / 1e3
+        opex = battery.get_cost_opex(all_outputs=outputs, postprocessing_results=frame)
+        expected_in_kilowatt_hour = charged_without_standby_in_kilowatt_hour - stored_in_kilowatt_hour + 0.16
+        assert opex.total_consumption_in_kwh == pytest.approx(expected_in_kilowatt_hour, abs=0.005)
+
+
+class TestTheDischargeStopsAtEmpty:
+    """The battery caps a discharge at what its cells hold, so it never goes below empty (bead 4g9.82)."""
+
+    #: SG1 with 10 kWh and 5 kW and the 30 W idle loss, as the adapter reads it.
+    PARAMETERS = advanced_battery_bslib.BslibDischargingParameters(
+        capacity_in_watt_hour=10_000.0,
+        quadratic_loss_coefficient_per_watt=37.57 * 5 / 5000.0**2,
+        linear_loss_coefficient=-3.56 * 5 / 5000.0,
+        constant_loss_in_watt=30.0,
+        cell_round_trip_efficiency=0.95,
+        peripheral_power_in_watt=0.0,
+    )
+
+    @pytest.mark.base
+    def test_the_adapter_reads_the_discharge_loss_of_the_generic_system(self) -> None:
+        """Catches a loss read without the generic system's scaling by the rating, or the old size-scaled idle loss."""
+        battery = battery_with_set_point_input()[0]
+        assert battery.discharging_parameters == pytest.approx(self.PARAMETERS)
+
+    @pytest.mark.base
+    @pytest.mark.parametrize(
+        ("state_of_charge", "seconds_per_timestep", "expected_in_watt"),
+        [
+            (0.001, 900, 9.0187),  # 38.99 W of DC, less the 30 W idle loss and the small part-load terms
+            (0.5, 60, 141_797.71),  # far above the 5 kW rating: the rating limits, not the content
+            (0.0, 900, 0.0),
+            (-0.001, 900, 0.0),
+            (0.00076, 900, 0.0),  # 29.6 W of DC do not cover the idle loss
+        ],
+    )
+    def test_every_largest_discharge_of_the_table(self, state_of_charge: float, seconds_per_timestep: int, expected_in_watt: float) -> None:
+        """Catches a cap that lets the DC withdrawal exceed the content, or that cuts a discharge the content allows."""
+        largest_in_watt = advanced_battery_bslib.Battery.largest_discharging_power_in_watt(
+            self.PARAMETERS, state_of_charge=state_of_charge, seconds_per_timestep=seconds_per_timestep
+        )
+        assert largest_in_watt == pytest.approx(expected_in_watt, rel=1e-5)
+
+    @pytest.mark.base
+    def test_the_largest_discharge_empties_the_cells_exactly(self) -> None:
+        """Catches a root of the wrong sign or scale: the DC power of the cap draws exactly the stored energy."""
+        parameters = self.PARAMETERS
+        largest_in_watt = advanced_battery_bslib.Battery.largest_discharging_power_in_watt(
+            parameters, state_of_charge=0.01, seconds_per_timestep=900
+        )
+        dc_in_watt = (
+            largest_in_watt
+            + parameters.quadratic_loss_coefficient_per_watt * largest_in_watt**2
+            + parameters.linear_loss_coefficient * largest_in_watt
+            + parameters.constant_loss_in_watt
+        )
+        assert dc_in_watt * 900 / 3600 / 0.95**0.5 == pytest.approx(100.0)
+
+    @pytest.mark.base
+    def test_a_loss_without_a_quadratic_term_has_a_linear_cap(self) -> None:
+        """Catches a division by a zero quadratic coefficient."""
+        parameters = dataclasses.replace(self.PARAMETERS, quadratic_loss_coefficient_per_watt=0.0, linear_loss_coefficient=0.0)
+        largest_in_watt = advanced_battery_bslib.Battery.largest_discharging_power_in_watt(
+            parameters, state_of_charge=0.01, seconds_per_timestep=3600
+        )
+        assert largest_in_watt == pytest.approx(100.0 * 0.95**0.5 - 30.0)
+
+    @pytest.mark.base
+    def test_a_step_length_that_is_not_positive_is_refused(self) -> None:
+        """Catches a zero step length turning into an infinite discharge."""
+        with pytest.raises(ValueError, match="positive"):
+            advanced_battery_bslib.Battery.largest_discharging_power_in_watt(
+                self.PARAMETERS, state_of_charge=0.5, seconds_per_timestep=0
+            )
+
+    @pytest.mark.base
+    @pytest.mark.parametrize(
+        ("field_name", "value"),
+        [
+            ("capacity_in_watt_hour", 0.0),
+            ("cell_round_trip_efficiency", 1.2),
+            ("quadratic_loss_coefficient_per_watt", -1e-6),
+            ("linear_loss_coefficient", -1.0),
+            ("constant_loss_in_watt", float("nan")),
+        ],
+    )
+    def test_parameters_without_a_meaningful_cap_are_refused(self, field_name: str, value: float) -> None:
+        """Catches a NaN or a falling loss that would give the cap no root, or the wrong one."""
+        with pytest.raises(ValueError, match="bslib battery"):
+            dataclasses.replace(self.PARAMETERS, **{field_name: value})
+
+    @pytest.mark.base
+    def test_a_battery_discharged_hard_at_900_s_stops_at_empty_and_takes_nothing_from_the_grid(self) -> None:
+        """Catches the bead's case: SG1 with 10 kWh at 900 s went to a state of charge of -0.00225, then charged.
+
+        From 2 % the battery is asked for 5 kW, then 300 W, for twenty steps of 900 s each: its state of charge never
+        falls below 0, and once empty it takes nothing but its standby draw, although bslib would turn the deficit of a
+        battery below empty into a charge from the grid.
+        """
+        parameters = SimulationParameters.one_day_only(2021, 900)
+        config = advanced_battery_bslib.BatteryConfig(
+            installation_location=lt.InstallationLocation.UNHEATED_SPACE,
+            component_id=ComponentID(name="Battery"),
+            custom_pv_inverter_power_generic_in_watt=5000.0,
+            custom_battery_capacity_generic_in_kilowatt_hour=10.0,
+        )
+        battery = advanced_battery_bslib.Battery(config=config, my_simulation_parameters=parameters)
+        set_point = cp.ComponentOutput(
+            "SetPoint", "LoadingPowerInput", lt.LoadTypes.ELECTRICITY, lt.Units.WATT, component_id=ComponentID("SetPoint")
+        )
+        battery.loading_power_input_channel.source_output = set_point
+        fft.add_global_index_of_components([battery, set_point])
+        stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([battery, set_point]))
+        battery.state = advanced_battery_bslib.BatteryState(state_of_charge=0.02)
+        for timestep, set_point_in_watt in enumerate([-5000.0] * 2 + [-300.0] * 18):
+            stsv.values[set_point.global_index] = set_point_in_watt
+            battery.i_save_state()
+            battery.i_simulate(timestep, stsv, False)
+            battery.i_save_state()
+            assert stsv.values[battery.state_of_charge_channel.global_index] >= 0.0
+            standby_in_watt = stsv.values[battery.standby_power_channel.global_index]
+            assert stsv.values[battery.ac_battery_power_channel.global_index] <= standby_in_watt
+        assert battery.state.state_of_charge < 0.001

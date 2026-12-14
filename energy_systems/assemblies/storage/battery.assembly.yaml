@@ -65,10 +65,12 @@ tests:
     - {output: Battery.DcBatteryPowerUsed, unit: WATT, min: -20000, max: 20000}
     - {output: Battery.ChargingPower, unit: WATT, min: 0, max: 20000}
     - {output: Battery.DischargingPower, unit: WATT, min: -20000, max: 0}
+    - {output: Battery.StandbyPowerInWatt, unit: WATT, min: 0, max: 20}
+      # the standby draw while it idles, 16 W for the generic system, else 0
     - {output: Battery.MaximumChargingPowerInWatt, unit: WATT, min: 0, max: 20000}
       # the largest power it can take in the step: zero when full, at most the box's 15 kW inverter
     - {output: Battery.MinimumChargingPowerInWatt, unit: WATT, min: 0, max: 1000}
-      # bslib's minimum charging power, 18.23 W per kW of inverter: 273 W at the box's 15 kW
+      # the minimum charging power, the battery's fixed 30 W idle loss at any inverter power
     - {output: Battery.StoredEnergyIncreaseInWattHour, unit: WATT_HOUR, min: -5000, max: 5000}
       # the cells' energy change in one 900 s step at the box's 15 kW: charging, the cells gain less than the 3750 Wh
       # taken in (3470 Wh measured); discharging, they give up the 3750 Wh delivered plus the inverter losses

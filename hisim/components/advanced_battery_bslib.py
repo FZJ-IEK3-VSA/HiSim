@@ -100,8 +100,10 @@ class BatteryConfig(ConfigBase):
     component_id: ComponentID
     #: priority of the device in hierachy: the higher the number the lower the priority
     source_weight: int = 1
-    #: The battery to look up in the bslib database, by that database's own identifier;
-    #: SG1 is its generic lithium-ion system.
+    #: The battery to look up in the bslib database, by that database's own identifier. SG1 is its generic
+    #: lithium-ion AC system, the only one that scales to any capacity and inverter power; HiSim gives it the idle
+    #: loss and standby draw measured on current home storage (:class:`BslibMeasuredIdleLosses`). Any other system,
+    #: such as S2 (Siemens Junelight 9.9), keeps bslib's own lab-measured parameters and its own size.
     system_id: str = "SG1"
     #: amount of energy used to charge the battery, i.e. the state it starts in
     charge_in_kwh: float = 0
@@ -160,19 +162,104 @@ class BatteryConfig(ConfigBase):
         return cls(component_id=ComponentID(name=name))
 
 
+class BslibMeasuredIdleLosses:
+    """Adapter that builds bslib's AC battery model and, for its generic system, sets the idle loss and standby draw.
+
+    Terms: the **idle loss** is the part of the inverter's loss that does not depend on the power passing through
+    (control electronics, communication, switching); bslib models the inverter loss as ``a·u² + b·u + c`` in W, with
+    ``u`` the AC power as a share of the rating, and ``c`` is the idle loss. The **minimum power** is the smallest AC
+    power bslib charges or discharges with; bslib sets it equal to the idle loss. The **standby draw** is the AC power
+    the system takes while it neither charges nor discharges.
+
+    bslib's generic system ``SG1`` multiplies every coefficient by the rating in kW, so its idle loss grows with the
+    inverter: 18.23 W per kW charging and 19.31 W per kW discharging, 203 W and 215 W at the 11.1 kW of the sizer
+    twins, and it has no standby draw. Measured inverters lose 16 to 52 W at idle whatever their rating. So this
+    adapter keeps SG1's curve (its ``a`` and ``b`` terms, scaled with the rating, and its 95 % cell efficiency) and
+    replaces the scaled idle loss by :attr:`IDLE_LOSS_IN_WATT`, sets both minimum powers to that idle loss and adds
+    :attr:`STANDBY_POWER_IN_WATT` whenever the battery idles. For example, a 10 kW inverter discharging 100 W takes
+    about 129.7 W from the cells (77 %), where SG1 at 10 kW cannot discharge 100 W at all (its minimum is 193 W).
+
+    How: bslib reads its parameters only from its own database by system id and takes no parameter row, so
+    :meth:`ac_battery` builds bslib's ``ACBatMod`` for the system and then overwrites, for a generic system, the six
+    private attributes that hold these parameters: the constant coefficients ``_AC2BAT_C_IN`` and ``_BAT2AC_C_OUT``
+    (in W per kW of rating, so set to the idle loss divided by the rating in kW, which bslib multiplies back), the
+    minimum powers ``_P_AC2BAT_MIN`` and ``_P_BAT2AC_MIN``, and the AC standby powers ``_P_SYS_SOC0_AC`` (empty) and
+    ``_P_SYS_SOC1_AC`` (any other state). bslib's own ``simulate`` then runs unchanged. A non-generic system, such as
+    S2, keeps every lab-measured parameter of its row.
+    """
+
+    #: The idle loss of the battery inverter, charging and discharging, in W, whatever its rating. HTW Berlin and aquu,
+    #: Stromspeicher-Inspektion 2026 (Orth, Meissner, Weniger, March 2026), p. 22,
+    #: https://solar.htw-berlin.de/wp-content/uploads/HTW-aquu-Stromspeicher-Inspektion-2026.pdf: at 100 W AC output the
+    #: tested 10 kW inverters reach 66 % to 86 % and the 4.6 kW inverters 75 % to 84 %, a loss of 16 to 52 W, almost all
+    #: of it idle loss (p. 18: 50 W for system B4, which loses 228 W at its full 10 kW). 30 W lies in the middle of
+    #: that range; owner decision 2026-12-14.
+    IDLE_LOSS_IN_WATT: ClassVar[float] = 30.0
+
+    #: The AC power the system draws while it idles, in W, whether it is empty, full or in between. HTW Berlin,
+    #: Stromspeicher-Inspektion 2025, section 2.6, pp. 37-39,
+    #: https://solar.htw-berlin.de/wp-content/uploads/HTW-Stromspeicher-Inspektion-2025.pdf: empty systems draw 2 to
+    #: 64 W, on average about four times the 4 W measured when full, about 16 W. Owner decision 2026-12-14 to apply it
+    #: in every idle state, which is high for a full battery.
+    STANDBY_POWER_IN_WATT: ClassVar[float] = 16.0
+
+    #: The value of bslib's ``Manufacturer (PE)`` column that marks a generic system, whose parameters scale with the
+    #: rating (bslib 0.6, ``ACBatMod.__init__``).
+    GENERIC_MANUFACTURER: ClassVar[str] = "Generic"
+
+    @classmethod
+    def system_is_generic(cls, system_id: str) -> bool:
+        """Return whether a bslib system is a generic one, whose parameters bslib scales with the rating, e.g. SG1."""
+        return bool(bsl.load_parameters(system_id)["Manufacturer (PE)"] == cls.GENERIC_MANUFACTURER)
+
+    @classmethod
+    def ac_battery(cls, *, system_id: str, inverter_power_in_watt: float, capacity_in_kilowatt_hour: float) -> bsl.ACBatMod:
+        """Return bslib's AC battery model for a system, with the measured idle loss and standby draw if it is generic.
+
+        For a generic system the constant loss coefficients become the idle loss divided by the rating in kW, so that
+        bslib's own scaling gives :attr:`IDLE_LOSS_IN_WATT`; the minimum powers become that idle loss and both AC
+        standby powers :attr:`STANDBY_POWER_IN_WATT`. For example, SG1 with 10 kWh and 5 kW gets a constant
+        coefficient of 6 W per kW, a minimum charging power of 30 W instead of 91.15 W, and a 16 W standby draw.
+
+        Args:
+            system_id: The bslib system, e.g. ``"SG1"``.
+            inverter_power_in_watt: The rated AC power of a generic system's inverter, in W; above 0.
+            capacity_in_kilowatt_hour: The usable capacity of a generic system, in kWh.
+
+        Returns:
+            The bslib model, ready to simulate.
+        """
+        battery = bsl.ACBatMod(
+            system_id=system_id, p_inv_custom=inverter_power_in_watt, e_bat_custom=capacity_in_kilowatt_hour
+        )
+        if not cls.system_is_generic(system_id):
+            return battery
+        idle_loss_in_watt_per_kilowatt_of_rating = cls.IDLE_LOSS_IN_WATT / (inverter_power_in_watt / 1000.0)
+        # bslib keeps its parameters only as private attributes and takes no parameter row of its own.
+        # pylint: disable=protected-access
+        battery._AC2BAT_C_IN = idle_loss_in_watt_per_kilowatt_of_rating
+        battery._BAT2AC_C_OUT = idle_loss_in_watt_per_kilowatt_of_rating
+        battery._P_AC2BAT_MIN = cls.IDLE_LOSS_IN_WATT
+        battery._P_BAT2AC_MIN = cls.IDLE_LOSS_IN_WATT
+        battery._P_SYS_SOC0_AC = cls.STANDBY_POWER_IN_WATT
+        battery._P_SYS_SOC1_AC = cls.STANDBY_POWER_IN_WATT
+        # pylint: enable=protected-access
+        return battery
+
+
 @dataclass(frozen=True)
 class BslibChargingParameters:
     """The parameters of a bslib battery that bound how much it can charge in one step.
 
     Adapter for the bslib library: bslib publishes no accessor for its capacity, its rated and minimum charging
     powers or its recharge threshold, so :meth:`of_battery` reads them from the private attributes of its
-    ``ACBatMod``, in this one place. For example, the generic system ``SG1`` with 11.1 kWh and an 11.1 kW inverter
-    gives a capacity of 11,100 Wh, a rated charging power of 11,100 W, a minimum charging power of 202.4 W and a
-    recharge threshold of 0.98.
+    ``ACBatMod``, in this one place. For example, the generic system ``SG1`` with 11.1 kWh and an 11.1 kW inverter,
+    built by :meth:`BslibMeasuredIdleLosses.ac_battery`, gives a capacity of 11,100 Wh, a rated charging power of
+    11,100 W, a minimum charging power of 30 W (the idle loss) and a recharge threshold of 0.98.
 
-    The bounds describe bslib's generic systems exactly: these have no peripheral consumption, no stationary
-    deviation of the charging power and no standby consumption. A system with any of them takes a few watts more or
-    less than :meth:`Battery.maximum_charging_power_in_watt` says.
+    The bounds describe the generic system exactly: it has no peripheral consumption and no stationary deviation of
+    the charging power, and its standby draw applies only in a step in which it does not charge. A system with
+    either of the first two takes a few watts more or less than :meth:`Battery.maximum_charging_power_in_watt` says.
     """
 
     #: The usable capacity, in Wh.
@@ -192,7 +279,7 @@ class BslibChargingParameters:
         bslib describes some systems only partly: the DC-coupled systems ``S3`` and ``S4`` give NaN rated and minimum
         charging powers, and ``INV1`` also a NaN capacity. A NaN bound would reach the energy manager as the battery's
         published charging power and fail there in the first step; refusing it here fails the battery's construction
-        instead, with the field that is wrong. For example, SG1 with 10 kWh and 5 kW (10,000 Wh, 5,000 W, 91.15 W,
+        instead, with the field that is wrong. For example, SG1 with 10 kWh and 5 kW (10,000 Wh, 5,000 W, 30 W,
         0.98) is accepted; a NaN minimum charging power, a capacity of -1 Wh or a recharge threshold of 1.5 is
         refused. The recharge threshold is a state of charge, so it must also be at most 1: above 1, a battery whose
         recharge hysteresis is set would be let charge past full.
@@ -270,6 +357,78 @@ class BslibChargingParameters:
         return bool(battery._threshold)  # pylint: disable=protected-access  # bslib has no accessor
 
 
+@dataclass(frozen=True)
+class BslibDischargingParameters:
+    """The parameters of a bslib battery that bound how much it can discharge in one step without going below empty.
+
+    bslib caps a discharge at 90 % of the stored energy on the AC side only; its inverter loss then takes the cells
+    below 0 when little is left (SG1 with 10 kWh at 900 s reached a state of charge of -0.00225). Below 0, bslib
+    turns a deficit into a small charge from the grid. The battery therefore caps the DC withdrawal itself
+    (:meth:`Battery.largest_discharging_power_in_watt`), from these parameters, which :meth:`of_battery` reads from the
+    private attributes of bslib's ``ACBatMod``.
+
+    The discharge loss is ``quadratic * p**2 + linear * p + constant`` in W, with ``p`` the AC power in W: bslib's
+    coefficients ``a``, ``b`` and ``c`` over the share ``p / rating`` of the rating, multiplied by the rating in kW for
+    a generic system. For example, SG1 with a 5 kW inverter and the 30 W idle loss has a quadratic coefficient of
+    37.57 * 5 / 5000**2 = 7.514e-6 per W, a linear one of -3.56 * 5 / 5000 = -0.00356 and a constant of 30 W.
+    """
+
+    #: The usable capacity, in Wh.
+    capacity_in_watt_hour: float
+    #: The discharge loss's coefficient of the squared AC power, in 1/W.
+    quadratic_loss_coefficient_per_watt: float
+    #: The discharge loss's coefficient of the AC power, dimensionless.
+    linear_loss_coefficient: float
+    #: The discharge loss's constant term, the idle loss, in W.
+    constant_loss_in_watt: float
+    #: The cells' efficiency of a full cycle, dimensionless; bslib takes its square root each way.
+    cell_round_trip_efficiency: float
+    #: The AC power the battery's other components draw in every step, which bslib subtracts from the set point, in W.
+    peripheral_power_in_watt: float
+
+    def __post_init__(self) -> None:
+        """Refuse parameters for which the largest discharge has no meaning: not finite, or a loss that falls with power.
+
+        Raises:
+            ValueError: If a parameter is not finite, the capacity or the cell efficiency is not above 0, the cell
+                efficiency is above 1, the quadratic coefficient is negative, or the loss falls faster than the power
+                rises (a linear coefficient at or below -1).
+        """
+        values = dataclasses.asdict(self)
+        not_finite = [name for name, value in values.items() if not math.isfinite(value)]
+        if not_finite:
+            raise ValueError(f"The bslib battery's discharging parameters {not_finite} must be finite, got {values}.")
+        if not (self.capacity_in_watt_hour > 0.0 and 0.0 < self.cell_round_trip_efficiency <= 1.0):
+            raise ValueError(f"The bslib battery needs a capacity above 0 and a cell efficiency in (0, 1], got {values}.")
+        if self.quadratic_loss_coefficient_per_watt < 0.0 or self.linear_loss_coefficient <= -1.0:
+            raise ValueError(f"The bslib battery's discharge loss must not fall as the power rises, got {values}.")
+
+    @classmethod
+    def of_battery(cls, battery: bsl.ACBatMod, *, is_generic: bool) -> "BslibDischargingParameters":
+        """Return the discharging parameters of a bslib battery, read from its private attributes.
+
+        Args:
+            battery: The bslib battery model.
+            is_generic: Whether the system is one of bslib's generic ones, whose loss coefficients are per kW of rating.
+
+        Returns:
+            Its discharging parameters.
+        """
+        # bslib keeps these only as private attributes and has no accessor for them.
+        # pylint: disable=protected-access
+        rating_in_watt = float(battery._P_BAT2AC_OUT)
+        scale = rating_in_watt / 1000.0 if is_generic else 1.0
+        return cls(
+            capacity_in_watt_hour=float(battery._E_BAT),
+            quadratic_loss_coefficient_per_watt=float(battery._BAT2AC_A_OUT) * scale / rating_in_watt**2,
+            linear_loss_coefficient=float(battery._BAT2AC_B_OUT) * scale / rating_in_watt,
+            constant_loss_in_watt=float(battery._BAT2AC_C_OUT) * scale,
+            cell_round_trip_efficiency=float(battery._ETA_BAT),
+            peripheral_power_in_watt=float(battery._P_PERI_AC),
+        )
+        # pylint: enable=protected-access
+
+
 class Battery(PhysicsComponent):
     """Battery class.
 
@@ -287,6 +446,16 @@ class Battery(PhysicsComponent):
     the house, when it stands in an unheated space or outdoors; the other is 0 in every step. Its
     :attr:`InverterLossInWatt` and :attr:`CellLossInWatt` keep telling which loss is which, without a port. The battery
     reads no temperature: bslib's losses do not depend on it.
+
+    While it neither charges nor discharges, the battery draws its standby power from the house
+    (:attr:`BslibMeasuredIdleLosses.STANDBY_POWER_IN_WATT` for the generic system). The draw enters through the same
+    port as the charging, :attr:`ChargingPower`, which is everything the battery takes from the house, and leaves as
+    released heat; :attr:`StandbyPowerInWatt` tells which part of it is standby, without a port, the way
+    :attr:`InverterLossInWatt` tells which part of the heat is the inverter's. So the energy manager, which reads
+    :attr:`AcBatteryPowerUsed`, and the meter, which reads the ports, book the same flows. The KPIs take the standby
+    out of the battery's charging and count it with the house's consumption (``STANDBY_CONSUMPTION``), so the
+    building's battery KPIs give the round trip without standby, and the battery reports the standby energy on its
+    own.
     """
 
     # Lifecycle cost engine declaration (roadmap/cost_spec.md §9.2).
@@ -295,6 +464,11 @@ class Battery(PhysicsComponent):
     #: The seconds in an hour, which convert between energy in Wh and power over a step in s.
     SECONDS_PER_HOUR: ClassVar[float] = 3600.0
 
+    #: The share of the stored energy a discharge may not take, dimensionless: 1e-9, about 10^7 times the rounding of a
+    #: float, so that the rounding of bslib's arithmetic cannot leave the cells at -1e-16 after a discharge that is
+    #: capped at exactly what they hold (:meth:`largest_discharging_power_in_watt`). It is 0.01 Wh of 10 MWh.
+    DISCHARGE_ROUNDING_MARGIN: ClassVar[float] = 1e-9
+
     #: The state of charge before the first step, dimensionless between 0 and 1: a half-charged battery. A run
     #: that starts on an empty battery cannot discharge on its first night and one that starts full cannot store
     #: its first day's PV surplus; half charged, the battery can do either from the first step. Neither
@@ -302,11 +476,16 @@ class Battery(PhysicsComponent):
     #: the change of the stored energy from the charged minus the discharged energy.
     INITIAL_STATE_OF_CHARGE: ClassVar[float] = 0.5
 
+    #: The name of the KPI of the energy the battery drew while it idled, in kWh.
+    STANDBY_ENERGY_KPI: ClassVar[str] = "Battery standby energy"
+
     # Inputs
     LoadingPowerInput = "LoadingPowerInput"  # W
 
     # Outputs
     AcBatteryPowerUsed = "AcBatteryPowerUsed"  # W
+    #: The AC power the battery draws from the house while it idles, in W; a part of :attr:`ChargingPower`.
+    StandbyPowerInWatt = "StandbyPowerInWatt"
     DcBatteryPowerUsed = "DcBatteryPowerUsed"  # W
     StateOfCharge = "StateOfCharge"  # [0..1]
     ChargingPower = "ChargingPower"
@@ -315,16 +494,16 @@ class Battery(PhysicsComponent):
     MinimumChargingPowerInWatt = "MinimumChargingPowerInWatt"
     #: The increase of the energy stored in the cells over the step, in Wh; negative while the battery discharges.
     StoredEnergyIncreaseInWattHour = "StoredEnergyIncreaseInWattHour"
-    #: The inverter's loss over the step, in W: the AC power minus the DC power.
+    #: The inverter's loss over the step, in W: the charging or discharging AC power minus the DC power.
     InverterLossInWatt = "InverterLossInWatt"
     #: The cells' loss over the step, in W: the DC power minus the stored energy's increase divided by the step's
     #: duration.
     CellLossInWatt = "CellLossInWatt"
     #: The heat the battery releases into the building's heated zone, in W: the sum of its inverter's and its cells'
-    #: loss when it stands in the heated zone, 0 elsewhere.
+    #: loss and its standby draw when it stands in the heated zone, 0 elsewhere.
     HeatToHeatedZoneInWatt = "HeatToHeatedZoneInWatt"
-    #: The heat the battery loses out of the house, in W: the sum of its inverter's and its cells' loss when it stands
-    #: in an unheated space or outdoors, 0 in the heated zone.
+    #: The heat the battery loses out of the house, in W: the sum of its inverter's and its cells' loss and its standby
+    #: draw when it stands in an unheated space or outdoors, 0 in the heated zone.
     HeatLossInWatt = "HeatLossInWatt"
 
     def __init__(
@@ -370,14 +549,17 @@ class Battery(PhysicsComponent):
         self.state = BatteryState(state_of_charge=self.INITIAL_STATE_OF_CHARGE)
         self.previous_state = self.state.clone()
 
-        # Load battery object with parameters from bslib database
-        self.ac_coupled_battery_object = bsl.ACBatMod(
+        # bslib's model of the system, with the measured idle loss and standby draw for the generic system
+        self.ac_coupled_battery_object = BslibMeasuredIdleLosses.ac_battery(
             system_id=self.system_id,
-            p_inv_custom=self.custom_pv_inverter_power_generic_in_watt,
-            e_bat_custom=self.custom_battery_capacity_generic_in_kilowatt_hour,
+            inverter_power_in_watt=self.custom_pv_inverter_power_generic_in_watt,
+            capacity_in_kilowatt_hour=self.custom_battery_capacity_generic_in_kilowatt_hour,
         )
         self.charging_parameters = BslibChargingParameters.of_battery(
             self.ac_coupled_battery_object, system_id=self.system_id
+        )
+        self.discharging_parameters = BslibDischargingParameters.of_battery(
+            self.ac_coupled_battery_object, is_generic=BslibMeasuredIdleLosses.system_is_generic(self.system_id)
         )
 
         # Define component inputs
@@ -397,9 +579,12 @@ class Battery(PhysicsComponent):
             load_type=LoadTypes.ELECTRICITY,
             unit=Units.WATT,
             postprocessing_flag=[InandOutputType.CHARGE_DISCHARGE, ComponentType.BATTERY],
-            output_description=f"here a description for {self.AcBatteryPowerUsed} will follow.",
+            output_description=(
+                "The whole AC power at the battery's connection, in W: positive while it charges or idles, negative "
+                f"while it discharges; its {self.StandbyPowerInWatt} included. The energy manager reads it as the "
+                f"battery's realized power, and the battery KPIs read it less the {self.StandbyPowerInWatt}."
+            ),
         )
-
         self.dc_battery_power_channel: ComponentOutput = self.add_output(
             object_name=self.component_name,
             field_name=self.DcBatteryPowerUsed,
@@ -421,7 +606,10 @@ class Battery(PhysicsComponent):
             field_name=self.ChargingPower,
             load_type=LoadTypes.ELECTRICITY,
             unit=Units.WATT,
-            output_description=f"here a description for {self.ChargingPower} will follow.",
+            output_description=(
+                "The AC power the battery takes from the house, in W: its charging power, or its standby draw "
+                f"({self.StandbyPowerInWatt}) while it idles; 0 while it discharges."
+            ),
             # the electricity meter reads this port, and the discharging port below, by their roles
             energy_port=EnergyPort(EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY),
         )
@@ -433,6 +621,19 @@ class Battery(PhysicsComponent):
             unit=Units.WATT,
             output_description=f"here a description for {self.DischargingPower} will follow.",
             energy_port=EnergyPort(EnergyRole.PRODUCTION, EnergyBalanceCarrier.ELECTRICITY, negated=True),
+        )
+        self.standby_power_channel: ComponentOutput = self.add_output(
+            object_name=self.component_name,
+            field_name=self.StandbyPowerInWatt,
+            load_type=LoadTypes.ELECTRICITY,
+            unit=Units.WATT,
+            # the KPIs take it out of the charging of AcBatteryPowerUsed and count it as consumption
+            postprocessing_flag=[InandOutputType.STANDBY_CONSUMPTION, ComponentType.BATTERY],
+            output_description=(
+                f"The part of {self.ChargingPower} the battery draws from the house while it neither charges nor "
+                f"discharges, in W; 0 while it runs. Its energy ends as heat, in {self.HeatToHeatedZoneInWatt} or "
+                f"{self.HeatLossInWatt}."
+            ),
         )
         self.maximum_charging_power_channel: ComponentOutput = self.add_output(
             object_name=self.component_name,
@@ -470,17 +671,18 @@ class Battery(PhysicsComponent):
         # bslib is a black box that publishes three numbers: the AC power, the DC power and the state of charge.
         # The two losses are their differences, so the energy balance checks that the published flows agree with
         # each other (complete Sankey spec, §5.3), not bslib's physics. The two loss outputs tell which loss is which
-        # and carry no port; the two released-heat outputs below carry their sum to where the battery stands.
+        # and carry no port; the two released-heat outputs below carry their sum, plus the standby draw, to where the
+        # battery stands.
         self.inverter_loss_channel: ComponentOutput = self.add_output(
             object_name=self.component_name,
             field_name=self.InverterLossInWatt,
             load_type=LoadTypes.ELECTRICITY,
             unit=Units.WATT,
             output_description=(
-                "The inverter's loss over the step, in W: the AC power minus the DC power. While the battery charges "
-                "the inverter takes more AC than it gives the cells, while it discharges it gives less AC than it "
-                f"takes from them. Its energy leaves the battery through {self.HeatToHeatedZoneInWatt} or "
-                f"{self.HeatLossInWatt}, which carry the sum of both losses."
+                "The inverter's loss over the step, in W: the charging or discharging AC power, without the standby "
+                "draw, minus the DC power. While the battery charges the inverter takes more AC than it gives the cells, while it "
+                f"discharges it gives less AC than it takes from them. Its energy leaves the battery through "
+                f"{self.HeatToHeatedZoneInWatt} or {self.HeatLossInWatt}, which carry the sum of the losses."
             ),
         )
         self.cell_loss_channel: ComponentOutput = self.add_output(
@@ -491,12 +693,12 @@ class Battery(PhysicsComponent):
             output_description=(
                 "The cells' loss over the step, in W: the DC power minus the stored energy's increase divided by the "
                 f"step's duration. Its energy leaves the battery through {self.HeatToHeatedZoneInWatt} or "
-                f"{self.HeatLossInWatt}, which carry the sum of both losses."
+                f"{self.HeatLossInWatt}, which carry the sum of the losses."
             ),
         )
         losses = (
-            f"The battery's losses, in W: its {self.InverterLossInWatt} plus its {self.CellLossInWatt}, which end as heat "
-            "where it stands."
+            f"The battery's losses, in W: its {self.InverterLossInWatt}, its {self.CellLossInWatt} and its "
+            f"{self.StandbyPowerInWatt}, which end as heat where it stands."
         )
         self.heat_to_heated_zone_channel: ComponentOutput = self.add_output(
             object_name=self.component_name,
@@ -575,9 +777,16 @@ class Battery(PhysicsComponent):
         )
         stsv.set_output_value(self.minimum_charging_power_channel, self.charging_parameters.minimum_charging_power_in_watt)
 
-        # Load input values
-        set_point_for_ac_battery_power_in_watt = stsv.get_input_value(self.loading_power_input_channel)
+        # Load input values. A discharge is capped at what the cells hold, from the state at the step's start; bslib adds
+        # its peripheral draw to the discharge after this cap, so the cap leaves room for it.
         state_of_charge = self.state.state_of_charge
+        set_point_for_ac_battery_power_in_watt = max(
+            stsv.get_input_value(self.loading_power_input_channel),
+            self.discharging_parameters.peripheral_power_in_watt
+            - self.largest_discharging_power_in_watt(
+                self.discharging_parameters, state_of_charge=state_of_charge, seconds_per_timestep=time_increment_in_seconds
+            ),
+        )
 
         # Simulate on timestep.
         # The bslib simulation returns how much of loading power input was actually used
@@ -596,19 +805,15 @@ class Battery(PhysicsComponent):
             log.warning("SOC of Battery cannot be negative. Check your configuration.")
             self.negative_soa_warning = False  # make sure that the warning comes only once, otherwise too much logging
 
-        # get charging and discharging power
-        if ac_battery_power_used_for_charging_or_discharging_in_watt > 0:
-            charging_power_in_watt = ac_battery_power_used_for_charging_or_discharging_in_watt
-            discharging_power_in_watt = 0
-        elif ac_battery_power_used_for_charging_or_discharging_in_watt < 0:
-            charging_power_in_watt = 0
-            discharging_power_in_watt = ac_battery_power_used_for_charging_or_discharging_in_watt
-        else:
-            charging_power_in_watt = 0
-            discharging_power_in_watt = 0
+        # bslib returns the standby draw as AC power in a step in which it neither charges nor discharges
+        standby_power_in_watt = self.standby_power_in_watt(
+            ac_power_in_watt=ac_battery_power_used_for_charging_or_discharging_in_watt,
+            dc_power_in_watt=dc_battery_power_used_for_charging_or_discharging_in_watt,
+        )
 
         # write values for output time series
         stsv.set_output_value(self.ac_battery_power_channel, ac_battery_power_used_for_charging_or_discharging_in_watt)
+        stsv.set_output_value(self.standby_power_channel, standby_power_in_watt)
         stsv.set_output_value(self.dc_battery_power_channel, dc_battery_power_used_for_charging_or_discharging_in_watt)
         stsv.set_output_value(self.state_of_charge_channel, state_of_charge)
         stored_energy_increase_in_watt_hour = (
@@ -616,7 +821,7 @@ class Battery(PhysicsComponent):
         ) * self.charging_parameters.capacity_in_watt_hour
         stsv.set_output_value(self.stored_energy_increase_channel, stored_energy_increase_in_watt_hour)
         inverter_loss_in_watt, cell_loss_in_watt = self.losses_in_watt(
-            ac_power_in_watt=ac_battery_power_used_for_charging_or_discharging_in_watt,
+            ac_power_in_watt=ac_battery_power_used_for_charging_or_discharging_in_watt - standby_power_in_watt,
             dc_power_in_watt=dc_battery_power_used_for_charging_or_discharging_in_watt,
             stored_energy_increase_in_watt_hour=stored_energy_increase_in_watt_hour,
             seconds_per_timestep=time_increment_in_seconds,
@@ -624,12 +829,13 @@ class Battery(PhysicsComponent):
         stsv.set_output_value(self.inverter_loss_channel, inverter_loss_in_watt)
         stsv.set_output_value(self.cell_loss_channel, cell_loss_in_watt)
         heat_to_heated_zone_in_watt, heat_loss_in_watt = self.released_heat_in_watt(
-            self.installation_location, inverter_loss_in_watt + cell_loss_in_watt
+            self.installation_location, inverter_loss_in_watt + cell_loss_in_watt + standby_power_in_watt
         )
         stsv.set_output_value(self.heat_to_heated_zone_channel, heat_to_heated_zone_in_watt)
         stsv.set_output_value(self.heat_loss_channel, heat_loss_in_watt)
-        stsv.set_output_value(self.charging_power_channel, charging_power_in_watt)
-        stsv.set_output_value(self.discharging_power_channel, discharging_power_in_watt)
+        # the charging port carries everything the battery takes from the house, the standby draw included
+        stsv.set_output_value(self.charging_power_channel, max(ac_battery_power_used_for_charging_or_discharging_in_watt, 0.0))
+        stsv.set_output_value(self.discharging_power_channel, min(ac_battery_power_used_for_charging_or_discharging_in_watt, 0.0))
 
         # write values to state
         self.state = BatteryState(
@@ -656,7 +862,8 @@ class Battery(PhysicsComponent):
         discharging with -1000 W AC, -1060 W DC and 1080 Wh less in the cells loses 60 W and 20 W.
 
         Args:
-            ac_power_in_watt: The AC power the battery used, in W; positive while it charges.
+            ac_power_in_watt: The AC power the battery charged or discharged with, without its standby draw, in W;
+                positive while it charges.
             dc_power_in_watt: The DC power at the cells, in W; positive while they charge.
             stored_energy_increase_in_watt_hour: The increase of the energy stored in the cells over the step, in Wh.
             seconds_per_timestep: The step's duration, in s.
@@ -670,12 +877,34 @@ class Battery(PhysicsComponent):
         return ac_power_in_watt - dc_power_in_watt, dc_power_in_watt - stored_energy_increase_in_watt
 
     @staticmethod
+    def standby_power_in_watt(*, ac_power_in_watt: float, dc_power_in_watt: float) -> float:
+        """Return the AC power a bslib battery drew for standby in one step, from the AC and DC power it returned, in W.
+
+        bslib runs a step in standby when it neither charges nor discharges: it then returns the standby draw as a
+        positive AC power and a DC power of 0, or below 0 for a system whose battery management takes power from the
+        cells. A charging step always moves DC power into the cells (bslib switches to standby when its loss would
+        take all of the AC power), and a discharging step has a negative AC power. So a positive AC power with a DC
+        power of at most 0 is a standby draw. For example, ``(16.0, 0.0)`` gives 16 W, ``(14.9, -0.1)`` (bslib's S2
+        when full) gives 14.9 W, and ``(1000.0, 950.0)`` or ``(-1000.0, -1060.0)`` gives 0 W.
+
+        Args:
+            ac_power_in_watt: The AC power bslib returned for the step, in W; positive into the battery.
+            dc_power_in_watt: The DC power at the cells bslib returned for the step, in W; positive into the cells.
+
+        Returns:
+            The standby draw, in W; 0 in a step in which the battery charges or discharges.
+        """
+        if dc_power_in_watt <= 0.0 < ac_power_in_watt:
+            return ac_power_in_watt
+        return 0.0
+
+    @staticmethod
     def released_heat_in_watt(
         installation_location: InstallationLocation, losses_in_watt: float
     ) -> Tuple[float, float]:
         """Return the battery's two released-heat outputs of one step: into the heated zone, and out of the house, in W.
 
-        The location fills one of them with the battery's losses and leaves the other 0
+        The location fills one of them with the battery's losses, its standby draw included, and leaves the other 0
         (:attr:`hisim.loadtypes.InstallationLocation.releases_into_heated_zone`). For example, 80 W of losses give
         ``(80.0, 0.0)`` in the heated zone and ``(0.0, 80.0)`` in an unheated space or outdoors. Two fixed outputs,
         rather than one whose port follows the location, keep the battery's wiring the same in every house (owner
@@ -683,7 +912,7 @@ class Battery(PhysicsComponent):
 
         Args:
             installation_location: Where the battery stands.
-            losses_in_watt: The sum of the inverter's and the cells' loss of the step, in W.
+            losses_in_watt: The sum of the inverter's and the cells' loss and the standby draw of the step, in W.
 
         Returns:
             The values of :attr:`HeatToHeatedZoneInWatt` and :attr:`HeatLossInWatt`, in W.
@@ -745,8 +974,8 @@ class Battery(PhysicsComponent):
         bslib charges nothing with a power at or below its minimum charging power
         (:attr:`BslibChargingParameters.minimum_charging_power_in_watt`). So when the bound is not above that minimum,
         which happens just below full, the battery takes nothing and the maximum is 0 W. For example, the same battery
-        at 0.999 and 900 s steps could fill its 11.1 Wh at 44.4 W, but its minimum of 202.4 W stops it, so the maximum
-        is 0 W. Publishing 44.4 W instead would announce a power the battery refuses. An offer at or below the
+        at 0.9995 and 900 s steps could fill its 5.55 Wh at 22.2 W, but its minimum of 30 W stops it, so the maximum
+        is 0 W. Publishing 22.2 W instead would announce a power the battery refuses. An offer at or below the
         minimum is also not taken when the bound is larger.
 
         Args:
@@ -772,6 +1001,51 @@ class Battery(PhysicsComponent):
         if bound_in_watt <= parameters.minimum_charging_power_in_watt:
             return 0.0
         return bound_in_watt
+
+    @staticmethod
+    def largest_discharging_power_in_watt(
+        parameters: BslibDischargingParameters, *, state_of_charge: float, seconds_per_timestep: int
+    ) -> float:
+        """Return the largest AC power a bslib battery can discharge in one step without taking its cells below empty, in W.
+
+        The cells give the DC power, which is the AC power plus the inverter's discharge loss, and lose the square root
+        of the cell efficiency on the way. So the DC power may take at most the stored energy times that root over the
+        step: ``p + loss(p) <= E * sqrt(eta) * 3600 / dt``, with the loss ``quadratic * p**2 + linear * p + constant``.
+        The largest ``p`` is the positive root of that quadratic, less a share of 1e-9 of the content
+        (:attr:`DISCHARGE_ROUNDING_MARGIN`) against rounding. For example, SG1 with 10 kWh and 5 kW at a state of
+        charge of 0.001 (10 Wh) and 900 s may draw 38.99 W of DC, which gives 9.0 W of AC after the 30 W idle loss;
+        bslib refuses a discharge that small (its minimum is the idle loss), so the battery stays as it is. Empty, or
+        below, it discharges nothing.
+
+        Args:
+            parameters: The battery's capacity, discharge loss and cell efficiency.
+            state_of_charge: The state of charge at the step's start, dimensionless between 0 and 1.
+            seconds_per_timestep: The step length, in s.
+
+        Returns:
+            The largest AC discharge, in W; 0 or positive.
+
+        Raises:
+            ValueError: If the step length is not positive.
+        """
+        if seconds_per_timestep <= 0:
+            raise ValueError(f"The step length must be positive, got {seconds_per_timestep} s.")
+        largest_dc_power_in_watt = (
+            state_of_charge
+            * (1.0 - Battery.DISCHARGE_ROUNDING_MARGIN)
+            * parameters.capacity_in_watt_hour
+            * math.sqrt(parameters.cell_round_trip_efficiency)
+            * Battery.SECONDS_PER_HOUR
+            / seconds_per_timestep
+        )
+        surplus_in_watt = largest_dc_power_in_watt - parameters.constant_loss_in_watt
+        if surplus_in_watt <= 0.0:
+            return 0.0
+        slope = 1.0 + parameters.linear_loss_coefficient
+        quadratic = parameters.quadratic_loss_coefficient_per_watt
+        if quadratic == 0.0:
+            return surplus_in_watt / slope
+        return (math.sqrt(slope * slope + 4.0 * quadratic * surplus_in_watt) - slope) / (2.0 * quadratic)
 
     def write_to_report(self) -> List[str]:
         """Write to report."""
@@ -809,12 +1083,12 @@ class Battery(PhysicsComponent):
         size_of_energy_system = concrete(config.custom_battery_capacity_generic_in_kilowatt_hour) * 1e-3
 
         capex_cost_data_class = CapexComputationHelperFunctions.compute_capex_costs_and_emissions(
-        simulation_parameters=simulation_parameters,
-        component_type=component_type,
-        unit=unit,
-        size_of_energy_system=size_of_energy_system,
-        config=config,
-        kpi_tag=kpi_tag
+            simulation_parameters=simulation_parameters,
+            component_type=component_type,
+            unit=unit,
+            size_of_energy_system=size_of_energy_system,
+            config=config,
+            kpi_tag=kpi_tag,
         )
 
         # Todo: think about livetime in cycles not in years
@@ -890,7 +1164,9 @@ class Battery(PhysicsComponent):
         the end, or held already at the start, is not booked as a loss. The three energies enter unrounded, the same
         sums the KPI "Battery losses" uses, and only the loss is rounded, to 0.01 kWh, the resolution of the OPEX
         table. Rounding each term first could put the loss up to 0.15 kWh off the KPI, and below zero for a battery
-        that barely cycles.
+        that barely cycles. The charged energy here includes the standby draw (:attr:`Battery.AcBatteryPowerUsed`), so the
+        lost electricity includes it as well: the battery uses it up as surely as its conversion losses. The KPI
+        "Battery losses" leaves the standby out, so the OPEX exceeds it by the KPI "Battery standby energy".
 
         The charged and the discharged energy are also stored on the config, rounded to 0.1 kWh, as
         ``charge_in_kwh`` and ``discharge_in_kwh``; :meth:`get_battery_aging_information` counts the charge cycles from
@@ -955,8 +1231,34 @@ class Battery(PhysicsComponent):
         return opex_cost_data_class
 
     def get_component_kpi_entries(self, all_outputs: List, postprocessing_results: pd.DataFrame,) -> List[KpiEntry]:
-        """Calculates KPIs for the respective component and return all KPI entries as list."""
-        return []
+        """Return the energy the battery drew for standby over the run, in kWh, as its one KPI entry.
+
+        The building's battery KPIs ("Battery charging energy", "Battery losses") leave the standby draw out, so that
+        their discharged over charged energy is the round trip without standby, which HTW Berlin keeps apart from the
+        standby losses; the draw counts with the house's consumption instead. This entry reports it. For example, a
+        battery that idles 3,000 h at 16 W reports 48.0 kWh.
+
+        Args:
+            all_outputs: Every output of the run, in column order.
+            postprocessing_results: The per-step values of every output of the run, in W.
+
+        Returns:
+            The standby energy entry, rounded to 0.1 kWh.
+        """
+        standby_power_in_watt = sum(
+            float(postprocessing_results.iloc[:, index].sum())
+            for index, output in enumerate(all_outputs)
+            if output.component_name == self.component_name and output.field_name == self.StandbyPowerInWatt
+        )
+        return [
+            KpiEntry(
+                name=self.STANDBY_ENERGY_KPI,
+                unit="kWh",
+                value=round(standby_power_in_watt * self.my_simulation_parameters.seconds_per_timestep / 3.6e6, 1),
+                tag=KpiTagEnumClass.BATTERY,
+                description=self.component_name,
+            )
+        ]
 
 
 @dataclass(frozen=True)

@@ -46,7 +46,10 @@ an explicit ``unit`` field. The KPIs, grouped by their physical domain, are:
     -- production split by source.
   - ``Battery charging energy`` / ``Battery discharging energy`` / ``Battery
     losses`` -- battery charge, discharge, and the losses: charge minus
-    discharge minus the increase of the stored energy over the run.
+    discharge minus the increase of the stored energy over the run. None of
+    them includes the battery's standby draw while it idles: it counts with
+    the total consumption, and the battery reports it as ``Battery standby
+    energy``, so discharge over charge is the round trip without standby.
   - ``Self-consumption of electricity`` -- on-site generation consumed
     locally.
   - ``Grid injection of electricity`` -- surplus generation fed into the

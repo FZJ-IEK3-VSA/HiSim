@@ -6,7 +6,7 @@ battery's ``installation_location`` is a sized field that follows the building's
 depend on the temperature of the surroundings, so the battery reads no temperature; the location decides only where
 its losses go:
 
-* two fixed outputs carry the sum of the inverter's and the cells' loss, ``HeatToHeatedZoneInWatt`` (``PRODUCTION`` of
+* two fixed outputs carry the sum of the inverter's and the cells' loss and the standby draw, ``HeatToHeatedZoneInWatt`` (``PRODUCTION`` of
   ``ROOM_HEAT``, read by the building) and ``HeatLossInWatt`` (a ``LOSS`` of electricity); the location fills one, the
   other is 0;
 * ``InverterLossInWatt`` and ``CellLossInWatt`` keep their names and numbers and carry no port.
@@ -214,8 +214,9 @@ def test_the_battery_s_losses_go_where_it_stands_and_the_building_books_them_in_
 ) -> None:
     """The battery's losses go on its location's output, and in the heated zone the building books them.
 
-    The location's output carries the inverter's plus the cells' loss in every step, the other is 0, and in the
-    heated zone the building's ``HeatReleasedByDevicesInWatt`` is the battery's heat (the tanks stand in the cellar).
+    The location's output carries the inverter's plus the cells' loss plus the standby draw in every step, the other is
+    0, and in the heated zone the building's ``HeatReleasedByDevicesInWatt`` is the battery's heat (the tanks stand in
+    the cellar).
     """
     location, built, _ = battery_run
     location = location or lt.InstallationLocation.UNHEATED_SPACE
@@ -223,6 +224,7 @@ def test_the_battery_s_losses_go_where_it_stands_and_the_building_books_them_in_
     losses_in_watt = (
         PinnedBattery.column(frame, "Battery", Battery.InverterLossInWatt).to_numpy()
         + PinnedBattery.column(frame, "Battery", Battery.CellLossInWatt).to_numpy()
+        + PinnedBattery.column(frame, "Battery", Battery.StandbyPowerInWatt).to_numpy()
     )
     assert losses_in_watt.sum() > 0.0
     filled, idle = (

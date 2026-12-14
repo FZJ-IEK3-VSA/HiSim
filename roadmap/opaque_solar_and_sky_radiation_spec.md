@@ -2,8 +2,8 @@
 
 Status: draft (2026-11-26, revised 2026-11-27 after review); nothing is built. The decisions D1 to D13 are all decided
 (owner, 2026-11-27, 2026-12-02 and 2026-12-09; each carries its date). The work starts now, in parallel to the building
-description spec (Q4). Owner: Nicolai Gölz. Epic: none yet. Builds on: the TABULA building derivation of
-`roadmap/building_description_spec.md` (`hisim/components/building/tabula_derivation.py`, its first pull request) for
+description spec (Q4). Owner: Nicolai Gölz. Epic: hisim-opaque-solar-sky-pleq. Builds on: the TABULA building derivation
+of `roadmap/building_description_spec.md` (`hisim/components/building/tabula_derivation.py`, its first pull request) for
 the TABULA rules, and its `BuildingDescription` for the field of D4.
 
 Clause and equation numbers are those of ISO/FDIS 13790:2007; those of ISO 6946:2017, the standard 11.3.4 and 11.3.5
@@ -489,11 +489,11 @@ adds the four configuration fields and carries the one result change, the whole 
 TABULA building before and after (§6); the third waits for `BuildingDescription` on `main` and holds neither of the
 first two. A surface carries its own α_k from the first pull request on, so the third adds a field and no rule. A fourth
 bead holds the measurement with the weather's sky temperature (§6), which follows the second pull request and adds no
-code to the package. The epic and its beads are created once the draft is agreed; until then the table names them.
+code to the package.
 
 | Bead | Content | PR |
 |---|---|---|
-| to be created (P2) | the first pull request: `envelope.py` with its tests; the TABULA building derivation with the surface list and the sky term as attributes, with tests on named rows and the refusals (§6); the report lines; the golden's regeneration (new attributes, the 21 refusals) | – |
-| to be created (P2) | the second pull request: the four configuration fields; the producer column and the shared planes; the composition in `i_simulate`; the outputs and ports; the energy-balance and switch-off tests; the goldens and twins; the RenoVisor heads-up; the comparison of every TABULA building before and after on the cluster (§6) | – |
-| to be created (P2) | the third pull request: `sky_facing_surfaces` on `BuildingDescription`; after the description spec's first pull request | – |
-| to be created (P2) | the measurement with the weather's sky temperature against the constant (§6): the measurement script with its tests, the runs and their numbers in §7; after the second pull request | – |
+| hisim-opaque-solar-sky-pleq.1 (P2) | the first pull request: `envelope.py` with its tests; the TABULA building derivation with the surface list and the sky term as attributes, with tests on named rows and the refusals (§6); the report lines; the golden's regeneration (new attributes, the 21 refusals) | – |
+| hisim-opaque-solar-sky-pleq.2 (P2) | the second pull request: the four configuration fields; the producer column and the shared planes; the composition in `i_simulate`; the outputs and ports; the energy-balance and switch-off tests; the goldens and twins; the RenoVisor heads-up; the comparison of every TABULA building before and after on the cluster (§6) | – |
+| hisim-opaque-solar-sky-pleq.3 (P2) | the third pull request: `sky_facing_surfaces` on `BuildingDescription`; after the description spec's first pull request | – |
+| hisim-opaque-solar-sky-pleq.4 (P2) | the measurement with the weather's sky temperature against the constant (§6): the measurement script with its tests, the runs and their numbers in §7; after the second pull request | – |

@@ -376,6 +376,8 @@ class EnergySystemEmitter:
             dispatch: Dict[str, Any] = {}
             if item.dispatch.target_input is not None:
                 dispatch["target_input"] = item.dispatch.target_input
+            if item.dispatch.target_component is not None:
+                dispatch["target_component"] = item.dispatch.target_component
             if item.dispatch.tags:
                 dispatch["tags"] = list(item.dispatch.tags)
             feed["dispatch"] = dispatch

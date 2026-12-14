@@ -1292,9 +1292,9 @@ class Building:
         tabula_building_type: The TABULA typology the inventory states, taken verbatim.
         construction_year: The year the TABULA age band is chosen by.
         absolute_conditioned_floor_area_in_m2: Heated floor area; scales every TABULA area.
-        set_heating_temperature_in_celsius: The room set point, which propagates to the heat
-            distribution controller; ``None`` when the inventory states none (the ``Building``'s
-            default then stands, reported ``defaulted``).
+        set_heating_temperature_in_celsius: The room set point, which the translator writes on the
+            house's room thermostat; ``None`` when the inventory states none (the thermostat's own
+            then stands, reported ``defaulted``).
         roof, facade, floor, window, door: The five envelope elements.
         number_of_storeys: Recorded; the archetype's own storey count is used.
         retrofit_status: Which TABULA variant the archetype is; ``None`` when the inventory leaves

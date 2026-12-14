@@ -10,6 +10,7 @@ every member or none, exactly one supplier, a member that pumps water must see w
 result table and component stand-ins by hand, as ``tests/test_energy_balance.py`` does.
 """
 
+import dataclasses
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
@@ -143,6 +144,30 @@ def test_a_loop_refuses_what_cannot_describe_a_loop(changes: Dict[str, Any], mat
             supplies=fields["supplies"],
             may_cool=fields["may_cool"],
             pumps=fields["pumps"],
+        )
+
+
+def test_a_design_supply_limit_is_metadata_and_does_not_change_a_loop_s_identity() -> None:
+    """A limit belongs to the receiving end, so a loop with one still equals the same loop without it."""
+    plain = Loops.loop(supplies=False, pumps=False)
+    limited = dataclasses.replace(
+        plain,
+        design_supply_temperature_in_celsius=35.0,
+        design_limit_source="EmitterDesign.at(FLOORHEATING, 35.0, 28.0)",
+    )
+    assert limited == plain
+    assert limited.design_supply_temperature_in_celsius == 35.0
+    with pytest.raises(FluidLoopError, match="names its design supply limit and its source together"):
+        dataclasses.replace(plain, design_supply_temperature_in_celsius=35.0)
+
+
+def test_a_supplying_end_may_not_declare_a_design_supply_limit() -> None:
+    """The limit is the receiving end's emitters'; a generator that declared one would have it reported as theirs."""
+    with pytest.raises(FluidLoopError, match="supplies its loop .* the limit belongs to the receiving end's emitters"):
+        dataclasses.replace(
+            Loops.loop(supplies=True, pumps=True),
+            design_supply_temperature_in_celsius=35.0,
+            design_limit_source="EmitterDesign.at(FLOORHEATING, 35.0, 28.0)",
         )
 
 

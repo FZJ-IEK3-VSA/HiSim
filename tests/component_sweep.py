@@ -73,7 +73,6 @@ class ComponentSweep:
         maximal_thermal_power_in_watt=12000.0,
         minimal_thermal_power_in_watt=3000.0,
         set_heating_temperature_in_celsius=20.0,
-        set_cooling_temperature_in_celsius=24.0,
         roof_area_in_m2=168.9,
         pv_peak_power_in_watt=(10000.0,),
         energy_carrier=lt.LoadTypes.GAS,

@@ -170,3 +170,11 @@ def test_every_priced_class_of_a_selectable_twin_is_in_the_register(file_name: s
     }
     assert priced, file_name
     assert not sorted(priced - covered), f"{file_name}: priced classes the register does not hold"
+
+
+def test_the_battery_l1_controller_of_a_selectable_twin_has_no_cost() -> None:
+    """The new controller coordinates a device; it is not an asset the lifecycle cost engine buys."""
+    from hisim.components.controller_l1_battery import BatteryController  # pylint: disable=import-outside-toplevel
+
+    assert BatteryController.cost_relevance is CostRelevance.FREE_OF_COST
+    assert any("BatteryController" in components_of(file_name) for file_name in BaseFiles.file_names())

@@ -88,4 +88,7 @@ the translator's own build rather than a user's request.
 #: refused beside a heat pump or district heating, and four inputs leave ``missing_from_contract``.
 #: The backend reads no version and requires no artifact (owner decision of 2026-09-20); the step
 #: is a changelog marker, nothing keys off it.
-TRANSLATOR_VERSION: str = "5.0.0"
+#: ``5.1.0`` the room heating set point is written on the house's room thermostat,
+#: ``RoomThermostat.config.set_heating_temperature_in_celsius``, instead of the ``Building``
+#: (bead hisim-component-physics-4g9.37); requests, result KPIs and their addresses are unchanged.
+TRANSLATOR_VERSION: str = "5.1.0"

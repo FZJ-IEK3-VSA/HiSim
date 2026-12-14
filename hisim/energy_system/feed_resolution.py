@@ -26,7 +26,7 @@ closing an import cycle.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple, cast
+from typing import TYPE_CHECKING, AbstractSet, Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple, cast
 
 from hisim import loadtypes as lt
 from hisim.energy_system.aggregator_ports import AggregatorPortChecker
@@ -216,7 +216,9 @@ class DynamicConnectionResolver:
         ]
 
     def resolve_all(
-        self, feeds_by_target: Mapping[str, Sequence[FeedRequest]]
+        self,
+        feeds_by_target: Mapping[str, Sequence[FeedRequest]],
+        commands: AbstractSet[Tuple[str, str]] = frozenset(),
     ) -> List[ResolvedDynamicWire]:
         """Resolves every aggregator's feeds and returns the wires that have to be made.
 
@@ -227,18 +229,23 @@ class DynamicConnectionResolver:
 
         Args:
             feeds_by_target: The feeds of the system, grouped by the aggregator addressed.
+            commands: The ``(source, target)`` name pairs of every wire the file writes or expands from a
+                default, which tell whether a dispatch's target component commands the feed's participant.
 
         Returns:
             The forward and dispatch wires of every resolved feed, target by target.
         """
         wires: List[ResolvedDynamicWire] = []
         for target_name in sorted(feeds_by_target):
-            resolved = self.resolve_target(target_name, feeds_by_target[target_name])
+            resolved = self.resolve_target(target_name, feeds_by_target[target_name], commands)
             wires.extend(self.wires_for(resolved))
         return wires
 
     def resolve_target(
-        self, target_name: str, feeds: Sequence[FeedRequest]
+        self,
+        target_name: str,
+        feeds: Sequence[FeedRequest],
+        commands: AbstractSet[Tuple[str, str]] = frozenset(),
     ) -> List[ResolvedDynamicConnection]:
         """Resolves the feeds addressed at one aggregator and creates its ports.
 
@@ -255,6 +262,7 @@ class DynamicConnectionResolver:
         Args:
             target_name: Name of the aggregator in the file.
             feeds: The feeds addressed at it.
+            commands: See :meth:`resolve_all`.
 
         Returns:
             The resolved connections in deterministic order; empty when a refusal was recorded.
@@ -270,6 +278,7 @@ class DynamicConnectionResolver:
             for connection in (self._resolve_feed(target_name, target, channels, feed, found) for feed in feeds)
             if connection is not None
         ]
+        found.extend(refusal for refusal in (self._dispatch_target_refusal(feed, commands) for feed in feeds) if refusal is not None)
         AggregatorPortChecker.check_participant_ports_are_unique(target_name, resolved, found)
         resolved.sort(key=lambda connection: connection.sort_key())
         DispatchSignalPlanner(target_name, target).check(resolved, found)
@@ -301,7 +310,9 @@ class DynamicConnectionResolver:
         Every connection contributes the forward wire from the participant's measured output
         into the created aggregator input. A dispatch block naming a target input contributes
         the back wire as well; one without a target input contributes no wire, because its
-        output is read by postprocessing rather than by another component.
+        output is read by postprocessing rather than by another component. The back wire feeds
+        the participant itself unless the dispatch names a target component, such as the L1
+        controller of a device the aggregator measures.
 
         Args:
             resolved: The resolved connections of one aggregator, in deterministic order.
@@ -328,7 +339,7 @@ class DynamicConnectionResolver:
                 ResolvedDynamicWire(
                     source_name=connection.target_name,
                     source_output=dispatch_name,
-                    target_name=connection.source_name,
+                    target_name=connection.dispatch.target_component or connection.source_name,
                     target_input=connection.dispatch.target_input,
                     origin=connection.origin,
                 )
@@ -363,6 +374,52 @@ class DynamicConnectionResolver:
                 "them at a component that aggregates."
             ),
         )
+
+    def _dispatch_target_refusal(self, feed: FeedRequest, commands: AbstractSet[Tuple[str, str]]) -> Optional[WiringRefusal]:
+        """Refuses a ``dispatch.target_component`` that is not in the file or does not command the feed's participant.
+
+        A dispatch may wire its control signal into another component than the participant it ranks, such as the
+        battery's L1 controller beside the battery the feed measures. The name is the author's, so two mistakes
+        build otherwise: a name the file does not declare, and a swap in a file with two batteries, where each
+        controller would read the offer meant for the other battery while the manager books the power of the one it
+        ranked. A target commands the participant when the file wires one of its outputs into the participant;
+        the participant itself is always its own target. For example, the feed ``Battery.AcBatteryPowerUsed`` with
+        ``target_component: BatteryController`` passes when the battery's inputs read ``BatteryController``.
+
+        Args:
+            feed: The feed to check.
+            commands: The ``(source, target)`` name pairs of the file's written and default wires.
+
+        Returns:
+            ``EF-29`` naming the feed and the target, or ``None`` when the feed names no target component or the
+            target commands its participant.
+        """
+        target = feed.dispatch_target_component
+        if target is None or target == feed.source:
+            return None
+        if target not in self.components_by_name:
+            return WiringRefusal(
+                EnergySystemErrorId.DISPATCH_RULE_VIOLATED,
+                feed.location,
+                f"the {feed.describe()} sends its control signal to '{target}', which is not a component of this energy system.",
+                alternatives=tuple(sorted(self.components_by_name)),
+                alternatives_label="components",
+                offending_value=target,
+                remedy="Name the component that commands the participant, such as its L1 controller.",
+            )
+        if (target, feed.source) not in commands:
+            commanding = tuple(sorted(source for source, consumer in commands if consumer == feed.source))
+            return WiringRefusal(
+                EnergySystemErrorId.DISPATCH_RULE_VIOLATED,
+                feed.location,
+                f"the {feed.describe()} sends its control signal to '{target}', which commands no input of "
+                f"'{feed.source}': none of its outputs is wired into the participant the feed measures.",
+                alternatives=commanding,
+                alternatives_label="components wired into the participant",
+                offending_value=target,
+                remedy="Name the component whose output the participant reads, or wire that component into the participant.",
+            )
+        return None
 
     def _resolve_feed(
         self,
@@ -421,6 +478,7 @@ class DynamicConnectionResolver:
             dispatch = ResolvedDispatch(
                 target_input=feed.dispatch_target_input,
                 tags=ChannelMatcher.resolved_dispatch_tags(feed, channel),
+                target_component=feed.dispatch_target_component,
             )
         return ResolvedDynamicConnection(
             source_name=feed.source,

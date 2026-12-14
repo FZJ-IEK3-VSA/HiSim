@@ -18,10 +18,9 @@ components:
       floor_u_value_in_watt_per_m2_per_kelvin: 0.7
       window_u_value_in_watt_per_m2_per_kelvin: 3.7
       door_u_value_in_watt_per_m2_per_kelvin: 3.0
-      set_heating_temperature_in_celsius: 21.0
     inputs:
       - Weather
-      - L2EMSElectricityController
+      - RoomThermostat
       - HeatDistributionSystem
       - UTSPConnector
       - HeatingCurveController
@@ -29,6 +28,13 @@ components:
       - DHWStorage
       - PVSystem
       - SimpleHotWaterStorage
+  RoomThermostat:
+    class: hisim.components.room_thermostat.RoomThermostat
+    preset: reference_band
+    config:
+      set_heating_temperature_in_celsius: 21.0
+    inputs:
+      - L2EMSElectricityController
   UTSPConnector:
     class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
     constructor:
@@ -71,8 +77,8 @@ components:
     class: hisim.components.heating_curve.HeatingCurveController
     preset: building_derived
     inputs:
-      - L2EMSElectricityController
       - Weather
+      - RoomThermostat
   CondensingGasBoiler:
     class: hisim.components.generic_boiler.GenericBoiler
     preset: condensing_gas
@@ -157,9 +163,14 @@ variants:
                 tags:
                   - ELECTRICITY_CONSUMPTION_UNCONTROLLED
                 weight: 999
+          BatteryController:
+            class: hisim.components.controller_l1_battery.BatteryController
+            preset: pass_through
           Battery:
             class: hisim.components.advanced_battery_bslib.Battery
             preset: sized_to_pv
+            inputs:
+              - BatteryController
           L2EMSElectricityController:
             class: hisim.components.controller_l2_energy_management_system.L2GenericEnergyManagementSystem
             preset: optimize_own_consumption
@@ -170,7 +181,8 @@ variants:
                   - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
                 weight: 6
                 dispatch:
-                  target_input: LoadingPowerInput
+                  target_input: ElectricityOfferFromEMSInWatt
+                  target_component: BatteryController
               - from: Battery.MaximumChargingPowerInWatt
                 component_type: BATTERY
                 tags:

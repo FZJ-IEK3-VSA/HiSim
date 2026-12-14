@@ -6,8 +6,9 @@ Investigate total consumption, total grid consumption and grid injection.
 
 import os
 import json
+import dataclasses
 from dataclasses import dataclass
-from typing import ClassVar, List, Optional, Tuple, cast
+from typing import Any, ClassVar, Dict, Iterator, List, Optional, Tuple, cast
 import pytest
 import numpy as np
 import pandas as pd
@@ -15,6 +16,7 @@ import hisim.component as cp
 import hisim.simulator as sim
 from hisim.simulator import SimulationParameters
 from hisim.components import heating_curve
+from hisim.components import room_thermostat
 from hisim.components import loadprofilegenerator_utsp_connector
 from hisim.components import weather
 from hisim.components import (
@@ -41,6 +43,7 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
 )
 from hisim import utils
 from hisim.config import ComponentID, DisplayConfig, SizingContext, concrete
+from hisim.energy_system.schema_export import build_schema
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource
 import hisim.loadtypes as lt
@@ -131,8 +134,16 @@ def test_house(
         SizingContext(heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius)
     )
     my_building_information = building.BuildingInformation(config=my_building_config)
+
+    # Build the room thermostat, the L2 controller that owns the room band the building, the heating curve and the
+    # emitters read
+    my_room_thermostat = room_thermostat.RoomThermostat(
+        my_simulation_parameters=my_simulation_parameters,
+        config=room_thermostat.RoomThermostatConfig.preset_reference_band("RoomThermostat"),
+    )
     my_building = building.Building(config=my_building_config, my_simulation_parameters=my_simulation_parameters)
     # Add to simulator
+    my_sim.add_component(my_room_thermostat, connect_automatically=True)
     my_sim.add_component(my_building, connect_automatically=True)
 
     # Build Occupancy
@@ -181,12 +192,7 @@ def test_house(
                 heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
                 conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
                 heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
-                set_heating_temperature_in_celsius=(
-                    my_building_information.set_heating_temperature_for_building_in_celsius
-                ),
-                set_cooling_temperature_in_celsius=(
-                    my_building_information.set_cooling_temperature_for_building_in_celsius
-                ),
+                set_heating_temperature_in_celsius=my_room_thermostat.config.set_heating_temperature_in_celsius,
             )
         )
     )
@@ -209,7 +215,7 @@ def test_house(
             heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
             conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
             heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
-            set_heating_temperature_in_celsius=my_building_information.set_heating_temperature_for_building_in_celsius,
+            set_heating_temperature_in_celsius=my_room_thermostat.config.set_heating_temperature_in_celsius,
             heat_distribution_system_type=my_hds_controller_information.heat_distribution_system_type,
             emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
             emitter_design_supply_temperature_in_celsius=my_hds_controller_information.emitter_design_supply_temperature_in_celsius,
@@ -227,9 +233,7 @@ def test_house(
             "MoreAdvancedHeatPumpHPLibControllerSH"
         ).resolve(
             SizingContext(
-                set_heating_temperature_in_celsius=concrete(
-                    my_building_information.set_heating_temperature_for_building_in_celsius
-                ),
+                set_heating_temperature_in_celsius=my_room_thermostat.config.set_heating_temperature_in_celsius,
                 heat_distribution_system_type=my_hds_controller_information.heat_distribution_system_type,
             )
         )
@@ -1988,3 +1992,112 @@ def test_the_car_grid_kpi_refuses_a_draw_without_its_column() -> None:
 
     with pytest.raises(ValueError, match="global index"):
         manager.component_kpi_entries(all_outputs=[dispatch_output], postprocessing_results=results)
+
+
+@pytest.mark.base
+def test_the_energy_manager_state_is_iteration_safe() -> None:
+    """Catches a state that a pass writes into the start-of-step state, so restoring cannot replay a pass.
+
+    The manager keeps two frozen states: ``previous_state`` is read by every pass of a step and changed only by
+    ``i_save_state``. Save, simulate twice with different production, restore, then simulate the first production
+    again; the decision and every output must be the ones of the first pass.
+    """
+    manager = _energy_manager()
+    production_output = cp.ComponentOutput(
+        object_name="Source",
+        field_name="ElectricityOutput",
+        load_type=lt.LoadTypes.ELECTRICITY,
+        unit=lt.Units.WATT,
+        component_id=ComponentID(name="Source"),
+    )
+    production_output.global_index = len(manager.outputs)
+    manager.add_component_input_and_connect(
+        source_object_name="Source",
+        source_component_output="ElectricityOutput",
+        source_load_type=lt.LoadTypes.ELECTRICITY,
+        source_unit=lt.Units.WATT,
+        source_tags=[lt.InandOutputType.ELECTRICITY_PRODUCTION],
+        source_weight=999,
+    )
+    manager.inputs[-1].source_output = production_output
+    for index, output in enumerate(manager.outputs):
+        output.global_index = index
+
+    def step(production_in_watt: float, timestep: int) -> cp.SingleTimeStepValues:
+        """Return the values after one unforced pass with the given production, in W."""
+        values = cp.SingleTimeStepValues(len(manager.outputs) + 1)
+        values.set_output_value(production_output, production_in_watt)
+        manager.i_restore_state()
+        manager.i_simulate(timestep, values, False)
+        return values
+
+    manager.state = controller_l2_energy_management_system.EMSState(set_temperatures_are_raised=False)
+    manager.i_save_state()
+    assert manager.previous_state is not manager.state
+    saved_state = manager.previous_state
+
+    first = step(100.0, 0)
+    first_decision = manager.state
+    assert first_decision.set_temperatures_are_raised
+    step(-100.0, 1)
+    second_decision = manager.state
+    assert not second_decision.set_temperatures_are_raised
+    assert manager.previous_state == saved_state
+
+    manager.i_restore_state()
+    replayed = step(100.0, 2)
+    replayed_decision = manager.state
+    assert replayed_decision.set_temperatures_are_raised
+    assert replayed.values == first.values
+
+
+class TestANegativeStorageOffsetIsRefused:
+    """The energy manager's two storage offsets are raises, 0 or more, refused below where they are configured."""
+
+    OFFSETS: ClassVar[Tuple[str, ...]] = (
+        "space_heating_water_storage_temperature_offset_value",
+        "domestic_hot_water_storage_temperature_offset_value",
+    )
+
+    @pytest.mark.base
+    @pytest.mark.parametrize("field_name", OFFSETS)
+    @pytest.mark.parametrize("offset", [-5.0, float("nan")])
+    def test_the_config_refuses_it_naming_the_field(self, field_name: str, offset: float) -> None:
+        """Catches a negative raise that would put the raised set point below the unraised one mid-run.
+
+        The heat pump's backup rod then refuses the step somewhere in the year, far from the cause; the configuration
+        refuses it at once, naming the field.
+        """
+        preset = controller_l2_energy_management_system.EMSConfig.preset_optimize_own_consumption("EMS")
+        changes: Dict[str, Any] = {field_name: offset}
+        with pytest.raises(ValueError, match=field_name):
+            dataclasses.replace(preset, **changes)
+
+    @pytest.mark.base
+    @pytest.mark.parametrize("field_name", OFFSETS)
+    def test_zero_is_accepted(self, field_name: str) -> None:
+        """Catches a bound that refuses the offset that raises nothing."""
+        preset = controller_l2_energy_management_system.EMSConfig.preset_optimize_own_consumption("EMS")
+        changes: Dict[str, Any] = {field_name: 0.0}
+        config = dataclasses.replace(preset, **changes)
+        assert getattr(config, field_name) == 0.0
+
+    @staticmethod
+    def schemas_of_property(node: Any, name: str) -> Iterator[Any]:
+        """Yield the schema of every property called ``name`` anywhere in a JSON Schema document."""
+        if isinstance(node, dict):
+            properties = node.get("properties")
+            if isinstance(properties, dict) and name in properties:
+                yield properties[name]
+            for value in node.values():
+                yield from TestANegativeStorageOffsetIsRefused.schemas_of_property(value, name)
+        elif isinstance(node, list):
+            for value in node:
+                yield from TestANegativeStorageOffsetIsRefused.schemas_of_property(value, name)
+
+    @pytest.mark.base
+    @pytest.mark.parametrize("field_name", OFFSETS)
+    def test_the_energy_system_schema_states_the_minimum(self, field_name: str) -> None:
+        """Catches a schema that lets an editor write a negative offset the configuration refuses."""
+        schema = build_schema([controller_l2_energy_management_system.L2GenericEnergyManagementSystem])
+        assert list(self.schemas_of_property(schema, field_name)) == [{"type": "number", "minimum": 0.0}]

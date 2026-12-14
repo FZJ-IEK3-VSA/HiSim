@@ -11,7 +11,7 @@ from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
 from hisim.energy_system.errors import EnergySystemAssemblyError
 from hisim.energy_system.loader import dump_energy_system, parse_energy_system
-from hisim.energy_system.model import DefaultInputs, ExplicitWire
+from hisim.energy_system.model import AggregatorFeed, DefaultInputs, ExplicitWire
 from hisim.energy_system.source_lines import LineIndex
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiAddressStep, KpiSource
 from tests.assemblies.helpers import Library, Mocks, Real, both_libraries, build_text, expand_text, imports, site
@@ -387,7 +387,12 @@ def test_stating_one_member_of_an_exactly_one_of_unstates_the_others_defaults(tm
     # G9: the unstated power writes no line, so the preset's open power stays and its law reads the share.
     assert "power_in_watt" not in config and config["share_of_maximum_pv_potential"] == 0.5
     half, whole = (
-        dict(build_text(array(parameters, Real.OCCUPANCY, Real.HEATING_CURVE_BESIDE_BUILDING, Real.BUILDING_BESIDE_PV), tmp_path / name).wired.components)[
+        dict(
+            build_text(
+                array(parameters, Real.OCCUPANCY, Real.ROOM_THERMOSTAT, Real.HEATING_CURVE_BESIDE_BUILDING, Real.BUILDING_BESIDE_PV),
+                tmp_path / name,
+            ).wired.components
+        )[
             "pv-PVSystem"
         ].config
         for name, parameters in (("half", "{share_of_maximum_pv_potential: 0.5}"), ("whole", "{}"))
@@ -472,3 +477,47 @@ def test_an_import_named_like_a_component_is_refused() -> None:
     """Catches a verb's partner reference that could mean a component or an import."""
     with pytest.raises(EnergySystemAssemblyError, match="EF-52"):
         expand_text(site(Mocks.WEATHER, Mocks.EMS, imports="Ems: {assembly: pv/array}"))
+
+
+@pytest.mark.assemblies
+def test_a_written_dispatch_target_component_is_renamed_to_the_expanded_member(tmp_path: Path) -> None:
+    """Catches a feed's ``dispatch.target_component`` keeping its local member name after the expansion.
+
+    A member's references to other members are rewritten to their expanded names; a dispatch target left local would
+    name no component of the flat file, so the wiring would refuse a correct assembly, or wire a site entry that
+    happens to carry the local name.
+    """
+    library = Library(tmp_path)
+    library.add(
+        "test/steered_battery",
+        f"""
+        schema_version: 4
+        kind: assembly
+        name: test/steered_battery
+        description: A battery, its controller and a manager whose feed offers to the controller.
+        components:
+          Battery:
+            class: {Mocks.CLASSES}.MockBattery
+            preset: sized_to_pv
+            inputs: [Controller]
+          Controller:
+            class: {Mocks.CLASSES}.MockController
+            preset: standard
+          Ems:
+            class: {Mocks.CLASSES}.MockEms
+            preset: standard
+            inputs:
+              - from: Battery.AcBatteryPowerUsed
+                component_type: BATTERY
+                tags: [ELECTRICITY_CONSUMPTION_EMS_CONTROLLED]
+                weight: 6
+                dispatch: {{target_input: ElectricityOfferFromEMSInWatt, target_component: Controller}}
+        tests: {{bounds: [], monotone: []}}
+        """,
+    )
+    flat, _record = expand_text(site(Mocks.WEATHER, imports="storage: {assembly: test/steered_battery}"), library.resolver())
+
+    (feed,) = flat.components["storage-Ems"].inputs
+    assert isinstance(feed, AggregatorFeed) and feed.dispatch is not None
+    assert feed.source == "storage-Battery"
+    assert feed.dispatch.target_component == "storage-Controller"

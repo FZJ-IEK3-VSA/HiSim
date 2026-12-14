@@ -28,6 +28,7 @@ from hisim import loadtypes as lt
 from hisim.cli import main
 from hisim.cli_exit import ExitCodes
 from hisim.components.advanced_battery_bslib import Battery
+from hisim.components.controller_l1_battery import BatteryController
 from hisim.components.controller_l2_energy_management_system import L2GenericEnergyManagementSystem
 from hisim.components.electricity_meter import ElectricityMeter
 from hisim.config.names import NameSyntax
@@ -70,12 +71,24 @@ class HeatPumpHouse:
 
     @classmethod
     def without_energy_manager(cls) -> str:
-        """The composed file without its energy manager and battery: the twin's ``metered_directly``."""
+        """The composed file without its energy manager and battery: the twin's ``metered_directly``.
+
+        Every ``optional-bind`` item that names a removed import goes with it, whatever the port, and an
+        ``optional-bind`` left empty goes too: the room thermostat's ``temperature_modifier`` bound to ``control`` and
+        the building's ``battery_heat`` bound to ``battery`` alike.
+        """
         document = cls.document()
-        for key in ("control", "battery"):
+        removed = ("control", "battery")
+        for key in removed:
             del document["imports"][key]
         for entry in list(document["components"].values()) + list(document["imports"].values()):
-            if "control" in entry.get("optional-bind", {}).values():
+            bindings = entry.get("optional-bind")
+            if bindings is None:
+                continue
+            kept = {port: import_name for port, import_name in bindings.items() if import_name not in removed}
+            if kept:
+                entry["optional-bind"] = kept
+            else:
                 del entry["optional-bind"]
         return cls.text(document)
 
@@ -123,7 +136,11 @@ def battery_house(*lines: str, batteries: Tuple[str, ...] = ("battery",)) -> str
     (:meth:`Real.building_beside_batteries`).
     """
     return site(
-        Real.WEATHER, Real.OCCUPANCY, Real.HEATING_CURVE_BESIDE_BUILDING, Real.building_beside_batteries(*batteries)
+        Real.WEATHER,
+        Real.OCCUPANCY,
+        Real.ROOM_THERMOSTAT,
+        Real.HEATING_CURVE_BESIDE_BUILDING,
+        Real.building_beside_batteries(*batteries),
     ) + imports(*lines)
 
 
@@ -179,8 +196,14 @@ def test_one_device_each_gives_the_class_defaults_and_a_second_battery_follows_t
         ("battery-cellar-Battery", defaults[lt.ComponentType.BATTERY] + 1),
     ]
     assert [feed.dispatch for feed in feeds(model, "control-EMS") if feed.output == "AcBatteryPowerUsed"] == [
-        DispatchSpec(target_input="LoadingPowerInput"),
-        DispatchSpec(target_input="LoadingPowerInput"),
+        DispatchSpec(
+            target_input=BatteryController.ElectricityOfferFromEMSInWatt,
+            target_component=f"battery-garage-{BatteryController.get_classname()}",
+        ),
+        DispatchSpec(
+            target_input=BatteryController.ElectricityOfferFromEMSInWatt,
+            target_component=f"battery-cellar-{BatteryController.get_classname()}",
+        ),
     ]
 
 
@@ -475,7 +498,9 @@ def test_derived_port_names_replace_the_address_separator_and_a_collision_is_ref
     assert NameSyntax.port_name_part("pv-east-PVSystem") == "pv_east_PVSystem"
     house = battery_house(Real.PV, "battery: {assembly: storage/battery}", Real.CONTROL, Real.GRID)
     ems = build_text(house, tmp_path / "a").wired.component_of("control-EMS")
-    assert "DispatchTobattery_Battery_LoadingPowerInput" in [output.field_name for output in ems.outputs]
+    assert f"DispatchTobattery_Battery_{BatteryController.ElectricityOfferFromEMSInWatt}" in [
+        output.field_name for output in ems.outputs
+    ]
     roof = (
         "pv_PVSystem: {class: hisim.components.generic_pv_system.PVSystem, preset: rooftop, "
         "config: {power_in_watt: 3000, installation_location: OUTDOORS}, inputs: [Weather]}"
@@ -537,10 +562,16 @@ def test_the_heat_pump_house_runs_a_day_with_the_balance_closed_and_its_record_r
         ("battery-battery-Battery.MinimumChargingPowerInWatt", MEASURED),
     ]
     battery = written[8]
-    assert (battery["component_type"], battery["tags"], battery["dispatch"]["target_input"]) == (
+    assert (
+        battery["component_type"],
+        battery["tags"],
+        battery["dispatch"]["target_input"],
+        battery["dispatch"]["target_component"],
+    ) == (
         "BATTERY",
         ["ELECTRICITY_CONSUMPTION_EMS_CONTROLLED"],
-        "LoadingPowerInput",
+        BatteryController.ElectricityOfferFromEMSInWatt,
+        f"battery-battery-{BatteryController.get_classname()}",
     )
     observers = record["metadata"]["imports"]["observers"]
     assert [(item["observer"], item["selection"], len(item["feeds"])) for item in observers] == [

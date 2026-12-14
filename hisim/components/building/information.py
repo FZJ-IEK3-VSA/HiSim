@@ -335,9 +335,6 @@ class BuildingInformation:
 
         self.buildingconfig = config
 
-        # get set temperatures for building
-        self.set_heating_temperature_for_building_in_celsius = self.buildingconfig.set_heating_temperature_in_celsius
-        self.set_cooling_temperature_for_building_in_celsius = self.buildingconfig.set_cooling_temperature_in_celsius
         self.heating_reference_temperature_in_celsius = concrete(
             self.buildingconfig.heating_reference_temperature_in_celsius
         )

@@ -49,13 +49,13 @@ class EMSConfig(ConfigBase):
     # Must be smaller than difference of set_heating_temperature and set_cooling_temperature.
     # The two storage offsets below are declared in °C, the unit of the storage modifier outputs they become.
     building_indoor_temperature_offset_in_kelvin: float = field(default=2, metadata={"unit": lt.Units.KELVIN})
-    # increase in dhw buffer set temperatures when PV surplus is available for heating
+    # increase in dhw buffer set temperatures when PV surplus is available for heating, 0 or more
     domestic_hot_water_storage_temperature_offset_value: float = field(
-        default=10, metadata={"unit": lt.Units.CELSIUS}
+        default=10, metadata={"unit": lt.Units.CELSIUS, "minimum": 0.0}
     )
-    # increase in SimpleHotWaterStorage set temperatures when PV surplus is available for heating
+    # increase in SimpleHotWaterStorage set temperatures when PV surplus is available for heating, 0 or more
     space_heating_water_storage_temperature_offset_value: float = field(
-        default=10, metadata={"unit": lt.Units.CELSIUS}
+        default=10, metadata={"unit": lt.Units.CELSIUS, "minimum": 0.0}
     )
     #: CO2 footprint of investment in kg. Unset throughout the repository, which is what makes
     #: postprocessing look the device up in the cost database instead.
@@ -68,6 +68,31 @@ class EMSConfig(ConfigBase):
     maintenance_costs_in_euro_per_year: Optional[float] = None
     # subsidies as percentage of investment costs
     subsidy_as_percentage_of_investment_costs: Optional[float] = None
+
+    def __post_init__(self) -> None:
+        """Refuse a field below the ``minimum`` its metadata declares, naming the field and the value.
+
+        The two storage offsets declare a minimum of 0: they are the raise of the space-heating and the hot-water set
+        temperatures under PV surplus. For example, 10 is accepted and so is 0, which raises nothing; -5 is refused,
+        since the raised set point would lie below the one without the raise, and the heat pump, which holds its backup
+        heating rod to the unraised set point, would fail on it in the middle of the run instead of here. The same
+        metadata gives the fields their ``minimum`` in the energy-system schema.
+
+        Raises:
+            ValueError: If ``space_heating_water_storage_temperature_offset_value`` or
+                ``domestic_hot_water_storage_temperature_offset_value`` is below 0 or not a number.
+        """
+        for config_field in dataclasses.fields(self):
+            minimum = config_field.metadata.get("minimum")
+            if minimum is None:
+                continue
+            value = getattr(self, config_field.name)
+            if not value >= minimum:
+                raise ValueError(
+                    f"The energy manager's {config_field.name} must be {minimum} or more, got {value!r}: the storage "
+                    "offsets are the raise of a storage's set temperature under PV surplus, and a negative raise would "
+                    "put the raised set point below the one without the raise."
+                )
 
     @preset
     @classmethod
@@ -247,7 +272,7 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
 
     TotalElectricityToOrFromGrid = "TotalElectricityToOrFromGrid"
     TotalElectricityConsumption = "TotalElectricityConsumption"
-    BuildingTemperatureModifierInKelvin = "BuildingTemperatureModifierInKelvin"  # read by Building, heating curve
+    BuildingTemperatureModifierInKelvin = "BuildingTemperatureModifierInKelvin"  # read by the room thermostat
     DomesticHotWaterStorageTemperatureModifier = (
         "DomesticHotWaterStorageTemperatureModifier"  # used for L1HeatPumpController  # Todo: change name?
     )
@@ -482,8 +507,8 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
                 "The raise of the building's heating set temperature, a temperature difference in K. It equals "
                 "the configured building offset (building_indoor_temperature_offset_in_kelvin) while the PV "
                 "surplus after the battery raises the set temperatures and a heat pump heating the building "
-                "(HEAT_PUMP_BUILDING) is among the ranked participants, else 0. The building and the heating curve "
-                "add it to the room set temperature."
+                "(HEAT_PUMP_BUILDING) is among the ranked participants, else 0. Read by the room thermostat, "
+                "which adds it to its heating set point."
             ),
         )
 

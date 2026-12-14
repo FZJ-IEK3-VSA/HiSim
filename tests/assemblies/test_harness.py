@@ -332,7 +332,7 @@ def test_the_isolation_system_partners_every_port_that_changes_what_the_assembly
         Real.LIBRARY: TestPartnerRegistry.from_directories(real.directories),
         Mocks.LIBRARY: TestPartnerRegistry.from_directories([Mocks.LIBRARY]),
     }
-    heating_site = ["Weather", "UTSPConnector", "HeatingCurveController", "Building"]
+    heating_site = ["Weather", "UTSPConnector", "RoomThermostat", "HeatingCurveController", "Building"]
     for path, root, components, verbs in (
         (
             "heating/gas_condensing_boiler",
@@ -366,7 +366,7 @@ def test_the_isolation_system_partners_every_port_that_changes_what_the_assembly
         (
             "storage/battery",
             Real.LIBRARY,
-            ["Weather", "UTSPConnector", "HeatingCurveController", "Building", "PVArray", "EnergyManager"],
+            ["Weather", "UTSPConnector", "RoomThermostat", "HeatingCurveController", "Building", "PVArray", "EnergyManager"],
             {},
         ),
         ("supply/electricity_grid", Real.LIBRARY, ["UTSPConnector"], {}),
@@ -553,7 +553,7 @@ def test_the_test_building_reading_no_heat_beside_the_electric_heater_fails_both
     real = TestPartnerRegistry.from_directories(resolver.directories)
     unheated = dict(real.partners["Building"].component)
     unheated["inputs"] = [
-        "Weather", "UTSPConnector", "HeatingCurveController", {"$port": "battery_heat"}, {"$port": "pv_heat"},
+        "Weather", "RoomThermostat", "UTSPConnector", "HeatingCurveController", {"$port": "battery_heat"}, {"$port": "pv_heat"},
         {"$port": "buffer_heat"}, {"$port": "cylinder_heat"}
     ]
     unheated["ports"] = {name: port for name, port in unheated["ports"].items() if name != "heating"}
@@ -618,7 +618,7 @@ def test_the_isolation_system_binds_a_single_provider_fact_need_to_its_partner(t
 
 @pytest.mark.assemblies
 def test_the_real_site_entries_of_the_test_helpers_equal_the_real_test_partners() -> None:
-    """Catches ``Real.WEATHER``, ``Real.OCCUPANCY``, ``Real.BUILDING`` or ``Real.HEATING_CURVE_BESIDE_BUILDING`` drifting from its partner.
+    """Catches ``Real.WEATHER``, ``Real.OCCUPANCY``, ``Real.BUILDING``, ``Real.ROOM_THERMOSTAT`` or ``Real.HEATING_CURVE_BESIDE_BUILDING`` drifting.
 
     Example: ``Real.BUILDING`` parsed as YAML is ``{"Building": {"class": ..., "preset": ..., "config": ...,
     "inputs": [...]}}``, and the real library's ``test_partners.yaml`` registers the partner ``Building`` with
@@ -626,7 +626,7 @@ def test_the_real_site_entries_of_the_test_helpers_equal_the_real_test_partners(
     must be among them; a test built from a helper then constructs what an isolation run constructs.
     """
     registry = TestPartnerRegistry.from_directories([Real.LIBRARY])
-    for text in (Real.WEATHER, Real.OCCUPANCY, Real.BUILDING, Real.HEATING_CURVE_BESIDE_BUILDING):
+    for text in (Real.WEATHER, Real.OCCUPANCY, Real.BUILDING, Real.ROOM_THERMOSTAT, Real.HEATING_CURVE_BESIDE_BUILDING):
         ((name, entry),) = yaml.safe_load(text).items()
         partner = dict(registry.partners[name].component)
         shared = set(entry) & set(partner)

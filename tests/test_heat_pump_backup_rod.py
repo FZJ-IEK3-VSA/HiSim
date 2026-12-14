@@ -33,6 +33,7 @@ from hisim.components.more_advanced_heat_pump.backup_rod import (
     RodAssistedHeating,
     RodHeatingCircuit,
 )
+from hisim.components.more_advanced_heat_pump.cycling import PartLoadRating
 from hisim.components.more_advanced_heat_pump.seasonal_cop import (
     ScopApplication,
     StandardizedSeasonalCop,
@@ -660,7 +661,12 @@ class TestTheRodsSize:
             )
             ratings.append(
                 (
-                    StandardizedSeasonalCop.of(heat_pump.heatpump, ScopApplication.W55, heat_pump.scop_calibration),
+                    StandardizedSeasonalCop.of(
+                        heat_pump.heatpump,
+                        ScopApplication.W55,
+                        heat_pump.scop_calibration,
+                        part_load=PartLoadRating.of_config(config),
+                    ),
                     dict(heat_pump.scop_calibration.factors),
                 )
             )

@@ -241,6 +241,21 @@ class HeatPumpOperation:
         return self.thermal_power_hot_water_in_watt + self.thermal_power_space_heating_in_watt
 
     @property
+    def compressor_electrical_power_in_watt(self) -> float:
+        """Return the compressor's electricity in every mode, without the backup heating rod and the brine pump, in W.
+
+        A start owes its start-up loss only in a step where this is above 0, and a step books that loss only up to
+        the compressor's full load less this draw: passive cooling runs only the brine pump, so a step that enters
+        it is no compressor start. For example, a space-heating step drawing 1,200 W in
+        the compressor and 300 W in the rod gives 1,200 W.
+        """
+        return (
+            self.electrical_power_hot_water_in_watt
+            + self.electrical_power_space_heating_in_watt
+            + self.electrical_power_cooling_in_watt
+        )
+
+    @property
     def total_electrical_power_in_watt(self) -> float:
         """Return the electricity of the compressor in every mode, of the backup heating rod and of the brine pump, in W."""
         return (

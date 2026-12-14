@@ -17,14 +17,17 @@ the compressor cannot. What lives where:
   (:class:`~.backup_rod.RodAssistedHeating`).
 - ``seasonal_cop.py`` -- the EN 14825 seasonal COP (:class:`~.seasonal_cop.StandardizedSeasonalCop`) and the
   calibration of the COP to a datasheet SCOP (:class:`~.seasonal_cop.ScopCalibration`).
+- ``cycling.py`` -- the compressor control (:class:`~.cycling.CompressorControl`), EN 14825's cycling term of a
+  rating (:class:`~.cycling.PartLoadRating`) and the start-up loss one Cdh test cycle implies
+  (:class:`~.cycling.En14825Cycling`).
 - ``hplib_operation.py`` -- hplib's result as a typed value (:class:`~.hplib_operation.HplibResult`), its cache key and
   the frozen values one step passes between the component's functions (:class:`~.hplib_operation.HeatPumpOperation`
   and its companions).
 
 The modules import each other in one direction only: ``backup_rod`` <- ``hplib_operation``, ``carnot_cop`` <-
-``seasonal_cop``, ``controller_space_heating`` <- ``controller_dhw``, and ``heat_pump`` imports all of them; the two
-ways back, the two controllers' default connections to the heat pump, import ``heat_pump`` inside the method that needs
-it.
+``seasonal_cop``, ``cycling`` <- ``seasonal_cop`` and ``heat_pump``, ``controller_space_heating`` <- ``controller_dhw``,
+and ``heat_pump`` imports all of them; the two ways back, the two controllers' default connections to the heat pump,
+import ``heat_pump`` inside the method that needs it.
 
 This ``__init__`` re-exports nothing: every name is imported from the module that defines it, and an energy-system file
 names a class by that module, for example ``hisim.components.more_advanced_heat_pump.heat_pump.MoreAdvancedHeatPumpHPLib``.

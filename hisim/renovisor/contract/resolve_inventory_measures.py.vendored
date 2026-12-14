@@ -121,7 +121,7 @@ OPTION_KEYS = {"name", "access_level", "value_type", "values", "default", "note"
 ARRAY_OPTION_KEYS = {"name", "access_level", "value_type", "note", "items"}
 ITEM_KEYS = {"name", "access_level", "value_type", "values", "note"}
 LINKAGE_KEYS = ("from", "as")
-ACCESS_LEVELS = {"everyone", "experts"}
+ACCESS_LEVELS = {"basic", "advanced", "expert"}
 SCALAR_TYPES = {"enum": "string", "integer": "integer", "boolean": "boolean", "number": "number"}
 BLOCK_KEYS = {"type", "x-measures", "required", "description"}
 REFERENCE = "x-measures"
@@ -794,7 +794,7 @@ def self_test(inventory, catalogue, source, catalogue_name):
     in_catalogue("an access level the script does not know", f"`{first}` has access_level 'admins'",
                  lambda c: raw_option(c, (optional, first)).__setitem__("access_level", "admins"))
     in_catalogue("an access level that is a list", "`access_level` must be a non-empty string",
-                 lambda c: raw_option(c, (optional, first)).__setitem__("access_level", ["everyone"]))
+                 lambda c: raw_option(c, (optional, first)).__setitem__("access_level", ["basic"]))
     in_catalogue("a value type the options do not have", "has value_type 'length'",
                  lambda c: raw_option(c, typed_at).__setitem__("value_type", "length"))
     in_catalogue("a value type that is a mapping", "`value_type` must be a non-empty string",

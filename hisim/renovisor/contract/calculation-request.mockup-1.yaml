@@ -24,9 +24,9 @@
 schema_version: 2
 
 contract:
-  # renovisor-api-contract main 7df3b02 (2026-12-10): `sha256sum <file>` of each.
-  home_inventory_version: sha256:8d98aa6a40d74b2751a21252075daf8af71389384b7a5b22b524859773a692d9
-  measures_version: sha256:789e83dfa4cc6d494c0200db47cfdcd8f399ccdf96491fe1122cc254f920c6ef
+  # renovisor-api-contract main a2dc2f4 (2026-12-14): `sha256sum <file>` of each.
+  home_inventory_version: sha256:1b70dea12310b19f8ccb5c8a33b10fe10c428584fce97b859b48ce392d57a91d
+  measures_version: sha256:38dbbe3e1397c83ed22fc11ad95b65a9a73e5a6e5a5817dc8c20b2f77f4fe16a
   materials_version: sha256:91a55433c369f5f8dda81c2cf35bd21ddf8f39eaf18ef38050c137c719c9de80
 
 home_inventory:
@@ -48,7 +48,14 @@ home_inventory:
       # occurrences under already_performed_measures, where the contract keeps them.
       roof:
         u_value_in_watt_per_m2_per_kelvin: 0.4 # "100mm_ceiling" (illustrative; the country pack owns the real table)
-        shape: pitched # → PV and solar-thermal tilt 30°
+        shape: pitched # → the tilt of a PV or collector record that names no face: 30°
+        # The faces that could carry PV modules or collectors, each named by its azimuth and
+        # tilt (contract a2dc2f4). One: the south slope of the pitched roof, half of the
+        # archetype's 152 m² roof. The package's PV names it.
+        faces:
+          - azimuth_in_degree: 180
+            tilt_in_degree: 30
+            area_in_m2: 76.0
       facade:
         u_value_in_watt_per_m2_per_kelvin: 1.78 # "300mm_cavity", uninsulated — TABULA IE uninsulated cavity wall
         area_in_m2: 140 # two storeys of 10 m × 7 m; with it, the measure's cost band prices the subject
@@ -88,7 +95,7 @@ home_inventory:
 
   # Not stated, therefore absent — HiSim defaults them and says so in the mapping report:
   #   building_config.general.{number_of_storeys, retrofit_status, attic, basement},
-  #   every area_in_m2 but the facade's, the insulation keys (TABULA records none for
+  #   every element area_in_m2 but the facade's, the insulation keys (TABULA records none for
   #   variant 001), window_shading, window_thermal_covers, vehicles, every other measure key,
   #   selected_grant_schemes, condition_assessment.
 
@@ -114,7 +121,16 @@ package:
         source: materials.yaml measure_costs IE, External Wall Insulation / EPS boards
     - id: photovoltaic_system
       options:
-        size_in_percent_of_roof_area: 60
+        # One record per roof face carrying modules (contract a2dc2f4): the face it names
+        # supplies the orientation; the record states its share of the face's area and the
+        # modules' rated peak power in whole watts, which HiSim simulates. 12 030 W on 72 % of
+        # 76 m² is a module efficiency of 22 %; it is the array the mockup's former
+        # `size_in_percent_of_roof_area: 60` came to.
+        faces:
+          - azimuth_in_degree: 180
+            tilt_in_degree: 30
+            used_area_in_percent: 72.0
+            power_in_watt: 12030
     - id: hot_water_tank_and_pipe_insulation # no options in the catalogue → none here
 
 applicant:

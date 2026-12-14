@@ -1,60 +1,60 @@
 # Written by `python -m hisim.renovisor.contract.refresh`; do not edit by hand.
 # Records which repository revision each vendored file was copied from and the
 # SHA-256 it had; tests/renovisor/test_contract.py recomputes the hashes.
-refreshed_at: '2026-12-11T15:31:27+00:00'
+refreshed_at: '2026-12-14T10:54:20+00:00'
 files:
   measures.yaml:
     repository: https://github.com/climatemedia/renovisor-api-contract
     ref: origin/main
     path: measures.yaml
-    commit: 7df3b0278069cba4ef87de151d6e0a5b7435d6fc
-    commit_date: '2026-12-10T17:04:50+01:00'
-    sha256: 789e83dfa4cc6d494c0200db47cfdcd8f399ccdf96491fe1122cc254f920c6ef
+    commit: a2dc2f4f24c969afc6e9334e6cdb999926f87d79
+    commit_date: '2026-12-14T09:59:02+01:00'
+    sha256: 38dbbe3e1397c83ed22fc11ad95b65a9a73e5a6e5a5817dc8c20b2f77f4fe16a
   materials.yaml:
     repository: https://github.com/climatemedia/renovisor-api-contract
     ref: origin/main
     path: materials.yaml
-    commit: 7df3b0278069cba4ef87de151d6e0a5b7435d6fc
-    commit_date: '2026-12-10T17:04:50+01:00'
+    commit: a2dc2f4f24c969afc6e9334e6cdb999926f87d79
+    commit_date: '2026-12-14T09:59:02+01:00'
     sha256: 91a55433c369f5f8dda81c2cf35bd21ddf8f39eaf18ef38050c137c719c9de80
   homeinventory.yaml:
     repository: https://github.com/climatemedia/renovisor-api-contract
     ref: origin/main
     path: homeinventory.yaml
-    commit: 7df3b0278069cba4ef87de151d6e0a5b7435d6fc
-    commit_date: '2026-12-10T17:04:50+01:00'
-    sha256: 8d98aa6a40d74b2751a21252075daf8af71389384b7a5b22b524859773a692d9
+    commit: a2dc2f4f24c969afc6e9334e6cdb999926f87d79
+    commit_date: '2026-12-14T09:59:02+01:00'
+    sha256: 1b70dea12310b19f8ccb5c8a33b10fe10c428584fce97b859b48ce392d57a91d
   resolve_inventory_measures.py.vendored:
     repository: https://github.com/climatemedia/renovisor-api-contract
     ref: origin/main
     path: .github/scripts/resolve_inventory_measures.py
-    commit: 7df3b0278069cba4ef87de151d6e0a5b7435d6fc
-    commit_date: '2026-12-10T17:04:50+01:00'
-    sha256: 276f72addccb04c78fe5c23b052a481c94d68490f1911c5a4aad208059b18957
+    commit: a2dc2f4f24c969afc6e9334e6cdb999926f87d79
+    commit_date: '2026-12-14T09:59:02+01:00'
+    sha256: a3f0891dcc64d779e09f23ac5fba236f35ef798926b043e2303d9ace284888ce
   calculation-request.schema.json:
     repository: https://jugit.fz-juelich.de/iek-3/groups/urbanmodels/renovisorissues
     ref: origin/main
     path: specs/calculation-request.schema.json
-    commit: 4ea86e1405d5992d273d645a84e3280532be214a
-    commit_date: '2026-12-11T15:31:04Z'
+    commit: 9820ab11b86ed1b4ed9de0df1eeef46413df3db7
+    commit_date: '2026-12-14T11:47:38+01:00'
     sha256: 2745dfed5719775648647118688c1af49872086f7f89e135bc8bc75fbc5b9a97
   calculation-request.mockup-1.yaml:
     repository: https://jugit.fz-juelich.de/iek-3/groups/urbanmodels/renovisorissues
     ref: origin/main
     path: specs/calculation-request.mockup-1.yaml
-    commit: 4ea86e1405d5992d273d645a84e3280532be214a
-    commit_date: '2026-12-11T15:31:04Z'
-    sha256: ccaee597003112c7544adb5baca2e877efae4529a646237daefd7e96c38f9964
+    commit: 9820ab11b86ed1b4ed9de0df1eeef46413df3db7
+    commit_date: '2026-12-14T11:47:38+01:00'
+    sha256: 64830b4aca18b76f91df3a07eb941a1ddab482fa3dcb769c7164c9b0dfb2a6e1
   measure-capabilities.openapi.yaml:
     repository: https://jugit.fz-juelich.de/iek-3/groups/urbanmodels/renovisorissues
     ref: origin/main
     path: specs/measure-capabilities.openapi.yaml
-    commit: 4ea86e1405d5992d273d645a84e3280532be214a
-    commit_date: '2026-12-11T15:31:04Z'
+    commit: 9820ab11b86ed1b4ed9de0df1eeef46413df3db7
+    commit_date: '2026-12-14T11:47:38+01:00'
     sha256: 2522ab2cc7583079237c13510d965457b1584ab57c13e235ffc35bc65427f22b
   homeinventory.resolved.yaml:
     generated_by: resolve_inventory_measures.py.vendored
     generated_from:
     - homeinventory.yaml
     - measures.yaml
-    sha256: ce8cc9970fecd69ec1218b5180527cc7bcb1f8209f2019f05bdfc3e8751fa4c3
+    sha256: 093b4eac2b84aa033bcd46e2f17c2e5606de0cc0ec8edc228e3ebdfe018b5ade

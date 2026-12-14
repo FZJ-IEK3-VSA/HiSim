@@ -122,7 +122,7 @@ class ArrayPowerRatios(NamedTuple):
 
     What a performance model (:func:`simulate_cec`, :func:`simulate_sandia`) returns. The DC power is the modules'
     output at their maximum power point, the AC power what the inverter makes of it. For example, at noon of a clear
-    June day the default rooftop module gives about 0.90 W DC and 0.88 W AC per watt peak; at dawn, when the DC power
+    June day the default rooftop array gives about 0.90 W DC and 0.86 W AC per watt peak; at dawn, when the DC power
     is below a named microinverter's start-up power, the AC power is its small negative standby draw. Both arrays
     are NaN-free.
     """

@@ -357,12 +357,25 @@ class JsonTypes:
         arguments = typing.get_args(annotation)
         if origin in (typing.Union, types.UnionType):
             return cls._nested_optional(arguments, enclosing)
-        if origin in (list, collections.abc.Sequence) and len(arguments) == 1:
-            return {"type": "array", "items": cls._nested(arguments[0], enclosing)}
-        if origin is tuple and len(arguments) == 2 and arguments[1] is Ellipsis:
+        if (origin in (list, collections.abc.Sequence) and len(arguments) == 1) or (
+            origin is tuple and len(arguments) == 2 and arguments[1] is Ellipsis
+        ):
             return {"type": "array", "items": cls._nested(arguments[0], enclosing)}
         if origin is dict and len(arguments) == 2 and arguments[0] is str:
             return {"type": "object", "additionalProperties": cls._nested(arguments[1], enclosing)}
+        return cls._nested_plain(annotation, enclosing)
+
+    @classmethod
+    def _nested_plain(cls, annotation: Any, enclosing: Tuple[type, ...]) -> Dict[str, Any]:
+        """Builds the schema of a non-generic field type inside a dataclass: null, an enum, a dataclass or a scalar.
+
+        Args:
+            annotation: The field's resolved annotation, neither a union nor a container.
+            enclosing: The dataclasses being built around the field, to end a recursion.
+
+        Returns:
+            The schema, or the empty schema for an annotation this translation does not model.
+        """
         if annotation is NoneType:
             return {"type": "null"}
         if isinstance(annotation, type) and issubclass(annotation, enum.Enum):

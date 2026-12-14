@@ -148,12 +148,10 @@ def encode_value(value: Any) -> Any:
     purpose: a new attribute of an unforeseen type must be a deliberate decision by whoever
     adds it, not something the harness silently stringifies and stops guarding.
     """
-    if value is None:
-        return None
+    if value is None or isinstance(value, (bool, int, str)):
+        return value
     if isinstance(value, float):
         return encode_float(value)
-    if isinstance(value, (bool, int, str)):
-        return value
     if isinstance(value, (list, tuple)):
         return [encode_value(item) for item in value]
     if isinstance(value, dict):

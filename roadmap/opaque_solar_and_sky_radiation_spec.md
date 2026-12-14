@@ -285,7 +285,9 @@ For a TABULA row, after the floor-area scaling the transmission uses
 
 Walls and roof follow one rule: each group carries Σ_i U_i · A_i of its exposed sub-areas, the roof times the share
 of D12, in four equal quarters (one plane for a flat roof); a configured area or U-value stands in for the row's
-(D8, D12). A_sol and Φ_r are linear in U · A, so no area-weighted U-value is needed.
+(D8, D12). A_sol and Φ_r are linear in U · A, so no area-weighted U-value is needed: each exposed sub-area becomes
+quarters of its own with its own U-value (owner, 2026-12-14), and a row with two exposed wall sub-areas has eight wall
+surfaces.
 
 For an explicit building (D4) the list is used as written; each entry is one surface of the table with its own tilt,
 azimuth, shading factor and α_k. The solar windows and the door of the description give the sky term of the last two

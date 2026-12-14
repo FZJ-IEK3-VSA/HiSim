@@ -230,6 +230,31 @@ point; the result cache stays.
     `ElectricalInputPowerTotalHeatpump`, the meter, the costs and CO2. The SPF and the per-mode electricity
     exclude it until bead hisim-start-up-loss-spf-5e4b attributes each start's loss to the mode it enters; the
     per-step `COP` output is a steady-state COP and excludes it.
+  *Amendment of 2026-12-14 (owner decision, golden update of PR #1377): the loss never raises the compressor's
+  electricity above full load.*
+  * **The cap.** In every step the compressor's electricity, its running draw plus the booked start-up loss, stays at
+    or below that step's full-load electricity of the mode it runs in (the same `P_el,full` as above). Each start
+    still owes 60 s of its mode's full-load electricity; a step whose compressor runs books
+    `min(pending / Δt, P_el,full − P_el,running)`, never below 0, and the remainder stays pending into the next steps
+    the compressor runs in. A new start adds its own 60 s. At 900 s the step-average full load is the bound. The
+    pending energy is part of the heat pump's step state (`StartUpLossLedger` in `cycling.py`), so repeated passes
+    of a step book it once.
+  * **A stop drops the remainder.** Whatever is still pending when the compressor stops (no compressor electricity,
+    passive cooling) is dropped, not booked in the off step. The heat pump logs created, booked and dropped energy
+    after the run. Measured on the full year 2021 of `household_heatpump_building_sizer`: at 60 s 16.29 kWh created,
+    15.93 kWh booked, 0.37 kWh (2.2 %) dropped, almost all after hot-water starts; at 900 s 14.69 kWh created,
+    13.90 kWh booked, 0.78 kWh (5.3 %) dropped, all after hot-water starts. The KPI reports what was booked.
+  * **Why.** Booked on top of the step's compressor electricity, a hot-water start, which already runs at full load,
+    drew about twice its full load in its start step: in the July week at 60 s `Max power from grid` rose from
+    0.21 kW on main to 2.33 kW (1.25 kW with the cap). Literature and the owner's own measurements agree that a start
+    draws at least its start/hold power and at most its full load, while it delivers reduced heat: inverter heat pumps
+    start with a fixed higher-frequency phase for the first minutes (IEA HPT Annex 57 Task 3 report, §2.5.4,
+    https://heatpumpingtechnologies.org/annex57/wp-content/uploads/sites/69/2024/03/task-3reportdtifinal.pdf); a
+    Panasonic inverter compressor manual asks to hold 50-70 rps for about 1 min after a start for oil return; the heat
+    output rises over 168-723 s while the refrigerant redistributes (MERL TR2023-127,
+    https://www.merl.com/publications/docs/TR2023-127.pdf).
+  * **Follow-up.** Bead hisim-start-up-power-profile-1b4b models the start phase itself (at least the hold power, at
+    most full load, reduced heat) and replaces this capped booking.
 * Verified against the certified A12 points (§5).
 
 ### 3.3 Step (c): humidity and defrost (children .6 and .3)
@@ -444,6 +469,13 @@ questions stay here with their answers, so a reader of an earlier draft finds wh
   *As built (2026-12-13):* 60 s of the step's full-load electricity per compressor start, provisional until a
   sourced warm-up time replaces the assumed 10 min / 10 min test cycle (§3.2, bead
   hisim-compressor-warm-up-source-8c3e).
+  *Amended (2026-12-14):* a start never draws more than full load. The compressor's running draw plus the booked loss
+  stays at or below the step's full-load electricity of its mode; the remainder carries over into the next running
+  steps, and what is still pending at a stop is dropped (2.2 % of the created energy in the full year at 60 s,
+  5.3 % at 900 s). Reason: the July-week peak at 60 s rose from 0.21 to 2.33 kW from a full-load hot-water start
+  that drew twice its full load. Sources: MERL TR2023-127; IEA HPT Annex 57 Task 3 report §2.5.4; the Panasonic
+  inverter compressor manual's 1 min hold at 50-70 rps (§3.2). Bead hisim-start-up-power-profile-1b4b models the
+  start phase itself.
 * **Q8 — Brine.** The pooled brine fit gains little (10.0 → 9.6 %) and its hot-water COP is +13 % against EN 16147
   (29 units). Keep the pooled brine fit, or wait for step b's Cdh before judging?
   *Decided (decision 16):* keep the pooled brine fit now; re-judge after step b's cycling term.

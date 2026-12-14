@@ -940,5 +940,6 @@ def test_passive_cooling_books_the_heat_its_flow_draws_and_only_the_brine_pump_s
     assert outputs[MoreAdvancedHeatPumpHPLib.CounterOnOff] == 1
     assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss] == 0.0
     assert outputs[MoreAdvancedHeatPumpHPLib.StartUpLossPowerInWatt] == 0.0
+    assert heat_pump.state.start_up_loss.created.total_in_joule == 0.0
     assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerForCooling] == 0.0
     assert outputs[MoreAdvancedHeatPumpHPLib.COP] == 0.0

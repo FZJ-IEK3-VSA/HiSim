@@ -60,7 +60,7 @@ class EntryReader:
     FEED_ITEM_KEYS: ClassVar[Tuple[str, ...]] = ("from", "component_type", "tags", "weight", "dispatch")
 
     #: The keys a dispatch back-channel may carry.
-    DISPATCH_KEYS: ClassVar[Tuple[str, ...]] = ("target_input", "tags")
+    DISPATCH_KEYS: ClassVar[Tuple[str, ...]] = ("target_input", "target_component", "tags")
 
     @classmethod
     def components(cls, raw: Any, location: str, *, site: bool = False) -> Dict[str, ComponentEntry]:
@@ -262,8 +262,20 @@ class EntryReader:
             return None
         block = RawDocument.mapping(raw, location)
         cls._check_item_keys(block, location, cls.DISPATCH_KEYS)
+        target_input = RawDocument.string(block.get("target_input"), f"{location}.target_input", required=False)
+        target_component = RawDocument.string(block.get("target_component"), f"{location}.target_component", required=False)
+        if target_component is not None:
+            if target_input is None:
+                raise EnergySystemFormatError(
+                    EnergySystemErrorId.MALFORMED_BLOCK,
+                    f"{location}.target_component",
+                    "'target_component' needs a 'target_input' to name the input it wires.",
+                    remedy="Name the input on that component, or drop 'target_component' to wire the participant.",
+                )
+            NameRules.check_identifier(target_component, f"{location}.target_component", "component")
         return DispatchSpec(
-            target_input=RawDocument.string(block.get("target_input"), f"{location}.target_input", required=False),
+            target_input=target_input,
+            target_component=target_component,
             tags=RawDocument.string_tuple(block.get("tags"), f"{location}.tags", required=False),
         )
 

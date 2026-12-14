@@ -66,13 +66,15 @@ class ParameterNormalisation:
     #: Fields deliberately left out of the comparison, each because it describes the machine or
     #: the invocation rather than the simulation. ``cache_dir_path`` is the one that matters:
     #: eleven setups point it at a cluster directory behind an existence probe, so keeping it
-    #: would make two identical runs on two machines look different.
+    #: would make two identical runs on two machines look different. ``component_trace`` only records the run's
+    #: calls (:mod:`hisim.component_trace`) and changes no result.
     IGNORED_FIELDS: ClassVar[Tuple[str, ...]] = (
         "cache_dir_path",
         "result_directory",
         "figure_format",
         "timesteps",
         "duration",
+        "component_trace",
     )
 
     @classmethod

@@ -411,6 +411,8 @@ def test_hds_preset_is_sizing_mandatory_and_enum_typed():
         emitter_design_load_in_watt=7935.0,
         conditioned_floor_area_in_m2=121.2,
         heat_distribution_system_type=HeatDistributionSystemType.FLOORHEATING,
+        emitter_design_supply_temperature_in_celsius=35.0,
+        emitter_design_return_temperature_in_celsius=28.0,
         heat_distribution_cooling_enabled=False,
     )
     resolved = HeatDistributionConfig.preset_building_derived("HeatDistributionSystem").resolve(ctx)
